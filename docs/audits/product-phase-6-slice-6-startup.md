@@ -1,5 +1,35 @@
 # Product v1 Phase 6 Slice 6 Startup Audit
 
+## 2026-10-30 C1 actual Control source/public-pin/ELF correspondence
+
+Source e0ce7eddd5e9eb81435a7fc426fb489aea5dc37e remains clean and unchanged
+through the actual producer and independent fresh-cache rebuild. Fixed
+miseGo1.26.8 and the accepted local-gate public pin produce real Linux arm64
+role/loader/probe; the three full rebuilt bytes equal their originals, and
+the actual role ELF contains the expected linked public pin.
+
+Target19 module complete directory/zip/ziphash h1 checks and30 named tests
+plusvet/build pass in13.938983s/90; producer/public-pin/14 artifact tests+vet
+pass in34.341202s/90; independent rebuild13.634542s/90 passes whole-byte
+comparison. All2597 tracked source,11481 SDK,1934 module/archive and16
+compiler/header/config records, public originals and parent/leaf identities
+are checked before/after. Independent actual acceptance reads the raw captures
+and compares the actual two sets of three binaries. Earlier failed identities
+and raw output remain; whole-graph Go verification still failed on unrelated
+Windows metadata. It is not counted as the target19 success.
+
+This is offline C1 source/artifact evidence. No Linux program, Docker/OCI,
+canonical Profile, candidateCLI, ordinary SourceInputs/ImageSupply or runtime
+gate passed. C2 next verifies actual fixed-base/selected-OCI supplier inputs
+and original-reader executable comparison. The historical auxiliary tar is
+explicitly absent from the slim package; current daemon availability is not
+proved by metadata. Neither S nor a full Profile globally blocks C2 material
+work; a full canonical Profile remains required at the original candidateCLI
+and real admission boundary. Phase6 stays5/15, Slice6step2. Private evidence:
+`slice6-control-candidate-build-20261030-v1`. Timers remainOFF; Go1.26.8,
+old locks/failures, original time/resource limits and evidence reuse are kept.
+
+
 Date: 2026-09-23
 
 Status: implementation underway. Product Phase 6 remains **5/15**.

@@ -58,7 +58,8 @@ The closure-routing table owns the exact next actions and affected scope.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
-  admission; actual source/role/loader/probe/OCI correspondence remains open.
+  admission. C1 now has actual clean-source/public-pin/three-ELF correspondence;
+  complete OCI and ordinary source admission remain open.
   Historical enterprise/production approval is not a local-gate prerequisite.
 - Real Control needs an authenticated deployment/daemon scope and actual
   endpoint permission, denial and cleanup evidence. Daemon/operator/host
@@ -71,10 +72,11 @@ The closure-routing table owns the exact next actions and affected scope.
   Native APK diagnostics or another scan cannot supply it. The Debian
   fixed-two-signature/required-S proposal stays **inactive**.
 - Existing generic host signing already handles trust-v4; no new signer is
-  needed. Next bind the approved public bytes into a clean same-source Control
-  role/loader/probe build and verify its selected OCI inputs. This source work
-  need not wait for S or the actual daemon runtime case; its own toolchain/base/
-  dependency gates remain. Guest cases still need the current Profile and
+  needed. Actual producer plus an independent fresh-cache rebuild now give
+  byte-identical Linux arm64 role/loader/probe and the exact linked public pin.
+  Next verify C2 base descriptor/source/signature/vulnerability inputs and a new
+  OCI against those originals. These input tasks need not wait for S or the
+  actual daemon runtime case; their own supply gates remain. Guest cases still need the current Profile and
   same-run real PKI; Browser needs a real Provider command/current inputs;
   joint three-Provider composition needs complete current-model/O/C/S inputs.
   None of these three reviewed groups has a current qualified real closure.

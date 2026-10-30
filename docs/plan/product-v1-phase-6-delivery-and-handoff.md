@@ -65,12 +65,58 @@ elsewhere. Separate missing inputs from implementation defects.
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
-| C: current Control source and image | Fixed package/pin/role/loader/probe and selected-OCI comparison has synthetic component evidence; the dedicated local-gate public pin is now available, but complete authenticated source/build/selected-OCI binding remains unestablished | With that pin and authenticated original bytes, prove the clean same-source role/loader/probe build and selected-image correspondence, then connect original reopening to existing ImageSupply/VerifySources. This source work need not await S or the real daemon runtime case; its toolchain/base/dependency gates still apply. No planning-JSON permit |
+| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
 | T: Git transport | Local source checkpoints exist; the prior normal push/read failed before SSH authentication and no current live remote SHA was confirmed | Preserve commits/failures; new feasible transport evidence and reviewed new identity -> exact remote read -> normal push if needed -> actual local/upstream/live SHA confirmation. Do not let this loop occupy unrelated implementation |
+
+### C1 actual source originals (2026-10-30)
+
+C1 closes only clean source/public pin/three-ELF byte correspondence at
+`e0ce7eddd5e9eb81435a7fc426fb489aea5dc37e`. All2597 tracked files match
+committed Git blobs;11481 fixed mise Go1.26.8 SDK records match prior frozen
+bytes/modes. The run also binds16 compiler/header/configuration records
+(partly overlapping the SDK set), actual public32B and its accepted local
+origin, and the complete actual dependency trees/archives.
+
+Native pin-tool and Linux arm64 three-target lists each resolve19 external
+modules. A whole-graph `go mod verify` failed offline on unrelated Windows
+`go-winio` metadata; that run remains FAILED. A separately reviewed private
+standard-h1 observer copies the fixed SDK `dirhash` implementation unchanged.
+All19 complete module directories, existing zip and ziphash match the exact
+root go.sum h1, with1934 original files/40,814,246B checked before and after.
+Its30 named tests, vet/build and actual content check pass in13.938983s/90.
+This is target-content correspondence, not whole-graph or publisher admission.
+
+The real existing public-pin tool and canonical Go1.26.8 package/flags produce
+Linux arm64 role/loader/probe originals with sizes13,449,149/3,276,442/11,210,184B.
+The private native SDK-ELF observer reads the actual unique linked71B public
+pin, with14 actual-artifact tests and vet passing. Producer34.341202s/90 and
+an independent new-cache rebuild13.634542s/90 pass; all three complete bytes
+are equal. Inputs, parent/leaf identities and raw captures were independently
+accepted. Producer and rebuild used distinct run-owned GOCACHE/TMPDIR paths
+and the pinned existing GOMODCACHE; their captured owned command groups
+completed naturally.
+
+No Linux executable, Docker image/container or complete Profile/candidateCLI
+ran. Ordinary SourceInputs/Manifest/ImageSupply, Store and runtime holds stay.
+Private originals and tools stay outside Git in
+`slice6-control-candidate-build-20261030-v1`; earlier source-row/GOENV-predicate
+failures and the whole-graph failure retain their original identities/results.
+No old lock or receipt was regenerated, no C=R relabel or reuse rule changed.
+
+C2 next needs current qualified base and OCI originals. The relocated slim
+package explicitly omits the historical12,425,728B auxiliary image tar;
+metadata is not a restored image. Historical repository locks declare d858
+as an arm64 selected manifest below fd791 index; current raw descriptor kind,
+index/selected/config/layers, supplier signatures and vulnerability freshness
+are not established by those declarations. Current daemon availability was
+not checked in C1. First review that bounded base-input decision on real
+inputs, then build/compare the actual OCI. C2 material work can proceed without
+S or a complete canonical Profile; the original candidateCLI/real admission
+still requires that complete Profile. Phase6 remains5/15 and Slice6 step2.
 
 ### Immediate execution order and stopping rules
 
@@ -115,8 +161,8 @@ The parent/reviewer never read or hashed private-key payload. Keys and
 approval evidence remain outside Git. No daemon, Store, Scanner or production
 permission follows. Private evidence: slice6-local-operator-bootstrap-20261030-v1.
 
-Next use the existing build/public-pin/signing interfaces for clean Control
-source correspondence, and independently review the complete Scanner recipe:
+Next complete C2 actual base/selected-OCI correspondence using the preserved
+C1 originals, and independently review the complete Scanner recipe:
 
 For O, ADR0055 permits this reviewed delegated local-gate bootstrap; no
 pre-existing enterprise/production approval is required. The specific human
@@ -153,8 +199,9 @@ Complete the remaining original handoff without reopening finished inputs:
    metadata queries, historical rehashes and same-shape failures. Evaluate
    remaining original A rows on their own real prerequisites; do not claim
    those prerequisites exist merely because this table lists the row.
-4. Advance C source/build work with its now-available public pin and own
-   authenticated inputs, without waiting for S or full O runtime evidence.
+4. Retain the accepted C1 source/public-pin/three-ELF originals and advance C2
+   base/image correspondence on its own authenticated inputs, without waiting
+   for S or full O runtime evidence.
    Actual C/S/M command admission and fault checks still require their complete
    inputs; then close remaining A rows.
    Reuse unaffected evidence by actual impact. Proceed to G and formalstep4

@@ -16,8 +16,15 @@ Control trust-v4 public-key origin after independent code/refusal/result review:
 32 standalone synthetic results plus vet/build passed in17.011307s; one real
 material-generation run passed in0.640932s. Historical enterprise/production
 approval is not required for this local scope. Actual daemon deployment/policy,
-Control source/build/OCI and Scanner supply remain open. Next do the Control
-public-pin/source build work on its own inputs, independently of S. Required
+complete Control OCI/source admission and Scanner supply remain open.
+C1 source-only originals now pass: target19 complete module directory/zip h1
+checks plus30 named tests/vet/build in13.938983s; real public-pin producer and
+14 artifact tests/vet in34.341202s; independent fresh-cache three-ELF rebuild
+in13.634542s with complete byte equality. Current source is e0ce7edd.
+Global go mod verify failed on unavailable unrelated Windows metadata and
+remains failed; no root full-test or OCI/runtime result is claimed. Next is C2
+base/selected-OCI input qualification and original-reader byte comparison,
+independently of S and the full canonical Profile input. Required
 gates stay intact; inactive candidates and optional routes do not become
 global prerequisites. These are private bootstrap component/material results,
 not a new repository full-test, runtime admission or formal scenario pass.
