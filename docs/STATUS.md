@@ -1,5 +1,18 @@
 # Project Status
 
+## Current Slice6 closure route (2026-10-30)
+
+Phase6 **5/15**, Slice6 step2. Use the
+[current blocker/action table](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
+and the [short handoff index](PROJECT_CONTEXT.md) for execution order.
+The next result is the concrete operator/Control input handoff and complete
+Scanner/verifier route decision, followed by actual current-model/command
+integration as inputs permit. Required gates remain; inactive candidates and
+optional diagnostic routes do not become automatic global prerequisites.
+Independent operator/daemon authority and actual Scanner supply remain open.
+No new test, runtime admission or formal scenario pass is claimed here.
+Dated checkpoints below retain their original scopes and failures.
+
 The [multisignature policy and S authority review](plan/product-v1-phase-6-scanner-supply-candidates.md#multisignature-policy-and-s-authority-review-2026-10-30)
 records an inactive conservative design candidate for the fixed two-signature
 InRelease: both packets must eventually validate, but only independently authorized

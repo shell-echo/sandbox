@@ -6,6 +6,15 @@ Status: implementation underway. Product Phase 6 remains **5/15**.
 
 Latest investigation checkpoint: [Multisignature policy and S authority review](#2026-10-30-multisignature-policy-and-s-authority-review).
 
+## Current routing (2026-10-30)
+
+Use the [current closure table](../plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
+for the next work and exact external blockers. This audit retains the
+requirement/evidence ledger; dated checkpoints are not competing current
+queues. The original four steps,16 scenarios, accepted ADR amendments and
+all real security/supply gates remain. Phase6 **5/15**, Slice6 step2; this
+documentation correction runs no gate or new real scenario.
+
 ## 2026-10-30 Multisignature policy and S authority review
 
 The [multisignature policy and S authority review](../plan/product-v1-phase-6-scanner-supply-candidates.md#multisignature-policy-and-s-authority-review-2026-10-30)

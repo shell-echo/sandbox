@@ -5,6 +5,17 @@ reviewed, inactive. Current key/publisher authority, revocation and trusted
 verifier admission remain unestablished; official pages are material leads only.
 No signature math or runtime acceptance. Phase6 **5/15**, Slice6 step2.
 
+## Current execution route (2026-10-30)
+
+Use the [closure-routing table](product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
+for the next action. The two-signature/required-S proposal below stays inactive;
+Alpine GPG stays a preferred HELD material route. First review the complete
+bootstrap/dependency/execution path and external authority inputs together.
+Neither more source fragments nor another material rehash supplies missing
+trust. Keep the existing Scanner fixed authority and all actual supply gates.
+Earlier "next" statements are scoped to their dated research checkpoints;
+this execution-order correction activates no signature policy or tool.
+
 ## Multisignature policy and S authority review (2026-10-30)
 
 Independent review accepts an inactive design candidate scoped to the exact

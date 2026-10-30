@@ -5,7 +5,9 @@ Date: 2026-10-04
 Status: coordination and delivery plan. Product positioning below is a
 hypothesis to validate, not a comparative performance or production claim.
 
-Current amendments: [single current Profile migration](#single-current-profile-migration-2026-10-25),
+Current execution routing: [Slice6 closure routing](#slice6-closure-routing-2026-10-30).
+
+Dated amendment history (background, not concurrent work queues): [single current Profile migration](#single-current-profile-migration-2026-10-25),
 [current source-closure boundary](#current-builder-source-closure-2026-10-25),
 [closed local-role build recipes](#closed-local-role-build-recipes-2026-10-25),
 [held Control source-candidate correspondence](#held-control-source-candidate-correspondence-2026-10-25), and
@@ -25,6 +27,117 @@ Current amendments: [single current Profile migration](#single-current-profile-m
 The user's prelaunch single-implementation direction supersedes older runtime
 compatibility intentions in this historical plan; it does not change formal
 gates, locked Contracts, original receipts or the fixed Slice6 order.
+
+## Slice6 closure routing (2026-10-30)
+
+User-authorized execution-order correction after prolonged step2 work. This
+section is the current routing table; dated "next" statements below remain
+scoped historical checkpoints. It changes no Contract, accepted ADR, formal
+scenario, trust authority, resource/time limit or evidence-reuse rule.
+Phase6 remains **5/15**, Slice6 step2. The fixed four steps and original16
+scenarios remain the only formal closure sequence.
+
+### Requirements and route choices
+
+| Basis | Required treatment |
+| --- | --- |
+| Original gates and accepted amendments | Keep real Vault PKI, broker/general only with PostgreSQL general, live TLS/CRL rotation/revoke/loss, isolated networks, active privilege probes, immutable current inputs and one complete same-run inventory/original16 gate |
+| Accepted prelaunch migration | Complete one current Profile, strict decoder/validator, constructors, three tagged builders and real command/consumer chain together; remove history-only runtime fallbacks; existing public holds stay until actual admission |
+| Permitted Slice6 local candidates | Reviewed non-release repository role images with immutable clean source/build/toolchain/base/dependency/OCI originals and real commands are allowed by ADR0055. Do not make Slice7 application publication/signatures/SBOM an extra prerequisite for this local scope |
+| Necessary third-party/Scanner supply | Keep actual engine/base/dependency/rule origin and signature/source/vulnerability checks, ClamAV1.4.6, current operator rule check within72h, loaded-set evidence, isolation and original scanner limits. Local-candidate permission does not waive them |
+| Unactivated policy candidates | Fixed-two-valid-signatures/required-S is an extra inactive proposal. Decide the applicable signature policy independently before actual admission; do not silently activate it, treat all13 statements/five certifiers as roots, or ignore a packet under an undefined policy |
+| Tool/material route | Alpine GPG remains the preferred HELD material route, not the only implementation mandated by Slice6. Review its complete authority/dependency/install/helper/execution chain before another recovery/build/crypto attempt; do not recursively add a new tool family as the default response to a missing input |
+| Optional diagnostic qualification | Linux/native/P2 isolation and management proofs apply to that route. They do not automatically block every unrelated component. Real Control still separately requires an authenticated endpoint/deployment scope and selected-daemon access/denial/cleanup evidence |
+
+The trusted daemon/operator/host administrators remain inside the accepted
+TCB. Socket modes, Profile digests, fixture keys and before/after metadata do
+not authenticate that authority or prove continuous noninterference. Equally,
+this table does not add an absolute proof against trusted host administrators.
+Any actual change to the trust model requires independent architecture review;
+neither interpretation authorizes deleting an existing refusal check.
+
+### Minimal blocker and action table
+
+These row IDs are work references, not new formal Slice steps or scenarios.
+"Not established" is scoped to reviewed inputs, not proof no material exists
+elsewhere. Separate missing inputs from implementation defects.
+
+| Row | Existing result and current gap | Next acceptable result / owner |
+| --- | --- | --- |
+| O: operator and daemon authority | Held bootstrap/process components exist; production public-key approval origin and actual authenticated daemon deployment/effective-policy package are not established | Authorized operator supplies non-secret approval/public bytes, exact deployment/endpoint/time binding, effective policy and relevant access/bypass enforcement evidence; implementation session checks source/target/time bindings independently. A session test key, new observer or self-asserted digest is not approval |
+| C: current Control source and image | Fixed package/pin/role/loader/probe and selected-OCI comparison has synthetic component evidence; approved pin and complete authenticated source/build/selected-OCI binding remain unestablished | On O and authenticated original bytes, prove the current same-source build and selected-image correspondence and connect original reopening to existing ImageSupply/VerifySources. No new proof issuer or planning-JSON permit |
+| S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
+| M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
+| A: remaining startup/security audit | Bounded Guest/Store/TLS components exist; production Browser crash/uncertain results, three isolated Providers, external TLS/CRL and network/UID/GID/privilege/Guest peer-revoke/CRL-loss/replacement rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
+| G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
+| T: Git transport | Local source checkpoints exist; the prior normal push/read failed before SSH authentication and no current live remote SHA was confirmed | Preserve commits/failures; new feasible transport evidence and reviewed new identity -> exact remote read -> normal push if needed -> actual local/upstream/live SHA confirmation. Do not let this loop occupy unrelated implementation |
+
+### Immediate execution order and stopping rules
+
+The implementation mainline remains complete source-bound current inputs ->
+real Control/Scanner/three-Provider TLS commands -> original startup rows ->
+complete same-run16 acceptance. Do not start another generic observer or
+performance project in place of this chain.
+
+The **next deliverable** is one concrete authority/input handoff and executable
+route decision for O/C/S, using the selected materials and existing interfaces:
+
+1. Package the exact external O requests: approved public verification bytes
+   and provenance/approval record; authenticated daemon/endpoint/deployment and
+   validity interval; effective
+   policy source/revision/ownership/application context; applicable ingress and
+   bypass coverage; and bounded same-case allow/deny/control observations.
+   Record root-owned C source/build/OCI correspondence work separately; the
+   implementation session owns rebuilding from the approved pin and source,
+   rather than asking the operator to supply project implementation work.
+   Keep private originals outside Git. Do not request private signing keys,
+   credentials, MDM bodies or unrelated user data. Check availability once.
+   For O, ingress/bypass and same-case observations cover only the selected
+   real Control deployment/endpoint and its accepted access, denial and cleanup
+   gate. Continuous non-injection or all-entry management proof applies only
+   if the optional Linux/native/P2 diagnostic route is selected; it is not a
+   common prerequisite for C/S or unrelated Slice6 work.
+2. Review the whole minimal Scanner/verifier dependency path against those
+   available inputs, including independent bootstrap authority and usable
+   execution/isolation premises. Explicitly identify which missing input blocks
+   which action. Signature-policy decisions remain separate from tool origin.
+   Do not fetch more source fragments without a stated causal question and
+   an executable end condition.
+3. If an operator package or qualified route is unavailable, mark its affected
+   chain externally HELD with the exact provider/action needed. Stop repeated
+   metadata queries, historical rehashes and same-shape failures. Evaluate
+   remaining original A rows on their own real prerequisites; do not claim
+   those prerequisites exist merely because this table lists the row.
+4. Once the required originals and authorities are supplied, do C/S/M
+   implementation and real command/fault checks, then close remaining A rows.
+   Reuse unaffected evidence by actual impact. Proceed to G and formalstep4
+   only under the existing fixed sequence.
+
+No new environment, daemon, trust root, paid facility, protocol, signing
+authority or published release is created by this routing correction. If the
+existing environment cannot meet a required premise, present a concrete
+bounded environment/authority proposal for its applicable decision instead
+of assuming approval or continuing endless local probes.
+
+Compare two substantive attempts at the same blocker. If neither closes an
+original obligation, resolves an external condition or narrows the cause,
+change method or expose the blocker; do not repeat for status updates.
+One failed helper is not a reason to expand the platform or acceptance standard.
+
+Required race/vet/Docker/Contract gates remain. During a coherent code fix,
+use focused validation and execute required checks on the final combined
+state; documentation-only routing changes do not invalidate unchanged Go
+or lock evidence. Keep original failures, historical bytes/identities,
+9bindings/64barriers, cache/index/reuse rules and limits. mise/Docker only;
+Go1.26.8 and approved candidate exceptions unchanged; scheduled tasks OFF.
+
+Maintain this table as the single current routing queue. Keep the startup
+audit and original scenario queue as requirement/evidence references; put
+short substantive state changes in STATUS and this index. Preserve history
+without repeating whole causal narratives in every document. Reports must
+name the original row closed or concrete remaining block, distinguishing
+code, component, real scenario, formal acceptance and commit/push results.
+
 
 ## Multisignature policy and S authority review (2026-10-30)
 
