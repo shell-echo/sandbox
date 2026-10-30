@@ -32,9 +32,13 @@ C2's independently reviewed read-only checkpoint is blocked: the current
 endpoint reports29.9.2/0367cbe rather than the old observer's29.8.2/8af9fe3.
 A new nonadmitting input candidate preserves the old reader/locks and all other
 checks. Both exact fixed-base references return404 at that selected daemon;
-this is request-local absence only. Three official-source DNS observations
-fail the unchanged public-address guard. No base archive, supply qualification,
-OCI build or scan follows. See the
+this is request-local absence only. A new reviewed recovery/DNS identity finds
+five official hosts returning198.18 answers; the unchanged guard refuses all.
+DNS/NWI/route facts stay stable, with utun8 only a route candidate and the actual
+resolver/process owner unknown. Two exact backup paths are absent. Complete
+checks of13 named OCI candidate JSON files find no fixed raw descriptor match;
+588 generic private logs remain unread. Neither bounded finding proves global
+absence. No base archive, supply qualification, OCI build or scan follows. See the
 [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
 Dated checkpoints below retain their original scopes and failures.
 

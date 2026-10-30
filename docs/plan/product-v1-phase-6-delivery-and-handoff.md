@@ -65,12 +65,12 @@ elsewhere. Separate missing inputs from implementation defects.
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
-| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. C2 read-only lookup returns404 for both fixed references at the selected daemon; official DNS is refused. Base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
+| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. C2 read-only lookup returns404 for both fixed references at the selected daemon; a new five-host DNS identity is refused for198.18 answers and13 named OCI candidate JSON files have no fixed raw descriptor match. These are bounded findings; base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
-| T: Git transport | Local source checkpoints exist; the prior normal push/read failed before SSH authentication and no current live remote SHA was confirmed | Preserve commits/failures; new feasible transport evidence and reviewed new identity -> exact remote read -> normal push if needed -> actual local/upstream/live SHA confirmation. Do not let this loop occupy unrelated implementation |
+| T: Git transport | Local source checkpoints exist; prior normal push/read failed before SSH authentication, the latest system-DNS observation refuses github.com for198.18, and no current live remote SHA is confirmed | Preserve commits/failures; new feasible transport evidence and reviewed new identity -> exact remote read -> normal push if needed -> actual local/upstream/live SHA confirmation. Do not let this loop occupy unrelated implementation |
 
 ### C1 actual source originals (2026-10-30)
 
@@ -149,6 +149,44 @@ OCI remain **BLOCKED**. Recover independently qualified fixed originals or an
 approved acquisition path under the existing network rules, then review each
 material/supply/build phase with a new identity. Do not alter old locks, global
 DNS/proxy, nonpublic refusal, quotas, deadlines or evidence reuse to proceed.
+
+A new separately reviewed recovery/DNS identity at source a660da7a performs
+seven bounded native configuration observations and one system getaddrinfo per
+five closed hosts: registry-1.docker.io, auth.docker.io, both named Docker CDN
+hosts and github.com. Every answer is classified198.18/nonpublic and refused
+before any TCP/TLS/HTTP. The22 local Git/native/DNS commands complete naturally;
+DNS/NWI/IPv4 route facts remain stable. The longest known route-prefix candidate
+is utun8; configured public nameserver/en0 and enabled loopback7890 proxy facts
+do not prove the actual answering resolver, forwarder or process owner. Those
+remain UNKNOWN. No alternative resolver/proxy/mirror route is substituted.
+
+The two exact declared auxiliary-tar entries under current slim and its derived
+full-package sibling are absent on lstat. This is not a filesystem-wide search
+or proof no separately saved backup exists. An initial601-name metadata search
+proposal is refused before body reads because generic private logs may contain
+secrets. The narrowed13 explicit OCI candidate JSON records,29,077B, pass complete
+original inventory SHA and current-identity pre/post checks but contain neither
+a canonical descriptor payload nor a fixed fd791/d858 raw-byte match. The588
+generic log bodies remain unread. No original is recovered or receipt inherited.
+
+Historical source/runtime guard first refuses dev16777232 versus current16777233.
+That failure remains; no old index is rebound. A newly reviewed binding separately
+checks all2190 original source entries against original hashes and C1/Git, and
+1191 Python files/7 aliases/108 directories against original complete bytes and
+layout. Only device fields differ; the cause is UNKNOWN. Actual new runs use
+those new identities with full pre/post verification. A preparation-only OS
+Git hardlink overrestriction and a later loader-namespace KeyError also retain
+their failures; neither reached a network connection or material execution.
+
+New binding/observer/descriptor test groups6/13/14 pass. DNS owned-worker capture
+is1.453661s, naturally exit1 for expected route refusal; limited metadata capture
+is1.366632s, naturally exit0. Both reap without timeout/truncation/active signal,
+under original88/90 settings and10s/64KiB child limits. Publication markers are
+not complete outer-process wall qualification. Private originals and independent
+reviews are in `slice6-control-base-recovery-dns-20261030-v1`. The fixed-original
+acquisition path remains unestablished: qualified originals or an unchanged-rule
+public-address route are the next acceptable input. Do not repeat the same
+failed request or build from a different base to disguise this blocker.
 
 New offline test groups16/9/7 pass in0.070841/0.048312/0.049364s of10s captures;
 unchanged reader evidence is reused by exact bytes, not reported as rerun.

@@ -60,9 +60,12 @@ The closure-routing table owns the exact next actions and affected scope.
   code, refusal tests and actual generation. It grants no daemon or runtime
   admission. C1 now has actual clean-source/public-pin/three-ELF correspondence;
   complete OCI and ordinary source admission remain open.
-  C2 read-only lookup now records404 for both fixed base references at the
-  selected daemon; official-source DNS is refused by the existing public-address
-  guard. No base originals or OCI build are qualified. See the
+  C2 records404 for both fixed base references at the selected daemon. A new
+  reviewed recovery/DNS run refuses five official hosts for198.18 answers;
+  utun8 is only a route candidate, not an authenticated resolver/process owner.
+  The two exact backup entries are absent;13 named OCI candidate JSON files
+  contain no fixed raw descriptor match. These are bounded findings, not global
+  absence. No base originals or OCI build are qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
   Historical enterprise/production approval is not a local-gate prerequisite.
 - Real Control needs an authenticated deployment/daemon scope and actual

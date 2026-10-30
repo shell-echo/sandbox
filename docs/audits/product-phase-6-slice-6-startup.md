@@ -45,6 +45,27 @@ no old lock, receipt, migration package, DNS/proxy or refusal rule is modified.
 Phase6 remains5/15, Slice6step2; formal step3/4 are not complete. mise only for
 this diagnostic; no Docker CLI/global install/resource change. Timers remainOFF.
 
+A separate new recovery/DNS checkpoint at a660da7a now performs the reviewed
+seven configuration commands and five single system lookups. All five hosts,
+including GitHub, return198.18/nonpublic; the original all-answer guard refuses
+before TCP/TLS/HTTP. Full inputs and local Git match post-execution, with stable
+DNS/NWI/route facts. utun8 is only the longest-known-prefix route candidate;
+actual answering resolver/NE/process ownership is UNKNOWN. Two exact declared
+backup entries are absent, not global backup absence. A broad601-name proposal
+is refused without body reads; a narrowed13/29,077B known-OCI JSON discovery
+completes full inventory-SHA/current-identity pre/post checks with zero canonical
+payloads or fixed raw descriptor matches. The other588 generic logs stay unread.
+Historical source/runtime dev mismatch remains a failure. Independently reviewed
+new bindings preserve original2190 source and1191-file/7-alias/108-directory
+Python byte/layout checks; only device fields differ, cause unknown. Test groups
+6/13/14 pass; DNS worker1.453661s naturally exit1 for expected refusal, metadata
+worker1.366632s naturally exit0, both reaped/no signal/timeout/truncation. They do
+not qualify complete outer wall time or any image/supply/runtime gate. Original
+failures and new safe facts/reviews remain private in
+`slice6-control-base-recovery-dns-20261030-v1`; no old receipt/index/lock changes.
+Qualified exact originals or a compliant public-address acquisition path remain
+necessary before C2 construction. No new Go/Contract/driver behavior changed.
+
 ## 2026-10-30 C1 actual Control source/public-pin/ELF correspondence
 
 Source e0ce7eddd5e9eb81435a7fc426fb489aea5dc37e remains clean and unchanged
