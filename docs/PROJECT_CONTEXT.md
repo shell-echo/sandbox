@@ -46,6 +46,17 @@ Slice 6 step 2 on the new computer; only independent acceptance of step 3
 permits 6/15, and formal step 4 still follows that acceptance. The existing
 authorization and fixed order for Slices 7–15 remain unchanged.
 
+The [multisignature policy and S authority review](plan/product-v1-phase-6-scanner-supply-candidates.md#multisignature-policy-and-s-authority-review-2026-10-30)
+records an inactive conservative design candidate for the fixed two-signature
+InRelease: both packets must eventually validate, but only independently authorized
+S can fulfill the proposed security-publisher requirement. This is an extra project
+choice with a packet0 material/availability cost, not an RFC/APT/Contract default.
+Twelve official documentary observations support P's purpose declaration and
+version-specific keyring assembly leads; they do not establish S authority,
+current non-revocation or trusted verifier admission. No crypto, test rerun or
+runtime policy activation. Phase6 **5/15**, Slice6 step2; formal gates open.
+Private slice6-inrelease-multisig-authority-20261030-v1; mise, timers OFF.
+
 The [verifier bootstrap and InRelease declarations](plan/product-v1-phase-6-scanner-supply-candidates.md#verifier-bootstrap-and-inrelease-declarations-2026-10-30)
 prioritize the existing Alpine GPG material route, still HELD; no verifier is
 execution-admitted. Rehashing the37 APK/12 source set was rejected as no trust

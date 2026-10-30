@@ -1,10 +1,68 @@
 # Scanner supply candidates and source-route decision
 
-Updated: 2026-10-30. Status: the preferred Alpine verifier material route remains
-HELD. A fixed-original untrusted observation records two InRelease signature
-declarations; one claims candidate S and one is not in the selected catalog.
-No signature, current-authority, revocation or verifier execution admission.
-Phase6 **5/15**, Slice6 step2 ongoing.
+Updated: 2026-10-30. Status: fixed-two-signature/required-S design candidate
+reviewed, inactive. Current key/publisher authority, revocation and trusted
+verifier admission remain unestablished; official pages are material leads only.
+No signature math or runtime acceptance. Phase6 **5/15**, Slice6 step2.
+
+## Multisignature policy and S authority review (2026-10-30)
+
+Independent review accepts an inactive design candidate scoped to the exact
+34770B/two-packet Bookworm-security original. Both packets must eventually pass
+individual signature and applicable key/binding/algorithm/time/revocation checks;
+only independently authorized exact S can fulfill the proposed publisher role.
+Packet0 cannot replace missing/bad S or gain publisher authority from good math.
+This is an extra conservative project choice, not a rule imported from RFC,
+APT or an existing Contract. It creates an explicit packet0 dependency and
+availability cost: independently authenticated key source and applicable state
+are still required even though packet0 is not the publisher root.
+Other originals or rotations require another scope/policy review.
+
+All packets and per-packet machine status/error frames must remain bound to
+the exact source and payload. Natural verifier exit0 alone cannot prove both
+were evaluated. Missing/uncertain inputs stay HELD during investigation and
+never grant permission to run; unsupported actual admission semantics remain
+fail-closed. Qualified BAD or proved impermissible state in either packet fails
+the proposed two-valid rule. Neither packet order nor another good signature
+provides fallback. No active signer allowlist, trust root or acceptance changes;
+the five certifiers/13 certificate statements are not all publisher roots.
+
+Twelve separately reviewed official provider observations support only material
+declarations. The [FTP key page](https://ftp-master.debian.org/keys.html) has one
+strict same-line full-fingerprint match to P's Bookworm-security purpose and
+explicitly calls for other verification; it does not authenticate S.
+[APT Signed-By documentation](https://manpages.debian.org/bookworm/apt/sources.list.5.en.html)
+is reference semantics for explicit key scope, not this project's Contract or
+a source of implicit all/any-signature rules. No ambient key/subkey defaults
+are adopted and Date/Valid-Until/clock checks are not disabled.
+
+The Bookworm2023.3+deb12u2 and2025.1 source directories each display the named
+security add-input in active lists; their removed lists and version labels
+do not prove current key authorization or non-revocation. The
+[2025.1 Makefile](https://sources.debian.org/src/debian-archive-keyring/2025.1/Makefile)
+declares separate active/removed and per-key construction/install targets.
+It was not executed and no installed keyring or key payload was observed.
+Directory names, displayed sizes and installation targets do not bind those
+inputs to the retained raw certificate or authorize combining trust rings.
+
+The current source dossier therefore keeps P-to-S/independent unhashed inner19
+unverified, packet0 independent key/state not established in the selected inputs, authority NOT_ESTABLISHED,
+revocation UNKNOWN and verifier NONE ADMITTED. Trusted publisher/key provenance,
+signing-time/current validity, trusted clock/anti-rollback and all original
+tool supply/installation/helper/isolation/management gates remain unsatisfied.
+The new material-input check covers5215 current pins, runtime1191/108/7 and the
+previous326-file/11-directory sealed exact set; it is not native GET, signature,
+freshness or supply acceptance. The old Release native FAILED and all earlier
+refusals/failures remain unchanged. Old24 tests/VIEW were not rerun; the rejected new37 APK/12 source rehash
+was never executed. No new validator, GPG, key import, scan, build or Docker runs.
+
+Next independently recover/establish packet0's exact key-source lead and the
+current S-path authorization/state inputs under this fixed candidate; the
+Alpine verifier material route still remains HELD. This review does not supply
+an independent operator signature or activate the future policy.
+Private slice6-inrelease-multisig-authority-20261030-v1; existing mise, timers OFF.
+Phase6 **5/15**, Slice6 step2; full topology16/formal acceptance and step4 open.
+
 
 ## Verifier bootstrap and InRelease declarations (2026-10-30)
 
