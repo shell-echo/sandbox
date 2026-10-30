@@ -65,7 +65,7 @@ elsewhere. Separate missing inputs from implementation defects.
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
-| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
+| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. C2 read-only lookup returns404 for both fixed references at the selected daemon; official DNS is refused. Base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
@@ -117,6 +117,49 @@ not checked in C1. First review that bounded base-input decision on real
 inputs, then build/compare the actual OCI. C2 material work can proceed without
 S or a complete canonical Profile; the original candidateCLI/real admission
 still requires that complete Profile. Phase6 remains5/15 and Slice6 step2.
+
+### C2 read-only input checkpoint (2026-10-30)
+
+Three separately reviewed identities preserve C1 and every old failure.
+The first availability attempt refuses after an HTTP200/EOF `/info` response;
+no `/version` or image request follows. Its ValueError occurs after decoding,
+but the retained hash-only receipt cannot identify the exact old failing
+predicate. The new diagnostic reports29.9.2/0367cbe, with the same expected
+ID/platform; the unchanged original projector rejects that new version tuple.
+Its decoded hash differs, so this new snapshot does not backfill the old cause.
+
+Independent review permits a new metadata **observation input candidate** with
+only three29.8.2→29.9.2 and one8af9fe3→0367cbe constant substitutions. The old
+reader/locks stay untouched; exact source diff and all other UUID/socket/
+platform/type/HTTP checks remain. This selects data continuity only, not Docker
+publisher, endpoint/operator authority, supply or runtime admission. After its
+two metadata GETs match, the fixed fd791 index and d858 arm64 manifest image
+routes each return HTTP404/EOF,347 wire bytes. That proves only those requests
+missed at the selected daemon, not absence from a registry or another cache.
+The final observation is complete but deliberately remains exit1/nonadmitting.
+
+The original three DNS-only observations for registry-1.docker.io,
+auth.docker.io and production.cloudflare.docker.com return198.18.0.28/.29/.30
+and are refused by the unchanged all-answer public-address guard. No registry
+TCP/token/pull follows; DNS is not retried by the later identities. The retained
+2026-10-10 candidate manifest declares85fe/ae959, a different base. Its tar was
+not reverified or substituted in this stage.
+C2's fixed base originals, source/signature/vulnerability qualification and new
+OCI remain **BLOCKED**. Recover independently qualified fixed originals or an
+approved acquisition path under the existing network rules, then review each
+material/supply/build phase with a new identity. Do not alter old locks, global
+DNS/proxy, nonpublic refusal, quotas, deadlines or evidence reuse to proceed.
+
+New offline test groups16/9/7 pass in0.070841/0.048312/0.049364s of10s captures;
+unchanged reader evidence is reused by exact bytes, not reported as rerun.
+Actual owned-worker captures take0.223642/0.109379/0.114689s, naturally exit1
+and reap without timeout/truncation/active signal under worker limits at most88s.
+Driver elapsed values are postcheck/prewrite markers, not complete outer-process
+wall times; no full outer-process timing qualification is claimed. Full38/56/74 input sets
+and socket identities match after execution. Each GET remains3s/64KiB wire/
+8KiB headers/EOF. No Docker CLI, container, OCI export/build, scan or Go test is
+executed. Private `slice6-control-oci-base-20261030-v1` retains raw sanitized
+receipts and reviews outside Git. Phase6 stays5/15, Slice6step2, timersOFF.
 
 ### Immediate execution order and stopping rules
 

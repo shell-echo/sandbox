@@ -20,7 +20,7 @@ complete Control OCI/source admission and Scanner supply remain open.
 C1 source-only originals now pass: target19 complete module directory/zip h1
 checks plus30 named tests/vet/build in13.938983s; real public-pin producer and
 14 artifact tests/vet in34.341202s; independent fresh-cache three-ELF rebuild
-in13.634542s with complete byte equality. Current source is e0ce7edd.
+in13.634542s with complete byte equality. C1 tested source is e0ce7edd.
 Global go mod verify failed on unavailable unrelated Windows metadata and
 remains failed; no root full-test or OCI/runtime result is claimed. Next is C2
 base/selected-OCI input qualification and original-reader byte comparison,
@@ -28,6 +28,14 @@ independently of S and the full canonical Profile input. Required
 gates stay intact; inactive candidates and optional routes do not become
 global prerequisites. These are private bootstrap component/material results,
 not a new repository full-test, runtime admission or formal scenario pass.
+C2's independently reviewed read-only checkpoint is blocked: the current
+endpoint reports29.9.2/0367cbe rather than the old observer's29.8.2/8af9fe3.
+A new nonadmitting input candidate preserves the old reader/locks and all other
+checks. Both exact fixed-base references return404 at that selected daemon;
+this is request-local absence only. Three official-source DNS observations
+fail the unchanged public-address guard. No base archive, supply qualification,
+OCI build or scan follows. See the
+[C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
 Dated checkpoints below retain their original scopes and failures.
 
 The [multisignature policy and S authority review](plan/product-v1-phase-6-scanner-supply-candidates.md#multisignature-policy-and-s-authority-review-2026-10-30)

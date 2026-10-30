@@ -1,5 +1,50 @@
 # Product v1 Phase 6 Slice 6 Startup Audit
 
+## 2026-10-30 C2 base availability and current metadata input
+
+C2 material discovery remains BLOCKED; no OCI/supply/runtime gate passed.
+See the [current C2 checkpoint](../plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30)
+for exact routing and scope. C1 source e0ce7edd and its accepted public pin and
+three original ELFs remain unchanged; its existing319-file/29-directory seal
+was checked without rewriting that index. Current repository changes are
+progress documentation only, with no Go/Contract/driver or release-lock edit.
+
+The first real read-only identity refuses after decoded HTTP200 `/info`;
+its old raw body was not retained, so the precise old ValueError predicate is
+unknown. A separately reviewed new diagnostic observes29.9.2/0367cbe instead
+of frozen29.8.2/8af9fe3. The same expected ID/platform matches; originalproject
+rejects the new tuple. Different decoded hashes prevent an old-cause claim.
+A separately reviewed **new observation candidate** changes only those version
+constants, retaining the original reader/locks and every other refusal.
+It does not authenticate software origin, endpoint/operator or supply.
+
+After two current-candidate metadata GETs pass, only the two exact fd791/d858
+local image routes are requested. Both return404/EOF/347B, not a global absence
+claim. All three prior official-source DNS observations are refused for
+198.18.0.28/.29/.30; no subsequent DNS retry, registry TCP, token or pull occurs.
+The retained candidate manifest declares a different85fe/ae959 base; its tar
+is not reverified or substituted. No image is exported/built/started/scanned
+and no public hold opens. Fixed base raw bytes
+and source/signature/current vulnerability evidence still need qualified input.
+
+New component test captures16/9/7 pass naturally in0.070841/0.048312/0.049364s
+under10s. Real owned-worker captures are0.223642/0.109379/0.114689s, each
+naturally exiting1/reaping without timeout, truncation or active signal under
+limits at most88s. Driver elapsed values are postcheck/prewrite markers, not
+complete outer-process wall times; no full outer timing qualification is
+claimed. The last
+two tools always exit1 even when diagnostic/observation_complete is true;
+C2_admission is always false. All38/56/74 declared inputs and socket bindings
+match post-execution. Original GET3s/64KiB/8KiB/EOF, action88/whole90 and stream
+caps stay. No host/build admission or new full Go/race/vet is claimed.
+
+Private originals, failed identities, exact candidate diff, test captures and
+independent reviews: `slice6-control-oci-base-20261030-v1`. Use new qualified
+fixed originals/network input and fresh reviewed identity for continuation;
+no old lock, receipt, migration package, DNS/proxy or refusal rule is modified.
+Phase6 remains5/15, Slice6step2; formal step3/4 are not complete. mise only for
+this diagnostic; no Docker CLI/global install/resource change. Timers remainOFF.
+
 ## 2026-10-30 C1 actual Control source/public-pin/ELF correspondence
 
 Source e0ce7eddd5e9eb81435a7fc426fb489aea5dc37e remains clean and unchanged
