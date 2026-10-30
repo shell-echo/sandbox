@@ -5,12 +5,22 @@
 Phase6 **5/15**, Slice6 step2. Use the
 [current blocker/action table](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
 and the [short handoff index](PROJECT_CONTEXT.md) for execution order.
-The next result is the concrete operator/Control input handoff and complete
-Scanner/verifier route decision, followed by actual current-model/command
-integration as inputs permit. Required gates remain; inactive candidates and
-optional diagnostic routes do not become automatic global prerequisites.
-Independent operator/daemon authority and actual Scanner supply remain open.
-No new test, runtime admission or formal scenario pass is claimed here.
+The bounded O/C/S handoff/route decision is complete; it grants no admission.
+Selected metadata confirms retained37 APK/12 source paths, not current
+authenticity. The full GPG install/helper recipe remains unadmitted, and the
+reviewed groups have no current qualified real closure: Guest needs the current
+Profile/same-run real PKI, Browser needs a real Provider command/current inputs,
+and three-Provider composition needs the joint current-model/O/C/S inputs. Existing host signing already handles trust-v4.
+The specifically delegated local-gate bootstrap now supplies a dedicated
+Control trust-v4 public-key origin after independent code/refusal/result review:
+32 standalone synthetic results plus vet/build passed in17.011307s; one real
+material-generation run passed in0.640932s. Historical enterprise/production
+approval is not required for this local scope. Actual daemon deployment/policy,
+Control source/build/OCI and Scanner supply remain open. Next do the Control
+public-pin/source build work on its own inputs, independently of S. Required
+gates stay intact; inactive candidates and optional routes do not become
+global prerequisites. These are private bootstrap component/material results,
+not a new repository full-test, runtime admission or formal scenario pass.
 Dated checkpoints below retain their original scopes and failures.
 
 The [multisignature policy and S authority review](plan/product-v1-phase-6-scanner-supply-candidates.md#multisignature-policy-and-s-authority-review-2026-10-30)

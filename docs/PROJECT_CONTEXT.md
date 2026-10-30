@@ -55,18 +55,29 @@ source-bound Profile and real Control/Scanner -> three isolated Provider and
 TLS/CRL command paths -> remaining startup/security cases -> original16 gate.
 The closure-routing table owns the exact next actions and affected scope.
 
-- Operator/Control: approved public-key origin and actual source/role/loader/
-  probe/OCI correspondence remain unestablished for production admission.
+- Operator/Control: the specifically delegated local-gate procedure now supplies
+  a dedicated Control trust-v4 public-key origin, independently reviewed through
+  code, refusal tests and actual generation. It grants no daemon or runtime
+  admission; actual source/role/loader/probe/OCI correspondence remains open.
+  Historical enterprise/production approval is not a local-gate prerequisite.
 - Real Control needs an authenticated deployment/daemon scope and actual
   endpoint permission, denial and cleanup evidence. Daemon/operator/host
   administrators remain trusted; metadata digests cannot create that trust.
 - Scanner: complete authenticated ClamAV1.4.6 engine/base/dependency/rule inputs,
   full required vulnerability coverage, current operator rule check within72h
   and actual loaded-set evidence remain open.
-- The existing Alpine GPG material route is preferred but HELD. A complete
-  executable dependency/authority path must be reviewed before further
-  recovery or cryptographic execution. The Debian fixed-two-signature/
-  required-S proposal is **inactive**; it is not a new automatic gate.
+- The bounded input/route decision keeps Alpine GPG HELD: retained APK/source
+  metadata is available, but the full install/root/helper recipe is not admitted.
+  Native APK diagnostics or another scan cannot supply it. The Debian
+  fixed-two-signature/required-S proposal stays **inactive**.
+- Existing generic host signing already handles trust-v4; no new signer is
+  needed. Next bind the approved public bytes into a clean same-source Control
+  role/loader/probe build and verify its selected OCI inputs. This source work
+  need not wait for S or the actual daemon runtime case; its own toolchain/base/
+  dependency gates remain. Guest cases still need the current Profile and
+  same-run real PKI; Browser needs a real Provider command/current inputs;
+  joint three-Provider composition needs complete current-model/O/C/S inputs.
+  None of these three reviewed groups has a current qualified real closure.
 - Optional Linux/native/P2 diagnostic qualification has its own management
   proof obligations. Its HELD state does not automatically block unrelated
   original Slice6 source work; real Control's own authority requirement stays.

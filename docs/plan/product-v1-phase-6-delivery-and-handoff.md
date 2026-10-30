@@ -64,11 +64,11 @@ elsewhere. Separate missing inputs from implementation defects.
 
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
-| O: operator and daemon authority | Held bootstrap/process components exist; production public-key approval origin and actual authenticated daemon deployment/effective-policy package are not established | Authorized operator supplies non-secret approval/public bytes, exact deployment/endpoint/time binding, effective policy and relevant access/bypass enforcement evidence; implementation session checks source/target/time bindings independently. A session test key, new observer or self-asserted digest is not approval |
-| C: current Control source and image | Fixed package/pin/role/loader/probe and selected-OCI comparison has synthetic component evidence; approved pin and complete authenticated source/build/selected-OCI binding remain unestablished | On O and authenticated original bytes, prove the current same-source build and selected-image correspondence and connect original reopening to existing ImageSupply/VerifySources. No new proof issuer or planning-JSON permit |
+| O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
+| C: current Control source and image | Fixed package/pin/role/loader/probe and selected-OCI comparison has synthetic component evidence; the dedicated local-gate public pin is now available, but complete authenticated source/build/selected-OCI binding remains unestablished | With that pin and authenticated original bytes, prove the clean same-source role/loader/probe build and selected-image correspondence, then connect original reopening to existing ImageSupply/VerifySources. This source work need not await S or the real daemon runtime case; its toolchain/base/dependency gates still apply. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
-| A: remaining startup/security audit | Bounded Guest/Store/TLS components exist; production Browser crash/uncertain results, three isolated Providers, external TLS/CRL and network/UID/GID/privilege/Guest peer-revoke/CRL-loss/replacement rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
+| A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
 | T: Git transport | Local source checkpoints exist; the prior normal push/read failed before SSH authentication and no current live remote SHA was confirmed | Preserve commits/failures; new feasible transport evidence and reviewed new identity -> exact remote read -> normal push if needed -> actual local/upstream/live SHA confirmation. Do not let this loop occupy unrelated implementation |
 
@@ -79,11 +79,56 @@ real Control/Scanner/three-Provider TLS commands -> original startup rows ->
 complete same-run16 acceptance. Do not start another generic observer or
 performance project in place of this chain.
 
-The **next deliverable** is one concrete authority/input handoff and executable
-route decision for O/C/S, using the selected materials and existing interfaces:
+The bounded O/C/S input/route handoff is now complete as a read-only decision
+at source185c8bde, not as credential, tool or runtime admission. The selected
+5200-row index had only two matching bootstrap-decision documents and no
+designated operator approval package; this is not a global absence finding.
+Current metadata observes37 selected APK paths and12 source-original paths
+as regular files, with12 source sizes matching recorded sizes; no payload
+rehash or historical identity acceptance was performed.
 
-1. Package the exact external O requests: approved public verification bytes
-   and provenance/approval record; authenticated daemon/endpoint/deployment and
+The existing generic host CLI already maps trust-v4 to its own TrustScope.
+Reuse it; its successful result remains held, never Store admission.
+The selected Alpine route is not executable end-to-end: the full installed
+root/chroot/owner/scripts/ELF/helper path is unadmitted under the existing
+RO/noexec/non-root constraints. The selected latest native9+2 remained
+unexecuted; even a later pass would not supply full installation admission.
+Historical scans/TUF cases do not grant current complete-tool or Scanner
+admission. Stop material/DB-refresh loops until a concrete full recipe passes feasibility
+review. Fresh complete scans still precede actual tool execution admission.
+Do not resume SDK/XNU/source-fragment research by default.
+
+No currently qualified independent closure was found in the three reviewed A
+groups. Guest needs the current Profile and same-run real PKI; Browser
+crash/unknown needs a real Provider command and its current inputs; joint
+three-Provider composition needs the complete current-model/O/C/S inputs.
+Assess each group on those own prerequisites; do not rerun fixtures as closure. The operator selected the specifically described
+local-gate generation procedure by delegation. After independently reviewed
+source and refusal tests, the final generator passed32 standalone named
+synthetic results, vet and build in17.011307s. Close failures are propagated;
+partial or failed directories remain unusable, including late close errors
+without a marker. Earlier24-result evidence is retained, and generation-v1
+was never executed. One generation-v2 completed naturally in0.640932s,
+with exact0700/0600 ownership/ACL/file identity and public-byte checks; the
+actual result was independently accepted only as local-gate material origin.
+The parent/reviewer never read or hashed private-key payload. Keys and
+approval evidence remain outside Git. No daemon, Store, Scanner or production
+permission follows. Private evidence: slice6-local-operator-bootstrap-20261030-v1.
+
+Next use the existing build/public-pin/signing interfaces for clean Control
+source correspondence, and independently review the complete Scanner recipe:
+
+For O, ADR0055 permits this reviewed delegated local-gate bootstrap; no
+pre-existing enterprise/production approval is required. The specific human
+decision plus actual exclusive-generation acceptance binds only the new public
+origin. It does not assert that the user verified every effective daemon
+policy. A generated session key or technical review alone would be insufficient.
+The existing generic signer handles trust-v4; add no duplicate signer.
+Complete the remaining original handoff without reopening finished inputs:
+
+1. Retain the now-bound public verification bytes and provenance/delegation
+   record privately. Package the remaining O requests: authenticated
+   daemon/endpoint/deployment and
    validity interval; effective
    policy source/revision/ownership/application context; applicable ingress and
    bypass coverage; and bounded same-case allow/deny/control observations.
@@ -108,8 +153,10 @@ route decision for O/C/S, using the selected materials and existing interfaces:
    metadata queries, historical rehashes and same-shape failures. Evaluate
    remaining original A rows on their own real prerequisites; do not claim
    those prerequisites exist merely because this table lists the row.
-4. Once the required originals and authorities are supplied, do C/S/M
-   implementation and real command/fault checks, then close remaining A rows.
+4. Advance C source/build work with its now-available public pin and own
+   authenticated inputs, without waiting for S or full O runtime evidence.
+   Actual C/S/M command admission and fault checks still require their complete
+   inputs; then close remaining A rows.
    Reuse unaffected evidence by actual impact. Proceed to G and formalstep4
    only under the existing fixed sequence.
 

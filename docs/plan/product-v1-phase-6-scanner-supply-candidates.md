@@ -9,10 +9,14 @@ No signature math or runtime acceptance. Phase6 **5/15**, Slice6 step2.
 
 Use the [closure-routing table](product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
 for the next action. The two-signature/required-S proposal below stays inactive;
-Alpine GPG stays a preferred HELD material route. First review the complete
-bootstrap/dependency/execution path and external authority inputs together.
-Neither more source fragments nor another material rehash supplies missing
-trust. Keep the existing Scanner fixed authority and all actual supply gates.
+Alpine GPG stays a preferred HELD material route. The bounded whole-path assessment
+is HELD at full installed-root/scripts/ELF/helper execution, not at missing
+copies of the37 proposed APK/12 source paths observed by metadata. No current
+payload hashes or supply admission were inherited. For this verifier route,
+do not resume native-nine, fresh-scan or source-fragment loops before the
+full recipe passes feasibility review; fresh scans and all supply checks still precede actual execution.
+The actual independent bootstrap authority and Scanner engine/rules still
+need their named verification. Keep the existing Scanner fixed authority and all actual supply gates.
 Earlier "next" statements are scoped to their dated research checkpoints;
 this execution-order correction activates no signature policy or tool.
 
