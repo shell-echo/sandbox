@@ -66,16 +66,24 @@ The89 current component results pass1.756945s/10, reused by exact core/controlle
 bytes and fixed-path aliases in body-v2. Earlier89 assertions with whole10.077s
 SIGKILL remain failed; a separate active-prepare-stdout pin defect is rejected
 before network and preserved. New input collection waits for closed producer
-logs and verifies all pins without rewriting old inventories. The4181860B gzip
-layer remains unfetched; compressed SHA/declared DiffID/actual binaries and
-publisher/source/vulnerability gates remain open. Next independently review a
-bounded segment-recovery/whole-layer verification plan preserving the original
-10s/1MiB per-entity limits before implementation. Token and temporary URL are RAM-only. Earlier scoped searches/588 unread logs stay
-unchanged. Normal push of ed257f16 fails
+logs and verifies all pins without rewriting old inventories. A new layer-v2
+identity now restores all4181860B of layer14a4754c..., verifies the whole
+compressed SHA against the original child and streamed DiffID91d5cf66... against
+config1087 (one gzip member,8939520 uncompressed bytes, no extraction). Six
+sequential GETs and whole/DiffID checks share7.095464s/10; external leaf including
+original publication/readback7.257062s/10, worker10.731039s within88/90 settings.
+Natural0/reaped/no flags; full605direct/2190source/1194runtime7links108dirs and
+10 Git pre/postchecks pass. Raw-first0600/UID501:GID20/nlink1/full identity and
+parent reopen pass. The73 final component methods pass1.247338s/10; prior69
+failure and held old plan stay sealed. Token/temporary URL remain RAM-only.
+No actual binary/complete OCI/publisher/source/current vulnerability or supply/
+runtime admission follows. Next independently review those original supply and
+native-content inputs before a new Control OCI. Earlier scoped searches/588
+unread logs stay unchanged. Normal push of ed257f16 fails
 naturally with Git128 in0.564834s and stops its group; later independent full
 input/local checks pass, while a connected ref GET still observes c0e41d80.
 That attempted HEAD was seven commits ahead; later checkpoints remain unpushed.
-No base archive, supply qualification, OCI build or scan has passed. See the
+No complete OCI archive, supply qualification, OCI build or scan has passed. See the
 [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
 Dated checkpoints below retain their original scopes and failures.
 

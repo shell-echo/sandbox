@@ -65,7 +65,7 @@ elsewhere. Separate missing inputs from implementation defects.
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
-| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. A new twoGET identity restores the complete1025B d858 OCI child in4.945122s/shared10, with exactparent/rawSHA/MIME/DCD and raw-first/private-identity/parent-reopen/fullpost checks. A following new threeGET identity restores all627B config1087, fullSHA/parent descriptor/linux-arm64-v8 field correspondence and raw-first/parent-reopen/471direct postchecks passing in2.546392s/shared10. The4181860B gzip layer remains unfetched and its declared DiffID unverified; signatures/source/current-vulnerability inputs remain unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
+| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. A new twoGET identity restores the complete1025B d858 OCI child in4.945122s/shared10, with exactparent/rawSHA/MIME/DCD and raw-first/private-identity/parent-reopen/fullpost checks. A following new threeGET identity restores all627B config1087, fullSHA/parent descriptor/linux-arm64-v8 field correspondence and raw-first/parent-reopen/471direct postchecks passing in2.546392s/shared10. A following new layer-v2 identity restores all4181860B of layer14a4754c..., matching the whole compressed SHA and config DiffID91d5cf66... in7.095464s/shared10; external leaf including raw-first publication/readback7.257062s/10, full605direct/source/runtime/Git postchecks and independent actual review pass. This closes fixed-layer/DiffID correspondence only; native contents and signatures/source/current-vulnerability inputs remain unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
@@ -313,14 +313,35 @@ SIGKILL remains FAILED. Another preparation locked active stdout0B before its
 remain sealed. The new identity waits for producer exit/reap and includes all
 closed inputs/logs, then checks every pin again; no old inventory is rewritten.
 
-The4181860B gzip layer remains unfetched and its compressed digest/uncompressed
-DiffID and native binaries unverified. Next independently review a bounded
-segment-recovery/whole-layer digest/DiffID verification plan preserving the
-originalshared10s/1MiB per-entity limits before implementation, then original
-signature/source/current vulnerability evidence and new Control OCI.
-No complete image/build/scan/publisher/supply/runtime admission or full
-outer-wall qualification follows. Private current checkpoint:
-`slice6-control-base-config-body-20261102-v2`; all old failures remain sealed.
+A following independently reviewed layer-v2 identity restores all4181860B of
+fixed layer14a4754c..., full compressed SHA matching the original child and
+streamed uncompressed DiffID91d5cf66... matching config1087. Four ordered206
+ranges are each at most1MiB under one source-captured307 batch; no cross-run
+assembly, retry or CDN Registry credentials. All six GETs, cross-boundary secret
+scan, whole hash and bounded gzip validation share7.095464s/10. One complete
+gzip member yields8939520 logical uncompressed bytes, without extraction or
+uncompressed-file writes. The unchanged external leaf10 also includes raw-first
+publication/readback:7.257062s, natural0/reaped/no flags. Worker10.731039s includes
+full605direct/2190source/1194runtime7links108dirs and10 Git pre/postchecks within
+original88/90 settings; it is not the shared10 network elapsed value.
+Original0600/UID501:GID20/nlink1/complete identity/readback and parent reopen plus
+all four slice hashes pass. Token and temporary URL stay RAM-only; original
+headers are not saved, so pinned mandatory checks/safe receipts are not an
+independent raw-header replay. Actual range DCD is absent, with present-DCD
+whole-layer equality still mandatory. Independent actual acceptance covers only
+fixed compressed-layer/DiffID correspondence.
+
+The final73 component methods pass1.247338s/10 and bind the exact active core/
+controller bytes loaded by layer-v2. The old69-method failure (one original-pin
+field defect and two test-fixture defects), successful69-method successor and
+subsequent held old plan remain sealed. New source-frame/entity/batch/URL and
+numeric-alias refusals are included; no synthetic result admits native bytes.
+No old identity is retried, cache/index/reuse rule changed or budget expanded.
+Next independently review original publisher/source/current vulnerability and
+remaining native-content inputs before a new Control OCI. No complete image,
+OCI build/scan/publisher/supply/runtime admission or full outer-wall qualification
+follows. Private current checkpoint: `slice6-control-base-layer-20261102-v2`;
+prior config/body/source checkpoints and all old failures remain sealed.
 
 Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
 stop/reap succeeds, with no inner postcheck/readback. Later independent full

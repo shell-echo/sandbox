@@ -83,17 +83,28 @@ The closure-routing table owns the exact next actions and affected scope.
   Source-captured Registry TLS header -> closed peer -> RAM single-use target
   binds the CDN request, which carries no Registry credentials. Token and
   temporary URL stay RAM-only; raw-first/private identity/parent reopen and
-  full471direct/2190source/new1194runtime/Git postchecks pass. The4181860B gzip
-  layer remains unfetched; its compressed SHA/DiffID and actual binaries are
-  unverified. Config field correspondence is not full image admission.
+  full471direct/2190source/new1194runtime/Git postchecks pass. A new layer-v2
+  identity now restores the complete4181860B gzip layer14a4754c..., matching
+  the original child descriptor and config DiffID91d5cf66... after streamed
+  gzip validation (one member,8939520 uncompressed bytes, no extraction).
+  All six GETs and whole-layer/DiffID checks share7.095464s/10; the external
+  leaf including original publication/readback takes7.257062s/10. Worker
+  pre/postchecks take10.731039s within the original88/90 settings. All exit0/
+  reap without failure flags; full605direct/2190source/1194runtime and10 Git
+  pre/postchecks pass. Raw-first0600/UID501:GID20/nlink1 readback and parent
+  reopen pass. Token/temporary URL stay RAM-only. This is fixed-byte/DiffID
+  correspondence; actual binaries, publisher/source/vulnerability, complete
+  OCI and supply/runtime admission remain open.
   The old1191 exact-set refusal remains: three added codec caches were separately
   qualified by complete pinned-source/compiled-payload equality, with no cache,
   old-manifest or reuse-rule change. The89 component tests pass in1.756945s/10;
   an earlier whole-process test timeout and an active-log input-lock defect stay
-  failed and sealed. Next independently review a bounded segment-recovery and
-  whole-layer/DiffID verification plan preserving the original10s/1MiB per-entity
-  limits before implementation, then signatures/source/
-  current vulnerability inputs. No complete base image, OCI or supply/runtime
+  failed and sealed. Layer preparation's69-method test failure and held old
+  plan remain sealed; the final73 component methods pass1.247338s/10 and bind
+  the actual run's exact core/controller bytes. Next independently review
+  original publisher/source/current vulnerability inputs and remaining native
+  contents before a new Control OCI; layer recovery does not bypass those
+  gates. No complete base image, OCI or supply/runtime
   admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
   Historical enterprise/production approval is not a local-gate prerequisite.

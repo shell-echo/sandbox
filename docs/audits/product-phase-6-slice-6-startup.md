@@ -114,12 +114,42 @@ before network. The new identity waits for preparation exit/reap, then locks
 all closed logs/material and passes full checks. Neither failure is retried or
 erased. Current private checkpoint: `slice6-control-base-config-body-20261102-v2`.
 
-Config field correspondence does not prove layer integrity or native binaries.
-The4181860B gzip layer remains unfetched; the declared uncompressed DiffID
-91d5cf66... is still unverified. Annotations remain unauthenticated statements.
-Next independently review a bounded segment-recovery/whole-layer digest and
-uncompressed-DiffID verification plan preserving the original10s/1MiB per-entity
-limits before implementation, then signatures/source/current scans.
+A following independently reviewed layer-v2 identity now restores all4181860B
+of fixed layer14a4754c..., verifying complete compressed SHA against the original
+child and streamed DiffID91d5cf66... against config1087. Six sequential GETs
+(auth200 -> Registry307/header-only -> four orderedCDN206) share7.095464s/10
+with cross-boundary secret checks, whole hash and gzip/DiffID validation. Each
+entity is at most1MiB; one source-captured307 batch issues four distinct one-use
+range capabilities. Each body/EOF/close is captured by the exact native TLS
+scope, not caller-supplied bytes; CDN has no Registry credentials. RAM chunks
+are not persisted before whole validation. One complete gzip member produces
+8939520 logical uncompressed bytes under the existing2GiB streamed counter;
+no tar extraction, execution or uncompressed-file write occurs. Token and
+temporary URL remain RAM-only. Original headers are not saved; mandatory
+pinned-code checks and safe receipts are not an independent raw-header replay.
+DCD is absent on actual ranges; any present DCD still must match the whole layer.
+
+The unchanged external leaf10 includes raw-first publication/readback and
+finishes7.257062s; worker10.731039s includes full pre/postchecks within original
+88/90 settings. Natural0/reaped/no timeout, truncation or active signal. Original
+0600/UID501:GID20/nlink1/full8field identity/readback, independent parent reopen
+and all four slice hashes pass, with complete605direct/2190source/1194runtime
+7links108dirs and10 Git pre/postchecks. Independent actual acceptance is limited
+to fixed compressed-layer/DiffID correspondence; actual native binaries and
+publisher/source/current vulnerability and complete OCI gates remain open.
+
+The final73 component methods pass1.247338s/10 with exact source/controller
+correspondence into layer-v2. First69 run's one original-pin-field defect and
+two fixture defects remain failed; its69-method successor passes4.320973s/10.
+The old plan is held before network for additional refusal coverage. Final73
+adds native first/second/last frame/entity, batch/phase, URL and typed numeric
+alias negatives. No failed identity rerun, new executor, cache/index or reuse
+rule change, or expanded quota/timeout occurs. The sealed source checkpoint is
+`slice6-control-base-layer-20261102-v1`; the new actual checkpoint is
+`slice6-control-base-layer-20261102-v2`. Config/body and all old failures stay.
+Next independently review original publisher/source/current vulnerability and
+remaining native-content inputs before a new Control OCI. Annotations remain
+unauthenticated statements.
 No complete image/build/scan/image-publication/supply/runtime admission follows;
 no full outer-wall qualification is claimed.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
