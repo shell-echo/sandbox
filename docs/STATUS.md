@@ -77,8 +77,22 @@ Natural0/reaped/no flags; full605direct/2190source/1194runtime7links108dirs and
 parent reopen pass. The73 final component methods pass1.247338s/10; prior69
 failure and held old plan stay sealed. Token/temporary URL remain RAM-only.
 No actual binary/complete OCI/publisher/source/current vulnerability or supply/
-runtime admission follows. Next independently review those original supply and
-native-content inputs before a new Control OCI. Earlier scoped searches/588
+runtime admission follows. A new supply-trace-v2 identity restores the838B
+attestation3484 linked to the original d858/unknown-unknown descriptor. Shared
+1.437306s/10, leaf1.779925s/10, worker4.771402s, natural0/reaped/no flags;
+full853direct/2190source/1194runtime7links108dirs and10 Git pre/postchecks,
+raw-first/private readback/parent reopen and43 bounded safe phase records pass.
+Its5095B provenance91dc and78473B SPDX61a2 remain unfetched declarations.
+Earlier supply-v1 leaf10.009756s/SIGKILL remains FAILED with fullpost; its exact
+cause stays unknown, not reproduced or backfilled by this success. Trace-v1
+was HELD before network for an unprotected cleanup callback; trace-v2 preserves
+cleanup on log failure, with98 full component methods0.432804s/10 passing.
+Official background reports candidate docker-alpine commit4ad948 unsigned and DCT retirement;
+no global signature absence or supplier authentication follows. Selected old
+DB NextUpdate2026-10-17 is expired under original24h/NextUpdate rule; no scan.
+Next independently review the actual5095B provenance and fixed source/signature/
+verifier/current-DB inputs, separately reviewing dynamic materials before any
+crypto/scan/new Control OCI. Earlier scoped searches/588
 unread logs stay unchanged. Normal push of ed257f16 fails
 naturally with Git128 in0.564834s and stops its group; later independent full
 input/local checks pass, while a connected ref GET still observes c0e41d80.

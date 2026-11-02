@@ -101,10 +101,22 @@ The closure-routing table owns the exact next actions and affected scope.
   an earlier whole-process test timeout and an active-log input-lock defect stay
   failed and sealed. Layer preparation's69-method test failure and held old
   plan remain sealed; the final73 component methods pass1.247338s/10 and bind
-  the actual run's exact core/controller bytes. Next independently review
-  original publisher/source/current vulnerability inputs and remaining native
-  contents before a new Control OCI; layer recovery does not bypass those
-  gates. No complete base image, OCI or supply/runtime
+  the actual run's exact core/controller bytes. New supply discovery now
+  restores the unique838B attestation3484 linked to original d858, in
+  1.437306s/shared10; leaf1.779925s/10, worker4.771402s, natural0/reaped/no flags,
+  complete853direct/2190source/1194runtime and10 Git pre/postchecks passing.
+  Raw-first/private identity/parent reopen and43 bounded safe phase records
+  pass. Its5095B provenance91dc and78473B SPDX61a2 are declarations, not yet
+  fetched or authenticated. The prior leaf10.009756s/SIGKILL stays FAILED;
+  the new run does not reproduce it or establish its exact cause. A prior
+  trace candidate was held before network for a cleanup-callback defect;
+  fixed cleanup and98 component methods pass0.432804s/10. Official background
+  records report candidate docker-alpine commit4ad948 unsigned and DCT retirement, not global signature
+  absence. The selected old DB NextUpdate2026-10-17 is expired under its
+  unchanged24h/NextUpdate rule; no new scan. Next independently review the
+  actual5095B provenance and fixed source/signature/tool/current-DB inputs,
+  with dynamic inputs separately reviewed, before a new Control OCI.
+  No complete base image, OCI or supply/runtime
   admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
   Historical enterprise/production approval is not a local-gate prerequisite.

@@ -147,9 +147,41 @@ alias negatives. No failed identity rerun, new executor, cache/index or reuse
 rule change, or expanded quota/timeout occurs. The sealed source checkpoint is
 `slice6-control-base-layer-20261102-v1`; the new actual checkpoint is
 `slice6-control-base-layer-20261102-v2`. Config/body and all old failures stay.
-Next independently review original publisher/source/current vulnerability and
-remaining native-content inputs before a new Control OCI. Annotations remain
-unauthenticated statements.
+A new supply-trace-v2 identity now restores the unique838B attestation3484
+associated with the original d858/unknown-unknown descriptor in fd791. TwoGET
+share1.437306s/10; external leaf1.779925s/10 includes trace and raw-first
+publication/readback; worker4.771402s includes complete853direct/2190source/
+1194runtime7links108dirs and10 Git before/after checks. Natural0/reaped/no flags;
+raw0600/UID501:GID20/nlink1/full8field identity and parent reopen pass. The
+43-record3500B bounded trace is claim-bound, sequential, complete/no tail and
+secret-free by its closed fields; end markers are code positions, not separate
+TCP/TLS/header validation or a root-cause verdict. HTTP originals are not saved.
+
+Earlier supply-v1 leaf10.009756s/10/SIGKILL is FAILED with fullpost, no838
+original and unknown precise loader/network/publication cause. New success
+cannot backfill it. The trace-v1 candidate is held before network: its initial
+cleanup-begin callback could bypass the original cleanup despite97 component
+passes. Trace-v2 catches that diagnostic failure into FAILED and unconditionally
+enters unchanged cleanup; direct injected begin/end failures assert actual
+scope/lease/socket close and SIGALRM handler/timer restoration. Full98 methods
+pass0.432804s/10, with all source/failed87 fixture run/held97 plan preserved.
+The frozen leaf receipt contains neither PID nor argv; two claims/current
+runner bind identity, fixed argv is in runner source, and receipt supplies only
+exit/reaped/timing/stream/flags. No extra executor, timeout or reuse-rule change.
+
+Actual descriptor declarations are config00136c2c.../241B,
+SPDX61a2246f.../78473B and provenance91dc314b.../5095B; none is fetched or crypto
+verified here. S1 official documentary observations report candidate docker-alpine4ad948
+commit unsigned, DCT retirement and an old3.23.5 .asc entry. These establish no
+local acquisition gate, authenticated publisher or global signature absence.
+The selected actual143B DB metadata remains Version2/UpdatedAt2026-10-16/
+NextUpdate2026-10-17, expired under original24h/NextUpdate checks; no new DB,
+import or scan is claimed. Historical different-base findings are not this
+fixed image's current verdict. Private checkpoints: supply-20261102-v1 FAILED,
+supply-trace-20261102-v1 HELD and supply-trace-20261102-v2 metadata-only pass.
+Next independently review actual5095B provenance and fixed source/signature/
+trusted-tool/current-DB materials, with dynamic inputs separately reviewed.
+Annotations remain unauthenticated statements.
 No complete image/build/scan/image-publication/supply/runtime admission follows;
 no full outer-wall qualification is claimed.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
