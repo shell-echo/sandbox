@@ -49,9 +49,27 @@ reflection caused rejection rather than parser failure, while38 unchanged
 frame/claim results are reused by exact bytes/calls. No full-suite rerun claim.
 Private `slice6-control-base-index-20261102-v2` retains final code, raw index,
 actual receipts and independent acceptance; the rejected v1 remains separate.
-Annotations are unverified declarations. No child/config/layers/signatures,
-current vulnerability scan, complete base image, OCI build or supply/runtime
-admission follows. Next review the1025B selected child under a new identity.
+A later independently reviewed child identity now restores the exact1025B d858
+OCI manifest, complete rawSHA/runtimeDCD/MIME/CL and original-parent association
+passing. TwoGET request4.945122s/shared10, leaf5.181834s/10, worker8.338877s
+complete naturally0/reaped without failure flags. Full252 direct/2190source/
+1191runtime7aliases108dirs and10 Git pre/postchecks match. Original mode0600,
+UID501:GID20/nlink1 and captured8field identity are verified after close/readback;
+only then is success published, followed by an independent parent rawpin reopen.
+
+The first child candidate is refused before network for success-before-original
+publication: ENOSPC could leave a false restoration statement. Its73 offline
+results/plans/source remain sealed. The new v2 has86 current offline component
+results including13 storage failure/order cases; capture8.164535s/10, natural0.
+No synthetic storage bytes or mocked transport count as actualfixed acceptance.
+Private current checkpoint: `slice6-control-base-child-20261102-v2`.
+
+Its config descriptor is1087dfd1.../627B and the sole gzip layer14a4754c.../
+4181860B. Both remain unfetched; platform is still the parent declaration until
+config bytes are checked. Annotations remain unauthenticated statements.
+Next review fixed config and bounded layer recovery under the original1MiB
+entity limit, then signatures/source/current scans. No complete image, build,
+scan, publication or supply/runtime admission follows; no full outer-wall claim.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
 build/scan/publisher-signature verification or full-Go rerun. Phase6 stays5/15,
 Slice6step2; timersOFF.

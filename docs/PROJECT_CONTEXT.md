@@ -70,10 +70,13 @@ The closure-routing table owns the exact next actions and affected scope.
   public DNS/TLS/native-FD/close and receives the exact official library/alpine
   pull challenge in0.813345s/10. A following independently reviewed twoGET run
   restores the complete9218B fd791 fixed index in1.182027s/shared10, with all
-  input/Git postchecks. It selects the original d858 arm64/v8 OCI manifest,
-  declared1025B. Token stays RAM-only. Next review that selected child and its
-  config/layers, then signatures/source/current vulnerability inputs. No complete
-  base image, OCI or supply/runtime admission is qualified. See the
+  input/Git postchecks. A new child identity now restores all1025B of that
+  d858 OCI manifest, bound to the original parent/arm64-v8 descriptor, in
+  4.945122s/shared10. Raw-first publication/readback and full postchecks pass.
+  Token stays RAM-only. Config627B and one4181860B gzip layer are only declared,
+  not fetched; next review their bounded recovery, then signatures/source/current
+  vulnerability inputs. No complete base image, OCI or supply/runtime admission
+  is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
   Historical enterprise/production approval is not a local-gate prerequisite.
 - Real Control needs an authenticated deployment/daemon scope and actual

@@ -42,9 +42,13 @@ passes public DNS/TLS/native-FD/close in0.813345s/10, receiving the exact offici
 library/alpine pull challenge; full114 direct/2190 source/1191 runtime and Git
 postchecks pass. A subsequent new twoGET run restores the complete9218B fd791
 index in1.182027s/shared10, with166 direct/2190 source/1191 runtime and Git
-postchecks. Its unique selected d858 arm64/v8 OCI manifest declares1025B;
-that child/config/layers and publisher/source/vulnerability checks remain open.
-Token is RAM-only. Earlier scoped searches/588 unread logs stay unchanged. Normal push of ed257f16 fails
+postchecks. A new identity now restores all1025B of the d858 OCI child manifest
+in4.945122s/shared10, matching its parent descriptor/full SHA/MIME/DCD. Original
+write/readback precedes the success receipt; parent rawpin recheck and complete
+252direct/2190source/1191runtime/Git postchecks pass. Config627B and one4181860B
+gzip layer remain unfetched descriptors; publisher/source/vulnerability gates
+remain open. Token is RAM-only. Earlier scoped searches/588 unread logs stay
+unchanged. Normal push of ed257f16 fails
 naturally with Git128 in0.564834s and stops its group; later independent full
 input/local checks pass, while a connected ref GET still observes c0e41d80.
 That attempted HEAD was seven commits ahead; later checkpoints remain unpushed.
