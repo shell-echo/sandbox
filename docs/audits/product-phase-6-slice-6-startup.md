@@ -1,5 +1,29 @@
 # Product v1 Phase 6 Slice 6 Startup Audit
 
+## 2026-11-02 C2 public-route candidate and unproved UTUN attribution
+
+A new independently reviewed identity observes all five fixed registry/auth/CDN/
+GitHub hosts as public under the unchanged all-answer selector. System HTTP/
+HTTPS/SOCKS proxies are disabled. DNS/NWI/route/proxy/utun8 facts stay stable;
+utun8 remains present with two observed private IPv6 addresses, while198.18 is
+not reproduced. The closed-name fallback finds no visible candidate PID; no PS/
+FD query runs. A disconnected scutil service proves no UTUN owner. Neither the
+utun8 service nor the historical198.18 answerer is established.
+
+Source2190/runtime1191+7aliases/108dirs and local Git pass full pre/post checks.
+Final20 synthetic tests pass0.119318s/10; worker capture5.484618s, natural0/reaped,
+no signal/truncation/timeout. Earlier19 tests remain their original limited
+component result: implementation v1 was refused before host execution because
+it selected FTP/RTSP/Gopher ports; v2 callback excludes them. Earlier design
+refusals/preparation failure and original source bytes/plans remain preserved.
+No complete outer-wall qualification or acquisition/supply/runtime admission.
+A separate connected GitHub GET observes remote c0e41d80, six behind then-local
+3040f3ea, without proving local transport or normal push. Private checkpoint
+`slice6-utun-dns-owner-20261102-v1` retains safe facts and independent reviews.
+Next review new-identity fixed-base acquisition and normal Git transport; do not
+repeat a failed identity or alter system DNS/proxy. No Go/Contract/driver/oldlock
+change, build/scan/crypto or full-Go rerun. Phase6 stays5/15, Slice6step2; timersOFF.
+
 ## 2026-10-30 C2 base availability and current metadata input
 
 C2 material discovery remains BLOCKED; no OCI/supply/runtime gate passed.

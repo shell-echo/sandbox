@@ -65,12 +65,12 @@ elsewhere. Separate missing inputs from implementation defects.
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
-| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. C2 read-only lookup returns404 for both fixed references at the selected daemon; a new five-host DNS identity is refused for198.18 answers and13 named OCI candidate JSON files have no fixed raw descriptor match. These are bounded findings; base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
+| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. New registry acquisition is a route candidate only; base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
-| T: Git transport | Local source checkpoints exist; prior normal push/read failed before SSH authentication, the latest system-DNS observation refuses github.com for198.18, and no current live remote SHA is confirmed | Preserve commits/failures; new feasible transport evidence and reviewed new identity -> exact remote read -> normal push if needed -> actual local/upstream/live SHA confirmation. Do not let this loop occupy unrelated implementation |
+| T: Git transport | Prior transport failures remain. A2026-11-02 connected GET observes remote c0e41d80, six behind then-local3040f3ea, and fresh system DNS for GitHub is public. This does not prove local normal-push transport or synchronization | Preserve commits/failures; new feasible transport evidence and reviewed new identity -> exact remote read -> normal push if needed -> actual local/upstream/live SHA confirmation. Do not let this loop occupy unrelated implementation |
 
 ### C1 actual source originals (2026-10-30)
 
@@ -198,6 +198,31 @@ and socket identities match after execution. Each GET remains3s/64KiB wire/
 8KiB headers/EOF. No Docker CLI, container, OCI export/build, scan or Go test is
 executed. Private `slice6-control-oci-base-20261030-v1` retains raw sanitized
 receipts and reviews outside Git. Phase6 stays5/15, Slice6step2, timersOFF.
+
+A fresh2026-11-02 identity now completes bounded read-only UTUN/DNS observation
+in5.484618s of owned-worker capture, natural0/reaped/no signal/truncation/timeout.
+All2190 source and1191 Python file/7alias/108directory inputs and local Git match
+before/after. All five fixed host lookups pass the unchanged all-answer public
+selector. HTTP/HTTPS/SOCKS system proxies are disabled; DNS/NWI/IPv4routes/proxy/
+utun8 facts remain stable. utun8 is present with two observed private IPv6
+addresses; no198.18 answer is reproduced. The closed-name fallback yields no
+visible candidate PID, so no PS/FD observation occurs. A disconnected scutil
+service alone proves no owner. utun8 service and historical198.18 source remain
+UNKNOWN; absence of a visible candidate does not prove no tunnel software exists.
+
+Design refusals for LF-framed lsof, ambiguous ports/PIDs and PS controls remain.
+Final v1 implementation is refused before host execution because it included
+FTP/RTSP/Gopher ports. New v2 explicitly selects HTTP/HTTPS/SOCKS through the
+actual tested callback;20 synthetic tests pass in0.119318s/10. Original19-result
+and all rejected source/plans are retained, not relabeled as actual admission.
+A separate connected GET of the exact GitHub ref observes c0e41d80 at2026-11-02
+01:58:48UTC, six behind then-HEAD3040f3ea; it performs no push/ref mutation and
+qualifies no local10sHTTP/SSH gate. Private checkpoint:
+`slice6-utun-dns-owner-20261102-v1`. No raw host output/config/credential payload
+is persisted. Only a public-address acquisition candidate is now established;
+new registry/TLS/input/supply phases and normal Git transport still need their
+own review/identity. Original limits, no DNS/proxy changes and timersOFF stay.
+Publication markers are not complete outer-process wall qualification.
 
 ### Immediate execution order and stopping rules
 

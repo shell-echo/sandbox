@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-10-30
+Updated: 2026-11-02
 
 This is the short current handoff index. It does not override the Provider or
 Product Contracts, architecture, accepted ADRs, or named release gates.
@@ -60,12 +60,14 @@ The closure-routing table owns the exact next actions and affected scope.
   code, refusal tests and actual generation. It grants no daemon or runtime
   admission. C1 now has actual clean-source/public-pin/three-ELF correspondence;
   complete OCI and ordinary source admission remain open.
-  C2 records404 for both fixed base references at the selected daemon. A new
-  reviewed recovery/DNS run refuses five official hosts for198.18 answers;
-  utun8 is only a route candidate, not an authenticated resolver/process owner.
-  The two exact backup entries are absent;13 named OCI candidate JSON files
-  contain no fixed raw descriptor match. These are bounded findings, not global
-  absence. No base originals or OCI build are qualified. See the
+  Earlier C2 requests record404 for both fixed references at the selected
+  daemon. A fresh independently reviewed2026-11-02 observation now finds all
+  five target hosts public and HTTP/HTTPS/SOCKS system proxies disabled, with
+  stable before/after facts. utun8 still exists; no candidate PID/FD owner or
+  historical198.18 source is established. This is a route candidate only.
+  Earlier two-path/13-JSON searches recovered no fixed originals within their
+  scope. Next review new-identity fixed-registry acquisition; no base, OCI or
+  supply/runtime admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
   Historical enterprise/production approval is not a local-gate prerequisite.
 - Real Control needs an authenticated deployment/daemon scope and actual
@@ -150,8 +152,9 @@ Standing user authorization: after each coherent reviewed stage with repository
 changes, check for omissions, commit and normally push this implementation branch.
 A stage without repository changes needs no empty commit.
 Verify actual local/upstream/live remote SHAs. Never force-push or merge.
-The previous source checkpoint698d07bc was not confirmed synchronized after
-SSH banner failures; query actual state rather than copying that snapshot.
+A2026-11-02 connected GitHub GET observes remote c0e41d80, matching local
+tracking and six commits behind then-HEAD3040f3ea. This metadata read proves
+neither local transport nor push. Historical SSH/DNS failures remain retained.
 A failed transport needs new feasibility evidence and a reviewed new run,
 not repeated same-shape attempts. Keep transport recovery separate from
 unaffected implementation. Report unsynchronized commits explicitly.
