@@ -20,9 +20,23 @@ No complete outer-wall qualification or acquisition/supply/runtime admission.
 A separate connected GitHub GET observes remote c0e41d80, six behind then-local
 3040f3ea, without proving local transport or normal push. Private checkpoint
 `slice6-utun-dns-owner-20261102-v1` retains safe facts and independent reviews.
-Next review new-identity fixed-base acquisition and normal Git transport; do not
-repeat a failed identity or alter system DNS/proxy. No Go/Contract/driver/oldlock
-change, build/scan/crypto or full-Go rerun. Phase6 stays5/15, Slice6step2; timersOFF.
+A new separately reviewed anonymous fixed-index GET now completes the official
+401 library/alpine pull challenge in0.813345s/10; leaf0.886515s and worker2.196717s
+naturally exit0/reap with no failure flags. Eight DNS answers are public,
+TLS1.3/currentCA/nativeFD/SNI/peer/close pass, and complete114 direct/2190 source/
+1191 runtime/7aliases/108dirs plus10 Git pre/postchecks match. No token/index raw
+body, object-existence proof or supply/runtime admission follows. Private
+`slice6-control-base-registry-20261102-v1` preserves15 synthetic results, original
+CA device mismatch, failed preparations and the new current binding.
+
+Normal push of ed257f16 fails naturally with Git128 in0.564834s, followed by
+owned-group abort/reap; no inner postcheck exists. A separate later full/local
+observation passes, and connected remote GET still sees c0e41d80. Seven commits
+of that attempted HEAD and any later checkpoints remain unsynchronized.
+Next independently review same-process shared10s anonymous token/fixed-index
+recovery. Do not repeat a failed identity or alter system DNS/proxy. No Go/
+Contract/driver/oldlock change, build/scan/crypto or full-Go rerun. Phase6 stays
+5/15, Slice6step2; timersOFF.
 
 ## 2026-10-30 C2 base availability and current metadata input
 

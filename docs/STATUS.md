@@ -37,12 +37,16 @@ historical evidence. A fresh2026-11-02 reviewed identity now passes the unchange
 all-answer public-address check for all five fixed hosts; system HTTP/HTTPS/SOCKS
 proxies are disabled and configuration facts stable. utun8 remains present, with
 no candidate PID/FD owner and no proven historical DNS source. This is a route
-candidate, not acquisition admission. Earlier two-path/13-JSON searches recovered
-no fixed originals within their scope;588 generic private logs stayed unread.
-A separate connected GitHub GET observes remote c0e41d80, six behind then-local
-3040f3ea; it is not a normal push. Next independently review fixed-registry input
-acquisition and actual transport under original limits. No base archive, supply
-qualification, OCI build or scan has passed. See the
+candidate, not acquisition admission. A new anonymous fixed-index GET now
+passes public DNS/TLS/native-FD/close in0.813345s/10, receiving the exact official
+library/alpine pull challenge; full114 direct/2190 source/1191 runtime and Git
+postchecks pass. Token and fixed index body remain unrestored. Earlier
+scope-limited searches/588 unread logs are unchanged. Next review a same-process
+shared10s anonymous token plus fixed-index flow. Normal push of ed257f16 fails
+naturally with Git128 in0.564834s and stops its group; later independent full
+input/local checks pass, while a connected ref GET still observes c0e41d80.
+That attempted HEAD was seven commits ahead; later checkpoints remain unpushed.
+No base archive, supply qualification, OCI build or scan has passed. See the
 [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
 Dated checkpoints below retain their original scopes and failures.
 

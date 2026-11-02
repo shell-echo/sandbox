@@ -66,8 +66,12 @@ The closure-routing table owns the exact next actions and affected scope.
   stable before/after facts. utun8 still exists; no candidate PID/FD owner or
   historical198.18 source is established. This is a route candidate only.
   Earlier two-path/13-JSON searches recovered no fixed originals within their
-  scope. Next review new-identity fixed-registry acquisition; no base, OCI or
-  supply/runtime admission is qualified. See the
+  scope. A new independently reviewed anonymous fixed-index request now passes
+  public DNS/TLS/native-FD/close and receives the exact official library/alpine
+  pull challenge in0.813345s/10. Complete input/Git postchecks pass; no token or
+  fixed index body is restored. Next review same-process shared10s anonymous
+  token plus fixed-index acquisition. No base, OCI or supply/runtime admission
+  is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
   Historical enterprise/production approval is not a local-gate prerequisite.
 - Real Control needs an authenticated deployment/daemon scope and actual
@@ -152,9 +156,12 @@ Standing user authorization: after each coherent reviewed stage with repository
 changes, check for omissions, commit and normally push this implementation branch.
 A stage without repository changes needs no empty commit.
 Verify actual local/upstream/live remote SHAs. Never force-push or merge.
-A2026-11-02 connected GitHub GET observes remote c0e41d80, matching local
-tracking and six commits behind then-HEAD3040f3ea. This metadata read proves
-neither local transport nor push. Historical SSH/DNS failures remain retained.
+A2026-11-02 normal push of ed257f16 fails naturally with Git128 in0.564834s;
+the owned group stops and has no inner postcheck. A later independent full
+input/local check passes, and a separate connected ref GET still observes
+c0e41d80, seven commits behind that attempted HEAD. No push succeeded; this
+checkpoint's later commits also remain unsynchronized until verified readback.
+Historical SSH/DNS failures remain retained.
 A failed transport needs new feasibility evidence and a reviewed new run,
 not repeated same-shape attempts. Keep transport recovery separate from
 unaffected implementation. Report unsynchronized commits explicitly.
