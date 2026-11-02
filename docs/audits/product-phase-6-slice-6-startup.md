@@ -169,19 +169,53 @@ The frozen leaf receipt contains neither PID nor argv; two claims/current
 runner bind identity, fixed argv is in runner source, and receipt supplies only
 exit/reaped/timing/stream/flags. No extra executor, timeout or reuse-rule change.
 
-Actual descriptor declarations are config00136c2c.../241B,
-SPDX61a2246f.../78473B and provenance91dc314b.../5095B; none is fetched or crypto
-verified here. S1 official documentary observations report candidate docker-alpine4ad948
-commit unsigned, DCT retirement and an old3.23.5 .asc entry. These establish no
-local acquisition gate, authenticated publisher or global signature absence.
-The selected actual143B DB metadata remains Version2/UpdatedAt2026-10-16/
-NextUpdate2026-10-17, expired under original24h/NextUpdate checks; no new DB,
-import or scan is claimed. Historical different-base findings are not this
-fixed image's current verdict. Private checkpoints: supply-20261102-v1 FAILED,
-supply-trace-20261102-v1 HELD and supply-trace-20261102-v2 metadata-only pass.
-Next independently review actual5095B provenance and fixed source/signature/
-trusted-tool/current-DB materials, with dynamic inputs separately reviewed.
-Annotations remain unauthenticated statements.
+A new P1 provenance identity observes auth200/Registry307 headers only in
+1.130101s/shared10, leaf2.120693s/10, with full1084direct/source/runtime/Git
+postchecks; body0/CDN0/Target0/followfalse. Only bounded safe host/path/query metadata, lengths and hashes are persisted;
+raw Location/token remain RAM-only. A separately reviewed new body-v2 identity then restores original5095B
+SHA91dc314ba1f9a21793224168933c36d4b2c483f0894d6856f7f548f209ed9236.
+All three fresh GETs share2.251417s/10; leaf including raw-first publication/
+readback2.430235s/10, worker4.161860s, natural0/reaped/no flags. Full1208direct/
+2190source/1195runtime7links108dirs and10 Git pre/postchecks pass. Original0600/
+UID501:GID20/nlink1/8identity and parent reopen pass; new source-bound Registry
+frame and URL differ from P1, CDN has no Registry credential, token/URL remain
+RAM-only. StrictJSONobject is not semantic or crypto admission.
+
+A separate offline observer reopens index9218, runtimechild1025, attestation838,
+provenance5095 and the separately pinned S1 documentary observations. Its
+full1250direct/source/runtime pre/post pass in1.641853s/10 compares five unique
+declared names/all digestd858, exact candidate4ad948:aarch64/entryPointDockerfile,
+unique source material, embedded canonical75B Dockerfile and the original
+layer14a475/4181860/MIME. Names include staging and are not called officialtags.
+Candidate commit service reports unsigned. Builder/other materials/completeness
+remain declarations; no URI is followed and no external or embedded untrusted
+script executes. Source/publisher/crypto/reproducibility/acquisition/supply/
+runtime flags remain false, external signatures UNKNOWN. This observer supplies
+no new Git/network proof; P2's prior Git and these full byte guards stay distinct.
+
+P1's held old scope description and later runtime exact-set refusal stay sealed.
+One added tracemalloc PYC is separately qualified by complete pinned source/
+compiled27446B payload equality; full1195/7links108dirs pass0.990077s/10 without
+executing unknown bytecode or changing old1194/SDK/cache/reuse rules. P1's prior
+68 methods and added decoded-query1 method are reused, not newly rerun69.
+P2's first body candidate is HELD before network because its wording omitted
+full-receipt/write-then-read failure. The new identity preserves complete
+original/receipt while returning FAILED; leaf non0 blocks parent marker read,
+and PUBLICATION-FAILURE is best-effort. Prior87 methods2.758270s/10 are reused
+by exact source/fixture/dependency differences;2 new EIO/identity causal methods
+pass0.682346s/10, not a new89-method run. New observer8 refusal/normal methods
+pass0.479104s/10, including malicious URI/domain/userinfo/suffix, ambiguous
+materials, duplicate names, layer numeric alias and changed embedded text.
+
+Config00136c2c.../241B and SPDX61a2246f.../78473B remain unfetched. DCT retirement
+and the old .asc entry prove neither a verified signature nor its global
+absence. Selected143B DB Version2/UpdatedAt10-16/NextUpdate10-17 remains stale
+under unchanged24h/NextUpdate checks, no new DB/import/scan or old different-base
+verdict inherited. Private current checkpoint is
+`slice6-control-base-provenance-declarations-20261102-v1`; P1/body actuals and all
+old failed/held plans/logs/originals remain sealed. Next independently review
+SPDX/package and actual source/publisher-signature/trusted-verifier/fresh full-DB
+inputs, dynamically reviewed per stage. Declarations remain unauthenticated.
 No complete image/build/scan/image-publication/supply/runtime admission follows;
 no full outer-wall qualification is claimed.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,

@@ -106,16 +106,29 @@ The closure-routing table owns the exact next actions and affected scope.
   1.437306s/shared10; leaf1.779925s/10, worker4.771402s, natural0/reaped/no flags,
   complete853direct/2190source/1194runtime and10 Git pre/postchecks passing.
   Raw-first/private identity/parent reopen and43 bounded safe phase records
-  pass. Its5095B provenance91dc and78473B SPDX61a2 are declarations, not yet
-  fetched or authenticated. The prior leaf10.009756s/SIGKILL stays FAILED;
-  the new run does not reproduce it or establish its exact cause. A prior
-  trace candidate was held before network for a cleanup-callback defect;
-  fixed cleanup and98 component methods pass0.432804s/10. Official background
-  records report candidate docker-alpine commit4ad948 unsigned and DCT retirement, not global signature
-  absence. The selected old DB NextUpdate2026-10-17 is expired under its
-  unchanged24h/NextUpdate rule; no new scan. Next independently review the
-  actual5095B provenance and fixed source/signature/tool/current-DB inputs,
-  with dynamic inputs separately reviewed, before a new Control OCI.
+  pass. A following independently reviewed new body-v2 identity restores the
+  complete5095B provenance91dc: fresh auth/Registry307/CDN200 share2.251417s/10;
+  leaf including raw-first/private readback2.430235s/10, worker4.161860s,
+  natural0/reaped/no flags. Full1208direct/2190source/1195runtime and10 Git
+  pre/postchecks pass; parent descriptor, raw identity and fresh source-bound
+  temporary URL are independently checked. A separate offline observer then
+  compares five distinct declared names, all naming d858, candidate source
+  4ad948:aarch64, embedded75B Dockerfile and the original layer descriptor.
+  Its1.641853s/10 full1250direct/source/runtime pre/post pass is unauthenticated
+  declaration correspondence, with source/signature/supply/runtime still false.
+  It creates no new Git/network proof and does not execute embedded scripts.
+  Prior87 component methods are reused by exact differences, with2 new
+  uncertain-receipt cases0.682346s/10 and8 observer cases0.479104s/10; no new89
+  full run is claimed. An independently qualified added tracemalloc cache
+  yields the new1195 input record, preserving the old1194 record and failed
+  preparation. Complete receipts may remain after a readback failure; overall
+  leaf/worker failure controls acceptance, not an isolated marker.
+  Prior timeout, cleanup-callback hold and held first body candidate remain
+  sealed. SPDX61a2/78473B and attestation config0013/241B remain unfetched;
+  publisher signatures, authenticated source and current vulnerabilities stay
+  unqualified. The old DB NextUpdate2026-10-17 is stale under unchanged24h/
+  NextUpdate rules. Next independently review SPDX/package and actual signature/
+  trusted-tool/fresh complete-DB inputs before scan or a new Control OCI.
   No complete base image, OCI or supply/runtime
   admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).

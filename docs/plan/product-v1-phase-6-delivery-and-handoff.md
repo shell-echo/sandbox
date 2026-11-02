@@ -65,7 +65,7 @@ elsewhere. Separate missing inputs from implementation defects.
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
-| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. A new twoGET identity restores the complete1025B d858 OCI child in4.945122s/shared10, with exactparent/rawSHA/MIME/DCD and raw-first/private-identity/parent-reopen/fullpost checks. A following new threeGET identity restores all627B config1087, fullSHA/parent descriptor/linux-arm64-v8 field correspondence and raw-first/parent-reopen/471direct postchecks passing in2.546392s/shared10. A following new layer-v2 identity restores all4181860B of layer14a4754c..., matching the whole compressed SHA and config DiffID91d5cf66... in7.095464s/shared10; external leaf including raw-first publication/readback7.257062s/10, full605direct/source/runtime/Git postchecks and independent actual review pass. A new supply-trace-v2 restores the linked838B attestation3484 in1.437306s/shared10, with leaf1.779925s/10/full853direct postchecks; its5095B provenance and78473B SPDX remain unfetched. This is original metadata correspondence only; native contents and signatures/source/current-vulnerability inputs remain unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
+| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. A new twoGET identity restores the complete1025B d858 OCI child in4.945122s/shared10, with exactparent/rawSHA/MIME/DCD and raw-first/private-identity/parent-reopen/fullpost checks. A following new threeGET identity restores all627B config1087, fullSHA/parent descriptor/linux-arm64-v8 field correspondence and raw-first/parent-reopen/471direct postchecks passing in2.546392s/shared10. A following new layer-v2 identity restores all4181860B of layer14a4754c..., matching the whole compressed SHA and config DiffID91d5cf66... in7.095464s/shared10; external leaf including raw-first publication/readback7.257062s/10, full605direct/source/runtime/Git postchecks and independent actual review pass. A new supply-trace-v2 restores the linked838B attestation3484 in1.437306s/shared10, with leaf1.779925s/10/full853direct postchecks; a following body-v2 identity restores all5095B provenance91dc in2.251417s/shared10, leaf2.430235s/10 and full1208direct/source/runtime/Git postchecks passing. A separate offline observer1.641853s/10 compares five distinct declared names/d858, candidate4ad948:aarch64, embedded75B Dockerfile and layer against original/documentary inputs; this is unauthenticated declaration correspondence. SPDX78473B remains unfetched. This is original metadata correspondence only; native contents and signatures/source/current-vulnerability inputs remain unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
@@ -357,22 +357,45 @@ failure before entering unchanged security cleanup; direct injected begin/end
 errors prove scope/lease/socket/timer cleanup, and all98 methods pass0.432804s/10.
 All failed/held plans/source/logs remain sealed, with no same-identity retry.
 
-The838 original declares OCI config00136c2c.../241B, SPDX61a2246f.../78473B and
-SLSAv0.2 provenance91dc314b.../5095B; none of those payloads is fetched or signed
-by this observation. Official documentary research reports candidate docker-alpine commit4ad948 as
-unsigned, and DCT retirement, not absence of every possible image signature.
-A listed Alpine3.23.5 detached-signature entry is not a recovered/verified
-signature or current authorized key. Selected old DB Version2/UpdatedAt10-16/
-NextUpdate10-17 is stale under original UpdatedAt<=now<NextUpdate/age<=24h;
-no old import/scan is repeated and no different-base old report is inherited.
-Next independently review the actual5095B provenance, fixed source/signature/
-trusted-verifier and fresh full DB inputs before crypto/scan/new Control OCI.
-Each dynamic input still needs its own review; ordinary source/runtime holds
-remain closed. No complete image,
-OCI build/scan/publisher/supply/runtime admission or full outer-wall qualification
-follows. Private current checkpoint: `slice6-control-base-supply-trace-20261102-v2`;
-prior layer/config/body/source, supply failure and held trace checkpoints remain
-sealed. This ordinary checkpoint is not formal Slice6step4.
+A new independently reviewed provenance-body-v2 identity now restores all5095B
+91dc314b..., bound to the original838 attestation and9218 index. Fresh anonymous
+auth200/Registry307/CDN200 share2.251417s/10; external leaf including raw-first
+0600/UID501:GID20/nlink1/full-identity readback2.430235s/10, worker4.161860s,
+natural0/reaped/no flags. Full1208direct/2190source/1195runtime7links108dirs and
+10 Git pre/postchecks pass. The source-captured temporary URL differs from P1;
+no Registry credential reaches CDN and token/URL stay RAM-only.
+
+A separate independently reviewed offline observer compares Statementv0.1/
+SLSAv0.2 declarations with four reopened originals and the pinned documentary
+candidate. Five distinct declared names all identify d858; source4ad948:aarch64,
+embedded75B Dockerfile and declared layer14a475/4181860 correspond. The S1
+commit service reports unsigned; documentary matching is not source/publisher
+authentication. One staging name is not called an official tag. Full1250direct/
+source/runtime pre/post pass in1.641853s/10; no new Git/network proof or embedded
+script execution. All signature/source/crypto/supply/runtime flags stay false;
+external signature existence stays UNKNOWN. No reproducible build is proved.
+
+The first body candidate is HELD before network: its design overstated absence
+of a successful receipt after uncertain readback. Immutable originals and any
+complete receipt remain, but returned FAILED/leaf non0 blocks parent success;
+the failure marker is best-effort. Prior87 component methods remain reusable
+by exact code/fixture/dependency comparison;2 new causal storage methods pass
+0.682346s/10 and8 observer methods0.479104s/10, not a new89-method full run.
+The new1195 runtime input is separately qualified by full old1194 identity/
+SHA and pinned-source compiled-payload equality for one added tracemalloc cache;
+old manifest, failed preparation, all prior held/failed identities remain.
+
+OCI config00136c2c.../241B and SPDX61a2246f.../78473B remain unfetched. Official
+DCT retirement does not prove absence of every signature; the old .asc entry
+is not a verified authorized signature. Selected Version2 DB UpdatedAt10-16/
+NextUpdate10-17 is stale under original24h/NextUpdate rules, without new scan.
+Next independently review SPDX/package correspondence and actual publisher/
+source signature, trusted-verifier and fresh complete-DB inputs before crypto/
+scan/new Control OCI. Ordinary source/runtime holds stay closed. No complete
+image, build/scan/supply/runtime or full outer-wall qualification follows.
+Private current checkpoint: `slice6-control-base-provenance-declarations-20261102-v1`;
+P1/provenance-body and all earlier originals remain sealed. This ordinary source
+checkpoint is not formal Slice6step4.
 
 Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
 stop/reap succeeds, with no inner postcheck/readback. Later independent full

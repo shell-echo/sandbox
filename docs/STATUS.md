@@ -82,7 +82,21 @@ attestation3484 linked to the original d858/unknown-unknown descriptor. Shared
 1.437306s/10, leaf1.779925s/10, worker4.771402s, natural0/reaped/no flags;
 full853direct/2190source/1194runtime7links108dirs and10 Git pre/postchecks,
 raw-first/private readback/parent reopen and43 bounded safe phase records pass.
-Its5095B provenance91dc and78473B SPDX61a2 remain unfetched declarations.
+A new body-v2 identity restores all5095B provenance91dc, exact whole SHA and
+parent descriptor, in2.251417s/shared10; leaf including original readback
+2.430235s/10, worker4.161860s, natural0/reaped/no flags. Full1208direct/2190source/
+1195runtime and10 Git pre/postchecks pass. A separate offline observer passes
+1.641853s/10 with full1250direct/source/runtime pre/post: five distinct declared
+names all match d858, candidate4ad948:aarch64, embedded75B Dockerfile and layer
+14a475 match independent originals/documentary observations. These are
+unauthenticated declarations; no new Git/network proof, publisher/source or
+supply/runtime admission follows. Prior87 component methods are reused by
+exact differences;2 new uncertain-receipt methods0.682346s/10 and8 observer
+methods0.479104s/10 pass, without a new89-method run. Complete receipts may
+remain after readback failure; whole leaf/worker failure still controls.
+The added tracemalloc cache is separately qualified against full pinned-source
+compiled payload, preserving the old1194 record and failed preparation.
+SPDX61a2/78473B and attestation config0013/241B remain unfetched.
 Earlier supply-v1 leaf10.009756s/SIGKILL remains FAILED with fullpost; its exact
 cause stays unknown, not reproduced or backfilled by this success. Trace-v1
 was HELD before network for an unprotected cleanup callback; trace-v2 preserves
@@ -90,9 +104,12 @@ cleanup on log failure, with98 full component methods0.432804s/10 passing.
 Official background reports candidate docker-alpine commit4ad948 unsigned and DCT retirement;
 no global signature absence or supplier authentication follows. Selected old
 DB NextUpdate2026-10-17 is expired under original24h/NextUpdate rule; no scan.
-Next independently review the actual5095B provenance and fixed source/signature/
-verifier/current-DB inputs, separately reviewing dynamic materials before any
-crypto/scan/new Control OCI. Earlier scoped searches/588
+Next independently review SPDX/package and actual signature/trusted-verifier/
+fresh complete-DB inputs, with dynamic materials separately reviewed before
+crypto/scan/new Control OCI. First body candidate remains HELD before network
+for inaccurate uncertain-receipt wording and missing causal tests; new identity
+preserves originals and refuses overall success on any readback failure.
+Earlier scoped searches/588
 unread logs stay unchanged. Normal push of ed257f16 fails
 naturally with Git128 in0.564834s and stops its group; later independent full
 input/local checks pass, while a connected ref GET still observes c0e41d80.
