@@ -65,7 +65,7 @@ elsewhere. Separate missing inputs from implementation defects.
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
-| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous fixed-index request passes public DNS/TLS/native-FD/close and receives the exact official library/alpine pull challenge in0.813345s/10, with full input/Git postchecks; token and fixed raw index remain unrestored. Base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
+| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. The unique original d858 arm64/v8 OCI manifest is declared1025B; child/config/layers and signatures/source/current-vulnerability inputs remain unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
@@ -232,10 +232,31 @@ current publicCA, exactnativeFD/SNI/peer and closed one-socket scope pass.
 All114 direct/2190 source/1191 runtime/7aliases/108dirs and10 Git pre/postchecks
 match. The12 response plus3 target/primitive/TLS refusal tests pass. Old CA
 dev mismatch and preparation failures remain failures; the new current CA pin
-is separate. No token or fixed raw index is restored; a401 does not prove the
-index exists. Next review a new same-process shared10s anonymous token plus
-fixed-index flow, retaining all original framing/public-peer/supply holds.
+is separate. That401 did not restore a token/index or prove index existence.
 Private checkpoint: `slice6-control-base-registry-20261102-v1`.
+
+A following twoGET identity restores the complete9218B fixed fd791 OCI index.
+The full raw SHA matches the original lock; runtime DCD equality/schema/unique
+selected descriptor checks pass. Sixteen descriptors include exactly one d858
+linux/arm64/v8 OCI manifest declared1025B. Token remains RAM-only, using the
+existing strict chunked reader5502raw/5489decoded/1chunk and unsigned claims
+refusals; no JWT signature or publisher trust follows. Fresh all-answer-public
+DNS/TLS1.3/currentCA/nativeFD/SNI/peer/close pass on both hosts. Shared request
+1.182027s/10, leaf1.275282s/10 and worker2.626293s naturally complete0/reap with
+no failure flags; full166 direct/2190 source/1191 runtime/7aliases/108dirs and
+10 Git pre/postchecks match. Publication markers are not complete outer-wall
+qualification. Actual independent acceptance is limited to fixed raw index
+correspondence; annotations remain unverified statements.
+
+The first twoGET implementation is refused before network for parser-before-
+reflection ordering on malformed header/JSON. Its sealed source/plans and
+54-base/4-scoped synthetic results remain distinct. New v2 inspects raw bytes
+before parsing;19 affected tests pass, including causal secret-scan negative
+assertions;38 unchanged frame/claim results are reused by exact bytes/calls.
+Next qualify the1025B selected child and actual config/layers, then original
+signature/source/current-vulnerability evidence and new Control OCI. No complete
+base image, scan/build or supply/runtime admission is claimed. Private current
+checkpoint: `slice6-control-base-index-20261102-v2`; old v1 stays rejected.
 
 Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
 stop/reap succeeds, with no inner postcheck/readback. Later independent full

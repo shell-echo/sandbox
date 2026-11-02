@@ -33,10 +33,28 @@ Normal push of ed257f16 fails naturally with Git128 in0.564834s, followed by
 owned-group abort/reap; no inner postcheck exists. A separate later full/local
 observation passes, and connected remote GET still sees c0e41d80. Seven commits
 of that attempted HEAD and any later checkpoints remain unsynchronized.
-Next independently review same-process shared10s anonymous token/fixed-index
-recovery. Do not repeat a failed identity or alter system DNS/proxy. No Go/
-Contract/driver/oldlock change, build/scan/crypto or full-Go rerun. Phase6 stays
-5/15, Slice6step2; timersOFF.
+A following new twoGET identity now restores9218B of fixed fd791 index, complete
+raw SHA and runtime DCD checks passing. It contains16 OCI descriptors and a
+unique original d858 linux/arm64/v8 OCI manifest declared1025B. Both phases pass
+fresh all-public DNS, TLS1.3/currentCA/nativeFD/SNI/peer/close; token is RAM-only,
+strict chunked5502raw/5489decoded/1chunk, with unsigned claim rejection checks.
+Shared request1.182027s/10, leaf1.275282s/10 and worker2.626293s naturally exit0/
+reap with no failure flags. All166 direct/2190 source/1191 runtime/7aliases/
+108dirs and10 Git pre/postchecks match. No complete outer-wall qualification.
+
+The earlier twoGET candidate was refused before network because malformed
+headers/JSON could bypass raw token-reflection checks. Its source/plans/tests
+remain sealed. New v2 moves raw checks before parsing;19 affected tests prove
+reflection caused rejection rather than parser failure, while38 unchanged
+frame/claim results are reused by exact bytes/calls. No full-suite rerun claim.
+Private `slice6-control-base-index-20261102-v2` retains final code, raw index,
+actual receipts and independent acceptance; the rejected v1 remains separate.
+Annotations are unverified declarations. No child/config/layers/signatures,
+current vulnerability scan, complete base image, OCI build or supply/runtime
+admission follows. Next review the1025B selected child under a new identity.
+No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
+build/scan/publisher-signature verification or full-Go rerun. Phase6 stays5/15,
+Slice6step2; timersOFF.
 
 ## 2026-10-30 C2 base availability and current metadata input
 

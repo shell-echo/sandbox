@@ -68,10 +68,12 @@ The closure-routing table owns the exact next actions and affected scope.
   Earlier two-path/13-JSON searches recovered no fixed originals within their
   scope. A new independently reviewed anonymous fixed-index request now passes
   public DNS/TLS/native-FD/close and receives the exact official library/alpine
-  pull challenge in0.813345s/10. Complete input/Git postchecks pass; no token or
-  fixed index body is restored. Next review same-process shared10s anonymous
-  token plus fixed-index acquisition. No base, OCI or supply/runtime admission
-  is qualified. See the
+  pull challenge in0.813345s/10. A following independently reviewed twoGET run
+  restores the complete9218B fd791 fixed index in1.182027s/shared10, with all
+  input/Git postchecks. It selects the original d858 arm64/v8 OCI manifest,
+  declared1025B. Token stays RAM-only. Next review that selected child and its
+  config/layers, then signatures/source/current vulnerability inputs. No complete
+  base image, OCI or supply/runtime admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
   Historical enterprise/production approval is not a local-gate prerequisite.
 - Real Control needs an authenticated deployment/daemon scope and actual

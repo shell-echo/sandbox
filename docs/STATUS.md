@@ -40,9 +40,11 @@ no candidate PID/FD owner and no proven historical DNS source. This is a route
 candidate, not acquisition admission. A new anonymous fixed-index GET now
 passes public DNS/TLS/native-FD/close in0.813345s/10, receiving the exact official
 library/alpine pull challenge; full114 direct/2190 source/1191 runtime and Git
-postchecks pass. Token and fixed index body remain unrestored. Earlier
-scope-limited searches/588 unread logs are unchanged. Next review a same-process
-shared10s anonymous token plus fixed-index flow. Normal push of ed257f16 fails
+postchecks pass. A subsequent new twoGET run restores the complete9218B fd791
+index in1.182027s/shared10, with166 direct/2190 source/1191 runtime and Git
+postchecks. Its unique selected d858 arm64/v8 OCI manifest declares1025B;
+that child/config/layers and publisher/source/vulnerability checks remain open.
+Token is RAM-only. Earlier scoped searches/588 unread logs stay unchanged. Normal push of ed257f16 fails
 naturally with Git128 in0.564834s and stops its group; later independent full
 input/local checks pass, while a connected ref GET still observes c0e41d80.
 That attempted HEAD was seven commits ahead; later checkpoints remain unpushed.
