@@ -65,11 +65,34 @@ No synthetic storage bytes or mocked transport count as actualfixed acceptance.
 Private current checkpoint: `slice6-control-base-child-20261102-v2`.
 
 Its config descriptor is1087dfd1.../627B and the sole gzip layer14a4754c.../
-4181860B. Both remain unfetched; platform is still the parent declaration until
+4181860B. A separate new config identity completes only a307 header observation:
+request1.131821s/shared10, leaf1.705718s/10, worker9.014926s, natural0/reaped with
+no failure flags. The safe projection names production.cloudfront.docker.com,
+the fixed digest-path schema and Expires/Signature/Key-Pair-Id lengths/hashes;
+expiry values and signature authority remain unknown. There are zero application
+body reads, no third request or CDN lookup/follow, no raw Location export and no
+config original. Token/lease close and full360direct/2190source/new1194runtime,
+7links/108dirs plus10 Git pre/postchecks pass. The87 unchanged synthetic component
+results are reused by complete active source/dependency/fixture correspondence;
+this is no new87-test run or actual config acceptance.
+
+Config preparation first refused the old1191 runtime exact set after three
+codec pyc additions. That failure and Q1's full-payload serialization mismatch
+remain sealed. A separate independently reviewed Q2 proves all old1191 complete
+identities/hashes unchanged and exact3/9043B additions matching their original
+pinned sources: fixed interpreter, exact filename, optimize0, PEP552 header and
+entire held-Code marshal payload equality, followed by the unchanged1194 guard.
+No unknown pyc execution or generating-actor attribution, cache deletion, old
+manifest regeneration, or evidence-reuse change. Q2 natural0/4.778548s/10.
+Current private checkpoint: `slice6-control-base-config-20261102-v2`; old config
+preparation and qualification failures retain their separate identities.
+
+Both blobs remain unfetched; platform is still the parent declaration until
 config bytes are checked. Annotations remain unauthenticated statements.
-Next review fixed config and bounded layer recovery under the original1MiB
-entity limit, then signatures/source/current scans. No complete image, build,
-scan, publication or supply/runtime admission follows; no full outer-wall claim.
+Next independently review a source-bound fresh-Location/CDN flow and bounded
+layer recovery under the original10s/1MiB limits, then signatures/source/current
+scans. No complete image, build, scan, publication or supply/runtime admission
+follows; no full outer-wall claim.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
 build/scan/publisher-signature verification or full-Go rerun. Phase6 stays5/15,
 Slice6step2; timersOFF.

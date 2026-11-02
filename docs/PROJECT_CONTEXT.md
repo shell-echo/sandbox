@@ -73,10 +73,17 @@ The closure-routing table owns the exact next actions and affected scope.
   input/Git postchecks. A new child identity now restores all1025B of that
   d858 OCI manifest, bound to the original parent/arm64-v8 descriptor, in
   4.945122s/shared10. Raw-first publication/readback and full postchecks pass.
-  Token stays RAM-only. Config627B and one4181860B gzip layer are only declared,
-  not fetched; next review their bounded recovery, then signatures/source/current
-  vulnerability inputs. No complete base image, OCI or supply/runtime admission
-  is qualified. See the
+  Token stays RAM-only. A separate new config identity now records a307 from
+  the fixed blob path in1.131821s/shared10: known Docker CloudFront host, exact
+  digest-path schema and three hashed query fields. It makes no body read,
+  CDN request or raw-Location export; config627B and the4181860B gzip layer are
+  still unfetched. Full360direct/2190source/new1194runtime/Git postchecks pass.
+  The old1191 exact-set refusal remains: three added codec caches were separately
+  qualified by complete pinned-source/compiled-payload equality, with no cache,
+  old-manifest or reuse-rule change. Next independently review a source-bound
+  fresh-Location/CDN flow under the existing limits, then signatures/source/
+  current vulnerability inputs. No complete base image, OCI or supply/runtime
+  admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
   Historical enterprise/production approval is not a local-gate prerequisite.
 - Real Control needs an authenticated deployment/daemon scope and actual
