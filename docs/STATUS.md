@@ -54,9 +54,23 @@ runtime/Git postchecks pass. The earlier1191 exact-set refusal is retained;
 three added codec caches separately match the complete compiled payload of
 original pinned source, with no old-manifest/cache/reuse change. The87 unchanged
 component results are reused by full source/dependency/fixture correspondence,
-not rerun or actual config acceptance. Config627B and the4181860B gzip layer
-remain unfetched; next review fresh-Location/CDN acquisition, then publisher/
-source/vulnerability gates. Token is RAM-only. Earlier scoped searches/588 unread logs stay
+not rerun or actual config acceptance. A following newbody-v2 threeGET run now
+restores the complete627B config1087, fullSHA/parent descriptor and actual
+linux/arm64/v8 fields matching. Shared2.546392s/10, leaf2.820850s/10 and
+worker6.060575s, all natural0/reaped without failure flags. The source-captured
+Registry TLS response yields a RAM single-use target only after physical close;
+CDN requests have no Registry credentials. Raw-first/0600 UID501:GID20/nlink1
+readback, parent reopen, full471direct/2190source/1194runtime and10 Git pre/post
+checks pass; independent actual review accepts config correspondence only.
+The89 current component results pass1.756945s/10, reused by exact core/controller
+bytes and fixed-path aliases in body-v2. Earlier89 assertions with whole10.077s
+SIGKILL remain failed; a separate active-prepare-stdout pin defect is rejected
+before network and preserved. New input collection waits for closed producer
+logs and verifies all pins without rewriting old inventories. The4181860B gzip
+layer remains unfetched; compressed SHA/declared DiffID/actual binaries and
+publisher/source/vulnerability gates remain open. Next independently review a
+bounded segment-recovery/whole-layer verification plan preserving the original
+10s/1MiB per-entity limits before implementation. Token and temporary URL are RAM-only. Earlier scoped searches/588 unread logs stay
 unchanged. Normal push of ed257f16 fails
 naturally with Git128 in0.564834s and stops its group; later independent full
 input/local checks pass, while a connected ref GET still observes c0e41d80.

@@ -84,15 +84,44 @@ pinned sources: fixed interpreter, exact filename, optimize0, PEP552 header and
 entire held-Code marshal payload equality, followed by the unchanged1194 guard.
 No unknown pyc execution or generating-actor attribution, cache deletion, old
 manifest regeneration, or evidence-reuse change. Q2 natural0/4.778548s/10.
-Current private checkpoint: `slice6-control-base-config-20261102-v2`; old config
+Prior private checkpoint: `slice6-control-base-config-20261102-v2`; old config
 preparation and qualification failures retain their separate identities.
 
-Both blobs remain unfetched; platform is still the parent declaration until
-config bytes are checked. Annotations remain unauthenticated statements.
-Next independently review a source-bound fresh-Location/CDN flow and bounded
-layer recovery under the original10s/1MiB limits, then signatures/source/current
-scans. No complete image, build, scan, publication or supply/runtime admission
-follows; no full outer-wall claim.
+A following independently reviewed newbody-v2 identity now restores all627B of
+config1087, matching the exact parent descriptor, wholeSHA and strict JSON fields
+linux/arm64/v8, one rootfs DiffID declaration and one nonempty history layer.
+ThreeGET auth200 -> Registry307/header-only -> CDN200 share2.546392s/10;
+leaf2.820850s/10, worker6.060575s, natural0/reaped without flags. Native Scope
+captures each original TLS FD header; the Registry frame is registered against
+PID/owner/budget/parent and physically closed before activating the RAM single-use
+Target. Caller wire, altered/replayed/foreign targets and uncertain-send retries
+are refused; CDN carries no Authorization/Cookie/Referer. Token/temporary URL/
+query values are not persisted. Exact CL627/allowed MIME/EOF/SHA and field checks
+precede raw-first publication; DCD is absent in this actual response, optional
+matching remains enforced if present. Original0600/UID501:GID20/nlink1 and full
+8field pin/readback, parent reopen, full471direct/2190source/1194runtime7links/
+108dirs and10 Git pre/postchecks pass. HTTP original headers are not saved;
+independent review confirms their required checks through pinned code and safe
+receipts, without claiming a separate raw-header replay.
+
+The full current89 component tests pass1.756945s/10; the new identity imports
+exact tested core and same-byte controllers with fixed source paths, so evidence
+is reused within that scope. An earlier89-assertion run was SIGKILL at10.077s
+and remains failed. Its successor isolates the64KiB boundary fixture's check
+count from the clock while retaining real Budget refusal tests. Preparation
+also first pinned its own active stdout0B, later124B: that identity is rejected
+before network. The new identity waits for preparation exit/reap, then locks
+all closed logs/material and passes full checks. Neither failure is retried or
+erased. Current private checkpoint: `slice6-control-base-config-body-20261102-v2`.
+
+Config field correspondence does not prove layer integrity or native binaries.
+The4181860B gzip layer remains unfetched; the declared uncompressed DiffID
+91d5cf66... is still unverified. Annotations remain unauthenticated statements.
+Next independently review a bounded segment-recovery/whole-layer digest and
+uncompressed-DiffID verification plan preserving the original10s/1MiB per-entity
+limits before implementation, then signatures/source/current scans.
+No complete image/build/scan/image-publication/supply/runtime admission follows;
+no full outer-wall qualification is claimed.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
 build/scan/publisher-signature verification or full-Go rerun. Phase6 stays5/15,
 Slice6step2; timersOFF.

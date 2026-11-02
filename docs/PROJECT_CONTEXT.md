@@ -76,12 +76,23 @@ The closure-routing table owns the exact next actions and affected scope.
   Token stays RAM-only. A separate new config identity now records a307 from
   the fixed blob path in1.131821s/shared10: known Docker CloudFront host, exact
   digest-path schema and three hashed query fields. It makes no body read,
-  CDN request or raw-Location export; config627B and the4181860B gzip layer are
-  still unfetched. Full360direct/2190source/new1194runtime/Git postchecks pass.
+  CDN request or raw-Location export. A following independently reviewed new
+  threeGET identity now restores all627B of config1087, with full SHA, original
+  parent association and actual linux/arm64/v8 fields. Request2.546392s/shared10,
+  leaf2.820850s/10 and worker6.060575s complete naturally0/reaped without flags.
+  Source-captured Registry TLS header -> closed peer -> RAM single-use target
+  binds the CDN request, which carries no Registry credentials. Token and
+  temporary URL stay RAM-only; raw-first/private identity/parent reopen and
+  full471direct/2190source/new1194runtime/Git postchecks pass. The4181860B gzip
+  layer remains unfetched; its compressed SHA/DiffID and actual binaries are
+  unverified. Config field correspondence is not full image admission.
   The old1191 exact-set refusal remains: three added codec caches were separately
   qualified by complete pinned-source/compiled-payload equality, with no cache,
-  old-manifest or reuse-rule change. Next independently review a source-bound
-  fresh-Location/CDN flow under the existing limits, then signatures/source/
+  old-manifest or reuse-rule change. The89 component tests pass in1.756945s/10;
+  an earlier whole-process test timeout and an active-log input-lock defect stay
+  failed and sealed. Next independently review a bounded segment-recovery and
+  whole-layer/DiffID verification plan preserving the original10s/1MiB per-entity
+  limits before implementation, then signatures/source/
   current vulnerability inputs. No complete base image, OCI or supply/runtime
   admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).
