@@ -166,17 +166,25 @@ The closure-routing table owns the exact next actions and affected scope.
   or assigned authenticated package ownership. New20 synthetic methods pass
   1.044855s/10; actual1.640210s/10 natural0/reaped/no flags, full1961direct/
   2190source/1195runtime pre/post and producer-pin readback pass. Old4/5 gaps
-  and content_correspondence_complete=false remain. A following whole-path
-  feasibility review keeps new minirootfs/signature/key recovery HELD until a
-  complete verifier recipe qualifies; fetching small sidecars alone cannot
-  close that chain. A private pure-Go single-process candidate could remove
-  GPG install/helper/C-ABI obligations, but is not selected or admitted. Its
-  module/publisher/source lock, actual isolation/authority, strict complete
-  signature/key policy and fresh coverage are still open. Close those recipe
-  inputs before recovery/build/crypto; do not start another tool/bootstrap loop.
-  The existing Alpine GPG preference/HELD state and all base/OCI/source gates
-  remain. The selected old DB NextUpdate2026-10-17 stays stale under unchanged
-  24h/NextUpdate rules; no build/scan/new Control OCI follows.
+  and content_correspondence_complete=false remain. Whole-path review keeps
+  minirootfs/PGP/key recovery and actual verifier admission HELD. A subsequent
+  independent dependency review confirms source-only R0 preparation/R1 private
+  Linux-arm64/v8.0 CGO0 components do not require full Profile/Control C2/R2 or
+  fresh DB first; complete source inputs and a separate build review still do.
+  One narrowly reviewed new R0 lookup now saves379B for the fixed Go candidate.
+  Corrected24 methods pass1.213046s/10; native request0.737483s, leaf1.106743s/10
+  and worker17.668521s within88 finish natural0/reaped/no flags, with full2047
+  direct/2190source/1195runtime pre/post and producer-pin whole readback. The
+  note/h1/signature/tree are UNAUTHENTICATED; no inclusion, source, zip, tool or
+  runtime admission. The earlier CE-identity mismatch candidate stays HELD and
+  unexecuted; the new one rejects every Content-Encoding. Next review existing
+  SDK note-signature/inclusion verification and the complete module input lock.
+  A private pure-Go verifier is still not selected/admitted; actual scratch
+  Docker writes need independent operator/daemon/effective-policy evidence,
+  plus fresh complete scans/key policy before real verification. No host
+  fallback or additional lookup/zip/build loop is approved by this data result.
+  Alpine GPG remains preferred and HELD. Old DB NextUpdate2026-10-17 is stale
+  under unchanged24h/NextUpdate rules; no build/scan/new Control OCI follows.
   No complete base image, OCI or supply/runtime
   admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).

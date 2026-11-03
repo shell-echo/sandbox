@@ -507,6 +507,46 @@ material recovery, crypto/build/scan/container or root-Go test is activated.
 Alpine GPG remains preferred and HELD. Private decision/recipe/refusal matrix:
 slice6-control-base-verifier-route-20261103-v1; current4/5 gaps and5/15 remain.
 
+A following independent dependency review finds no intrinsic cycle requiring
+full Profile/Control C2/R2 or fresh DB before source-only R0 preparation and a
+separately reviewed R1 private Linux/arm64/v8.0 CGO0 build/component test. Complete
+SDK/module/source inputs still precede that build. Ordinary Go compilation
+permission supplies no actual verifier admission. Scratch image build/load/run
+are daemon writes and keep their own independent operator/daemon/time/effective-
+policy/management-entry/allow-deny-cleanup gates; real verification additionally
+needs fresh complete scans and exact key/signature policy. No host fallback.
+This distinction clarifies original C/S routing; it does not delete a refusal.
+
+Within that R0 scope, one new independently reviewed fixed HTTPS lookup for
+github.com/ProtonMail/go-crypto v1.5.2 now saves379B/SHAfca3e3ef as untrusted data.
+It has record65620109, declared tree70708796, two exact h1 rows and one68B
+sum.golang.org signature declaration. No note signature or inclusion proof is
+verified, so the h1 rows are not a source lock or publisher/tool authorization.
+New24 synthetic methods pass1.213045791s/10. A held earlier candidate accepted
+Content-Encoding identity contrary to the approved no-CE boundary; it was never
+run on the network and remains sealed. New causal old/new-header tests and the
+corrected candidate reject both identity/gzip CE, retaining all other checks.
+
+The one native request takes0.737483s; leaf1.106743s/10, worker17.668521s under
+its82.911436s limit<=88, natural0/reaped/empty stderr/no signal or truncation.
+Complete2047direct/2190source/1195runtime7links108dirs pre/post and raw/result
+producer8identity/0600/nlink1/whole readback pass. Default CA128/8ca26ff remains
+pinned; one all-public DNS/TCP/TLS native-FD/SNI/context/EOF/physical-close path
+is observed. Raw headers were not saved, so safe receipts and mandatory code
+are not an independent raw-header replay. The outer driver's21.791773s is not
+a complete host outer-wall qualification. Scope socket auditing is not an OS
+sandbox. Actual-result independent review accepts only untrusted data acquisition.
+
+Next independently review existing SDK checksum-note signature and record-
+inclusion verification plus the complete source-input lock, then source-only
+build prerequisites. Every signature/inclusion/zip/source/tool/build/runtime
+admission flag remains false. No additional lookup/zip recovery, Go/Docker
+build, crypto or scan is authorized by this one result; do not restart a material
+loop. Fixed base/OCI publisher and full vulnerability/real-scene gates remain.
+Private accepted checkpoint: slice6-control-verifier-sumdb-lookup-20261103-v2;
+N1 and all old failed/held source/plans/receipts are unchanged. This is not R0
+completion, C2 acceptance, a new formal step or a change from5/15.
+
 Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
 stop/reap succeeds, with no inner postcheck/readback. Later independent full
 input/local checks pass and a connected remote GET still observes c0e41d80.
