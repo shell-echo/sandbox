@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-02
+Updated: 2026-11-03
 
 This is the short current handoff index. It does not override the Provider or
 Product Contracts, architecture, accepted ADRs, or named release gates.
@@ -124,11 +124,24 @@ The closure-routing table owns the exact next actions and affected scope.
   preparation. Complete receipts may remain after a readback failure; overall
   leaf/worker failure controls acceptance, not an isolated marker.
   Prior timeout, cleanup-callback hold and held first body candidate remain
-  sealed. SPDX61a2/78473B and attestation config0013/241B remain unfetched;
-  publisher signatures, authenticated source and current vulnerabilities stay
-  unqualified. The old DB NextUpdate2026-10-17 is stale under unchanged24h/
-  NextUpdate rules. Next independently review SPDX/package and actual signature/
-  trusted-tool/fresh complete-DB inputs before scan or a new Control OCI.
+  sealed. A new reviewed2026-11-03 SPDX identity now restores all78473B61a2,
+  exact parent/SHA/private-original/readback, in2.788087s/shared10;
+  leaf4.335753s/10 and worker13.557675s within88/90, natural0/reaped/no flags,
+  full1440direct/2190source/1195runtime and10 Git pre/postchecks passing.
+  Its new URL is source-bound and differs from the header-only observation.
+  A separate offline observer passes2.304436s/10 with full1481direct/source/
+  runtime pre/post and parent RESULT identity/readback. It records21 package
+  nodes (20 versioned plus1 document root),78 files,167 internal relationships,
+  dual SHA1/SHA256 declared values and20 unprovided package verification codes.
+  These are unauthenticated declarations: full SPDX conformance is NOT_EVALUATED;
+  actual files/package DB/installed set, signatures and vulnerabilities are not
+  verified. Complete new-target69/90/13 component suites pass0.518198/1.206418/
+  1.008395s under10 each; they do not count as release gates. The prior Scanner
+  parser and all supply refusals stay unchanged. Attestation config0013/241B
+  remains unfetched; no archive extraction, build, scan or new Control OCI.
+  Next independently review that config and the actual file/package-content,
+  source/signature/trusted-tool/fresh complete-DB inputs. The selected old DB
+  NextUpdate2026-10-17 stays stale under unchanged24h/NextUpdate rules.
   No complete base image, OCI or supply/runtime
   admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).

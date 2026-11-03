@@ -207,15 +207,63 @@ pass0.682346s/10, not a new89-method run. New observer8 refusal/normal methods
 pass0.479104s/10, including malicious URI/domain/userinfo/suffix, ambiguous
 materials, duplicate names, layer numeric alias and changed embedded text.
 
-Config00136c2c.../241B and SPDX61a2246f.../78473B remain unfetched. DCT retirement
-and the old .asc entry prove neither a verified signature nor its global
-absence. Selected143B DB Version2/UpdatedAt10-16/NextUpdate10-17 remains stale
-under unchanged24h/NextUpdate checks, no new DB/import/scan or old different-base
-verdict inherited. Private current checkpoint is
-`slice6-control-base-provenance-declarations-20261102-v1`; P1/body actuals and all
-old failed/held plans/logs/originals remain sealed. Next independently review
-SPDX/package and actual source/publisher-signature/trusted-verifier/fresh full-DB
-inputs, dynamically reviewed per stage. Declarations remain unauthenticated.
+### 2026-11-03 fixed SPDX original and declaration observation
+
+A new SPDX P1 identity completes auth200 bounded token entity and Registry307
+header-only in1.436729s/shared10, leaf1.646994s/10; full1367direct/source/runtime
+and10 Git pre/post pass, with Registry/SPDX body0, CDN0/Target0/followfalse.
+Only safe host/path/query metadata, lengths and hashes persist. A separately
+reviewed new body identity restores all78473B with complete SHA256
+61a2246fa5b8fe5704242ae2e4de52194e6c9c062505785db7426c14d0b783ce,
+matching original attestation838 and index9218. Three fresh GETs share2.788087s/
+10; external leaf including raw-first0600/UID501:GID20/nlink1/full8identity
+readback4.335753s/10, worker13.557675s within original88/90. All natural0/reaped/
+no flags; full1440direct/2190source/1195runtime7links108dirs and10 Git pre/post
+pass. Source-frame/closed-peer produces a new one-use RAM URL different from
+P1; CDN has no Registry credentials. Whole byte/SHA/EOF/strictJSONobject and
+parent reopen are independently accepted, not SPDX schema/coverage/signature.
+
+The new offline observer reopens index9218/runtimechild1025/attestation838/
+SPDX78473 and binds subjects to the original d858. It observes21 package nodes
+(20 versioned plus1 document root),78 file declarations,167 relationships
+(DESCRIBES1/CONTAINS136/OTHER20/GENERATED_FROM10), closed unique IDs and both
+SHA1/SHA256 declared values78 each in either order. Twenty true-filesAnalyzed
+packages have no verification code provided; values are not fabricated or
+repaired, full SPDX conformance remains NOT_EVALUATED. The old Scanner parser
+is not reused or weakened. References/namespace/creators are untrusted data;
+not official tags, supply authority, package ownership or actual installed set.
+File checksums/codes are not checked against file bytes, no package DB/archive/
+license catalog or vulnerability coverage follows, and all source/publisher/
+crypto/supply/runtime flags remain false. External signature existence UNKNOWN.
+
+Thirteen full new observer component methods pass1.008395s/10, covering path
+empty/dot/dotdot/leading/trailing slash/backslash/control rejection, typed bool,
+unknown/duplicate/dangling IDs, relationship matrix, two-row duplicate SHA256
+causal refusal, both checksum orders and explicit20-code gap/no admission.
+The new complete target P1/P2 suites69/90 pass0.518198/1.206418s/10, including
+prior-target/size and78474/float/bool cap refusals plus retained full-receipt
+readback EIO/identity failure semantics. No old failed identity is repeated.
+
+One actual offline observer passes2.304436s/10, stdout95/stderr0/noflags/reaped,
+with full1481direct/source/runtime pre/post. Frozen external owned-group
+capture.run enforces10/65536 each stream; the script has no internal timer.
+The exact-argv execution recipe is separately reviewed and bound with PLAN;
+parent permits RESULT readback only after natural0/reaped/no flags, validates
+0600/fullidentity/whole bytes and all nonadmitting fields, preserving failures.
+RESULT34986B/SHA3f743c4b... and immutable parent readback match. This supplies
+no new Git/network/outer-wall proof, and parent readback is outside observer10.
+No archive/decompression/extraction, verifier, build/scan or external/embedded
+untrusted code execution. Inputs remain at actual source HEADf124d362; a later
+documentation-only checkpoint does not rebind old runs or imply Go rerun.
+
+Config00136c2c.../241B remains unfetched. DCT retirement/old .asc entry prove
+neither a verified signature nor its global absence. Selected143B DB
+Version2/UpdatedAt10-16/NextUpdate10-17 stays stale under unchanged24h/NextUpdate,
+without new import/scan or inherited different-base verdict. Private current
+checkpoint `slice6-control-base-spdx-declarations-20261103-v1`, with SPDX P1/body,
+provenance and all old failed/held plans/logs/originals sealed. Next independently
+review config241B, actual file/package-content and source/publisher-signature/
+trusted-verifier/fresh full-DB inputs; declarations remain unauthenticated.
 No complete image/build/scan/image-publication/supply/runtime admission follows;
 no full outer-wall qualification is claimed.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,

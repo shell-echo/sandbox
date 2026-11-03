@@ -65,7 +65,7 @@ elsewhere. Separate missing inputs from implementation defects.
 | Row | Existing result and current gap | Next acceptable result / owner |
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
-| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. A new twoGET identity restores the complete1025B d858 OCI child in4.945122s/shared10, with exactparent/rawSHA/MIME/DCD and raw-first/private-identity/parent-reopen/fullpost checks. A following new threeGET identity restores all627B config1087, fullSHA/parent descriptor/linux-arm64-v8 field correspondence and raw-first/parent-reopen/471direct postchecks passing in2.546392s/shared10. A following new layer-v2 identity restores all4181860B of layer14a4754c..., matching the whole compressed SHA and config DiffID91d5cf66... in7.095464s/shared10; external leaf including raw-first publication/readback7.257062s/10, full605direct/source/runtime/Git postchecks and independent actual review pass. A new supply-trace-v2 restores the linked838B attestation3484 in1.437306s/shared10, with leaf1.779925s/10/full853direct postchecks; a following body-v2 identity restores all5095B provenance91dc in2.251417s/shared10, leaf2.430235s/10 and full1208direct/source/runtime/Git postchecks passing. A separate offline observer1.641853s/10 compares five distinct declared names/d858, candidate4ad948:aarch64, embedded75B Dockerfile and layer against original/documentary inputs; this is unauthenticated declaration correspondence. SPDX78473B remains unfetched. This is original metadata correspondence only; native contents and signatures/source/current-vulnerability inputs remain unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
+| C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. A new twoGET identity restores the complete1025B d858 OCI child in4.945122s/shared10, with exactparent/rawSHA/MIME/DCD and raw-first/private-identity/parent-reopen/fullpost checks. A following new threeGET identity restores all627B config1087, fullSHA/parent descriptor/linux-arm64-v8 field correspondence and raw-first/parent-reopen/471direct postchecks passing in2.546392s/shared10. A following new layer-v2 identity restores all4181860B of layer14a4754c..., matching the whole compressed SHA and config DiffID91d5cf66... in7.095464s/shared10; external leaf including raw-first publication/readback7.257062s/10, full605direct/source/runtime/Git postchecks and independent actual review pass. A new supply-trace-v2 restores the linked838B attestation3484 in1.437306s/shared10, with leaf1.779925s/10/full853direct postchecks; a following body-v2 identity restores all5095B provenance91dc in2.251417s/shared10, leaf2.430235s/10 and full1208direct/source/runtime/Git postchecks passing. A separate offline observer1.641853s/10 compares five distinct declared names/d858, candidate4ad948:aarch64, embedded75B Dockerfile and layer against original/documentary inputs; this is unauthenticated declaration correspondence. A new2026-11-03 SPDX identity restores78473B61a2 in2.788087s/shared10, leaf4.335753s/10 and full1440direct/source/runtime/Git postchecks. A separate offline observer2.304436s/10 records21 package nodes (20 versioned+1 root)/78 files/167 relationships and20 unprovided verification codes; full SPDX conformance stays NOT_EVALUATED, with no actual file/installed-set or vulnerability coverage. Attestation config241B remains unfetched. This is original metadata correspondence only; native contents and signatures/source/current-vulnerability inputs remain unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
 | S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence; complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
@@ -385,17 +385,44 @@ The new1195 runtime input is separately qualified by full old1194 identity/
 SHA and pinned-source compiled-payload equality for one added tracemalloc cache;
 old manifest, failed preparation, all prior held/failed identities remain.
 
-OCI config00136c2c.../241B and SPDX61a2246f.../78473B remain unfetched. Official
-DCT retirement does not prove absence of every signature; the old .asc entry
-is not a verified authorized signature. Selected Version2 DB UpdatedAt10-16/
-NextUpdate10-17 is stale under original24h/NextUpdate rules, without new scan.
-Next independently review SPDX/package correspondence and actual publisher/
-source signature, trusted-verifier and fresh complete-DB inputs before crypto/
-scan/new Control OCI. Ordinary source/runtime holds stay closed. No complete
-image, build/scan/supply/runtime or full outer-wall qualification follows.
-Private current checkpoint: `slice6-control-base-provenance-declarations-20261102-v1`;
-P1/provenance-body and all earlier originals remain sealed. This ordinary source
-checkpoint is not formal Slice6step4.
+A new2026-11-03 SPDX twoGET/header-only identity observes Registry307 in
+1.436729s/shared10, leaf1.646994s/10, full1367direct/source/runtime/Git postchecks;
+Registry/SPDX body0 and no CDN/follow, while auth reads its bounded token entity.
+A distinct independently reviewed body identity restores78473B61a2 from fresh
+auth200/Registry307/CDN200 in2.788087s/shared10. Leaf including original private
+publication/readback4.335753s/10, worker13.557675s within88/90, all natural0/
+reaped/no flags. Full1440direct/2190source/1195runtime7links108dirs and10 Git
+pre/postchecks pass; raw0600/UID501:GID20/nlink1/full8identity and parent reopen
+pass. Its source-bound RAM URL differs from P1; no Registry credential reaches
+CDN, and token/rawURL remain unpersisted. Full byte/strictJSONobject matching
+is not SPDX conformance or package coverage.
+
+A separately reviewed offline observer uses four reopened originals and the
+original runtime-child layer binding. It records5 distinct subject names/d858,
+21 package nodes (20 versioned plus1 root),78 files and167 closed internal
+relationships, with declared SHA1/SHA256 values78 each and20 unprovided package
+verification codes. One owned observer command passes2.304436s/10; full1481direct/
+source/runtime pre/post and parent RESULT NOFOLLOW/identity/readback pass.
+The external frozen controller enforces10/64KiB; the script has no internal
+timer. Parent readback is separate, and no new Git/network/outer-wall proof is
+claimed. Full SPDX conformance remains NOT_EVALUATED: absence of code is only
+observed metadata, not a normative invalidity decision. Actual files/package
+DB/installed set, legal licenses, cryptographic signatures, source and current
+vulnerabilities are unverified. No archive read/extraction or untrusted script
+execution; the old Scanner-specific parser and all admission refusals stay.
+New complete target69/90/13 component suites pass0.518198/1.206418/1.008395s/10.
+
+OCI attestation config00136c2c.../241B remains unfetched. DCT retirement does not
+prove absence of every signature; the old .asc entry is not an authenticated
+signature. Selected DB UpdatedAt10-16/NextUpdate10-17 is stale under original
+24h/NextUpdate checks; no new scan. Next independently review config241B and
+actual file/package-content correspondence, publisher/source signatures,
+trusted-verifier and fresh complete-DB inputs before crypto/scan/new Control
+OCI. Ordinary source/runtime holds stay closed; no complete image or build/
+scan/supply/runtime or full outer-wall qualification follows. Private current
+checkpoint: `slice6-control-base-spdx-declarations-20261103-v1`; P1/SPDX-body/
+provenance and all earlier originals remain sealed. This ordinary checkpoint
+is not formal Slice6step4.
 
 Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
 stop/reap succeeds, with no inner postcheck/readback. Later independent full

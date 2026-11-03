@@ -96,7 +96,20 @@ methods0.479104s/10 pass, without a new89-method run. Complete receipts may
 remain after readback failure; whole leaf/worker failure still controls.
 The added tracemalloc cache is separately qualified against full pinned-source
 compiled payload, preserving the old1194 record and failed preparation.
-SPDX61a2/78473B and attestation config0013/241B remain unfetched.
+A reviewed2026-11-03 new SPDX body identity restores all78473B61a2, complete
+SHA/parent binding/raw-first0600/full-identity readback and parent reopen.
+Three fresh GETs share2.788087s/10; leaf4.335753s/10, worker13.557675s within
+original88/90, natural0/reaped/no flags; full1440direct/2190source/1195runtime
+and10 Git pre/postchecks pass. A separate offline observer passes2.304436s/10
+with full1481direct/source/runtime pre/post and immutable RESULT readback.
+It records21 package nodes (20 versioned plus1 root),78 files and167 internal
+relationships, not actual installed packages. Both declared checksum algorithms
+occur78 times;20 package verification codes are unprovided. Full SPDX
+conformance is NOT_EVALUATED; source/publisher/crypto/file bytes/package DB/
+installed-set/vulnerability/supply/runtime evidence stays unverified.
+New-target69/90/13 complete component methods pass0.518198/1.206418/1.008395s
+under10 each. Old gates/Scanner parser remain unchanged; no archive extraction,
+build or scan. Attestation config0013/241B remains unfetched.
 Earlier supply-v1 leaf10.009756s/SIGKILL remains FAILED with fullpost; its exact
 cause stays unknown, not reproduced or backfilled by this success. Trace-v1
 was HELD before network for an unprotected cleanup callback; trace-v2 preserves
@@ -104,9 +117,11 @@ cleanup on log failure, with98 full component methods0.432804s/10 passing.
 Official background reports candidate docker-alpine commit4ad948 unsigned and DCT retirement;
 no global signature absence or supplier authentication follows. Selected old
 DB NextUpdate2026-10-17 is expired under original24h/NextUpdate rule; no scan.
-Next independently review SPDX/package and actual signature/trusted-verifier/
-fresh complete-DB inputs, with dynamic materials separately reviewed before
-crypto/scan/new Control OCI. First body candidate remains HELD before network
+Next independently review attestation config241B, actual file/package-content
+correspondence and source/signature/trusted-verifier/fresh complete-DB inputs,
+with dynamic materials separately reviewed before crypto/scan/new Control OCI.
+SPDX declaration counts are no installed-set or vulnerability verdict; the
+new observer supplies no new Git/network proof. First body candidate remains HELD before network
 for inaccurate uncertain-receipt wording and missing causal tests; new identity
 preserves originals and refuses overall success on any readback failure.
 Earlier scoped searches/588
