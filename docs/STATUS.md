@@ -115,9 +115,17 @@ natural0/reaped/no flags, full1760direct/source/runtime and10 Git pre/postchecks
 New69/91 components pass1.077030/2.426561s/10. Independent read-only reopening
 records eight selected arm64/runtime plus associated-attestation raw objects
 and descriptor relationships; config unknown/unknown and ordered metadata
-diff_ids match the two original JSON SHA values61a2 then91dc. This is not tar
-content, an installed set, full OCI conformance, source/publisher authentication
-or supply/runtime admission. The failed offline P1 KeyError and held P2 input
+diff_ids match the two original JSON SHA values61a2 then91dc. A following
+independently reviewed memory-only content run1.600731s/10 rechecks original
+gzip/CRC/8939520B DiffID and514 tar members. All78 declared file payloads match
+both SHA1/SHA256;83 actual regular files leave5 absent from the SPDX file table.
+The15105B APK DB has16 P/V records, all covered by20 SPDX pairs;4 SPDX-only
+nodes are GENERATED_FROM targets as declarations. No source-node exclusion,
+SPDX architecture/fileType inference or exemption for5 file names follows.
+Full1870direct/source/runtime pre/post and21 new components0.812105s/10 pass,
+but actual result remains OBSERVED_FILE_BYTES_WITH_INVENTORY_GAPS and
+content_correspondence_complete=false. Full OCI/SPDX, source/signature,
+vulnerability, live installed-set and supply/runtime remain unqualified. The failed offline P1 KeyError and held P2 input
 size78473-versus241 plans remain sealed without actual requests.
 Earlier supply-v1 leaf10.009756s/SIGKILL remains FAILED with fullpost; its exact
 cause stays unknown, not reproduced or backfilled by this success. Trace-v1
@@ -126,8 +134,8 @@ cleanup on log failure, with98 full component methods0.432804s/10 passing.
 Official background reports candidate docker-alpine commit4ad948 unsigned and DCT retirement;
 no global signature absence or supplier authentication follows. Selected old
 DB NextUpdate2026-10-17 is expired under original24h/NextUpdate rule; no scan.
-Next independently review actual file/package-content correspondence and
-source/signature/trusted-verifier/fresh complete-DB inputs,
+Next independently review APK DB origin fields and the5 extra files' source/
+coverage differences, plus source/signature/trusted-verifier/fresh full-DB inputs,
 with dynamic materials separately reviewed before crypto/scan/new Control OCI.
 SPDX declaration counts are no installed-set or vulnerability verdict; the
 new observer supplies no new Git/network proof. First body candidate remains HELD before network

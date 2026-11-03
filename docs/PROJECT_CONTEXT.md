@@ -144,13 +144,22 @@ The closure-routing table owns the exact next actions and affected scope.
   component suites pass1.077030/2.426561s/10. A minimal independent read-only
   comparison now records eight selected arm64/runtime and associated-attestation
   raw objects with exact descriptors/bytes; config unknown/unknown and ordered
-  metadata diff_ids match SPDX61a2 then provenance91dc. This is raw-byte and
-  declaration correspondence, not actual tar/file/package/installed-set, full
-  OCI/SPDX conformance, publisher authentication or supply/runtime admission.
-  Prior offline KeyError and held payload-size metadata mismatch identities
-  remain sealed; their actual requests never ran. No extraction/build/scan/new
-  Control OCI follows. Next review actual file/package-content correspondence
-  and source/signature/trusted-tool/fresh complete-DB inputs. The selected old DB
+  metadata diff_ids match SPDX61a2 then provenance91dc. A subsequent independently
+  reviewed offline content identity rechecks layer gzip/CRC/DiffID and reads its
+  tar only in memory:21 component methods pass0.812105s/10, actual1.600731s/10
+  natural0/reaped/no flags with full1870direct/2190source/1195runtime pre/post.
+  All78 SPDX-declared file payloads match both SHA1 and SHA256. The archive has
+  514 members/83 regular files, including5 regular files absent from the SPDX
+  file table. Its15105B APK DB has16 P/V pairs, all covered by20 declared pairs;
+  the4 SPDX-only nodes are declared GENERATED_FROM targets, not automatically
+  proven installed or excluded. DB A=aarch64 is a separate uncorroborated
+  observation; SPDX fileTypes are not declared. The diagnostic records
+  inventory gaps and content_correspondence_complete=false, with no full OCI/
+  SPDX conformance, source/signature, vulnerability, live installed-set or
+  supply/runtime admission. No tar extraction, payload execution, build/scan
+  or new Control OCI follows. Prior failed/held identities stay sealed.
+  Next review DB origin fields and the5 extra files' source/coverage differences,
+  then source/signature/trusted-tool/fresh complete-DB inputs. The selected old DB
   NextUpdate2026-10-17 stays stale under unchanged24h/NextUpdate rules.
   No complete base image, OCI or supply/runtime
   admission is qualified. See the

@@ -270,19 +270,36 @@ Independently reviewed minimal read-only comparison reopens eight selected
 arm64/runtime plus associated-attestation raw originals and their descriptor
 relationships. Config declares unknown/unknown, empty config, rootfs layers;
 ordered diff_ids equal the two raw uncompressed in-toto JSON SHA values61a2
-then91dc. No new general validator, gzip/DiffID replay, archive extraction,
-actual file/package DB/installed set or full OCI/SPDX conformance is claimed.
-Other index platforms remain outside this restoration. Source/signature,
-vulnerability, supply and runtime remain unqualified. DCT retirement/old .asc
-prove neither verified signature nor global absence. Selected143B DB
-Version2/UpdatedAt10-16/NextUpdate10-17 stays stale under original24h/NextUpdate,
-without new import/scan or a different-base verdict. Private current checkpoint
-slice6-control-base-attestation-config-body-20261103-v2; all earlier raw
-originals, manifests, failed and held identities remain unchanged.
-Next independently review actual file/package-content correspondence and
-source/publisher-signature/trusted-verifier/fresh full-DB inputs. No complete
-image/build/scan/publication/supply/runtime or full outer-wall qualification
-follows.
+then91dc. Those eight-object associations remain metadata-only. A subsequent offline
+content identity binds HEAD7ec69a51, leaving ab0 and f124 raw runs unchanged.
+It rechecks compressed14a475/4181860, one complete gzip/CRC,8939520B/DiffID91d5
+before memory-only tar headers/regular-data slices.21 components0.812105s/10
+and unique actual1.600731s/10 finish natural0/reaped/no flags; complete1870direct/
+2190source/1195runtime pre/post pass. Parent accepts only the source-produced
+RESULT full8identity after natural0/reap/no flags and whole-byte readback.
+Actual has no new Git/network proof; five preparation Git checks are separate.
+
+All78 raw SPDX file declarations match actual payload SHA1 and SHA256; fileTypes
+are not declared.514 members include83 regular files,5 absent from SPDX:
+etc/apk/arch, etc/apk/repositories, etc/apk/world, lib/apk/db/scripts.tar.gz,
+lib/apk/db/triggers. Their hashes/offsets/sizes are retained, not waived.
+Archive installedDB15105B/SHA0b615d... records16 P/V pairs all in20 SPDX pairs.
+Four SPDX-only nodes (alpine-base,ca-certificates,openssl,pax-utils) are declared
+GENERATED_FROM targets; their declared child pairs are in DB16. This is not
+actual o:origin or authenticated-source proof. A=aarch64 is observed DB metadata
+only, with no architecture field/qualifier in original SPDX. The actual result
+is OBSERVED_FILE_BYTES_WITH_INVENTORY_GAPS/content_correspondence_complete=false,
+not a new supply or release gate or a reason to silently exclude nodes/files.
+
+No disk extraction, payload execution, native APK, build or scan occurs.
+Other platforms, full OCI/SPDX conformance, source/signature, vulnerability,
+live installed set and supply/runtime remain unqualified. Selected143B DB
+Version2/UpdatedAt10-16/NextUpdate10-17 stays stale under original24h/NextUpdate.
+Next independently review o:origin and5extra-file content/source/coverage plus
+source/signature/trusted-verifier/fresh full-DB inputs. DCT/old .asc prove no
+verified signature or global absence. Private current checkpoint
+slice6-control-base-content-20261103-v1; earlier originals/manifests/failed/
+held identities remain unchanged. No full outer-wall qualification is claimed.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
 build/scan/publisher-signature verification or full-Go rerun. Phase6 stays5/15,
 Slice6step2; timersOFF.
