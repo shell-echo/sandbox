@@ -175,10 +175,26 @@ The closure-routing table owns the exact next actions and affected scope.
   Corrected24 methods pass1.213046s/10; native request0.737483s, leaf1.106743s/10
   and worker17.668521s within88 finish natural0/reaped/no flags, with full2047
   direct/2190source/1195runtime pre/post and producer-pin whole readback. The
-  note/h1/signature/tree are UNAUTHENTICATED; no inclusion, source, zip, tool or
-  runtime admission. The earlier CE-identity mismatch candidate stays HELD and
-  unexecuted; the new one rejects every Content-Encoding. Next review existing
-  SDK note-signature/inclusion verification and the complete module input lock.
+  acquisition receipt remains UNAUTHENTICATED and unchanged. The earlier
+  CE-identity mismatch candidate stays HELD/unexecuted; its replacement rejects
+  every Content-Encoding. A subsequent independently reviewed narrow policy
+  binds the official Go default SumDB key solely to sum.golang.org tree notes,
+  with no SDK-distribution or module-publisher claim. Existing mise Go1.26.8
+  and std Ed25519 now give54 passing component cases (6 top/48 sub) and a
+  private Darwin-arm64 CGO0 component build in20.090686s under the original
+  88/90 settings. A separate inode/whole-SHA-bound original379B observation
+  verifies only the tree-note signature: leaf0.416092s/10, worker21.556458s,
+  natural0/reaped/no flags. Full2192direct/2190source/1196runtime and the
+  existing11481 SDK compilation inputs plus Git pre/post pass. This is a host
+  source-only component, not a Linux/PGP tool, OS isolation or runtime gate.
+  Record inclusion/timeline/current-tree, ZIP, publisher/source and all
+  admission flags stay false; old receipts are not rebound. The first unused-
+  import compile failure and later runtime exact-set refusal remain sealed.
+  One added statistics PYC is separately qualified by complete old1195 bytes
+  plus source/whole-payload equality in0.576459s/10; no target exec, cache
+  deletion, old-manifest rewrite or reuse-policy change. Next independently
+  review bounded record-inclusion/timeline proof inputs and the complete
+  module/source lock; the h1 rows remain unauthenticated.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

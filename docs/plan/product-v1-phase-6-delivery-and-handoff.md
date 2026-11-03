@@ -537,15 +537,64 @@ are not an independent raw-header replay. The outer driver's21.791773s is not
 a complete host outer-wall qualification. Scope socket auditing is not an OS
 sandbox. Actual-result independent review accepts only untrusted data acquisition.
 
-Next independently review existing SDK checksum-note signature and record-
-inclusion verification plus the complete source-input lock, then source-only
-build prerequisites. Every signature/inclusion/zip/source/tool/build/runtime
-admission flag remains false. No additional lookup/zip recovery, Go/Docker
-build, crypto or scan is authorized by this one result; do not restart a material
-loop. Fixed base/OCI publisher and full vulnerability/real-scene gates remain.
-Private accepted checkpoint: slice6-control-verifier-sumdb-lookup-20261103-v2;
-N1 and all old failed/held source/plans/receipts are unchanged. This is not R0
-completion, C2 acceptance, a new formal step or a change from5/15.
+That acquisition receipt retains every false signature/inclusion/zip/source/
+tool/build/runtime flag and grants no additional lookup/zip/build/crypto/scan
+loop. Its private checkpoint remains slice6-control-verifier-sumdb-lookup-
+20261103-v2, with old CE-identity HOLD and originals unchanged.
+
+A later independently reviewed source-only checksum-note component establishes
+a narrow default-key policy from the official
+[Go service specification](https://go.dev/ref/mod#checksum-database) and
+[Go knownGOSUMDB source](https://go.dev/src/cmd/go/internal/modfetch/key.go),
+matching the complete local fixed key. This is only the sum.golang.org note
+verification anchor, not authentication of the whole SDK distribution, Proton
+publisher, module ZIP or new PGP verifier. It does not use response-declared
+name/key-hash as its authority or inherit an ambient GOSUMDB override.
+
+The first component attempt fails naturally at an unused bytes import:
+worker13.866590s, Go compile/test7.438444s, no test cases or binary. Its corrected
+new identity then refuses the Python exact set before Go: one unknown-origin
+71362B statistics PYC is added to1195; worker16.273643s, full postcheck false.
+Both failures remain sealed without retry or cache reuse. Under the unchanged
+one-source-derived-PYC rule, a separate0.576459s/10 process verifies complete
+old1195 bytes/identities,7links108dirs and that single new file's PEP552 header
+and all71346 payload bytes against fixed statistics.py compilation. No target
+import/exec or marshal.loads occurs. It creates the separately reviewed1196
+record1a398d0d; old1195, caches, manifests and reuse policy stay unchanged.
+
+A fresh reviewed identity then uses existing mise Go1.26.8, no external module,
+private empty cache/tmp/home, CGO0, GOENV/GOWORK/GOPROXY/GOSUMDB off,
+GOTOOLCHAIN local and private telemetry off. gofmt-d is empty; six top tests
+plus48 named subtests pass with no skip/fail in7.992711s including compilation.
+The RFC8032 external positive and fixed raw note are covered; changed note,
+signature, key, framing and file identity are rejected. A changed record h1 can
+leave the tree signature valid, and must still retain false record/source flags.
+The host Darwin-arm64/v8.0 MachO is3206594B/SHA71f0f6a0, mode0700/nlink1, with
+matching Go1.26.8/CGO0 build info. Build4.790840s and the whole input/test/build
+worker20.090686s finish naturally0 within88/90;2156direct/2190source/1196runtime,
+all11481 existing recorded SDK compilation inputs and ten local Git checks
+pass before/after. This is a component build, not Linux/PGP or SDK supply
+qualification, a reproducible-double-build claim, or OS quota/isolation proof.
+
+A separately reviewed actual identity runs only that exact produced component
+against the original379B path/full8identity/0600/nlink1/SHAfca3e3ef, retaining
+the original lookup receipts. Its leaf0.416092s/10 emits987B/empty stderr;
+worker21.556458s, full2192direct/SDK/source/runtime and ten Git pre/post pass,
+all natural0/reaped/no timeout/signal/truncation. Only note_signature_verified
+is true, for signed tree70708796/rootZa6015lv.../note-text SHA6c37d0d7.
+The module record65620109 and two h1 rows remain unauthenticated: record
+inclusion, timeline consistency, current-tree, ZIP, publisher/source, SDK
+supply, tool/build/supply/runtime admission all stay false. GOMAXPROCS2 and
+GOMEMLIMIT1536MiB are developer-component hints, not OS hard limits or a host
+fallback for the actual PGP/runtime verifier. The outer driver21.624560s is
+not full host outer-wall qualification.
+
+Next independently review and recover the bounded record-inclusion/timeline
+proof inputs, then the complete module/source lock. Fixed base/OCI publisher,
+fresh complete vulnerability and real-scene gates remain. Private checkpoint:
+slice6-control-sumdb-note-20261103-v3, with both failed identities and the
+runtime qualification originals retained. This does not complete R0/C2 or a
+formal Slice6 step; Phase6 remains5/15.
 
 Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
 stop/reap succeeds, with no inner postcheck/readback. Later independent full
