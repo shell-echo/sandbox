@@ -438,7 +438,7 @@ file table, with actual hashes
 recorded rather than silently exempted. The15105B installed DB projects16
 P/V pairs, all covered by20 SPDX pairs. The4 SPDX-only pairs (alpine-base,
 ca-certificates,openssl,pax-utils) are raw GENERATED_FROM targets whose declared
-children occur in the DB; actual o:origin fields remain unobserved. DB A values
+children occur in the DB; actual o:origin fields were unobserved by that run. DB A values
 are separate metadata, not SPDX-supported architecture; original fileTypes
 are absent. Result OBSERVED_FILE_BYTES_WITH_INVENTORY_GAPS retains
 content_correspondence_complete=false. No new equality requirement is added
@@ -448,10 +448,21 @@ Other platforms, full OCI/SPDX conformance, publisher/source signatures,
 actual live installed set and vulnerability coverage remain unqualified.
 No archive extraction, payload execution, build or scan occurs. Selected DB
 UpdatedAt10-16/NextUpdate10-17 is still stale under original24h/NextUpdate.
-Next independently review origin fields and5extra-file content/source/coverage,
-plus source/signature/trusted-verifier/fresh complete-DB inputs before crypto/
-scan/new Control OCI. DCT retirement/old .asc still prove no verified signature
-or global absence. Private current checkpoint: slice6-control-base-content-20261103-v1;
+A following reviewed offline identity at source f66479a9 observes all16 DB
+origin names and matches the raw4-source/5-child GENERATED_FROM names only.
+It never infers source versions: all remain DECLARED_ONLY/None/false. The5 exact
+extra-file identities/double hashes precede passive content reading; four texts
+are original base64/literal lines and scripts1915B decode to10752B tar with7
+regular payloads/5948B base64. Names and trigger identifiers do not authenticate
+script ownership. No extraction, execution, resolver or package solver runs.
+New20 synthetic methods pass1.044855s/10; actual1.640210s/10 natural0/reaped/
+no flags, full1961direct/2190source/1195runtime pre/post and producer8identity
+readback pass. The old4/5 gaps, content_correspondence_complete=false and all
+nonadmission flags remain. This is an explanatory observation, not new supply/
+release policy. Next review authenticated extra-file source/coverage plus base
+source/signature/trusted-verifier/fresh complete-DB inputs before crypto/scan/
+new Control OCI. DCT retirement/old .asc still prove no verified signature
+or global absence. Private current checkpoint: slice6-control-base-origin-coverage-20261103-v1;
 all earlier raw originals, failed/held identities and manifests stay unchanged.
 This ordinary checkpoint is not formal Slice6step4.
 

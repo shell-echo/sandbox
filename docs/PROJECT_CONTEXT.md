@@ -158,9 +158,18 @@ The closure-routing table owns the exact next actions and affected scope.
   SPDX conformance, source/signature, vulnerability, live installed-set or
   supply/runtime admission. No tar extraction, payload execution, build/scan
   or new Control OCI follows. Prior failed/held identities stay sealed.
-  Next review DB origin fields and the5 extra files' source/coverage differences,
-  then source/signature/trusted-tool/fresh complete-DB inputs. The selected old DB
-  NextUpdate2026-10-17 stays stale under unchanged24h/NextUpdate rules.
+  A following reviewed offline identity observes all16 DB origin names. The
+  raw4-source/5-child GENERATED_FROM edges match those names; source versions
+  stay DECLARED_ONLY, not authenticated. The5 exact extra-file byte identities
+  are reopened before content reading:4 passive text files plus a1915B single
+  gzip containing10752B tar/7 regular script payloads. No script is executed
+  or assigned authenticated package ownership. New20 synthetic methods pass
+  1.044855s/10; actual1.640210s/10 natural0/reaped/no flags, full1961direct/
+  2190source/1195runtime pre/post and producer-pin readback pass. Old4/5 gaps
+  and content_correspondence_complete=false remain. Next review these files'
+  authenticated source/coverage, plus base source/signature/trusted-tool and
+  fresh complete-DB inputs. The selected old DB NextUpdate2026-10-17 stays stale
+  under unchanged24h/NextUpdate rules; no build/scan/new Control OCI follows.
   No complete base image, OCI or supply/runtime
   admission is qualified. See the
   [C2 input checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#c2-read-only-input-checkpoint-2026-10-30).

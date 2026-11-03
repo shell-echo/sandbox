@@ -134,9 +134,23 @@ cleanup on log failure, with98 full component methods0.432804s/10 passing.
 Official background reports candidate docker-alpine commit4ad948 unsigned and DCT retirement;
 no global signature absence or supplier authentication follows. Selected old
 DB NextUpdate2026-10-17 is expired under original24h/NextUpdate rule; no scan.
-Next independently review APK DB origin fields and the5 extra files' source/
-coverage differences, plus source/signature/trusted-verifier/fresh full-DB inputs,
-with dynamic materials separately reviewed before crypto/scan/new Control OCI.
+A following reviewed offline identity at source f66479a9 now observes16 origin
+names: the raw4-source/5-child GENERATED_FROM edges all match names only, with
+source versions still DECLARED_ONLY/None/false. All5 extra-file old metadata/
+double hashes match before passive content reading. Four text files are kept
+as base64/literal lines; scripts1915B decode to10752B tar with7 regular script
+payloads/5948B base64, without execution, extraction or authenticated ownership.
+Archive aarch64 matches DB A only as metadata. New20 synthetic methods pass
+1.044855s/10; actual1.640210s/10 natural0/reaped/no flags, full1961direct/
+2190source/1195runtime pre/post and producer8identity readback pass. The original
+4 source-node and5 file-table gaps remain, content_correspondence_complete=false;
+no signature/vulnerability/supply/runtime verdict follows. Next independently
+review authenticated extra-file source/coverage and fixed-base source/signature/
+trusted-verifier/fresh full-DB inputs before crypto/scan/new Control OCI.
+Private checkpoint: slice6-control-base-origin-coverage-20261103-v1. Connected
+remote GET at2026-11-03 07:22:36UTC still observes c0e41d80; it supplies no local
+normal-push authentication recovery. Keep failed push identities preserved and
+transport HELD pending a feasible authorized path, rather than retrying it.
 SPDX declaration counts are no installed-set or vulnerability verdict; the
 new observer supplies no new Git/network proof. First body candidate remains HELD before network
 for inaccurate uncertain-receipt wording and missing causal tests; new identity

@@ -285,7 +285,7 @@ etc/apk/arch, etc/apk/repositories, etc/apk/world, lib/apk/db/scripts.tar.gz,
 lib/apk/db/triggers. Their hashes/offsets/sizes are retained, not waived.
 Archive installedDB15105B/SHA0b615d... records16 P/V pairs all in20 SPDX pairs.
 Four SPDX-only nodes (alpine-base,ca-certificates,openssl,pax-utils) are declared
-GENERATED_FROM targets; their declared child pairs are in DB16. This is not
+GENERATED_FROM targets; their declared child pairs are in DB16. This earlier result is not
 actual o:origin or authenticated-source proof. A=aarch64 is observed DB metadata
 only, with no architecture field/qualifier in original SPDX. The actual result
 is OBSERVED_FILE_BYTES_WITH_INVENTORY_GAPS/content_correspondence_complete=false,
@@ -295,14 +295,54 @@ No disk extraction, payload execution, native APK, build or scan occurs.
 Other platforms, full OCI/SPDX conformance, source/signature, vulnerability,
 live installed set and supply/runtime remain unqualified. Selected143B DB
 Version2/UpdatedAt10-16/NextUpdate10-17 stays stale under original24h/NextUpdate.
-Next independently review o:origin and5extra-file content/source/coverage plus
-source/signature/trusted-verifier/fresh full-DB inputs. DCT/old .asc prove no
-verified signature or global absence. Private current checkpoint
-slice6-control-base-content-20261103-v1; earlier originals/manifests/failed/
+The following observation below now supplies origin names and passive content.
+Authenticated source/coverage, base signatures/trusted verifier/fresh full-DB
+inputs remain next. DCT/old .asc prove no verified signature or global absence.
+The earlier checkpoint slice6-control-base-content-20261103-v1 and all
+originals/manifests/failed/
 held identities remain unchanged. No full outer-wall qualification is claimed.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
 build/scan/publisher-signature verification or full-Go rerun. Phase6 stays5/15,
 Slice6step2; timersOFF.
+
+## 2026-11-03 C2 origin names and five extra-file contents
+
+New source f66479a9 binds PLAN12688cb0 and recipe580b5dad. After independent
+code, rejection-test and complete-input review, one offline worker finishes
+1.640209791s/10 natural0/reaped, stdout316B/stderr0, no timeout/signal/truncation.
+New20 synthetic methods pass1.044855500s/10. Old21 content methods are not rerun;
+only unchanged frozen helper coverage is reused. Full1961direct/2190source/
+1195runtime/7links/108dirs pass pre/post. Parent reads the source-produced
+20380B RESULT SHA c9ff8696 with its complete8identity after natural completion.
+No full outer-wall qualification or new Git/network proof is claimed by it.
+
+All16 P/V/A records match the old15105B DB and now have observed o: names.
+The five child links alpine-release->alpine-base,ca-certificates-bundle->
+ca-certificates,libcrypto3/libssl3->openssl,scanelf->pax-utils match names in raw
+SPDX GENERATED_FROM relationships. Target versions stay DECLARED_ONLY; DB has
+no origin-version observation and source_version_verified=false throughout.
+These four source-only nodes remain in the old inventory gap; no default-self
+origin or installed-source conclusion is made.
+
+Each of the5 old extra-file metadata/offset/size/SHA1/SHA256 identities matches
+before slicing. Four files preserve original base64 and literal lines: arch
+aarch64, two repository URL declarations, six world dependency declarations,
+and one trigger line. They do not resolve URLs or run solver/trigger commands.
+The1915B scripts gzip decodes once to10752B tar/SHA538d7791 with7 regular script
+payloads/5948B base64. Each raw payload/doublehash is preserved; no extraction,
+execution or authenticated package binding from a script name/trigger token.
+The arch line matches the16 DB A fields only as metadata, not SPDX/ELF proof.
+
+Result OBSERVED_ORIGIN_NAMES_AND_FIVE_FILE_CONTENT_ONLY preserves the4 source
+and5 file-table gaps, content_correspondence_complete=false/coverage_resolved=false.
+Source/signature/version, complete vulnerability/live installed-set, full OCI/
+SPDX and supply/runtime acceptance remain unqualified. Selected old DB remains
+stale. No Go/Contract/driver/oldlock change, build/scan/native APK/new Control OCI
+or root-Go rerun. Next independently review authenticated extra-file source/
+coverage plus base source/signature/trusted-verifier/fresh full-DB inputs.
+Private checkpoint slice6-control-base-origin-coverage-20261103-v1; all old
+raw evidence/failed identities remain unchanged. Phase6 stays5/15, Slice6step2;
+timersOFF. Ordinary documentation commit is not formal step4 acceptance.
 
 ## 2026-10-30 C2 base availability and current metadata input
 
