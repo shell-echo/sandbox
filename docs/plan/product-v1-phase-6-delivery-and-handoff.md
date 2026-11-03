@@ -466,6 +466,47 @@ or global absence. Private current checkpoint: slice6-control-base-origin-covera
 all earlier raw originals, failed/held identities and manifests stay unchanged.
 This ordinary checkpoint is not formal Slice6step4.
 
+#### C2 verifier whole-path feasibility (2026-11-03)
+
+Independent read-only review keeps new minirootfs/sidecar/key recovery HELD
+until a complete executable verifier recipe passes feasibility review. The
+[official archive](https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/)
+lists3.23.5 aarch64 tar/signature/checksum entries; an official GitHub tree
+reports the declared tar as4021949B/blob5d1dae18, alongside75B Dockerfile16bc3635.
+These are source leads, not restored signed originals or verified authority.
+A detached signature does not itself authenticate a filename. Current website
+key identity cannot silently authorize historical signatures; exact purpose,
+then/current validity, rotation/revocation and trusted time still need proof.
+Even an authenticated tar needs full safe member/privilege/link/PAX/extra/missing
+comparison with fixed14a4 after Docker ADD/repack; gzip equality or a78/5-file
+subset is insufficient. It would not alone authenticate fd791/d858 OCI publisher
+or supply current vulnerability coverage. No sidecar/key/tar is recovered here.
+
+The earlier rejection of a new Go verifier was a cost/evidence decision, not a
+ban. A private pure-Go single-process candidate could avoid GPG installed-root,
+install scripts, C dynamic ABI and helpers; it is neither selected nor admitted.
+The inspected candidate is ProtonMail/go-crypto v1.5.2/openpgp/v2, declared Go1.23
+with circl1.6.3/x-crypto0.41/x-sys0.35. Its service-reported signed commit is not
+independent publisher authentication, a complete resolved dependency/source lock
+or a fresh scan. Root Go1.26.8/x-crypto0.55/x-sys0.47 and all old locks stay fixed.
+[Its source API](https://raw.githubusercontent.com/ProtonMail/go-crypto/v1.5.2/openpgp/v2/read.go)
+requires wrapper-level framing, candidate and policy checks; completion and
+aggregate signature success cannot stand for all required signature/key checks.
+No deprecated x/crypto/openpgp, hand-written crypto or implicit two-signature/S
+policy is adopted. Source-only compilation permission cannot admit a verifier.
+
+The full candidate recipe still needs authenticated complete module/toolchain
+inputs, reproducible static/no-child output, independently grounded positive/
+refusal vectors, explicit key/signature policy, an actually allowed isolated
+execution path and fresh complete vulnerability coverage. A scratch container
+would retain original2CPU/2GiB/128PIDs/none/RO/noexec bounds and its management
+proof obligations; no host fallback, GOMAXPROCS or GOMEMLIMIT substitutes for
+those gates. Actual10/88/90 budgets and complete input/readback/cleanup checks
+stay; this review measures no build or verification timing. No new tool route,
+material recovery, crypto/build/scan/container or root-Go test is activated.
+Alpine GPG remains preferred and HELD. Private decision/recipe/refusal matrix:
+slice6-control-base-verifier-route-20261103-v1; current4/5 gaps and5/15 remain.
+
 Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
 stop/reap succeeds, with no inner postcheck/readback. Later independent full
 input/local checks pass and a connected remote GET still observes c0e41d80.
