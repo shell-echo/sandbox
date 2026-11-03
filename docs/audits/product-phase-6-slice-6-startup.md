@@ -1,5 +1,51 @@
 # Product v1 Phase 6 Slice 6 Startup Audit
 
+## 2026-11-03 Peer CRL Track malformed-state refusal
+
+Independent source review found that `PeerCRLGuard.Track` dereferenced nil
+peer/verified leaf certificates before rejecting them; a nil immediate issuer
+could also panic after taking the admission mutex. Adjacent `CheckHandshake`
+already rejected these inputs. Standard TLS callers normally provide valid
+verified states; this is a component input-refusal defect, not a demonstrated
+remote exploit or real Vault/runtime failure.
+
+The fix adds only three nil checks before dereference and locking. TLS1.3,
+single-chain/matched-leaf checks, current CRL/source/watermark, registration
+and drain rules remain unchanged. Eleven new malformed-state cases prove
+rejection without registration, authority pulls or candidate Close, preserve
+an existing healthy connection and Ready, then prove valid Track/Forget.
+Caller modification of shared certificate slices violates Go's documented
+API contract; no such write was found in current callers, so that separate
+hypothesis is not used to expand this patch.
+
+The first red attempt failed to compile its close-count assertion and remains
+failed. The new red-v2 identity naturally exits1 in2.446830s/90, with the old
+production bytes and a stack at Track's nil-peer-leaf dereference. It runs
+only that pre-lock case, avoiding the old nil-issuer cleanup deadlock.
+Final complete TLS-package race passes47 roots/121 named cases, zero skips,
+in13.669952s/90. A reviewer uninvolved in the design/implementation checks the
+original requirements, final diff/assertions, source hashes and raw receipts.
+
+At baseline51455ba40bf0031711bd642386d7c74bdc8dce66 plus the two Go files,
+`go test -race -shuffle=on -count=1 ./...` naturally passes598.119117s/600:
+267 unique packages,230 passing and37 without tests, stderr0, no timeout,
+truncation or active signal, leader reaped. Full `go vet ./...` naturally
+passes43.767405s/90 with empty output. Current source/lock pins and exact
+HEAD/branch/upstream/status/full-patch checks match before/after both runs.
+The race has only about1.88s observed margin, not a reliable performance
+guarantee. Its passive observer is incomplete and supplies no CPU attribution.
+The tested patch SHA256 is
+`dc37027ca51578da84180d5dfc6333160c38eacc33b61f04cfcd1b4fd3c1062f`;
+only these progress documents change afterward. Private originals and failed
+receipts remain outside Git in `slice6-peercrl-track-20261103-v1`.
+
+Existing miseGo1.26.8,2 Go CPUs/-p2, caches and time/resource limits remain.
+No driver/lifecycle or Provider Contract change requires a new tagged Docker
+or Contract gate. Real PKI/revoke/source-loss/role-command/topology evidence
+is not supplied by this fix. Phase6 remains5/15, Slice6step2; original16 and
+formal steps3/4 remain open. Timers stay OFF. Source commit and normal push
+are separate checkpoint actions; no remote synchronization is implied here.
+
 ## 2026-11-02 C2 public-route candidate and unproved UTUN attribution
 
 A new independently reviewed identity observes all five fixed registry/auth/CDN/

@@ -263,11 +263,16 @@ C=R, rebuild unaffected R, inherit an old operator authorization, or rebind
 old dev/inode receipts. Never regenerate an old inventory to erase a failure.
 Metadata directories do not mean missing images have been restored.
 
-The latest source-matching full root race record is399.978324s under the
-unchanged600s limit, with full vet2.202584s; see the
+The latest full root race record is598.119117s under the unchanged600s limit,
+with full vet43.767405s/90, at51455ba4 plus the two-file Track nil-certificate
+fix. The [Track refusal checkpoint](audits/product-phase-6-slice-6-startup.md#2026-11-03-peer-crl-track-malformed-state-refusal)
+records the independent acceptance,121 TLS component passes and exact final
+source binding. This closes only that component panic; real CRL scenarios
+remain open. The full race has little observed margin, and its incomplete
+passive observer supports no CPU attribution or reliable performance claim.
+The earlier399.978324s race/2.202584s vet remain historical records in the
 [rule-custody checkpoint](audits/product-phase-6-slice-6-startup.md#2026-10-25-scanner-original-rule-custody).
-Later source/lock comparisons support scoped reuse; no new Go run is claimed
-by this documentation adjustment. Old timeouts remain failures.
+Old timeouts remain failures; no further full run is needed for these docs.
 The frozen top TUF chain's4/4 is similarly limited to its dated metadata/target
 case set, not Python/SDK, verifier, native/operator or product acceptance.
 

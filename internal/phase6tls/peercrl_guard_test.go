@@ -297,6 +297,76 @@ func TestPeerCRLGuardMalformedVerifiedChainIsLocalFailure(t *testing.T) {
 	}
 }
 
+func TestPeerCRLGuardTrackRejectsMalformedState(t *testing.T) {
+	for _, candidate := range []struct {
+		name   string
+		mutate func(*tls.ConnectionState)
+	}{
+		{"nil-peer-leaf", func(state *tls.ConnectionState) { state.PeerCertificates[0] = nil }},
+		{"nil-verified-leaf", func(state *tls.ConnectionState) { state.VerifiedChains[0][0] = nil }},
+		{"nil-issuer", func(state *tls.ConnectionState) { state.VerifiedChains[0][1] = nil }},
+		{"no-peer", func(state *tls.ConnectionState) { state.PeerCertificates = nil }},
+		{"no-chain", func(state *tls.ConnectionState) { state.VerifiedChains = nil }},
+		{"short-chain", func(state *tls.ConnectionState) { state.VerifiedChains[0] = state.VerifiedChains[0][:1] }},
+		{"multiple-chains", func(state *tls.ConnectionState) {
+			state.VerifiedChains = append(state.VerifiedChains, state.VerifiedChains[0])
+		}},
+		{"tls12", func(state *tls.ConnectionState) { state.Version = tls.VersionTLS12 }},
+		{"mismatched-leaf", func(state *tls.ConnectionState) { state.PeerCertificates[0] = state.VerifiedChains[0][1] }},
+		{"empty-leaf-der", func(state *tls.ConnectionState) {
+			state.PeerCertificates[0] = &x509.Certificate{}
+			state.VerifiedChains[0][0] = state.PeerCertificates[0]
+		}},
+		{"empty-issuer-der", func(state *tls.ConnectionState) { state.VerifiedChains[0][1] = &x509.Certificate{} }},
+	} {
+		t.Run(candidate.name, func(t *testing.T) {
+			f := newGuardFixture(t)
+			f.client.response = f.response(t, 1, false, "fixed-source")
+			if err := f.guard.Bootstrap(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			healthy, _ := peerClosePipe(t)
+			if err := f.guard.Track(healthy, f.state); err != nil {
+				t.Fatalf("healthy connection rejected: %v", err)
+			}
+			rawConnection, _ := peerClosePipe(t)
+			connection := &controlledPeerClose{Conn: rawConnection}
+			state := f.state
+			state.PeerCertificates = append([]*x509.Certificate(nil), f.state.PeerCertificates...)
+			state.VerifiedChains = [][]*x509.Certificate{append([]*x509.Certificate(nil), f.state.VerifiedChains[0]...)}
+			candidate.mutate(&state)
+			calls := f.client.calls.Load()
+			if err := f.guard.Track(connection, state); !errors.Is(err, ErrPeerCRLUnavailable) {
+				t.Fatalf("malformed state admitted: %v", err)
+			}
+			f.guard.mu.Lock()
+			preserved := len(f.guard.active) == 1 && f.guard.active[healthy].Version == tls.VersionTLS13
+			f.guard.mu.Unlock()
+			if !preserved ||
+				!f.guard.Ready() || f.client.calls.Load() != calls || connection.calls.Load() != 0 {
+				t.Fatal("malformed state changed healthy registration, readiness, authority pulls or candidate ownership")
+			}
+			if err := f.guard.Track(connection, f.state); err != nil {
+				t.Fatalf("valid state rejected after malformed candidate: %v", err)
+			}
+			f.guard.mu.Lock()
+			registered := len(f.guard.active) == 2
+			f.guard.mu.Unlock()
+			if !registered {
+				t.Fatal("valid state did not register after malformed candidate")
+			}
+			f.guard.Forget(connection)
+			f.guard.Forget(healthy)
+			f.guard.mu.Lock()
+			empty := len(f.guard.active) == 0
+			f.guard.mu.Unlock()
+			if !empty {
+				t.Fatal("valid registrations were not forgotten")
+			}
+		})
+	}
+}
+
 func TestPeerCRLGuardPollBootstrapsWithoutActiveConnection(t *testing.T) {
 	f := newGuardFixture(t)
 	f.client.response = f.response(t, 1, false, "fixed-source")

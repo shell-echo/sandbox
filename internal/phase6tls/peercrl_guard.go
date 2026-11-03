@@ -420,6 +420,7 @@ func (g *PeerCRLGuard) expireEvidenceLocked(now time.Time) bool {
 func (g *PeerCRLGuard) Track(connection net.Conn, state tls.ConnectionState) error {
 	if g == nil || connection == nil || state.Version != tls.VersionTLS13 || len(state.VerifiedChains) != 1 ||
 		len(state.VerifiedChains[0]) < 2 || len(state.PeerCertificates) < 1 ||
+		state.PeerCertificates[0] == nil || state.VerifiedChains[0][0] == nil || state.VerifiedChains[0][1] == nil ||
 		!bytes.Equal(state.PeerCertificates[0].Raw, state.VerifiedChains[0][0].Raw) {
 		return ErrPeerCRLUnavailable
 	}
