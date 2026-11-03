@@ -137,10 +137,20 @@ The closure-routing table owns the exact next actions and affected scope.
   actual files/package DB/installed set, signatures and vulnerabilities are not
   verified. Complete new-target69/90/13 component suites pass0.518198/1.206418/
   1.008395s under10 each; they do not count as release gates. The prior Scanner
-  parser and all supply refusals stay unchanged. Attestation config0013/241B
-  remains unfetched; no archive extraction, build, scan or new Control OCI.
-  Next independently review that config and the actual file/package-content,
-  source/signature/trusted-tool/fresh complete-DB inputs. The selected old DB
+  parser and all supply refusals stay unchanged. A following reviewed new
+  attestation-config body identity restores all241B0013 in2.511311s/shared10;
+  leaf3.144039s/10 and worker9.718261s within88/90 finish natural0/reaped/no flags,
+  with full1760direct/source/runtime and10 Git pre/postchecks. Its new69/91
+  component suites pass1.077030/2.426561s/10. A minimal independent read-only
+  comparison now records eight selected arm64/runtime and associated-attestation
+  raw objects with exact descriptors/bytes; config unknown/unknown and ordered
+  metadata diff_ids match SPDX61a2 then provenance91dc. This is raw-byte and
+  declaration correspondence, not actual tar/file/package/installed-set, full
+  OCI/SPDX conformance, publisher authentication or supply/runtime admission.
+  Prior offline KeyError and held payload-size metadata mismatch identities
+  remain sealed; their actual requests never ran. No extraction/build/scan/new
+  Control OCI follows. Next review actual file/package-content correspondence
+  and source/signature/trusted-tool/fresh complete-DB inputs. The selected old DB
   NextUpdate2026-10-17 stays stale under unchanged24h/NextUpdate rules.
   No complete base image, OCI or supply/runtime
   admission is qualified. See the

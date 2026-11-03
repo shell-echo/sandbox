@@ -256,16 +256,33 @@ No archive/decompression/extraction, verifier, build/scan or external/embedded
 untrusted code execution. Inputs remain at actual source HEADf124d362; a later
 documentation-only checkpoint does not rebind old runs or imply Go rerun.
 
-Config00136c2c.../241B remains unfetched. DCT retirement/old .asc entry prove
-neither a verified signature nor its global absence. Selected143B DB
-Version2/UpdatedAt10-16/NextUpdate10-17 stays stale under unchanged24h/NextUpdate,
-without new import/scan or inherited different-base verdict. Private current
-checkpoint `slice6-control-base-spdx-declarations-20261103-v1`, with SPDX P1/body,
-provenance and all old failed/held plans/logs/originals sealed. Next independently
-review config241B, actual file/package-content and source/publisher-signature/
-trusted-verifier/fresh full-DB inputs; declarations remain unauthenticated.
-No complete image/build/scan/image-publication/supply/runtime admission follows;
-no full outer-wall qualification is claimed.
+A subsequent attestation-config actual identity binds source HEADab0f5bc2,
+leaving the prior f124d362 SPDX observation unchanged. It restores all241B00136c2c...
+with full parent descriptor/SHA/private original readback. Fresh auth200,
+Registry307(blob body0), CDN200 share2.511311s/10; leaf3.144039s/10,
+worker9.718261s within88/90, natural0/reaped/no flags. Complete1760direct/
+2190source/1195runtime and10 Git pre/postchecks pass. New69/91 component suites
+pass1.077030/2.426561s/10. Offline P1's three KeyError tests and P2's held
+78473-versus241 input metadata remain failed/held, sealed without actual runs;
+fresh identities and consistent241 input bind the accepted actual.
+
+Independently reviewed minimal read-only comparison reopens eight selected
+arm64/runtime plus associated-attestation raw originals and their descriptor
+relationships. Config declares unknown/unknown, empty config, rootfs layers;
+ordered diff_ids equal the two raw uncompressed in-toto JSON SHA values61a2
+then91dc. No new general validator, gzip/DiffID replay, archive extraction,
+actual file/package DB/installed set or full OCI/SPDX conformance is claimed.
+Other index platforms remain outside this restoration. Source/signature,
+vulnerability, supply and runtime remain unqualified. DCT retirement/old .asc
+prove neither verified signature nor global absence. Selected143B DB
+Version2/UpdatedAt10-16/NextUpdate10-17 stays stale under original24h/NextUpdate,
+without new import/scan or a different-base verdict. Private current checkpoint
+slice6-control-base-attestation-config-body-20261103-v2; all earlier raw
+originals, manifests, failed and held identities remain unchanged.
+Next independently review actual file/package-content correspondence and
+source/publisher-signature/trusted-verifier/fresh full-DB inputs. No complete
+image/build/scan/publication/supply/runtime or full outer-wall qualification
+follows.
 No failed-identity retry or DNS/proxy change, Go/Contract/driver/oldlock change,
 build/scan/publisher-signature verification or full-Go rerun. Phase6 stays5/15,
 Slice6step2; timersOFF.
