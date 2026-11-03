@@ -194,7 +194,18 @@ The closure-routing table owns the exact next actions and affected scope.
   plus source/whole-payload equality in0.576459s/10; no target exec, cache
   deletion, old-manifest rewrite or reuse-policy change. Next independently
   review bounded record-inclusion/timeline proof inputs and the complete
-  module/source lock; the h1 rows remain unauthenticated.
+  module/source lock; the h1 rows remain unauthenticated. That reviewed plan
+  now bounds hash tiles to H8/max16/131072B and confines any consistency claim
+  to the old/new authenticated head pair. Its new24 acquisition tests pass,
+  but the one real /latest run refuses non-public198.18/15 DNS before any
+  TCP/TLS or body; worker1.854487s, full postcheck true. A separately reviewed
+  DNS-only observation, after6 audit tests, also finds both official
+  sum.golang.google.cn and proxy.golang.org in that reserved block. Neither
+  candidate is admitted or requested. This is a current network-input block;
+  no new note, tile, Merkle/consistency result or Go proof build follows.
+  Old failure identities stay retained; DNS/proxy/public-address policy and
+  original10/88/90 bounds are unchanged. Resume only with a new reviewed
+  identity and eligible source path; do not repeat the failed request.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

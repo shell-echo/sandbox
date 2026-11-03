@@ -596,6 +596,30 @@ slice6-control-sumdb-note-20261103-v3, with both failed identities and the
 runtime qualification originals retained. This does not complete R0/C2 or a
 formal Slice6 step; Phase6 remains5/15.
 
+The next independently reviewed Merkle plan uses only the existing SDK tlog
+source closure and caps H8 hash tiles at16/131072B, all planned tile GETs sharing
+the original10s. It verifies the record at the new authenticated root and a
+separate old70708796-to-new prefix proof; an equal head is identity only, not
+new growth. Current freshness, pre-anchor history, publisher and all other
+admission claims remain excluded. No unreviewed cache or default sumdb client.
+
+Its new24 synthetic acquisition methods pass1.175718s/10. The unique real
+/latest identity then fails at native DNS: only198.18.0.44, before TCP/TLS/body;
+leaf0.065287s/10, worker1.854487s, natural1/reaped/no flags, input postcheck true.
+No raw latest note or leaf-success receipt exists; the failed identity is not
+retried. A new separately reviewed DNS-only identity passes6 audit unit methods
+in0.038733s and completes0.882741s/10, with full input/runtime pre/post,
+retained scutil resolver output and no application TCP/TLS/HTTP. Both official
+candidates sum.golang.google.cn and proxy.golang.org also resolve only inside
+198.18/15; all candidate-admission flags remain false. In particular the proxy
+supported endpoint and neither candidate latest URI have been requested.
+The actual next dependency is an eligible source route. No system DNS/proxy
+changes, non-public allowance, timer, quota/timeout/cache/reuse relaxation,
+SDK proof build, tile download or real Merkle/timeline pass follows.
+Private evidence: slice6-control-sumdb-merkle-20261103-v1 and its linked
+slice6-control-sumdb-mirror-dns-20261103-v1. Keep the prior note signature
+result scoped and unchanged; Phase6 stays5/15, Slice6 step2 in progress.
+
 Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
 stop/reap succeeds, with no inner postcheck/readback. Later independent full
 input/local checks pass and a connected remote GET still observes c0e41d80.
