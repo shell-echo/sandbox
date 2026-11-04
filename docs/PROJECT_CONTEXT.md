@@ -329,6 +329,18 @@ The closure-routing table owns the exact next actions and affected scope.
   with fresh complete inputs/tests/timing review still required before any GET.
   Prior failed8-prefix is never reused; formal recovery stays0/9/Merkle held.
   Private checkpoints: `slice6-control-sumdb-alias-tls-20261104-v1`..`-v5`.
+  A new independently reviewed alias candidate now passes99 component methods
+  and the isolated hook refusal; its reused EOF/transport sources retain every
+  original gate and close the known constructor-failure ownership gap.
+  Its one fresh actual identity obtains all9/53824B in1.708368s/shared10;
+  leaf1.807532s/10, worker7.761695s and owner7.873496s/90 complete naturally0/
+  reaped/no flags, with full2961direct/2190source/1196runtime/11481SDK and local
+  Git postchecks. All90 original markers and18 header/body producer pins are
+  durable and reread. Independent acceptance is complete untrusted data only;
+  actual Merkle is unexecuted. Next separately build/test/review CheckRecord
+  and CheckTree, then independently review their actual fixed-root result.
+  Phase6 remains5/15, Slice6step2; normal push still blocked by SSH auth.
+  Private roots: `slice6-control-sumdb-alias-tiles-20261104-v1` and `-v2`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

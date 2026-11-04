@@ -944,6 +944,39 @@ requires separate actual Merkle review. Private roots:
 `slice6-control-sumdb-alias-tls-20261104-v1`..`-v5`. Formal recovery0/9,
 Merkle unexecuted, Phase6 5/15, Slice6step2; timers off, push still blocked.
 
+A subsequent independently reviewed new alias candidate preserves the87 EOF
+methods and adds3 exact alias Host/SNI/path refusals,5 source-set/parser bounds
+and4 constructor-owned cleanup cases:99 pass plus isolated real hook refusal.
+The13 active Python files include the owner driver; affected core literals use
+only the official alias and captured Scope-owned objects are deduplicated and
+physically closed even if the TLS constructor raises after FD transfer.
+
+Its fresh v2 actual plan is1037790B under the unchanged strict1MiB cap. The
+fixed9 canonical order/widths supplies all53824B in1.708367916s/shared10;
+leaf1.807532417s/10, worker7.761695084s (pre4.080335708/post1.818599834) and
+owner7.873495500s/90 finish naturally0/reaped/emptyerr/no flags/fullposttrue.
+Full2961direct/79anchors/2190source/1196runtime/11481SDK and16 local Git checks
+match129d/tracking494/ahead5/clean/only2MD. Each fresh DNS/native TCP/TLS peer
+is202.101.48.75, TLS1.3/defaultCA128/SNI and fixed request Host sum.golang.google.cn;
+each HTTP200/exact CL32W and reviewed text/plain; charset=UTF-8, with no CE,
+TE, redirect or Content-Range. Immutable EOF binding, audit/canary/denied0,
+physical FD close and private raw-first full readback pass for all9.
+
+All90 original stage markers complete, last receipt at1.736267457s global
+leaf time. LEAF durably holds90 marker and18 header/body producer8pins.
+HTTP receipt and BATCH files' own stat identities are subsequent readback
+observations. Each HTTP JSON equals its corresponding LEAF record; BATCH
+fields equal the corresponding LEAF batch fields, not the complete LEAF JSON.
+Independent actual acceptance is complete UNAUTHENTICATED tile data only,
+not Merkle or supply admission. All proof/admission flags remain false; no old
+failed8 prefix was reused. Next separately implement/test/build/review the
+fixed-root SDK CheckRecord and separate CheckTree, followed by independent
+actual-result review. Phase6 remains5/15, Slice6step2; formal topology/original16/
+acceptance/step4 remain open. Old failed/held identities are unchanged, mise
+and timersOFF retained. Private roots: slice6-control-sumdb-alias-tiles-
+20261104-v1 (99/hook) and -v2 (complete9 actual). Normal push remains blocked
+by the sealed SSH auth failure; local stage commits are separate from sync.
+
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its
 later independent full input/local checks passed; the then-connected remote GET
