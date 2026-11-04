@@ -896,6 +896,54 @@ Private roots: `slice6-control-sumdb-transport-20261104-v1` (offline/held),
 Formal recovery remains0/9, actual Merkle unexecuted, Phase6 5/15, Slice6step2;
 timers off and normal push still SSH-authentication-blocked/live-remote-unknown.
 
+The next single-alias TLS-only component preserves the exact original
+need/select/context_description/Scope source in a fixed-alias module. Its first
+TEST plan is held unexecuted: after FD transfer a failed TLS factory can leave
+the object in Scope.wrapped before the local assignment; standard-library
+close errors may be swallowed. A new identity closes all captured local/scope
+objects with identity deduplication and FD checks. Eighteen focused methods
+pass, including post-transfer failure, first-close error, persistent-close
+refusal and audited raw-constructor failure. A failure's scope.closed flag
+means audit stop, not physical FD closure when cleanup errors are present.
+
+The first actual v3 plan is held before a start token or connection: its1057060B
+exceeds the frozen strict-JSON1048576B cap, despite4MiB read allowance. An initial
+independent admission is explicitly withdrawn after the main session detects
+that parser dependency. Old plan/source remain unchanged. A new representation
+binds the same2190 unique source paths by canonical sorted JSON ASCII/no-LF
+SHA2567a6802a0... and the original whole-SHA/8pin source record. Record strict
+parsing and every2190 file8pin/singlelink check remain, as do all direct/runtime/
+SDK/anchor gates. This is the existing SHA256 trust model's compact set binding,
+not an invertible hash or an input omission. Five new exact-set/CAP cases plus
+the original18 pass23/23 and isolated hook refusal; frozen limits are unchanged.
+
+The new v5 actual985199B plan is decoded by the original strict parser before
+admission. Its fresh DNS and native TCP/TLS peer are202.101.48.75:443, SNI
+sum.golang.google.cn, TLS1.3/defaultCA128 with the same8ca26ff... anchor digest,
+and three actually verified chain entries. Four ordered private fact originals
+retain DNS, preconnect intent, actual TCP and TLS, with complete receipt/LEAF/
+worker/owner producer pins/readbacks. Exact native scope/canary/zero denials,
+same FD5 transfer and physical dual close pass. Request0.092783542s, shared
+0.116388500s, leaf0.158891s/10, worker5.466343s (pre3.396359/post1.865243) and
+owner5.570178s/90 finish naturally0/reaped/no flags/emptyerr. Full2834direct/
+2190source/1196runtime/11481SDK/69anchors and16Git checks pass atff65/tracking494/
+ahead4. Independent actual review accepts finite TLS transport evidence only;
+application bytes/HTTP/tile0, candidate and every proof/supply/runtime flag false.
+
+The locked Go SDK maps this alias to the same verifier/alternate base URL;
+dbClient.ReadRemote joins that base with tileRemotePath's canonical Tile.Path.
+It therefore supplies authority to prepare the same9 paths at the alias, while
+actual responses/MIME and full-nine/shared10 timing remain unknown. A new
+independently reviewed alias candidate may be prepared using the87-tested EOF
+repair, fixed9 order/53824B, fresh DNS per request, all original HTTP/FD/audit/
+raw-first/all-or-none and10/88/90/64KiB guards. Host/SNI/HTTP Host must agree;
+primary or other endpoints must refuse. No old8-prefix reuse, GET, fallback,
+MIME relaxation or automatic retry is admitted here. New affected tests and
+complete actual identity/time review precede any GET; accepted data still
+requires separate actual Merkle review. Private roots:
+`slice6-control-sumdb-alias-tls-20261104-v1`..`-v5`. Formal recovery0/9,
+Merkle unexecuted, Phase6 5/15, Slice6step2; timers off, push still blocked.
+
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its
 later independent full input/local checks passed; the then-connected remote GET

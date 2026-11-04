@@ -314,6 +314,21 @@ The closure-routing table owns the exact next actions and affected scope.
   Next separately review one official-alias TLS qualification before any GET;
   its authority is the same SumDB alias in the pinned Go source, not a new key.
   Private checkpoints: `slice6-control-sumdb-mirror-dns-20261104-v1` and `-v2`.
+  A separate single-alias TLS identity now completes fresh public DNS, native
+  TCP/TLS peer202.101.48.75, default CA128/SNI/verified-chain and physical FD
+  close in0.092784s; leaf0.158891s/10, owner5.570178s/90, full postcheck true.
+  No HTTP or application bytes are sent; URI and nine-GET timing remain unknown.
+  Eighteen focused methods first close a constructor-failure FD cleanup gap;
+  a further five source-set/JSON-boundary methods yield23 passing methods and
+  hook refusal. The oversized v3 plan is held before execution:4MiB read did
+  not override the frozen1MiB JSON parser. New plans bind the exact2190 source
+  set by its fixed canonical digest and original whole-pinned record, retaining
+  every per-file check; no parser limit or old manifest changes. Actual v5 is
+  985199B and passes the original parser and all input gates. Source SDK alias
+  and tile-path authority now permits preparing a new fixed9 alias candidate,
+  with fresh complete inputs/tests/timing review still required before any GET.
+  Prior failed8-prefix is never reused; formal recovery stays0/9/Merkle held.
+  Private checkpoints: `slice6-control-sumdb-alias-tls-20261104-v1`..`-v5`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
