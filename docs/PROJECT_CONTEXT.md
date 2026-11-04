@@ -341,6 +341,22 @@ The closure-routing table owns the exact next actions and affected scope.
   and CheckTree, then independently review their actual fixed-root result.
   Phase6 remains5/15, Slice6step2; normal push still blocked by SSH auth.
   Private roots: `slice6-control-sumdb-alias-tiles-20261104-v1` and `-v2`.
+  The separate private proof component now passes158 cases in five bounded
+  streams, gofmt and vet; its produced3363442B Darwin-arm64 Go1.26.8/CGO0
+  binary has SHAa98fc026.... One independently reviewed actual CLI completes
+  in0.548506s/10, owner6.175805s/90, full2337direct/2190source/1196runtime/
+  11481SDK and Git pre/post true. Fixed-key signatures, record65620109 inclusion
+  at signed70758822 and old70708796-to-new prefix checks pass;27/21 proof hashes
+  and7/6 authenticated tile callbacks cover all9. A separate read-only raw-tile
+  calculation independently reconstructs both roots/record leaf and exactly
+  those proofs, rejecting9/9 RAM tile mutations. No current/global freshness,
+  ZIP, publisher/source, SDK/tool/build/supply/runtime admission follows.
+  Held preparation errors and unexecuted placeholder-h1 plan remain preserved;
+  no failed identity is replayed. Own new buildwork cleanup removes126460132B,
+  preserving originals/source/artifact/reviews. Phase6 stays5/15, Slice6step2.
+  Next qualify the complete module ZIP/source correspondence and feasible
+  verifier supply recipe. Private checkpoint: `slice6-control-sumdb-proof-20261104-v1`.
+  Normal push remains blocked by the sealed SSH authentication failure.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
