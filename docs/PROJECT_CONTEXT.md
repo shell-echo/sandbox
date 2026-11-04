@@ -285,6 +285,21 @@ The closure-routing table owns the exact next actions and affected scope.
   synchronization. Normal push remains blocked: a bounded SSH diagnostic
   reaches the approved host key and client user-key offer but no authenticated
   session before10s. No push follows that failure; live remote remains unknown.
+  The next independently reviewed identity, bound to local7fa9e596/tracking494eff6
+  and ahead2, completes eight untrusted request originals/53696B and80 phase
+  records by6.437906s, including the repaired EOF binding and native close.
+  Tile08 then retains only DNS-begin/DNS-public, last at6.440289s. The leaf
+  reaches the unchanged10s wall at10.004624s, exit-9/signalled/reaped; no ninth
+  original, batch/leaf success or owner readback exists. Its actual peer and
+  the unobserved stage are unknown. The killed leaf leaves no durable marker
+  producer-pin list; later stat/SHA checks identify failure observations only.
+  Worker24.082475s and owner24.307445s finish
+  naturally1/reaped within88/90, with full input postcheck true. The whole batch
+  fails: formal recovery remains0/9, no prefix accepted, actual Merkle still
+  held. Preserve this identity without replay. New GETs require new credible
+  complete-batch feasibility and independent input/timing review under the
+  same limits; no automatic retry. Private checkpoint:
+  `slice6-control-sumdb-eof-actual-20261104-v1`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

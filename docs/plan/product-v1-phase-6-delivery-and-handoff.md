@@ -811,6 +811,49 @@ Only an independently accepted complete batch may proceed to separate actual
 SDK CheckRecord/CheckTree review. Proof/current-tree/supply/runtime remain false,
 Phase6 remains5/15, Slice6step2 open; timers remain off.
 
+After the EOF component checkpoint, a new actual-only identity is independently
+reviewed against exact local7fa9e596/tracking494eff6, ancestry, ahead2/behind0,
+the complete two-document delta and2556direct/2190source/1196runtime/11481SDK,
+35 directory anchors and original tool-link counts. Eight core/model/test/hook
+files equal the accepted87-method state; only owner/controller actual entry and
+current source-state constants differ. One opportunity is admitted with9/10
+timing explicitly unknown, no prefix or automatic retry and unchanged gates.
+
+Actual tile00..07 retain eight complete header/body pairs totalling53696B.
+Their initial native peer/public DNS74.125.200.141, verified TLS1.3, exact
+CL/MIME, raw-first0600/full8pin readback, EOF continuity and native FD closure
+pass within their recorded request scopes. Eighty ordered markers reach
+tile07 receipt-complete at6.437906084s. Tile08 then records DNS-begin and
+DNS-public at6.438535916/6.440289416s. No later TCP-connected marker, ninth
+DNS/peer/HTTP receipt or raw original is published. An absent marker does not
+prove which unobserved operation began or consumed the remaining budget;
+do not infer the ninth IP, a connect failure or the old timeout's cause.
+The killed leaf also leaves no durable marker producer-pin list. Later private
+stat/SHA/canonical checks identify the retained markers; they do not replace a
+producer-bound LEAF/BATCH success. Raw header/body producer pins remain in their
+eight per-request receipts; receipt files themselves are observed after failure.
+
+The shared leaf reaches10.004624500s/10, exit-9/timed_out/actively_signalled,
+owned process reaped, stdout/stderr0B and no truncation. Worker24.082475375s
+(pre9.729942708/post4.248241750) and owner24.307444750s finish naturally1/reaped
+within88/90, with full source/runtime/SDK/local Git input postcheck true.
+BATCH-HTTP, LEAF-RESULT and owner READBACK are absent. Whole-batch recovery
+therefore remains0/9; the eight raw pairs are retained untrusted diagnostics,
+not an accepted prefix. Actual CheckRecord/CheckTree remains held for incomplete
+inputs. All proof/current-tree/publisher/SDK/tool/supply/runtime flags stay false.
+
+Seal this failed identity without replay or a blind new request. The next
+deliverable is independently reviewable evidence that a new eligible path can
+complete all nine requests under the same shared10/88/90 and existing guards;
+only then may a new actual identity be considered. No extra request, alternate
+protocol, cache, manifest or limit change follows this failure. Private root:
+`slice6-control-sumdb-eof-actual-20261104-v1`, with exact originals indexed by
+FAILURE-OBSERVATION-v2 (v1's broad pin label is retained and explicitly corrected
+there; post-failure observation pins are not missing producer lists).
+Stage source checkpoints are local; normal push remains
+blocked on the recorded SSH authentication failure and live remote is unknown.
+Phase6 stays5/15, Slice6step2 open; timers remain off.
+
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its
 later independent full input/local checks passed; the then-connected remote GET
