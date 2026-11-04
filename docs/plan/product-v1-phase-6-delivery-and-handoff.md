@@ -854,6 +854,48 @@ Stage source checkpoints are local; normal push remains
 blocked on the recorded SSH authentication failure and live remote is unknown.
 Phase6 stays5/15, Slice6step2 open; timers remain off.
 
+The next offline timing analysis only partitions existing marker windows;
+they include local checks/publication and are not pure network costs or upper
+bounds. A proposed nine-TLS-only experiment is independently held unexecuted:
+it would schedule its ninth connection earlier than the failed ninth GET and
+cannot establish full-nine/shared10 feasibility. No TLS or GET follows it.
+
+Old mirror DNS observations were made when the primary also returned198.18/15;
+later real primary requests returned public addresses. A separately reviewed
+new two-candidate DNS-only identity therefore reassesses eligible-source inputs.
+It imports the original fixed-order DNSOnly audit class unchanged, permits
+exactly one native443/STREAM/TCP resolver call per candidate, and refuses all
+other application socket operations. One scutil read remains bounded3s, all
+queries share10s, worker88/owner90/64KiB and full input/Git guards remain.
+New bounded typed observations are privately published/read back before public
+classification; malformed/oversized rows can fail before publication. Resolver
+gaierror is recorded without raw error text and the second domain is queried
+once without retry. Fourteen focused orchestration cases and isolated installed
+hook refusal pass; unchanged six original audit methods are reused, not rerun.
+
+Actual native results are single publicIPv4/TCP443 answers: sum.golang.google.cn
+202.101.48.75 (0.255790s) and proxy.golang.org74.125.24.141 (0.002413s).
+The91B/87B canonical originals and1616B scutil output have durable producer
+pins in the complete leaf/result/readback chain. Shared0.288753709s, leaf
+0.336790s/10, worker5.947721s (pre3.573273/post1.987133) and owner6.063414s/90
+finish naturally0/reaped/no flags. Full2636direct/2190source/1196runtime/11481SDK
+and16 local Git pre/post checks pass at exact392cc696/tracking494eff6/ahead3.
+Independent actual review accepts DNS evidence only: candidate admission false,
+application TCP/TLS/HTTP0, tile0 and all proof/supply/runtime flags false.
+
+Pinned Go1.26.8 sumdb.go94-101 and the official modules reference identify
+sum.golang.google.cn as the same sum.golang.org verifier with an alternate
+HTTPS URL. This does not authenticate an HTTP response or qualify a path.
+Next may prepare one separately reviewed alias TLS-only qualification using
+the original public selector/native peer/default CA/SNI/verified-chain/FD/audit
+guards, without HTTP/GET, retry, fallback or configuration changes. No connection
+is admitted by this DNS result; current DNS must be re-established in any new
+identity. Proxy sumdb URI authority and nine-GET timing remain separate holds.
+Private roots: `slice6-control-sumdb-transport-20261104-v1` (offline/held),
+`slice6-control-sumdb-mirror-dns-20261104-v1` (14/hook), and `-v2` (DNS only).
+Formal recovery remains0/9, actual Merkle unexecuted, Phase6 5/15, Slice6step2;
+timers off and normal push still SSH-authentication-blocked/live-remote-unknown.
+
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its
 later independent full input/local checks passed; the then-connected remote GET

@@ -300,6 +300,20 @@ The closure-routing table owns the exact next actions and affected scope.
   complete-batch feasibility and independent input/timing review under the
   same limits; no automatic retry. Private checkpoint:
   `slice6-control-sumdb-eof-actual-20261104-v1`.
+  A new independently reviewed DNS-only reassessment now records native public
+  202.101.48.75 for official alias sum.golang.google.cn and74.125.24.141 for
+  proxy.golang.org. These are new-time observations; earlier reserved-address
+  records remain unchanged. Fourteen focused offline methods and an isolated installed
+  hook refusal pass; the unchanged original six audit methods are reused.
+  Actual shared DNS0.288754s/10, leaf0.336790s/10 and owner6.063414s/90 finish
+  naturally0/reaped/no flags, full2636direct/2190source/1196runtime/11481SDK
+  and local Git pre/post pass. Application TCP/TLS/HTTP requests remain0 and
+  candidate admission false. Public DNS alone supplies no TLS, URI, nine-GET
+  timing or tile evidence; formal recovery remains0/9 and Merkle held.
+  A nine-handshake experiment was held unexecuted for weak diagnostic value.
+  Next separately review one official-alias TLS qualification before any GET;
+  its authority is the same SumDB alias in the pinned Go source, not a new key.
+  Private checkpoints: `slice6-control-sumdb-mirror-dns-20261104-v1` and `-v2`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
