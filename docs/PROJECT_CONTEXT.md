@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-03
+Updated: 2026-11-04
 
 This is the short current handoff index. It does not override the Provider or
 Product Contracts, architecture, accepted ADRs, or named release gates.
@@ -206,6 +206,20 @@ The closure-routing table owns the exact next actions and affected scope.
   Old failure identities stay retained; DNS/proxy/public-address policy and
   original10/88/90 bounds are unchanged. Resume only with a new reviewed
   identity and eligible source path; do not repeat the failed request.
+  A new independently reviewed2026-11-04 identity now restores the complete
+  188B official `/latest` original, SHA256c068af7b..., through native public
+  DNS142.251.175.141. Request1.507333s/10, leaf1.564658s/10, worker3.874080s
+  and driver4.783605s/90 finish naturally0/reaped/no flags; full2222direct/
+  2190source/1196runtime and ten Git pre/postchecks pass. The input delta is
+  explicitly limited to the already reviewed two TLS source files and three
+  progress documents; old source/C1 originals and failed identities are not
+  rebound. This is untrusted data only: declared tree70758822/root`/YfB1S...`
+  is not yet signature-verified. Next implement the reviewed offline SDK
+  TileHashReader recording plan, reverify both note signatures and obtain the
+  complete root/parent/record/prefix tile list; build, dynamic tile acquisition
+  and actual proofs each still require their exact-input review. No cache,
+  current-freshness, publisher or admission claim follows. Private checkpoint:
+  `slice6-control-sumdb-latest-20261104-v1`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
@@ -303,12 +317,18 @@ Standing user authorization: after each coherent reviewed stage with repository
 changes, check for omissions, commit and normally push this implementation branch.
 A stage without repository changes needs no empty commit.
 Verify actual local/upstream/live remote SHAs. Never force-push or merge.
-A2026-11-02 normal push of ed257f16 fails naturally with Git128 in0.564834s;
-the owned group stops and has no inner postcheck. A later independent full
-input/local check passes, and a separate connected ref GET still observes
-c0e41d80, seven commits behind that attempted HEAD. No push succeeded; this
-checkpoint's later commits also remain unsynchronized until verified readback.
-Historical SSH/DNS failures remain retained.
+A2026-11-04 new independently reviewed SSH443 identity authenticates the
+existing key and normally pushes9b12d0f3 in7.010318s/10. Native readback in
+4.871714s/10 observes that complete SHA before the local tracking CAS; a later
+independent connected exact-ref GET and local/input check confirm HEAD,
+upstream and observed live remote9b12d0f3aeecaf32845573b21609bd2a90eb0095,
+clean and0/0, synchronizing all24 previously local-only commits. The original
+sync controller's final CLI probe still fails at10.000303s; its missing inner
+postcheck/RESULT and original unknown disposition remain unchanged. The later
+independent confirmation is separate evidence, not a relabel or second push.
+Historical credential/SSH/DNS failures remain retained. No system DNS/proxy,
+original SSH config/known_hosts or origin URL change was made. Private evidence:
+`slice6-github-dns-source-20261104-v1`.
 A failed transport needs new feasibility evidence and a reviewed new run,
 not repeated same-shape attempts. Keep transport recovery separate from
 unaffected implementation. Report unsynchronized commits explicitly.

@@ -70,7 +70,7 @@ elsewhere. Separate missing inputs from implementation defects.
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
-| T: Git transport | Normal push of ed257f16 fails naturally with Git128/credential-retrieval error-hash correspondence, and its owned group stops. Later independent local/full-input checks pass; the latest recorded connected ref GET still sees c0e41d80. Subsequent source checkpoints remain unsynchronized. The metadata GET is not local normal-push proof | Preserve commits/failures; new feasible transport evidence and reviewed new identity -> exact remote read -> normal push if needed -> actual local/upstream/live SHA confirmation. Do not let this loop occupy unrelated implementation |
+| T: Git transport | A new independently reviewed2026-11-04 SSH443 identity normally pushes9b12d0f3 in7.010318s/10; native readback observes the full target in4.871714s/10 before tracking CAS. A separate later exact-ref GET and local/input check confirm full9b12d0f3aeecaf32845573b21609bd2a90eb0095/clean0-0, synchronizing24 commits. The original sync controller's final CLI probe still times out at10.000303s and has no inner final check/RESULT; that failed run and earlier failures are retained. The later confirmation is distinct evidence, not a second push or CLI-probe replacement | Commit each coherent reviewed source stage, then use a new identity/current inputs and the existing verified SSH path for normal push/readback. Preserve failure boundaries, exact full SHAs and source changes; never force-push or repeat a failed identity |
 
 ### C1 actual source originals (2026-10-30)
 
@@ -620,13 +620,44 @@ Private evidence: slice6-control-sumdb-merkle-20261103-v1 and its linked
 slice6-control-sumdb-mirror-dns-20261103-v1. Keep the prior note signature
 result scoped and unchanged; Phase6 stays5/15, Slice6 step2 in progress.
 
-Normal push of ed257f16 returns Git128 naturally in0.564834s; owned-group failure
-stop/reap succeeds, with no inner postcheck/readback. Later independent full
-input/local checks pass and a connected remote GET still observes c0e41d80.
-That attempted HEAD is seven commits ahead; later documentation checkpoints
-remain unsynchronized too. Preserve failure, do not repeat the same identity
-or infer a90s timeout from the wrapper's generic refusal. Continue independent
-C2 work while transport remains held.
+A new independently reviewed2026-11-04 identity now obtains the complete188B
+`sum.golang.org/latest` original through native public142.251.175.141, under
+the unchanged all-answer-public/TLS/format/close and10/88/90/64KiB boundaries.
+The original SHA256 is
+`c068af7b932ba6fcc2bbaf14207e3ac5839dacd58b55027fb80627ca29ac4c2e`;
+raw-first0600/nlink1/full-eight-field publication and complete readback pass.
+Request1.507333s/10, leaf1.564658s/10, worker3.874080s and driver4.783605s/90
+finish naturally0/reaped without failure flags. Full2222direct/2190source/
+1196runtime and ten local Git pre/postchecks pass. Current-source qualification
+explicitly records only the previously reviewed TLS two-file change and three
+progress-MD changes; old manifests, failures and C1 artifacts are not rebound.
+The result is untrusted metadata only, declaring tree70758822 and root
+`/YfB1S1DxEeDrID+Bha0dN+ML671azKowWFo4M5LJQQ=`. Both note signatures,
+record inclusion, observed-head prefix consistency, current freshness, ZIP,
+publisher/source and all supply/runtime admission remain unestablished by
+this request; the old note-signature result keeps its separate original scope.
+
+The next reviewed offline design uses the fixed SDK's H8 TileHashReader with
+a recording TileReader that returns a dedicated sentinel. Separately plan
+ProveRecord(newN,65620109) and ProveTree(newN,70708796), collecting each complete
+root-authentication/parent/index tile request before deduplication. Planning
+must not be treated as proof success. A bare TileForIndex on proof indexes
+would omit authentication tiles. Reverify both fixed-key note signatures;
+use ParseRecord's original text for RecordHash, never the full379B response.
+Canonical coordinate/path/width/byte checks and16tile/131072B limits remain;
+build/tests, exact dynamic list/acquisition and actual proof each still need
+their final complete-input review. No Go build, tile GET, cache/default client,
+PGP, Docker write, scan or runtime case ran in this checkpoint. Private evidence:
+`slice6-control-sumdb-latest-20261104-v1`; old DNS-failure identities remain sealed.
+
+The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
+owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its
+later independent full input/local checks passed; the then-connected remote GET
+saw c0e41d80, seven commits behind that attempted HEAD. Those observations and
+the failed identity remain unchanged. The new2026-11-04 normal9b12d0f3 push and
+independent confirmation in row T now synchronize all24 checkpoints. Do not
+repeat the old failed identity or infer a90s timeout from its generic wrapper
+refusal. Continue independent C2 work on its own remaining inputs.
 
 ### Immediate execution order and stopping rules
 
