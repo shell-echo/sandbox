@@ -758,6 +758,59 @@ separate Merkle review. Private checkpoint:
 `slice6-control-sumdb-tiles-20261104-v4`. Phase6 remains5/15, Slice6step2;
 timers remain off. This documented blocked checkpoint is not formal acceptance.
 
+The next finite-phase observer preserves the original44 methods and adds19;
+all63 and the isolated hook refusal pass in a tests-only identity. Its separate
+actual identity retains first-tile786B headers and8192B body, then eight ordered
+markers reach EOF-confirmed. The repeated Scope.bind calls native getpeername
+after EOF and raises EINVAL. First request0.752001s, leaf0.830202s/10,
+worker7.184804s and owner7.286853s finish naturally1/reaped without timeout,
+signal or truncation; complete postcheck true. Physical cleanup is observed,
+but no FD-closed/receipt-complete marker or second DNS exists; attempted1,
+completed0, formal recovery0/9. This identifies this new failure only; the old
+v4 timeout's missing phase and cause remain unknown.
+
+A new independently reviewed private EOF repair leaves the shared native TLS
+helper and old manifests unchanged. It preserves the TCP peer query, pre-GET
+TLS Scope.bind/native peer and verified chain. Independent immutable local
+pre-GET snapshots bind raw/TLS objects and classes, original FD, public chosen
+tuple, family, context object, SNI and CA description. After exact-body EOF,
+the same active scope, transferred FD, objects and complete audit sequence must
+still match, without a second post-EOF getpeername call. An explicit final
+transport-binding receipt states that scope; leaf and owner validate it before
+acceptance. Physical close, both FDs=-1, original publication/readback and
+receipt-before-next-request gates remain. This changes one lifecycle predicate,
+not the initial native-peer or all-or-none requirements.
+
+The first87-method TEST plan is held unexecuted for a late-batch-receipt test
+expectation; its source/plan are retained. The corrected new identity runs the
+complete original63 plus24 EOF regression methods, including old-core EINVAL
+reproduction, new shutdown-EOF acceptance and peer/object/FD/context/audit/close/
+late-receipt refusals. All87 pass in0.386400s/10, and isolated hook refusal
+passes0.044350s with zero socket API calls. Owner6.468564s/90 and worker6.359174s
+finish naturally0/reaped/no flags; full2474direct/2190source/1196runtime/11481SDK
+and16 local Git pre/post checks pass. Actual component results are independently
+accepted; mocks supply no real9-request timing or Merkle evidence.
+
+These identities explicitly use exact local748b877/tracking494eff6, ancestry,
+ahead1/behind0 and the complete two-progress-file delta/pins. Independent review
+distinguishes this non-equivalent source-state predicate from remote publication;
+final handoff still requires matching fresh live remote. The separate bounded
+SSH diagnostic confirms the approved service key and reaches client user-key
+offer, then times out10.002772s without user authentication or Git access. It
+makes no push. Prior remote-read failure and local748b877 checkpoint remain
+unpublished/live-remote-unverified; no blind SSH/push retry follows.
+
+Private checkpoints: `slice6-control-sumdb-phase-20261104-v2` (63 methods),
+`slice6-control-sumdb-phase-actual-20261104-v1` (sealed EOF failure),
+`slice6-control-sumdb-eof-20261104-v1` (held preparation),
+`slice6-control-sumdb-eof-20261104-v2` (87/hook), and
+`slice6-github-reviewed-endpoints-20261104-v1` (SSH failure). Next independently
+review a new fixed9 acquisition identity, current complete inputs and timing
+under unchanged shared10/88/90/64KiB; nine-request feasibility remains unknown.
+Only an independently accepted complete batch may proceed to separate actual
+SDK CheckRecord/CheckTree review. Proof/current-tree/supply/runtime remain false,
+Phase6 remains5/15, Slice6step2 open; timers remain off.
+
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its
 later independent full input/local checks passed; the then-connected remote GET

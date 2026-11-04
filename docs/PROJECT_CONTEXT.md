@@ -262,6 +262,29 @@ The closure-routing table owns the exact next actions and affected scope.
   acquisition under the unchanged limits before any new identity; only then
   independently review SDK CheckRecord/CheckTree. Private checkpoint:
   `slice6-control-sumdb-tiles-20261104-v4`; Phase6 remains5/15, Slice6step2.
+  A later instrumented identity adds finite private phase observations after
+  63 offline methods and hook refusal pass. Its first786B header/8192B body
+  and EOF are retained, but repeated native getpeername after EOF raises
+  EINVAL. Leaf0.830202s/10 and owner7.286853s/90 finish naturally1/reaped,
+  with full postcheck true; formal recovery stays0/9. Eight markers identify
+  this failure only, not the earlier v4 timeout's cause. A separately reviewed
+  private repair keeps the initial TCP/TLS native peer checks and verifies
+  immutable pre-GET object/FD/choice/context/SNI/CA/audit continuity at EOF,
+  explicitly without claiming a post-EOF peer query. Original close, raw-first,
+  complete-input and shared10/88/90 gates remain. The affected complete87
+  methods (original63 plus24 EOF cases) and isolated hook pass; owner6.468564s,
+  full2474direct/2190source/1196runtime/11481SDK and16 local Git pre/post checks
+  pass, with independent component-result acceptance. The held first repair
+  test plan remains unexecuted. New actual9/10 feasibility and Merkle remain
+  unverified; a new identity needs complete-input and timing review.
+  Private checkpoints: `slice6-control-sumdb-phase-20261104-v2`,
+  `slice6-control-sumdb-phase-actual-20261104-v1`, and
+  `slice6-control-sumdb-eof-20261104-v2`. These runs explicitly bind local
+  HEAD748b877/tracking494eff6/ancestor/ahead1/two progress files; this reviewed
+  source predicate is not the former upstream-equality predicate or remote
+  synchronization. Normal push remains blocked: a bounded SSH diagnostic
+  reaches the approved host key and client user-key offer but no authenticated
+  session before10s. No push follows that failure; live remote remains unknown.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
