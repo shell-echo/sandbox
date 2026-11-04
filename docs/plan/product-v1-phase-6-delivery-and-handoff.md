@@ -684,11 +684,50 @@ freshness, ZIP, publisher/source, SDK/tool/build/supply/runtime admission stay
 false. No tile bytes, network requests, PGP, Docker write, scan or real startup
 case are supplied by this offline action. Private checkpoint:
 `slice6-control-sumdb-proof-plan-20261104-v2`, retaining both earlier candidates.
-Next independently review an exact9-tile acquisition recipe/new identity/full
-dynamic inputs under the original all-GETs shared10s and public-network gates;
-then separately review actual SDK CheckRecord/CheckTree verification. No cache,
-index, evidence reuse or resource/time rule changes; Phase6 remains5/15,
-Slice6step2 in progress.
+The subsequent independently reviewed sequential9-GET controller uses one
+audit dispatcher and one frozen per-request scope; no next request is allowed
+until native FD closure and full private original/receipt readback. Review
+caught raw-first publication ordering before execution; complete headers/body
+are now retained before semantic parse/EOF checks, including failed prefixes.
+Its first offline run fails1/42 on a late-receipt test expecting an already
+saved snapshot to reflect a later in-memory failure. The new identity preserves
+that original marker, checks the raised error and terminal/failed state, and
+passes42/42 plus an isolated real audit-hook denial child. Neither mock batch
+nor hook observation supplies an actual tile, OS sandbox or proof result.
+
+The one actual acquisition then fails on the first response's MIME predicate:
+public DNS64.233.170.141, HTTP200, CL8192, but Content-Type is exactly
+`text/plain; charset=UTF-8`, whereas this candidate allows only
+`application/octet-stream`. The raw-first787B header is retained with SHA256
+`b5d58c32e152a279eb5f58d7bdc1f53404955c540604e38598b11c81a28c2720`;
+body read0B, completed0/9, and no second DNS/GET occurs. The batch takes
+0.792306s/10, worker63.043590s including full pre38.834965s/post22.691412s,
+and owner63.643722s/90; natural exit1/reaped/no timeout, signal or truncation,
+full input postcheck true. This failed identity remains failed.
+
+Fixed SDK source review distinguishes its server's octet-stream declaration
+from the actual client's opaque-body handling and later Merkle authentication.
+The new private observation policy explicitly accepts only the original exact
+octet-stream value or the exact observed text/plain value; it never decodes,
+transcodes or trims body bytes. Unique MIME, exact CL32W, CE/TE/redirect/range
+refusals, exact EOF/close, raw-first identity checks and all proof/admission
+flags remain unchanged. This is a reviewed private predicate change, not a
+retroactive pass or formal supply-gate change. The original42 methods plus
+two new MIME/binary-preservation methods pass44/44; the isolated hook child
+also passes with zero socket API calls and no OS sandbox claim. Owner11.377530s
+and worker11.249562s finish naturally0/reaped within90/88; complete2329direct/
+2190source/1196runtime/11481SDK and Git pre/post checks pass. No real GET runs
+under this repaired candidate in this checkpoint.
+
+Private checkpoints: `slice6-control-sumdb-tiles-20261104-v1` retains the first
+test failure; `-v2` retains corrected tests and the actual MIME refusal; `-v3`
+contains the offline MIME repair and44-test evidence. Next independently review
+a new actual identity, complete dynamic inputs and the original all-GETs
+shared10s/public-network gates; then separately review actual SDK
+CheckRecord/CheckTree verification. Record inclusion, prefix consistency and
+current-tree remain false; publisher/SDK/tool/supply/runtime are not admitted.
+No cache, index, evidence reuse or resource/time rule changes; Phase6 remains
+5/15, Slice6step2 in progress. Timers remain off.
 
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its

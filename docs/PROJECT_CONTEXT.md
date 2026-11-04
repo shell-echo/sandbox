@@ -227,12 +227,26 @@ The closure-routing table owns the exact next actions and affected scope.
   The SDK independently requires7 record tiles and6 prefix tiles, whose union
   is exactly9 canonical tiles/53824B, under16/131072B. This is a signed-head
   plan, with record inclusion, prefix consistency and current-tree still false;
-  RecordHash uses only ParseRecord's original text. No tile GET, publisher/SDK
-  supply, PGP tool or runtime admission follows. The preparation KeyError and
-  unexecuted single-stream candidate remain retained. Next review acquisition
-  of those exact9 tiles with a new identity and the original shared10s/network
-  boundaries, then separately review actual CheckRecord/CheckTree results.
+  RecordHash uses only ParseRecord's original text. That planning checkpoint
+  supplies no tile GET, publisher/SDK supply, PGP tool or runtime admission.
+  The preparation KeyError and unexecuted single-stream candidate stay retained.
   Private checkpoint: `slice6-control-sumdb-proof-plan-20261104-v2`.
+  The subsequent exact9-tile acquisition fails on its first HTTP200 response:
+  native public DNS64.233.170.141 and CL8192 pass, but the original private
+  octet-only predicate rejects `text/plain; charset=UTF-8`. Header787B is
+  preserved before parsing; body read0B, recovered0/9, no second request.
+  Shared leaf0.792306s/10 and owner63.643722s/90 finish naturally1/reaped,
+  with full input postcheck true. This is a MIME refusal, not a timeout.
+  Independently reviewed fixed SDK consumers treat hash tiles as opaque bytes;
+  a new private candidate explicitly admits only octet-stream or that exact
+  observed MIME, with no decoding or formal supply-gate change. All44 offline
+  methods and the isolated hook-denial test pass; owner11.377530s/90,
+  full2329direct/2190source/1196runtime/11481SDK and Git pre/post pass.
+  The original41/42 test failure, corrected42-test pass and actual0/9 failure
+  remain unchanged. No further GET ran after the MIME repair. Next use a new
+  reviewed identity for the fixed9 GETs sharing10s, then separately review
+  SDK CheckRecord/CheckTree. Private checkpoints:
+  `slice6-control-sumdb-tiles-20261104-v1`, `-v2`, and `-v3`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
