@@ -247,6 +247,21 @@ The closure-routing table owns the exact next actions and affected scope.
   reviewed identity for the fixed9 GETs sharing10s, then separately review
   SDK CheckRecord/CheckTree. Private checkpoints:
   `slice6-control-sumdb-tiles-20261104-v1`, `-v2`, and `-v3`.
+  A following independently reviewed new v4 identity retains only the first
+  tile's787B header and8192B opaque body, SHA2569099f0c6..., with public
+  DNS172.253.118.141/TLS1.3/CL8192/the exact reviewed MIME/private readback and
+  native FD closure passing for that request in1.700953s. The whole leaf hits
+  the unchanged shared10s wall:10.004653s, exit-9/timed_out/actively_signalled/
+  reaped, empty stdout/stderr. Owner33.576785s and worker33.184270s finish
+  exit1/reaped; full2342direct/2190source/1196runtime/11481SDK and ten Git
+  postchecks pass. No second raw, batch/leaf success or owner readback exists;
+  the second request's actual stage is unknown. Independent actual review
+  rejects the whole batch: formal recovery remains0/9, with one untrusted
+  original retained, no accepted prefix and no actual Merkle execution.
+  This failure stays sealed/unreplayed. Next reassess a feasible complete9
+  acquisition under the unchanged limits before any new identity; only then
+  independently review SDK CheckRecord/CheckTree. Private checkpoint:
+  `slice6-control-sumdb-tiles-20261104-v4`; Phase6 remains5/15, Slice6step2.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

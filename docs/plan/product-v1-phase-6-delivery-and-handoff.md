@@ -729,6 +729,35 @@ current-tree remain false; publisher/SDK/tool/supply/runtime are not admitted.
 No cache, index, evidence reuse or resource/time rule changes; Phase6 remains
 5/15, Slice6step2 in progress. Timers remain off.
 
+A following fresh v4 identity is independently admitted only for the same
+fixed9 data GETs. Complete2342direct/2190source/1196runtime/11481SDK inputs,
+exact sets/directory anchors/Git and the identity-only code delta are checked;
+no new component test run is needed for the single controller HEAD constant
+change. The previous44/hook evidence remains scoped to the unchanged code.
+Actual tile00 receives public172.253.118.141/TLS1.3/HTTP200/CL8192 and the exact
+reviewed text/plain MIME. Its787B raw header and8192B body are published and
+reopened privately; body SHA256 is
+`9099f0c6dbdd3688f8685c49b9cf17c5d3d4cfd5167f6dc64cf99e32efb1c994`.
+That single request records1.700953s and closed native FDs. The entire leaf
+then fails the original shared10s wall at10.004653s, exit-9 with timed_out and
+actively_signalled true, owned process reaped, stdout/stderr both empty.
+Worker33.184270s (pre10.791338/post12.290494) and owner33.576785s return1 and
+are naturally reaped within88/90; complete input postcheck and ten Git checks
+pass. No second tile original, BATCH/LEAF-RESULT or owner READBACK is published.
+The available evidence does not identify whether the next request began or
+which phase consumed the remaining budget; do not invent a DNS/TLS diagnosis.
+
+Independent actual review rejects the whole batch: formal recovery0/9, one
+untrusted original retained, no accepted prefix. Actual CheckRecord/CheckTree
+is HELD for incomplete inputs; all proof/current-tree/supply/runtime flags stay
+false. Preserve this failed identity and every previous failure without retry,
+limit relaxation or old-manifest editing. Next independently reassess whether a
+complete fixed9 acquisition is feasible within the unchanged shared10/88/90
+and existing gates before a new run; only complete originals can proceed to the
+separate Merkle review. Private checkpoint:
+`slice6-control-sumdb-tiles-20261104-v4`. Phase6 remains5/15, Slice6step2;
+timers remain off. This documented blocked checkpoint is not formal acceptance.
+
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its
 later independent full input/local checks passed; the then-connected remote GET
