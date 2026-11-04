@@ -637,7 +637,7 @@ record inclusion, observed-head prefix consistency, current freshness, ZIP,
 publisher/source and all supply/runtime admission remain unestablished by
 this request; the old note-signature result keeps its separate original scope.
 
-The next reviewed offline design uses the fixed SDK's H8 TileHashReader with
+The reviewed offline design uses the fixed SDK's H8 TileHashReader with
 a recording TileReader that returns a dedicated sentinel. Separately plan
 ProveRecord(newN,65620109) and ProveTree(newN,70708796), collecting each complete
 root-authentication/parent/index tile request before deduplication. Planning
@@ -645,10 +645,50 @@ must not be treated as proof success. A bare TileForIndex on proof indexes
 would omit authentication tiles. Reverify both fixed-key note signatures;
 use ParseRecord's original text for RecordHash, never the full379B response.
 Canonical coordinate/path/width/byte checks and16tile/131072B limits remain;
-build/tests, exact dynamic list/acquisition and actual proof each still need
-their final complete-input review. No Go build, tile GET, cache/default client,
-PGP, Docker write, scan or runtime case ran in this checkpoint. Private evidence:
+build/tests, exact dynamic list/acquisition and actual proof each needed their
+final complete-input review. No Go build, tile GET, cache/default client,
+PGP, Docker write, scan or runtime case ran in that acquisition checkpoint.
+Private evidence:
 `slice6-control-sumdb-latest-20261104-v1`; old DNS-failure identities remain sealed.
+
+A subsequent independently reviewed source-only implementation now verifies
+both original tree-note signatures and produces that complete tile plan.
+The new preparation's SDK bin/go map KeyError occurred before any source or
+Go execution and remains failed in its v1 directory. The v2 source copies the
+three fixed SDK tlog files and LICENSE exactly, retains the old54-test source
+and fixture, and adds the actual188B signature positive plus framing/signature/
+rollback/equal-fork/file/SDK-diagram/tile-budget refusals. The first unexecuted
+108-event single-stream candidate is HELD: the old54 JSON original was43721B.
+Its separately reviewed three sequential batches pass54/30/24 unique cases,
+12 roots and3 package passes; JSON42602/24389/19344B totals86335B without
+truncation, each below the unchanged64KiB cap. Each Go test retains its10s
+test-body timeout, while compilation and all commands share worker88/owner90.
+The build driver finishes naturally0 in57.296118s/90, full input postcheck true.
+Its3312114B Darwin-arm64 CGO0 Go1.26.8 artifact has whole SHA256
+`5742b9007ac8a381f7f4d258327cb4f67fc23bfd7467c78fd409ab454e356b9a`;
+this is a developer component, not a Linux/PGP tool or SDK supply qualification.
+
+The separately reviewed original-path/full-eight-field/SHA-bound actual
+reopen finishes with leaf0.548273s/10, worker7.644044s and driver7.725253s/90,
+all naturally0/reaped/no flags. Full2263direct/2190source/1196runtime/11481SDK,
+SDK-source/private-source exact sets and local Git checks pass before/after.
+It revalidates signatures for old70708796/rootZa6015... and new70758822/
+root`/YfB1S1DxEeDrID+Bha0dN+ML671azKowWFo4M5LJQQ=` under the fixed complete
+Go key. ParseRecord's remaining original bytes must equal the verified old
+note; only its original text is passed to RecordHash. Independent source-based
+planning confirms7 record tiles and6 prefix tiles, union9/53824B: three L0,
+three L1, two L2 and one L3, with exact signed-tree widths and canonical paths.
+Both planning calls must stop at the dedicated sentinel, never return a proof
+or save tiles. Record inclusion, old/new prefix consistency, current/global
+freshness, ZIP, publisher/source, SDK/tool/build/supply/runtime admission stay
+false. No tile bytes, network requests, PGP, Docker write, scan or real startup
+case are supplied by this offline action. Private checkpoint:
+`slice6-control-sumdb-proof-plan-20261104-v2`, retaining both earlier candidates.
+Next independently review an exact9-tile acquisition recipe/new identity/full
+dynamic inputs under the original all-GETs shared10s and public-network gates;
+then separately review actual SDK CheckRecord/CheckTree verification. No cache,
+index, evidence reuse or resource/time rule changes; Phase6 remains5/15,
+Slice6step2 in progress.
 
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its

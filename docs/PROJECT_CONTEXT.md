@@ -213,13 +213,26 @@ The closure-routing table owns the exact next actions and affected scope.
   2190source/1196runtime and ten Git pre/postchecks pass. The input delta is
   explicitly limited to the already reviewed two TLS source files and three
   progress documents; old source/C1 originals and failed identities are not
-  rebound. This is untrusted data only: declared tree70758822/root`/YfB1S...`
-  is not yet signature-verified. Next implement the reviewed offline SDK
-  TileHashReader recording plan, reverify both note signatures and obtain the
-  complete root/parent/record/prefix tile list; build, dynamic tile acquisition
-  and actual proofs each still require their exact-input review. No cache,
-  current-freshness, publisher or admission claim follows. Private checkpoint:
+  rebound. That acquisition retains its untrusted-data-only result for
+  declared tree70758822/root`/YfB1S...`; no signature status is inherited.
+  Private acquisition checkpoint:
   `slice6-control-sumdb-latest-20261104-v1`.
+  A separate independently reviewed source-only component now reopens both
+  original379B/188B files and verifies both fixed-key tree-note signatures,
+  then records the complete SDK H8 root/parent/record/prefix tile requests.
+  All108 tests pass in exact sequential54/30/24 batches; raw JSON totals86335B,
+  each stream below64KiB. Build driver57.296118s/90 and actual driver7.725253s/90
+  complete naturally0/reaped/no flags; actual fixed-binary leaf0.548273s/10
+  and full2263direct/2190source/1196runtime/11481SDK plus Git pre/post pass.
+  The SDK independently requires7 record tiles and6 prefix tiles, whose union
+  is exactly9 canonical tiles/53824B, under16/131072B. This is a signed-head
+  plan, with record inclusion, prefix consistency and current-tree still false;
+  RecordHash uses only ParseRecord's original text. No tile GET, publisher/SDK
+  supply, PGP tool or runtime admission follows. The preparation KeyError and
+  unexecuted single-stream candidate remain retained. Next review acquisition
+  of those exact9 tiles with a new identity and the original shared10s/network
+  boundaries, then separately review actual CheckRecord/CheckTree results.
+  Private checkpoint: `slice6-control-sumdb-proof-plan-20261104-v2`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
