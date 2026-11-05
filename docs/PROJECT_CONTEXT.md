@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-04
+Updated: 2026-11-05
 
 This is the short current handoff index. It does not override the Provider or
 Product Contracts, architecture, accepted ADRs, or named release gates.
@@ -357,6 +357,18 @@ The closure-routing table owns the exact next actions and affected scope.
   Next qualify the complete module ZIP/source correspondence and feasible
   verifier supply recipe. Private checkpoint: `slice6-control-sumdb-proof-20261104-v1`.
   Normal push remains blocked by the sealed SSH authentication failure.
+  A new module-ZIP/derived-source developer component now passes103 cases,
+  gofmt and vet under original10(test binary)/88/90/64KiB limits. Its first
+  identity failed at four int/uint16 comparisons before any tests; that failure
+  is sealed, while the repaired v2 uses new source pins and an empty new cache.
+  Three exact27/45/31 streams and owner24.789464s/fullpost pass; artifact
+  SHA2de32f29.../4408722B is Darwin-arm64 Go1.26.8/CGO0 only. Cleanup records
+  and three explicit old caches show only1.4.0, no target1.5.2 within that scope.
+  No targetZIP/.mod, derived tree, actual CLI or network has yet been accepted.
+  Next review one fixed official-proxy .mod acquisition, then complete ZIP
+  originals and actual bounded hash/source checks; publisher/Git/SDK/tool/
+  supply/runtime gates stay open. Private roots:
+  `slice6-control-module-zip-20261105-v1` (failed) and `-v2` (component pass).
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

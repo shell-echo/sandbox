@@ -66,7 +66,7 @@ elsewhere. Separate missing inputs from implementation defects.
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
 | C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. A new twoGET identity restores the complete1025B d858 OCI child in4.945122s/shared10, with exactparent/rawSHA/MIME/DCD and raw-first/private-identity/parent-reopen/fullpost checks. A following new threeGET identity restores all627B config1087, fullSHA/parent descriptor/linux-arm64-v8 field correspondence and raw-first/parent-reopen/471direct postchecks passing in2.546392s/shared10. A following new layer-v2 identity restores all4181860B of layer14a4754c..., matching the whole compressed SHA and config DiffID91d5cf66... in7.095464s/shared10; external leaf including raw-first publication/readback7.257062s/10, full605direct/source/runtime/Git postchecks and independent actual review pass. A new supply-trace-v2 restores the linked838B attestation3484 in1.437306s/shared10, with leaf1.779925s/10/full853direct postchecks; a following body-v2 identity restores all5095B provenance91dc in2.251417s/shared10, leaf2.430235s/10 and full1208direct/source/runtime/Git postchecks passing. A separate offline observer1.641853s/10 compares five distinct declared names/d858, candidate4ad948:aarch64, embedded75B Dockerfile and layer against original/documentary inputs; this is unauthenticated declaration correspondence. A new2026-11-03 SPDX identity restores78473B61a2 in2.788087s/shared10, leaf4.335753s/10 and full1440direct/source/runtime/Git postchecks. A separate offline observer2.304436s/10 records21 package nodes (20 versioned+1 root)/78 files/167 relationships and20 unprovided verification codes; full SPDX conformance stays NOT_EVALUATED, with no actual file/installed-set or vulnerability coverage. A reviewed new identity restores all241B0013 in2.511311s/shared10, leaf3.144039s/10, worker9.718261s within88/90, with full1760direct/source/runtime and10 Git pre/postchecks. New69/91 components pass1.077030/2.426561s/10. Independent read-only reopening records eight selected arm64/runtime plus associated-attestation raw objects, exact descriptors and config unknown/unknown with ordered metadata diff_ids61a2 then91dc. A following independently reviewed memory-only content run1.600731s/10, full1870direct/source/runtime pre/post, rechecks gzip/CRC/8939520B DiffID and514 tar members:78/78 declared files match both hashes,83 regular files include5 absent from SPDX. Archive APK DB16 P/V pairs are all covered by20 SPDX pairs, leaving4 declared GENERATED_FROM targets as SPDX-only. New21 components0.812105s/10 pass. Actual remains inventory-gaps/content_completefalse, with DB architecture separate and SPDX fileTypes absent; source/signature/current-vulnerability/live installed-set and full OCI/supply/runtime stay unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
-| S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence. A new independently reviewed finite SumDB proof authenticates record65620109 at signed70758822 and old70708796-to-new prefix, using all9 fixed tiles; current/global freshness, module ZIP/source/publisher and SDK/tool/supply/runtime admission remain open. Complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
+| S: Scanner and verifier supply | Format observations, source leads and frozen TUF4/4 have limited evidence. A new independently reviewed finite SumDB proof authenticates record65620109 at signed70758822 and old70708796-to-new prefix, using all9 fixed tiles. A new bounded ZIP/mod/derived-source checker has103 component passes but no target originals or actual result; current/global freshness, module ZIP/source/publisher and SDK/tool/supply/runtime admission remain open. Complete engine/base/dependency/rule/tool execution admission is open | Review one complete feasible dependency/authority path with exact existing materials, missing inputs, execution environment and final positive/refusal observations. Once admissible, restore/rebuild only affected inputs and verify actual engine/rules under existing supply/runtime gates |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
@@ -1029,6 +1029,53 @@ stay. Next complete moduleZIP/source correspondence and the feasible verifier
 supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
+
+#### 2026-11-05 module ZIP/source component checkpoint
+
+The exact target remains github.com/ProtonMail/go-crypto v1.5.2 and its two
+previously authenticated h1 rows. Cleanup records were read before three
+explicit old module-cache checks: ZIP/mod originals were retained, but these
+locations contain1.4.0 and no target1.5.2. This is scoped discovery, not global
+absence, recovery or an old-manifest rewrite.
+
+The first new component identity fails naturally during compilation on four
+int/typed-uint16 Store/Deflate comparisons: no test run/pass, vet, artifact,
+ZIP/.mod, source tree or network. Owner19.533474s/90 finishes naturally1/reaped with full input postcheck true;
+the identity/Go build-output/originals remain failed. A separately reviewed
+new v2 root fixes only those comparisons and its fixed workRoot, retaining all
+10 SDK Go files+LICENSE byte for byte and using an empty new private cache.
+Its three disjoint27/45/31 batches pass103 events/8 roots/3 package passes;
+JSON20394/33144/22906B stays below64KiB per stream. Gofmt/vet/build pass, with
+owner24.789464500s/90, worker24.661852125s (pre3.637166708/post3.437499667),
+full2300direct/20anchors/2190source/1196runtime/11481SDK/16Git postchecks true,
+all natural0/reaped/no flags/stderr0. The4408722B SHA2de32f29... artifact is a
+Go1.26.8/CGO0 Darwin-arm64/v8.0 developer component, not actual PGP or tool
+admission. Test binary timeout10 excludes compilation; outside Go commands
+share original worker88/owner90. Test child umask022 and explicit private logs
+600 preserve fixture and evidence semantics.
+
+The bounded checker caps ZIP1MiB,4096 entries, actual8MiB content, each1MiB and
+go.mod4096B; enforces strict classic ZIP layout/CRC/size/deflate EOF plus SDK
+CheckZip/HashZip; checks .mod separately by single-name Hash1 and requires ZIP
+root go.mod byte equality. Only authenticated inputs may generate a new os.Root
+source tree, whose complete file and directory set/private identities/content,
+CheckDir and HashDir must match. Full source manifest is private and separately
+producer-pinned; actual owner must reopen every generated file and directory.
+This would prove authenticated ZIP to newly derived canonical module source,
+not independent Git7537, publisher, current/global freshness or complete graph.
+Three-file golden expectations came from an independent SDK-formula calculation;
+mutant tests bypass stale-h1-only refusals where needed and directly check ZIP
+structure. No target ZIP/mod/actual CLI/source tree/network has run here.
+
+Next independently review fixed official-proxy .mod source/refusals and one new
+actual identity. ZIP200 must be complete within original bounds;302 only supplies
+safe metadata, never automatic follow or persisted replayable Location. A fresh
+source-captured RAM grant and shared10 twoGET require separate review. All source,
+SDK, supply/runtime/PGP/full-OCI/fresh-scan/original16 and formal Slice6 gates
+remain; Phase6 stays5/15, Slice6step2, timersOFF. Repository Go/Contract/locks
+unchanged; prior repository tests reused, not rerun. Only two progress MDs change.
+Private roots: slice6-control-module-zip-20261105-v1 (failed) and -v2 (new component).
+Normal push remains blocked by sealed SSH auth failure, with no blind retry.
 
 The historical2026-11-02 push of ed257f16 returned Git128 naturally in0.564834s;
 owned-group failure stop/reap succeeded, with no inner postcheck/readback. Its
