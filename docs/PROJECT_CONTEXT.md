@@ -364,9 +364,9 @@ The closure-routing table owns the exact next actions and affected scope.
   Three exact27/45/31 streams and owner24.789464s/fullpost pass; artifact
   SHA2de32f29.../4408722B is Darwin-arm64 Go1.26.8/CGO0 only. Cleanup records
   and three explicit old caches show only1.4.0, no target1.5.2 within that scope.
-  No targetZIP/.mod, derived tree, actual CLI or network has yet been accepted.
-  Next review one fixed official-proxy .mod acquisition, then complete ZIP
-  originals and actual bounded hash/source checks; publisher/Git/SDK/tool/
+  These component passes admit no target originals, derived tree or actual CLI.
+  Next complete ZIP originals and actual bounded hash/source checks after the
+  separately reviewed .mod acquisition below; publisher/Git/SDK/tool/
   supply/runtime gates stay open. Private roots:
   `slice6-control-module-zip-20261105-v1` (failed) and `-v2` (component pass).
   A separate official-proxy .mod collector now passes44 synthetic methods and
@@ -378,8 +378,18 @@ The closure-routing table owns the exact next actions and affected scope.
   Fixed text MIME, no redirect/CE/TE/range, private raw-first body, initial
   native peer plus immutable EOF/FD binding, and all admission-false semantics
   stay fixed. No target .mod/ZIP or derived tree is accepted by these tests.
-  Actual GET needs a new complete-input/time review; evidence is in
+  At that component checkpoint, actual GET still needed a separate complete-
+  input/time review; the later actual identity is recorded below. Evidence is in
   `slice6-control-module-zip-20261105-v3`. Normal push remains blocked.
+  A separately reviewed new actual identity now restores the complete174B
+  official-proxy .mod original, with exact text MIME/CL/EOF and all input
+  postchecks passing. Shared1.016692s/10, leaf1.090916s, owner8.529935s/90,
+  natural0/reaped/no flags. Independent raw-byte single-name Hash1 equals
+  the original finite SumDB go.mod h1; all10 private phase originals and
+  producer/parent readbacks match. This accepts only that .mod correspondence;
+  ZIP, derived tree, actual modulecheck CLI, publisher/Git/SDK/tool/supply/
+  runtime and current/global freshness remain open. Private v3 evidence:
+  `MOD-ACTUAL-REPORT-v1.md` and `MOD-ACTUAL-RESULT-REVIEW-v1.json`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
