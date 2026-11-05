@@ -94,6 +94,13 @@ The closure-routing table owns the exact next actions and affected scope.
   unittest details were not recorded, so additional errors remain unknown.
   No binary or candidate payload read/HashZip/source admission occurred.
   Repair directory preparation and bounded diagnostics in a new reviewed root.
+  The repaired new v2 BUILD now independently passes7-package Go race/shuffle,
+  four new Go cases,37Python methods/five open-refusal hooks,vet/build/buildinfo.
+  All23receipts/46rawstreams and full2663direct/source2190/SDK11481/runtime1196
+  pre/post match; worker32.529271/88 and owner32.578136/90. Local checker
+  binary4461170B SHAa6e530e8... is qualified for this component scope only.
+  v1 remains sealed; actual ristretto originals/HashZip/source need a new
+  independently reviewed VERIFY identity and separate actual acceptance.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime

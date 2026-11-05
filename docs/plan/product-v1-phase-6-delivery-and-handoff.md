@@ -1681,6 +1681,38 @@ Repository changes are documentation only; effective W Go checks reused.
 Push remains blocked after sealedS8 banner timeout with no new reviewed route;
 timersOFF/mise/Phase65/15/step2OPEN/formalstep4notstarted unchanged.
 
+#### 2026-11-05 repaired ristretto component BUILD acceptance
+
+Newv2 separately reviewed BUILD creates/empty-checks private work/py-tests and
+adds bounded32KiB synthetic failure diagnostics with two new tests. Oldv1
+failure remains sealed, not replayed or promoted. All18Go and26reference
+test source bytes are unchanged; new11input/diagnostic tests make37Python
+methods. This v2 actually completes Go full7packages race/shuffle/count1,
+four unique new Go events,37Python/five payload-open refusal hooks,gofmt,
+vet,build and buildinfo. Independent component-result acceptance checks all
+23receipts/46rawstreams/native8/counts: natural0/reaped/stderr0/no flags.
+
+The4461170B mode0700 Darwin-arm64 checker has SHA256
+a6e530e8585ec7d7f05a1ff103319e14da08cde7eeb45187e940fe3ed66fb6a5;
+buildinfo records Go1.26.8,CGO0,GOARM64v8.0. It is a local component artifact,
+not SDK/tool/build/supply/runtime admission. Fullpre3.514542/post3.123395 true,
+worker32.529271/88,owner32.578136/90. Fixedv7 old2627pins are inherited without
+deletion,38current entries merge to2663unique with only two progress MD
+replacements; complete2190source/11481SDK/1196runtime and all original gates
+actually run pre/post. Newcompact plan195876B preserves JSON1MiB.
+
+Private `slice6-control-ristretto-full-module-20261105-v2` retains exactsource,
+code,PLAN/REVIEW,allraws,RESULT/TOOL/READBACK,binary,COMPONENT-REVIEW and final
+checkpoint. Accepted result is PASS_RISTRETTO_COMPONENT_BUILD_TESTS_ONLY.
+Candidate mod/ZIP bodies are unopened; actual HashZip/source correspondence
+requires a fresh independently reviewed VERIFY root/identity/full inputs,one
+complete shared10 and separate uninvolved actual acceptance. Default archive/
+member/total/count bounds and10/88/90 remain; no circl exception transfer.
+No repository Go/runtime behavior change; prior effective W checks reused.
+crypto/sys materials and failedE2accepted0of2 remain open. Push blocked after
+sealedS8bannerfailure/no new reviewed feasible route;mise/timersOFF/Phase65/15/
+Slice6step2OPEN/formalstep4notstarted unchanged.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
