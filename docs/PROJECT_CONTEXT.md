@@ -492,9 +492,17 @@ The closure-routing table owns the exact next actions and affected scope.
   circl155B raw/copy/native8pins and independent bare-mod Hash1 against the
   authenticated parent's go.sum485B. Its extra ristretto edge and scoped
   missing fixed mods/retained48.6MB ZIP over-cap facts are now evidence, not
-  full graph/source admission. No ZIP body, tests, Go or network is read/run.
+  full graph/source admission. No circl ZIP body, tests, Go or network is read/run.
   v2 E1-REPORT-v1.md/E1-RESULT-REVIEW-v1.json retain this finite acceptance;
   v1 stays FAILED. Next separately review E2 code/tests/input/shared10 identity.
+  E2 newv5 now passes128 methods/2 installed-hook refusals and independent
+  actual component review; owner7.812353s/90/fullpost true. New closed capture
+  lengths/entry refusals and inherited nestedGET group fix are covered. Two
+  normal process probes naturally reap; two expected.75s group-kill probes
+  leave no running child PID. Broader arbitraryouterhardkill/OSsandbox stays
+  unproved. All graph/source/admission flags remainfalse; actual2GET/shared10
+  still needs new input/time review. Earlier unexecuted E2 preps and v1 E1
+  failure stay preserved. v5 E2-TESTS-REPORT/RESULT-REVIEW retain exact evidence.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

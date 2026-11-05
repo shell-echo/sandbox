@@ -1089,6 +1089,36 @@ two-mod/shared10 inputs; no automatic frontier follow or source gate waiver.
 This is local component evidence; Phase6 remains5/15/Slice6step2 OPEN and
 normalpush remains blocked without new SSH authentication feasibility.
 
+Newv5 E2 component passes128 exact methods (64/core) and two installed-hook
+refusals with0 applicationDNS/TCP/TLS/HTTP. An independent reviewer uninvolved
+in design/implementation accepts the actual raw counts/captures and process
+facts. Unit1.792427s, hooks0.050998/0.050342s; worker7.743346s/88
+(pre3.621687/post1.939887), owner7.812353s/90/fullpost. All19 normal qualifying
+commands (16Git+unit+2hooks) are natural0/reaped/no flags/stderr0; complete
+2511direct/86anchors/2190source/1196runtime/11481SDK/Go16+11copies/Git
+HEAD61d5593/a22clean beforeafter pass.
+
+Earlier unexecuted preparations expose capture-length and extra-argv refusal
+gaps; their source/plans remain. Lifecycle review finds nested GET starting
+another session could escape worker killpg(batch). Only that nested GET now
+inherits batch's owned group, with sourcePID/PPID/PGID bound beforeDNS/afterEOF
+and across LEAF/BATCH/parent/owner. Two normal real no-network probes confirm
+samegroup/naturalreap; two expected.75s outer-timeout probes kill only their
+own groups, and subsequent ps child PID queries exit1/empty. These are expected
+component refusal tests, not failed module GETs. This fixes that timeout chain;
+arbitrary outerworker/owner hardkill and OSsandbox remain unqualified.
+
+v5 E2-TESTS-REPORT-v1.md/E2-TESTS-RESULT-REVIEW-v1.json record
+PASS_E2_OFFLINE_COMPONENTS_AND_GROUP_REFUSALS_ONLY, RESULT20775B SHA4d8f1cce...,
+unit9699B SHA59b1fce1.... Original shared10/88/90/64KiB/4KiBmod/network/native/
+privateproducer/all-or-none and source caps remain. No actual2GET, dependency
+ZIP, Go or module source execution follows from component tests. Next freeze
+and independently review actual fixed2GET inputs/identity/time, then inspect
+whole raw Hash1/parent commitments and new frontier independently. Complete
+graph/source/publisher/SDK/key/scans/isolation/admission and Phase6 5/15 remain
+open. TimersOFF; normalpush remains blocked by sealedSSHauth with no new
+feasibility or blind transportretry.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
