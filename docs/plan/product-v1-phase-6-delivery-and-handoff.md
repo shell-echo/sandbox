@@ -1030,6 +1030,40 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 fixed module .mod transport component
+
+The fixed official-proxy .mod collector has a separately bounded offline gate.
+Its first v2 test identity executes44 methods with43 passes/one failure: the
+late-budget fixture replaces an instance function after fetch has captured the
+old callback, so its expected ValueError is absent. Hook is not run; no native
+DNS/TCP/TLS/GET occurs. Owner30.437180s/90 and worker29.805218s finish naturally1,
+reaped/no flags, with complete input/Git postchecks. The failed identity, test
+output and independent failure-scope review remain sealed.
+
+A new v3 sets the observable record-list budget closure before fetch captures
+it, preserving the late refusal assertion and adding failed/terminal checks.
+Production core, transport, progress helper and owner remain byte equal; the
+controller binds the already reviewed v2 Go component rather than rebuilding.
+All44 same-named methods pass in0.279364s and an installed real audit hook
+refuses in0.171882s with0 application DNS/TCP/TLS/HTTP. Owner20.270400s/90,
+worker19.974098s (pre12.357479/post6.050200), all2325direct/31anchors/2190source/
+1196runtime/11481SDK, exact16 private Go files/11 SDK copies/6 network files
+and16 Git pre/post observations pass naturally0/reaped/no flags/stderr0.
+
+The collector fixes one escaped official .mod path, three pre-existing exact
+text MIME labels, body4096B/header65536B and shared10/worker88/owner90. It
+retains all-public DNS/native peer/default CA/SNI/verified chain, one audited
+scope, immutable EOF/FD continuity, physical close and private original8pin
+publication/readback. Failed or incomplete headers never persist raw Location
+values; successful headers are checked before publication. The collector emits
+an observed Hash1 only, and all module/source/tool/supply/runtime flags remain
+false. These are component results, not actual target originals or ZIP/source
+acceptance. Actual fixed GET still requires a new complete input and time
+review. ZIP302 discovery and any later fresh RAM-only redirect grant have
+separate review gates. Private evidence: slice6-control-module-zip-20261105-v2
+(failed tests) and -v3 (new component). Phase6 stays5/15, Slice6 step2 open;
+normal push remains blocked by the sealed SSH authentication failure.
+
 #### 2026-11-05 module ZIP/source component checkpoint
 
 The exact target remains github.com/ProtonMail/go-crypto v1.5.2 and its two

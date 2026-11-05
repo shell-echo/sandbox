@@ -369,6 +369,17 @@ The closure-routing table owns the exact next actions and affected scope.
   originals and actual bounded hash/source checks; publisher/Git/SDK/tool/
   supply/runtime gates stay open. Private roots:
   `slice6-control-module-zip-20261105-v1` (failed) and `-v2` (component pass).
+  A separate official-proxy .mod collector now passes44 synthetic methods and
+  an installed real audit-hook refusal, with0 application DNS/TCP/TLS/HTTP.
+  Its v2 identity had43 passes/one budget-callback fixture failure and no hook;
+  that failure is sealed. New v3 fixes the captured test closure, retaining
+  production core/transport/progress/owner bytes. Owner20.270400s/90 and full
+  2325direct/31anchors/2190source/1196runtime/11481SDK/Git postchecks pass.
+  Fixed text MIME, no redirect/CE/TE/range, private raw-first body, initial
+  native peer plus immutable EOF/FD binding, and all admission-false semantics
+  stay fixed. No target .mod/ZIP or derived tree is accepted by these tests.
+  Actual GET needs a new complete-input/time review; evidence is in
+  `slice6-control-module-zip-20261105-v3`. Normal push remains blocked.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
