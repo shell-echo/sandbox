@@ -397,8 +397,20 @@ The closure-routing table owns the exact next actions and affected scope.
   parent safe-shape/length checks. The pre-response ZIP MIME pair and1MiB cap
   are fixed local policy. HTTP200 still needs complete private bytes/EOF;
   HTTP302 means safe structure only, no body/EOF/URL/value/hash/follow or ZIP
-  recovery. All admission flags stay false; actual ZIP needs a new input/time
-  review. Private root: `slice6-control-module-zip-network-20261105-v3`.
+  recovery. All admission flags stay false. At that component checkpoint,
+  actual ZIP still needed a separate input/time review. Private root:
+  `slice6-control-module-zip-network-20261105-v3`.
+  A separately reviewed actual ZIP identity now fails at the canonical bounded
+  Content-Length predicate after815B of complete header, before any body read.
+  Exact status/CL/MIME/Location were not retained; the cause cannot be narrowed
+  to size or format. Leaf0.937244s/10 and owner24.217646s/90 end naturally1/
+  reaped/no timeout, signal or truncation; full input/Git postchecks pass.
+  ZIP recovery and derived source remain0; no modulecheck CLI runs. Failure
+  observations are not relabeled as successful LEAF producer evidence or EOF/
+  physical-close acceptance. This identity is sealed, with no retry or cap
+  increase. Module ZIP/source work is blocked pending new admissible material
+  or feasibility/boundary evidence. Own unused Go cache children are removed
+  (199313089 logical bytes); source/artifact/originals/reviews remain.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

@@ -1030,6 +1030,40 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 actual ZIP refusal checkpoint
+
+The separately reviewed actual fixed-proxy ZIP identity fails at the canonical
+bounded Content-Length predicate after a complete815B header, before any body
+read. Privacy policy retains no raw rejected header or its SHA: exact status,
+CL value/size, MIME and Location are unknown. The source establishes only that
+CRLF/status200-or302/critical-header uniqueness/no CE-TE-range checks precede
+the failed CL predicate; do not infer that the response exceeds1MiB or is302.
+No ZIP bytes, derived source or actual modulecheck CLI result is restored.
+
+Leaf0.937243625s/10, worker23.569468417s
+(pre14.111769208/post7.394876792), owner24.217646291s/90 end naturally1/reaped
+without timeout/signal/truncation. Complete2512direct/55anchors/2190source/
+1196runtime/11481SDK/Go16/11 SDK copies/network6 and16 Git pre/post observations
+pass. The failed RESULT producer pin matches worker.stdout; HTTP and five
+reached phase files have explicitly post-failure observed pins only. No LEAF
+result/readback or durable phase producer list exists. Scope closed/audit4/
+denied0 and no cleanup errors do not establish successful EOF/physical-close
+acceptance: physical_close_confirmed staysfalse and final binding is absent.
+Independent review accepts failure evidence only; all11 admission flags stay
+false. This failed identity is sealed; no retry, cap/time/format increase,
+fallback or old-manifest edit occurs. Module ZIP/source remains blocked until
+new admissible material or feasibility/boundary evidence exists.
+
+The accepted174B .mod Hash1 correspondence and earlier103 Go/52 transport
+component results retain their limited scope. Only verified owned unused Go
+compile-cache children are cleaned:3036 files/512 directories/199313089 logical
+file bytes, keeping top anchors, source, binary, originals and all recovery/
+review evidence. Shared/global/user caches and an unrelated Android process
+are untouched; actual free-disk-byte change is not measured. Private evidence:
+slice6-control-module-zip-network-20261105-v3/MOD-ACTUAL-REPORT-v1.md,
+MOD-ACTUAL-FAILURE-REVIEW-v1.json and OWN-CACHE-CLEANUP-RESULT-v1.json.
+Phase6 remains5/15, Slice6 step2 open; normal push remains blocked/live unknown.
+
 #### 2026-11-05 fixed ZIP transport component
 
 The new ZIP200/302 transport component passes52 synthetic methods in0.195578s
@@ -1051,8 +1085,9 @@ records safe host/path-length-class/query-key-length-type structure: no body
 read, EOF claim, raw Location/header or its hash, query value/hash, target
 request or automatic follow. Its observation is not ZIP recovery; generic
 disposition markers do not claim body/EOF. All11 admission flags remainfalse.
-Actual fixed ZIP GET needs a new complete-input/time identity and separate
-actual result review; any later fresh RAM-only redirect grant needs another
+At that component checkpoint, actual fixed ZIP GET still needed a separate
+complete-input/time identity and actual result review; its later refusal is
+recorded above. Any fresh RAM-only redirect grant needs another
 independent gate. Private slice6-control-module-zip-network-20261105-v1/-v2
 retain held preparations; -v3 owns the passing component evidence. Phase6
 remains5/15, Slice6 step2 open. Normal push remains blocked/live remote unknown.
