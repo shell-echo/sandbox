@@ -101,6 +101,12 @@ The closure-routing table owns the exact next actions and affected scope.
   binary4461170B SHAa6e530e8... is qualified for this component scope only.
   v1 remains sealed; actual ristretto originals/HashZip/source need a new
   independently reviewed VERIFY identity and separate actual acceptance.
+  The subsequent v3 actual VERIFY is sealed FAILED: Go reports31files/517677B,
+  but Python rejects Go null versus its parsed empty require list. Independent
+  review confirms17receipts/34rawstreams/fullpost and this sufficient mismatch;
+  other mismatches are not ruled out. Python full ZIP/source readback is not
+  reached; rawcopy/Go/tree prefixes are unadmitted. Repair typed null/empty
+  correspondence in a new synthetic-only identity, then new complete VERIFY.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime

@@ -1713,6 +1713,36 @@ crypto/sys materials and failedE2accepted0of2 remain open. Push blocked after
 sealedS8bannerfailure/no new reviewed feasible route;mise/timersOFF/Phase65/15/
 Slice6step2OPEN/formalstep4notstarted unchanged.
 
+#### 2026-11-05 sealed ristretto VERIFY representation failure
+
+New independently reviewed v3 actual identity completes bounded original
+ZIP167051/mod49 copies and one Go invocation, then fails Python's aggregate
+result-field assertion. Go's31files/517677B,source manifest and three ledgers
+are unadmitted prefixes; Python complete ZIP/source readback is not reached.
+No CORRESPONDENCE/READBACK exists. All17 inner receipts/34 rawstreams match
+native8/SHA/counts and finish natural0/reaped/no flags; the outer worker
+finishes natural1/reaped in6.543s. RESULT worker6.521792/88,pre3.622605 and
+post1.870727/fullposttrue; no complete shared10 success is claimed.
+
+Independent PASS_SEALED_RISTRETTO_VERIFY_FAILURE_ONLY establishes a sufficient
+field mismatch: parent-h1-matched49B mod has go1.13 and zero requires; Go's
+nil slice serializes as declared_requires:null, Python parses[] and compares
+directly. Other aggregate mismatches are not proven absent. All trust/graph/
+admission flags stay false. Private `slice6-control-ristretto-full-module-20261105-v3`
+retains exactcode,plan/review,originalcopies,candidate tree,allraws/RESULT/TOOL/
+REFUSAL and FAILURE-OBSERVATION/REVIEW/finalcheckpoint. Nothing is replayed
+or promoted from this failed identity.
+
+Next repair only the typed null/empty declaration correspondence: permit
+null only when independent authenticated-mod parsing yields no require;
+nonempty requires must match exact string lists and unknown shapes refuse.
+Use a fresh synthetic-only REFERENCE identity with affected tests/full-input
+review; unchanged acceptedv2Go source/binary evidence remains scoped. Then
+use another new wholeVERIFY with fresh originalcopies, never the v3 failed
+prefix. All generic bounds,raw/EOF/Close/physical-tree and10/88/90 gates remain.
+No W Go/runtime behavior change or network. Push remains blocked after S8
+bannerfailure/no new reviewed feasible route;Phase65/15/step2OPEN unchanged.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
