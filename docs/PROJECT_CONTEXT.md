@@ -67,13 +67,14 @@ The closure-routing table owns the exact next actions and affected scope.
   The48568798B circl ZIP remains over the unchanged9999999B archive gate.
   The user now approves only that fixed-file48568798B physical-size diagnostic:
   tail65557B/CD1MiB, without decompression/HashZip or source admission. Code
-  and TEST-plan review passes, but the first TEST identity is refused by the
-  exact2190 source-set precheck: its new preparation incorrectly adds two
-  progress documents already covered by direct pins. No TEST leaf or target
-  ZIP read ran. The failed identity and old manifests remain sealed; next use
-  a new identity with the original2190 record and separately pinned documents.
-  Private roots: `slice6-control-go-crypto-target-scope-20261105-v3` and
-  `slice6-control-circl-metadata-20261105-v1` through `v3`. Phase6 stays5/15.
+  and TEST-plan review passes. A new v4 TEST identity now passes72 synthetic
+  cases and4 entry/mode refusal checks with complete pre/post inputs and zero
+  target opens; independent actual review accepts tests only. Earlier v3
+  source-set precheck failure stays sealed; the unchanged original2190 record
+  is retained with progress MDs separately direct-pinned. Actual diagnosis
+  still needs a new independently reviewed root/identity and input state.
+  Private roots: `slice6-control-circl-metadata-20261105-v1` through `v4`.
+  Phase6 stays5/15; source/graph/build admission remains open.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
