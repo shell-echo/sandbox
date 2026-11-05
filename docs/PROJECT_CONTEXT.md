@@ -503,6 +503,17 @@ The closure-routing table owns the exact next actions and affected scope.
   unproved. All graph/source/admission flags remainfalse; actual2GET/shared10
   still needs new input/time review. Earlier unexecuted E2 preps and v1 E1
   failure stay preserved. v5 E2-TESTS-REPORT/RESULT-REVIEW retain exact evidence.
+  The separately reviewed actual E2 now fails at shared10: batch is killed/
+  reaped at10.001441s, with no terminal BATCH or READBACK, accepted0/2. crypto
+  leaves a complete192B failed candidate/10 phases/EOF/nativeclose, independently
+  observed to match the parent h1, but not an admitted prefix or graph input;
+  its command receipt was not durably published. sys reaches TCP with body0.
+  Worker19.042516s/owner19.117270s naturally exit1, fullpost/Gitbf15988/a23clean
+  pass without relabeling failure; postcheck observes no task/group members.
+  Another reviewer accepts only the sealed failure. v5 REPORT.md and
+  REMAINING-MATERIALS-v1.json keep the explicit unresolved graph/authority/
+  source/SDK/scan/key/isolation gaps, including unadmitted net/term/text leads.
+  No retry, time/cap change, batch split, prefix promotion or Go graph follows.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
