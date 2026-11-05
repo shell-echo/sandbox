@@ -1030,6 +1030,38 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 go-crypto dependency-closure design
+
+Independent review accepts DESIGN E1/E2 with full source HELD. The fixed
+root's authenticated go.sum six h1s provide exact parent commitments for
+three modules' ZIP/mod contents; full Hash1 correspondence is still required.
+They do not prove child independent SumDB inclusion, publisher or supply
+admission. The Go1.26.8 pruned MVS graph/necessary mod summaries, selected
+module ZIP/trees, actual Linux arm64 CGO0 package/test inputs and eventual
+wrapper-main graph are separate obligations; three root requires are not a
+complete graph. Extra nodes need their own reviewed authority inputs.
+
+The retained155B circl.mod declares go1.22.0 plus ristretto1.2.3/crypto0.30/
+sys0.28. Root0.41/0.35 must not be replaced by those lower versions. Its ZIP
+has observed physical size48568798B, above the unchanged9999999B ceiling;
+no large ZIP body/central directory/HashZip was read in this design stage.
+Full source closure stays HELD; no subset, streaming or old-cache bypass.
+Disk cleanup records confirm raw ZIP/mod/metadata/987-lock preservation;
+the checked retained locations lack fixed crypto0.41/sys0.35 material, and
+their newer0.57/0.48 cached counterparts are not substitutes.
+
+E1 may prepare a new bounded offline parent-h1/mod-declaration/physical-gap
+observation; E2 has finite value in resolving the two missing root-mod
+declarations and next frontier. Each still needs code, exact input/identity/
+time review and independent actual acceptance; E2 additionally needs affected
+refusal/hook tests before one fixed2GET/shared10 batch. No automatic node
+follow, Go download/upgrade, new tool/build/PGP/container/scan or admission.
+All existing10/88/90/stream64KiB/input/ZIP-member-total gates remain. Private
+slice6-control-go-crypto-dependency-closure-20261105-v1/DESIGN-v1.md and
+DESIGN-REVIEW-v1.json record this design-only PASS. Phase6 stays5/15 and
+Slice6step2 OPEN. TimersOFF; normal push remains blocked by sealed SSH auth
+failure without new feasibility evidence, so no blind transport retry.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed

@@ -471,6 +471,17 @@ The closure-routing table owns the exact next actions and affected scope.
   Own unused cache/telemetry1881 files/259 subdirectories/128876380 logicalB
   are removed after reaping/handle checks; all anchors/originals/source/
   artifact/manifests/receipts remain. No shared/global cache is touched.
+  The next go-crypto dependency-closure design independently passes bounded
+  offline E1 and separately reviewed two-mod E2 preparation. Root go.sum's
+  six h1s provide fixed parent commitments, not independent child SumDB or
+  publisher admission. Retained circl.mod155B declares ristretto1.2.3 and
+  lower crypto0.30/sys0.28 edges; three root requires are not a full graph.
+  The retained circl ZIP's observed48568798B exceeds archive9999999B, so full
+  source closure is HELD without reading/streaming/subsetting that ZIP.
+  Cleanup records were consulted; raw ZIP/mod/locks were preserved, while
+  fixed crypto0.41/sys0.35 mods are absent at the checked retained locations.
+  New root: slice6-control-go-crypto-dependency-closure-20261105-v1. Scripts,
+  complete inputs/time and actual E1/E2 results still need separate reviews.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
