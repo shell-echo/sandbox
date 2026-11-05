@@ -1030,6 +1030,31 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 archive/member split component
+
+The new private cap component now passes112 named events/9 roots/four package
+passes: old103 assertions retained plus8 boundary subcases and their root.
+Exact9999999B valid classic container and10000000B refusal, archive above old
+cap with bounded members, compressed/expanded member+1, total8MiB+1, source
+file+1 and physical original read boundaries pass. Original member/total/count
+resource cases use their preserved limits; SDK and tree reads stay1MiB+1.
+Gofmt/vet/build pass. Four streams27/45/31/9 stay below64KiB, with0 fail/skip;
+test-package elapsed0.743/0.363/0.162/0.201s. First outer test11.982865s includes
+compilation and is reported within worker88, not as a10-second whole command.
+Test binaries retain timeout10; owner30.310766791s/90, worker30.208822250s
+(pre4.314089916/post3.519704958),24 inner receipts finish naturally0/reaped/
+no flags/stderr0, with full2326direct/41anchors/2190source/1196runtime/11481SDK/
+Go16/11 SDK copies/16 Git pre/post checks passing.
+
+The4408722B SHA14dbc491... artifact is a Go1.26.8/CGO0 Darwin-arm64 developer
+component, independently accepted only as PASS_BUILD_COMPONENT_ONLY. No ZIP
+download, actual modulecheck CLI, derived tree, PGP or supply/runtime admission
+follows. Private slice6-control-module-zip-cap-20261105-v1 retains source,
+BUILD-REPORT-v1.md and BUILD-RESULT-REVIEW-v1.json. Next review the new-cap
+network implementation and complete fresh identity before a fixed GET, then
+separately review actual HashZip/Hash1/source correspondence. Phase6 stays5/15,
+Slice6 step2 open; normal push remains blocked/live remote unknown.
+
 #### 2026-11-05 ZIP archive-ceiling design decision
 
 The user separately authorizes reviewing a minimal reasonable adjustment to
@@ -1058,7 +1083,8 @@ boundary, exact total8MiB and+1, tree per-file limits, and200/302 separate CL
 plus short/extra/EOF/partial-body failures. New HTTP observations remain
 PRETERMINAL until final LEAF+all10 producer phases+terminal scope/private8pin
 readback. Prior failed roots/source/manifests remain immutable. Design only:
-no new source/build/test/GET/HashZip/source tree is accepted yet. Private
+at the design checkpoint no source/build/test/GET/HashZip/source tree had been
+accepted. The later component is recorded above. Private
 slice6-control-module-zip-cap-20261105-v1/BOUNDARY-REVIEW-v1.json. Phase6 stays
 5/15, Slice6 step2 open; normal push remains blocked/live remote unknown.
 

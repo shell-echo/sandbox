@@ -443,6 +443,12 @@ The closure-routing table owns the exact next actions and affected scope.
   and no-follow/body policy. Actual HTTP200 remains bounded by its exact new
   CL and EOF. New source/build/acquisition/HashZip/source results still need
   separate review. Private design: `slice6-control-module-zip-cap-20261105-v1`.
+  The new archive/member split now passes112 named component events (old103
+  plus9), four disjoint batches, gofmt/vet/build and independent actual review.
+  Owner30.310767s/90/fullpost true; first outer test11.982865s includes compile,
+  while each test binary retains timeout10. New4408722B artifact SHA14dbc491...
+  is Darwin-arm64/Go1.26.8/CGO0 only. Per-member and total/source bounds remain;
+  no actual ZIP, modulecheck CLI or derived tree is accepted by this component.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
