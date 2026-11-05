@@ -1030,6 +1030,31 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 new-cap ZIP network component
+
+The separate new-cap network implementation passes63 methods and installed
+real-hook refusal with0 application DNS/TCP/TLS/HTTP. The old52 method names
+remain, with the authorized200 overflow case updated to10000000;6 new cap/
+partial-body/PRE cases and5 actual private-parent fixtures add boundary and
+source-pin/phase/secret-field failure coverage. Unit0.210457292s and
+hook0.046608792s pass naturally0/reaped; worker6.124741333s
+(pre3.479520417/post1.913182292), owner6.194023375s/90 and all18 receipts
+finish0/no flags/stderr0. Complete2552direct/73anchors/2190source/1196runtime/
+11481SDK/C1 Go16/11 SDK copies/network6/artifact14dbc... and16 Git pre/post
+checks pass. Independent review accepts offline components only.
+
+HTTP200 now permits the reviewed9999999B archive ceiling while retaining exact
+canonical CL/EOF/private full8pin body readback. HTTP302 retains1048576B and
+no body/follow/raw-header-or-URL hash. The native TLS/Scope/immutable EOF/dual
+close/10phase rules are unchanged. HTTP-RESULT is PRETERMINAL/terminal=false;
+only final LEAF+terminal scope completes the operation, and parent records,
+nested metadata and producer pins are closed against extra fields. All eleven
+admission flags stayfalse; no actual GET or ZIP is established by these tests.
+Private slice6-control-module-zip-cap-20261105-v1/NETWORK-REPORT-v1.md and
+MOD-TESTS-RESULT-REVIEW-v1.json. Fresh actual ZIP input/time and raw-result
+reviews precede the separate HashZip/Hash1/derived-source gate. Phase6 stays
+5/15, Slice6 step2 open; normal push remains blocked/live remote unknown.
+
 #### 2026-11-05 archive/member split component
 
 The new private cap component now passes112 named events/9 roots/four package

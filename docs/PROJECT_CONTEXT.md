@@ -449,6 +449,11 @@ The closure-routing table owns the exact next actions and affected scope.
   while each test binary retains timeout10. New4408722B artifact SHA14dbc491...
   is Darwin-arm64/Go1.26.8/CGO0 only. Per-member and total/source bounds remain;
   no actual ZIP, modulecheck CLI or derived tree is accepted by this component.
+  Its separate new-cap network component now passes63 methods and installed
+  hook refusal,0 application network, owner6.194023s/90/fullpost true. It retains
+  old52 refusal methods plus6 cap/PRE/partial-body and5 real parent-readback
+  cases, including200 exact9999999 and302 old1MiB. All eleven admission flags
+  remainfalse; fresh actual ZIP input/time and result reviews are still required.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
