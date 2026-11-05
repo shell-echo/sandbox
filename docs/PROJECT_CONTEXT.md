@@ -453,7 +453,12 @@ The closure-routing table owns the exact next actions and affected scope.
   hook refusal,0 application network, owner6.194023s/90/fullpost true. It retains
   old52 refusal methods plus6 cap/PRE/partial-body and5 real parent-readback
   cases, including200 exact9999999 and302 old1MiB. All eleven admission flags
-  remainfalse; fresh actual ZIP input/time and result reviews are still required.
+  remainfalse. A separately reviewed new identity now restores the complete
+  1092214B ZIP (SHA6ce5df4d...), exact HTTP200/application/zip CL plus EOF,
+  shared2.885515s/10 and owner8.842751s/90/fullpost true. Private producer8pins,
+  all10 phase originals and native physical-close receipts independently pass.
+  Accept-Ranges is present; no range request or partial response occurred.
+  This is an untrusted original only; actual HashZip/mod/source checks follow.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

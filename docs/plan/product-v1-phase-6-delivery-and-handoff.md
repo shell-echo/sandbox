@@ -1030,6 +1030,30 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 complete new-cap ZIP original
+
+A separately reviewed new identity restores the entire1092214B ZIP,
+SHA6ce5df4da97350b69637df5918fa1431816180ca1ab3a9850b3f69c14575a7e8.
+Its815B original header is HTTP200/application/zip with unique canonical
+CL1092214; exact body length plus EOF, private producer8pins and complete
+readbacks match final LEAF. Accept-Ranges is present, with no range request
+or partial response. The10 phase originals, PRETERMINAL HTTP record to final
+terminal batch, source-captured native FD/peer/context and physical-close
+chain independently pass. This does not equate or retrofill old815B samples.
+
+Shared2.885515s/10, leaf2.949362s/10, worker8.754930s/88 (pre3.499730/post1.915394)
+and owner8.842751s/90 finish natural0/reaped/no flags/stderr0. Full2601direct/
+76anchors/2190source/1196runtime/11481SDK and Git HEAD40957a5/ahead17/clean
+pre/post pass;17 inner receipts are natural0. Independent acceptance is
+PASS_ACTUAL_ZIP_OBSERVATION_ONLY, with all11 trust/admission flags false.
+Private slice6-control-module-zip-cap-20261105-v1/MOD-ACTUAL-REPORT-v1.md and
+MOD-ACTUAL-RESULT-REVIEW-v1.json retain originals and scope. Next separately
+review actual bounded HashZip/mod/derived-source input and mathematical
+results. No old identity retry, redirect follow or other gate change.
+Normal push remains blocked by the sealed SSH authentication failure without
+new feasibility evidence; this stage is local only. Phase6 stays5/15,
+Slice6step2; formal topology/original16/acceptance/step4 remain open.
+
 #### 2026-11-05 new-cap ZIP network component
 
 The separate new-cap network implementation passes63 methods and installed
