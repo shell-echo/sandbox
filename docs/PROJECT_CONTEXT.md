@@ -458,7 +458,19 @@ The closure-routing table owns the exact next actions and affected scope.
   shared2.885515s/10 and owner8.842751s/90/fullpost true. Private producer8pins,
   all10 phase originals and native physical-close receipts independently pass.
   Accept-Ranges is present; no range request or partial response occurred.
-  This is an untrusted original only; actual HashZip/mod/source checks follow.
+  That observation accepted an untrusted original only. A separately reviewed
+  once-only offline checker now passes actual HashZip/mod/derived-source:
+  both h1s equal original finite record65620109, root go.mod equals174B mod,
+  and187 files/2468047B/42 directories match every byte/native8pin. Another
+  reviewer, uninvolved in design/implementation, independently recomputes
+  both Hash1 domains and the whole physical tree. New14 readback tests pass;
+  Go CLI0.910584s/10, owner6.776007s/90/fullpost true. Only the three finite
+  correspondence flags become true; compressed metadata/current freshness,
+  publisher/Git/source/SDK/tool/build/supply/runtime admission stay unearned.
+  Private VERIFY-REPORT-v1.md and VERIFY-RESULT-REVIEW-v1.json retain scope.
+  Own unused cache/telemetry1881 files/259 subdirectories/128876380 logicalB
+  are removed after reaping/handle checks; all anchors/originals/source/
+  artifact/manifests/receipts remain. No shared/global cache is touched.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
