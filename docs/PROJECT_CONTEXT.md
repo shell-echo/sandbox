@@ -89,11 +89,15 @@ The closure-routing table owns the exact next actions and affected scope.
   not source/tool/runtime admission. A new v4 ACQUIRE identity now copies all
   48568798B with current SHA9aed6385.../producer8/EOF/close/readback in0.100482s
   shared10, full pre/post and separate independent RAW_COPY_ONLY acceptance.
-  It does not decode/HashZip or create a source tree. The v3 contradictory
-  unexecuted plan stays held; code is unchanged. New VERIFY identity/current
-  plan must bind the accepted binary/copy and same-root manifest/tree/reference
-  under one shared10; actual feasibility UNKNOWN. Private full-module v2/v4
-  retain accepted component/raw originals. Phase65/15; source/graph/build open.
+  New v5 VERIFY then fails its mandatory Python stream-completion gate;
+  Go's expected-h1/744-file/tree prefix is unaccepted.17 raw command receipts
+  and full pre/post pass; overallFAILED and no CORRESPONDENCE/readback.
+  FixedPython3.13 can report ZipExtFile EOF before consuming no-output tail;
+  a new bounded raw-DEFLATE reader needs synthetic counterexamples/tests and
+  code/input review, keeping EOF/CRC/close/caps. v5 is sealed, no prefix
+  promotion/replay. New reference-only phase reuses unchanged accepted Go
+  code/binary; then a new complete VERIFY if qualified. Phase65/15; source/
+  graph/build remain open.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
