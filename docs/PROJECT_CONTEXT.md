@@ -92,12 +92,13 @@ The closure-routing table owns the exact next actions and affected scope.
   New v5 VERIFY then fails its mandatory Python stream-completion gate;
   Go's expected-h1/744-file/tree prefix is unaccepted.17 raw command receipts
   and full pre/post pass; overallFAILED and no CORRESPONDENCE/readback.
-  FixedPython3.13 can report ZipExtFile EOF before consuming no-output tail;
-  a new bounded raw-DEFLATE reader needs synthetic counterexamples/tests and
-  code/input review, keeping EOF/CRC/close/caps. v5 is sealed, no prefix
-  promotion/replay. New reference-only phase reuses unchanged accepted Go
-  code/binary; then a new complete VERIFY if qualified. Phase65/15; source/
-  graph/build remain open.
+  FixedPython3.13's false EOF condition is now reproduced and corrected in
+  v6 using bounded raw DEFLATE/local intervals/true EOF/CRC/close.22 synthetic
+  cases and4 real-payload open refusals pass with fullpre/post and independent
+  component acceptance. No real ZIP is read and unchanged Go evidence is
+  reused. v5 FAILED remains sealed; new v7 complete VERIFY still needs current
+  input/identity review and one shared10 run. No prefix promotion or replay.
+  Phase65/15; source/graph/build remain open.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
