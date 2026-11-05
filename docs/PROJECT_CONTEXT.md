@@ -420,9 +420,20 @@ The closure-routing table owns the exact next actions and affected scope.
   No body/EOF, raw header/hash, reason phrase or Location/query value is
   exported. Closed parent/failed-prefix schemas and explicit preterminal
   records prevent late failures from becoming successful LEAF evidence.
-  Actual diagnosis still requires a fresh input/time review. Private root:
+  At that component checkpoint, actual diagnosis still required a separate
+  input/time review. Private root:
   `slice6-control-module-zip-cl-diagnostic-20261105-v3`; earlier v1/v2 held
-  preparations remain unexecuted. This does not resolve the old CL cause yet.
+  preparations remain unexecuted. Those tests establish no new response.
+  A separately reviewed new header-only identity now observes HTTP200 and
+  a single7-digit canonical decimal CL above the original1MiB cap: the old
+  lexical rule passes and its numeric size guard rejects this new sample.
+  The over-cap number stays opaque, body reads remain0, and all10 phase/
+  safe-JSON/LEAF producer associations pass; owner8.269993s/90, fullpost true.
+  Independent acceptance is diagnostic only, without raw-head recomputation.
+  The old815B failed header is not retrofilled or equated to this815B header.
+  The original cap continues to block payload/source recovery; no cap increase,
+  retry, ZIP/GoCLI/tree or supply/runtime admission follows. Private v3 report:
+  `MOD-ACTUAL-REPORT-v1.md`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

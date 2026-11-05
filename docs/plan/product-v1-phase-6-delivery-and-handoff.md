@@ -1030,6 +1030,41 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 current ZIP CL diagnostic observation
+
+One new independently reviewed header-only identity observes HTTP200 and a
+complete815B header. The CL summary is one value,7 characters, ASCII decimal,
+canonical without leading zeros, old seven-digit lexical rule true, and above
+the original1048576B cap; the exact over-cap integer is not persisted. MIME
+class is ZIP, Location absent, original_header_gate=CL_REJECT. This new sample
+is rejected by the numeric size guard, rather than CL syntax. The declared
+length is diagnostic metadata: no actual ZIP-body length/hash is verified.
+
+Safe JSON443B, final LEAF6103B and RESULT15971B producer/parent associations
+match; HTTP record2628B stays explicitly PRETERMINAL/terminal=false. Only the
+final LEAF after single terminal scope/all10 producer-pinned phases/native
+physical close completes the diagnostic. Public DNS/native TCP-TLS peer/SNI/
+default CA/verified chain/four audit events/pre-close FD/context continuity
+pass; EOF/body/transport/ZIP and all11 admission flags remainfalse/zero.
+Shared1.632374791s/10, leaf1.698352625s, worker8.180543750s
+(pre3.881316792/post2.064762250), owner8.269992708s/90 finish naturally0/
+reaped/no flags/stderr0. All2641direct/76anchors/2190source/1196runtime/
+11481SDK/Go16/11 SDK copies/network6 and16 Git pre/post observations pass.
+
+Independent review accepts pinned-source finite observations, not a separate
+recomputation from the discarded raw header. The classifier compares over-cap
+strings without integer conversion; the preserved original header predicate
+still performs its original bounded seven-digit integer comparison in RAM.
+No raw header/hash, reason phrase, URL/Location/query value or body persists.
+The old failed header also had815B, which does not prove byte/status/CL
+identity: its unknown fields stay unknown and its manifest stays sealed.
+The current1MiB gate continues to block payload recovery; no cap, timeout,
+format or follow/retry exception is introduced. Actual ZIP/derived source/
+GoCLI and publisher/source/SDK/tool/supply/runtime/currentness gates stayopen.
+Private slice6-control-module-zip-cl-diagnostic-20261105-v3 retains
+MOD-ACTUAL-REPORT-v1.md and MOD-ACTUAL-RESULT-REVIEW-v1.json. Phase6 stays5/15,
+Slice6 step2 open; normal push remains blocked/live remote unknown.
+
 #### 2026-11-05 header-only CL diagnostic component
 
 The user-authorized next step diagnoses status and Content-Length without
@@ -1046,8 +1081,10 @@ rules. It always stops at the complete header boundary: strict status100..599,
 finite MIME/Location-count classes and CL missing/multiple/empty/nondecimal/
 leading-zero/in-range/above-cap classification only. Canonical means ASCII
 decimal without leading zeros, separate from the old seven-digit/1MiB guard.
-Above-cap comparisons use length and lexical order, with no conversion or
-original value/hash; only values within0..1MiB may persist as integers. No raw
+The classifier compares above-cap strings by length and lexical order without
+converting or persisting them; only values within0..1MiB may persist as
+integers. The unchanged original header predicate separately retains its
+bounded seven-digit numeric comparison in RAM. No raw
 header/hash, reason phrase, URL, Location/query value, body or EOF is exported.
 The old failure did not prove a nonempty CL value: the old required-header
 check accepts a present empty field before its CL predicate rejects it.
@@ -1059,9 +1096,10 @@ LEAF with terminal scope/all10 producer-pinned phases and physical close may
 complete this diagnostic, while transport/EOF/ZIP/11 admission flags stayfalse.
 Two earlier preparations remain held/unexecuted (source/parent/test issues,
 then18-versus25 budget-text mismatch). Private passing root:
-slice6-control-module-zip-cl-diagnostic-20261105-v3. Actual fixed GET still
-needs a fresh complete-input/time identity and separate actual result review.
-No new response or old CL cause is established by these tests. Phase6 stays
+slice6-control-module-zip-cl-diagnostic-20261105-v3. At that component checkpoint,
+actual fixed GET still needed a fresh complete-input/time identity and result
+review; the later diagnostic is recorded above. No response or old CL cause
+is established by the tests themselves. Phase6 stays
 5/15, Slice6 step2 open; normal push remains blocked/live remote unknown.
 
 #### 2026-11-05 actual ZIP refusal checkpoint
