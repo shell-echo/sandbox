@@ -482,6 +482,11 @@ The closure-routing table owns the exact next actions and affected scope.
   fixed crypto0.41/sys0.35 mods are absent at the checked retained locations.
   New root: slice6-control-go-crypto-dependency-closure-20261105-v1. Scripts,
   complete inputs/time and actual E1/E2 results still need separate reviews.
+  The first E1 identity fails locally before worker/output creation: its
+  owner's single-item iterable lacks a tuple comma and checks path N/o.
+  Naturalexit1/reaped/no flags in0.042682s; no full pre/post, leaf, network,
+  Go or large-ZIP read occurs. E1-FAILED-OBSERVATION-v1.json seals that failure;
+  it must not be retried. A new v2 entry/pin review is required.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

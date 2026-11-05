@@ -1062,6 +1062,15 @@ DESIGN-REVIEW-v1.json record this design-only PASS. Phase6 stays5/15 and
 Slice6step2 OPEN. TimersOFF; normal push remains blocked by sealed SSH auth
 failure without new feasibility evidence, so no blind transport retry.
 
+The first E1 execution fails at the local owner entry: a missing single-item
+tuple comma causes a pin lookup for path N/o. It exits naturally1/reaped in
+0.042682s with no timeout/signal/truncation. Worker/outer-run/result directories
+are absent; no full pre/post, leaf, network, Go or large ZIP body read occurs.
+The source/plan/review and failure receipt stay unchanged under v1, with
+E1-FAILED-OBSERVATION-v1.json. No partial E1 result is accepted. A fresh v2
+root and corrected entry need new independent identity/input review; the
+failed v1 is not rerun. Normal push remains blocked as recorded above.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
