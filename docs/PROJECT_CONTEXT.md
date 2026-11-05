@@ -87,6 +87,13 @@ The closure-routing table owns the exact next actions and affected scope.
   checker; circl exceptions do not transfer. Code/tests/full-input/new-identity
   review must precede actual reads; failedE2 stays0of2 with no split/replay or
   prefix promotion. See private `slice6-control-go-crypto-material-frontier-20261105-v1`.
+  The first ristretto v1 BUILD is sealed FAILED: Go7/new4/vet pass only as
+  a failed prefix; Python exits1 at its summary assertion. Independent failure
+  review confirms21 receipts/42rawstreams and full postchecks. Preparation
+  omitted work/py-tests, a sufficient static failure condition; individual
+  unittest details were not recorded, so additional errors remain unknown.
+  No binary or candidate payload read/HashZip/source admission occurred.
+  Repair directory preparation and bounded diagnostics in a new reviewed root.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime

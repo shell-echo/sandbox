@@ -1652,6 +1652,35 @@ prior evidence. Git transport remains blocked after sealedS8 banner timeout,
 without a new reviewed feasible route; no blind retry/force/merge. TimersOFF,
 mise,Phase65/15,Slice6step2OPEN/formalstep4notstarted remain unchanged.
 
+#### 2026-11-05 sealed first ristretto component BUILD failure
+
+The separately code/test/full-input reviewed new ristretto v1 BUILD runs once
+and fails naturally at Python reference-tests. Go full7packages race/shuffle/
+count1, four new named Go cases, gofmt and vet pass as raw component prefixes;
+no overall BUILD qualification or binary is produced. Worker27.661629s/88,
+pre3.504017/post3.137668 true; owner-observed worker exits1/reaped in27.682399s.
+Independent PASS_SEALED_RISTRETTO_BUILD_FAILURE_ONLY checks21 receipts/42
+rawstreams/native8/byte counts and exact Git/full-input pre/post. No timeout,
+truncation or active signal; all graph/source/admission flags remain false.
+
+The Python stderr1242B records only runner's aggregate assertion; unittest's
+StringIO details were not published. Static code and closed output-tree review
+establish a sufficient defect: preparation omits work/py-tests while setUp
+directly constructs TemporaryDirectory inside it. Individual observed failures
+and additional errors remain unknown. Do not infer26 observed failures or
+silently treat the unrecorded suite as passing. Candidate mod/ZIP bodies were
+not opened, VERIFY was not entered, and no failed prefix is promoted.
+
+Private `slice6-control-ristretto-full-module-20261105-v1` retains all code,
+PLAN/REVIEW/RESULT/TOOL/REFUSAL/raw output, FAILURE-OBSERVATION/REVIEW and final
+checkpoint. This identity remains failed, never replayed. Prepare and empty-check
+the missing private directory plus bounded per-case failure diagnostics in a
+new root; independently review changed code/tests/full inputs/new identity
+before a complete new BUILD. Generic caps and10/88/90 remain unchanged.
+Repository changes are documentation only; effective W Go checks reused.
+Push remains blocked after sealedS8 banner timeout with no new reviewed route;
+timersOFF/mise/Phase65/15/step2OPEN/formalstep4notstarted unchanged.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
