@@ -55,6 +55,11 @@ source-bound Profile and real Control/Scanner -> three isolated Provider and
 TLS/CRL command paths -> remaining startup/security cases -> original16 gate.
 The closure-routing table owns the exact next actions and affected scope.
 
+- Git transport: the independently reviewed2026-11-05 recovery normally pushes
+  all24 pending commits through0153a509, with two exact native remote readbacks
+  and local tracking synchronization. See the
+  [transport recovery checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#git-transport-recovery-2026-11-05).
+  Earlier blocked statements below retain their dated historical scope.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
@@ -623,6 +628,13 @@ independent confirmation is separate evidence, not a relabel or second push.
 Historical credential/SSH/DNS failures remain retained. No system DNS/proxy,
 original SSH config/known_hosts or origin URL change was made. Private evidence:
 `slice6-github-dns-source-20261104-v1`.
+A separate2026-11-05 recovery now verifies normal non-force synchronization
+through0153a509e13537aeff8ae00a12968b705c81a5be. The task-local SSH443/
+IPQoS=none path uses the original keys and unchanged10/88/90 limits; no persistent
+Git/SSH/DNS/proxy/credential configuration changes. This working path does not
+prove a QoS cause. Exact receipts, preserved failures and the subsequent
+documentation checkpoint are in `slice6-github-sync-recovery-20261105-v6`
+and its later checkpoint, as indexed by the closure-routing recovery entry.
 A failed transport needs new feasibility evidence and a reviewed new run,
 not repeated same-shape attempts. Keep transport recovery separate from
 unaffected implementation. Report unsynchronized commits explicitly.

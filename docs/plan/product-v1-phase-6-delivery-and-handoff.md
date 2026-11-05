@@ -70,7 +70,58 @@ elsewhere. Separate missing inputs from implementation defects.
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
-| T: Git transport | A new independently reviewed2026-11-04 SSH443 identity normally pushes9b12d0f3 in7.010318s/10; native readback observes the full target in4.871714s/10 before tracking CAS. A separate later exact-ref GET and local/input check confirm full9b12d0f3aeecaf32845573b21609bd2a90eb0095/clean0-0, synchronizing24 commits. The original sync controller's final CLI probe still times out at10.000303s and has no inner final check/RESULT; that failed run and earlier failures are retained. The later confirmation is distinct evidence, not a second push or CLI-probe replacement. Later local tracking is494eff6297babed507009402f0a9e0a00619c8f9; the SumDB execution checkpoint3342/ahead6 is local only. A new sealed SSH10 attempt offers the existing user key without completed authentication; current live remote is UNKNOWN and normal push remains blocked | Commit each coherent reviewed source stage; new feasibility evidence and independently reviewed current identity must precede normal push/readback. Preserve failure boundaries, exact full SHAs and source changes; never force-push or repeat a failed identity |
+| T: Git transport | Independently reviewed2026-11-05 task-local SSH443/IPQoS=none recovery normally pushes all24 pending commits,494eff6297babed507009402f0a9e0a00619c8f9 to0153a509e13537aeff8ae00a12968b705c81a5be, in5.104891s/10. Both native readbacks observe the complete target, and local tracking CAS/clean-state/full input postchecks pass. This actual run selects20.27.177.118 with the original approved host/user keys. Earlier SSH/DNS/Git failures and unexecuted preparations remain sealed. See the recovery checkpoint below | Commit each coherent reviewed source stage and use a new reviewed current transport identity for normal push/readback. Preserve original keys, public-DNS/one-IP bindings,10/88/90 and all ref/ancestor/non-force/readback gates; never force-push, merge or repeat a failed identity |
+
+### Git transport recovery (2026-11-05)
+
+The previous SSH failure stopped after the client offered its public key;
+it did not prove key rejection. A new independently reviewed task-local
+`IPQoS=none` identity authenticates that original key in3.958918s/10. This
+working parameter is not proof of the failure's cause or long-term availability.
+The first new Git read still times out10.001099s with no durable diagnostic
+stream, terminal result or postcheck; it never reaches push. That identity
+stays FAILED. A following native DNS observation is correctly refused before
+SSH because20.27.177.118 is outside the old two-shape set. A separate boundary
+review adds only that observed third complete shape;46 offline components
+preserve the old35 and verify the new bindings/refusals. Every answer must
+still pass the original public-address selector. Native canonical-name fields
+are checked; this does not establish absence of a DNS wire CNAME chain.
+
+A new durable diagnostic reads the exact494eff62 ref in5.400571s/10. The new
+normal-sync capture then retains foreground Git/SSH in the worker's own group,
+so command10, worker88 and owner90 cover the same group. Network/DNS raw files
+are exclusively created0600 before launch, written in bounded unbuffered
+chunks and completely reopened against RAM/count/hash/producer identity on
+natural completion. Local configuration stays in RAM. Fatal output is only
+a partial diagnostic, without an invented terminal result or postcheck.
+Eight local lifecycle probes pass in3.352634s, independently checked with
+all eight post-process queries empty. Their scaled failures are component
+evidence, not arbitrary external-kill or OS-isolation guarantees. The earlier
+nested-group preparation and assertion-mismatch test remain HELD/FAILED;
+new caller labels are statically checked without rewriting those records.
+
+The independently accepted actual v6 run selects20.27.177.118 once from fresh
+native DNS and binds that address across the original service key, SSH argv,
+Git URL and classifiers. All four Git/SSH commands authenticate the original
+keys. Exact remote-before494eff6297babed507009402f0a9e0a00619c8f9 and local
+ancestry precede one normal full-SHA:branch push with pack.threads=2, no force,
+tags or submodule recursion. Push5.104891s/10; remote-after4.674529s/10 and
+remote-final4.018584s/10 both return
+0153a509e13537aeff8ae00a12968b705c81a5be. Local tracking CAS and clean-state
+checks agree. Worker27.840280s/88 and owner27.988945s/90 finish naturally0,
+reaped without failure flags, with553 direct inputs/158 anchors/1196 runtime
+records passing complete postchecks. A reviewer independently reopens all
+network producer pins, commands, raw streams and local/CAS observations.
+
+Private evidence: `slice6-github-auth-recovery-20261105-v3`,
+`slice6-github-read-diagnostic-20261105-v4`, and
+`slice6-github-sync-recovery-20261105-v5` (eight probes)/`-v6` (actual sync).
+The documentation checkpoint following this recorded sync is verified
+separately in the recovery root. Existing origin/SSH configuration, original
+known_hosts, credentials, system DNS/proxy and scheduled-task state are
+unchanged. Timers remain OFF. Phase6 stays5/15 and Slice6 step2 stays open;
+the failed dependency E2 and formal steps3/4 are unaffected. This source
+synchronization does not complete formal step4.
 
 ### C1 actual source originals (2026-10-30)
 
