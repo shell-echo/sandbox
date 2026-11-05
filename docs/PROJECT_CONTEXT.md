@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-05
+Updated: 2026-11-06
 
 This is the short current handoff index. It does not override the Provider or
 Product Contracts, architecture, accepted ADRs, or named release gates.
@@ -55,63 +55,43 @@ source-bound Profile and real Control/Scanner -> three isolated Provider and
 TLS/CRL command paths -> remaining startup/security cases -> original16 gate.
 The closure-routing table owns the exact next actions and affected scope.
 
-- Git transport: the independently reviewed2026-11-05 recovery normally pushes
-  all24 pending commits through0153a509, with two exact native remote readbacks
-  and local tracking synchronization. See the
+- Git transport: prior independently reviewed S6/S7 normal pushes retain
+  their exact scopes. Latest S8 fails at SSH banner before authentication/Git;
+  it remains sealed. No new reviewed feasible transport supports the newer
+  local checkpoints, and live remote state is unknown. Do not blindly replay
+  S8 or change credentials. See the
   [transport recovery checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#git-transport-recovery-2026-11-05).
-  Earlier blocked statements below retain their dated historical scope.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
-  packet imports require circl's complete module despite verification-only use.
-  The approved fixed circl1.6.3 exception now passes in a new v7 full VERIFY:
-  ZIP48568798B,744files/52034208B/168dirs,exact ZIP/mod parent h1 and complete
-  Go/Python physical source correspondence. Entireclone/Go/Python/tree/publish
-  phase shares1.306659s/10,full pre/post and independent actual acceptance pass.
-  Four named C/U limits are scoped;other740 retain1MiB. No nestedgunzip/testdata
-  omission/circl code execution or independentcirclSumDB/publisher/graph/tool/
-  build/supply/runtime admission. Private
-  `slice6-control-circl-full-module-20261105-v7` holds REPORT,source/manifest,
-  accepted original/binary lineage,actual review,frontier andfinalcheckpoint.
-  Earlier BUILD/VERIFY failures and held plans remainsealed,notreplayed or
-  promoted. v6's22synthetic/4hook repair qualifies correct rawDEFLATE EOF;
-  unchangedGo evidence isreused. Circlgo.sum adds parentcommitments for
-  ristretto1.2.3 andoldcrypto0.30/sys0.28;othermaterials/finalMVS/package/main
-  closure remainOPEN. Failedcrypto0.41/sys0.35 batch stays0of2/unadmitted.
-  ExactownedunusedGo caches271583980B arecleaned;allnecessarysuccess/failure
-  evidence retained. Phase65/15,Slice6step2OPEN/formalstep4notstarted.
-  A new independently reviewed material-frontier desk confirms retained
-  ristretto1.2.3 mod49B/ZIP167051B at exact Vault paths, still stat-only.
-  Accepted circl go.sum supplies its parent ZIP/mod commitments; the old987
-  lock is discovery only. crypto0.41/sys0.35 remain absent at ten exact
-  retained paths, with neither version listed in the two checked cleanup
-  records. Generic9,999,999/1MiB/8MiB limits apply to the new fixed ristretto
-  checker; circl exceptions do not transfer. Code/tests/full-input/new-identity
-  review must precede actual reads; failedE2 stays0of2 with no split/replay or
-  prefix promotion. See private `slice6-control-go-crypto-material-frontier-20261105-v1`.
-  The first ristretto v1 BUILD is sealed FAILED: Go7/new4/vet pass only as
-  a failed prefix; Python exits1 at its summary assertion. Independent failure
-  review confirms21 receipts/42rawstreams and full postchecks. Preparation
-  omitted work/py-tests, a sufficient static failure condition; individual
-  unittest details were not recorded, so additional errors remain unknown.
-  No binary or candidate payload read/HashZip/source admission occurred.
-  Repair directory preparation and bounded diagnostics in a new reviewed root.
-  The repaired new v2 BUILD now independently passes7-package Go race/shuffle,
-  four new Go cases,37Python methods/five open-refusal hooks,vet/build/buildinfo.
-  All23receipts/46rawstreams and full2663direct/source2190/SDK11481/runtime1196
-  pre/post match; worker32.529271/88 and owner32.578136/90. Local checker
-  binary4461170B SHAa6e530e8... is qualified for this component scope only.
-  v1 remains sealed; actual ristretto originals/HashZip/source need a new
-  independently reviewed VERIFY identity and separate actual acceptance.
-  The subsequent v3 actual VERIFY is sealed FAILED: Go reports31files/517677B,
-  but Python rejects Go null versus its parsed empty require list. Independent
-  review confirms17receipts/34rawstreams/fullpost and this sufficient mismatch;
-  other mismatches are not ruled out. Python full ZIP/source readback is not
-  reached; rawcopy/Go/tree prefixes are unadmitted. Repair typed null/empty
-  correspondence in a new synthetic-only identity, then new complete VERIFY.
-  Newv4REFERENCE independently passes39Python methods/five refusal hooks,
-  17receipts/34rawstreams/fullprepost,worker6.151310/88 and owner6.200623/90.
-  Only independently parsed zero-require permits Go null/[]; nonempty exact
-  string-list and all other gates remain. UnchangedGo/binary evidence is
-  reused fromv2; v4 reads no candidate body. New complete VERIFY still needed.
+  packet imports require complete circl despite verification-only use.
+  go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
+  Approved fixed circl1.6.3 v7 retains parent HashZip/mod/744files/52034208B/
+  168dirs correspondence in shared1.306659s/10; four named C/U exceptions stay
+  scoped to circl, with other740 members still1MiB.
+  New ristretto1.2.3 v5 independently passes parent ZIP/mod Hash1 and complete
+  source correspondence: ZIP167051B,mod49B,31files/517677B/3dirs. Fresh copy,
+  Go,Python,all tree readbacks and publication share0.038107s/10; worker5.775070/88,
+  owner5.825269/90 and full2675direct/2190source/SDK11481/runtime1196 pre/post pass.
+  Independent review reads all31 files with NOFOLLOW and recomputes both Hash1s.
+  It matches the accepted circl go.sum commitments, not new child SumDB or
+  publisher authentication. Generic9999999/1MiB/8MiB caps remain for ristretto;
+  no circl exception transfer or dependency-code/nestedgunzip execution occurs.
+  Private `slice6-control-ristretto-full-module-20261105-v5` holds REPORT,
+  source/manifest,CORRESPONDENCE,ACTUAL-REVIEW,frontier and finalcheckpoint.
+  v2Go7packages/new4/vet/build and v4Python39/fivehooks qualify exact helper
+  bytes; v1missing-directory BUILD and v3null/empty VERIFY failures remain
+  sealed, never replayed or prefix-promoted. Only parsed zero-require accepts
+  Go null/[]; nonempty requires remain exact string lists. Its mod declares
+  go1.13 and no requires; this does not establish final MVS or package closure.
+  crypto0.41/sys0.35 remain missing at ten checked retained paths; neither
+  selected version appears in the two checked cleanup records. Global absence
+  or cleanup causation is not inferred. FailedE2 stays0of2/unadmitted, with no
+  split/replay/prefix promotion or lower-version substitution. Review a genuinely
+  new feasible material route, then final main/MVS/package/wrapper closure.
+  Independent child SumDB/publisher/currentness/SDK/tool/build/supply/runtime
+  admission remains open. After process/handle checks,4260owned unusedGo cache
+  files/512dirs/333155674logicalB are cleaned,retaining anchors and all necessary
+  success/failure evidence. Shared/global caches remain untouched. Phase65/15,
+  Slice6step2OPEN/formalstep4notstarted.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
