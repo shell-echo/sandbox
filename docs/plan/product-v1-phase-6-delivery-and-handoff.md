@@ -1030,6 +1030,38 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 ZIP archive-ceiling design decision
+
+The user separately authorizes reviewing a minimal reasonable adjustment to
+the1MiB ZIP limit while retaining every other gate. Independent design review
+accepts9999999B as the smallest fixed archive ceiling covering the complete
+known interval[1048577,9999999] from the seven-digit diagnostic. Exact size is
+still unknown; this is not a claim about the actual minimum required. Each
+HTTP200 attempt remains bounded by that attempt's unique canonical CL and
+exact EOF; values beyond the ceiling/eight digits refuse without automatic
+probe, growth, fallback or failed-identity retry.
+
+The previous Go maxZIP aliases archive, central compressed/uncompressed
+member, SDK member and source-tree read bounds. It must split: only archive
+raw/physical ZIP reads become9999999; both member limits and per-file SDK/tree
+reads stay1MiB. Total expanded8MiB,4096 entries, mod4096B, strict classic ZIP/
+CRC/deflate EOF/CheckZip/HashZip, JSON1MiB/header64KiB/stream64KiB and original
+shared10/worker88/owner90/CPU/input/Git/network/close gates remain unchanged.
+HTTP302 keeps its old1MiB CL and metadata-only/no-body/no-follow policy.
+Compression and metadata overhead can make archive bytes exceed expanded
+bytes; neither size may be used as a substitute for the other's independent
+bound. ZIP encoding metadata remains outside signed Hash1 content authority.
+
+Required tests distinguish exact archive ceiling and ceiling+1, a valid archive
+above old1MiB composed of bounded members, each compressed/expanded member
+boundary, exact total8MiB and+1, tree per-file limits, and200/302 separate CL
+plus short/extra/EOF/partial-body failures. New HTTP observations remain
+PRETERMINAL until final LEAF+all10 producer phases+terminal scope/private8pin
+readback. Prior failed roots/source/manifests remain immutable. Design only:
+no new source/build/test/GET/HashZip/source tree is accepted yet. Private
+slice6-control-module-zip-cap-20261105-v1/BOUNDARY-REVIEW-v1.json. Phase6 stays
+5/15, Slice6 step2 open; normal push remains blocked/live remote unknown.
+
 #### 2026-11-05 current ZIP CL diagnostic observation
 
 One new independently reviewed header-only identity observes HTTP200 and a

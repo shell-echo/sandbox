@@ -434,6 +434,15 @@ The closure-routing table owns the exact next actions and affected scope.
   The original cap continues to block payload/source recovery; no cap increase,
   retry, ZIP/GoCLI/tree or supply/runtime admission follows. Private v3 report:
   `MOD-ACTUAL-REPORT-v1.md`.
+  The user's new cap-adjustment task now has independent design acceptance:
+  compressed archive ceil9999999B covers the entire proven7-digit interval,
+  without claiming the exact size or actual minimum needed. Per-member
+  compressed/uncompressed1MiB, total expanded8MiB,4096 entries, mod4096B and
+  all time/JSON/network/input gates remain. The old shared Go maxZIP constant
+  must split so SDK/tree member reads do not grow; HTTP302 retains old1MiB CL
+  and no-follow/body policy. Actual HTTP200 remains bounded by its exact new
+  CL and EOF. New source/build/acquisition/HashZip/source results still need
+  separate review. Private design: `slice6-control-module-zip-cap-20261105-v1`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
