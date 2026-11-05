@@ -60,45 +60,24 @@ The closure-routing table owns the exact next actions and affected scope.
   and local tracking synchronization. See the
   [transport recovery checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#git-transport-recovery-2026-11-05).
   Earlier blocked statements below retain their dated historical scope.
-- Verifier source scope: a new independent R0 desk review fixes the candidate
-  `openpgp/v2` package root and separates its library graph from a hypothetical
-  private-main seed. Untagged packet imports make circl a required source
-  dependency; final main/package graphs and verification policy stay open.
-  The48568798B circl ZIP remains over the unchanged9999999B archive gate.
-  The user-approved fixed-file48568798B physical-size diagnostic now completes
-  in new v5 after independent code/test/input/identity review and accepted
-  v4 TEST72cases/4hooks. Exactly two reads capture tail65557B/CD82803B;
-  independent raw parsing confirms744 unauthenticated member declarations.
-  Four members exceed both original1MiB gates; declared expansion totals
-  52034208B, above8MiB, so complete-source admission stays HELD. No additional
-  targeted member read, decompression, whole-ZIP SHA or HashZip occurs. Full
-  pre/post gates pass; v3's precheck failure and all old manifests stay sealed.
-  Private `slice6-control-circl-metadata-20261105-v5` holds REPORT, raw evidence,
-  independent actual review, CAP-FRONTIER and FINAL-CHECKPOINT. A new independent
-  desk proposal now fixes the minimum full-module exception at ZIP48568798B,
-  total expansion52034208B and four per-name compressed/expanded ceilings;
-  other740 members keep1MiB. Private
-  `slice6-control-circl-full-module-boundary-20261105-v1` holds its DESIGN,
-  exact scope, authority, future tests and PASS_DESK_PROPOSAL_ONLY. The user
-  now explicitly approves that fixed exception and bounded full read/decode/
-  isolated tree/HashZip correspondence. After the sealed v1 BUILD failure,
-  v2 repairs two source paths with original tests unchanged. New private
-  seven-package race/shuffle tests,17 new Go cases,15 Python cases/2 hooks,
-  vet/build/buildinfo pass with full pre/post and independent actual component
-  acceptance. Binary4461458B SHA18b9ccca... is a Darwin developer verifier,
-  not source/tool/runtime admission. A new v4 ACQUIRE identity now copies all
-  48568798B with current SHA9aed6385.../producer8/EOF/close/readback in0.100482s
-  shared10, full pre/post and separate independent RAW_COPY_ONLY acceptance.
-  New v5 VERIFY then fails its mandatory Python stream-completion gate;
-  Go's expected-h1/744-file/tree prefix is unaccepted.17 raw command receipts
-  and full pre/post pass; overallFAILED and no CORRESPONDENCE/readback.
-  FixedPython3.13's false EOF condition is now reproduced and corrected in
-  v6 using bounded raw DEFLATE/local intervals/true EOF/CRC/close.22 synthetic
-  cases and4 real-payload open refusals pass with fullpre/post and independent
-  component acceptance. No real ZIP is read and unchanged Go evidence is
-  reused. v5 FAILED remains sealed; new v7 complete VERIFY still needs current
-  input/identity review and one shared10 run. No prefix promotion or replay.
-  Phase65/15; source/graph/build remain open.
+- Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
+  packet imports require circl's complete module despite verification-only use.
+  The approved fixed circl1.6.3 exception now passes in a new v7 full VERIFY:
+  ZIP48568798B,744files/52034208B/168dirs,exact ZIP/mod parent h1 and complete
+  Go/Python physical source correspondence. Entireclone/Go/Python/tree/publish
+  phase shares1.306659s/10,full pre/post and independent actual acceptance pass.
+  Four named C/U limits are scoped;other740 retain1MiB. No nestedgunzip/testdata
+  omission/circl code execution or independentcirclSumDB/publisher/graph/tool/
+  build/supply/runtime admission. Private
+  `slice6-control-circl-full-module-20261105-v7` holds REPORT,source/manifest,
+  accepted original/binary lineage,actual review,frontier andfinalcheckpoint.
+  Earlier BUILD/VERIFY failures and held plans remainsealed,notreplayed or
+  promoted. v6's22synthetic/4hook repair qualifies correct rawDEFLATE EOF;
+  unchangedGo evidence isreused. Circlgo.sum adds parentcommitments for
+  ristretto1.2.3 andoldcrypto0.30/sys0.28;othermaterials/finalMVS/package/main
+  closure remainOPEN. Failedcrypto0.41/sys0.35 batch stays0of2/unadmitted.
+  ExactownedunusedGo caches271583980B arecleaned;allnecessarysuccess/failure
+  evidence retained. Phase65/15,Slice6step2OPEN/formalstep4notstarted.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
