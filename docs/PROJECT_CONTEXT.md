@@ -60,6 +60,15 @@ The closure-routing table owns the exact next actions and affected scope.
   and local tracking synchronization. See the
   [transport recovery checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#git-transport-recovery-2026-11-05).
   Earlier blocked statements below retain their dated historical scope.
+- Verifier source scope: a new independent R0 desk review fixes the candidate
+  `openpgp/v2` package root and separates its library graph from a hypothetical
+  private-main seed. Untagged packet imports make circl a required source
+  dependency; final main/package graphs and verification policy stay open.
+  The48568798B circl ZIP remains over the unchanged9999999B archive gate.
+  A fixed-file, metadata-only diagnostic proposal requires explicit user
+  exception approval plus later code/tests/input review; no ZIP body, Go,
+  network, graph loading or build ran. Private scope/frontier and review:
+  `slice6-control-go-crypto-target-scope-20261105-v3`. Phase6 stays5/15.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
