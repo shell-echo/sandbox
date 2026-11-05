@@ -1248,6 +1248,36 @@ No behavior or Go source changes in this checkpoint; unaffected Go checks are
 reused. TimersOFF, mise and original10/88/90/64KiB/size/count gates remain;
 Phase6 stays5/15 and Slice6step2 open, with no formalstep4 acceptance.
 
+#### 2026-11-05 fixed circl metadata exception and held TEST
+
+The user explicitly authorizes only the fixed circl1.6.3 ZIP's diagnostic
+physical size48568798B: one tail window at most65557B and one central-directory
+window at most1MiB/4096 entries. The tail is an opaque physical window which
+may overlap unclassified ZIP bytes; there is no additional targeted local-header
+or member read/interpretation, decompression, whole-ZIP SHA or HashZip. Declared
+sizes remain unauthenticated. General archive9999999B/member1MiB/total8MiB
+source gates and all admission refusals remain unchanged.
+
+Private metadata v1 preparation refuses a file endpoint passed to a directory
+anchor helper; v2's unexecuted plan is withdrawn for a missing full() binding.
+Neither runs a TEST or opens the ZIP. A new v3 code/test/plan independent
+PASS_TEST_ONLY permits exactly one synthetic TEST identity, retaining original
+10/88/90/64KiB and full input/Git gates. That identity then fails before Git
+or leaf execution: a new preparation incorrectly adds the two progress MDs to
+the original2190 source set, producing2192; the exact-set gate refuses both
+pre/post. Worker exits naturally1 in2.381985s/88 (internal2.330544s), reaped,
+without timeout/truncation/active signal. No synthetic tests or target reads
+occur. A separate independent actual review is retained with this checkpoint.
+
+The failed v3 identity, raw receipts, erroneous new record and old manifests
+stay unchanged. Next review a new identity using the unchanged original2190
+record and digest; the two progress documents remain separately direct-pinned
+and Git-checked. No source/runtime/Go behavior changes occur; unaffected Go
+checks are reused. This is a failure checkpoint, not diagnostic acceptance.
+TimersOFF/mise remain. Current normal push is unproven after the sealed v8
+SSH-banner timeout; no new reviewed transport feasibility exists, so no replay
+or success is claimed. Phase6 stays5/15, Slice6step2 open/formalstep4 not started.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
