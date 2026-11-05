@@ -81,13 +81,16 @@ The closure-routing table owns the exact next actions and affected scope.
   `slice6-control-circl-full-module-boundary-20261105-v1` holds its DESIGN,
   exact scope, authority, future tests and PASS_DESK_PROPOSAL_ONLY. The user
   now explicitly approves that fixed exception and bounded full read/decode/
-  isolated tree/HashZip correspondence. First new BUILD is independently
-  reviewed then fails its actual race suite: /dev/fd ReadDir EBADF and three
-  unchanged baseline error-text assertions. Full pre/post passes; no original
-  ZIP read, later tests, build or binary occurs. Failed identity is sealed at
-  `slice6-control-circl-full-module-20261105-v1`; two source fixes need a new
-  v2 identity/review. Shared10/88/90 and all other gates remain; actual time
-  feasibility UNKNOWN. Phase6 stays5/15; source/graph/build remain open.
+  isolated tree/HashZip correspondence. After the sealed v1 BUILD failure,
+  v2 repairs two source paths with original tests unchanged. New private
+  seven-package race/shuffle tests,17 new Go cases,15 Python cases/2 hooks,
+  vet/build/buildinfo pass with full pre/post and independent actual component
+  acceptance. Binary4461458B SHA18b9ccca... is a Darwin developer verifier,
+  not source/tool/runtime admission. No original ZIP read occurs yet; new
+  ACQUIRE and VERIFY roots/identities/current inputs need separate review.
+  Private `slice6-control-circl-full-module-20261105-v2` holds accepted BUILD
+  evidence. Shared10/88/90 remain; actual feasibility UNKNOWN. Phase6 stays
+  5/15; source/graph/build remain open.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
