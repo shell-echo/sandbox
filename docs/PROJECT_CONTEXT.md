@@ -74,9 +74,16 @@ The closure-routing table owns the exact next actions and affected scope.
   targeted member read, decompression, whole-ZIP SHA or HashZip occurs. Full
   pre/post gates pass; v3's precheck failure and all old manifests stay sealed.
   Private `slice6-control-circl-metadata-20261105-v5` holds REPORT, raw evidence,
-  independent actual review, CAP-FRONTIER and FINAL-CHECKPOINT. A future full
-  module plan needs separate boundary/authority review and authorization for
-  any larger source limits. Phase6 stays5/15; source/graph/build remain open.
+  independent actual review, CAP-FRONTIER and FINAL-CHECKPOINT. A new independent
+  desk proposal now fixes the minimum full-module exception at ZIP48568798B,
+  total expansion52034208B and four per-name compressed/expanded ceilings;
+  other740 members keep1MiB. Private
+  `slice6-control-circl-full-module-boundary-20261105-v1` holds its DESIGN,
+  exact scope, authority, future tests and PASS_DESK_PROPOSAL_ONLY. Explicit
+  user approval is still required before complete reads/decompression/tree/
+  HashZip, then code/tests/current executable inputs need separate review.
+  Shared10 feasibility is UNKNOWN. No new ZIP read/Go/network runs in the
+  desk stage. Phase6 stays5/15; source/graph/build remain open.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
