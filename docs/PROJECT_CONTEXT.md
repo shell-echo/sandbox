@@ -86,11 +86,14 @@ The closure-routing table owns the exact next actions and affected scope.
   seven-package race/shuffle tests,17 new Go cases,15 Python cases/2 hooks,
   vet/build/buildinfo pass with full pre/post and independent actual component
   acceptance. Binary4461458B SHA18b9ccca... is a Darwin developer verifier,
-  not source/tool/runtime admission. No original ZIP read occurs yet; new
-  ACQUIRE and VERIFY roots/identities/current inputs need separate review.
-  Private `slice6-control-circl-full-module-20261105-v2` holds accepted BUILD
-  evidence. Shared10/88/90 remain; actual feasibility UNKNOWN. Phase6 stays
-  5/15; source/graph/build remain open.
+  not source/tool/runtime admission. A new v4 ACQUIRE identity now copies all
+  48568798B with current SHA9aed6385.../producer8/EOF/close/readback in0.100482s
+  shared10, full pre/post and separate independent RAW_COPY_ONLY acceptance.
+  It does not decode/HashZip or create a source tree. The v3 contradictory
+  unexecuted plan stays held; code is unchanged. New VERIFY identity/current
+  plan must bind the accepted binary/copy and same-root manifest/tree/reference
+  under one shared10; actual feasibility UNKNOWN. Private full-module v2/v4
+  retain accepted component/raw originals. Phase65/15; source/graph/build open.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
