@@ -1071,6 +1071,24 @@ E1-FAILED-OBSERVATION-v1.json. No partial E1 result is accepted. A fresh v2
 root and corrected entry need new independent identity/input review; the
 failed v1 is not rerun. Normal push remains blocked as recorded above.
 
+Fresh v2 repairs only the owner comma, keeps the failed v1 unchanged and
+passes new execution-input review. E1 then completes once:155B circl original
+and private copy, native8pins and independent bare-go.mod Hash1 match the
+authenticated parent go.sum485B commitment. Another readonly reviewer accepts
+PASS_E1_PARENT_COMMITMENT_AND_GAPS_ONLY. circl's extra ristretto1.2.3 edge,
+two scoped absent fixed mods and48568798B stat-only ZIP over-cap are supported;
+no ZIP body/centraldirectory/currentrawSHA/HashZip, tests/Go/network occurs.
+
+Leaf0.046976s/10, worker6.123483s/88(pre3.607928/post1.902687), owner6.198652s/90,
+natural0/reaped/no flags/stderr0/fullpost. Complete2427direct/63anchors/2190
+source/1196runtime/11481SDK/16Go+11SDKcopies and16Git pre/postb0cd081/a21clean
+pass. v2 E1-REPORT-v1.md/E1-RESULT-REVIEW-v1.json retain raw originals/results;
+graph/fullsource/child-SumDB/8admission remainfalse, complete sources HELD.
+Next independently review affected E2 code/refusal/hook tests and actual fixed
+two-mod/shared10 inputs; no automatic frontier follow or source gate waiver.
+This is local component evidence; Phase6 remains5/15/Slice6step2 OPEN and
+normalpush remains blocked without new SSH authentication feasibility.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed

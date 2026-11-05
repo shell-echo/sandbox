@@ -487,6 +487,14 @@ The closure-routing table owns the exact next actions and affected scope.
   Naturalexit1/reaped/no flags in0.042682s; no full pre/post, leaf, network,
   Go or large-ZIP read occurs. E1-FAILED-OBSERVATION-v1.json seals that failure;
   it must not be retried. A new v2 entry/pin review is required.
+  Fresh v2 fixes only that owner comma, independently passes input/entry review
+  and completes E1 once in6.198652s/90/fullpost true. Another reviewer confirms
+  circl155B raw/copy/native8pins and independent bare-mod Hash1 against the
+  authenticated parent's go.sum485B. Its extra ristretto edge and scoped
+  missing fixed mods/retained48.6MB ZIP over-cap facts are now evidence, not
+  full graph/source admission. No ZIP body, tests, Go or network is read/run.
+  v2 E1-REPORT-v1.md/E1-RESULT-REVIEW-v1.json retain this finite acceptance;
+  v1 stays FAILED. Next separately review E2 code/tests/input/shared10 identity.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host
