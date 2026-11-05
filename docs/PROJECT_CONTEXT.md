@@ -79,11 +79,15 @@ The closure-routing table owns the exact next actions and affected scope.
   total expansion52034208B and four per-name compressed/expanded ceilings;
   other740 members keep1MiB. Private
   `slice6-control-circl-full-module-boundary-20261105-v1` holds its DESIGN,
-  exact scope, authority, future tests and PASS_DESK_PROPOSAL_ONLY. Explicit
-  user approval is still required before complete reads/decompression/tree/
-  HashZip, then code/tests/current executable inputs need separate review.
-  Shared10 feasibility is UNKNOWN. No new ZIP read/Go/network runs in the
-  desk stage. Phase6 stays5/15; source/graph/build remain open.
+  exact scope, authority, future tests and PASS_DESK_PROPOSAL_ONLY. The user
+  now explicitly approves that fixed exception and bounded full read/decode/
+  isolated tree/HashZip correspondence. First new BUILD is independently
+  reviewed then fails its actual race suite: /dev/fd ReadDir EBADF and three
+  unchanged baseline error-text assertions. Full pre/post passes; no original
+  ZIP read, later tests, build or binary occurs. Failed identity is sealed at
+  `slice6-control-circl-full-module-20261105-v1`; two source fixes need a new
+  v2 identity/review. Shared10/88/90 and all other gates remain; actual time
+  feasibility UNKNOWN. Phase6 stays5/15; source/graph/build remain open.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
