@@ -78,6 +78,15 @@ The closure-routing table owns the exact next actions and affected scope.
   closure remainOPEN. Failedcrypto0.41/sys0.35 batch stays0of2/unadmitted.
   ExactownedunusedGo caches271583980B arecleaned;allnecessarysuccess/failure
   evidence retained. Phase65/15,Slice6step2OPEN/formalstep4notstarted.
+  A new independently reviewed material-frontier desk confirms retained
+  ristretto1.2.3 mod49B/ZIP167051B at exact Vault paths, still stat-only.
+  Accepted circl go.sum supplies its parent ZIP/mod commitments; the old987
+  lock is discovery only. crypto0.41/sys0.35 remain absent at ten exact
+  retained paths, with neither version listed in the two checked cleanup
+  records. Generic9,999,999/1MiB/8MiB limits apply to the new fixed ristretto
+  checker; circl exceptions do not transfer. Code/tests/full-input/new-identity
+  review must precede actual reads; failedE2 stays0of2 with no split/replay or
+  prefix promotion. See private `slice6-control-go-crypto-material-frontier-20261105-v1`.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime

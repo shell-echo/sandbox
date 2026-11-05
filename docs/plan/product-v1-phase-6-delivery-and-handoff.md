@@ -1613,6 +1613,45 @@ unchanged,noWGo/runtimebehaviorchange,unaffectedrepositorychecksreused.
 NormalpushstillunprovenaftersealedS8bannerfailure/no newreviewedroute/no
 replay/force/merge. Phase65/15,Slice6step2OPEN/formalstep4notstarted.
 
+#### 2026-11-05 remaining material and parent-commitment frontier
+
+A new selected-input desk records exact retained Vault paths before opening
+any candidate child mod/ZIP/info/ziphash body. ristretto1.2.3 has regular0600,
+UID501:GID20/nlink1 mod49B and ZIP167051B with native8/parent anchors; current
+HashZip/member count/expanded totals remain unknown. crypto0.41/sys0.35 each
+lack mod/ZIP/info/ziphash/lock at the five recorded paths, not a global absence
+claim. The987 inventory has only the ristretto entry. The two checked cleanup
+records have24/25 rows and no selected version; they do not establish that
+cleanup caused the missing originals. Old inventories/manifests stay intact.
+
+Accepted go-crypto go.sum supplies crypto/sys ZIP/mod parent h1 commitments;
+accepted circl v7 go.sum495B now supplies ristretto ZIP
+h1:1w53tCkGhCQ5djbat3+MH0BAQ5Kfgbt56UZQ/JMzngw= and baremod
+h1:fUIoIZaG73pV5biE2Blr2xEzDoMj7NFEuV9ekS419A0=. These do not establish
+independent child SumDB/publisher/currentness or final selected graph.
+The failed all-or-none E2 batch stays accepted0of2; its192B crypto candidate
+is not graph input. No split/replay/prefix promotion or lower-version substitute.
+
+Independent review PASS_MATERIAL_FRONTIER_DESK_ONLY permits fixed ristretto
+implementation preparation, not actual reads. New Go/Python code/tests/full
+inputs/identity and timing must be reviewed before one complete offline
+copy/ZIP decode/HashZip/mod/source/HashDir/independent readback shared10,
+with worker88/owner90 and all original gates. Default archive9999999,
+member compressed+expanded1MiB,total8MiB,count4096,mod4KiB,JSON1MiB and
+stream64KiB remain; unknown contents may refuse. circl exceptions do not
+transfer. SDK/source/runtime/full-input gates cannot be dropped to fit a plan.
+Actual results require a separate uninvolved reviewer. crypto/sys new network
+work remains HELD pending a genuinely new feasible, independently reviewed
+route; only changing an identity does not justify replay.
+
+Private `slice6-control-go-crypto-material-frontier-20261105-v1` retains DESIGN,
+LOCAL-INVENTORY,AUTHORITY-MATRIX,selected INPUT-PINS/SUPPLEMENTAL pins and
+independent REVIEW. No Go/network/child payload read or new full2190/SDK/
+runtime run is claimed. Documentation-only repository checks reuse effective
+prior evidence. Git transport remains blocked after sealedS8 banner timeout,
+without a new reviewed feasible route; no blind retry/force/merge. TimersOFF,
+mise,Phase65/15,Slice6step2OPEN/formalstep4notstarted remain unchanged.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
