@@ -65,16 +65,18 @@ The closure-routing table owns the exact next actions and affected scope.
   private-main seed. Untagged packet imports make circl a required source
   dependency; final main/package graphs and verification policy stay open.
   The48568798B circl ZIP remains over the unchanged9999999B archive gate.
-  The user now approves only that fixed-file48568798B physical-size diagnostic:
-  tail65557B/CD1MiB, without decompression/HashZip or source admission. Code
-  and TEST-plan review passes. A new v4 TEST identity now passes72 synthetic
-  cases and4 entry/mode refusal checks with complete pre/post inputs and zero
-  target opens; independent actual review accepts tests only. Earlier v3
-  source-set precheck failure stays sealed; the unchanged original2190 record
-  is retained with progress MDs separately direct-pinned. Actual diagnosis
-  still needs a new independently reviewed root/identity and input state.
-  Private roots: `slice6-control-circl-metadata-20261105-v1` through `v4`.
-  Phase6 stays5/15; source/graph/build admission remains open.
+  The user-approved fixed-file48568798B physical-size diagnostic now completes
+  in new v5 after independent code/test/input/identity review and accepted
+  v4 TEST72cases/4hooks. Exactly two reads capture tail65557B/CD82803B;
+  independent raw parsing confirms744 unauthenticated member declarations.
+  Four members exceed both original1MiB gates; declared expansion totals
+  52034208B, above8MiB, so complete-source admission stays HELD. No additional
+  targeted member read, decompression, whole-ZIP SHA or HashZip occurs. Full
+  pre/post gates pass; v3's precheck failure and all old manifests stay sealed.
+  Private `slice6-control-circl-metadata-20261105-v5` holds REPORT, raw evidence,
+  independent actual review, CAP-FRONTIER and FINAL-CHECKPOINT. A future full
+  module plan needs separate boundary/authority review and authorization for
+  any larger source limits. Phase6 stays5/15; source/graph/build remain open.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
