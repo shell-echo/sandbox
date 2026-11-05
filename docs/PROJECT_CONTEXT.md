@@ -411,6 +411,18 @@ The closure-routing table owns the exact next actions and affected scope.
   increase. Module ZIP/source work is blocked pending new admissible material
   or feasibility/boundary evidence. Own unused Go cache children are removed
   (199313089 logical bytes); source/artifact/originals/reviews remain.
+  A new separately bounded header-only CL diagnostic component now passes25
+  focused methods and real hook refusal, with0 application network; owner
+  6.580956s/90 and complete2592direct/73anchors/2190source/1196runtime/11481SDK/
+  Git postchecks pass. The original header/data predicate remains unchanged.
+  Safe fields distinguish strict status and CL syntax/range, retaining an
+  integer only inside the original1MiB range; over-cap numbers stay opaque.
+  No body/EOF, raw header/hash, reason phrase or Location/query value is
+  exported. Closed parent/failed-prefix schemas and explicit preterminal
+  records prevent late failures from becoming successful LEAF evidence.
+  Actual diagnosis still requires a fresh input/time review. Private root:
+  `slice6-control-module-zip-cl-diagnostic-20261105-v3`; earlier v1/v2 held
+  preparations remain unexecuted. This does not resolve the old CL cause yet.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

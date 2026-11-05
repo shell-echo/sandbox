@@ -1030,6 +1030,40 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 header-only CL diagnostic component
+
+The user-authorized next step diagnoses status and Content-Length without
+replaying the sealed ZIP identity or changing its data gates. A new component
+passes25 focused methods and installed real-hook refusal with0 application
+DNS/TCP/TLS/HTTP. Unit0.154893334s, hook0.046596625s, worker6.508852041s
+(pre3.841276959/post1.901618500), owner6.580955583s/90 end naturally0/reaped/
+no flags/stderr0. Complete2592direct/73anchors/2190source/1196runtime/11481SDK,
+Go16/11 SDK copies/network6 and16 Git pre/post observations pass. Existing
+52 transport/103 Go component evidence is reused, not rerun.
+
+The diagnostic preserves the original header predicate and native TLS/Scope
+rules. It always stops at the complete header boundary: strict status100..599,
+finite MIME/Location-count classes and CL missing/multiple/empty/nondecimal/
+leading-zero/in-range/above-cap classification only. Canonical means ASCII
+decimal without leading zeros, separate from the old seven-digit/1MiB guard.
+Above-cap comparisons use length and lexical order, with no conversion or
+original value/hash; only values within0..1MiB may persist as integers. No raw
+header/hash, reason phrase, URL, Location/query value, body or EOF is exported.
+The old failure did not prove a nonempty CL value: the old required-header
+check accepts a present empty field before its CL predicate rejects it.
+
+Closed final/record/nested/failed-prefix schemas and actual parent-readback
+mutation tests cover secret fields, body/EOF claims, source pins and phases.
+The HTTP observation is explicitly PRETERMINAL/terminal=false; only a separate
+LEAF with terminal scope/all10 producer-pinned phases and physical close may
+complete this diagnostic, while transport/EOF/ZIP/11 admission flags stayfalse.
+Two earlier preparations remain held/unexecuted (source/parent/test issues,
+then18-versus25 budget-text mismatch). Private passing root:
+slice6-control-module-zip-cl-diagnostic-20261105-v3. Actual fixed GET still
+needs a fresh complete-input/time identity and separate actual result review.
+No new response or old CL cause is established by these tests. Phase6 stays
+5/15, Slice6 step2 open; normal push remains blocked/live remote unknown.
+
 #### 2026-11-05 actual ZIP refusal checkpoint
 
 The separately reviewed actual fixed-proxy ZIP identity fails at the canonical
