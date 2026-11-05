@@ -107,6 +107,11 @@ The closure-routing table owns the exact next actions and affected scope.
   other mismatches are not ruled out. Python full ZIP/source readback is not
   reached; rawcopy/Go/tree prefixes are unadmitted. Repair typed null/empty
   correspondence in a new synthetic-only identity, then new complete VERIFY.
+  Newv4REFERENCE independently passes39Python methods/five refusal hooks,
+  17receipts/34rawstreams/fullprepost,worker6.151310/88 and owner6.200623/90.
+  Only independently parsed zero-require permits Go null/[]; nonempty exact
+  string-list and all other gates remain. UnchangedGo/binary evidence is
+  reused fromv2; v4 reads no candidate body. New complete VERIFY still needed.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime

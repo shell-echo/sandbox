@@ -1743,6 +1743,34 @@ prefix. All generic bounds,raw/EOF/Close/physical-tree and10/88/90 gates remain.
 No W Go/runtime behavior change or network. Push remains blocked after S8
 bannerfailure/no new reviewed feasible route;Phase65/15/step2OPEN unchanged.
 
+#### 2026-11-05 ristretto empty-require reference qualification
+
+Newv4REFERENCE separately reviews the minimal typed null/empty correspondence:
+after exact parent-mod Hash1 and independent parsing, only zero require may
+match Go null or[]; nonempty requires remain exact string lists and all
+other types/mismatches refuse. Two synthetic-mod/h1 tests add normal and
+refusal coverage. All other ZIP/Hash1/path/CRC/EOF/Close/tree and capacity
+gates remain unchanged. The sealedv3 failed prefix is not promoted.
+
+This new identity actually passes39 unique Python methods/five payload-open
+refusal hooks. Independent actual acceptance checks17inner receipts/34raw
+streams/native8/counts/associations,allnatural0/reaped/stderr0/no flags.
+Leaf0.107974/10,worker6.151310/88,owner6.200623/90 and complete pre/post/Git
+pass. No Go rerun,candidate body/oldZIP decode,source tree or actual VERIFY
+occurs. Source18/SDK11/binary remain exact acceptedv2 and pinned fullprepost;
+their effective qualification is reused. Current2670unique direct inputs
+retain all2627 oldpins except the two declared currentMD replacements,
+with full2190source/SDK11481/runtime1196 and all original gates retained.
+
+Private `slice6-control-ristretto-full-module-20261105-v4` retains code,plan/
+review,raws,RESULT/TOOL/READBACK,REFERENCE-REVIEW and finalcheckpoint.
+PASS_RISTRETTO_REFERENCE_TESTS_ONLY grants component evidence only. Next
+freeze a newv5 completeVERIFY identity with fresh originalcopies,unchanged
+v2Go/binary plus this exact qualifiedPython; independently review fullcurrent
+inputs and actual result. No v3 failedraw/tree reuse,network/E2 replay or
+gate/cap expansion. No W Go/runtime behavior change;Phase65/15/step2OPEN,
+formalstep4notstarted,mise/timersOFF,pushblockedS8/no newroute unchanged.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
