@@ -390,6 +390,15 @@ The closure-routing table owns the exact next actions and affected scope.
   ZIP, derived tree, actual modulecheck CLI, publisher/Git/SDK/tool/supply/
   runtime and current/global freshness remain open. Private v3 evidence:
   `MOD-ACTUAL-REPORT-v1.md` and `MOD-ACTUAL-RESULT-REVIEW-v1.json`.
+  A new ZIP transport component passes52 synthetic methods and real hook
+  refusal (0 application network), owner9.636582s/90, full2462direct/52anchors/
+  2190source/1196runtime/11481SDK/Git postchecks true. Two held unexecuted
+  preparations remain: v3 removes rejected/302 header hashes and tightens
+  parent safe-shape/length checks. The pre-response ZIP MIME pair and1MiB cap
+  are fixed local policy. HTTP200 still needs complete private bytes/EOF;
+  HTTP302 means safe structure only, no body/EOF/URL/value/hash/follow or ZIP
+  recovery. All admission flags stay false; actual ZIP needs a new input/time
+  review. Private root: `slice6-control-module-zip-network-20261105-v3`.
   A private pure-Go verifier is still not selected/admitted; actual scratch
   Docker writes need independent operator/daemon/effective-policy evidence,
   plus fresh complete scans/key policy before real verification. No host

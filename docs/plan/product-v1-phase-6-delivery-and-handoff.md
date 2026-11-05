@@ -1030,6 +1030,33 @@ supply recipe under existing gates; Phase6 remains5/15, Slice6step2, original16/
 formal acceptance/step4 open. Private root: slice6-control-sumdb-proof-20261104-v1.
 Normal push remains blocked by the sealed SSH auth failure; no blind retry.
 
+#### 2026-11-05 fixed ZIP transport component
+
+The new ZIP200/302 transport component passes52 synthetic methods in0.195578s
+and installed real-hook refusal in0.078370s (0 application DNS/TCP/TLS/HTTP).
+Owner9.636582s/90, worker9.512977s (pre5.000279/post3.515610), all2462direct/
+52anchors/2190source/1196runtime/11481SDK, exact Go16/11 SDK copies/network6
+and16 Git pre/post observations pass naturally0/reaped/no flags/stderr0.
+Two earlier preparations remain held and unexecuted. New v3 removes complete
+header hashes from302/rejected/incomplete responses, and parent validation
+rechecks safe host, total path length and observed-header length equality.
+All old44 methods plus8 new retain their assertions; URI privacy, unread302
+body, terminal scope, close/late failure, exact1MiB and shape mutations pass.
+
+Before any real ZIP response, local policy freezes two exact ZIP MIME labels
+and compressed1MiB; this MIME policy is not attributed to the SDK. HTTP200
+requires positive exact CL, no CE/TE/Location/Range, whole private original
+bytes and EOF/native-FD/physical-close/producer8pin readback. HTTP302 only
+records safe host/path-length-class/query-key-length-type structure: no body
+read, EOF claim, raw Location/header or its hash, query value/hash, target
+request or automatic follow. Its observation is not ZIP recovery; generic
+disposition markers do not claim body/EOF. All11 admission flags remainfalse.
+Actual fixed ZIP GET needs a new complete-input/time identity and separate
+actual result review; any later fresh RAM-only redirect grant needs another
+independent gate. Private slice6-control-module-zip-network-20261105-v1/-v2
+retain held preparations; -v3 owns the passing component evidence. Phase6
+remains5/15, Slice6 step2 open. Normal push remains blocked/live remote unknown.
+
 #### 2026-11-05 fixed module .mod original correspondence
 
 One separately reviewed new actual identity restores the complete174B
