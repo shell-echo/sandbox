@@ -109,6 +109,12 @@ The closure-routing table owns the exact next actions and affected scope.
   credential availability/interaction/scope and connectivity are unknown.
   No credential read/write/network follows; prevent implicitstore/erase in any
   later reviewed helper design. TimersOFF,goalactive,Phase65/15 unchanged.
+  NewcryptoZIP NETTEST now independently passes65methods plus realdenyhook
+  and actual-leaf entry refusal,all applicationnetwork/socket/output0.
+  All19receipts/38rawstreams/full2702direct/source2190/SDK11481/runtime1196
+  pre/post pass;worker7.098454/88,owner7.149530/90. No GET/body/decode/HashZip
+  or Go runs. Exact qualifiedcode may now enter a separately reviewed new
+  NETFETCH identity for one fixedZIP response,not source/admission acceptance.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime

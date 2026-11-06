@@ -1883,6 +1883,36 @@ metadata; `slice6-control-crypto-zip-fetch-20261106-v1` has frozen-target source
 preparation only. All source/SDK/tool/build/supply/runtime and finalgraph
 admissions remainopen. Mise/timersOFF,Phase65/15,step2OPEN/formalstep4notstarted.
 
+#### 2026-11-06 E4 crypto041 network component qualification
+
+Separately code/current-input reviewed NETTEST in
+`slice6-control-crypto-zip-fetch-20261106-v1` actually passes all65unique
+methods,including unchanged63baseline names and2new fixedtarget refusal
+methods. The realhook rejects before applicationDNS/TCP/TLS/HTTP; the actual
+leaf entry probe underNETTEST refuses with socket0/output0. No native request,
+candidatebody,ZIPdecode/HashZip or Go execution occurs. All13 validation/
+authentication/admission flags remainfalse;opaque BODYfixtures are notZIP proof.
+
+An uninvolved actual reviewer verifies19receipts/38rawstreams/producerpins/
+received-stored counts/RESULT-marker-TOOL-READBACK associations:allnatural0,
+reaped,stderr0,no timeout/truncation/active signal. Worker7.098454/88 and
+owner7.149530/90,complete pre/post/Git match HEAD12b9218/trackingec/ahead18clean.
+All2627oldpins+allv5current50 remain;78current entries merge to2702unique
+(2currentMD replacements and1unchangedoverlap). Full2190source/SDK11481/
+runtime1196,old16/new18Go and11SDKcopies,proof/originals/dirs/nlinks are retained.
+RESULT SHA f6422c23d0e62c613347fe2e30a8310a113d6f1dd65765ea864c74b549760621.
+
+Accepted result is PASS_E4_CRYPTO041_NETWORK_TESTS_ONLY,with originalsource,
+PLAN/REVIEW,raws,RESULT/TOOL/READBACK,TEST-RESULT-REVIEW andREPORT retained.
+Next prepare a newNETFETCH root/identity using byte-identical qualifiedcode,
+review completecurrentinputs/time and one fixedcrypto041 ZIP response GET.
+Shared10/worker88/owner90/64K and HTTP/TLS/nativeFD/EOF/Close/rawfirst/terminal/
+genericcaps stay unchanged. Newobject size/time remainsUNKNOWN;E2stays0of2,
+no failedprefix use,replay or batchsplit. No currentmodule/source/graph/
+publisher/SDK/tool/build/supply/runtime admission. Normalpush still has no
+qualifiednewtransport,HTTPSmetadataonly/S8sealed. Repository changes only
+progressdocs,effectiveGo checks reused;mise/timersOFF/Phase65of15/step2OPEN.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
