@@ -325,6 +325,26 @@ credentialprotocol mustpassindependentcode/input/time andactualgates. Only
 twoprogressMDschange;Go evidenceunaffected/reused. Normalpushstillheld/live
 UNKNOWN;Phase6 5/15 step2OPEN/formalstep4NOT_STARTED,mise/timersOFF.
 
+New localIPC J1/J2remainUNEXECUTED_HELD. J3executesonce andindependently
+seals `SEALED_FAILED_LOCAL_IPC`:firstbroker-positivefixedownedabort before
+publicmetadata/childregistration,evidenceempty;parentnatural1/reaped/
+.539142708s/noflags,stderr0. Otherthreecasesnotreached,noRESULT/fullpost or
+successIPC. Exactinitializationcause,completeprocessabsence andendpoint
+cleanup remainUNKNOWN;runtimechmodcapability/evidencedirnlinkfactsarenot
+causalproof. OldPLAN/source/raw unchanged,nofailedidentityretry.
+
+NextnewdiagnosticidentitymustrecordearlyworkerPIDPGIDSID/PLAN/deadline,
+finiteIMPORT/CONSTRUCT/START/METADATA/CHILD_LAUNCH/STOPandfirsterrorcategory
+separatefromcleanup. Onlyobserveoriginalmkdtemp/socketcreate_bind/chmod/
+endpointchecks,retainargs/results/exceptions/NativeSocketandallproduction
+guards. Boundedabortpublicsnapshotmustavoidleft/publisherrecursionandalways
+continueoriginalkill;expiry/partialwriteUNKNOWN.Parentcollectsonlyexisting
+preciseregistrations,missingPID/pathUNKNOWN,noprefixscanorblindcleanup.
+Newcode/input/timeindependentreviewbeforeactual;10/88/90/64K unchanged.
+Actualnativeget/helper/Keychain/Git/Internet0;G6IOacceptancevalid.Onlytwo
+progressMDschange,unaffectedGochecksreused.Pushstillheld/liveUNKNOWN;Phase6
+5/15 step2OPEN/formalstep4NOT_STARTED,mise/timersOFF,humanmergeonly.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This
