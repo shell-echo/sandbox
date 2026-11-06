@@ -234,6 +234,19 @@ The closure-routing table owns the exact next actions and affected scope.
   original raw env/parser remain unchanged. No adapted child, fourIPC, helper,
   auth or network qualification follows from the pure tests. Original10/88/90/
   64K/trust/input/cleanup gates remain. No further raw-value diagnostic is needed.
+  The user explicitly approved that one fixed-CF experiment. Its new broker-v1
+  identity is now independently SEALED_FIXED_CF_BROKER_REQUEST_FAILURE_NO_RETRY.
+  Full1072/315/7/1/runtime1196 pre/unit-post/final-post pass; four pure facts
+  reused, none rerun. Twenty-three complete rows support this child's fixed
+  raw13 passage, original-parser logical EXACT12, and identity/registration/
+  stdin EOF success. REQUESTS ends BrokerRejected before any child stdout.
+  Server requests1/get1/cache1 does not prove child received a valid reply;
+  exact client rejection remains unknown. Worker1.131371s, owner readback
+  1.174480s; natural exit1/reaped/noflags, PID9763/9764 and known endpoints absent.
+  Private slice6-github-https-auth-fixed-cf-broker-20261107-v1 retains the complete
+  failure. Its once-only approval is consumed. Next review the request/response
+  lifecycle from source while keeping peer/EOF checks; any further actual scope
+  is separate. No old identity retry, CF platform-general claim or IPC/auth pass.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

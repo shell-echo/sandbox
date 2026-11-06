@@ -518,6 +518,31 @@ gates; fourIPC/auth remain false. Actual raw13 compatibility still needs specifi
 approval; no unknown value is dropped or accepted. Only two MDs change; valid Go
 checks reused. Push held/live UNKNOWN, Phase6 5/15/step2OPEN/step4NOT_STARTED.
 
+After explicit user approval of the exact fixed-CF exception, broker-v1 performs
+one actual run and independently seals SEALED_FIXED_CF_BROKER_REQUEST_FAILURE_NO_RETRY.
+RESULT24617B SHAeb2f2d7e4105be4af4fb81c932fd37d6ae799a5563a4de1bc383b8f7abc50be0.
+Full1072/315/7/1/runtime1196 pre/unit-post/final-post succeed; tests_run0 and
+methods_reused4 bind accepted H originals. The actual reviewer reopens35 distinct
+files/36pin references including six public originals, PS and18code; native8,
+SHA/size/private0600/nlink1/complete readback and producer chains match.
+Twenty-three complete rows have no partial tail: ENVIRONMENT/IDENTITY/
+REGISTRATION/STDIN_EOF SUCCESS, logical EXACT12. With unchanged source this
+supports this child's fixed raw13 adaptation and strict original parser
+passage; it does not publish the raw value or prove general platform behavior.
+REQUESTS ends BrokerRejected with no FINISH. Child audit creation1/connect1/
+denied0, broker requests1/get1/discard0/cache1; server get count does not prove
+child accepted/output a valid reply. Exact client rejection branch remains
+UNKNOWN. Collector stdout0/stderr25 remains RAM-only/nohash. Worker1.131371209s,
+owner READBACK1.174479959s; leaf1/.083115083s, child1/.030903708s, all natural/
+reaped/no capture flags. Saved precise PS/native checks and known path checks
+support9763/9764/endpoint absence, cleanup alltrue; review adds no current probe.
+Private fixed-cf-broker-20261107-v1 retains originals, approval and actual review.
+Its single user-approved experiment is consumed, not permission for another
+run. Next only read-source protocol/lifecycle diagnosis and a concrete reviewed
+fix/experiment scope; do not remove peer or EOF checks or rerun failed identity.
+Only two MDs change, Go checks remain valid/reused; no real helper/Keychain/Git
+network. Push held/live UNKNOWN; Phase6 5/15/step2OPEN/formalstep4NOT_STARTED.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This
