@@ -229,6 +229,32 @@ merge. Onlytwo repositoryprogressMDs change;effectiveGo checks reused. Push
 remainsheld/noqualifiednewroute/liveUNKNOWN;Phase6 stays5/15,step2OPEN/formal
 step4NOT_STARTED,mise/timersOFF.
 
+New `slice6-github-https-auth-secret-process-20261106-v3` independently
+passes3puretimercontractmethods and14actualLOCALfakeprocesscases. Result is
+`PASS_14_SECRET_PROCESS_LOCAL_ONLY_ACTUAL`:4naturalexits/10expectedSIGKILL,
+28distinctprobePIDs and56boundednativepscaptures supportclaims→verified→RUN,
+noactivePIDbeforeouterintervention andfinalPIDabsence. Nooutercleanupsignal
+isneeded. Counts32768/65536 andoverflow32769/65537 match;10failures each emit
+exactlyoneABORT. Fouractualcollector deadlinecases reachabsoluteendat
+.18027–.18106s. Childsecretpipebody/digest isneverpublished.
+
+Independentactualreview checks314privatefiles/155pinreferences andRESULT→
+marker→READBACK. Full587files/200anchors/7tools/1link/runtime1196 prepostpass.
+Maximumcase.239451s;worker2.134484458s/88,READBACKowner2.185120s/90(console
+2.185552334s),natural0/reaped/noflags. RESULT8829B SHA
+bd611d1baa67312e6ccd95a0bdffeb873daaeef2c0608463fe6aaffa207617cc.
+
+S1/S2remainUNEXECUTED_HELD withoriginalPLAN/code preserved;their source/input
+andtimerhandoff gaps arefixedonly innewS3. Threepuretimer tests pass withzero
+native signalAPI violations;they do notprove realcase1.8/failurefinalize.15/
+worker88timeoutexecution. NoIPC/guardIO/nativeget/realcredentials/helper/
+Keychain/Git/network/authentication ortransport admission follows. Nextqualify
+9guardedIO,4DarwinIPC andnativeGitfakecredentialprotocol undernewroots with
+independentreview. Onlytwo repositoryprogressMDschange;effectiveGo evidence
+reused. Pushremainsheld/noqualifiednewroute/liveUNKNOWN;oldP1FAILED/otherold
+failuresretained,no retry/prefixpromotion/credentialorACLconfigchange. Phase6
+5/15,step2OPEN/formalstep4NOT_STARTED,mise/timersOFF,humanfinalmergeonly.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

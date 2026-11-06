@@ -113,6 +113,14 @@ The closure-routing table owns the exact next actions and affected scope.
   plusworker/38publishedfiles match;4origin originals remainRAM-only/nohash.
   Private slice6-github-https-auth-unit-20261106-v2 retainsacceptedcomponent.
   Realfakeprocess/guardIO/DarwinIPC/fakeGitprotocol stillneedactualqualification.
+  New secretprocessS3 independently accepts14actual localfakecases(4natural/
+  10expectedSIGKILL),28probePIDs/56boundedpscaptures/finalPIDabsence withnoouter
+  cleanupsignal. Boundarycounts32768/65536/32769/65537 and4actual.18scollector
+  deadlines match;314privatefiles/155pinreferences bindRESULT/readback. Full
+  587/200/7/1/runtime1196 prepost,worker2.134485/88,owner2.185120/90 pass.
+  Threepuretimer methods pass butdo notproveactual1.8/.15/88timeoutfaults.
+  Private slice6-github-https-auth-secret-process-20261106-v3 retainsevidence;
+  S1/S2stayUNEXECUTED_HELD. Next9guardIO/4DarwinIPC/fakeGitprotocol remainopen.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
