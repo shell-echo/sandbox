@@ -113,8 +113,18 @@ The closure-routing table owns the exact next actions and affected scope.
   and actual-leaf entry refusal,all applicationnetwork/socket/output0.
   All19receipts/38rawstreams/full2702direct/source2190/SDK11481/runtime1196
   pre/post pass;worker7.098454/88,owner7.149530/90. No GET/body/decode/HashZip
-  or Go runs. Exact qualifiedcode may now enter a separately reviewed new
-  NETFETCH identity for one fixedZIP response,not source/admission acceptance.
+  or Go runs in that qualification. A separately reviewed newv2 NETFETCH now
+  fails at the unchanged shared10 deadline10.000838s: inheritedgroup SIGKILL
+  includes worker/leaf;TOOL worker-9/reaped14.297943s. Independent actualreview
+  seals the identity,no retry/prefix promotion. Six phases reach header2.323586s;
+  retained826B safeheader diagnoses200/CL2230312/applicationzip. No body file
+  or terminalHTTP/LEAF/RESULT/READBACK exists;RAM bodycount,EOF,physicalclose
+  and fullpost are UNKNOWN. Process-output0 is not body-read0. No ZIP is
+  recovered. v1 tests remain accepted;E2stays0of2. Privatev2 retains all raw
+  evidence,ACTUAL-REVIEW/REPORT/finalcheckpoint. E2/E4 deadline failures require
+  concentrated material-route feasibility review before another attempt;
+  finite progress instrumentation alone does not prove feasibility. All caps,
+  trust/nativeFD/time gates and wholePhase6goal remain unchanged.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime

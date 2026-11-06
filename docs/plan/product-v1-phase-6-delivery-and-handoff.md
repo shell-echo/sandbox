@@ -1913,6 +1913,37 @@ publisher/SDK/tool/build/supply/runtime admission. Normalpush still has no
 qualifiednewtransport,HTTPSmetadataonly/S8sealed. Repository changes only
 progressdocs,effectiveGo checks reused;mise/timersOFF/Phase65of15/step2OPEN.
 
+#### 2026-11-06 E4 crypto041 actual fixed ZIP deadline failure
+
+The separately reviewed v2 NETFETCH uses exactly the qualified v1 code and
+83currentpins/2707unique inheritedinputs,HEADa387e5e/ahead19/trackingec/clean
+at execution review. It executes once and fails: durable network-leaf deadline
+10.000837792s aborts the inherited group99097,including worker and leaf.
+TOOL records worker-9/reaped/14.297943s. Its outer failure=null,timed_out=false,
+actively_signalled=false do not erase the inner OWNED_GROUP_ABORT. No terminalRESULT/READBACK,
+HTTP/LEAF/response observation or fullpost is available;fullpost remainsUNKNOWN.
+
+An uninvolved actual reviewer seals SEALED_FAILURE_NO_RETRY. Six private
+phase originals reach DNS.053231/.182929,TCP.198692,TLS1.444860,GET1.446524,
+headerdisposition2.323586s. The retained826B safeheader diagnoses only
+HTTP200/canonicalCL2230312/applicationzip and absence ofCE/TE/Location/Content-Range;
+SHA9316ee6edeaef1d0f948301204fe75df5f44145e518a2d51882490fe540ef3e2.
+This lacks terminalproducer binding. No body file is created;leafstdout/stderr0
+does not establish body-read0. Partial or complete body may have been inRAM;
+exact blocked operation,EOF,nativephysicalclose/fullpost remainUNKNOWN.
+Current no-process observation does not substitute for historicalclose.
+
+Private slice6-control-crypto-zip-fetch-20261106-v2 retains PLAN/REVIEW,
+TOOL/REFUSAL/rawstreams/phases/header,ACTUAL-REVIEW/REPORT/finalcheckpoint.
+No failedidentity replay,prefix promotion,ZIPdecode/HashZip/source/graph or
+admission follows. Qualifiedv1NETTEST65/hook/entry remains scoped;E2stays0of2.
+E2 and E4 actual deadlines are material feasibility counterevidence: concentrate
+the route review before another attempt;finite numericbodyprogress would only
+improve diagnosis and does not itself justify a newGET. All10/88/90/caps/trust/
+nativeFD/EOF/Close/fullpost gates persist. NoWGo behavior changes;effective
+repository checks reused. Push remains unproven,S8sealed/HTTPSmetadataonly,
+timersOFF,mise,wholePhase6goalactive,5/15,step2OPEN/formalstep4notstarted.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
