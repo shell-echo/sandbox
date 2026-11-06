@@ -136,6 +136,16 @@ The closure-routing table owns the exact next actions and affected scope.
   actual200/CL/MIME/size/time remainUNKNOWN. Parenth1 applies only to a future
   separately reviewedcanonicalmoduleZIP,not rawsourcearchive. SDKCheckZip alone
   cannot replace strict limits/CRC/EOF/Close/exclusion/tree/readback gates.
+  Newv2 sourcearchive GET now fails at the unchanged noCE/TE/Content-Range
+  headerguard before applicationbodyloop.757B header is not retained,so exact
+  rejectedfield/status/CL/MIME stayUNKNOWN;do not infer chunkedtransfer.
+  Independentactualreview seals17receipts/34raws/FAILEDterminal/fullposttrue,
+  worker21.161829/88,TOOLnatural1/reaped21.224288s;16Git prepostoutputs match
+  ef5b3f3/trackingec/ahead21clean. TLS.641588/GET.642237/request.919237s;
+  failurecleanup closedsummary is not fullEOF/FDclosed/transportterminal.
+  No body/ZIPrecovery/HashZip/admission or retry follows;v2 retainscomplete
+  failureevidence. Materialrequests held pending concrete reviewedfeasibleinput;
+  separateHTTPSrecoverypreparation continues without credentials/helper access.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime

@@ -1979,6 +1979,38 @@ parentRESPONSE shares10,worker88/owner90/64K andallcaps/TLS/nativeFD/HTTP/EOF/
 Close/302shapeonly/nofollow gates persist. NoWbehaviorchange,Go checks reused;
 mise/timersOFF/wholePhase6goalactive/5of15/step2OPEN/formalstep4notstarted.
 
+#### 2026-11-06 fixed commit source ZIP actual header refusal
+
+Newv2 NETFETCH is independently reviewed atHEADef5b3f3/ahead21/trackingec,
+all12qualifiedexecutionbytes equal and138current+2627base=2762unique retained.
+Its single actualGET fails beforeapplicationbodyloop with GuardError literal
+`no CE/TE/range`.757B header is notpersisted;HTTP fields/headerSHA areabsent.
+SpecificCE/TE/Content-Range/status/CL/MIME remainUNKNOWN;nochunked inference.
+HTTPfailure1548B SHAa874529dfc01b024fdb659dc4e95cff6c7dadd6581568baf79e5b41cac511236
+recordsrequest.919237125s/TLS1.3/publicpeer20.205.243.165/nativeFD binding;
+5phases reachTLS.641588416/GET.642236708. Finallyclose/scope.closed=true is
+failurecleanup,not completeEOF/FDclosed/transportterminal;physicalcloseflag
+false/terminalfalse. No bodyoriginal/LEAF/RESPONSE/READBACK orZIPrecovery.
+
+Uninvolvedactualreview seals SEALED_SOURCE_ARCHIVE_HEADER_GUARD_FAILURE_NO_RETRY.
+All17receipts/34rawstreams matchnative8/size/SHA/0600/nlink1/received=stored;
+16Git natural0 andleafnatural1/reaped/stdout0/stderr1986B fixedguard/exception,
+no timeout/truncation/active signal. RESULT17809B SHA
+5a089c6febfa4081e2f54a4cadb578a2a25cefc621a158aeefb13444b2a8cfb0 isFAILED,
+fullposttrue;pre15.2879125/post3.858445708/worker21.161829375/88. TOOLcaptures
+natural1/reaped21.224287708/88,REFUSALsame receipt. Completeoriginalinput/
+source2190/SDK11481/runtime1196 gates and16prepostGit outputs matchHEADef5b3f3/
+trackingec/ahead21clean. HTTP11/worker13flagsfalse,no prefixpromotion.
+
+Private slice6-control-crypto-source-archive-20261106-v2 retainsoriginals,
+PLAN/REVIEW/RESULT/TOOL/REFUSAL/ACTUAL-REVIEW/REPORT/finalcheckpoint. OldE2 and
+proxyZIP failures retain distinct causes/unknowns. Furthermaterialrequests
+held pending concrete feasibleinput/independentroute review;no retry orheader/
+canonicalCL/numeric/trust/10/88/90 relaxation. Continue separateHTTPSrecovery
+preparation;no actualcredential/helper/Keychain/Gitnetwork/settings changes.
+Wprogressdocs only,effectiveGo checks reused;wholePhase6goalactive,5/15,
+Slice6step2OPEN/formalstep4notstarted,mise/timersOFF,pushunproven/S8sealed.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed
