@@ -71,6 +71,17 @@ The closure-routing table owns the exact next actions and affected scope.
   No realcredentials/helper/Keychain/Gitnetwork occurs;broker/streamingrawfirst/
   actualHTTPS/currentrepo/ancestor/nonforce/readback/CAS still need fullreview.
   Componenttests do notqualifytransport,OSsandbox,arbitraryencoding ormemoryzeroize.
+  AnonymousHTTPSread controller now independently passes25coremethods,
+  3syntheticauditdenials andrealDNSCLI mode-entryrefusal0API/output.567files/
+  184anchors/6tools/1HTTPSsymlink/1196runtime fullprepost andlocalGitda0c194/
+  trackingec/ahead23clean pass;worker1.027254/88,owner1.073693/90.
+  21receipts/38published match:34rawfirststreams plus4originstdoutfiles
+  validatedaspublicliteral inRAM beforepublishing;4emptyoriginstderrRAMonly.
+  H1 staysheldUNEXECUTED;H2 adds explicitTLS1.2minimum andoverride refusals
+  beforetests. Private slice6-github-https-read-20261106-v2 retainsqualification.
+  RealREAD stillneedsnewroot/exact5codeSHA/currentinput/time independentreview;
+  DNS+Git+REFpublication share10. Credentials/helpers/push/CAS remainunused,
+  nativeFD/OSsandboxunproven;S8sealed/live remoteUNKNOWN.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

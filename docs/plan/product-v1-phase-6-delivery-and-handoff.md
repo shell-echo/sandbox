@@ -97,6 +97,36 @@ orcallKeychain/helper/Git/network. ActualHTTPS route/broker/streamguard/allcurre
 repo/time/ancestor/nonforce/readback/CAS gates remainheld;S8stayssealed,
 no credential/config/permissions/timers changes orpushfeasibilityclaim.
 
+New anonymousHTTPS read controller separately passes offlineCORETEST at
+slice6-github-https-read-20261106-v2. H1 freezesbutneverexecutes:beforetests,
+independentprimarydoc review finds sslVerify doesnotfixminimumTLSversion;
+H2 explicitlyadds http.sslVersion=tlsv1.2(min1.2orhigher),exactargv/v6/override
+tests. No weakTLSconnection was observed. Fivecodefiles qualify25unique
+methods/0fail/error/skip/deniedAPI,3simulated before-nativeaudit denials and
+realDNSCLI CORETESTmode refusal0API/stdout/output. NoGitnetwork/TLS/credentials/
+helper/push/CAS executes;onlyreadonlylocalGitmetadata binds currentrepo.
+
+Uninvolvedactualreview checks21natural0/reaped/no-failureflag receipts and
+38publishedprivateproducerpins/counts:34rawfirststreams plus4originstdout
+files validatedasfixedpublicliteral inRAM beforepublishing;4originstderr
+emptyRAMonly. No receiptalteration/rawfirstmislabel. PLAN312177B SHA
+52c09b10a155d7e8826b951e6f5b05fb986d286d84fdda1b6d815fc47cafcffd binds
+REVIEW/RESULT38120B SHA3e59139bf2709889c9df69d6238b54c55fc70a4e2d0c334b8ff42d51d772ba4d/
+marker/TOOL/READBACK.567files/184anchors/6tools/1HTTPSsymlink/1196runtime
+fullprepost pass;oldS6 553files/158dirs/5tools retained,only2MDreplace.
+LocalGitHEADda0c194/trackingec/ahead23clean beforeafter,bare/HOME exact;
+worker1.027254208/88,owner1.073692583/90. Accepted scope is only
+PASS_HTTPS_ANON_CORETEST_ONLY_ACTUAL,not READ/transport/nativeFD/OSsandbox.
+
+Next newrootREAD must useexact5codeSHA andindependentcompletecurrentinput/
+identity/time review. FreshallpublicDNSchild,fixedanonymousGitquery andREF
+publication/readback share10,worker88owner90/64K;closedenv/emptyprivatebare,
+nohelpers/proxy/trace/cookies/redirects,explicitcertificate/TLSminimum checks.
+Originvalidation/curlResolve/sslVerify areconfigurationbounds,not directFD
+observations. Exactref readsuccess wouldnotprovepushauth/permission. No newSSH
+replay/credentialschange/push/CAS/force/merge;allmaterialfailuressealed,
+wholePhase6goalactive/5of15/step2OPEN/formalstep4notstarted,mise/timersOFF.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This
