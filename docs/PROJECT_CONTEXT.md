@@ -92,6 +92,13 @@ The closure-routing table owns the exact next actions and affected scope.
   HTTPstatus/actualTLS/FD/serverauthrequirement/accountpermission remainUNKNOWN.
   Next get-onlyauthREAD mustqualify nativeReplyadapter/broker/wrapper/streamguard
   andoneexistinghelperget;no credential/ACL/configchanges orimplicitstoreerase.
+  New authenticated-route preparation independently passes the original8
+  lifecycle regression with guard_factory=None only. Eightcases/19receipts/
+  49rawstreams/83privatefiles/22taskPIDs match; eightpost-ps captures areempty.
+  Full560files/171anchors/6tools/runtime1196 prepost;worker4.669269/88,
+  outer4.707403/90 natural0/reaped/noflags. Private
+  slice6-github-https-auth-groups-20261106-v1 retainsactualacceptance.
+  Secretguard/RAMcollector/IPC/configprofile arestillunexecuted;realnativeget0.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

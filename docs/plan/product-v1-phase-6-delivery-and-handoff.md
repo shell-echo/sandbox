@@ -152,6 +152,34 @@ andfullinput/time independentreview beforeoneexistinghelperget. Noimplicit
 store/erase/credential/ACL/configchanges ormerge;timersOFF/mise/wholePhase6goal
 active/5of15/step2OPEN/formalstep4notstarted;Wdocs only,effectiveGo tests reused.
 
+New get-only authenticated-route preparation completes one original8
+`guard_factory=None` lifecycle regression under a new root/identity:
+`slice6-github-https-auth-groups-20261106-v1`. Independent actual review returns
+`PASS_ACTUAL_ORIGINAL8_NONE_GUARD_ONLY`: all eight original cases/assertions,
+19 command receipts,49rawstreams,83privateevidencefiles and22taskPIDs match.
+Eight post-ps captures return empty stdout/stderr and exit1; no running stage
+PID is observed. Normal/short-write natural0; owner-timeout1.204339s/reaped,
+other failures yield the required finite event and -9. bytecap keeps65536B;
+existing-output preservesKEEP without child; write-stall doesnot publish its
+blocked marker. Full560files/171anchors/6tools and1196runtime prepost pass,
+retaining originalS6 553/158/5 with onlytwo current W MD pins replaced. Worker
+4.669268750s/88;outer4.707402917s/90 natural0/reaped/no flags. RESULT10429B SHA
+ca94a8724eceb57bcd3e9d76348821fa609c817a0f0c96c839957e02fe9b2ab9.
+
+This qualifies only the optional-guard capture's original None path. Native
+replyadapter/streamguard/RAMcapture/broker/profile source and their new tests
+remain unexecuted. Independent source review found and accepted a callback
+exception cleanup fix; real fakeprocess cleanup tests remain pending. No
+real credential/helper/Keychain/network/Git call occurs in this stage; no
+authentication, config-source completeness, arbitrary external hardkill or
+OSsandbox claim follows. Specialist review explicitly requested default/
+gpt-6-astra/high; independent backend metadata unavailable. Prior valid
+component evidence is reused; repository changes aretwo progress MD files,
+with no Go behavior change. Push remains blocked pending qualified transport;
+no blind replay, force, CAS or merge. Phase6 remains5/15,step2OPEN,formalstep4
+NOT_STARTED;mise/timersOFF. Next independently review and qualify the secret
+stream, RAM-only collector, peer IPC and strict credential-profile components.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This
