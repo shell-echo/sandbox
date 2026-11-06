@@ -278,6 +278,32 @@ notqualifyIPC/nativeget/credentials/helper/network/Gittransport.OnlytwoMDs
 change;effectiveGoevidencereused;pushheld/liveUNKNOWN,Phase6 5/15,step2OPEN/
 formalstep4NOT_STARTED,mise/timersOFF,allotherfailuressealed.
 
+An observed filesystemdevicechange16777233→16777230 invalidatesoldnative
+identities fornewexecution. Scopedmetadata showedonlydevicefields changed;
+cause/physicalcontinuity remainUNKNOWN. NewN1rebinddraftstaysHELD;N2actual
+failsnatural1/reaped/.504515875s/noflags/noREBOUNDorRESULT. Independent source
+audit finds addedtoolnlink1conditionoutsideoriginalregular/native8contract,
+withregularsystemGitnlink78;nostagemarkers meanpriorhashcompletion andactual
+refusalpoint remainUNKNOWN. N2staysFAILED_NO_RETRY. G5metadata-onlypreparation
+refusalbeforePLAN also remainssealed.
+
+New `slice6-github-input-rebind-20261106-v3` independently passeswhole
+qualification as `PASS_CANDIDATE_INPUT_REBIND_ONLY_ACTUAL`:644direct+1196runtime
+SHA/size/mode/nondeviceidentityfields match;219legacy+108runtime directories,
+7tools,1transport+7runtime links retainotherfields/targets. Shared~.665s/10,
+worker~.677s/88,capture.694696083s/90 natural0/reaped/noflags. Sevenphase
+privateproducerpins/RESULTreadback/fullreopen/runtimecensus/postcheck match.
+INPUTS SHA9c3f4f4292d5d8e0b82db9f1c9f069535a4658e6ee9cd1051c7d1ea0fe000719;
+RUNTIME SHAfb927b6b66b18cba865fab6b0a1c5e3b1a2f97d32546f726872d629874a97d05.
+Candidates addonlynewoutputanchor/reboundruntime record. No physicalvolume
+continuity/cause/historicaltoolbinarycontent/publisher/supply/transport claim;
+keySTATonly,noactualhelper/Git/network. Toolsoriginalregular/native8gateheld;
+direct/runtime singlelinkheld. Oldrecordsnotrewritten/identitiesnotreplayed.
+NewGIOplanmustreferencequalifiedcandidatebindingsandpassitsowncode/input/
+time independentreview before8pure+9actualIO. OnlytwoMDschange;Go checks
+unaffected/reused. Pushheld/liveUNKNOWN;Phase6 5/15,step2OPEN/formalstep4
+NOT_STARTED,mise/timersOFF,humanfinalmergeonly.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

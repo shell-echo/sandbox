@@ -129,6 +129,14 @@ The closure-routing table owns the exact next actions and affected scope.
   Newrootmustholdchilduntilnativeidentitycheckrelease;productiongateunchanged.
   S3normal14remainvalid;SOURCE-TIMER-ERRATUM correctsdeadlinepropagationclaims,
   whosecapture-return check isnowcoveredonlybynewpuretests,notactual88faults.
+  Native devicechange33to30 invalidatesoldinputidentities fornewruns;independent
+  rebindN3 nowqualifies644direct/1196runtime bytes+othernativefields,219/108dirs,
+  7tools and1+7links;shared~.665/10,worker~.677/88,capture.694696/90 pass.
+  Newcandidatebindings only;no physicalvolume/cause/toolbinary/supply/transport
+  claim. Private slice6-github-input-rebind-20261106-v3 retainsacceptedrecords.
+  N1HELD/N2FAILED/G5preparationrefusal remain;N2extra-toolnlink sourceerror
+  fixedonlyinnewN3,oldprefixunknown. NextnewGIOplanmustusequalifiednative30
+  bindingsanditsownindependentreview;no actualhelper/network.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
