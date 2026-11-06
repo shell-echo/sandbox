@@ -127,6 +127,31 @@ observations. Exactref readsuccess wouldnotprovepushauth/permission. No newSSH
 replay/credentialschange/push/CAS/force/merge;allmaterialfailuressealed,
 wholePhase6goalactive/5of15/step2OPEN/formalstep4notstarted,mise/timersOFF.
 
+NewH3 actualanonymousREAD is sealed as
+SEALED_ANONYMOUS_HTTPS_TERMINAL_PROMPTS_DISABLED_NO_RETRY. Gitquerynatural128/
+.615225875s/stdout0/stderr114B onlysupports finiteclientmarker
+TERMINAL_PROMPTS_DISABLED;rawstderr notexposed. HTTPstatus/actualTLS/nativeFD/
+serverauthrequirement/accountpermissions remainUNKNOWN. No remoteREF/READBACK,
+credential/helper/push/fetch/CAS orroutefeasibilitysuccess follows.
+DNSnatural0/.062524458s/412B capturescompletepublic20.205.243.166,
+canarytrue/calls1/denied0;parentrevalidation andfixedcurlresolvebinding pass.
+
+Uninvolvedactualreview checks20reaped/no-timeout-truncation-signal receipts,
+32rawfirststreams(includingfailedGit2) plus4RAMvalidatedoriginstdout=36physical
+files. Published34 excludesfailedquery2;no prefixpromotion. Allnative8/size/
+SHA/private0600/nlink1/receivedstored match. RESULT33503B SHA
+b8652832a7c6203f4afc7f5c1757608c770bdf9c59ba0b3a2fcc38dd1ac45683 bindsmarker,
+FAILED/fullpreposttrue/worker1.575019708/88. TOOLworker natural1/reaped1.603737708,
+REFUSALsame receipt. Full572files/185anchors/6tools/1symlink/1196runtime and
+localGit2f6cf1e/trackingec/ahead24clean prepost pass. Sixflagsfalse;
+Git_network=true onlystatesqueryprocessstarted,not directsocket evidence.
+Private slice6-github-https-read-20261106-v3 retainsallfailureevidence;
+do notreplayH3 orclaimpushrestored. Next newget-onlyauthREAD requiresnative
+replyadapter/broker/wrapper/streamguard,offlineprotocol/group/compositiontests
+andfullinput/time independentreview beforeoneexistinghelperget. Noimplicit
+store/erase/credential/ACL/configchanges ormerge;timersOFF/mise/wholePhase6goal
+active/5of15/step2OPEN/formalstep4notstarted;Wdocs only,effectiveGo tests reused.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

@@ -82,6 +82,16 @@ The closure-routing table owns the exact next actions and affected scope.
   RealREAD stillneedsnewroot/exact5codeSHA/currentinput/time independentreview;
   DNS+Git+REFpublication share10. Credentials/helpers/push/CAS remainunused,
   nativeFD/OSsandboxunproven;S8sealed/live remoteUNKNOWN.
+  NewH3 actualanonymousREAD fails withclientTERMINAL_PROMPTS_DISABLED:
+  Gitnatural128/.615226s/stdout0/stderr114B,onlyfinitemarker exposed.
+  DNSsinglepublic20.205.243.166/canary/calls1/.062524s andparentbinding pass;
+  20receipts/36physicalfiles(32rawfirst+4validatedorigins),34published pass,
+  failedGit2streams retainedwithoutpromotion. Full572/185/6/1/runtime1196
+  prepost andlocalGit2f6cf1e/ahead24clean pass;worker1.575020/88.
+  Independentactualreview sealsv3,notretry. NoREF/READBACK/credentialget/push/CAS;
+  HTTPstatus/actualTLS/FD/serverauthrequirement/accountpermission remainUNKNOWN.
+  Next get-onlyauthREAD mustqualify nativeReplyadapter/broker/wrapper/streamguard
+  andoneexistinghelperget;no credential/ACL/configchanges orimplicitstoreerase.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
