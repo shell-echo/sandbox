@@ -304,6 +304,27 @@ time independentreview before8pure+9actualIO. OnlytwoMDschange;Go checks
 unaffected/reused. Pushheld/liveUNKNOWN;Phase6 5/15,step2OPEN/formalstep4
 NOT_STARTED,mise/timersOFF,humanfinalmergeonly.
 
+New `slice6-github-https-auth-guard-io-20261106-v6` independently passes
+`PASS_9_GUARDED_IO_LOCAL_ONLY_ACTUAL`:8puremethods withUNITproducer/PLAN/full
+postcheck(nativeSignalAPI0) plus9actualLOCALfakeIOcases. Twoactualnatural
+successes andsevenexpectedSIGKILL,18PIDs/ninepostpsabsence supportmetadata→
+originalnativeidentity→releasebindings. Twofullsafestreams matchbytes/guard
+summary/producerhash/readback. Sevenrefusals retainonlyparentvalidatedsafe
+originalprefixes,nosuccessPROBE-RESULT/prefixpromotion. capreceives65537and
+stores65536;dangerousEOFsuffixnotpersisted.
+
+RESULT5416B SHA276a24c480b8dd32ef65f658692dcdb6ab523dda8f01e3995b6a8684711cb567.
+Independentactualreview checks109privatefiles/58pinreferences/full667files/
+225anchors/7tools/1link/newruntime1196 evidence. Worker1.738286250s/88,READBACK
+owner1.787310s/90(console1.787603542s),natural0/reaped/noflags. Splitliteral
+twowritesdonotprovetwoactualreads;crosschunkonlyreusespriorpureguardfacts.
+Puretimerdoesnotprovereal88timeouttriggered. G3FAILED/G4HELD/G5preparation
+refusal/N2FAILED stayunaltered. NoIPC/nativeget/realcredential/helper/network/
+Gitprotocol/authtransport admission. NextfourDarwinIPC andfixednativeGitfake
+credentialprotocol mustpassindependentcode/input/time andactualgates. Only
+twoprogressMDschange;Go evidenceunaffected/reused. Normalpushstillheld/live
+UNKNOWN;Phase6 5/15 step2OPEN/formalstep4NOT_STARTED,mise/timersOFF.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

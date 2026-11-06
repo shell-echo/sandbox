@@ -137,6 +137,14 @@ The closure-routing table owns the exact next actions and affected scope.
   N1HELD/N2FAILED/G5preparationrefusal remain;N2extra-toolnlink sourceerror
   fixedonlyinnewN3,oldprefixunknown. NextnewGIOplanmustusequalifiednative30
   bindingsanditsownindependentreview;no actualhelper/network.
+  NewG6 independentlyaccepts8pure(unitproducer/fullpost)+9actualguardIOcases:
+  2naturalsuccess/7expectedSIGKILL,18PIDs/9postpsabsence;nativeidentity/release
+  bindingsmatch. Safe2wholeproducer streamsandrefused7parentsafeprefixesmatch;
+  capreceived65537/stored65536,dangerousEOFsuffixnotpersisted.109privatefiles/
+  58pinreferences/full667/225/7/1/runtime1196 pass;worker1.738287/88,owner
+  1.787310/90. Private slice6-github-https-auth-guard-io-20261106-v6 retains
+  actualacceptance. Split2writesnot2reads/real88faultnotclaimed;IPC/nativeget/
+  Gitprotocol/transport remainopen. Oldfailed/HELD/preparationrootsunchanged.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
