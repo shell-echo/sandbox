@@ -180,6 +180,31 @@ no blind replay, force, CAS or merge. Phase6 remains5/15,step2OPEN,formalstep4
 NOT_STARTED;mise/timersOFF. Next independently review and qualify the secret
 stream, RAM-only collector, peer IPC and strict credential-profile components.
 
+New purecomponent `slice6-github-https-auth-unit-20261106-v1` executes130
+methods once and remainsFAILED:128pass,2fail,errors0/skips0/native-denied0.
+Independent actual review returns `SEALED_FAILED_CORETEST_ORACLE_MISMATCH_ONLY`.
+The sharedmock fixture incorrectly requires one exactfallback RuntimeError
+text across cap and read/wait exception entries; both production paths execute
+finally-ownedgroupSIGKILL before unreachable fallbacktext. No new production
+defect is established, but two failed tests stop before subsequent kill/close
+assertions,which remain unverified. Hook/entry are not reached. Original code,
+PLAN and failureevidence remain sealed without retry oroverallPASS.
+
+RESULT31443B SHAd0afbf5013d25055c66e49ee019ce197c33d996790e507ca29cd37f86685c7cb
+binds full587files/186anchors/6tools/1link/runtime1196 andlocalGitd824209/ahead26
+prepost. Worker1.061313583s/88,capture1.086702667s natural1/reaped/no flags.
+19inner receipts plusworker,30rawfirststreams+4validated-originstdoutfiles;
+32published excludesfailedunit2 streams. Fourorigin collectors areRAM-only
+without hashes; onlyvalidated fixed50B URL stdout is published. Nativehelper,
+Keychain,credentials,IPC andnetwork remain unused. Independent reviewer
+permits reuse of125 unaffectedmethod facts with identicalproduction/other
+tests/dependencies. Newroot must removeonly the inappropriateexacttextoracle,
+reverify cap3+read/wait2 andexecutepreviouslyunreachedhook/entry under separately
+reviewedselector/input/time. Do not relabel oldP1 orsay130were rerun. Repository
+changes remainonlytwo progress MDs; effectiveGo evidence reused. Normalpush
+stillheld pendingqualifiedroute/liveUNKNOWN;Phase6 5/15,step2OPEN/formalstep4
+NOT_STARTED, mise/timersOFF, humanfinalmergeonly.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

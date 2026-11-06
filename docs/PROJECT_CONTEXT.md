@@ -99,6 +99,13 @@ The closure-routing table owns the exact next actions and affected scope.
   outer4.707403/90 natural0/reaped/noflags. Private
   slice6-github-https-auth-groups-20261106-v1 retainsactualacceptance.
   Secretguard/RAMcollector/IPC/configprofile arestillunexecuted;realnativeget0.
+  New purecomponentP1 runs130 methods:128pass/2fail,errors0/skips0/API0.
+  Independent failure review seals a sharedmock fallbacktext oracle mismatch;
+  oldP1 remainsFAILED/no retry. Full587/186/6/1/runtime1196 andlocalGit prepost
+  pass;worker1.061314/88,capture1.086703 natural1/reaped/noflags.
+  Private slice6-github-https-auth-unit-20261106-v1 retainsallfailureevidence.
+  Next newroot mustfixonlyoracle/recheck5affectedmethods plusunreachedhook/entry;
+  125unaffectedmethod facts maybereused,notwholebatchPASS. No actualhelper/IPC.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
