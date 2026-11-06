@@ -345,6 +345,31 @@ Actualnativeget/helper/Keychain/Git/Internet0;G6IOacceptancevalid.Onlytwo
 progressMDschange,unaffectedGochecksreused.Pushstillheld/liveUNKNOWN;Phase6
 5/15 step2OPEN/formalstep4NOT_STARTED,mise/timersOFF,humanmergeonly.
 
+New initdiagnostic v1/v2/v3 remainUNEXECUTED_HELD;theircode/PLANspreserved.
+Newv4 independently passes `PASS_BROKER_INIT_DIAGNOSTIC_ONLY_ACTUAL`, not
+initializationorIPCacceptance. Sevenpuremethods pass and17completeledgerrows
+bindearlyidentity/firsterror/separateSTOPcleanup/ownedabort. Full763files/
+254anchors/7tools/1link/runtime1196 precheck,unitpostandfinalpost pass. Worker
+.962905s/88,owner1.002993s/90;leafexpected-9/.027904166s/reaped/nocaptureflags,
+registeredPID7813 postPSempty. RESULT15947B SHA
+5b9e227463a2c305490091fc3cee2816eb19a749e205cdc633a8722eb6ffe9af;
+private `slice6-github-https-auth-ipc-init-diagnostic-20261106-v4` retainsall.
+
+ThecurrentworkeridentityGID20 andactualmkdtempdirectoryGID0 differ;thisis
+sufficientforendpoint_directory refusalafterMKDTEMP success,beforesocket
+creation/bind,withauditdenied0/nativeget0/child0. ItdoesnotproveGIDorigin,
+excludeeveryothercondition orretroactivelyestablisholdJ3cause. Init_passed
+staysfalse,IPC/auth/normalfourcaseadmissionfalse. Theoneexactcreatedempty
+directory wasindependentlyreviewedforcleanup;freshnative8/nofollowFD/path/
+parent/empty/nlink2/PIDabsencechecks precedeonlythatrmdirandabsencecheck.
+No prefixscan,recursivecleanuporunknownJ3objecttouch;originalUNKNOWN endpoint
+classificationunchanged. Nextnewidentitymustexplicitlyestablishtaskdirectory
+groupmatchingworkerandseparatecreationownershipfromendpointadmission,with
+code/test/executionreviewandoriginalGID/10/88/90/64Kgates. ActualfourIPCcases,
+nativeGitfakeprotocolandcredentialtransportremainopen. OnlytwoprogressMDs
+change;Go evidenceunaffected/reused,normalpushheld/liveUNKNOWN,Phase6 5/15,
+step2OPEN/formalstep4NOT_STARTED,mise/timersOFF,humanfinalmergeonly.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

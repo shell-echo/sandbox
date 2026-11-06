@@ -152,6 +152,19 @@ The closure-routing table owns the exact next actions and affected scope.
   20261106-v3 retainssealedfailure. Newdiagnosticidentityneedsfinitephase/
   firsterror+createdbindingregistry,originalguards/10/88/90/64K;no blindretry
   orprefixscan guessedcleanup. No nativehelper/get/Git/Internet occurred.
+  New initdiagnostic v1/v2/v3 stayUNEXECUTED_HELD. Independently accepted v4
+  completes7puremethods and17wholeledgerrows,full763/254/7/1/runtime1196
+  pre/unitpost/finalpost;worker.962905/88,owner1.002993/90. Initstillfails:
+  currentworkerGID20 versus returnedtaskdirectoryGID0 is sufficient for the
+  unchangedendpoint_directory guard beforeanysocket/bind/get/child. Leaf
+  expected-9/.027904s/reaped;registeredPID7813 absent. This doesnotbackfillJ3.
+  Oneexactcreatedemptydirectory wasindependently admittedforcleanup, freshly
+  reboundnofollow/native8/parent/empty, thenremoved;originalUNKNOWN endpoint
+  statusstays. Private slice6-github-https-auth-ipc-init-diagnostic-20261106-v4
+  retainsresults/readback/review/cleanup. Nextestablishcorrecttaskdirectory
+  groupandseparatecreationownershipfromendpointadmission innewcode/tests/
+  identityunderindependentreview;GIDgateand10/88/90/64K unchanged. FourIPCcases,
+  nativeGitfakeprotocol/credentialread/authtransport remainopen;pushheld.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
