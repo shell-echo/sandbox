@@ -388,6 +388,28 @@ preservingoriginalguardsand10/88/90/64K. Independentcode/test/input/time review
 beforeoneexecution;alloldidentitiessealed. OnlytwoMDschange,Go evidence
 unaffected/reused;pushheld/liveUNKNOWN,Phase6 5/15 step2OPEN/step4NOT_STARTED.
 
+New initdiagnosticv5 independently passesboundedactualdiagnosticacceptance,
+notinitializationorIPC. Eightpuremethods/25completeledgerrows/full837files/
+270anchors/7tools/1link/runtime1196 pre/unitpost/finalpost pass. Worker
+.932206416s/88,owner.973088416s/90;leaf-9/.030829917s/reaped/nocaptureflags,
+PID9724 postPSempty. RESULT24624B SHA
+08fbef6e03361bba8a908b1cbf97622fabfaf9b7c291e9f9e4c5a9d1b5a01f6b.
+SamecreateddirectoryactuallycompletesGID0→20/firstdirectorycheck,thenone
+socketcreate/bind/chmodsuccess,withdenied0/child0/get0. Subsequentdirectory
+checkfails:LIVE directorynlink3/uniqueowned s whiletheguardstillrequires2.
+ExactnofollowFD/path/parent observationsconfirmdirectory0700/UID501/GID20,
+socket0600/nlink1/correspondingcreatedbindings;thisdoesnotproveallplatform
+countsemantics oroldO/J3cause. Independentprecisecleanupadmissionthenfresh
+checks allowonlysockunlink→sameemptydirnlink2→rmdir;bothknownpathsabsent,
+no prefixscan/recursivecleanup/otherfailedidentityobjects. Private
+`slice6-github-https-auth-ipc-init-diagnostic-20261106-v5` retainsevidence.
+Nextnewcode/tests/identitymustpreserveEMPTY2,requireLIVE3withuniqueowneds/
+socket1,thenreverifyEMPTY2afterunlinkacrossbroker/client/fixture/childand
+cleanup;handleonlyknowninodechmodtransitionandneveradopta replacement.
+Independentexecutionreviewstillrequired;init_passed/IPC/authfalse,original
+10/88/90/64K stay. OnlytwoMDschange;Go evidenceunaffected/reused,normalpushheld/
+liveUNKNOWN;Phase6 5/15 step2OPEN/formalstep4NOT_STARTED,mise/timersOFF.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

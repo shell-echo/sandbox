@@ -173,8 +173,18 @@ The closure-routing table owns the exact next actions and affected scope.
   Initializationcauseandunregisteredendpoint UNKNOWN;fixedsource+emptyfiles
   supportno businesschild beforemetadata,notanactualauditcount/processcensus.
   Private slice6-github-https-auth-ipc-20261106-v6 retainssealedfailure.
-  Nextnewinitdiagnosticbindsthisbroker/helper andoriginalGROUP_ESTABLISHcall
-  boundary/allowedGIDtransition;code/schema/input/time reviewbeforeexecution.
+  Subsequent initdiagnosticv5 independently accepts8pure/25wholeledgerrows,
+  full837/270/7/1/runtime1196 pre/unitpost/finalpost;worker.932206/88,
+  owner.973088/90. SamecreateddirectoryGID0→20 andsocketcreate/bind/chmod
+  actuallysucceed. ItsLIVE directoryhasnlink3andonlyowned0600socket s/nlink1;
+  unchangedendpoint_directory stillrequires2,whichissufficientforrefusal.
+  Thisisfixedsceneevidence,notallplatformsemantics orO/J3causalbackfill.
+  PID9724 absent;independentlyadmittedexactsocketthenemptydirectorycleanup
+  verifies3→2/['s']→[]andbothabsent. Private
+  slice6-github-https-auth-ipc-init-diagnostic-20261106-v5 retainsalloriginals.
+  NextfixEMPTY2→LIVE3withuniqueowneds/socket1→EMPTY2statechecks acrossbroker,
+  fixtureandchild,includingchmodfailurecleanup;independentreviewbeforenewrun.
+  Init/IPC/authremainunaccepted;original10/88/90/64K unchanged.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
