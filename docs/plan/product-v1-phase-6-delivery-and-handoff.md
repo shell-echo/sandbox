@@ -435,6 +435,33 @@ original identity/FIFO/deadline/resource/output gates. Private
 evidence. Only two MDs change; Go behavior is unaffected and prior checks reused.
 Push remains held, live remote UNKNOWN, Phase6 5/15/step2OPEN/step4NOT_STARTED.
 
+The 2026-11-07 child-startup diagnostic v2 independently passes
+PASS_CHILD_INIT_DIAGNOSTIC_ONLY_ACTUAL, with child_body_passed=false. Six new
+pure methods pass; full947/295/7/1/runtime1196 pre/unit-post/final-post and 17
+actual producer/readback artifacts are accepted within their recorded scope.
+RESULT17109B SHAe36d3b923142fdc266230ab81dc19d5155e177238ed8cd26a90d275074286eb8.
+Worker1.088629333s, owner READBACK1.126104792s (console1.126290500s); leaf exits1
+in .077276875s, child exits1 in .027289458s, all reaped without capture flags.
+Fifteen complete ledger rows reach ENVIRONMENT BEGIN→ERROR/WrapperRejected
+after arguments/stdio/deadline/endpoint/audit/import succeed. Child own audit
+is installed with canary/family true and creation/connect/denied0; broker
+requests/get/cache remain0. Entry key-set mismatch and matching base values
+are earlier snapshots, not renewed observations at parse. The exact failing
+parse guard and extra/missing keys remain UNKNOWN; no S/O/J3 cause is backfilled.
+Closed collector metadata preserves only exit/reap/stdin/counts/flags, including
+stdout0/stderr25; no secret stream, argv/env or stream hash is published.
+Precise PS/native PID checks and exact paths confirm86330/86331/endpoints absent.
+T/U preparations remain UNEXECUTED_HELD with original code/PLAN retained.
+Next new identity must passively project the same dict received by the original
+parse_environment: expected/actual key count, missing/extra counts, required
+type/base-value booleans and only closed known runtime-key/value classes.
+Unknown names/values/repr/hashes remain excluded; env, whitelist and original
+assertions stay unchanged. Code/tests/full-input/time review precedes execution.
+Private `slice6-github-https-auth-child-init-diagnostic-20261107-v2` retains
+originals. This accepts finite diagnostic evidence only; fourIPC/auth/Phase6
+remain unqualified. Only two MDs change, Go behavior/checks unaffected and reused;
+normal push held/live remote UNKNOWN, Phase6 5/15/step2OPEN/step4NOT_STARTED.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

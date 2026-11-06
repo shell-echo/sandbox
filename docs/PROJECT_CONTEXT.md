@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-06
+Updated: 2026-11-07
 
 This is the short current handoff index. It does not override the Provider or
 Product Contracts, architecture, accepted ADRs, or named release gates.
@@ -197,6 +197,18 @@ The closure-routing table owns the exact next actions and affected scope.
   reached. Private slice6-github-https-auth-ipc-20261106-v8 retains the failure.
   Next review a new bounded child-startup diagnostic and finite collector
   metadata receipt before output assertions; secret streams remain RAM-only.
+  The new 2026-11-07 child diagnostic v2 independently accepts six pure methods,
+  full947/295/7/1/runtime1196 pre/unit-post/final-post and 15 complete ledger
+  rows. Arguments, stdio, deadline, endpoint, own audit and imports succeed;
+  ENVIRONMENT ends with WrapperRejected before registration or requests. Entry
+  keys differ while entry base values match, but the exact parse argument's
+  difference remains unknown. Collector exit1/reaped/stdout0/stderr25 metadata
+  is preserved with no secret streams or hashes. PID86330/86331 and known
+  endpoints are absent; worker1.088629s, owner readback1.126105s. Private
+  slice6-github-https-auth-child-init-diagnostic-20261107-v2 retains evidence.
+  Next review a passive projection of the same dict passed to parse_environment:
+  closed counts/types/base-value booleans and fixed runtime-key classifications.
+  This does not change env or its original validation, or qualify fourIPC/auth.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
