@@ -185,6 +185,18 @@ The closure-routing table owns the exact next actions and affected scope.
   NextfixEMPTY2→LIVE3withuniqueowneds/socket1→EMPTY2statechecks acrossbroker,
   fixtureandchild,includingchmodfailurecleanup;independentreviewbeforenewrun.
   Init/IPC/authremainunaccepted;original10/88/90/64K unchanged.
+  The state correction's v7 stays unexecuted after review found an import-order
+  gap. New v8 passes five targeted pure methods and reuses eight unchanged O
+  facts, with full876/278/7/1/runtime1196 precheck and unit-post. Its first
+  broker case completes initialization, endpoint publication and child Popen;
+  worker audit records creation1/bind1/child1/denied0/accept0. The child does
+  not finish its own registration; requests/get/cache remain zero. The leaf
+  fails naturally in .078656s; its endpoint cleanup completes. Separate precise
+  observations confirm PID13963/13964 and both known endpoint paths absent.
+  Child cause remains UNKNOWN; other three cases and final fullpost are not
+  reached. Private slice6-github-https-auth-ipc-20261106-v8 retains the failure.
+  Next review a new bounded child-startup diagnostic and finite collector
+  metadata receipt before output assertions; secret streams remain RAM-only.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

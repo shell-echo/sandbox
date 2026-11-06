@@ -410,6 +410,31 @@ Independentexecutionreviewstillrequired;init_passed/IPC/authfalse,original
 10/88/90/64K stay. OnlytwoMDschange;Go evidenceunaffected/reused,normalpushheld/
 liveUNKNOWN;Phase6 5/15 step2OPEN/formalstep4NOT_STARTED,mise/timersOFF.
 
+The endpoint-state correction's v7 remains UNEXECUTED_HELD for its isolated
+import order. New v8 independently seals SEALED_FAILED_LOCAL_IPC. Five targeted
+pure methods pass; eight unchanged O facts are reused. Full876 files/278
+anchors/7 tools/1 link/runtime1196 precheck and unit-post are recorded. UNIT619B
+SHA5eba3892f2027e21492da6de33e392dff73afc8b301a209387587316fe33392f.
+The first broker case completes initialization, endpoint publication and child
+Popen. Worker audit records creation1/bind1/childlaunch1/denied0/accept0; requests,
+get/discard/cache remain zero. Parent records child13964 in worker13963's group
+and session, but child self-registration is absent. Leaf RESULT1549B SHA
+9c50c6e2658049920ba0a87c257a652d878f682cba270ee70558e08bf28dd0f7
+records FAILED and successful thread/socket/directory cleanup. Leaf exits1 in
+.078655833s, master exits1 in .958775916s; both are reaped with no capture flags.
+Separate fixed 2s raw-first PS and native getpgid checks confirm both registered
+PIDs absent; exact known endpoint paths are absent. This later observation does
+not supply the original final fullpost. Other three cases remain NOT_REACHED.
+Child cause is UNKNOWN between bootstrap and self-registration; request handling
+is not established. Missing RAM collector receipt and secret streams cannot be
+reconstructed. Next use a new reviewed identity for finite public child phases,
+first allowlisted error category, audit counts and already-public collector
+metadata before output assertions. Keep secret streams RAM-only/no hash and all
+original identity/FIFO/deadline/resource/output gates. Private
+`slice6-github-https-auth-ipc-20261106-v8` retains originals and separate absence
+evidence. Only two MDs change; Go behavior is unaffected and prior checks reused.
+Push remains held, live remote UNKNOWN, Phase6 5/15/step2OPEN/step4NOT_STARTED.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This
