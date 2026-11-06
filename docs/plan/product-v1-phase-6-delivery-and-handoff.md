@@ -492,6 +492,32 @@ admitted here. Original10/88/90/64K/input/trust/cleanup gates stay. Only two MDs
 change; Go evidence remains valid/reused. Push held/live remote UNKNOWN;
 Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, mise/timersOFF/humanmergeonly.
 
+The fixed-CF candidate v1 stays UNEXECUTED_HELD for a lexical SyntaxWarning;
+v2 independently passes PASS_FIXED_CF_PURE_ONLY_ACTUAL. Four offline methods
+cover fixed public values at UID0/501/uint32max, exact raw13 keys/types/base/CF
+refusals, independent logical12 copies, and the pinned unchanged original
+parser's decimal/identity/deadline failures including exception identity.
+UNIT643B SHA5626f9184b21b6465d1c8f19242ea71d92b4ec3cccc6b4bd1a3f98277678b318;
+RESULT279B SHA535dc6cc281e8cc290a3c0473f34498c0dce61f2325c16edac601a1babe31d86.
+Full1043/311/7/1/runtime1196 pre/post pass; worker.756166833s, owner READBACK
+.790832792s. TOOL natural0/reaped/noflags has public stdout309/stderr0, complete
+capture. Root-recorded console.791011625s is not an independent outer receipt.
+Ten old modules equal F; worker/child whole AST equal F after removing only the
+declared CF integration. No candidate adapted child, socket/helper/Git/network,
+or actual run-v1 occurs. Private fixed-cf-candidate-20261107-v2 retains originals.
+The chosen public value policy, 0x{realUID uppercase unpadded hex}:0:0, has an
+Apple-owned published constructor precedent recorded in POLICY-BASIS; it does
+not attest this host's injection source/value/runtime or prove compatibility.
+Future actual owner/controller require a different reviewed PLAN and exact
+PLAN-bound user approval before creating run output or starting the child.
+New fixed-cf-broker-20261107-v1 must bind accepted UNIT/review/real source pins,
+retain full inputs/time, and may run only one shared10 synthetic broker case.
+Success additionally requires original body PASS, FINISH SUCCESS, strict logical
+EXACT12 and all original producer, audit, secretRAM-only, reap/endpoint/readback
+gates; fourIPC/auth remain false. Actual raw13 compatibility still needs specific
+approval; no unknown value is dropped or accepted. Only two MDs change; valid Go
+checks reused. Push held/live UNKNOWN, Phase6 5/15/step2OPEN/step4NOT_STARTED.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

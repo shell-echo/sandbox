@@ -218,9 +218,22 @@ The closure-routing table owns the exact next actions and affected scope.
   Private slice6-github-https-auth-child-env-shape-20261107-v2 retains originals;
   v1 remains unexecuted/held for its completion predicate. Child body/fourIPC/
   auth remain unqualified. A deterministic fixed-public-CF launch adaptation
-  requires concrete approval of its raw-environment compatibility boundary;
-  prepare reviewable code/tests/plan first, without changing or executing the
-  current env/whitelist gate. No further raw-value diagnostic is needed.
+  requires concrete approval of its raw-environment compatibility boundary.
+  The fixed-CF candidate v2 now independently passes four offline pure methods:
+  fixed public UID value, exact raw13 refusals, independent logical12 copy and
+  unchanged original parser decimal/identity/deadline behavior. Full1043/311/
+  7/1/runtime1196 pre/post pass; worker.756167s, owner readback.790833s, natural0/
+  reaped/noflags. Private slice6-github-https-auth-fixed-cf-candidate-20261107-v2
+  retains code and accepted UNIT. Candidate v1 stays unexecuted/held for a
+  lexical warning. Future owner/controller reject before running without a
+  distinct reviewed actual PLAN and exact bound approval. The new planned
+  slice6-github-https-auth-fixed-cf-broker-20261107-v1 root is for one synthetic
+  broker case only after specific approval: deliberately fixed public CF value
+  0x{realUID uppercase unpadded hex}:0:0; exact raw13 validation, then new strict12
+  logical copy. Missing/unknown/extra keys or value mismatches still reject;
+  original raw env/parser remain unchanged. No adapted child, fourIPC, helper,
+  auth or network qualification follows from the pure tests. Original10/88/90/
+  64K/trust/input/cleanup gates remain. No further raw-value diagnostic is needed.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
