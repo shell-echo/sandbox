@@ -462,6 +462,36 @@ originals. This accepts finite diagnostic evidence only; fourIPC/auth/Phase6
 remain unqualified. Only two MDs change, Go behavior/checks unaffected and reused;
 normal push held/live remote UNKNOWN, Phase6 5/15/step2OPEN/step4NOT_STARTED.
 
+The 2026-11-07 exact-argument env-shape diagnostic v1 remains UNEXECUTED_HELD:
+an early terminal child failure could have been mislabelled as shape complete.
+New v2 independently passes PASS_CHILD_ENV_SHAPE_DIAGNOSTIC_ONLY_ACTUAL after
+requiring a complete terminal ledger and actual OBSERVED shape. Four affected
+pure methods pass, three unchanged V methods/dependencies are reused. Full990
+files/303 anchors/7 tools/1 link/runtime1196 pre/unit-post/final-post pass.
+RESULT18295B SHAace7668e8a1530e724ea39493d081e591d2ae81ed4d756f23156065558781952.
+Worker1.079764916s, owner READBACK1.119305834s (console1.119483917s); leaf exits1
+in .077881042s, child exits1 in .028866583s, all reaped with no capture flags.
+Fifteen complete rows end ENVIRONMENT ERROR/WrapperRejected. The original
+parser receives the same unchanged observed dict: expected12, actual13,
+missing0, extra1, types/base true, EXTRA_CF_OTHER. The sole extra fixed key
+__CF_USER_TEXT_ENCODING is sufficient for this sample's original first guard
+rejection; its raw value, injector, generality and V/S/O/J3 causes remain unknown.
+Collector remains closed21 fields/stdout0/stderr25/RAM-only-nohash. Precise PS,
+native PID checks and exact known paths support88068/88069/endpoints absent.
+Private `slice6-github-https-auth-child-env-shape-20261107-v2` retains originals.
+No further raw CF-value observation is needed. Next prepare a concrete bounded
+compatibility candidate: parent deliberately constructs one fixed public CF
+field; child requires an exact raw key set and fixed justified value, then
+passes only a new strict12-key logical copy to the unchanged original parser.
+Unknown/missing/additional keys or mismatched values must still reject, and raw
+env must remain unchanged and unpublished. This changes the allowed raw-env
+boundary and requires specific approval before actual use; code/tests/plan and
+independent review must make that proposal concrete first. No deletion of the
+current unknown value, broad whitelist, credential access or new native run is
+admitted here. Original10/88/90/64K/input/trust/cleanup gates stay. Only two MDs
+change; Go evidence remains valid/reused. Push held/live remote UNKNOWN;
+Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, mise/timersOFF/humanmergeonly.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

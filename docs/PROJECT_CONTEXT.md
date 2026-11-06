@@ -206,9 +206,21 @@ The closure-routing table owns the exact next actions and affected scope.
   is preserved with no secret streams or hashes. PID86330/86331 and known
   endpoints are absent; worker1.088629s, owner readback1.126105s. Private
   slice6-github-https-auth-child-init-diagnostic-20261107-v2 retains evidence.
-  Next review a passive projection of the same dict passed to parse_environment:
-  closed counts/types/base-value booleans and fixed runtime-key classifications.
-  This does not change env or its original validation, or qualify fourIPC/auth.
+  The later env-shape diagnostic v2 independently accepts four affected pure
+  methods plus three unchanged V facts and one bounded actual observation.
+  Full990/303/7/1/runtime1196 pre/unit-post/final-post pass; 15 complete rows
+  bind the exact same dict delivered to the original parser: expected12,
+  actual13, missing0, extra1, types/base true, EXTRA_CF_OTHER. Its unique extra
+  key is __CF_USER_TEXT_ENCODING, sufficient to reject the original first
+  exact-key guard regardless of its value. Raw value, injector and platform
+  generality remain unknown; no V/S/O/J3 cause is backfilled. PID88068/88069
+  and known endpoints are absent; worker1.079765s, owner readback1.119306s.
+  Private slice6-github-https-auth-child-env-shape-20261107-v2 retains originals;
+  v1 remains unexecuted/held for its completion predicate. Child body/fourIPC/
+  auth remain unqualified. A deterministic fixed-public-CF launch adaptation
+  requires concrete approval of its raw-environment compatibility boundary;
+  prepare reviewable code/tests/plan first, without changing or executing the
+  current env/whitelist gate. No further raw-value diagnostic is needed.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
