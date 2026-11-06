@@ -205,6 +205,30 @@ changes remainonlytwo progress MDs; effectiveGo evidence reused. Normalpush
 stillheld pendingqualifiedroute/liveUNKNOWN;Phase6 5/15,step2OPEN/formalstep4
 NOT_STARTED, mise/timersOFF, humanfinalmergeonly.
 
+New `slice6-github-https-auth-unit-20261106-v2` independently passes targeted
+component qualification:5new affectedmock methods,3synthetic native-denyhook
+events and actualDNSCLI mode-entry refusal beforeAPI/output.125unaffected
+method facts are reused;oldP1 remainsFAILED. No130-method rerun is claimed.
+Only the inappropriatefallbacktext testoracle and literal5selector changed;
+allproduction/other tests/owner bytes stayed identical. Independent actual
+review returns `PASS_AUTH_PURE_TARGETED_COMPONENT_ONLY_ACTUAL`.
+
+RESULT36620B SHA0815d630e50b4b41fca7e9bcdc7ac57cc18c6c377fca18e91c4b2ec7cabf8cb0
+binds full594files/188anchors/6tools/1link/runtime1196 andlocalGit8b55fa3/clean/
+ahead27 prepost. Worker1.089251541s/88,owner1.135256292s/90 natural0/reaped/no
+flags.21innerreceipts plusworker and38publishedfiles(34rawfirst+4validated
+originstdout) matchcounts/SHA/native8/privateproducerpins/readback. Four
+originoriginals remainRAM-only/nohash;no unvalidatedconfig outputiswritten.
+
+This is purecomponent evidence only. Real14fakeprocess,guardedIO,DarwinIPC and
+nativeGitfakecredentialprotocol compositions stillrequireindependentcode/
+input/time review andactualacceptance. Realnativeget/helper/Keychain/credential
+access/network/push/CAS remainunused. Original10/88/90/allmaterialgates stay;
+no failedidentityreplay,prefixpromotion,config/ACL/credentialedits,force or
+merge. Onlytwo repositoryprogressMDs change;effectiveGo checks reused. Push
+remainsheld/noqualifiednewroute/liveUNKNOWN;Phase6 stays5/15,step2OPEN/formal
+step4NOT_STARTED,mise/timersOFF.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

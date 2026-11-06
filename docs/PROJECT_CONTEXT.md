@@ -106,6 +106,13 @@ The closure-routing table owns the exact next actions and affected scope.
   Private slice6-github-https-auth-unit-20261106-v1 retainsallfailureevidence.
   Next newroot mustfixonlyoracle/recheck5affectedmethods plusunreachedhook/entry;
   125unaffectedmethod facts maybereused,notwholebatchPASS. No actualhelper/IPC.
+  NewP2 independently accepts5affectedmocktests+3synthetic auditdenials+
+  actualDNSCLI entryrefusal0API/output;125unaffectedmethodfacts arereused,
+  oldP1 staysFAILED. Full594/188/6/1/runtime1196/localGit8b55fa3clean prepost;
+  worker1.089252/88,owner1.135256/90 natural0/reaped/noflags.21innerreceipts
+  plusworker/38publishedfiles match;4origin originals remainRAM-only/nohash.
+  Private slice6-github-https-auth-unit-20261106-v2 retainsacceptedcomponent.
+  Realfakeprocess/guardIO/DarwinIPC/fakeGitprotocol stillneedactualqualification.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
