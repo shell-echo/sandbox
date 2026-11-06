@@ -1944,6 +1944,41 @@ nativeFD/EOF/Close/fullpost gates persist. NoWGo behavior changes;effective
 repository checks reused. Push remains unproven,S8sealed/HTTPSmetadataonly,
 timersOFF,mise,wholePhase6goalactive,5/15,step2OPEN/formalstep4notstarted.
 
+#### 2026-11-06 different fixed commit source ZIP transport qualification
+
+Concentrated review after E2/E4 deadlines selects a different officialmirror
+sourceobject at codeload.github.com/golang/crypto/zip/ef5341b70697ceb55f904384bd982587224e8b0c.
+OfficialGotag maps thatcommit and GitHub calls golang/crypto a mirror,not new
+publisher authentication. Directcodeload interface/200/CL/MIME/size/time remain
+UNKNOWN;this is a concretefirstGET candidate,not a speed assurance orproxyretry.
+RawsourceZIP cannot be treated as canonicalmoduleZIP. Future SDKconversion
+must account for all exclusions/possibleLICENSE handling and independently
+match parentZIP_h1 WKYx... and baremod pO5... under all original limits.
+SDKCheckZip doesnotreadmemberbodies and SDKHash1/Create ignore someCloseerrors;
+explicit strictCRC/EOF/Close/whole-tree/actualU and omissionledgers remainneeded.
+
+New sourcearchive NETTEST in slice6-control-crypto-source-archive-20261106-v1
+has separate nonauthor code/currentinput/time review and actual resultreview.
+All65prior unique method names remain,with fixedhost/commit targetassertions;
+65pass/0fail/error/skip,realhook0DNS/TCP/TLS/HTTP and realleafNETTESTentry
+refusal0socket/output.19receipts/38rawstreams completeprivateproducerpins,
+received=stored/natural0/reaped/stderr0/no flags and marker/RESULT/TOOL/READBACK
+bindings pass. Worker15.663366583/88,owner15.768780792/90;fullpre7.687670583/
+post6.290383708/source2190/SDK11481/runtime1196/Git83ae006/trackingec/ahead20clean
+prepost pass.117current+2627base=2741unique retainsv5all50 andTtestall78;
+only2progressMDreplace. RESULT24988B SHA
+b8c61fff13a46623d5350affcfb2c75ef190a02c84f8dec67c285a5237bd9375.
+
+Accepted scope PASS_SOURCE_ARCHIVE_NETTEST_ONLY:noGET/body/decode/Go/HashZip/
+canonicalization/source/graph/publisher orotheradmission;all13flagsfalse.
+OldE2/proxyZIPfailures staysealed,no replay/prefixpromotion. Next newNETFETCH
+root must differ fromqualificationroot;its12code/networkfiles exactlymatch,
+qualificationmode/identity/stage/profile mustmatch and fullcurrentinputs/time
+are independentlyreviewed before oneGET. Entire rawpublication/readback plus
+parentRESPONSE shares10,worker88/owner90/64K andallcaps/TLS/nativeFD/HTTP/EOF/
+Close/302shapeonly/nofollow gates persist. NoWbehaviorchange,Go checks reused;
+mise/timersOFF/wholePhase6goalactive/5of15/step2OPEN/formalstep4notstarted.
+
 #### 2026-11-05 actual fixed HashZip and derived-source correspondence
 
 One separately reviewed offline identity passes the actual fixed

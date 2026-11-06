@@ -125,6 +125,17 @@ The closure-routing table owns the exact next actions and affected scope.
   concentrated material-route feasibility review before another attempt;
   finite progress instrumentation alone does not prove feasibility. All caps,
   trust/nativeFD/time gates and wholePhase6goal remain unchanged.
+  Concentrated route review now permits preparation for a different fixedcommit
+  GitHub mirror sourceZIP,codeload/crypto/ef5341b70697ceb55f904384bd982587224e8b0c.
+  Its transport independently passes NETTEST65/hook/entryguard0network/output,
+  19receipts/38raws/full2741direct/source2190/SDK11481/runtime1196 pre/post;
+  worker15.663367/88,owner15.768781/90. No actualGET/decode/HashZip occurs.
+  Private slice6-control-crypto-source-archive-20261106-v1 retains exactcode,
+  PLAN/REVIEW/RESULT/TOOL/READBACK/independenttestreview/route/REPORT/checkpoint.
+  A separately reviewed newidentity must use these exact12files for oneGET;
+  actual200/CL/MIME/size/time remainUNKNOWN. Parenth1 applies only to a future
+  separately reviewedcanonicalmoduleZIP,not rawsourcearchive. SDKCheckZip alone
+  cannot replace strict limits/CRC/EOF/Close/exclusion/tree/readback gates.
 - Operator/Control: the specifically delegated local-gate procedure now supplies
   a dedicated Control trust-v4 public-key origin, independently reviewed through
   code, refusal tests and actual generation. It grants no daemon or runtime
