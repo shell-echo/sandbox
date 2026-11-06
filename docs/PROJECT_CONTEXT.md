@@ -61,6 +61,16 @@ The closure-routing table owns the exact next actions and affected scope.
   local checkpoints, and live remote state is unknown. Do not blindly replay
   S8 or change credentials. See the
   [transport recovery checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#git-transport-recovery-2026-11-05).
+  New pureHTTPScredentialpolicy component independently passes25fake-only
+  methods and3synthetic before-native audit denials,2receipts/4rawstreams,
+  full10pins/1196runtime prepost,worker.690014/88,owner.732644/90.
+  Fixedtarget/fourget/onefakecallable/storeerasezeroforward/strictfields and
+  completeRAM singlepercent/form/Basic guards are tested. Oldv1 source0644
+  preparationrefusal stayssealed;v2 copiesexact6codebytes0600. Private
+  slice6-github-https-recovery-20261106-v2 retainsacceptedqualification.
+  No realcredentials/helper/Keychain/Gitnetwork occurs;broker/streamingrawfirst/
+  actualHTTPS/currentrepo/ancestor/nonforce/readback/CAS still need fullreview.
+  Componenttests do notqualifytransport,OSsandbox,arbitraryencoding ormemoryzeroize.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

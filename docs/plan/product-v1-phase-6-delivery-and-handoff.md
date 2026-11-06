@@ -74,6 +74,29 @@ elsewhere. Separate missing inputs from implementation defects.
 
 ### Git transport recovery (2026-11-05)
 
+New2026-11-06 pureHTTPScredentialpolicy preparation independently passes
+25fake-onlymethods and3synthetic sys.audit denialsbeforeactualsocket/helper/
+write APIs. Fixed3-keyHTTPS target github.com/shell-echo/sandbox-runtime.git,
+fourget/onefakecallable,storeerasezeroforward,strictfields/bytes/counters/sticky,
+safeexception/repr and completeRAM65536 bounds pass. Staticreview firstfound
+defaultquote retainedslash/mixedpercent leak;oneconcentrated pretestfix checks
+original/singlepercentdecoded/formplusdecoded views andadds3methods. No claim
+of arbitraryencoding,alreadypublishedchunkprotection,OSsandbox orphysicalzeroize.
+
+Oldv1 metadata-onlyprepare refuses source0644 at0600 gate beforePLAN/tests;
+originalfiles/refusal remainsealed. Newv2 identical6codebytes private0600 has
+separatePLAN/input/time review before onefake-onlyrun. Independentactualreview
+checks2receipts/4rawstreams/native8/size/SHA/private/nlink1/receivedstored,
+allnatural0/reaped/stderr0/noflags andPLAN/REVIEW/RESULT/marker/TOOL/READBACK
+binding.25unique/0fail/error/skip,full10pins/1196runtimeprepost,
+worker.690014250/88,owner.732643834/90;eachleaf<=10/64K. RESULT5091B SHA
+4128d33900999f92a2ae7ca4ebcab53b9873a2b3eff4fd611cebf009f6c609e0.
+Private slice6-github-https-recovery-20261106-v2 retainscode/records/report.
+Accepted PASS_POLICY_FAKE_HELPER_COMPONENT_ONLY_ACTUAL doesnotreadrealcredentials
+orcallKeychain/helper/Git/network. ActualHTTPS route/broker/streamguard/allcurrent
+repo/time/ancestor/nonforce/readback/CAS gates remainheld;S8stayssealed,
+no credential/config/permissions/timers changes orpushfeasibilityclaim.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This
