@@ -370,6 +370,24 @@ nativeGitfakeprotocolandcredentialtransportremainopen. OnlytwoprogressMDs
 change;Go evidenceunaffected/reused,normalpushheld/liveUNKNOWN,Phase6 5/15,
 step2OPEN/formalstep4NOT_STARTED,mise/timersOFF,humanfinalmergeonly.
 
+NewIPC v4/v5 remainUNEXECUTED_HELD;newv6 independently seals
+`SEALED_FAILED_LOCAL_IPC`. Its10puretaskdirectory/actualconstructor/actual
+cleanup methods passwithfull815files/266anchors/7tools/1link/runtime1196
+pre/unitpost. UNIT698B SHA88f17277c2d7ded2bafb115854b8bd64db13239a697abf9801f8f197d469a8c5
+is reusablecomponentfact,notactualdirectory/IPC/timeoutqualification.
+Firstbroker-positive leafexpected-9/.028097583s/reaped;parentnatural1/
+.757425292s/reaped/nocaptureflags/stderr0. Evidenceempty;other3notreached,
+no finalRESULT/fullpost/READBACK. InitcauseisUNKNOWN;do notapplyG4GIDcause.
+Fixedsourcepublishesmetadata beforechildPopenanddoesnotdeleteevidence,so
+emptyfiles supportno businesschild reached,notanactualchildauditcounter or
+completeprocesscensus. No registeredPID/endpointmeansnoprefixscan/guessed
+cleanup. Private `slice6-github-https-auth-ipc-20261106-v6` retainsoriginals.
+Nextnewinitdiagnosticbindsthisbroker/helper,recordsoriginalGROUP_ESTABLISH
+boundaryandallowedGIDtransitionwithoutduplicateknownobjects/historyrewrite,
+preservingoriginalguardsand10/88/90/64K. Independentcode/test/input/time review
+beforeoneexecution;alloldidentitiessealed. OnlytwoMDschange,Go evidence
+unaffected/reused;pushheld/liveUNKNOWN,Phase6 5/15 step2OPEN/step4NOT_STARTED.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

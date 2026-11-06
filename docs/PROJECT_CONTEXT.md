@@ -165,6 +165,16 @@ The closure-routing table owns the exact next actions and affected scope.
   groupandseparatecreationownershipfromendpointadmission innewcode/tests/
   identityunderindependentreview;GIDgateand10/88/90/64K unchanged. FourIPCcases,
   nativeGitfakeprotocol/credentialread/authtransport remainopen;pushheld.
+  NewIPC v4/v5 stayUNEXECUTED_HELD. Newv6 independently accepts10pure
+  directory/constructor/cleanup methods andtheirfull815/266/7/1/runtime1196
+  pre/unitpost evidence, UNIT SHA88f17277c2d7ded2bafb115854b8bd64db13239a697abf9801f8f197d469a8c5.
+  Actualfirstbroker-positive stillownedaborts(-9/.028098s/reaped);parentnatural1/
+  .757425s/reaped/noflags,empty evidence,other3notreached/no finalfullpost.
+  Initializationcauseandunregisteredendpoint UNKNOWN;fixedsource+emptyfiles
+  supportno businesschild beforemetadata,notanactualauditcount/processcensus.
+  Private slice6-github-https-auth-ipc-20261106-v6 retainssealedfailure.
+  Nextnewinitdiagnosticbindsthisbroker/helper andoriginalGROUP_ESTABLISHcall
+  boundary/allowedGIDtransition;code/schema/input/time reviewbeforeexecution.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
