@@ -255,6 +255,29 @@ reused. Pushremainsheld/noqualifiednewroute/liveUNKNOWN;oldP1FAILED/otherold
 failuresretained,no retry/prefixpromotion/credentialorACLconfigchange. Phase6
 5/15,step2OPEN/formalstep4NOT_STARTED,mise/timersOFF,humanfinalmergeonly.
 
+New guardedIO v1/v2 stayUNEXECUTED_HELD. Newv3 executesonce andis sealed
+`SEALED_FAILED_GUARDED_IO`: firstsafe-natural leafProcessLookupError/-9 before
+anyread(0stdout/stderrreceivedandstored);parentnatural1/reaped/.53894625s/no
+flags. Bothguardedfilesempty, noPROBE-RESULT/completeRESULT/fullpost;remaining
+eightcases notreached. Independent precisePS observationfinds4338/4339absent.
+Sourceordering supportschildexitbeforeproductionPGIDcheck;noinstantnative
+state evidence justifiesclaimingzombie. Neverdelete/relaxproductionidentity
+gate orreplaythisidentity. Newrootrequiresboundedchildbody/lifetimebarrier
+releasedonlyafteractualPopenPIDoriginalnativePGID/SIDverification,withcase/
+PLAN/deadline/600nofollowbinding andsame10/2/2.5/88/90/64K.
+
+Sixpurebudgetmethods passedtheprograminternalprecasegate, butnoindependent
+unitproducerartifact/fullpostwasretained;newrootmayfillthatmissingevidence
+byexecuting6andpublishingunitresultbeforeactual9. AlsoappendS3
+SOURCE-TIMER-ERRATUM: fixedcapturecanconvertdeadlineexceptiontoreceipt,soold
+S3native()couldread/publishafterworker/finalizationexpiry. KeepS3normal14and
+pure3actualevidence;withdrawonlyoverbroadpropagationclaim. Newsourcechecks
+entry/returnflagandclockbeforeI/O,withtargetedpuretests;actual88/.15fault
+combinationsarenotclaimedverified. OldS3/G3PLAN/code/rawunchanged. Thisdoes
+notqualifyIPC/nativeget/credentials/helper/network/Gittransport.OnlytwoMDs
+change;effectiveGoevidencereused;pushheld/liveUNKNOWN,Phase6 5/15,step2OPEN/
+formalstep4NOT_STARTED,mise/timersOFF,allotherfailuressealed.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

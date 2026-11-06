@@ -121,6 +121,14 @@ The closure-routing table owns the exact next actions and affected scope.
   Threepuretimer methods pass butdo notproveactual1.8/.15/88timeoutfaults.
   Private slice6-github-https-auth-secret-process-20261106-v3 retainsevidence;
   S1/S2stayUNEXECUTED_HELD. Next9guardIO/4DarwinIPC/fakeGitprotocol remainopen.
+  NewguardIOG3 isFAILED/sealed atfirstsafe-natural: childlifetimefixture gap
+  triggersProcessLookupError/-9 beforecapture(0received/stored);parentnatural1/
+  reaped/noflags. PrecisePID4338/4339absence verified;noRESULT/fullpost,8cases
+  notreached. Sixpuremethods passinternalgate butlackindependentunitartifact.
+  Private slice6-github-https-auth-guard-io-20261106-v3 retainsfailure.
+  Newrootmustholdchilduntilnativeidentitycheckrelease;productiongateunchanged.
+  S3normal14remainvalid;SOURCE-TIMER-ERRATUM correctsdeadlinepropagationclaims,
+  whosecapture-return check isnowcoveredonlybynewpuretests,notactual88faults.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
