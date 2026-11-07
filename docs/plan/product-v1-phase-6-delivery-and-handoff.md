@@ -597,9 +597,29 @@ master88/owner90/64K and all source/identity/audit/secretRAM/EOF/producer/
 precisePID/knownendpoint/readback gates remain. Success also needs broker
 halfclose20/releases20/current0/peak1/empty and original20/4/16/cache1; raw SID
 is still parameter-only, not normal-broker wrongSID end-to-end.
-Next current-four-ipc-20261107-v1 is a separately reviewed actual candidate;
-raw6+raw13 CF and lifecycle scope require new explicit approval, not I's consumed
-one. Only two MDs change; Go evidence remains valid/reused. Push held/liveUNKNOWN,
+The separate current-four-ipc-20261107-v1 actual identity receives new explicit
+user approval for raw6/raw13 and lifecycle scope, then independently accepts
+PASS_CURRENT_FOUR_LOCAL_IPC_ONLY_ACTUAL. PLAN601740B SHA
+93506407270ae9c9d77da97dd80d776c43a775de30f291b6fa6157fef8ce2847 binds
+RESULT3841B SHAfd0aad773d3c63cdc57f7769bef0f3943c7536ec7ec981bcbd78f2804f9dbd2a.
+All4 names are attempted in order and complete, NOT_REACHED empty/no case error;
+parent times .096073/.057690/.057369/.060072s. Full1226/335/7/1/runtime1196
+pre/unit-post/final-post pass;16 pure facts reuse their real H/J/K dependencies,
+tests_run0. Worker1.467652875s and owner READBACK1.517371000s are natural0/reaped/
+noflags; root console1.517617792s is not an independent outer receipt.
+Broker24 complete ledger rows end FINISH SUCCESS/logical EXACT12;20requests/
+4get/16discard/cache1,20halfcloses/20ENOTCONN releases/current0/peak1/empty slot,
+child audit20create/20connect/0denied and248B synthetic RAM-only reply comparison
+pass. Raw3 double-peer/identity/EOF/child1s gates pass their named scopes; raw
+wrongSID remains parameter-only. Four empty precise PS originals and reviewed
+native/endpoint checks support all8 registered PIDs and known endpoints absent.
+Independent readback checks77 files and70pin references/69 distinct bindings,
+all21 code/native8/SHA/size/0600/nlink1 and producer chains; no old failure cause,
+host kernel, normal-broker wrongSID end-to-end or auth qualification is inferred.
+Next compose actual local Git credential fill/approve/reject with synthetic
+fixtures, closed helper environment and secret RAM-only streams in one shared10;
+code/tests/input/time review precedes execution and actual evidence follows.
+Only two MDs change; Go evidence remains valid/reused. Push held/liveUNKNOWN,
 Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF/humanmergeonly.
 
 The previous SSH failure stopped after the client offered its public key;

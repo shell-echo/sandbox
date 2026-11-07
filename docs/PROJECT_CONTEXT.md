@@ -267,13 +267,21 @@ The closure-routing table owns the exact next actions and affected scope.
   label-binding omission, restored before execution. Full1192/331/7/1/runtime1196
   pre/post pass, worker.828485s/owner readback.867987s, natural0/reaped/noflags.
   Private slice6-github-https-auth-ipc-four-candidate-20261107-v2 retains evidence.
-  New actual root slice6-github-https-auth-current-four-ipc-20261107-v1 must bind
-  H4/J6/K6 accepted facts and real dependency pins, reuse16 without rerun, and
-  pass fresh complete inputs/time/plan review plus specific approval. Its four
-  sequential cases stop on failure, distinguish attempted/NOT_REACHED, and
-  require full current4 completion, per-case parent10/worker-child10/rawchild1,
-  master88/owner90, original secret/audit/EOF/cleanup/readback and lifetime peak1
-  gates. No actual four, raw6 child, real helper or Git/network occurs yet.
+  New actual root slice6-github-https-auth-current-four-ipc-20261107-v1 now
+  independently accepts PASS_CURRENT_FOUR_LOCAL_IPC_ONLY_ACTUAL after explicit
+  new user approval. All original4 sequential cases complete; full1226/335/7/1/
+  runtime1196 pre/unit-post/final-post pass, H4/J6/K6 reuse16 with tests_run0.
+  Worker1.467653s/owner readback1.517371s, natural0/reaped/noflags. Broker24-row
+  ledger ends FINISH SUCCESS/logical EXACT12;20/4/16/cache1, halfclose20/releases20,
+  accepted current0/peak1/empty hold. Raw3 pass their named finite scopes; SID
+  remains parameter-only. Eight registered PIDs and known endpoints are absent.
+  Independent review checks77 files/70pin references/69 distinct bound files;
+  source21 and producer native8/SHA/private/readback match. Original per-case10,
+  rawchild1/master88/owner90/64K and all peer/EOF/audit/cleanup gates remain.
+  No real helper/credentials/Git network/auth qualification or I cause follows.
+  Next compose local Git credential fill/approve/reject with synthetic replies,
+  closed helper environment, RAM-only streams and one shared10; independently
+  review code/inputs/time before execution and actual evidence afterwards.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
