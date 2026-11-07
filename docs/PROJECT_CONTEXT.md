@@ -344,6 +344,21 @@ The closure-routing table owns the exact next actions and affected scope.
   failedidentity or evidence is retried/rewritten. Next close fixedparent and
   startup/nativecallback gates before new real source observation. OnlytwoMDs
   change, Go evidence reused; Phase6 stays5/15/step2OPEN, pushHELD/liveUNKNOWN.
+  New config-parent-candidate-v1 independently accepts9FakeFS methods (old8
+  retested plus1fixedparent),0fail/error/skip,canarytrue/denied0. Theoptional
+  vendor-only exactfile/Applications/native8/UID0-GID80-DIR0775 policy preserves
+  defaultstrict, allworldwrite and otherparentgroupwrite refusals; immutable
+  binding persists throughverify. Full1598/425/10/1HTTPS+1sourcealias/device1/
+  runtime1196 pre/post/exactApplicationsmetadata pass; worker1.017008s/capture
+  1.035306s/ownerREADBACK1.053932s, natural0/reaped/noflags/stdout313/stderr0.
+  Independent12original readback matches UNIT1296B/RESULT285B andproducerchain.
+  PLANoldscopeprose8 isretained; REVIEW/contract/driver/owner/actualnine govern.
+  No realvendorbody/query/get/sourcegraph qualification or FSpermission/config/
+  credential edit follows. Staticisolatedlist options/formatter andconditional
+  TRACE2defaulttargets are nowclosed asdesign evidence; firstactualisolated
+  source observation stillneedsnewcode/inputs/time andactualindependentreview.
+  Originalunknownscope refusal and all10/88/90/64K gates stay. OnlytwoMDs change,
+  Go evidence reused; Phase6 stays5/15/step2OPEN, pushHELD/liveUNKNOWN,timersOFF.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

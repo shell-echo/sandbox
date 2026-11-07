@@ -735,6 +735,28 @@ fixedparent boundary and startup/nativecallbacks, then newonce source observatio
 no realcredential/helper/Keychain/network/get or config/ACL changes. OnlytwoMDs
 change; Go checks reused. PushHELD/liveUNKNOWN, Phase6 5/15/step2OPEN, timersOFF.
 
+Config-parent-candidate-v1 independently accepts PASS_NINE_PURE_CONFIG_PARENT_ONLY_ACTUAL.
+Nineunique FakeFS methods (old8retested plus1exactparent)/0fail/error/skip/
+canarytrue/denied0 bind full1598/425/10/1HTTPS+1sourcealias/device1/runtime1196
+pre/post andexactApplicationsnative8. UNIT1296B SHA7d05bfec9247350a88faefd46702169b7de426118bec923edac6ea525d95b0af;
+RESULT285B SHA0f7032507a03195793c292517ae5c0fb599eea230add35fe8cc1313fbad485df.
+Worker1.017007875s/capture1.035305500s/ownerREADBACK1.053932375s are natural0/reaped/
+noflags/stdout313/stderr0. Independent12original readback checks fullEOF/native8/
+0600/nlink1/SHA/producer-owner chain; no inheritedfullrehash. The optionalpolicy
+requires vendor slot/exactfile/Applications/full8/UID0-GID80-DIR0775, preserves
+strictdefault/allworldwrite/otherparentgroupwrite rejection andretainsimmutable
+binding throughverify. No OSpermission/ACL/config/credential is modified.
+FrozenPLAN prose8 remains with explicitREVIEW erratum; contract/driver/owner/
+actualmethods define9. SourceEOF/nlink/trust/RAM-byte/currentness/TimeoutError/
+FDownership/cleanup plusserializedallocation precondition remain. Actualvendor
+body/sourcegraph/query/GET areunqualified. Lateststaticincrements close fixed
+isolatedlegacylist descriptor/formatter and conditionalTRACE2defaulttargets,
+without nativeexecution. Nextnewonce isolatedsource-observation needs concrete
+code/inputs/time/actualreview andsameoriginal10/88/90/64K. Per-filecommand/unknown
+scopes are notrewritten; originalprofileunknown refusal stays. OnlytwoMDs change;
+Go evidence reused, normalpushHELD/liveUNKNOWN, Phase6 5/15/step2OPEN/timersOFF.
+
+
 
 
 The previous SSH failure stopped after the client offered its public key;
