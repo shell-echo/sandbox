@@ -676,6 +676,38 @@ Next use a new identity with corrected parent directory/PS paths, reused valid
 Only two MDs change; Go evidence remains valid/reused. Push held/liveUNKNOWN,
 Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF/humanmergeonly.
 
+The corrected actual-v3 candidate remains UNEXECUTED_HELD: its PS publication/
+readback/native checks missed the absolute2s sub-budget, and CASE with32 embedded
+receipts would reach about79759B. New actual-v4 independently accepts
+PASS_FAKE_GIT_LOCAL_COMPOSED_ONLY_ACTUAL. Five actual parent-path models pass with
+31 prior dependency-bound pure facts reused; full1536/413/10/1/device1/runtime1196
+pre/unit-post/final-post gates remain. PLAN749237B SHA173d94aba57388d029fb4b9d5d3f663418a1b21e33f7907b36a0cb3de7897e4d;
+UNIT1964B SHA1eac58e91e14127c17bbef2d224b62909ed4181dfbd39c5d6f1679fa98aea887;
+ROOT RESULT3246B SHA8250d0c0c36eb6cff1696b439f751b847584a74264ef409e9c5b5a5a6dfae115.
+One actual campaign closes21 directGit receipts/20 dualhelper originals and the
+20/4/16/cache1/half20/release20/current0/peak1/empty broker summary. All43 public
+originals total57890B with stdout; CASE40227B binds21 complete directory states.
+Shared leaf.882705041s, parent.919254125s, wholePSphase.004136833s, worker
+2.140950083s and ownerREADBACK2.189636583s remain within original10/2/88/90.
+One actualPS is empty/natural1/reaped/noflags;42 registeredPIDs/ownedgroup/twoexact
+endpoints are absent inside originalcase10, cleanupCOMPLETE_FOR_REGISTERED_PREFIX.
+PS now uses one absolute2s gate through capture/publication/readback/parse/native
+checks. CASE keeps all32 allowed PS original/pin references; owner reopens each
+receipt/stream. Actualcase_bytes is tested at32 rows59772B, duplicatedreceipt
+79804B refusal,65536/65537 andNaN. That fixture is not32 actual observations.
+Independent actual review reads93 originals including34code/43public/PS trio,
+checks relevant native8/SHA/0600/nlink1/fullEOF and producer/readback bindings;
+it reuses the reviewed fullinput flow, with no wholegraph rehash or freshcleanup
+probe. BFAILED/CHELD and old raw lists remain unchanged. D preparation-only AST
+StopIteration correction is retained; no model/native payload replay occurred.
+No realcredentials/nativehelper/Keychain/Gitnetwork/authentication, helper
+naturalexit0, completeSDK or Phase6 acceptance is claimed. Next dedicate bounded
+secret-source RAM byte qualification/nohash and close system/common/worktree
+candidate graph before once-get authenticatedREAD with its original shared10.
+Only twoMDs change; effective Go checks reused. Normal pushHELD/liveUNKNOWN,
+Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF/humanmergeonly.
+
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

@@ -305,6 +305,26 @@ The closure-routing table owns the exact next actions and affected scope.
   Next new identity must model these real parent paths, keep closed inventories/
   metadata/deadlines, and qualify the corrected complete same-run gate. No retry
   or promotion of this failed identity; no real credentials/helper/network.
+  New actual fake-git-20261107-v3 remains unexecuted/HELD for a PS absolute2s
+  propagation gap and CASE32 repeated-receipt overflow. New actual-v4 independently
+  accepts PASS_FAKE_GIT_LOCAL_COMPOSED_ONLY_ACTUAL:5 new actual parent-path models,
+  31 prior pure facts reused, full1536/413/10/1/device1/runtime1196 pre/unit-post/
+  final-post. Shared leaf.882705s/parent.919254s/PS wholephase.004137s, worker
+  2.140950s/owner READBACK2.189637s pass; natural0/reaped/noflags. All20 operations,
+  21 directGit receipts/20 dualhelper originals/43publicfiles57890B/CASE40227B
+  bind. Broker20/4/16/cache1/half20/releases20/current0/peak1/empty; one actualPS
+  is empty/natural1/reaped, all42 registeredPIDs/group/exactendpoints absent inside
+  originalcase10. Fixed-device directory inventory/native readbacks and explicit
+  PS receipt publication now close. PS capture/publication/readback/native checks
+  share absolute2s; CASE retains alloriginals/pins without duplicating receipts,
+  and owner reopens each. The32-row59772B versus79804B overflow model is synthetic,
+  not32 actual captures. Private actual-v4 retains PLAN/UNIT/CASE/RESULT/READBACK/
+  ACTUAL-REVIEW/REPORT; BFAILED/CHELD stay unchanged. No realcredentials/native
+  helper/Keychain/network/authentication or helper naturalexit0 is qualified.
+  Next qualify the complete real config source graph with dedicated bounded
+  RAM-only byte comparisons/nohash, then new once-get authenticatedREAD; system
+  root/startup config discovery remains unqualified. Phase6 stays5/15/step2OPEN;
+  normal pushHELD/liveUNKNOWN, timersOFF. Only twoMDs change; Go checks reused.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
