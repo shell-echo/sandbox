@@ -619,6 +619,29 @@ host kernel, normal-broker wrongSID end-to-end or auth qualification is inferred
 Next compose actual local Git credential fill/approve/reject with synthetic
 fixtures, closed helper environment and secret RAM-only streams in one shared10;
 code/tests/input/time review precedes execution and actual evidence follows.
+The new fake-git-20261107-v2 stays UNEXECUTED_HELD for a pipe low-FD ownership
+leak and missing validation of caller-supplied terminal binding parameters.
+New v3 independently accepts PASS_EIGHT_PURE_FAKE_GIT_ONLY_ACTUAL: ownership of
+new FD0/2 precedes refusal/post-deadline guards, with no wrapper call and both
+ends recovered; concordant bad caller/record SHA, PID/group, UID/GID or deadline
+reject while valid scalar boundaries remain. The other original model scopes
+are closed constructed13/helper env versus separately closed Git env, safe shell
+token roundtrip/three indexed actions, exact fivefield/helper input, anonymous
+FIFO bridge DEV_NULL binding/peak2/final0/zeroEOF/failures/absolute guards, and
+actual pinned read_stdin AST8192EOF versus8193 rejection/read errors. No pipe or
+Git executes.27code and prepare AST are warning-free;24code remain byte-equal
+v2, all legacyL21 dependencies unchanged. UNIT1087B SHA
+ffb6c18b0d91d239af4647f297832e3f7ac16becdfe047d120955b004ecf0a0e and RESULT282B
+SHAde636bd18e7547ec7adf2751aaba9155f58857432097bd8fc9e6e212d82268b2 bind
+full1303/343/7/1/runtime1196 pre/post, worker1.014061125s/owner READBACK1.070747167s,
+natural0/reaped/noflags/stdout311/stderr0. Independent review reads35 files,
+checks27 code pins and4 UNIT/RESULT references/native8/0600/nlink1/fullEOF.
+Pure deadline ranges do not prove actual clock freshness; entry/source AST is
+not entry/native/CF/auth qualification. A distinct completion marker must bind
+HELPER after producer readback, because Git ignores store/erase exit statuses;
+wrapper0/complete business terminal/PID absence does not prove helper natural0.
+Full actual worker/controller/owner and a fresh independently reviewed input/
+execution plan remain required; original10/88/90/64K and all old gates remain.
 Only two MDs change; Go evidence remains valid/reused. Push held/liveUNKNOWN,
 Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF/humanmergeonly.
 

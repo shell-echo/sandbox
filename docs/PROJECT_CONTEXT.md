@@ -282,6 +282,16 @@ The closure-routing table owns the exact next actions and affected scope.
   Next compose local Git credential fill/approve/reject with synthetic replies,
   closed helper environment, RAM-only streams and one shared10; independently
   review code/inputs/time before execution and actual evidence afterwards.
+  New fake-git-20261107-v3 independently accepts eight pure boundary methods,
+  full1303/343/7/1/runtime1196 pre/post, worker1.014061s/owner1.070747s,
+  natural0/reaped/noflags. V2 remains unexecuted/held for low-FD pipe ownership
+  and concordant invalid caller/terminal bindings; v3 tests both corrections.
+  Closed constructed env/quoted argv, exact fivefield/helper input, DEV_NULL-to-
+  FIFO bridge peak2/final0, failure/absolute deadline, pinned reader8192/8193,
+  and typed terminal lineage pass models only. No actual pipe/entry/Git/CF or
+  authentication follows. Actual entry still needs a separate producer-readback
+  completion marker and the full worker/controller/owner/new-input plan review;
+  a terminal record does not attest helper native exit0. Legacy L21 stay exact.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
