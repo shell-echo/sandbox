@@ -260,6 +260,20 @@ The closure-routing table owns the exact next actions and affected scope.
   separately bounded fixed-CF raw6-to-logical5 compatibility, then review code,
   pure results, full inputs and a new actual plan. I's once-only approval does
   not cover that new scope; current4/transport/auth admission remains open.
+  Current-four candidate v2 now independently accepts six offline policy tests:
+  exact raw6-to-new-logical5 copy/refusals, closed typed15-field broker summary,
+  complete ordered original4 names, typed raw3 scope/lineage, and marker case/
+  PLAN labels with unchanged RESULT binding. v1 stays unexecuted/held for a
+  label-binding omission, restored before execution. Full1192/331/7/1/runtime1196
+  pre/post pass, worker.828485s/owner readback.867987s, natural0/reaped/noflags.
+  Private slice6-github-https-auth-ipc-four-candidate-20261107-v2 retains evidence.
+  New actual root slice6-github-https-auth-current-four-ipc-20261107-v1 must bind
+  H4/J6/K6 accepted facts and real dependency pins, reuse16 without rerun, and
+  pass fresh complete inputs/time/plan review plus specific approval. Its four
+  sequential cases stop on failure, distinguish attempted/NOT_REACHED, and
+  require full current4 completion, per-case parent10/worker-child10/rawchild1,
+  master88/owner90, original secret/audit/EOF/cleanup/readback and lifetime peak1
+  gates. No actual four, raw6 child, real helper or Git/network occurs yet.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

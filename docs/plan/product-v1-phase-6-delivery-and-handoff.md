@@ -573,6 +573,35 @@ all original shared10/88/90/64K/identity/EOF/cleanup gates, per-case sequential
 completion and no failed-identity retry. Only two MDs change; Go checks reused.
 Push held/live UNKNOWN, Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF.
 
+The complete-current-four candidate v1 remains UNEXECUTED_HELD for omitted
+marker case/PLAN comparisons. V2 restores them through the actual
+marker_labels_match predicate and independently passes
+PASS_SIX_PURE_CURRENT_FOUR_ONLY_ACTUAL. Correct RESULT binding is kept identical
+while separate wrongcase/wrongPLAN/missinglabel pure variants reject. The other
+five tests cover raw6 exact values/types/copy, closed typed15-key summary,
+complete ordered four names, and original typed raw3 UID/GID/PGID/SID scope.
+UNIT778B SHA1ff8b0e11f68ec23a1fada990909fb620dfdf6b542e8ca1530a549dfdc863914;
+RESULT282B SHA392b2dff28f2ba9da960443117d5b9f8e1e926379cfa16e913305d17357dd9c0.
+Full1192/331/7/1/runtime1196 pre/post pass; worker.828485416s, owner READBACK
+.867986625s. TOOL natural0/reaped/noflags, stdout313/stderr0 complete; all21
+code pins, producer chains/native8/SHA/size/0600/nlink1 match. Root console
+.868170541s is not an independent outer receipt. No native/adapted child/run-v1
+or newAPPROVAL occurs, and kernel/IPC/auth flags stayfalse.
+Private ipc-four-candidate-20261107-v2 retains originals. Its reviewed actual
+controller/owner require a distinct current-four mode and PLAN-bound approval,
+one new root, real H4/J6/K6 qualification dependencies (16 reused/no rerun),
+fresh fullpre/unitpost/finalpost, exact four sequential names with no prefix
+promotion, failure stop and attempted versusNOT_REACHED. Per-case original
+worker/child10 and parent10 cover validation/PS/publication; raw child≤1s,
+master88/owner90/64K and all source/identity/audit/secretRAM/EOF/producer/
+precisePID/knownendpoint/readback gates remain. Success also needs broker
+halfclose20/releases20/current0/peak1/empty and original20/4/16/cache1; raw SID
+is still parameter-only, not normal-broker wrongSID end-to-end.
+Next current-four-ipc-20261107-v1 is a separately reviewed actual candidate;
+raw6+raw13 CF and lifecycle scope require new explicit approval, not I's consumed
+one. Only two MDs change; Go evidence remains valid/reused. Push held/liveUNKNOWN,
+Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF/humanmergeonly.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This
