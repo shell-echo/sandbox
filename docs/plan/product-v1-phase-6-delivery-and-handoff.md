@@ -756,6 +756,32 @@ code/inputs/time/actualreview andsameoriginal10/88/90/64K. Per-filecommand/unkno
 scopes are notrewritten; originalprofileunknown refusal stays. OnlytwoMDs change;
 Go evidence reused, normalpushHELD/liveUNKNOWN, Phase6 5/15/step2OPEN/timersOFF.
 
+Config-isolated-observe-v1 independently accepts
+PASS_ISOLATED_CONFIG_OBSERVATION_ONLY_ACTUAL: six new models/0fail/error/skip,
+one actual five-source observation, six complete same-worker RAM/native/
+ancestor/missing rounds and two fixed per-file Git queries natural0/reaped/
+stderr0. Vendor2records includes one plain osxkeychain helper; local11records
+has credential0; system/XDG/global are missing. Raw source/query values remain
+RAM-only/nohash. This is not an effective credential Profile or file-open trace.
+PLAN791366B SHA9a5fa549ae7eed562ca5d71979773b820cf2ef787355855500bd4ff4cd6d6be4;
+UNIT734B SHA452da80512dbbfa391d9b4fb3a4f5286f84a1d3d3f52908a5825e19b5858db97;
+ROOT1838B SHA813f69d2581e4cf3918cf9d47c43121c6f1a3a3d09a41bb47efb0252437fe5e6;
+CASE9801B SHA285f54f7540f67be4528c03da685fe92aaee1b2c08cd3754ccab0afd81a8c5e7.
+Independent27-original review joins fullEOF/native8/0600/nlink1/publicSHA and
+producer-owner chains, without inheritedfullrehash/newprobe. Full1624files/
+436anchors/10tools/1HTTPS+1sourcealias/device1/runtime1196 pre/unitpost/finalpost
+and auditcanarytrue/denied0/launches2 pass. Registered25798/25799/25800 and
+ownedgroup are absent within originalcase10; one PS natural1/empty/reaped.
+Shared.093080541s/parent.117501750s/PS.003683916s/worker1.404492291s/
+capture1.425104000s/ownerREADBACK1.444509041s retain original10/PSabsolute2/
+88/90/64KiB/JSON1MiB and all source/native/audit/EOF/readback/cleanup gates.
+Next new identity must separately qualify real W repository setup and compare
+raw scope/origin/key/value records with fresh per-file RAM records in the same
+shared10. Original parser unknown-scope refusal stays; no scope mapping, native
+GET, Keychain, authentication or network admission. Old failures are sealed.
+OnlytwoMDs/Go evidence reused; normalpushHELD/liveUNKNOWN, Phase6 5/15/step2OPEN,
+timersOFF. Private code/raw/notes/checkpoints remain provenance/nextinputs.
+
 
 
 

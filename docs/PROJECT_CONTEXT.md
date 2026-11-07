@@ -359,6 +359,21 @@ The closure-routing table owns the exact next actions and affected scope.
   source observation stillneedsnewcode/inputs/time andactualindependentreview.
   Originalunknownscope refusal and all10/88/90/64K gates stay. OnlytwoMDs change,
   Go evidence reused; Phase6 stays5/15/step2OPEN, pushHELD/liveUNKNOWN,timersOFF.
+- New isolated config-source observation independently accepts six pure models
+  and one five-slot RAM-only actual run. Vendor/local are present (2/11 records),
+  system/XDG/global missing; six complete same-worker RAM/native/ancestor rounds
+  and two natural0/reaped Git queries match. Source bodies/query values have no
+  persisted raw bytes or content hashes. Vendor has one plain osxkeychain helper;
+  local has no credential records. This is not an effective Profile.
+  Full1624files/436anchors/10tools/1HTTPS+1sourcealias/device1/runtime1196
+  pre/unitpost/finalpost, auditcanarytrue/denied0, exact producer/owner chain and
+  three registeredPIDs/owned-group absence within originalcase10 pass.
+  Shared.093081s/parent.117502s/PS.003684s/worker1.404492s/ownerREADBACK1.444509s
+  retain original10/PS2/88/90/64K. Private config-isolated-observe-v1 retains
+  accepted raw public receipts and independent27-original review. No actual
+  lookup-context query/GET/Keychain/network occurs; unknown-scope refusal stays.
+  Next qualify W setup and same-run full raw scope/origin correspondence before
+  real authentication. OnlytwoMDs/Go evidence reused;5/15/step2OPEN/pushHELD.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
