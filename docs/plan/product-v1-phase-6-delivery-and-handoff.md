@@ -806,6 +806,26 @@ refusal and allgates remain; no actualsource/setup/contextquery/GET/Keychain/
 network admission. OnlytwoMDs/Go evidence reused;normalpushHELD/liveUNKNOWN,
 Phase6 5/15/step2OPEN/timersOFF. Private raw/code/notes remain provenance/nextinput.
 
+Config-context-observe-v1 is sealed preparationrefusal (missing inherited
+workspace before PLAN/models/native); v2 explicitly binds fixedW and executes
+once, then independently seals SEALED_CONTEXT_MODEL_FAILURE_NO_NATIVE_NO_RETRY.
+UNIT729B SHAa29c3f82305369a3032bd74898b44e2d4e4fcf6858db6ea5e5a4007b9610923c:
+6models/1failure/0error/skip, unique normal-composition method. Its oracle forbids
+osxkeychain substring while allowed public numeric plain_osxkeychain_helpers
+necessarily contains it. Prior staticreview missed this contradiction; retain
+its original record with overriding actualfailure. No line trace proves which
+assertion failed first or promotes earlier assertions. Owner's unclosed failure
+marker causes secondary missingRESULT_pin KeyError, without falsePASS.
+Full1681/453/10/1HTTPS+1sourcealias/device1/runtime1196 pre+unitpost completes;
+finalpost/ROOT/completeREADBACK do not. Worker1.027594375s/capture1.047083708s
+natural1/reaped/noflags/stdout77/stderr0 and emptyrun-v1 support nativecase/leaf/
+HEAD-configbody/Git/PS/GET/Keychain/network not reached. No later PS or promotion.
+Next newroot fixes exactvalue/privatekey-valuecanary oracle, validcount scope/
+origin/value mutation paths and closed complete/failure marker beforepin access.
+Require renewed code/input/time/onceexecution andactualreview. Keep every prior
+gate, unknownscope refusal and failedidentity sealed. OnlytwoMDs/Go evidence
+reused;normalpushHELD/liveUNKNOWN, Phase6 5/15/step2OPEN/timersOFF.
+
 
 
 

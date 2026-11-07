@@ -386,6 +386,16 @@ The closure-routing table owns the exact next actions and affected scope.
   Private config-context-candidate-v1 holds accepted evidence. Next implement
   the separately reviewed W setup plus same-run raw-context diagnostic.
   OnlytwoMDs/Go evidence reused;5/15/step2OPEN/pushHELD/liveUNKNOWN/timersOFF.
+- Real-context composition v2 stops at pure gate:6models/1failure/0error/skip;
+  no leaf/actual source-body/Git/PS/GET/network is reached. The privacy oracle
+  incorrectly forbids a substring in an allowed fixed numeric key; independent
+  failure review seals v2 and corrects the prior static pass. No line trace is
+  retained, so earlier normal assertions are not promoted. Owner's incomplete
+  marker also triggers secondaryKeyError; noROOT/completeREADBACK is available.
+  Full1681/453/10/1HTTPS+1sourcealias/device1/runtime1196 pre+unitpost only,
+  worker1.027594s/capture1.047084s natural1/reaped/noflags are preserved.
+  v1prepare andv2unit failures staysealed. Newroot must fix private-canary/
+  correspondence-path assertions and closedmarker handling beforeindependentreview.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
