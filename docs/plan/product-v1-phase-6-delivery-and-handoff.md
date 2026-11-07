@@ -707,6 +707,35 @@ candidate graph before once-get authenticatedREAD with its original shared10.
 Only twoMDs change; effective Go checks reused. Normal pushHELD/liveUNKNOWN,
 Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF/humanmergeonly.
 
+Config-source-candidate-v1 remains UNEXECUTED_HELD for an OSError handler swallowing
+TimeoutError. Newv2 independently accepts PASS_EIGHT_PURE_CONFIG_INPUT_ONLY_ACTUAL,
+8unique FakeFS methods/0fail/error/skip/canarytrue/denied0, full1578/421/10/
+1HTTPS+1sourcealias/device1/runtime1196 pre/post. UNIT1244B SHA
+7850f1713fc85b0de3cc9b0a93a05ca898ecec16d8ade212707566965fff2f41 and RESULT286B SHA
+fd7a94750fa744fee83f5bd52fe461593d75e925fc949575f703d7f7813170dd bind worker1.017996750s,
+capture1.036843375s and ownerREADBACK1.057300333s, natural0/reaped/noflags/stdout315/
+stderr0. Independent actual readback checks12 originals including4code and both
+streams; no inherited fullrehash. Dedicated nofollow/openat/EOF/native/nlink1/
+RAM-byte-currentness, empty/missing/32768-32769, path/inode prehash intersection,
+FD0/2 beforepostguard/expiry/failure and opaque immutable nohash projection pass.
+Caller serializedFD allocation remains required; no actualconfig/query/get pass.
+
+New publicGit3838240B SHA775851091335fd0f0e3eba68e92667b95115208e57ad5ca312936d10edb9ffd3
+and retained MachO functionbytes/offsets prove finite default-path candidates,
+including Apple vendor share/git-core/gitconfig before/etc. Its scope7 maps to
+unknown; originalprofile stillrejects it. Vendor64B/root0644/nlink1 is metadata
+only, not read or hashed. Its Applications0775 parent fails currentstrictreader.
+Veryearly config enablesincludes before command parsing; actualoptions, config
+callbacks and trace2 defaulttargets still need closure. A reviewed conditional
+isolation design uses NOSYSTEM1/GLOBAL=/dev/null/privateknownbare then --file/
+--no-includes; it is not nativeexecution authorization or a fullsourcegraph proof.
+CurrentW direct.git/commondirabsent, local408B0600, absentHOME/XDG/etcphysical and
+fixed/etc alias are manualcandidates needing same-run qualification. Next close
+fixedparent boundary and startup/nativecallbacks, then newonce source observation;
+no realcredential/helper/Keychain/network/get or config/ACL changes. OnlytwoMDs
+change; Go checks reused. PushHELD/liveUNKNOWN, Phase6 5/15/step2OPEN, timersOFF.
+
+
 
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local

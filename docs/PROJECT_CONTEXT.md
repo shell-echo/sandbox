@@ -325,6 +325,25 @@ The closure-routing table owns the exact next actions and affected scope.
   RAM-only byte comparisons/nohash, then new once-get authenticatedREAD; system
   root/startup config discovery remains unqualified. Phase6 stays5/15/step2OPEN;
   normal pushHELD/liveUNKNOWN, timersOFF. Only twoMDs change; Go checks reused.
+  New config-source-candidate-v1 stays unexecuted/HELD for swallowing budget
+  TimeoutError as OSError. Newv2 independently accepts8pure FakeFS input methods,
+  full1578/421/10/1HTTPS+1sourcealias/device1/runtime1196 pre/post, worker1.017997s/
+  capture1.036843s/owner READBACK1.057300s, natural0/reaped/noflags/stdout315/stderr0.
+  Complete bounded nofollow/openat/native/EOF/RAM-byte-currentness and metadata
+  path/inode overlap models pass; FD0/2/post-guard/failure and opaque/nohash
+  projections pass. This qualifies a serialized-FD single-consumer primitive,
+  with no real config body/query/helper/GET/network. Current source candidates
+  include an Apple vendor file before/etc: retained publicGit bytes/offsets/SHA
+  identify share/git-core/gitconfig with rawscope7->unknown; originalprofile
+  keeps refusingunknown. Current vendor64B root0644 metadata is insufficient:
+  parent/Applications0775 is rejected by the strictreader. Veryearly includes
+  run before argv; trace2 defaults/callbacks and fixednativeoptions remain held.
+  Isolated per-file parsing with NOSYSTEM1/GLOBAL=/dev/null is design-conditional,
+  not execution admission. Source rawvalues/hashes remain unrecorded. Private
+  config-source-candidate-v2 retains UNIT/RESULT/ACTUAL-REVIEW/REPORT; no old
+  failedidentity or evidence is retried/rewritten. Next close fixedparent and
+  startup/nativecallback gates before new real source observation. OnlytwoMDs
+  change, Go evidence reused; Phase6 stays5/15/step2OPEN, pushHELD/liveUNKNOWN.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
