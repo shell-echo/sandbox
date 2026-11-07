@@ -292,6 +292,19 @@ The closure-routing table owns the exact next actions and affected scope.
   authentication follows. Actual entry still needs a separate producer-readback
   completion marker and the full worker/controller/owner/new-input plan review;
   a terminal record does not attest helper native exit0. Legacy L21 stay exact.
+  Actual fake-git-20261107-v2 is independently sealed
+  SEALED_FAKE_GIT_PARENT_VALIDATION_FAILURE_NO_RETRY. Seven new producer/prefix
+  models pass;24 prior pure facts are reused, full1391/366/10/1/device1/runtime1196
+  pre/unit-post/final-post pass. Leaf reports all20 operations/21 Git receipts/
+  20 dual helper originals/42 PIDs in .960793s; public57889B includes stdout.
+  Overall remains FAILED: parent wrongly requires helper nlink2/evidence22;
+  actual known2-entry/23-entry directories are4/25 on this filesystem. Parent
+  never reaches PS/CASE; its PS receipt also needs explicit publication after
+  capture. Worker2.178546s/owner2.222797s, natural1/reaped/noflags. Later readonly
+  observation sees42 PIDs/group/endpoints absent, not original case10 proof.
+  Next new identity must model these real parent paths, keep closed inventories/
+  metadata/deadlines, and qualify the corrected complete same-run gate. No retry
+  or promotion of this failed identity; no real credentials/helper/network.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

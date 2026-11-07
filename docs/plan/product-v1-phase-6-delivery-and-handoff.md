@@ -642,6 +642,37 @@ HELPER after producer readback, because Git ignores store/erase exit statuses;
 wrapper0/complete business terminal/PID absence does not prove helper natural0.
 Full actual worker/controller/owner and a fresh independently reviewed input/
 execution plan remain required; original10/88/90/64K and all old gates remain.
+The first actual candidate stays unexecuted/HELD for publisher deadline/dual-FD
+failure cleanup and a parent cleanup list filtered through successful pairs.
+New actual-v2 closes both defects and independently admits one campaign. Seven
+new models execute actual pinned publisher/native AST plus typed complete Git
+registration-prefix logic before any native leaf;24 accepted facts are reused.
+UNIT1766B SHAa909732154460281429a3f468bdf3815800c19a15bfdc1774a972e66fc9df9aa
+passes7/0fail/error/skip, full1391/366/10/1/device1/runtime1196 pre/unit-post/post.
+The actual campaign is nevertheless independently sealed
+SEALED_FAKE_GIT_PARENT_VALIDATION_FAILURE_NO_RETRY. ROOT RESULT2593B SHA
+a608522091df402434f55368a68f7ea23be557813283c6b130ac9fd45f0bf7d9 records
+cases0/ValueError/onlyworker launch; worker2.178545958s and owner READBACK
+2.222796833s are natural1/reaped/noflags. Leaf natural0/.981631333s and source
+all20/21Git/20dualhelper/42PID,20/4/16/cache1/half20/releases20/current0/peak1
+are finite business evidence only. Source57455B+stdout434B=57889B remains64K.
+Parent rejects helper directories at an incorrect nlink2 expectation; all20
+have exactly two known files/nlink4, and evidence has23 known entries/nlink25
+instead of its later expected22. The original exception has no recorded line;
+source and actual metadata support this gate diagnosis. PS and CASE are not
+reached. A second downstream defect expects an automatic PS receipt file;
+capture only writes streams/returns its receipt, so explicit publication before
+bound readback is required. New models must drive these actual parent paths,
+preserving exact inventories/type/permission/binding/prepost/deadline gates;
+the observed directory rule is not a universal Darwin assertion.
+One later42PID PS is empty/natural1; its first observer then refuses a missing
+assumed receipt file, preserved separately. A new readonly observer reuses
+those original streams/TOOL, observes42PID/group33151/exactendpoint absence and
+the4/25 directory metadata; no PS/payload retry occurs. Later cleanup is not
+original case10 acceptance. WholeFAILED and old originals remain unchanged.
+Private fake-git-actual-20261107-v2 and failure-observe v1/v2 retain all evidence.
+Next use a new identity with corrected parent directory/PS paths, reused valid
+7model facts plus24 prior facts, independent input/time/code and actual review.
 Only two MDs change; Go evidence remains valid/reused. Push held/liveUNKNOWN,
 Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF/humanmergeonly.
 
