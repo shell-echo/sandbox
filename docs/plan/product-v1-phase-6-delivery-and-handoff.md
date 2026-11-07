@@ -826,6 +826,38 @@ Require renewed code/input/time/onceexecution andactualreview. Keep every prior
 gate, unknownscope refusal and failedidentity sealed. OnlytwoMDs/Go evidence
 reused;normalpushHELD/liveUNKNOWN, Phase6 5/15/step2OPEN/timersOFF.
 
+Config-context-observe-v3 independently accepts
+PASS_RAW_CONFIG_CONTEXT_DIAGNOSTIC_ONLY_ACTUAL. Sevenunique models pass0fail/
+error/skip;actual5source+HEAD/foursetupdirs complete9same-worker rounds and3Git
+natural0/reaped/stderr0. Full13records orderedcorrespond,scopeunknown2/local11;
+vendor2hasoneplainosxkeychain/local11credential0/other3sourcesmissing. Secret
+rawstaysRAM/nohash;oldparser RAW_UNKNOWN_SCOPE/profilefalse/nativeGETallowedfalse/
+authfalse remain. No mapping, effectiveprofile or authentication is admitted.
+PLAN841852B SHAc6a148a09e7bc1db84420ecdbc7c3a6449df2e2ac5be1fc0ef3a4e419ec7f2ca;
+UNIT743B SHAa1eb9686196852edd84b4acf1b3d70eadb85b78baee78e3716fdd3f3ae59c2f0;
+ROOT1838B SHA9a8dfc5ff6cbea72fa7ea007b2ef77119bf20fde2a986b0d6bd8e6eef34e1d41;
+CASE16454B SHAd9881e2cbe748cd451897bb5b4ebb4d4f1b1e0f3cc97c28dd6e1483820c56177.
+Independent34originals (17source+17plan/auth/results/capture) matchnative8/0600/
+UID-GID/nlink1/EOF/size/publicSHA/producer-owner chain. Full1717/465/10/1HTTPS+
+1sourcealias/device1/runtime1196 pre/unitpost/finalpost followsreviewedunchanged
+flow, without inheritedrescan or secretrawreconstruction. HEAD51BcompleteEOF,
+auditcanarytrue/denied0/launches3 and4setupdirectories qualifyfixedpath only.
+Shared.152784666s/parent.178612583s/PSfullphase.003388875s/worker1.497505125s/
+capture1.518304667s/ownerREADBACK1.541550042s keep10/parent10/PSabsolute2/88/90.
+OnePSnatural1/empty/reaped andprecisechecks show32827/32828/32829/32830/group absent
+originalcase10. Source+marker13799B/CASE16454B stayunder64KiB;JSON1MiB/allgates
+remain. v1preparation/v2model failures staysealed, neverreplayed/promoted.
+Next newexplicit physical-source profile contract mayadmit onlyfixedvendor
+unknown withcomplete source/perfile/context/currentness proof while retaining
+oldparser refusal/rawscope. Minimumcurrentcase:vendor2/local11/other3missing,
+onevendorplainhelper/noothercredentialrows; allotherunknown/command/mixedsources/
+reset/shell/path/subsection/extra credentials refuse. Firstpuresemantics and
+independentreview, thenfreshactualprofile; helperparent/runtime/material/GET/
+Keychain/network/transport stillneed separategates. Thisisnewadmissiondecision,
+notdisplaynormalization or fallbackafteroldfailure. Userdelegatesrecommended
+judgments; onlytwoMDs/Go evidence reused. NormalpushHELD/liveUNKNOWN,Phase6 5/15/
+step2OPEN/timersOFF;raw/code/checkpoints remain provenance/continuation.
+
 
 
 

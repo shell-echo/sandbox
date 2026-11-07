@@ -396,6 +396,18 @@ The closure-routing table owns the exact next actions and affected scope.
   worker1.027594s/capture1.047084s natural1/reaped/noflags are preserved.
   v1prepare andv2unit failures staysealed. Newroot must fix private-canary/
   correspondence-path assertions and closedmarker handling beforeindependentreview.
+- Raw real-context diagnostic v3 independently passes7models/0fail/error/skip
+  and one actual same-worker run. Five sources/HEAD/four setupdirs complete9
+  rounds;3Git natural0/reaped/stderr0 and13ordered records match:vendor2unknown,
+  local11local, other3missing. RawstaysRAM/nohash;oldprofile rejects unknown,
+  nativeGETallowedfalse/authfalse. Full1717/465/10/1HTTPS+1sourcealias/device1/
+  runtime1196 pre/unitpost/finalpost and34-original producer-owner readback pass.
+  Shared.152785s/parent.178613s/PS.003389s/worker1.497505s/owner1.541550s satisfy
+  original10/PS2/88/90/64K;4PIDs/group absentoriginalcase10. v1/v2 staysealed.
+  Private config-context-observe-v3 retains actualevidence. Next explicitfixed
+  physical-source profile must preserve rawunknown/oldrefusal and allothergates;
+  firstpuresemantics/independentreview, thenfreshactualcurrentness/profile.
+  Helpermaterial/executableparent/runtime/GET/auth/push remainunqualified.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
