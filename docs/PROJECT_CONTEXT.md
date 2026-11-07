@@ -408,6 +408,17 @@ The closure-routing table owns the exact next actions and affected scope.
   physical-source profile must preserve rawunknown/oldrefusal and allothergates;
   firstpuresemantics/independentreview, thenfreshactualcurrentness/profile.
   Helpermaterial/executableparent/runtime/GET/auth/push remainunqualified.
+- Fixed physical-source candidate v2 independently accepts8pure semantic/
+  immutabletype methods/0fail/error/skip. Newexplicitmode keeps rawunknown/
+  oldparser refusal, fixedvendor2/local11/currentnarrowcredentialshape, and
+  separateopaquecandidate. Assignment/deletionrefuse; immutablebinding snapshot
+  survives originalBoundSources fielddeletion. Presence tuple remains syntax,
+  effectiveprofile/currentness/nativeGET/auth stayfalse. v1HELD isunexecuted.
+  Full1763/477/10/1HTTPS+1sourcealias/device1/runtime1196 pre/post and15-original
+  producer-owner readback pass;worker.973187s/owner1.015042s natural0/reaped/noflags.
+  Private physical-source-profile-v2 retainsqualification. Nextnewactual thin
+  wrapper mustbind realSnapshot/capture chains, preserve original9roundevidence,
+  thenextra1fullround/10total underoriginal10;no cross-runGETpermission.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

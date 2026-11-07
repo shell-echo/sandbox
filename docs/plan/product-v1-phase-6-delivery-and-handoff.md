@@ -858,6 +858,35 @@ notdisplaynormalization or fallbackafteroldfailure. Userdelegatesrecommended
 judgments; onlytwoMDs/Go evidence reused. NormalpushHELD/liveUNKNOWN,Phase6 5/15/
 step2OPEN/timersOFF;raw/code/checkpoints remain provenance/continuation.
 
+Physical-source-profile-v1 remainsUNEXECUTED_HELD for ordinaryslotdeletion;
+v2 independently accepts PASS_EIGHT_PURE_PHYSICAL_PROFILE_ONLY_ACTUAL.
+Eightunique puremethods/0fail/error/skip/canarytrue/denied0/nativeprobes0 qualify
+newexplicit semanticcandidate only. Rawunknown andoldparser refusal remain;
+fixed5physicalpaths/2vendor+11local/currentuniquevendorplainhelper/noothercreds
+are checked, butpresence tuple is syntax, not actualabsence/currentness proof.
+Newtype refusesset/del andowns tuple/bytes/str/int/None snapshot; models verify
+allslotsdeletion refusal/originalBoundSources deletion isolation/typedfixed
+refusal, fullrecords/origins/scopes/format/danger families/helperreset/duplicates/
+shell/path/subsections/case/othercredentials/NULLempty/caps andTimeoutError.
+PLAN863360B SHA8be00d1c37784d1695df7b6c077f806124ef9c4d753408bcd038953c253b8819;
+UNIT1382B SHA56bf718371b692c7b3cb44f637a84e33cd2e8a132f6e17e3c8d8d2c93cda107d;
+ROOT290B SHA692093366cedf5e746061afa57a4c0e6a81722c3e803297894f67954505696ec.
+Independent15originals (7code+8plan/review/result/capture) matchnative8/0600/
+nlink1/size/publicSHA/producer-owner. Full1763/477/10/1HTTPS+1sourcealias/device1/
+runtime1196 pre/post followsreviewedunchangedflow/actualmarkers,noinheritedrescan.
+Worker.973186709s/capture.993902375s/ownerREADBACK1.015041625s natural0/reaped/
+noflags/stdout319/stderr0 keeps88/90/64KiB/JSON1MiB. Effectiveprofile/source/query/
+helper/Keychain/network/auth/IPC/currentness/nativeGET stayunqualifiedfalse.
+Nextnewactual same-worker observation mustbindactualSnapshot/capture objects,
+deriverealpresence, validateoriginalcampaign/register/audit/HEAD/setup before
+projection, thenextraall5sources+HEAD+dirs/currentness/finaldeadline roundbefore
+publication. Preserveold9roundevidence/exactvalidator;reportextra1/total10. Use
+3Git/4PID/original10/parent10/PS2/88/90/64K,fullinputs andindependentactualreview.
+No candidateescapesbeforefinalverify;opaquePythonobject isnotaforgeryproof token,
+referencecleanupisnotzeroize, metadataisnotdurable/cross-runGETpermission.
+Alloldfailuresstaysealed;onlytwoMDs/Goevidence reused;normalpushHELD/liveUNKNOWN,
+Phase6 5/15/step2OPEN/timersOFF;privatecode/raw/checkpoints remain nextinputs.
+
 
 
 
