@@ -543,6 +543,36 @@ fix/experiment scope; do not remove peer or EOF checks or rerun failed identity.
 Only two MDs change, Go checks remain valid/reused; no real helper/Keychain/Git
 network. Push held/live UNKNOWN; Phase6 5/15/step2OPEN/formalstep4NOT_STARTED.
 
+Peer-lifetime candidate v1 remains UNEXECUTED_HELD for missing deadline test
+coverage; v2 independently passes PASS_SIX_PURE_PEER_LIFETIME_ONLY_ACTUAL.
+UNIT819B SHAb9d3b333a05b606a29cd44fa89492e00a06040ef41dd08463b07f17dac22b024;
+RESULT283B SHAb405800676c589c7097c3594c1268240a9cca576fc154cb225c0e6966ee7d533.
+Six offline methods exercise pinned handler/client/native_peer/policy/adapter
+with FakeSocket/FakeOS, including the provided Apple-rule old-fullclose conflict
+model. Every client function/peer/EOF/callback order remains unchanged. Server
+fully sends reply then SHUT_WR, holds at most one retired accepted socket, and
+requires exact ENOTCONN on that held socket before close and the next accept.
+Active/retired are mutually exclusive; stop requires empty slot/current0.
+Model20requests/4get/16discard/cache1,20halfcloses/releases and application-held
+accepted FD peak1 pass. Connected peers, othererrno, badfd, close errors,
+overlap/stop and pre/post shutdown/getopt/close/fileno expiry refuse. No ACK,
+new window or peer-check removal is introduced. Kernel queued-socket peak,
+host-kernel correspondence and I's actual rejected branch are not established.
+Full1132/323/7/1/runtime1196 pre/post pass; worker.836369000s, owner READBACK
+.875772083s; TOOL natural0/reaped/noflags, stdout313/stderr0 complete. Producer
+chains/native8/SHA/size/0600/nlink1 and all19 code pins match. Console.875954583s
+is root observation, not an independent outer receipt. No native socket,
+adapted child, actual run-v1 or new APPROVAL occurs; old whole-class/construction
+qualification is not automatically promoted. Private peer-lifetime-candidate-
+20261107-v2 retains originals and independent actualpure review.
+Next integrate the complete original four in a new candidate, including the
+raw-peer branch's exact raw6-to-logical5 CF policy and closed full-current-case
+completion, before new code/pure/input/actual-plan review. Only a new specific
+approval can admit its actual scope; I's one experiment is consumed. Keep
+all original shared10/88/90/64K/identity/EOF/cleanup gates, per-case sequential
+completion and no failed-identity retry. Only two MDs change; Go checks reused.
+Push held/live UNKNOWN, Phase6 5/15/step2OPEN/formalstep4NOT_STARTED, timersOFF.
+
 The previous SSH failure stopped after the client offered its public key;
 it did not prove key rejection. A new independently reviewed task-local
 `IPQoS=none` identity authenticates that original key in3.958918s/10. This

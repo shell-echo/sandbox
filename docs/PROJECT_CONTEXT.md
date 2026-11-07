@@ -247,6 +247,19 @@ The closure-routing table owns the exact next actions and affected scope.
   failure. Its once-only approval is consumed. Next review the request/response
   lifecycle from source while keeping peer/EOF checks; any further actual scope
   is separate. No old identity retry, CF platform-general claim or IPC/auth pass.
+  A new peer-lifetime candidate v2 independently accepts six offline pure
+  methods, full1132/323/7/1/runtime1196 pre/post, worker.836369s and owner
+  readback.875772s. The model keeps every client peer/EOF/callback check and
+  validates reply half-close, one retired connection, exact ENOTCONN release
+  before next accept, failed stop/overlap/close and all new-operation deadline
+  boundaries. Model20/4/16/cache1 and accepted FD peak1 pass; this is not native
+  evidence, I's exact failure branch or host-kernel attestation. v1 remains
+  unexecuted/held for deadline coverage. Private
+  slice6-github-https-auth-peer-lifetime-candidate-20261107-v2 retains originals.
+  Next prepare the complete original-four controller and the raw-peer branch's
+  separately bounded fixed-CF raw6-to-logical5 compatibility, then review code,
+  pure results, full inputs and a new actual plan. I's once-only approval does
+  not cover that new scope; current4/transport/auth admission remains open.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.
