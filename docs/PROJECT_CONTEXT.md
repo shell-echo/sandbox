@@ -374,6 +374,18 @@ The closure-routing table owns the exact next actions and affected scope.
   lookup-context query/GET/Keychain/network occurs; unknown-scope refusal stays.
   Next qualify W setup and same-run full raw scope/origin correspondence before
   real authentication. OnlytwoMDs/Go evidence reused;5/15/step2OPEN/pushHELD.
+- New context-diagnostic pure component independently accepts six unique
+  methods/0fail/error/skip. Full ordered scope/origin/key-value correspondence,
+  NULL/empty/duplicate distinctions and32768B/1024record boundaries pass.
+  Original parser receives unchanged raw bytes and still rejects unknown scope;
+  valid model profiles also keep nativeGETfalse. Fixedformat0/barefalse/no
+  coreworktree/extensions and HEAD255 checks remain setupgraphfalse.
+  Full1644/440/10/1HTTPS+1sourcealias/device1/runtime1196 pre/post,14-original
+  readback and natural0/reaped/noflags pass;worker.970630s/ownerREADBACK1.008430s.
+  Actualsetup/source-currentness/contextquery/GET/network remain unqualified.
+  Private config-context-candidate-v1 holds accepted evidence. Next implement
+  the separately reviewed W setup plus same-run raw-context diagnostic.
+  OnlytwoMDs/Go evidence reused;5/15/step2OPEN/pushHELD/liveUNKNOWN/timersOFF.
 - Verifier source scope: R0 fixes the candidate `openpgp/v2` root; untagged
   packet imports require complete circl despite verification-only use.
   go-crypto1.5.2 retains its accepted finite SumDB/ZIP/mod/187-file scope.

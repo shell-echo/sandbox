@@ -782,6 +782,30 @@ GET, Keychain, authentication or network admission. Old failures are sealed.
 OnlytwoMDs/Go evidence reused; normalpushHELD/liveUNKNOWN, Phase6 5/15/step2OPEN,
 timersOFF. Private code/raw/notes/checkpoints remain provenance/nextinputs.
 
+Config-context-candidate-v1 independently accepts
+PASS_SIX_PURE_CONFIG_CONTEXT_ONLY_ACTUAL:6unique models/0fail/error/skip/
+canarytrue/denied0/nativeprobes0. Five-source ordered complete rawscope/origin/
+key-value correspondence preserves NULL/empty/duplicates. 32768/32769bytes and
+1024/1025records, changedfields/order/format/HEAD and secret-free failures pass.
+The actual raw object reaches unchanged originalprofile; unknown is notmapped
+and remains rejected. Even validmodelprofile keeps nativeGETfalse. Fixedlocal
+format0/barefalse/no coreworktree/allextensions and HEAD255/exactsymbolicbranch
+are pure policies with setupgraphfalse, not actual repository qualification.
+PLAN799237B SHA6977302d358c00cf5351af90ac4524514e1d31599a81d00df44b86efe35d3257;
+UNIT1123B SHA1894849562e0c1c2f1f74db19aafe5ff9291f45c9fd87ffbda0b8bd78f9972ef;
+RESULT290B SHAce8d732f11a7f7a6d8b8e85f9a2b8ae8dabdc53549d145e1dd73257b66cc9147.
+Independent14originals match native8/0600/nlink1/EOF/publicSHA/producer-owner;
+full1644/440/10/1HTTPS+1sourcealias/device1/runtime1196 pre/post follows reviewed
+unchangedflow and actualmarkers without inheritedrescan. Worker.970630459s/
+capture.988635000s/ownerREADBACK1.008429583s natural0/reaped/noflags/stdout319/
+stderr0 retain88/90/64KiB/JSON1MiB. Shared10/PS2 stillrequire actualproof.
+Nextnewidentity must qualify W/.git/objects/refs and HEAD EOF/native/RAMcurrentness,
+fixedformat/noextraextensions and absentcommondir/worktreeconfig beforeone raw
+contextlist pluscomplete same-run sourcecorrespondence. Original unknownscope
+refusal and allgates remain; no actualsource/setup/contextquery/GET/Keychain/
+network admission. OnlytwoMDs/Go evidence reused;normalpushHELD/liveUNKNOWN,
+Phase6 5/15/step2OPEN/timersOFF. Private raw/code/notes remain provenance/nextinput.
+
 
 
 
