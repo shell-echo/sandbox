@@ -1,6 +1,49 @@
 # Project Context
 
-Updated: 2026-11-07
+Updated: 2026-11-09
+
+## Current continuation checkpoint — 2026-11-09
+
+The user has paused the overall Product Phase6 goal to reserve capacity for two
+higher-priority tasks. This checkpoint is for handoff only; do not resume Phase6
+execution until the user asks. Current code/evidence checkpoint in the actual
+workspace `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` is branch
+`codex/product-v1-phase-6-hardening`, HEAD
+`6a2f333badae13e7d2f971e70bea975426944d54`. Before this handoff update the
+worktree was clean and the local branch was 54 commits ahead of its configured
+tracking ref. The latest push path remains held after the recorded SSH-banner
+failure; live remote state is unknown. Do not retry a failed identity/route or
+force/CAS push. No code changes are part of this handoff.
+
+Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
+The next authorized continuation, once resumed, is a new actual observation for
+the already independently accepted pure fixed physical-source profile
+candidate. It is not yet a current source profile and grants no GET, helper,
+credential, authentication, or transport qualification. Start with the
+current plan and the private recovery record:
+
+- [Slice6 closure routing](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
+- Private root `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261107-v2/`
+- Read `REPORT.md`, `PLAN-v1.json`, `REVIEW-v1.json`, `ACTUAL-REVIEW-v1.json`, `RESULT-v1.json`, `READBACK-v1.json`, `EXECUTION-CONTRACT-v1.json`, and `UNIT-RESULT-v1.json` there before preparing the next run. This root contains accepted pure-semantic evidence only; it has no `FINAL-CHECKPOINT-v1.json`.
+- For the real source snapshot/capture contract and accepted preceding actual evidence, use `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-config-context-observe-20261107-v3/` and its `REPORT.md` plus final checkpoint. Earlier failed/held roots remain sealed; do not replay their identities.
+
+Next-run boundary already recorded by the accepted candidate: use new code/input
+review and a new output root/identity; bind the real snapshots and raw capture
+object chains; validate the original campaign, registration, audit, HEAD, and
+setup inputs before projection; keep the original exact 9-round evidence and
+validator intact, then perform and report one additional full currentness round
+(10 rounds total) under the same absolute 10-second deadline. Preserve shared
+10s, parent 10s, PS 2s, worker 88s, owner 90s, 64KiB stream caps, and all trust,
+input, native, audit, EOF, producer/readback, cleanup, and terminal-state gates.
+The fixed candidate must continue to preserve raw scope `unknown` and legacy
+parser refusal. This stage does not authorize native GET or any later auth or
+network call. Retain every failed identity and do not rerun it.
+
+The user has delegated routine implementation choices to the agent and asked
+to minimize clarification requests. Keep each completed stage committed; use
+only a qualified normal push route, otherwise record the push hold and continue
+without force/CAS or merge. Do not change timer state. Resume the whole Phase6
+goal only after the user explicitly resumes it.
 
 This is the short current handoff index. It does not override the Provider or
 Product Contracts, architecture, accepted ADRs, or named release gates.
