@@ -9,7 +9,7 @@ has the sole write responsibility for
 `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` and this task's private
 recovery material; the source chat is read-only. Use branch
 `codex/product-v1-phase-6-hardening`, not the old `main` checkout. The latest completed checkpoint
-before the input preparation below is `5035bd008caad148e0a9864d455957d7fe7fc76b`, observed on
+before the loader component below is `48f9843f92b8aeba91d37a310596a355fb89af88`, observed on
 both local/upstream and live SSH remote on 2026-11-12. Verify later checkpoint
 commit/push disposition from Git and the private checkpoint; do not substitute
 an older dated transport hold for current observations.
@@ -18,6 +18,8 @@ The v7/v8 stage disposition is recorded under private recovery root
 The following input-design stage checkpoint is recorded under
 `slice6-sys-input-design-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`;
 use its actual commit/push disposition when available.
+The later loader-component checkpoint is in
+`slice6-sys-loader-component-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
 The complete goal continues here as the sole implementation main chat, titled
@@ -60,9 +62,35 @@ Current S-route preparation has advanced as follows:
   all current bytes, NETTEST or GET. `SOURCE-PREPARATION-v1.json` describes the
   original12 copied files only; `SOURCE-PREPARATION-v2.json` fixes all16 current
   private regular/nlink1/0600 sources and records compile-only preparation.
+- The new fixed SHA/schema loader and CA adapter now have independent component
+  acceptance in `PREPARATION-BINDING-LOADER-REVIEW-v1.json`. Its v4 capture uses
+  all five fixed BASE/direct/SOURCE/SDK/RUNTIME original bytes:10methods pass
+  in0.836874959s/natural0/reaped/no flags. Physical view IO remains simulated;
+  actual current files/SSL/native/lifecycle/NETTEST/GET are not qualified.
+  Independent review found that v1 checked a caller environment dict while SSL
+  reads the process environment; corrected code directly reads `os.environ`
+  before path/file/context work and forbids a caller replacement argument.
+  Exact old sources and the defect are preserved in `loader-pre-review-v1/`
+  and `PREPARATION-BINDING-LOADER-DEFECT-v1.json`. V2 wrapper failed before any
+  capture/child on dict-repr ordering;v3 positional-module harness failed with
+  4tests/5errors. V4 binds modules by explicit name;v2/v3 are not passing tests.
+- `SOURCE-PREPARATION-v3.json` fixes20 draft sources (code14/network5/generator1)
+  with compile-only evidence. A materialization generator draft has4 source
+  admission models passing in0.044951709s/natural0/reaped/no flags; its actual
+  entry has not executed and no MATERIALIZATION-PLAN or manifest/views exist.
+  `PREPARATION-MATERIALIZATION-CODE-REVIEW-v1.json` accepts only the source
+  admission models and holds generator execution: add its own before-bootstrap
+  network/process deny audit/canary and an external atomic pre-spawn attempt
+  latch covering early failure. Complete actual closed environment/bootstrap
+  TCB,ancestor/link/census and producer/cleanup/terminal bindings under outer10
+  are also required in its plan. Do not run the draft. Source snapshots are dated
+  evidence, not permission to execute or a promise later drafts are identical.
 
-Next finish independently reviewed explicit current views/override manifest and
-fixed loader/generator, retaining original records. Validate the final strict
+Next complete the materialization generator's independent code/execution plan
+review, publish explicit current views/override manifest under a new one-shot
+identity, and independently review its real private readback/CA result. Integrate
+the component loader and CA checks into owner/worker/leaf, retaining original
+records and qualifications separately. Validate the final strict
 relation against the full fixed originals, then qualify complete current input,
 code, identity and time before a new NETTEST. Independently accept its actual
 result before a separate new-root/new-identity sys GET plan. No failed identity
@@ -198,10 +226,10 @@ TLS/CRL command paths -> remaining startup/security cases -> original16 gate.
 The closure-routing table owns the exact next actions and affected scope.
 
 - Git transport: normal SSH push and exact remote readback are restored. The
-  latest completed checkpoint before current input preparation matches
-  local/upstream/live remote at5035bd0; private
-  `slice6-physical-source-profile-v8-checkpoint-20261112-v1/` retains
-  push5.432095083s/readback5.820464583s evidence. The next checkpoint disposition must
+  latest completed checkpoint before the loader component matches
+  local/upstream/live remote at48f9843; private
+  `slice6-sys-input-design-checkpoint-20261112-v1/` retains
+  push5.491166000s/readback4.235081375s evidence. The next checkpoint disposition must
   be read from Git and its private record. S8 remains sealed, never replayed;
   no credential change or further HTTPS qualification is required for this SSH
   route. The following HTTPS notes are historical scoped component evidence,

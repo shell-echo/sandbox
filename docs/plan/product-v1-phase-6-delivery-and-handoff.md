@@ -70,7 +70,7 @@ elsewhere. Separate missing inputs from implementation defects.
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
-| T: Git transport | Normal SSH nonforce push and exact remote readback are restored; latest completed checkpoint before current input preparation5035bd0 matches local/upstream/live remote with push5.432095083s/readback5.820464583s. Historical S8 remains sealed. v8 physical-source observation independently passes candidate-only scope, not HTTPS credential/auth admission | Use the accepted SSH route for coherent stage commits/pushes and exact remote readback under original10s/current-repo/branch/ancestor/nonforce gates; retain checkpoint receipts. Further HTTPS credential diagnostics are not required for normal stage delivery. No credential/settings change, failed S8 replay, force or merge |
+| T: Git transport | Normal SSH nonforce push and exact remote readback are restored; latest completed checkpoint before loader component48f9843 matches local/upstream/live remote with push5.491166000s/readback4.235081375s. Historical S8 remains sealed. v8 physical-source observation independently passes candidate-only scope, not HTTPS credential/auth admission | Use the accepted SSH route for coherent stage commits/pushes and exact remote readback under original10s/current-repo/branch/ancestor/nonforce gates; retain checkpoint receipts. Further HTTPS credential diagnostics are not required for normal stage delivery. No credential/settings change, failed S8 replay, force or merge |
 
 ### Current sys input preparation (2026-11-12)
 
@@ -114,8 +114,33 @@ accepted by PREPARATION-EXECUTION-VIEW-REVIEW-v1 within pure-view scope only. Th
 old SOURCE-PREPARATION-v1 describes only12 initially copied files;v2 fixes16
 private0600/actor/nlink1 sources with compile-only preparation.
 
-Next finish materialized currentBASE/SOURCE/SDK/RUNTIME views and exactoverride
-manifest,then fixed loader/generator and CAintegration. Independently verify
+The later loader component is independently accepted in
+PREPARATION-BINDING-LOADER-REVIEW-v1:10methods/capture0.836874959s/natural0/reaped/
+noflags. It binds all5 fixed original records and complete relations;physical
+viewIO remains simulated. Independent review found v1 caller/process environment
+mismatch beforeSSL,keylog could be opened before later rejection;fixed ca_state
+reads actualos.environ and removes caller override. Exact oldsources/finding
+are retained. V2 wrapper aborted before child on repr ordering;v3 positional
+module harness failed4tests/5errors;v4 uses explicit module names. Never count
+v2/v3 as component passes or infer actualCA/currentbytes/NETTEST/GET.
+
+SOURCE-PREPARATION-v3 fixes20draft sources/code14/network5/generator1,compileonly.
+4 sourceadmission methods pass capture0.044951709s; independent
+PREPARATION-MATERIALIZATION-CODE-REVIEW-v1 accepts only admission models and
+holds generator execution. Its own beforebootstrap deny-network/process audit
+and canary,external atomic pre-spawn attempt latch including earlyfailures,
+actual closed environment plus transitivebootstrapTCB,and explicit ancestor/
+link/census/producer/cleanup/terminal bindings under outer10/64KiB must be added
+and reviewed before execution. Model audit is not inherited. No MATERIALIZATION
+PLAN/manifest/view/entry exists;2190/11481/1196 describe recordentries,not current
+filesystem acceptance. REPORT-v2 retains the exact disposition;the coherent
+loader-stage source checkpoint is in
+`slice6-sys-loader-component-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`.
+
+Next finish those materialization boundaries and complete independent execution
+review before once-only publication/readback and independent actualreview;
+integrate the accepted loader+CA component into a separate current NETTEST
+owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
 final code/fixtures/original relations/current bytes/identity/time before new
 NETTEST; independently accept actual tests before separate newroot/newidentity
 GET qualification. No source/code reuse transfers NETTEST qualification. GET
