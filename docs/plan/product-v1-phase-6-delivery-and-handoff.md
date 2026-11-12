@@ -5938,3 +5938,60 @@ stdout; no `RESULT-v1.json` or `READBACK-v1.json` exists. This identity is
 sealed and must not be retried. The failure does not qualify a physical source
 profile, GET/auth route, or Phase6 completion. A future attempt requires a new
 root plus new code/input/time review and refreshed native metadata.
+
+
+## Slice6 physical-source-profile v5/v6 checkpoint — 2026-11-12
+
+The continuation main chat has the single implementation write responsibility;
+the source chat is read-only. Before this stage, local HEAD/upstream and live
+SSH remote matched `47deca24c7e248a2bc7ae94032a00401b2b96964` with a clean tree.
+
+Physical-source-profile v5 was independently rejected with **zero** actual
+attempts. Preserve its plan SHA
+`4522887ce6d81528646e89d41319892d4ed94e95a78cfb73398b8499cc101cfb`, REVIEW
+and REPORT in the private v5 root. The rejected first-full module reference,
+HEAD/local-config metadata coverage and RAM-reference release were corrected
+only in new v6. All20 source files,15 RAM models,1731 direct pins,489 directory
+anchors,1196 runtime pins and9+1 tool bindings received independent review.
+The old helpers_exact paths/pins remain explicitly historical provenance.
+
+The v6 plan
+`7e4afd8e83418c1255b5eb738d2ccec589e3be461ecb777ad5a393315f823ac6`
+passed independent plan review and independent15 RAM models, then executed
+exactly once. Its worker naturally exited1/reaped in .513086959s, stdout77B
+only ValueError; the owner naturally exited1/reaped in .559437625s after a
+secondary KeyError while requesting missing RESULT_pin. No timeout, truncation
+or active signal occurred. outer-v1 exists; run-v1, UNIT-RESULT, RESULT and
+READBACK do not. Independent actual failure review seals v6; it grants no
+physical-profile actual success and must never be rerun.
+
+Current read-only rechecking found all1731 direct/1196 runtime pins and489
+directory native5 plus tools/links/devices and HEAD/local-config stat matching.
+The first currently reproducible failing predicate is the unchanged Applications
+native8 check: only mtime/ctime drift from1794447403241825265 to1794468026654196505.
+The actual run has no stack, so actual exception line and mutation cause stay
+UNKNOWN. Locked ordering and absent run-v1 support pre-model/native refusal;
+this is not independent OS tracing. Failure review did not read source content.
+
+Deadline review distinguishes historical inner88 absolute/Python SIGALRM from
+outer remaining90 capture. That layering existed in accepted prior code; it
+does not establish88 OS forced termination, nor does this natural exit verify
+an88 timeout. New identity must tighten owner-to-worker capture to
+min(88,90-elapsed), validate receipt.limit_seconds<=88 and retain inner88/owner90;
+timeout trigger and bounded kill/reap cleanup remain distinct.
+
+Next new-root work: retain and freshly bind the original Applications native8
+policy against stable metadata, add finite phase diagnostics and explicit
+failed-marker handling that preserves the primary error, then independent
+code/tests/full-input/time review before one new actual observation. Preserve
+all original10 rounds, shared/parent10/PS2/worker88/owner90/64KiB/1MiB gates;
+no GET/auth/helper/Keychain/network/IPC or gate waiver. v3/v4/v5/v6 and older
+failures remain retained. Private v6 PLAN/REVIEW/TOOL/OUTER-OWNER-TOOL/REFUSAL/
+ACTUAL-REVIEW/REPORT and raw streams own the evidence. Independent backend model
+metadata remains unavailable despite explicit default/gpt-6-astra/high requests.
+
+Only the current context index and this handoff plan change in the repository;
+no Go behavior, driver/lifecycle, Contract or conformance change is made, so
+existing Go checks remain unaffected and are not rerun. Phase6 stays5/15,
+Slice6step2OPEN, original16/final inventory and formalstep4 unaccepted. Timers
+remainOFF; coherent-stage normal commit/push follows, never force or merge.

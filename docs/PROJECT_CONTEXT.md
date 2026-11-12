@@ -4,48 +4,68 @@ Updated: 2026-11-12
 
 ## Current continuation checkpoint — 2026-11-12
 
-The user resumed the overall Product Phase6 goal. The current checkpoint is the
-completed v9 current-input rebind observation; no source code changes are part
-of this checkpoint. The actual workspace `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6`
-is branch `codex/product-v1-phase-6-hardening`; verify the exact HEAD with
-`git rev-parse HEAD` and compare it with the remote branch through SSH. The
-worktree is clean.
+The complete Product Phase6 goal is active in this continuation main chat. It
+has the sole write responsibility for
+`/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` and this task's private
+recovery material; the source chat is read-only. Use branch
+`codex/product-v1-phase-6-hardening`, not the old `main` checkout. The checkpoint
+before the work below is `47deca24c7e248a2bc7ae94032a00401b2b96964`, observed on
+both local/upstream and live SSH remote on 2026-11-12. Verify later checkpoint
+commit/push disposition from Git and the private checkpoint; do not substitute
+an older dated transport hold for current observations.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
-The next authorized continuation, once resumed, is a new actual observation for
-the already independently accepted pure fixed physical-source profile
-candidate. It is not yet a current source profile and grants no GET, helper,
-credential, authentication, or transport qualification. Start with the
-current plan and the private recovery record:
+The current source-profile observation failed and is sealed:
 
-- [Slice6 closure routing](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
-- v9 private root `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-input-rebind-20261112-v9/` contains the accepted current-input candidate, `RESULT-v1.json`, and independent `ACTUAL-REVIEW-v1.json`.
-- The physical-source-profile v3 actual identity is now sealed after one pre-native metadata refusal; it binds v9 `REBOUND-RUNTIME-v1.json` and `REBOUND-INPUTS-v1.json` but grants no actual source/profile/GET qualification. Preserve its failure evidence and do not retry it.
-- For the real source snapshot/capture contract and accepted preceding actual evidence, use `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-config-context-observe-20261107-v3/` and its `REPORT.md` plus final checkpoint. Earlier failed/held roots remain sealed; do not replay their identities.
+- v9 input rebind remains accepted candidate data only: private root
+  `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-input-rebind-20261112-v9/`.
+- Physical-source-profile v3 failed in a pre-native metadata guard; v4 was
+  rejected without execution. Both remain sealed.
+- v5 was independently rejected before execution (0 actual attempts): first
+  full-check module availability, incomplete HEAD/local-config metadata
+  bracketing, and unreleased outer RAM references. Its REVIEW/REPORT remain in
+  `slice6-github-https-auth-physical-source-profile-20261112-v5/`.
+- v6 corrected those issues. Its independent plan review and independent15
+  RAM models passed, but its single actual attempt failed before run/model-result
+  artifacts. Worker returned ValueError; owner recorded a secondary KeyError.
+  Both naturally exited1/reaped/no timeout/truncation/active signal in
+  .513087/.559438 seconds. Private root
+  `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261112-v6/`
+  contains PLAN/REVIEW/TOOL/REFUSAL/ACTUAL-REVIEW/REPORT and raw output. No
+  run-v1, UNIT-RESULT, RESULT or READBACK exists. Never rerun this identity.
+- Independent failure review matched1731 direct and1196 runtime pins,489
+  directory native5 and other current native bindings. The first currently
+  reproducible refusal is the unchanged `/Applications` native8 gate: its
+  mtime/ctime drifted. The actual throw line and mutation cause remain UNKNOWN
+  because the run recorded no stack. The locked pre-run ordering supports
+  pre-model/native refusal; it is not independent OS tracing.
 
-Next-run boundary already recorded by the accepted candidate: use new code/input
-review and a new output root/identity; bind the real snapshots and raw capture
-object chains; validate the original campaign, registration, audit, HEAD, and
-setup inputs before projection; keep the original exact 9-round evidence and
-validator intact, then perform and report one additional full currentness round
-(10 rounds total) under the same absolute 10-second deadline. Preserve shared
-10s, parent 10s, PS 2s, worker 88s, owner 90s, 64KiB stream caps, and all trust,
-input, native, audit, EOF, producer/readback, cleanup, and terminal-state gates.
-The fixed candidate must continue to preserve raw scope `unknown` and legacy
-parser refusal. This stage does not authorize native GET or any later auth or
-network call. Retain every failed identity and do not rerun it. v9 passed seven phases with
-`PASS_CANDIDATE_INPUT_REBIND_DATA_ONLY`: 644 direct files, 1196 runtime files,
-219 legacy/108 runtime directories, 7 tools, 1 transport link, and 7 runtime
-links. All seven tools are stat-only overrides; runtime file/link content and the
-retained runtime verifier remained checked. The independent actual review records
-`PASS_CANDIDATE_INPUT_REBIND_DATA_ONLY_ACTUAL`; this remains candidate input
-evidence only, not a physical-source profile or Phase6 completion claim.
+Next implement only in a new root/identity: freshly bind stable Applications
+metadata without weakening native8; add finite phase diagnostics and explicit
+failure-marker handling; tighten owner-to-worker capture to
+`min(88, 90-elapsed)` and validate its receipt limit <=88. Retain the inner88
+logical deadline and owner90. Historical remaining90 capture is not88 OS hard
+termination evidence; this natural failure does not test timeout faults.
+Perform code/tests/input/time independent review before one new actual attempt,
+then independent actual-result review. No GET, authentication, credentials,
+helper, Keychain, network, IPC, effective-profile or production qualification
+follows from any current source-profile result.
 
-The user has delegated routine implementation choices to the agent and asked
-to minimize clarification requests. Keep each completed stage committed; use
-only a qualified normal push route, otherwise record the push hold and continue
-without force/CAS or merge. Do not change timer state. Resume the whole Phase6
-goal only after the user explicitly resumes it.
+Preserve original9 rounds plus separate tenth currentness round, shared/parent
+10s, PS2s, worker88/owner90,64KiB streams/1MiB JSON and every source, native,
+audit, EOF, producer/readback, cleanup and terminal-state gate. Preserve raw
+scope unknown and legacy parser refusal. Failed identities and all old evidence
+remain retained; no replay or prefix promotion. The real source/capture contract
+and accepted preceding evidence remain in
+`slice6-github-https-auth-config-context-observe-20261107-v3/`.
+
+The user delegates routine choices, requests continued work through all Phase6,
+and authorizes coherent stage commits and normal pushes. Use mise/Docker;
+keep timers off. No force-push or merge. Requested independent reviewers use
+explicit default/gpt-6-astra/high; independent backend runtime metadata was
+unavailable. Follow [Slice6 closure routing](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
+for O/C/S/current model, startup/security and original16/final-inventory order;
+this diagnostic is not a formal Slice advancement.
 
 This is the short current handoff index. It does not override the Provider or
 Product Contracts, architecture, accepted ADRs, or named release gates.
