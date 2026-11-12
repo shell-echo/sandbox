@@ -4,15 +4,12 @@ Updated: 2026-11-12
 
 ## Current continuation checkpoint — 2026-11-12
 
-The user has paused the overall Product Phase6 goal to reserve capacity for two
-higher-priority tasks. This checkpoint is for handoff only; do not resume Phase6
-execution until the user asks. Current code/evidence checkpoint in the actual
-workspace `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` is branch
-`codex/product-v1-phase-6-hardening` at its current branch tip (verify with
-`git rev-parse HEAD`). The worktree is clean, and that tip has been verified
-on the remote branch through the SSH endpoint
-`git@github.com:shell-echo/sandbox-runtime.git`. This final handoff commit is
-docs-only; no source code changes are part of it.
+The user resumed the overall Product Phase6 goal. The current checkpoint is the
+completed v9 current-input rebind observation; no source code changes are part
+of this checkpoint. The actual workspace `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6`
+is branch `codex/product-v1-phase-6-hardening` at HEAD
+`d9372e7648b3fbe3d21b2c3c753440a5d883d040`; the worktree is clean and the
+checkpoint is ready for a normal SSH push.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
 The next authorized continuation, once resumed, is a new actual observation for
@@ -22,8 +19,8 @@ credential, authentication, or transport qualification. Start with the
 current plan and the private recovery record:
 
 - [Slice6 closure routing](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
-- Private root `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261107-v2/`
-- Read `REPORT.md`, `PLAN-v1.json`, `REVIEW-v1.json`, `ACTUAL-REVIEW-v1.json`, `RESULT-v1.json`, `READBACK-v1.json`, `EXECUTION-CONTRACT-v1.json`, and `UNIT-RESULT-v1.json` there before preparing the next run. This root contains accepted pure-semantic evidence only; it has no `FINAL-CHECKPOINT-v1.json`.
+- v9 private root `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-input-rebind-20261112-v9/` contains the accepted current-input candidate, `RESULT-v1.json`, and independent `ACTUAL-REVIEW-v1.json`.
+- The next physical-source-profile plan/review identity is `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261112-v3/`; it binds v9 `REBOUND-RUNTIME-v1.json` and `REBOUND-INPUTS-v1.json` and grants no actual source/profile/GET qualification.
 - For the real source snapshot/capture contract and accepted preceding actual evidence, use `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-config-context-observe-20261107-v3/` and its `REPORT.md` plus final checkpoint. Earlier failed/held roots remain sealed; do not replay their identities.
 
 Next-run boundary already recorded by the accepted candidate: use new code/input
@@ -36,7 +33,13 @@ validator intact, then perform and report one additional full currentness round
 input, native, audit, EOF, producer/readback, cleanup, and terminal-state gates.
 The fixed candidate must continue to preserve raw scope `unknown` and legacy
 parser refusal. This stage does not authorize native GET or any later auth or
-network call. Retain every failed identity and do not rerun it.
+network call. Retain every failed identity and do not rerun it. v9 passed seven phases with
+`PASS_CANDIDATE_INPUT_REBIND_DATA_ONLY`: 644 direct files, 1196 runtime files,
+219 legacy/108 runtime directories, 7 tools, 1 transport link, and 7 runtime
+links. All seven tools are stat-only overrides; runtime file/link content and the
+retained runtime verifier remained checked. The independent actual review records
+`PASS_CANDIDATE_INPUT_REBIND_DATA_ONLY_ACTUAL`; this remains candidate input
+evidence only, not a physical-source profile or Phase6 completion claim.
 
 The user has delegated routine implementation choices to the agent and asked
 to minimize clarification requests. Keep each completed stage committed; use

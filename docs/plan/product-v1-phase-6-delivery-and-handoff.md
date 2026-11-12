@@ -5895,3 +5895,26 @@ any fixed GET. Preserve old failures, all custody/resource/trust/reuse gates
 and original four steps/16scenarios. Four docs only; private
 slice6-scanner-token-controller-held-20261026, mise Python, timers OFF.
 Phase6 **5/15**, Slice6 step2; formal acceptance and closure remain open.
+
+
+## Slice6 v9 current-input rebind checkpoint — 2026-11-12
+
+The new v9 identity `slice6-github-input-rebind-20261112-v9:native-rebind`
+passed its independently reviewed seven-tool stat-only input rebind. It retains
+the guard-io v4 legacy plan and runtime verifier, keeps the original three direct
+file overrides and five directory overrides, and does not read or hash tool
+bytes. The result is candidate input evidence only:
+
+- Plan SHA: `30db8104029a5fef856e98390d11491574ada4aa355506a2d91ee89689fcd9e0`
+- Result SHA: `39a183ea144a84a2679ce43e061d0fb0bbf172d1070b5bbe8091bf796c691504`
+- Independent review: `PASS_CANDIDATE_INPUT_REBIND_DATA_ONLY_ACTUAL`
+- Private evidence: `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-input-rebind-20261112-v9/`
+
+The next separately reviewed identity is
+`/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261112-v3/`
+(Plan SHA `1c2ff6fd0d0b7663d10a402c355ded0994f43a060b7be5865060a865612a9aec`).
+It binds the v9 current runtime record and input record, preserves raw scope
+`unknown` and legacy parser refusal, and requires a fresh same-worker actual
+source observation with the original nine rounds plus one additional currentness
+round. No GET, credential, helper, Keychain, Git, network, IPC, effective-profile,
+or Phase6 completion claim follows from v9.
