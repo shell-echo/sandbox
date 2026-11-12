@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-09
+Updated: 2026-11-12
 
 ## Current continuation checkpoint — 2026-11-09
 
@@ -9,11 +9,10 @@ higher-priority tasks. This checkpoint is for handoff only; do not resume Phase6
 execution until the user asks. Current code/evidence checkpoint in the actual
 workspace `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` is branch
 `codex/product-v1-phase-6-hardening`, HEAD
-`6a2f333badae13e7d2f971e70bea975426944d54`. Before this handoff update the
-worktree was clean and the local branch was 54 commits ahead of its configured
-tracking ref. The latest push path remains held after the recorded SSH-banner
-failure; live remote state is unknown. Do not retry a failed identity/route or
-force/CAS push. No code changes are part of this handoff.
+`d8a3a0e0dfdc6410b98f0fe6c48b3e61e20a7ba4`. The worktree is clean, and the
+same commit has been verified on the remote branch through the SSH endpoint
+`git@github.com:shell-echo/sandbox-runtime.git`. No code changes are part of
+this handoff.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
 The next authorized continuation, once resumed, is a new actual observation for
