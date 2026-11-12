@@ -9,13 +9,15 @@ has the sole write responsibility for
 `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` and this task's private
 recovery material; the source chat is read-only. Use branch
 `codex/product-v1-phase-6-hardening`, not the old `main` checkout. The checkpoint
-before the work below is `47deca24c7e248a2bc7ae94032a00401b2b96964`, observed on
+before the work below is `9157796567ba37a9561e8283649e48313e0aee0a`, observed on
 both local/upstream and live SSH remote on 2026-11-12. Verify later checkpoint
 commit/push disposition from Git and the private checkpoint; do not substitute
 an older dated transport hold for current observations.
+The v7/v8 stage disposition is recorded under private recovery root
+`slice6-physical-source-profile-v8-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
-The current source-profile observation failed and is sealed:
+The latest v8 source-profile observation passes within candidate-only scope:
 
 - v9 input rebind remains accepted candidate data only: private root
   `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-input-rebind-20261112-v9/`.
@@ -40,16 +42,38 @@ The current source-profile observation failed and is sealed:
   because the run recorded no stack. The locked pre-run ordering supports
   pre-model/native refusal; it is not independent OS tracing.
 
-Next implement only in a new root/identity: freshly bind stable Applications
-metadata without weakening native8; add finite phase diagnostics and explicit
-failure-marker handling; tighten owner-to-worker capture to
-`min(88, 90-elapsed)` and validate its receipt limit <=88. Retain the inner88
-logical deadline and owner90. Historical remaining90 capture is not88 OS hard
-termination evidence; this natural failure does not test timeout faults.
-Perform code/tests/input/time independent review before one new actual attempt,
-then independent actual-result review. No GET, authentication, credentials,
-helper, Keychain, network, IPC, effective-profile or production qualification
-follows from any current source-profile result.
+- v7 added finite phase diagnostics, primary-failure readback and worker capture
+  `min(88, 90-elapsed)` with receipt limit<=88. Its one attempt correctly refused
+  a new source file pinned0644 at the original0600 gate. This was a preparation
+  defect missed by review, not later drift. Preserve v7 unchanged; never rerun.
+- v8 copied the same21 code bytes into regular/nlink1/0600/actor-owned files and
+  added a generator admission guard before bootstrap or external work. One
+  valid and eight negative preparation cases pass; existing16 RAM models remain
+  valid. Independent full-input/time review binds1750 direct,489 directory,
+  1196 runtime,21 code and9+1 tool entries. Its PLAN SHA is
+  `183d0f81f4619b3b369e843223464aeaedd20ad8fced248879b08b6329b58c73`.
+- The one v8 actual attempt and independent result review pass. UNIT16/0/0/0,
+  original6 source+3 context rounds plus separate tenth currentness,13 records
+  (vendor2/local11), producer/readback and same-run process/group cleanup pass.
+  Outer capture1.613655417s, worker capture1.569262417s/limit88, shared
+  observation0.172105625s/10 and PS0.006248833s/2; no timeout/truncation/active
+  signal. Accepted result is only `FIXED_PHYSICAL_PROFILE_SEMANTIC_CANDIDATE`.
+  Raw scope stays unknown and legacy `RAW_UNKNOWN_SCOPE` refusal remains.
+  Private v8 PLAN/CODE-REVIEW/REVIEW/UNIT/RESULT/READBACK/ACTUAL-REVIEW/REPORT and
+  original streams are retained in
+  `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261112-v8/`.
+
+Next return to O/C/S prerequisite closure through the routing table. SSH normal
+push/readback is restored; further HTTPS credential diagnostics are not a
+prerequisite for stage delivery. S still lacks crypto0.41/sys0.35 material;
+the E2 batch, E4 proxy ZIP and different official-mirror source ZIP identities
+have all failed and are sealed. Read their latest route records before choosing
+a concrete feasible new material route; do not follow the old E4 "next" or retry
+it. No GET, authentication, credentials, helper, Keychain, network, IPC,
+effective-profile or production qualification follows from v8. Retain inner88
+and owner90; natural completion does not test timeout faults or prove exact OS
+termination timing. Any new actual work still needs its own complete input/time
+and applicable independent review.
 
 Preserve original9 rounds plus separate tenth currentness round, shared/parent
 10s, PS2s, worker88/owner90,64KiB streams/1MiB JSON and every source, native,
@@ -120,11 +144,14 @@ source-bound Profile and real Control/Scanner -> three isolated Provider and
 TLS/CRL command paths -> remaining startup/security cases -> original16 gate.
 The closure-routing table owns the exact next actions and affected scope.
 
-- Git transport: prior independently reviewed S6/S7 normal pushes retain
-  their exact scopes. Latest S8 fails at SSH banner before authentication/Git;
-  it remains sealed. No new reviewed feasible transport supports the newer
-  local checkpoints, and live remote state is unknown. Do not blindly replay
-  S8 or change credentials. See the
+- Git transport: normal SSH push and exact remote readback are restored. The
+  latest completed checkpoint matches local/upstream/live remote at9157796;
+  private `slice6-physical-source-profile-v6-checkpoint-20261112-v1/` retains
+  push6.224512s/readback9.258373s evidence. The next checkpoint disposition must
+  be read from Git and its private record. S8 remains sealed, never replayed;
+  no credential change or further HTTPS qualification is required for this SSH
+  route. The following HTTPS notes are historical scoped component evidence,
+  not a current push blocker. See the
   [transport recovery checkpoint](plan/product-v1-phase-6-delivery-and-handoff.md#git-transport-recovery-2026-11-05).
   New pureHTTPScredentialpolicy component independently passes25fake-only
   methods and3synthetic before-native audit denials,2receipts/4rawstreams,

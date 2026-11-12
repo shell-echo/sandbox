@@ -66,11 +66,11 @@ elsewhere. Separate missing inputs from implementation defects.
 | --- | --- | --- |
 | O: operator and daemon authority | The specifically delegated, independently reviewed local-gate bootstrap supplies a dedicated trust-v4 public-key origin. Actual authenticated daemon deployment/effective policy/access/cleanup remain unproved; no production authority is granted | Preserve private key custody and the non-secret origin binding. For the selected real Control endpoint, establish deployment/time/effective-policy bindings and actual allow/deny/cleanup evidence. A material-generation receipt does not establish daemon authority |
 | C: current Control source and image | C1 actual clean e0ce7edd/public-pin producer and independent fresh-cache Linux arm64 role/loader/probe rebuild pass complete byte equality. Earlier C2 requests return404 for both fixed references at the selected daemon and13 named OCI candidate JSON files have no fixed raw descriptor match. A new2026-11-02 identity now observes all five fixed hosts public and system proxies disabled; utun8 exists but no owner/historical198.18 source is proved. A new anonymous challenge and following twoGET flow restore the complete9218B fd791 fixed index in1.182027s/shared10, with full input/Git postchecks and RAM-only token. A new twoGET identity restores the complete1025B d858 OCI child in4.945122s/shared10, with exactparent/rawSHA/MIME/DCD and raw-first/private-identity/parent-reopen/fullpost checks. A following new threeGET identity restores all627B config1087, fullSHA/parent descriptor/linux-arm64-v8 field correspondence and raw-first/parent-reopen/471direct postchecks passing in2.546392s/shared10. A following new layer-v2 identity restores all4181860B of layer14a4754c..., matching the whole compressed SHA and config DiffID91d5cf66... in7.095464s/shared10; external leaf including raw-first publication/readback7.257062s/10, full605direct/source/runtime/Git postchecks and independent actual review pass. A new supply-trace-v2 restores the linked838B attestation3484 in1.437306s/shared10, with leaf1.779925s/10/full853direct postchecks; a following body-v2 identity restores all5095B provenance91dc in2.251417s/shared10, leaf2.430235s/10 and full1208direct/source/runtime/Git postchecks passing. A separate offline observer1.641853s/10 compares five distinct declared names/d858, candidate4ad948:aarch64, embedded75B Dockerfile and layer against original/documentary inputs; this is unauthenticated declaration correspondence. A new2026-11-03 SPDX identity restores78473B61a2 in2.788087s/shared10, leaf4.335753s/10 and full1440direct/source/runtime/Git postchecks. A separate offline observer2.304436s/10 records21 package nodes (20 versioned+1 root)/78 files/167 relationships and20 unprovided verification codes; full SPDX conformance stays NOT_EVALUATED, with no actual file/installed-set or vulnerability coverage. A reviewed new identity restores all241B0013 in2.511311s/shared10, leaf3.144039s/10, worker9.718261s within88/90, with full1760direct/source/runtime and10 Git pre/postchecks. New69/91 components pass1.077030/2.426561s/10. Independent read-only reopening records eight selected arm64/runtime plus associated-attestation raw objects, exact descriptors and config unknown/unknown with ordered metadata diff_ids61a2 then91dc. A following independently reviewed memory-only content run1.600731s/10, full1870direct/source/runtime pre/post, rechecks gzip/CRC/8939520B DiffID and514 tar members:78/78 declared files match both hashes,83 regular files include5 absent from SPDX. Archive APK DB16 P/V pairs are all covered by20 SPDX pairs, leaving4 declared GENERATED_FROM targets as SPDX-only. New21 components0.812105s/10 pass. Actual remains inventory-gaps/content_completefalse, with DB architecture separate and SPDX fileTypes absent; source/signature/current-vulnerability/live installed-set and full OCI/supply/runtime stay unqualified. Complete base/selected-OCI and ordinary source admission remain unestablished | C2: qualify current fixed base index/arm64 selected manifest/config/layers and signatures/source/vulnerability evidence; build a new local-only OCI and compare its three effective executable originals through existing readers, then connect original reopening to ImageSupply/VerifySources. Material work need not await S or a full canonical Profile; original candidateCLI/admission still requires the latter. No planning-JSON permit |
-| S: Scanner and verifier supply | Finite SumDB record65620109 at signed70758822 and old70708796 prefix is authenticated using all9 fixed tiles. go-crypto1.5.2 ZIP/mod/187files retain their accepted correspondence scope. Fixed circl1.6.3 v7 passes scoped parent HashZip/mod/744files/52034208B/168dirs in shared1.307s/10 with four approved named C/U exceptions. New ristretto1.2.3 v5 passes parent ZIP/mod/31files/517677B/3dirs in shared0.038107s/10; independent review reads all31 source files and recomputes both Hash1s. Default generic caps remain; no circl exception transfer. Old v1/v3 failures stay sealed, and exact v2Go/v4Python qualification supports newv5. crypto0.41/sys0.35 material gaps and failedE2batch0of2 remain. Parent commitments do not establish independent child SumDB/publisher/currentness, final MVS/main/package/wrapper or SDK/tool/build/supply/runtime admission | Qualify the fixedcrypto0.41 E4 ZIP target through65fixture/hook/entry tests and separate new-identity oneGET/full-input review; different fullZIP objects are allowed within the wholePhase6 goal,not E2.mod replay/split/prefix promotion. Preserve all original caps/10-88-90/64KiB and unknownsize/latency refusal. Later parentHashZip/actualtopmod/completephysicaltree and independent acceptance precede graph/main/package/tool admission. |
+| S: Scanner and verifier supply | Finite SumDB record65620109 at signed70758822 and old70708796 prefix is authenticated using all9 fixed tiles. go-crypto1.5.2 ZIP/mod/187files retain their accepted correspondence scope. Fixed circl1.6.3 v7 passes scoped parent HashZip/mod/744files/52034208B/168dirs in shared1.307s/10 with four approved named C/U exceptions. New ristretto1.2.3 v5 passes parent ZIP/mod/31files/517677B/3dirs in shared0.038107s/10; independent review reads all31 source files and recomputes both Hash1s. Default generic caps remain; no circl exception transfer. Old v1/v3 failures stay sealed, and exact v2Go/v4Python qualification supports newv5. crypto0.41/sys0.35 material gaps and failedE2batch0of2 remain. Parent commitments do not establish independent child SumDB/publisher/currentness, final MVS/main/package/wrapper or SDK/tool/build/supply/runtime admission | E4 proxy ZIP qualification passed65fixtures/hook/entry, but its subsequent actual10s deadline failed; the different official-mirror source ZIP also failed its header guard. Both identities and E2 remain sealed. Read the newer2026-11-06 actual/route records below and independently establish a concrete feasible retained-material or genuinely new acquisition route before another request. No failed-identity replay, batch split, prefix promotion, header/trust/cap/time relaxation or unreviewed GET. Preserve10-88-90/64KiB and unknownsize/latency refusal. ParentHashZip/actualtopmod/completephysicaltree and independent acceptance still precede graph/main/package/tool admission. |
 | M: current model and commands | Ordinary recipes/shared post-admission cores exist; current source-bound builder and full real command/consumer chain are not jointly admitted | With O/C/S and actual identity/resource/source inputs, migrate the single model, strict validation, constructors, three tagged builders and Provider/Control/Scanner commands together. Keep fail-closed holds until their named gate |
 | A: remaining startup/security audit | No current qualified real closure in the three reviewed groups: Guest lacks current Profile/same-run real PKI inputs; Browser crash/unknown lacks real Provider command/current inputs; three-Provider composition lacks joint current-model/O/C/S inputs. Other original network/privilege rows remain open | Select the earliest original audit row whose actual prerequisites are available, implement missing behavior and produce its real healthy/fault/cleanup observations. A fixture or repeated observer is not a real command pass |
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
-| T: Git transport | Historical S6/S7 normal nonforce pushes retain their exact scopes. Latest S8 fails at SSH banner before auth/Git and remains sealed; newer checkpoints are local-only,live remoteUNKNOWN. Readonly2026-11-06 metadata finds existingHTTPSorigin and nativeosxkeychain helper,with credentials/availability/scope/interaction and connectivity unverified;no credential access/network occurred | Independently prepare a distinct bounded HTTPS route if feasible,prevent implicitcredentialstore/erase and token traces; preserve same-repo/branch/ancestor/nonforce/readback/current-input/time gates. Commit coherent reviewed stages; no S8 replay,credential/settings change,force or merge |
+| T: Git transport | Normal SSH nonforce push and exact remote readback are restored; latest completed checkpoint9157796 matches local/upstream/live remote with push6.224512s/readback9.258373s. Historical S8 remains sealed. v8 physical-source observation independently passes candidate-only scope, not HTTPS credential/auth admission | Use the accepted SSH route for coherent stage commits/pushes and exact remote readback under original10s/current-repo/branch/ancestor/nonforce gates; retain checkpoint receipts. Further HTTPS credential diagnostics are not required for normal stage delivery. No credential/settings change, failed S8 replay, force or merge |
 
 ### Git transport recovery (2026-11-05)
 
@@ -5995,3 +5995,71 @@ no Go behavior, driver/lifecycle, Contract or conformance change is made, so
 existing Go checks remain unaffected and are not rerun. Phase6 stays5/15,
 Slice6step2OPEN, original16/final inventory and formalstep4 unaccepted. Timers
 remainOFF; coherent-stage normal commit/push follows, never force or merge.
+
+
+## Slice6 physical-source-profile v7/v8 checkpoint — 2026-11-12
+
+The continuation main chat retains the complete Product Phase6 objective and
+sole implementation write responsibility; the source chat remains read-only.
+This is an entire-task continuation, not a separately delegated implementation
+worker. Before this stage, local/upstream/live SSH remote matched9157796.
+
+v7 retains the new finite phase/error marker and explicit owner primary-failure
+handling. Its one actual attempt failed at full-code: observation_boundary.py
+was already pinned0644 while the unchanged runtime requires0600. This was a
+preparation defect missed by pre-execution review, not post-plan drift. Worker
+.455926708s/limit88 and owner.501439292s naturally exited1/reaped/no flags; both
+99B markers agree and REFUSAL preserves the primary without secondary KeyError.
+No run/UNIT/RESULT/READBACK exists. v7 is sealed unchanged and never retried.
+
+New v8 copies exactly the same21 runtime source bytes into regular/nlink1/0600/
+actor-owned files. Its generator now rejects nonclosed/nonregular/linked/mode/
+UID/GID errors before bootstrap, old-plan reads or external Git. The actual
+AST guard passes1valid+8refusals; valid16RAM models are reused. Separate code/
+preparation and final input/time review pass:1750direct,489directory,1196runtime,
+21code,9+1tools; HEAD/upstream9157796/ahead0. The final860823B PLAN SHA is
+183d0f81f4619b3b369e843223464aeaedd20ad8fced248879b08b6329b58c73.
+
+Its single actual observation and independent actual-result review pass with
+FIXED_PHYSICAL_PROFILE_SEMANTIC_CANDIDATE only. UNIT16/0fail/error/skip,
+original6source+3context rounds plus extra tenth currentness, all3fixed Git
+queries, source/producer/case/RESULT/READBACK and exact same-run cleanup pass.
+Vendor2+local11 records are observed; system/xdg/global remain absent. Raw
+scope unknown and legacy RAW_UNKNOWN_SCOPE refusal remain unchanged. Eighteen
+private600/actor/nlink1 evidence artifacts pass readback; source20765B plus
+leaf marker460B and case23873B stay within the original stream/JSON limits.
+Registered470/471/472/473 and their group are absent at final exactPS.
+
+Outer capture1.613655417s, worker capture1.569262417s/body1.546405708s,
+owner READBACK1.594058916s, leaf.192945625s/shared.172105625s,
+parent case.201384875s and PS.006248833s. Original90/88/10/2,64KiB/1MiB,
+native8/source/audit/EOF/producer/readback/cleanup/terminal gates remain.
+Captures naturally succeed/reap without timeout/truncation/active signal.
+This does not test an88timeout fault or prove exact OS forced termination.
+AllGETcounts0; GET/auth/same-run-source qualifications, scope rewrite, raw/
+digest persistence and OS sandbox claims remain false. No effective Profile,
+helper/Keychain/network/IPC or release admission follows.
+
+Private v7/v8 roots retain their distinct PLAN/REVIEW/ACTUAL-REVIEW/REPORT and
+all original evidence. No failed identity is rerun or overwritten. Independent
+backend model metadata remains unavailable despite explicit default/gpt-6-astra/
+high requests; reviewers report all commands ended. No unnecessary own temporary
+artifact is identified for cleanup; required evidence and all prior roots stay.
+
+SSH is already restored; return to O/C/S prerequisite closure instead of making
+further HTTPS credential diagnostics a push prerequisite. Routing T now records
+this fact. Routing S now points to the newer E4 deadline and official-mirror
+header failures and requires a concrete feasible new route before requests;
+it no longer directs a replay of the old E4 "next". Existing caps and specific
+approved circl exceptions retain their exact scopes. Full current model,
+real command/security chain, original16/final inventory and all later Slice7–15
+release gates remain open. Phase6 stays5/15; Slice6step2OPEN and formalstep4
+not started. Mise remains required and timersOFF.
+
+Only the current context and this handoff plan change in the repository; no Go,
+driver/lifecycle, Contract or conformance behavior changes. Existing unaffected
+Go checks are reused and documentation diffcheck is required. Normal nonforce
+SSH stage push plus exact remote readback follows; its resulting commit/remote
+status is recorded in private
+`slice6-physical-source-profile-v8-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`,
+never inferred from this pre-commit text. No force or merge.
