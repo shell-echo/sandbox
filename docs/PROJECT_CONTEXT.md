@@ -8,7 +8,7 @@ The user resumed the overall Product Phase6 goal. The current checkpoint is the
 completed v9 current-input rebind observation; no source code changes are part
 of this checkpoint. The actual workspace `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6`
 is branch `codex/product-v1-phase-6-hardening` at HEAD
-`d9372e7648b3fbe3d21b2c3c753440a5d883d040`; the worktree is clean and the
+`e3c2488f59e23423cb1073cbf0634690a4bfd1cc`; the worktree is clean and the
 checkpoint is ready for a normal SSH push.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
