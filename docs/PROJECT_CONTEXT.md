@@ -8,15 +8,68 @@ The complete Product Phase6 goal is active in this continuation main chat. It
 has the sole write responsibility for
 `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` and this task's private
 recovery material; the source chat is read-only. Use branch
-`codex/product-v1-phase-6-hardening`, not the old `main` checkout. The checkpoint
-before the work below is `9157796567ba37a9561e8283649e48313e0aee0a`, observed on
+`codex/product-v1-phase-6-hardening`, not the old `main` checkout. The latest completed checkpoint
+before the input preparation below is `5035bd008caad148e0a9864d455957d7fe7fc76b`, observed on
 both local/upstream and live SSH remote on 2026-11-12. Verify later checkpoint
 commit/push disposition from Git and the private checkpoint; do not substitute
 an older dated transport hold for current observations.
 The v7/v8 stage disposition is recorded under private recovery root
 `slice6-physical-source-profile-v8-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`.
+The following input-design stage checkpoint is recorded under
+`slice6-sys-input-design-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`;
+use its actual commit/push disposition when available.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
+The complete goal continues here as the sole implementation main chat, titled
+`sandbox-runtime Product Phase6 主会话续办`; the source chat only coordinates
+read-only. This is continuation of all Phase6, not a limited worker assignment.
+
+Current S-route preparation has advanced as follows:
+
+- Independent route review allows preparation for the distinct first
+  `proxy.golang.org/golang.org/x/sys/@v/v0.35.0.zip` object. It does not reopen
+  failed E2 sys.mod, crypto proxy ZIP or crypto mirror ZIP identities. Crypto
+  remains HELD; sys size, headers and latency remain unknown. New20 exact
+  retained-material paths are absent; old32 observations remain valid. Cleanup
+  records do not prove loss of these versions; no global scan was made.
+- Necessary current-input checks find fixed device16777233→16777234 changes
+  across BASE2627/direct2707/SOURCE2190/SDK11481/RUNTIME1196, plus13 named direct
+  differences:2progress documents,7OS tools,3equal-content manuals and
+  `/private/etc/ssl/cert.pem`.185 unique ancestors need no nondevice exception.
+  Default CA is now123 anchors, versus historical128; neither the cause of the
+  host changes nor tool publisher authenticity/volume continuity is proved.
+- `slice6-control-crypto-sys-route-reassessment-20261112-v1/` contains the exact
+  inventory, difference records and `CURRENT-INPUT-DESIGN-REVIEW-v1.json`.
+  Independent `PASS_DESIGN_ONLY` permits explicit new current-host/default-CA
+  binding within the original TCB. Preserve fixed original/new SHA and exact
+  schema relations, historical provenance/parent pins/authentication references,
+  full closure,13-item override set, current CA tuple/cert.pem, closed environment
+  and every original gate. Do not delete old expand/CA assertions, generically
+  replace integers, restore custom old CA or infer new qualification.
+- New preparation root `slice6-control-sys-zip-fetch-20261112-v1/` retains the
+  fixed sys target source and pure relation helper. Its11 methods pass in
+  capture4.527441542s/natural0/reaped/no flags; independent
+  `PREPARATION-PURE-HELPER-REVIEW-v1.json` accepts only the helper. The earlier
+  v2 model capture timed out at10.008349083s and remains sealed; the9-method v1
+  did not cover strict float/bool equality. Do not relabel either as the final
+  strict-type result. Earlier positive original-record RAM evidence predates
+  the strict fix and is not current-byte qualification.
+- Explicit pure BASE/additions/execution-policy materialization is drafted;
+  7 new models pass in2.327913125s/natural0/reaped/no flags; independent
+  `PREPARATION-EXECUTION-VIEW-REVIEW-v1.json` accepts only this pure view. This does not qualify a manifest, loader, generator, CA lifecycle,
+  all current bytes, NETTEST or GET. `SOURCE-PREPARATION-v1.json` describes the
+  original12 copied files only; `SOURCE-PREPARATION-v2.json` fixes all16 current
+  private regular/nlink1/0600 sources and records compile-only preparation.
+
+Next finish independently reviewed explicit current views/override manifest and
+fixed loader/generator, retaining original records. Validate the final strict
+relation against the full fixed originals, then qualify complete current input,
+code, identity and time before a new NETTEST. Independently accept its actual
+result before a separate new-root/new-identity sys GET plan. No failed identity
+or old NETTEST is inherited; successful raw acquisition still precedes separate
+HashZip/top-level go.mod/full-source/graph/supply acceptance. All other Slice6–15
+and original16 gates remain open.
+
 The latest v8 source-profile observation passes within candidate-only scope:
 
 - v9 input rebind remains accepted candidate data only: private root
@@ -63,12 +116,12 @@ The latest v8 source-profile observation passes within candidate-only scope:
   original streams are retained in
   `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261112-v8/`.
 
-Next return to O/C/S prerequisite closure through the routing table. SSH normal
+Continue O/C/S prerequisite closure through the routing table. SSH normal
 push/readback is restored; further HTTPS credential diagnostics are not a
 prerequisite for stage delivery. S still lacks crypto0.41/sys0.35 material;
 the E2 batch, E4 proxy ZIP and different official-mirror source ZIP identities
-have all failed and are sealed. Read their latest route records before choosing
-a concrete feasible new material route; do not follow the old E4 "next" or retry
+have all failed and are sealed. The independently selected sys first-object
+route above is preparation-only; do not follow the old crypto E4 "next" or retry
 it. No GET, authentication, credentials, helper, Keychain, network, IPC,
 effective-profile or production qualification follows from v8. Retain inner88
 and owner90; natural completion does not test timeout faults or prove exact OS
@@ -145,9 +198,10 @@ TLS/CRL command paths -> remaining startup/security cases -> original16 gate.
 The closure-routing table owns the exact next actions and affected scope.
 
 - Git transport: normal SSH push and exact remote readback are restored. The
-  latest completed checkpoint matches local/upstream/live remote at9157796;
-  private `slice6-physical-source-profile-v6-checkpoint-20261112-v1/` retains
-  push6.224512s/readback9.258373s evidence. The next checkpoint disposition must
+  latest completed checkpoint before current input preparation matches
+  local/upstream/live remote at5035bd0; private
+  `slice6-physical-source-profile-v8-checkpoint-20261112-v1/` retains
+  push5.432095083s/readback5.820464583s evidence. The next checkpoint disposition must
   be read from Git and its private record. S8 remains sealed, never replayed;
   no credential change or further HTTPS qualification is required for this SSH
   route. The following HTTPS notes are historical scoped component evidence,
