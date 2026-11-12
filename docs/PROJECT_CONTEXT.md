@@ -8,11 +8,11 @@ The user has paused the overall Product Phase6 goal to reserve capacity for two
 higher-priority tasks. This checkpoint is for handoff only; do not resume Phase6
 execution until the user asks. Current code/evidence checkpoint in the actual
 workspace `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` is branch
-`codex/product-v1-phase-6-hardening`, HEAD
-`e5b5721a64c336a428be36024bae175511aba36f`. The worktree is clean, and the
-same commit has been verified on the remote branch through the SSH endpoint
-`git@github.com:shell-echo/sandbox-runtime.git`. No code changes are part of
-this handoff.
+`codex/product-v1-phase-6-hardening` at its current branch tip (verify with
+`git rev-parse HEAD`). The worktree is clean, and that tip has been verified
+on the remote branch through the SSH endpoint
+`git@github.com:shell-echo/sandbox-runtime.git`. This final handoff commit is
+docs-only; no source code changes are part of it.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
 The next authorized continuation, once resumed, is a new actual observation for
