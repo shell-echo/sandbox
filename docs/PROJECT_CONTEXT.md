@@ -9,7 +9,7 @@ higher-priority tasks. This checkpoint is for handoff only; do not resume Phase6
 execution until the user asks. Current code/evidence checkpoint in the actual
 workspace `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` is branch
 `codex/product-v1-phase-6-hardening`, HEAD
-`81bba002d373bfb740aea40c8da5400426927cbe`. The worktree is clean, and the
+`e5b5721a64c336a428be36024bae175511aba36f`. The worktree is clean, and the
 same commit has been verified on the remote branch through the SSH endpoint
 `git@github.com:shell-echo/sandbox-runtime.git`. No code changes are part of
 this handoff.
