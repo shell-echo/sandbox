@@ -5910,11 +5910,31 @@ bytes. The result is candidate input evidence only:
 - Independent review: `PASS_CANDIDATE_INPUT_REBIND_DATA_ONLY_ACTUAL`
 - Private evidence: `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-input-rebind-20261112-v9/`
 
-The next separately reviewed identity is
+The separately reviewed identity that followed is
 `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261112-v3/`
-(Plan SHA `1c2ff6fd0d0b7663d10a402c355ded0994f43a060b7be5865060a865612a9aec`).
-It binds the v9 current runtime record and input record, preserves raw scope
-`unknown` and legacy parser refusal, and requires a fresh same-worker actual
-source observation with the original nine rounds plus one additional currentness
-round. No GET, credential, helper, Keychain, Git, network, IPC, effective-profile,
-or Phase6 completion claim follows from v9.
+(actual plan SHA `d1a99ad195a582f7ab865481fe3f8570d8550b2b5ad9375182efe3d6f069c4b6`).
+It bound the v9 current runtime record and input record, preserved raw scope
+`unknown` and legacy parser refusal, and was attempted once under the original
+nine rounds plus one additional currentness round. It is sealed after a
+pre-native metadata refusal; no GET, credential, helper, Keychain, Git, network,
+IPC, effective-profile, or Phase6 completion claim follows from v9.
+
+## Slice6 physical-source-profile v3 sealed actual attempt — 2026-11-12
+
+The separately reviewed actual plan bound the v9 current input/runtime records
+and executed the new identity exactly once:
+
+- Identity: `slice6-github-https-auth-physical-source-profile-20261112-v3:fixed-physical-profile`
+- Plan SHA: `d1a99ad195a582f7ab865481fe3f8570d8550b2b5ad9375182efe3d6f069c4b6`
+- Private evidence: `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261112-v3/`
+- Outcome: `SEALED_FIXED_PHYSICAL_PROFILE_ACTUAL_PRE_NATIVE_METADATA_REFUSAL_NO_RETRY`
+
+The worker returned a controlled `Refused` in the pre-native full input/tool
+metadata gate. Offline comparison found ten tool metadata drifts and two
+symlink/source-alias drifts (`git-remote-https` and `/etc`). No source query,
+credential/helper/Keychain access, GET, network, authentication, or IPC
+occurred. The owner retained `TOOL-v1.json`, `REFUSAL-v1.json`, and worker
+stdout; no `RESULT-v1.json` or `READBACK-v1.json` exists. This identity is
+sealed and must not be retried. The failure does not qualify a physical source
+profile, GET/auth route, or Phase6 completion. A future attempt requires a new
+root plus new code/input/time review and refreshed native metadata.

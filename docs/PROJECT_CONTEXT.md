@@ -20,7 +20,7 @@ current plan and the private recovery record:
 
 - [Slice6 closure routing](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30)
 - v9 private root `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-input-rebind-20261112-v9/` contains the accepted current-input candidate, `RESULT-v1.json`, and independent `ACTUAL-REVIEW-v1.json`.
-- The next physical-source-profile plan/review identity is `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-physical-source-profile-20261112-v3/`; it binds v9 `REBOUND-RUNTIME-v1.json` and `REBOUND-INPUTS-v1.json` and grants no actual source/profile/GET qualification.
+- The physical-source-profile v3 actual identity is now sealed after one pre-native metadata refusal; it binds v9 `REBOUND-RUNTIME-v1.json` and `REBOUND-INPUTS-v1.json` but grants no actual source/profile/GET qualification. Preserve its failure evidence and do not retry it.
 - For the real source snapshot/capture contract and accepted preceding actual evidence, use `/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-github-https-auth-config-context-observe-20261107-v3/` and its `REPORT.md` plus final checkpoint. Earlier failed/held roots remain sealed; do not replay their identities.
 
 Next-run boundary already recorded by the accepted candidate: use new code/input
