@@ -86,9 +86,49 @@ Current S-route preparation has advanced as follows:
   are also required in its plan. Do not run the draft. Source snapshots are dated
   evidence, not permission to execute or a promise later drafts are identical.
 
-Next complete the materialization generator's independent code/execution plan
-review, publish explicit current views/override manifest under a new one-shot
-identity, and independently review its real private readback/CA result. Integrate
+The later v2 generator-protection preparation is **HELD**, not a materialization
+pass. Private `slice6-control-sys-zip-fetch-20261112-v2/` fixes26 private sources
+(20 payload roles plus6 execution TCB) and8 transitive bootstrap sources in
+SOURCE-PREPARATION-v1 as a compile-only snapshot; the new guard has only the
+scoped component evidence below, and real generator/supervisor entries remain
+unexecuted. The frozen MATERIALIZATION-PLAN-v1 SHA is
+`bce332049e17f8210686a2a68ebb0c682e24a916b5c5f1d94e577bcc62be8624`;
+it explicitly forbids execution. The previous v1 root remains unchanged.
+
+- New16 lifecycle models naturally pass in0.252378875s with zero failures,
+  errors/skips;their process/alarm fault handles are modeled,not real lifecycle
+  coverage. First real generator:socket probe naturally exits1 in0.225721083s
+  at the exact actual-five-key environment check inside install(),before
+  sys.addaudithook/canary/socket invocation. Zero actual deny probes pass;
+  remaining17 were not run. `LIFECYCLE-TEST-REFUSAL-v1.json` and raw streams
+  preserve this failed identity;do not retry it.
+- A new `environment-diagnostic-v1` naturally0/reaped/no-flags in0.4970765s
+  records key names only:fixed5 plus `__CF_USER_TEXT_ENCODING` already exist
+  at minimal Python entry and all later import observations. Injection cause
+  is UNKNOWN. Do not ignore/delete this key or transfer the scope-fixed older
+  CF experiments to claim actual5. It is a current execution prerequisite gap.
+- The first plan-preparation command wrongly assumed linked-worktree commondir
+  and failed before any plan/source snapshot publication. Its refusal is
+  preserved;the distinct second preparation binds the actual .git directory.
+  This is not a materialization attempt.
+- Full code/held-plan review records additional necessary corrections:reserve
+  the true external capture/identity before launcher source/environment refusal;
+  enforce explicit execution/TTL/currentness gates;close outer failure ownership
+  if runner dies while observer is in another session. The recommended next
+  structure keeps all descendants in one external-owned group and proves every
+  registered PID/PGID absent from outside after natural reap. Timers alone do
+  not replace this ownership. No materialization entry,outer/attempt/current
+  views,manifest or RESULT was produced;no NETTEST/GET qualification follows.
+
+The v2 code/plan and actual-refusal review disposition is retained in
+`LIFECYCLE-CODE-REVIEW-v1.json`, `MATERIALIZATION-REVIEW-v1.json`, `REPORT-v1.md`
+and the private `slice6-sys-generator-protection-checkpoint-20261112-v1/`
+checkpoint. Reuse accepted pure/loader components and these scoped model
+results;do not replay failed probes or the held draft. Next resolve the actual
+five-key prerequisite,complete external early-attempt and single-group failure
+ownership plus TTL,then freeze corrected sources/full inputs under a NEW root
+and pass independent code/input/time review before once-only materialization
+and independent actual review. Integrate
 the component loader and CA checks into owner/worker/leaf, retaining original
 records and qualifications separately. Validate the final strict
 relation against the full fixed originals, then qualify complete current input,

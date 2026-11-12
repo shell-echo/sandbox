@@ -137,8 +137,33 @@ filesystem acceptance. REPORT-v2 retains the exact disposition;the coherent
 loader-stage source checkpoint is in
 `slice6-sys-loader-component-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`.
 
-Next finish those materialization boundaries and complete independent execution
-review before once-only publication/readback and independent actualreview;
+Later v2 generator-protection preparation remainsHELD. Its private new root
+`slice6-control-sys-zip-fetch-20261112-v2/` freezes26source/8bootstrap and a
+non-executable complete plan SHA
+bce332049e17f8210686a2a68ebb0c682e24a916b5c5f1d94e577bcc62be8624.
+16 new lifecycle models pass naturally0.252378875s;process/alarm fault handles
+are modeled. First actual generator:socket probe refuses at actual5env inside
+install before hook/canary/socket,natural1/reaped/no-flags0.225721083s;zero
+actual deny passes,remaining17notrun. The failed identity stayssealed. A distinct
+key-name-only diagnostic naturally0/reaped/no-flags0.4970765s observes fixed5+
+__CF_USER_TEXT_ENCODING already at minimal entry and all laterimports;injection
+causeUNKNOWN. No deletion/ignore/oldCF exception transfer. First plan preparation
+also failed on wrong commondir assumption before writing output;second distinct
+preparation binds actual.git. Originals/streams/refusals remain in this root.
+
+Complete held-code/plan review also requires actual external pre-source/env
+attempt/capture,explicit executable-plan/TTL/currentness checks,and cleanup
+ownership when runner dies with observer in separate session. Recommended next
+structure uses one externally-owned descendant group and final outside PS+
+registeredPID/PGID absence. Do not substitute timers for ownership. Review
+records LIFECYCLE-CODE-REVIEW-v1/MATERIALIZATION-REVIEW-v1 and REPORT-v1 preserve
+exact disposition;private generator-protection checkpoint retains Git delivery.
+No materialization entry/outer/attempt/views/manifest/RESULT/NETTEST/GET was run.
+
+Next resolve actual5env without relaxing the boundary,then in a NEW root fix
+external earlylatch/single-group ownership/TTL,freeze finalcode+completeinput,
+and pass independent execution review before once-only publication/readback
+and independent actualreview;
 integrate the accepted loader+CA component into a separate current NETTEST
 owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
 final code/fixtures/original relations/current bytes/identity/time before new
