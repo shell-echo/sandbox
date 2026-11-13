@@ -93,6 +93,23 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
+New fixed XNU reference component independently passes only
+`PASS_STATIC_XNU_SOURCE_REFERENCE_COMPONENT_AND_HELD_ONLY`. Private
+`slice6-darwin-xnu-source-reference-20261113-v1/` latestHELD
+b09b2bce5f6874e295cb96eb84063f087609167d710de01d9fdb214ca465d398 binds11sources/
+31bootstrap/5tools/27anchors/54nlinks,false/nullTTL. Original rawGitHub transport
+unchanged; fixed200MIME/canonicalpositiveCL<=1MiB/header64KiB/bodychunks64KiB/
+exactEOF1byte/non200body0 and physicalclose/raw-first/fullpost gates explicit.
+Current hostdefaultCA322786B/123anchors/originalemptycapath/kernel/defaultpaths/
+unsafeSSLenv and complete1196runtime bound, not route/actual5 qualification.
+Five affected models pass0.323479s; prior9unaffected reused. Superseded premature
+EOFfalse and blanket no-signal claims fixed; oldsources/14models/HELD kept.
+No actualGET/source/ATTEMPT, no fallback/permissioncause/sysadmission. Next stage
+normalpush/readback then fresh committedHEAD/fullinputs/census/exactcommand/
+<=300sTTL independentreview; samecell record+once directexec; actual separately
+reviewed. Alloriginalgates/timersOFF/Phase6 5/15/step2OPEN. Git disposition:
+`slice6-xnu-source-preparation-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 New read-only Darwin research design independently passes only
 `PASS_HELD_DARWIN_SIGNAL_SOURCE_RESEARCH_DESIGN_ONLY`. Private
 `slice6-darwin-retained-signal-contract-20261113-v1/` binds design5492737b...
