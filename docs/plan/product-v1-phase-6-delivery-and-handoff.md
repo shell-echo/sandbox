@@ -93,6 +93,24 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
+Fixed XNU candidate actual observer passes only
+`PASS_CLOSED_FIXED_CANDIDATE_404_OBSERVATION_ONLY`. Private
+`slice6-darwin-xnu-source-reference-20261113-v1/` retains exactexit0/fullwall
+4.479546958s,stdout323B/stderr0B; RESULT2073B1d8f05521537c44fb39db80eb79a0aa4caccc718925853f8d1ee387d5a619ad5
+and matchingREADBACK. FixedURI returns404/header833B/bodyread0B/EOFfalse/no
+REFERENCE.c; non200 rawheaders notsaved, no independent rawheaderreparse.
+One publicDNS/raw/TLS socket/canary/FD/close/fullinput/runtime/CA/kernel/env/Git
+post pass in originalshared10. Identity consumed+sealed, no retry/follow/auto
+fallback. This proves only closed candidate-status observation, not tag/repo
+absence/source/Appleauthority/immutablecommit/~25mapping/EPERMcause/sysroute.
+Next specify minimum official version-to-source-commit mapping material in a
+new explicit bounded plan; independently review code/models/freshfullinput/TTL
+and actual result before any new collection. No source candidate swap or
+same-shaped signals without new evidence. Two known emptyowned models-tmp dirs
+removed after terminalprocesses/reviewers; evidence kept,sharedcaches untouched.
+Allgates/timersOFF/Phase6 5/15/step2OPEN,wholegoalactive. Git disposition:
+`slice6-xnu-candidate-404-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 New fixed XNU reference component independently passes only
 `PASS_STATIC_XNU_SOURCE_REFERENCE_COMPONENT_AND_HELD_ONLY`. Private
 `slice6-darwin-xnu-source-reference-20261113-v1/` latestHELD
