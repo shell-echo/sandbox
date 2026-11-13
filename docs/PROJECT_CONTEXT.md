@@ -29,6 +29,27 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+Finite signal-control preparation independently passes only
+`PASS_STATIC_SIGNAL_SEMANTICS_COMPONENT_AND_HELD_ONLY`. Private
+`slice6-sys-signal-semantics-20261113-v1/` keeps reviewed-v1 source copies,
+v1review/20models and final26models0.063344042s/natural0/reaped/noflags.
+Trusted controller directly holds unchanged Registration/capture/nonreaping/
+cleanup. It first tests fixed nonspawning READY live-child SIGKILL via controlled
+timeout, then only if that control passes tests retained exit1 leader. Both
+share10; fullPS2each/88/90/input/output gates stay. Bounded native return/type/
+integererrno, exact credential/WNOWAIT fields and complete richPS bind evidence;
+all PID/PGID rows project in order to original closure. Collector formatter/
+errno faults cannot skip native cleanup or replace its exception. PS raw bytes
+match exact received/stored counters. Permission failure never permits reap,
+closure or qualification; live failure stops retained and preserves failure-only
+evidence. HELD6c959148f208ba1de7edbda6f51284ccca20986efe9cba0b9d419b3427ecf044
+binds12sources/7bootstrap/25anchors/31nlinks,executionfalse/nullTTL. No actual
+worker/signal/Native/backend/daemon/network ran. Next fresh committedHEAD/full
+input/census/exact direct command/<=300sTTL independent execution review, then
+one new identity and independent actual review; rebind dated repository pins.
+All old failures sealed,Phase6 5/15/step2OPEN,timersOFF. Git disposition:
+`slice6-sys-signal-semantics-preparation-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 The new once-only non-Native exit1 diagnostic **FAILED AND SEALED**;
 independent `FAIL_SEALED_NON_NATIVE_EXIT1_DIAGNOSTIC /
 FAILURE_ONLY_EVIDENCE_ACCEPTED`. Private

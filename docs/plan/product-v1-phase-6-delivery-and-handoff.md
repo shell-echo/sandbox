@@ -93,7 +93,27 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
-Latest once-only non-Native diagnostic **FAILED AND SEALED**: independent
+New finite signal-control component/HELD preparation independently passes only
+`PASS_STATIC_SIGNAL_SEMANTICS_COMPONENT_AND_HELD_ONLY`. Private
+`slice6-sys-signal-semantics-20261113-v1/` preserves v1review/source copies/
+20models; final26models pass0.063344042s/natural0/reaped/noflags. One trusted
+controller directly holds unchanged Registration/capture/nonreaping/cleanup.
+Fixed nonspawning READY/live SIGKILL control precedes retained exit1 control;
+live failure stops retained. Both share10,fullPS2each/worker88/owner90 and all
+original limits. Bounded native return/type/integererrno, exact credential/
+WNOWAIT fields and complete richPS preserve every PID/PGID row in order for
+original closure. Collector formatter/errno faults cannot skip cleanup or
+replace native exceptions; PS raw sizes bind both exact received/stored counters.
+No permission-failure reap/closure waiver; failed controls preserve only failed
+evidence. HELD6c959148f208ba1de7edbda6f51284ccca20986efe9cba0b9d419b3427ecf044
+binds12sources/7bootstrap/25anchors/31nlinks,executionfalse/nullTTL. No actual
+worker/signal/Native/backend/daemon/network. Next fresh committedHEAD/full input/
+census/exact direct command/<=300sTTL independent execution review, then one new
+identity and actual independent review. Rebind dated repository pins. All old
+failures sealed,timersOFF,Phase6 5/15/step2OPEN. Git disposition:
+`slice6-sys-signal-semantics-preparation-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
+Prior once-only non-Native diagnostic **FAILED AND SEALED**: independent
 `FAIL_SEALED_NON_NATIVE_EXIT1_DIAGNOSTIC / FAILURE_ONLY_EVIDENCE_ACCEPTED`.
 Private `slice6-sys-capture-exit1-diagnostic-20261113-v1/` retains exact exit1/
 0.285990959s, fixedchild1600(parent1595)/39B marker and181bounded events with
