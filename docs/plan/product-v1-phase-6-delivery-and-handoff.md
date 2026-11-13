@@ -93,6 +93,21 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
+New read-only Darwin research design independently passes only
+`PASS_HELD_DARWIN_SIGNAL_SOURCE_RESEARCH_DESIGN_ONLY`. Private
+`slice6-darwin-retained-signal-contract-20261113-v1/` binds design5492737b...
+and planning-context5f6f474e...;executionfalse/nullTTL. Current host reports
+kernel27.2.0/XNU13432.41.4~25 separately product27.2.1/build26B131; not frozen
+runtime qualification or retrospective v3context proof. One explicitlyunconfirmed
+fixed AppleOSS kern_sig.c tagcandidate is reasonable; existence/immutablecommit/
+publisher/~25mapping/Python-libc-syscall/MACpermissions remainUNKNOWN. No fetch
+or new signal allowed by this design. Next reuse existing bounded family,
+freeze exactMIME/charset/CL/EOF/refusals and currenthost/defaultCA inputs;
+independent code/models/freshinput+TTL/oneactual review. No tag/source fallback,
+EPERM/reap waiver or oldbinary/Native diagnosis replay. Allgates/timersOFF,
+Phase6 5/15/step2OPEN. Git disposition:
+`slice6-darwin-research-design-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 Signal v3 actual identity **FAILED AND SEALED**, independent
 `FAIL_SEALED_RETAINED_SIGNAL_DIAGNOSTIC / PARTIAL_LIVE_AND_ERRNO_EVIDENCE_ACCEPTED`.
 Private `slice6-sys-signal-semantics-20261113-v3/` retains exactexit1/2.899735125s,
