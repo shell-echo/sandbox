@@ -93,7 +93,26 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
-New non-Native exit1 diagnostic preparation independently passes only
+Latest once-only non-Native diagnostic **FAILED AND SEALED**: independent
+`FAIL_SEALED_NON_NATIVE_EXIT1_DIAGNOSTIC / FAILURE_ONLY_EVIDENCE_ACCEPTED`.
+Private `slice6-sys-capture-exit1-diagnostic-20261113-v1/` retains exact exit1/
+0.285990959s, fixedchild1600(parent1595)/39B marker and181bounded events with
+nooverflow/nofault. WNOWAIT observes exit1; original capture-finally nativekillpg
+raises PermissionError and escapes without receipt. Fallback group cleanup also
+fails; bound failure-only events survive. No receipt publication attempted,
+WORKER-TOOL/PS-TOOL/RESULT/READBACK or original same-run closure. Errno and
+context-exit finalcleanup UNKNOWN; no EPERM/no-group equivalence or premature
+reap. New later postfailurePS0.016413584s/882rows confirms1595/1600/PGID1600
+absent then only, no original closure repair. Same mechanism for old static
+failure remains inference, oldNativeUNKNOWN. Next only prepare two new
+no-Native live-positive/nonzero-retained signal controls with integererrno,
+same-run UID/EUID/PGID/SID and fixed supportedPS state; independent code/models/
+fresh fullplan/actual review before any promotion. No oldcapture/lifecycle
+change or Native retry. All gates/timersOFF/Phase6 5/15/step2OPEN stay.
+Latest Git disposition:
+`slice6-sys-capture-diagnostic-failure-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
+Prior non-Native exit1 diagnostic preparation independently passes only
 `PASS_STATIC_NON_NATIVE_EXIT1_DIAGNOSTIC_COMPONENT_AND_HELD_ONLY`. Private
 `slice6-sys-capture-exit1-diagnostic-20261113-v1/` preserves the v1 review/source
 copies and12 original models; final16 models pass0.124847s/natural0/reaped/

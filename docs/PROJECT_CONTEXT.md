@@ -29,6 +29,26 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+The new once-only non-Native exit1 diagnostic **FAILED AND SEALED**;
+independent `FAIL_SEALED_NON_NATIVE_EXIT1_DIAGNOSTIC /
+FAILURE_ONLY_EVIDENCE_ACCEPTED`. Private
+`slice6-sys-capture-exit1-diagnostic-20261113-v1/` retains exact toolexit1/
+0.285990959s and181bounded events/nooverflow/nofault. Fixedchild1600(parent1595)
+outputs39B; WNOWAIT observes exit1, then original capture-finally nativekillpg
+throws PermissionError and escapes without receipt. Fallback group cleanup also
+fails, with bound failure-only events retained. Receipt publication not attempted;
+no WORKER-TOOL/PS-TOOL/RESULT/READBACK or original same-run closure. Errno and
+context-exit finalcleanup remain UNKNOWN. Do not equate PermissionError/EPERM
+with no group or waive kill-before-reap. Later new postfailurePS0.016413584s/
+882rows confirms1595/1600/PGID1600 absent only then; no closure repair. Same
+mechanism for the old static failure is an inference, not same-run proof;
+old Native arrival stays UNKNOWN. Next prepare exactly two new no-Native
+live-positive/nonzero-retained signal controls, with integererrno and same-run
+UID/EUID/PGID/SID/fixedPS state. Independently review code/models/fresh plan and
+actual result; no original capture/lifecycle modification or Native replay.
+All gates/timersOFF/Phase6 5/15/step2OPEN stay. Latest Git disposition:
+`slice6-sys-capture-diagnostic-failure-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 New non-Native exit1 supervision diagnostic preparation independently passes
 only `PASS_STATIC_NON_NATIVE_EXIT1_DIAGNOSTIC_COMPONENT_AND_HELD_ONLY`.
 Private `slice6-sys-capture-exit1-diagnostic-20261113-v1/` retains the original
