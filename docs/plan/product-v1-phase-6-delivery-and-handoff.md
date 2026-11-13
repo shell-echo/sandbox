@@ -205,6 +205,27 @@ reap andsame-runoutsideacceptance. Preserveactual5env/fullsource/runtime/CA/
 input/time gates andindependentreview;materialization/NETTEST/GET remainHELD.
 NewdiagnosticcheckpointretainssubsequentGitdeliverydisposition.
 
+The revised readonlyDEVNULL diagnostic v2 is now independently sealed failure:
+private`slice6-python-utf8-env-shape-20261113-v2/`. PLAN-v1 was rejected before
+execution for unprotected postspawn adapterinstallation;exactoldsource and
+PRE-REVIEW-DEFECT retained. Corrected spawnpreflight/protectedregistration/
+savednativewait has10puremethods pass1.020139875s/natural0/reaped/noflags.
+Independent PLAN-v2 SHA045aedd71a1197c799cb22cc7baa80c0dad706e3f1d9390ce1eee2ffe12c10a6
+passes15pin/fullinput/time review. Actualtool exits1/4.167483584s before either
+case atfirstDEVNULL compositeidentity/flags gate;actualfailedsubconditionUNKNOWN,
+auditdenied0/firstlabelnull/Popen_ticket0,attemptempty. NoUTF8observation exists.
+OutsidekillpgEPERM prevents terminalOWNER-TOOL/readback;nativeReap/same-runcleanup
+unqualified. LaterPID/PGID33432ESRCH+psabsence arelateronly;EPERMcauseUNKNOWN.
+ACTUAL-REVIEW-v1 accepts sealedfailureonly,no replay/prefixpromotion. Nextnewroot
+pinprivate0600/nlink1/emptyregularEOFstdinFD with fullnative8/emptySHA/FDpath/
+ancestors/flags/lifecycle;preserve077/env/CF. Capturefinallysavednativewait even
+onkillfailure andretainprimary/secondaryfiniteerrors;EPERMalwaysfailure. Newcode/
+models/fullinput/time review precedes anyexecution. Noactual5lifecycle/CA/
+materialization/NETTEST/GET. Gitdeliveryin private
+`slice6-utf8-readonly-stdin-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`;
+prior e332b97 verifiednormalSSHpush+exactreadback supersedes liveUNKNOWN of its
+ancestorfd8ff68 without relabeling oldtransportfailures. Phase65/15/step2OPEN.
+
 Integrate the accepted loader+CA component into a separate current NETTEST
 owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
 final code/fixtures/original relations/current bytes/identity/time before new
