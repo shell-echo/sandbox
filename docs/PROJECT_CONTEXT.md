@@ -1,8 +1,8 @@
 # Project Context
 
-Updated: 2026-11-12
+Updated: 2026-11-13
 
-## Current continuation checkpoint — 2026-11-12
+## Current continuation checkpoint — 2026-11-13
 
 The complete Product Phase6 goal is active in this continuation main chat. It
 has the sole write responsibility for
@@ -25,6 +25,16 @@ Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
 The complete goal continues here as the sole implementation main chat, titled
 `sandbox-runtime Product Phase6 主会话续办`; the source chat only coordinates
 read-only. This is continuation of all Phase6, not a limited worker assignment.
+
+Latest continuation result (2026-11-13): v3 pure permit/lifecycle adapter has
+28-model scoped independent acceptance; its real execution remains HELD.
+The separately reviewed UTF8 startup diagnostic's one actual identity failed
+before any accepted key observation and is sealed. The next minimal correction
+is bounded first-denial evidence plus exact DEVNULL/launch-path and failure-group
+cleanup, followed by new-source/model/input/time independent review. Do not rerun
+any old probe/fetch/diagnostic identity. Latest Git delivery is in
+`slice6-sys-env-diagnostic-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`;
+the preceding fd8ff68 push/readback both timed out, so its live status was UNKNOWN.
 
 Current S-route preparation has advanced as follows:
 
@@ -149,13 +159,50 @@ reaped/noflags. Lifecycle process/wait/signal operations remain modeled.
 LIFECYCLE-CODE-REVIEW-v1 accepts only this component;MATERIALIZATION-REVIEW-v1
 remainsHELD. No actual denyprobe/materialization/CA/NETTEST/GET ran. Actual5env
 remains a prerequisite gap;noCF filtering or oldexception transfer is allowed.
-The next independently recommended finite branch is a separate2case isolated
+The then-recommended finite branch selected a separate2case isolated
 Python UTF8startup keyshape diagnostic,newroot/newidentity,keys-only/noenvmutation,
 eachcase once/shared10/64KiB/stdinDEVNULL/ownedgroup+schema+naturalreap. It is
 only candidate evidence;both6key meansseal/stop branch,not further guessing.
 Fullinput/time/outercapture/nativewait and execution review still precede any
-once-only materialization. REPORT-v1 and private
-`slice6-sys-generator-adapter-checkpoint-20261113-v1/` retain delivery disposition.
+once-only materialization.
+
+The subsequently reviewed readonly UTF8 diagnostic also failed and is sealed:
+`slice6-python-utf8-env-shape-20261113-v1/`. FinalPLAN-v3 SHA
+`6163d5154a8f9ec5a31f60e85457d121fd90d267b473519825726712cf55b7bc`
+passed code/input/time review after correcting main-entryclock and realprivate
+home/tmp prepost bindings. It fixes3private600/actor/nlink1sources+9TCB inputs,
+2argv and an explicit5requested childenv;noCFprojection/mutation/exception.
+The once-only actualtool exits1 in1.667822292s;owner naturally1/reaped/noflags
+in1.379506208s. Only utf8-0 empty stdout/stderr exist;nochildregistration/tool/
+RESULT andcase2notstarted. Firstdenialevent andchildstart areUNKNOWN. Zero
+acceptedUTF8/keyobservations;do not report both6keys or successful5keys.
+ACTUAL-REVIEW-v1 independently accepts only the sealedfailure. Laterchecks
+findownerPID/PGID19829absent;they cannot replace same-runfinalcleanup.
+The exact originaltool/ownerstreams,failedpreparations/rejectedPLAN-v2 and
+oldsource snapshots remain. No retry ofthisidentity,defaultprobe orfetch.
+
+New staticcounterevidence:PythonstdinDEVNULL opens /dev/null O_RDWR before
+Popenaudit,which thisowner andv3generalguard closedwrite rules reject. That is
+a confirmed staticconflict,not a reconstructed actualtrace. The pinned
+sessionFalse/defaultumask branch may also call forbiddenos.posix_spawn;
+actualfirstcause remainsUNKNOWN. Next newroot should first retain a finite
+firstdeniallabel(noargs/envvalues),then independently review exactDEVNULL
+chardevice/rdev/native/flags/usecount/FDlifecycle or a fixedpreopenedreadonly
+stdinFD. If choosing nativeumask077 to avoidspawn,explicitly freeze thatPopen
+field and bottompath;keep genericwrite/directspawn refusal. Also close owner
+nonzero-group failurecleanup before reap and same-runoutside verification.
+Code/models/fullinput/time review still precedes anynewidentityexecution;
+actual5env/native/fullruntime/CA/materialization/NETTEST/GET remainHELD.
+REPORT-v1 and private`slice6-sys-env-diagnostic-checkpoint-20261113-v1/`retain
+thisstage disposition and Gitdelivery. REPORT-v1 and private
+`slice6-sys-generator-adapter-checkpoint-20261113-v1/` retain delivery disposition. The
+component checkpoint is committed locally as
+`fd8ff688a66f4106f8ae1b3af4d90d91280786d2`; its normalSSH push timed out at
+10.003761500s and the separate readonly remote readback timed out at
+10.002232791s. Both were reaped/actively terminated and remain sealed;
+live remote HEAD is UNKNOWN. Do not claim this commit pushed or repeat either
+failed transport identity. The preceding435c5ad checkpoint had a verified push
+and exact live readback.
 
 Integrate
 the component loader and CA checks into owner/worker/leaf, retaining original

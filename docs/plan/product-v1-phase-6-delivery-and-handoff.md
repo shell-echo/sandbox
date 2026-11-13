@@ -177,10 +177,33 @@ faults remain modeled. Private v3finalSOURCE-v2/HELDPLAN-v2 SHA
 cc86a7ab804ad6cdbb70b12513142e659733c71b8c18b079fe0489198ba64d6d,
 LIFECYCLE-CODE-REVIEW-v1/REPORT-v1 and adaptercheckpoint retain scope. Actual5env,
 completeexternalrawcapture,realnativewait/lifecycle/fullinput/time continueHELD;
-noactualdenyprobe/materialization/CA/NETTEST/GET executed. Next separate reviewed
+noactualdenyprobe/materialization/CA/NETTEST/GET executed. Localcomponentcommit
+fd8ff688a66f4106f8ae1b3af4d90d91280786d2 has normalSSHpush10.003761500s timeout;
+newreadonlyremotecheck10.002232791s also timesout. Rawreceipts retained,sealed,
+reaped/activelyterminated;liveHEADUNKNOWN,notverifiedpushed. Prior435c5ad was
+verifiednormalpush+readback. Next separate reviewed
 2UTF8startup keyshape cases are eachonce/newidentity/keys-only/noenvmutation/
 shared10/64KiB/stdinDEVNULL/ownedgroup+schema+naturalreap. A5key observation is
 only startupcandidate;both6keys seal/stop this branch. No oldCFexception transfer.
+
+The new fixedUTF8diagnostic identity was independently reviewed then failed:
+private`slice6-python-utf8-env-shape-20261113-v1`,PLAN-v3SHA
+6163d5154a8f9ec5a31f60e85457d121fd90d267b473519825726712cf55b7bc.
+Correctedentryclock/home/tmp gates and3privatecode/12directpins/2argv passed
+readonlyplanreview;actualtoolnatural1/1.667822292s,ownernatural1/reaped/noflags/
+1.379506208s. Onlyfirstcase empty streams,nochildregistration/tool/RESULT;
+case2notstarted. Firstdenialevent/childstartUNKNOWN;0acceptedUTF8keyobservations.
+LaterPID/PGID19829absence isnot same-runcleanup. IndependentACTUAL-REVIEW accepts
+sealedfailureonly. Rawtool/streams/plans/rejectedcode/refusals retained,no retry.
+PythonstdinDEVNULL open/dev/null O_RDWR staticallyconflicts withowner andv3guard
+closedwrites beforePopen audit;possibleposix_spawn branch isanothercandidate,
+actualfirstcauseUNKNOWN. Nextnewroot addfinitefirstdeniallabel(noargs/values),
+reviewexactDEVNULL chardevice/native/rdev/flags/usecount/FDlifecycle orfixedreadonly
+stdinFD;explicitnativeumask077ifavoidingspawn mustbe frozen/reviewed extraPopen
+field,not genericprocesspermission. Closeownernonzero failuregroupcleanupbefore
+reap andsame-runoutsideacceptance. Preserveactual5env/fullsource/runtime/CA/
+input/time gates andindependentreview;materialization/NETTEST/GET remainHELD.
+NewdiagnosticcheckpointretainssubsequentGitdeliverydisposition.
 
 Integrate the accepted loader+CA component into a separate current NETTEST
 owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
