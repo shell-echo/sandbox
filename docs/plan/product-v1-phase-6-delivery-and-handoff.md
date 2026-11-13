@@ -289,6 +289,28 @@ Slice6step2OPEN,wholeSlice6–15goalunfinished. Gitdelivery:
 `slice6-mise312-refusal-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`;
 prior2cb876d verifiednormalSSHpush/exactreadbackclean.
 
+The fixed mixed startup candidate has now completed a scoped observation and
+is **SEALED_STOP / actual5 HELD**. Private
+`slice6-mixed313-supervisor312-leaf-keyshape-20261113-v1/` retains independent
+design, final code/26-model/full-input/time review, once-only raw execution and
+independent actual review. Fixed3.13 capture/owner retained original nonreaping
+wait and all supervision;3.12 ran one leaf only.20direct pins and both complete
+1196+958 runtime closures passed same-run pre/post:2154files/123205555B/15links,
+within original caps. Rawtool natural0/3.668379333s, separately measured internal
+response3.70477825s, owner3.56752975s and leaf0.175421625s are each under10; no
+clock equality is claimed. Leaf observes fixed5 plus `__CF_USER_TEXT_ENCODING`;
+no role or route gains actual5. Canary/denied0, complete streams, producer/two
+readbacks, natural reaps/no flags and same-run child6400/owner6379PID-PGID
+absence pass;nativekill fault paths remain untested. CFcauseUNKNOWN remains
+acceptable unknown. This identity, prior all-role3.12 refusal and3.13 UTF8branch
+stay sealed;no repeat/versiongrid/waitdowngrade/CFprojection or oldexception
+transfer. Materializationv4 remains37puremodel/componentonly and HELD; no CA,
+lifecycle,currentinput,NETTEST or GET qualification follows. Next evaluate a
+concrete distinct startup route and its complete current tool/source/runtime
+inputs before any execution;all original gates remain. Phase6 **5/15**,
+Slice6step2OPEN, wholeSlice6–15 goal continues. Stage Git disposition:
+`slice6-mixed-startup-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 Integrate the accepted loader+CA component into a separate current NETTEST
 owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
 final code/fixtures/original relations/current bytes/identity/time before new
