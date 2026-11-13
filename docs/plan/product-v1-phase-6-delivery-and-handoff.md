@@ -93,6 +93,29 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
+Latest fixed private-snapshot code and HELD preparation independently pass
+`PASS_STATIC_COMPONENT_AND_HELD_SNAPSHOT_PREPARATION_ONLY`. Private
+`slice6-sys-docker-publisher-observation-20261113-v1/` retains12sources,
+7bootstrap/20anchors/29nlinks and the complete1196runtime descriptor. Final19
+small-IO/pure models pass0.19460475s/natural0/reaped/noflags. Independent review
+closed kill-failure premature-reap and missingguard-fullpost defects; exact
+integer capture counts/cap and completePS2 reserve now fail closed. Original
+review/models/exact reviewed source versions remain. HELD plan SHA
+`bc1b7c83aaf6c3091af65ec7afc7297c71ebf78f0fa0e0908004d155d62c96f4`
+is executionfalse/nullTTL, with no backend-content read/snapshot/Native/actual
+attempt/daemon/container/network operation. Owner/main and registered/capture
+composition, real Native and complete221MB/shared10 remain unqualified.
+Next implement final supervision with direct worker ownership or one common
+retained-leader group; PID/PGID registration files do not make independent
+session takeover safe. Add combination models and independently review final
+code/controller, then fresh committedHEAD/full input/root census/<=300sTTL,
+one new actual identity and independent actual result. Rebind held doc/ref
+pins after Git delivery; no sys actual5/audit/CF exception transfers. Phase6
+stays5/15/step2OPEN/timersOFF. Git disposition is in private
+`slice6-sys-docker-snapshot-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+Preceding85ab98f component has normalSSHpush9.809255875s/exactreadback3.863127208s
+and local/upstream/live equality,clean; all earlier failed identities remain.
+
 The following host offline-publisher component independently passes only
 `PASS_STATIC_COMPONENT_AND_PURE_POLICY_MODELS_ONLY`: private
 `slice6-sys-docker-publisher-20261113-v1/`,3fixed sources,7Fake-only models,

@@ -29,6 +29,32 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+Fixed private-snapshot code/HELD preparation independently passes only
+`PASS_STATIC_COMPONENT_AND_HELD_SNAPSHOT_PREPARATION_ONLY`. Private
+`slice6-sys-docker-publisher-observation-20261113-v1/` binds12sources,
+7bootstrap,20anchors,29nlinks and the complete1196runtime descriptor. Final19
+small-IO/pure models pass0.19460475s/natural0/reaped/noflags. Review closed two
+real defects: failed group kill now retains the unreaped leader while handling
+other known children; every fullcheck rereads exact guard bytes/native pin.
+Capture count/cap types and fullPS2 are strict. Old review/models and exact
+reviewed source versions remain. No backend-content read, snapshot, Native,
+daemon/container/network operation or actual attempt occurred. HELD plan SHA
+`bc1b7c83aaf6c3091af65ec7afc7297c71ebf78f0fa0e0908004d155d62c96f4`
+has executionfalse/nullTTL. Owner/main and registration/capture composition,
+actual Native and whole221MB/shared10 remain unqualified. Next implement final
+external supervision whose cleanup owner directly owns the worker or retains
+the common group leader; PID/PGID registration files alone do not permit safe
+takeover of an independent session. Then combine-model and independently review
+final controller/code, fresh committedHEAD/full inputs/root census/TTL before
+one actual identity, followed by independent result review. Rebind this held
+plan's doc/ref pins after checkpoint; they do not establish later freshness.
+All original gates and host/sys separation remain. Phase6 stays5/15/step2OPEN.
+Git disposition: private
+`slice6-sys-docker-snapshot-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+The preceding component `85ab98f482cb52870f85acf10ff7688ef983269c` was normally
+SSH-pushed9.809255875s and exactly read back3.863127208s with local/upstream/live
+equality and a clean worktree; earlier failed readbacks remain sealed.
+
 Fixed host offline publisher API preparation now independently passes
 `PASS_STATIC_COMPONENT_AND_PURE_POLICY_MODELS_ONLY`. Private
 `slice6-sys-docker-publisher-20261113-v1/` fixes3sources and7pure models,
