@@ -26,24 +26,26 @@ The complete goal continues here as the sole implementation main chat, titled
 `sandbox-runtime Product Phase6 主会话续办`; the source chat only coordinates
 read-only. This is continuation of all Phase6, not a limited worker assignment.
 
-Latest continuation result (2026-11-13): the corrected readonly-DEVNULL/umask/
-first-label diagnostic v2 passed10pure models and independent full plan review,
-but its one actual identity failed before either case at a composite device
-identity/flags gate. Actual failed subcondition is UNKNOWN; audit denied0 and
-firstlabelnull. Outside killpg then returnedEPERM, leaving no terminal receipt
-or same-run cleanup qualification. Later PID/group absence is separate evidence.
-Independent actual review accepts sealed failure only. No UTF8 key observation,
-actual5 lifecycle,materialization,CA,NETTEST or GET is qualified. Private root
-`slice6-python-utf8-env-shape-20261113-v2/` holds exact source/model/plan/raw/
-review/report evidence. Do not rerun it or any earlier failed identity.
-Next newidentity: pin a private0600/nlink1/empty regular EOFstdinFD with full
-native8/emptySHA/FD/path/ancestor/lifecycle checks;preserve fixed077 and env/CF
-boundaries. Also retain primary/secondary finite cleanup errors and finally
-savednativewait even after killpg failure;EPERM is never success. New code,
-models and complete input/time review must pass first. Current Git delivery:
-`slice6-utf8-readonly-stdin-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
-Prior e332b97 was normally SSH pushed and exactly read back;its ancestor
-fd8ff68's original transport timeouts remain failures,not replayed identities.
+Latest continuation result (2026-11-13): the new fixed private-EOF stdin and
+truthful cleanup diagnostic v3 passes16puremodels,independent complete plan
+review,and its once-only actual two-case execution plus independent actual
+review. Both UTF8mode0/1 observations have the same6keys including
+`__CF_USER_TEXT_ENCODING`;no actual5 observation. Owner/cases naturally0/reaped/
+noflags,complete source/runtime1196/home/native prepost,producer/two readbacks
+and same-run PID/PGIDabsence pass. Originaltool3.162354416s,owner3.056873792s;
+no killfault branch was physically exercised. Private
+`slice6-python-utf8-env-shape-20261113-v3/` retains exact sources/models/plan/
+raw/RESULT/readback/review/report. UTF8parameter branch is now SEALED_STOP.
+InjectioncauseUNKNOWN;actual5lifecycle/materialization/CA/NETTEST/GET remain
+unqualified. Next only bounded readonly original interpreter/pinnedcomponent
+callchain investigation toward a concrete mechanism;no more guessed parameters,
+CFdeletion/projection or transfer of oldscope exceptions. Oldv1/v2 identities
+staysealed with all refusal/cleanup limitations. ProductPhase6 remains5/15.
+Current Gitdelivery:
+`slice6-utf8-six-key-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+Previous7d0a9b4 normalSSHpush timedout10.003726084s;distinct exactremote readback
+7.608422750s observed e332b97,so7d0a9b4 was not then synced. Preserve thatfailure;
+consult the later checkpoint's actual delivery disposition.
 
 Current S-route preparation has advanced as follows:
 

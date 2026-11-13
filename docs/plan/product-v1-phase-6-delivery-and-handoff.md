@@ -226,6 +226,25 @@ materialization/NETTEST/GET. Gitdeliveryin private
 prior e332b97 verifiednormalSSHpush+exactreadback supersedes liveUNKNOWN of its
 ancestorfd8ff68 without relabeling oldtransportfailures. Phase65/15/step2OPEN.
 
+Newprivate`slice6-python-utf8-env-shape-20261113-v3/` passes scoped actualreview.
+PrivateemptyregularEOFstdin retainsfullnative8/emptySHA/600/actor/link/ancestor/
+FD/flags/lifecycle;nofullDEVNULLsemanticsclaim. Cleanuprecordsrequestedvsconfirmed
+signal,forcesfailureonOSerror andfinallysavednativewaitboundedbyremainingbudget.
+16puremodelspass0.547152750s/natural0/reaped/noflags;nativefaultbranchesnotexercised.
+IndependentfullPLAN-v1 SHAae49cf7329afe49be80cf732230af986334e24927135aadb4a73d2846ea56549
+reviewbinds16directpins/fullruntime1196/home/native/10-88-90-64KiB/producer.
+Actualonce rawtoolnatural0/3.162354416s,owner0/reaped/noflags3.056873792s,case0
+.075529458s/case1 .059095250s. Bothkeys exactlyHOME/LANG/LC_ALL/PATH/TMPDIR/
+__CF_USER_TEXT_ENCODING;UTF8mode0/1,auditcanarytrue/denied0,actual5false. Fullprepost,
+producer/tworeadbacks/childPIDabsence/outsideowner41437PID/PGIDabsence pass.
+CLEANUPnokill/noerror. IndependentACTUAL-REVIEW acceptsfinite2observationsonly.
+Seal/STOPUTF8parameterbranch;causeUNKNOWN. Nextreadonlytracefixedinterpreter/
+pinnedcomponentoriginalcallchain toatestablemechanism,noguessednewparameters,
+CFdeletion/projection/oldscopeexceptiontransfer. Actual5lifecycle/materialization/
+CA/NETTEST/GETstayHELD;Phase65/15/step2OPEN/timersOFF. Gitdeliveryin
+`slice6-utf8-six-key-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`. Prior7d0a9b4
+push10.003726084stimeoutandnewexactreadback7.608422750s/e332b97retained;notthenpushed.
+
 Integrate the accepted loader+CA component into a separate current NETTEST
 owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
 final code/fixtures/original relations/current bytes/identity/time before new
