@@ -289,6 +289,37 @@ Slice6step2OPEN,wholeSlice6–15goalunfinished. Gitdelivery:
 `slice6-mise312-refusal-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`;
 prior2cb876d verifiednormalSSHpush/exactreadbackclean.
 
+The bounded route review now recommends preparing **fixed Docker Linux Python**,
+HELD. New local context/socket and Desktop4.96.3 declarations do not establish
+independent endpoint/daemon authority, effective policy or same-interval denial;
+known missing admin/registry files do not prove absence of policy. Existing
+Coding material has no qualified Python closure. Go1.26.8 build/SDK evidence
+cannot replace real Python audit/deny/canary, so a Go leaf is not the minimal
+replacement. No daemon connection, container, network or candidate was run.
+Route evidence: `slice6-startup-route-choice-20261113-v1/`.
+
+Necessary code preparation now passes independent
+`PASS_PURE_PLATFORM_BINDING_AND_CA_ADAPTER_ONLY` in private
+`slice6-control-sys-zip-fetch-platform-binding-20261113-v2/`. Explicit platform,
+host/guest role, runtime root and original/current descriptor bindings compose
+the unchanged complete historical loader (2627+80/source2190/SDK11481/runtime1196).
+The CA adapter checks actual process selectors before IO, exact Mac defaults,
+old128/current123 complete summaries and cert-file bracketing. Unknown Linux
+materials/self-approval fail closed; no host/guest native-ID substitution or
+Linux CA values are invented. Final13 pure models pass4.112539s/natural0/reaped/
+no flags; physical IO/SSL are modeled, prior transport security evidence reused.
+The v1 10.016404208s model timeout stays sealed; v2 reuses immutable large
+fixtures once and uses copy-on-write/early refusal without changing limits or
+splitting the suite. This component does not supply Linux adaptation/runtime
+qualification. Next wire source-pinned materialization callers and real producer/
+readback; then obtain independent Docker authority/effective-policy/time evidence
+and fixed image/LinuxPython/defaultCA closures before any actual route plan.
+All actual5/wait/time/input/trust/audit/materialization/NETTEST/GET gates remain.
+Phase6 **5/15**, Slice6step2OPEN. Git checkpoint:
+`slice6-platform-component-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+Prior mixed-stage b1767a4 normalSSHpush succeeded5.695344s; its independent live
+readback timed out10.002535s, so that checkpoint did not verify exact liveHEAD.
+
 The fixed mixed startup candidate has now completed a scoped observation and
 is **SEALED_STOP / actual5 HELD**. Private
 `slice6-mixed313-supervisor312-leaf-keyshape-20261113-v1/` retains independent
