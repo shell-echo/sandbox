@@ -268,6 +268,27 @@ oldscopeexceptiontransfer/1196rewrite/UTF8guessing. Static/review sources in
 `slice6-materialization-stdin-cleanup-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
 Prior6b1bdc3 exactremoteverified;Phase65/15/step2OPEN/timersOFF.
 
+The independently reviewed fixedmise3.12.16 candidate nowfails beforeowner spawn:
+private`slice6-mise312-startup-keyshape-20261113-v1/`,PLAN-v1 SHA
+82c769691ccc75ce3b63e4e006f74e61f35237f9440dfaad28b27c06b642b318. New958file/69dir/
+8link/58274879B runtimeinputrecord withverifierROOT-onlychange retainedold1196;
+16directpins/fullcandidatebytes reviewed,18puremodels onold3.13 pass. Once-only
+actualtool exits1/.35782175s;frozenOWNERreceipt records nonreaping prerequisite
+before spawn,exitnull/reapedfalse/.000861292s. Noownerobject/registration/attempt;
+2emptystreams,CLEANUPnokill/error. Thisisnotreapleak/norcleanupPASS. Specific
+missingmemberamong6waitAPIattributesUNKNOWN;staticmacrosnotnativeproof. Zero
+keyobservations/no5or6/owneraudit/958same-runprepost/nativequalification.
+IndependentACTUAL-REVIEW acceptsFAILED_PRESPAWN_NONREAPING_PREREQUISITE/SEALED_STOP
+only. Noautomaticversiongrid/failedreplay/waitdegrade/CFprojection/deletion/
+oldexceptionexpansion. CFcauseUNKNOWN canremainunknown. Current3.13parameterbranch
+alreadySEALED_STOP;materializationv4 remains37puremodel/componentonly,actualentry
+HELD. NoalreadyqualifiedDocker/miseroute opensactual5/lifecycle/CA/currentinputs/
+materialization/NETTEST/GET. Nextrequires specificnonreapingcapability/startup
+routeevidence andnewfullindependentreview;originalallgatesstand. Phase65/15,
+Slice6step2OPEN,wholeSlice6–15goalunfinished. Gitdelivery:
+`slice6-mise312-refusal-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`;
+prior2cb876d verifiednormalSSHpush/exactreadbackclean.
+
 Integrate the accepted loader+CA component into a separate current NETTEST
 owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
 final code/fixtures/original relations/current bytes/identity/time before new

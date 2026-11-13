@@ -26,31 +26,29 @@ The complete goal continues here as the sole implementation main chat, titled
 `sandbox-runtime Product Phase6 主会话续办`; the source chat only coordinates
 read-only. This is continuation of all Phase6, not a limited worker assignment.
 
-Latest continuation result (2026-11-13): materialization v4's fixed EOFstdin/
-077/protectedspawn/cleanup adapters now have independent purecomponent acceptance
-and37passingmodels (0.085550750s/natural0/reaped/noflags). Independentreview's
-stdincheck/close error-overwrite defect is fixed;bothfiniteerrors remain and
-forcefailure,with oldsource/model evidence preserved. Private
-`slice6-control-sys-zip-fetch-20261113-v4/` fixes26sources and finalHELD PLAN-v2
-SHAfd48872b08e1db93d23eb6c28f7e2903aaf5f92a322d26da14648aa33cd3768e. No actualentry,
-denyprobe,nativefault,materialization,CA,NETTEST or GET;execfalse/nullTTL.
-Actual5gate/fullcurrentinput/trust/native/10-88-90/64KiB/1MiB gates unchanged.
-The previous UTF8v3 two actual6key observations are independently accepted only
-as finite diagnostics;parameterbranchSEALED_STOP,CFcauseUNKNOWN. Source/cleanup/
-Docker route review in `slice6-python-startup-env-static-20261113-v1/` finds no
-alreadyqualified alternate route;CFcausality proof is not an extraSlice6goal.
-One existingmise3.12.16 static screen fits grammar/APIdeclarations and bin/lib
-958files/58274879B metadata caps only;it has not run or qualifiedactual5.
-Next separate newroot fixedonecase/defaultstartup plan must freeze complete
-candidateTCB,retain allgates and pass independentcode/input/time review before
-once-only observation. See
-`slice6-mise312-startup-static-screen-20261113-v1/STATIC-COMPATIBILITY-v1.json`.
-No more UTF8parameter guessing,CFdeletion/projection/oldscopeexceptiontransfer
-or old1196inventory rewrite. ProductPhase6 remains5/15,Slice6step2OPEN.
+Latest continuation result (2026-11-13): fixed existingmise3.12.16 startup
+candidate is FAILED_PRESPAWN_NONREAPING_PREREQUISITE / SEALED_STOP. Private
+`slice6-mise312-startup-keyshape-20261113-v1/` holds16pin/full958file candidate
+input plan,18puremodels onold3.13,independent fullcode/input/time review and
+once-only rawtool exit1/.35782175s. Frozenreceipt rejects requirednonreaping
+API combination before nativePopen;whichmembermissingUNKNOWN. Noownerobject,
+registration orattempt exists;twoempty streams/exitnull/reapedfalse are not a
+reapleak. Zeroenvironmentobservations,noactual5/6/owneraudit/958same-runprepost/
+nativecleanup qualification. Independentactualreview acceptssealedrefusalonly.
+The prior3.13 UTF8branch remainsSEALED_STOP after2actualsixkeyobservations;
+CFcauseUNKNOWN andprovingCFinternals isnotanextraSlice6goal. Materializationv4
+has37passingpuremodels/scopedcomponentreview only;HELD/execfalse/nullTTL,not
+actual5/native/currentinput/CA/NETTEST/GET. Prior2cb876d checkpoint verifiednormal
+SSHpush+exactreadback,clean;source/reportin
+`slice6-control-sys-zip-fetch-20261113-v4/`. Source/cleanup/Docker route evidence
+andstatic3.12screen remain in their indexedprivateroots. Old1196record untouched.
+No currentqualified startup route: next requires concrete nonreapingcapability/
+startup evidence and new independent design/code/fullinput/time review. Do not
+rerunthisidentity,automaticallytraverseversions,downgradewaitprotection,accept
+sixkeys,delete/projectCF ortransfer/expand oldexceptions. Originalgatesstand.
+ProductPhase6 isunfinished **5/15**,Slice6step2OPEN;wholeSlice6–15goal retained.
 CurrentGitdelivery:
-`slice6-materialization-stdin-cleanup-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
-Previous6b1bdc3 normalSSHpush5.696973625s and exactremote4.400424459s verified;
-its earlier7d0a9b4 timeout remainsfailure while included in that successfulpush.
+`slice6-mise312-refusal-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
 
 Current S-route preparation has advanced as follows:
 
