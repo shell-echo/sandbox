@@ -93,6 +93,27 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
+New v3 measurement-restoration repair independently passes only
+`PASS_STATIC_MEASUREMENT_RESTORATION_REPAIR_ROUND1_AND_HELD_ONLY`.
+Private `slice6-sys-signal-semantics-20261113-v3/` HELD
+ aa4d63d65c440eb6a232b752edfa8da539ff6c1439618d9c70a47837538adea6
+binds23sources/18bootstrap/28anchors/53nlinks,executionfalse/nullTTL. Measurement
+wraps instance killpg via its original bound method, keeps native targets
+immutable, and requires exact Popen/killpg/native reference restoration for
+success. Four real Registration+capture+run_case combination methods pass
+natural0/reaped/noflags0.577535583s: sequential groups, both permission failures
+without reap, poisoned restoration refusal and oldv2 regression reproduction.
+OS/nonreaping wait modeled, not real signal or original guard timing proof.
+All original runtime/guard/capture/worker sources unchanged; prior26model reuse
+only unaffected functions. Repair round1/2 completed; oldv1/v2 sealed. No new
+retainederrno/PermissionError cause/sys admission. Prior c20932d push timedout
+10.007110833s; independent7.600262291s readback still edbd3b6, recorded in prior
+failure checkpoint. Next this stage normalpush/readback in newidentity, then
+fresh committedHEAD/fullinputs/census/exactcommand/<=300sTTL independent review;
+samecell recordreview+directexec once, actual independently reviewed. Allgates,
+timersOFF,Phase6 5/15/step2OPEN,wholegoalactive. Stage Git disposition:
+`slice6-sys-signal-v3-repair-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 Signal v2 actual identity **FAILED AND SEALED**, independent
 `FAIL_SEALED_TWO_CASE_DIAGNOSTIC / PARTIAL_LIVE_EVIDENCE_ACCEPTED`.
 Private `slice6-sys-signal-semantics-20261113-v2/` retains exit1/3.731019875s,
