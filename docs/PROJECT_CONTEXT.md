@@ -29,6 +29,26 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+New non-Native exit1 supervision diagnostic preparation independently passes
+only `PASS_STATIC_NON_NATIVE_EXIT1_DIAGNOSTIC_COMPONENT_AND_HELD_ONLY`.
+Private `slice6-sys-capture-exit1-diagnostic-20261113-v1/` retains the original
+12-model/v1 review and source copies; final16 models pass0.124847s/natural0/
+reaped/noflags. Direct trusted probe reuses original capture/Registration/
+nonreaping/cleanup, adds exact-source/function bounded1024 in-memory trace,
+and separates capture escape, cleanup exception and first receipt publication.
+Bound failure-only events survive cleanup refusal; context cleanup still runs.
+Absent/partial/complete-but-failed/verified receipt artifacts have distinct
+status and bounded private byte pins; failures are never published receipts.
+HELD plan30646a32c6f98413011aca6ae75c7e07c4c6e54cd7613f5401b356acec439590
+binds11sources/7bootstrap/19anchors/27nlinks,executionfalse/nullTTL. No actual
+exit1/Native/backend/snapshot/daemon/network operation ran. Actual lifecycle,
+trace overhead and fullshared10 remain UNKNOWN; no old failure repair or
+publisher/sys admission. Next rebind current committedHEAD/docs/refs/full inputs,
+root census/exact direct tool command/<=300sTTL for independent execution-plan
+review, then one new identity and independent actual review. All original gates,
+timersOFF,Phase6 5/15/step2OPEN remain. Stage Git disposition is private
+`slice6-sys-capture-diagnostic-preparation-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 The admitted once-only host static observation now **FAILED AND SEALED**:
 `FAIL_SEALED_STATIC_OBSERVATION / CAPTURE_RECEIPT_INCOMPLETE`, independently
 reviewed in private `slice6-sys-docker-publisher-controller-20261113-v1/`

@@ -93,7 +93,26 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
-Latest admitted host static observation **FAILED AND SEALED**, independently
+New non-Native exit1 diagnostic preparation independently passes only
+`PASS_STATIC_NON_NATIVE_EXIT1_DIAGNOSTIC_COMPONENT_AND_HELD_ONLY`. Private
+`slice6-sys-capture-exit1-diagnostic-20261113-v1/` preserves the v1 review/source
+copies and12 original models; final16 models pass0.124847s/natural0/reaped/
+noflags. Original capture/Registration/nonreaping/cleanup and direct ownership
+remain; exact-path/function trace is bounded1024 in-memory events, no exception
+messages/arbitrary locals. Capture escape, cleanup_error and receipt publication
+are distinct. Bound failure-only events survive cleanup refusal and mandatory
+context cleanup remains; absent/partial/complete-but-failed/verified receipt
+artifacts carry bounded private byte pins without promotion of failed receipts.
+HELD30646a32c6f98413011aca6ae75c7e07c4c6e54cd7613f5401b356acec439590
+binds11sources/7bootstrap/19anchors/27nlinks,executionfalse/nullTTL. No actual
+exit1/Native/backend/snapshot/daemon/network ran; actual lifecycle/trace overhead/
+fullshared10 stay UNKNOWN. Next current committedHEAD/docs/refs/full inputs/root
+census/exact direct command/<=300sTTL independent execution review, then one new
+identity and actual independent review. Old failure remains sealed; no publisher/
+sys admission. All gates/timersOFF/Phase6 5/15/step2OPEN remain. Git disposition:
+`slice6-sys-capture-diagnostic-preparation-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
+Prior admitted host static observation **FAILED AND SEALED**, independently
 `FAIL_SEALED_STATIC_OBSERVATION / CAPTURE_RECEIPT_INCOMPLETE`. Private
 `slice6-sys-docker-publisher-controller-20261113-v1/` ACTUAL-REVIEW/SEALED-OUTCOME/
 REPORT-v2 retain exact tool exit1/2.892187084s, controller/worker stdout0B and
