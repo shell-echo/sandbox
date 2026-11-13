@@ -289,6 +289,33 @@ Slice6step2OPEN,wholeSlice6–15goalunfinished. Gitdelivery:
 `slice6-mise312-refusal-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`;
 prior2cb876d verifiednormalSSHpush/exactreadbackclean.
 
+Source-pinned materialization integration is now independently accepted only as
+`PASS_PURE_PINNED_PLATFORM_PRODUCER_CONSUMER_INTEGRATION_ONLY`. Private
+`slice6-control-sys-zip-fetch-20261113-v5/` binds29sources/CODE17/generator23.
+Generator uses fixed modules and the full original loader, pure payload,
+original exclusive private publisher/two-readback, wrapper full reload/platform
+match and CA adapter. Four parent roles reread complete private envelope pins,
+exact manifest/declaration and same-run identity/plan/start/binding lineage;
+final MATERIALIZATION-RESULT and READBACK retain that descriptor. Only generator
+adds the one named root write; RECORD_NAMES, actor, exact5env, EOF077, original
+nonreapingwait and10/88/90/PS2/64KiB/1MiB/SDK-only5MiB gates remain unchanged.
+Final49 pure models pass one batch0.538166416s/natural0/reaped/noflags; IO/SSL/
+processes remain modeled. Existing13 component results cover unchanged functions
+only. No native publication/SSL/current-input/Linux/NETTEST/GET qualification.
+PLAN-v1 SHA `0ffaf8f39147746c4726f3db013113948fada10cf2ff1402e2619c502d4770c1`
+is explicitly HELD/execfalse/nullTTL; dated non-source/bootstrap/CA/ref pins do
+not establish freshness. No actual entry/probe/daemon/container/network ran.
+Next actual-route prerequisites are independent Docker endpoint/daemon/operator
+trust and effective-policy/entry/bypass/same-interval denial evidence, plus
+complete fixed Linux image/Python/defaultCA materials. Only then bind the real
+host/guest input topology and complete current executable plan for independent
+review. Mac explicit binding is not Linux adaptation; no fake native-ID/path
+mapping or fabricated CA summary. Phase6 **5/15**,Slice6step2OPEN. Git delivery:
+`slice6-platform-integration-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+The prior7f96ae5 component checkpoint verified normalSSHpush4.412923s and exact
+remote readback3.718705s with local/upstream/live equality, preserving all prior
+failed transport records. Full Phase6 goal is active on this sole continuation.
+
 The bounded route review now recommends preparing **fixed Docker Linux Python**,
 HELD. New local context/socket and Desktop4.96.3 declarations do not establish
 independent endpoint/daemon authority, effective policy or same-interval denial;
