@@ -29,6 +29,28 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+Fixed host offline publisher API preparation now independently passes
+`PASS_STATIC_COMPONENT_AND_PURE_POLICY_MODELS_ONLY`. Private
+`slice6-sys-docker-publisher-20261113-v1/` fixes3sources and7pure models,
+natural0/reaped/noflags0.178092125s. The proposed system Security requirement
+checks Apple Developer ID chain/category and exact certificate organization
+Docker Inc; it does not trust CLI/bundle publisher strings or assume a TeamID.
+Public SDK declarations support typed CF/Security ABI and flags17, with full
+executable/resources enabled and AllowNetworkAccess absent. No Native/Security
+call,221228320B backend-content read, signature test,process/endpoint discovery,
+daemon/container/network operation occurred. The user-owned0755 backend is
+not root-protected; static validity needs a reviewed concurrency/input premise
+and does not bind live code/endpoint/daemon/policy. Component entry stays HELD,
+executionfalse/nullTTL; original sys exact5/audit/deny/canary/nonreaping and all
+limits remain. Independent clarification permits a separate trusted host
+read-only provenance operation without first qualifying Linux/actual5; its
+result cannot open any sys role or transfer a CF exception. Next review its
+complete input/concurrency/once-only/capture/time/cleanup plan before a check.
+The prior scope checkpoint `f7ad9084c281cd1f9fb32c0be4fb02f8e85dec01` verified
+normalSSHpush6.433856292s/exactreadback5.394620208s/local-upstream-live equality,
+clean; its sibling private `slice6-sys-docker-scope-checkpoint-20261113-v1/`
+retains those receipts without repairing the earlier failed identity.
+
 Independent scope review separates the fixed sys Docker Python startup route
 from the old optional Linux/native/P2 verifier route. Using Docker does not
 itself add sole-PID1 or all-management-entry continuous non-injection proof.

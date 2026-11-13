@@ -93,6 +93,22 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
+The following host offline-publisher component independently passes only
+`PASS_STATIC_COMPONENT_AND_PURE_POLICY_MODELS_ONLY`: private
+`slice6-sys-docker-publisher-20261113-v1/`,3fixed sources,7Fake-only models,
+natural0/reaped/noflags0.178092125s. Its typed system CF/Security adapter would
+enforce Apple Developer ID chain/category and certificate organization exactly
+Docker Inc, flags17 with full executable/resources and no network-access flag.
+The public headers/ABI and pure models do not prove Native trust/releases,
+actual signature, concurrent immutability, loaded process/endpoint/daemon or
+policy. The fixed backend221228320B is user-owned0755; content was not read.
+No Security/codesign/daemon/container/network operation ran; entry remainsHELD,
+executionfalse/nullTTL. Independent clarification permits distinct trusted
+host read-only provenance preparation without prior Linux/actual5; it does not
+qualify a sys role. Independently review fixed input/concurrency/currentness/
+once/capture/cleanup and original budgets before any check. No CF exception, OS sandbox,
+P2 qualification,sys exact5/audit substitution or enlarged input cap follows.
+
 Independent route review selects only the distinct first official
 `https://proxy.golang.org/golang.org/x/sys/@v/v0.35.0.zip` for preparation.
 Its parent ZIP commitment is `h1:vz1N37gP5bs89s7He8XuIYXpyY0+QlsKmzipCbUtyxI=`;
