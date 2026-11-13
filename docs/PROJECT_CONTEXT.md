@@ -26,26 +26,31 @@ The complete goal continues here as the sole implementation main chat, titled
 `sandbox-runtime Product Phase6 主会话续办`; the source chat only coordinates
 read-only. This is continuation of all Phase6, not a limited worker assignment.
 
-Latest continuation result (2026-11-13): the new fixed private-EOF stdin and
-truthful cleanup diagnostic v3 passes16puremodels,independent complete plan
-review,and its once-only actual two-case execution plus independent actual
-review. Both UTF8mode0/1 observations have the same6keys including
-`__CF_USER_TEXT_ENCODING`;no actual5 observation. Owner/cases naturally0/reaped/
-noflags,complete source/runtime1196/home/native prepost,producer/two readbacks
-and same-run PID/PGIDabsence pass. Originaltool3.162354416s,owner3.056873792s;
-no killfault branch was physically exercised. Private
-`slice6-python-utf8-env-shape-20261113-v3/` retains exact sources/models/plan/
-raw/RESULT/readback/review/report. UTF8parameter branch is now SEALED_STOP.
-InjectioncauseUNKNOWN;actual5lifecycle/materialization/CA/NETTEST/GET remain
-unqualified. Next only bounded readonly original interpreter/pinnedcomponent
-callchain investigation toward a concrete mechanism;no more guessed parameters,
-CFdeletion/projection or transfer of oldscope exceptions. Oldv1/v2 identities
-staysealed with all refusal/cleanup limitations. ProductPhase6 remains5/15.
-Current Gitdelivery:
-`slice6-utf8-six-key-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
-Previous7d0a9b4 normalSSHpush timedout10.003726084s;distinct exactremote readback
-7.608422750s observed e332b97,so7d0a9b4 was not then synced. Preserve thatfailure;
-consult the later checkpoint's actual delivery disposition.
+Latest continuation result (2026-11-13): materialization v4's fixed EOFstdin/
+077/protectedspawn/cleanup adapters now have independent purecomponent acceptance
+and37passingmodels (0.085550750s/natural0/reaped/noflags). Independentreview's
+stdincheck/close error-overwrite defect is fixed;bothfiniteerrors remain and
+forcefailure,with oldsource/model evidence preserved. Private
+`slice6-control-sys-zip-fetch-20261113-v4/` fixes26sources and finalHELD PLAN-v2
+SHAfd48872b08e1db93d23eb6c28f7e2903aaf5f92a322d26da14648aa33cd3768e. No actualentry,
+denyprobe,nativefault,materialization,CA,NETTEST or GET;execfalse/nullTTL.
+Actual5gate/fullcurrentinput/trust/native/10-88-90/64KiB/1MiB gates unchanged.
+The previous UTF8v3 two actual6key observations are independently accepted only
+as finite diagnostics;parameterbranchSEALED_STOP,CFcauseUNKNOWN. Source/cleanup/
+Docker route review in `slice6-python-startup-env-static-20261113-v1/` finds no
+alreadyqualified alternate route;CFcausality proof is not an extraSlice6goal.
+One existingmise3.12.16 static screen fits grammar/APIdeclarations and bin/lib
+958files/58274879B metadata caps only;it has not run or qualifiedactual5.
+Next separate newroot fixedonecase/defaultstartup plan must freeze complete
+candidateTCB,retain allgates and pass independentcode/input/time review before
+once-only observation. See
+`slice6-mise312-startup-static-screen-20261113-v1/STATIC-COMPATIBILITY-v1.json`.
+No more UTF8parameter guessing,CFdeletion/projection/oldscopeexceptiontransfer
+or old1196inventory rewrite. ProductPhase6 remains5/15,Slice6step2OPEN.
+CurrentGitdelivery:
+`slice6-materialization-stdin-cleanup-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+Previous6b1bdc3 normalSSHpush5.696973625s and exactremote4.400424459s verified;
+its earlier7d0a9b4 timeout remainsfailure while included in that successfulpush.
 
 Current S-route preparation has advanced as follows:
 

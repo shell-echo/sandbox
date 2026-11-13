@@ -245,6 +245,29 @@ CA/NETTEST/GETstayHELD;Phase65/15/step2OPEN/timersOFF. Gitdeliveryin
 `slice6-utf8-six-key-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`. Prior7d0a9b4
 push10.003726084stimeoutandnewexactreadback7.608422750s/e332b97retained;notthenpushed.
 
+Newmaterializationcomponent v4 is independentlyaccepted pure-only:private
+`slice6-control-sys-zip-fetch-20261113-v4/`,26sourceSOURCE-v2/finalHELDPLAN-v2
+SHAfd48872b08e1db93d23eb6c28f7e2903aaf5f92a322d26da14648aa33cd3768e. Fixedprivate
+EOFstdin fullnative8/emptySHA/FD/flags/lifecycle andnative077 replacesDEVNULL
+withoutgenericwrite;exact5env/session/trust gatesunchanged. Protectedspawn saves
+nativewait;EPERM/errorsalwaysfailure,primary/secondaryfiniteerrors and exact
+frozenreceipt retained. Reviewfoundstdincheckerroroverwrittenbycloseerror;
+correctedseparatefields+dual-failuremodel,oldsource/33/36evidenceretained.
+Final37puremethods pass0.085550750s/natural0/reaped/noflags. LIFECYCLE-CODE-REVIEW
+acceptscomponentonly;MATERIALIZATION-REVIEWheld/execfalse/nullTTL. Noactualentry/
+probe/nativefault/materialization/CA/NETTEST/GET. Originalallinput/currentness/
+source/bootstrap/producer/census/shared10/88/90/64KiB/1MiB+SDKrecordexceptionstay.
+Source/cleanup/Dockerreadonlyroute review finds no qualifiedalternate route;
+CFcauseUNKNOWN remainsacceptableunknown,notanewgoal. Staticmise3.12.16screen
+indicatesgrammar/APIdeclarations and958file/58274879B metadatafitonly;noactualrun/
+5env/byteclosure. Nextnewroot fullcandidateTCB/fixeddefaultonecase/code/time review,
+thenonceonlykeyshape;onlyactual5allowslaterqualification. NoCFprojection/deletion,
+oldscopeexceptiontransfer/1196rewrite/UTF8guessing. Static/review sources in
+`slice6-python-startup-env-static-20261113-v1/` and
+`slice6-mise312-startup-static-screen-20261113-v1/`. Gitdelivery:
+`slice6-materialization-stdin-cleanup-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+Prior6b1bdc3 exactremoteverified;Phase65/15/step2OPEN/timersOFF.
+
 Integrate the accepted loader+CA component into a separate current NETTEST
 owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
 final code/fixtures/original relations/current bytes/identity/time before new
