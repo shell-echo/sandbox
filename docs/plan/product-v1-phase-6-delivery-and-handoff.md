@@ -93,6 +93,27 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
+Signal v3 actual identity **FAILED AND SEALED**, independent
+`FAIL_SEALED_RETAINED_SIGNAL_DIAGNOSTIC / PARTIAL_LIVE_AND_ERRNO_EVIDENCE_ACCEPTED`.
+Private `slice6-sys-signal-semantics-20261113-v3/` retains exactexit1/2.899735125s,
+9508B dd3c80c33f6e1ce24b53d593b84694b106b589f065ee05f5a3f5b457669ecf17
+failure evidence; no RESULT/READBACK. Live56665 actualSIGKILL success/exit-9/
+reaped/READY128B/full886rowPS/originalclosure is localcontrol evidence only.
+Retained56672 EXIT1/WNOWAIT/full886rowPS UID/EUID501/stateZ; two calls reach
+original Registration/nativeOS path, both PermissionError(errno1), no worker
+receipt/closure/reap. Bothcase Popen/killpg/native exactrefs restore, no measure
+fault/overflow; fullinput/runtimeposttrue. Independent actual review accepts
+wrapper repairround1/2; overall control stillfails on separate OSrefusal.
+Later875rowPS0.086592417s absence is not retainedclosure. No zombiecausality/
+generalEPERMexception/oldnumericerrno/oldpublisherrootcause is proved.
+Next only read-only currentmacOS implementation/executioncontext permission
+contract research; no same-shaped retries/EPERMwaiver/oldbinaryread/hash/Native
+replay for diagnosis. Then independently design a supported original-contract
+path with new evidence. Allgates,timersOFF,Phase6 5/15/step2OPEN,goalactive.
+Prior stage edf176f normalpush5.707978583s/readback5.776626542s precisely match
+local/upstream/live, including previouslyunpublishedc20932d. Current Git disposition:
+`slice6-sys-signal-v3-failure-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 New v3 measurement-restoration repair independently passes only
 `PASS_STATIC_MEASUREMENT_RESTORATION_REPAIR_ROUND1_AND_HELD_ONLY`.
 Private `slice6-sys-signal-semantics-20261113-v3/` HELD
