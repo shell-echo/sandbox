@@ -93,7 +93,23 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
-New finite signal-control component/HELD preparation independently passes only
+Signal-control v1 actual identity **FAILED AND SEALED AT EXPIRED PREFLIGHT**,
+independent `FAIL_SEALED_PREFLIGHT_EXPIRED / FAILURE_ONLY_EVIDENCE_ACCEPTED`.
+Private `slice6-sys-signal-semantics-20261113-v1/` retains chunk4c50b9/exit1,
+stdout0B/stderr79B genericValueError; stdout creation4.427237133s and ATTEMPT
+write4.473675767s afterexpiry. Empty case outer, no worker/PS registration/
+receipt/FAILURE-EVIDENCE/RESULT/READBACK. Unchanged source order/timing establish
+case/Popen/testkillpg/Native/fullruntime prepost not entered; generic marker
+alone does not prove an exact throwing line. Local SIGALRM/shared10 timer was
+installed before load; recurring timers stayOFF. No new permission evidence.
+Old identity/TTL permanently sealed. Next new root/identity, reuse unchanged
+component/26models after independent ROOT/current fullinput/census/exactcommand/
+<=300sTTL review; record review and direct exact exec sequentially in one
+functions.exec cell, preserving original entry TTL checks. No qualification,
+Phase6 5/15/step2OPEN. Git disposition:
+`slice6-sys-signal-expiry-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
+Prior finite signal-control component/HELD preparation independently passes only
 `PASS_STATIC_SIGNAL_SEMANTICS_COMPONENT_AND_HELD_ONLY`. Private
 `slice6-sys-signal-semantics-20261113-v1/` preserves v1review/source copies/
 20models; final26models pass0.063344042s/natural0/reaped/noflags. One trusted

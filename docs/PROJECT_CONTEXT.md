@@ -29,6 +29,23 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+Signal-control v1 actual identity **FAILED AND SEALED AT EXPIRED PREFLIGHT**:
+independent `FAIL_SEALED_PREFLIGHT_EXPIRED / FAILURE_ONLY_EVIDENCE_ACCEPTED`.
+Private `slice6-sys-signal-semantics-20261113-v1/` retains chunk4c50b9/exit1,
+stdout0B/stderr79B genericValueError. stdout creation4.427237133s and ATTEMPT
+write4.473675767s after originalexpiry, with empty live/retained outer and no
+worker/PS registration/receipt/FAILURE-EVIDENCE/RESULT/READBACK. Source order and
+timing confirm rejection before case/Popen/testkillpg/Native/fullruntime prepost;
+generic marker alone does not locate a specific throw. Local SIGALRM handler/
+shared10 timer WAS installed before load; recurring timers stayOFF. No new
+permission/root-cause evidence. Do not refresh oldTTL or retry this identity.
+Next new root/identity, reuse unchanged component/26models and independently
+review ROOT/current fullinputs/census/exact command/<=300sTTL. On approval,
+record review then directly exec exact command in one functions.exec cell,
+without model-turn delay; original entry TTL check remains. No qualification.
+Phase6 5/15/step2OPEN. Git disposition:
+`slice6-sys-signal-expiry-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 Finite signal-control preparation independently passes only
 `PASS_STATIC_SIGNAL_SEMANTICS_COMPONENT_AND_HELD_ONLY`. Private
 `slice6-sys-signal-semantics-20261113-v1/` keeps reviewed-v1 source copies,
