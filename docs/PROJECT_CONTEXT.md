@@ -128,7 +128,36 @@ results;do not replay failed probes or the held draft. Next resolve the actual
 five-key prerequisite,complete external early-attempt and single-group failure
 ownership plus TTL,then freeze corrected sources/full inputs under a NEW root
 and pass independent code/input/time review before once-only materialization
-and independent actual review. Integrate
+and independent actual review.
+
+The follow-on v3 component checkpoint (2026-11-13) is independently accepted as
+`PASS_PURE_PERMIT_AND_LIFECYCLE_ADAPTER_MODELS_ONLY`. Private
+`slice6-control-sys-zip-fetch-20261112-v3/` retains final SOURCE-PREPARATION-v2
+and HELD PLAN-v2 SHA
+`cc86a7ab804ad6cdbb70b12513142e659733c71b8c18b079fe0489198ba64d6d`.
+Explicit permit/disposition/identity/review/HEAD and maximum300s freshness are
+now checked before bootstrap/business outputs;external reservation precedes
+launcher guard/env. Only launcher-to-runner starts a session;all descendants
+inherit it,and the outside finalPS targets4PID plusPGID absence. Complete raw
+capture before launcher imports still needs its actual execution plan.
+Independent review found the first wait wrapper could miss native reap when
+capture killed the group before the firstwait;exactpre-review sources/defect
+and26method capture0.176186416s remain. The fix records only permitted group
+SIGKILL as cleanup and then uses nativewait;othergroup/signal0 do not authorize
+it. Corrected4PID negativecases and final28methods pass0.227533041s/natural0/
+reaped/noflags. Lifecycle process/wait/signal operations remain modeled.
+LIFECYCLE-CODE-REVIEW-v1 accepts only this component;MATERIALIZATION-REVIEW-v1
+remainsHELD. No actual denyprobe/materialization/CA/NETTEST/GET ran. Actual5env
+remains a prerequisite gap;noCF filtering or oldexception transfer is allowed.
+The next independently recommended finite branch is a separate2case isolated
+Python UTF8startup keyshape diagnostic,newroot/newidentity,keys-only/noenvmutation,
+eachcase once/shared10/64KiB/stdinDEVNULL/ownedgroup+schema+naturalreap. It is
+only candidate evidence;both6key meansseal/stop branch,not further guessing.
+Fullinput/time/outercapture/nativewait and execution review still precede any
+once-only materialization. REPORT-v1 and private
+`slice6-sys-generator-adapter-checkpoint-20261113-v1/` retain delivery disposition.
+
+Integrate
 the component loader and CA checks into owner/worker/leaf, retaining original
 records and qualifications separately. Validate the final strict
 relation against the full fixed originals, then qualify complete current input,

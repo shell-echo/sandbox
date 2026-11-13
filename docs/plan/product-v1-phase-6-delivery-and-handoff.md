@@ -163,8 +163,26 @@ No materialization entry/outer/attempt/views/manifest/RESULT/NETTEST/GET was run
 Next resolve actual5env without relaxing the boundary,then in a NEW root fix
 external earlylatch/single-group ownership/TTL,freeze finalcode+completeinput,
 and pass independent execution review before once-only publication/readback
-and independent actualreview;
-integrate the accepted loader+CA component into a separate current NETTEST
+and independent actualreview.
+
+The later v3 purepermit/lifecycleadapter component is independently accepted
+(2026-11-13). ExplicitHELD/permit/disposition/review/HEAD/identity and max300s
+freshness now refuse beforebootstrap/businessoutputs;reservation precedes
+launcherguard/env. Onlyoutside launcher creates runner session;all descendants
+inherit it and outside finalPS uses4PID+PGIDabsence. A reviewed correction uses
+nativewait after an authorizedgroupSIGKILL even when capturefailure preceded
+firstwait;unrelatedgroup/signal0 cannot authorize it. Oldcode/defect/26models
+remain;final28models naturally0/reaped/noflags in0.227533041s. Nativewait/process
+faults remain modeled. Private v3finalSOURCE-v2/HELDPLAN-v2 SHA
+cc86a7ab804ad6cdbb70b12513142e659733c71b8c18b079fe0489198ba64d6d,
+LIFECYCLE-CODE-REVIEW-v1/REPORT-v1 and adaptercheckpoint retain scope. Actual5env,
+completeexternalrawcapture,realnativewait/lifecycle/fullinput/time continueHELD;
+noactualdenyprobe/materialization/CA/NETTEST/GET executed. Next separate reviewed
+2UTF8startup keyshape cases are eachonce/newidentity/keys-only/noenvmutation/
+shared10/64KiB/stdinDEVNULL/ownedgroup+schema+naturalreap. A5key observation is
+only startupcandidate;both6keys seal/stop this branch. No oldCFexception transfer.
+
+Integrate the accepted loader+CA component into a separate current NETTEST
 owner/worker/leaf with fullsource/currentinput/identity/time binding. Independently verify
 final code/fixtures/original relations/current bytes/identity/time before new
 NETTEST; independently accept actual tests before separate newroot/newidentity
