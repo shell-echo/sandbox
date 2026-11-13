@@ -75,8 +75,23 @@ elsewhere. Separate missing inputs from implementation defects.
 ### Current sys input preparation (2026-11-12)
 
 The sole continuation main chat owns the entire Phase6 task and writes. The
-source chat is read-only; no third main session or concurrent implementation is
-needed. Phase6 remains5/15/step2OPEN; timersOFF.
+full-history continuation is now `01a1d2fc-231c-75a1-b16a-53b9771ff810`; source
+main `01a1ce85-224d-75f0-96ba-87e7300389fd` stopped project writes/effects.
+There is one implementation main. Phase6 remains5/15/step2OPEN; timersOFF.
+
+The independently reviewed sys Docker Python scope remains separate from the
+old optional Linux/native/P2 verifier. Docker/Linux alone does not require
+sole-PID1 or all-management-entry continuous non-injection qualification.
+Original selected-route endpoint trust, applicable actual policy, exact5,
+audit/deny/canary, nonreaping/PS2 and10/88/90/input/output gates remain.
+Full real-Control O access/denial/cleanup is its own gate; no trust-v4 key,
+context/socket metadata or pure platform result authenticates either route.
+The bounded non-executable design in private
+`slice6-sys-docker-trust-scope-20261113-v1/` keeps executionfalse/nullTTL.
+Next decide the fixed local deployment/authority evidence chain and exact
+missing independent input before a new reviewed evidence operation; retain
+all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
+repeat metadata or inherit a failed identity. No actual route is opened.
 
 Independent route review selects only the distinct first official
 `https://proxy.golang.org/golang.org/x/sys/@v/v0.35.0.zip` for preparation.

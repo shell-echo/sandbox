@@ -22,11 +22,29 @@ The later loader-component checkpoint is in
 `slice6-sys-loader-component-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
-The complete goal continues here as the sole implementation main chat, titled
-`sandbox-runtime Product Phase6 主会话续办`; the source chat only coordinates
-read-only. This is continuation of all Phase6, not a limited worker assignment.
+The complete goal continues in the full-history main-chat continuation
+`01a1d2fc-231c-75a1-b16a-53b9771ff810`, which owns project and task-private
+recovery writes. Source main `01a1ce85-224d-75f0-96ba-87e7300389fd` stopped
+project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
+
+Independent scope review separates the fixed sys Docker Python startup route
+from the old optional Linux/native/P2 verifier route. Using Docker does not
+itself add sole-PID1 or all-management-entry continuous non-injection proof.
+The trusted daemon/operator/host-admin TCB remains; the sys route still needs
+its own independently bound execution endpoint and actual applicable policy,
+fixed Linux image/Python/defaultCA inputs and complete reviewed execution plan.
+Real Control O retains its selected deployment/access/denial/cleanup gates.
+No existing trust-v4 public origin, context/socket metadata or pure v5 result
+supplies those facts. Bounded non-executable design and independent scope
+evidence: `slice6-sys-docker-trust-scope-20261113-v1/`. Actual route stays HELD;
+next decide the finite local deployment/authority evidence chain, or name its
+external missing input without repeating metadata probes. No candidate,
+daemon/container/network operation is authorized by this preparation.
+Latest delivered component HEAD/upstream `7472e4b3398876477cda7fe1357ac3dc17f258af`
+has normal push exit0/4.608181166s, but exact live readback timed out10.003346667s;
+live remote remains UNKNOWN. Keep that failed identity sealed.
 
 Source-pinned materialization integration is now independently accepted only as
 `PASS_PURE_PINNED_PLATFORM_PRODUCER_CONSUMER_INTEGRATION_ONLY`. Private
