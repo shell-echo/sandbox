@@ -29,6 +29,29 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+The admitted once-only host static observation now **FAILED AND SEALED**:
+`FAIL_SEALED_STATIC_OBSERVATION / CAPTURE_RECEIPT_INCOMPLETE`, independently
+reviewed in private `slice6-sys-docker-publisher-controller-20261113-v1/`
+ACTUAL-REVIEW/SEALED-OUTCOME/REPORT-v2. Exact original tool exit1/2.892187084s;
+worker/controller stdout0B,stderr61B each genericValueError. Registered worker
+PID=PGID=SID6905,parent6902. Fixed221228320B/0400/nlink1 snapshot is retained;
+no diagnostic binary/hash/Native replay. No WORKER-TOOL/PS-TOOL/OBSERVATION/
+RESULT/READBACK. Native arrival, copy full-readback/correspondence, fullpost and
+original same-run formal closure remain UNKNOWN; no publisher observation or
+sys qualification is accepted. New read-only postfailurePS natural0/reaped/
+noflags0.04383025s/949rows confirms6902/6905/PGID6905 absent at that later
+observation only; it does not repair same-run closure. No original signal sent.
+Next prepare a new non-Native exit1 diagnostic for original Registration/
+capture/nonreaping/group-kill/native-reap/stream-close/receipt-publication,
+with bounded phase/status/sanitized frame evidence and independent code/model/
+fresh-plan review before execution. Do not retry real signatures to diagnose
+the lost receipt; generic markers cannot distinguish capture-finally escape
+from publication-before-create refusal. All gates/timersOFF stay,Phase6 5/15,
+Slice6step2OPEN. faac945 normalSSHpush4.763450084s succeeded; its independent
+exact readback timed out10.003321292s,liveUNKNOWN,identity remains sealed.
+Latest failure-stage Git disposition:
+`slice6-sys-docker-static-failure-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 Direct trusted controller/Native-worker composition independently passes only
 `PASS_STATIC_DIRECT_CONTROLLER_AND_MODELED_COMPOSITION_ONLY`. Private
 `slice6-sys-docker-publisher-controller-20261113-v1/` binds14sources,

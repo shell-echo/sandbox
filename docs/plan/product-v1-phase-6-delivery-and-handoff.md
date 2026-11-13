@@ -93,7 +93,27 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
-Latest direct two-level controller/Native-worker composition independently
+Latest admitted host static observation **FAILED AND SEALED**, independently
+`FAIL_SEALED_STATIC_OBSERVATION / CAPTURE_RECEIPT_INCOMPLETE`. Private
+`slice6-sys-docker-publisher-controller-20261113-v1/` ACTUAL-REVIEW/SEALED-OUTCOME/
+REPORT-v2 retain exact tool exit1/2.892187084s, controller/worker stdout0B and
+stderr61B each genericValueError. Worker6905PID=PGID=SID,parent6902 registered;
+221228320B/0400/nlink1 snapshot retained, no diagnostic binary/hash/Native replay.
+WORKER-TOOL/PS-TOOL/OBSERVATION/RESULT/READBACK absent. Native reached, copy
+readback/correspondence, fullpost and original same-run closure remain UNKNOWN.
+New independent postfailurePS natural0/reaped/noflags0.04383025s/949rows proves
+6902/6905/PGID6905 absent at the later observation; no original signals, no
+substitution for formal closure. Next NEW non-Native exit1 supervision diagnostic
+with bounded stage/status/sanitized frames, original capture/nonreaping/group
+kill/native reap/stream close/receipt publish and independent code/models/fresh
+plan review. Generic failure cannot distinguish capture-finally escape from
+receipt publish-before-create refusal; do not retry real signature to find out.
+No publisher/source/sys admission. All gates/timersOFF/Phase6 5/15/step2OPEN
+remain. faac945 SSHpush4.763450084s succeeded but exactreadback10.003321292s
+timed out/liveUNKNOWN stays sealed. Latest Git disposition is private
+`slice6-sys-docker-static-failure-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
+Prior direct two-level controller/Native-worker composition independently
 passes only `PASS_STATIC_DIRECT_CONTROLLER_AND_MODELED_COMPOSITION_ONLY`.
 Private `slice6-sys-docker-publisher-controller-20261113-v1/` fixes14sources,
 7bootstrap/21anchors/31nlinks and complete1196runtime descriptor. Final34
