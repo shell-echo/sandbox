@@ -93,7 +93,26 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
-New v2 ROOT/identity adaptation independently passes only
+Signal v2 actual identity **FAILED AND SEALED**, independent
+`FAIL_SEALED_TWO_CASE_DIAGNOSTIC / PARTIAL_LIVE_EVIDENCE_ACCEPTED`.
+Private `slice6-sys-signal-semantics-20261113-v2/` retains exit1/3.731019875s,
+9336B bound failure evidence; no RESULT/READBACK. Livegroup22180 actualSIGKILL
+succeeds/workerexit-9/reaped/READY128B/full877rowPS/originalclosure, scoped only
+to fixed sameUID live control. Retained22182 EXIT1/WNOWAIT/full878rowPS stateZ
+are valid, but twoValueErrors/errnoNone never reach OSkillpg. Root cause is
+controller replacing audit.native_killpg, then original __exit__ restoring global
+killpg to live Measurement; secondcase hits that old wrapper's group guard.
+Fullinput/runtimeposttrue does not check globals. Later918rowPS/0.118246709s
+absence is not original retainedclosure. No retainederrno/oldPermission cause/
+sys qualification. Next newroot keeps native immutable, wraps audit.killpg via
+original bound method, checks exact Popen/killpg restoration, and combines real
+Registration/capture/run_case sequential+failure models. Prior26models omit that
+chain; unaffected coverage reusable. Repair rounds0,next1/2; independent
+code/models/HELD,fresh input/command/TTL,actual review required. Oldidentity
+sealed,allgates/timersOFF/Phase6 5/15/step2OPEN. Git disposition:
+`slice6-sys-signal-v2-failure-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
+Prior v2 ROOT/identity adaptation independently passes only
 `PASS_STATIC_SIGNAL_SEMANTICS_NEW_ROOT_AND_HELD_ONLY`. Private
 `slice6-sys-signal-semantics-20261113-v2/` keeps exact controller bytes, changes
 only control fixedROOT; identity/env/output point to v2, shared worker has no

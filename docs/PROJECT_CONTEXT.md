@@ -29,6 +29,27 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+Signal v2 actual identity **FAILED AND SEALED**, independently
+`FAIL_SEALED_TWO_CASE_DIAGNOSTIC / PARTIAL_LIVE_EVIDENCE_ACCEPTED`.
+Private `slice6-sys-signal-semantics-20261113-v2/` retains exit1/3.731019875s,
+9336B failure evidence fd4c09348bfa738c9f07e85a9b79eaf6c9bf351fcd816f57c4ea80fbd78af7b7;
+no RESULT/READBACK. Fixed live sameUIDgroup22180 nativeSIGKILL succeeds,
+workerexit-9/reaped/READY128B,full877rowPS and originalformalclosure pass only
+that live control. Retained22182 EXIT1/WNOWAIT/878rowPS stateZ are observed,
+but two ValueErrors/errnoNone never reach OSkillpg: controller replaced immutable
+audit.native_killpg, so original __exit__ restored global os.killpg to live
+Measurement; secondcase chains into its old-group guard. Fullruntime/inputpost
+true does not prove mutable-global restoration. No retained errno/oldPermission
+cause or sys admission. Later newPS918rows/0.118246709s confirms later absence
+only, not retained closure. Next newroot fix delegates original bound audit.killpg
+and wraps instance killpg, leaves native immutable, asserts exact Popen/killpg
+restoration; combine real Registration/capture/run_case sequential and failure
+models. Prior26models omitted that chain; reuse only unaffected coverage.
+This issue:0 repair rounds completed,next submission1/2. All code/model/HELD,
+fresh fullinput/command/TTL and actual result independently reviewed; no replay.
+Phase6 5/15/step2OPEN,timersOFF. Git disposition:
+`slice6-sys-signal-v2-failure-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 New v2 ROOT/identity adaptation independently passes only
 `PASS_STATIC_SIGNAL_SEMANTICS_NEW_ROOT_AND_HELD_ONLY`. Private
 `slice6-sys-signal-semantics-20261113-v2/` keeps unchanged controller bytes;
