@@ -93,7 +93,22 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
-Signal-control v1 actual identity **FAILED AND SEALED AT EXPIRED PREFLIGHT**,
+New v2 ROOT/identity adaptation independently passes only
+`PASS_STATIC_SIGNAL_SEMANTICS_NEW_ROOT_AND_HELD_ONLY`. Private
+`slice6-sys-signal-semantics-20261113-v2/` keeps exact controller bytes, changes
+only control fixedROOT; identity/env/output point to v2, shared worker has no
+ROOT/output-file behavior.15sources/10bootstrap(including3proofrecords)/26anchors/
+37nlinks bind HELD8a4bce5b87ad3987eda7446eb3dca9f842c4056d2409e7bfdf31fa4fa25c2553,
+executionfalse/nullTTL.26model/function evidence reused without rerun; new
+ROOT/identity independently reviewed. No actual control/permission evidence.
+Oldv1 remains sealed, no refresh/replay. Next current committedHEAD/fullinput/
+census/exactdirectcommand/<=300sTTL independent review, then same functions.exec
+cell records review and calls exact direct exec with original entryTTL guard;
+actual independent review follows. All gates,Phase6 5/15/step2OPEN,timersOFF.
+Git disposition:
+`slice6-sys-signal-v2-root-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
+Prior signal-control v1 actual identity **FAILED AND SEALED AT EXPIRED PREFLIGHT**,
 independent `FAIL_SEALED_PREFLIGHT_EXPIRED / FAILURE_ONLY_EVIDENCE_ACCEPTED`.
 Private `slice6-sys-signal-semantics-20261113-v1/` retains chunk4c50b9/exit1,
 stdout0B/stderr79B genericValueError; stdout creation4.427237133s and ATTEMPT

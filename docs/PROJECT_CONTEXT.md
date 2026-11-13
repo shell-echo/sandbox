@@ -29,6 +29,23 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+New v2 ROOT/identity adaptation independently passes only
+`PASS_STATIC_SIGNAL_SEMANTICS_NEW_ROOT_AND_HELD_ONLY`. Private
+`slice6-sys-signal-semantics-20261113-v2/` keeps unchanged controller bytes;
+control changes only fixedROOT. New identity/HOME/TMPDIR/response/case output
+are v2; shared original worker has no ROOT/output-file logic. Complete15sources/
+10bootstrap(including3 prior proofrecords)/26anchors/37nlinks bind HELD
+8a4bce5b87ad3987eda7446eb3dca9f842c4056d2409e7bfdf31fa4fa25c2553,
+executionfalse/nullTTL. The26model/unchanged-function evidence is reused,
+not rerun; ROOT/identity was independently reviewed. No actual control or new
+permission evidence. Oldv1 expiry identity remains sealed, not refreshed.
+Next rebind current committedHEAD/fullinputs/census/exact direct command/
+<=300sTTL for independent execution review; within one functions.exec cell
+record that review then call exact direct exec, preserving entryTTL and all
+original gates. Actual result separately reviewed. Phase6 5/15/step2OPEN,
+timersOFF. Git disposition:
+`slice6-sys-signal-v2-root-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+
 Signal-control v1 actual identity **FAILED AND SEALED AT EXPIRED PREFLIGHT**:
 independent `FAIL_SEALED_PREFLIGHT_EXPIRED / FAILURE_ONLY_EVIDENCE_ACCEPTED`.
 Private `slice6-sys-signal-semantics-20261113-v1/` retains chunk4c50b9/exit1,
