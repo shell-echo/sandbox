@@ -29,6 +29,27 @@ project writes/effects; its two reviewers completed. This continues all Phase6.
 
 Latest continuation result (2026-11-13):
 
+Direct trusted controller/Native-worker composition independently passes only
+`PASS_STATIC_DIRECT_CONTROLLER_AND_MODELED_COMPOSITION_ONLY`. Private
+`slice6-sys-docker-publisher-controller-20261113-v1/` binds14sources,
+7bootstrap/21anchors/31nlinks and complete1196runtime descriptor. Final34
+small-IO/pure models pass0.352661333s/natural0/reaped/noflags, including actual
+Registration/worker.observe/controller.drive source with modeled dependencies.
+Controller directly holds the worker session/nonreaping leader; no third
+hard-kill layer or PID/PGID-file takeover is required. Shared10/worker<=88/full
+PS2/natural complete response<=10<=90 stay; independent watchdog/absolute
+abnormal termination is not claimed. HELD plan202ba466856d83fff0f4f9266b7461ad7ca2fb743ad6c6c603d2fcc1698f0ed7
+has executionfalse/nullTTL. No backend-content/snapshot/Native/actual entry or
+daemon/container/network operation. Next independently review fresh committed
+HEAD/full inputs/census/<=300sTTL and exact direct tool/noclobber response plan,
+then one actual identity and independent result review. Tool naturalexit0/full
+elapsed<=10/complete<=64KiB stdout/empty stderr/unique bound RESULT and READBACK
+are required; pre-response elapsed is insufficient. All original sys gates
+and timersOFF remain. Phase6 stays5/15/step2OPEN. Git disposition:
+`slice6-sys-docker-controller-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+Prior snapshot-stage6b917bc normalSSHpush4.486947458s/exactreadback4.772855292s
+verified local/upstream/live equality and clean worktree; retain failed history.
+
 Fixed private-snapshot code/HELD preparation independently passes only
 `PASS_STATIC_COMPONENT_AND_HELD_SNAPSHOT_PREPARATION_ONLY`. Private
 `slice6-sys-docker-publisher-observation-20261113-v1/` binds12sources,

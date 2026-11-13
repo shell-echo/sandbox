@@ -93,7 +93,28 @@ missing independent input before a new reviewed evidence operation; retain
 all image/LinuxPython/defaultCA/host-guest/full-plan requirements. Do not
 repeat metadata or inherit a failed identity. No actual route is opened.
 
-Latest fixed private-snapshot code and HELD preparation independently pass
+Latest direct two-level controller/Native-worker composition independently
+passes only `PASS_STATIC_DIRECT_CONTROLLER_AND_MODELED_COMPOSITION_ONLY`.
+Private `slice6-sys-docker-publisher-controller-20261113-v1/` fixes14sources,
+7bootstrap/21anchors/31nlinks and complete1196runtime descriptor. Final34
+small-IO/pure models pass0.352661333s/natural0/reaped/noflags; new Registration,
+worker.observe/controller.drive paths have modeled combination coverage.
+Trusted controller directly owns worker session/nonreaping leader; no third
+hard-kill layer/PID-file takeover. Shared10/worker<=88/fullPS2/natural complete
+response<=10<=90 remain, without independent watchdog/absolute abnormal
+termination claim. HELD202ba466856d83fff0f4f9266b7461ad7ca2fb743ad6c6c603d2fcc1698f0ed7
+is executionfalse/nullTTL; no actual entry/backend-content/snapshot/Native or
+daemon/container/network operation. Next exact fresh committedHEAD/full input/
+census/<=300sTTL/tool direct invocation/noclobber response plan independent
+review, one actual identity, actual independent review. Require natural tool0,
+complete elapsed<=10/full<=64KiB stdout/empty stderr/unique same-run RESULT and
+READBACK; pre-response elapsed alone is insufficient. Original sys gates stay;
+Phase6 stays5/15/step2OPEN/timersOFF. Git disposition is private
+`slice6-sys-docker-controller-checkpoint-20261113-v1/FINAL-CHECKPOINT-v1.json`.
+Prior6b917bc SSHpush4.486947458s/exactreadback4.772855292s/local-upstream-live
+equality/clean are verified; all failed identities and originals stay sealed.
+
+Prior fixed private-snapshot code and HELD preparation independently pass
 `PASS_STATIC_COMPONENT_AND_HELD_SNAPSHOT_PREPARATION_ONLY`. Private
 `slice6-sys-docker-publisher-observation-20261113-v1/` retains12sources,
 7bootstrap/20anchors/29nlinks and the complete1196runtime descriptor. Final19
