@@ -72,12 +72,63 @@ elsewhere. Separate missing inputs from implementation defects.
 | G: final complete topology | No accepted complete final-inventory/original16 same-run gate | Freeze static plus bounded dynamic/peak inventory from the same verified inputs; run original16 with new run ID/raw bindings/exact cleanup and independent formal acceptance; only then6/15 and formalstep4 |
 | T: Git transport | Normal SSH nonforce push and exact remote readback are restored; latest completed checkpoint before loader component48f9843 matches local/upstream/live remote with push5.491166000s/readback4.235081375s. Historical S8 remains sealed. v8 physical-source observation independently passes candidate-only scope, not HTTPS credential/auth admission | Use the accepted SSH route for coherent stage commits/pushes and exact remote readback under original10s/current-repo/branch/ancestor/nonforce gates; retain checkpoint receipts. Further HTTPS credential diagnostics are not required for normal stage delivery. No credential/settings change, failed S8 replay, force or merge |
 
+### Current continuation and C2 component acceptance (2026-11-16)
+
+Implementation main is now `01a1e209-7b0a-76e0-8bc8-f5d726cdb05e` in the
+existing `sandbox-runtime-phase6` checkout and branch. The two former main
+chats are stopped and archived. This supersedes their writer/next-action
+statements below; it does not change the original four steps or16 scenarios.
+
+The separate `ReviewInheritedBaseCorrespondence` component and two reused
+archive-reader Close-error fixes pass existing independent source review and
+focused checks plus fresh full race/shuffle/count1 **550.975786s** and full
+vet **6.839137s**. The full race reuses the accepted `-p=6` route without a
+GOMAXPROCS override; both commands preserve the600s/64KiB development bounds,
+natural exit0/reap, complete streams and unchanged named source/HEAD/status.
+The prior600s race failure and paused vet remain sealed/incomplete. This is
+component development acceptance, not real fixed-base material or runtime
+admission, and it does not prove the old timeout cause or stable timing margin.
+Private original review/focused records: `slice6-control-c2-reentry-20261113-v1/`;
+new validation/Git disposition: `slice6-c2-validation-resume-20261116-v1/`.
+
+Next review the concrete fixed-d858 call from the existing held Control reader:
+independent base raw manifest/config, Profile candidate expectations, and the
+same owned candidate snapshot/readback chain. No production pin override,
+synthetic fixed-pin positive, new generic observer, ordinary Manifest conversion
+or ImageSupply permit follows. Stop at the held result until trusted fixed-base
+publisher/signature/source evidence, a feasible admitted complete verifier and
+fresh complete vulnerability inputs permit real C2 build/original comparisons.
+The real O endpoint/policy gate and joint M migration remain separate. Phase6
+remains **5/15**, Slice6 step2 OPEN, whole goal active, timers OFF.
+
 ### Current sys input preparation (2026-11-12)
 
-The sole continuation main chat owns the entire Phase6 task and writes. The
-full-history continuation is now `01a1d2fc-231c-75a1-b16a-53b9771ff810`; source
-main `01a1ce85-224d-75f0-96ba-87e7300389fd` stopped project writes/effects.
-There is one implementation main. Phase6 remains5/15/step2OPEN; timersOFF.
+2026-11-13 routing correction after independent requirement/source review:
+the current next task is C2's fixed inherited-base to new candidate OCI
+correspondence, not more XNU collection. Exact running XNU/`~25` mapping is
+optional permission-cause research; it is not an original common sys/C2 gate.
+The Darwin retained-group supervision chain stays HELD, with original
+kill-before-reap/nonreaping/PS2, natural completion and all other gates intact.
+No failed identity, Native/snapshot/binary diagnosis or same-shaped signal is
+replayed. Static inspection locates the missing independent base descriptor/
+DiffID to selected-layer relationship in the held Control path; ordinary
+recipe/Manifest/ImageSupply exclusions remain intentional. Review one narrow
+correspondence component for this unchanged-layer Dockerfile route, retaining
+raw base originals instead of forcing a new base archive. Do not make this a
+universal no-recompression policy or grant publisher/signature/scan/runtime
+admission. The component fixture and fixed-pin integration boundary require
+independent review before code/actual use. Preserve the already accepted C1,
+eight-object/base-content/origin observations within their original scope;
+do not repeat them or refresh the DB before whole-recipe feasibility.
+Private decision/source trace: `slice6-control-c2-reentry-20261113-v1/`.
+Later dated XNU "next" statements below are historical diagnostic choices.
+Phase6 remains5/15/step2OPEN; whole goal active; timersOFF.
+
+Historical ownership at this checkpoint was
+`01a1d2fc-231c-75a1-b16a-53b9771ff810`; current ownership is specified in the
+2026-11-16 continuation section above. Both former mains stopped writes/effects
+and are archived. There is one implementation main. Phase6 remains5/15/step2OPEN;
+timersOFF.
 
 The independently reviewed sys Docker Python scope remains separate from the
 old optional Linux/native/P2 verifier. Docker/Linux alone does not require

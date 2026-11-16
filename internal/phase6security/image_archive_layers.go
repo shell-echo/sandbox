@@ -19,7 +19,7 @@ const maxUncompressedLayerBytes = 2 << 30
 // actual saved blob bytes and the ordered config rootfs diff IDs. It supports
 // OCI/Docker gzip or uncompressed tar layers; an unsupported codec fails
 // closed. The caller separately verifies top/index/manifest/config descriptors.
-func VerifyOCIArchiveLayers(archivePath string, manifestDocument, configDocument []byte) error {
+func VerifyOCIArchiveLayers(archivePath string, manifestDocument, configDocument []byte) (err error) {
 	info, err := os.Lstat(archivePath)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() ||
 		info.Mode().Perm() != 0o600 || info.Size() < 1 || info.Size() > maxOCIArchiveBytes ||
@@ -57,7 +57,11 @@ func VerifyOCIArchiveLayers(archivePath string, manifestDocument, configDocument
 	if err != nil {
 		return ErrInvalidImageDescriptor
 	}
-	defer file.Close()
+	defer func() {
+		if file.Close() != nil {
+			err = ErrInvalidImageDescriptor
+		}
+	}()
 	reader := tar.NewReader(file)
 	seenPaths := map[string]struct{}{}
 	verified := 0

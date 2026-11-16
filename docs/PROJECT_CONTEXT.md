@@ -1,33 +1,76 @@
 # Project Context
 
-Updated: 2026-11-13
+Updated: 2026-11-16
 
-## Current continuation checkpoint — 2026-11-13
+## Current continuation checkpoint — 2026-11-16
 
-The complete Product Phase6 goal is active in this continuation main chat. It
-has the sole write responsibility for
-`/Users/echo/Projects/shell-echo/sandbox-runtime-phase6` and this task's private
-recovery material; the source chat is read-only. Use branch
-`codex/product-v1-phase-6-hardening`, not the old `main` checkout. The latest completed checkpoint
-before the loader component below is `48f9843f92b8aeba91d37a310596a355fb89af88`, observed on
-both local/upstream and live SSH remote on 2026-11-12. Verify later checkpoint
-commit/push disposition from Git and the private checkpoint; do not substitute
-an older dated transport hold for current observations.
-The v7/v8 stage disposition is recorded under private recovery root
-`slice6-physical-source-profile-v8-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`.
-The following input-design stage checkpoint is recorded under
-`slice6-sys-input-design-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`;
-use its actual commit/push disposition when available.
-The later loader-component checkpoint is in
-`slice6-sys-loader-component-checkpoint-20261112-v1/FINAL-CHECKPOINT-v1.json`.
+The complete Product Phase6 goal is active in continuation main chat
+`01a1e209-7b0a-76e0-8bc8-f5d726cdb05e`. It owns project and task-private
+recovery writes. Actual checkout: `/Users/echo/Projects/shell-echo/sandbox-runtime-phase6`,
+branch `codex/product-v1-phase-6-hardening`; the old `/sandbox-runtime` main
+checkout is not the implementation workspace. Both former main chats
+`01a1ce85-224d-75f0-96ba-87e7300389fd` and
+`01a1d2fc-231c-75a1-b16a-53b9771ff810` stopped work and are archived.
+The latter failed during conversation continuation; its pending source edits
+were recovered without replaying failed material identities.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
-The complete goal continues in the full-history main-chat continuation
-`01a1d2fc-231c-75a1-b16a-53b9771ff810`, which owns project and task-private
-recovery writes. Source main `01a1ce85-224d-75f0-96ba-87e7300389fd` stopped
-project writes/effects; its two reviewers completed. This continues all Phase6.
+The separate inherited-base correspondence component is implemented and
+independently reviewed. It verifies independently selected base raw documents,
+the complete candidate descriptor/layer/DiffID chain and strict ordered base
+prefix, returning held evidence only. Cancellation, original/readback, Close
+or owned-cleanup failure revokes the result. The two reused archive readers
+now propagate Close errors. Control reader/tool, ordinary recipes, Manifest,
+ImageSupply and runtime admission remain unchanged by this component.
+
+Recovered source matches the existing independent code-review pins. Focused
+rolecandidate and four reader results are reused within their original scope;
+gofmt is clean. Fresh full race/shuffle/count1 with the previously accepted
+`-p=6` scheduling route passes in **550.975786s**, and full vet in **6.839137s**.
+Both naturally exit 0 with complete bounded streams, owned-child reap, no
+failure flags, and unchanged named sources/HEAD/full worktree status. The prior
+600s race timeout and interrupted vet remain failed/incomplete evidence; this
+pass does not establish their cause or a performance guarantee. No real C2
+materials, Docker, network, build, scanner or runtime were admitted by it.
+
+Current private evidence is under
+`slice6-c2-validation-resume-20261116-v1/`; original design/code/focused
+records remain under `slice6-control-c2-reentry-20261113-v1/`. The stage's
+Git disposition is recorded in the new root's `FINAL-CHECKPOINT-v1.json`;
+the preceding confirmed published baseline is `b29fea9553efafb89cd3a4ea830e5e147d404aab`.
+Next independently review fixed-d858 integration into the existing held Control
+reader using the same candidate snapshot and explicit base originals. Do not
+turn held correspondence into ordinary ImageSupply/Store permission. Real C2
+still requires trusted base publisher/signature/source evidence, an admitted
+complete verifier with fresh complete vulnerability coverage, and a new clean
+source-bound OCI with all three effective executable comparisons. Actual daemon
+trust/policy/access/cleanup and the complete current-model migration remain
+separate. Do not resume SDK/XNU or generic material-observer loops.
+
+## Historical continuation checkpoints
 
 Latest continuation result (2026-11-13):
+
+Independent scope review returns the implementation queue to C2. Exact running
+XNU/`~25` source mapping is optional cause-attribution material, not a common
+sys/C2 prerequisite. The Darwin retained-group route remains HELD with all
+original cleanup gates and sealed identities; no new source/signal/Native
+attempt is selected. Static tracing confirms that `ImageSupply.VerifySources`
+reopens ordinary candidate originals, while the held Control reader deliberately
+cannot supply an ordinary Manifest or Store permit. ADR0055's actual base and
+config/rootfs input obligation has a concrete remaining code relationship:
+the fixed base's independent descriptor/DiffID chain is not yet connected to
+the new Control candidate's selected layers. A narrowly scoped, nonadmitting
+correspondence component is recommended for this unchanged-layer build route;
+it must not become a universal image format rule or a pin override for tests.
+Existing raw base objects need no new purported-original base archive.
+Publisher/source/signature, trusted-verifier, fresh complete vulnerability,
+current-model and real-command holds remain separate. New private evidence:
+`slice6-control-c2-reentry-20261113-v1/SOURCE-CHAIN-v1.md`; component design
+and fixture/integration boundary are under separate independent review.
+No Go/runtime behavior or real material observation changed in this decision.
+Phase6 remains5/15/step2OPEN,wholegoalactive,timersOFF. The XNU collection
+"next" below is historical and is superseded by this finite C2 task.
 
 Fixed XNU candidate actual observer passes only
 `PASS_CLOSED_FIXED_CANDIDATE_404_OBSERVATION_ONLY`. Private

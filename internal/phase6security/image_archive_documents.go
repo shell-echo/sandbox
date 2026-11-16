@@ -47,7 +47,7 @@ func ReadOCIArchiveDescriptorChain(path, location, kind, reference, digest, plat
 // ReadOCIArchiveDocuments extracts the exact raw descriptor bytes from a
 // private docker-save OCI archive. It does not infer an image identity from
 // index.json, which may only be an export wrapper.
-func ReadOCIArchiveDocuments(path, kind, storeDigest, selectedDigest, configDigest string) (ImageDescriptorDocuments, error) {
+func ReadOCIArchiveDocuments(path, kind, storeDigest, selectedDigest, configDigest string) (out ImageDescriptorDocuments, err error) {
 	info, err := os.Lstat(path)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() ||
 		info.Mode().Perm() != 0o600 || info.Size() < 1 || info.Size() > maxOCIArchiveBytes ||
@@ -76,7 +76,11 @@ func ReadOCIArchiveDocuments(path, kind, storeDigest, selectedDigest, configDige
 	if err != nil {
 		return ImageDescriptorDocuments{}, ErrInvalidImageDescriptor
 	}
-	defer file.Close()
+	defer func() {
+		if file.Close() != nil {
+			out, err = ImageDescriptorDocuments{}, ErrInvalidImageDescriptor
+		}
+	}()
 	reader := tar.NewReader(file)
 	seen := make(map[string]struct{})
 	for {
