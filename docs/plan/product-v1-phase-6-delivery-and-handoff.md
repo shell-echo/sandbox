@@ -112,15 +112,35 @@ Stop adding proof-shape wrappers. Trusted fixed-base publisher/signature/source,
 a complete admitted verifier, fresh complete vulnerability coverage and the
 real source-bound OCI/executable comparisons remain C2 prerequisites. The user
 confirms official Docker Desktop installation and approves the existing
-`/Applications/Docker.app` managed local nonproduction daemon selected through
-`desktop-linux` and `/Users/echo/.docker/run/docker.sock` for this task's finite
-sys route. Current technical peer/code/daemon identity is still UNKNOWN;
-`DOCKER-OPERATOR-APPROVAL-v1.json` preserves the actual human decision. Finish
-one precise publisher rule and bounded zero-HTTP peer plan/code/input review;
-no actual socket or Docker request has occurred. This does not approve real
-Control O, P2 or production, or replace future daemon association, operation
-policy/denial/cleanup or complete Python/image/CA inputs. The M migration and
-original16 gate remain separate. Phase6 **5/15**, Slice6step2 OPEN, timers OFF.
+`/Applications/Docker.app` local nonproduction managed daemon through
+`desktop-linux` and `/Users/echo/.docker/run/docker.sock` for the finite sys
+route. Preserve the actual human decision; do not request it again.
+
+Zero-HTTP publisher-peer identity now independently passes with the fixed
+Apple Developer ID/Docker Inc predicate, kernel PID/start/path, original
+reopening and physical Close; owner1.351946s/leaf1.225635s naturally succeed.
+The new v3 same-connection two-GET daemon observation also independently passes:
+11295 complete wire bytes, Linux/arm64 Docker Desktop, Engine29.9.2/API1.56;
+owner1.502597s/leaf1.355662s naturally succeed. Complete raw/reparse, final
+peer process/FD/type/noninherit, original/endpoint and wire producer→parent
+readback/Close chains pass. Private evidence is under
+`slice6-docker-peer-identity-20261116-v1/` and
+`slice6-docker-daemon-association-20261116-v3/`. The two earlier association
+attempts stay FAILED: post-EOF peer query ENOTCONN, then fullmode comparison;
+real owned socketpair EOF plus regression models justify v3's socket-type
+projection without retroactively identifying v2's unrecorded changed field.
+
+This is bounded read-only association on the trusted operator host/approved
+Desktop forwarder. A once-observed daemon ID is not authentication. No sys,
+Control O/P2, container, image pull/build or Linux runtime qualification is
+accepted. Next prepare the finite Docker sys route's fixed Linux image/Python/
+defaultCA closure and actual effective policy/entry/denial/cleanup evidence,
+keeping original actual5/audit/canary/nonreaping and10/88/90 gates. C2 supply,
+M migration and original16 remain open; do not restart publisher wrappers or
+SDK/XNU/generic material observer loops. Source3d5129c normal fixed443 push,
+authenticated readback and local tracking CAS succeeded; stage disposition:
+`slice6-docker-identity-checkpoint-20261116-v1/FINAL-CHECKPOINT-v1.json`.
+Phase6 **5/15**, Slice6step2 OPEN, timers OFF.
 
 ### Current sys input preparation (2026-11-12)
 

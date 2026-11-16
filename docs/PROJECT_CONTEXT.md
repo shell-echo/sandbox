@@ -50,17 +50,53 @@ records remain under `slice6-control-c2-reentry-20261113-v1/` and
 Do not add more correspondence wrappers. Real C2 still requires trusted base
 publisher/signature/source evidence, an admitted complete verifier with fresh
 complete vulnerability coverage, and a clean source-bound OCI with all three
-effective executable comparisons. The user now confirms official installation
-of `/Applications/Docker.app` and approves its existing local nonproduction
-managed daemon, selected through `desktop-linux` and
-`/Users/echo/.docker/run/docker.sock`, for this task's finite sys route. That
-operator fact/decision is recorded in `DOCKER-OPERATOR-APPROVAL-v1.json`; do not
-ask again within that scope. Current peer/code/managed-daemon identity remains
-UNKNOWN. Next finish the precise expected-publisher correspondence and bounded
-zero-HTTP peer identity code/input review; the design is HELD and no socket
-connection has run. Actual daemon association/policy/access/cleanup, complete
-fixed Linux Python/image/CA inputs, real Control O and joint M migration remain
-separate. Do not resume SDK/XNU or generic material-observer loops.
+effective executable comparisons. The user confirms official installation of
+`/Applications/Docker.app` and approves its existing local nonproduction managed daemon, selected through
+`desktop-linux` and `/Users/echo/.docker/run/docker.sock`, for this task's
+finite sys route. `DOCKER-OPERATOR-APPROVAL-v1.json` preserves that decision;
+do not ask again within that scope.
+
+The zero-HTTP actual independently passes publisher-peer identity only in
+`slice6-docker-peer-identity-20261116-v1/`: kernel PID/start/path and the fixed
+Apple Developer ID/Docker Inc dynamic requirement match, with zero application
+bytes sent. Owner1.351946s/leaf1.225635s naturally exit0; complete raw,
+original reopening, postchecks and physical Close pass. This is the trusted
+Desktop forwarder, not VM guest dockerd authentication.
+
+The following finite daemon association independently passes in
+`slice6-docker-daemon-association-20261116-v3/`. One retained noninherited socket
+sends only GET `/version` and `/info`; two complete200 JSON responses consume
+11295 wire bytes and match Linux/arm64, Docker Desktop, Engine29.9.2/API1.56.
+Owner1.502597s/worker1.466473s/leaf1.355662s naturally exit0, with complete raw,
+independent wire reparse, final peer-process/original/endpoint checks and
+producer-FD→Close→leaf/parent readback identity preserved. A real owned
+socketpair EOF experiment supports comparing dev/ino/socket type/uid/gid rather
+than transient socket permission bits; v3 retains full before/after native9.
+Nine component methods and two parent methods/11 refusal subcases pass. V1's
+post-EOF LOCAL_PEERPID ENOTCONN and v2's fullmode comparison failure stay sealed;
+v2 did not publish actual socket pre/post values, so its specific changed
+field remains unknown. Offline replay and v3 do not repair either failure.
+
+This accepts only local read-only association under the approved host/admin/
+Desktop-forwarder trust premise. The daemon ID is observed once for future
+drift binding, not authentication or a before/after claim. No container,
+image pull/build or sys execution occurred. Next prepare one finite Docker sys
+candidate with complete fixed Linux image/Python/defaultCA inputs and its
+actual effective policy/entry/denial/cleanup evidence, preserving original
+actual5, audit/canary/nonreaping and10/88/90 limits. Real Control O/P2, C2 supply
+admission, joint M migration and the original16 final gate remain separate.
+Do not resume SDK/XNU, generic material-observer or publisher-wrapper loops.
+
+Git synchronization is restored: source3d5129c was normally pushed and
+host-key/client-key-authenticated read back through the fixed443 endpoint,
+with local tracking CAS only after exact remote equality. Evidence:
+`slice6-git-fixed-endpoint-push-20261116-v1/`. This checkpoint's documentation
+commit/push/readback disposition is indexed in
+`slice6-docker-identity-checkpoint-20261116-v1/FINAL-CHECKPOINT-v1.json`.
+The earlier port22/DNS timeout identities remain sealed; they are not current
+sync blockers and their root cause is not inferred. No Go/Contract/runtime
+source changes in this documentation checkpoint; reuse the accepted full
+race/vet evidence above. Phase6 remains5/15, Slice6step2OPEN, timersOFF.
 
 ## Historical continuation checkpoints
 
