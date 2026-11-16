@@ -3,6 +3,7 @@ package phase6rolecandidate
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"debug/elf"
 	"encoding/binary"
@@ -323,10 +324,32 @@ func (f *controlCandidateFixture) writeProfile(t *testing.T) {
 	candidateTestWrite(t, f.input.Profile, raw)
 }
 
+// The synthetic fixture has no genuine fixed d858 layer. Exercise the exact
+// production session/core/reopen/finalizer, but return only its private core
+// result. No production argument, pin override or exported bypass is added.
+func reviewControlSourceCoreForTest(ctx context.Context, input ControlCandidateInput) (out controlCandidateCoreResult, err error) {
+	session, err := prepareControlCandidate(ctx, input)
+	if err != nil {
+		return out, err
+	}
+	defer func() {
+		err = session.finish(err)
+		if err != nil {
+			out = controlCandidateCoreResult{}
+		}
+	}()
+	out, err = session.verifySourceCore()
+	if err != nil {
+		return out, err
+	}
+	err = session.recheck()
+	return out, err
+}
+
 func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 	f := newControlCandidateFixture(t)
-	result, err := ReviewControlSourceCandidate(t.Context(), f.input)
-	if err != nil || result.Admission != "held-not-a-permit" || result.OperatorKeyOrigin != "not-verified" || result.Classification != "offline-byte-correspondence-only" || result.PublicKeyDigest != f.pin || result.ProbeDigest != hashBytes(f.binaries["probe"]) {
+	result, err := reviewControlSourceCoreForTest(t.Context(), f.input)
+	if err != nil || result.publicKeyDigest != f.pin || result.probeDigest != hashBytes(f.binaries["probe"]) || !validDigest(result.descriptorProofDigest) {
 		t.Fatal("synthetic source byte correspondence", result, err)
 	}
 	if f.profile.Validate() == nil {
@@ -396,7 +419,7 @@ func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 				raw, _ := json.Marshal(p)
 				candidateTestWrite(t, input.Profile, raw)
 			}
-			if result, err := ReviewControlSourceCandidate(t.Context(), input); err == nil || result != (ControlSourceCandidateReview{}) {
+			if result, err := reviewControlSourceCoreForTest(t.Context(), input); err == nil || result != (controlCandidateCoreResult{}) {
 				t.Fatal("invalid source candidate returned a result", err)
 			}
 		})
@@ -428,8 +451,8 @@ func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 				}
 			}
 			f.archive(t, true)
-			if result, err := ReviewControlSourceCandidate(t.Context(), f.input); err == nil || result != (ControlSourceCandidateReview{}) {
-				t.Fatal("self-consistent wrong executable was accepted", err)
+			if result, err := reviewControlSourceCoreForTest(t.Context(), f.input); err == nil || result != (controlCandidateCoreResult{}) || !strings.Contains(err.Error(), "source-binary-"+name) {
+				t.Fatal("self-consistent wrong executable did not reach its independent rebuild comparison", err)
 			}
 		})
 	}
@@ -455,8 +478,8 @@ func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 			// complete Profile. Let the real API reject that input, rather than
 			// stopping inside the fixture producer's positive-only validator.
 			f.archive(t, name != "platform")
-			result, err := ReviewControlSourceCandidate(t.Context(), f.input)
-			if err == nil || result != (ControlSourceCandidateReview{}) {
+			result, err := reviewControlSourceCoreForTest(t.Context(), f.input)
+			if err == nil || result != (controlCandidateCoreResult{}) {
 				t.Fatal("self-consistent wrong platform/config accepted", err)
 			}
 			if name == "config" && !strings.Contains(err.Error(), "service-image") {
@@ -476,11 +499,11 @@ func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 	candidateTestWrite(t, f.input.PublicKey, pub)
 	f.profile.DockerControl.OperatorBootstrap.KeyDigest = changedPin
 	f.writeProfile(t)
-	if result, err := ReviewControlSourceCandidate(t.Context(), f.input); err == nil || result != (ControlSourceCandidateReview{}) {
+	if result, err := reviewControlSourceCoreForTest(t.Context(), f.input); err == nil || result != (controlCandidateCoreResult{}) {
 		t.Fatal("changed pin+declaration accepted old OCI", err)
 	}
-	// Preserve the successful original fixture for a separately supervised CLI
-	// invocation, without reclassifying this synthetic source as project source.
+	// Preserve only this source-core fixture. It has no fixed d858 base and
+	// cannot be a successful complete candidate CLI input.
 	if os.Getenv("SANDBOX_RUNTIME_CONTROL_SOURCE_CASE_OUTPUT") != "" {
 		candidateTestWrite(t, f.input.PublicKey, f.public)
 		f.profile.DockerControl.OperatorBootstrap.KeyDigest = f.pin

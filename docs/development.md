@@ -1800,7 +1800,11 @@ private input readiness. See the [mode and evidence boundary](plan/product-v1-ph
 ### Held offline Control source-candidate review (2026-10-25)
 
 `tools/control-source-review -candidate` consumes canonical JSON containing
-exactly `source_root`, `profile`, `public_key` and `archive` absolute paths.
+exactly `source_root`, `profile`, `public_key`, `archive`, `base_manifest`
+and `base_config` absolute paths. The independent base originals must match
+the repository-owned fixed-d858 manifest and its config descriptor; input
+cannot override the pin. The same owned candidate snapshot and Profile bind
+the base descriptor/layer/DiffID prefix before executable comparison.
 Use physical clean committed source and existing mise Go1.26.8. Original public
 inputs must be outside that source, owned by the current user, mode0600 with
 one link in private mode0700 physical parent directories. Supply the original
@@ -1822,7 +1826,7 @@ space precheck is only a pressure hint, not a reservation or quota guarantee;
 copy/sync/close/build errors and oversized outputs reject. Compiler diagnostics
 are bounded to64KiB per stream.
 
-The21-field result is `held-not-a-permit`, `offline-byte-correspondence-only`
+The24-field result, including base manifest/config and correspondence digests, is `held-not-a-permit`, `offline-byte-correspondence-only`
 and `operator_key_origin=not-verified`. It is not a Manifest, ImageSupply source
 proof, production key approval or Store/signing permit. Ordinary candidate APIs
 still refuse Control/Scanner. Keep all public originals, test source/OCI and

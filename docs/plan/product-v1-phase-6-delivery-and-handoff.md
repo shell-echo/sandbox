@@ -79,27 +79,48 @@ existing `sandbox-runtime-phase6` checkout and branch. The two former main
 chats are stopped and archived. This supersedes their writer/next-action
 statements below; it does not change the original four steps or16 scenarios.
 
-The separate `ReviewInheritedBaseCorrespondence` component and two reused
-archive-reader Close-error fixes pass existing independent source review and
-focused checks plus fresh full race/shuffle/count1 **550.975786s** and full
-vet **6.839137s**. The full race reuses the accepted `-p=6` route without a
-GOMAXPROCS override; both commands preserve the600s/64KiB development bounds,
-natural exit0/reap, complete streams and unchanged named source/HEAD/status.
-The prior600s race failure and paused vet remain sealed/incomplete. This is
-component development acceptance, not real fixed-base material or runtime
-admission, and it does not prove the old timeout cause or stable timing margin.
-Private original review/focused records: `slice6-control-c2-reentry-20261113-v1/`;
-new validation/Git disposition: `slice6-c2-validation-resume-20261116-v1/`.
+The fixed-d858 correspondence is now mandatory in the existing held Control
+reader and CLI. Canonical candidate input requires independent `base_manifest`
+and `base_config` originals in addition to source/Profile/public key/archive;
+the pin remains repository-owned. The same owned snapshot and Profile bind the
+base descriptor/layer/DiffID prefix, selected candidate and all three rebuilt
+executables. Originals reopen before final Close/owned cleanup/context checks;
+any failure clears the result. Its24 fields remain held offline correspondence,
+never ordinary Manifest, ImageSupply or Store admission. Real fixed-d858
+end-to-end success and publisher/supply/runtime admission are not proved.
 
-Next review the concrete fixed-d858 call from the existing held Control reader:
-independent base raw manifest/config, Profile candidate expectations, and the
-same owned candidate snapshot/readback chain. No production pin override,
-synthetic fixed-pin positive, new generic observer, ordinary Manifest conversion
-or ImageSupply permit follows. Stop at the held result until trusted fixed-base
-publisher/signature/source evidence, a feasible admitted complete verifier and
-fresh complete vulnerability inputs permit real C2 build/original comparisons.
-The real O endpoint/policy gate and joint M migration remain separate. Phase6
-remains **5/15**, Slice6 step2 OPEN, whole goal active, timers OFF.
+Independent code review passes. A separately reviewed test-only optimization
+caches only immutable canonical synthetic fixture bytes and decodes fresh
+objects; uncached structure/bytes/digest and nested mutation isolation pass,
+with original public-hold and rejection assertions retained. Final full
+race/shuffle/count1 **365.359077s** and full vet **1.890209s** naturally exit0,
+with full streams/reap and unchanged named source/HEAD/status. Root uses the
+normal environment and accepted `-p=6`; explicit source-core coverage reuses
+the unchanged rolecandidate package's **148.175s** complete pass with the
+same producer-bound synthetic template. Default fixture skips are not described
+as explicit core execution. Private acceptance/Git evidence:
+`slice6-control-base-integration-20261116-v1/`; preceding component records
+remain in `slice6-c2-validation-resume-20261116-v1/` and
+`slice6-control-c2-reentry-20261113-v1/`.
+
+All prior failures stay sealed, including focused90s, root-race-v1's global
+synthetic environment/config refusal, and root-race-v2's600s timeout. They are
+not combined into a single pass or retroactively assigned a root cause. The
+fixture change is the new basis for the final full run, not a timing guarantee.
+
+Stop adding proof-shape wrappers. Trusted fixed-base publisher/signature/source,
+a complete admitted verifier, fresh complete vulnerability coverage and the
+real source-bound OCI/executable comparisons remain C2 prerequisites. The user
+confirms official Docker Desktop installation and approves the existing
+`/Applications/Docker.app` managed local nonproduction daemon selected through
+`desktop-linux` and `/Users/echo/.docker/run/docker.sock` for this task's finite
+sys route. Current technical peer/code/daemon identity is still UNKNOWN;
+`DOCKER-OPERATOR-APPROVAL-v1.json` preserves the actual human decision. Finish
+one precise publisher rule and bounded zero-HTTP peer plan/code/input review;
+no actual socket or Docker request has occurred. This does not approve real
+Control O, P2 or production, or replace future daemon association, operation
+policy/denial/cleanup or complete Python/image/CA inputs. The M migration and
+original16 gate remain separate. Phase6 **5/15**, Slice6step2 OPEN, timers OFF.
 
 ### Current sys input preparation (2026-11-12)
 

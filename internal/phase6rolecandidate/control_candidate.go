@@ -1,17 +1,13 @@
 package phase6rolecandidate
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
 const controlArchiveBytes int64 = 64 << 20
@@ -22,10 +18,12 @@ var ErrInvalidControlCandidate = errors.New("invalid held Control source candida
 // ControlCandidateInput contains public, non-release planning inputs only.
 // A key file establishes byte correspondence, never its approval or origin.
 type ControlCandidateInput struct {
-	SourceRoot string `json:"source_root"`
-	Profile    string `json:"profile"`
-	PublicKey  string `json:"public_key"`
-	Archive    string `json:"archive"`
+	SourceRoot   string `json:"source_root"`
+	Profile      string `json:"profile"`
+	PublicKey    string `json:"public_key"`
+	Archive      string `json:"archive"`
+	BaseManifest string `json:"base_manifest"`
+	BaseConfig   string `json:"base_config"`
 }
 
 // ControlSourceCandidateReview cannot be used as an ordinary Manifest/source
@@ -52,209 +50,57 @@ type ControlSourceCandidateReview struct {
 	RoleDigest            string `json:"role_digest"`
 	LoaderDigest          string `json:"loader_digest"`
 	ProbeDigest           string `json:"probe_digest"`
+	BaseManifestDigest    string `json:"base_manifest_digest"`
+	BaseConfigDigest      string `json:"base_config_digest"`
+	InheritedBaseDigest   string `json:"inherited_base_digest"`
 }
 
-// ReviewControlSourceCandidate reopens public originals, then independently
-// builds the three fixed trust-target packages. All OCI consumers read one
-// private run-owned snapshot, retained until every byte/source recheck ends.
+// ReviewControlSourceCandidate verifies the fixed inherited base and the three
+// independently rebuilt executables against one owned candidate snapshot.
+// It returns held byte correspondence only, never ImageSupply/Store admission.
 // The operator must supply trusted tool/namespace custody and an external hard
-// wall supervisor. Context cannot interrupt every filesystem or OCI syscall.
+// wall supervisor for filesystem syscalls that context cannot interrupt.
 func ReviewControlSourceCandidate(ctx context.Context, input ControlCandidateInput) (out ControlSourceCandidateReview, err error) {
-	fail := ErrInvalidControlCandidate
-	stage := "input"
-	defer func() {
-		if err != nil {
-			out = ControlSourceCandidateReview{}
-			err = fmt.Errorf("%w: %s", fail, stage)
-		}
-	}()
-	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(input.SourceRoot) || filepath.Clean(input.SourceRoot) != input.SourceRoot {
-		return out, fail
+	if ctx == nil || ctx.Err() != nil {
+		return out, ErrInvalidControlCandidate
 	}
-	root, rootErr := filepath.EvalSymlinks(input.SourceRoot)
-	temporaryBase, temporaryErr := filepath.EvalSymlinks(os.TempDir())
-	if rootErr != nil || root != input.SourceRoot || temporaryErr != nil || !outsideSource(input.SourceRoot, temporaryBase) {
-		return out, fail
-	}
-	for _, path := range []string{input.Profile, input.PublicKey, input.Archive} {
+	for _, path := range []string{input.BaseManifest, input.BaseConfig} {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path || !outsideSource(input.SourceRoot, path) {
-			return out, fail
+			return out, ErrInvalidControlCandidate
 		}
 	}
-	var opened []*candidateFile
+	session, err := prepareControlCandidate(ctx, input)
+	if err != nil {
+		return out, err
+	}
 	defer func() {
-		for _, file := range opened {
-			if file.Close() != nil {
-				err = fail
-			}
-		}
+		err = session.finish(err)
 		if err != nil {
 			out = ControlSourceCandidateReview{}
 		}
 	}()
-	open := func(path string, maximum int64) (*candidateFile, error) {
-		file, e := openCandidateFile(path, maximum)
-		if e == nil {
-			opened = append(opened, file)
-		}
-		return file, e
-	}
-	stage = "profile-original"
-	profile, err := open(input.Profile, 4<<20)
+	inherited, err := session.verifyInheritedBase()
 	if err != nil {
-		return out, fail
+		return out, err
 	}
-	var document bytes.Buffer
-	profileDigest, err := profile.copy(ctx, &document)
+	core, err := session.verifySourceCore()
 	if err != nil {
-		return out, fail
+		return out, err
 	}
-	stage = "public-key-original"
-	public, err := open(input.PublicKey, 32)
-	if err != nil {
-		return out, fail
+	if err := session.recheck(); err != nil {
+		return out, err
 	}
-	var key bytes.Buffer
-	pin, err := public.copy(ctx, &key)
-	if err != nil || key.Len() != 32 {
-		return out, fail
-	}
-	stage = "bootstrap-declaration"
-	review, err := phase6security.ReviewControlBootstrap(document.Bytes())
-	if err != nil || review.Bootstrap.Target != phase6security.ControlTrustTarget ||
-		review.Bootstrap.KeyDigest != pin || review.ProfileBytesDigest != profileDigest {
-		return out, fail
-	}
-	var service *phase6security.ControlServiceIdentityV1
-	for i := range review.Services {
-		if review.Services[i].Principal.Name == "provider-docker-control" && review.Services[i].Launch.Target == phase6security.ControlTrustTarget {
-			service = &review.Services[i]
-		}
-	}
-	if service == nil || service.Principal.ImageIdentityKind != phase6security.ImageIdentityOCIIndex {
-		return out, fail
-	}
-	recipe := roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"}
-	ldflags := "-buildid= -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin=" + pin
-	collect := func() (SourceInputs, error) {
-		return collectSourceInputs(ctx, input.SourceRoot, service.Principal.Name, service.Principal.ImagePlatform,
-			phase6security.ControlTrustTarget, recipe, ldflags)
-	}
-	stage = "clean-source"
-	source, err := collect()
-	if err != nil || service.Launch.SourceRevision != source.SourceRevision || service.Launch.SourceTreeDigest != source.SourceTreeDigest {
-		return out, fail
-	}
-	stage = "archive-original"
-	archive, err := open(input.Archive, controlArchiveBytes)
-	if err != nil {
-		return out, fail
-	}
-	stage = "workspace"
-	work, err := os.MkdirTemp(temporaryBase, "sandbox-runtime-control-source-")
-	if err != nil {
-		return out, fail
-	}
-	identity, statErr := os.Lstat(work)
-	defer func() {
-		actual, e := os.Lstat(work)
-		if statErr != nil || e != nil || !os.SameFile(identity, actual) || !actual.IsDir() || actual.Mode().Perm() != 0o700 {
-			err = fail // Preserve an unknown replacement; never remove it.
-			return
-		}
-		if os.RemoveAll(work) != nil {
-			err = fail
-		}
-	}()
-	canonicalWork, err := filepath.EvalSymlinks(work)
-	if err != nil || statErr != nil {
-		return out, fail
-	}
-	work = canonicalWork
-	stage = "storage-space"
-	if candidateStorageSpace(ctx, input.SourceRoot, work) != nil {
-		return out, fail
-	}
-	stage = "snapshot-copy"
-	snapshotDir := filepath.Join(work, "snapshot")
-	buildDir := filepath.Join(work, "build")
-	if os.Mkdir(snapshotDir, 0o700) != nil || os.Mkdir(buildDir, 0o700) != nil {
-		return out, fail
-	}
-	snapshotPath := filepath.Join(snapshotDir, "image.oci.tar")
-	destination, err := os.OpenFile(snapshotPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return out, fail
-	}
-	archiveDigest, copyErr := archive.copy(ctx, destination)
-	syncErr := destination.Sync()
-	closeErr := destination.Close()
-	if copyErr != nil || syncErr != nil || closeErr != nil {
-		return out, fail
-	}
-	snapshot, err := open(snapshotPath, controlArchiveBytes)
-	if err != nil {
-		return out, fail
-	}
-	if digest, e := snapshot.copy(ctx, nil); e != nil || digest != archiveDigest {
-		return out, fail
-	}
-	stage = "snapshot-OCI"
-	p := service.Principal
-	docs, err := phase6security.ReadOCIArchiveDocuments(snapshotPath, p.ImageIdentityKind, p.ImageDigest, p.ImageSelectedManifestDigest, p.ImageConfigDigest)
-	if err != nil || ctx.Err() != nil {
-		return out, fail
-	}
-	stage = "service-image"
-	proof, err := phase6security.ReviewControlServiceImage(document.Bytes(), p.Name, snapshotPath, docs)
-	if err != nil || ctx.Err() != nil {
-		return out, fail
-	}
-	digests := make([]string, 0, 3)
-	for _, binary := range []struct {
-		name, pkg, flags, digest string
-		read                     func(string, []byte, []byte) ([]byte, error)
-	}{
-		{"role", recipe.packagePath, ldflags, service.Launch.ExecutableDigest, phase6security.ReadVerifiedOCIArchiveRoleExecutable},
-		{"loader", "./cmd/phase6-fd-loader", "-buildid=", service.Launch.LoaderDigest, phase6security.ReadVerifiedOCIArchiveFDLoader},
-		{"probe", "./tools/control-process-observe", "-buildid=", service.Launch.ProbeDigest, phase6security.ReadVerifiedOCIArchiveControlProbe},
-	} {
-		stage = "source-binary-" + binary.name
-		original, e := binary.read(snapshotPath, docs.Manifest, docs.Config)
-		if e != nil || ctx.Err() != nil || hashBytes(original) != binary.digest {
-			return out, fail
-		}
-		rebuilt, e := rebuildExecutable(ctx, input.SourceRoot, filepath.Join(buildDir, binary.name), source.Platform, binary.pkg, binary.flags)
-		if e != nil || !bytes.Equal(original, rebuilt) {
-			return out, fail
-		}
-		digests = append(digests, hashBytes(rebuilt))
-	}
-	stage = "source-reopen"
-	again, err := collect()
-	if err != nil || again != source {
-		return out, fail
-	}
-	stage = "originals-reopen"
-	for _, item := range []struct {
-		file   *candidateFile
-		digest string
-	}{{profile, profileDigest}, {public, pin}, {archive, archiveDigest}, {snapshot, archiveDigest}} {
-		if digest, e := item.file.copy(ctx, nil); e != nil || digest != item.digest {
-			return out, fail
-		}
-	}
-	if ctx.Err() != nil {
-		return out, fail
-	}
+	source := session.source
 	return ControlSourceCandidateReview{
 		Admission: "held-not-a-permit", Classification: "offline-byte-correspondence-only", OperatorKeyOrigin: "not-verified",
-		ProfileBytesDigest: profileDigest, SourceRevision: source.SourceRevision, SourceTreeDigest: source.SourceTreeDigest,
-		Platform: source.Platform, BuildTarget: source.BuildTarget, Package: recipe.packagePath, PublicKeyDigest: pin,
+		ProfileBytesDigest: session.profileDigest, SourceRevision: source.SourceRevision, SourceTreeDigest: source.SourceTreeDigest,
+		Platform: source.Platform, BuildTarget: source.BuildTarget, Package: session.recipe.packagePath, PublicKeyDigest: core.publicKeyDigest,
 		ToolchainDigest: source.ToolchainDigest, DependencyLockDigest: source.DependencyLockDigest,
 		DockerfileDigest: source.DockerfileDigest, BuildScriptDigest: source.BuildScriptDigest, BuildParametersDigest: source.BuildParametersDigest,
-		ArchiveDigest: archiveDigest, ArchiveSize: archive.size(), DescriptorProofDigest: proof.ProofDigest,
-		RoleDigest: digests[0], LoaderDigest: digests[1], ProbeDigest: digests[2],
+		ArchiveDigest: session.archiveDigest, ArchiveSize: session.archive.size(), DescriptorProofDigest: core.descriptorProofDigest,
+		RoleDigest: core.roleDigest, LoaderDigest: core.loaderDigest, ProbeDigest: core.probeDigest,
+		BaseManifestDigest: inherited.BaseManifestDigest, BaseConfigDigest: inherited.BaseConfigDigest,
+		InheritedBaseDigest: inherited.CorrespondenceDigest,
 	}, nil
 }
 

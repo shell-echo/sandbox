@@ -1,15 +1,47 @@
 package phase6security
 
 import (
+	"bytes"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
+
+var completeV2Fixture struct {
+	sync.Mutex
+	document []byte
+}
 
 // This fixture is synthetic and test-only. It proves that the v2 field
 // checker has a positive path; production Validate/DecodeV2 still hold closed.
 func testCompleteV2Fields(t *testing.T) ProfileV2 {
+	t.Helper()
+	document := func() []byte {
+		completeV2Fixture.Lock()
+		defer completeV2Fixture.Unlock()
+		if completeV2Fixture.document == nil {
+			profile := buildCompleteV2Fields(t)
+			encoded, err := json.Marshal(profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Publish only the completed immutable declaration, never a profile
+			// pointer, testing.T, validation result or admission capability.
+			completeV2Fixture.document = encoded
+		}
+		return completeV2Fixture.document
+	}()
+	var profile ProfileV2
+	if err := json.Unmarshal(document, &profile); err != nil {
+		t.Fatal(err)
+	}
+	return profile
+}
+
+func buildCompleteV2Fields(t *testing.T) ProfileV2 {
 	t.Helper()
 	base, err := BuildSlice6FinalExternalProfileTarget(reviewedSlice6ImageFixture(t))
 	if err != nil {
@@ -212,6 +244,47 @@ func testCompleteV2Fields(t *testing.T) ProfileV2 {
 	}
 	p.ProfileDigest = p.Digest()
 	return p
+}
+
+func TestCompleteV2FixtureCachePreservesIndependentDeclarations(t *testing.T) {
+	original := buildCompleteV2Fields(t)
+	first, second := testCompleteV2Fields(t), testCompleteV2Fields(t)
+	encode := func(profile ProfileV2) []byte {
+		t.Helper()
+		document, err := json.Marshal(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return document
+	}
+	canonical := encode(original)
+	check := func(profile ProfileV2) {
+		t.Helper()
+		if !reflect.DeepEqual(original, profile) || !bytes.Equal(canonical, encode(profile)) || original.Digest() != profile.Digest() {
+			t.Fatal("cached declaration differs from the uncached builder")
+		}
+	}
+	check(first)
+	check(second)
+	first.DockerControl.Endpoints[0].RoutePath = "/changed"
+	first.CodingTemplate.Slots[0].WorkloadGID++
+	delete(first.ExternalResourceLimits, "postgres")
+	mutatedPointerAndSlice := false
+	for i := range first.Principals {
+		principal := &first.Principals[i]
+		if principal.TLS != nil && len(principal.Networks) > 0 {
+			principal.TLS.URI = "spiffe://changed.test/identity"
+			principal.PrincipalDigest = testDigest("changed-cached-identity")
+			principal.Networks[0] = "changed-network"
+			mutatedPointerAndSlice = true
+			break
+		}
+	}
+	if !mutatedPointerAndSlice || reflect.DeepEqual(first, original) {
+		t.Fatal("fixture lacks the nested mutation cases")
+	}
+	check(second)
+	check(testCompleteV2Fields(t))
 }
 
 func testV2PrivateEdge(id, from, to, route string, port int, address string,

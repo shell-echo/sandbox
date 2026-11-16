@@ -1,6 +1,8 @@
 // control-source-review is an operator planning tool. Candidate mode builds in
 // owned temporary storage and uses the selected Go caches; it never connects
-// to Docker, provisions credentials or grants runtime admission. Its operator
+// to Docker, provisions credentials or grants runtime admission. Candidate
+// input requires explicit base_manifest/base_config originals; the base pin is
+// repository-owned and cannot be supplied in JSON. Its operator
 // supervisor must enforce a hard wall limit around non-cancellable file I/O.
 package main
 

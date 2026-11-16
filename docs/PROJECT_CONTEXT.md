@@ -15,36 +15,51 @@ The latter failed during conversation continuation; its pending source edits
 were recovered without replaying failed material identities.
 
 Product Phase6 remains **5/15**; Slice6 step 2 remains open. Timers are off.
-The separate inherited-base correspondence component is implemented and
-independently reviewed. It verifies independently selected base raw documents,
-the complete candidate descriptor/layer/DiffID chain and strict ordered base
-prefix, returning held evidence only. Cancellation, original/readback, Close
-or owned-cleanup failure revokes the result. The two reused archive readers
-now propagate Close errors. Control reader/tool, ordinary recipes, Manifest,
-ImageSupply and runtime admission remain unchanged by this component.
+The fixed-d858 inherited-base correspondence component is now mandatory in the
+existing held Control source-candidate reader. Its six canonical input paths
+include independent `base_manifest` and `base_config` originals; no caller pin
+override exists. Base and candidate checks use the same owned snapshot and
+Profile expectations. Original reopening, Close, owned-cleanup or final context
+failure revokes the whole result. The three independently rebuilt executables
+remain compared with the selected OCI. The24-field result is held evidence
+only: ordinary Manifest, ImageSupply and Store admission remain closed.
 
-Recovered source matches the existing independent code-review pins. Focused
-rolecandidate and four reader results are reused within their original scope;
-gofmt is clean. Fresh full race/shuffle/count1 with the previously accepted
-`-p=6` scheduling route passes in **550.975786s**, and full vet in **6.839137s**.
-Both naturally exit 0 with complete bounded streams, owned-child reap, no
-failure flags, and unchanged named sources/HEAD/full worktree status. The prior
-600s race timeout and interrupted vet remain failed/incomplete evidence; this
-pass does not establish their cause or a performance guarantee. No real C2
-materials, Docker, network, build, scanner or runtime were admitted by it.
+Independent production implementation review and a separate test-only fixture
+cache review pass. The synthetic fixture cache retains only completed canonical
+bytes and returns independent decoded objects; original production validation
+calls and positive/refusal assertions remain. Uncached full-structure/bytes/
+digest and nested mutation-isolation checks pass under race. Final full
+race/shuffle/count1 with `-p=6` passes in **365.359077s** (230 tested packages,
+37 without tests); final full vet passes in **1.890209s**. Both naturally exit0,
+reap owned children, preserve bounded complete streams and unchanged named
+sources/HEAD/full status. Full root uses the normal clean environment; explicit
+source-core coverage comes from the unchanged rolecandidate package's complete
+**148.175s** pass with the producer-bound synthetic template in root-race-v1.
+The real fixed-d858 end-to-end positive remains unverified.
 
-Current private evidence is under
-`slice6-c2-validation-resume-20261116-v1/`; original design/code/focused
-records remain under `slice6-control-c2-reentry-20261113-v1/`. The stage's
-Git disposition is recorded in the new root's `FINAL-CHECKPOINT-v1.json`;
-the preceding confirmed published baseline is `b29fea9553efafb89cd3a4ea830e5e147d404aab`.
-Next independently review fixed-d858 integration into the existing held Control
-reader using the same candidate snapshot and explicit base originals. Do not
-turn held correspondence into ordinary ImageSupply/Store permission. Real C2
-still requires trusted base publisher/signature/source evidence, an admitted
-complete verifier with fresh complete vulnerability coverage, and a new clean
-source-bound OCI with all three effective executable comparisons. Actual daemon
-trust/policy/access/cleanup and the complete current-model migration remain
+Earlier compile failure, focused90s timeout, root-race-v1 environment-injection
+failure and root-race-v2 600s timeout remain sealed. The first root completed
+but config correctly rejected the global synthetic selector; the second does
+not identify its blocking package. The new test-only fixture change justified
+the final full run; its success proves neither a prior timeout cause nor a
+stable performance guarantee. Private evidence and Git disposition:
+`slice6-control-base-integration-20261116-v1/`. Earlier independent component
+records remain under `slice6-control-c2-reentry-20261113-v1/` and
+`slice6-c2-validation-resume-20261116-v1/`.
+
+Do not add more correspondence wrappers. Real C2 still requires trusted base
+publisher/signature/source evidence, an admitted complete verifier with fresh
+complete vulnerability coverage, and a clean source-bound OCI with all three
+effective executable comparisons. The user now confirms official installation
+of `/Applications/Docker.app` and approves its existing local nonproduction
+managed daemon, selected through `desktop-linux` and
+`/Users/echo/.docker/run/docker.sock`, for this task's finite sys route. That
+operator fact/decision is recorded in `DOCKER-OPERATOR-APPROVAL-v1.json`; do not
+ask again within that scope. Current peer/code/managed-daemon identity remains
+UNKNOWN. Next finish the precise expected-publisher correspondence and bounded
+zero-HTTP peer identity code/input review; the design is HELD and no socket
+connection has run. Actual daemon association/policy/access/cleanup, complete
+fixed Linux Python/image/CA inputs, real Control O and joint M migration remain
 separate. Do not resume SDK/XNU or generic material-observer loops.
 
 ## Historical continuation checkpoints
