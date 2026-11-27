@@ -1,8 +1,135 @@
 # Project Context
 
-Updated: 2026-11-16
+Updated: 2026-11-27
 
-## Current continuation checkpoint — 2026-11-16
+## Current continuation checkpoint — 2026-11-27
+
+Phase 6 is **5/15**, Slice 6 step 2 remains open, and timers are off. The
+continuation main chat still owns the Phase 6 branch and the private recovery
+directory. The previously accepted Go race/vet and offline OCI results below
+still apply.
+
+The current Docker Desktop forwarder changed after November 16. A fresh
+zero-HTTP publisher observation completed within capture10 in 1.239349125s,
+exited naturally and was reaped. The fixed Apple signing requirement, current
+peer identity, originals, endpoint, parent directories and Close are bound
+to the original streams and receipt in the private
+`slice6-current-docker-publisher-receipt-20261127-v1/` directory.
+
+The startup implementation now uses that evidence and checks the same live
+kernel peer and originals at the connection boundary. It records that
+publisher verification is reused. The 36 targeted models pass on the fixed
+host Python 3.13.16. Two earlier startup identities had stopped before HTTP
+in per-connection signature verification and remain sealed.
+
+One independently reviewed startup identity reached the approved daemon.
+`GET /info` returned 200 and matched the prior daemon association. The exact
+cached index lookup for Linux/amd64 returned 404. The primary and owner
+exited with status 1 and were reaped in 0.167166s and 0.214772s. The failure
+and raw wire were independently reviewed and sealed in the private
+`slice6-cached-python-runtime-startup-20261127-v4/` directory. No container
+create or start was reached. Two distinct historical tag lookups returned
+404 as well. Their live observer wrote its evidence to the wrong directory,
+so owner readback failed. A separate offline reparse validated all three
+retained responses (200, 404, 404) and the original wire identity. The scope
+is limited to those requests.
+
+The accepted 426102272B OCI archive still contains the exact Linux/amd64
+manifest, config and eight layers. Its exported archive index differs from
+the former cached index. Loading it into the shared Docker daemon is outside
+the reviewed startup operation. Version-matched Moby LoadImage uses a lease
+that may survive cancellation and can report an unpack failure after import.
+A load exit status alone therefore cannot establish either material readiness
+or cleanup. A shared import or a separate runtime requires an applicable
+operator decision and a concrete plan for storage, identity and convergence.
+The existing startup budgets remain in force. See the private progress
+record below. Actual Python/CA, sys and C2 supply admission remain open.
+
+## Historical continuation checkpoint — 2026-11-18
+
+The same continuation main chat owns writes in
+`/Users/echo/Projects/shell-echo/sandbox-runtime-phase6`, branch
+`codex/product-v1-phase-6-hardening`. Phase6 remains **5/15**, Slice6 step2
+open, timers off. The official Docker operator/daemon approval below persists.
+The once-approved mirror.gcr.io preparation budget was consumed; it does not
+authorize a different operation's increased budget. Accepted unchanged Go
+race/vet evidence below is reused; no Go or Contract behavior changed here.
+
+Latest private evidence and current continuation decisions are indexed by
+`../sandbox-runtime-recovery-20261008/slice6-sys-python-materials-20261116-v2/PROGRESS-v1.md`.
+Do not replay failed mirror identities. Read-only cache discovery now confirms
+the full Node index has a complete Linux/amd64 content declaration, while its
+arm64 content is unavailable. Explicit index+JSON amd64 inspect returns the
+matching selected manifest `aca798...`/2493B and eight DiffIDs. These are
+declarations, not Python, raw OCI, publisher/source or sys admission.
+
+Independent scope review permits a Linux/amd64 sys candidate with truthful
+emulation evidence; native arm64 is not a universal prerequisite. It also
+corrects the old blanket export hold: existing version-matched source uses
+`withLease(ctx,false)` for export, unlike pull's cancel-retaining true branch.
+Internal export lease release depends on the approved Docker TCB and is not
+dynamically proved to leave zero internal residue.
+
+One finite cached export failed at the unchanged10s capture limit:
+10.015505625s, owned group SIGKILL, child reaped/-9, owner10.091285459s.
+Its41478209B wire is incomplete; no CAPTURE result, OCI or successful terminal
+exists. The failed identity is sealed. Daemon terminal state and lease release
+remain unknown; no prefix adoption, automatic replay or shared cleanup follows.
+Evidence: `slice6-docker-cached-node-amd64-export-20261118-v1/` in the same
+private recovery directory.
+
+The user approved one new local-export material-preparation budget (capture180,
+worker268/owner270, PLAN300; 512MiB wire/archive, 1GiB combined private disk).
+That authorization is now **consumed**. The single fresh export independently
+passes `PASS_COMPLETE_SELECTED_OCI_CHAIN_ONLY` in
+`slice6-docker-cached-node-amd64-export-staging-20261118-v1/`:
+426102272B OCI archive SHA256
+`d159f5d13bdbdfb79d4ccddfc8263630595796c34de2ab287f3913506ab2c347`,
+14 blobs/eight layers/1161345536B streamed expansion. Capture naturally exits0
+and is reaped in8.742320375s; complete wire/archive original/selected manifest,
+config/all layer SHA/eight DiffIDs/Close/final TTL finish in11.529709875s.
+ACTUAL-REVIEW-v1 preserves the independent result. The first failed export's
+incomplete bytes and unknown daemon terminal state remain historical facts;
+this success does not repair them or prove a performance cause.
+
+One newly approved pure-offline30/PLAN120 identity now independently passes
+`PASS_OFFLINE_EFFECTIVE_PYTHON_CANDIDATE_ONLY` in
+`slice6-cached-python-runtime-offline-staging-20261118-v1/`.
+Its338965B RESULT SHA256
+`749331ddd29a826603e98c0af0afe1528decaa25db04fb5798bf4ee42e34d5ea`
+binds eight layers/34119 entries/33524 effective nodes and1398 selected files
+(43268702B), including1477 stdlib entries, Python3.11, loader, ssl/_ssl and
+candidate CA222073B/e9c7b63… . Naturalexit0 and final output complete in6.755172292s.
+The once-only offline authorization is consumed. This elapsed value neither
+repairs the old10s failures nor proves a performance cause or original10s
+qualification. PAX refusal and two10s timeout identities remain sealed;
+buffer modeling showed no benefit, and the system-libarchive prototype was
+not adopted after synthetic Unicode-path normalization mismatch. No actual
+archive read or candidate execution used that prototype.
+
+The accepted offline result uses correct whiteout/opaque/replacement, hardlink
+creation-time snapshots, component-wise symlink traversal and observed PAX
+path/linkpath semantics; all original caps remain. Package declarations are
+not publisher proof. DT_NEEDED is not loader selection or dependency closure;
+libz/libexpat target bytes are not among the selected library candidates.
+Actual Python/default CA, publisher, runtime/sys and C2 supply admission remain
+open. No container or additional Docker operation occurred in this checkpoint.
+Original actual sys10/88/90 stays unchanged; Phase6 remains5/15/step2OPEN.
+
+Next material-startup design is HELD in
+`slice6-cached-python-runtime-startup-20261118-v1/DESIGN-v1.md`.
+Version-matched Moby0367cbeb49b9d98cb0b4f51e95f7b54b4803e76c was observed
+through the browser: create merges image Env; nonempty Entrypoint avoids the
+image command branch; daemon adds PATH/HOSTNAME, then bare Env keys remove
+matching defaults. These are browser-observed source semantics, not a retained
+source original or actual environment proof. The next implementation must bind
+fixed cached image/platform, untouched wholemap, actual Python/ssl/defaultCA,
+precise create/start/wait/logs/inspect and owned deletion/absence within original
+budgets before any new daemon write. A complete offline tree is not a new
+universal prerequisite for every material observation; no C2/fullControlO/
+solePID1 prerequisite is added. Startup design is not executable approval.
+
+## Historical continuation checkpoint — 2026-11-16
 
 The complete Product Phase6 goal is active in continuation main chat
 `01a1e209-7b0a-76e0-8bc8-f5d726cdb05e`. It owns project and task-private
