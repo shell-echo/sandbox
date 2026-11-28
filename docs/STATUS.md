@@ -13,6 +13,27 @@ implementation goal is paused for the handoff.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
 
+### OCI recovery evaluation (2026-11-28)
+
+A bounded evaluation of the retained Linux/amd64 OCI archive's recovery and
+cleanup route is recorded in the
+[OCI recovery proposal](plan/product-v1-phase-6-oci-recovery-cleanup.md). It
+performed no daemon write. On this host the private recovery root and the
+operator-approval original are absent; the current daemon reports 29.9.3/API
+1.56, containerd/overlayfs, daemon ID
+`6acb9676-496e-485d-8c35-353e5116f38d` and an empty image/container store. The
+reviewed daemon association observed 29.9.2, so the endpoint association must
+be rebound. Version-matched Moby `0367cbe` shows `LoadImage` retains an
+eight-hour lease on cancellation, logs an unpack failure while returning
+success, and `image prune` deletes all `moby/prune.images` leases. The proposal
+therefore requires a fresh operator decision, an offline archive/layout/DiffID
+preflight, an explicit inspect/create unpack check, and either
+quiescence-authorized exact cleanup or a recorded lease/residue disposition. The
+same archive can supply C2's independent `base_manifest`/`base_config` if the
+full digests match the held pins; Scanner inputs remain separate. No image, sys
+execution, scenario or acceptance result follows. Slice 6 remains step 2 and
+Phase 6 **5/15**.
+
 ### Evidence to carry forward
 
 | Area | Verified result and remaining limit |
@@ -27,7 +48,7 @@ implementation goal is paused for the handoff.
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | Inspect the retained archive and the current environment only as needed to select a viable route. For an image recovery proposal, bind the exact archive, selected platform and descriptors, the intended store, space and name collisions, and how an interrupted write is reconciled and cleaned up. A shared `images/load` writes content and may leave a lease on cancellation. The existing startup scope excluded it. A new isolated runtime needs its own operator scope. Obtain the applicable operator decision before those writes. Once the image is available, bind it to a fresh reviewed identity and run the finite Python/CA observation under the original budgets. Actual sys acquisition has its own allow/deny, audit and cleanup gates. |
+| O / Linux/sys material | Inspect the retained archive and the current environment only as needed to select a viable route. For an image recovery proposal, bind the exact archive, selected platform and descriptors, the intended store, space and name collisions, and how an interrupted write is reconciled and cleaned up. A shared `images/load` writes content and may leave a lease on cancellation. The existing startup scope excluded it. A new isolated runtime needs its own operator scope. Obtain the applicable operator decision before those writes. Once the image is available, bind it to a fresh reviewed identity and run the finite Python/CA observation under the original budgets. Actual sys acquisition has its own allow/deny, audit and cleanup gates. The 2026-11-28 [recovery proposal](plan/product-v1-phase-6-oci-recovery-cleanup.md) binds the route and exposes the missing private originals, operator scope and current 29.9.3 endpoint rebound; no write has run. |
 | C / Control C2 | Work on fixed-base publisher, signature, source and coverage evidence using the retained originals and accepted C1 rebuild evidence. Finish the real source-bound candidate and compare all three effective executable originals using the current reader. Keep the ordinary admission holds until their named gates pass. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |

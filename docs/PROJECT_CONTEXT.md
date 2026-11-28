@@ -13,6 +13,18 @@ delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
 The last implementation session's goal is paused for handoff.
 
+The 2026-11-28
+[OCI recovery and cleanup evaluation](plan/product-v1-phase-6-oci-recovery-cleanup.md)
+did not import anything. This host lacks the private recovery root and the
+operator-approval original, and its Docker Desktop endpoint reports 29.9.3
+(daemon ID `6acb9676-496e-485d-8c35-353e5116f38d`) rather than the previously
+reviewed 29.9.2, so a fresh association and operator decision are required
+before the retained 426,102,272-byte Linux/amd64 archive can be loaded. The
+proposal specifies the offline archive/DiffID preflight, the load/lease
+semantics, the unpack check and the only acceptable exact-cleanup or residue
+dispositions. Phase 6 remains **5/15**; Slice 6 steps 2–4 and the fixed 16
+scenarios are unchanged.
+
 ## Historical continuation checkpoint — 2026-11-27
 
 At this checkpoint Phase 6 was **5/15**, Slice 6 step 2 was open, and timers
