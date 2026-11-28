@@ -24,8 +24,8 @@ proposal specifies the offline archive/DiffID preflight, the wrapper-index vs
 store-target identity split, the load/lease semantics, the unpack check and the
 only acceptable exact-cleanup or residue dispositions. A read-only
 `tools/oci-recovery-preflight` now composes the wrapper, descriptor-chain and
-layer verifiers; it has synthetic manifest/index tests but no private-archive
-run. An initial full race
+layer verifiers, with an optional exact pinned blob set for full vs partial
+closure; it has synthetic manifest/index tests but no private-archive run. An initial full race
 run also exposed a timing-only failure in the fake compiler output test; the
 generator now emits the same exact bytes without a slow shell loop; the
 test-local subprocess budget is 10s, while the production 64KiB bound is

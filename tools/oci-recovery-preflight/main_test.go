@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,7 @@ type fixture struct {
 	path, archiveDigest, configDigest, manifestDigest, indexDigest string
 	size                                                           int64
 	blobCount                                                      int
+	blobDigests                                                    []string
 }
 
 func TestRunVerifiesSyntheticOCIArchive(t *testing.T) {
@@ -32,6 +34,7 @@ func TestRunVerifiesSyntheticOCIArchive(t *testing.T) {
 		ExpectedSelectedManifestDigest: f.manifestDigest,
 		ExpectedConfigDigest:           f.configDigest,
 		ExpectedBlobCount:              4,
+		ExpectedBlobDigests:            f.blobDigests,
 		ExpectedLayerCount:             1,
 	})
 	if err != nil {
@@ -49,7 +52,7 @@ func TestRunVerifiesSyntheticOCIArchive(t *testing.T) {
 		got.ArchiveDigest != f.archiveDigest || got.TargetDigest != f.manifestDigest ||
 		got.SelectedManifestDigest != f.manifestDigest || got.ConfigDigest != f.configDigest ||
 		got.BlobCount != 4 || got.LayerCount != 1 || !got.VerifiedLayers || got.DescriptorProofDigest == "" ||
-		len(got.NonClaims) != 3 {
+		!got.BlobClosurePinned || !equalStrings(got.BlobDigests, f.blobDigests) || len(got.NonClaims) != 3 {
 		t.Fatalf("unexpected result: %#v", got)
 	}
 }
@@ -60,7 +63,7 @@ func TestRunVerifiesIndexTarget(t *testing.T) {
 		Archive: f.path, ArchiveSHA256: f.archiveDigest, ArchiveSize: f.size, Platform: "linux/amd64",
 		ExpectedTargetKind: "oci_index", ExpectedTargetDigest: f.indexDigest,
 		ExpectedSelectedManifestDigest: f.manifestDigest, ExpectedConfigDigest: f.configDigest,
-		ExpectedBlobCount: 5, ExpectedLayerCount: 1,
+		ExpectedBlobCount: 5, ExpectedBlobDigests: f.blobDigests, ExpectedLayerCount: 1,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +77,8 @@ func TestRunVerifiesIndexTarget(t *testing.T) {
 		t.Fatal("invalid output")
 	}
 	if got.TargetKind != "oci_index" || got.TargetDigest != f.indexDigest ||
-		got.SelectedManifestDigest != f.manifestDigest || got.BlobCount != 5 || got.LayerCount != 1 {
+		got.SelectedManifestDigest != f.manifestDigest || got.BlobCount != 5 || got.LayerCount != 1 ||
+		!got.BlobClosurePinned || !equalStrings(got.BlobDigests, f.blobDigests) {
 		t.Fatalf("unexpected index result: %#v", got)
 	}
 }
@@ -85,7 +89,7 @@ func TestRunRejectsMismatchedPins(t *testing.T) {
 		return input{Archive: f.path, ArchiveSHA256: f.archiveDigest, ArchiveSize: f.size, Platform: "linux/amd64",
 			ExpectedTargetKind: "oci_manifest", ExpectedTargetDigest: f.manifestDigest,
 			ExpectedSelectedManifestDigest: f.manifestDigest, ExpectedConfigDigest: f.configDigest,
-			ExpectedBlobCount: 4, ExpectedLayerCount: 1}
+			ExpectedBlobCount: 4, ExpectedBlobDigests: f.blobDigests, ExpectedLayerCount: 1}
 	}
 	for _, tc := range []struct {
 		name string
@@ -102,6 +106,22 @@ func TestRunRejectsMismatchedPins(t *testing.T) {
 		{"negative blob count", func(i *input) { i.ExpectedBlobCount = -1 }},
 		{"negative layer count", func(i *input) { i.ExpectedLayerCount = -1 }},
 		{"invalid target kind", func(i *input) { i.ExpectedTargetKind = "other" }},
+		{"extra blob digest", func(i *input) {
+			i.ExpectedBlobCount = 0
+			i.ExpectedBlobDigests = append(i.ExpectedBlobDigests, "sha256:"+strings.Repeat("e", 64))
+		}},
+		{"missing blob digest", func(i *input) {
+			i.ExpectedBlobCount = 0
+			i.ExpectedBlobDigests = i.ExpectedBlobDigests[1:]
+		}},
+		{"wrong blob digest", func(i *input) {
+			i.ExpectedBlobDigests = append([]string(nil), i.ExpectedBlobDigests...)
+			i.ExpectedBlobDigests[0] = "sha256:" + strings.Repeat("f", 64)
+		}},
+		{"duplicate blob digest", func(i *input) {
+			i.ExpectedBlobCount = 0
+			i.ExpectedBlobDigests = append(i.ExpectedBlobDigests, i.ExpectedBlobDigests[0])
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value := base()
@@ -206,8 +226,47 @@ func writeFixture(t *testing.T, indexTarget bool) fixture {
 	if indexTarget {
 		blobCount = 5
 	}
+	blobDigests := make([]string, 0, len(blobs))
+	for name := range blobs {
+		blobDigests = append(blobDigests, "sha256:"+strings.TrimPrefix(name, "blobs/sha256/"))
+	}
+	sort.Strings(blobDigests)
 	return fixture{path: path, archiveDigest: digestBytes(archive.Bytes()), configDigest: configDigest,
-		manifestDigest: manifestDigest, indexDigest: indexDigest, size: int64(archive.Len()), blobCount: blobCount}
+		manifestDigest: manifestDigest, indexDigest: indexDigest, size: int64(archive.Len()), blobCount: blobCount,
+		blobDigests: blobDigests}
+}
+
+func TestRunWithoutBlobPinsIsPartial(t *testing.T) {
+	f := writeFixture(t, false)
+	raw, err := json.Marshal(input{Archive: f.path, ArchiveSHA256: f.archiveDigest, ArchiveSize: f.size,
+		Platform: "linux/amd64", ExpectedTargetKind: "oci_manifest", ExpectedTargetDigest: f.manifestDigest,
+		ExpectedConfigDigest: f.configDigest, ExpectedLayerCount: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := run(t.Context(), nil, bytes.NewReader(raw), &output); err != nil {
+		t.Fatalf("partial run: %v", err)
+	}
+	var got result
+	if json.Unmarshal(output.Bytes(), &got) != nil {
+		t.Fatal("invalid output")
+	}
+	if got.Classification != "oci-layout-archive-preflight-partial" || got.BlobClosurePinned {
+		t.Fatalf("unpinned closure admitted as full: %#v", got)
+	}
+}
+
+func equalStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
 }
 
 func digestBytes(data []byte) string {

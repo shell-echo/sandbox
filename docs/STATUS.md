@@ -39,8 +39,9 @@ layout, missing/tampered target, ambiguous/non-image/artifact-only descriptors,
 missing platform, duplicate JSON/blob/member, symlink/hardlink and unsafe
 paths; focused race passed. `tools/oci-recovery-preflight` now composes the
 wrapper reader, descriptor chain, config and layer verifiers into a read-only
-held result; its synthetic manifest- and index-target tests pass, but no
-private archive was run. A fresh-context review found an earlier negative
+held result; an exact caller-pinned `expected_blob_digests` set selects
+`...-preflight-only`, while omission yields `...-partial`. Its synthetic
+manifest- and index-target tests pass, but no private archive was run. A fresh-context review found an earlier negative
 weak, and that claim was removed rather than retained. This is
 component/preflight evidence, not archive correspondence or a formal
 independent Pro/human acceptance. The proposal
@@ -64,17 +65,22 @@ subprocess budget was raised from 2s to 10s because a full-suite parallel race
 run can delay even one fast shell builtin; the production 64KiB output bound is
 unchanged. Twenty focused race iterations passed. The final
 full `go test -race -shuffle=on -count=1 ./...` at this checkpoint passed with
-231 tested packages and zero failures (`internal/phase6security` 297.314s);
-full `go vet ./...` passed. The output-bound fix is test-only; this checkpoint
-also adds the production `ReadOCIArchiveWrapper` reader. Contract source is
-unchanged.
+231 tested packages and zero failures (`internal/phase6security` 252.583s, `-p=6`);
+full `go vet ./...` passed. An intermediate default-parallelism full run
+hung in `internal/phase6security` for more than 32 minutes; a SIGQUIT stack
+showed the existing `TestCodingExecutionProfileCompleteFieldBindingAndPublicHold`
+inside `decodeV2Canonical`. The same package and shuffle seed passed alone in
+238.610s, and the final `-p=6` full run passed in 252.583s. The hang cause is
+not established and is not attributed to the new reader. The output-bound fix is
+test-only; this checkpoint also adds production `ReadOCIArchiveWrapper`.
+Contract source is unchanged.
 
 ### Evidence to carry forward
 
 | Area | Verified result and remaining limit |
 | --- | --- |
 | Source and Git | `3d5129c` contains the recovered Control C2 component. It binds the fixed inherited base manifest/config, selected layers and ordered DiffIDs to the held Control candidate. The component stays held pending real supply and runtime admission. `c69370d3d681a1dc390b2a9f543819fd6540d333` is the prior documentation checkpoint with authenticated exact remote readback. |
-| Go validation | Independent C2 implementation and test-fixture review passed. The prior host's full `go test -race -shuffle=on -count=1 -p=6 ./...` passed in 365.359s with 230 tested packages and 37 without tests, and full `go vet ./...` passed in 1.890s; the earlier 600s timeout remains sealed with unknown cause. At the 2026-11-28 checkpoint the changed source passed full race/shuffle with 231 tested packages and zero failures (`internal/phase6security` 297.314s) and full vet. The new OCI archive wrapper reader is production Go; Contract source is unchanged through this handoff. |
+| Go validation | Independent C2 implementation and test-fixture review passed. The prior host's full `go test -race -shuffle=on -count=1 -p=6 ./...` passed in 365.359s with 230 tested packages and 37 without tests, and full `go vet ./...` passed in 1.890s; the earlier 600s timeout remains sealed with unknown cause. At the 2026-11-28 checkpoint the changed source passed full race/shuffle with 231 tested packages and zero failures (`internal/phase6security` 252.583s, `-p=6`) and full vet. The new OCI archive wrapper reader is production Go; Contract source is unchanged through this handoff. |
 | Docker endpoint | The operator approved the existing local nonproduction Docker Desktop deployment for this task's finite sys route. The November 27 forwarder publisher check finished in 1.239s under the original 10s capture and retained complete raw evidence. Startup models passed 36/36 on host Python 3.13.16. The actual v4 startup reached the approved daemon and matched `/info` 200. The fixed Linux/amd64 image index query returned 404 before any container create/start. Two historic tag lookups also returned 404. Their observer saved evidence in the wrong directory, so the original readback failed and a separate offline reparse confirmed the three responses only. |
 | Runtime material | The retained 426,102,272-byte OCI binds the selected Linux/amd64 manifest, config and eight layers. Offline Python 3.11, loader, SSL and candidate CA file checks passed. Actual startup, default CA behavior, complete runtime dependencies and sys admission remain open. The archive index differs from the former Docker cache index. |
 | Formal runtime | C2 publisher/source/signature and fresh complete vulnerability coverage, real Control and Scanner admission, the joint current Profile/command migration, and the remaining startup and security rows stay open. Neither the individual Guest/Browser results nor the held input artifacts close any of the final 16 scenarios. |

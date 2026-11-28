@@ -199,9 +199,9 @@ selection and index-target manifest-selection refusals. The returned target and
 selected-manifest digest are descriptor/blob-bound, not config- or
 layer-verified; the existing descriptor-chain and layer verifiers must still
 run on the selected manifest. This is component evidence only, not archive
-correspondence, publisher proof or runtime admission. Whole-blob closure, the
-allowed-extra-blob policy, extraction and the private archive's actual
-correspondence remain open.
+correspondence, publisher proof or runtime admission. Whole-blob closure is now
+available only through the caller-pinned exact blob set; extraction and the
+private archive's actual correspondence remain open.
 
 The operator command is read-only and does not open Docker:
 
@@ -210,15 +210,18 @@ go run ./tools/oci-recovery-preflight
 {"archive":"/private/image.oci.tar","archive_sha256":"sha256:...","archive_size":426102272,
  "platform":"linux/amd64","expected_target_kind":"oci_manifest",
  "expected_target_digest":"sha256:...","expected_selected_manifest_digest":"sha256:...",
- "expected_config_digest":"sha256:...","expected_blob_count":14,"expected_layer_count":8}
+ "expected_config_digest":"sha256:...","expected_blob_count":14,
+ "expected_blob_digests":["sha256:...","sha256:..."],"expected_layer_count":8}
 ```
 
 The expected fields are optional individually but should all come from the
-private actual-review record; an empty field is not checked. The tool verifies
-the wrapper, target blob, descriptor chain, config, layer count and every
-layer digest/DiffID, then emits `admission=held-not-a-permit` and explicit
-non-claims. It runs under a 2-minute local bound and has no network or Docker
-access.
+private actual-review record; an empty field is not checked. Providing the full
+`expected_blob_digests` set makes the tool require an exact blob closure and
+emit `classification=oci-layout-archive-preflight-only`; omitting it emits
+`...-partial` with `blob_closure_pinned=false`. The tool verifies the wrapper,
+target blob, descriptor chain, config, layer count and every layer digest/DiffID,
+then emits `admission=held-not-a-permit` and explicit non-claims. It runs under
+a 2-minute local bound and has no network or Docker access.
 
 ## 5. Target store and space analysis
 

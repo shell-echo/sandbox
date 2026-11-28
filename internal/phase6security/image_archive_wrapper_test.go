@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -43,7 +44,8 @@ func TestReadOCIArchiveWrapperBindsStoreTarget(t *testing.T) {
 			if got.Target.Digest != wantDigest || got.TargetKind != wantKind || got.LayoutVersion != "1.0.0" ||
 				got.WrapperDigest != expected.wrapperDigest || got.DeclaredPlatform != "linux/amd64" ||
 				got.SelectedManifestDigest != expected.manifestDigest || got.ArtifactDescriptors != 0 ||
-				got.BlobCount != wantBlobs || got.Target.Size < 1 || got.Target.MediaType == "" {
+				got.BlobCount != wantBlobs || len(got.BlobDigests) != wantBlobs ||
+				!sort.StringsAreSorted(got.BlobDigests) || got.Target.Size < 1 || got.Target.MediaType == "" {
 				t.Fatalf("unexpected wrapper result: %#v", got)
 			}
 		})

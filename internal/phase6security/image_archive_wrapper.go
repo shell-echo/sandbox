@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -33,6 +34,7 @@ type OCIArchiveWrapper struct {
 	DeclaredPlatform       string
 	ArtifactDescriptors    int
 	BlobCount              int
+	BlobDigests            []string
 }
 
 // ReadOCIArchiveWrapper verifies a private OCI-layout archive against caller
@@ -164,7 +166,17 @@ func ReadOCIArchiveWrapper(path, archiveDigest string, archiveSize int64, platfo
 		DeclaredPlatform:       target.platform,
 		ArtifactDescriptors:    artifacts,
 		BlobCount:              len(blobs),
+		BlobDigests:            sortedBlobDigests(blobs),
 	}, nil
+}
+
+func sortedBlobDigests(blobs map[string]int64) []string {
+	result := make([]string, 0, len(blobs))
+	for name := range blobs {
+		result = append(result, "sha256:"+strings.TrimPrefix(name, "blobs/sha256/"))
+	}
+	sort.Strings(result)
+	return result
 }
 
 func imageIdentityKind(mediaType string) string {

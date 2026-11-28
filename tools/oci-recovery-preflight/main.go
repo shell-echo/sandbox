@@ -12,6 +12,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
@@ -20,16 +23,17 @@ import (
 const maxInputBytes = 64 << 10
 
 type input struct {
-	Archive                        string `json:"archive"`
-	ArchiveSHA256                  string `json:"archive_sha256"`
-	ArchiveSize                    int64  `json:"archive_size"`
-	Platform                       string `json:"platform"`
-	ExpectedTargetKind             string `json:"expected_target_kind,omitempty"`
-	ExpectedTargetDigest           string `json:"expected_target_digest,omitempty"`
-	ExpectedSelectedManifestDigest string `json:"expected_selected_manifest_digest,omitempty"`
-	ExpectedConfigDigest           string `json:"expected_config_digest,omitempty"`
-	ExpectedBlobCount              int    `json:"expected_blob_count,omitempty"`
-	ExpectedLayerCount             int    `json:"expected_layer_count,omitempty"`
+	Archive                        string   `json:"archive"`
+	ArchiveSHA256                  string   `json:"archive_sha256"`
+	ArchiveSize                    int64    `json:"archive_size"`
+	Platform                       string   `json:"platform"`
+	ExpectedTargetKind             string   `json:"expected_target_kind,omitempty"`
+	ExpectedTargetDigest           string   `json:"expected_target_digest,omitempty"`
+	ExpectedSelectedManifestDigest string   `json:"expected_selected_manifest_digest,omitempty"`
+	ExpectedConfigDigest           string   `json:"expected_config_digest,omitempty"`
+	ExpectedBlobCount              int      `json:"expected_blob_count,omitempty"`
+	ExpectedBlobDigests            []string `json:"expected_blob_digests,omitempty"`
+	ExpectedLayerCount             int      `json:"expected_layer_count,omitempty"`
 }
 
 type result struct {
@@ -48,6 +52,8 @@ type result struct {
 	DescriptorProofDigest  string   `json:"descriptor_proof_digest"`
 	Platform               string   `json:"platform"`
 	BlobCount              int      `json:"blob_count"`
+	BlobDigests            []string `json:"blob_digests"`
+	BlobClosurePinned      bool     `json:"blob_closure_pinned"`
 	LayerCount             int      `json:"layer_count"`
 	ArtifactDescriptors    int      `json:"artifact_descriptors"`
 	VerifiedLayers         bool     `json:"verified_layers"`
@@ -71,6 +77,18 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 			request.ExpectedTargetKind != phase6security.ImageIdentityOCIIndex) {
 		return errors.New("invalid input")
 	}
+	if len(request.ExpectedBlobDigests) > 0 {
+		if request.ExpectedBlobCount > 0 && request.ExpectedBlobCount != len(request.ExpectedBlobDigests) {
+			return errors.New("invalid input")
+		}
+		seen := make(map[string]bool, len(request.ExpectedBlobDigests))
+		for _, digest := range request.ExpectedBlobDigests {
+			if !validDigest(digest) || seen[digest] {
+				return errors.New("invalid input")
+			}
+			seen[digest] = true
+		}
+	}
 	wrapper, err := phase6security.ReadOCIArchiveWrapper(request.Archive, request.ArchiveSHA256,
 		request.ArchiveSize, request.Platform)
 	if err != nil || ctx.Err() != nil {
@@ -88,6 +106,15 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 	}
 	if request.ExpectedBlobCount > 0 && request.ExpectedBlobCount != wrapper.BlobCount {
 		return errors.New("blob count mismatch")
+	}
+	blobClosurePinned := false
+	if len(request.ExpectedBlobDigests) > 0 {
+		expected := append([]string(nil), request.ExpectedBlobDigests...)
+		sort.Strings(expected)
+		if !slices.Equal(expected, wrapper.BlobDigests) {
+			return errors.New("blob digest set mismatch")
+		}
+		blobClosurePinned = true
 	}
 	selected := ""
 	if wrapper.TargetKind == phase6security.ImageIdentityOCIIndex {
@@ -113,9 +140,13 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 	if phase6security.VerifyOCIArchiveLayers(request.Archive, documents.Manifest, documents.Config) != nil || ctx.Err() != nil {
 		return errors.New("layer verification failed")
 	}
+	classification := "oci-layout-archive-preflight-partial"
+	if blobClosurePinned {
+		classification = "oci-layout-archive-preflight-only"
+	}
 	return json.NewEncoder(output).Encode(result{
 		Admission:              "held-not-a-permit",
-		Classification:         "oci-layout-archive-preflight-only",
+		Classification:         classification,
 		ArchiveDigest:          request.ArchiveSHA256,
 		ArchiveSize:            request.ArchiveSize,
 		LayoutVersion:          wrapper.LayoutVersion,
@@ -129,6 +160,8 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		DescriptorProofDigest:  proof.ProofDigest,
 		Platform:               request.Platform,
 		BlobCount:              wrapper.BlobCount,
+		BlobDigests:            wrapper.BlobDigests,
+		BlobClosurePinned:      blobClosurePinned,
 		LayerCount:             len(manifest.Layers),
 		ArtifactDescriptors:    wrapper.ArtifactDescriptors,
 		VerifiedLayers:         true,
@@ -138,6 +171,18 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 			"slice6_scenario_acceptance",
 		},
 	})
+}
+
+func validDigest(value string) bool {
+	if len(value) != len("sha256:")+64 || !strings.HasPrefix(value, "sha256:") {
+		return false
+	}
+	for _, character := range value[len("sha256:"):] {
+		if !((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 func decoderAtEOF(decoder *json.Decoder) bool {
