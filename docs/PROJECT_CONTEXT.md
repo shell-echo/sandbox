@@ -1,13 +1,23 @@
 # Project Context
 
-Updated: 2026-11-27
+Updated: 2026-11-28
 
-## Current continuation checkpoint — 2026-11-27
+## Phase 6 handoff — 2026-11-28
 
-Phase 6 is **5/15**, Slice 6 step 2 remains open, and timers are off. The
-continuation main chat still owns the Phase 6 branch and the private recovery
-directory. The previously accepted Go race/vet and offline OCI results below
-still apply.
+**5/15 accepted. Slice 6 step 1 is closed and step 2 is open.** The next
+implementation session should start with the current status and evidence map
+in [STATUS](STATUS.md#phase-6-current-handoff). The Chinese continuation
+prompt and DeepSeek Harness notes are in
+[the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
+delivery order, review requirements and release gates remain in the
+[Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+The last implementation session's goal is paused for handoff.
+
+## Historical continuation checkpoint — 2026-11-27
+
+At this checkpoint Phase 6 was **5/15**, Slice 6 step 2 was open, and timers
+were off. The previously accepted Go race/vet and offline OCI results below
+still apply to their recorded source and inputs.
 
 The current Docker Desktop forwarder changed after November 16. A fresh
 zero-HTTP publisher observation completed within capture10 in 1.239349125s,

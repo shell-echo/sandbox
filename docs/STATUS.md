@@ -1,5 +1,45 @@
 # Project Status
 
+## Phase 6 current handoff
+
+Updated 2026-11-28. **5/15 slices accepted.** Work resumes at Slice 6 step 2
+on `codex/product-v1-phase-6-hardening`. Step 1 closed with the bounded
+Product/PostgreSQL/Guest recovery run `550dba360065dce4f46fa14476225ce5`.
+Step 3 needs a fresh run covering the full revised topology and all original
+16 scenarios. It has zero accepted complete-topology scenarios. Step 4
+follows formal Slice 6 acceptance and requires the documented checkpoint,
+normal push and exact remote readback. Timers are off. The previous
+implementation goal is paused for the handoff.
+[Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
+[Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
+
+### Evidence to carry forward
+
+| Area | Verified result and remaining limit |
+| --- | --- |
+| Source and Git | `3d5129c` contains the recovered Control C2 component. It binds the fixed inherited base manifest/config, selected layers and ordered DiffIDs to the held Control candidate. The component stays held pending real supply and runtime admission. `c69370d3d681a1dc390b2a9f543819fd6540d333` is the prior documentation checkpoint with authenticated exact remote readback. |
+| Go validation | Independent C2 implementation and test-fixture review passed. Full `go test -race -shuffle=on -count=1 -p=6 ./...` passed in 365.359s with 230 tested packages and 37 without tests. Full `go vet ./...` passed in 1.890s. The earlier 600s timeout is sealed and its cause remains unknown. The Go and Contract source is unchanged through this handoff. |
+| Docker endpoint | The operator approved the existing local nonproduction Docker Desktop deployment for this task's finite sys route. The November 27 forwarder publisher check finished in 1.239s under the original 10s capture and retained complete raw evidence. Startup models passed 36/36 on host Python 3.13.16. The actual v4 startup reached the approved daemon and matched `/info` 200. The fixed Linux/amd64 image index query returned 404 before any container create/start. Two historic tag lookups also returned 404. Their observer saved evidence in the wrong directory, so the original readback failed and a separate offline reparse confirmed the three responses only. |
+| Runtime material | The retained 426,102,272-byte OCI binds the selected Linux/amd64 manifest, config and eight layers. Offline Python 3.11, loader, SSL and candidate CA file checks passed. Actual startup, default CA behavior, complete runtime dependencies and sys admission remain open. The archive index differs from the former Docker cache index. |
+| Formal runtime | C2 publisher/source/signature and fresh complete vulnerability coverage, real Control and Scanner admission, the joint current Profile/command migration, and the remaining startup and security rows stay open. Neither the individual Guest/Browser results nor the held input artifacts close any of the final 16 scenarios. |
+
+### Where to resume
+
+| Queue | Next action and what counts as progress |
+| --- | --- |
+| O / Linux/sys material | Inspect the retained archive and the current environment only as needed to select a viable route. For an image recovery proposal, bind the exact archive, selected platform and descriptors, the intended store, space and name collisions, and how an interrupted write is reconciled and cleaned up. A shared `images/load` writes content and may leave a lease on cancellation. The existing startup scope excluded it. A new isolated runtime needs its own operator scope. Obtain the applicable operator decision before those writes. Once the image is available, bind it to a fresh reviewed identity and run the finite Python/CA observation under the original budgets. Actual sys acquisition has its own allow/deny, audit and cleanup gates. |
+| C / Control C2 | Work on fixed-base publisher, signature, source and coverage evidence using the retained originals and accepted C1 rebuild evidence. Finish the real source-bound candidate and compare all three effective executable originals using the current reader. Keep the ordinary admission holds until their named gates pass. C2 material work can proceed independently of the full Profile and Scanner. |
+| S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
+| M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
+| G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
+
+Read the original [blocker/action table](plan/product-v1-phase-6-delivery-and-handoff.md#minimal-blocker-and-action-table),
+[startup audit](audits/product-phase-6-slice-6-startup.md) and
+[complete Phase 6 plan](plan/product-v1-phase-6-production-hardening.md) for
+normative detail. Slices 7–15 follow the fixed order after the Slice 6
+checkpoint. The [DeepSeek handoff guide](plan/product-v1-phase-6-deepseek-handoff.md)
+lists private evidence locations and contains the copyable prompt.
+
 ## Current Slice6 closure route (2026-10-30)
 
 Phase6 **5/15**, Slice6 step2. Use the
