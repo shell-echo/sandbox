@@ -1,10 +1,16 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,6 +45,36 @@ func TestSourceReviewCandidateRejectsInvalidInputWithoutOutput(t *testing.T) {
 		if err := run(invalid, []string{"-candidate"}, strings.NewReader("{}"), &output); err == nil || output.Len() != 0 {
 			t.Fatal("invalid context admitted")
 		}
+	}
+}
+
+func TestSourceReviewBaseRunsHeldCorrespondence(t *testing.T) {
+	f := writeInheritedFixture(t)
+	request := phase6rolecandidate.InheritedBaseInput{
+		BaseManifestPath: f.baseManifestPath, BaseConfigPath: f.baseConfigPath,
+		BaseManifestDigest: f.baseManifestDigest, BaseConfigDigest: f.baseConfigDigest,
+		CandidateArchivePath: f.candidatePath, CandidateKind: "oci_manifest",
+		CandidateDigest: f.candidateManifestDigest, CandidateConfigDigest: f.candidateConfigDigest,
+		Platform: "linux/amd64",
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := run(t.Context(), []string{"-base"}, bytes.NewReader(raw), &output); err != nil {
+		t.Fatalf("base mode: %v", err)
+	}
+	var result phase6rolecandidate.InheritedBaseCorrespondence
+	if json.Unmarshal(output.Bytes(), &result) != nil {
+		t.Fatal("invalid output")
+	}
+	if result.Admission != "held-not-a-permit" || result.Classification != "inherited-base-byte-correspondence-only" ||
+		result.BaseManifestDigest != f.baseManifestDigest || result.BaseConfigDigest != f.baseConfigDigest ||
+		result.CandidateDigest != f.candidateManifestDigest || result.CandidateConfigDigest != f.candidateConfigDigest ||
+		result.BaseLayers != 1 || result.CandidateLayers != 2 || result.ArchiveSize < 1 ||
+		result.CorrespondenceDigest == "" || result.Platform != "linux/amd64" {
+		t.Fatalf("unexpected correspondence: %#v", result)
 	}
 }
 
@@ -120,4 +156,132 @@ func TestSourceReviewCandidateCanonicalBaseRejections(t *testing.T) {
 			}
 		})
 	}
+}
+
+type inheritedFixture struct {
+	baseManifestPath, baseConfigPath               string
+	candidatePath                                  string
+	baseManifestDigest, baseConfigDigest           string
+	candidateManifestDigest, candidateConfigDigest string
+}
+
+func writeInheritedFixture(t *testing.T) inheritedFixture {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	encode := func(value any) []byte {
+		document, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return document
+	}
+	layer := func(value string) ([]byte, string, string) {
+		var compressed bytes.Buffer
+		writer := gzip.NewWriter(&compressed)
+		if _, err := writer.Write([]byte(value)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return compressed.Bytes(), digestBytes(compressed.Bytes()), digestBytes([]byte(value))
+	}
+	baseLayer, baseLayerDigest, baseDiffID := layer("base layer")
+	nextLayer, nextLayerDigest, nextDiffID := layer("candidate layer")
+	config := func(diffIDs ...string) []byte {
+		return encode(map[string]any{"os": "linux", "architecture": "amd64",
+			"rootfs": map[string]any{"type": "layers", "diff_ids": diffIDs}})
+	}
+	manifest := func(config []byte, layers ...struct {
+		digest string
+		size   int
+	}) []byte {
+		descriptors := make([]any, 0, len(layers))
+		for _, item := range layers {
+			descriptors = append(descriptors, map[string]any{
+				"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+				"digest":    item.digest, "size": item.size})
+		}
+		return encode(map[string]any{
+			"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+			"config": map[string]any{"mediaType": "application/vnd.oci.image.config.v1+json",
+				"digest": digestBytes(config), "size": len(config)},
+			"layers": descriptors,
+		})
+	}
+	baseConfig := config(baseDiffID)
+	baseManifest := manifest(baseConfig, struct {
+		digest string
+		size   int
+	}{baseLayerDigest, len(baseLayer)})
+	candidateConfig := config(baseDiffID, nextDiffID)
+	candidateManifest := manifest(candidateConfig,
+		struct {
+			digest string
+			size   int
+		}{baseLayerDigest, len(baseLayer)},
+		struct {
+			digest string
+			size   int
+		}{nextLayerDigest, len(nextLayer)})
+	wrapper := encode(map[string]any{
+		"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
+		"manifests": []any{map[string]any{
+			"mediaType": "application/vnd.oci.image.manifest.v1+json",
+			"digest":    digestBytes(candidateManifest), "size": len(candidateManifest),
+			"platform": map[string]any{"os": "linux", "architecture": "amd64"}}},
+	})
+	baseManifestPath := filepath.Join(root, "base_manifest.json")
+	baseConfigPath := filepath.Join(root, "base_config.json")
+	if err := os.WriteFile(baseManifestPath, baseManifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(baseConfigPath, baseConfig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blobs := map[string][]byte{
+		"blobs/sha256/" + baseLayerDigest[len("sha256:"):]:                baseLayer,
+		"blobs/sha256/" + nextLayerDigest[len("sha256:"):]:                nextLayer,
+		"blobs/sha256/" + digestBytes(candidateConfig)[len("sha256:"):]:   candidateConfig,
+		"blobs/sha256/" + digestBytes(candidateManifest)[len("sha256:"):]: candidateManifest,
+		"blobs/sha256/" + digestBytes(wrapper)[len("sha256:"):]:           wrapper,
+	}
+	var archive bytes.Buffer
+	tarWriter := tar.NewWriter(&archive)
+	write := func(name string, data []byte) {
+		if err := tarWriter.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tarWriter.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("oci-layout", []byte(`{"imageLayoutVersion":"1.0.0"}`))
+	write("index.json", wrapper)
+	for name, data := range blobs {
+		write(name, data)
+	}
+	if err := tarWriter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	candidatePath := filepath.Join(root, "candidate.tar")
+	if err := os.WriteFile(candidatePath, archive.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return inheritedFixture{
+		baseManifestPath: baseManifestPath, baseConfigPath: baseConfigPath, candidatePath: candidatePath,
+		baseManifestDigest: digestBytes(baseManifest), baseConfigDigest: digestBytes(baseConfig),
+		candidateManifestDigest: digestBytes(candidateManifest), candidateConfigDigest: digestBytes(candidateConfig),
+	}
+}
+
+func digestBytes(data []byte) string {
+	hash := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(hash[:])
 }
