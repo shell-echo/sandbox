@@ -50,6 +50,32 @@ C2 `-base` correspondence, with synthetic tests and full race/vet. No formal
 scenario, same-run topology or acceptance result exists; Phase 6 stays
 **5/15**. The goal is blocked pending the inputs above.
 
+### DeepSeek handoff checkpoint (2026-11-28)
+
+The DeepSeek session left the branch at `22b23e7` (remote readback
+`22b23e7b39f95ef6311fcdea677b6b958bd0b0da`). The latest code-bearing commit
+is `9ede92a`; `4d2cf88` and `22b23e7` are documentation-only. Work completed:
+
+- `phase6security.ReadOCIArchiveWrapper` with platform/target/blob binding;
+- `tools/oci-recovery-preflight` with exact blob closure, UTC observed time,
+  build-info tool revision, per-layer table and optional 0700/0600 private
+  result file;
+- `tools/oci-base-extract` for pinned C2 base documents;
+- `tools/control-source-review -base` with canonical `InheritedBaseInput`
+  JSON and a synthetic positive/refusal test;
+- deterministic fake-compiler output fixture fix.
+
+Validation at `9ede92a`: full `go test -race -shuffle=on -count=1 -p=6 ./...`
+passed with 232 tested packages/0 failures (`internal/phase6security`
+243.290s); full `go vet ./...` passed.
+
+The private recovery root is confirmed unavailable, and the exact archive
+cannot be reconstructed; public registries currently return EOF. The user can
+copy the root from the old machine via UU remote download. Codex should first
+receive that transfer, verify the archive SHA/size and preflight closure, then
+seek the operator decision before import. C2/Scanner inputs and the same-run
+16-scenario topology remain open. Phase 6 stays **5/15**; goal blocked.
+
 ### OCI recovery evaluation (2026-11-28)
 
 A bounded evaluation of the retained Linux/amd64 OCI archive's recovery and

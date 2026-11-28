@@ -52,6 +52,17 @@ suite evidence; no real scenario or acceptance exists. Phase 6 remains
 **5/15**; the goal is blocked pending these inputs or a new re-baseline
 decision.
 
+### DeepSeek handoff
+
+The DeepSeek session ends at `22b23e7`; latest code is `9ede92a`. It added
+the pinned OCI wrapper reader, preflight with exact blob closure and private
+result file, base extraction and C2 `-base` correspondence, with full
+race/vet evidence at `9ede92a`. The private root is unavailable and the exact
+archive cannot be reconstructed. Codex should receive the old-machine transfer
+via UU, verify it with the repository tools, and only then seek the operator
+decision for import. The [handoff prompt](plan/product-v1-phase-6-deepseek-handoff.md)
+and [STATUS](STATUS.md#phase-6-current-handoff) remain the entry points.
+
 ## Historical continuation checkpoint — 2026-11-27
 
 At this checkpoint Phase 6 was **5/15**, Slice 6 step 2 was open, and timers
