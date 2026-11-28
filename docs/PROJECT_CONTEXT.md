@@ -24,6 +24,11 @@ with a fresh 10/88/90s Python/SSL/default-CA startup identity and operation-
 specific approval for one disposable container using that existing image.
 The read-only startup entry matched the daemon and exact image, including the
 environment fields, and closed its connection after two HTTP 200 responses.
+The private startup owner now requires the complete ordered set of 12
+responses, including the natural exit, exact nonforce removal and final 404.
+The revised local models and independent source review passed. Next, bind the
+held preparation to the synchronized checkout and current peer and obtain the
+operation-specific decision for the disposable container.
 C2 uses its own verified arm64 base originals. The current offline loader
 matches C1 byte for byte, and the rebuilt probe differs. Its bound operator
 public-key original and held candidate OCI remain unavailable in the checked

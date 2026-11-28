@@ -85,6 +85,21 @@ and peer. The result and held preparation are in the sibling recovery root
 under `slice6-existing-image-read-only-entry-20261128T112409Z` and
 `slice6-existing-image-python-startup-rebound-20261128T112214Z`.
 
+The successor startup owner replays the complete original HTTP responses
+against the producer's request records. It requires 12 responses in order,
+including the exact create ID, pre-start inspection, natural zero exit,
+one multiplexed log response, two terminal inspections, nonforce removal
+and final absence for the same container. Only an explicit successful reap
+of the primary child allows failure cleanup. The design uses the same
+platform-qualified store ID verified by the earlier read-only entry.
+All 45 local model methods passed with Python 3.13.16, including seven
+negative response-sequence and body cases. Independent source review
+accepted the corrected preparation. The private source and model results
+are under `slice6-existing-image-python-owner-readback-20261128T122201Z`.
+The next concrete steps are to bind the held preparation to the clean
+checkout and live peer, record operator approval, then perform the one
+reviewed material startup within the existing budgets.
+
 C2 has its separate 0600 `linux/arm64/v8` manifest and config originals. Their
 full digests match the repository manifest pin and its config descriptor.
 The amd64 archive differs at both pins. The held candidate archive and the
