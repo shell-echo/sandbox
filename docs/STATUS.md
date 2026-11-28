@@ -48,7 +48,7 @@ Phase 6 **5/15**.
 ### Test reliability correction (2026-11-28)
 
 The first full `go test -race -shuffle=on -count=1 ./...` at this handoff
-failed deterministically in `internal/phase6rolecandidate`:
+failed reproducibly in `internal/phase6rolecandidate`:
 `TestRebuildExecutableRejectsDiagnosticOverflow/exact_stdout_limit` consumed
 its 2s test context in the fake compiler's 1024-iteration shell loop. The
 production output bound was not implicated. The fake compiler now emits the
