@@ -94,7 +94,22 @@ revision. The C1 producer plan names a 32-byte operator public-key original.
 Its recorded path is missing, and no matching original was found among the
 scoped public-key candidates. The checked C2 producer and continuation
 directories also lack the held candidate OCI. Restore the bound public key and
-its provenance to continue the source-bound build. Scanner's exact
+its provenance to continue the source-bound build.
+
+An offline build at `3d6aa03` produced the Linux arm64 loader and probe
+with Go 1.26.8 and the fixed repository build options in 36.131s. The loader
+is byte-identical to the accepted C1 original. The current probe is
+11,210,096 bytes and differs from the C1 probe. The current Go dependency
+selection includes changed source files for the Control role and probe.
+The role build still requires the approved public-key original. The loader
+and probe stayed private, and their hashes and comparison were read back.
+After both build processes finished, the run removed 140,207,159 bytes of
+task-owned build cache. The private receipt is under
+`slice6-c2-compile-inputs-20261128T114654Z`. An earlier preparation stopped
+before compilation because the selected host Python lacked the hash helper.
+Its failure receipt remains under `slice6-c2-compile-inputs-20261128T114555Z`.
+
+Scanner's exact
 `x/sys v0.35.0` and `x/crypto v0.41.0` were absent in the checked local module
 cache. The complete executable verifier recipe remains unqualified. The fixed
 16 scenarios still require a fresh complete topology and formal acceptance.
@@ -226,7 +241,7 @@ Contract source is unchanged.
 | Queue | Next action and what counts as progress |
 | --- | --- |
 | O / Linux/sys material | The old machine already has the exact amd64 image. The startup entry has checked the matching daemon, image, environment fields and DiffIDs. After the operation-specific decision, bind a fresh startup identity and observe Python, SSL and default CA under the original 10/88/90s budgets. Remove the run-owned container and verify its absence. If the image becomes unavailable, use the [recovery proposal](plan/product-v1-phase-6-oci-recovery-cleanup.md) to reassess the exact archive, target store and cleanup authority. Actual sys acquisition has separate allow/deny, audit and cleanup gates. |
-| C / Control C2 | Work on fixed-base publisher, signature, source and coverage evidence using the retained originals and accepted C1 rebuild evidence. Finish the real source-bound candidate and compare all three effective executable originals using the current reader. Keep the ordinary admission holds until their named gates pass. C2 material work can proceed independently of the full Profile and Scanner. |
+| C / Control C2 | Restore the bound operator public key and provenance for the current role build. The current offline loader matched C1 and the current probe differs. Qualify fixed-base publisher, signature, source and coverage, then build the source-bound candidate and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
