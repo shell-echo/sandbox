@@ -39,6 +39,15 @@ full race/shuffle run passed 232 tested packages with zero failures, and full
 vet passed. Phase 6 remains **5/15**; Slice 6 steps 2–4 and the fixed 16
 scenarios are unchanged.
 
+The formal Slice 6 gate is blocked as of 2026-11-28: the private recovery root
+and originals (`image.oci.tar`, actual review, operator approval, sealed v4
+startup/tag readback), the current 29.9.3 endpoint decision, the C2 held
+candidate/base/source inputs and the Scanner verifier inputs are absent. Docker
+registry access is also unavailable. The OCI preflight/result-file, base
+extraction and C2 `-base` tooling are complete to the executable boundary with
+synthetic/full-suite evidence; no real scenario or acceptance exists. Phase 6
+remains **5/15**; the goal is blocked pending these inputs.
+
 ## Historical continuation checkpoint — 2026-11-27
 
 At this checkpoint Phase 6 was **5/15**, Slice 6 step 2 was open, and timers

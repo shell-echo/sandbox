@@ -13,6 +13,30 @@ implementation goal is paused for the handoff.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
 
+### Blocked external inputs (2026-11-28)
+
+The formal Slice 6 gate cannot proceed on this host. Required but absent:
+
+- the private recovery root `sandbox-runtime-recovery-20261008` with
+  `image.oci.tar` (SHA-256 `d159f5d...`, 426,102,272 B),
+  `ACTUAL-REVIEW-v1.json`, `DOCKER-OPERATOR-APPROVAL-v1.json` and the sealed
+  v4 startup/tag-inspect originals;
+- an explicit operator decision for the current Docker Desktop 29.9.3
+  endpoint covering import, unpack, exact image removal and any lease prune,
+  plus a fresh endpoint association;
+- the C2 held candidate archive, base manifest/config pins, source
+  revision/profile/public key and candidate selected/config digests;
+- the Scanner `golang.org/x/sys v0.35.0`, `golang.org/x/crypto v0.41.0` and
+  verifier-recipe originals;
+- Docker registry access or an approved new runtime if a separate environment
+  is required; the current registry path returns EOF.
+
+Independent work is complete to the executable boundary: OCI wrapper reader,
+preflight with exact blob closure and private result file, base extraction and
+C2 `-base` correspondence, with synthetic tests and full race/vet. No formal
+scenario, same-run topology or acceptance result exists; Phase 6 stays
+**5/15**. The goal is blocked pending the inputs above.
+
 ### OCI recovery evaluation (2026-11-28)
 
 A bounded evaluation of the retained Linux/amd64 OCI archive's recovery and
