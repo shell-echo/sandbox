@@ -25,6 +25,11 @@ type fixture struct {
 
 func TestRunVerifiesSyntheticOCIArchive(t *testing.T) {
 	f := writeFixture(t, false)
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	resultDirectory := filepath.Join(parent, "result")
 	raw, err := json.Marshal(input{
 		Archive:                        f.path,
 		ArchiveSHA256:                  f.archiveDigest,
@@ -37,6 +42,7 @@ func TestRunVerifiesSyntheticOCIArchive(t *testing.T) {
 		ExpectedBlobCount:              4,
 		ExpectedBlobDigests:            f.blobDigests,
 		ExpectedLayerCount:             1,
+		ResultDirectory:                resultDirectory,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +65,28 @@ func TestRunVerifiesSyntheticOCIArchive(t *testing.T) {
 	}
 	if _, err := time.Parse(time.RFC3339Nano, got.ObservedAt); err != nil {
 		t.Fatalf("invalid observed time: %v", err)
+	}
+	if got.ResultPath != filepath.Join(resultDirectory, "preflight-result.json") || got.ResultSize < 1 || got.ResultDigest == "" {
+		t.Fatalf("missing result metadata: %#v", got)
+	}
+	dirInfo, err := os.Lstat(resultDirectory)
+	if err != nil || !dirInfo.IsDir() || dirInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("result directory mode: %v %v", dirInfo, err)
+	}
+	fileInfo, err := os.Lstat(got.ResultPath)
+	if err != nil || !fileInfo.Mode().IsRegular() || fileInfo.Mode().Perm() != 0o600 || fileInfo.Size() != got.ResultSize {
+		t.Fatalf("result file mode: %v %v", fileInfo, err)
+	}
+	document, err := os.ReadFile(got.ResultPath)
+	if err != nil || digestBytes(document) != got.ResultDigest {
+		t.Fatalf("result file digest: %v", err)
+	}
+	var fileResult result
+	if json.Unmarshal(document, &fileResult) != nil || fileResult.ResultPath != "" || fileResult.ResultDigest != "" {
+		t.Fatalf("result file carried output-only fields: %#v", fileResult)
+	}
+	if err := run(t.Context(), nil, bytes.NewReader(raw), io.Discard); err == nil {
+		t.Fatal("existing result directory admitted")
 	}
 }
 

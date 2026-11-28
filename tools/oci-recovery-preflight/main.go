@@ -7,11 +7,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -35,6 +38,7 @@ type input struct {
 	ExpectedBlobCount              int      `json:"expected_blob_count,omitempty"`
 	ExpectedBlobDigests            []string `json:"expected_blob_digests,omitempty"`
 	ExpectedLayerCount             int      `json:"expected_layer_count,omitempty"`
+	ResultDirectory                string   `json:"result_directory,omitempty"`
 }
 
 type layerResult struct {
@@ -67,6 +71,9 @@ type result struct {
 	Layers                 []layerResult `json:"layers"`
 	ArtifactDescriptors    int           `json:"artifact_descriptors"`
 	VerifiedLayers         bool          `json:"verified_layers"`
+	ResultPath             string        `json:"result_path,omitempty"`
+	ResultDigest           string        `json:"result_digest,omitempty"`
+	ResultSize             int64         `json:"result_size,omitempty"`
 	NonClaims              []string      `json:"non_claims"`
 }
 
@@ -86,6 +93,9 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		(request.ExpectedTargetKind != "" && request.ExpectedTargetKind != phase6security.ImageIdentityOCIManifest &&
 			request.ExpectedTargetKind != phase6security.ImageIdentityOCIIndex) {
 		return errors.New("invalid input")
+	}
+	if !validResultDirectory(request.ResultDirectory) {
+		return errors.New("invalid result directory")
 	}
 	if len(request.ExpectedBlobDigests) > 0 {
 		if request.ExpectedBlobCount > 0 && request.ExpectedBlobCount != len(request.ExpectedBlobDigests) {
@@ -154,7 +164,7 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 	if blobClosurePinned {
 		classification = "oci-layout-archive-preflight-only"
 	}
-	return json.NewEncoder(output).Encode(result{
+	response := result{
 		Admission:              "held-not-a-permit",
 		ObservedAt:             time.Now().UTC().Format(time.RFC3339Nano),
 		ToolRevision:           toolRevision(),
@@ -183,7 +193,77 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 			"runtime_or_sys_admission",
 			"slice6_scenario_acceptance",
 		},
-	})
+	}
+	if request.ResultDirectory != "" {
+		path, digest, size, err := writePreflightResult(request.ResultDirectory, response)
+		if err != nil {
+			return errors.New("private result write failed")
+		}
+		response.ResultPath, response.ResultDigest, response.ResultSize = path, digest, size
+	}
+	return json.NewEncoder(output).Encode(response)
+}
+
+func validResultDirectory(path string) bool {
+	if path == "" {
+		return true
+	}
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == string(filepath.Separator) {
+		return false
+	}
+	parent, err := os.Lstat(filepath.Dir(path))
+	if err != nil || parent.Mode()&os.ModeSymlink != 0 || !parent.IsDir() || parent.Mode().Perm() != 0o700 {
+		return false
+	}
+	_, err = os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func writePreflightResult(directory string, response result) (path, digest string, size int64, err error) {
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		return "", "", 0, err
+	}
+	created := true
+	defer func() {
+		if created {
+			_ = os.Remove(filepath.Join(directory, "preflight-result.json"))
+			_ = os.Remove(directory)
+		}
+	}()
+	if syncDirectory(filepath.Dir(directory)) != nil {
+		return "", "", 0, errors.New("directory sync failed")
+	}
+	document, err := json.Marshal(response)
+	if err != nil {
+		return "", "", 0, err
+	}
+	path = filepath.Join(directory, "preflight-result.json")
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", "", 0, err
+	}
+	written, writeErr := file.Write(document)
+	syncErr, closeErr := file.Sync(), file.Close()
+	if writeErr != nil || syncErr != nil || closeErr != nil || written != len(document) ||
+		syncDirectory(directory) != nil {
+		return "", "", 0, errors.New("result write failed")
+	}
+	reread, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(reread, document) {
+		return "", "", 0, errors.New("result reread failed")
+	}
+	hash := sha256.Sum256(reread)
+	created = false
+	return path, "sha256:" + hex.EncodeToString(hash[:]), int64(len(reread)), nil
+}
+
+func syncDirectory(path string) error {
+	directory, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	return directory.Sync()
 }
 
 func toolRevision() string {

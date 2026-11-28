@@ -25,7 +25,8 @@ store-target identity split, the load/lease semantics, the unpack check and the
 only acceptable exact-cleanup or residue dispositions. A read-only
 `tools/oci-recovery-preflight` now composes the wrapper, descriptor-chain and
 layer verifiers, with an optional exact pinned blob set for full vs partial
-closure and UTC/build-info/layer-table evidence; a separate
+closure and UTC/build-info/layer-table evidence, with an optional new 0700
+result directory writing a verified 0600 result file; a separate
 `tools/oci-base-extract` writes checked 0600 C2 base
 documents into a new 0700 directory, and `tools/control-source-review -base`
 exposes the held inherited-base correspondence step. All have synthetic or

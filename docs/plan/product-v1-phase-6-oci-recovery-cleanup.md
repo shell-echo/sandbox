@@ -212,7 +212,8 @@ go run ./tools/oci-recovery-preflight
  "platform":"linux/amd64","expected_target_kind":"oci_manifest",
  "expected_target_digest":"sha256:...","expected_selected_manifest_digest":"sha256:...",
  "expected_config_digest":"sha256:...","expected_blob_count":14,
- "expected_blob_digests":["sha256:...","sha256:..."],"expected_layer_count":8}
+ "expected_blob_digests":["sha256:...","sha256:..."],"expected_layer_count":8,
+ "result_directory":"/private/new-preflight-result"}
 ```
 
 The expected fields are optional individually but should all come from the
@@ -221,8 +222,12 @@ private actual-review record; an empty field is not checked. Providing the full
 emit `classification=oci-layout-archive-preflight-only`; omitting it emits
 `...-partial` with `blob_closure_pinned=false`. The tool verifies the wrapper,
 target blob, descriptor chain, config, layer count and every layer digest/DiffID,
-then emits `admission=held-not-a-permit` and explicit non-claims. It runs under
-a 2-minute local bound and has no network or Docker access.
+then emits `admission=held-not-a-permit` and explicit non-claims. When
+`result_directory` is supplied, it must be a new directory under a 0700 parent;
+the tool writes `preflight-result.json` 0600 with fsync, reopens/hashes it, and
+emits `result_path`/`result_digest`/`result_size`; any failure removes only the
+created files/directory. It runs under a 2-minute local bound and has no network
+or Docker access.
 
 ## 5. Target store and space analysis
 
