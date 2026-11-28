@@ -8,8 +8,8 @@ Product/PostgreSQL/Guest recovery run `550dba360065dce4f46fa14476225ce5`.
 Step 3 needs a fresh run covering the full revised topology and all original
 16 scenarios. It has zero accepted complete-topology scenarios. Step 4
 follows formal Slice 6 acceptance and requires the documented checkpoint,
-normal push and exact remote readback. Timers are off. The previous
-implementation goal is paused for the handoff.
+normal push and exact remote readback. Timers are off. The implementation
+goal has resumed on the old machine.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
 
@@ -67,6 +67,13 @@ complete source/Profile/key binding were not established. Scanner's exact
 cache. The complete executable verifier recipe remains unqualified. The fixed
 16 scenarios still require a fresh complete topology and formal acceptance.
 Phase 6 remains **5/15**, Slice 6 step 2.
+
+At each checkpoint, remove finished, task-owned temporary files and obsolete
+generated artifacts once their owners have stopped writing and their evidence
+and handoff references have been checked. Keep the pinned originals, failure
+receipts and current handoff inputs, and use the project's exact cleanup
+procedure for daemon resources. The resumed checkpoint found no leftover
+preflight binaries or Python caches in its run directories.
 
 ### Historical blocked inputs on the handoff host (2026-11-28)
 

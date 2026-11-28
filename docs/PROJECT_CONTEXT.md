@@ -11,7 +11,7 @@ prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
-The last implementation session's goal is paused for handoff.
+The implementation goal has resumed on the old machine.
 
 ### Current continuation on the old machine
 
