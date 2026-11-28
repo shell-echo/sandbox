@@ -81,27 +81,38 @@ its actual-review file:
 | Platform | `linux/amd64` | Unverified here; host is `aarch64` |
 | Selected manifest | recorded prefix `aca798...`, 2493 B, eight DiffIDs | Full digest must be read from the originals |
 | Config | recorded prefix `1087...` | Full digest must be read from the originals |
-| Archive index | differs from the former Docker cache index | The archive top descriptor, not `fd791...`, is the recovery root |
+| Wrapper index | `index.json`; differs from the former Docker cache index | Its descriptor list, not the old cache index `fd791...`, names the store target |
+| Store target | the image descriptor inside `index.json` | Becomes the Docker/containerd image target and image ID after load |
 
 The recorded prefixes are not identities. The first executable step is to
 compute and compare the full values from the private originals. A missing
 original marks this route `PENDING_PRIVATE_INPUT`, not passing and not failed.
 
 The former cached Node index is historical. The archive was exported through a
-different wrapper, so its `index.json` and top descriptor can differ from the
-cached index. Recovery must bind:
+different wrapper, so its `index.json` and store-target descriptor can differ
+from the cached index. Containerd's OCI importer returns the wrapper index for
+walking but creates image records whose target is the descriptor **inside**
+`index.json`, not the wrapper digest (reviewed containerd client import,
+`vendor/github.com/containerd/containerd/v2/client/import.go` lines 179-234
+in the reviewed Moby commit). Recovery must therefore bind both identities
+separately:
 
 - `archive_sha256` and `archive_size`;
-- `archive_top_descriptor` (digest, size, media type, platform, annotations);
-- `selected_manifest_digest` and `selected_manifest_size`;
+- `wrapper_index_digest` (SHA-256 of the exact `index.json` bytes);
+- `store_target_digest`, size, media type and platform (the descriptor that
+  becomes the image target/ID);
+- `selected_manifest_digest` and size (the platform manifest below the store
+  target when it is an index, or the target itself when it is a manifest);
 - `config_digest`, platform fields and ordered `rootfs.diff_ids`;
 - every layer's compressed digest, size, media type and DiffID;
-- the set of all tar blobs and their reachability from the top descriptor.
+- the set of all tar blobs and their reachability from the wrapper/store graph.
 
 The old cache index may be mentioned as provenance, but it must not be required
-to equal the archive top. Conversely, the selected manifest and config must
-match the fixed base commitments used by the held Control reader; the wrapper
-index is not the base identity.
+to equal either the wrapper or the store target. Conversely, the selected
+manifest and config must match the fixed base commitments used by the held
+Control reader; neither the wrapper nor the store target index is the base
+identity. A store target index digest must not be reported as the config or
+manifest digest.
 
 ## 3. Preconditions
 
@@ -137,13 +148,17 @@ preflight must be reproducible and must not extract layer payloads to disk.
    paths, `..`, duplicate member names, symlinks/hardlinks/device nodes, and
    members outside `oci-layout`, `index.json` and `blobs/sha256/`. Count blob
    members; the recorded shape is 14 blobs. Every blob must be reachable from
-   the top descriptor graph (index, selected manifest, config, layers,
-   attestations) or be explicitly declared and reviewed; an unreferenced blob
+   the wrapper/store-target graph (wrapper index, selected manifest,
+   config, layers, attestations) or be explicitly declared and reviewed; an unreferenced blob
    is a refusal, not an allowance.
-3. **Layout and top descriptor.** `oci-layout` version is `1.0.0`;
-   `index.json` parses; its digest equals the blob name; select exactly one
-   `linux/amd64` descriptor. If the top is an index, descend only through its
-   declared children. Record both the top descriptor and the selected manifest.
+3. **Layout and store target.** `oci-layout` version is `1.0.0`;
+   `index.json` parses as an OCI index. Compute its SHA-256 as the wrapper index
+   digest; do **not** require the wrapper to exist as a `blobs/sha256/...`
+   member, because OCI layout export writes it only at the archive root. Select
+   exactly one non-artifact `linux/amd64` descriptor from `index.json`, require
+   its blob to exist with matching size, and treat it as the store target. If
+   the store target is an index, descend only through its declared child
+   manifest. Record the wrapper digest, store target and selected manifest.
 4. **Manifest and config.** The selected manifest digest and size match its
    blob; media type is OCI or Docker manifest; the config descriptor resolves;
    the config parses; `os=linux`, `architecture=amd64`; exactly eight ordered
@@ -162,14 +177,16 @@ preflight must be reproducible and must not extract layer payloads to disk.
    adds the closure and count checks; it does not relabel the existing verifier
    as a full OCI conformance check.
 7. **Canonical result.** Write a private 0600 result containing the archive
-   identity, top descriptor, selected manifest/config, layer table, blob count,
+   identity, wrapper digest/store target, selected manifest/config, layer table, blob count,
    reachability result, tool/source revision and timestamps. Reopen and hash
    the result. Independent review is required before the import decision.
 
-A synthetic one-layer OCI fixture can exercise the preflight's valid/tampered/
-duplicate/absolute-path cases without the private archive. That is component
+A synthetic two-shape OCI fixture now exercises the reader's wrapper→manifest
+and wrapper→index paths and rejects the wrapper digest as a store identity
+(`internal/phase6security/image_archive_documents_test.go`). That is component
 evidence for the procedure only; it is not archive correspondence, publisher
-proof or runtime admission.
+proof or runtime admission. The full preflight's tampered/duplicate/absolute-
+path cases remain to be implemented with the private archive decision.
 
 ## 5. Target store and space analysis
 
@@ -200,7 +217,7 @@ Name collision is data-dependent. Read the archive's ref annotations before
 the write. If the archive declares a tag, require `docker image inspect
 <tag>` to be absent or to resolve to the exact expected target; never overwrite
 a different target. If it declares no name, the load creates a dangling image;
-use the computed top digest and do not invent a tag. A tag added after import
+use the computed store-target digest and do not invent a tag. A tag added after import
 for the finite probe is a separate, recorded mutation and must be removed in
 cleanup.
 
@@ -258,16 +275,18 @@ binding for this endpoint. The cited files are under the frozen commit tree
 
 A successful CLI exit is only a start. Require all of the following:
 
-1. **Store identity.** `docker image inspect` on the computed top descriptor
-   returns exactly one image. Record `Id`, `RepoDigests`, `Os`,
+1. **Store identity.** `docker image inspect` on the computed **store target**
+   digest returns exactly one image. Record `Id`, `RepoDigests`, `Os`,
    `Architecture`, `RootFS.Layers`, size and the API's selected-manifest field.
-   The top digest, selected manifest digest, config digest, platform and
-   ordered DiffIDs match the preflight. A tag fallback, a substituted config or
-   a different selected manifest is a refusal.
+   The store-target digest, selected manifest digest, config digest, platform
+   and ordered DiffIDs match the preflight. The wrapper index digest is a
+   separate content record, not the image ID; a tag fallback, a substituted
+   config or a different selected manifest is a refusal.
 2. **Inventory delta.** Exactly one image was added; container/volume/network
    counts are unchanged; `docker image ls --digests --no-trunc` matches the
-   expected top identity. Do not require a separate image record for the child
-   selected manifest; read it from the top image's inspect projection instead.
+   expected store-target identity. Do not require a separate image record for
+   the child selected manifest; read it from the store target's inspect
+   projection instead.
 3. **Unpack check.** Create a container from the exact imported identity with
    `--platform linux/amd64 --pull=never --network none` and a run label, do
    not start it, inspect it, then remove it. A create failure after a load exit 0
@@ -286,7 +305,7 @@ A successful CLI exit is only a start. Require all of the following:
 Record the observable state before deciding anything:
 
 1. Recheck `docker image ls --digests --no-trunc` and `docker image inspect`
-   for the top descriptor; read its selected manifest and config projection.
+   for the store target; read its selected manifest and config projection.
    A partial import may have content but no image record, or an image record
    with an unpack failure.
 2. Check `docker ps -a --filter label=<run>` and the volume/network lists for
@@ -370,7 +389,7 @@ The minimum decision needed before any write is:
    material budget and a new run ID.
 2. Approve the unpack create/inspect/remove check using the exact imported
    identity and a run label.
-3. Approve exact `docker image rm` of the imported top descriptor (and any
+3. Approve exact `docker image rm` of the imported store target (and any
    separate tag/reference the run added) after the check.
 4. Approve, conditionally and only if the load is interrupted or residue
    remains, `docker image prune -a -f` under P6 quiescence, or explicitly

@@ -254,7 +254,10 @@ func TestRebuildExecutableRejectsDiagnosticOverflow(t *testing.T) {
 			root := candidateTestDirectory(t)
 			// This finite fake tool tests only subprocess-output handling. A real
 			// source admission still requires the independently checked toolchain.
-			script := fmt.Sprintf("#!/bin/sh\nout=\nwhile [ \"$#\" -gt 0 ]; do if [ \"$1\" = -o ]; then shift; out=$1; fi; shift; done\nprintf fixture > \"$out\"\ni=0\nwhile [ \"$i\" -lt %d ]; do printf 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' >&%d; i=$((i+1)); done\n", tc.blocks, tc.stream)
+			// Emit the exact byte count in one bounded pipeline; a shell loop can
+			// consume this test's 2s context on a loaded race host and mask the
+			// output-bound behavior under test.
+			script := fmt.Sprintf("#!/bin/sh\nout=\nwhile [ \"$#\" -gt 0 ]; do if [ \"$1\" = -o ]; then shift; out=$1; fi; shift; done\nprintf fixture > \"$out\"\ndd if=/dev/zero bs=%d count=1 2>/dev/null | tr '\\000' x >&%d\n", tc.blocks*64, tc.stream)
 			path := filepath.Join(root, "go")
 			if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 				t.Fatal(err)

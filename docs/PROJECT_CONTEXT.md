@@ -20,9 +20,14 @@ operator-approval original, and its Docker Desktop endpoint reports 29.9.3
 (daemon ID `6acb9676-496e-485d-8c35-353e5116f38d`) rather than the previously
 reviewed 29.9.2, so a fresh association and operator decision are required
 before the retained 426,102,272-byte Linux/amd64 archive can be loaded. The
-proposal specifies the offline archive/DiffID preflight, the load/lease
-semantics, the unpack check and the only acceptable exact-cleanup or residue
-dispositions. Phase 6 remains **5/15**; Slice 6 steps 2–4 and the fixed 16
+proposal specifies the offline archive/DiffID preflight, the wrapper-index vs
+store-target identity split, the load/lease semantics, the unpack check and the
+only acceptable exact-cleanup or residue dispositions. An initial full race
+run also exposed a timing-only failure in the fake compiler output test; the
+generator now emits the same exact bytes without a slow shell loop, preserving
+the 2s context and 64KiB bound. The final
+full race/shuffle run passed 230 tested packages with zero failures, and full
+vet passed. Phase 6 remains **5/15**; Slice 6 steps 2–4 and the fixed 16
 scenarios are unchanged.
 
 ## Historical continuation checkpoint — 2026-11-27
