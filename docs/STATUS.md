@@ -15,7 +15,15 @@ implementation goal is paused for the handoff.
 
 ### Blocked external inputs (2026-11-28)
 
-The formal Slice 6 gate cannot proceed on this host. Required but absent:
+The formal Slice 6 gate cannot proceed with the available materials. The
+user confirms they do not have the private recovery root. The exact archive is
+an export identity, not a reproducible image identity; a rebuilt tar would be a
+different artifact and cannot stand in for the original SHA. Public registry
+probes for Docker Hub, ghcr.io and cgr.dev currently fail with EOF, so a new
+material route is also unavailable without restored registry access and a new
+operator decision.
+
+Required but unavailable:
 
 - the private recovery root `sandbox-runtime-recovery-20261008` with
   `image.oci.tar` (SHA-256 `d159f5d...`, 426,102,272 B),
@@ -30,6 +38,11 @@ The formal Slice 6 gate cannot proceed on this host. Required but absent:
   verifier-recipe originals;
 - Docker registry access or an approved new runtime if a separate environment
   is required; the current registry path returns EOF.
+
+A replacement material route would need a new base image reference, fresh
+archive/pins/review, a new startup identity and a new operator decision; it
+cannot be labelled as the lost `d159f5d...` archive. Until then the retained
+evidence remains historical and unverified.
 
 Independent work is complete to the executable boundary: OCI wrapper reader,
 preflight with exact blob closure and private result file, base extraction and

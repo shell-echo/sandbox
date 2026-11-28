@@ -39,14 +39,18 @@ full race/shuffle run passed 232 tested packages with zero failures, and full
 vet passed. Phase 6 remains **5/15**; Slice 6 steps 2–4 and the fixed 16
 scenarios are unchanged.
 
-The formal Slice 6 gate is blocked as of 2026-11-28: the private recovery root
-and originals (`image.oci.tar`, actual review, operator approval, sealed v4
-startup/tag readback), the current 29.9.3 endpoint decision, the C2 held
-candidate/base/source inputs and the Scanner verifier inputs are absent. Docker
-registry access is also unavailable. The OCI preflight/result-file, base
-extraction and C2 `-base` tooling are complete to the executable boundary with
-synthetic/full-suite evidence; no real scenario or acceptance exists. Phase 6
-remains **5/15**; the goal is blocked pending these inputs.
+The formal Slice 6 gate is blocked as of 2026-11-28. The user confirms they do
+not have the private recovery root. The lost archive SHA
+`d159f5d...` is an export identity and cannot be reconstructed; rebuilding a
+tar would create a different artifact. Public registry probes for Docker Hub,
+ghcr.io and cgr.dev currently return EOF, so a new material route also needs
+restored registry access and a new operator decision. The current 29.9.3
+endpoint decision, C2 held candidate/base/source inputs and Scanner verifier
+inputs are also absent. The OCI preflight/result-file, base extraction and C2
+`-base` tooling are complete to the executable boundary with synthetic/full-
+suite evidence; no real scenario or acceptance exists. Phase 6 remains
+**5/15**; the goal is blocked pending these inputs or a new re-baseline
+decision.
 
 ## Historical continuation checkpoint — 2026-11-27
 
