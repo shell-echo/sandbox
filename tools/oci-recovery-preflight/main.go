@@ -1,0 +1,155 @@
+// oci-recovery-preflight is an operator-only offline check for the retained
+// Phase 6 OCI archive. It requires caller-pinned archive SHA-256/size, platform
+// and expected identities; it never opens Docker, writes an image or grants
+// runtime admission.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+)
+
+const maxInputBytes = 64 << 10
+
+type input struct {
+	Archive                        string `json:"archive"`
+	ArchiveSHA256                  string `json:"archive_sha256"`
+	ArchiveSize                    int64  `json:"archive_size"`
+	Platform                       string `json:"platform"`
+	ExpectedTargetKind             string `json:"expected_target_kind,omitempty"`
+	ExpectedTargetDigest           string `json:"expected_target_digest,omitempty"`
+	ExpectedSelectedManifestDigest string `json:"expected_selected_manifest_digest,omitempty"`
+	ExpectedConfigDigest           string `json:"expected_config_digest,omitempty"`
+	ExpectedBlobCount              int    `json:"expected_blob_count,omitempty"`
+	ExpectedLayerCount             int    `json:"expected_layer_count,omitempty"`
+}
+
+type result struct {
+	Admission              string   `json:"admission"`
+	Classification         string   `json:"classification"`
+	ArchiveDigest          string   `json:"archive_digest"`
+	ArchiveSize            int64    `json:"archive_size"`
+	LayoutVersion          string   `json:"layout_version"`
+	WrapperDigest          string   `json:"wrapper_digest"`
+	TargetKind             string   `json:"target_kind"`
+	TargetDigest           string   `json:"target_digest"`
+	TargetSize             int64    `json:"target_size"`
+	TargetMediaType        string   `json:"target_media_type"`
+	SelectedManifestDigest string   `json:"selected_manifest_digest"`
+	ConfigDigest           string   `json:"config_digest"`
+	DescriptorProofDigest  string   `json:"descriptor_proof_digest"`
+	Platform               string   `json:"platform"`
+	BlobCount              int      `json:"blob_count"`
+	LayerCount             int      `json:"layer_count"`
+	ArtifactDescriptors    int      `json:"artifact_descriptors"`
+	VerifiedLayers         bool     `json:"verified_layers"`
+	NonClaims              []string `json:"non_claims"`
+}
+
+func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) error {
+	if ctx == nil || ctx.Err() != nil || len(args) != 0 {
+		return errors.New("invalid invocation")
+	}
+	document, err := io.ReadAll(io.LimitReader(raw, maxInputBytes+1))
+	if err != nil || len(document) == 0 || len(document) > maxInputBytes {
+		return errors.New("invalid input")
+	}
+	var request input
+	decoder := json.NewDecoder(bytes.NewReader(document))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil || !decoderAtEOF(decoder) ||
+		request.ExpectedBlobCount < 0 || request.ExpectedLayerCount < 0 ||
+		(request.ExpectedTargetKind != "" && request.ExpectedTargetKind != phase6security.ImageIdentityOCIManifest &&
+			request.ExpectedTargetKind != phase6security.ImageIdentityOCIIndex) {
+		return errors.New("invalid input")
+	}
+	wrapper, err := phase6security.ReadOCIArchiveWrapper(request.Archive, request.ArchiveSHA256,
+		request.ArchiveSize, request.Platform)
+	if err != nil || ctx.Err() != nil {
+		return errors.New("archive wrapper verification failed")
+	}
+	if request.ExpectedTargetKind != "" && request.ExpectedTargetKind != wrapper.TargetKind {
+		return errors.New("target kind mismatch")
+	}
+	if request.ExpectedTargetDigest != "" && request.ExpectedTargetDigest != wrapper.Target.Digest {
+		return errors.New("target digest mismatch")
+	}
+	if request.ExpectedSelectedManifestDigest != "" &&
+		request.ExpectedSelectedManifestDigest != wrapper.SelectedManifestDigest {
+		return errors.New("selected manifest mismatch")
+	}
+	if request.ExpectedBlobCount > 0 && request.ExpectedBlobCount != wrapper.BlobCount {
+		return errors.New("blob count mismatch")
+	}
+	selected := ""
+	if wrapper.TargetKind == phase6security.ImageIdentityOCIIndex {
+		selected = wrapper.SelectedManifestDigest
+	}
+	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(request.Archive, "local",
+		wrapper.TargetKind, wrapper.Target.Digest, wrapper.Target.Digest, request.Platform, selected)
+	if err != nil || ctx.Err() != nil {
+		return errors.New("descriptor chain failed")
+	}
+	if request.ExpectedConfigDigest != "" && request.ExpectedConfigDigest != proof.ConfigDigest {
+		return errors.New("config digest mismatch")
+	}
+	var manifest struct {
+		Layers []json.RawMessage `json:"layers"`
+	}
+	if json.Unmarshal(documents.Manifest, &manifest) != nil || len(manifest.Layers) == 0 {
+		return errors.New("manifest layer inventory failed")
+	}
+	if request.ExpectedLayerCount > 0 && request.ExpectedLayerCount != len(manifest.Layers) {
+		return errors.New("layer count mismatch")
+	}
+	if phase6security.VerifyOCIArchiveLayers(request.Archive, documents.Manifest, documents.Config) != nil || ctx.Err() != nil {
+		return errors.New("layer verification failed")
+	}
+	return json.NewEncoder(output).Encode(result{
+		Admission:              "held-not-a-permit",
+		Classification:         "oci-layout-archive-preflight-only",
+		ArchiveDigest:          request.ArchiveSHA256,
+		ArchiveSize:            request.ArchiveSize,
+		LayoutVersion:          wrapper.LayoutVersion,
+		WrapperDigest:          wrapper.WrapperDigest,
+		TargetKind:             wrapper.TargetKind,
+		TargetDigest:           wrapper.Target.Digest,
+		TargetSize:             wrapper.Target.Size,
+		TargetMediaType:        wrapper.Target.MediaType,
+		SelectedManifestDigest: wrapper.SelectedManifestDigest,
+		ConfigDigest:           proof.ConfigDigest,
+		DescriptorProofDigest:  proof.ProofDigest,
+		Platform:               request.Platform,
+		BlobCount:              wrapper.BlobCount,
+		LayerCount:             len(manifest.Layers),
+		ArtifactDescriptors:    wrapper.ArtifactDescriptors,
+		VerifiedLayers:         true,
+		NonClaims: []string{
+			"publisher_or_signature_authentication",
+			"runtime_or_sys_admission",
+			"slice6_scenario_acceptance",
+		},
+	})
+}
+
+func decoderAtEOF(decoder *json.Decoder) bool {
+	var trailing any
+	return errors.Is(decoder.Decode(&trailing), io.EOF)
+}
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

@@ -22,12 +22,15 @@ reviewed 29.9.2, so a fresh association and operator decision are required
 before the retained 426,102,272-byte Linux/amd64 archive can be loaded. The
 proposal specifies the offline archive/DiffID preflight, the wrapper-index vs
 store-target identity split, the load/lease semantics, the unpack check and the
-only acceptable exact-cleanup or residue dispositions. An initial full race
+only acceptable exact-cleanup or residue dispositions. A read-only
+`tools/oci-recovery-preflight` now composes the wrapper, descriptor-chain and
+layer verifiers; it has synthetic manifest/index tests but no private-archive
+run. An initial full race
 run also exposed a timing-only failure in the fake compiler output test; the
 generator now emits the same exact bytes without a slow shell loop; the
 test-local subprocess budget is 10s, while the production 64KiB bound is
 unchanged. The final
-full race/shuffle run passed 230 tested packages with zero failures, and full
+full race/shuffle run passed 231 tested packages with zero failures, and full
 vet passed. Phase 6 remains **5/15**; Slice 6 steps 2–4 and the fixed 16
 scenarios are unchanged.
 

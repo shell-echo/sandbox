@@ -182,7 +182,9 @@ preflight must be reproducible and must not extract layer payloads to disk.
 7. **Canonical result.** Write a private 0600 result containing the archive
    identity, wrapper digest/store target, selected manifest/config, layer table, blob count,
    reachability result, tool/source revision and timestamps. Reopen and hash
-   the result. Independent review is required before the import decision.
+   the result. `tools/oci-recovery-preflight` emits this held result to stdout;
+   redirect it to a private 0600 file. Independent review is required before
+   the import decision.
 
 A synthetic two-shape OCI fixture exercises the manifest-target and index-target
 document paths with an OCI-layout wrapper present. `ReadOCIArchiveWrapper`
@@ -200,6 +202,23 @@ run on the selected manifest. This is component evidence only, not archive
 correspondence, publisher proof or runtime admission. Whole-blob closure, the
 allowed-extra-blob policy, extraction and the private archive's actual
 correspondence remain open.
+
+The operator command is read-only and does not open Docker:
+
+```text
+go run ./tools/oci-recovery-preflight
+{"archive":"/private/image.oci.tar","archive_sha256":"sha256:...","archive_size":426102272,
+ "platform":"linux/amd64","expected_target_kind":"oci_manifest",
+ "expected_target_digest":"sha256:...","expected_selected_manifest_digest":"sha256:...",
+ "expected_config_digest":"sha256:...","expected_blob_count":14,"expected_layer_count":8}
+```
+
+The expected fields are optional individually but should all come from the
+private actual-review record; an empty field is not checked. The tool verifies
+the wrapper, target blob, descriptor chain, config, layer count and every
+layer digest/DiffID, then emits `admission=held-not-a-permit` and explicit
+non-claims. It runs under a 2-minute local bound and has no network or Docker
+access.
 
 ## 5. Target store and space analysis
 

@@ -36,14 +36,14 @@ func TestReadOCIArchiveWrapperBindsStoreTarget(t *testing.T) {
 			if err != nil {
 				t.Fatalf("wrapper: %v", err)
 			}
-			wantDigest, wantKind := expected.manifestDigest, ImageIdentityOCIManifest
+			wantDigest, wantKind, wantBlobs := expected.manifestDigest, ImageIdentityOCIManifest, 4
 			if indexTarget {
-				wantDigest, wantKind = expected.indexDigest, ImageIdentityOCIIndex
+				wantDigest, wantKind, wantBlobs = expected.indexDigest, ImageIdentityOCIIndex, 5
 			}
 			if got.Target.Digest != wantDigest || got.TargetKind != wantKind || got.LayoutVersion != "1.0.0" ||
 				got.WrapperDigest != expected.wrapperDigest || got.DeclaredPlatform != "linux/amd64" ||
 				got.SelectedManifestDigest != expected.manifestDigest || got.ArtifactDescriptors != 0 ||
-				got.Target.Size < 1 || got.Target.MediaType == "" {
+				got.BlobCount != wantBlobs || got.Target.Size < 1 || got.Target.MediaType == "" {
 				t.Fatalf("unexpected wrapper result: %#v", got)
 			}
 		})

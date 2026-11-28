@@ -32,6 +32,7 @@ type OCIArchiveWrapper struct {
 	SelectedManifestDigest string
 	DeclaredPlatform       string
 	ArtifactDescriptors    int
+	BlobCount              int
 }
 
 // ReadOCIArchiveWrapper verifies a private OCI-layout archive against caller
@@ -162,6 +163,7 @@ func ReadOCIArchiveWrapper(path, archiveDigest string, archiveSize int64, platfo
 		SelectedManifestDigest: selected,
 		DeclaredPlatform:       target.platform,
 		ArtifactDescriptors:    artifacts,
+		BlobCount:              len(blobs),
 	}, nil
 }
 
