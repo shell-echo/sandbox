@@ -26,7 +26,7 @@ func TestSourceReviewCandidateRejectsInvalidInputWithoutOutput(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{{"-unknown"}, {"-intent", "-candidate"}, {"-candidate", "extra"}} {
+	for _, args := range [][]string{{"-unknown"}, {"-intent", "-candidate"}, {"-candidate", "extra"}, {"-base", "extra"}} {
 		var output bytes.Buffer
 		if !errors.Is(run(t.Context(), args, strings.NewReader("{}"), &output), errUsage) || output.Len() != 0 {
 			t.Fatal("unexpected argument admitted")
@@ -39,6 +39,47 @@ func TestSourceReviewCandidateRejectsInvalidInputWithoutOutput(t *testing.T) {
 		if err := run(invalid, []string{"-candidate"}, strings.NewReader("{}"), &output); err == nil || output.Len() != 0 {
 			t.Fatal("invalid context admitted")
 		}
+	}
+}
+
+func TestSourceReviewBaseRejectsInvalidInput(t *testing.T) {
+	valid := map[string]any{
+		"base_manifest": "/private/base-manifest.json", "base_config": "/private/base-config.json",
+		"base_manifest_digest": "sha256:" + strings.Repeat("1", 64), "base_config_digest": "sha256:" + strings.Repeat("2", 64),
+		"candidate_archive": "/private/candidate.tar", "candidate_kind": "oci_manifest",
+		"candidate_digest": "sha256:" + strings.Repeat("3", 64), "candidate_config_digest": "sha256:" + strings.Repeat("4", 64),
+		"platform": "linux/amd64",
+	}
+	for name, mutate := range map[string]func(map[string]any){
+		"relative base":   func(v map[string]any) { v["base_manifest"] = "relative" },
+		"missing archive": func(v map[string]any) { v["candidate_archive"] = "" },
+		"wrong kind":      func(v map[string]any) { v["candidate_kind"] = "oci_unknown" },
+		"wrong platform":  func(v map[string]any) { v["platform"] = "linux/386" },
+		"unknown field":   func(v map[string]any) { v["base_manifest_digest_override"] = "sha256:override" },
+		"digest alias": func(v map[string]any) {
+			v["BaseManifestDigest"] = v["base_manifest_digest"]
+			delete(v, "base_manifest_digest")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			value := map[string]any{}
+			for key, item := range valid {
+				value[key] = item
+			}
+			mutate(value)
+			raw, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			if err := run(t.Context(), []string{"-base"}, bytes.NewReader(raw), &output); err == nil || output.Len() != 0 {
+				t.Fatal("invalid base input produced output", err)
+			}
+		})
+	}
+	var output bytes.Buffer
+	if err := run(t.Context(), []string{"-base"}, strings.NewReader("{}"), &output); err == nil || output.Len() != 0 {
+		t.Fatal("empty base input produced output", err)
 	}
 }
 

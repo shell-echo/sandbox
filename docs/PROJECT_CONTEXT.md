@@ -26,8 +26,9 @@ only acceptable exact-cleanup or residue dispositions. A read-only
 `tools/oci-recovery-preflight` now composes the wrapper, descriptor-chain and
 layer verifiers, with an optional exact pinned blob set for full vs partial
 closure; a separate `tools/oci-base-extract` writes checked 0600 C2 base
-documents into a new 0700 directory. Both have synthetic tests but no
-private-archive run. An initial full race
+documents into a new 0700 directory, and `tools/control-source-review -base`
+exposes the held inherited-base correspondence step. All have synthetic or
+refusal tests but no private-archive run. An initial full race
 run also exposed a timing-only failure in the fake compiler output test; the
 generator now emits the same exact bytes without a slow shell loop; the
 test-local subprocess budget is 10s, while the production 64KiB bound is

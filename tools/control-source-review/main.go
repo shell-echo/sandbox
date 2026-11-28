@@ -19,22 +19,33 @@ import (
 	"time"
 )
 
-var errUsage = errors.New("read canonical Profile, -intent or -candidate input from stdin; output is held, not a permit")
+var errUsage = errors.New("read canonical Profile, -intent, -base or -candidate input from stdin; output is held, not a permit")
 
 func run(ctx context.Context, args []string, input io.Reader, output io.Writer) error {
-	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-candidate" {
+	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-base" && args[0] != "-candidate" {
 		return errUsage
 	}
 	if ctx == nil || ctx.Err() != nil {
 		return errors.New("invalid input")
 	}
 	maximum := 4 << 20
-	if len(args) == 1 && args[0] == "-candidate" {
+	if len(args) == 1 && (args[0] == "-candidate" || args[0] == "-base") {
 		maximum = 64 << 10
 	}
 	data, e := io.ReadAll(io.LimitReader(input, int64(maximum)+1))
 	if e != nil || len(data) > maximum || ctx.Err() != nil {
 		return errors.New("invalid input")
+	}
+	if len(args) == 1 && args[0] == "-base" {
+		var request phase6rolecandidate.InheritedBaseInput
+		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+			return errors.New("invalid held inherited base input")
+		}
+		review, err := phase6rolecandidate.ReviewInheritedBaseCorrespondence(ctx, request)
+		if err != nil || ctx.Err() != nil {
+			return errors.New("held inherited base correspondence unavailable")
+		}
+		return json.NewEncoder(output).Encode(review)
 	}
 	if len(args) == 1 && args[0] == "-candidate" {
 		var request phase6rolecandidate.ControlCandidateInput

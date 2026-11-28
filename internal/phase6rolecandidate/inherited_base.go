@@ -23,11 +23,16 @@ var ErrInheritedBaseCorrespondence = errors.New("invalid inherited base correspo
 // original paths. The caller must establish the expectations' authority; this
 // component cannot discover a trusted base from candidate labels or metadata.
 type InheritedBaseInput struct {
-	BaseManifestPath, BaseConfigPath                       string
-	BaseManifestDigest, BaseConfigDigest                   string
-	CandidateArchivePath, CandidateKind, CandidateDigest   string
-	CandidateSelectedManifestDigest, CandidateConfigDigest string
-	Platform                                               string
+	BaseManifestPath                string `json:"base_manifest"`
+	BaseConfigPath                  string `json:"base_config"`
+	BaseManifestDigest              string `json:"base_manifest_digest"`
+	BaseConfigDigest                string `json:"base_config_digest"`
+	CandidateArchivePath            string `json:"candidate_archive"`
+	CandidateKind                   string `json:"candidate_kind"`
+	CandidateDigest                 string `json:"candidate_digest"`
+	CandidateSelectedManifestDigest string `json:"candidate_selected_manifest_digest"`
+	CandidateConfigDigest           string `json:"candidate_config_digest"`
+	Platform                        string `json:"platform"`
 }
 
 // InheritedBaseCorrespondence proves byte correspondence for a build route

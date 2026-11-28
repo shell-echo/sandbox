@@ -401,8 +401,10 @@ the held Control C2 correspondence needs as independent `base_manifest` and
   directory and refuses overwrite or pin mismatch;
 - compute/recheck their full digests and compare them with the C2 pins held in
   the private input record;
-- run the existing `ReviewInheritedBaseCorrespondence` with those files and the
-  held candidate archive;
+- run `go run ./tools/control-source-review -base` with canonical
+  `InheritedBaseInput` JSON (base manifest/config paths and pins, candidate
+  archive/kind/digest, selected/config pins and platform); it invokes
+  `ReviewInheritedBaseCorrespondence`;
 - retain the result as held correspondence only.
 
 This can advance C2's fixed-base material check independently of sys admission,
