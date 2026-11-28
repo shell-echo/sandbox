@@ -25,12 +25,14 @@ store-target identity split, the load/lease semantics, the unpack check and the
 only acceptable exact-cleanup or residue dispositions. A read-only
 `tools/oci-recovery-preflight` now composes the wrapper, descriptor-chain and
 layer verifiers, with an optional exact pinned blob set for full vs partial
-closure; it has synthetic manifest/index tests but no private-archive run. An initial full race
+closure; a separate `tools/oci-base-extract` writes checked 0600 C2 base
+documents into a new 0700 directory. Both have synthetic tests but no
+private-archive run. An initial full race
 run also exposed a timing-only failure in the fake compiler output test; the
 generator now emits the same exact bytes without a slow shell loop; the
 test-local subprocess budget is 10s, while the production 64KiB bound is
 unchanged. The final
-full race/shuffle run passed 231 tested packages with zero failures, and full
+full race/shuffle run passed 232 tested packages with zero failures, and full
 vet passed. Phase 6 remains **5/15**; Slice 6 steps 2–4 and the fixed 16
 scenarios are unchanged.
 

@@ -395,9 +395,12 @@ The archive's selected manifest and config are the same fixed base documents
 the held Control C2 correspondence needs as independent `base_manifest` and
 `base_config` originals. After the archive is restored and preflighted:
 
-- extract the two documents as separate 0600 private files;
-- compute their full digests and compare them with the C2 pins held in the
-  private input record;
+- use `tools/oci-base-extract` with the pinned archive SHA/size, platform,
+  C2 manifest/config pins and a new private output directory; it creates
+  `base_manifest.json` and `base_config.json` as 0600 files in a 0700
+  directory and refuses overwrite or pin mismatch;
+- compute/recheck their full digests and compare them with the C2 pins held in
+  the private input record;
 - run the existing `ReviewInheritedBaseCorrespondence` with those files and the
   held candidate archive;
 - retain the result as held correspondence only.
