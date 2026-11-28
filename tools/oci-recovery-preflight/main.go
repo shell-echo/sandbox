@@ -27,18 +27,19 @@ import (
 const maxInputBytes = 64 << 10
 
 type input struct {
-	Archive                        string   `json:"archive"`
-	ArchiveSHA256                  string   `json:"archive_sha256"`
-	ArchiveSize                    int64    `json:"archive_size"`
-	Platform                       string   `json:"platform"`
-	ExpectedTargetKind             string   `json:"expected_target_kind,omitempty"`
-	ExpectedTargetDigest           string   `json:"expected_target_digest,omitempty"`
-	ExpectedSelectedManifestDigest string   `json:"expected_selected_manifest_digest,omitempty"`
-	ExpectedConfigDigest           string   `json:"expected_config_digest,omitempty"`
-	ExpectedBlobCount              int      `json:"expected_blob_count,omitempty"`
-	ExpectedBlobDigests            []string `json:"expected_blob_digests,omitempty"`
-	ExpectedLayerCount             int      `json:"expected_layer_count,omitempty"`
-	ResultDirectory                string   `json:"result_directory,omitempty"`
+	Archive                        string                          `json:"archive"`
+	ArchiveSHA256                  string                          `json:"archive_sha256"`
+	ArchiveSize                    int64                           `json:"archive_size"`
+	Platform                       string                          `json:"platform"`
+	ArchiveFormat                  phase6security.OCIArchiveFormat `json:"archive_format,omitempty"`
+	ExpectedTargetKind             string                          `json:"expected_target_kind,omitempty"`
+	ExpectedTargetDigest           string                          `json:"expected_target_digest,omitempty"`
+	ExpectedSelectedManifestDigest string                          `json:"expected_selected_manifest_digest,omitempty"`
+	ExpectedConfigDigest           string                          `json:"expected_config_digest,omitempty"`
+	ExpectedBlobCount              int                             `json:"expected_blob_count,omitempty"`
+	ExpectedBlobDigests            []string                        `json:"expected_blob_digests,omitempty"`
+	ExpectedLayerCount             int                             `json:"expected_layer_count,omitempty"`
+	ResultDirectory                string                          `json:"result_directory,omitempty"`
 }
 
 type layerResult struct {
@@ -48,33 +49,34 @@ type layerResult struct {
 }
 
 type result struct {
-	Admission              string        `json:"admission"`
-	ObservedAt             string        `json:"observed_at"`
-	ToolRevision           string        `json:"tool_revision"`
-	Classification         string        `json:"classification"`
-	ArchiveDigest          string        `json:"archive_digest"`
-	ArchiveSize            int64         `json:"archive_size"`
-	LayoutVersion          string        `json:"layout_version"`
-	WrapperDigest          string        `json:"wrapper_digest"`
-	TargetKind             string        `json:"target_kind"`
-	TargetDigest           string        `json:"target_digest"`
-	TargetSize             int64         `json:"target_size"`
-	TargetMediaType        string        `json:"target_media_type"`
-	SelectedManifestDigest string        `json:"selected_manifest_digest"`
-	ConfigDigest           string        `json:"config_digest"`
-	DescriptorProofDigest  string        `json:"descriptor_proof_digest"`
-	Platform               string        `json:"platform"`
-	BlobCount              int           `json:"blob_count"`
-	BlobDigests            []string      `json:"blob_digests"`
-	BlobClosurePinned      bool          `json:"blob_closure_pinned"`
-	LayerCount             int           `json:"layer_count"`
-	Layers                 []layerResult `json:"layers"`
-	ArtifactDescriptors    int           `json:"artifact_descriptors"`
-	VerifiedLayers         bool          `json:"verified_layers"`
-	ResultPath             string        `json:"result_path,omitempty"`
-	ResultDigest           string        `json:"result_digest,omitempty"`
-	ResultSize             int64         `json:"result_size,omitempty"`
-	NonClaims              []string      `json:"non_claims"`
+	Admission              string                          `json:"admission"`
+	ObservedAt             string                          `json:"observed_at"`
+	ToolRevision           string                          `json:"tool_revision"`
+	Classification         string                          `json:"classification"`
+	ArchiveDigest          string                          `json:"archive_digest"`
+	ArchiveSize            int64                           `json:"archive_size"`
+	LayoutVersion          string                          `json:"layout_version"`
+	WrapperDigest          string                          `json:"wrapper_digest"`
+	TargetKind             string                          `json:"target_kind"`
+	TargetDigest           string                          `json:"target_digest"`
+	TargetSize             int64                           `json:"target_size"`
+	TargetMediaType        string                          `json:"target_media_type"`
+	SelectedManifestDigest string                          `json:"selected_manifest_digest"`
+	ConfigDigest           string                          `json:"config_digest"`
+	DescriptorProofDigest  string                          `json:"descriptor_proof_digest"`
+	Platform               string                          `json:"platform"`
+	ArchiveFormat          phase6security.OCIArchiveFormat `json:"archive_format,omitempty"`
+	BlobCount              int                             `json:"blob_count"`
+	BlobDigests            []string                        `json:"blob_digests"`
+	BlobClosurePinned      bool                            `json:"blob_closure_pinned"`
+	LayerCount             int                             `json:"layer_count"`
+	Layers                 []layerResult                   `json:"layers"`
+	ArtifactDescriptors    int                             `json:"artifact_descriptors"`
+	VerifiedLayers         bool                            `json:"verified_layers"`
+	ResultPath             string                          `json:"result_path,omitempty"`
+	ResultDigest           string                          `json:"result_digest,omitempty"`
+	ResultSize             int64                           `json:"result_size,omitempty"`
+	NonClaims              []string                        `json:"non_claims"`
 }
 
 func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) error {
@@ -94,6 +96,13 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 			request.ExpectedTargetKind != phase6security.ImageIdentityOCIIndex) {
 		return errors.New("invalid input")
 	}
+	if request.ArchiveFormat == phase6security.OCIArchiveContainerdExport &&
+		(request.ExpectedTargetKind != phase6security.ImageIdentityOCIManifest ||
+			!validDigest(request.ExpectedTargetDigest) || !validDigest(request.ExpectedSelectedManifestDigest) ||
+			!validDigest(request.ExpectedConfigDigest) || len(request.ExpectedBlobDigests) == 0 ||
+			request.ExpectedBlobCount == 0 || request.ExpectedLayerCount == 0 || request.ResultDirectory == "") {
+		return errors.New("containerd export requires complete pins and a private result directory")
+	}
 	if !validResultDirectory(request.ResultDirectory) {
 		return errors.New("invalid result directory")
 	}
@@ -110,7 +119,7 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		}
 	}
 	wrapper, err := phase6security.ReadOCIArchiveWrapper(request.Archive, request.ArchiveSHA256,
-		request.ArchiveSize, request.Platform)
+		request.ArchiveSize, request.Platform, request.ArchiveFormat)
 	if err != nil || ctx.Err() != nil {
 		return errors.New("archive wrapper verification failed")
 	}
@@ -149,7 +158,11 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		return errors.New("config digest mismatch")
 	}
 	var manifest struct {
-		Layers []layerResult `json:"layers"`
+		Layers []struct {
+			MediaType string `json:"mediaType"`
+			Digest    string `json:"digest"`
+			Size      int64  `json:"size"`
+		} `json:"layers"`
 	}
 	if json.Unmarshal(documents.Manifest, &manifest) != nil || len(manifest.Layers) == 0 {
 		return errors.New("manifest layer inventory failed")
@@ -159,6 +172,10 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 	}
 	if phase6security.VerifyOCIArchiveLayers(request.Archive, documents.Manifest, documents.Config) != nil || ctx.Err() != nil {
 		return errors.New("layer verification failed")
+	}
+	layers := make([]layerResult, 0, len(manifest.Layers))
+	for _, layer := range manifest.Layers {
+		layers = append(layers, layerResult(layer))
 	}
 	classification := "oci-layout-archive-preflight-partial"
 	if blobClosurePinned {
@@ -181,11 +198,12 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		ConfigDigest:           proof.ConfigDigest,
 		DescriptorProofDigest:  proof.ProofDigest,
 		Platform:               request.Platform,
+		ArchiveFormat:          request.ArchiveFormat,
 		BlobCount:              wrapper.BlobCount,
 		BlobDigests:            wrapper.BlobDigests,
 		BlobClosurePinned:      blobClosurePinned,
 		LayerCount:             len(manifest.Layers),
-		Layers:                 manifest.Layers,
+		Layers:                 layers,
 		ArtifactDescriptors:    wrapper.ArtifactDescriptors,
 		VerifiedLayers:         true,
 		NonClaims: []string{

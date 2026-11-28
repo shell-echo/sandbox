@@ -60,7 +60,8 @@ func TestRunVerifiesSyntheticOCIArchive(t *testing.T) {
 		got.SelectedManifestDigest != f.manifestDigest || got.ConfigDigest != f.configDigest ||
 		got.BlobCount != 4 || got.LayerCount != 1 || !got.VerifiedLayers || got.DescriptorProofDigest == "" ||
 		!got.BlobClosurePinned || !equalStrings(got.BlobDigests, f.blobDigests) || len(got.NonClaims) != 3 ||
-		got.ToolRevision == "" || len(got.Layers) != 1 || got.Layers[0].Size < 1 || got.Layers[0].Digest == "" {
+		got.ToolRevision == "" || len(got.Layers) != 1 || got.Layers[0].Size < 1 || got.Layers[0].Digest == "" ||
+		got.Layers[0].MediaType != "application/vnd.oci.image.layer.v1.tar+gzip" {
 		t.Fatalf("unexpected result: %#v", got)
 	}
 	if _, err := time.Parse(time.RFC3339Nano, got.ObservedAt); err != nil {
@@ -175,6 +176,44 @@ func TestRunRejectsMismatchedPins(t *testing.T) {
 	}
 	if err := run(t.Context(), nil, bytes.NewReader(raw), io.Discard); err == nil {
 		t.Fatal("unknown field admitted")
+	}
+}
+
+func TestRunRequiresCompleteContainerdExportPins(t *testing.T) {
+	f := writeFixture(t, false)
+	complete := input{
+		Archive: f.path, ArchiveSHA256: f.archiveDigest, ArchiveSize: f.size, Platform: "linux/amd64",
+		ArchiveFormat: "containerd-export", ExpectedTargetKind: "oci_manifest", ExpectedTargetDigest: f.manifestDigest,
+		ExpectedSelectedManifestDigest: f.manifestDigest, ExpectedConfigDigest: f.configDigest,
+		ExpectedBlobCount: f.blobCount, ExpectedBlobDigests: f.blobDigests, ExpectedLayerCount: 1,
+		ResultDirectory: filepath.Join(t.TempDir(), "result"),
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*input)
+	}{
+		{"target kind", func(i *input) { i.ExpectedTargetKind = "" }},
+		{"target digest", func(i *input) { i.ExpectedTargetDigest = "" }},
+		{"selected manifest", func(i *input) { i.ExpectedSelectedManifestDigest = "" }},
+		{"config", func(i *input) { i.ExpectedConfigDigest = "" }},
+		{"blob count", func(i *input) { i.ExpectedBlobCount = 0 }},
+		{"blob digests", func(i *input) { i.ExpectedBlobDigests = nil }},
+		{"layer count", func(i *input) { i.ExpectedLayerCount = 0 }},
+		{"result directory", func(i *input) { i.ResultDirectory = "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := complete
+			tc.edit(&request)
+			raw, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			err = run(t.Context(), nil, bytes.NewReader(raw), &output)
+			if err == nil || err.Error() != "containerd export requires complete pins and a private result directory" || output.Len() != 0 {
+				t.Fatalf("incomplete input: %v, %d output bytes", err, output.Len())
+			}
+		})
 	}
 }
 

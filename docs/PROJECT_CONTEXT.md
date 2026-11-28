@@ -13,6 +13,21 @@ delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
 The last implementation session's goal is paused for handoff.
 
+### Current continuation on the old machine
+
+The old-machine checkout and sibling recovery root are available. The recorded
+426,102,272-byte amd64 export matches its full pin. A new offline preflight
+passed against that exact archive with complete blob closure and a private
+result. The fixed socket's Docker 29.9.2 daemon matches the historical export
+ID and already reports the matching amd64 target and eight DiffIDs. Continue
+with a fresh 10/88/90s Python/SSL/default-CA startup identity and operation-
+specific approval for one disposable container using that existing image.
+The live probe is still pending. C2 uses its own verified arm64 base originals,
+and the held candidate and Scanner inputs remain open. See the
+[old-machine checkpoint](STATUS.md#old-machine-continuation-checkpoint-2026-11-28).
+
+### Historical handoff from the other machine
+
 The 2026-11-28
 [OCI recovery and cleanup evaluation](plan/product-v1-phase-6-oci-recovery-cleanup.md)
 did not import anything. This host lacks the private recovery root and the
@@ -39,8 +54,8 @@ full race/shuffle run passed 232 tested packages with zero failures, and full
 vet passed. Phase 6 remains **5/15**; Slice 6 steps 2–4 and the fixed 16
 scenarios are unchanged.
 
-The formal Slice 6 gate is blocked as of 2026-11-28. The user confirms they do
-not have the private recovery root. The lost archive SHA
+The other machine could not close the formal Slice 6 gate on 2026-11-28.
+Its private recovery root was unavailable. The lost archive SHA
 `d159f5d...` is an export identity and cannot be reconstructed; rebuilding a
 tar would create a different artifact. Public registry probes for Docker Hub,
 ghcr.io and cgr.dev currently return EOF, so a new material route also needs
@@ -57,8 +72,8 @@ decision.
 The DeepSeek session ends at `22b23e7`; latest code is `9ede92a`. It added
 the pinned OCI wrapper reader, preflight with exact blob closure and private
 result file, base extraction and C2 `-base` correspondence, with full
-race/vet evidence at `9ede92a`. The private root is unavailable and the exact
-archive cannot be reconstructed. Codex should receive the old-machine transfer
+race/vet evidence at `9ede92a`. The private root was unavailable on that host and the exact archive could not
+be reconstructed there. Codex should receive the old-machine transfer
 via UU, verify it with the repository tools, and only then seek the operator
 decision for import. The [handoff prompt](plan/product-v1-phase-6-deepseek-handoff.md)
 and [STATUS](STATUS.md#phase-6-current-handoff) remain the entry points.

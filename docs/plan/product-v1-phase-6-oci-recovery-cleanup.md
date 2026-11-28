@@ -15,6 +15,12 @@ Related authority: [ADR 0051](../adr/0051-product-phase-6-production-hardening-o
 [Slice 6 startup audit](../audits/product-phase-6-slice-6-startup.md) and
 [DeepSeek handoff](product-v1-phase-6-deepseek-handoff.md).
 
+The [old-machine continuation checkpoint](../STATUS.md#old-machine-continuation-checkpoint-2026-11-28)
+supersedes the previous host observations below. The exact archived target
+already exists in the old machine's Docker store. Use the finite startup route
+for that baseline image once its operation scope is approved. The import and
+cleanup proposal applies if the verified target becomes unavailable.
+
 ## 1. Result in one page
 
 The retained archive is still the only reviewed exact OCI material for the
@@ -229,6 +235,18 @@ emits `result_path`/`result_digest`/`result_size`; any failure removes only the
 created files/directory. It runs under a 2-minute local bound and has no network
 or Docker access.
 
+For the verified Containerd export, select `archive_format=containerd-export`
+and provide every expected identity, the exact blob list and a new private
+result directory. The image and its one platform-less attachment must be the
+only descriptors of the OCI index. The attachment must be linked by
+`io.containerd.manifest.subject` to the selected image and contain an
+unknown/unknown config and two in-toto payloads. The payloads are checked as
+opaque bytes. The optional-in-OCI but required-on-this-route regular
+`manifest.json` must contain one entry with the same config and ordered layer
+paths and no tags. Other members and nonzero trailing data are rejected.
+The caller confirms the fixed archive SHA-256, size and permissions again after
+preflight.
+
 ## 5. Target store and space analysis
 
 Live read-only facts on 2026-11-28 (Asia/Shanghai):
@@ -397,9 +415,11 @@ one image does not close any scenario.
 
 ## 10. C2 material cross-use
 
-The archive's selected manifest and config are the same fixed base documents
-the held Control C2 correspondence needs as independent `base_manifest` and
-`base_config` originals. After the archive is restored and preflighted:
+The retained amd64 archive does not match the current Control C2 arm64 base
+manifest or config. Use the separately pinned arm64 originals recorded in the
+[old-machine checkpoint](../STATUS.md#old-machine-continuation-checkpoint-2026-11-28).
+For a separate archive with an applicable platform and matching C2 pins, the
+extraction and held correspondence route is:
 
 - use `tools/oci-base-extract` with the pinned archive SHA/size, platform,
   C2 manifest/config pins and a new private output directory; it creates

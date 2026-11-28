@@ -33,7 +33,7 @@ func TestReadOCIArchiveWrapperBindsStoreTarget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64")
+			got, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64", OCIArchiveLayout)
 			if err != nil {
 				t.Fatalf("wrapper: %v", err)
 			}
@@ -47,6 +47,128 @@ func TestReadOCIArchiveWrapperBindsStoreTarget(t *testing.T) {
 				got.BlobCount != wantBlobs || len(got.BlobDigests) != wantBlobs ||
 				!sort.StringsAreSorted(got.BlobDigests) || got.Target.Size < 1 || got.Target.MediaType == "" {
 				t.Fatalf("unexpected wrapper result: %#v", got)
+			}
+		})
+	}
+}
+
+func TestReadOCIArchiveWrapperContainerdExport(t *testing.T) {
+	path, fixture := writeOCIWrapperFixture(t, false)
+	entries := filterEntry(readOCIWrapperEntries(t, path), ociBlobPath(fixture.wrapperDigest))
+	encode := func(value any) []byte {
+		t.Helper()
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	addBlob := func(mediaType string, data []byte) ociArchiveDescriptor {
+		descriptor := ociArchiveDescriptor{MediaType: mediaType, Digest: hashImageBytes(data), Size: int64(len(data))}
+		entries = append(entries, wrapperTarEntry{name: ociBlobPath(descriptor.Digest), data: data})
+		return descriptor
+	}
+	runtime := entries[indexOfEntry(t, entries, ociBlobPath(fixture.manifestDigest))]
+	var image struct {
+		Config ociArchiveDescriptor   `json:"config"`
+		Layers []ociArchiveDescriptor `json:"layers"`
+	}
+	if err := json.Unmarshal(runtime.data, &image); err != nil {
+		t.Fatal(err)
+	}
+	attachmentConfig := addBlob("application/vnd.oci.image.config.v1+json", []byte(`{"os":"unknown","architecture":"unknown"}`))
+	statement := addBlob("application/vnd.in-toto+json", []byte("synthetic opaque statement"))
+	const manifestType = "application/vnd.oci.image.manifest.v1+json"
+	provenance := addBlob("application/vnd.in-toto+json", []byte("synthetic opaque provenance"))
+	attachment := addBlob(manifestType, encode(map[string]any{
+		"schemaVersion": 2, "mediaType": manifestType, "config": attachmentConfig, "layers": []ociArchiveDescriptor{statement, provenance},
+	}))
+	index := func(subject, indexType, targetType, artifactType string) []byte {
+		return encode(map[string]any{
+			"schemaVersion": 2, "mediaType": indexType,
+			"manifests": []any{
+				map[string]any{"mediaType": targetType, "artifactType": artifactType, "digest": fixture.manifestDigest, "size": len(runtime.data),
+					"platform": map[string]string{"os": "linux", "architecture": "amd64"}},
+				map[string]any{"mediaType": attachment.MediaType, "digest": attachment.Digest, "size": attachment.Size,
+					"annotations": map[string]string{containerdManifestSubject: subject}},
+			},
+		})
+	}
+	layerPaths := make([]string, 0, len(image.Layers))
+	for _, layer := range image.Layers {
+		layerPaths = append(layerPaths, ociBlobPath(layer.Digest))
+	}
+	legacy := func(config string, layers, tags []string) []byte {
+		return encode([]any{map[string]any{"Config": config, "Layers": layers, "RepoTags": tags}})
+	}
+	configPath := ociBlobPath(image.Config.Digest)
+	const indexType = "application/vnd.oci.image.index.v1+json"
+	entries = mutateEntry(entries, "index.json", func(e wrapperTarEntry) wrapperTarEntry {
+		e.data = index(fixture.manifestDigest, indexType, manifestType, "")
+		return e
+	})
+	entries = append(entries, wrapperTarEntry{name: "manifest.json", data: legacy(configPath, layerPaths, nil)})
+	replace := func(name string, data []byte) []wrapperTarEntry {
+		return mutateEntry(entries, name, func(e wrapperTarEntry) wrapperTarEntry { e.data = data; return e })
+	}
+	for _, tc := range []struct {
+		name    string
+		entries []wrapperTarEntry
+		format  OCIArchiveFormat
+		ok      bool
+	}{
+		{"bound export", entries, OCIArchiveContainerdExport, true},
+		{"explicit opt in required", entries, OCIArchiveLayout, false},
+		{"legacy manifest missing", filterEntry(entries, "manifest.json"), OCIArchiveContainerdExport, false},
+		{"legacy tag", replace("manifest.json", legacy(configPath, layerPaths, []string{"other:latest"})), OCIArchiveContainerdExport, false},
+		{"legacy config mismatch", replace("manifest.json", legacy(ociBlobPath(attachmentConfig.Digest), layerPaths, nil)), OCIArchiveContainerdExport, false},
+		{"legacy layer mismatch", replace("manifest.json", legacy(configPath, []string{ociBlobPath(statement.Digest)}, nil)), OCIArchiveContainerdExport, false},
+		{"unrelated attachment", replace("index.json", index(statement.Digest, indexType, manifestType, "")), OCIArchiveContainerdExport, false},
+		{"Docker index", replace("index.json", index(fixture.manifestDigest, "application/vnd.docker.distribution.manifest.list.v2+json", manifestType, "")), OCIArchiveContainerdExport, false},
+		{"Docker target", replace("index.json", index(fixture.manifestDigest, indexType, "application/vnd.docker.distribution.manifest.v2+json", "")), OCIArchiveContainerdExport, false},
+		{"artifact target", replace("index.json", index(fixture.manifestDigest, indexType, manifestType, "application/example")), OCIArchiveContainerdExport, false},
+		{"tampered attachment", replace(ociBlobPath(statement.Digest), bytes.Repeat([]byte("x"), int(statement.Size))), OCIArchiveContainerdExport, false},
+		{"unreferenced blob", append(append([]wrapperTarEntry(nil), entries...), wrapperTarEntry{name: ociBlobPath(hashImageBytes([]byte("extra"))), data: []byte("extra")}), OCIArchiveContainerdExport, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			candidate := writeOCIWrapperEntries(t, tc.entries)
+			raw, err := os.ReadFile(candidate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ReadOCIArchiveWrapper(candidate, hashImageBytes(raw), int64(len(raw)), "linux/amd64", tc.format)
+			if !tc.ok {
+				if !errors.Is(err, ErrInvalidImageDescriptor) {
+					t.Fatalf("invalid export admitted: %v", err)
+				}
+				return
+			}
+			if err != nil || got.Target.Digest != fixture.manifestDigest || got.ArtifactDescriptors != 1 || got.BlobCount != 7 {
+				t.Fatalf("export binding: %#v %v", got, err)
+			}
+		})
+	}
+}
+
+func TestContainerdExportTarPadding(t *testing.T) {
+	path, _ := writeOCIWrapperFixture(t, false)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		suffix []byte
+		reject bool
+	}{
+		{name: "zero padding", suffix: make([]byte, 512)},
+		{name: "nonzero bytes", suffix: []byte{0, 0, 1}, reject: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := append(append([]byte(nil), raw...), tc.suffix...)
+			_, _, _, _, err := readOCIArchiveWrapperMembers(bytes.NewReader(data), OCIArchiveContainerdExport)
+			if (err != nil) != tc.reject {
+				t.Fatalf("tar padding check: %v", err)
 			}
 		})
 	}
@@ -159,7 +281,7 @@ func TestReadOCIArchiveWrapperRejectsInvalidArchives(t *testing.T) {
 				}
 				digest, size = hashImageBytes(data), int64(len(data))
 			}
-			_, err := ReadOCIArchiveWrapper(tc.path, digest, size, "linux/amd64")
+			_, err := ReadOCIArchiveWrapper(tc.path, digest, size, "linux/amd64", OCIArchiveLayout)
 			if tc.name == "valid control" {
 				if err != nil {
 					t.Fatalf("valid control rejected: %v", err)
@@ -212,14 +334,14 @@ func TestReadOCIArchiveWrapperSelectsDeclaredPlatform(t *testing.T) {
 	}{
 		{"linux/amd64", "linux/amd64"}, {"linux/arm64/v8", "linux/arm64/v8"},
 	} {
-		got, err := ReadOCIArchiveWrapper(path, digest, size, tc.platform)
+		got, err := ReadOCIArchiveWrapper(path, digest, size, tc.platform, OCIArchiveLayout)
 		if err != nil || got.Target.Digest != expected.manifestDigest || got.DeclaredPlatform != tc.declared ||
 			got.SelectedManifestDigest != expected.manifestDigest {
 			t.Fatalf("%s selection: %#v, %v", tc.platform, got, err)
 		}
 	}
 	for _, platform := range []string{"linux/386", "linux/arm64"} {
-		if _, err := ReadOCIArchiveWrapper(path, digest, size, platform); !errors.Is(err, ErrInvalidImageDescriptor) {
+		if _, err := ReadOCIArchiveWrapper(path, digest, size, platform, OCIArchiveLayout); !errors.Is(err, ErrInvalidImageDescriptor) {
 			t.Fatalf("%s platform admitted: %v", platform, err)
 		}
 	}
@@ -229,7 +351,7 @@ func TestReadOCIArchiveWrapperSelectsDeclaredPlatform(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64"); !errors.Is(err, ErrInvalidImageDescriptor) {
+	if _, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64", OCIArchiveLayout); !errors.Is(err, ErrInvalidImageDescriptor) {
 		t.Fatalf("platform mismatch admitted: %v", err)
 	}
 	// An omitted arm64 variant normalizes differently from the explicit v8
@@ -240,10 +362,10 @@ func TestReadOCIArchiveWrapperSelectsDeclaredPlatform(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64"); !errors.Is(err, ErrInvalidImageDescriptor) {
+	if _, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64", OCIArchiveLayout); !errors.Is(err, ErrInvalidImageDescriptor) {
 		t.Fatalf("amd64 pin admitted arm64: %v", err)
 	}
-	got, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/arm64/v8")
+	got, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/arm64/v8", OCIArchiveLayout)
 	if err != nil || got.DeclaredPlatform != "linux/arm64" || got.SelectedManifestDigest != expected.manifestDigest {
 		t.Fatalf("arm64 v8 pin/omitted variant: %#v, %v", got, err)
 	}
@@ -303,7 +425,7 @@ func TestReadOCIArchiveWrapperIndexSelectionRefusals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64")
+		_, err = ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64", OCIArchiveLayout)
 		return err
 	}
 	for _, tc := range []struct {
@@ -366,7 +488,7 @@ func TestReadOCIArchiveWrapperIgnoresArtifactDescriptors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64")
+	got, err := ReadOCIArchiveWrapper(path, hashImageBytes(archive), int64(len(archive)), "linux/amd64", OCIArchiveLayout)
 	if err != nil || got.Target.Digest != expected.manifestDigest || got.ArtifactDescriptors != 1 ||
 		got.SelectedManifestDigest != expected.manifestDigest {
 		t.Fatalf("artifact wrapper: %#v, %v", got, err)

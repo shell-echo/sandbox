@@ -13,44 +13,69 @@ implementation goal is paused for the handoff.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
 
-### Blocked external inputs (2026-11-28)
+### Old-machine continuation checkpoint (2026-11-28)
 
-The formal Slice 6 gate cannot proceed with the available materials. The
-user confirms they do not have the private recovery root. The exact archive is
-an export identity, not a reproducible image identity; a rebuilt tar would be a
-different artifact and cannot stand in for the original SHA. Public registry
-probes for Docker Hub, ghcr.io and cgr.dev currently fail with EOF, so a new
-material route is also unavailable without restored registry access and a new
-operator decision.
+The existing `sandbox-runtime-phase6` checkout was fast-forwarded to
+`b04b481c172871eb7e8f507c14b1ff8ab3d74a50`. The sibling private recovery root
+contains the recorded archive, review, operator approval, startup and
+readback originals. The 0600 archive is 426,102,272 bytes and matches its
+pinned SHA-256 before and after the offline preflight. The Python offline
+result also matches the size and hash in its review.
 
-Required but unavailable:
+The original preflight exited 1 at archive-wrapper verification. The
+Containerd export contains a legacy `manifest.json` with no tags and one
+platform-less attachment descriptor associated with the selected image.
+The revised `oci-recovery-preflight` accepts this exact shape through explicit
+`archive_format=containerd-export`, complete pins and a new private result
+directory. It checks that the legacy manifest repeats the selected config and
+ordered layers, verifies the linked attachment manifest, config and two opaque
+in-toto payload digests, requires all 14 reachable blobs, and verifies all
+eight image layer SHA-256s and ordered DiffIDs. The standard layout path keeps
+its original format checks. The final offline run exited 0 in 47.378s with a
+0700 result directory and a verified 0600 result file. Independent static
+review passed. The result remains held for runtime admission. Local receipts
+are under the sibling recovery root in
+`slice6-oci-containerd-preflight-20261128T102806Z`.
 
-- the private recovery root `sandbox-runtime-recovery-20261008` with
-  `image.oci.tar` (SHA-256 `d159f5d...`, 426,102,272 B),
-  `ACTUAL-REVIEW-v1.json`, `DOCKER-OPERATOR-APPROVAL-v1.json` and the sealed
-  v4 startup/tag-inspect originals;
-- an explicit operator decision for the current Docker Desktop 29.9.3
-  endpoint covering import, unpack, exact image removal and any lease prune,
-  plus a fresh endpoint association;
-- the C2 held candidate archive, base manifest/config pins, source
-  revision/profile/public key and candidate selected/config digests;
-- the Scanner `golang.org/x/sys v0.35.0`, `golang.org/x/crypto v0.41.0` and
-  verifier-recipe originals;
-- Docker registry access or an approved new runtime if a separate environment
-  is required; the current registry path returns EOF.
+The focused race tests and full
+`go test -race -shuffle=on -count=1 -p=6 ./...` passed with Go 1.26.8,
+232 tested packages and 37 without tests. Full `go vet ./...` passed.
+The first full race run retained seven package failures under the wrong
+`GOROOT` and umask. The passing run used the installed Go directly, an unset
+`GOROOT` and umask 022. The offline and full Go checks bind the same Go patch.
 
-A replacement material route would need a new base image reference, fresh
-archive/pins/review, a new startup identity and a new operator decision; it
-cannot be labelled as the lost `d159f5d...` archive. Until then the retained
-evidence remains historical and unverified.
+The old machine's fixed `desktop-linux` socket reports Docker 29.9.2/API 1.56
+and matches the historical export daemon ID. The platform-qualified image
+inspect found the exact archive target already present. Image ID, descriptor
+digest/size/media type, `linux/amd64` and all eight ordered DiffIDs match.
+The pre-existing image has a tag, and two containers were running when the
+daemon baseline was read. Next, bind a fresh startup identity to this exact
+image and obtain operation-specific approval for one create/start/observe and
+run-owned container removal under the original 10/88/90s limits. The existing
+image is a baseline resource. Import and image or lease cleanup are unnecessary
+on this route. The existing startup scripts were prepared in a new private
+directory with the fixed selected manifest as the image reference. All 36
+synthetic cases passed. The executable plan requires a current peer, Git and
+operation approval binding. Actual Python startup, default CA behavior and
+sys admission remain open.
 
-Independent work is complete to the executable boundary: OCI wrapper reader,
-preflight with exact blob closure and private result file, base extraction and
-C2 `-base` correspondence, with synthetic tests and full race/vet. No formal
-scenario, same-run topology or acceptance result exists; Phase 6 stays
-**5/15**. The goal is blocked pending the inputs above.
+C2 has its separate 0600 `linux/arm64/v8` manifest and config originals. Their
+full digests match the repository manifest pin and its config descriptor.
+The amd64 archive differs at both pins. The held candidate archive and the
+complete source/Profile/key binding were not established. Scanner's exact
+`x/sys v0.35.0` and `x/crypto v0.41.0` were absent in the checked local module
+cache. The complete executable verifier recipe remains unqualified. The fixed
+16 scenarios still require a fresh complete topology and formal acceptance.
+Phase 6 remains **5/15**, Slice 6 step 2.
 
-### DeepSeek handoff checkpoint (2026-11-28)
+### Historical blocked inputs on the handoff host (2026-11-28)
+
+The prior environment lacked the private recovery root and observed Docker
+29.9.3. Its Docker Hub, ghcr.io and cgr.dev probes returned EOF. That host's
+evidence stays scoped to that environment. The old-machine checkpoint above
+records which inputs are available here and the current next action.
+
+### DeepSeek handoff checkpoint on the prior host (2026-11-28)
 
 The DeepSeek session left the branch at `22b23e7` (remote readback
 `22b23e7b39f95ef6311fcdea677b6b958bd0b0da`). The latest code-bearing commit
@@ -76,7 +101,7 @@ receive that transfer, verify the archive SHA/size and preflight closure, then
 seek the operator decision before import. C2/Scanner inputs and the same-run
 16-scenario topology remain open. Phase 6 stays **5/15**; goal blocked.
 
-### OCI recovery evaluation (2026-11-28)
+### Historical OCI recovery evaluation (2026-11-28)
 
 A bounded evaluation of the retained Linux/amd64 OCI archive's recovery and
 cleanup route is recorded in the

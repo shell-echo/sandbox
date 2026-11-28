@@ -77,7 +77,7 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		return errors.New("output directory must be new")
 	}
 	wrapper, err := phase6security.ReadOCIArchiveWrapper(request.Archive, request.ArchiveSHA256,
-		request.ArchiveSize, request.Platform)
+		request.ArchiveSize, request.Platform, phase6security.OCIArchiveLayout)
 	if err != nil || ctx.Err() != nil {
 		return errors.New("archive wrapper verification failed")
 	}
