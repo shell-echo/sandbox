@@ -22,8 +22,11 @@ result. The fixed socket's Docker 29.9.2 daemon matches the historical export
 ID and already reports the matching amd64 target and eight DiffIDs. Continue
 with a fresh 10/88/90s Python/SSL/default-CA startup identity and operation-
 specific approval for one disposable container using that existing image.
-The live probe is still pending. C2 uses its own verified arm64 base originals,
-and the held candidate and Scanner inputs remain open. See the
+The read-only startup entry matched the daemon and exact image, including the
+environment fields, and closed its connection after two HTTP 200 responses.
+C2 uses its own verified arm64 base originals. Its bound operator public-key
+original and held candidate OCI remain unavailable in the checked locations.
+Scanner inputs remain open. See the
 [old-machine checkpoint](STATUS.md#old-machine-continuation-checkpoint-2026-11-28).
 
 ### Historical handoff from the other machine

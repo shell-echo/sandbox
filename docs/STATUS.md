@@ -59,10 +59,27 @@ synthetic cases passed. The executable plan requires a current peer, Git and
 operation approval binding. Actual Python startup, default CA behavior and
 sys admission remain open.
 
+A later read-only check reused the startup entry against the fixed socket.
+The caller allowed only the daemon and platform-qualified image GET requests.
+Both returned HTTP 200. The selected image, all eight DiffIDs and the exact
+image environment field set matched. The connection closed with 11,943 bytes
+retained in the private wire receipt. The check performed zero Docker writes
+and left the startup preparation held at source checkpoint `62559ea`.
+At the authorized run, bind the executable plan to the then-current checkout
+and peer. The result and held preparation are in the sibling recovery root
+under `slice6-existing-image-read-only-entry-20261128T112409Z` and
+`slice6-existing-image-python-startup-rebound-20261128T112214Z`.
+
 C2 has its separate 0600 `linux/arm64/v8` manifest and config originals. Their
 full digests match the repository manifest pin and its config descriptor.
 The amd64 archive differs at both pins. The held candidate archive and the
-complete source/Profile/key binding were not established. Scanner's exact
+complete source/Profile/key binding remain open. The previous C1 acceptance
+and the retained role, loader and probe binaries apply to the recorded C1
+revision. The C1 producer plan names a 32-byte operator public-key original.
+Its recorded path is missing, and no matching original was found among the
+scoped public-key candidates. The checked C2 producer and continuation
+directories also lack the held candidate OCI. Restore the bound public key and
+its provenance to continue the source-bound build. Scanner's exact
 `x/sys v0.35.0` and `x/crypto v0.41.0` were absent in the checked local module
 cache. The complete executable verifier recipe remains unqualified. The fixed
 16 scenarios still require a fresh complete topology and formal acceptance.
@@ -193,7 +210,7 @@ Contract source is unchanged.
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | Inspect the retained archive and the current environment only as needed to select a viable route. For an image recovery proposal, bind the exact archive, selected platform and descriptors, the intended store, space and name collisions, and how an interrupted write is reconciled and cleaned up. A shared `images/load` writes content and may leave a lease on cancellation. The existing startup scope excluded it. A new isolated runtime needs its own operator scope. Obtain the applicable operator decision before those writes. Once the image is available, bind it to a fresh reviewed identity and run the finite Python/CA observation under the original budgets. Actual sys acquisition has its own allow/deny, audit and cleanup gates. The 2026-11-28 [recovery proposal](plan/product-v1-phase-6-oci-recovery-cleanup.md) binds the route and exposes the missing private originals, operator scope and current 29.9.3 endpoint rebound; no write has run. |
+| O / Linux/sys material | The old machine already has the exact amd64 image. The startup entry has checked the matching daemon, image, environment fields and DiffIDs. After the operation-specific decision, bind a fresh startup identity and observe Python, SSL and default CA under the original 10/88/90s budgets. Remove the run-owned container and verify its absence. If the image becomes unavailable, use the [recovery proposal](plan/product-v1-phase-6-oci-recovery-cleanup.md) to reassess the exact archive, target store and cleanup authority. Actual sys acquisition has separate allow/deny, audit and cleanup gates. |
 | C / Control C2 | Work on fixed-base publisher, signature, source and coverage evidence using the retained originals and accepted C1 rebuild evidence. Finish the real source-bound candidate and compare all three effective executable originals using the current reader. Keep the ordinary admission holds until their named gates pass. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
