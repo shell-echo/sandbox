@@ -175,21 +175,31 @@ preflight must be reproducible and must not extract layer payloads to disk.
    uncompressed) and their scope (selected documents/layers, not whole-index
    closure or unreferenced blobs) must be stated in the result. The preflight
    adds the closure and count checks; it does not relabel the existing verifier
-   as a full OCI conformance check.
+   as a full OCI conformance check. `ReadOCIArchiveWrapper` implements the
+   pinned archive SHA/size and unique store-target selection, including the
+   target blob hash; it does not enforce whole-blob closure or config/layer
+   semantics.
 7. **Canonical result.** Write a private 0600 result containing the archive
    identity, wrapper digest/store target, selected manifest/config, layer table, blob count,
    reachability result, tool/source revision and timestamps. Reopen and hash
    the result. Independent review is required before the import decision.
 
-A synthetic two-shape OCI fixture now exercises the manifest-target and
-index-target blob paths with an OCI-layout wrapper present, and refuses the
-wrapper digest for both identity kinds
-(`internal/phase6security/image_archive_documents_test.go`). The reader does
-not follow the wrapper to its target; that linkage remains part of the
-unimplemented preflight. This is component evidence for the procedure only; it
-is not archive correspondence, publisher proof or runtime admission. The full
-preflight's tampered/duplicate/absolute-path cases remain to be implemented
-with the private archive decision.
+A synthetic two-shape OCI fixture exercises the manifest-target and index-target
+document paths with an OCI-layout wrapper present. `ReadOCIArchiveWrapper`
+implements the wrapper-to-target linkage: it takes caller pins for the archive
+SHA-256 and size, requires a platform-bearing unique store target, verifies the
+target blob hash, and for an index target selects exactly one platform
+manifest. It never returns the wrapper as the image identity. Its tests cover
+both shapes, wrong pins, bad layout, missing/tampered target,
+ambiguous/non-image/artifact-only descriptors, missing platform, duplicate
+JSON/blob/member, symlink/hardlink and unsafe paths, plus declared-platform
+selection and index-target manifest-selection refusals. The returned target and
+selected-manifest digest are descriptor/blob-bound, not config- or
+layer-verified; the existing descriptor-chain and layer verifiers must still
+run on the selected manifest. This is component evidence only, not archive
+correspondence, publisher proof or runtime admission. Whole-blob closure, the
+allowed-extra-blob policy, extraction and the private archive's actual
+correspondence remain open.
 
 ## 5. Target store and space analysis
 

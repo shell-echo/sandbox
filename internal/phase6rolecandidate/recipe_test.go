@@ -254,16 +254,21 @@ func TestRebuildExecutableRejectsDiagnosticOverflow(t *testing.T) {
 			root := candidateTestDirectory(t)
 			// This finite fake tool tests only subprocess-output handling. A real
 			// source admission still requires the independently checked toolchain.
-			// Emit the exact byte count in one bounded pipeline; a shell loop can
-			// consume this test's 2s context on a loaded race host and mask the
-			// output-bound behavior under test.
-			script := fmt.Sprintf("#!/bin/sh\nout=\nwhile [ \"$#\" -gt 0 ]; do if [ \"$1\" = -o ]; then shift; out=$1; fi; shift; done\nprintf fixture > \"$out\"\ndd if=/dev/zero bs=%d count=1 2>/dev/null | tr '\\000' x >&%d\n", tc.blocks*64, tc.stream)
+			// Emit the exact byte count with one shell builtin. External
+			// generators and shell loops can consume this test's 2s context on
+			// a loaded race host and mask the output-bound behavior under test.
+			payload := strings.Repeat("x", tc.blocks*64)
+			script := fmt.Sprintf("#!/bin/sh\nout=\nwhile [ \"$#\" -gt 0 ]; do if [ \"$1\" = -o ]; then shift; out=$1; fi; shift; done\nprintf fixture > \"$out\"\nprintf '%%s' '%s' >&%d\n", payload, tc.stream)
 			path := filepath.Join(root, "go")
 			if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			// This is a test-local subprocess budget, not the production 64KiB
+			// output bound. Under a full-suite parallel race run, even a single
+			// fast shell builtin can exceed 2s of scheduler delay; 10s keeps the
+			// output-bound assertion deterministic without weakening production.
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			data, err := rebuildExecutable(ctx, root, filepath.Join(root, "output"), "linux/arm64/v8", ".", "-buildid=")
 			if tc.reject {

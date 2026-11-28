@@ -28,15 +28,19 @@ eight-hour lease on cancellation, logs an unpack failure while returning
 success, and `image prune` deletes all `moby/prune.images` leases. Source review
 also separates the archive's root `index.json` wrapper from the descriptor
 inside it that containerd makes the image target; the wrapper digest, store
-target, selected manifest and config are distinct identities. A new synthetic
-unit test exercises manifest-target and index-target blob paths with an
-OCI-layout wrapper present and refuses the wrapper digest for both identity
-kinds; wrapper-to-target linkage remains in the unimplemented preflight. Its
-focused race run passed. A fresh-context review subagent then noted that the
-first negative only proved the wrapper was absent from `blobs/`; the fixture
-now includes `index.json` as a separate blob, exercises both identity kinds and
-keeps wrapper-to-target linkage outside the reader. This is a test review, not
-a formal independent Pro/human acceptance. The proposal
+target, selected manifest and config are distinct identities. A synthetic
+two-shape fixture exercises manifest-target and index-target document paths
+with an OCI-layout wrapper present. A new
+`phase6security.ReadOCIArchiveWrapper` implements the wrapper-to-target
+linkage: it requires caller-pinned archive SHA-256/size, a platform-bearing
+unique store target and a matching target blob hash, and for an index target
+selects exactly one platform manifest. Tests cover both shapes, wrong pins, bad
+layout, missing/tampered target, ambiguous/non-image/artifact-only descriptors,
+missing platform, duplicate JSON/blob/member, symlink/hardlink and unsafe
+paths; focused race passed. A fresh-context review found an earlier negative
+weak, and that claim was removed rather than retained. This is
+component/preflight evidence, not archive correspondence or a formal
+independent Pro/human acceptance. The proposal
 therefore requires a fresh operator decision, an offline archive/layout/DiffID
 preflight, an explicit inspect/create unpack check, and either
 quiescence-authorized exact cleanup or a recorded lease/residue disposition. The
@@ -52,19 +56,22 @@ failed reproducibly in `internal/phase6rolecandidate`:
 `TestRebuildExecutableRejectsDiagnosticOverflow/exact_stdout_limit` consumed
 its 2s test context in the fake compiler's 1024-iteration shell loop. The
 production output bound was not implicated. The fake compiler now emits the
-same exact byte counts through one `dd | tr` pipeline; the 2s context and
-64KiB bound are unchanged. Twenty focused race iterations passed. The final
+same exact byte counts through one `printf` shell builtin. The test-local
+subprocess budget was raised from 2s to 10s because a full-suite parallel race
+run can delay even one fast shell builtin; the production 64KiB output bound is
+unchanged. Twenty focused race iterations passed. The final
 full `go test -race -shuffle=on -count=1 ./...` at this checkpoint passed with
-230 tested packages and zero failures (`internal/phase6security` 253.307s);
-full `go vet ./...` passed. These are test-only changes; production Go and
-Contract source are unchanged.
+230 tested packages and zero failures (`internal/phase6security` 281.833s);
+full `go vet ./...` passed. The output-bound fix is test-only; this checkpoint
+also adds the production `ReadOCIArchiveWrapper` reader. Contract source is
+unchanged.
 
 ### Evidence to carry forward
 
 | Area | Verified result and remaining limit |
 | --- | --- |
 | Source and Git | `3d5129c` contains the recovered Control C2 component. It binds the fixed inherited base manifest/config, selected layers and ordered DiffIDs to the held Control candidate. The component stays held pending real supply and runtime admission. `c69370d3d681a1dc390b2a9f543819fd6540d333` is the prior documentation checkpoint with authenticated exact remote readback. |
-| Go validation | Independent C2 implementation and test-fixture review passed. The prior host's full `go test -race -shuffle=on -count=1 -p=6 ./...` passed in 365.359s with 230 tested packages and 37 without tests, and full `go vet ./...` passed in 1.890s; the earlier 600s timeout remains sealed with unknown cause. At the 2026-11-28 checkpoint the changed test-only source passed full race/shuffle with 230 tested packages and zero failures (`internal/phase6security` 253.307s) and full vet. Production Go and Contract source are unchanged through this handoff. |
+| Go validation | Independent C2 implementation and test-fixture review passed. The prior host's full `go test -race -shuffle=on -count=1 -p=6 ./...` passed in 365.359s with 230 tested packages and 37 without tests, and full `go vet ./...` passed in 1.890s; the earlier 600s timeout remains sealed with unknown cause. At the 2026-11-28 checkpoint the changed source passed full race/shuffle with 230 tested packages and zero failures (`internal/phase6security` 281.833s) and full vet. The new OCI archive wrapper reader is production Go; Contract source is unchanged through this handoff. |
 | Docker endpoint | The operator approved the existing local nonproduction Docker Desktop deployment for this task's finite sys route. The November 27 forwarder publisher check finished in 1.239s under the original 10s capture and retained complete raw evidence. Startup models passed 36/36 on host Python 3.13.16. The actual v4 startup reached the approved daemon and matched `/info` 200. The fixed Linux/amd64 image index query returned 404 before any container create/start. Two historic tag lookups also returned 404. Their observer saved evidence in the wrong directory, so the original readback failed and a separate offline reparse confirmed the three responses only. |
 | Runtime material | The retained 426,102,272-byte OCI binds the selected Linux/amd64 manifest, config and eight layers. Offline Python 3.11, loader, SSL and candidate CA file checks passed. Actual startup, default CA behavior, complete runtime dependencies and sys admission remain open. The archive index differs from the former Docker cache index. |
 | Formal runtime | C2 publisher/source/signature and fresh complete vulnerability coverage, real Control and Scanner admission, the joint current Profile/command migration, and the remaining startup and security rows stay open. Neither the individual Guest/Browser results nor the held input artifacts close any of the final 16 scenarios. |

@@ -56,36 +56,8 @@ func TestReadOCIArchiveDocumentsSupportsOCILayoutWrapper(t *testing.T) {
 					t.Fatalf("index-target descriptor chain: %v", err)
 				}
 			}
-			// index.json may also be ingested as a separate content blob after
-			// import, but it is not the image target. Both identity kinds must
-			// refuse the wrapper digest as the store identity.
-			for _, kind := range []string{ImageIdentityOCIManifest, ImageIdentityOCIIndex} {
-				selected := ""
-				if kind == ImageIdentityOCIIndex {
-					selected = expected.manifestDigest
-				}
-				documents, err := ReadOCIArchiveDocuments(path, kind,
-					expected.wrapperDigest, selectedOrStore(kind, expected.wrapperDigest, selected), expected.configDigest)
-				if err != nil {
-					if kind == ImageIdentityOCIIndex {
-						t.Fatalf("index wrapper read failed before identity check: %v", err)
-					}
-					continue
-				}
-				if _, err := VerifyImageDescriptorDocuments("local", kind,
-					expected.wrapperDigest, expected.wrapperDigest, expected.platform, selected, expected.configDigest, documents); err == nil {
-					t.Fatalf("%s wrapper digest admitted as store identity", kind)
-				}
-			}
 		})
 	}
-}
-
-func selectedOrStore(kind, store, selected string) string {
-	if kind == ImageIdentityOCIIndex {
-		return selected
-	}
-	return store
 }
 
 type ociWrapperFixture struct {
@@ -148,6 +120,7 @@ func writeOCIWrapperFixture(t *testing.T, indexTarget bool) (string, ociWrapperF
 		"mediaType":     "application/vnd.oci.image.index.v1+json",
 		"manifests": []any{map[string]any{
 			"mediaType": targetMediaType, "digest": targetDigest, "size": targetSize,
+			"platform": map[string]any{"os": "linux", "architecture": "amd64"},
 		}},
 	})
 	wrapperDigest := hashImageBytes(wrapper)
