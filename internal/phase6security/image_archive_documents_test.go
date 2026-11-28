@@ -56,15 +56,36 @@ func TestReadOCIArchiveDocumentsSupportsOCILayoutWrapper(t *testing.T) {
 					t.Fatalf("index-target descriptor chain: %v", err)
 				}
 			}
-			// The wrapper itself is not a content-store blob. Passing the
-			// wrapper digest as the store identity must fail rather than
-			// silently accepting the wrong target.
-			if _, err := ReadOCIArchiveDocuments(path, ImageIdentityOCIManifest,
-				expected.wrapperDigest, expected.wrapperDigest, expected.configDigest); err == nil {
-				t.Fatal("wrapper digest admitted as store identity")
+			// index.json may also be ingested as a separate content blob after
+			// import, but it is not the image target. Both identity kinds must
+			// refuse the wrapper digest as the store identity.
+			for _, kind := range []string{ImageIdentityOCIManifest, ImageIdentityOCIIndex} {
+				selected := ""
+				if kind == ImageIdentityOCIIndex {
+					selected = expected.manifestDigest
+				}
+				documents, err := ReadOCIArchiveDocuments(path, kind,
+					expected.wrapperDigest, selectedOrStore(kind, expected.wrapperDigest, selected), expected.configDigest)
+				if err != nil {
+					if kind == ImageIdentityOCIIndex {
+						t.Fatalf("index wrapper read failed before identity check: %v", err)
+					}
+					continue
+				}
+				if _, err := VerifyImageDescriptorDocuments("local", kind,
+					expected.wrapperDigest, expected.wrapperDigest, expected.platform, selected, expected.configDigest, documents); err == nil {
+					t.Fatalf("%s wrapper digest admitted as store identity", kind)
+				}
 			}
 		})
 	}
+}
+
+func selectedOrStore(kind, store, selected string) string {
+	if kind == ImageIdentityOCIIndex {
+		return selected
+	}
+	return store
 }
 
 type ociWrapperFixture struct {
@@ -134,6 +155,7 @@ func writeOCIWrapperFixture(t *testing.T, indexTarget bool) (string, ociWrapperF
 		"blobs/sha256/" + layerDigest[len("sha256:"):]:    compressed.Bytes(),
 		"blobs/sha256/" + configDigest[len("sha256:"):]:   config,
 		"blobs/sha256/" + manifestDigest[len("sha256:"):]: manifest,
+		"blobs/sha256/" + wrapperDigest[len("sha256:"):]:  wrapper,
 	}
 	if indexTarget {
 		blobs["blobs/sha256/"+indexDigest[len("sha256:"):]] = index

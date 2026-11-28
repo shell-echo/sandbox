@@ -29,9 +29,14 @@ success, and `image prune` deletes all `moby/prune.images` leases. Source review
 also separates the archive's root `index.json` wrapper from the descriptor
 inside it that containerd makes the image target; the wrapper digest, store
 target, selected manifest and config are distinct identities. A new synthetic
-unit test covers both wrapper→manifest and wrapper→index reader paths and
-rejects the wrapper digest as a store identity; its focused race run passed.
-The proposal
+unit test exercises manifest-target and index-target blob paths with an
+OCI-layout wrapper present and refuses the wrapper digest for both identity
+kinds; wrapper-to-target linkage remains in the unimplemented preflight. Its
+focused race run passed. A fresh-context review subagent then noted that the
+first negative only proved the wrapper was absent from `blobs/`; the fixture
+now includes `index.json` as a separate blob, exercises both identity kinds and
+keeps wrapper-to-target linkage outside the reader. This is a test review, not
+a formal independent Pro/human acceptance. The proposal
 therefore requires a fresh operator decision, an offline archive/layout/DiffID
 preflight, an explicit inspect/create unpack check, and either
 quiescence-authorized exact cleanup or a recorded lease/residue disposition. The
@@ -50,7 +55,7 @@ production output bound was not implicated. The fake compiler now emits the
 same exact byte counts through one `dd | tr` pipeline; the 2s context and
 64KiB bound are unchanged. Twenty focused race iterations passed. The final
 full `go test -race -shuffle=on -count=1 ./...` at this checkpoint passed with
-230 tested packages and zero failures (`internal/phase6security` 246.675s);
+230 tested packages and zero failures (`internal/phase6security` 253.307s);
 full `go vet ./...` passed. These are test-only changes; production Go and
 Contract source are unchanged.
 

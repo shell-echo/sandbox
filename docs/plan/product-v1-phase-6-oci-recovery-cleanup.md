@@ -91,10 +91,10 @@ original marks this route `PENDING_PRIVATE_INPUT`, not passing and not failed.
 The former cached Node index is historical. The archive was exported through a
 different wrapper, so its `index.json` and store-target descriptor can differ
 from the cached index. Containerd's OCI importer returns the wrapper index for
-walking but creates image records whose target is the descriptor **inside**
-`index.json`, not the wrapper digest (reviewed containerd client import,
-`vendor/github.com/containerd/containerd/v2/client/import.go` lines 179-234
-in the reviewed Moby commit). Recovery must therefore bind both identities
+walking. Moby's `LoadImage` does not set `WithIndexName`, so the image records
+it creates target the descriptor **inside** `index.json`, not the wrapper
+digest (containerd client import lines 208-236 and Moby `LoadImage` lines
+321-413 in the reviewed commit). Recovery must therefore bind both identities
 separately:
 
 - `archive_sha256` and `archive_size`;
@@ -181,12 +181,15 @@ preflight must be reproducible and must not extract layer payloads to disk.
    reachability result, tool/source revision and timestamps. Reopen and hash
    the result. Independent review is required before the import decision.
 
-A synthetic two-shape OCI fixture now exercises the reader's wrapper→manifest
-and wrapper→index paths and rejects the wrapper digest as a store identity
-(`internal/phase6security/image_archive_documents_test.go`). That is component
-evidence for the procedure only; it is not archive correspondence, publisher
-proof or runtime admission. The full preflight's tampered/duplicate/absolute-
-path cases remain to be implemented with the private archive decision.
+A synthetic two-shape OCI fixture now exercises the manifest-target and
+index-target blob paths with an OCI-layout wrapper present, and refuses the
+wrapper digest for both identity kinds
+(`internal/phase6security/image_archive_documents_test.go`). The reader does
+not follow the wrapper to its target; that linkage remains part of the
+unimplemented preflight. This is component evidence for the procedure only; it
+is not archive correspondence, publisher proof or runtime admission. The full
+preflight's tampered/duplicate/absolute-path cases remain to be implemented
+with the private archive decision.
 
 ## 5. Target store and space analysis
 
