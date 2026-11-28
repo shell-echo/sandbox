@@ -44,6 +44,21 @@ The first full race run retained seven package failures under the wrong
 `GOROOT` and umask. The passing run used the installed Go directly, an unset
 `GOROOT` and umask 022. The offline and full Go checks bind the same Go patch.
 
+A fresh default-parallelism `go test -race -shuffle=on -count=1 -json ./...`
+at `4ac0fc3` exited 0 in 216.796s under the existing 600s bound. All 269
+packages had terminal events (232 passed and 37 had no tests).
+`internal/phase6security` passed in 195.239s, including the test previously
+seen in the stalled stack, which passed in 0.68s. The observer drained the
+full JSON stream and retained its 1 MiB prefix and all package start and
+terminal events. A separate single-test race run with CPU sampling passed
+in 1.05s of reported test time. `decodeV2Canonical` accounted for about 130ms
+of cumulative samples in that focused run. Neither run reproduced the stall.
+The cause of the historical full run remains unresolved and the failed
+identities remain sealed. No Go source changed. The existing vet result
+continues to cover the current Go tree. Private receipts are in
+`slice6-default-race-frontier-20261128T113322Z` and
+`slice6-coding-profile-race-cpu-20261128T112822Z`.
+
 The old machine's fixed `desktop-linux` socket reports Docker 29.9.2/API 1.56
 and matches the historical export daemon ID. The platform-qualified image
 inspect found the exact archive target already present. Image ID, descriptor
