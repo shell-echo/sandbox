@@ -181,10 +181,11 @@ preflight must be reproducible and must not extract layer payloads to disk.
    semantics.
 7. **Canonical result.** Write a private 0600 result containing the archive
    identity, wrapper digest/store target, selected manifest/config, layer table, blob count,
-   reachability result, tool/source revision and timestamps. Reopen and hash
-   the result. `tools/oci-recovery-preflight` emits this held result to stdout;
-   redirect it to a private 0600 file. Independent review is required before
-   the import decision.
+   reachability result, tool/source revision, UTC `observed_at` and a per-layer
+   `media_type`/`digest`/`size` table. Reopen and hash the result.
+   `tools/oci-recovery-preflight` emits this held result to stdout; redirect it
+   to a private 0600 file. Independent review is required before the import
+   decision.
 
 A synthetic two-shape OCI fixture exercises the manifest-target and index-target
 document paths with an OCI-layout wrapper present. `ReadOCIArchiveWrapper`

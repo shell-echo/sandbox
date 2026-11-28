@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -36,28 +37,37 @@ type input struct {
 	ExpectedLayerCount             int      `json:"expected_layer_count,omitempty"`
 }
 
+type layerResult struct {
+	MediaType string `json:"media_type"`
+	Digest    string `json:"digest"`
+	Size      int64  `json:"size"`
+}
+
 type result struct {
-	Admission              string   `json:"admission"`
-	Classification         string   `json:"classification"`
-	ArchiveDigest          string   `json:"archive_digest"`
-	ArchiveSize            int64    `json:"archive_size"`
-	LayoutVersion          string   `json:"layout_version"`
-	WrapperDigest          string   `json:"wrapper_digest"`
-	TargetKind             string   `json:"target_kind"`
-	TargetDigest           string   `json:"target_digest"`
-	TargetSize             int64    `json:"target_size"`
-	TargetMediaType        string   `json:"target_media_type"`
-	SelectedManifestDigest string   `json:"selected_manifest_digest"`
-	ConfigDigest           string   `json:"config_digest"`
-	DescriptorProofDigest  string   `json:"descriptor_proof_digest"`
-	Platform               string   `json:"platform"`
-	BlobCount              int      `json:"blob_count"`
-	BlobDigests            []string `json:"blob_digests"`
-	BlobClosurePinned      bool     `json:"blob_closure_pinned"`
-	LayerCount             int      `json:"layer_count"`
-	ArtifactDescriptors    int      `json:"artifact_descriptors"`
-	VerifiedLayers         bool     `json:"verified_layers"`
-	NonClaims              []string `json:"non_claims"`
+	Admission              string        `json:"admission"`
+	ObservedAt             string        `json:"observed_at"`
+	ToolRevision           string        `json:"tool_revision"`
+	Classification         string        `json:"classification"`
+	ArchiveDigest          string        `json:"archive_digest"`
+	ArchiveSize            int64         `json:"archive_size"`
+	LayoutVersion          string        `json:"layout_version"`
+	WrapperDigest          string        `json:"wrapper_digest"`
+	TargetKind             string        `json:"target_kind"`
+	TargetDigest           string        `json:"target_digest"`
+	TargetSize             int64         `json:"target_size"`
+	TargetMediaType        string        `json:"target_media_type"`
+	SelectedManifestDigest string        `json:"selected_manifest_digest"`
+	ConfigDigest           string        `json:"config_digest"`
+	DescriptorProofDigest  string        `json:"descriptor_proof_digest"`
+	Platform               string        `json:"platform"`
+	BlobCount              int           `json:"blob_count"`
+	BlobDigests            []string      `json:"blob_digests"`
+	BlobClosurePinned      bool          `json:"blob_closure_pinned"`
+	LayerCount             int           `json:"layer_count"`
+	Layers                 []layerResult `json:"layers"`
+	ArtifactDescriptors    int           `json:"artifact_descriptors"`
+	VerifiedLayers         bool          `json:"verified_layers"`
+	NonClaims              []string      `json:"non_claims"`
 }
 
 func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) error {
@@ -129,7 +139,7 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		return errors.New("config digest mismatch")
 	}
 	var manifest struct {
-		Layers []json.RawMessage `json:"layers"`
+		Layers []layerResult `json:"layers"`
 	}
 	if json.Unmarshal(documents.Manifest, &manifest) != nil || len(manifest.Layers) == 0 {
 		return errors.New("manifest layer inventory failed")
@@ -146,6 +156,8 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 	}
 	return json.NewEncoder(output).Encode(result{
 		Admission:              "held-not-a-permit",
+		ObservedAt:             time.Now().UTC().Format(time.RFC3339Nano),
+		ToolRevision:           toolRevision(),
 		Classification:         classification,
 		ArchiveDigest:          request.ArchiveSHA256,
 		ArchiveSize:            request.ArchiveSize,
@@ -163,6 +175,7 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		BlobDigests:            wrapper.BlobDigests,
 		BlobClosurePinned:      blobClosurePinned,
 		LayerCount:             len(manifest.Layers),
+		Layers:                 manifest.Layers,
 		ArtifactDescriptors:    wrapper.ArtifactDescriptors,
 		VerifiedLayers:         true,
 		NonClaims: []string{
@@ -171,6 +184,32 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 			"slice6_scenario_acceptance",
 		},
 	})
+}
+
+func toolRevision() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	revision, modified := "", false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			modified = setting.Value == "true"
+		}
+	}
+	if revision == "" {
+		if info.Main.Version != "" && info.Main.Version != "(devel)" {
+			return info.Main.Version
+		}
+		return "unknown"
+	}
+	if modified {
+		return revision + "-modified"
+	}
+	return revision
 }
 
 func validDigest(value string) bool {

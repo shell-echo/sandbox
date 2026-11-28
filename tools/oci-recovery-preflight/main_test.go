@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fixture struct {
@@ -52,8 +53,12 @@ func TestRunVerifiesSyntheticOCIArchive(t *testing.T) {
 		got.ArchiveDigest != f.archiveDigest || got.TargetDigest != f.manifestDigest ||
 		got.SelectedManifestDigest != f.manifestDigest || got.ConfigDigest != f.configDigest ||
 		got.BlobCount != 4 || got.LayerCount != 1 || !got.VerifiedLayers || got.DescriptorProofDigest == "" ||
-		!got.BlobClosurePinned || !equalStrings(got.BlobDigests, f.blobDigests) || len(got.NonClaims) != 3 {
+		!got.BlobClosurePinned || !equalStrings(got.BlobDigests, f.blobDigests) || len(got.NonClaims) != 3 ||
+		got.ToolRevision == "" || len(got.Layers) != 1 || got.Layers[0].Size < 1 || got.Layers[0].Digest == "" {
 		t.Fatalf("unexpected result: %#v", got)
+	}
+	if _, err := time.Parse(time.RFC3339Nano, got.ObservedAt); err != nil {
+		t.Fatalf("invalid observed time: %v", err)
 	}
 }
 
@@ -78,7 +83,8 @@ func TestRunVerifiesIndexTarget(t *testing.T) {
 	}
 	if got.TargetKind != "oci_index" || got.TargetDigest != f.indexDigest ||
 		got.SelectedManifestDigest != f.manifestDigest || got.BlobCount != 5 || got.LayerCount != 1 ||
-		!got.BlobClosurePinned || !equalStrings(got.BlobDigests, f.blobDigests) {
+		!got.BlobClosurePinned || !equalStrings(got.BlobDigests, f.blobDigests) ||
+		got.ToolRevision == "" || len(got.Layers) != 1 {
 		t.Fatalf("unexpected index result: %#v", got)
 	}
 }
