@@ -32,6 +32,22 @@ are retained under `slice6-existing-image-python-owner-readback-20261128T122201Z
 The single execution authorization is consumed. Full runtime dependencies,
 default CA directory closure, and actual sys admission remain open.
 
+A new 10s offline material inspection completed in 5.758s using the
+unchanged archive pin and accepted overlay reader. The complete 34,119-entry
+layer traversal yielded byte hashes and ELF declarations for all 11
+image-backed mapped paths, including the missing versioned libexpat and libz
+files. Three of those paths also have corresponding direct guest file hashes.
+The remaining eight have observed mapping paths and offline file bytes.
+The actual mapping includes an external Rosetta executable whose bytes and
+authority remain unverified, and later dynamic imports remain unobserved.
+The effective default CA directory contains 297 entries resolving to 149
+distinct files, including the aggregate bundle. Independent review checked
+that the 148 hash-named entries cover the same 148 DER certificate digests
+as the bundle and the actual SSL context. Actual directory usage, filename
+subject-hash correspondence and full runtime admission remain open.
+The 0600 result, source and independent review are retained under
+`slice6-python-offline-runtime-closure-20261129T093430Z`.
+
 The independent C2 base inputs were also found intact: the retained arm64
 index, selected manifest, config and single compressed layer match their
 complete descriptor digests and sizes. The layer's decompressed DiffID

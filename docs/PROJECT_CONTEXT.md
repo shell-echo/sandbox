@@ -29,6 +29,12 @@ the operator approved one disposable container. The actual Python 3.11.2,
 OpenSSL 3.0.22 and default CA observation passed, including exact removal and
 independent actual review. Full sys dependency/CA closure and sys admission
 remain open. See [the actual checkpoint](STATUS.md#actual-python-material-startup-2026-11-29).
+The subsequent offline correspondence review pinned all 11 image-backed
+mapped paths and resolved the 297 default CA directory entries. The 148
+distinct certificates in the hashed CA entries match the observed default
+context's anchor set. Eight mapped image files still lack direct guest byte
+observations, and the external Rosetta mapping, subsequent dynamic imports
+and live CA directory lookup behavior remain open.
 C2 uses its own verified arm64 index, manifest, config, layer and DiffID. The current offline loader
 matches C1 byte for byte, and the rebuilt probe differs. Its bound operator
 public-key original and held candidate OCI remain unavailable in the checked
