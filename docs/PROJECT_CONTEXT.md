@@ -46,6 +46,19 @@ public-key original and held candidate OCI remain unavailable in the checked
 locations. Scanner inputs remain open. See the
 [old-machine checkpoint](STATUS.md#old-machine-continuation-checkpoint-2026-11-28).
 
+The separately approved fixed-guest TLS run completed and received
+independent actual review on November 29. The Python 3.11 native verified
+chain returned three exact fixture certificates with two presented,
+negotiated TLS 1.2 after setting the minimum to 771, and rejected incorrect
+hostname and untrusted root. The run completed with natural exit 0, 12
+retained ordered responses and exact nonforce cleanup under 10/88/90s.
+This establishes the version-bound TLS behavior with explicit fixture
+trust. Complete runtime, default CA verification of actual network peers,
+and actual sys admission remain open. A newly approved local nonproduction
+C2 Ed25519 trust root and the corresponding held ARM64 role have also passed
+independent static ELF/public-key pin review. The next candidate needs its
+new identity and supply-chain gates. See [the latest checkpoint](STATUS.md#actual-fixed-guest-tls-and-local-control-build-2026-11-29).
+
 ### Historical handoff from the other machine
 
 The 2026-11-28

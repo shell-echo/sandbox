@@ -35,6 +35,8 @@
 | OCI 原件与对应性 | `slice6-docker-cached-node-amd64-export-staging-20261118-v1/image.oci.tar` 和同目录 `ACTUAL-REVIEW-v1.json`。原件 SHA-256 为 `d159f5d13bdbdfb79d4ccddfc8263630595796c34de2ab287f3913506ab2c347`。 |
 | Python、SSL、CA 离线候选 | `slice6-cached-python-runtime-offline-staging-20261118-v1/RESULT-v1.json` 和同目录 `ACTUAL-REVIEW-v1.json` |
 | 真实 Python/SSL/CA 启动及清理 | `slice6-existing-image-python-owner-readback-20261128T122201Z/` 的 `RESULT-v1.json`、`READBACK-v1.json` 和 `ACTUAL-REVIEW-v1.json`。一次性启动授权已消耗。 |
+| 真实固定 guest TLS 1.2/完整验证链 | `slice6-fixed-guest-tls-20261129-v1/` 的 `RESULT-v1.json`、`READBACK-v1.json`、`ACTUAL-REVIEW-v1.json`。该次授权已消耗。 |
+| 新本机非生产 Control 信任根与 ARM64 role | `slice6-control-local-root-20261129-v1/` 的 `ACTUAL-REVIEW-v1.json`、`BUILD-RESULT-v1.json`、`ELF-PIN-READBACK-v1.json`、`BUILD-ACTUAL-REVIEW-v1.json`。私钥仅保留在本机受限目录。 |
 | 运行材料与 CA 目录离线对应性 | `slice6-python-offline-runtime-closure-20261129T093430Z/RESULT-v1.json` 和同目录 `ACTUAL-REVIEW-v1.json`。 |
 | 当前 Docker forwarder 当时的签名核验 | `slice6-current-docker-publisher-receipt-20261127-v1/RECEIPT-v1.json` 和固定两条原始流。切换机器、进程或端点后需核对实际绑定。 |
 | 历史探针和标签查询失败 | `slice6-cached-python-runtime-startup-20261127-v4/SEALED-OUTCOME-v1.json`、`slice6-current-node-tag-inspect-20261127-v1/OFFLINE-READBACK-v1.json` |
@@ -124,7 +126,7 @@ DeepSeek-V4.1-Flash-1017，用 `deepseek-v4-pro` 调用 DeepSeek-V4-Pro-0813。
 - 已知进度 5/15，Slice 6 step 1 已关闭，从 step 2 继续。本机已有匹配的 amd64
   镜像，2026-11-29 的一次性容器启动、Python/SSL/默认 CA 观察及精确清理
   已通过独立复核，随后 11 个镜像映射文件和 297 个 CA 目录条目的离线对应性
-  也通过复核。继续完成剩余运行材料和 sys 准入条件，具体以 STATUS 当前记录为准。
+  也通过复核。固定 guest 的另一次独立复核验证了显式 TLS 1.2 最低版本、完整三证书验证链及错误主机名和未知根拒绝。继续完成运行依赖、默认 CA 真实验证和 sys 准入。C2 的新本机非生产信任根及 ARM64 role 内嵌 pin 已通过独立静态复核，继续固定基座供应链与新候选绑定。具体以 STATUS 当前记录为准。
   历史失败保持封存。涉及新 Docker 操作时按既有授权范围执行。
 - 从交付计划现行阻塞表选一个具备前置条件的工作项并实际推进。Control C2 固定
   基座供应链、Scanner 验证器材料可在各自条件齐备时独立推进。

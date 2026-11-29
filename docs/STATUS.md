@@ -84,6 +84,44 @@ missing, and the historical 12,425,728-byte auxiliary candidate OCI remains
 absent from the scoped recovery search. The exact Scanner dependencies and
 complete verifier route remain open.
 
+### Actual fixed-guest TLS and local Control build (2026-11-29)
+
+A separately approved, disposable container used the exact cached amd64
+image on the approved nonproduction daemon. The preparation and fresh
+entry received independent review, and 45 focused Python checks passed.
+The guest ran Python 3.11.2 with OpenSSL 3.0.22, explicitly set TLS 1.2 as
+the client minimum (771), and negotiated TLS 1.2 in a memory BIO handshake.
+The version-bound native verified-chain interface returned all three
+expected DER certificate digests in order while the peer provided two.
+The wrong hostname and untrusted root were rejected with verification codes
+62 and 20. The fixture used its own disposable trust root. The host kept
+the exact launch source and independently replayed all 12 ordered HTTP
+responses from 53,443 retained bytes. The primary naturally exited 0 and
+was reaped in 1.520s. Exact nonforce deletion returned 204 and the subsequent
+same-container GET returned 404. The owner completed in 1.660s under the
+original 10/88/90s bounds; independent actual review accepted the result.
+The private inputs, approvals, result and review are retained in
+`slice6-fixed-guest-tls-20261129-v1/`. This one-time authorization is
+consumed. The next sys implementation work is to bind the verified-chain
+interface and explicit TLS minimum to the fixed runtime while qualifying
+the complete dynamic dependencies, Rosetta and default CA trust path.
+Actual sys acquisition and cleanup remain open.
+
+The operator approved a new local nonproduction Ed25519 Control trust root
+because the historical public-key original and held candidate OCI remain
+unavailable. Its generator, provenance and public-key custody passed
+independent review. A clean-source Linux/arm64 Control role build at
+`2942ff6d0e5c3b4e61cc67cd463cd163789e098a` completed in 16.945s using
+Go 1.26.8, with 13,449,573 executable bytes. Independent ELF readback
+confirmed the compiled bootstrap public-key digest matches the approved
+32-byte public key. Source revision binding comes from the build receipt.
+The existing offline loader and probe builds remain available. The new key
+requires a newly bound candidate identity, and the fixed-base supply,
+signature, source and vulnerability coverage, final candidate and runtime
+admission remain open. Private receipts are retained in
+`slice6-control-local-root-20261129-v1/`. The existing full Go race and vet
+evidence continues to apply to the unchanged Go tree.
+
 ### Old-machine continuation checkpoint (2026-11-28)
 
 The existing `sandbox-runtime-phase6` checkout was fast-forwarded to
@@ -326,8 +364,8 @@ Contract source is unchanged.
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | The November 29 actual Python/SSL/default-CA observation and exact container cleanup passed. Select a compatible execution runtime or reviewed implementation preserving TLS 1.2 minimum and complete verified-chain observation. Then complete the remaining dependency and CA closure and actual acquisition allow/deny, audit and cleanup gates. |
-| C / Control C2 | Restore the bound operator public key and provenance for the current role build. The current offline loader matched C1 and the current probe differs. Qualify fixed-base publisher, signature, source and coverage, then build the source-bound candidate and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
+| O / Linux/sys material | The November 29 actual Python/SSL/default-CA observation and exact container cleanup passed. The fixed guest also passed explicit TLS 1.2 and native verified-chain observation using a private fixture. Qualify a reviewed version-bound implementation and the remaining dynamic dependencies, Rosetta and default CA lookup behavior, then complete actual acquisition allow/deny, audit and cleanup gates. |
+| C / Control C2 | The approved new local nonproduction trust root and source-bound ARM64 role build passed independent static ELF/public-pin review. The current offline loader matched C1 and the current probe differs. Qualify fixed-base publisher, signature, source and coverage, then build a new candidate bound to these inputs and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
