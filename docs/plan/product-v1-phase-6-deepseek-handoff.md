@@ -1,6 +1,6 @@
 # Product Phase 6 接手续办与 DeepSeek Harness
 
-更新于 2026-11-28。先读 [PROJECT_CONTEXT](../PROJECT_CONTEXT.md) 和
+更新于 2026-11-29。先读 [PROJECT_CONTEXT](../PROJECT_CONTEXT.md) 和
 [STATUS 的 Phase 6 当前状态](../STATUS.md#phase-6-current-handoff)。
 项目目前正式验收 5/15，从 Slice 6 step 2 继续。既有规则和顺序见
 [交付计划](product-v1-phase-6-delivery-and-handoff.md)。
@@ -15,9 +15,9 @@
    其他机器从 Git 可以接到计划和状态，真实原件要通过用户认可的私人渠道取得。
    原件缺失时把对应验收记为待验证，并继续可独立推进的工作。
 3. 先从 [Slice 6 阻塞表](product-v1-phase-6-delivery-and-handoff.md#minimal-blocker-and-action-table)
-   选一个有真实完成条件的工作项。现成 OCI 可以支持恢复方案审查。
-   Control C2 也可在自己的材料与授权齐备时独立推进。旧的镜像索引和两个标签
-   已有 404 证据，仅在现场出现足以改变判断的新信息时再查询。
+   选一个有真实完成条件的工作项。本机已有匹配的 amd64 镜像，Python、SSL
+   和默认 CA 启动观察已通过。继续核对 sys 完整运行材料和实际准入条件。
+   Control C2 可在自己的材料与授权齐备时独立推进。
 4. 每次交付注明原始验收项、实际结果、证据定位和接下来可执行的动作。
    风险较高的变更找未参与设计或实现的复核者。Harness 缺少独立复核能力时，
    可以交给独立会话或人工按项目规则复核，其他可推进的工作照常继续。
@@ -34,8 +34,10 @@
 | 现有 Docker 操作方授权 | `slice6-control-base-integration-20261116-v1/DOCKER-OPERATOR-APPROVAL-v1.json` |
 | OCI 原件与对应性 | `slice6-docker-cached-node-amd64-export-staging-20261118-v1/image.oci.tar` 和同目录 `ACTUAL-REVIEW-v1.json`。原件 SHA-256 为 `d159f5d13bdbdfb79d4ccddfc8263630595796c34de2ab287f3913506ab2c347`。 |
 | Python、SSL、CA 离线候选 | `slice6-cached-python-runtime-offline-staging-20261118-v1/RESULT-v1.json` 和同目录 `ACTUAL-REVIEW-v1.json` |
+| 真实 Python/SSL/CA 启动及清理 | `slice6-existing-image-python-owner-readback-20261128T122201Z/` 的 `RESULT-v1.json`、`READBACK-v1.json` 和 `ACTUAL-REVIEW-v1.json`。一次性启动授权已消耗。 |
+| 运行材料与 CA 目录离线对应性 | `slice6-python-offline-runtime-closure-20261129T093430Z/RESULT-v1.json` 和同目录 `ACTUAL-REVIEW-v1.json`。 |
 | 当前 Docker forwarder 当时的签名核验 | `slice6-current-docker-publisher-receipt-20261127-v1/RECEIPT-v1.json` 和固定两条原始流。切换机器、进程或端点后需核对实际绑定。 |
-| 真实探针和标签查询失败 | `slice6-cached-python-runtime-startup-20261127-v4/SEALED-OUTCOME-v1.json`、`slice6-current-node-tag-inspect-20261127-v1/OFFLINE-READBACK-v1.json` |
+| 历史探针和标签查询失败 | `slice6-cached-python-runtime-startup-20261127-v4/SEALED-OUTCOME-v1.json`、`slice6-current-node-tag-inspect-20261127-v1/OFFLINE-READBACK-v1.json` |
 | 最近材料与失败历史 | `slice6-sys-python-materials-20261116-v2/PROGRESS-v1.md` |
 | 上一 Git 交付回执 | `slice6-docker-material-checkpoint-20261127-v1/FINAL-CHECKPOINT.json` |
 
@@ -119,10 +121,11 @@ DeepSeek-V4.1-Flash-1017，用 `deepseek-v4-pro` 调用 DeepSeek-V4-Pro-0813。
   无法按要求切换模型或取得独立复核时，如实报告并推进其他工作。
 
 当前工作和验收
-- 已知进度 5/15，Slice 6 step 1 已关闭，从 step 2 继续。已知 Docker 查询
-  返回 404，真实探针停在创建容器前，失败身份已封存。完整 OCI 和离线
-  Python/CA 证据仍可复用。镜像恢复方案须明确目标存储、摘要、平台、冲突、
-  容量、部分写入和精确清理。共享镜像导入或启用新运行环境需要适用的操作方授权。
+- 已知进度 5/15，Slice 6 step 1 已关闭，从 step 2 继续。本机已有匹配的 amd64
+  镜像，2026-11-29 的一次性容器启动、Python/SSL/默认 CA 观察及精确清理
+  已通过独立复核，随后 11 个镜像映射文件和 297 个 CA 目录条目的离线对应性
+  也通过复核。继续完成剩余运行材料和 sys 准入条件，具体以 STATUS 当前记录为准。
+  历史失败保持封存。涉及新 Docker 操作时按既有授权范围执行。
 - 从交付计划现行阻塞表选一个具备前置条件的工作项并实际推进。Control C2 固定
   基座供应链、Scanner 验证器材料可在各自条件齐备时独立推进。
 - 保留材料准入、权限、真实执行、失败身份封存和精确清理门禁。真实 sys 使用
