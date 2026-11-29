@@ -2,7 +2,7 @@
 
 ## Phase 6 current handoff
 
-Updated 2026-11-28. **5/15 slices accepted.** Work resumes at Slice 6 step 2
+Updated 2026-11-29. **5/15 slices accepted.** Work resumes at Slice 6 step 2
 on `codex/product-v1-phase-6-hardening`. Step 1 closed with the bounded
 Product/PostgreSQL/Guest recovery run `550dba360065dce4f46fa14476225ce5`.
 Step 3 needs a fresh run covering the full revised topology and all original
@@ -12,6 +12,35 @@ normal push and exact remote readback. Timers are off. The implementation
 goal has resumed on the old machine.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
+
+### Actual Python material startup (2026-11-29)
+
+The operator explicitly approved one disposable container in the existing
+local Docker daemon. The once-only plan and independent entry review bound
+the existing selected amd64 image, peer, ordered DiffIDs and clean pushed
+source revision `d5db097840095b261b7f23896d46a6c626f96b1f` within the original
+10/88/90s budgets. The primary completed naturally with exit 0 and confirmed
+reap in 2.879s. The owner independently replayed all 12 ordered responses
+from 62,533 retained wire bytes and completed in 2.996s with exit 0.
+The container ran Python 3.11.2 and OpenSSL 3.0.22. All five observed file
+pins matched the offline originals, and the default SSL context loaded 148
+trust anchors using the expected CA file. Exact nonforce deletion returned
+204 and the subsequent same-container inspection returned 404. Independent
+actual review accepted the complete evidence for material observation. The
+private source, approval, plan, original responses, receipts and acceptance
+are retained under `slice6-existing-image-python-owner-readback-20261128T122201Z`.
+The single execution authorization is consumed. Full runtime dependencies,
+default CA directory closure, and actual sys admission remain open.
+
+The independent C2 base inputs were also found intact: the retained arm64
+index, selected manifest, config and single compressed layer match their
+complete descriptor digests and sizes. The layer's decompressed DiffID
+matches the config and the platform is linux/arm64/v8. The bytes support
+offline correspondence. Publisher/signature/source and vulnerability gates
+remain open. The original operator public key and its origin record are
+missing, and the historical 12,425,728-byte auxiliary candidate OCI remains
+absent from the scoped recovery search. The exact Scanner dependencies and
+complete verifier route remain open.
 
 ### Old-machine continuation checkpoint (2026-11-28)
 
@@ -248,14 +277,14 @@ Contract source is unchanged.
 | Source and Git | `3d5129c` contains the recovered Control C2 component. It binds the fixed inherited base manifest/config, selected layers and ordered DiffIDs to the held Control candidate. The component stays held pending real supply and runtime admission. `c69370d3d681a1dc390b2a9f543819fd6540d333` is the prior documentation checkpoint with authenticated exact remote readback. |
 | Go validation | Independent C2 implementation and test-fixture review passed. The prior host's full `go test -race -shuffle=on -count=1 -p=6 ./...` passed in 365.359s with 230 tested packages and 37 without tests, and full `go vet ./...` passed in 1.890s; the earlier 600s timeout remains sealed with unknown cause. At the 2026-11-28 checkpoint the changed source passed full race/shuffle with 232 tested packages and zero failures (`internal/phase6security` 243.290s, `-p=6`) and full vet. The new OCI archive wrapper reader is production Go; Contract source is unchanged through this handoff. |
 | Docker endpoint | The operator approved the existing local nonproduction Docker Desktop deployment for this task's finite sys route. The November 27 forwarder publisher check finished in 1.239s under the original 10s capture and retained complete raw evidence. Startup models passed 36/36 on host Python 3.13.16. The actual v4 startup reached the approved daemon and matched `/info` 200. The fixed Linux/amd64 image index query returned 404 before any container create/start. Two historic tag lookups also returned 404. Their observer saved evidence in the wrong directory, so the original readback failed and a separate offline reparse confirmed the three responses only. |
-| Runtime material | The retained 426,102,272-byte OCI binds the selected Linux/amd64 manifest, config and eight layers. Offline Python 3.11, loader, SSL and candidate CA file checks passed. Actual startup, default CA behavior, complete runtime dependencies and sys admission remain open. The archive index differs from the former Docker cache index. |
+| Runtime material | The retained 426,102,272-byte OCI binds the selected Linux/amd64 manifest, config and eight layers. Offline file correspondence and the November 29 actual Python/SSL/default-CA observation passed with exact cleanup and independent review. Complete runtime dependencies, default CA directory closure and sys admission remain open. The archive index differs from the former Docker cache index. |
 | Formal runtime | C2 publisher/source/signature and fresh complete vulnerability coverage, real Control and Scanner admission, the joint current Profile/command migration, and the remaining startup and security rows stay open. Neither the individual Guest/Browser results nor the held input artifacts close any of the final 16 scenarios. |
 
 ### Where to resume
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | The old machine already has the exact amd64 image. The startup entry has checked the matching daemon, image, environment fields and DiffIDs. After the operation-specific decision, bind a fresh startup identity and observe Python, SSL and default CA under the original 10/88/90s budgets. Remove the run-owned container and verify its absence. If the image becomes unavailable, use the [recovery proposal](plan/product-v1-phase-6-oci-recovery-cleanup.md) to reassess the exact archive, target store and cleanup authority. Actual sys acquisition has separate allow/deny, audit and cleanup gates. |
+| O / Linux/sys material | The November 29 actual Python/SSL/default-CA observation and exact container cleanup passed. Reuse that material evidence in the remaining full sys dependency and CA closure and the independently reviewed acquisition path. The actual sys acquisition has separate allow/deny, audit and cleanup gates. |
 | C / Control C2 | Restore the bound operator public key and provenance for the current role build. The current offline loader matched C1 and the current probe differs. Qualify fixed-base publisher, signature, source and coverage, then build the source-bound candidate and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |

@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-28
+Updated: 2026-11-29
 
 ## Phase 6 handoff — 2026-11-28
 
@@ -19,17 +19,17 @@ The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight
 passed against that exact archive with complete blob closure and a private
 result. The fixed socket's Docker 29.9.2 daemon matches the historical export
-ID and already reports the matching amd64 target and eight DiffIDs. Continue
-with a fresh 10/88/90s Python/SSL/default-CA startup identity and operation-
-specific approval for one disposable container using that existing image.
+ID and already reports the matching amd64 target and eight DiffIDs.
 The read-only startup entry matched the daemon and exact image, including the
 environment fields, and closed its connection after two HTTP 200 responses.
 The private startup owner now requires the complete ordered set of 12
 responses, including the natural exit, exact nonforce removal and final 404.
-The revised local models and independent source review passed. Next, bind the
-held preparation to the synchronized checkout and current peer and obtain the
-operation-specific decision for the disposable container.
-C2 uses its own verified arm64 base originals. The current offline loader
+The revised local models and independent source review passed. On November 29
+the operator approved one disposable container. The actual Python 3.11.2,
+OpenSSL 3.0.22 and default CA observation passed, including exact removal and
+independent actual review. Full sys dependency/CA closure and sys admission
+remain open. See [the actual checkpoint](STATUS.md#actual-python-material-startup-2026-11-29).
+C2 uses its own verified arm64 index, manifest, config, layer and DiffID. The current offline loader
 matches C1 byte for byte, and the rebuilt probe differs. Its bound operator
 public-key original and held candidate OCI remain unavailable in the checked
 locations. Scanner inputs remain open. See the
