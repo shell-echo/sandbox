@@ -57,6 +57,20 @@ The observed Python 3.11.2 startup therefore provides material evidence.
 A compatible execution runtime or reviewed implementation preserving the
 verified-chain and TLS predicates is required for actual sys acquisition.
 
+The pinned Python 3.11 image's `ssl.py` and native extension bytes were
+reopened from the exact archive against their accepted effective-file
+digests. The public verified-chain method is absent from that Python source.
+A local TLS fixture with leaf, intermediate and root certificates exercised
+the native verified-chain interface on the existing host Python 3.12.16 and
+3.13.16 implementations. Both returned all three verified certificates in
+order while the presented chain contained only two. Unknown-root and
+hostname-mismatch handshakes were rejected. The Python 3.13 public method
+matched its native result. The fixture used in-memory TLS and its temporary
+certificates were removed. This supports evaluation of the corresponding
+version-bound interface on the fixed guest. Its actual availability,
+complete chain behavior, explicit TLS minimum, Rosetta and runtime
+qualification remain open.
+
 The independent C2 base inputs were also found intact: the retained arm64
 index, selected manifest, config and single compressed layer match their
 complete descriptor digests and sizes. The layer's decompressed DiffID
