@@ -48,6 +48,15 @@ subject-hash correspondence and full runtime admission remain open.
 The 0600 result, source and independent review are retained under
 `slice6-python-offline-runtime-closure-20261129T093430Z`.
 
+Review of the accepted startup result against the existing sys acquisition
+contract found two compatibility requirements. The observed default
+SSLContext minimum version is -2 (MINIMUM_SUPPORTED), which fails the existing
+TLS 1.2 minimum predicate. The existing acquisition transport also uses
+the public `SSLSocket.get_verified_chain()` API introduced in Python 3.13.
+The observed Python 3.11.2 startup therefore provides material evidence.
+A compatible execution runtime or reviewed implementation preserving the
+verified-chain and TLS predicates is required for actual sys acquisition.
+
 The independent C2 base inputs were also found intact: the retained arm64
 index, selected manifest, config and single compressed layer match their
 complete descriptor digests and sizes. The layer's decompressed DiffID
@@ -300,7 +309,7 @@ Contract source is unchanged.
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | The November 29 actual Python/SSL/default-CA observation and exact container cleanup passed. Reuse that material evidence in the remaining full sys dependency and CA closure and the independently reviewed acquisition path. The actual sys acquisition has separate allow/deny, audit and cleanup gates. |
+| O / Linux/sys material | The November 29 actual Python/SSL/default-CA observation and exact container cleanup passed. Select a compatible execution runtime or reviewed implementation preserving TLS 1.2 minimum and complete verified-chain observation. Then complete the remaining dependency and CA closure and actual acquisition allow/deny, audit and cleanup gates. |
 | C / Control C2 | Restore the bound operator public key and provenance for the current role build. The current offline loader matched C1 and the current probe differs. Qualify fixed-base publisher, signature, source and coverage, then build the source-bound candidate and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |

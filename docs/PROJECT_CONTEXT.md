@@ -35,6 +35,11 @@ distinct certificates in the hashed CA entries match the observed default
 context's anchor set. Eight mapped image files still lack direct guest byte
 observations, and the external Rosetta mapping, subsequent dynamic imports
 and live CA directory lookup behavior remain open.
+The accepted startup also reports TLS minimum version `MINIMUM_SUPPORTED`
+(-2). The existing sys transport requires at least TLS 1.2 and calls the
+public verified-chain API introduced in Python 3.13. The observed Python
+3.11.2 material needs a separately qualified compatible runtime or reviewed
+implementation before sys execution.
 C2 uses its own verified arm64 index, manifest, config, layer and DiffID. The current offline loader
 matches C1 byte for byte, and the rebuilt probe differs. Its bound operator
 public-key original and held candidate OCI remain unavailable in the checked
