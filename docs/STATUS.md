@@ -43,8 +43,11 @@ authority remain unverified, and later dynamic imports remain unobserved.
 The effective default CA directory contains 297 entries resolving to 149
 distinct files, including the aggregate bundle. Independent review checked
 that the 148 hash-named entries cover the same 148 DER certificate digests
-as the bundle and the actual SSL context. Actual directory usage, filename
-subject-hash correspondence and full runtime admission remain open.
+as the bundle and the actual SSL context. A further offline check reopened
+the pinned bundle and computed the subject hashes of all 148 certificates
+using the host LibreSSL 3.3.6. All 148 hash-named entries matched, with zero
+mismatches in 0.958s under the existing 10s bound. The guest OpenSSL
+directory lookup behavior and full runtime admission remain open.
 The 0600 result, source and independent review are retained under
 `slice6-python-offline-runtime-closure-20261129T093430Z`.
 
