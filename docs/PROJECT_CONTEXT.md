@@ -79,12 +79,11 @@ guest's socket and cleanup within the fixed gate. Evidence and the exact
 next steps are in [the current checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
 
 The offline ELF and glibc cache checks passed against the fixed archive. The
-approved combined default CA and mapped-file probe then timed out during
-Docker wait. Independent readback confirmed the same container was removed
-after failure-only termination. The guest stage remains unknown and the
-once-only approval is consumed. Resume with the prepared, narrower CA
-context probe after fresh approval and entry review. Direct mapped-file
-hashes, Rosetta, actual acquisition and formal Slice 6 evidence remain open.
+approved combined default CA and mapped-file probe timed out during Docker
+wait. Its failure identity and exact cleanup remain sealed. The narrower
+default CA/TLS context probe then completed under a new approval and passed
+independent readback. Direct mapped-file hashes, Rosetta, actual acquisition
+and formal Slice 6 evidence remain open.
 See the [loader and startup checkpoint](STATUS.md#linux-loader-evidence-and-default-ca-startup-2026-11-30).
 
 The rebound default CA and TLS context probe completed against the same clean
