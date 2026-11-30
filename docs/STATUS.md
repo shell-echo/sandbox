@@ -145,6 +145,12 @@ the existing network-none boundary. Direct mapped-file hashes, Rosetta,
 dynamic imports, actual peer acquisition, Scanner admission and the formal
 topology gate remain open. Evidence is in
 `slice6-sys-guest-default-ca-20261130-v7/`.
+The guest reported Python 3.11.2 and OpenSSL 3.0.22, default CA paths
+`/usr/lib/ssl/cert.pem` and `/usr/lib/ssl/certs` with 297 directory entries,
+and a TLS context with minimum version 771, `verify_flags` 32768, 148
+certificate anchors and no CRLs. This is a runtime observation under the
+fixed network-none container boundary. It does not prove dynamic import,
+loader selection or sys admission.
 
 One separately approved container started from the pinned cached image on
 the local nonproduction daemon. The Docker wait request returned its HTTP
