@@ -541,16 +541,16 @@ Contract source is unchanged.
 | C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed base fails the vulnerability gate with five High findings. Establish a remediation route and qualify publisher, signature, source and coverage before assembling and comparing any new candidate's three effective executables. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | The existing route review only prepared the first canonical `x/sys v0.35.0` ZIP target. No body was read. The prior crypto/sys E2 batch accepted 0/2 under the unchanged shared 10-second bound, and its 192-byte crypto fragment remains sealed. The materialization and loader checkpoints are models only. A new network operation requires its own authorization, fresh root and independent actual review. Preserve the failed identities, do not promote prefixes, and do not treat the old 3.23.6 Vault scan as current Scanner or C2 evidence. |
 
-A new preparation-only identity now binds that first canonical
-`x/sys v0.35.0` ZIP target to the clean pushed HEAD
-`2ad02abb62fd5a4962d9dba8d7b07b8168d37881`. It is a documentation-only
-rebound of the prior preparation after the handoff commit. Independent review
-verified 38 source files and their 0600/single-link identities. The preparation keeps
+A final preparation-only identity will bind that first canonical
+`x/sys v0.35.0` ZIP target to the clean pushed HEAD recorded inside its
+private preparation receipt. It is a documentation-only rebound of the prior
+preparation after the handoff commit. Independent review verified 38 source
+files and their 0600/single-link identities. The preparation keeps
 the original shared 10/88/90-second budgets, 64 KiB stream cap, ZIP and
 expansion limits, no retry or redirect policy, and the prior E2 0/2 failure
 identities. It executed no GET and has no execution permission. The private
 preparation and review are under
-`slice6-c2-scanner-sys035-zip-preparation-20261130-v2/`. A separate explicit
+`slice6-c2-scanner-sys035-zip-preparation-20261130-v3/`. A separate explicit
 network decision and actual-entry review are required before material can be
 obtained.
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |

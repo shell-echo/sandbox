@@ -36,7 +36,7 @@
 | 当前提交的真实 OCI 预检 | `slice6-oci-containerd-preflight-20261130T103000Z/` 的 `result/preflight-result.json` 和 `ACTUAL-REVIEW-v1.json`。此归档用于 amd64 sys。 |
 | C2 同修订三份 ARM64 ELF | `slice6-c2-current-build-20261130-v1/` 的 `RESULT-v1.json`、`ACTUAL-REVIEW-v1.json` 和 `bin/`。候选 OCI 之前先补基座供应链证据。 |
 | C2 基底发布记录、配方和漏洞报告 | 见 STATUS 的当前 OCI、Control 和 sys 小节。当前固定镜像离线扫描匹配全部 16 个 APK，发现 5 条 High，现有基底未通过门禁。报告在 `slice6-c2-fixed-base-trivy-20261130-v1/`。旧 Alpine 3.23.6 Vault 扫描引用的归档已经缺失且数据库过期，不能复用。下一步评估新的修复路线，补发布者认证与签名 rootfs 到固定层的对应。 |
-| Scanner x/sys 材料 | 重绑定准备件 `slice6-c2-scanner-sys035-zip-preparation-20261130-v2/` 已由独立复核通过，固定 URL/H1 和完整边界已绑定当前 HEAD `2ad02abb`。准备阶段没有 GET 或执行许可，v1 未重放。取得实际 ZIP 前需要新的网络授权和实际入口复核。 |
+| Scanner x/sys 材料 | 最终重绑定准备件 `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/` 会记录最后一次文档提交后的 HEAD，固定 URL/H1 和完整边界由独立复核确认。准备阶段没有 GET 或执行许可。取得实际 ZIP 前需要新的网络授权和实际入口复核。 |
 | 默认 CA/TLS 探针 | v7 已在当前干净 checkout 上完成，并通过独立 readback。证据在 `slice6-sys-guest-default-ca-20261130-v7/`。直接映射文件摘要、Rosetta、动态导入和实际 peer 获取仍待验证。 |
 | Scanner 依赖传输的 Linux TLS 适配 | `slice6-sys-linux-tls-adapter-20261130-v1/` 的源码和 `ACTUAL-REVIEW-v1.json`。先补 Linux loader、默认 CA/context 和真实 socket 验证。 |
 | Python、SSL、CA 离线候选 | `slice6-cached-python-runtime-offline-staging-20261118-v1/RESULT-v1.json` 和同目录 `ACTUAL-REVIEW-v1.json` |
