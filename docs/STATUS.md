@@ -96,15 +96,20 @@ current C2 pins held and use the findings to evaluate a separate
 remediation route. Publisher authentication and signed rootfs-to-layer
 correspondence remain open.
 
-An older private Vault diagnostic checkpoint contains an Alpine 3.23.6 ARM64
-scan with one Medium and no High or Critical findings. It is not a current C2
-input. Its report points to the removed
-`coding-image-candidate-20261010/base-arm64.oci.tar`, binds a different
-manifest and config, uses an October database whose freshness window has
-expired, and was authorized only for the historical Vault diagnostic
-candidate. The archive is absent from the current recovery root, so the
-report cannot replace the current fixed-base bytes or establish a remediation
-candidate. Keep it as historical context only.
+The older Vault diagnostic archive
+`coding-image-candidate-20261010/base-arm64.oci.tar` is absent, but the
+derived layout in `vault-rebuild-inputs-20261013/base-scan/input.oci/` retains
+the selected Alpine 3.23.6 ARM64 manifest, config and layer. All five layout
+files match the October scan input pins. Offline readback also matches the
+original DiffID and APK database hash. A fresh scan with the November 30
+database checked all 16 installed packages and completed in 4.062s including
+supervision. Independent review confirmed 3 High, 7 Medium and 4 Low
+findings. OpenSSL 3.5.8-r0 clears the two CVE-2026-14456 report rows.
+The two musl CVE-2026-107891 rows and the zlib CVE-2026-85091 row remain.
+CVE-2026-84782 is absent from this report and its applicability stays open.
+The retained candidate therefore fails the vulnerability gate. Its
+selected layout and new scan evidence are separate from the fixed C2
+identity. See `slice6-c2-retained-alpine3236-scan-20261130-v1/`.
 
 The private sys ZIP transport now has a version-bound component for the fixed
 Linux amd64 Python 3.11.2 and OpenSSL 3.0.22 guest. It sets the minimum to
@@ -113,11 +118,18 @@ existing DER checks, deadline and socket ownership. The 6 focused host checks
 and 51 existing transfer/HTTP models passed. Independent review also
 confirmed a native-chain failure case with zero HTTP bytes, no response
 publication and closed socket handles. Source and model evidence are in
-`slice6-sys-linux-tls-adapter-20261130-v1/`. The Linux loader still refuses this
-route. Its next prerequisites are the exact image/runtime/source binding,
-actual guest default CA and context readback, and a real guest
-`SSLSocket` check through the approved entry with audit, deadlines and cleanup.
-The fixed Scanner module originals and verifier admission remain open.
+`slice6-sys-linux-tls-adapter-20261130-v1/`. The Linux loader still refuses this route. A subsequent local regression fix
+makes the known ZIP path comparison exact for the fixed version and rejects
+additional prefixes and suffixes. The new regression failed before the fix.
+All six focused checks and 52 transfer/HTTP models passed after the fix, with
+independent static review in `slice6-sys-linux-tls-adapter-20261130-v2/`.
+The narrower guest default CA and TLS context readback has since passed. The
+remaining prerequisites are runtime/source binding, dynamic import and mapped
+file correspondence, Rosetta correspondence, and qualified actual acquisition.
+The operator approved one new fixed module acquisition preparation through
+proxy.golang.org under the original shared ten-second boundary with a new
+private root and independent review. No new GET has occurred. The fixed
+Scanner module originals and verifier admission remain open.
 
 ### Linux loader evidence and default CA startup (2026-11-30)
 
@@ -174,14 +186,9 @@ failure. The probe stage and the cause of the delay are unknown. No guest
 output was observed. The single launch approval was consumed. The private
 originals and review are under slice6-sys-guest-default-ca-20261130-v1/.
 
-The next narrow probe observes the pinned Python/OpenSSL default CA and TLS
-client context. It reads the CA bundle and counts the CA directory entries.
-Direct runtime-file hashes and Rosetta remain open. The revised probe passed
-46 local model checks and independent source review. The probe preparation
-is bound to the checkout. Use the latest reviewed binding under
-slice6-sys-guest-default-ca-20261130-v*/ with the current clean HEAD. This
-probe requires a fresh one-time approval
-before planning and independently reviewing an executable entry. Keep the
+The previously prepared narrow default CA/context probe is superseded by the
+accepted v7 observation above. Resume with the outstanding direct mapped-file
+hashes, dynamic import and Rosetta correspondence. Keep the original
 2s socket idle limit, 64 KiB wire cap and 10/88/90s budgets. Complete live
 runtime, actual acquisition, C2 supply, Scanner and the full-topology gate
 remain open.
@@ -537,24 +544,18 @@ Contract source is unchanged.
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | The fixed guest material and fixture TLS runs passed. The subsequent combined default CA and mapped-file probe timed out during Docker wait and the container was removed. Use the prepared CA/context probe after fresh approval and entry review, then close reachable runtime materials and actual acquisition allow/deny, audit and cleanup. |
-| C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed base fails the vulnerability gate with five High findings. Establish a remediation route and qualify publisher, signature, source and coverage before assembling and comparing any new candidate's three effective executables. C2 material work can proceed independently of the full Profile and Scanner. |
-| S / Scanner and verifier | The existing route review only prepared the first canonical `x/sys v0.35.0` ZIP target. No body was read. The prior crypto/sys E2 batch accepted 0/2 under the unchanged shared 10-second bound, and its 192-byte crypto fragment remains sealed. The materialization and loader checkpoints are models only. A new network operation requires its own authorization, fresh root and independent actual review. Preserve the failed identities, do not promote prefixes, and do not treat the old 3.23.6 Vault scan as current Scanner or C2 evidence. |
-
-A final preparation-only identity will bind that first canonical
-`x/sys v0.35.0` ZIP target to the clean pushed HEAD recorded inside its
-private preparation receipt. It is a documentation-only rebound of the prior
-preparation after the handoff commit. Independent review verified 38 source
-files and their 0600/single-link identities. The preparation keeps
-the original shared 10/88/90-second budgets, 64 KiB stream cap, ZIP and
-expansion limits, no retry or redirect policy, and the prior E2 0/2 failure
-identities. It executed no GET and has no execution permission. The private
-preparation and review are under
-`slice6-c2-scanner-sys035-zip-preparation-20261130-v3/`. A separate explicit
-network decision and actual-entry review are required before material can be
-obtained.
+| O / Linux/sys material | The fixed guest material, fixture TLS and narrower default CA/context observation passed. Continue the dynamic import and mapped-file observations, Rosetta correspondence and qualified acquisition entry, retaining the sealed earlier wait failure and exact cleanup. |
+| C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed 3.23.5 base has five High rows. The retained 3.23.6 layout has three High rows with the fresh database. Establish an authenticated, patched base and qualify signature, source and coverage before assembling and comparing the new candidate's three effective executables. |
+| S / Scanner and verifier | The first canonical `x/sys v0.35.0` ZIP has a reviewed source preparation at `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/`. Its bound revision is the recorded historical preparation revision. The executable Linux runtime binding, NETTEST, actual entry review and one GET remain open. Preserve the E2 0/2 failure and rejected crypto identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
+
+Independent review verified the 38 source files in the Scanner preparation
+against its recorded pins. The fixed URL, parent H1 commitments, shared
+10/88/90-second budgets, 64 KiB streams, ZIP and expansion bounds, no retry
+and no redirect-follow constraints remain in the reviewed preparation.
+Bind the actual executable plan once the Linux runtime and other execution
+inputs are ready, using the then-current clean, synchronized checkout.
 
 Read the original [blocker/action table](plan/product-v1-phase-6-delivery-and-handoff.md#minimal-blocker-and-action-table),
 [startup audit](audits/product-phase-6-slice-6-startup.md) and

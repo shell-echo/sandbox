@@ -73,21 +73,24 @@ identified upstream CVE-2026-84782. Fixed-binary applicability and Alpine
 backport status for that advisory remain open. See
 [the fixed-base scan checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
 
-An older Alpine 3.23.6 scan belongs to a Vault diagnostic checkpoint and
-references an archive that is absent from the current recovery root. Its
-expired database and different image identity cannot qualify the current C2
-base or be reused as a remediation candidate.
+The older Vault Alpine 3.23.6 tar archive is absent, but its derived OCI
+layout retains the complete selected image blobs. The November 30 rescan
+and independent review match the original image and all 16 installed APK
+records. Three High findings remain in musl and zlib. Both reviewed base
+identities fail the current vulnerability gate.
 
-The final rebound Scanner preparation-only identity for the first canonical
-`x/sys v0.35.0` ZIP target is independently reviewed and binds the clean
-pushed HEAD recorded in its private receipt. It performed no GET. Actual
-material acquisition still requires a separate network authorization and entry
-review. Prior preparations remain preserved and were not replayed.
-The reviewed private Linux
-TLS adapter passes host-side checks for the Scanner dependency route. Resume
-with the Linux execution and default CA bindings, then verify the actual
-guest's socket and cleanup within the fixed gate. Evidence and the exact
-next steps are in [the current checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
+The Scanner preparation for the first canonical `x/sys v0.35.0` ZIP target
+is independently reviewed at the revision recorded in its private receipt.
+Complete the Linux execution binding and actual-entry review using the clean
+checkout at execution time. Prior preparations and failed acquisition
+identities remain available.
+The private Linux TLS adapter v2 passes six focused checks and 52 host-side
+transfer/HTTP models, with independent static review. It fixes a known ZIP
+path comparison regression. The operator approved a new fixed module
+acquisition preparation through proxy.golang.org under the original shared
+ten-second boundary, with a new private root and independent review. No new
+GET has occurred. Complete the remaining Linux execution qualification before
+actual acquisition. Evidence is in [the current checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
 
 The offline ELF and glibc cache checks passed against the fixed archive. The
 approved combined default CA and mapped-file probe timed out during Docker
