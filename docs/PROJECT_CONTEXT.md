@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-29
+Updated: 2026-11-30
 
 ## Phase 6 handoff — 2026-11-28
 
@@ -58,6 +58,16 @@ and actual sys admission remain open. A newly approved local nonproduction
 C2 Ed25519 trust root and the corresponding held ARM64 role have also passed
 independent static ELF/public-key pin review. The next candidate needs its
 new identity and supply-chain gates. See [the latest checkpoint](STATUS.md#actual-fixed-guest-tls-and-local-control-build-2026-11-29).
+
+On November 30 the independent review accepted a committed-tool preflight
+of the fixed sys archive and a clean-source rebuild of the Control role,
+loader and probe at one common revision. The fixed ARM64 base has its own
+material records and still needs publisher, signature, source and current
+vulnerability evidence before candidate assembly. The reviewed private Linux
+TLS adapter passes host-side checks for the Scanner dependency route. Resume
+with the Linux execution and default CA bindings, then verify the actual
+guest's socket and cleanup within the fixed gate. Evidence and the exact
+next steps are in [the current checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
 
 ### Historical handoff from the other machine
 

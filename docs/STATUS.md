@@ -2,7 +2,7 @@
 
 ## Phase 6 current handoff
 
-Updated 2026-11-29. **5/15 slices accepted.** Work resumes at Slice 6 step 2
+Updated 2026-11-30. **5/15 slices accepted.** Work resumes at Slice 6 step 2
 on `codex/product-v1-phase-6-hardening`. Step 1 closed with the bounded
 Product/PostgreSQL/Guest recovery run `550dba360065dce4f46fa14476225ce5`.
 Step 3 needs a fresh run covering the full revised topology and all original
@@ -12,6 +12,41 @@ normal push and exact remote readback. Timers are off. The implementation
 goal has resumed on the old machine.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
+
+### Current OCI, Control and sys inputs (2026-11-30)
+
+The committed preflight tool at `aa467602f15e891dc9eb1444ac541152e377b41e`
+read the exact 426,102,272-byte amd64 archive. Independent readback matched the
+full archive digest, the 14 reachable blobs including both in-toto payloads,
+the selected manifest and config, and the ordered SHA-256 and DiffID of all
+eight gzip layers. It also verified the 0700 result directory and 0600 result
+file. The result and review are in
+`slice6-oci-containerd-preflight-20261130T103000Z/`. This archive serves the
+sys route. Its manifest and config differ from the fixed ARM64 C2 pins.
+
+The Control role, loader and probe were rebuilt together from the same
+clean revision using Go 1.26.8, the approved local public key and the fixed
+Linux ARM64 build recipe. All three builds exited 0 and were reaped in a
+combined 16.055s. Independent review matched the complete bytes against the
+prior artifacts and checked the role's embedded public-key pin. The VCS
+revision is bound through the build records. The source's Go and build-recipe
+files are equivalent to the prior build inputs. Results and review are in
+`slice6-c2-current-build-20261130-v1/`. Qualify the fixed ARM64 base's publisher,
+signature, source correspondence and fresh vulnerability coverage before
+building the new Control OCI and comparing its three effective executables.
+
+The private sys ZIP transport now has a version-bound component for the fixed
+Linux amd64 Python 3.11.2 and OpenSSL 3.0.22 guest. It sets the minimum to
+TLS 1.2 when needed, obtains the native verified chain and preserves the
+existing DER checks, deadline and socket ownership. The 6 focused host checks
+and 51 existing transfer/HTTP models passed. Independent review also
+confirmed a native-chain failure case with zero HTTP bytes, no response
+publication and closed socket handles. Source and model evidence are in
+`slice6-sys-linux-tls-adapter-20261130-v1/`. The Linux loader still refuses this
+route. Its next prerequisites are the exact image/runtime/source binding,
+actual guest default CA and context readback, and a real guest
+`SSLSocket` check through the approved entry with audit, deadlines and cleanup.
+The fixed Scanner module originals and verifier admission remain open.
 
 ### Actual Python material startup (2026-11-29)
 
@@ -364,8 +399,8 @@ Contract source is unchanged.
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | The November 29 actual Python/SSL/default-CA observation and exact container cleanup passed. The fixed guest also passed explicit TLS 1.2 and native verified-chain observation using a private fixture. Qualify a reviewed version-bound implementation and the remaining dynamic dependencies, Rosetta and default CA lookup behavior, then complete actual acquisition allow/deny, audit and cleanup gates. |
-| C / Control C2 | The approved new local nonproduction trust root and source-bound ARM64 role build passed independent static ELF/public-pin review. The current offline loader matched C1 and the current probe differs. Qualify fixed-base publisher, signature, source and coverage, then build a new candidate bound to these inputs and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
+| O / Linux/sys material | The fixed guest material and fixture TLS runs passed. Use the reviewed offline TLS component to prepare the Linux loader and pin the actual guest default CA/context and reachable runtime files, including dynamic dependencies and the Rosetta mapping. Complete actual acquisition allow/deny, audit and cleanup only after the named runtime and entry prerequisites hold. |
+| C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. Qualify fixed-base publisher, signature, source and coverage, then build a new candidate bound to these inputs and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
