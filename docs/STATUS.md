@@ -125,6 +125,45 @@ fresh complete vulnerability scan. Keep the existing C2 pins held.
 [Official image recipe](https://github.com/docker-library/official-images/blob/master/library/alpine) ·
 [ARM64 Dockerfile](https://github.com/alpinelinux/docker-alpine/blob/25ff554b9ad20357b815a70e212f43b5d366e8db/aarch64/Dockerfile)
 
+The official Alpine archive, its checksum file and detached signature were
+obtained together in 5.891s under a shared 10s deadline. All three responses
+were HTTP 200. The 4,027,855-byte source archive matches the published
+SHA-256 `3f1bd6811370264cc363bb991ff15ac67621b239ea6e25ff2eb22af3d0641473`.
+The official downloads page publishes primary OpenPGP fingerprint
+`0482D84022F52DF1C4E7CD43293ACD0907D9495A`. A separate local diagnostic
+using repository-locked x/crypto v0.55.0 in a private offline module cache
+verified the detached signature and rejected a one-byte-modified input.
+The published key fingerprint and all 16 ARM64 APK records were independently
+reopened. The archive contains musl and musl-utils 1.2.5-r24, zlib 1.3.2-r1,
+and libcrypto3/libssl3 3.5.9-r0. These are the identified upstream fix
+versions. The operator trust basis, actual OCI layer correspondence and
+full fresh vulnerability coverage remain open. The source data and review
+are under `slice6-c2-alpine3238-source-20261130-v1/`. The reusable build cache
+was removed after completion, retaining the provenance inputs and verifier.
+
+The published 9,218-byte OCI index and the 1,025-byte selected ARM64 manifest
+both match their complete official repo-info digests. The index's single ARM64
+v8 descriptor selects the exact manifest. The GCR config request timed out
+before HTTP or body and remains sealed under `registry-blobs/`. A distinct
+bounded anonymous official Docker Registry/CDN route acquired the exact 627-byte
+config and 4,190,221-byte layer in 7.748s including supervision. The compressed
+SHA-256 and single 8,939,008-byte decompressed DiffID match the original
+manifest and config. All 514 common source/layer paths match file bytes,
+entry types, modes, ownership, links, timestamps, device and PAX metadata.
+The source archive has one extra explicit root directory entry. The raw
+registry objects, index and correspondence are retained in the source root.
+
+A fresh Trivy scan of the exact selected image used the verified current DB.
+All 16 APK rows match the image database. The scan reports zero Critical,
+High or Unknown findings, seven Medium and four Low, with natural exit 0,
+reap and absent process group in 4.462s. Independent readback confirms the
+source/layer and scan results in `slice6-c2-alpine3238-scan-20261130-v1/`.
+The DB is fresh at the recorded scan interval. OpenSSL 3.5.9-r0 meets the
+separately tracked upstream fix version. The new base is ready for the
+operator trust and replacement-identity decision. Retain the earlier fixed
+base failure records. Final candidate assembly, effective executable
+correspondence and final image coverage remain open.
+
 The private sys ZIP transport now has a version-bound component for the fixed
 Linux amd64 Python 3.11.2 and OpenSSL 3.0.22 guest. It sets the minimum to
 TLS 1.2 when needed, obtains the native verified chain and preserves the
@@ -570,7 +609,7 @@ Contract source is unchanged.
 | Queue | Next action and what counts as progress |
 | --- | --- |
 | O / Linux/sys material | The fixed guest material, fixture TLS and narrower default CA/context observation passed. Continue the dynamic import and mapped-file observations, Rosetta correspondence and qualified acquisition entry, retaining the sealed earlier wait failure and exact cleanup. |
-| C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed 3.23.5 base has five High rows. The retained 3.23.6 layout has three High rows with the fresh database. Establish an authenticated, patched base and qualify signature, source and coverage before assembling and comparing the new candidate's three effective executables. |
+| C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed 3.23.5 base has five High rows. The retained 3.23.6 layout has three High rows with the fresh database. The 3.23.8 actual ARM64 base has zero High/Critical/Unknown with the fresh database and exact signed source correspondence. Resolve explicit trusted publisher/replacement identity and then assemble and compare the new candidate's three effective executables. |
 | S / Scanner and verifier | The first canonical `x/sys v0.35.0` ZIP has a reviewed source preparation at `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/`. Its bound revision is the recorded historical preparation revision. The executable Linux runtime binding, NETTEST, actual entry review and one GET remain open. Preserve the E2 0/2 failure and rejected crypto identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |

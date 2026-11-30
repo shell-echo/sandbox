@@ -81,6 +81,18 @@ identities fail the current vulnerability gate. Alpine's official release
 metadata and Docker Official Images recipe identify 3.23.8 as a potential
 same-branch remediation candidate. The package inventory, signed source,
 layer correspondence and actual vulnerability coverage remain to be checked.
+The official 3.23.8 source archive and metadata passed bounded collection,
+published SHA-256 correspondence, an independently reviewed detached-signature
+diagnostic and APK inventory readback. All five prior High-report package
+rows have the expected fix versions in that source archive. The selected
+manifest and index match their published digests. The GCR config failure is
+sealed. The distinct official Registry/CDN route acquired both exact blobs;
+all 514 common signed-source/layer entries match. Fresh offline Trivy coverage
+matches all 16 APKs with zero High/Critical/Unknown, seven Medium and four Low.
+Independent readback passed. Evidence is in
+`slice6-c2-alpine3238-source-20261130-v1/` and
+`slice6-c2-alpine3238-scan-20261130-v1/`. Resolve the trust and new base identity
+before the final Control candidate assembly and executable comparison.
 
 The Scanner preparation for the first canonical `x/sys v0.35.0` ZIP target
 is independently reviewed at the revision recorded in its private receipt.
