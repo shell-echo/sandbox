@@ -61,6 +61,20 @@ Actual loader selection, OpenSSL provider initialization and later dynamic
 imports remain open. The results and the earlier sealed mode-check failure
 are under slice6-sys-linux-loader-files-20261130-v1/.
 
+The fixed image's Python library inventory covers 1,385 regular files,
+92 directories and two symlinks under /usr/lib/python3.11 and at the
+interpreter path. The regular files total 33,779,273 bytes. The inventory
+also checks the optional /usr/lib/python311.zip path, which is absent.
+The 46 compiled standard-library extensions declare 55 DT_NEEDED entries
+across 17 names. Following those declarations through the image's fixed
+multiarch paths reached 25 candidate libraries, with byte hashes for all
+25 and no unresolved names in the static graph. The filesystem read also
+pinned the sitecustomize.py symlink target outside the library directory.
+Use these records to compare files and module paths observed in the fixed
+guest. Actual imports, loader search and provider initialization still
+need runtime evidence. The private results and receipts are under
+slice6-sys-linux-python-inventory-20261130-v1/.
+
 One separately approved container started from the pinned cached image on
 the local nonproduction daemon. The Docker wait request returned its HTTP
 200 headers and timed out before receiving the body. The primary exited 1

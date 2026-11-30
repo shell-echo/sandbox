@@ -78,6 +78,11 @@ context probe after fresh approval and entry review. Direct mapped-file
 hashes, Rosetta, actual acquisition and formal Slice 6 evidence remain open.
 See the [loader and startup checkpoint](STATUS.md#linux-loader-evidence-and-default-ca-startup-2026-11-30).
 
+The same checkpoint now includes a fixed-image inventory of the Python
+standard library, its 46 ELF extensions and the reachable static
+DT_NEEDED candidates. Use it to compare actual imported module paths and
+library bytes during runtime validation.
+
 ### Historical handoff from the other machine
 
 The 2026-11-28
