@@ -72,6 +72,11 @@ blocking that base's admission. It does not list the independently
 identified upstream CVE-2026-84782. Fixed-binary applicability and Alpine
 backport status for that advisory remain open. See
 [the fixed-base scan checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
+
+An older Alpine 3.23.6 scan belongs to a Vault diagnostic checkpoint and
+references an archive that is absent from the current recovery root. Its
+expired database and different image identity cannot qualify the current C2
+base or be reused as a remediation candidate.
 The reviewed private Linux
 TLS adapter passes host-side checks for the Scanner dependency route. Resume
 with the Linux execution and default CA bindings, then verify the actual

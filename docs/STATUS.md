@@ -96,6 +96,16 @@ current C2 pins held and use the findings to evaluate a separate
 remediation route. Publisher authentication and signed rootfs-to-layer
 correspondence remain open.
 
+An older private Vault diagnostic checkpoint contains an Alpine 3.23.6 ARM64
+scan with one Medium and no High or Critical findings. It is not a current C2
+input. Its report points to the removed
+`coding-image-candidate-20261010/base-arm64.oci.tar`, binds a different
+manifest and config, uses an October database whose freshness window has
+expired, and was authorized only for the historical Vault diagnostic
+candidate. The archive is absent from the current recovery root, so the
+report cannot replace the current fixed-base bytes or establish a remediation
+candidate. Keep it as historical context only.
+
 The private sys ZIP transport now has a version-bound component for the fixed
 Linux amd64 Python 3.11.2 and OpenSSL 3.0.22 guest. It sets the minimum to
 TLS 1.2 when needed, obtains the native verified chain and preserves the
@@ -529,7 +539,7 @@ Contract source is unchanged.
 | --- | --- |
 | O / Linux/sys material | The fixed guest material and fixture TLS runs passed. The subsequent combined default CA and mapped-file probe timed out during Docker wait and the container was removed. Use the prepared CA/context probe after fresh approval and entry review, then close reachable runtime materials and actual acquisition allow/deny, audit and cleanup. |
 | C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed base fails the vulnerability gate with five High findings. Establish a remediation route and qualify publisher, signature, source and coverage before assembling and comparing any new candidate's three effective executables. C2 material work can proceed independently of the full Profile and Scanner. |
-| S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
+| S / Scanner and verifier | The existing route review only prepared the first canonical `x/sys v0.35.0` ZIP target. No body was read. The prior crypto/sys E2 batch accepted 0/2 under the unchanged shared 10-second bound, and its 192-byte crypto fragment remains sealed. The materialization and loader checkpoints are models only. A new network operation requires its own authorization, fresh root and independent actual review. Preserve the failed identities, do not promote prefixes, and do not treat the old 3.23.6 Vault scan as current Scanner or C2 evidence. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 
