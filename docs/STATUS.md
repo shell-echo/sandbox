@@ -48,6 +48,20 @@ publisher authentication, signed rootfs-to-layer correspondence and fresh
 vulnerability coverage. The private evidence is under
 `slice6-c2-official-release-correspondence-20261130-v1/`.
 
+A vendor advisory cross-check identified additional applicability work for
+the fixed ARM64 base. Its APK database records libcrypto3 and libssl3
+3.5.7-r0 and the same Alpine aports revision. OpenSSL lists CVE-2026-84782
+as High for upstream 3.5.0 through versions before 3.5.9. The observed
+Alpine v3.23 main SecDB omits this CVE. The pinned 3.5.7-r0 and 3.5.9-r0
+recipes both declare auxv.patch with the same SHA-512. The retained patch
+bytes match that commitment. An independent review checked the advisory,
+APK records and recipe correspondence. The patch and recipe records
+leave the fixed binaries' backport status and applicability open. The
+selected OpenSSL, musl and zlib advisory rows cover only part of the
+inventory. Resolve fixed-binary applicability and obtain fresh full
+coverage before candidate assembly. The saved sources and review are in
+slice6-c2-alpine-advisory-crosscheck-20261130-v1/.
+
 The private sys ZIP transport now has a version-bound component for the fixed
 Linux amd64 Python 3.11.2 and OpenSSL 3.0.22 guest. It sets the minimum to
 TLS 1.2 when needed, obtains the native verified chain and preserves the

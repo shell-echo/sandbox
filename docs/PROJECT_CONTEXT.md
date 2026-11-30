@@ -65,7 +65,10 @@ loader and probe at one common revision. The fixed ARM64 base has its own
 material records. The Docker Official Images recipe and historical repo-info
 now corroborate the source recipe and fixed digests. Publisher signature,
 trusted rootfs-to-layer correspondence and current vulnerability evidence
-remain prerequisites for candidate assembly. The reviewed private Linux
+remain prerequisites for candidate assembly. The advisory check identified
+CVE-2026-84782 as an upstream High that includes the declared OpenSSL base
+version. Fixed-binary applicability and Alpine backport status remain open.
+The reviewed private Linux
 TLS adapter passes host-side checks for the Scanner dependency route. Resume
 with the Linux execution and default CA bindings, then verify the actual
 guest's socket and cleanup within the fixed gate. Evidence and the exact
