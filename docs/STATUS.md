@@ -35,6 +35,18 @@ files are equivalent to the prior build inputs. Results and review are in
 signature, source correspondence and fresh vulnerability coverage before
 building the new Control OCI and comparing its three effective executables.
 
+The Docker Official Images recipe for Alpine 3.23.5 selects the retained
+Alpine source revision and the aarch64 directory. Its Dockerfile matches
+the embedded 75-byte provenance recipe. The historical Docker repo-info
+record lists the fixed index, ARM64 manifest, config and 4,181,860-byte
+compressed layer size. Repo-info labels the child as Docker schema 2. The
+retained descriptor and manifest use the OCI media type, and the reason
+for this labeling difference is unknown. Independent review accepted the
+release-record and recipe correspondence. The fixed image still needs
+publisher authentication, signed rootfs-to-layer correspondence and fresh
+vulnerability coverage. The private evidence is under
+`slice6-c2-official-release-correspondence-20261130-v1/`.
+
 The private sys ZIP transport now has a version-bound component for the fixed
 Linux amd64 Python 3.11.2 and OpenSSL 3.0.22 guest. It sets the minimum to
 TLS 1.2 when needed, obtains the native verified chain and preserves the
@@ -90,8 +102,10 @@ originals and review are under slice6-sys-guest-default-ca-20261130-v1/.
 The next narrow probe observes the pinned Python/OpenSSL default CA and TLS
 client context. It reads the CA bundle and counts the CA directory entries.
 Direct runtime-file hashes and Rosetta remain open. The revised probe passed
-46 local model checks and independent source review. The preparation under
-slice6-sys-guest-default-ca-20261130-v2/ requires a fresh one-time approval
+46 local model checks and independent source review. The probe preparation
+is bound to the checkout. Use the latest reviewed binding under
+slice6-sys-guest-default-ca-20261130-v*/ with the current clean HEAD. This
+probe requires a fresh one-time approval
 before planning and independently reviewing an executable entry. Keep the
 2s socket idle limit, 64 KiB wire cap and 10/88/90s budgets. Complete live
 runtime, actual acquisition, C2 supply, Scanner and the full-topology gate

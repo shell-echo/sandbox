@@ -62,8 +62,10 @@ new identity and supply-chain gates. See [the latest checkpoint](STATUS.md#actua
 On November 30 the independent review accepted a committed-tool preflight
 of the fixed sys archive and a clean-source rebuild of the Control role,
 loader and probe at one common revision. The fixed ARM64 base has its own
-material records and still needs publisher, signature, source and current
-vulnerability evidence before candidate assembly. The reviewed private Linux
+material records. The Docker Official Images recipe and historical repo-info
+now corroborate the source recipe and fixed digests. Publisher signature,
+trusted rootfs-to-layer correspondence and current vulnerability evidence
+remain prerequisites for candidate assembly. The reviewed private Linux
 TLS adapter passes host-side checks for the Scanner dependency route. Resume
 with the Linux execution and default CA bindings, then verify the actual
 guest's socket and cleanup within the fixed gate. Evidence and the exact
