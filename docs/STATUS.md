@@ -48,6 +48,41 @@ actual guest default CA and context readback, and a real guest
 `SSLSocket` check through the approved entry with audit, deadlines and cleanup.
 The fixed Scanner module originals and verifier admission remain open.
 
+### Linux loader evidence and default CA startup (2026-11-30)
+
+The fixed archive's 11 mapped ELF files declare 17 DT_NEEDED entries
+and two PT_INTERP entries. All corresponding paths match the known image
+mappings. The offline glibc cache contains 373 records. Each of the seven
+relevant library names has one record matching the mapped path. The image's
+NSS hosts rule is files dns. The image has no /etc/ld.so.preload. The
+ELF and config observations took 8.258s and 8.020s respectively. Both
+passed independent review. These records cover static correspondence.
+Actual loader selection, OpenSSL provider initialization and later dynamic
+imports remain open. The results and the earlier sealed mode-check failure
+are under slice6-sys-linux-loader-files-20261130-v1/.
+
+One separately approved container started from the pinned cached image on
+the local nonproduction daemon. The Docker wait request returned its HTTP
+200 headers and timed out before receiving the body. The primary exited 1
+and was reaped in 3.620s under the original 10/88/90s budgets. The cleanup
+connection confirmed the same owned container was running, sent SIGKILL,
+confirmed exit 137, removed it with a nonforce DELETE 204 and confirmed 404
+for the same full ID. The emergency entry reused the recorded absence and
+issued zero requests. Independent readback confirmed the cleanup and sealed
+failure. The probe stage and the cause of the delay are unknown. No guest
+output was observed. The single launch approval was consumed. The private
+originals and review are under slice6-sys-guest-default-ca-20261130-v1/.
+
+The next narrow probe observes the pinned Python/OpenSSL default CA and TLS
+client context. It reads the CA bundle and counts the CA directory entries.
+Direct runtime-file hashes and Rosetta remain open. The revised probe passed
+46 local model checks and independent source review. The preparation under
+slice6-sys-guest-default-ca-20261130-v2/ requires a fresh one-time approval
+before planning and independently reviewing an executable entry. Keep the
+2s socket idle limit, 64 KiB wire cap and 10/88/90s budgets. Complete live
+runtime, actual acquisition, C2 supply, Scanner and the full-topology gate
+remain open.
+
 ### Actual Python material startup (2026-11-29)
 
 The operator explicitly approved one disposable container in the existing
@@ -399,7 +434,7 @@ Contract source is unchanged.
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | The fixed guest material and fixture TLS runs passed. Use the reviewed offline TLS component to prepare the Linux loader and pin the actual guest default CA/context and reachable runtime files, including dynamic dependencies and the Rosetta mapping. Complete actual acquisition allow/deny, audit and cleanup only after the named runtime and entry prerequisites hold. |
+| O / Linux/sys material | The fixed guest material and fixture TLS runs passed. The subsequent combined default CA and mapped-file probe timed out during Docker wait and the container was removed. Use the prepared CA/context probe after fresh approval and entry review, then close reachable runtime materials and actual acquisition allow/deny, audit and cleanup. |
 | C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. Qualify fixed-base publisher, signature, source and coverage, then build a new candidate bound to these inputs and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
