@@ -39,10 +39,11 @@ The Docker Official Images recipe for Alpine 3.23.5 selects the retained
 Alpine source revision and the aarch64 directory. Its Dockerfile matches
 the embedded 75-byte provenance recipe. The historical Docker repo-info
 record lists the fixed index, ARM64 manifest, config and 4,181,860-byte
-compressed layer size. Repo-info labels the child as Docker schema 2. The
-retained descriptor and manifest use the OCI media type, and the reason
-for this labeling difference is unknown. Independent review accepted the
-release-record and recipe correspondence. The fixed image still needs
+compressed layer size. At the same repo-info revision, the generator
+routes OCI and Docker schema 2 children through one parser that emits the
+Docker schema 2 label for both. The retained descriptor and manifest
+identify the actual OCI media type. Independent review confirmed the
+release-record, recipe and generator correspondence. The fixed image still needs
 publisher authentication, signed rootfs-to-layer correspondence and fresh
 vulnerability coverage. The private evidence is under
 `slice6-c2-official-release-correspondence-20261130-v1/`.

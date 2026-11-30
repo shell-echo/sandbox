@@ -35,6 +35,8 @@
 | OCI 原件与对应性 | `slice6-docker-cached-node-amd64-export-staging-20261118-v1/image.oci.tar` 和同目录 `ACTUAL-REVIEW-v1.json`。原件 SHA-256 为 `d159f5d13bdbdfb79d4ccddfc8263630595796c34de2ab287f3913506ab2c347`。 |
 | 当前提交的真实 OCI 预检 | `slice6-oci-containerd-preflight-20261130T103000Z/` 的 `result/preflight-result.json` 和 `ACTUAL-REVIEW-v1.json`。此归档用于 amd64 sys。 |
 | C2 同修订三份 ARM64 ELF | `slice6-c2-current-build-20261130-v1/` 的 `RESULT-v1.json`、`ACTUAL-REVIEW-v1.json` 和 `bin/`。候选 OCI 之前先补基座供应链证据。 |
+| C2 基底发布记录和配方 | 见 STATUS 的当前 OCI、Control 和 sys 小节。官方发布记录的摘要和配方已对应本地原件，发布者签名、已签 rootfs 到固定层的对应及新鲜漏洞覆盖仍待完成。 |
+| 默认 CA/TLS 探针 | 见 STATUS 的 Linux loader 和默认 CA 小节。选择与当前干净 checkout 匹配且已独立复核的准备件，取得本次单次启动批准后再生成执行计划。 |
 | Scanner 依赖传输的 Linux TLS 适配 | `slice6-sys-linux-tls-adapter-20261130-v1/` 的源码和 `ACTUAL-REVIEW-v1.json`。先补 Linux loader、默认 CA/context 和真实 socket 验证。 |
 | Python、SSL、CA 离线候选 | `slice6-cached-python-runtime-offline-staging-20261118-v1/RESULT-v1.json` 和同目录 `ACTUAL-REVIEW-v1.json` |
 | 真实 Python/SSL/CA 启动及清理 | `slice6-existing-image-python-owner-readback-20261128T122201Z/` 的 `RESULT-v1.json`、`READBACK-v1.json` 和 `ACTUAL-REVIEW-v1.json`。一次性启动授权已消耗。 |
