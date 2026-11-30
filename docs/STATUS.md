@@ -540,6 +540,18 @@ Contract source is unchanged.
 | O / Linux/sys material | The fixed guest material and fixture TLS runs passed. The subsequent combined default CA and mapped-file probe timed out during Docker wait and the container was removed. Use the prepared CA/context probe after fresh approval and entry review, then close reachable runtime materials and actual acquisition allow/deny, audit and cleanup. |
 | C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed base fails the vulnerability gate with five High findings. Establish a remediation route and qualify publisher, signature, source and coverage before assembling and comparing any new candidate's three effective executables. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | The existing route review only prepared the first canonical `x/sys v0.35.0` ZIP target. No body was read. The prior crypto/sys E2 batch accepted 0/2 under the unchanged shared 10-second bound, and its 192-byte crypto fragment remains sealed. The materialization and loader checkpoints are models only. A new network operation requires its own authorization, fresh root and independent actual review. Preserve the failed identities, do not promote prefixes, and do not treat the old 3.23.6 Vault scan as current Scanner or C2 evidence. |
+
+A new preparation-only identity now binds that first canonical
+`x/sys v0.35.0` ZIP target to the clean pushed HEAD
+`7b4b99900a06f90c04840a396f098f8a43e2f5b6`. Independent review verified
+38 source files and their 0600/single-link identities. The preparation keeps
+the original shared 10/88/90-second budgets, 64 KiB stream cap, ZIP and
+expansion limits, no retry or redirect policy, and the prior E2 0/2 failure
+identities. It executed no GET and has no execution permission. The private
+preparation and review are under
+`slice6-c2-scanner-sys035-zip-preparation-20261130-v1/`. A separate explicit
+network decision and actual-entry review are required before material can be
+obtained.
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 
