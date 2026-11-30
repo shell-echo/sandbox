@@ -136,8 +136,7 @@ verified the detached signature and rejected a one-byte-modified input.
 The published key fingerprint and all 16 ARM64 APK records were independently
 reopened. The archive contains musl and musl-utils 1.2.5-r24, zlib 1.3.2-r1,
 and libcrypto3/libssl3 3.5.9-r0. These are the identified upstream fix
-versions. The operator trust basis, actual OCI layer correspondence and
-full fresh vulnerability coverage remain open. The source data and review
+versions. The operator trust basis and final candidate admission remain open. The source data and review
 are under `slice6-c2-alpine3238-source-20261130-v1/`. The reusable build cache
 was removed after completion, retaining the provenance inputs and verifier.
 
@@ -194,6 +193,15 @@ all actual dynamic import correspondence still require guest observations.
 The record carries the 25 static shared-library candidate count, private
 permissions and held execution scope. Use it for the next fixed guest input
 verification and reuse all unchanged accepted evidence.
+The same preparation now reuses the accepted v7 startup and exact-owned
+cleanup implementation with an offline guest file/inventory probe and a
+matching owner validator. The original network-none policy, 10/88/90s
+budgets and 64 KiB wire cap are retained. Independent source review and 47
+models (21 startup, 19 host, seven checkout) passed. The first checkout
+invocation omitted its required argv and is retained; the correct invocation
+passed. The final source and model review is `SOURCE-REVIEW-v1.json` in
+that same private root. A fresh one-time actual startup decision is needed
+before observing the eight fixed files and 19 explicit imports.
 
 ### Linux loader evidence and default CA startup (2026-11-30)
 

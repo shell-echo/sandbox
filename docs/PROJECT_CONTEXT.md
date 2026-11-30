@@ -106,7 +106,9 @@ acquisition preparation through proxy.golang.org under the original shared
 ten-second boundary, with a new private root and independent review. No new
 GET has occurred. Complete the remaining Linux execution qualification before
 actual acquisition. A new independently reviewed static input manifest binds
-the eight remaining file digests and 19 import names to their offline records.
+the eight remaining file digests and 19 import names to their offline records. The reused v7
+startup implementation and matching validator now pass 47 models and
+independent source review. A fresh actual startup decision remains required.
 Evidence is in [the current checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
 
 The offline ELF and glibc cache checks passed against the fixed archive. The
