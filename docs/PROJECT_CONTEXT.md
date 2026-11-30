@@ -77,7 +77,10 @@ The older Vault Alpine 3.23.6 tar archive is absent, but its derived OCI
 layout retains the complete selected image blobs. The November 30 rescan
 and independent review match the original image and all 16 installed APK
 records. Three High findings remain in musl and zlib. Both reviewed base
-identities fail the current vulnerability gate.
+identities fail the current vulnerability gate. Alpine's official release
+metadata and Docker Official Images recipe identify 3.23.8 as a potential
+same-branch remediation candidate. The package inventory, signed source,
+layer correspondence and actual vulnerability coverage remain to be checked.
 
 The Scanner preparation for the first canonical `x/sys v0.35.0` ZIP target
 is independently reviewed at the revision recorded in its private receipt.
@@ -90,7 +93,9 @@ path comparison regression. The operator approved a new fixed module
 acquisition preparation through proxy.golang.org under the original shared
 ten-second boundary, with a new private root and independent review. No new
 GET has occurred. Complete the remaining Linux execution qualification before
-actual acquisition. Evidence is in [the current checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
+actual acquisition. A new independently reviewed static input manifest binds
+the eight remaining file digests and 19 import names to their offline records.
+Evidence is in [the current checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
 
 The offline ELF and glibc cache checks passed against the fixed archive. The
 approved combined default CA and mapped-file probe timed out during Docker

@@ -35,8 +35,8 @@
 | OCI 原件与对应性 | `slice6-docker-cached-node-amd64-export-staging-20261118-v1/image.oci.tar` 和同目录 `ACTUAL-REVIEW-v1.json`。原件 SHA-256 为 `d159f5d13bdbdfb79d4ccddfc8263630595796c34de2ab287f3913506ab2c347`。 |
 | 当前提交的真实 OCI 预检 | `slice6-oci-containerd-preflight-20261130T103000Z/` 的 `result/preflight-result.json` 和 `ACTUAL-REVIEW-v1.json`。此归档用于 amd64 sys。 |
 | C2 同修订三份 ARM64 ELF | `slice6-c2-current-build-20261130-v1/` 的 `RESULT-v1.json`、`ACTUAL-REVIEW-v1.json` 和 `bin/`。候选 OCI 之前先补基座供应链证据。 |
-| C2 基底发布记录、配方和漏洞报告 | 固定 3.23.5 基底有 5 条 High。历史 3.23.6 的三个镜像 blob 仍保存在 `vault-rebuild-inputs-20261013/base-scan/input.oci/`，用 11 月 30 日数据库复扫后还有 3 条 High。两份扫描分别在 `slice6-c2-fixed-base-trivy-20261130-v1/` 和 `slice6-c2-retained-alpine3236-scan-20261130-v1/`。下一步选择有补丁的可信基底并完成供应链门禁。 |
-| Scanner x/sys 材料 | 准备件 `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/` 记录已经独立复核的源文件、固定 URL/H1 和边界。待 Linux 执行输入和实际入口复核齐备时再绑定届时的干净 HEAD。 |
+| C2 基底发布记录、配方和漏洞报告 | 固定 3.23.5 基底有 5 条 High。历史 3.23.6 的三个镜像 blob 仍保存在 `vault-rebuild-inputs-20261013/base-scan/input.oci/`，用 11 月 30 日数据库复扫后还有 3 条 High。两份扫描分别在 `slice6-c2-fixed-base-trivy-20261130-v1/` 和 `slice6-c2-retained-alpine3236-scan-20261130-v1/`。官方发布记录已确定 3.23.8 是待评估候选。核对实际包版本、可信签名、镜像层对应与新鲜漏洞覆盖。 |
+| Scanner x/sys 材料 | 准备件 `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/` 记录已经独立复核的源文件、固定 URL/H1 和边界。新清单 `slice6-c2-scanner-sys035-runtime-inputs-20261130-v1/` 已独立复核，包含 8 个待实测映射文件、19 个导入和离线对应。待 Linux 执行输入和实际入口复核齐备时再绑定届时的干净 HEAD。 |
 | 默认 CA/TLS 探针 | v7 已在当前干净 checkout 上完成，并通过独立 readback。证据在 `slice6-sys-guest-default-ca-20261130-v7/`。直接映射文件摘要、Rosetta、动态导入和实际 peer 获取仍待验证。 |
 | Scanner 依赖传输的 Linux TLS 适配 | `slice6-sys-linux-tls-adapter-20261130-v2/` 的源码和 `ACTUAL-REVIEW-v1.json`，已通过 6 项检查和 52 个 transport/HTTP 模型及独立复核。默认 CA/context 已通过，待动态导入、映射文件、Rosetta 对应和实际入口复核。 |
 | Python、SSL、CA 离线候选 | `slice6-cached-python-runtime-offline-staging-20261118-v1/RESULT-v1.json` 和同目录 `ACTUAL-REVIEW-v1.json` |

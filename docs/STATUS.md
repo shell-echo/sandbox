@@ -111,6 +111,20 @@ The retained candidate therefore fails the vulnerability gate. Its
 selected layout and new scan evidence are separate from the fixed C2
 identity. See `slice6-c2-retained-alpine3236-scan-20261130-v1/`.
 
+Alpine's public release metadata lists 3.23.8, released November 5,
+2026, on the same supported branch. Docker Official Images lists source
+revision `25ff554b9ad20357b815a70e212f43b5d366e8db` for that tag. Its ARM64
+Dockerfile selects `alpine-minirootfs-3.23.8-aarch64.tar.gz` from scratch.
+The published checksum and detached signature metadata are available.
+Alpine SecDB lists musl 1.2.5-r24, zlib 1.3.2-r1 and OpenSSL 3.5.8-r0 as
+fix versions for the three findings above. The separate OpenSSL advisory
+remains open. Treat 3.23.8 as a prospective remediation candidate pending
+actual package inventory, trusted signature and layer correspondence, and a
+fresh complete vulnerability scan. Keep the existing C2 pins held.
+[Alpine release metadata](https://www.alpinelinux.org/releases.json) ·
+[Official image recipe](https://github.com/docker-library/official-images/blob/master/library/alpine) ·
+[ARM64 Dockerfile](https://github.com/alpinelinux/docker-alpine/blob/25ff554b9ad20357b815a70e212f43b5d366e8db/aarch64/Dockerfile)
+
 The private sys ZIP transport now has a version-bound component for the fixed
 Linux amd64 Python 3.11.2 and OpenSSL 3.0.22 guest. It sets the minimum to
 TLS 1.2 when needed, obtains the native verified chain and preserves the
@@ -130,6 +144,17 @@ The operator approved one new fixed module acquisition preparation through
 proxy.golang.org under the original shared ten-second boundary with a new
 private root and independent review. No new GET has occurred. The fixed
 Scanner module originals and verifier admission remain open.
+
+The new static runtime input preparation is independently reviewed at
+`slice6-c2-scanner-sys035-runtime-inputs-20261130-v1/`. It reuses the fixed
+module and H1 commitments, confirms three prior direct guest file observations,
+and binds the remaining eight mapped image files to their existing offline
+sizes and hashes. The four adapter sources reference 19 explicit module
+imports, 16 with offline file candidates. The other three module origins and
+all actual dynamic import correspondence still require guest observations.
+The record carries the 25 static shared-library candidate count, private
+permissions and held execution scope. Use it for the next fixed guest input
+verification and reuse all unchanged accepted evidence.
 
 ### Linux loader evidence and default CA startup (2026-11-30)
 
