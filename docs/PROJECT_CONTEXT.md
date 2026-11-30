@@ -5,8 +5,8 @@ Updated: 2026-11-30
 ## Phase 6 handoff — 2026-11-28
 
 **5/15 accepted. Slice 6 step 1 is closed and step 2 is open.** The next
-implementation session should start with the current status and evidence map
-in [STATUS](STATUS.md#phase-6-current-handoff). The Chinese continuation
+implementation session should start with the real-time progress table and
+evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the

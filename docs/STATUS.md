@@ -1,5 +1,33 @@
 # Project Status
 
+## 实时进度表
+
+最后核对时间为 2026-11-30。当前分支为
+`codex/product-v1-phase-6-hardening`，本地和远端均为
+`d85bffb515865f03c6bb700e47fa2df856e3a79a`，工作区干净，定时任务关闭。
+
+| 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
+| --- | --- | --- | --- |
+| Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受，整体目标仍 active | 完成 Slice 6 的完整验收后才能变为 6/15 |
+| Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
+| Slice 6 step 2 · Control C2 基底 | **候选证据已齐，准入待完成** | Alpine 3.23.8 ARM64 源归档已验签，OCI index、manifest、config、layer 和 514 个共同路径已对应，Trivy 为 0 High、0 Critical、0 Unknown、7 Medium、4 Low | 确认新基底身份与发布者信任，组装 Control 候选并核验三个有效可执行文件 |
+| Slice 6 step 2 · Scanner | **准备通过，实际运行 held** | `x/sys v0.35.0` 准备、8 个映射文件、19 个显式导入、47 项模型和独立复核通过，最终准备回执绑定当前推送 HEAD | 取得一次性运行授权，完成来宾文件和模块来源观察，再取得固定模块原件并完成 verifier 准入 |
+| Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
+| Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
+| Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
+| Slice 7 | **排队** | 依赖 Slice 6 通过 | 应用镜像供应链、SBOM、签名和多平台可复现构建 |
+| Slice 8 | **排队** | 依赖 Slice 7 及完整产品图 | PostgreSQL、对象存储、Files、Development、transfer 和 recording 正式入口 |
+| Slice 9 | **排队** | 依赖 Slice 8 | 备份、PITR、恢复、重建和数据完整性演练 |
+| Slice 10 | **排队** | 依赖 Slice 9 | 指标、日志、追踪、SLO 和告警窗口 |
+| Slice 11 | **排队** | 依赖 Slice 10 | Docker、Apple Container、Kubernetes 部署配置和烟测 |
+| Slice 12 | **排队** | 依赖 Slice 11 | 升级、迁移、canary、回滚和灾难恢复 |
+| Slice 13 | **排队** | 依赖 Slice 12 | hostile-input、租户隔离、资源耗尽和恢复矩阵 |
+| Slice 14 | **排队** | 依赖 Slice 13 | 独立部署的 release candidate 和黑盒验收 |
+| Slice 15 | **排队** | 依赖 Slice 14 | 最终生产发布门禁与人工接受 |
+
+正式计数只在完整 Slice 门禁通过独立接受后更新。组件测试、材料复核、
+模拟模型和单独角色运行都保留各自范围，继续作为正式门禁的输入证据。
+
 ## Phase 6 current handoff
 
 Updated 2026-11-30. **5/15 slices accepted.** Work resumes at Slice 6 step 2
