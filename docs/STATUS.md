@@ -136,6 +136,16 @@ guest. Actual imports, loader search and provider initialization still
 need runtime evidence. The private results and receipts are under
 slice6-sys-linux-python-inventory-20261130-v1/.
 
+The rebound default CA/TLS context observation completed on the exact current
+checkout. Its primary child exited naturally in 1.605s, the owner finished in
+1.854s, and independent readback verified the twelve ordered responses, the
+guest result, and exact nonforce cleanup with same-container absence. The
+result confirms the fixed guest's default CA and TLS context behavior under
+the existing network-none boundary. Direct mapped-file hashes, Rosetta,
+dynamic imports, actual peer acquisition, Scanner admission and the formal
+topology gate remain open. Evidence is in
+`slice6-sys-guest-default-ca-20261130-v7/`.
+
 One separately approved container started from the pinned cached image on
 the local nonproduction daemon. The Docker wait request returned its HTTP
 200 headers and timed out before receiving the body. The primary exited 1
