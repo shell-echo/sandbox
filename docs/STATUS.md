@@ -543,13 +543,14 @@ Contract source is unchanged.
 
 A new preparation-only identity now binds that first canonical
 `x/sys v0.35.0` ZIP target to the clean pushed HEAD
-`7b4b99900a06f90c04840a396f098f8a43e2f5b6`. Independent review verified
-38 source files and their 0600/single-link identities. The preparation keeps
+`2ad02abb62fd5a4962d9dba8d7b07b8168d37881`. It is a documentation-only
+rebound of the prior preparation after the handoff commit. Independent review
+verified 38 source files and their 0600/single-link identities. The preparation keeps
 the original shared 10/88/90-second budgets, 64 KiB stream cap, ZIP and
 expansion limits, no retry or redirect policy, and the prior E2 0/2 failure
 identities. It executed no GET and has no execution permission. The private
 preparation and review are under
-`slice6-c2-scanner-sys035-zip-preparation-20261130-v1/`. A separate explicit
+`slice6-c2-scanner-sys035-zip-preparation-20261130-v2/`. A separate explicit
 network decision and actual-entry review are required before material can be
 obtained.
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |

@@ -78,11 +78,12 @@ references an archive that is absent from the current recovery root. Its
 expired database and different image identity cannot qualify the current C2
 base or be reused as a remediation candidate.
 
-The new Scanner preparation-only identity for the first canonical
+The rebound Scanner preparation-only identity for the first canonical
 `x/sys v0.35.0` ZIP target is independently reviewed and bound to the clean
-pushed HEAD `7b4b99900a06f90c04840a396f098f8a43e2f5b6`. It performed no GET.
+pushed HEAD `2ad02abb62fd5a4962d9dba8d7b07b8168d37881`. It performed no GET.
 Actual material acquisition still requires a separate network authorization
-and entry review.
+and entry review. The prior v1 preparation remains preserved and was not
+replayed.
 The reviewed private Linux
 TLS adapter passes host-side checks for the Scanner dependency route. Resume
 with the Linux execution and default CA bindings, then verify the actual
