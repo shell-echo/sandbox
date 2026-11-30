@@ -64,10 +64,14 @@ of the fixed sys archive and a clean-source rebuild of the Control role,
 loader and probe at one common revision. The fixed ARM64 base has its own
 material records. The Docker Official Images recipe and historical repo-info
 now corroborate the source recipe and fixed digests. Publisher signature,
-trusted rootfs-to-layer correspondence and current vulnerability evidence
-remain prerequisites for candidate assembly. The advisory check identified
-CVE-2026-84782 as an upstream High that includes the declared OpenSSL base
-version. Fixed-binary applicability and Alpine backport status remain open.
+trusted rootfs-to-layer correspondence and passing vulnerability evidence
+remain prerequisites for candidate assembly. A fresh Trivy v2 database
+was obtained and imported offline. The fixed-image scan matched all 16
+installed APK records and reported five High rows across three CVEs,
+blocking that base's admission. It does not list the independently
+identified upstream CVE-2026-84782. Fixed-binary applicability and Alpine
+backport status for that advisory remain open. See
+[the fixed-base scan checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
 The reviewed private Linux
 TLS adapter passes host-side checks for the Scanner dependency route. Resume
 with the Linux execution and default CA bindings, then verify the actual

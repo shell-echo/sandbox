@@ -60,7 +60,41 @@ leave the fixed binaries' backport status and applicability open. The
 selected OpenSSL, musl and zlib advisory rows cover only part of the
 inventory. Resolve fixed-binary applicability and obtain fresh full
 coverage before candidate assembly. The saved sources and review are in
-slice6-c2-alpine-advisory-crosscheck-20261130-v1/.
+`slice6-c2-alpine-advisory-crosscheck-20261130-v1/`.
+
+The fixed ARM64 base now has a private offline scan input. Its new OCI
+layout wrapper selects the same ARM64 manifest and carries the original
+manifest, config and compressed layer byte for byte. The existing
+oci-recovery-preflight and oci-base-extract tools passed in 3.231s and
+0.533s. Independent review confirmed exact three-blob closure and the two
+extracted base documents. The archive, results and cleanup record are in
+`slice6-c2-base-scan-input-20261130-v1/`. Trivy 0.74.0 matches the previously
+recorded tool digest.
+
+GHCR supplied the same fixed Trivy v2 layer descriptor as the GCR mirror.
+All 35 ranges completed in 24.249s. The assembled 145,417,447 bytes matched the
+full layer SHA-256 and both acquisition process groups exited. Two earlier
+GCR range attempts timed out and remain sealed in their own directories.
+An offline import checked the gzip and tar structure, preserved the original
+metadata and verified both output hashes. It completed in 9.574s within the
+90s limit. At import, the database was current. The original metadata records
+an update on November 30 at 01:09 UTC and a next update on December 1 at
+01:09 UTC. Transfer and import receipts are in
+`slice6-c2-db-ghcr-layer-20261130-v1/` and `slice6-c2-db-ghcr-import-20261130-v1/`.
+
+The fixed ARM64 base failed the vulnerability gate. Trivy 0.74.0 ran
+offline in 11.934s including supervision. The report binds the exact image
+config and DiffID and matches all 16 installed APK names, versions, origins,
+source versions, architectures and PURLs. The pinned database and its
+metadata matched before and after the scan. Trivy reported 5 High, 13
+Medium and 16 Low findings. The High rows are CVE-2026-14456 (libcrypto3
+and libssl3), CVE-2026-107891 (musl and musl-utils), and CVE-2026-85091
+(zlib). The report does not list CVE-2026-84782, so the vendor advisory
+check still requires fixed-binary applicability evidence. The report and
+bounded capture are in `slice6-c2-fixed-base-trivy-20261130-v1/`. Keep the
+current C2 pins held and use the findings to evaluate a separate
+remediation route. Publisher authentication and signed rootfs-to-layer
+correspondence remain open.
 
 The private sys ZIP transport now has a version-bound component for the fixed
 Linux amd64 Python 3.11.2 and OpenSSL 3.0.22 guest. It sets the minimum to
@@ -478,7 +512,7 @@ Contract source is unchanged.
 | Queue | Next action and what counts as progress |
 | --- | --- |
 | O / Linux/sys material | The fixed guest material and fixture TLS runs passed. The subsequent combined default CA and mapped-file probe timed out during Docker wait and the container was removed. Use the prepared CA/context probe after fresh approval and entry review, then close reachable runtime materials and actual acquisition allow/deny, audit and cleanup. |
-| C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. Qualify fixed-base publisher, signature, source and coverage, then build a new candidate bound to these inputs and compare its three effective executables using the current reader. C2 material work can proceed independently of the full Profile and Scanner. |
+| C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed base fails the vulnerability gate with five High findings. Establish a remediation route and qualify publisher, signature, source and coverage before assembling and comparing any new candidate's three effective executables. C2 material work can proceed independently of the full Profile and Scanner. |
 | S / Scanner and verifier | `golang.org/x/sys v0.35.0` and `golang.org/x/crypto v0.41.0` were absent in the checked caches. These are private verifier inputs. Current root Go module versions are different. Review the full existing verifier recipe and its provenance, execution and vulnerability requirements before acquiring more fragments. Select a route only when the missing inputs and executable end condition are clear. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
