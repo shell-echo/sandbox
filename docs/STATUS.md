@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **共享镜像声明校验已验证，当前镜像待构建** | 离线重编译确认新校验改变了 role 和 probe，Dockerfile 与 loader 字节一致。旧导出准备绑定 `c8f68dd`，通过漏洞扫描的 OCI 绑定 `ba84c95` | 把当前源码绑定到新的本地构建上下文，验证 OCI 闭包、继承层、三个 ELF 和漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
+| Slice 6 step 2 · Control C2 | **当前源码构建准备已复核，等待一次导出授权** | `6da6e37` 的 ARM64 上下文和本机 BuildKit 入口已通过独立复核。已通过漏洞扫描的 OCI 绑定 `ba84c95` | 一次 90 秒内的本机私有导出，接着验证 OCI 闭包、继承层、三个 ELF 和漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
 | Slice 6 step 2 · Scanner | **兼容探针离线复核通过，等待实测** | v6 在 `openat2` 返回 `ENOSYS` 后已封存。v7 用 `statx` 检查文件描述符的 procfs 来源和挂载身份，20 项离线检查通过 | 经独立入口复核和新一次授权确认固定来宾支持该检查并核对原件，再继续 Linux NETTEST 和固定模块获取 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
@@ -52,9 +52,9 @@ role's embedded public-key pin. Dockerfile and loader match the earlier
 context. The role and probe differ. The earlier OCI and passing coverage
 remain bound to `ba84c95`.
 
-A private detached checkout preserves the exact staged revision for the
-next BuildKit export while the implementation branch records handoff.
-The successor reuses the fixed local Alpine OCI and the policy that
+A private detached checkout preserved the exact staged revision for the
+earlier BuildKit preparation. The later `6da6e37` preparation supersedes
+that unexecuted export. Both use the fixed local Alpine OCI and the policy that
 denies registry image sources. Its offline checks bind the staged input,
 launcher, and preflight, inherited-layer, effective-ELF and scan tools.
 The effective-ELF check passed against the earlier successful archive.
@@ -62,8 +62,11 @@ Independent preparation review passed, including the single-node local
 BuildKit binding. The new export requires its own one-build authorization.
 The current Trivy database receipt expires at 09:08 Asia/Shanghai on
 December 2 and must be checked again before the scan.
-Private directories are `slice6-c2-current-source-context-20261201-v1/`
-and `slice6-c2-current-build-20261201-v1/`.
+The earlier preparation is recorded in
+`slice6-c2-current-source-context-20261201-v1/` and
+`slice6-c2-current-build-20261201-v1/`. Its superseded detached worktree
+was removed after verifying it was clean and unused. The context and
+review remain available.
 
 The newly authorized Scanner observation passed independent entry review,
 started one network-none guest and reached the validated procfs root. The
@@ -132,9 +135,16 @@ is undetermined. The private receipts are in
 `slice6-control-launch-claims-20261201-v1/`.
 
 Offline Go 1.26.10 ARM64 staging changed the C2 role and probe and
-reproduced the Dockerfile and loader byte for byte. The earlier held
-export remains bound to `c8f68dd`. The current source needs its own
-bound context and local export before the downstream gates.
+reproduced the Dockerfile and loader byte for byte. A clean-source build
+at `6da6e373f5e755554eccfdbec3842078a2c0e990` matched that staging.
+Independent review verified the source recipe, all four context files,
+and the role's embedded public-key pin. The reviewed BuildKit entry uses
+a clean detached checkout at that source. It binds the fixed Alpine OCI,
+denies registry image sources, and allows one private export within 90s.
+The current private directories are
+`slice6-c2-current-source-context-20261201-v2/` and
+`slice6-c2-current-build-20261201-v2/`. The one-build authorization,
+actual export and post-export validation are pending.
 
 ### December 1 certificate controller drain classification
 
@@ -1127,7 +1137,7 @@ Contract source is unchanged.
 | Queue | Next action and what counts as progress |
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
-| C / Control C2 | Obtain the single local export approval for the reviewed `c8f68dd` context. Verify the new OCI closure, inherited base and effective ELF bytes, then scan against a fresh database. Bind the new verified material into Profile v2, ImageSupply and the real command. The earlier successful receipts remain available for `ba84c95`. |
+| C / Control C2 | Obtain the single local export approval for the reviewed `6da6e37` context. Verify the new OCI closure, inherited base and effective ELF bytes, then scan against a fresh database. Bind the new verified material into Profile v2, ImageSupply and the real command. The earlier successful receipts remain available for `ba84c95`. |
 | S / Scanner and verifier | The reviewed v7 preparation checks procfs mount identity with `statx`. A fresh approved observation must establish actual support and Rosetta correspondence before Linux NETTEST and the fixed `x/sys v0.35.0` ZIP GET. Retain the sealed v6 identity, exact cleanup and the earlier timeout, E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |

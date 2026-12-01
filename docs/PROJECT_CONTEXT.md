@@ -37,12 +37,13 @@ source reopen with a fresh Go 1.26.10 cache reproduced all three effective
 ELF files byte for byte. The scan reports zero Critical/High/Unknown.
 The build closure, OCI preflight, inherited-base output and clean-source
 rebuild agree on the exact archive, index, selected manifest and config.
-The later clean `c8f68dd` revision has a separately prepared, independently
-reviewed ARM64 build context. Its role and probe differ from the `ba84c95`
-build. A private detached checkout preserves the new revision across handoff
-commits. Use that context for the next one-build approval, preserve the
-fixed local Alpine OCI and registry-source denial, then run the existing
-preflight, inherited-base, effective-ELF and fresh offline scan gates.
+The earlier clean `c8f68dd` build context was independently reviewed and
+remained unexecuted. The reviewed `6da6e37` context supersedes that
+preparation. Its clean detached checkout preserves the exact source across
+handoff commits. Use the current v2 preparation for the next one-build
+approval, with the fixed local Alpine OCI and registry-source denial.
+After export, run the existing preflight, inherited-base, effective-ELF
+and fresh offline scan gates.
 The current freeze command emits v1 and its ImageSupply covers 12 local
 build targets. The held Control review checks the v2 field chain and eight
 launch bindings for Control, the three Provider roles and their four
@@ -54,8 +55,8 @@ to resume ImageSupply and runtime admission.
 The held Control review now rejects contradictory launch claims for the
 same build target and OCI selection, including the two ARM64 spellings.
 Focused race, independent review, full race in 366.121s and full vet passed.
-The new build changes the role and probe bytes. Bind new C2 staging to
-the verified source before proposing a current-revision export.
+The verified source changed the role and probe bytes. Its new C2 context
+and BuildKit entry passed independent preparation review.
 [Shared image checkpoint](STATUS.md#december-1-shared-control-role-image-claims)
 For Scanner,
 complete Linux runtime binding and
