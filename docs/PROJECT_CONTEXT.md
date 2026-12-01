@@ -83,10 +83,11 @@ procfs root verification, then the first
 `openat2` on the fixed `self` entry returned `ENOSYS` (38). Independent
 readback confirmed exit 1, nonforce deletion 204, same-ID 404 twice and
 child-process reaping. The failure is sealed and the approval was consumed.
-Confirm the syscall support in the fixed environment or review an equivalent
-method retaining procfs provenance, mount boundaries and FD identity before
-proposing a new observation. The staged read-only NETTEST fixtures passed
-all 66 cases
+The v7 preparation uses no-follow metadata descriptors with fixed procfs
+mount identity from `statx` and `fstat` correspondence before data reads.
+Twenty offline checks and independent source review passed. A fresh
+approved observation must check actual guest support and Rosetta byte
+correspondence. The staged read-only NETTEST fixtures passed all 66 cases
 on the host, including progress-file and parent readback checks. The
 prepared Linux NETTEST worker reads the exact fixtures from 41,624 bytes
 of canonical Base64 on stdin. The fragmented-input host model passed

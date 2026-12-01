@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **当前源码构建材料已准备，等待 OCI 导出** | `c8f68dd` 的 Go 1.26.10 ARM64 上下文已通过独立复核。role 和 probe 已变化，既有 OCI 与通过的漏洞扫描对应 `ba84c95` | 一次经批准的本地 BuildKit 导出，接着验证 OCI 闭包、继承层、三个 ELF 和离线漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
-| Slice 6 step 2 · Scanner | **禁网原件观测失败并已封存** | 新来宾通过 procfs 根校验，首个 `openat2` 返回 `ENOSYS`，独立回读确认同 ID 非强制删除 204 和两次 404 | 确认固定环境的系统调用支持，或独立复核保留同等 procfs 和挂载约束的方案。原件对应之后继续 Linux NETTEST 和固定模块获取 |
+| Slice 6 step 2 · Scanner | **兼容探针离线复核通过，等待实测** | v6 在 `openat2` 返回 `ENOSYS` 后已封存。v7 用 `statx` 检查文件描述符的 procfs 来源和挂载身份，20 项离线检查通过 | 经独立入口复核和新一次授权确认固定来宾支持该检查并核对原件，再继续 Linux NETTEST 和固定模块获取 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 证书控制器修订候选全仓 race 用时 225.723 秒，232 个包通过，37 个包无测试。全仓和 Slice 6 标签 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -76,6 +76,19 @@ The owner sealed the failed identity and consumed the startup approval.
 Reuse the retained NETTEST fixtures once Rosetta correspondence is
 established. See the private `slice6-scanner-proc-exe-20261201-v6/`
 actual review.
+
+The v7 successor replaces the unsupported metadata-open path with
+single-component, no-follow opens and `statx` checks on the resulting
+descriptors. It verifies the procfs root and mount ID, then compares
+each descriptor's device, inode and file type with `fstat`. The fixed
+`maps` read waits for both descriptor identities to agree. The new
+preparation passed 20 offline models, including mount mismatch, replaced
+descriptor and exact payload readback. Independent review also confirmed
+refusal before data observation when `statx` reports `ENOSYS`.
+The archived wire model projects 55,248 bytes under the 64 KiB bound.
+The target guest's `statx` support and Rosetta byte correspondence are
+open. Use the private `slice6-scanner-proc-exe-20261201-v7/` preparation
+with fresh approval for one network-none observation at 10/88/90s.
 
 ### Profile v2 source and image freeze
 
@@ -1082,7 +1095,7 @@ Contract source is unchanged.
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
 | C / Control C2 | Obtain the single local export approval for the reviewed `c8f68dd` context. Verify the new OCI closure, inherited base and effective ELF bytes, then scan against a fresh database. Bind the new verified material into Profile v2, ImageSupply and the real command. The earlier successful receipts remain available for `ba84c95`. |
-| S / Scanner and verifier | Resolve the fixed guest's first `openat2` returning `ENOSYS`, preserving procfs provenance, mount boundaries and held-descriptor correspondence. Retain the sealed v6 identity and exact cleanup. After independent review and a successful separately approved observation, complete Linux NETTEST and continue the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
+| S / Scanner and verifier | The reviewed v7 preparation checks procfs mount identity with `statx`. A fresh approved observation must establish actual support and Rosetta correspondence before Linux NETTEST and the fixed `x/sys v0.35.0` ZIP GET. Retain the sealed v6 identity, exact cleanup and the earlier timeout, E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 
