@@ -37,10 +37,16 @@ source reopen with a fresh Go 1.26.10 cache reproduced all three effective
 ELF files byte for byte. The scan reports zero Critical/High/Unknown.
 The build closure, OCI preflight, inherited-base output and clean-source
 rebuild agree on the exact archive, index, selected manifest and config.
+The later clean `c8f68dd` revision has a separately prepared, independently
+reviewed ARM64 build context. Its role and probe differ from the `ba84c95`
+build. A private detached checkout preserves the new revision across handoff
+commits. Use that context for the next one-build approval, preserve the
+fixed local Alpine OCI and registry-source denial, then run the existing
+preflight, inherited-base, effective-ELF and fresh offline scan gates.
 The current freeze command emits v1 and its ImageSupply inventory predates
 Control and Scanner. The held candidate review reads the complete v2
 field chain and the eight launch bindings for Control, the three Provider
-roles and their four dedicated TLS agents. Add the existing real archive
+roles and their four dedicated TLS agents. Add the newly verified archive
 and three binary pins when the joint v2 builder has the required role
 materials and source seal. ImageSupply and runtime admission remain open.
 For Scanner,
@@ -69,9 +75,16 @@ the guest cannot open its original pathname. Live registration and the
 guest file pin remain open. The first self-executable preparation lacked
 procfs provenance. Its successor binds the procfs, current PID and retained
 target descriptor, then uses independent wire readback on recovery. The final
-source passed 18 offline checks and independent review. The next actual
-operation is a separately approved Rosetta original observation within the
-existing limits. The staged read-only NETTEST fixtures passed all 66 cases
+source passed 18 offline checks and independent review. The separately
+approved original observation ran against `c8f68dd`. The guest passed
+procfs root verification, then the first
+`openat2` on the fixed `self` entry returned `ENOSYS` (38). Independent
+readback confirmed exit 1, nonforce deletion 204, same-ID 404 twice and
+child-process reaping. The failure is sealed and the approval was consumed.
+Confirm the syscall support in the fixed environment or review an equivalent
+method retaining procfs provenance, mount boundaries and FD identity before
+proposing a new observation. The staged read-only NETTEST fixtures passed
+all 66 cases
 on the host, including progress-file and parent readback checks. The
 prepared Linux NETTEST worker reads the exact fixtures from 41,624 bytes
 of canonical Base64 on stdin. The fragmented-input host model passed
@@ -83,7 +96,7 @@ review passed. Reuse this lifecycle when binding the approved real
 entry after Rosetta correspondence. Verify complete wire, natural
 exit and exact cleanup before module acquisition.
 See the
-[December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
+[current December 1 checkpoint](STATUS.md#december-1-current-c2-build-preparation-and-scanner-outcome)
 for the receipts and remaining gates.
 
 The current 600-second race diagnostic narrowed the running frontier to
@@ -109,9 +122,9 @@ streaming correction and prior ACL patch passed the full race gate in
 478.605s, full vet and Linux arm64 storage vet. The four source/test files
 on the Phase 6 branch match the isolated tested candidate. The December 1
 checkpoint links the new validation and the earlier sealed receipts.
-Keep the existing C2 archive bound to its build revision and verify any
-successor against the source selected for the full topology. Use the
-Phase 6 branch for the Scanner observation.
+Keep each C2 archive bound to its build revision and verify the successor
+against the source selected for the full topology. Bind the next Scanner
+observation to the Phase 6 branch after selecting its supported entry.
 
 The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight

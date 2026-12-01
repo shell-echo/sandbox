@@ -9,8 +9,9 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **源码与 OCI 对应性通过，准入待完成** | 从构建提交使用 Go 1.26.10 和空缓存重建，三个 ELF 与实际 OCI 逐字节匹配。离线复扫覆盖 16 个 APK 和三个 Go 二进制，Critical、High、Unknown 均为 0 | 用完整 Profile 绑定候选、源码和命令链，再接入 ImageSupply 和运行准入 |
-| Slice 6 step 2 · Scanner | **定位到 Rosetta 映射与路径可见性差异，原件核验待实测** | 来宾有可执行映射，固定路径打开收到 `ENOENT`，独立复核确认精确删除和同 ID 404。已安装 Docker Desktop 的静态注册参数包含 `F` | 只读 procfs 观测已通过源码复核。经操作方批准后核验同一进程的解释器文件和固定摘要，再继续 Linux NETTEST 和固定模块获取 |
+| Slice 6 step 2 · Control C2 | **当前源码构建材料已准备，等待 OCI 导出** | `c8f68dd` 的 Go 1.26.10 ARM64 上下文已通过独立复核。role 和 probe 已变化，既有 OCI 与通过的漏洞扫描对应 `ba84c95` | 一次经批准的本地 BuildKit 导出，接着验证 OCI 闭包、继承层、三个 ELF 和离线漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
+| Slice 6 step 2 · Scanner | **禁网原件观测失败并已封存** | 新来宾通过 procfs 根校验，首个 `openat2` 返回 `ENOSYS`，独立回读确认同 ID 非强制删除 204 和两次 404 | 确认固定环境的系统调用支持，或独立复核保留同等 procfs 和挂载约束的方案。原件对应之后继续 Linux NETTEST 和固定模块获取 |
+| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 受测候选全仓 race 用时 478.605 秒，232 个包通过，37 个包无测试。全仓 vet 和 Linux arm64 存储 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -39,6 +40,41 @@ normal push and exact remote readback. Timers are off. The implementation
 checkout is on the old machine.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
+
+### December 1 current C2 build preparation and Scanner outcome
+
+Offline staging from clean `c8f68dd14143963d317c0a0e77c64c24deaa07f5`
+produced the Go 1.26.10 ARM64 Control context in 56.119s. The source
+collector bound the revision, source tree and build recipe. Independent
+readback verified all four context files, all three ELF targets and the
+role's embedded public-key pin. Dockerfile and loader match the earlier
+context. The role and probe differ. The earlier OCI and passing coverage
+remain bound to `ba84c95`.
+
+A private detached checkout preserves the exact staged revision for the
+next BuildKit export while the implementation branch records handoff.
+The successor reuses the fixed local Alpine OCI and the policy that
+denies registry image sources. Its offline checks bind the staged input,
+launcher, and preflight, inherited-layer, effective-ELF and scan tools.
+The effective-ELF check passed against the earlier successful archive.
+Independent preparation review passed, including the single-node local
+BuildKit binding. The new export requires its own one-build authorization. The current
+Trivy database receipt expires at 09:08 Asia/Shanghai on December 2 and
+must be checked again before the scan.
+Private directories are `slice6-c2-current-source-context-20261201-v1/`
+and `slice6-c2-current-build-20261201-v1/`.
+
+The newly authorized Scanner observation passed independent entry review,
+started one network-none guest and reached the validated procfs root. The
+first `openat2` for the fixed `self` entry returned `ENOSYS` (38).
+The guest exited 1 before opening process maps or the executable. The
+reporting layer remains undetermined. Independent readback confirmed
+nonforce deletion 204 and same-ID 404 on both the primary and recovery
+connections. Both child processes were reaped within the original limits.
+The owner sealed the failed identity and consumed the startup approval.
+Reuse the retained NETTEST fixtures once Rosetta correspondence is
+established. See the private `slice6-scanner-proc-exe-20261201-v6/`
+actual review.
 
 ### December 1 Control base and Scanner guest observations
 
@@ -994,8 +1030,8 @@ Contract source is unchanged.
 | Queue | Next action and what counts as progress |
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
-| C / Control C2 | Reuse the patched ARM64 OCI, complete preflight, three ELF readbacks and scan receipts. The build closure, preflight, inherited-base review and clean-source rebuild agree on the archive, index, selected manifest and config. Preserve its launch binding for the full v2 Profile, then connect ImageSupply and verify the real command. Check database freshness when a fresh scan is required. |
-| S / Scanner and verifier | The approved guest run located a Rosetta pathname open failure and passed exact cleanup. Static registration analysis identified an explanation via `binfmt_misc` and `F`. Bind the independently reviewed self-executable probe to a new approved run, obtain its actual outcome, complete Linux NETTEST, then continue the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
+| C / Control C2 | Obtain the single local export approval for the reviewed `c8f68dd` context. Verify the new OCI closure, inherited base and effective ELF bytes, then scan against a fresh database. Bind the new verified material into Profile v2, ImageSupply and the real command. The earlier successful receipts remain available for `ba84c95`. |
+| S / Scanner and verifier | Resolve the fixed guest's first `openat2` returning `ENOSYS`, preserving procfs provenance, mount boundaries and held-descriptor correspondence. Retain the sealed v6 identity and exact cleanup. After independent review and a successful separately approved observation, complete Linux NETTEST and continue the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 
