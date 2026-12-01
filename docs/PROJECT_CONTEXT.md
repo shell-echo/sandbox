@@ -32,8 +32,10 @@ The Go vulnerability database confirmed 1.26.10 as the minimum Go 1.26
 version covering those reports. The operator approved one rebuild and scan.
 The installed 1.26.10 toolchain matched the official archive byte for byte.
 The new ARM64 OCI at `ba84c95` passed preflight, base correspondence,
-all three ELF readbacks and the full offline vulnerability scan. The report
-has zero Critical/High/Unknown. The candidate is held pending complete
+all three ELF readbacks and the full offline vulnerability scan. A clean
+source reopen with a fresh Go 1.26.10 cache reproduced all three effective
+ELF files byte for byte. The scan reports zero Critical/High/Unknown.
+The candidate is held pending complete
 Profile/source verification and ImageSupply/runtime admission. For Scanner,
 complete Linux runtime binding and
 NETTEST before the reviewed fixed module acquisition. The Mac Rosetta

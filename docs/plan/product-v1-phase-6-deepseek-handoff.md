@@ -50,6 +50,10 @@
 | 最近材料与失败历史 | `slice6-sys-python-materials-20261116-v2/PROGRESS-v1.md` |
 | 上一 Git 交付回执 | `slice6-docker-material-checkpoint-20261127-v1/FINAL-CHECKPOINT.json` |
 
+Control C2 已从实际构建提交使用空缓存重建，三件 ELF 逐字节匹配 OCI。
+独立复核见 `slice6-c2-go12610-source-reopen-20261201-v1/`。后续用完整
+Profile 和现有准入工具复用这些实际输入。
+
 Scanner 下一次观测的准备件在 `slice6-scanner-guest-progress-20261201-v1/`。
 15 项离线检查和独立准备复核通过。原始响应模型为 63,407/65,536 字节。
 实测只需一次新授权，并在启动前独立检查运行计划。观测通过后继续

@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **新候选通过漏洞门禁，准入待完成** | Go 1.26.10 候选完成私有 OCI 导出。完整预检、继承层及三个实际 ELF 核对通过。离线复扫覆盖 16 个 APK 和三个 Go 二进制，Critical、High、Unknown 均为 0 | 用完整 Profile 绑定候选、源码和命令链，再接入 ImageSupply 和运行准入 |
+| Slice 6 step 2 · Control C2 | **源码与 OCI 对应性通过，准入待完成** | 从构建提交使用 Go 1.26.10 和空缓存重建，三个 ELF 与实际 OCI 逐字节匹配。离线复扫覆盖 16 个 APK 和三个 Go 二进制，Critical、High、Unknown 均为 0 | 用完整 Profile 绑定候选、源码和命令链，再接入 ImageSupply 和运行准入 |
 | Slice 6 step 2 · Scanner | **进度观测已通过离线检查，真实来宾待验证** | 上次 Docker wait 超时后已精确清理。新探针在 wait 前收集来宾阶段标记，15 项离线检查通过。归档响应模型为 63,407/65,536 字节 | 批准并执行一次独立检查的新来宾观测，再完成 NETTEST 与固定模块获取 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
@@ -67,6 +67,16 @@ The original Go 1.26.8 candidate and scan failure are retained separately.
 Receipts are in `slice6-c2-go12610-build-20261201-v1/`,
 `slice6-c2-go12610-origin-20261201-v1/` and
 `slice6-c2-go12610-validation-20261201-v1/`.
+
+A separate offline source readback reopened the exact build revision in a
+clean detached checkout. With Go 1.26.10 and a fresh private cache, the source
+collector and rebuild helpers reproduced the role, loader and probe in
+67.369s under the 90s supervisor. Independent review confirmed that all three
+matched the effective files in the original OCI byte for byte.
+Source inputs, the public-key original and the archive digest matched on
+recheck. The results are in `slice6-c2-go12610-source-reopen-20261201-v1/`.
+The combined candidate review still requires a complete current Profile and
+the subsequent ImageSupply and runtime gates.
 
 The operator approved a one-time offline guest observation and the local
 Control C2 base replacement. The Scanner guest reported the eight fixed
@@ -808,7 +818,7 @@ Contract source is unchanged.
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
 | C / Control C2 | Reuse the patched ARM64 OCI, complete blob and layer preflight, three ELF readbacks and scan receipts. Bind the actual candidate, public key and source to the full Profile and existing candidate review, then connect ImageSupply and verify the real command. Check database freshness when a fresh scan is required. |
-| S / Scanner and verifier | A bounded runtime launch reached Docker wait and timed out on the response body. The failed identity and exact cleanup are sealed. Prepare a guest progress observation within the existing read, time and evidence limits. Then complete the NETTEST route and the reviewed fixed `x/sys v0.35.0` ZIP GET. Preserve the E2 and crypto failure identities. |
+| S / Scanner and verifier | One reviewed guest progress preparation awaits a new one-time operation approval. After an actual run and independent readback, complete the NETTEST route and the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 
