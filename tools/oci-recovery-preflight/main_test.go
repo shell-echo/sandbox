@@ -217,6 +217,25 @@ func TestRunRequiresCompleteContainerdExportPins(t *testing.T) {
 	}
 }
 
+func TestRunRequiresCompleteBuildKitExportPins(t *testing.T) {
+	f := writeFixture(t, true)
+	request := input{
+		Archive: f.path, ArchiveSHA256: f.archiveDigest, ArchiveSize: f.size, Platform: "linux/amd64",
+		ArchiveFormat: "buildkit-oci-export", ExpectedTargetKind: "oci_index", ExpectedTargetDigest: f.indexDigest,
+		ExpectedSelectedManifestDigest: f.manifestDigest, ExpectedConfigDigest: f.configDigest,
+		ExpectedBlobCount: f.blobCount, ExpectedLayerCount: 1, ResultDirectory: filepath.Join(t.TempDir(), "result"),
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	err = run(t.Context(), nil, bytes.NewReader(raw), &output)
+	if err == nil || err.Error() != "buildkit oci export requires complete pins and a private result directory" || output.Len() != 0 {
+		t.Fatalf("incomplete input: %v, %d output bytes", err, output.Len())
+	}
+}
+
 func writeFixture(t *testing.T, indexTarget bool) fixture {
 	t.Helper()
 	encode := func(value any) []byte {

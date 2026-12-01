@@ -193,6 +193,16 @@ preflight must be reproducible and must not extract layer payloads to disk.
    to a private 0600 file. Independent review is required before the import
    decision.
 
+For the single-platform BuildKit export with an attestation, set
+`archive_format` to `buildkit-oci-export` and pin the archive SHA-256, size,
+platform, target index, selected manifest, config, blob digest set and
+count, and runtime layer count. Use a new private result directory. The
+outer index points to a nested OCI index. Its single runtime manifest is
+selected by platform, and its single attestation is bound to that manifest.
+The reader verifies the archive member closure and attachment hashes. The
+CLI also checks the runtime layer hashes and DiffIDs and records the
+result as held.
+
 A synthetic two-shape OCI fixture exercises the manifest-target and index-target
 document paths with an OCI-layout wrapper present. `ReadOCIArchiveWrapper`
 implements the wrapper-to-target linkage: it takes caller pins for the archive

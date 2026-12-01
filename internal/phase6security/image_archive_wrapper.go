@@ -16,10 +16,10 @@ import (
 )
 
 const (
-	maxOCIArchiveWrapperBytes        = 4 << 20
-	maxOCILayoutBytes                = 4 << 10
-	containerdManifestSubject        = "io.containerd.manifest.subject"
-	maxContainerdAttachmentBlobBytes = 32 << 20
+	maxOCIArchiveWrapperBytes = 4 << 20
+	maxOCILayoutBytes         = 4 << 10
+	containerdManifestSubject = "io.containerd.manifest.subject"
+	maxOCIAttachmentBlobBytes = 32 << 20
 )
 
 // OCIArchiveWrapper is the archive-root index.json and the single image
@@ -47,6 +47,7 @@ type OCIArchiveFormat string
 const (
 	OCIArchiveLayout           OCIArchiveFormat = ""
 	OCIArchiveContainerdExport OCIArchiveFormat = "containerd-export"
+	OCIArchiveBuildKitExport   OCIArchiveFormat = "buildkit-oci-export"
 )
 
 type ociArchiveDescriptor struct {
@@ -68,15 +69,14 @@ type ociWrapperDescriptor struct {
 
 // ReadOCIArchiveWrapper verifies a private OCI-layout archive against caller
 // pins and returns the single image descriptor inside index.json. The wrapper
-// itself is never returned as the store target. The descriptor must declare
-// the pinned platform; when the target is an index, exactly one platform
-// manifest must be selected from it. The same open file is hashed and parsed
+// itself is never returned as the store target. The selected image must declare
+// the pinned platform. Index targets select exactly one matching manifest. The same open file is hashed and parsed
 // so a path replacement cannot mix two archives.
 func ReadOCIArchiveWrapper(path, archiveDigest string, archiveSize int64, platform string, format OCIArchiveFormat) (out OCIArchiveWrapper, err error) {
 	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path ||
 		!digestPattern.MatchString(archiveDigest) || archiveSize < 1 || archiveSize > maxOCIArchiveBytes ||
 		!imagePlatformPattern.MatchString(platform) ||
-		(format != OCIArchiveLayout && format != OCIArchiveContainerdExport) {
+		(format != OCIArchiveLayout && format != OCIArchiveContainerdExport && format != OCIArchiveBuildKitExport) {
 		return OCIArchiveWrapper{}, ErrInvalidImageDescriptor
 	}
 	info, err := os.Lstat(path)
@@ -109,6 +109,9 @@ func ReadOCIArchiveWrapper(path, archiveDigest string, archiveSize int64, platfo
 	layout, wrapper, legacyManifest, blobs, err := readOCIArchiveWrapperMembers(file, format)
 	if err != nil || layout.Version != "1.0.0" || len(wrapper) == 0 || len(blobs) == 0 {
 		return OCIArchiveWrapper{}, ErrInvalidImageDescriptor
+	}
+	if format == OCIArchiveBuildKitExport {
+		return readBuildKitOCIExport(file, wrapper, blobs, platform)
 	}
 	var index struct {
 		SchemaVersion int                    `json:"schemaVersion"`
@@ -366,7 +369,7 @@ func readOCIArchiveWrapperMembers(reader io.Reader, format OCIArchiveFormat) (la
 			blobs[header.Name] = header.Size
 		}
 	}
-	if format == OCIArchiveContainerdExport && !hasOnlyZeroPadding(reader) {
+	if format != OCIArchiveLayout && !hasOnlyZeroPadding(reader) {
 		return layout, nil, nil, nil, ErrInvalidImageDescriptor
 	}
 
@@ -480,21 +483,21 @@ func verifyContainerdExport(file *os.File, blobs map[string]int64, target ImageD
 		attachmentPlatform.OS != "unknown" || attachmentPlatform.Architecture != "unknown" {
 		return ErrInvalidImageDescriptor
 	}
-	return verifyContainerdAttachmentBlobs(file, attached.Layers)
+	return verifyOCIArchiveAttachmentBlobs(file, attached.Layers)
 }
 
 func ociBlobPath(digest string) string {
 	return "blobs/sha256/" + strings.TrimPrefix(digest, "sha256:")
 }
 
-func verifyContainerdAttachmentBlobs(file *os.File, descriptors []ociArchiveDescriptor) error {
+func verifyOCIArchiveAttachmentBlobs(file *os.File, descriptors []ociArchiveDescriptor) error {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return ErrInvalidImageDescriptor
 	}
 	expected := make(map[string]ociArchiveDescriptor, len(descriptors))
 	for _, descriptor := range descriptors {
 		path := ociBlobPath(descriptor.Digest)
-		if descriptor.Size > maxContainerdAttachmentBlobBytes {
+		if descriptor.Size > maxOCIAttachmentBlobBytes {
 			return ErrInvalidImageDescriptor
 		}
 		expected[path] = descriptor

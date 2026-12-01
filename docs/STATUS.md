@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **候选已导出，漏洞门禁失败** | 本地 Alpine OCI 基底解析成功。继承层与三个实际 ELF 的字节核对通过。完整候选扫描报出 12 条 High，来自 Go 1.26.8 标准库的 4 个唯一 CVE | 核实 Go 补丁版本及适用性，复核工具链变更并建立新候选。处理 BuildKit 嵌套 OCI 导出格式的预检支持 |
+| Slice 6 step 2 · Control C2 | **候选已导出，漏洞门禁失败** | 本地 Alpine OCI 基底解析成功。继承层与三个实际 ELF 的字节核对通过。完整候选扫描报出 12 条 High，来自 Go 1.26.8 标准库的 4 个唯一 CVE | BuildKit 原始归档已通过新格式预检。确认 Go 补丁工具链准入，重建并扫描新候选 |
 | Slice 6 step 2 · Scanner | **禁网组合观察在等待阶段失败** | 新一次来宾验证的入口复核在启动前完成。Docker wait 返回响应头后，读取等待响应体超时。已按归属停止并删除容器，同一 ID 返回 404 | 保留本次身份，定位 wait 的读取边界和来宾进度，再准备新运行。完整 NETTEST 与固定模块获取待完成 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
@@ -79,9 +79,9 @@ Independent review accepted this preparation. The full compressed and
 encoded test bundle is 38,356 bytes
 before launch framing and exceeds the 16 KiB argument limit. The runtime
 preparation is retained at
-\`slice6-scanner-linux-nettest-runtime-preparation-20261201-v2/\`.
+`slice6-scanner-linux-nettest-runtime-preparation-20261201-v2/`.
 The run inputs now use the existing owner, primary and failure-only cleanup
-in \`slice6-scanner-linux-runtime-owner-preparation-20261201-v1/\`. The
+in `slice6-scanner-linux-runtime-owner-preparation-20261201-v1/`. The
 entry checks bind the operator decision to the exact preparation and the
 independent review to the exact plan. A worker verifies its live owner
 parent. The owner authorizes emergency cleanup after the primary is reaped.
@@ -97,7 +97,7 @@ unknown. Exact owned cleanup confirmed the container was running, stopped
 it, observed exit 137, deleted it with a nonforce request (204), and
 confirmed absence for the same container (404). Emergency readback sent
 zero additional requests. Independent actual review accepted the failure
-and cleanup in \`slice6-scanner-linux-runtime-owner-preparation-20261201-v1/\`.
+and cleanup in `slice6-scanner-linux-runtime-owner-preparation-20261201-v1/`.
 That identity and approval are consumed. Full NETTEST and module acquisition
 remain open.
 
@@ -117,26 +117,34 @@ with 16 APKs, zero Critical/High/Unknown, seven Medium and four Low.
 See the local receipts in slice6-c2-db-ghcr-import-20261201-v1/ and
 slice6-c2-alpine3238-rescan-20261201-v1/.
 
-The approved C2 build at source revision \`696590b\` completed in 3.286s.
+The approved C2 build at source revision `696590b` completed in 3.286s.
 The build used a digest-qualified OCI layout context, and its progress
 reported an OCI load from the client. It produced a private 19,197,952-byte
 OCI tar. The original tar and its verified closure of ten blobs, including
 the linked attestation, are in
-\`slice6-c2-local-oci-build-inputs-20261201-v1/\`. The current wrapper
+`slice6-c2-local-oci-build-inputs-20261201-v1/`. The current wrapper
 preflight refused the platform-less outer descriptor for the nested
-BuildKit index. The committed \`control-source-review -base\` tool separately
+BuildKit index. The committed `control-source-review -base` tool separately
 verified the inherited Alpine descriptor and DiffID prefix and all four
 candidate layers. The committed effective executable readers matched all
-three ELF files byte for byte. Preserve the original OCI and its wrapper
-refusal as separate evidence.
+three ELF files byte for byte. The new explicit `buildkit-oci-export`
+preflight passed on the same untouched archive with the complete set of
+ten blobs and four runtime layer SHA-256 values and DiffIDs. It checked
+the attestation subject against the runtime manifest and wrote a private
+result. The original wrapper refusal is retained. The new actual receipt
+is in `slice6-c2-buildkit-preflight-20261201-v2/`. The focused race
+checks, full race/shuffle/count=1 with -p=2, and full vet passed on Go
+1.26.8. The full validation logs are in
+`slice6-c2-buildkit-preflight-validation-20261201-v1/`.
 
 The exact selected image was scanned offline with Trivy 0.74.0 and the
 fresh database. It covered all 16 APKs and three Go binaries and reported
 12 High findings across four Go 1.26.8 standard-library CVEs, 39 Medium
 and seven Low. One of the four High CVEs lists 1.26.10 as the first fix in
-the 1.26 line, and the other three list 1.26.9. The candidate fails the
-vulnerability gate. Confirm advisory applicability and review a patched
-toolchain against the project pin before building a new candidate. The
+the 1.26 line, and the other three list 1.26.9. The Go vulnerability
+database confirms all four ranges. The candidate fails the vulnerability
+gate. Review the patched toolchain and project pin before building a new
+candidate. The
 current candidate remains held, with its complete Profile and final
 source-admission steps still open.
 

@@ -96,12 +96,19 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 			request.ExpectedTargetKind != phase6security.ImageIdentityOCIIndex) {
 		return errors.New("invalid input")
 	}
-	if request.ArchiveFormat == phase6security.OCIArchiveContainerdExport &&
-		(request.ExpectedTargetKind != phase6security.ImageIdentityOCIManifest ||
+	var requiredTargetKind string
+	switch request.ArchiveFormat {
+	case phase6security.OCIArchiveContainerdExport:
+		requiredTargetKind = phase6security.ImageIdentityOCIManifest
+	case phase6security.OCIArchiveBuildKitExport:
+		requiredTargetKind = phase6security.ImageIdentityOCIIndex
+	}
+	if requiredTargetKind != "" &&
+		(request.ExpectedTargetKind != requiredTargetKind ||
 			!validDigest(request.ExpectedTargetDigest) || !validDigest(request.ExpectedSelectedManifestDigest) ||
 			!validDigest(request.ExpectedConfigDigest) || len(request.ExpectedBlobDigests) == 0 ||
 			request.ExpectedBlobCount == 0 || request.ExpectedLayerCount == 0 || request.ResultDirectory == "") {
-		return errors.New("containerd export requires complete pins and a private result directory")
+		return errors.New(strings.ReplaceAll(string(request.ArchiveFormat), "-", " ") + " requires complete pins and a private result directory")
 	}
 	if !validResultDirectory(request.ResultDirectory) {
 		return errors.New("invalid result directory")

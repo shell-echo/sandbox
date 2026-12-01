@@ -23,11 +23,14 @@ entry review reached the implementation session after startup, so the
 result counts as component evidence. The scoped Control recipe passed full
 Go race and vet. The December 1 offline base rescan covered all 16 APKs and
 reported zero Critical/High/Unknown. The approved C2 candidate build then
-exported a private OCI at source revision \`696590b\`. The inherited layer and
+exported a private OCI at source revision `696590b`. The inherited layer and
 three effective ELF files match. The complete candidate scan found twelve
 High rows across four Go 1.26.8 standard-library CVEs. The candidate is held.
-Resolve the Go pin and the BuildKit nested-index preflight gap before
-reviewing a new candidate. For Scanner, complete Linux runtime binding and
+The explicit `buildkit-oci-export` preflight passed against the original
+tar with all ten blobs, four runtime layers and the linked attestation.
+The Go vulnerability database confirms 1.26.10 as the minimum Go 1.26
+version covering those four reported CVEs. Resolve the toolchain pin
+before rebuilding a candidate. For Scanner, complete Linux runtime binding and
 NETTEST before the reviewed fixed module acquisition. The Mac Rosetta
 original is now pinned, and the offline probe checks that the same executable
 segments correspond to the opened guest file. The Linux amd64 runtime
