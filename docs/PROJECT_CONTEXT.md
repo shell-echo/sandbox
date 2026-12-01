@@ -29,8 +29,11 @@ NETTEST before the reviewed fixed module acquisition. The Mac Rosetta
 original is now pinned, and the offline probe checks that the same executable
 segments correspond to the opened guest file. The Linux amd64 runtime
 payload also checks the default CA and exercises the native OneScope audit
-entry. The payload fits the retained chunked wire model. Bind the full
-NETTEST host and guest entry before requesting execution review.
+entry. The payload fits the retained chunked wire model and has an owner,
+worker and failure-only cleanup binding for a single network-none runtime
+observation. Confirm the operator decision and independently review its
+actual entry before running it. Complete the full NETTEST fixture and
+execution route before module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.
