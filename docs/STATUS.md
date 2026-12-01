@@ -287,7 +287,23 @@ read-only copies using the original file custody helpers and a private scratch
 directory. The receipts are in
 `slice6-scanner-nettest-offline-assembly-20261201-v2/`. The first rehearsal
 omitted a fixture pin for the phase validator and is retained separately.
-The Linux worker, complete NETTEST entry proof, and fixed GET remain pending.
+A separate preparation sends those seven exact fixtures through one
+bounded stdin stream. The compressed original contains Docker's default
+detach control bytes. Canonical printable Base64 carries the same
+31,218-byte compressed original in 41,624 bytes. The guest verifies the
+encoded length, canonical decoding, archive hash and every file before
+staging the inputs. The staged runner permits the access-time change
+caused by reading a fresh file and retains the device, inode, mode,
+owner, link count, size, mtime, ctime and hash checks. Host replay passed
+all 66 original cases, fragmented stdin with EOF, the socket audit
+canary and nine malformed-input refusals. The archived response replay
+places the 3,545-byte launch in 48,069 received bytes before counting
+the attach handshake and its output. The repository's Unix-socket
+attach and exec half-close test passed under race. Evidence is in
+`slice6-scanner-nettest-stdin-20261201-v1/`.
+Bind create/inspect/attach/start, one exact stdin write and write-side
+half-close, complete output and exact terminal cleanup under the
+existing bounds. Actual Linux NETTEST and the fixed GET remain pending.
 
 The Alpine 3.23.8 ARM64 base was imported into the local daemon and read
 back with the exact selected manifest and DiffID. The archive was checked

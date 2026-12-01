@@ -72,8 +72,13 @@ target descriptor, then uses independent wire readback on recovery. The final
 source passed 18 offline checks and independent review. The next actual
 operation is a separately approved Rosetta original observation within the
 existing limits. The staged read-only NETTEST fixtures passed all 66 cases
-on the host, including progress-file and parent readback checks. Bind those exact inputs to the
-Linux worker and verify its entry before module acquisition.
+on the host, including progress-file and parent readback checks. The
+prepared Linux NETTEST worker reads the exact fixtures from 41,624 bytes
+of canonical Base64 on stdin. The fragmented-input host model passed
+all 66 original cases and nine malformed-input refusals. The existing
+Unix attach half-close test also passed. Connect this worker to the
+fixed Docker attach lifecycle and verify complete wire, natural exit
+and exact cleanup before module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.
