@@ -35,8 +35,15 @@ The new ARM64 OCI at `ba84c95` passed preflight, base correspondence,
 all three ELF readbacks and the full offline vulnerability scan. A clean
 source reopen with a fresh Go 1.26.10 cache reproduced all three effective
 ELF files byte for byte. The scan reports zero Critical/High/Unknown.
-The candidate is held pending complete
-Profile/source verification and ImageSupply/runtime admission. For Scanner,
+The build closure, OCI preflight, inherited-base output and clean-source
+rebuild agree on the exact archive, index, selected manifest and config.
+The current freeze command emits v1 and its ImageSupply inventory predates
+Control and Scanner. The held candidate review reads the complete v2
+field chain and the eight launch bindings for Control, the three Provider
+roles and their four dedicated TLS agents. Add the existing real archive
+and three binary pins when the joint v2 builder has the required role
+materials and source seal. ImageSupply and runtime admission remain open.
+For Scanner,
 complete Linux runtime binding and
 NETTEST before the reviewed fixed module acquisition. The Mac Rosetta
 original is now pinned, and the offline probe checks that the same executable
@@ -86,8 +93,12 @@ candidate stays in the isolated checkout for full validation. An additional
 `GOMAXPROCS=2`/`-p=6` diagnostic timed out at 600.237s under elevated
 host load. Five started packages had no terminal event, including
 `internal/phase6security`. The checkout remained stable and the runner
-was reaped. See the December 1 checkpoint for the sealed receipt. Use the
-Phase 6 branch for the Scanner observation.
+was reaped. Putting the security package first then advanced its start to
+25.931s, while high host paging and six unfinished packages accompanied
+another 600s timeout. The next race attempt needs a materially different
+host condition or an evidence-backed change. The December 1 checkpoint
+links both sealed receipts. Use the Phase 6 branch for the Scanner
+observation.
 
 The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight

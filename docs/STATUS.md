@@ -108,6 +108,23 @@ earlier isolated package and vet receipts. Use this evidence to select a
 lower-contention window or a demonstrated implementation change before
 another whole-repository run.
 
+A further run put `./internal/phase6security` first and kept `./...`,
+race, shuffle, count 1 and `-p=6`. The first package started at 25.931s,
+41.787s sooner than the previous corrected-origin run with default
+`GOMAXPROCS`. At the 600s deadline the runner stopped its process group.
+The receipt closed at 601.010s with the Go process reaped, 98 packages
+passing, 25 without tests, and six started without a terminal result. The
+security package was running `TestSlice6DescriptorReceiptDigestIsNotSemanticProof`.
+During one 30-second interval the host recorded 369,575 swap-ins and 384,400
+swap-outs in 16 KiB pages. Shortly before the deadline, the security test
+process had used 83.91 CPU seconds over 562 wall seconds. These observations
+quantify host pressure during this attempt. The original timeout's cause
+is still open, and earlier startup alone did not clear the final gate.
+Retain the sealed result and host sample in
+`slice6-material-acl-security-first-race-20261201-v1/`. Continue with
+the existing component evidence until host contention abates or a test
+or implementation change is justified by new evidence.
+
 The operator approved one patched Control trust-v4 ARM64 build and scan.
 All 15,045 files in the installed Go 1.26.10 toolchain matched the official
 Darwin ARM64 archive. The shell recipe, source verifier and OCI label use
@@ -930,7 +947,7 @@ Contract source is unchanged.
 | Queue | Next action and what counts as progress |
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
-| C / Control C2 | Reuse the patched ARM64 OCI, complete blob and layer preflight, three ELF readbacks and scan receipts. Bind the actual candidate, public key and source to the full Profile and existing candidate review, then connect ImageSupply and verify the real command. Check database freshness when a fresh scan is required. |
+| C / Control C2 | Reuse the patched ARM64 OCI, complete preflight, three ELF readbacks and scan receipts. The build closure, preflight, inherited-base review and clean-source rebuild agree on the archive, index, selected manifest and config. Preserve its launch binding for the full v2 Profile, then connect ImageSupply and verify the real command. Check database freshness when a fresh scan is required. |
 | S / Scanner and verifier | The approved guest run located a Rosetta pathname open failure and passed exact cleanup. Static registration analysis identified an explanation via `binfmt_misc` and `F`. Bind the independently reviewed self-executable probe to a new approved run, obtain its actual outcome, complete Linux NETTEST, then continue the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
