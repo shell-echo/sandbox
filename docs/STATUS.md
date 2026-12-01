@@ -301,9 +301,17 @@ places the 3,545-byte launch in 48,069 received bytes before counting
 the attach handshake and its output. The repository's Unix-socket
 attach and exec half-close test passed under race. Evidence is in
 `slice6-scanner-nettest-stdin-20261201-v1/`.
-Bind create/inspect/attach/start, one exact stdin write and write-side
-half-close, complete output and exact terminal cleanup under the
-existing bounds. Actual Linux NETTEST and the fixed GET remain pending.
+The successor lifecycle at `slice6-scanner-nettest-attach-20261201-v1/`
+binds one create/inspect/attach/start sequence, the exact stdin and
+write-side half-close, multiplexed output to EOF, natural wait and
+same-ID cleanup. The owner reopens the primary and attach wires and
+enforces one shared 64 KiB response budget. Seven offline models and
+independent source review passed, including aggregate overflow,
+truncation, raw readback drift and exact cleanup on failure. The
+archived projection is 47,756 received bytes including the modeled
+HTTP 101 and guest output. Actual Linux NETTEST still requires Rosetta
+correspondence, a reviewed entry and an authorized run against the
+fixed daemon. The fixed GET remains pending.
 
 The Alpine 3.23.8 ARM64 base was imported into the local daemon and read
 back with the exact selected manifest and DiffID. The archive was checked

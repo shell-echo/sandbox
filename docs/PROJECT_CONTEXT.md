@@ -76,9 +76,12 @@ on the host, including progress-file and parent readback checks. The
 prepared Linux NETTEST worker reads the exact fixtures from 41,624 bytes
 of canonical Base64 on stdin. The fragmented-input host model passed
 all 66 original cases and nine malformed-input refusals. The existing
-Unix attach half-close test also passed. Connect this worker to the
-fixed Docker attach lifecycle and verify complete wire, natural exit
-and exact cleanup before module acquisition.
+Unix attach half-close test also passed. The private NETTEST lifecycle
+now binds that worker to one attach with shared response accounting
+and owner wire readback. Seven offline models and independent source
+review passed. Reuse this lifecycle when binding the approved real
+entry after Rosetta correspondence. Verify complete wire, natural
+exit and exact cleanup before module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.
