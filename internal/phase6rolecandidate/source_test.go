@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -75,12 +76,24 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 		}
 	}
 	recipe := roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"}
+	for _, version := range []string{"go1.26.8", "go1.26.11"} {
+		t.Run(version+"-wrong-for-trust-arm64", func(t *testing.T) {
+			useFixtureToolchain(t, version)
+			if _, err := collectSourceInputs(t.Context(), root, "provider-docker-control", "linux/arm64/v8",
+				phase6security.ControlTrustTarget, recipe, "-buildid="); err == nil {
+				t.Fatalf("wrong Control ARM64 toolchain admitted: %s", version)
+			}
+		})
+	}
 	for _, test := range []struct{ target, platform, digest string }{
 		{phase6security.ControlTrustTarget, "linux/arm64/v8", controlARM64BaseImageDigest},
 		{phase6security.ControlTrustTarget, "linux/amd64", baseImageDigest},
 		{phase6security.ControlSourceTarget, "linux/arm64/v8", baseImageDigest},
 	} {
 		t.Run(test.target+"/"+test.platform, func(t *testing.T) {
+			if test.target == phase6security.ControlTrustTarget && test.platform == "linux/arm64/v8" {
+				useFixtureToolchain(t, "go1.26.10")
+			}
 			got, err := collectSourceInputs(t.Context(), root, "provider-docker-control", test.platform, test.target, recipe, "-buildid=")
 			if err != nil || got.BaseImageDigest != test.digest {
 				t.Fatalf("source base digest = %q, %v", got.BaseImageDigest, err)
@@ -89,10 +102,13 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 	}
 	write(controlDockerfile, strings.Replace(controlRecipe, controlARM64BaseImageDigest, baseImageDigest, 1))
 	commit("wrong Control base")
-	if _, err := collectSourceInputs(t.Context(), root, "provider-docker-control", "linux/arm64/v8",
-		phase6security.ControlTrustTarget, recipe, "-buildid="); err == nil {
-		t.Fatal("legacy base admitted for ARM64 Control trust")
-	}
+	t.Run("legacy-base-for-trust-arm64", func(t *testing.T) {
+		useFixtureToolchain(t, "go1.26.10")
+		if _, err := collectSourceInputs(t.Context(), root, "provider-docker-control", "linux/arm64/v8",
+			phase6security.ControlTrustTarget, recipe, "-buildid="); err == nil {
+			t.Fatal("legacy base admitted for ARM64 Control trust")
+		}
+	})
 	write("untracked.txt", "dirty\n")
 	if _, err := CollectSourceInputs(t.Context(), root, "product-runtime", "linux/arm64/v8"); err == nil {
 		t.Fatal("dirty source tree admitted")
@@ -100,6 +116,29 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 	if _, err := CollectSourceInputs(context.Background(), "relative", "product-runtime", "linux/arm64/v8"); err == nil {
 		t.Fatal("relative source root admitted")
 	}
+}
+
+func useFixtureToolchain(t *testing.T, version string) {
+	t.Helper()
+	root := t.TempDir()
+	toolDir := filepath.Join(root, "pkg", "tool", runtime.GOOS+"_"+runtime.GOARCH)
+	for _, dir := range []string{filepath.Join(root, "bin"), filepath.Join(root, "src"), toolDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	program := "#!/bin/sh\n[ \"$*\" = 'env GOVERSION GOROOT' ] || exit 2\nprintf '%s\\n' '" + version + "' \"$(dirname \"$0\")/..\"\n"
+	for path, content := range map[string]string{
+		filepath.Join(root, "bin", "go"):         program,
+		filepath.Join(toolDir, "compile"):        "fixture compiler",
+		filepath.Join(toolDir, "link"):           "fixture linker",
+		filepath.Join(root, "src", "runtime.go"): "package runtime",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestToolchainSourceDigestBindsFilesAndRejectsLinks(t *testing.T) {

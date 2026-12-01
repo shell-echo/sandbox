@@ -116,7 +116,7 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	if err != nil {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
-	toolchain, err := exactToolchainDigest(ctx)
+	toolchain, err := exactToolchainDigest(ctx, phase6security.LocalRoleGoVersion(target, platform))
 	if err != nil {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
@@ -168,12 +168,12 @@ func privateSourceFile(path string) ([]byte, error) {
 	return document, nil
 }
 
-func exactToolchainDigest(ctx context.Context) (string, error) {
+func exactToolchainDigest(ctx context.Context, wantVersion string) (string, error) {
 	command := exec.CommandContext(ctx, "go", "env", "GOVERSION", "GOROOT")
 	command.Env = offlineGoEnvironment()
 	document, err := command.Output()
 	fields := strings.Split(strings.TrimSpace(string(document)), "\n")
-	if err != nil || len(fields) != 2 || fields[0] != "go1.26.8" || !filepath.IsAbs(fields[1]) {
+	if err != nil || len(fields) != 2 || fields[0] != wantVersion || !filepath.IsAbs(fields[1]) {
 		return "", ErrInvalidSourceInputs
 	}
 	root := fields[1]

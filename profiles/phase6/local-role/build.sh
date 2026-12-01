@@ -35,8 +35,10 @@ case "$target" in
 esac
 
 dockerfile=Dockerfile
+go_version=go1.26.8
 if [ "$target" = provider-docker-control-trust-v4 ] && [ "$platform" = linux/arm64/v8 ]; then
     dockerfile=Dockerfile.control-arm64
+    go_version=go1.26.10
 fi
 
 # Same closed compilation environment as phase6rolecandidate. Storage and
@@ -61,8 +63,8 @@ role_go() (
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repository_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd)
-if [ "$(role_go env GOVERSION)" != "go1.26.8" ]; then
-    echo "Phase 6 role candidate requires Go 1.26.8" >&2
+if [ "$(role_go env GOVERSION)" != "$go_version" ]; then
+    echo "Phase 6 role candidate requires $go_version" >&2
     exit 2
 fi
 if [ -n "$(git -C "$repository_root" status --porcelain --untracked-files=all)" ]; then
@@ -130,6 +132,7 @@ printf 'candidate=local-only-non-release\nsource=%s\ntarget=%s\nimage=%s\n' \
 
 if [ -n "$pin" ]; then printf 'operator_public_key_pin=%s\n' "$pin"; fi
 
-printf 'toolchain=go1.26.8\ngoenv=off\ngowork=off\ngo_mod_blob=%s\ngo_sum_blob=%s\n' \
+printf 'toolchain=%s\ngoenv=off\ngowork=off\ngo_mod_blob=%s\ngo_sum_blob=%s\n' \
+    "$go_version" \
     "$(git -C "$repository_root" rev-parse "$source_revision:go.mod")" \
     "$(git -C "$repository_root" rev-parse "$source_revision:go.sum")"

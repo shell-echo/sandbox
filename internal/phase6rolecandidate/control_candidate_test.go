@@ -246,12 +246,6 @@ func (f *controlCandidateFixture) archive(t *testing.T, validProfile bool) {
 		}
 		return data
 	}
-	labels := phase6security.ControlSourceImageLabels(phase6security.ControlServiceIdentityV1{Launch: phase6security.ControlServiceLaunchV1{Target: phase6security.ControlTrustTarget}})
-	for _, l := range f.profile.DockerControl.OperatorBootstrap.Launches {
-		if l.Deployment == "provider-docker-control" {
-			labels = phase6security.ControlSourceImageLabels(phase6security.ControlServiceIdentityV1{Launch: l})
-		}
-	}
 	platform, architecture, variant := f.platform, "arm64", "v8"
 	if platform == "" {
 		platform = "linux/arm64/v8"
@@ -259,6 +253,14 @@ func (f *controlCandidateFixture) archive(t *testing.T, validProfile bool) {
 	if platform == "linux/amd64" {
 		architecture, variant = "amd64", ""
 	}
+	var service phase6security.ControlServiceIdentityV1
+	service.Principal.ImagePlatform = platform
+	for _, l := range f.profile.DockerControl.OperatorBootstrap.Launches {
+		if l.Deployment == "provider-docker-control" {
+			service.Launch = l
+		}
+	}
+	labels := phase6security.ControlSourceImageLabels(service)
 	configuration := map[string]any{"User": "65532:65532", "WorkingDir": "/", "Entrypoint": []string{"/bin/sh", "-ec", "exec 3</dev/null 4</dev/null 5</dev/null 6</dev/null; exec /usr/local/bin/phase6-fd-loader"}, "Env": []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}, "Labels": labels}
 	if f.configChange != nil {
 		f.configChange(configuration)

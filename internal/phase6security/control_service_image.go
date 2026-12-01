@@ -72,11 +72,24 @@ func controlServiceConfigMatches(document []byte, entrypoint []string) bool {
 	return true
 }
 
+// LocalRoleGoVersion selects the pinned local-role recipe toolchain.
+func LocalRoleGoVersion(target, platform string) string {
+	if target == ControlTrustTarget && platform == "linux/arm64/v8" {
+		return "go1.26.10"
+	}
+	return "go1.26.8"
+}
+
 // ControlSourceImageLabels describes the fixed local-role build metadata. It
 // is not source provenance, a clean-build attestation or an admission token.
 func ControlSourceImageLabels(s ControlServiceIdentityV1) map[string]string {
 	const prefix = "io.github.shell-echo.sandbox-runtime."
-	return map[string]string{prefix + "phase6-candidate": "local-only-non-release", prefix + "source-revision": s.Launch.SourceRevision, prefix + "role-target": s.Launch.Target, prefix + "go-version": "go1.26.8"}
+	return map[string]string{
+		prefix + "phase6-candidate": "local-only-non-release",
+		prefix + "source-revision":  s.Launch.SourceRevision,
+		prefix + "role-target":      s.Launch.Target,
+		prefix + "go-version":       LocalRoleGoVersion(s.Launch.Target, s.Principal.ImagePlatform),
+	}
 }
 func controlSourceLabelsMatch(document []byte, s ControlServiceIdentityV1) bool {
 	if !ControlObservesSource(s.Launch.Target) {

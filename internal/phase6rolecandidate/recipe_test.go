@@ -70,24 +70,29 @@ func TestRecipesMatchReviewedTargetsAndBuildScript(t *testing.T) {
 	}
 }
 
-func TestBuildScriptSelectsControlBaseOnlyForTrustARM64(t *testing.T) {
+func TestBuildScriptSelectsControlBaseAndToolchainOnlyForTrustARM64(t *testing.T) {
 	selection := scriptSelection(t)
 	for _, test := range []struct {
-		platform, target, key, dockerfile string
+		platform, target, key, dockerfile, goVersion string
 	}{
-		{"linux/arm64/v8", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile.control-arm64"},
-		{"linux/amd64", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile"},
-		{"linux/arm64/v8", phase6fdloader.ControlSourceTarget, "operator.pub", "Dockerfile"},
-		{"linux/arm64/v8", "core", "", "Dockerfile"},
+		{"linux/arm64/v8", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile.control-arm64", "go1.26.10"},
+		{"linux/amd64", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile", "go1.26.8"},
+		{"linux/arm64/v8", phase6fdloader.ControlSourceTarget, "operator.pub", "Dockerfile", "go1.26.8"},
+		{"linux/arm64/v8", "core", "", "Dockerfile", "go1.26.8"},
 	} {
 		t.Run(test.platform+"/"+test.target, func(t *testing.T) {
-			args := []string{"-c", selection + "\nprintf '%s\\n' \"$dockerfile\"\n", "role-selection", test.platform, test.target}
+			args := []string{"-c", selection + "\nprintf '%s\\n' \"$dockerfile\" \"$go_version\"\n", "role-selection", test.platform, test.target}
 			if test.key != "" {
 				args = append(args, test.key)
 			}
 			output, err := exec.CommandContext(t.Context(), "sh", args...).CombinedOutput()
-			if err != nil || string(output) != test.dockerfile+"\n" {
-				t.Fatalf("Dockerfile selection = %q, %v", output, err)
+			if err != nil || string(output) != test.dockerfile+"\n"+test.goVersion+"\n" {
+				t.Fatalf("Dockerfile/toolchain selection = %q, %v", output, err)
+			}
+			dockerfile, err := os.ReadFile(filepath.Join("..", "..", "profiles", "phase6", "local-role", test.dockerfile))
+			if err != nil || !bytes.Contains(dockerfile, []byte(`io.github.shell-echo.sandbox-runtime.go-version="`+test.goVersion+`"`)) ||
+				phase6security.LocalRoleGoVersion(test.target, test.platform) != test.goVersion {
+				t.Fatalf("Dockerfile label or Go source verifier pin differs: %v", err)
 			}
 		})
 	}

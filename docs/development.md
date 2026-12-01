@@ -31,6 +31,7 @@ tests and required for the tagged Docker integration test.
 For this recovered Phase 6 workspace, development tools are managed through
 mise and image builds through Docker; do not install ad hoc host toolchains.
 Use `mise exec go@1.26.8 -- ...` for ordinary repository work. The user-approved
+Control trust-v4 local ARM64 candidate recipe requires Go 1.26.10. The
 [new Coding candidate](plan/product-v1-phase-6-coding-image-candidate.md) and the
 separately approved [private Vault diagnostic candidate](plan/product-v1-phase-6-vault-build-inputs.md)
 may use Go1.26.9. The Vault exception also fixes root x/net at v0.60.0; it does
@@ -1802,12 +1803,17 @@ private input readiness. See the [mode and evidence boundary](plan/product-v1-ph
 `tools/control-source-review -candidate` consumes canonical JSON containing
 exactly `source_root`, `profile`, `public_key`, `archive`, `base_manifest`
 and `base_config` absolute paths. The independent base originals must match
-the repository-owned fixed-d858 manifest and its config descriptor; input
-cannot override the pin. The same owned candidate snapshot and Profile bind
+the repository-owned manifest and config descriptor for the selected platform.
+Use the Alpine 3.23.8 manifest pinned in `Dockerfile.control-arm64` for
+trust-v4 ARM64 and the manifest pinned in `Dockerfile` for AMD64. The tool
+checks these pins against the same owned candidate snapshot and Profile and binds
 the base descriptor/layer/DiffID prefix before executable comparison.
-Use physical clean committed source and existing mise Go1.26.8. Original public
-inputs must be outside that source, owned by the current user, mode0600 with
-one link in private mode0700 physical parent directories. Supply the original
+Use physical clean committed source. For the current trust-v4 ARM64 recipe,
+run `mise exec go@1.26.10 --` so that the candidate build, source rebuild and
+OCI config label use the same pin. The AMD64 recipe uses Go 1.26.8. Replay
+earlier ARM64 evidence with its recorded source revision and toolchain.
+Original public inputs must be outside that source, owned by the current user,
+mode0600 with one link in private mode0700 physical parent directories. Supply the original
 32-byte public key, never a private signing key or a digest-only substitute.
 
 Run this mode under the independently reviewed hard90-second owned-process
