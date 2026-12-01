@@ -59,6 +59,13 @@ See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.
 
+The current 600-second race diagnostic narrowed the running frontier to
+`internal/phase6security`. The isolated test and CPU profile identify
+repeated Profile validation in the material ACL readback. The private patch
+passed focused race, full vet and independent review. Its full race attempt
+reached the deadline. Continue validation in an isolated checkout and use
+the main branch for the separately approved Scanner observation.
+
 The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight
 passed against that exact archive with complete blob closure and a private

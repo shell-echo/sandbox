@@ -42,6 +42,28 @@ checkout is on the old machine.
 
 ### December 1 Control base and Scanner guest observations
 
+The repo-wide Go 1.26.8 race diagnostic at `a116cf4` with `-p=6` reached
+the existing 600s deadline. It observed 231 passing packages, 37 packages
+without tests and one nonterminal package, `internal/phase6security`.
+The last active test event named
+`TestSlice6MaterialAccessIsClosedToRealV3Consumers`. A read-only process
+sample showed continued CPU activity. The event index hit its retention
+limit and the summary processed the rest of the stream. See
+`slice6-race-p6-frontier-20261201-v1/RESULT-v1.json`.
+
+The isolated active test passed in 10.343s. Its CPU profile shows that
+material ACL readback repeatedly rebuilds the full desired profile. A
+reviewed local patch rejects unequal ACL bytes before rebuilding and still
+checks matching input against the canonical Profile. The final focused race
+test, including an equal-length mismatch, passed in 6.746s. Full vet passed.
+The modified full race command with `-p=2` also reached 600s. Its ordered
+output contains no failing package record and ends before a security-package
+verdict. Neither full run established the original timeout's root cause.
+The patch and validation results are private at
+`slice6-material-acl-validation-20261201-v1/`. The next validation should
+apply the patch in an isolated checkout and retain the package terminal
+events. The Scanner preparation can use the clean implementation branch.
+
 The operator approved one patched Control trust-v4 ARM64 build and scan.
 All 15,045 files in the installed Go 1.26.10 toolchain matched the official
 Darwin ARM64 archive. The shell recipe, source verifier and OCI label use
