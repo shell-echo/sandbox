@@ -50,11 +50,15 @@ body. Exact cleanup confirmed absence, and the failed identity is sealed.
 An offline replay reproduced the 2-second idle receive boundary after the
 200 headers. A new private preparation follows live logs before waiting for
 exit. Fifteen offline checks passed, including partial-frame handling, wire
-custody, exact cleanup and the 64 KiB archived response model. The next
-operation is one separately approved network-none guest run with an independent
-entry review. The staged read-only NETTEST fixtures passed all 66 cases on the
-host, including progress-file and parent readback checks. Bind those exact
-inputs to the Linux worker and verify its entry before module acquisition.
+custody, exact cleanup and the 64 KiB archived response model. The follow-up
+run was separately approved and passed independent entry review.
+The run captured four stage markers before the guest returned `ENOENT`
+opening the fixed Rosetta path after parsing its process mapping. Exact
+deletion and same-ID absence passed independent actual review. Investigate
+the mapping and guest file visibility before another live attempt. The staged
+read-only NETTEST fixtures passed all 66 cases on the host, including
+progress-file and parent readback checks. Bind those exact inputs to the
+Linux worker and verify its entry before module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.

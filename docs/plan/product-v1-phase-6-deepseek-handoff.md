@@ -54,12 +54,13 @@ Control C2 已从实际构建提交使用空缓存重建，三件 ELF 逐字节�
 独立复核见 `slice6-c2-go12610-source-reopen-20261201-v1/`。后续用完整
 Profile 和现有准入工具复用这些实际输入。
 
-Scanner 下一次观测的准备件在 `slice6-scanner-guest-progress-20261201-v1/`。
-15 项离线检查和独立准备复核通过。原始响应模型为 63,407/65,536 字节。
-实测只需一次新授权，并在启动前独立检查运行计划。观测通过后继续
-完整 NETTEST，再执行固定模块获取。宿主已用原始文件校验逻辑完整通过
-66 项，固定七文件夹具以及测量结果见
-`slice6-scanner-nettest-offline-assembly-20261201-v2/`。真实来宾执行仍待验证。
+Scanner 获批的禁网观测已执行并完成独立复核，回执位于
+`slice6-scanner-guest-progress-20261201-v1/`。来宾完成审计和默认 CA
+上下文检查，随后在打开已解析映射的 Rosetta 文件时收到 `ENOENT`。
+精确删除和同一 ID 的 404 已核对。先确定映射路径与来宾文件视图的关系，
+然后完成完整 NETTEST 和固定模块获取。宿主已用原始文件校验逻辑通过
+66 项，固定七文件夹具和测量结果见
+`slice6-scanner-nettest-offline-assembly-20261201-v2/`。
 
 ## DeepSeek Harness 配置建议
 

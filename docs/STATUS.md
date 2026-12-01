@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **源码与 OCI 对应性通过，准入待完成** | 从构建提交使用 Go 1.26.10 和空缓存重建，三个 ELF 与实际 OCI 逐字节匹配。离线复扫覆盖 16 个 APK 和三个 Go 二进制，Critical、High、Unknown 均为 0 | 用完整 Profile 绑定候选、源码和命令链，再接入 ImageSupply 和运行准入 |
-| Slice 6 step 2 · Scanner | **进度观测已通过离线检查，真实来宾待验证** | 上次 Docker wait 超时后已精确清理。新探针在 wait 前收集来宾阶段标记，15 项离线检查通过。归档响应模型为 63,407/65,536 字节 | 批准并执行一次独立检查的新来宾观测，再完成 NETTEST 与固定模块获取 |
+| Slice 6 step 2 · Scanner | **实测在打开 Rosetta 文件时失败，精确清理通过** | 来宾完成审计和默认 CA 上下文检查，解析 Rosetta 进程映射后打开固定路径收到 `ENOENT`。独立复核通过，精确删除后同一 ID 返回 404 | 查明映射路径与来宾文件视图的关系，完成 Rosetta 原件对应性后继续 NETTEST 和固定模块获取 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -207,9 +207,22 @@ zero wait, terminal inspect and the full ordered response replay including exact
 nonforce deletion and final 404. Fifteen offline checks passed. The 5,977-byte
 launch argument produced 63,407 wire bytes in the archived response model.
 Independent preparation review confirmed the marker and connection checks.
-The actual forwarded log framing and timing still require a separately approved
-run under the existing budgets of 10/88/90 seconds, 2 seconds per receive and
-64 KiB captured wire.
+The follow-up run uses the existing budgets of 10/88/90 seconds,
+2 seconds per receive and 64 KiB captured wire.
+
+The operator approved this run and the independent entry review passed
+before startup. The log response completed with HTTP 200 and contained
+four consecutive stage markers. The guest completed the audit and default
+CA context checks, parsed the Rosetta process mapping, then received
+`ENOENT` opening the fixed Rosetta path. It exited nonzero before publishing
+the runtime result. The primary capture took 4.756s and the owner took
+5.523s. The owned nonforce delete returned 204 and the same ID returned
+404. The recovery child confirmed the recorded absence with zero Docker
+requests. Independent replay confirmed all ten responses and exact cleanup.
+The one-time authorization was consumed. The sealed result and actual
+review are in `slice6-scanner-guest-progress-20261201-v1/`. Determine the
+Rosetta mapping and file-visibility relationship before another live
+attempt. Full NETTEST and fixed module acquisition remain open.
 
 The full retained adapter fixture suite passed 66 cases on the host under
 network denial. This adds progress-file custody and parent readback coverage
@@ -880,7 +893,7 @@ Contract source is unchanged.
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
 | C / Control C2 | Reuse the patched ARM64 OCI, complete blob and layer preflight, three ELF readbacks and scan receipts. Bind the actual candidate, public key and source to the full Profile and existing candidate review, then connect ImageSupply and verify the real command. Check database freshness when a fresh scan is required. |
-| S / Scanner and verifier | One reviewed guest progress preparation awaits a new one-time operation approval. After an actual run and independent readback, complete the NETTEST route and the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
+| S / Scanner and verifier | The approved guest progress run located a Rosetta pathname open failure and passed exact cleanup. Determine the mapping and file-visibility relationship, complete runtime qualification and NETTEST, then continue the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 
