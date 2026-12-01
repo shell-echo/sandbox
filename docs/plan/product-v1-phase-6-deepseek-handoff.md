@@ -50,6 +50,11 @@
 | 最近材料与失败历史 | `slice6-sys-python-materials-20261116-v2/PROGRESS-v1.md` |
 | 上一 Git 交付回执 | `slice6-docker-material-checkpoint-20261127-v1/FINAL-CHECKPOINT.json` |
 
+Scanner 下一次观测的准备件在 `slice6-scanner-guest-progress-20261201-v1/`。
+15 项离线检查和独立准备复核通过。原始响应模型为 63,407/65,536 字节。
+实测只需一次新授权，并在启动前独立检查运行计划。观测通过后继续
+完整 NETTEST，再执行固定模块获取。
+
 ## DeepSeek Harness 配置建议
 
 截至 2026-11-28，官方推荐用 `deepseek-flash` 调用

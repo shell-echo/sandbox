@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **新候选通过漏洞门禁，准入待完成** | Go 1.26.10 候选完成私有 OCI 导出。完整预检、继承层及三个实际 ELF 核对通过。离线复扫覆盖 16 个 APK 和三个 Go 二进制，Critical、High、Unknown 均为 0 | 用完整 Profile 绑定候选、源码和命令链，再接入 ImageSupply 和运行准入 |
-| Slice 6 step 2 · Scanner | **禁网组合观察在等待阶段失败** | 新一次来宾验证的入口复核在启动前完成。Docker wait 返回响应头后，读取等待响应体超时。已按归属停止并删除容器，同一 ID 返回 404 | 保留本次身份，定位 wait 的读取边界和来宾进度，再准备新运行。完整 NETTEST 与固定模块获取待完成 |
+| Slice 6 step 2 · Scanner | **进度观测已通过离线检查，真实来宾待验证** | 上次 Docker wait 超时后已精确清理。新探针在 wait 前收集来宾阶段标记，15 项离线检查通过。归档响应模型为 63,407/65,536 字节 | 批准并执行一次独立检查的新来宾观测，再完成 NETTEST 与固定模块获取 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -134,6 +134,20 @@ inside the existing operation budget. This reproduces the transport
 boundary. The next guest observation needs bounded progress markers to
 identify what the guest reached before cleanup. See
 `slice6-scanner-wait-framing-model-20261201-v1/RESULT-v1.json`.
+
+The new private preparation in `slice6-scanner-guest-progress-20261201-v1/`
+follows logs immediately after the owned start. Guest markers identify launcher
+entry, guest imports and main entry, audit completion, CA context setup, and
+verified file/readback completion. On a transport failure the observer reports
+only the contiguous verified marker prefix from complete frames on the same
+bound wire. Success requires all markers, canonical guest output, a natural
+zero wait, terminal inspect and the full ordered response replay including exact
+nonforce deletion and final 404. Fifteen offline checks passed. The 5,977-byte
+launch argument produced 63,407 wire bytes in the archived response model.
+Independent preparation review confirmed the marker and connection checks.
+The actual forwarded log framing and timing still require a separately approved
+run under the existing budgets of 10/88/90 seconds, 2 seconds per receive and
+64 KiB captured wire.
 
 The Alpine 3.23.8 ARM64 base was imported into the local daemon and read
 back with the exact selected manifest and DiffID. The archive was checked

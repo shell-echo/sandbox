@@ -46,9 +46,12 @@ observation. The separately authorized run passed independent entry
 review. It reached Docker wait and timed out while reading the response
 body. Exact cleanup confirmed absence, and the failed identity is sealed.
 An offline replay reproduced the 2-second idle receive boundary after the
-200 headers. Prepare a bounded guest progress observation within the
-existing timing and cleanup requirements. Complete the full NETTEST fixture
-and execution route before module acquisition.
+200 headers. A new private preparation follows live logs before waiting for
+exit. Fifteen offline checks passed, including partial-frame handling, wire
+custody, exact cleanup and the 64 KiB archived response model. The next
+operation is one separately approved network-none guest run with an independent
+entry review. Complete the full NETTEST fixture and execution route before
+module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.
