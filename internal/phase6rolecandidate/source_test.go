@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
 func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
@@ -25,20 +27,27 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 		}
 	}
 	write("profiles/phase6/local-role/Dockerfile", "FROM alpine@"+baseImageDigest+" AS role-base\nUSER 65532:65532\n")
+	const controlDockerfile = "profiles/phase6/local-role/Dockerfile.control-arm64"
+	controlRecipe := "FROM alpine@" + controlARM64BaseImageDigest + " AS control-delivery\nUSER 65532:65532\n"
+	write(controlDockerfile, controlRecipe)
 	write("profiles/phase6/local-role/build.sh", "#!/bin/sh\nexit 0\n")
 	write("go.mod", "module example.test/phase6\n\ngo 1.26\n")
 	write("go.sum", "example.test/dependency v1.0.0 h1:fixture\n")
 	write("main.go", "package main\nfunc main() {}\n")
-	for _, args := range [][]string{
-		{"init", "-q"}, {"add", "."},
-		{"-c", "user.name=Phase6Test", "-c", "user.email=phase6@example.test", "commit", "-qm", "fixture"},
-	} {
+	git := func(args ...string) {
+		t.Helper()
 		command := exec.CommandContext(t.Context(), "git", args...)
 		command.Dir = root
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("git fixture: %v: %s", err, output)
 		}
 	}
+	git("init", "-q")
+	git("add", ".")
+	commit := func(message string) {
+		git("-c", "user.name=Phase6Test", "-c", "user.email=phase6@example.test", "commit", "-qam", message)
+	}
+	commit("fixture")
 	inputs, err := CollectSourceInputs(t.Context(), root, "product-runtime", "linux/arm64/v8")
 	if err != nil || inputs.BuildTarget != "core" || inputs.Deployment != "product-runtime" ||
 		inputs.Platform != "linux/arm64/v8" || len(inputs.SourceRevision) != 40 ||
@@ -64,6 +73,25 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 		if _, err := CollectSourceInputs(t.Context(), root, tc.deployment, tc.platform); err == nil {
 			t.Fatalf("unreviewed source target/platform admitted: %#v", tc)
 		}
+	}
+	recipe := roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"}
+	for _, test := range []struct{ target, platform, digest string }{
+		{phase6security.ControlTrustTarget, "linux/arm64/v8", controlARM64BaseImageDigest},
+		{phase6security.ControlTrustTarget, "linux/amd64", baseImageDigest},
+		{phase6security.ControlSourceTarget, "linux/arm64/v8", baseImageDigest},
+	} {
+		t.Run(test.target+"/"+test.platform, func(t *testing.T) {
+			got, err := collectSourceInputs(t.Context(), root, "provider-docker-control", test.platform, test.target, recipe, "-buildid=")
+			if err != nil || got.BaseImageDigest != test.digest {
+				t.Fatalf("source base digest = %q, %v", got.BaseImageDigest, err)
+			}
+		})
+	}
+	write(controlDockerfile, strings.Replace(controlRecipe, controlARM64BaseImageDigest, baseImageDigest, 1))
+	commit("wrong Control base")
+	if _, err := collectSourceInputs(t.Context(), root, "provider-docker-control", "linux/arm64/v8",
+		phase6security.ControlTrustTarget, recipe, "-buildid="); err == nil {
+		t.Fatal("legacy base admitted for ARM64 Control trust")
 	}
 	write("untracked.txt", "dirty\n")
 	if _, err := CollectSourceInputs(t.Context(), root, "product-runtime", "linux/arm64/v8"); err == nil {

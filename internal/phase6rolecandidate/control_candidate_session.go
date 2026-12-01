@@ -188,7 +188,7 @@ func (s *controlCandidateSession) verifyInheritedBase() (InheritedBaseCorrespond
 		return InheritedBaseCorrespondence{}, err
 	}
 	manifestDigest, err := manifest.copy(s.ctx, nil)
-	if err != nil || manifestDigest != baseImageDigest {
+	if err != nil || manifestDigest != s.source.BaseImageDigest {
 		return InheritedBaseCorrespondence{}, ErrInvalidControlCandidate
 	}
 	config, err := s.open(s.input.BaseConfig, inheritedDocumentBytes)
@@ -209,7 +209,7 @@ func (s *controlCandidateSession) verifyInheritedBase() (InheritedBaseCorrespond
 	// compiler/cache/output quotas; output size is checked after each build.
 	proof, err := ReviewInheritedBaseCorrespondence(s.ctx, InheritedBaseInput{
 		BaseManifestPath: s.input.BaseManifest, BaseConfigPath: s.input.BaseConfig,
-		BaseManifestDigest: baseImageDigest, BaseConfigDigest: configDigest,
+		BaseManifestDigest: s.source.BaseImageDigest, BaseConfigDigest: configDigest,
 		CandidateArchivePath: s.snapshotPath, CandidateKind: p.ImageIdentityKind, CandidateDigest: p.ImageDigest,
 		CandidateSelectedManifestDigest: p.ImageSelectedManifestDigest, CandidateConfigDigest: p.ImageConfigDigest,
 		Platform: p.ImagePlatform,
@@ -223,7 +223,7 @@ func (s *controlCandidateSession) verifyInheritedBase() (InheritedBaseCorrespond
 func (s *controlCandidateSession) matchesInheritedBase(proof InheritedBaseCorrespondence, configDigest string) bool {
 	p := s.service.Principal
 	return proof.Admission == "held-not-a-permit" && proof.Classification == "inherited-base-byte-correspondence-only" &&
-		proof.BaseManifestDigest == baseImageDigest && proof.BaseConfigDigest == configDigest &&
+		proof.BaseManifestDigest == s.source.BaseImageDigest && proof.BaseConfigDigest == configDigest &&
 		proof.CandidateKind == p.ImageIdentityKind && proof.CandidateDigest == p.ImageDigest &&
 		proof.CandidateSelectedManifestDigest == p.ImageSelectedManifestDigest && proof.CandidateConfigDigest == p.ImageConfigDigest &&
 		proof.Platform == p.ImagePlatform && proof.ArchiveDigest == s.archiveDigest && proof.ArchiveSize == s.archive.size() &&

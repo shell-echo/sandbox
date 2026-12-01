@@ -34,7 +34,11 @@ func TestControlCandidateRequiresBothIndependentBasePaths(t *testing.T) {
 func TestControlCandidateFixedBaseRefusesIndependentSyntheticManifest(t *testing.T) {
 	fixture := newInheritedFixture(t)
 	fixture.write(t)
-	session := &controlCandidateSession{ctx: t.Context(), input: ControlCandidateInput{BaseManifest: fixture.input.BaseManifestPath, BaseConfig: fixture.input.BaseConfigPath}}
+	session := &controlCandidateSession{
+		ctx:    t.Context(),
+		input:  ControlCandidateInput{BaseManifest: fixture.input.BaseManifestPath, BaseConfig: fixture.input.BaseConfigPath},
+		source: SourceInputs{BaseImageDigest: controlARM64BaseImageDigest},
+	}
 	proof, err := session.verifyInheritedBase()
 	if proof != (InheritedBaseCorrespondence{}) || !errors.Is(err, ErrInvalidControlCandidate) || session.stage != "base-originals" {
 		t.Fatal("synthetic base was treated as the repository fixed base", err)

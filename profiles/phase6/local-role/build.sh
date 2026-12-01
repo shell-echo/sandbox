@@ -34,6 +34,11 @@ case "$target" in
     *) stage=direct ;;
 esac
 
+dockerfile=Dockerfile
+if [ "$target" = provider-docker-control-trust-v4 ] && [ "$platform" = linux/arm64/v8 ]; then
+    dockerfile=Dockerfile.control-arm64
+fi
+
 # Same closed compilation environment as phase6rolecandidate. Storage and
 # tool-discovery paths remain caller inputs; this is not tool-origin approval.
 # Native helpers omit the cross-compilation selectors used for image binaries.
@@ -103,7 +108,7 @@ if [ "$stage" = control-delivery ]; then
     chmod 0555 "$build_context/probe"
     touch -t 197001010000 "$build_context/probe"
 fi
-cp "$script_dir/Dockerfile" "$build_context/Dockerfile"
+cp "$script_dir/$dockerfile" "$build_context/Dockerfile"
 touch -t 197001010000 "$build_context/role" "$build_context/Dockerfile"
 
 provenance=false

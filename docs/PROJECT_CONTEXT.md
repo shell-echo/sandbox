@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-11-30
+Updated: 2026-12-01
 
 ## Phase 6 handoff — 2026-11-28
 
@@ -11,9 +11,23 @@ prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
-The implementation goal has resumed on the old machine.
+The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
+
+On December 1 the operator approved the local Control C2 base replacement
+and one offline Scanner guest observation. The local daemon read back the
+exact Alpine 3.23.8 ARM64 manifest and DiffID. The fixed guest observations
+and exact cleanup passed independent post-run review. Required independent
+entry review reached the implementation session after startup, so the
+result counts as component evidence. The scoped Control recipe passed full
+Go race and vet. The December 1 offline base rescan covered all 16 APKs and
+reported zero Critical/High/Unknown. Continue with the clean-source held
+candidate build, inherited image and executable correspondence, and a scan
+of the complete candidate. For Scanner, complete Linux runtime binding and
+NETTEST before the reviewed fixed module acquisition. See the
+[December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
+for the receipts and remaining gates.
 
 The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight
@@ -108,7 +122,7 @@ GET has occurred. Complete the remaining Linux execution qualification before
 actual acquisition. A new independently reviewed static input manifest binds
 the eight remaining file digests and 19 import names to their offline records. The reused v7
 startup implementation and matching validator now pass 47 models and
-independent source review. A fresh actual startup decision remains required.
+independent source review. The December 1 observation above used its single startup approval.
 Evidence is in [the current checkpoint](STATUS.md#current-oci-control-and-sys-inputs-2026-11-30).
 
 The offline ELF and glibc cache checks passed against the fixed archive. The

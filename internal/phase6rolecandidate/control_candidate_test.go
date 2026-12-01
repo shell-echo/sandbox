@@ -123,7 +123,7 @@ func newControlCandidateFixture(t *testing.T) controlCandidateFixture {
 		"cmd/phase6-fd-loader/main.go":          "package main\nfunc main(){println(\"synthetic loader\")}\n",
 		"tools/control-process-observe/main.go": "package main\nfunc main(){println(\"synthetic probe\")}\n",
 	}
-	for _, name := range []string{"Dockerfile", "build.sh"} {
+	for _, name := range []string{"Dockerfile.control-arm64", "build.sh"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "profiles", "phase6", "local-role", name))
 		if err != nil {
 			t.Fatal(err)
@@ -159,6 +159,10 @@ func newControlCandidateFixture(t *testing.T) controlCandidateFixture {
 		roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"}, flags)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if source.BaseImageDigest != controlARM64BaseImageDigest ||
+		source.DockerfileDigest != hashBytes([]byte(files["profiles/phase6/local-role/Dockerfile.control-arm64"])) {
+		t.Fatal("Control source did not bind the ARM64 recipe")
 	}
 	for _, item := range []struct{ name, pkg, flags string }{
 		{"role", "./cmd/provider-docker-control", flags}, {"loader", "./cmd/phase6-fd-loader", "-buildid="}, {"probe", "./tools/control-process-observe", "-buildid="},
@@ -324,7 +328,7 @@ func (f *controlCandidateFixture) writeProfile(t *testing.T) {
 	candidateTestWrite(t, f.input.Profile, raw)
 }
 
-// The synthetic fixture has no genuine fixed d858 layer. Exercise the exact
+// The synthetic fixture has no genuine pinned base layer. Exercise the exact
 // production session/core/reopen/finalizer, but return only its private core
 // result. No production argument, pin override or exported bypass is added.
 func reviewControlSourceCoreForTest(ctx context.Context, input ControlCandidateInput) (out controlCandidateCoreResult, err error) {
@@ -502,7 +506,7 @@ func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 	if result, err := reviewControlSourceCoreForTest(t.Context(), f.input); err == nil || result != (controlCandidateCoreResult{}) {
 		t.Fatal("changed pin+declaration accepted old OCI", err)
 	}
-	// Preserve only this source-core fixture. It has no fixed d858 base and
+	// Preserve only this source-core fixture. It has no pinned base and
 	// cannot be a successful complete candidate CLI input.
 	if os.Getenv("SANDBOX_RUNTIME_CONTROL_SOURCE_CASE_OUTPUT") != "" {
 		candidateTestWrite(t, f.input.PublicKey, f.public)

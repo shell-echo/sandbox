@@ -1,0 +1,17 @@
+FROM alpine@sha256:5dda816445facf5f7282dc7689a333278834c74265ba25db2e2eb90509e3a9dd AS control-delivery
+
+ARG VCS_REF
+ARG ROLE_TARGET
+
+LABEL io.github.shell-echo.sandbox-runtime.phase6-candidate="local-only-non-release" \
+      io.github.shell-echo.sandbox-runtime.source-revision="${VCS_REF}" \
+      io.github.shell-echo.sandbox-runtime.role-target="${ROLE_TARGET}" \
+      io.github.shell-echo.sandbox-runtime.go-version="go1.26.8"
+
+COPY --chmod=0555 role /usr/local/bin/phase6-role
+COPY --chmod=0555 loader /usr/local/bin/phase6-fd-loader
+COPY --chmod=0555 probe /usr/local/bin/control-process-observe
+
+USER 65532:65532
+WORKDIR /
+ENTRYPOINT ["/bin/sh", "-ec", "exec 3</dev/null 4</dev/null 5</dev/null 6</dev/null; exec /usr/local/bin/phase6-fd-loader"]

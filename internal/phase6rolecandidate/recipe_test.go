@@ -70,6 +70,29 @@ func TestRecipesMatchReviewedTargetsAndBuildScript(t *testing.T) {
 	}
 }
 
+func TestBuildScriptSelectsControlBaseOnlyForTrustARM64(t *testing.T) {
+	selection := scriptSelection(t)
+	for _, test := range []struct {
+		platform, target, key, dockerfile string
+	}{
+		{"linux/arm64/v8", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile.control-arm64"},
+		{"linux/amd64", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile"},
+		{"linux/arm64/v8", phase6fdloader.ControlSourceTarget, "operator.pub", "Dockerfile"},
+		{"linux/arm64/v8", "core", "", "Dockerfile"},
+	} {
+		t.Run(test.platform+"/"+test.target, func(t *testing.T) {
+			args := []string{"-c", selection + "\nprintf '%s\\n' \"$dockerfile\"\n", "role-selection", test.platform, test.target}
+			if test.key != "" {
+				args = append(args, test.key)
+			}
+			output, err := exec.CommandContext(t.Context(), "sh", args...).CombinedOutput()
+			if err != nil || string(output) != test.dockerfile+"\n" {
+				t.Fatalf("Dockerfile selection = %q, %v", output, err)
+			}
+		})
+	}
+}
+
 func poisonGoConfiguration(t *testing.T) {
 	t.Helper()
 	for name, value := range map[string]string{

@@ -2,16 +2,15 @@
 
 ## 实时进度表
 
-最后核对时间为 2026-12-01。当前分支为
-`codex/product-v1-phase-6-hardening`，本地和远端均为
-`51ad6f5581c44c74013765157a7e6d8511c5befe`，工作区干净，定时任务关闭。
+最后核对日期为 2026-12-01。分支为
+`codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受，整体目标仍 active | 完成 Slice 6 的完整验收后才能变为 6/15 |
+| Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 基底 | **候选证据已齐，准入待完成** | Alpine 3.23.8 ARM64 源归档已验签，OCI index、manifest、config、layer 和 514 个共同路径已对应，Trivy 为 0 High、0 Critical、0 Unknown、7 Medium、4 Low | 确认新基底身份与发布者信任，组装 Control 候选并核验三个有效可执行文件 |
-| Slice 6 step 2 · Scanner | **准备通过，实际运行 held** | `x/sys v0.35.0` 准备、8 个映射文件、19 个显式导入、47 项模型和独立复核通过。准备根路径和最终同步 HEAD 以最新准备回执为准，独立复核通过 | 先完成新的准备回执和独立复核，再取得一次性运行授权，完成来宾文件和模块来源观察及 verifier 准入 |
+| Slice 6 step 2 · Control C2 基底 | **基底复扫通过，候选待组装** | Alpine 3.23.8 ARM64 的来源对应和本地导入回读通过。12 月 1 日复扫覆盖全部 16 APK，0 High/Critical/Unknown。仅 Control trust-v4 ARM64 使用新 pin，全仓 race 和 vet 通过 | 从干净 revision 组装本地候选，核对继承层和三个实际可执行文件，再扫描完整候选 |
+| Slice 6 step 2 · Scanner | **固定来宾实测完成，正式准入待验证** | 8 个固定文件、19 个导入来源及精确清理通过独立事后回读。本次启动早于独立入口复核回传 | 完成获取入口的运行时绑定和 NETTEST，再按固定范围取得模块原件 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -30,16 +29,57 @@
 
 ## Phase 6 current handoff
 
-Updated 2026-11-30. **5/15 slices accepted.** Work resumes at Slice 6 step 2
+Updated 2026-12-01. **5/15 slices accepted.** The current work is Slice 6 step 2
 on `codex/product-v1-phase-6-hardening`. Step 1 closed with the bounded
 Product/PostgreSQL/Guest recovery run `550dba360065dce4f46fa14476225ce5`.
 Step 3 needs a fresh run covering the full revised topology and all original
 16 scenarios. It has zero accepted complete-topology scenarios. Step 4
 follows formal Slice 6 acceptance and requires the documented checkpoint,
 normal push and exact remote readback. Timers are off. The implementation
-goal has resumed on the old machine.
+checkout is on the old machine.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
+
+### December 1 Control base and Scanner guest observations
+
+The operator approved a one-time offline guest observation and the local
+Control C2 base replacement. The Scanner guest reported the eight fixed
+files and 19 import origins. Independent post-run review reproduced all
+12 retained responses, natural exit 0, nonforce deletion (204), and
+absence (404) for the same container. Owner readback took 1.185s.
+The implementation session launched before receiving independent entry
+review and had attributed its original review records to the independent
+reviewer. This run counts as component evidence. The original records and
+their correction, `INDEPENDENT-READBACK-v2.json`, are retained in
+`slice6-c2-scanner-sys035-runtime-inputs-20261201-v3/`. The one-time
+startup was used. Module acquisition and Scanner admission remain open.
+
+The Alpine 3.23.8 ARM64 base was imported into the local daemon and read
+back with the exact selected manifest and DiffID. The archive was checked
+with the committed preflight tool after import. All three expected blobs
+and the layer verified, and the committed extractor produced the 1,025-byte
+manifest and 627-byte config. Records are in
+`slice6-c2-alpine3238-docker-import-20261201-v1/`. The scoped recipe uses
+this pin for Control trust-v4 on Linux ARM64. The Go source collector and
+shell build select the same dedicated Dockerfile. The previous database
+expired on December 1 at 09:09 Asia/Shanghai. The new GHCR layer and all
+35 exact ranges matched the fixed 146,714,909-byte descriptor. Offline
+import completed in 4.660s. Original metadata records NextUpdate at
+2026-12-02T01:08:25Z. The fresh offline base scan completed in 4.428s
+with 16 APKs, zero Critical/High/Unknown, seven Medium and four Low.
+See the local receipts in slice6-c2-db-ghcr-import-20261201-v1/ and
+slice6-c2-alpine3238-rescan-20261201-v1/. Final candidate assembly,
+effective executable correspondence and a scan of the complete candidate
+remain open.
+
+The scoped recipe correction passed independent code review. Go 1.26.8
+full race/shuffle/count=1 with -p=2 and umask 022, and full vet both
+exited 0 in the December 1 validation batch. Total elapsed time was
+605s. The phase6security package passed in 307.305s. The earlier -p=6
+package timeout and the separate permission-fixture failures under
+umask 077 have their own retained results. The successful batch binds
+the code diff and new Dockerfile bytes in
+slice6-c2-trust-arm64-validation-20261201-v2/.
 
 ### Current OCI, Control and sys inputs (2026-11-30)
 
@@ -644,8 +684,8 @@ Contract source is unchanged.
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
-| O / Linux/sys material | The fixed guest material, fixture TLS and narrower default CA/context observation passed. Continue the dynamic import and mapped-file observations, Rosetta correspondence and qualified acquisition entry, retaining the sealed earlier wait failure and exact cleanup. |
-| C / Control C2 | The approved local nonproduction trust root and same-revision ARM64 role, loader and probe passed independent byte review. The fixed 3.23.5 base has five High rows. The retained 3.23.6 layout has three High rows with the fresh database. The 3.23.8 actual ARM64 base has zero High/Critical/Unknown with the fresh database and exact signed source correspondence. Resolve explicit trusted publisher/replacement identity and then assemble and compare the new candidate's three effective executables. |
+| O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
+| C / Control C2 | Alpine 3.23.8 ARM64 is approved for the local Control trust-v4 recipe. The imported manifest and DiffID were read back. Reuse the extracted manifest/config and the December 1 base scan while current. Assemble the candidate within the applicable supply gate, compare the three effective executables and scan the complete candidate. |
 | S / Scanner and verifier | The first canonical `x/sys v0.35.0` ZIP has a reviewed source preparation at `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/`. Its bound revision is the recorded historical preparation revision. The executable Linux runtime binding, NETTEST, actual entry review and one GET remain open. Preserve the E2 0/2 failure and rejected crypto identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |

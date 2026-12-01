@@ -21,7 +21,8 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
-const baseImageDigest = "sha256:5dda816445facf5f7282dc7689a333278834c74265ba25db2e2eb90509e3a9dd"
+const baseImageDigest = "sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c"
+const controlARM64BaseImageDigest = "sha256:5dda816445facf5f7282dc7689a333278834c74265ba25db2e2eb90509e3a9dd"
 
 var ErrInvalidSourceInputs = errors.New("invalid Phase 6 local role source inputs")
 
@@ -93,10 +94,14 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	if err != nil || committedTree != tree {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
-	dockerfilePath := filepath.Join(sourceRoot, "profiles", "phase6", "local-role", "Dockerfile")
+	dockerfileName, baseDigest, baseStage := "Dockerfile", baseImageDigest, "role-base"
+	if target == phase6security.ControlTrustTarget && platform == "linux/arm64/v8" {
+		dockerfileName, baseDigest, baseStage = "Dockerfile.control-arm64", controlARM64BaseImageDigest, "control-delivery"
+	}
+	dockerfilePath := filepath.Join(sourceRoot, "profiles", "phase6", "local-role", dockerfileName)
 	buildScriptPath := filepath.Join(sourceRoot, "profiles", "phase6", "local-role", "build.sh")
 	dockerfile, err := privateSourceFile(dockerfilePath)
-	if err != nil || !strings.HasPrefix(string(dockerfile), "FROM alpine@"+baseImageDigest+" AS role-base\n") {
+	if err != nil || !strings.HasPrefix(string(dockerfile), "FROM alpine@"+baseDigest+" AS "+baseStage+"\n") {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
 	script, err := privateSourceFile(buildScriptPath)
@@ -139,7 +144,7 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	return SourceInputs{Deployment: deployment, BuildTarget: target, Platform: platform,
 		SourceRevision: revision, SourceTreeDigest: tree,
 		DockerfileDigest: hashBytes(dockerfile), BuildScriptDigest: hashBytes(script),
-		ToolchainDigest: toolchain, BaseImageDigest: baseImageDigest,
+		ToolchainDigest: toolchain, BaseImageDigest: baseDigest,
 		DependencyLockDigest:  hashFields("sandbox-runtime/phase6-role-dependency-lock/v1", goMod, goSum),
 		BuildParametersDigest: hashFields("sandbox-runtime/phase6-role-build-parameters/v1", parameterBytes)}, nil
 }
