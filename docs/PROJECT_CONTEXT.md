@@ -51,6 +51,12 @@ launch and storage seal inputs for the revised topology, including
 Scanner's same-source image recipe and rules evidence. Use the
 [Profile v2 freeze checkpoint](STATUS.md#profile-v2-source-and-image-freeze)
 to resume ImageSupply and runtime admission.
+The held Control review now rejects contradictory launch claims for the
+same build target and OCI selection, including the two ARM64 spellings.
+Focused race, independent review, full race in 366.121s and full vet passed.
+The new build changes the role and probe bytes. Bind new C2 staging to
+the verified source before proposing a current-revision export.
+[Shared image checkpoint](STATUS.md#december-1-shared-control-role-image-claims)
 For Scanner,
 complete Linux runtime binding and
 NETTEST before the reviewed fixed module acquisition. The Mac Rosetta

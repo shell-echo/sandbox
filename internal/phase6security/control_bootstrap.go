@@ -152,6 +152,10 @@ func ReviewControlBootstrap(document []byte) (ControlBootstrapReview, error) {
 		}
 		out.Source = &r
 	}
+	type roleImage struct {
+		target, kind, digest, platform, selectedManifest, config string
+	}
+	claims := make(map[roleImage]ControlServiceLaunchV1, len(out.Bootstrap.Launches))
 	for _, l := range out.Bootstrap.Launches {
 		var principal Principal
 		for _, c := range p.Principals {
@@ -159,6 +163,19 @@ func ReviewControlBootstrap(document []byte) (ControlBootstrapReview, error) {
 				principal = c
 			}
 		}
+		platform := principal.ImagePlatform
+		if platform == "linux/arm64" {
+			platform = "linux/arm64/v8"
+		}
+		image := roleImage{l.Target, principal.ImageIdentityKind, principal.ImageDigest, platform,
+			principal.ImageSelectedManifestDigest, principal.ImageConfigDigest}
+		claim := l
+		// Different deployments may share one image and its executable bytes.
+		claim.Deployment = ""
+		if previous, found := claims[image]; found && previous != claim {
+			return ControlBootstrapReview{}, ErrInvalidProfile
+		}
+		claims[image] = claim
 		v := ControlServiceIdentityV1{Principal: principal, Launch: l, Entrypoint: []string{phase6fdloader.RolePath}, Args: []string{}, ProcessArgs: []string{phase6fdloader.RolePath}, Groups: []uint32{principal.GID}}
 		if l.Target == "core" {
 			v.Args = []string{"--config", Slice6PrivateConfigDirectory + "/" + Slice6StartupConfigFile, "provider", "serve"}

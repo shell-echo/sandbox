@@ -86,6 +86,69 @@ func TestControlBootstrapDeclarationPreservesHolds(t *testing.T) {
 	}
 }
 
+func TestControlBootstrapRejectsConflictingClaimsForSharedRoleImage(t *testing.T) {
+	profile := testControlTrust(t)
+	var shared, desktop *Principal
+	for i := range profile.Principals {
+		principal := &profile.Principals[i]
+		switch principal.Name {
+		case "provider-browser-runtime":
+			shared = principal
+		case "provider-desktop-runtime":
+			desktop = principal
+		}
+	}
+	if shared == nil || desktop == nil {
+		t.Fatal("missing core image consumers")
+	}
+	desktop.ImageLocation, desktop.ImageIdentityKind = shared.ImageLocation, shared.ImageIdentityKind
+	desktop.ImagePlatform, shared.ImagePlatform = "linux/arm64", "linux/arm64/v8"
+	desktop.ImageDigest, desktop.ImageReference = shared.ImageDigest, shared.ImageReference
+	desktop.ImageSelectedManifestDigest, desktop.ImageConfigDigest = shared.ImageSelectedManifestDigest, shared.ImageConfigDigest
+	review := func() error {
+		t.Helper()
+		profile.ProfileDigest = profile.Digest()
+		document, err := json.Marshal(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ReviewControlBootstrap(document)
+		return err
+	}
+	if err := review(); err != nil {
+		t.Fatalf("one core image with matching launch claims must be allowed: %v", err)
+	}
+	for i := range profile.DockerControl.OperatorBootstrap.Launches {
+		launch := &profile.DockerControl.OperatorBootstrap.Launches[i]
+		if launch.Deployment != "provider-desktop-runtime" {
+			continue
+		}
+		original := *launch
+		for _, change := range []struct {
+			name   string
+			mutate func(*ControlServiceLaunchV1)
+		}{
+			{"source revision", func(v *ControlServiceLaunchV1) { v.SourceRevision = strings.Repeat("b", 40) }},
+			{"source tree", func(v *ControlServiceLaunchV1) { v.SourceTreeDigest = testDigest("conflicting source") }},
+			{"executable", func(v *ControlServiceLaunchV1) { v.ExecutableDigest = testDigest("conflicting executable") }},
+		} {
+			t.Run(change.name, func(t *testing.T) {
+				*launch = original
+				change.mutate(launch)
+				if err := review(); err == nil {
+					t.Fatal("same role image accepted conflicting launch claims")
+				}
+			})
+		}
+		desktop.ImagePlatform = "linux/amd64"
+		if err := review(); err != nil {
+			t.Fatalf("distinct platform declarations are independently reviewed: %v", err)
+		}
+		return
+	}
+	t.Fatal("missing Desktop Provider launch")
+}
+
 // Private operator fixture only; emitted claims remain held and synthetic.
 func TestControlBootstrapFixture(t *testing.T) {
 	if os.Getenv("CONTROL_BOOTSTRAP_FIXTURE") != "1" {

@@ -9,10 +9,10 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **当前源码构建材料已准备，等待 OCI 导出** | `c8f68dd` 的 Go 1.26.10 ARM64 上下文已通过独立复核。role 和 probe 已变化，既有 OCI 与通过的漏洞扫描对应 `ba84c95` | 一次经批准的本地 BuildKit 导出，接着验证 OCI 闭包、继承层、三个 ELF 和离线漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
+| Slice 6 step 2 · Control C2 | **共享镜像声明校验已验证，当前镜像待构建** | 离线重编译确认新校验改变了 role 和 probe，Dockerfile 与 loader 字节一致。旧导出准备绑定 `c8f68dd`，通过漏洞扫描的 OCI 绑定 `ba84c95` | 把当前源码绑定到新的本地构建上下文，验证 OCI 闭包、继承层、三个 ELF 和漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
 | Slice 6 step 2 · Scanner | **兼容探针离线复核通过，等待实测** | v6 在 `openat2` 返回 `ENOSYS` 后已封存。v7 用 `statx` 检查文件描述符的 procfs 来源和挂载身份，20 项离线检查通过 | 经独立入口复核和新一次授权确认固定来宾支持该检查并核对原件，再继续 Linux NETTEST 和固定模块获取 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
-| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 证书控制器修订候选全仓 race 用时 225.723 秒，232 个包通过，37 个包无测试。全仓和 Slice 6 标签 vet 通过 | 对后续行为变化按影响范围补测 |
+| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -112,6 +112,29 @@ binding to derive the static deployments and the dynamic Coding resource
 envelope. The 82-entry static roster and the eight held Control launch
 bindings cover their respective inventories. The full topology still
 requires all 16 scenarios under one fresh run ID.
+
+### December 1 shared Control role image claims
+
+Held Control bootstrap review now rejects contradictory source, tree or
+executable claims for the same build target and complete OCI selection.
+The comparison groups both baseline ARM64 spellings and preserves the
+original Profile fields. The regression reproduced acceptance of a
+different executable digest on the old review path. The correction
+passed focused race and independent source review. The public v2
+admission hold is still in effect.
+
+The first full race attempt reached the 600s limit with the security
+package running. Full vet passed and the runner reaped its child.
+The unchanged two-file candidate passed full race/shuffle/count 1 with
+`-p=6` in 366.121s with 232 passing packages and 37 without tests.
+Host load fell between attempts. The unique cause of the first timeout
+is undetermined. The private receipts are in
+`slice6-control-launch-claims-20261201-v1/`.
+
+Offline Go 1.26.10 ARM64 staging changed the C2 role and probe and
+reproduced the Dockerfile and loader byte for byte. The earlier held
+export remains bound to `c8f68dd`. The current source needs its own
+bound context and local export before the downstream gates.
 
 ### December 1 certificate controller drain classification
 
