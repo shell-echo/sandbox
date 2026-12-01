@@ -54,10 +54,18 @@ custody, exact cleanup and the 64 KiB archived response model. The follow-up
 run was separately approved and passed independent entry review.
 The run captured four stage markers before the guest returned `ENOENT`
 opening the fixed Rosetta path after parsing its process mapping. Exact
-deletion and same-ID absence passed independent actual review. Investigate
-the mapping and guest file visibility before another live attempt. The staged
-read-only NETTEST fixtures passed all 66 cases on the host, including
-progress-file and parent readback checks. Bind those exact inputs to the
+deletion and same-ID absence passed independent actual review. Static
+analysis of the installed Docker Desktop `/init` reached the precise
+registration arguments for Rosetta and its wrapper. Both include `F`,
+which can make an interpreter available to exec from a held file even when
+the guest cannot open its original pathname. Live registration and the
+guest file pin remain open. The first self-executable preparation lacked
+procfs provenance. Its successor binds the procfs, current PID and retained
+target descriptor, then uses independent wire readback on recovery. The final
+source passed 18 offline checks and independent review. The next actual
+operation is a separately approved Rosetta original observation within the
+existing limits. The staged read-only NETTEST fixtures passed all 66 cases
+on the host, including progress-file and parent readback checks. Bind those exact inputs to the
 Linux worker and verify its entry before module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
@@ -74,8 +82,12 @@ focused race validation. The same candidate then passed all 209 top-level
 `internal/phase6security` race tests in isolation within the original
 600s budget. The whole-repository run with corrected origin removed the
 Contract failures and reached 600s at the same nonterminal package. The
-candidate stays in the isolated checkout for full validation. Use the main
-branch for the separately approved Scanner observation.
+candidate stays in the isolated checkout for full validation. An additional
+`GOMAXPROCS=2`/`-p=6` diagnostic timed out at 600.237s under elevated
+host load. Five started packages had no terminal event, including
+`internal/phase6security`. The checkout remained stable and the runner
+was reaped. See the December 1 checkpoint for the sealed receipt. Use the
+Phase 6 branch for the Scanner observation.
 
 The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight

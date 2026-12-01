@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **源码与 OCI 对应性通过，准入待完成** | 从构建提交使用 Go 1.26.10 和空缓存重建，三个 ELF 与实际 OCI 逐字节匹配。离线复扫覆盖 16 个 APK 和三个 Go 二进制，Critical、High、Unknown 均为 0 | 用完整 Profile 绑定候选、源码和命令链，再接入 ImageSupply 和运行准入 |
-| Slice 6 step 2 · Scanner | **实测在打开 Rosetta 文件时失败，精确清理通过** | 来宾完成审计和默认 CA 上下文检查，解析 Rosetta 进程映射后打开固定路径收到 `ENOENT`。独立复核通过，精确删除后同一 ID 返回 404 | 查明映射路径与来宾文件视图的关系，完成 Rosetta 原件对应性后继续 NETTEST 和固定模块获取 |
+| Slice 6 step 2 · Scanner | **定位到 Rosetta 映射与路径可见性差异，原件核验待实测** | 来宾有可执行映射，固定路径打开收到 `ENOENT`，独立复核确认精确删除和同 ID 404。已安装 Docker Desktop 的静态注册参数包含 `F` | 只读 procfs 观测已通过源码复核。经操作方批准后核验同一进程的解释器文件和固定摘要，再继续 Linux NETTEST 和固定模块获取 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -93,6 +93,20 @@ failures cleared and leaves the full race gate open. Preserve the held
 patch and use the actual timing and test events to choose any further
 validation. See
 `slice6-material-acl-corrected-origin-race-20261201-v1/RESULT-v1.json`.
+
+A subsequent corrected-origin run used the same held candidate with
+`GOMAXPROCS=2`, `-p=6` and the original 600-second bound. Its process group
+was stopped and the runner was reaped after 600.237s. It observed 206
+passing packages, 34 without tests and five started packages without a
+terminal event, including `internal/phase6security`. That package started
+at 90.348s and was inside `TestSlice6EvidenceRequiresCompleteClosedInventory`
+when the run timed out. The host reported elevated load and 23.8 GiB of swap
+in use during the run. The scheduling change did not achieve a full race
+verdict, and the cause of the original timeout remains open. Retain
+`slice6-material-acl-gomaxprocs2-race-20261201-v1/RESULT-v1.json` and the
+earlier isolated package and vet receipts. Use this evidence to select a
+lower-contention window or a demonstrated implementation change before
+another whole-repository run.
 
 The operator approved one patched Control trust-v4 ARM64 build and scan.
 All 15,045 files in the installed Go 1.26.10 toolchain matched the official
@@ -220,9 +234,33 @@ the runtime result. The primary capture took 4.756s and the owner took
 404. The recovery child confirmed the recorded absence with zero Docker
 requests. Independent replay confirmed all ten responses and exact cleanup.
 The one-time authorization was consumed. The sealed result and actual
-review are in `slice6-scanner-guest-progress-20261201-v1/`. Determine the
-Rosetta mapping and file-visibility relationship before another live
-attempt. Full NETTEST and fixed module acquisition remain open.
+review are in `slice6-scanner-guest-progress-20261201-v1/`.
+
+The Docker Desktop resource seal matches the retained VM image. Its
+`/init` Go module data and ELF relocations place the text base at
+`0x32dee0`. Calibrated call sites and exact rodata lengths show two
+`InstallRosetta` registration requests, one for `/run/rosetta/rosetta`
+with raw flag argument `PCOF)` and one for `/usr/bin/rosetta-wrapper` with
+`PCOF()`. Linux `binfmt_misc` can hold the interpreter open at successful
+registration when `F` is set. A guest can then map that file while its
+current mount view lacks the pathname. This mechanism is consistent with the
+observed failure. The actual registration state, matched entry and full guest
+interpreter bytes remain open. The calibrated static receipt is in
+`slice6-rosetta-registration-static-20261201-v1/REGISTRATION-STATIC-v1.json`.
+
+The first fixed procfs preparation passed 15 owner models. Independent
+review held it because it did not establish the procfs root, current PID and
+same-mount identity. The successor isolates the Rosetta claim, checks those
+bindings before reading through the retained target descriptor, and passed
+18 offline checks, including procfs, executable mapping and full-file pin
+refusals. The independent final source review confirmed that a mismatched
+read descriptor cannot reach the byte read and that recovery requires its
+own custodied wire to confirm absence. The existing image inventory has static `_ctypes`, libffi and libc
+candidates. Linux loader selection and syscall compatibility still need
+actual evidence. Continue from `slice6-scanner-proc-exe-20261201-v2/`.
+The reviewed, separately approved startup should bind the same guest and use
+the existing isolation and exact cleanup. Full NETTEST and fixed module
+acquisition remain open.
 
 The full retained adapter fixture suite passed 66 cases on the host under
 network denial. This adds progress-file custody and parent readback coverage
@@ -893,7 +931,7 @@ Contract source is unchanged.
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
 | C / Control C2 | Reuse the patched ARM64 OCI, complete blob and layer preflight, three ELF readbacks and scan receipts. Bind the actual candidate, public key and source to the full Profile and existing candidate review, then connect ImageSupply and verify the real command. Check database freshness when a fresh scan is required. |
-| S / Scanner and verifier | The approved guest progress run located a Rosetta pathname open failure and passed exact cleanup. Determine the mapping and file-visibility relationship, complete runtime qualification and NETTEST, then continue the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
+| S / Scanner and verifier | The approved guest run located a Rosetta pathname open failure and passed exact cleanup. Static registration analysis identified an explanation via `binfmt_misc` and `F`. Bind the independently reviewed self-executable probe to a new approved run, obtain its actual outcome, complete Linux NETTEST, then continue the fixed `x/sys v0.35.0` ZIP GET. Preserve the earlier timeout, E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 
