@@ -66,8 +66,10 @@ passed focused race, full vet and independent review. Its full race attempt
 reached the deadline. The isolated `-p=6` candidate also reached 600s with
 a different active security test. The local clone's Contract origin error
 was reproduced and corrected, and the affected Provider API packages passed
-focused race validation. The candidate stays in the corrected isolated
-checkout for full validation. Use the main branch for the separately
+focused race validation. The same candidate then passed all 209 top-level
+`internal/phase6security` race tests in isolation within the original
+600s budget. The candidate stays in the corrected isolated checkout
+for full validation. Use the main branch for the separately
 approved Scanner observation.
 
 The old-machine checkout and sibling recovery root are available. The recorded

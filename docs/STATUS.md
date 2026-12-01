@@ -70,9 +70,18 @@ passed in 34.803s when selected alone. A representative Provider Contract
 failure reproduced against the clone's local-path origin. Setting the
 isolated clone to the verified repository origin allowed the full
 `providerapi` and `providerapi/v1` race tests to pass. Evidence is in
-`slice6-material-acl-isolated-race-20261201-v1/`. The candidate and its
-corrected local checkout remain available for full validation. The main
-checkout remains available for the Scanner preparation.
+`slice6-material-acl-isolated-race-20261201-v1/`.
+
+The same corrected candidate then passed the complete
+`internal/phase6security` race suite in isolation. The package reported
+501.373s, and the supervised command exited zero in 509.997s. All 209
+top-level passing test events were retained without omissions, and no
+test or package remained active at exit. Several Profile and receipt
+tests exceeded 29s. The supervisor received the package start event at
+8.466s in this run and 178.984s in the isolated whole-repository attempt.
+These runs identify measurable time in the package and before its start.
+The whole-repository candidate race gate remains open. The receipt is
+`slice6-material-acl-security-package-20261201-v1/RESULT-v1.json`.
 
 The operator approved one patched Control trust-v4 ARM64 build and scan.
 All 15,045 files in the installed Go 1.26.10 toolchain matched the official
