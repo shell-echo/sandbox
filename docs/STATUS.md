@@ -436,6 +436,16 @@ HTTP 101 and guest output. Actual Linux NETTEST still requires Rosetta
 correspondence, a reviewed entry and an authorized run against the
 fixed daemon. The fixed GET remains pending.
 
+The NETTEST v2 entry checks the exact Rosetta plan, result, owner readback
+and independent actual acceptance before either the owner or the primary
+can contact Docker. It checks the same daemon, endpoint and image DiffIDs,
+natural exit and exact cleanup. Eight offline models passed and were
+independently reviewed. They include rejection for a missing or failed
+independent review and a changed original. The combined response projection
+is 47,756 bytes. The real Rosetta pass and its independent acceptance are
+still required to prepare the actual NETTEST run. See
+`slice6-scanner-nettest-attach-20261201-v2/MODELS-AND-REVIEW-v1.json`.
+
 The Alpine 3.23.8 ARM64 base was imported into the local daemon and read
 back with the exact selected manifest and DiffID. The archive was checked
 with the committed preflight tool after import. All three expected blobs

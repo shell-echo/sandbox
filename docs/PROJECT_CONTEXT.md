@@ -94,10 +94,12 @@ of canonical Base64 on stdin. The fragmented-input host model passed
 all 66 original cases and nine malformed-input refusals. The existing
 Unix attach half-close test also passed. The private NETTEST lifecycle
 now binds that worker to one attach with shared response accounting
-and owner wire readback. Seven offline models and independent source
-review passed. Reuse this lifecycle when binding the approved real
-entry after Rosetta correspondence. Verify complete wire, natural
-exit and exact cleanup before module acquisition.
+and owner wire readback. NETTEST v2 verifies the Rosetta plan, result,
+owner readback and independent actual acceptance before contacting Docker.
+Eight offline models and independent source review passed. Prepare
+the actual NETTEST run after the Rosetta observation and independent
+acceptance, then verify complete wire, natural exit and exact cleanup
+before module acquisition.
 See the
 [current December 1 checkpoint](STATUS.md#december-1-current-c2-build-preparation-and-scanner-outcome)
 for the receipts and remaining gates.
