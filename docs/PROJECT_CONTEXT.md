@@ -52,8 +52,9 @@ An offline replay reproduced the 2-second idle receive boundary after the
 exit. Fifteen offline checks passed, including partial-frame handling, wire
 custody, exact cleanup and the 64 KiB archived response model. The next
 operation is one separately approved network-none guest run with an independent
-entry review. Complete the full NETTEST fixture and execution route before
-module acquisition.
+entry review. The staged read-only NETTEST fixtures passed all 66 cases on the
+host, including progress-file and parent readback checks. Bind those exact
+inputs to the Linux worker and verify its entry before module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.

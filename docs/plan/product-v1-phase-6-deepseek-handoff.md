@@ -57,7 +57,9 @@ Profile 和现有准入工具复用这些实际输入。
 Scanner 下一次观测的准备件在 `slice6-scanner-guest-progress-20261201-v1/`。
 15 项离线检查和独立准备复核通过。原始响应模型为 63,407/65,536 字节。
 实测只需一次新授权，并在启动前独立检查运行计划。观测通过后继续
-完整 NETTEST，再执行固定模块获取。
+完整 NETTEST，再执行固定模块获取。宿主已用原始文件校验逻辑完整通过
+66 项，固定七文件夹具以及测量结果见
+`slice6-scanner-nettest-offline-assembly-20261201-v2/`。真实来宾执行仍待验证。
 
 ## DeepSeek Harness 配置建议
 

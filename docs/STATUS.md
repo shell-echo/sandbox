@@ -159,6 +159,16 @@ The actual forwarded log framing and timing still require a separately approved
 run under the existing budgets of 10/88/90 seconds, 2 seconds per receive and
 64 KiB captured wire.
 
+The full retained adapter fixture suite passed 66 cases on the host under
+network denial. This adds progress-file custody and parent readback coverage
+to the earlier 52 transfer and HTTP cases. The exact seven-file fixture set
+contains 106,276 source bytes. The same 66 cases passed against the staged
+read-only copies using the original file custody helpers and a private scratch
+directory. The receipts are in
+`slice6-scanner-nettest-offline-assembly-20261201-v2/`. The first rehearsal
+omitted a fixture pin for the phase validator and is retained separately.
+The Linux worker, complete NETTEST entry proof, and fixed GET remain pending.
+
 The Alpine 3.23.8 ARM64 base was imported into the local daemon and read
 back with the exact selected manifest and DiffID. The archive was checked
 with the committed preflight tool after import. All three expected blobs
