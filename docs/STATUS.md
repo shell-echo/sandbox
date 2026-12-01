@@ -60,9 +60,19 @@ The modified full race command with `-p=2` also reached 600s. Its ordered
 output contains no failing package record and ends before a security-package
 verdict. Neither full run established the original timeout's root cause.
 The patch and validation results are private at
-`slice6-material-acl-validation-20261201-v1/`. The next validation should
-apply the patch in an isolated checkout and retain the package terminal
-events. The Scanner preparation can use the clean implementation branch.
+`slice6-material-acl-validation-20261201-v1/`.
+
+The isolated candidate `a6af4a8` preserved the same patch and reached 600s
+under `-p=6`. It recorded 223 passing packages, 37 without tests, eight
+package failures and `internal/phase6security` still running. The last
+active test was `TestPostgresPeerCRLV2OwnerIsolationAndPinnedDecode`, which
+passed in 34.803s when selected alone. A representative Provider Contract
+failure reproduced against the clone's local-path origin. Setting the
+isolated clone to the verified repository origin allowed the full
+`providerapi` and `providerapi/v1` race tests to pass. Evidence is in
+`slice6-material-acl-isolated-race-20261201-v1/`. The candidate and its
+corrected local checkout remain available for full validation. The main
+checkout remains available for the Scanner preparation.
 
 The operator approved one patched Control trust-v4 ARM64 build and scan.
 All 15,045 files in the installed Go 1.26.10 toolchain matched the official

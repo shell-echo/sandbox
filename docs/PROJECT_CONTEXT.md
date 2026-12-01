@@ -63,8 +63,12 @@ The current 600-second race diagnostic narrowed the running frontier to
 `internal/phase6security`. The isolated test and CPU profile identify
 repeated Profile validation in the material ACL readback. The private patch
 passed focused race, full vet and independent review. Its full race attempt
-reached the deadline. Continue validation in an isolated checkout and use
-the main branch for the separately approved Scanner observation.
+reached the deadline. The isolated `-p=6` candidate also reached 600s with
+a different active security test. The local clone's Contract origin error
+was reproduced and corrected, and the affected Provider API packages passed
+focused race validation. The candidate stays in the corrected isolated
+checkout for full validation. Use the main branch for the separately
+approved Scanner observation.
 
 The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight
