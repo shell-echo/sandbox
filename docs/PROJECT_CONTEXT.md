@@ -43,12 +43,14 @@ build. A private detached checkout preserves the new revision across handoff
 commits. Use that context for the next one-build approval, preserve the
 fixed local Alpine OCI and registry-source denial, then run the existing
 preflight, inherited-base, effective-ELF and fresh offline scan gates.
-The current freeze command emits v1 and its ImageSupply inventory predates
-Control and Scanner. The held candidate review reads the complete v2
-field chain and the eight launch bindings for Control, the three Provider
-roles and their four dedicated TLS agents. Add the newly verified archive
-and three binary pins when the joint v2 builder has the required role
-materials and source seal. ImageSupply and runtime admission remain open.
+The current freeze command emits v1 and its ImageSupply covers 12 local
+build targets. The held Control review checks the v2 field chain and eight
+launch bindings for Control, the three Provider roles and their four
+dedicated TLS agents. The joint v2 freeze still needs original image,
+launch and storage seal inputs for the revised topology, including
+Scanner's same-source image recipe and rules evidence. Use the
+[Profile v2 freeze checkpoint](STATUS.md#profile-v2-source-and-image-freeze)
+to resume ImageSupply and runtime admission.
 For Scanner,
 complete Linux runtime binding and
 NETTEST before the reviewed fixed module acquisition. The Mac Rosetta

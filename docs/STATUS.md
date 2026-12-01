@@ -11,6 +11,7 @@
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **当前源码构建材料已准备，等待 OCI 导出** | `c8f68dd` 的 Go 1.26.10 ARM64 上下文已通过独立复核。role 和 probe 已变化，既有 OCI 与通过的漏洞扫描对应 `ba84c95` | 一次经批准的本地 BuildKit 导出，接着验证 OCI 闭包、继承层、三个 ELF 和离线漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
 | Slice 6 step 2 · Scanner | **禁网原件观测失败并已封存** | 新来宾通过 procfs 根校验，首个 `openat2` 返回 `ENOSYS`，独立回读确认同 ID 非强制删除 204 和两次 404 | 确认固定环境的系统调用支持，或独立复核保留同等 procfs 和挂载约束的方案。原件对应之后继续 Linux NETTEST 和固定模块获取 |
+| Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 受测候选全仓 race 用时 478.605 秒，232 个包通过，37 个包无测试。全仓 vet 和 Linux arm64 存储 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
@@ -58,9 +59,9 @@ denies registry image sources. Its offline checks bind the staged input,
 launcher, and preflight, inherited-layer, effective-ELF and scan tools.
 The effective-ELF check passed against the earlier successful archive.
 Independent preparation review passed, including the single-node local
-BuildKit binding. The new export requires its own one-build authorization. The current
-Trivy database receipt expires at 09:08 Asia/Shanghai on December 2 and
-must be checked again before the scan.
+BuildKit binding. The new export requires its own one-build authorization.
+The current Trivy database receipt expires at 09:08 Asia/Shanghai on
+December 2 and must be checked again before the scan.
 Private directories are `slice6-c2-current-source-context-20261201-v1/`
 and `slice6-c2-current-build-20261201-v1/`.
 
@@ -75,6 +76,29 @@ The owner sealed the failed identity and consumed the startup approval.
 Reuse the retained NETTEST fixtures once Rosetta correspondence is
 established. See the private `slice6-scanner-proc-exe-20261201-v6/`
 actual review.
+
+### Profile v2 source and image freeze
+
+The existing freeze command calls `ComposeSlice6CandidateProfile`, which
+constructs v1 and reopens its source originals. Its local role directory
+checker covers the 12 v1 build targets and requires a single source
+revision, tree and platform. The v2 static roster adds Control, Scanner
+and their two dedicated TLS agents. The v2 decoder validates its own wire
+and remains held at runtime admission. The held Control review can
+validate the full declared field chain and compare the archive with an
+independent rebuild. It leaves the new ImageSupply and command admission
+gates open.
+[Current freeze contract](phase6-slice6-candidate-profile.md) ·
+[v2 authority](adr/0055-phase-6-workload-tls-network-and-least-privilege-boundary.md#security-profile-v2-boundary-for-the-revised-slice-6-topology-2026-10-05)
+
+The joint freeze needs the selected Control OCI and its three verified
+ELFs, the Scanner image with closed recipe, supply and rules evidence,
+verified TLS-agent images for both subjects, and the Control storage
+source seal bound to that selected image. Use the same source and policy
+binding to derive the static deployments and the dynamic Coding resource
+envelope. The 82-entry static roster and the eight held Control launch
+bindings cover their respective inventories. The full topology still
+requires all 16 scenarios under one fresh run ID.
 
 ### December 1 Control base and Scanner guest observations
 
