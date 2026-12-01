@@ -27,8 +27,10 @@ candidate build, inherited image and executable correspondence, and a scan
 of the complete candidate. For Scanner, complete Linux runtime binding and
 NETTEST before the reviewed fixed module acquisition. The Mac Rosetta
 original is now pinned, and the offline probe checks that the same executable
-segments correspond to the opened guest file. Use the preparation in the
-actual Linux amd64 NETTEST after integrating its host and guest boundaries.
+segments correspond to the opened guest file. The Linux amd64 runtime
+payload also checks the default CA and exercises the native OneScope audit
+entry. The payload fits the retained chunked wire model. Bind the full
+NETTEST host and guest entry before requesting execution review.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.
