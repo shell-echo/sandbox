@@ -21,7 +21,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
-const baseImageDigest = "sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c"
+const baseImageDigest = "sha256:5dda816445facf5f7282dc7689a333278834c74265ba25db2e2eb90509e3a9dd"
 
 var ErrInvalidSourceInputs = errors.New("invalid Phase 6 local role source inputs")
 
