@@ -25,7 +25,11 @@ Go race and vet. The December 1 offline base rescan covered all 16 APKs and
 reported zero Critical/High/Unknown. Continue with the clean-source held
 candidate build, inherited image and executable correspondence, and a scan
 of the complete candidate. For Scanner, complete Linux runtime binding and
-NETTEST before the reviewed fixed module acquisition. See the
+NETTEST before the reviewed fixed module acquisition. The Mac Rosetta
+original is now pinned, and the offline probe checks that the same executable
+segments correspond to the opened guest file. Use the preparation in the
+actual Linux amd64 NETTEST after integrating its host and guest boundaries.
+See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.
 

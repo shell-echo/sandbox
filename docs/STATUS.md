@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 基底 | **基底复扫通过，候选待组装** | Alpine 3.23.8 ARM64 的来源对应和本地导入回读通过。12 月 1 日复扫覆盖全部 16 APK，0 High/Critical/Unknown。仅 Control trust-v4 ARM64 使用新 pin，全仓 race 和 vet 通过 | 从干净 revision 组装本地候选，核对继承层和三个实际可执行文件，再扫描完整候选 |
-| Slice 6 step 2 · Scanner | **固定来宾实测完成，正式准入待验证** | 8 个固定文件、19 个导入来源及精确清理通过独立事后回读。本次启动早于独立入口复核回传 | 完成获取入口的运行时绑定和 NETTEST，再按固定范围取得模块原件 |
+| Slice 6 step 2 · Scanner | **固定来宾实测完成，正式准入待验证** | 8 个固定文件、19 个导入来源及精确清理通过独立事后回读。启动早于独立入口复核回传。Rosetta 主机原件已确认，来宾映射探针通过离线检查 | 将来宾映射检查接入 Linux amd64 NETTEST，完成入口复核和实际验证，再取得固定模块原件 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -53,6 +53,20 @@ reviewer. This run counts as component evidence. The original records and
 their correction, `INDEPENDENT-READBACK-v2.json`, are retained in
 `slice6-c2-scanner-sys035-runtime-inputs-20261201-v3/`. The one-time
 startup was used. Module acquisition and Scanner admission remain open.
+
+The retained guest reports /run/rosetta/rosetta. The Mac has an Apple
+data-template installation receipt for the 1,726,424-byte AArch64 ELF at
+/Library/Apple/usr/libexec/oah/RosettaLinux/rosetta. The private preparation
+at slice6-sys-rosetta-correspondence-20261201-v1/ pins those bytes and
+reuses the guest probe's existing file reader. It binds the opened file
+to the mapped device and inode and checks the same segments, permissions
+and offsets before and after the read while the descriptor is open.
+Twenty-three offline cases passed, followed by independent review of the
+revised probe and the 64 KiB boundary. See INDEPENDENT-REVIEW-v1.json in
+the preparation directory. The existing materialization envelope
+and parent are still bound to the Mac runtime. The guest TLS adapter
+targets Linux amd64. The next NETTEST needs an explicit guest route,
+actual mapping correspondence and separate entry review.
 
 The Alpine 3.23.8 ARM64 base was imported into the local daemon and read
 back with the exact selected manifest and DiffID. The archive was checked
@@ -686,7 +700,7 @@ Contract source is unchanged.
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
 | C / Control C2 | Alpine 3.23.8 ARM64 is approved for the local Control trust-v4 recipe. The imported manifest and DiffID were read back. Reuse the extracted manifest/config and the December 1 base scan while current. Assemble the candidate within the applicable supply gate, compare the three effective executables and scan the complete candidate. |
-| S / Scanner and verifier | The first canonical `x/sys v0.35.0` ZIP has a reviewed source preparation at `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/`. Its bound revision is the recorded historical preparation revision. The executable Linux runtime binding, NETTEST, actual entry review and one GET remain open. Preserve the E2 0/2 failure and rejected crypto identities. |
+| S / Scanner and verifier | The first canonical `x/sys v0.35.0` ZIP has a reviewed source preparation at `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/`. Its bound revision is the recorded historical preparation revision. The Rosetta mapping probe is prepared for the Linux amd64 NETTEST. Complete the guest route, actual entry review, NETTEST and one fixed GET. Preserve the E2 0/2 failure and rejected crypto identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 
