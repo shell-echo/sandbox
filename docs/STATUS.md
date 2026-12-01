@@ -11,7 +11,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受，整体目标仍 active | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 基底 | **候选证据已齐，准入待完成** | Alpine 3.23.8 ARM64 源归档已验签，OCI index、manifest、config、layer 和 514 个共同路径已对应，Trivy 为 0 High、0 Critical、0 Unknown、7 Medium、4 Low | 确认新基底身份与发布者信任，组装 Control 候选并核验三个有效可执行文件 |
-| Slice 6 step 2 · Scanner | **准备通过，实际运行 held** | `x/sys v0.35.0` 准备、8 个映射文件、19 个显式导入、47 项模型和独立复核通过。准备根 `slice6-c2-scanner-sys035-runtime-inputs-20261201-v2/` 已重绑定当前推送 HEAD `5272c1765dfce8867aa6342d4d328c96318bfd8d`，独立复核通过 | 先完成新的准备回执和独立复核，再取得一次性运行授权，完成来宾文件和模块来源观察及 verifier 准入 |
+| Slice 6 step 2 · Scanner | **准备通过，实际运行 held** | `x/sys v0.35.0` 准备、8 个映射文件、19 个显式导入、47 项模型和独立复核通过。准备根路径和最终同步 HEAD 以最新准备回执为准，独立复核通过 | 先完成新的准备回执和独立复核，再取得一次性运行授权，完成来宾文件和模块来源观察及 verifier 准入 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
