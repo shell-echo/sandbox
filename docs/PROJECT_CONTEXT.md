@@ -68,9 +68,10 @@ a different active security test. The local clone's Contract origin error
 was reproduced and corrected, and the affected Provider API packages passed
 focused race validation. The same candidate then passed all 209 top-level
 `internal/phase6security` race tests in isolation within the original
-600s budget. The candidate stays in the corrected isolated checkout
-for full validation. Use the main branch for the separately
-approved Scanner observation.
+600s budget. The whole-repository run with corrected origin removed the
+Contract failures and reached 600s at the same nonterminal package. The
+candidate stays in the isolated checkout for full validation. Use the main
+branch for the separately approved Scanner observation.
 
 The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight

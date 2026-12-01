@@ -83,6 +83,17 @@ These runs identify measurable time in the package and before its start.
 The whole-repository candidate race gate remains open. The receipt is
 `slice6-material-acl-security-package-20261201-v1/RESULT-v1.json`.
 
+The corrected-origin full race at the same candidate reached the 600s
+deadline with zero package failures, 231 passing packages and 37 without
+tests. The supervisor received the `internal/phase6security` start at
+67.718s. Its last active test was
+`TestSlice6ReceiptBundleRejectsCrossRunAndTampering`. The package and
+runner were reaped. This run confirms the earlier Contract origin
+failures cleared and leaves the full race gate open. Preserve the held
+patch and use the actual timing and test events to choose any further
+validation. See
+`slice6-material-acl-corrected-origin-race-20261201-v1/RESULT-v1.json`.
+
 The operator approved one patched Control trust-v4 ARM64 build and scan.
 All 15,045 files in the installed Go 1.26.10 toolchain matched the official
 Darwin ARM64 archive. The shell recipe, source verifier and OCI label use
