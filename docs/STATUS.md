@@ -12,8 +12,8 @@
 | Slice 6 step 2 · Control C2 | **当前源码构建材料已准备，等待 OCI 导出** | `c8f68dd` 的 Go 1.26.10 ARM64 上下文已通过独立复核。role 和 probe 已变化，既有 OCI 与通过的漏洞扫描对应 `ba84c95` | 一次经批准的本地 BuildKit 导出，接着验证 OCI 闭包、继承层、三个 ELF 和离线漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
 | Slice 6 step 2 · Scanner | **禁网原件观测失败并已封存** | 新来宾通过 procfs 根校验，首个 `openat2` 返回 `ENOSYS`，独立回读确认同 ID 非强制删除 204 和两次 404 | 确认固定环境的系统调用支持，或独立复核保留同等 procfs 和挂载约束的方案。原件对应之后继续 Linux NETTEST 和固定模块获取 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
-| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 受测候选全仓 race 用时 478.605 秒，232 个包通过，37 个包无测试。全仓 vet 和 Linux arm64 存储 vet 通过 | 对后续行为变化按影响范围补测 |
-| Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
+| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 证书控制器修订候选全仓 race 用时 225.723 秒，232 个包通过，37 个包无测试。全仓和 Slice 6 标签 vet 通过 | 对后续行为变化按影响范围补测 |
+| Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
 | Slice 7 | **排队** | 依赖 Slice 6 通过 | 应用镜像供应链、SBOM、签名和多平台可复现构建 |
@@ -99,6 +99,33 @@ binding to derive the static deployments and the dynamic Coding resource
 envelope. The 82-entry static roster and the eight held Control launch
 bindings cover their respective inventories. The full topology still
 requires all 16 scenarios under one fresh run ID.
+
+### December 1 certificate controller drain classification
+
+Two offline regressions reproduced separate failure paths. The tagged
+gate accepted a combined drain and credential-revoke error as the known
+sticky class. The Unix listener returned cancellation when TERM arrived
+after an accept error and before the last tracked connection finished.
+The controller now preserves the accept error, reads buffered server
+results after join, and reports credential revocation alongside an
+already failed drain. The tagged gate requires the exact single
+`credential-revoke` diagnostic, attach exit 1 and a same-container
+Docker readback with the run label and an exited, non-OOM PID1.
+The original shutdown order and time budgets are retained. The existing
+Guest E clean-drain gap remains open and needs a new actual observation.
+
+Independent source review, focused race and the tagged no-issuer
+regressions passed. A full race attempt used an overly restrictive
+runner umask, which masked the deliberately permissive fixtures in six
+packages. All six passed under the checkout's existing `022` umask.
+The unchanged six-file candidate then passed full race/shuffle/count 1
+with `-p=6` in 225.723s within 600s. The run recorded 232 passing packages
+and 37 without tests. Full vet and tagged vet of `productphase6gate`
+passed. A Go 1.26.10 Linux arm64 rebuild of the C2 context yielded
+identical Dockerfile, role, loader and probe bytes. The held export
+continues to bind its original `c8f68dd` revision.
+Private receipts are in `slice6-controller-drain-exit-20261201-v2/` and
+`slice6-controller-drain-exit-20261201-v3/`.
 
 ### December 1 Control base and Scanner guest observations
 

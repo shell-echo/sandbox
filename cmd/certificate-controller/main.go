@@ -325,12 +325,15 @@ func run() (runErr error) { //nolint:gocyclo
 	if err != nil {
 		return stageError("credential-token-source")
 	}
-	defer func() {
+	closeTokenSource := func() error {
 		cleanupContext, cleanupCancel := context.WithTimeout(context.Background(), time.Duration(config.OperationTimeoutSeconds)*time.Second)
-		if closeErr := tokenSource.Close(cleanupContext); closeErr != nil {
+		defer cleanupCancel()
+		return tokenSource.Close(cleanupContext)
+	}
+	defer func() {
+		if closeTokenSource != nil && closeTokenSource() != nil {
 			runErr = errors.Join(runErr, stageError("credential-revoke"))
 		}
-		cleanupCancel()
 	}()
 
 	vaultPair, err := workloadtlsagent.ValidateBootstrapCertificate(config.VaultClientCertificatePEM, vaultTLSKey, bootstrapRoots, managedPolicy, time.Now().UTC())
@@ -530,9 +533,7 @@ func run() (runErr error) { //nolint:gocyclo
 	case <-time.After(time.Duration(config.OperationTimeoutSeconds) * time.Second):
 	}
 	cleanupContext, cleanupCancel := context.WithTimeout(context.Background(), time.Duration(config.OperationTimeoutSeconds)*time.Second)
-	if closeErr := managedManager.Close(cleanupContext); closeErr != nil && firstErr == nil {
-		firstErr = closeErr
-	}
+	certificateCloseErr := managedManager.Close(cleanupContext)
 	cleanupCancel()
 	managedCertificateAgent.Store(nil)
 	transport.CloseIdleConnections()
@@ -541,18 +542,41 @@ func run() (runErr error) { //nolint:gocyclo
 		_ = server.Close()
 	}
 	wait.Wait()
-	cleanupContext, cleanupCancel = context.WithTimeout(context.Background(), time.Duration(config.OperationTimeoutSeconds)*time.Second)
-	defer cleanupCancel()
-	if closeErr := tokenSource.Close(cleanupContext); closeErr != nil {
-		return stageError("credential-revoke")
+	firstErr = collectControllerServeError(firstErr, errChannel)
+	credentialCloseErr := closeTokenSource()
+	closeTokenSource = nil
+	return controllerShutdownError(normalShutdown, managerDrained, firstErr, certificateCloseErr, credentialCloseErr)
+}
+
+func collectControllerServeError(firstErr error, completed <-chan error) error {
+	// The servers have joined. If the manager has not joined, the drain
+	// result already fails and its single remaining send must stay unblocked.
+	for range len(completed) {
+		err := <-completed
+		if !errors.Is(err, context.Canceled) && (firstErr == nil || errors.Is(firstErr, context.Canceled)) {
+			if err == nil {
+				err = workloadpki.ErrUnavailable
+			}
+			firstErr = err
+		}
 	}
-	if !managerDrained {
-		return stageError("managed-run-drain")
+	return firstErr
+}
+
+func controllerShutdownError(normalShutdown, managerDrained bool, serveErr, certificateCloseErr, credentialCloseErr error) error {
+	var result error
+	switch {
+	case !managerDrained:
+		result = stageError("managed-run-drain")
+	case certificateCloseErr != nil:
+		result = stageError("managed-certificate-revoke")
+	case !(normalShutdown && serveErr == nil || errors.Is(serveErr, context.Canceled)):
+		result = stageError("serve")
 	}
-	if normalShutdown && firstErr == nil || errors.Is(firstErr, context.Canceled) {
-		return nil
+	if credentialCloseErr != nil {
+		result = errors.Join(result, stageError("credential-revoke"))
 	}
-	return stageError("serve")
+	return result
 }
 
 func validateControllerProfileConfig(profile phase6security.Profile, config configDocument,

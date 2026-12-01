@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"os"
@@ -12,6 +13,56 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
+
+func TestControllerShutdownErrorKeepsDrainAndRevokeFailures(t *testing.T) {
+	failed := errors.New("private backend diagnostic")
+	const unavailable = ": workload certificate authority unavailable"
+	for _, tc := range []struct {
+		name                    string
+		normal, drained         bool
+		serve, certificate, pki error
+		want                    string
+	}{
+		{name: "clean shutdown", normal: true, drained: true},
+		{name: "canceled serve", drained: true, serve: context.Canceled},
+		{name: "only credential revoke", normal: true, drained: true, pki: failed,
+			want: "stage credential-revoke" + unavailable},
+		{name: "incomplete drain and credential revoke", normal: true, pki: failed,
+			want: "stage managed-run-drain" + unavailable + "\nstage credential-revoke" + unavailable},
+		{name: "certificate revoke after cancellation", drained: true, serve: context.Canceled, certificate: failed,
+			want: "stage managed-certificate-revoke" + unavailable},
+		{name: "both revocations fail", normal: true, drained: true, certificate: failed, pki: failed,
+			want: "stage managed-certificate-revoke" + unavailable + "\nstage credential-revoke" + unavailable},
+		{name: "serve and credential revoke", drained: true, serve: failed, pki: failed,
+			want: "stage serve" + unavailable + "\nstage credential-revoke" + unavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := controllerShutdownError(tc.normal, tc.drained, tc.serve, tc.certificate, tc.pki)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected shutdown error: %v", err)
+				}
+			} else if !errors.Is(err, workloadpki.ErrUnavailable) || err.Error() != tc.want {
+				t.Fatalf("shutdown error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestControllerShutdownKeepsBufferedListenerFailure(t *testing.T) {
+	failed := errors.New("listener failed before stop")
+	completed := make(chan error, 3)
+	completed <- context.Canceled
+	completed <- failed
+	completed <- context.Canceled
+	if err := collectControllerServeError(context.Canceled, completed); err != failed || len(completed) != 0 {
+		t.Fatal("shutdown lost the queued non-cancellation failure")
+	}
+	completed <- context.Canceled
+	if err := collectControllerServeError(nil, completed); err != nil {
+		t.Fatal("shutdown accepted a cancellation as a listener failure")
+	}
+}
 
 func TestReadBoundedAcceptsOnlyPrivateRegularDescriptorAtStart(t *testing.T) {
 	file, err := os.CreateTemp("/tmp", "certificate-controller-secret-")

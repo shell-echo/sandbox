@@ -101,6 +101,16 @@ See the
 [current December 1 checkpoint](STATUS.md#december-1-current-c2-build-preparation-and-scanner-outcome)
 for the receipts and remaining gates.
 
+The certificate controller now retains an accept failure that precedes
+TERM and reports concurrent drain and credential-revoke failures. The
+tagged gate requires a single exact diagnostic, attach exit 1 and a
+same-container terminal readback for the narrow sticky class. Focused
+race, full race and vet passed. The historical live clean-drain gap
+still requires a new actual observation. The existing C2 build context
+was reproduced byte for byte after the correction and its pending
+export preparation remains bound to `c8f68dd`.
+[Controller checkpoint](STATUS.md#december-1-certificate-controller-drain-classification)
+
 The current 600-second race diagnostic narrowed the running frontier to
 `internal/phase6security`. The isolated test and CPU profile identify
 repeated Profile validation in the material ACL readback. The private patch

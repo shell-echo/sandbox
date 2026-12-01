@@ -107,7 +107,9 @@ func (s *Server) Serve(ctx context.Context) error {
 		if err != nil {
 			s.stopServer()
 			s.tracker.Wait()
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+			// Cancellation closes the listener. Preserve other accept
+			// errors even when shutdown arrives while the handlers drain.
+			if errors.Is(err, net.ErrClosed) {
 				return ctx.Err()
 			}
 			return ErrUnavailable

@@ -41,14 +41,21 @@ type slice6CertificateControllerOutcome struct {
 	PhysicalConverged                 bool
 }
 
-func slice6CertificateControllerDrainClass(exitErr error, stage string, terminalOperator bool) slice6CertificateDrainClass {
+func slice6CertificateControllerDrainClass(exitErr error, output []byte, terminalOperator bool) slice6CertificateDrainClass {
 	if exitErr == nil {
 		return slice6CertificateCleanExit
 	}
-	if terminalOperator && stage == "credential-revoke" {
+	exactFailure := "certificate controller failed: stage credential-revoke: " + workloadpki.ErrUnavailable.Error() + "\n"
+	var attached *exec.ExitError
+	if terminalOperator && errors.As(exitErr, &attached) && attached != nil && attached.ExitCode() == 1 &&
+		bytes.Equal(output, []byte(exactFailure)) {
 		return slice6CertificateStickyCredentialRevoke
 	}
 	return ""
+}
+
+func validSlice6CertificateStickyExit(output []byte, id, runID string) bool {
+	return slices.Equal(strings.Fields(string(output)), []string{id, runID, "exited", "false", "0", "1", "false", "0", "false"})
 }
 
 func (outcome slice6CertificateControllerOutcome) validForRun(runID, profileDigest string) bool {
@@ -369,10 +376,17 @@ func slice6RunCertificateControllerStartup(t *testing.T, ctx context.Context, ru
 			select {
 			case result := <-completed:
 				stage := slice6ControllerFailureStage(result.output)
-				class := slice6CertificateControllerDrainClass(result.err, stage, onTerminated != nil)
+				class := slice6CertificateControllerDrainClass(result.err, result.output, onTerminated != nil)
 				clear(result.output)
 				if class == "" {
 					return fmt.Errorf("certificate controller drain unconfirmed: stage=%s", stage)
+				}
+				if class == slice6CertificateStickyCredentialRevoke {
+					state, err := run.docker(cleanup, "inspect", "--format",
+						"{{.Id}} {{index .Config.Labels \""+slice6RunLabel+"\"}} {{.State.Status}} {{.State.Running}} {{.State.Pid}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}} {{if .State.Error}}true{{else}}false{{end}}", id)
+					if err != nil || !validSlice6CertificateStickyExit(state, id, run.id) {
+						return errors.New("certificate controller credential-revoke exit unconfirmed")
+					}
 				}
 				if outcome != nil {
 					outcome.DrainClass = class
