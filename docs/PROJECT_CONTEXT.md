@@ -22,18 +22,24 @@ and exact cleanup passed independent post-run review. Required independent
 entry review reached the implementation session after startup, so the
 result counts as component evidence. The scoped Control recipe passed full
 Go race and vet. The December 1 offline base rescan covered all 16 APKs and
-reported zero Critical/High/Unknown. Continue with the clean-source held
-candidate build, inherited image and executable correspondence, and a scan
-of the complete candidate. For Scanner, complete Linux runtime binding and
+reported zero Critical/High/Unknown. The approved C2 candidate build then
+exported a private OCI at source revision \`696590b\`. The inherited layer and
+three effective ELF files match. The complete candidate scan found twelve
+High rows across four Go 1.26.8 standard-library CVEs. The candidate is held.
+Resolve the Go pin and the BuildKit nested-index preflight gap before
+reviewing a new candidate. For Scanner, complete Linux runtime binding and
 NETTEST before the reviewed fixed module acquisition. The Mac Rosetta
 original is now pinned, and the offline probe checks that the same executable
 segments correspond to the opened guest file. The Linux amd64 runtime
 payload also checks the default CA and exercises the native OneScope audit
 entry. The payload fits the retained chunked wire model and has an owner,
 worker and failure-only cleanup binding for a single network-none runtime
-observation. Confirm the operator decision and independently review its
-actual entry before running it. Complete the full NETTEST fixture and
-execution route before module acquisition.
+observation. The separately authorized run passed independent entry
+review. It reached Docker wait and timed out while reading the response
+body. Exact cleanup confirmed absence, and the failed identity is sealed.
+Investigate that read boundary and preserve the original timing and cleanup
+requirements when preparing a new run. Complete the full NETTEST fixture
+and execution route before module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
 for the receipts and remaining gates.
