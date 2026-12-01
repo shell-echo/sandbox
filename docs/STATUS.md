@@ -125,6 +125,29 @@ Retain the sealed result and host sample in
 the existing component evidence until host contention abates or a test
 or implementation change is justified by new evidence.
 
+A targeted race allocation profile identified repeated `io.ReadAll` in
+Control storage. The fixed output-exhaustion test went from 23.06s to
+8.50s. Sampled cumulative allocation fell from 35,581.84 MB to
+38,615.96 kB. The storage code streams the full read into SHA-256 or
+`io.Discard`, with the original read limit, EOF and descriptor/path
+checks, size comparison, physical block charges and publication guards.
+A regression checks both live validation and reopening after an output's
+last byte changes at the same length. The complete storage package race
+and independent source review passed.
+
+The four-file candidate adds this change to the reviewed material ACL
+early rejection. Full `go test -race -shuffle=on -count=1 -p=6 ./...`
+at `86ebe8528a0d2495a684833e8e3b89b2d9445d11` exited zero in
+478.605s within the 600s bound. All 269 package verdicts were terminal,
+with 232 passes and 37 packages without tests. The security package
+reported 394.993s. Full `go vet ./...` passed in 11.725s and Linux arm64
+vet of `internal/controlstorage` passed in 5.361s. The Phase 6 branch
+has the same four file bytes and differs from the tested checkout only
+in documentation. Preserve the earlier sealed timeouts. Their individual
+root causes remain open. Evidence is in
+`slice6-storage-inspection-memory-20261201-v1/` and
+`slice6-storage-streamed-full-race-20261201-v1/`.
+
 The operator approved one patched Control trust-v4 ARM64 build and scan.
 All 15,045 files in the installed Go 1.26.10 toolchain matched the official
 Darwin ARM64 archive. The shell recipe, source verifier and OCI label use

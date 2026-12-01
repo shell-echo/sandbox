@@ -5,6 +5,8 @@ package controlstorage
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -337,24 +339,36 @@ func (s *Store) names() ([]string, error) {
 }
 
 func (s *Store) read(name string, max int64) ([]byte, int64, error) {
+	var data bytes.Buffer
+	_, charge, err := s.readInto(name, max, &data)
+	if err != nil {
+		return nil, 0, err
+	}
+	return data.Bytes(), charge, nil
+}
+
+// readInto consumes the complete object and checks the same descriptor and
+// directory entry before returning its physical charge.
+func (s *Store) readInto(name string, max int64, destination io.Writer) (int64, int64, error) {
 	fd, err := unix.Openat(s.fd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, 0, ErrInvalid
+		return 0, 0, ErrInvalid
 	}
 	f := os.NewFile(uintptr(fd), "control-storage-object")
 	defer f.Close()
 	var before, after, linked unix.Stat_t
 	if unix.Fstat(fd, &before) != nil || !s.regular(&before) || before.Size > max {
-		return nil, 0, ErrInvalid
+		return 0, 0, ErrInvalid
 	}
-	d, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil || int64(len(d)) != before.Size || unix.Fstat(fd, &after) != nil || unix.Fstatat(s.fd, name, &linked, unix.AT_SYMLINK_NOFOLLOW) != nil ||
+	size, err := io.Copy(destination, io.LimitReader(f, max+1))
+	if err != nil || size != before.Size || unix.Fstat(fd, &after) != nil || unix.Fstatat(s.fd, name, &linked, unix.AT_SYMLINK_NOFOLLOW) != nil ||
 		!s.regular(&after) || !s.regular(&linked) || id(&before) != id(&after) || id(&after) != id(&linked) || after.Size != before.Size || linked.Size != before.Size {
-		return nil, 0, ErrInvalid
+		return 0, 0, ErrInvalid
 	}
 	charge, err := physicalCharge(&after)
-	return d, charge, err
+	return size, charge, err
 }
+
 func physicalCharge(st *unix.Stat_t) (int64, error) {
 	// Reject absurd kernel facts before multiplication/rounding. Sparse or
 	// compressed files do not reduce the logical reservation.
@@ -416,8 +430,9 @@ func (s *Store) inspect() error {
 		}
 		last = e.name()
 		expected = append(expected, e.name())
-		d, charge, err := s.read(e.name(), lim.file)
-		if err != nil || int64(len(d)) != e.Size || sum(d) != e.Digest {
+		digest := sha256.New()
+		size, charge, err := s.readInto(e.name(), lim.file, digest)
+		if err != nil || size != e.Size || "sha256:"+hex.EncodeToString(digest.Sum(nil)) != e.Digest {
 			return ErrInvalid
 		}
 		used[e.Class] += charge
@@ -469,7 +484,7 @@ func (s *Store) putLocked(ctx context.Context, c Class, key string, data []byte)
 			continue
 		}
 		count++
-		_, charge, err := s.read(old.name(), lim.file)
+		_, charge, err := s.readInto(old.name(), lim.file, io.Discard)
 		if err != nil {
 			return ErrInvalid
 		}
@@ -519,7 +534,7 @@ func (s *Store) putLocked(ctx context.Context, c Class, key string, data []byte)
 	if s.fail("before-object") != nil || s.writeNew(pendingName, data) != nil || s.fail("after-object-sync") != nil {
 		return ErrUncertain
 	}
-	_, actual, err := s.read(pendingName, lim.file)
+	_, actual, err := s.readInto(pendingName, lim.file, io.Discard)
 	if err != nil || actual > lim.bytes-used || s.anchor() != nil || ctx.Err() != nil {
 		return ErrUncertain
 	}

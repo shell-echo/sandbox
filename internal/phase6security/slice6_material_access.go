@@ -168,13 +168,16 @@ func buildSlice6MaterialAccessFields(profileDigest string, principals []Principa
 // after Vault returns the installed policy text. Token-role validation alone
 // proves only a policy name, never the authority in the ACL body.
 func VerifySlice6MaterialACLReadback(profile Profile, entry Slice6MaterialAccess, installed []byte) error {
+	if len(installed) == 0 || len(installed) > 64<<10 || string(installed) != entry.ACL {
+		return errSlice6DesiredInventory
+	}
 	plan, err := BuildSlice6DesiredMaterialAccess(profile)
-	if err != nil || len(installed) == 0 || len(installed) > 64<<10 {
+	if err != nil {
 		return errSlice6DesiredInventory
 	}
 	for _, expected := range plan {
 		if expected.Agent == entry.Agent {
-			if !reflect.DeepEqual(expected, entry) || string(installed) != expected.ACL {
+			if !reflect.DeepEqual(expected, entry) {
 				return errSlice6DesiredInventory
 			}
 			return nil

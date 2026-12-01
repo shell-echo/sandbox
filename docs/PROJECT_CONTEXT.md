@@ -97,16 +97,21 @@ focused race validation. The same candidate then passed all 209 top-level
 `internal/phase6security` race tests in isolation within the original
 600s budget. The whole-repository run with corrected origin removed the
 Contract failures and reached 600s at the same nonterminal package. The
-candidate stays in the isolated checkout for full validation. An additional
+candidate ran in the isolated checkout for full validation. An additional
 `GOMAXPROCS=2`/`-p=6` diagnostic timed out at 600.237s under elevated
 host load. Five started packages had no terminal event, including
 `internal/phase6security`. The checkout remained stable and the runner
 was reaped. Putting the security package first then advanced its start to
 25.931s, while high host paging and six unfinished packages accompanied
-another 600s timeout. The next race attempt needs a materially different
-host condition or an evidence-backed change. The December 1 checkpoint
-links both sealed receipts. Use the Phase 6 branch for the Scanner
-observation.
+another 600s timeout. An isolated allocation profile then identified
+whole-object allocation in Control storage verification. The reviewed
+streaming correction and prior ACL patch passed the full race gate in
+478.605s, full vet and Linux arm64 storage vet. The four source/test files
+on the Phase 6 branch match the isolated tested candidate. The December 1
+checkpoint links the new validation and the earlier sealed receipts.
+Keep the existing C2 archive bound to its build revision and verify any
+successor against the source selected for the full topology. Use the
+Phase 6 branch for the Scanner observation.
 
 The old-machine checkout and sibling recovery root are available. The recorded
 426,102,272-byte amd64 export matches its full pin. A new offline preflight

@@ -81,6 +81,18 @@ func TestSlice6MaterialAccessIsClosedToRealV3Consumers(t *testing.T) {
 			t.Fatalf("credential policy drift accepted for %s", entry.Agent)
 		}
 	}
+	changed := plan[0]
+	sameLength := strings.Replace(changed.ACL, `"read"`, `"list"`, 1)
+	if sameLength == changed.ACL || len(sameLength) != len(changed.ACL) {
+		t.Fatal("fixture must change bytes without changing length")
+	}
+	if VerifySlice6MaterialACLReadback(profile, changed, []byte(sameLength)) == nil {
+		t.Fatal("same-length ACL mismatch accepted")
+	}
+	changed.ACL += "\n"
+	if VerifySlice6MaterialACLReadback(profile, changed, []byte(changed.ACL)) == nil {
+		t.Fatal("matching caller-supplied ACL and readback bypassed the canonical profile")
+	}
 	if len(seen) != len(wanted) || len(paths) != 18 || !slices.IsSortedFunc(plan, func(a, b Slice6MaterialAccess) int {
 		return strings.Compare(a.Agent, b.Agent)
 	}) {

@@ -150,6 +150,38 @@ func TestStorageOutputExhaustionKeepsClosureAndState(t *testing.T) {
 	}
 }
 
+func TestStorageCheckAndReopenVerifyLastByteOfLargeOutput(t *testing.T) {
+	store, root := newStore(t)
+	data := bytes.Repeat([]byte("output block\n"), 12000)
+	objectID := key(1)
+	if err := store.Put(t.Context(), Output, objectID, data); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Check(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, (entry{Class: Output, ID: objectID}).name())
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := file.WriteAt([]byte{'x'}, int64(len(data)-1))
+	closeErr := file.Close()
+	if writeErr != nil || closeErr != nil {
+		t.Fatalf("change final byte: write=%v close=%v", writeErr, closeErr)
+	}
+	if err := store.Check(); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("same-size output corruption accepted: %v", err)
+	}
+	store.Close()
+	if reopened, err := Open(root, testBinding()); !errors.Is(err, ErrInvalid) {
+		if reopened != nil {
+			reopened.Close()
+		}
+		t.Fatalf("same-size output corruption reopened: %v", err)
+	}
+}
+
 func TestStorageRoundedChargesAndObjectCounts(t *testing.T) {
 	s, _ := newStore(t)
 	for i := range 64 {
