@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **候选已导出，漏洞门禁失败** | 本地 Alpine OCI 基底解析成功。继承层与三个实际 ELF 的字节核对通过。完整候选扫描报出 12 条 High，来自 Go 1.26.8 标准库的 4 个唯一 CVE | BuildKit 原始归档已通过新格式预检。确认 Go 补丁工具链准入，重建并扫描新候选 |
+| Slice 6 step 2 · Control C2 | **新候选通过漏洞门禁，准入待完成** | Go 1.26.10 候选完成私有 OCI 导出。完整预检、继承层及三个实际 ELF 核对通过。离线复扫覆盖 16 个 APK 和三个 Go 二进制，Critical、High、Unknown 均为 0 | 用完整 Profile 绑定候选、源码和命令链，再接入 ImageSupply 和运行准入 |
 | Slice 6 step 2 · Scanner | **禁网组合观察在等待阶段失败** | 新一次来宾验证的入口复核在启动前完成。Docker wait 返回响应头后，读取等待响应体超时。已按归属停止并删除容器，同一 ID 返回 404 | 保留本次身份，定位 wait 的读取边界和来宾进度，再准备新运行。完整 NETTEST 与固定模块获取待完成 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
@@ -41,6 +41,32 @@ checkout is on the old machine.
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
 
 ### December 1 Control base and Scanner guest observations
+
+The operator approved one patched Control trust-v4 ARM64 build and scan.
+All 15,045 files in the installed Go 1.26.10 toolchain matched the official
+Darwin ARM64 archive. The shell recipe, source verifier and OCI label use
+the same scope-specific version. Focused tests, the opt-in synthetic
+candidate under 1.26.10, full race/shuffle/count=1 with -p=2 under 1.26.8
+and full vet passed. The race and vet batch took 542 seconds. The previous
+-p=6 timeout's cause remains undetermined.
+
+Buildx exported a 19,222,016-byte private OCI at source revision
+`ba84c95a3d0054db91d5595c2f01a514df09dc5a` in 2.252s. Preflight
+verified all 10 blobs, four runtime layers and one linked attestation.
+The fixed Alpine layer correspondence and the exact bytes of the role,
+loader and probe passed. The source-bound role's embedded public-key pin
+matched the previously reviewed local public original. Offline Trivy
+scanned all 16 APKs and all three Go 1.26.10 binaries. It reported
+0 Critical, 0 High, 0 Unknown, 12 Medium and 4 Low. Independent readback
+confirmed the exact archive and scan input, coverage and database freshness.
+The vulnerability
+database's recorded NextUpdate was December 2 at 09:08 Asia/Shanghai.
+The candidate remains `held-not-a-permit`; a complete Profile, combined
+source review and downstream ImageSupply and runtime admission are pending.
+The original Go 1.26.8 candidate and scan failure are retained separately.
+Receipts are in `slice6-c2-go12610-build-20261201-v1/`,
+`slice6-c2-go12610-origin-20261201-v1/` and
+`slice6-c2-go12610-validation-20261201-v1/`.
 
 The operator approved a one-time offline guest observation and the local
 Control C2 base replacement. The Scanner guest reported the eight fixed
@@ -101,6 +127,14 @@ and cleanup in `slice6-scanner-linux-runtime-owner-preparation-20261201-v1/`.
 That identity and approval are consumed. Full NETTEST and module acquisition
 remain open.
 
+An offline socket-pair test reused the same HTTP parser and per-receive
+limit. A 0.05s response-body delay passed. With a valid body delayed by
+2.25s, the capture preserved the 200 headers and timed out at 2.001s
+inside the existing operation budget. This reproduces the transport
+boundary. The next guest observation needs bounded progress markers to
+identify what the guest reached before cleanup. See
+`slice6-scanner-wait-framing-model-20261201-v1/RESULT-v1.json`.
+
 The Alpine 3.23.8 ARM64 base was imported into the local daemon and read
 back with the exact selected manifest and DiffID. The archive was checked
 with the committed preflight tool after import. All three expected blobs
@@ -142,11 +176,9 @@ fresh database. It covered all 16 APKs and three Go binaries and reported
 12 High findings across four Go 1.26.8 standard-library CVEs, 39 Medium
 and seven Low. One of the four High CVEs lists 1.26.10 as the first fix in
 the 1.26 line, and the other three list 1.26.9. The Go vulnerability
-database confirms all four ranges. The candidate fails the vulnerability
-gate. Review the patched toolchain and project pin before building a new
-candidate. The
-current candidate remains held, with its complete Profile and final
-source-admission steps still open.
+database confirms all four ranges. That image failed the vulnerability gate.
+See the patched candidate above for current results. The complete Profile
+and source-admission steps remain open.
 
 The scoped recipe correction passed independent code review. Go 1.26.8
 full race/shuffle/count=1 with -p=2 and umask 022, and full vet both
@@ -754,15 +786,15 @@ Contract source is unchanged.
 | Go validation | Independent C2 implementation and test-fixture review passed. The prior host's full `go test -race -shuffle=on -count=1 -p=6 ./...` passed in 365.359s with 230 tested packages and 37 without tests, and full `go vet ./...` passed in 1.890s; the earlier 600s timeout remains sealed with unknown cause. At the 2026-11-28 checkpoint the changed source passed full race/shuffle with 232 tested packages and zero failures (`internal/phase6security` 243.290s, `-p=6`) and full vet. The new OCI archive wrapper reader is production Go; Contract source is unchanged through this handoff. |
 | Docker endpoint | The operator approved the existing local nonproduction Docker Desktop deployment for this task's finite sys route. The November 27 forwarder publisher check finished in 1.239s under the original 10s capture and retained complete raw evidence. Startup models passed 36/36 on host Python 3.13.16. The actual v4 startup reached the approved daemon and matched `/info` 200. The fixed Linux/amd64 image index query returned 404 before any container create/start. Two historic tag lookups also returned 404. Their observer saved evidence in the wrong directory, so the original readback failed and a separate offline reparse confirmed the three responses only. |
 | Runtime material | The retained 426,102,272-byte OCI binds the selected Linux/amd64 manifest, config and eight layers. Offline file correspondence and the November 29 actual Python/SSL/default-CA observation passed with exact cleanup and independent review. Complete runtime dependencies, default CA directory closure and sys admission remain open. The archive index differs from the former Docker cache index. |
-| Formal runtime | C2 publisher/source/signature and fresh complete vulnerability coverage, real Control and Scanner admission, the joint current Profile/command migration, and the remaining startup and security rows stay open. Neither the individual Guest/Browser results nor the held input artifacts close any of the final 16 scenarios. |
+| Formal runtime | The patched C2 candidate passed fresh vulnerability coverage at build time. Complete Profile and source binding, the remaining supply and signature work, real Control and Scanner admission, and startup and security rows remain open. The final 16 scenarios still need one full-topology run. |
 
 ### Where to resume
 
 | Queue | Next action and what counts as progress |
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
-| C / Control C2 | Alpine 3.23.8 ARM64 is approved for the local Control trust-v4 recipe. The imported manifest and DiffID were read back. Reuse the extracted manifest/config and the December 1 base scan while current. Assemble the candidate within the applicable supply gate, compare the three effective executables and scan the complete candidate. |
-| S / Scanner and verifier | The first canonical `x/sys v0.35.0` ZIP has a reviewed source preparation at `slice6-c2-scanner-sys035-zip-preparation-20261130-v3/`. Its bound revision is the recorded historical preparation revision. The Linux amd64 runtime payload now has a bounded owner and exact cleanup path for one runtime-input observation. Complete its operator decision and entry review, then the complete NETTEST route and one fixed GET. Preserve the E2 0/2 failure and rejected crypto identities. |
+| C / Control C2 | Reuse the patched ARM64 OCI, complete blob and layer preflight, three ELF readbacks and scan receipts. Bind the actual candidate, public key and source to the full Profile and existing candidate review, then connect ImageSupply and verify the real command. Check database freshness when a fresh scan is required. |
+| S / Scanner and verifier | A bounded runtime launch reached Docker wait and timed out on the response body. The failed identity and exact cleanup are sealed. Prepare a guest progress observation within the existing read, time and evidence limits. Then complete the NETTEST route and the reviewed fixed `x/sys v0.35.0` ZIP GET. Preserve the E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
 

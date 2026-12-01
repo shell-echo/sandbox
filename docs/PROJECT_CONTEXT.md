@@ -28,9 +28,14 @@ three effective ELF files match. The complete candidate scan found twelve
 High rows across four Go 1.26.8 standard-library CVEs. The candidate is held.
 The explicit `buildkit-oci-export` preflight passed against the original
 tar with all ten blobs, four runtime layers and the linked attestation.
-The Go vulnerability database confirms 1.26.10 as the minimum Go 1.26
-version covering those four reported CVEs. Resolve the toolchain pin
-before rebuilding a candidate. For Scanner, complete Linux runtime binding and
+The Go vulnerability database confirmed 1.26.10 as the minimum Go 1.26
+version covering those reports. The operator approved one rebuild and scan.
+The installed 1.26.10 toolchain matched the official archive byte for byte.
+The new ARM64 OCI at `ba84c95` passed preflight, base correspondence,
+all three ELF readbacks and the full offline vulnerability scan. The report
+has zero Critical/High/Unknown. The candidate is held pending complete
+Profile/source verification and ImageSupply/runtime admission. For Scanner,
+complete Linux runtime binding and
 NETTEST before the reviewed fixed module acquisition. The Mac Rosetta
 original is now pinned, and the offline probe checks that the same executable
 segments correspond to the opened guest file. The Linux amd64 runtime
@@ -40,8 +45,9 @@ worker and failure-only cleanup binding for a single network-none runtime
 observation. The separately authorized run passed independent entry
 review. It reached Docker wait and timed out while reading the response
 body. Exact cleanup confirmed absence, and the failed identity is sealed.
-Investigate that read boundary and preserve the original timing and cleanup
-requirements when preparing a new run. Complete the full NETTEST fixture
+An offline replay reproduced the 2-second idle receive boundary after the
+200 headers. Prepare a bounded guest progress observation within the
+existing timing and cleanup requirements. Complete the full NETTEST fixture
 and execution route before module acquisition.
 See the
 [December 1 checkpoint](STATUS.md#december-1-control-base-and-scanner-guest-observations)
