@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 重新获取新鲜漏洞数据库后，接入完整 Profile v2、ImageSupply、publisher/source/runtime admission。候选仍为 held-not-a-permit |
-| Slice 6 step 2 · Scanner | **兼容探针离线复核通过，等待实测** | v6 在 `openat2` 返回 `ENOSYS` 后已封存。v7 用 `statx` 检查文件描述符的 procfs 来源和挂载身份，20 项离线检查通过，并已绑定当前 `b8248ef` | 经独立入口复核和新一次授权确认固定来宾支持该检查并核对原件，再继续 Linux NETTEST 和固定模块获取 |
+| Slice 6 step 2 · Scanner | **Rosetta 原件实测和独立回读通过** | v7 在 UID/GID 65532 来宾内用 `statx` 完成 procfs 来源核验，原件 1,726,424 字节、固定 SHA，通过自然退出、DELETE 204、同 ID 404 和完整 wire 回读 | 绑定已通过的 Rosetta 证据，执行真实 Linux NETTEST，再获取固定 `x/sys v0.35.0` 模块并完成 Scanner admission |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -89,9 +89,19 @@ preparation passed 20 offline models, including mount mismatch, replaced
 descriptor and exact payload readback. Independent review also confirmed
 refusal before data observation when `statx` reports `ENOSYS`.
 The archived wire model projects 55,248 bytes under the 64 KiB bound.
-The target guest's `statx` support and Rosetta byte correspondence are
-open. Use the private `slice6-scanner-proc-exe-20261201-v7/` preparation
-with fresh approval for one network-none observation at 10/88/90s.
+The target guest's `statx` support and Rosetta byte correspondence passed
+in the approved observation. Independent actual review confirmed the
+natural exit, exact cleanup and complete wire. Use the reviewed NETTEST
+attach entry now, then obtain the fixed module.
+
+The v7 observation completed in 3.140s for the producer and 3.704s for
+owner readback. The guest used UID/GID 65532 and returned the pinned
+Rosetta original of 1,726,424 bytes with SHA-256
+`723a1aee626399b5620cbf46f11637d6b7fa79777b23e0ad4d1c9ae2a45f241b`.
+The 12 ordered Docker responses included create 201, start 204, natural
+wait, DELETE 204 and same-ID 404. Terminal state was exit 0, PID 0 and
+no OOM. The retained wire was complete and custody-verified at 55,222
+bytes. The v6 ENOSYS identity remains sealed.
 
 ### Profile v2 source and image freeze
 
