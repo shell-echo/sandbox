@@ -9,8 +9,8 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **当前源码构建准备已复核，等待一次导出授权** | `6da6e37` 的 ARM64 上下文和本机 BuildKit 入口已通过独立复核。已通过漏洞扫描的 OCI 绑定 `ba84c95` | 一次 90 秒内的本机私有导出，接着验证 OCI 闭包、继承层、三个 ELF 和漏洞覆盖，再接入 Profile v2、ImageSupply 和运行准入 |
-| Slice 6 step 2 · Scanner | **兼容探针离线复核通过，等待实测** | v6 在 `openat2` 返回 `ENOSYS` 后已封存。v7 用 `statx` 检查文件描述符的 procfs 来源和挂载身份，20 项离线检查通过 | 经独立入口复核和新一次授权确认固定来宾支持该检查并核对原件，再继续 Linux NETTEST 和固定模块获取 |
+| Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 重新获取新鲜漏洞数据库后，接入完整 Profile v2、ImageSupply、publisher/source/runtime admission。候选仍为 held-not-a-permit |
+| Slice 6 step 2 · Scanner | **兼容探针离线复核通过，等待实测** | v6 在 `openat2` 返回 `ENOSYS` 后已封存。v7 用 `statx` 检查文件描述符的 procfs 来源和挂载身份，20 项离线检查通过，并已绑定当前 `b8248ef` | 经独立入口复核和新一次授权确认固定来宾支持该检查并核对原件，再继续 Linux NETTEST 和固定模块获取 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -145,6 +145,26 @@ The current private directories are
 `slice6-c2-current-source-context-20261201-v2/` and
 `slice6-c2-current-build-20261201-v2/`. The one-build authorization,
 actual export and post-export validation are pending.
+
+### December 2 C2 actual candidate validation
+
+The approved one-build operation used the actual private root
+`/Users/echo/Projects/shell-echo/sandbox-runtime-recovery-20261008/slice6-c2-current-build-20261201-v2/`.
+The similarly named `sandbox-runtime-recovery-20261201-v2` root was not
+present on this host. The discrepancy is retained in the handoff.
+
+BuildKit exported a 19,226,624-byte private OCI in 1.628s and reaped
+its owned process. Preflight and inherited-base correspondence verified
+10 blobs, the selected ARM64 manifest, config, four runtime layers and
+the Alpine base. The three effective ELF files match the approved context
+byte for byte. The scan inventory covers 16 Alpine packages and three Go
+binaries with Go stdlib v1.26.10. At scan time the database was fresh,
+with NextUpdate `2026-12-02T01:08:25Z` and scan creation around 01:01.
+The report contains 12 Medium and 4 Low findings and zero Critical, High
+or Unknown. The database is now past that NextUpdate, so a current scan
+must obtain fresh database material before admission. The candidate remains
+`candidate_admitted=false` and `held-not-a-permit`. Publisher,
+runtime, Profile v2 and full scenario gates remain open.
 
 ### December 1 certificate controller drain classification
 
