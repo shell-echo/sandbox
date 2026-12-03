@@ -2,7 +2,7 @@
 
 ## 实时进度表
 
-最后核对日期为 2026-12-01。分支为
+最后核对日期为 2026-12-03。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 重新获取新鲜漏洞数据库后，接入完整 Profile v2、ImageSupply、publisher/source/runtime admission。候选仍为 held-not-a-permit |
-| Slice 6 step 2 · Scanner | **Rosetta 原件实测和独立回读通过** | v7 在 UID/GID 65532 来宾内用 `statx` 完成 procfs 来源核验，原件 1,726,424 字节、固定 SHA，通过自然退出、DELETE 204、同 ID 404 和完整 wire 回读 | 绑定已通过的 Rosetta 证据，执行真实 Linux NETTEST，再获取固定 `x/sys v0.35.0` 模块并完成 Scanner admission |
+| Slice 6 step 2 · Scanner | **当前 Docker daemon 缺少固定镜像，真实 NETTEST 待验证** | Rosetta v7 在此前的 daemon 生命周期内通过独立回读。当前 daemon 对固定 Linux/amd64 镜像返回 404。原始 OCI 的离线预检通过 | 按 OCI 恢复计划完成导入授权及解包、清理门禁，在当前 daemon 上重新取得 Rosetta 实测，再运行 NETTEST 和固定模块获取 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -31,7 +31,7 @@
 
 ## Phase 6 current handoff
 
-Updated 2026-12-01. **5/15 slices accepted.** The current work is Slice 6 step 2
+Updated 2026-12-03. **5/15 slices accepted.** The current work is Slice 6 step 2
 on `codex/product-v1-phase-6-hardening`. Step 1 closed with the bounded
 Product/PostgreSQL/Guest recovery run `550dba360065dce4f46fa14476225ce5`.
 Step 3 needs a fresh run covering the full revised topology and all original
@@ -41,6 +41,40 @@ normal push and exact remote readback. Timers are off. The implementation
 checkout is on the old machine.
 [Fixed sequence](plan/product-v1-phase-6-delivery-and-handoff.md#next-slice-6-delivery-sequence) ·
 [Scenario evidence](audits/product-phase-6-slice-6-scenario-gap.md)
+
+### December 3 Scanner image recovery
+
+Docker Desktop restarted. The previous Rosetta peer and socket bindings no
+longer describe the current daemon interval. NETTEST v5 stopped at the
+publisher identity check before an HTTP request. Rosetta v8 hit an existing
+capture output file, and the supervisor failed before spawning the producer.
+Rosetta v9 reached the daemon and received HTTP 200 for the info request
+and 404 for the fixed Linux/amd64 image. It stopped before container creation.
+These attempts remain sealed. The v5, v8 and v9 entry records have no
+independent acceptance for their exact plans. The v8/v9 operator approval
+files have no confirmed operator decision for those preparations. Treat all
+three as diagnostic evidence only.
+
+The retained Containerd export passed `oci-recovery-preflight` with the
+original 426,102,272-byte archive and the exact 14-blob set. The tool verified
+the selected manifest, config and all eight runtime layers with their DiffIDs.
+Independent review reopened the original, verified the graph and all eight
+layers, and matched the recorded identities to the sealed November 30
+preflight. The December 3 result reports `tool_revision=unknown`. The sealed
+November 30 result supplies the version-bound preflight evidence.
+The December 3 result is `held-not-a-permit`. The private request
+and result are under `slice6-node-oci-preflight-20261203-v1/`. The store
+target is the selected manifest. The archive wrapper index has its own digest.
+
+The current HTTP 404 selects the import route defined in the
+[OCI recovery plan](plan/product-v1-phase-6-oci-recovery-cleanup.md#3-preconditions).
+Before import, confirm the current endpoint and store baseline, space and
+quiescence. The operator decision must cover load, the unstarted unpack
+check, exact image removal and the disposition of any interruption residue.
+Once the fixed image is available under the approved plan, Rosetta requires
+a fresh observation and independent acceptance in the current daemon
+interval. NETTEST then requires its own reviewed entry. The original
+capture/worker/owner limits are 10/88/90 seconds.
 
 ### December 1 current C2 build preparation and Scanner outcome
 
@@ -59,9 +93,9 @@ denies registry image sources. Its offline checks bind the staged input,
 launcher, and preflight, inherited-layer, effective-ELF and scan tools.
 The effective-ELF check passed against the earlier successful archive.
 Independent preparation review passed, including the single-node local
-BuildKit binding. The new export requires its own one-build authorization.
-The current Trivy database receipt expires at 09:08 Asia/Shanghai on
-December 2 and must be checked again before the scan.
+BuildKit binding. The preparation required a separate one-build authorization.
+The subsequent approved export and scan are recorded in the
+[December 2 C2 validation](#december-2-c2-actual-candidate-validation).
 The earlier preparation is recorded in
 `slice6-c2-current-source-context-20261201-v1/` and
 `slice6-c2-current-build-20261201-v1/`. Its superseded detached worktree
@@ -91,8 +125,9 @@ refusal before data observation when `statx` reports `ENOSYS`.
 The archived wire model projects 55,248 bytes under the 64 KiB bound.
 The target guest's `statx` support and Rosetta byte correspondence passed
 in the approved observation. Independent actual review confirmed the
-natural exit, exact cleanup and complete wire. Use the reviewed NETTEST
-attach entry now, then obtain the fixed module.
+natural exit, exact cleanup and complete wire for that daemon interval.
+The [December 3 checkpoint](#december-3-scanner-image-recovery) records
+the changes that now block NETTEST.
 
 The v7 observation completed in 3.140s for the producer and 3.704s for
 owner readback. The guest used UID/GID 65532 and returned the pinned
@@ -151,10 +186,9 @@ Independent review verified the source recipe, all four context files,
 and the role's embedded public-key pin. The reviewed BuildKit entry uses
 a clean detached checkout at that source. It binds the fixed Alpine OCI,
 denies registry image sources, and allows one private export within 90s.
-The current private directories are
+The preparation directories are
 `slice6-c2-current-source-context-20261201-v2/` and
-`slice6-c2-current-build-20261201-v2/`. The one-build authorization,
-actual export and post-export validation are pending.
+`slice6-c2-current-build-20261201-v2/`. The export outcome follows below.
 
 ### December 2 C2 actual candidate validation
 

@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-12-01
+Updated: 2026-12-03
 
 ## Phase 6 handoff — 2026-11-28
 
@@ -14,6 +14,13 @@ delivery order, review requirements and release gates remain in the
 The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
+
+The current Scanner dependency is the missing Linux/amd64 image on the local
+Docker daemon. Its retained Containerd export passed full offline preflight.
+Resume from the [December 3 Scanner image recovery checkpoint](STATUS.md#december-3-scanner-image-recovery).
+It records the sealed attempts, the limits of their review and approval
+records, and the remaining import and cleanup gates. The prior Rosetta v7
+acceptance applies to its recorded daemon interval.
 
 On December 1 the operator approved the local Control C2 base replacement
 and one offline Scanner guest observation. The local daemon read back the
@@ -39,11 +46,11 @@ The build closure, OCI preflight, inherited-base output and clean-source
 rebuild agree on the exact archive, index, selected manifest and config.
 The earlier clean `c8f68dd` build context was independently reviewed and
 remained unexecuted. The reviewed `6da6e37` context supersedes that
-preparation. Its clean detached checkout preserves the exact source across
-handoff commits. Use the current v2 preparation for the next one-build
-approval, with the fixed local Alpine OCI and registry-source denial.
-After export, run the existing preflight, inherited-base, effective-ELF
-and fresh offline scan gates.
+preparation. The approved v2 export used the fixed local Alpine OCI with
+registry-source denial. The exported candidate passed preflight, inherited-base
+correspondence, effective-ELF readback and the offline scan at the time.
+Refresh the database before the next admission decision.
+[C2 actual validation](STATUS.md#december-2-c2-actual-candidate-validation)
 The current freeze command emits v1 and its ImageSupply covers 12 local
 build targets. The held Control review checks the v2 field chain and eight
 launch bindings for Control, the three Provider roles and their four
@@ -104,10 +111,10 @@ Unix attach half-close test also passed. The private NETTEST lifecycle
 now binds that worker to one attach with shared response accounting
 and owner wire readback. NETTEST v2 verifies the Rosetta plan, result,
 owner readback and independent actual acceptance before contacting Docker.
-Eight offline models and independent source review passed. Prepare
-the actual NETTEST run after the Rosetta observation and independent
-acceptance, then verify complete wire, natural exit and exact cleanup
-before module acquisition.
+Eight offline models and independent source review passed. Use the
+December 3 recovery checkpoint to restore the fixed image and obtain a
+Rosetta observation in the current daemon interval. Verify the NETTEST
+wire, natural exit and exact cleanup before module acquisition.
 See the
 [current December 1 checkpoint](STATUS.md#december-1-current-c2-build-preparation-and-scanner-outcome)
 for the receipts and remaining gates.
