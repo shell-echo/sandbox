@@ -59,7 +59,7 @@ and size 148,490,671 bytes. The layer was not fetched. A new bounded
 acquisition, offline import, freshness check and independent review remain
 before a rescan can affect C2 admission. The current private acquisition
 preparation is unarmed and binds 35 non-following HTTPS ranges under
-preparation SHA `9567062fa1b2f79771854009177249b0272d9ba1a1a684f1b0fbd03a5c66ee1d`.
+preparation SHA `44da201ee93fa45dce795a5d8c89fba0502a81072d32902229087e9153649506`.
 The current freeze command emits v1 and its ImageSupply covers 12 local
 build targets. The held Control review checks the v2 field chain and eight
 launch bindings for Control, the three Provider roles and their four
