@@ -114,6 +114,17 @@ returned to seven images, seven containers and two volumes. No existing
 inventory resource was touched. This material result does not establish
 Python, TLS, Scanner or sys admission.
 
+The current-daemon Rosetta v11 observation then passed independently. The
+guest returned the pinned 1,726,424-byte Rosetta original as UID/GID 65532,
+exited naturally with code 0 and PID 0, and the owned container DELETE 204
+and same-ID 404 completed. A fresh NETTEST v6 plan bound that observation and
+the current publisher. The real NETTEST created and started its network-none
+container, then exceeded the fixed 10-second leaf boundary while reading the
+attach/guest wire. The result was revoked. Failure-only cleanup sent SIGKILL,
+waited, deleted the exact container and verified 404. The imported image was
+then removed by exact digest and verified absent. The failure identity remains
+sealed. No Scanner admission or full-topology scenario count follows.
+
 ### December 1 current C2 build preparation and Scanner outcome
 
 Offline staging from clean `c8f68dd14143963d317c0a0e77c64c24deaa07f5`

@@ -73,6 +73,12 @@ The approved import then matched the selected manifest, config, platform and
 ordered DiffIDs. Its unstarted network-none unpack check passed, the exact
 container was removed, the exact image digest was removed and a subsequent
 inspect returned 404. The existing inventory counts returned unchanged.
+The current-daemon Rosetta v11 observation passed independently with natural
+exit and exact cleanup. The newly bound NETTEST v6 reached container start,
+then failed its fixed 10-second attach/guest wire boundary. Its result was
+revoked and its failure-only SIGKILL, wait, exact DELETE 204 and same-ID 404
+were recorded. The imported image was removed and verified absent. Scanner
+admission remains open.
 The current freeze command emits v1 and its ImageSupply covers 12 local
 build targets. The held Control review checks the v2 field chain and eight
 launch bindings for Control, the three Provider roles and their four
