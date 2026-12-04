@@ -85,9 +85,11 @@ manifest MIME and digest `sha256:2d1efde5c5af75be90c51bca5aba36bc6e582cee11737af
 It declares one database layer with digest
 `sha256:59c55aa2d9cbee80d919f3f24124be75b35cff28ff1f92a774c8b7c0de95f489`,
 size 148,490,671 bytes, and creation time 2026-12-03T07:18:48Z.
-Only the descriptor was read. The layer was not fetched, imported or used
-for a scan. The candidate remains held until a separately bounded layer
-acquisition, offline import, freshness check and independent review complete.
+Only the descriptor was read before the bounded acquisition attempt. The
+first range request returned HTTP 302. Because this run forbade redirect
+following, it stopped before reading layer bytes and sealed
+`FAILED_CURRENT_TRIVY_LAYER_REDIRECT_REFUSED`. No database freshness or scan
+claim follows. The fixed layer acquisition identity remains sealed.
 The focused `phase6security`, `phase6profilebuilder` and freeze-command race
 tests passed with Go 1.26.10, and targeted `go vet` passed. These checks cover
 the current code path only and do not grant C2 admission.
@@ -100,11 +102,17 @@ Docker Desktop is available again on December 4. The current read-only
 baseline is desktop-linux, server/API 29.9.2/1.56, daemon ID
 `0f792981-da5b-46ef-892e-8622f682d4fb`, seven existing images, seven existing
 containers and two existing volumes. The fixed Node target still returns 404.
-The private import preparation binds this non-empty baseline, the original
-archive and preflight result. Its SHA is
+The private import preparation bound this non-empty baseline, the original
+archive and preflight result. Its SHA was
 `94ad749f1b726e75feb393295221f166b5bdc6e667528d7a019adf4ec951d06d`.
-It remains unarmed pending explicit load, unpack-check and exact image-removal
-authorization. Existing inventory is outside the run's cleanup scope.
+The approved import completed in 48.945s. The selected manifest, config,
+platform, eight DiffIDs and image descriptor matched the offline preflight.
+An unstarted `linux/amd64` container with `network=none` was created and
+inspected, then removed by its exact ID. The imported image was removed by
+its exact digest and a subsequent inspect returned 404. The final inventory
+returned to seven images, seven containers and two volumes. No existing
+inventory resource was touched. This material result does not establish
+Python, TLS, Scanner or sys admission.
 
 ### December 1 current C2 build preparation and Scanner outcome
 

@@ -60,11 +60,19 @@ acquisition, offline import, freshness check and independent review remain
 before a rescan can affect C2 admission. The current private acquisition
 preparation is unarmed and binds 35 non-following HTTPS ranges under
 preparation SHA `44da201ee93fa45dce795a5d8c89fba0502a81072d32902229087e9153649506`.
+The approved attempt corrected the range count to 36 before fetching. The
+first range then returned HTTP 302. Redirect following was outside the fixed
+scope, so the attempt stopped before layer bytes and was sealed as
+`FAILED_CURRENT_TRIVY_LAYER_REDIRECT_REFUSED`.
 Docker Desktop is available again. A read-only baseline found the current
 desktop-linux daemon at 29.9.2/API 1.56 with seven existing images, seven
 containers and two volumes. The fixed Node digest still returns 404. A private
 Node OCI import preparation binds this non-empty baseline under SHA
 `94ad749f1b726e75feb393295221f166b5bdc6e667528d7a019adf4ec951d06d`.
+The approved import then matched the selected manifest, config, platform and
+ordered DiffIDs. Its unstarted network-none unpack check passed, the exact
+container was removed, the exact image digest was removed and a subsequent
+inspect returned 404. The existing inventory counts returned unchanged.
 The current freeze command emits v1 and its ImageSupply covers 12 local
 build targets. The held Control review checks the v2 field chain and eight
 launch bindings for Control, the three Provider roles and their four
