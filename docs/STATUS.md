@@ -76,6 +76,22 @@ a fresh observation and independent acceptance in the current daemon
 interval. NETTEST then requires its own reviewed entry. The original
 capture/worker/owner limits are 10/88/90 seconds.
 
+### December 3 current Trivy database descriptor
+
+The public Trivy v2 manifest was observed through the fixed HTTPS mirror
+endpoint with proxies disabled, an 8-second connect and 8-second total
+observation bound. The 616-byte response was HTTP 200 with the pinned OCI
+manifest MIME and digest `sha256:2d1efde5c5af75be90c51bca5aba36bc6e582cee11737afb497e69b0c579b5c0`.
+It declares one database layer with digest
+`sha256:59c55aa2d9cbee80d919f3f24124be75b35cff28ff1f92a774c8b7c0de95f489`,
+size 148,490,671 bytes, and creation time 2026-12-03T07:18:48Z.
+Only the descriptor was read. The layer was not fetched, imported or used
+for a scan. The candidate remains held until a separately bounded layer
+acquisition, offline import, freshness check and independent review complete.
+The focused `phase6security`, `phase6profilebuilder` and freeze-command race
+tests passed with Go 1.26.10, and targeted `go vet` passed. These checks cover
+the current code path only and do not grant C2 admission.
+
 ### December 1 current C2 build preparation and Scanner outcome
 
 Offline staging from clean `c8f68dd14143963d317c0a0e77c64c24deaa07f5`
@@ -1201,7 +1217,7 @@ Contract source is unchanged.
 | Queue | Next action and what counts as progress |
 | --- | --- |
 | O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
-| C / Control C2 | Obtain the single local export approval for the reviewed `6da6e37` context. Verify the new OCI closure, inherited base and effective ELF bytes, then scan against a fresh database. Bind the new verified material into Profile v2, ImageSupply and the real command. The earlier successful receipts remain available for `ba84c95`. |
+| C / Control C2 | The reviewed `6da6e37` export, OCI closure, inherited base and effective ELF bytes are complete. The current database descriptor is observed, but its layer has not been acquired. Obtain the bounded layer authorization, import it offline, verify freshness and rescan before binding the candidate into Profile v2, ImageSupply and the real command. The earlier successful receipts remain available for `ba84c95`. |
 | S / Scanner and verifier | The reviewed v7 preparation checks procfs mount identity with `statx`. A fresh approved observation must establish actual support and Rosetta correspondence before Linux NETTEST and the fixed `x/sys v0.35.0` ZIP GET. Retain the sealed v6 identity, exact cleanup and the earlier timeout, E2 and crypto failure identities. |
 | M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
 | G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |

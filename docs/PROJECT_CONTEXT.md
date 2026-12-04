@@ -51,6 +51,13 @@ registry-source denial. The exported candidate passed preflight, inherited-base
 correspondence, effective-ELF readback and the offline scan at the time.
 Refresh the database before the next admission decision.
 [C2 actual validation](STATUS.md#december-2-c2-actual-candidate-validation)
+
+On December 3 the current Trivy v2 descriptor was read from the fixed mirror.
+It is a 616-byte HTTP 200 manifest with layer digest
+`sha256:59c55aa2d9cbee80d919f3f24124be75b35cff28ff1f92a774c8b7c0de95f489`
+and size 148,490,671 bytes. The layer was not fetched. A new bounded
+acquisition, offline import, freshness check and independent review remain
+before a rescan can affect C2 admission.
 The current freeze command emits v1 and its ImageSupply covers 12 local
 build targets. The held Control review checks the v2 field chain and eight
 launch bindings for Control, the three Provider roles and their four
