@@ -91,6 +91,10 @@ acquisition, offline import, freshness check and independent review complete.
 The focused `phase6security`, `phase6profilebuilder` and freeze-command race
 tests passed with Go 1.26.10, and targeted `go vet` passed. These checks cover
 the current code path only and do not grant C2 admission.
+The private acquisition preparation binds the current descriptor and fixed
+layer to 35 non-following HTTPS ranges. Its preparation SHA is
+`9567062fa1b2f79771854009177249b0272d9ba1a1a684f1b0fbd03a5c66ee1d`.
+It remains unarmed pending the specific material-acquisition decision.
 
 ### December 1 current C2 build preparation and Scanner outcome
 

@@ -57,7 +57,9 @@ It is a 616-byte HTTP 200 manifest with layer digest
 `sha256:59c55aa2d9cbee80d919f3f24124be75b35cff28ff1f92a774c8b7c0de95f489`
 and size 148,490,671 bytes. The layer was not fetched. A new bounded
 acquisition, offline import, freshness check and independent review remain
-before a rescan can affect C2 admission.
+before a rescan can affect C2 admission. The current private acquisition
+preparation is unarmed and binds 35 non-following HTTPS ranges under
+preparation SHA `9567062fa1b2f79771854009177249b0272d9ba1a1a684f1b0fbd03a5c66ee1d`.
 The current freeze command emits v1 and its ImageSupply covers 12 local
 build targets. The held Control review checks the v2 field chain and eight
 launch bindings for Control, the three Provider roles and their four
