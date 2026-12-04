@@ -96,6 +96,16 @@ layer to 35 non-following HTTPS ranges. Its preparation SHA is
 `44da201ee93fa45dce795a5d8c89fba0502a81072d32902229087e9153649506`.
 It remains unarmed pending the specific material-acquisition decision.
 
+Docker Desktop is available again on December 4. The current read-only
+baseline is desktop-linux, server/API 29.9.2/1.56, daemon ID
+`0f792981-da5b-46ef-892e-8622f682d4fb`, seven existing images, seven existing
+containers and two existing volumes. The fixed Node target still returns 404.
+The private import preparation binds this non-empty baseline, the original
+archive and preflight result. Its SHA is
+`94ad749f1b726e75feb393295221f166b5bdc6e667528d7a019adf4ec951d06d`.
+It remains unarmed pending explicit load, unpack-check and exact image-removal
+authorization. Existing inventory is outside the run's cleanup scope.
+
 ### December 1 current C2 build preparation and Scanner outcome
 
 Offline staging from clean `c8f68dd14143963d317c0a0e77c64c24deaa07f5`
