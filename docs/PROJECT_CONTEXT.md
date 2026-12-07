@@ -23,9 +23,12 @@ exit. The fixed NETTEST consumed all 41,624 bytes, reached EOF and passed
 are absent. A cleanup receipt collision required read-only reconciliation
 after the image was removed. The original inventory changed by one
 unrelated container. The next Scanner step is the separate fixed module
-acquisition preparation. The Control C2 track has a fresh Trivy descriptor
-and a successful layer HEAD. Keep the sealed NETTEST v6 and prior database
-acquisition records as historical evidence.
+acquisition preparation. NETTEST v7 binds five exact Linux TLS adapter
+files. The historical materialization plan still needs its Linux/amd64
+input and CA binding and four source pin updates. The Control C2 track has
+an independently reviewed one-time GHCR acquisition preparation for the
+current Trivy layer. Transfer and offline import are pending.
+[Current source and transfer preparation](STATUS.md#december-7-scanner-source-binding-and-trivy-ghcr-preparation)
 [Current continuation checkpoint](STATUS.md#december-7-scanner-continuation-and-current-trivy-descriptor)
 
 On December 1 the operator approved the local Control C2 base replacement

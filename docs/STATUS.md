@@ -9,8 +9,8 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 12 月 7 日已取得当前数据库描述符。复核下载路径，取得并离线验收数据库后重新扫描。候选仍为 held-not-a-permit |
-| Slice 6 step 2 · Scanner | **Rosetta v13 与来宾 NETTEST v7 已独立接受** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。三只本次容器和固定镜像已精确清理 | 复用当前 daemon 的证据，准备单独的固定模块获取及后续校验，继续 Scanner 和 verifier 准入 |
+| Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 官方 GHCR 新层的下载和离线导入准备已独立复核。取得并验收数据库后重新扫描。候选仍为 held-not-a-permit |
+| Slice 6 step 2 · Scanner | **Rosetta v13 与来宾 NETTEST v7 已独立接受** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。三只本次容器和固定镜像已精确清理 | NETTEST 内五个适配器文件已逐字节核对。替换四处旧摘要，补齐 Linux/amd64 当前输入和 CA 绑定，继续固定模块获取准备 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -171,6 +171,33 @@ and has 150,667,883 bytes. A separate HEAD returned 200 with the matching
 length and no redirect. Transfer behavior remains unverified because the
 earlier failed request was a range GET. No layer data was fetched. A new
 bounded acquisition and offline freshness check remain before rescanning C2.
+
+### December 7 Scanner source binding and Trivy GHCR preparation
+
+The five network files inside the accepted NETTEST v7 fixture frame were
+reopened and compared byte for byte with the reviewed Linux TLS adapter v2.
+All five match. Only `mod_phases.py` also matches the historical
+materialization source pin. The other four must be rebound to the verified
+Linux adapter when assembling the executable route. The historical loader
+uses macOS native inputs and CA paths and refuses its unbound Linux branch.
+The fixed guest evidence is Linux/amd64. It still needs a current
+host-to-guest input relation, the Linux default CA and execution entry
+bindings. The canonical `x/sys v0.35.0` ZIP HEAD timed out before an HTTP
+response within eight seconds. Its size and live GET behavior remain
+unverified.
+
+The official `aquasecurity/trivy-db:2` GHCR manifest was observed at
+`sha256:1860d57464a03850b70ccaa9fd47267027c0f830a570218ab15198d0e5fd44d9`.
+It was created on 2026-12-07 at 01:17:08 UTC and selects the 150,628,171-byte
+layer at
+`sha256:591a36ea3a92eaad74da73955ca0386be0353c24ca8187eafd9dc18f69074fef`.
+The layer HEAD returned 200. The newer GHCR identity uses the previously
+successful registry-to-CDN acquisition route. Independent review accepted
+the exact preparation for one attempt, with 10 seconds for redirect
+observation, 25 seconds per range, 450 seconds shared by all 36 ranges
+and 90 seconds for offline import. The owner also passed local tests for
+natural exit, nonzero exit and timeout with process group reaping.
+The layer transfer, offline freshness check and C2 rescan remain pending.
 
 ### December 7 Scanner attach diagnosis
 
