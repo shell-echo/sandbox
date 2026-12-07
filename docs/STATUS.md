@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 官方 GHCR 新层的下载和离线导入准备已独立复核。取得并验收数据库后重新扫描。候选仍为 held-not-a-permit |
+| Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 已离线重建 e00563c 的 ARM64 上下文，role 和 probe 已变化。需要导出当前源码的 OCI，再用已独立复核准备的新数据库复扫 |
 | Slice 6 step 2 · Scanner | **Rosetta v13 与来宾 NETTEST v7 已独立接受** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。三只本次容器和固定镜像已精确清理 | 四组回执已核对固定镜像。同一次 CA 和依赖观察的 stdin 方案通过离线验证，下一步是复核并运行真实观察 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 本次 Profile v2 镜像字段改动在 Go 1.26.8 下全仓 race 用时 328.064 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
@@ -331,6 +331,21 @@ binding to derive the static deployments and the dynamic Coding resource
 envelope. The 82-entry static roster and the eight held Control launch
 bindings cover their respective inventories. The full topology still
 requires all 16 scenarios under one fresh run ID.
+
+### December 7 current Control executable context
+
+The fixed Go 1.26.10 ARM64 recipe rebuilt the Control context from clean
+`e00563c154a0eafadd6a9e097d69b4fd8a37af0c` in 24.791s. The source
+collector and embedded operator public-key pin check passed in 4.403s.
+Independent review confirmed the same source, toolchain, ELFs and public pin.
+The Dockerfile and fd-loader match the previous `6da6e37` context byte for
+byte. The Control role and observation probe both differ.
+
+Use the staged context for the next current-source OCI export. The
+existing `6da6e37` archive, inherited-base correspondence and scan receipts
+remain evidence for that revision. The current source needs its own OCI
+closure, executable readback and fresh vulnerability scan. The fixed
+baseline and new database preparation remain available for those checks.
 
 ### December 7 Profile v2 local OCI field checks
 

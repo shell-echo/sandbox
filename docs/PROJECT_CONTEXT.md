@@ -39,6 +39,11 @@ index for all four new roles. Both regression cases, independent review,
 full race and vet passed with the repository toolchain.
 [Profile v2 check and validation](STATUS.md#december-7-profile-v2-local-oci-field-checks)
 
+The clean `e00563c` Control context has rebuilt offline. The role and
+probe differ from the existing `6da6e37` OCI. Use the new context for the
+next export and bind the fresh database scan to that selected image.
+[Current Control executable context](STATUS.md#december-7-current-control-executable-context)
+
 On December 1 the operator approved the local Control C2 base replacement
 and one offline Scanner guest observation. The local daemon read back the
 exact Alpine 3.23.8 ARM64 manifest and DiffID. The fixed guest observations
