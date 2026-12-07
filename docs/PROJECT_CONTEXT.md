@@ -15,6 +15,14 @@ The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
 
+The December 7 operator decision covers one fixed OCI recovery, Rosetta,
+diagnostic NETTEST and exact cleanup. The Docker peer is current and the
+fixed image is absent. Rosetta v12 preparation passed independent review.
+Current shared-daemon activity makes the import-and-cleanup window the next
+condition to confirm. The same checkpoint records a new Trivy descriptor
+and the successful layer HEAD.
+[Current continuation checkpoint](STATUS.md#december-7-scanner-continuation-and-current-trivy-descriptor)
+
 The Scanner continuation is the sealed NETTEST v6 attach failure. Use the
 [December 7 diagnosis](STATUS.md#december-7-scanner-attach-diagnosis) for the
 offline follow-up and the
