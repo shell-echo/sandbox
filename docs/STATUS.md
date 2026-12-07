@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | 当前 `e00563c` 导出 5.156 秒、归档 19,225,600 字节。Trivy 离线复扫为 7 High、16 Medium、10 Low，High 涉及 Alpine `busybox`/`ssl_client` 与 `libcrypto3`/`libssl3` 的待修复版本，候选仍 held | 获取修复版本的 Alpine 原件并重新构建、导出和复扫，不能把当前结果提升为已接受 |
-| Slice 6 step 2 · Scanner | **Rosetta v13、NETTEST v7 和固定镜像导入/清理已独立接受，CA/依赖观察未启动** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。Scanner OCI 导入、无启动解包检查和精确删除通过，事件流为同一 digest 的 `load` 与 `delete`，库存和层字节恢复。四份 CA/依赖计划均因启动前剩余寿命不足而封存，未创建容器 | 重新签发同一准备范围的新身份，先完成独立入口复核，再在至少 90 秒余量内运行一次 10/88/90 秒禁网观察 |
+| Slice 6 step 2 · Scanner | **Rosetta v13、NETTEST v7 和固定镜像导入/清理已独立接受，CA/依赖观察未启动** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。Scanner OCI 导入、无启动解包检查和精确删除通过，事件流为同一 digest 的 `load` 与 `delete`，库存和层字节恢复。五份 CA/依赖计划均因启动前剩余寿命不足而封存，未创建容器 | 重新签发同一准备范围的新身份，先完成独立入口复核，再在至少 90 秒余量内运行一次 10/88/90 秒禁网观察 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 本次 Profile v2 镜像字段改动在 Go 1.26.8 下全仓 race 用时 328.064 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |

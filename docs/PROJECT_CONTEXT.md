@@ -24,7 +24,7 @@ are absent. A cleanup receipt collision required read-only reconciliation
 after the image was removed. The original inventory changed by one
 unrelated container. Complete the current CA and dependency observation
 before binding the separate fixed module acquisition plan. The approved CA and
-dependency observation did not start. Four unstarted plan identities expired
+dependency observation did not start. Five unstarted plan identities expired
 before the required 90-second startup margin, and no guest container was
 created. Their plans and pre-start receipts remain sealed. Reissue the same
 reviewed preparation only with an immediate independently reviewed startup.
