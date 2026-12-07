@@ -339,7 +339,9 @@ The fixed Go 1.26.10 ARM64 recipe rebuilt the Control context from clean
 collector and embedded operator public-key pin check passed in 4.403s.
 Independent review confirmed the same source, toolchain, ELFs and public pin.
 The Dockerfile and fd-loader match the previous `6da6e37` context byte for
-byte. The Control role and observation probe both differ.
+byte. The Control role and observation probe both differ. A rebuild from a
+fresh archive of the same commit with an isolated Go build cache reproduced
+all four files byte for byte in 16.311s.
 
 Use the staged context for the next current-source OCI export. The
 existing `6da6e37` archive, inherited-base correspondence and scan receipts
