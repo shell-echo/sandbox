@@ -15,20 +15,18 @@ The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
 
-The December 7 operator decision covers one fixed OCI recovery, Rosetta,
-diagnostic NETTEST and exact cleanup. The Docker peer is current and the
-fixed image is absent. Rosetta v12 preparation passed independent review.
-Current shared-daemon activity makes the import-and-cleanup window the next
-condition to confirm. The same checkpoint records a new Trivy descriptor
-and the successful layer HEAD.
+The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
+NETTEST v7 all passed within their approved scopes. Both guest observations
+had independent exact-plan review before startup and actual review after
+exit. The fixed NETTEST consumed all 41,624 bytes, reached EOF and passed
+66 fixture cases. The exact three run-owned containers and imported image
+are absent. A cleanup receipt collision required read-only reconciliation
+after the image was removed. The original inventory changed by one
+unrelated container. The next Scanner step is the separate fixed module
+acquisition preparation. The Control C2 track has a fresh Trivy descriptor
+and a successful layer HEAD. Keep the sealed NETTEST v6 and prior database
+acquisition records as historical evidence.
 [Current continuation checkpoint](STATUS.md#december-7-scanner-continuation-and-current-trivy-descriptor)
-
-The Scanner continuation is the sealed NETTEST v6 attach failure. Use the
-[December 7 diagnosis](STATUS.md#december-7-scanner-attach-diagnosis) for the
-offline follow-up and the
-[image recovery checkpoint](STATUS.md#december-3-scanner-image-recovery)
-for the fixed Linux/amd64 archive and material gates. The earlier Rosetta
-acceptances are tied to their recorded daemon intervals.
 
 On December 1 the operator approved the local Control C2 base replacement
 and one offline Scanner guest observation. The local daemon read back the

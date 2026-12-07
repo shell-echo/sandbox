@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 12 月 7 日已取得当前数据库描述符。复核下载路径，取得并离线验收数据库后重新扫描。候选仍为 held-not-a-permit |
-| Slice 6 step 2 · Scanner | **NETTEST v6 失败已封存，清理通过** | attach 返回 HTTP 101，收到 117 字节响应头和零来宾正文。primary 在 3.447 秒退出。Rosetta v11 的事后复核通过，执行前计划复核缺证 | Rosetta 新准备已独立复核。先确认共享 Docker 的写入窗口和镜像归属，再恢复固定镜像、独立复核确切计划并观测 |
+| Slice 6 step 2 · Scanner | **Rosetta v13 与来宾 NETTEST v7 已独立接受** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。三只本次容器和固定镜像已精确清理 | 复用当前 daemon 的证据，准备单独的固定模块获取及后续校验，继续 Scanner 和 verifier 准入 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -128,28 +128,40 @@ after exit. Use those receipts as component evidence.
 
 ### December 7 Scanner continuation and current Trivy descriptor
 
-The operator approved one recovery of the fixed OCI, one Rosetta observation,
-one diagnostic NETTEST and exact cleanup. The archive still matches the
-reviewed size and SHA-256. The signed publisher observation matched the
-current Docker Desktop peer and the approved daemon association. The fixed
-image returned 404. The Rosetta v12 preparation passed independent review
-and its 20 offline checks passed. The diagnostic NETTEST copy passed ten
-offline models. Its preparation depends on independently accepted Rosetta
-evidence from the current daemon interval. Neither exact startup plan has
-been issued.
+The approved fixed OCI import and unstarted Linux/amd64 unpack passed. The
+load took 13.419s. The current signed Docker peer and daemon association
+matched the preparation. The exact image descriptor and eight ordered
+DiffIDs matched the original, and the unstarted unpack container was
+deleted by its full ID and verified absent.
 
-The shared Docker inventory changed during preparation as another workload
-created, removed and started containers and networks. Review found that the
-import preparation's historical event check and local lock cannot establish
-ownership through the final cleanup. The open condition is a coordinated
-window without other image mutations from load through cleanup, with a
-final ownership check. The preparation binds the fixed archive and prior
-independent preflight. The disk superblock and host capacity observations
-show ample space at the time of measurement. No Docker writes occurred.
-Confirm the window, refresh the baseline and complete review of the exact
-import before running it. Rebind the Rosetta preparation to the current
-clean checkout after this documentation update. The operator decision covers
-the stated operations.
+Rosetta v13 and NETTEST v7 both passed independent review of their exact
+plans before start and independent review of their actual retained results.
+Rosetta took 0.622s and verified the fixed executable mapping. NETTEST took
+0.943s. Its attach record contains HTTP 101, the startup marker and all five
+diagnostic markers. The guest read the fixed 41,624-byte fixture until EOF
+and reported all 66 fixture cases. The combined recorded wire size was
+51,293 bytes. Both observations retained the 10/88/90s budgets and 64 KiB
+capture limits and finished with natural exit 0 and PID 0. Each exact
+container DELETE returned 204 and its subsequent inspect returned 404.
+The earlier NETTEST v6 timeout did not recur. The cause of that earlier
+timeout remains unknown.
+
+The shared-daemon image event stream recorded one load and one delete of
+the exact selected digest. The cleanup helper reused a local receipt name
+after image deletion and its first 404 check. A fresh read-only capture
+confirmed the second 404, exact absence of all three owned containers,
+image/network/volume inventory equality and zero Docker-reported layer
+byte delta. An unrelated pre-existing container left the inventory during
+the run. The private cleanup outcome records this difference. The
+monitoring process ended after the cleanup checks. The operator decision
+for this sequence is consumed.
+
+The next Scanner step is to bind the existing current-input and
+materialization preparations to the independently accepted NETTEST and
+prepare a separate fixed `x/sys v0.35.0` acquisition. The module ZIP,
+`go.mod`, source correspondence and verifier gates still need acceptance.
+The v7 fixtures ran with network disabled and made no external request.
+The Scanner and complete Slice 6 topology gates remain open.
 
 The public mirror returned a current Trivy v2 manifest with digest
 `sha256:9d30ccdbae953389bf1199a29dc6957b422184685075df320b23ec902368e66c`.
@@ -182,9 +194,9 @@ send, half-close and receive failures and rejection of invalid marker
 sequences. All 66 fixtures ran on the host with the Linux environment
 check replaced by a host scratch-directory fixture. The model projects
 48,620 received bytes under 64 KiB. The December 7 read-only check found
-the fixed socket available and the pinned image absent. The next real run
-needs an authorized image recovery and independent review of its exact
-entry plan before execution.
+the fixed socket available and the pinned image absent before recovery.
+The [December 7 continuation](#december-7-scanner-continuation-and-current-trivy-descriptor)
+records the subsequent diagnostic run and cleanup.
 
 ### December 1 current C2 build preparation and Scanner outcome
 
