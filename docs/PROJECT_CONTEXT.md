@@ -43,7 +43,9 @@ bounded rescan. The current source-bound
 candidate remains held with 7 HIGH, 16 MEDIUM and 10 LOW findings. Its
 vulnerability gate is false and no candidate admission follows. The Scanner
 CA/dependency observation still needs a fresh independently reviewed startup
-identity.
+identity. The current stable checkout also passed the required full race
+command and go vet. The longest race package was phase6security at 217.311
+seconds; the earlier timeout identity remains sealed.
 [Next actions](STATUS.md#where-to-resume) ·
 [Linux input binding](STATUS.md#december-7-linux-ca-and-dependency-input-binding)
 [Current source and transfer preparation](STATUS.md#december-7-scanner-source-binding-and-trivy-ghcr-preparation)

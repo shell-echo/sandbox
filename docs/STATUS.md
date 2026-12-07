@@ -177,10 +177,13 @@ explicit, so this is scan evidence only. The independent read-only review
 passed this bounded scope. The C2 candidate remains held until the Alpine
 fixed packages are obtained and a new source-bound build and scan pass.
 
-The current C2 implementation component also passed focused race/shuffle
-tests for phase6rolecandidate, phase6security and
-control-source-review, plus go vet ./... with Go 1.26.8. The prior full
-race evidence remains valid for unchanged Go source.
+The current C2 implementation component passed focused race/shuffle
+tests for phase6rolecandidate, phase6security and control-source-review.
+The required full repository command
+go test -race -shuffle=on -count=1 -p=6 ./... also exited zero on the
+stable checkout. The longest package was phase6security at 217.311 seconds.
+go vet ./... exited zero in the same current source state. The earlier
+600-second timeout identity remains sealed with its cause unknown.
 
 The next Scanner step is to bind the existing current-input and
 materialization preparations to the independently accepted NETTEST and
