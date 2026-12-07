@@ -156,7 +156,7 @@ the run. The private cleanup outcome records this difference. The
 monitoring process ended after the cleanup checks. The operator decision
 for this sequence is consumed.
 
-The combined default-CA and dependency observation was approved, but four
+The combined default-CA and dependency observation was approved, but five
 unstarted plan identities expired before the owner retained the required
 90-second startup margin. No Scanner guest container was created by those
 attempts. The plans and failed pre-start receipts remain sealed in the
@@ -166,6 +166,21 @@ seconds remaining. A current-HEAD preparation was regenerated with SHA
 `0a6259636bfafa168116036af7022adc7c5e97b53ed4a21ece7f1f3242af76ca`, but the
 independent reviewer could not read that private directory in its session.
 The unreviewed preparation and approval are sealed and were never executed.
+
+The current Control candidate was rescanned offline against the newly
+imported GHCR Trivy database. The scan exited naturally in 0.440 seconds
+with the owned process reaped. Its exact OCI closure, config and report
+references match, with 7 HIGH, 16 MEDIUM and 10 LOW findings across 16
+Alpine packages and three Go inventories of 21, 3 and 21 packages.
+vulnerability_gate_passed=false and candidate_admitted=false remain
+explicit, so this is scan evidence only. The independent read-only review
+passed this bounded scope. The C2 candidate remains held until the Alpine
+fixed packages are obtained and a new source-bound build and scan pass.
+
+The current C2 implementation component also passed focused race/shuffle
+tests for phase6rolecandidate, phase6security and
+control-source-review, plus go vet ./... with Go 1.26.8. The prior full
+race evidence remains valid for unchanged Go source.
 
 The next Scanner step is to bind the existing current-input and
 materialization preparations to the independently accepted NETTEST and

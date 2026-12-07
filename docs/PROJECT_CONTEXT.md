@@ -37,8 +37,13 @@ the four component observations. CA and direct dependencies still need
 a current same-process observation. The stdin prototype fits the original
 wire cap and preserves the fixed network-none entry and exact cleanup.
 Independent review of the combined observation preparation passed. It
-awaits its one-time operation approval. The Control C2 track also awaits
-approval to acquire and import the independently reviewed Trivy layer.
+awaits its one-time operation approval. The Control C2 track has now
+completed the approved Trivy acquisition, offline import and independent
+bounded rescan. The current source-bound
+candidate remains held with 7 HIGH, 16 MEDIUM and 10 LOW findings. Its
+vulnerability gate is false and no candidate admission follows. The Scanner
+CA/dependency observation still needs a fresh independently reviewed startup
+identity.
 [Next actions](STATUS.md#where-to-resume) ·
 [Linux input binding](STATUS.md#december-7-linux-ca-and-dependency-input-binding)
 [Current source and transfer preparation](STATUS.md#december-7-scanner-source-binding-and-trivy-ghcr-preparation)
