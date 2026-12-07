@@ -23,7 +23,12 @@ exit. The fixed NETTEST consumed all 41,624 bytes, reached EOF and passed
 are absent. A cleanup receipt collision required read-only reconciliation
 after the image was removed. The original inventory changed by one
 unrelated container. Complete the current CA and dependency observation
-before binding the separate fixed module acquisition plan. NETTEST v7 binds
+before binding the separate fixed module acquisition plan. The approved CA and
+dependency observation did not start. Four unstarted plan identities expired
+before the required 90-second startup margin, and no guest container was
+created. Their plans and pre-start receipts remain sealed. Reissue the same
+reviewed preparation only with an immediate independently reviewed startup.
+NETTEST v7 binds
 five exact Linux TLS adapter
 files. Independent review confirmed the fixed Linux/amd64 image across
 the four component observations. CA and direct dependencies still need
