@@ -40,8 +40,9 @@ full race and vet passed with the repository toolchain.
 [Profile v2 check and validation](STATUS.md#december-7-profile-v2-local-oci-field-checks)
 
 The clean `e00563c` Control context has rebuilt offline. The role and
-probe differ from the existing `6da6e37` OCI. Use the new context for the
-next export and bind the fresh database scan to that selected image.
+probe differ from the existing `6da6e37` OCI. The new one-export
+preparation passed independent review and awaits its operator decision.
+Bind the later database scan to the newly exported selected image.
 [Current Control executable context](STATUS.md#december-7-current-control-executable-context)
 
 On December 1 the operator approved the local Control C2 base replacement

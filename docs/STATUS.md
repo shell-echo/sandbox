@@ -346,8 +346,13 @@ all four files byte for byte in 16.311s.
 Use the staged context for the next current-source OCI export. The
 existing `6da6e37` archive, inherited-base correspondence and scan receipts
 remain evidence for that revision. The current source needs its own OCI
-closure, executable readback and fresh vulnerability scan. The fixed
-baseline and new database preparation remain available for those checks.
+closure, executable readback and fresh vulnerability scan. The new
+one-export preparation passed independent review. It binds the local
+BuildKit node, fixed Alpine OCI base and the four rebuilt inputs. Its
+launcher reopens the context result, source binding and independent
+context review before and after the build. Offline checks rejected changed
+receipt and executable digests. The 90-second OCI export awaits its
+one-time operator decision.
 
 ### December 7 Profile v2 local OCI field checks
 
