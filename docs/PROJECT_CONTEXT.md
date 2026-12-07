@@ -24,8 +24,11 @@ are absent. A cleanup receipt collision required read-only reconciliation
 after the image was removed. The original inventory changed by one
 unrelated container. The next Scanner step is the separate fixed module
 acquisition preparation. NETTEST v7 binds five exact Linux TLS adapter
-files. The historical materialization plan still needs its Linux/amd64
-input and CA binding and four source pin updates. The Control C2 track has
+files. Independent review confirmed the fixed Linux/amd64 image across
+the four component observations. CA and direct dependencies still need
+a current same-process observation. The stdin prototype fits the original
+wire cap and preserves the fixed network-none entry and exact cleanup.
+[Linux input binding](STATUS.md#december-7-linux-ca-and-dependency-input-binding) The Control C2 track has
 an independently reviewed one-time GHCR acquisition preparation for the
 current Trivy layer. Transfer and offline import are pending.
 [Current source and transfer preparation](STATUS.md#december-7-scanner-source-binding-and-trivy-ghcr-preparation)
