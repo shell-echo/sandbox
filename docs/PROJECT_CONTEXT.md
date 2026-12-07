@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-12-03
+Updated: 2026-12-07
 
 ## Phase 6 handoff — 2026-11-28
 
@@ -15,12 +15,12 @@ The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
 
-The current Scanner dependency is the missing Linux/amd64 image on the local
-Docker daemon. Its retained Containerd export passed full offline preflight.
-Resume from the [December 3 Scanner image recovery checkpoint](STATUS.md#december-3-scanner-image-recovery).
-It records the sealed attempts, the limits of their review and approval
-records, and the remaining import and cleanup gates. The prior Rosetta v7
-acceptance applies to its recorded daemon interval.
+The Scanner continuation is the sealed NETTEST v6 attach failure. Use the
+[December 7 diagnosis](STATUS.md#december-7-scanner-attach-diagnosis) for the
+offline follow-up and the
+[image recovery checkpoint](STATUS.md#december-3-scanner-image-recovery)
+for the fixed Linux/amd64 archive and material gates. The earlier Rosetta
+acceptances are tied to their recorded daemon intervals.
 
 On December 1 the operator approved the local Control C2 base replacement
 and one offline Scanner guest observation. The local daemon read back the
@@ -73,12 +73,14 @@ The approved import then matched the selected manifest, config, platform and
 ordered DiffIDs. Its unstarted network-none unpack check passed, the exact
 container was removed, the exact image digest was removed and a subsequent
 inspect returned 404. The existing inventory counts returned unchanged.
-The current-daemon Rosetta v11 observation passed independently with natural
-exit and exact cleanup. The newly bound NETTEST v6 reached container start,
-then failed its fixed 10-second attach/guest wire boundary. Its result was
-revoked and its failure-only SIGKILL, wait, exact DELETE 204 and same-ID 404
-were recorded. The imported image was removed and verified absent. Scanner
-admission remains open.
+Rosetta v11 passed independent post-run review with natural exit and exact
+cleanup. NETTEST v6 reached container start and later failed in the attach
+exchange. The primary capture exited in 3.447s, and its HTTP 101 capture
+contains no guest output. Failure-only SIGKILL, wait, exact DELETE 204 and
+same-ID 404 were recorded. The imported image was removed and verified
+absent. The v11 and v6 records lack independent exact-plan review before
+execution. The follow-up diagnostics and their offline validation are
+recorded in STATUS. Scanner admission remains open.
 The current freeze command emits v1 and its ImageSupply covers 12 local
 build targets. The held Control review checks the v2 field chain and eight
 launch bindings for Control, the three Provider roles and their four

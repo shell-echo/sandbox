@@ -2,7 +2,7 @@
 
 ## 实时进度表
 
-最后核对日期为 2026-12-03。分支为
+最后核对日期为 2026-12-07。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 重新获取新鲜漏洞数据库后，接入完整 Profile v2、ImageSupply、publisher/source/runtime admission。候选仍为 held-not-a-permit |
-| Slice 6 step 2 · Scanner | **当前 Docker daemon 缺少固定镜像，真实 NETTEST 待验证** | Rosetta v7 在此前的 daemon 生命周期内通过独立回读。当前 daemon 对固定 Linux/amd64 镜像返回 404。原始 OCI 的离线预检通过 | 按 OCI 恢复计划完成导入授权及解包、清理门禁，在当前 daemon 上重新取得 Rosetta 实测，再运行 NETTEST 和固定模块获取 |
+| Slice 6 step 2 · Scanner | **NETTEST v6 失败已封存，清理通过** | attach 返回 HTTP 101，收到 117 字节响应头和零来宾正文。primary 在 3.447 秒退出。Rosetta v11 的事后复核通过，执行前计划复核缺证 | 用新增阶段观测准备新计划，恢复固定镜像并完成入口复核后进行一次真实验证。通过后继续固定模块获取 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -31,7 +31,7 @@
 
 ## Phase 6 current handoff
 
-Updated 2026-12-03. **5/15 slices accepted.** The current work is Slice 6 step 2
+Updated 2026-12-07. **5/15 slices accepted.** The current work is Slice 6 step 2
 on `codex/product-v1-phase-6-hardening`. Step 1 closed with the bounded
 Product/PostgreSQL/Guest recovery run `550dba360065dce4f46fa14476225ce5`.
 Step 3 needs a fresh run covering the full revised topology and all original
@@ -114,16 +114,43 @@ returned to seven images, seven containers and two volumes. No existing
 inventory resource was touched. This material result does not establish
 Python, TLS, Scanner or sys admission.
 
-The current-daemon Rosetta v11 observation then passed independently. The
+The December 4 Rosetta v11 observation passed post-run independent review. The
 guest returned the pinned 1,726,424-byte Rosetta original as UID/GID 65532,
 exited naturally with code 0 and PID 0, and the owned container DELETE 204
-and same-ID 404 completed. A fresh NETTEST v6 plan bound that observation and
-the current publisher. The real NETTEST created and started its network-none
-container, then exceeded the fixed 10-second leaf boundary while reading the
-attach/guest wire. The result was revoked. Failure-only cleanup sent SIGKILL,
-waited, deleted the exact container and verified 404. The imported image was
-then removed by exact digest and verified absent. The failure identity remains
-sealed. No Scanner admission or full-topology scenario count follows.
+and same-ID 404 completed. NETTEST v6 then created and started its
+network-none container. Failure-only cleanup sent SIGKILL, waited, deleted
+the exact container and verified 404. The imported image was removed by
+exact digest and verified absent. The NETTEST result was revoked and the
+identity remains sealed. The v11 and v6 entry records lack evidence of
+independent review for their exact plans before execution. The v6 review
+covered preparation, and the v11 review covered the actual observation
+after exit. Use those receipts as component evidence.
+
+### December 7 Scanner attach diagnosis
+
+The sealed NETTEST v6 primary returned exit 1 in 3.447s with
+`timed_out=false`. Its 117-byte attach capture contains the HTTP 101
+response headers and zero stream bytes. The journal reached `fixture-stdin`
+after start 204, immediately before entering the exchange. It does not
+record completion of the stdin send or write-side shutdown. The first
+recorded exception is `TimeoutError`. The source applies a two-second
+socket cap to both send and receive. The receipt does not establish which
+operation timed out or whether the guest received stdin. The 10-second
+capture budget did not expire.
+
+The unarmed follow-up in `slice6-scanner-nettest-attach-diagnostic-20261207-v1/`
+records the last host stage reached and adds fixed guest
+markers for entry, input progress, EOF and fixture completion. It requires
+all 41,624 pinned stdin bytes, actual EOF, the exact marker sequence, the
+original 66-case result and natural exit. Independent source review
+confirmed these checks. Ten offline models passed, including distinct
+send, half-close and receive failures and rejection of invalid marker
+sequences. All 66 fixtures ran on the host with the Linux environment
+check replaced by a host scratch-directory fixture. The model projects
+48,620 received bytes under 64 KiB. The December 7 read-only check found
+the fixed socket available and the pinned image absent. The next real run
+needs an authorized image recovery and independent review of its exact
+entry plan before execution.
 
 ### December 1 current C2 build preparation and Scanner outcome
 
