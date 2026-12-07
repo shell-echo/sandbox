@@ -28,7 +28,9 @@ dependency observation did not start. Five unstarted plan identities expired
 before the required 90-second startup margin, and no guest container was
 created. Their plans and pre-start receipts remain sealed. Reissue the same
 reviewed preparation only with an immediate independently reviewed startup.
-NETTEST v7 binds
+A current-HEAD preparation was regenerated, but the independent reviewer
+could not read the private directory in its session, so that unreviewed
+preparation and approval were sealed without execution. NETTEST v7 binds
 five exact Linux TLS adapter
 files. Independent review confirmed the fixed Linux/amd64 image across
 the four component observations. CA and direct dependencies still need

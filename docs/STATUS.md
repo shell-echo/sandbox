@@ -162,7 +162,10 @@ unstarted plan identities expired before the owner retained the required
 attempts. The plans and failed pre-start receipts remain sealed in the
 private recovery root. A new plan needs exact independent entry review and
 immediate startup while its 300-second lifetime still has at least 90
-seconds remaining.
+seconds remaining. A current-HEAD preparation was regenerated with SHA
+`0a6259636bfafa168116036af7022adc7c5e97b53ed4a21ece7f1f3242af76ca`, but the
+independent reviewer could not read that private directory in its session.
+The unreviewed preparation and approval are sealed and were never executed.
 
 The next Scanner step is to bind the existing current-input and
 materialization preparations to the independently accepted NETTEST and
