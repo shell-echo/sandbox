@@ -167,14 +167,20 @@ seconds remaining. A current-HEAD preparation was regenerated with SHA
 independent reviewer could not read that private directory in its session.
 The unreviewed preparation and approval are sealed and were never executed.
 
-The current Control candidate was rescanned offline against the newly
-imported GHCR Trivy database. The scan exited naturally in 0.440 seconds
-with the owned process reaped. Its exact OCI closure, config and report
-references match, with 7 HIGH, 16 MEDIUM and 10 LOW findings across 16
-Alpine packages and three Go inventories of 21, 3 and 21 packages.
-vulnerability_gate_passed=false and candidate_admitted=false remain
-explicit, so this is scan evidence only. The independent read-only review
-passed this bounded scope. The C2 candidate remains held until the Alpine
+The current e00563c Control candidate was rescanned offline against the
+newly imported GHCR Trivy database in private run
+slice6-c2-current-rescan-20261207-v2. The scan exited naturally in 0.260
+seconds with the owned process reaped. Its archive
+sha256:ad856bfac95d7af465f4e5677075076ec1cc30b3b2ba64ab067a326bbb426de1,
+selected manifest sha256:1023f68fe38d01cac32e8a6bd5bc9290dfd9bca1b488beaa0214777d8a4e2e0a,
+config sha256:56974ce5fc84ddfb4ee5730150a176042aa4ca5f97e4103360b7896853b80f40,
+exact 10-blob closure and report references match. Findings are 7 HIGH,
+16 MEDIUM and 10 LOW across 16 Alpine packages and three Go inventories of
+21, 3 and 21 packages. vulnerability_gate_passed=false and
+candidate_admitted=false remain explicit, so this is scan evidence only.
+The independent read-only review passed this bounded scope. An earlier
+rescan-v1 script was bound to the older 20261201-v2 candidate and remains
+historical evidence only. The C2 candidate remains held until the Alpine
 fixed packages are obtained and a new source-bound build and scan pass.
 
 The current C2 implementation component passed focused race/shuffle

@@ -40,8 +40,11 @@ Independent review of the combined observation preparation passed. It
 awaits its one-time operation approval. The Control C2 track has now
 completed the approved Trivy acquisition, offline import and independent
 bounded rescan. The current source-bound
-candidate remains held with 7 HIGH, 16 MEDIUM and 10 LOW findings. Its
-vulnerability gate is false and no candidate admission follows. The Scanner
+candidate was independently rescanned in
+slice6-c2-current-rescan-20261207-v2 and remains held with 7 HIGH, 16 MEDIUM
+and 10 LOW findings. Its vulnerability gate is false and no candidate
+admission follows. The earlier rescan-v1 was bound to an older candidate and
+is retained as historical evidence only. The Scanner
 CA/dependency observation still needs a fresh independently reviewed startup
 identity. The current stable checkout also passed the required full race
 command and go vet. The longest race package was phase6security at 217.311
