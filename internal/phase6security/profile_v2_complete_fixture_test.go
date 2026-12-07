@@ -70,6 +70,8 @@ func buildCompleteV2Fields(t *testing.T) ProfileV2 {
 		if _, newRole := slice6V2IdentityDelta[candidate.Name]; !newRole {
 			continue
 		}
+		candidate.ImageLocation = "local"
+		candidate.ImageReference = candidate.ImageDigest
 		candidate.Mounts = nil
 		candidate.Listeners = nil
 		candidate.Networks = nil
@@ -321,6 +323,27 @@ func TestCompleteV2SyntheticFieldsHaveSuccessPathButNoAdmission(t *testing.T) {
 		"wrong control route":     func(v *ProfileV2) { v.DockerControl.Endpoints[1].RoutePath = "/control/browser" },
 		"scanner scope":           func(v *ProfileV2) { v.ArtifactScanner.ProviderDeployment = "provider-browser-runtime" },
 		"missing scanner rules":   func(v *ProfileV2) { v.ArtifactScanner.RuleManifestDigest = "" },
+		"registry Scanner candidate": func(v *ProfileV2) {
+			for index := range v.Principals {
+				principal := &v.Principals[index]
+				if principal.Name == "provider-artifact-scanner" {
+					principal.ImageLocation = "registry"
+					principal.ImageReference = "ghcr.io/example/scanner@" + principal.ImageDigest
+				}
+			}
+		},
+		"config-addressed Control TLS agent": func(v *ProfileV2) {
+			for index := range v.Principals {
+				principal := &v.Principals[index]
+				if principal.Name == "provider-docker-control-tls-agent" {
+					principal.ImageLocation = "local"
+					principal.ImageReference = principal.ImageDigest
+					principal.ImageIdentityKind = ImageIdentityLocalConfig
+					principal.ImageSelectedManifestDigest = ""
+					principal.ImageConfigDigest = ""
+				}
+			}
+		},
 		"broker CA subject expansion": func(v *ProfileV2) {
 			for index := range v.External {
 				if v.External[index].Name == "dns" {

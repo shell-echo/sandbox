@@ -62,7 +62,8 @@ func (p ProfileV2) validateFields() error { //nolint:gocyclo
 	}
 	for _, principal := range p.Principals {
 		if _, newRole := slice6V2IdentityDelta[principal.Name]; newRole {
-			if validateV2NewPrincipal(principal, p.DockerControl, p.ArtifactScanner) != nil {
+			if !isSlice6LocalOCIImage(principal) ||
+				validateV2NewPrincipal(principal, p.DockerControl, p.ArtifactScanner) != nil {
 				return ErrInvalidProfile
 			}
 		} else if validatePrincipal(principal, registry, authorityBindings, dynamicTLSBindings) != nil {

@@ -154,7 +154,7 @@ func verifySlice6DesiredImageLocationsValidated(profile Profile) error {
 			location = "registry"
 		}
 		if principal.ImageLocation != location || principal.Kind != slice6ApprovedDeploymentKinds[principal.Name] ||
-			(location == "local" && principal.ImageIdentityKind == ImageIdentityLocalConfig) {
+			(location == "local" && !isSlice6LocalOCIImage(principal)) {
 			return errSlice6DesiredInventory
 		}
 		if target == Slice6BrowserPublishedImage &&
@@ -171,4 +171,9 @@ func verifySlice6DesiredImageLocationsValidated(profile Profile) error {
 		}
 	}
 	return nil
+}
+
+func isSlice6LocalOCIImage(principal Principal) bool {
+	return principal.ImageLocation == "local" &&
+		(principal.ImageIdentityKind == ImageIdentityOCIManifest || principal.ImageIdentityKind == ImageIdentityOCIIndex)
 }

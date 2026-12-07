@@ -34,6 +34,11 @@ current Trivy layer. Transfer and offline import are pending.
 [Current source and transfer preparation](STATUS.md#december-7-scanner-source-binding-and-trivy-ghcr-preparation)
 [Current continuation checkpoint](STATUS.md#december-7-scanner-continuation-and-current-trivy-descriptor)
 
+The held Profile v2 field checker now requires a local OCI manifest or
+index for all four new roles. Both regression cases, independent review,
+full race and vet passed with the repository toolchain.
+[Profile v2 check and validation](STATUS.md#december-7-profile-v2-local-oci-field-checks)
+
 On December 1 the operator approved the local Control C2 base replacement
 and one offline Scanner guest observation. The local daemon read back the
 exact Alpine 3.23.8 ARM64 manifest and DiffID. The fixed guest observations

@@ -11,8 +11,8 @@
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 官方 GHCR 新层的下载和离线导入准备已独立复核。取得并验收数据库后重新扫描。候选仍为 held-not-a-permit |
 | Slice 6 step 2 · Scanner | **Rosetta v13 与来宾 NETTEST v7 已独立接受** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。三只本次容器和固定镜像已精确清理 | 四组回执已核对固定镜像。同一次 CA 和依赖观察的 stdin 方案通过离线验证，下一步是复核并运行真实观察 |
-| Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 已有四个新增主体及专用 TLS 绑定的字段校验 | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
-| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Control 共享镜像校验候选全仓 race 用时 366.121 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
+| Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
+| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 本次 Profile v2 镜像字段改动在 Go 1.26.8 下全仓 race 用时 328.064 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -331,6 +331,22 @@ binding to derive the static deployments and the dynamic Coding resource
 envelope. The 82-entry static roster and the eight held Control launch
 bindings cover their respective inventories. The full topology still
 requires all 16 scenarios under one fresh run ID.
+
+### December 7 Profile v2 local OCI field checks
+
+The held Profile v2 field check now requires local OCI manifest or index
+identities for Control, Scanner and their dedicated TLS agents. The
+regressions reproduced acceptance of a registry Scanner candidate and a
+config-addressed Control TLS agent before the fix. Both now fail the held
+field check. This extends the existing local candidate identity check.
+Original source and OCI supply verification and public runtime admission
+remain open.
+
+Independent source review passed. The first focused batch used the Control
+build's Go 1.26.10 and failed three tests that require the repository's
+general Go 1.26.8 toolchain. With Go 1.26.8, full race/shuffle/count 1
+with `-p=6` passed in 328.064s, with 232 packages passing
+and 37 without tests. Full vet passed in 34.700s.
 
 ### December 1 shared Control role image claims
 
