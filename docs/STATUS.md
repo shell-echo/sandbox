@@ -9,8 +9,8 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | 已离线重建 e00563c 的 ARM64 上下文，role 和 probe 已变化。需要导出当前源码的 OCI，再用已独立复核准备的新数据库复扫 |
-| Slice 6 step 2 · Scanner | **Rosetta v13 与来宾 NETTEST v7 已独立接受** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。三只本次容器和固定镜像已精确清理 | 四组回执已核对固定镜像。同一次 CA 和依赖观察的 stdin 方案通过离线验证，下一步是复核并运行真实观察 |
+| Slice 6 step 2 · Control C2 | **候选导出、闭包、ELF 和扫描通过，仍 held** | `6da6e37` 的实际导出耗时 1.628s，归档 19,226,624 字节，10 blob 闭包、ARM64 manifest/config、4 层、继承 Alpine 基底和三个 ELF 均通过。扫描时 Critical/High/Unknown 为 0，Medium 12，Low 4 | e00563c 的 OCI 导出与 Trivy 数据库获取均已通过准备复核。取得两项执行批准后分别推进，汇合到新 OCI 的离线复扫 |
+| Slice 6 step 2 · Scanner | **Rosetta v13 与来宾 NETTEST v7 已独立接受** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。三只本次容器和固定镜像已精确清理 | 同一次 CA 和依赖观察已通过准备复核。取得执行批准并核对当前现场后，恢复固定镜像并进行一次禁网观察 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 本次 Profile v2 镜像字段改动在 Go 1.26.8 下全仓 race 用时 328.064 秒，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -1407,20 +1407,19 @@ Contract source is unchanged.
 
 ### Where to resume
 
-| Queue | Next action and what counts as progress |
+| Queue | Next action and acceptance evidence |
 | --- | --- |
-| O / Linux/sys material | The fixed guest file and import observations have independently reviewed outcomes. Continue actual loader and transport qualification, including Rosetta correspondence where required by this route. |
-| C / Control C2 | The reviewed `6da6e37` export, OCI closure, inherited base and effective ELF bytes are complete. The current database descriptor is observed, but its layer has not been acquired. Obtain the bounded layer authorization, import it offline, verify freshness and rescan before binding the candidate into Profile v2, ImageSupply and the real command. The earlier successful receipts remain available for `ba84c95`. |
-| S / Scanner and verifier | The reviewed v7 preparation checks procfs mount identity with `statx`. A fresh approved observation must establish actual support and Rosetta correspondence before Linux NETTEST and the fixed `x/sys v0.35.0` ZIP GET. Retain the sealed v6 identity, exact cleanup and the earlier timeout, E2 and crypto failure identities. |
-| M / A | Close the current Profile, strict validation, constructors, builders and real Provider/Control/Scanner command chain together. Choose the earliest startup audit row whose real prerequisites exist. Browser crash/unknown outcome, isolated Provider roles, Guest revoke/CRL loss and live TLS/network/least privilege require their named real processes, observations and cleanup. |
-| G | Freeze the current inventory, including Control, Scanner, dedicated agents, dynamic Coding bounds and peak resources. Bind original raw observations, source/image/config and exact cleanup to one new run ID for the 16 scenarios. Formal independent acceptance advances Slice 6. |
+| Control C2 OCI export | The exact `e00563c` export preparation passed independent review and awaits one-build approval. Recheck the local builder, then export the fixed context to a private OCI within 90 seconds. Verify closure, inherited base and the three effective ELF files against that context. [Current export preparation](#december-7-current-control-executable-context) |
+| Control C2 vulnerability database | The exact GHCR layer acquisition and offline import preparation passed independent review and awaits one-time approval. Run the 36-range transfer and verify database freshness within the reviewed limits. Once both inputs are ready, scan the newly selected C2 image offline and independently check coverage and findings. [Database preparation](#december-7-scanner-source-binding-and-trivy-ghcr-preparation) |
+| Scanner runtime and verifier | Rosetta v13 and offline guest NETTEST v7 passed independent acceptance. The combined default CA and dependency observation passed preparation review and awaits one-time approval. Bind the clean synchronized checkout and current daemon, recover the fixed OCI and observe default CA, eight files and 19 imports in one network-none container under 10/88/90 seconds. Verify raw results and exact cleanup before binding the separate `x/sys v0.35.0` acquisition plan. Keep all earlier failed identities sealed. [Runtime input binding](#december-7-linux-ca-and-dependency-input-binding) |
+| Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
+| Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 
-Independent review verified the 38 source files in the Scanner preparation
-against its recorded pins. The fixed URL, parent H1 commitments, shared
-10/88/90-second budgets, 64 KiB streams, ZIP and expansion bounds, no retry
-and no redirect-follow constraints remain in the reviewed preparation.
-Bind the actual executable plan once the Linux runtime and other execution
-inputs are ready, using the then-current clean, synchronized checkout.
+Independent review verified the 38 source files in the earlier Scanner
+acquisition preparation against its recorded pins. The fixed URL, parent
+H1 commitments, 10/88/90-second budgets, 64 KiB streams, ZIP and expansion
+bounds, single attempt and redirect refusal apply when binding its executable
+plan to the current inputs.
 
 Read the original [blocker/action table](plan/product-v1-phase-6-delivery-and-handoff.md#minimal-blocker-and-action-table),
 [startup audit](audits/product-phase-6-slice-6-startup.md) and

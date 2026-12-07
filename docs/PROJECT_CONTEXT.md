@@ -22,15 +22,18 @@ exit. The fixed NETTEST consumed all 41,624 bytes, reached EOF and passed
 66 fixture cases. The exact three run-owned containers and imported image
 are absent. A cleanup receipt collision required read-only reconciliation
 after the image was removed. The original inventory changed by one
-unrelated container. The next Scanner step is the separate fixed module
-acquisition preparation. NETTEST v7 binds five exact Linux TLS adapter
+unrelated container. Complete the current CA and dependency observation
+before binding the separate fixed module acquisition plan. NETTEST v7 binds
+five exact Linux TLS adapter
 files. Independent review confirmed the fixed Linux/amd64 image across
 the four component observations. CA and direct dependencies still need
 a current same-process observation. The stdin prototype fits the original
 wire cap and preserves the fixed network-none entry and exact cleanup.
-[Linux input binding](STATUS.md#december-7-linux-ca-and-dependency-input-binding) The Control C2 track has
-an independently reviewed one-time GHCR acquisition preparation for the
-current Trivy layer. Transfer and offline import are pending.
+Independent review of the combined observation preparation passed. It
+awaits its one-time operation approval. The Control C2 track also awaits
+approval to acquire and import the independently reviewed Trivy layer.
+[Next actions](STATUS.md#where-to-resume) ·
+[Linux input binding](STATUS.md#december-7-linux-ca-and-dependency-input-binding)
 [Current source and transfer preparation](STATUS.md#december-7-scanner-source-binding-and-trivy-ghcr-preparation)
 [Current continuation checkpoint](STATUS.md#december-7-scanner-continuation-and-current-trivy-descriptor)
 
