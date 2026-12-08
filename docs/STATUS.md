@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **五个修复包已验签，诊断镜像已构建，仍 held** | 旧候选复扫为 7 High、16 Medium、10 Low。四包诊断构建证实会移除 `ssl_client`。补齐的第五包与其余四包均匹配已验签索引。诊断 Control OCI 的 12 个 blob、6 层、继承基底和三个有效 ELF 已核对 | 将五个包纳入受审离线构建，保留 16 包清单。绑定新源码和仓库镜像 pin 后，以有效 Trivy 数据库离线复扫 |
+| Slice 6 step 2 · Control C2 | **五包基底和源码 pin 已更新，候选仍 held** | 实际五包 OCI 构建 2.242 秒、7,538,176 字节，Linux/arm64，16 个包和 `/usr/bin/ssl_client` 均通过独立复核。`Dockerfile.control-arm64` 与 `controlARM64BaseImageDigest` 已切换到修复基底 `53485d8e…ac83`，定向 race/vet 通过 | 以五包基底重新构建当前 `e00563c` Control 候选，验证闭包、继承层、三个 ELF，完成新鲜 Trivy 获取和离线复扫。BuildKit registry source denial 仍未验证 |
 | Slice 6 step 2 · Scanner | **Rosetta v13、NETTEST v7 和固定镜像导入/清理已独立接受，CA/依赖观察未启动** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。Scanner OCI 导入、无启动解包检查和精确删除通过，事件流为同一 digest 的 `load` 与 `delete`，库存和层字节恢复。五份 CA/依赖计划均因启动前剩余寿命不足而封存，未创建容器 | 重新签发同一准备范围的新身份，先完成独立入口复核，再在至少 90 秒余量内运行一次 10/88/90 秒禁网观察 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过，耗时最长的 `internal/phase6security` 为 217.311 秒 | 对后续行为变化按影响范围补测 |
@@ -77,6 +77,15 @@ installed set and `/usr/bin/ssl_client` after the export. Then bind the
 accepted new base to the repository-owned recipe and source,
 verify the actual export and scan it with a fresh approved database. The
 December 7 GHCR database expired on December 8 at 09:06 Asia/Shanghai.
+
+The approved five-package export completed successfully. The actual
+inventory contains 16 packages with the requested versions and an effective
+`/usr/bin/ssl_client`. Its private OCI archive is 7,538,176 bytes with
+manifest `sha256:e1d168d58c7026cc9fe04a6a224844a5251efebaba8fd310ec5bc71343e31257`
+and config `sha256:93653f21a7f901580f829e24b67749fa66b6bf1e19bfb60ba205bfe8477ee7af`.
+The build log still lacks an observable BuildKit source-denial result. The
+repository Control ARM64 pin now points at repaired base manifest
+`sha256:53485d8ea614df7b197b4f694a2c7997a19a57a08f7a9773a17358a81630ac83`.
 
 ### December 3 Scanner image recovery
 

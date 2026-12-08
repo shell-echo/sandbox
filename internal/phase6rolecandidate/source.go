@@ -22,7 +22,7 @@ import (
 )
 
 const baseImageDigest = "sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c"
-const controlARM64BaseImageDigest = "sha256:5dda816445facf5f7282dc7689a333278834c74265ba25db2e2eb90509e3a9dd"
+const controlARM64BaseImageDigest = "sha256:53485d8ea614df7b197b4f694a2c7997a19a57a08f7a9773a17358a81630ac83"
 
 var ErrInvalidSourceInputs = errors.New("invalid Phase 6 local role source inputs")
 
