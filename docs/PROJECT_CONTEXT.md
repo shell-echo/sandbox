@@ -40,13 +40,23 @@ bound this observation, Rosetta v13, NETTEST v7, the five guest environment
 keys, the Linux TLS sources and both parent H1 values to the fixed
 `x/sys v0.35.0` preparation. The staged Linux guest entry, bounded ZIP
 readback and Docker archive connection passed offline fixtures and
-independent component review. The network-disabled volume lifecycle and
-synthetic output payload also passed offline tests and independent review.
-Next bind the payload to the real Docker supervisor and interrupted-volume
-recovery, then verify post-exit archive readback and exact cleanup. The
-fixed outbound route remains open. The 64 KiB control capture and original
-shared 10/88/90 limits apply.
+independent component review. The approved real volume probe reached
+startup and exited 1 at the combined mounted `/tmp` permission and
+emptiness check before producing an archive. Recovery independently
+confirmed container and volume absence. Exact image removal restored
+the Docker inventory and layer bytes. Next observe the four mount
+properties in a new network-disabled diagnostic. The fixed outbound
+route remains open. The 64 KiB control capture and original shared
+10/88/90 limits apply.
 [Current Scanner evidence](STATUS.md#december-8-current-source-control-and-scanner-observations)
+
+The TLS agent's committed Alpine base reported 12 High findings in a fresh
+offline scan. The separately approved repair proposal used five-package
+Alpine and Go 1.26.10. Its launcher and BuildKit exited zero, and independent
+review verified the OCI closure, two inherited layers and both ELF files.
+The Trivy database expired before export. Fresh coverage and source-bound
+admission remain open.
+[Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
 NETTEST v7 all passed within their approved scopes. Both guest observations

@@ -10,7 +10,8 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **同源 OCI 已导出并复扫，候选仍 held** | 独立复核确认干净提交 `6edea8b` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。Trivy 复扫为 6 Medium，Critical/High/Unknown 均为 0。Buildx 退出 0，启动器因元数据原件为 `0644` 退出 1 | 保留原始退出及只读复核。补齐实际 registry source-denial、正式供应链与运行准入 |
-| Slice 6 step 2 · Scanner | **禁网卷生命周期和归档读回通过离线复核** | 联合模型完成自然退出、9,999,999 字节归档读回、容器与卷精确清理。九项生命周期模型通过，覆盖卷碰撞、归属变化和失败恢复 | 接通真实运行监督和卷故障恢复，执行禁网卷验证，再核验固定出口 |
+| Slice 6 step 2 · Scanner | **实际禁网卷观察在 `/tmp` 检查退出，资源已精确清理** | 来宾自然退出 1，未生成归档。容器、卷和固定镜像删除后均返回 404，Docker 库存恢复，层字节变化为 0 | 用新禁网诊断逐项读取挂载后的 `/tmp` 类型、模式、属主和条目数，再处理具体差异 |
+| Slice 6 step 2 · 专用 TLS agent | **修复提案 OCI 导出及成品回读通过** | 原固定 Alpine 基底新鲜复扫为 12 High。私有提案使用五包修复基底与 Go 1.26.10，10 个 blob、4 层、两层继承与两个 ELF 已通过成品核验 | 用有效期内数据库复扫同一归档，再评审配方采用及两项专属角色绑定 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -186,9 +187,47 @@ Nine lifecycle models and the combined full-size archive model passed.
 Independent review also verified the 43,660-byte offline guest payload,
 which denies native socket activity and produces a synthetic 9,999,999-byte
 entity. The private sources and review are in the acquisition directory
-above. Connect the real Docker supervisor and recovery for interrupted
-volume creation before the actual offline probe. The outbound route and
-actual module GET are pending.
+above.
+
+### December 8 Scanner output volume and TLS agent export
+
+The approved Scanner probe restored the fixed Linux/amd64 image and passed
+independent entry review. The container started with its own local volume.
+The guest rejected one or more terms of the mounted `/tmp` check and
+exited 1 before creating an archive. Its diagnostic reported one combined
+error for directory type, mode `01777`, owner `0:0` and emptiness. The
+specific field remains unknown. The retained eight-layer image independently
+establishes the original image directory. The subsequent mount state
+requires its own observation.
+
+The supervisor reaped the failed primary in 0.824s. The exact container
+and volume were removed, and recovery independently observed both as 404.
+The image import watcher recorded one load and one delete for the same
+digest. Image removal returned the four Docker inventories and layer bytes
+to baseline. The primary and recovery originals are in
+`slice6-scanner-output-volume-probe-20261208-v1/`. The image cleanup is
+in `slice6-node-oci-import-20261208-v2/`. The next run needs a new
+diagnostic identity with the four mounted-directory values recorded before
+any archive generation. The outbound route and actual module GET remain
+pending.
+
+The existing TLS agent Alpine manifest `d858bb54…` reported 12 High,
+17 Medium and 22 Low findings across its 16 installed APKs. The actual
+scan and independent review remain bound to that original base. A local
+repair proposal at source `53014ec7` used the five-package base and
+Go 1.26.10. Its private Dockerfile changes the base and toolchain label.
+The approved BuildKit export and launcher both exited zero. Metadata was
+written as `0644` and changed to `0600` on the same verified inode with
+byte equality.
+
+The resulting archive has 13,853,184 bytes and SHA-256
+`38acc00e6c853bac4304256ff6ff59230c59cdb369d4ca496885a72970bc8065`.
+OCI preflight verified 10 blobs and four layers. The first two layers
+match the fixed repaired base, and both effective ARM64 ELFs match the
+reviewed context. The Trivy snapshot expired at 21:03 on December 8
+Asia/Shanghai before this export. It needs fresh coverage for this exact
+archive. Keep the proposal held pending scan and formal supply admission.
+Private evidence is in `slice6-v2-tls-agent-repaired-build-20261208-v1/`.
 
 ### December 3 Scanner image recovery
 
@@ -1594,7 +1633,8 @@ Contract source is unchanged.
 | --- | --- |
 | Control C2 OCI export | Use the source-bound `6edea8b` archive, closure, inherited-base and three ELF proofs. Preserve the launcher's original metadata-mode refusal and the independent offline readback. Close the remaining source-policy, supply and admission evidence. [Current-source export](#december-8-current-source-control-and-scanner-observations) |
 | Control C2 vulnerability database | The December 8 scan covers the current-source archive with 6 Medium and 0 Critical, High or Unknown. Verify database freshness again for any new scan or admission decision that requires current coverage. [Current-source scan](#december-8-current-source-control-and-scanner-observations) |
-| Scanner runtime and verifier | Reuse the reviewed Linux entry, Docker archive connection and offline volume lifecycle. Bind the exact offline payload to the real Docker supervisor and the interrupted-volume recovery path. Observe post-exit archive readback and exact cleanup, then qualify the fixed network route before the first module GET. Verify the ZIP, go.mod and source tree before the remaining Scanner admission gates. [Current Scanner evidence](#december-8-current-source-control-and-scanner-observations) |
+| Scanner runtime and verifier | Observe the mounted `/tmp` values in a new network-disabled diagnostic before generating the archive. Reuse the exact cleanup and source binders. Qualify post-exit archive readback and the outbound route before the actual module GET. [Current Scanner evidence](#december-8-scanner-output-volume-and-tls-agent-export) |
+| Dedicated TLS agent supply | Reuse the repaired diagnostic OCI and the accepted base/ELF readback, complete a fresh scan, then evaluate a source-bound recipe and exact role bindings. [TLS export](#december-8-scanner-output-volume-and-tls-agent-export) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 
