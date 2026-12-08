@@ -40,10 +40,12 @@ bound this observation, Rosetta v13, NETTEST v7, the five guest environment
 keys, the Linux TLS sources and both parent H1 values to the fixed
 `x/sys v0.35.0` preparation. The staged Linux guest entry, bounded ZIP
 readback and Docker archive connection passed offline fixtures and
-independent component review. Next integrate the run-owned volume, natural
-guest exit, archive readback and exact cleanup, then qualify the fixed
-network policy. The 64 KiB control capture and original shared 10/88/90
-limits apply. The module and verifier remain held.
+independent component review. The network-disabled volume lifecycle and
+synthetic output payload also passed offline tests and independent review.
+Next bind the payload to the real Docker supervisor and interrupted-volume
+recovery, then verify post-exit archive readback and exact cleanup. The
+fixed outbound route remains open. The 64 KiB control capture and original
+shared 10/88/90 limits apply.
 [Current Scanner evidence](STATUS.md#december-8-current-source-control-and-scanner-observations)
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
