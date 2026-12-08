@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **同源 OCI 已导出并复扫，候选仍 held** | 独立复核确认干净提交 `6edea8b` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。Trivy 复扫为 6 Medium，Critical/High/Unknown 均为 0。Buildx 退出 0，启动器因元数据原件为 `0644` 退出 1 | 保留原始退出及只读复核。补齐实际 registry source-denial、正式供应链与运行准入 |
-| Slice 6 step 2 · Scanner | **固定镜像恢复、联合 CA／依赖观察和精确清理已独立接受** | 联合观察在 0.732 秒内核对默认 CA、8 个文件和 19 项导入。来宾容器精确清理。固定镜像的 `load` 和 `delete` 对应同一 digest，库存和层字节恢复 | 将来宾证据绑定到独立复核的 Linux 获取入口，沿用已批准的 `x/sys v0.35.0` 单次获取准备 |
+| Slice 6 step 2 · Scanner | **联合观察已接受，Linux 获取输入已独立绑定** | 实测默认 CA、8 个文件、19 项导入和精确的五项环境变量。镜像清理后库存及层字节恢复。输入绑定复用已验收的 Linux TLS 源码及父模块的 ZIP／go.mod H1 | 接通 Linux 获取入口和有界 ZIP 回收，完成离线夹具和实际入口复核 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -149,12 +149,23 @@ Independent review reopened the raw observation and cleanup evidence.
 Private originals are in `slice6-scanner-current-input-observe-20261208-v1/`
 and `slice6-node-oci-import-20261208-v1/`.
 
-Use the combined observation with Rosetta v13 and NETTEST v7 to bind the
-fixed Linux module acquisition. The existing materialization loader
-requires the Darwin native bindings. Complete the reviewed Linux entry
-with the retained adapter, the original fixed proxy URL and H1 commitments
-before using the one approved `x/sys v0.35.0` acquisition preparation. The
-Scanner module, verifier and runtime admission gates remain open.
+Independent review matched the combined observation to Rosetta v13,
+NETTEST v7, the exact five environment keys and the reviewed Linux TLS
+sources. The `x/sys v0.35.0` proxy URL matches the reviewed request, and
+both H1 values match the verified parent module's `go.sum`. The input binding covers the clean
+`353951d` checkpoint and the actual run at `6edea8b`. Its private
+original and independent review are in
+`slice6-scanner-sys035-linux-acquisition-20261208-v1/`.
+
+The fixed module request and TLS adapter can be reused in the Linux guest.
+The prior materialization loader depends on Darwin. The accepted Docker
+attach caps the control capture at 64 KiB, while the original module
+entity cap is 9,999,999 bytes. The Linux entry needs a separate bounded
+entity readback and the fixed same-process checks under the shared 10/88/90
+budgets. Keep the existing 302 handling limited to safe redirect metadata.
+The next implementation milestone is the entry and entity readback with
+offline fixtures. The approved module preparation is held pending the
+actual entry and route review.
 
 ### December 3 Scanner image recovery
 
@@ -1560,7 +1571,7 @@ Contract source is unchanged.
 | --- | --- |
 | Control C2 OCI export | Use the source-bound `6edea8b` archive, closure, inherited-base and three ELF proofs. Preserve the launcher's original metadata-mode refusal and the independent offline readback. Close the remaining source-policy, supply and admission evidence. [Current-source export](#december-8-current-source-control-and-scanner-observations) |
 | Control C2 vulnerability database | The December 8 scan covers the current-source archive with 6 Medium and 0 Critical, High or Unknown. Verify database freshness again for any new scan or admission decision that requires current coverage. [Current-source scan](#december-8-current-source-control-and-scanner-observations) |
-| Scanner runtime and verifier | Reuse the accepted Rosetta v13, NETTEST v7 and combined CA/dependency observations. Bind the reviewed Linux TLS adapter and actual runtime inputs to the approved fixed `x/sys v0.35.0` acquisition preparation. Qualify its entry, then verify the exact ZIP, go.mod and full source tree before `x/crypto v0.41.0` and verifier admission. [Current Scanner evidence](#december-8-current-source-control-and-scanner-observations) |
+| Scanner runtime and verifier | The reviewed input binding already covers Rosetta v13, NETTEST v7, combined CA/dependency observations, Linux TLS sources and parent H1. Implement the fixed Linux guest entry and bounded entity readback. After qualifying the actual route and entry, verify the exact ZIP, go.mod and full source tree before `x/crypto v0.41.0` and verifier admission. [Current Scanner evidence](#december-8-current-source-control-and-scanner-observations) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 

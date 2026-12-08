@@ -35,10 +35,12 @@ The December 8 approved Scanner recovery and joint observation passed.
 Independent review covered the entry and actual outcome. The network-none
 guest observed the default CA, eight files and 19 imports in 0.732 seconds
 within the original 10/88/90 limits. Exact cleanup returned the original
-Docker inventory and zero layer-byte delta. Use this observation with
-Rosetta v13 and NETTEST v7 to complete the Linux module acquisition entry
-before the approved fixed `x/sys v0.35.0` preparation. The module and
-verifier remain held.
+Docker inventory and zero layer-byte delta. Independent review has now
+bound this observation, Rosetta v13, NETTEST v7, the five guest environment
+keys, the Linux TLS sources and both parent H1 values to the fixed
+`x/sys v0.35.0` preparation. Next connect the Linux guest entry and
+bounded ZIP entity readback. The 64 KiB control capture and original shared
+10/88/90 limits apply. The module and verifier remain held.
 [Current Scanner evidence](STATUS.md#december-8-current-source-control-and-scanner-observations)
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
