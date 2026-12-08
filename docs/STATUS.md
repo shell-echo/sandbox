@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **五包基底和源码 pin 已更新，候选仍 held** | 实际五包 OCI 构建 2.242 秒、7,538,176 字节，Linux/arm64，16 个包和 `/usr/bin/ssl_client` 均通过独立复核。`Dockerfile.control-arm64` 与 `controlARM64BaseImageDigest` 已切换到修复基底 `53485d8e…ac83`，定向 race/vet 通过 | 以五包基底重新构建当前 `e00563c` Control 候选，验证闭包、继承层、三个 ELF，完成新鲜 Trivy 获取和离线复扫。BuildKit registry source denial 仍未验证 |
+| Slice 6 step 2 · Control C2 | **修复基底、源码 pin 和新 OCI 已核对，候选仍 held** | 五包基底实际构建 2.242 秒、7,538,176 字节，16 个包和 `/usr/bin/ssl_client` 通过复核。当前 `e00563c` Control OCI 构建 3.203 秒、22,558,720 字节，preflight 11 blob/5 层，继承对应 BaseLayers=2/CandidateLayers=5，三个 ELF 读回一致。定向 race/vet 通过 | 获取新鲜 Trivy 数据库，离线复扫当前 OCI。BuildKit registry source denial 仍未验证 |
 | Slice 6 step 2 · Scanner | **Rosetta v13、NETTEST v7 和固定镜像导入/清理已独立接受，CA/依赖观察未启动** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。Scanner OCI 导入、无启动解包检查和精确删除通过，事件流为同一 digest 的 `load` 与 `delete`，库存和层字节恢复。五份 CA/依赖计划均因启动前剩余寿命不足而封存，未创建容器 | 重新签发同一准备范围的新身份，先完成独立入口复核，再在至少 90 秒余量内运行一次 10/88/90 秒禁网观察 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过，耗时最长的 `internal/phase6security` 为 217.311 秒 | 对后续行为变化按影响范围补测 |
@@ -86,6 +86,16 @@ and config `sha256:93653f21a7f901580f829e24b67749fa66b6bf1e19bfb60ba205bfe8477ee
 The build log still lacks an observable BuildKit source-denial result. The
 repository Control ARM64 pin now points at repaired base manifest
 `sha256:53485d8ea614df7b197b4f694a2c7997a19a57a08f7a9773a17358a81630ac83`.
+
+The current e00563c Control OCI export completed in 3.203 seconds with
+22,558,720 bytes. Its archive is `sha256:b28a5eae68a2c9e2444711788754959d211df32a7ce9b19b327330f4d5a12f18`,
+selected manifest `sha256:16e8333f45545fc22603b5ba48d7f24fbda4077148cf44734007a476144e0292`
+and config `sha256:284b675a4264f1dc6cf366cb0ce6b9c5726f688e215240d8c57866b03c34eef8`.
+Preflight verified 11 blobs and five runtime layers. The current-source
+base review returned BaseLayers=2 and CandidateLayers=5. The three effective
+ELF readbacks match the e00563c context. This candidate remains held until a
+fresh vulnerability database and offline scan pass. Registry source-denial
+runtime evidence remains unavailable.
 
 ### December 3 Scanner image recovery
 

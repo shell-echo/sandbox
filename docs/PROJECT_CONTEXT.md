@@ -28,9 +28,11 @@ omitted registry source denial. The December 7 Trivy database has expired.
 
 The approved five-package build completed in 2.242 seconds and restored the
 16-package inventory and `/usr/bin/ssl_client`. The repository ARM64 Control
-base pin now points to repaired manifest `53485d8e…ac83`. The next Control
-candidate build and scan need a new operation identity. BuildKit registry
-source-denial effectiveness remains unverified.
+base pin now points to repaired manifest `53485d8e…ac83`. The new e00563c
+Control OCI was built and its local closure, inherited base and three ELF
+readbacks passed independent review. Its vulnerability scan still needs a
+fresh database. BuildKit registry source-denial effectiveness remains
+unverified.
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
 NETTEST v7 all passed within their approved scopes. Both guest observations
