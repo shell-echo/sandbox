@@ -9,8 +9,8 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **修复镜像复扫通过，候选仍 held** | 五包基底保留 16 个包和 `/usr/bin/ssl_client`。Control OCI 的 11 个 blob、5 层、两层继承关系和三个 ELF 对应通过复核。新鲜 Trivy 数据库复扫为 6 Medium，Critical/High/Unknown 均为 0 | 从带五包基底 pin 的干净提交重建，补齐构建来源策略和正式准入证据 |
-| Slice 6 step 2 · Scanner | **Rosetta v13、NETTEST v7 和固定镜像导入/清理已独立接受，CA/依赖观察未启动** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。Scanner OCI 导入、无启动解包检查和精确删除通过，事件流为同一 digest 的 `load` 与 `delete`，库存和层字节恢复。五份 CA/依赖计划均因启动前剩余寿命不足而封存，未创建容器 | 重新签发同一准备范围的新身份，先完成独立入口复核，再在至少 90 秒余量内运行一次 10/88/90 秒禁网观察 |
+| Slice 6 step 2 · Control C2 | **同源 OCI 已导出并复扫，候选仍 held** | 独立复核确认干净提交 `6edea8b` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。Trivy 复扫为 6 Medium，Critical/High/Unknown 均为 0。Buildx 退出 0，启动器因元数据原件为 `0644` 退出 1 | 保留原始退出及只读复核。补齐实际 registry source-denial、正式供应链与运行准入 |
+| Slice 6 step 2 · Scanner | **固定镜像恢复、联合 CA／依赖观察和精确清理已独立接受** | 联合观察在 0.732 秒内核对默认 CA、8 个文件和 19 项导入。来宾容器精确清理。固定镜像的 `load` 和 `delete` 对应同一 digest，库存和层字节恢复 | 将来宾证据绑定到独立复核的 Linux 获取入口，沿用已批准的 `x/sys v0.35.0` 单次获取准备 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -109,6 +109,52 @@ admission remains held pending the source-bound build and supply evidence.
 The committed five-package pin passed `go test -race -shuffle=on -count=1 -p=6 ./...`
 and `go vet ./...` with Go 1.26.8 at `667233c`. The historical race timeout
 remains sealed with its cause unknown.
+
+### December 8 current-source Control and Scanner observations
+
+After explicit approval and independent entry review, the 90-second
+Control export used clean source `6edea8b812cb68b60c449f6a850ddf55b39cc4ca`,
+the five-package Alpine base, and the selected local OCI layout. The
+launcher supplied the registry source policy, `--network none` and
+`--pull=false`. Buildx exited 0 and was reaped in 3.465s. The launcher
+exited 1 in its output-mode check. The original archive was `0600`, and
+Buildx wrote `0644` metadata inside the `0700` evidence directory. An
+offline follow-up repeated the source and base checks and preserved a
+byte-identical `0600` copy of the metadata. The original exit and modes
+remain recorded in `slice6-c2-current-build-20261208-v2/`.
+
+The resulting archive is 22,558,720 bytes, SHA-256
+`6eee67abb623b3dfc330d36b8f6aaf63bb92cc274cc93b089800f5074df333c6`.
+Preflight verified 11 blobs and five runtime layers. Base review verified
+both ordered inherited layers, and all three effective ELFs matched the
+source-bound inputs. Provenance records the local `oci-layout` input and
+the SLSA statement has an empty `subject`. Direct observation of registry
+denial and daemon egress remains open. Trivy scanned the exact selected
+image with the database fresh at scan time. It covered all 16 APKs and all
+three Go binaries, with six Medium and zero Critical, High or Unknown
+findings. Independent review verified the archive, launcher failure,
+provenance and scan correspondence. C2 remains held for the remaining
+supply and admission evidence.
+
+The separately approved Scanner recovery reopened the fixed Linux/amd64
+archive, loaded its exact target and checked unpack in an unstarted
+container before removing it. A fresh 300-second plan then passed
+independent review with about 270 seconds remaining. The same network-none
+guest observed the default CA, eight file correspondences and 19 imports.
+The owner exited 0 in 0.732s within the original 10/88/90-second limits.
+The guest container and imported image were removed by exact identity.
+The monitored image events were the same digest's `load` and `delete`.
+The original Docker inventory returned and the layer-byte delta was zero.
+Independent review reopened the raw observation and cleanup evidence.
+Private originals are in `slice6-scanner-current-input-observe-20261208-v1/`
+and `slice6-node-oci-import-20261208-v1/`.
+
+Use the combined observation with Rosetta v13 and NETTEST v7 to bind the
+fixed Linux module acquisition. The existing materialization loader
+requires the Darwin native bindings. Complete the reviewed Linux entry
+with the retained adapter, the original fixed proxy URL and H1 commitments
+before using the one approved `x/sys v0.35.0` acquisition preparation. The
+Scanner module, verifier and runtime admission gates remain open.
 
 ### December 3 Scanner image recovery
 
@@ -1512,9 +1558,9 @@ Contract source is unchanged.
 
 | Queue | Next action and acceptance evidence |
 | --- | --- |
-| Control C2 OCI export | Prepare a clean-source build from the five-package pin with local OCI resolution and registry source denial. Collect closure, inherited-base and three ELF proofs against that exact revision and context. [Repair evidence](#december-8-control-c2-repair-diagnostics) |
-| Control C2 vulnerability database | The December 8 database and offline scan are recorded. For the next source-bound archive, verify database freshness at scan time and check the complete inventory and severity gate. [Latest scan](#december-8-control-c2-repair-diagnostics) |
-| Scanner runtime and verifier | Rosetta v13 and offline guest NETTEST v7 passed independent acceptance. The combined CA and dependency observation remains unexecuted and the imported image was cleaned up. Coordinate private-path visibility and immediate independent entry review before issuing a new plan. Use a fresh recovery identity with applicable Docker approval. Verify default CA, eight files and 19 imports within 10/88/90 seconds and exact cleanup before the separate `x/sys v0.35.0` acquisition. [Runtime input binding](#december-7-linux-ca-and-dependency-input-binding) |
+| Control C2 OCI export | Use the source-bound `6edea8b` archive, closure, inherited-base and three ELF proofs. Preserve the launcher's original metadata-mode refusal and the independent offline readback. Close the remaining source-policy, supply and admission evidence. [Current-source export](#december-8-current-source-control-and-scanner-observations) |
+| Control C2 vulnerability database | The December 8 scan covers the current-source archive with 6 Medium and 0 Critical, High or Unknown. Verify database freshness again for any new scan or admission decision that requires current coverage. [Current-source scan](#december-8-current-source-control-and-scanner-observations) |
+| Scanner runtime and verifier | Reuse the accepted Rosetta v13, NETTEST v7 and combined CA/dependency observations. Bind the reviewed Linux TLS adapter and actual runtime inputs to the approved fixed `x/sys v0.35.0` acquisition preparation. Qualify its entry, then verify the exact ZIP, go.mod and full source tree before `x/crypto v0.41.0` and verifier admission. [Current Scanner evidence](#december-8-current-source-control-and-scanner-observations) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 

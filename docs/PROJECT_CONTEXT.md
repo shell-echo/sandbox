@@ -21,10 +21,25 @@ reply arrived. The repository ARM64 Control pin was corrected to the
 five-package manifest `e1d168d5…1257` in `4ca9b30`. The private Control OCI
 with `e00563c` executables passed closure, inherited-base and ELF readback.
 Its December 8 offline Trivy scan found six Medium and zero Critical, High
-or Unknown. C2 remains held. Next qualify the local OCI input, the registry
-source-denial policy and the build from a clean revision containing the
-five-package pin. Full race and vet passed after the pin correction.
-[December 8 repair evidence](STATUS.md#december-8-control-c2-repair-diagnostics)
+or Unknown. The approved successor export from clean `6edea8b` now passes
+OCI closure, both inherited layers, all three effective ELF checks and fresh
+Trivy coverage with the same severity counts. Buildx exited zero. The
+launcher rejected the original `0644` metadata inside its private
+directory. Offline readback validated the bytes and preserved both exits.
+The local OCI input is in provenance and the launcher supplied the source
+policy. Actual registry denial and remaining supply and admission evidence
+are open. Full race and vet passed after the pin correction.
+[Current-source evidence](STATUS.md#december-8-current-source-control-and-scanner-observations)
+
+The December 8 approved Scanner recovery and joint observation passed.
+Independent review covered the entry and actual outcome. The network-none
+guest observed the default CA, eight files and 19 imports in 0.732 seconds
+within the original 10/88/90 limits. Exact cleanup returned the original
+Docker inventory and zero layer-byte delta. Use this observation with
+Rosetta v13 and NETTEST v7 to complete the Linux module acquisition entry
+before the approved fixed `x/sys v0.35.0` preparation. The module and
+verifier remain held.
+[Current Scanner evidence](STATUS.md#december-8-current-source-control-and-scanner-observations)
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
 NETTEST v7 all passed within their approved scopes. Both guest observations
@@ -33,33 +48,24 @@ exit. The fixed NETTEST consumed all 41,624 bytes, reached EOF and passed
 66 fixture cases. The exact three run-owned containers and imported image
 are absent. A cleanup receipt collision required read-only reconciliation
 after the image was removed. The original inventory changed by one
-unrelated container. Complete the current CA and dependency observation
-before binding the separate fixed module acquisition plan. The approved CA and
-dependency observation did not start. Five unstarted plan identities expired
+unrelated container. The December 7 approved CA and dependency observation
+did not start. Five unstarted plan identities expired
 before the required 90-second startup margin, and no guest container was
-created. Their plans and pre-start receipts remain sealed. Reissue the same
-reviewed preparation only with an immediate independently reviewed startup.
+created. Their plans and pre-start receipts remain sealed.
 A current-HEAD preparation was regenerated, but the independent reviewer
 could not read the private directory in its session, so that unreviewed
 preparation and approval were sealed without execution. NETTEST v7 binds
-five exact Linux TLS adapter
-files. Independent review confirmed the fixed Linux/amd64 image across
-the four component observations. CA and direct dependencies still need
-a current same-process observation. The stdin prototype fits the original
-wire cap and preserves the fixed network-none entry and exact cleanup.
-The prior combined observation preparation received independent review and
-operation approval. The Control C2 track has now
-completed the approved Trivy acquisition, offline import and independent
-bounded rescan. The current source-bound
-candidate was independently rescanned in
+five exact Linux TLS adapter files. Independent review confirmed the fixed
+Linux/amd64 image across the four component observations. The stdin
+prototype fits the original wire cap and preserves the fixed network-none
+entry and exact cleanup.
+
+On December 7 a prior Control C2 candidate was independently rescanned in
 slice6-c2-current-rescan-20261207-v2 and remains held with 7 HIGH, 16 MEDIUM
-and 10 LOW findings. Its vulnerability gate is false and no candidate
-admission follows. The earlier rescan-v1 was bound to an older candidate and
-is retained as historical evidence only. The Scanner
-CA/dependency observation still needs a fresh independently reviewed startup
-identity. The current stable checkout also passed the required full race
-command and go vet. The longest race package was phase6security at 217.311
-seconds; the earlier timeout identity remains sealed.
+and 10 LOW findings. Both that scan and rescan-v1 are bound to their
+historical candidates. The stable December 7 checkout passed the required
+full race command and go vet. The longest race package was phase6security
+at 217.311 seconds. The earlier timeout identity remains sealed.
 [Next actions](STATUS.md#where-to-resume) ·
 [Linux input binding](STATUS.md#december-7-linux-ca-and-dependency-input-binding)
 [Current source and transfer preparation](STATUS.md#december-7-scanner-source-binding-and-trivy-ghcr-preparation)
