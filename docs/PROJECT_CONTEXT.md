@@ -15,24 +15,16 @@ The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
 
-The four-package Alpine diagnostic build removed `ssl_client`. The five
-fixed APKs are now available and match the signed index. Independent review
-passed the preparation for one five-package build with local OCI resolution,
-APK repositories disabled and BuildKit registry source denial. The private
-export awaits operation approval. Verify the full installed set before
-binding the new base to the repository recipe. The diagnostic Control
-export passed OCI preflight, base-layer correspondence and all three ELF
-readbacks. Its private recipe differs from the committed pin and its build
-omitted registry source denial. The December 7 Trivy database has expired.
+The five-package Alpine archive preserves all 16 packages and the effective
+`/usr/bin/ssl_client`. Its launcher started before the operator's explicit
+reply arrived. The repository ARM64 Control pin was corrected to the
+five-package manifest `e1d168d5…1257` in `4ca9b30`. The private Control OCI
+with `e00563c` executables passed closure, inherited-base and ELF readback.
+Its December 8 offline Trivy scan found six Medium and zero Critical, High
+or Unknown. C2 remains held. Next qualify the local OCI input, the registry
+source-denial policy and the build from a clean revision containing the
+five-package pin. Full race and vet passed after the pin correction.
 [December 8 repair evidence](STATUS.md#december-8-control-c2-repair-diagnostics)
-
-The approved five-package build completed in 2.242 seconds and restored the
-16-package inventory and `/usr/bin/ssl_client`. The repository ARM64 Control
-base pin now points to repaired manifest `53485d8e…ac83`. The new e00563c
-Control OCI was built and its local closure, inherited base and three ELF
-readbacks passed independent review. Its vulnerability scan still needs a
-fresh database. BuildKit registry source-denial effectiveness remains
-unverified.
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
 NETTEST v7 all passed within their approved scopes. Both guest observations

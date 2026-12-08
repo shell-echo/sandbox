@@ -9,10 +9,10 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **修复基底、源码 pin 和新 OCI 已核对，候选仍 held** | 五包基底实际构建 2.242 秒、7,538,176 字节，16 个包和 `/usr/bin/ssl_client` 通过复核。当前 `e00563c` Control OCI 构建 3.203 秒、22,558,720 字节，preflight 11 blob/5 层，继承对应 BaseLayers=2/CandidateLayers=5，三个 ELF 读回一致。定向 race/vet 通过 | 获取新鲜 Trivy 数据库，离线复扫当前 OCI。BuildKit registry source denial 仍未验证 |
+| Slice 6 step 2 · Control C2 | **修复镜像复扫通过，候选仍 held** | 五包基底保留 16 个包和 `/usr/bin/ssl_client`。Control OCI 的 11 个 blob、5 层、两层继承关系和三个 ELF 对应通过复核。新鲜 Trivy 数据库复扫为 6 Medium，Critical/High/Unknown 均为 0 | 从带五包基底 pin 的干净提交重建，补齐构建来源策略和正式准入证据 |
 | Slice 6 step 2 · Scanner | **Rosetta v13、NETTEST v7 和固定镜像导入/清理已独立接受，CA/依赖观察未启动** | NETTEST 在 0.943 秒内确认 41,624 字节固定输入、EOF 和 66 个夹具场景。Scanner OCI 导入、无启动解包检查和精确删除通过，事件流为同一 digest 的 `load` 与 `delete`，库存和层字节恢复。五份 CA/依赖计划均因启动前剩余寿命不足而封存，未创建容器 | 重新签发同一准备范围的新身份，先完成独立入口复核，再在至少 90 秒余量内运行一次 10/88/90 秒禁网观察 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
-| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过，耗时最长的 `internal/phase6security` 为 217.311 秒 | 对后续行为变化按影响范围补测 |
+| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -68,34 +68,47 @@ committed recipe still selects the prior base. Keep both exports as
 diagnostics in `slice6-c2-alpine-fixed-base-rebuild-20261207-v1/` and
 `slice6-c2-current-build-fixed-base-20261207-v1/`.
 
-The new one-build preparation in `slice6-c2-alpine-five-package-base-20261208-v1/`
-passed independent read-only review. It starts from the original fixed
-Alpine OCI, mounts the five APKs read-only, disables APK repositories and
-binds the BuildKit registry source-denial policy. The single 90-second
-private OCI export awaits its operation approval. Check the complete
-installed set and `/usr/bin/ssl_client` after the export. Then bind the
-accepted new base to the repository-owned recipe and source,
-verify the actual export and scan it with a fresh approved database. The
-December 7 GHCR database expired on December 8 at 09:06 Asia/Shanghai.
+The preparation in `slice6-c2-alpine-five-package-base-20261208-v1/` passed
+independent review. It starts from the original fixed Alpine OCI, mounts five
+signed APKs read-only, disables APK repositories and supplies the BuildKit
+registry source-denial policy. The launcher started before the explicit
+operator reply arrived. Its approval file predates that reply. Retain this
+sequence with the actual output as component evidence.
 
-The approved five-package export completed successfully. The actual
-inventory contains 16 packages with the requested versions and an effective
+The export completed in 2.242 seconds and its 16-package inventory passed
+independent review, including all five fixed versions and the effective
 `/usr/bin/ssl_client`. Its private OCI archive is 7,538,176 bytes with
 manifest `sha256:e1d168d58c7026cc9fe04a6a224844a5251efebaba8fd310ec5bc71343e31257`
 and config `sha256:93653f21a7f901580f829e24b67749fa66b6bf1e19bfb60ba205bfe8477ee7af`.
-The build log still lacks an observable BuildKit source-denial result. The
-repository Control ARM64 pin now points at repaired base manifest
-`sha256:53485d8ea614df7b197b4f694a2c7997a19a57a08f7a9773a17358a81630ac83`.
+The BuildKit source-denial result is unverified. Commit `4ca9b30` corrected
+the repository Control ARM64 pin from the four-package diagnostic manifest
+to the five-package manifest above.
 
 The current e00563c Control OCI export completed in 3.203 seconds with
 22,558,720 bytes. Its archive is `sha256:b28a5eae68a2c9e2444711788754959d211df32a7ce9b19b327330f4d5a12f18`,
 selected manifest `sha256:16e8333f45545fc22603b5ba48d7f24fbda4077148cf44734007a476144e0292`
 and config `sha256:284b675a4264f1dc6cf366cb0ce6b9c5726f688e215240d8c57866b03c34eef8`.
-Preflight verified 11 blobs and five runtime layers. The current-source
-base review returned BaseLayers=2 and CandidateLayers=5. The three effective
-ELF readbacks match the e00563c context. This candidate remains held until a
-fresh vulnerability database and offline scan pass. Registry source-denial
-runtime evidence remains unavailable.
+Preflight verified 11 blobs and five runtime layers. The inherited-base
+review checked the two-layer prefix. All three effective ELFs match the
+`e00563c` context. This export combines those ELF bytes with a private
+Dockerfile change and the five-package base. The Control launcher omitted
+the BuildKit source-denial environment. The next source-bound export needs a
+clean revision with the committed five-package pin and the reviewed local
+OCI and source-policy route.
+
+The December 8 GHCR database entry completed in `slice6-c2-db-ghcr-layer-20261208-v2/`.
+The first local preparation failed before any transfer because its `sources`
+field was absent. The corrected owner acquired all 37 ranges of the pinned
+151,168,966-byte layer in 26.020 seconds. The offline import took 3.689
+seconds. The database was fresh during the Control scan and expired at
+21:03 Asia/Shanghai. The network-denied scan covered 16 Alpine packages and
+all three Go binary inventories. It reported six Medium and zero Critical,
+High or Unknown. The result is bound to the `b28a5eae…` archive. Candidate
+admission remains held pending the source-bound build and supply evidence.
+
+The committed five-package pin passed `go test -race -shuffle=on -count=1 -p=6 ./...`
+and `go vet ./...` with Go 1.26.8 at `667233c`. The historical race timeout
+remains sealed with its cause unknown.
 
 ### December 3 Scanner image recovery
 
@@ -1499,8 +1512,8 @@ Contract source is unchanged.
 
 | Queue | Next action and acceptance evidence |
 | --- | --- |
-| Control C2 OCI export | Review the five-package offline recipe against the retained base and signed package originals. Verify that the resulting base preserves all 16 packages. Bind the approved new base to the committed recipe and collect candidate closure, inherited base and three effective ELF files. [Repair evidence](#december-8-control-c2-repair-diagnostics) |
-| Control C2 vulnerability database | The December 7 acquisition, offline import and candidate scan passed their evidence checks. The DB has expired. Bind the next fixed descriptor and reviewed acquisition to the next candidate scan, with complete inventory and severity readback. [Previous acquisition](#december-7-scanner-source-binding-and-trivy-ghcr-preparation) |
+| Control C2 OCI export | Prepare a clean-source build from the five-package pin with local OCI resolution and registry source denial. Collect closure, inherited-base and three ELF proofs against that exact revision and context. [Repair evidence](#december-8-control-c2-repair-diagnostics) |
+| Control C2 vulnerability database | The December 8 database and offline scan are recorded. For the next source-bound archive, verify database freshness at scan time and check the complete inventory and severity gate. [Latest scan](#december-8-control-c2-repair-diagnostics) |
 | Scanner runtime and verifier | Rosetta v13 and offline guest NETTEST v7 passed independent acceptance. The combined CA and dependency observation remains unexecuted and the imported image was cleaned up. Coordinate private-path visibility and immediate independent entry review before issuing a new plan. Use a fresh recovery identity with applicable Docker approval. Verify default CA, eight files and 19 imports within 10/88/90 seconds and exact cleanup before the separate `x/sys v0.35.0` acquisition. [Runtime input binding](#december-7-linux-ca-and-dependency-input-binding) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
