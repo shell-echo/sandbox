@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-12-07
+Updated: 2026-12-08
 
 ## Phase 6 handoff — 2026-11-28
 
@@ -14,6 +14,17 @@ delivery order, review requirements and release gates remain in the
 The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
+
+The four-package Alpine diagnostic build removed `ssl_client`. The five
+fixed APKs are now available and match the signed index. Independent review
+passed the preparation for one five-package build with local OCI resolution,
+APK repositories disabled and BuildKit registry source denial. The private
+export awaits operation approval. Verify the full installed set before
+binding the new base to the repository recipe. The diagnostic Control
+export passed OCI preflight, base-layer correspondence and all three ELF
+readbacks. Its private recipe differs from the committed pin and its build
+omitted registry source denial. The December 7 Trivy database has expired.
+[December 8 repair evidence](STATUS.md#december-8-control-c2-repair-diagnostics)
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
 NETTEST v7 all passed within their approved scopes. Both guest observations
@@ -36,8 +47,8 @@ files. Independent review confirmed the fixed Linux/amd64 image across
 the four component observations. CA and direct dependencies still need
 a current same-process observation. The stdin prototype fits the original
 wire cap and preserves the fixed network-none entry and exact cleanup.
-Independent review of the combined observation preparation passed. It
-awaits its one-time operation approval. The Control C2 track has now
+The prior combined observation preparation received independent review and
+operation approval. The Control C2 track has now
 completed the approved Trivy acquisition, offline import and independent
 bounded rescan. The current source-bound
 candidate was independently rescanned in
