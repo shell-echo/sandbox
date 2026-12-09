@@ -94,6 +94,13 @@ processes and launchers exited zero. Control reported 3 Medium and TLS
 reported 1 Medium, each with zero Critical, High or Unknown.
 Use these exact archives in the formal supply and Profile v2 role binding.
 [Current OCI results](STATUS.md#december-9-control-and-tls-oci-at-source-37b13940)
+
+The offline `control-source-review -artifact` entry passed on the
+`37b13940` Control OCI. It independently reopens materials and rebuilds
+all three trust-v4 binaries before the complete Profile exists. The
+complete Profile review and the operator key origin remain separately
+required. Application signing and publication evidence follow at Slice 7.
+[Control artifact review](STATUS.md#december-9-held-control-artifact-review)
 [Successor OCI results](STATUS.md#december-9-go-1275-successor-oci-results)
 [Dedicated TLS recipe](phase6-local-role-candidate.md#profile-v2-dedicated-tls-agent-recipe)
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)

@@ -19,17 +19,17 @@ import (
 	"time"
 )
 
-var errUsage = errors.New("read canonical Profile, -intent, -base or -candidate input from stdin; output is held, not a permit")
+var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact or -candidate input from stdin")
 
 func run(ctx context.Context, args []string, input io.Reader, output io.Writer) error {
-	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-base" && args[0] != "-candidate" {
+	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-base" && args[0] != "-candidate" && args[0] != "-artifact" {
 		return errUsage
 	}
 	if ctx == nil || ctx.Err() != nil {
 		return errors.New("invalid input")
 	}
 	maximum := 4 << 20
-	if len(args) == 1 && (args[0] == "-candidate" || args[0] == "-base") {
+	if len(args) == 1 && (args[0] == "-candidate" || args[0] == "-base" || args[0] == "-artifact") {
 		maximum = 64 << 10
 	}
 	data, e := io.ReadAll(io.LimitReader(input, int64(maximum)+1))
@@ -55,6 +55,17 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 		review, err := phase6rolecandidate.ReviewControlSourceCandidate(ctx, request)
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held source candidate unavailable")
+		}
+		return json.NewEncoder(output).Encode(review)
+	}
+	if len(args) == 1 && args[0] == "-artifact" {
+		var request phase6rolecandidate.ControlArtifactInput
+		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+			return errors.New("invalid held Control artifact input")
+		}
+		review, err := phase6rolecandidate.ReviewControlArtifact(ctx, request)
+		if err != nil || ctx.Err() != nil {
+			return errors.New("held Control artifact correspondence unavailable")
 		}
 		return json.NewEncoder(output).Encode(review)
 	}

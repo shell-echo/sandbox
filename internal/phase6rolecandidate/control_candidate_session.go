@@ -102,8 +102,7 @@ func prepareControlCandidate(ctx context.Context, input ControlCandidateInput) (
 	if service == nil || service.Principal.ImageIdentityKind != phase6security.ImageIdentityOCIIndex {
 		return nil, fail
 	}
-	recipe := roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"}
-	ldflags := "-buildid= -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin=" + pin
+	recipe, ldflags := controlTrustBuildRecipe(pin)
 	collect := func() (SourceInputs, error) {
 		return collectSourceInputs(ctx, input.SourceRoot, service.Principal.Name, service.Principal.ImagePlatform,
 			phase6security.ControlTrustTarget, recipe, ldflags)
@@ -114,58 +113,77 @@ func prepareControlCandidate(ctx context.Context, input ControlCandidateInput) (
 		return nil, fail
 	}
 	stage = "archive-original"
-	archive, err := session.open(input.Archive, controlArchiveBytes)
+	session.profile, session.public = profile, public
+	session.profileBytes, session.profileDigest, session.pin = document.Bytes(), profileDigest, pin
+	session.service, session.recipe = *service, recipe
+	session.ldflags, session.source = ldflags, source
+	session.rechecks = []controlCandidateOriginal{{profile, profileDigest}, {public, pin}}
+	err = session.snapshotArchive(temporaryBase)
+	stage = session.stage
 	if err != nil {
-		return nil, fail
+		return nil, err
 	}
-	stage = "workspace"
+	return session, nil
+}
+
+func controlTrustBuildRecipe(pin string) (roleBuildRecipe, string) {
+	return roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"},
+		"-buildid= -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin=" + pin
+}
+
+func (s *controlCandidateSession) snapshotArchive(temporaryBase string) error {
+	fail := ErrInvalidControlCandidate
+	s.stage = "archive-original"
+	archive, err := s.open(s.input.Archive, controlArchiveBytes)
+	if err != nil {
+		return fail
+	}
+	s.stage = "workspace"
 	work, err := os.MkdirTemp(temporaryBase, "sandbox-runtime-control-source-")
 	if err != nil {
-		return nil, fail
+		return fail
 	}
-	session.work = work
+	s.work = work
 	identity, statErr := os.Lstat(work)
-	session.workIdentity = identity
+	s.workIdentity = identity
 	canonicalWork, err := filepath.EvalSymlinks(work)
 	if err != nil || statErr != nil {
-		return nil, fail
+		return fail
 	}
 	work = canonicalWork
-	session.work = work
-	stage = "storage-space"
-	if candidateStorageSpace(ctx, input.SourceRoot, work) != nil {
-		return nil, fail
+	s.work = work
+	s.stage = "storage-space"
+	if candidateStorageSpace(s.ctx, s.input.SourceRoot, work) != nil {
+		return fail
 	}
-	stage = "snapshot-copy"
+	s.stage = "snapshot-copy"
 	snapshotDir := filepath.Join(work, "snapshot")
 	buildDir := filepath.Join(work, "build")
 	if os.Mkdir(snapshotDir, 0o700) != nil || os.Mkdir(buildDir, 0o700) != nil {
-		return nil, fail
+		return fail
 	}
 	snapshotPath := filepath.Join(snapshotDir, "image.oci.tar")
 	destination, err := os.OpenFile(snapshotPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return nil, fail
+		return fail
 	}
-	archiveDigest, copyErr := archive.copy(ctx, destination)
+	archiveDigest, copyErr := archive.copy(s.ctx, destination)
 	syncErr := destination.Sync()
 	closeErr := destination.Close()
 	if copyErr != nil || syncErr != nil || closeErr != nil {
-		return nil, fail
+		return fail
 	}
-	snapshot, err := session.open(snapshotPath, controlArchiveBytes)
+	snapshot, err := s.open(snapshotPath, controlArchiveBytes)
 	if err != nil {
-		return nil, fail
+		return fail
 	}
-	if digest, e := snapshot.copy(ctx, nil); e != nil || digest != archiveDigest {
-		return nil, fail
+	if digest, e := snapshot.copy(s.ctx, nil); e != nil || digest != archiveDigest {
+		return fail
 	}
-	session.profile, session.public, session.archive, session.snapshot = profile, public, archive, snapshot
-	session.profileBytes, session.profileDigest, session.pin = document.Bytes(), profileDigest, pin
-	session.archiveDigest, session.service, session.recipe = archiveDigest, *service, recipe
-	session.ldflags, session.source, session.snapshotPath, session.buildDir = ldflags, source, snapshotPath, buildDir
-	session.rechecks = []controlCandidateOriginal{{profile, profileDigest}, {public, pin}, {archive, archiveDigest}, {snapshot, archiveDigest}}
-	return session, nil
+	s.archive, s.snapshot = archive, snapshot
+	s.archiveDigest, s.snapshotPath, s.buildDir = archiveDigest, snapshotPath, buildDir
+	s.rechecks = append(s.rechecks, controlCandidateOriginal{archive, archiveDigest}, controlCandidateOriginal{snapshot, archiveDigest})
+	return nil
 }
 
 func (s *controlCandidateSession) open(path string, maximum int64) (*candidateFile, error) {
@@ -242,6 +260,10 @@ func (s *controlCandidateSession) verifySourceCore() (controlCandidateCoreResult
 	if err != nil || s.ctx.Err() != nil {
 		return controlCandidateCoreResult{}, ErrInvalidControlCandidate
 	}
+	return s.verifySourceBinaries(docs, proof)
+}
+
+func (s *controlCandidateSession) verifySourceBinaries(docs phase6security.ImageDescriptorDocuments, proof phase6security.ImageDescriptorProof) (controlCandidateCoreResult, error) {
 	digests := make([]string, 0, 3)
 	for _, binary := range []struct {
 		name, pkg, flags, digest string

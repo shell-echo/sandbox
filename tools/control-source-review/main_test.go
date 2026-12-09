@@ -17,6 +17,34 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
 )
 
+func TestSourceReviewArtifactDoesNotAcceptCandidateInput(t *testing.T) {
+	artifact, err := json.Marshal(phase6rolecandidate.ControlArtifactInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := json.Marshal(phase6rolecandidate.ControlCandidateInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, mode, message string
+		raw                 []byte
+	}{
+		{"candidate in artifact mode", "-artifact", "invalid held Control artifact input", candidate},
+		{"artifact in candidate mode", "-candidate", "invalid held source candidate input", artifact},
+		{"canonical missing artifact", "-artifact", "held Control artifact correspondence unavailable", artifact},
+		{"unknown Profile field", "-artifact", "invalid held Control artifact input", append(bytes.Clone(artifact[:len(artifact)-1]), []byte(`,"profile":"/tmp/p"}`)...)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var output bytes.Buffer
+			err := run(t.Context(), []string{test.mode}, bytes.NewReader(test.raw), &output)
+			if err == nil || err.Error() != test.message || output.Len() != 0 {
+				t.Fatalf("response %q with error %v", output.String(), err)
+			}
+		})
+	}
+}
+
 func TestSourceReviewCandidateRejectsInvalidInputWithoutOutput(t *testing.T) {
 	for name, data := range map[string]string{
 		"empty": "", "unknown": `{"private_key":"forbidden"}`,

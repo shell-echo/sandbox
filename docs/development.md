@@ -1800,6 +1800,18 @@ private input readiness. See the [mode and evidence boundary](plan/product-v1-ph
 
 ### Held offline Control source-candidate review (2026-10-25)
 
+Use `tools/control-source-review -artifact` to verify private ARM64
+trust-v4 materials before composing the complete Profile. Pass canonical
+JSON matching `ControlArtifactInput` with absolute paths and independent
+pins for the clean source revision and tree, public key, archive size and
+digest, OCI index, selected manifest, config, sorted blob set and three
+executable digests. The repository selects the base manifest, Go version,
+build targets and compiler flags. The verifier reopens the original key,
+archive and base documents, checks the BuildKit archive and independently
+rebuilds all three ELF files under the existing 90-second supervision
+boundary. Its output records held byte correspondence. The complete
+Profile mode and live execution use their own verified inputs and gates.
+
 `tools/control-source-review -candidate` consumes canonical JSON containing
 exactly `source_root`, `profile`, `public_key`, `archive`, `base_manifest`
 and `base_config` absolute paths. The independent base originals must match

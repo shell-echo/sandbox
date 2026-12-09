@@ -3,6 +3,8 @@ package phase6security
 import (
 	"maps"
 	"slices"
+
+	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
 )
 
 // ReviewControlServiceImage binds the complete held Profile's selected OCI
@@ -23,16 +25,9 @@ func ReviewControlServiceImage(document []byte, deployment, archive string, docs
 	if s == nil {
 		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
 	}
-	p := s.Principal
-	if p.ImageLocation != "local" || p.ImageIdentityKind != ImageIdentityOCIIndex {
-		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
-	}
-	proof, e := VerifyImageDescriptorDocuments(p.ImageLocation, p.ImageIdentityKind, p.ImageReference, p.ImageDigest, p.ImagePlatform, p.ImageSelectedManifestDigest, p.ImageConfigDigest, docs)
+	proof, e := reviewControlImageConfig(*s, docs)
 	if e != nil {
 		return ImageDescriptorProof{}, e
-	}
-	if !controlServiceConfigMatches(docs.Config, s.Entrypoint) || !controlSourceLabelsMatch(docs.Config, *s) {
-		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
 	}
 	exe, e := ReadVerifiedOCIArchiveRoleExecutable(archive, docs.Manifest, docs.Config)
 	if e != nil || hashImageBytes(exe) != s.Launch.ExecutableDigest {
@@ -49,6 +44,35 @@ func ReviewControlServiceImage(document []byte, deployment, archive string, docs
 		if e != nil || hashImageBytes(probe) != s.Launch.ProbeDigest {
 			return ImageDescriptorProof{}, ErrInvalidImageDescriptor
 		}
+	}
+	return proof, nil
+}
+
+// ReviewControlTrustArtifactConfig checks the fixed ARM64 trust-v4 image
+// configuration while an operator is collecting source artifacts for a
+// Profile. The artifact verifier also checks the inherited base and ELF bytes.
+func ReviewControlTrustArtifactConfig(p Principal, revision string, docs ImageDescriptorDocuments) (ImageDescriptorProof, error) {
+	if p.Name != "provider-docker-control" || p.ImagePlatform != "linux/arm64/v8" {
+		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
+	}
+	return reviewControlImageConfig(ControlServiceIdentityV1{
+		Principal:  p,
+		Launch:     ControlServiceLaunchV1{Target: ControlTrustTarget, SourceRevision: revision},
+		Entrypoint: []string{"/bin/sh", "-ec", phase6fdloader.FixedEntrypointCommand},
+	}, docs)
+}
+
+func reviewControlImageConfig(s ControlServiceIdentityV1, docs ImageDescriptorDocuments) (ImageDescriptorProof, error) {
+	p := s.Principal
+	if p.ImageLocation != "local" || p.ImageIdentityKind != ImageIdentityOCIIndex {
+		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
+	}
+	proof, err := VerifyImageDescriptorDocuments(p.ImageLocation, p.ImageIdentityKind, p.ImageReference, p.ImageDigest, p.ImagePlatform, p.ImageSelectedManifestDigest, p.ImageConfigDigest, docs)
+	if err != nil {
+		return ImageDescriptorProof{}, err
+	}
+	if !controlServiceConfigMatches(docs.Config, s.Entrypoint) || !controlSourceLabelsMatch(docs.Config, s) {
+		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
 	}
 	return proof, nil
 }

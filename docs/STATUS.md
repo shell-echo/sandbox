@@ -364,8 +364,10 @@ in each archive. Three Control ELF files and two TLS ELF files match the
 reproducible source contexts. Independent review reopened both archives
 and recomputed the blob and DiffID chain. Each provenance descriptor
 points to its runtime manifest and the statements record the fixed base.
-The embedded in-toto statements have empty subject arrays. Formal
-subject-bound supply evidence remains open.
+The embedded in-toto statements have empty subject arrays. Published
+application signatures, SBOM and provenance are Slice 7 requirements.
+Slice 6's local candidate uses the independently verified original
+artifacts and immutable source binding under the documented exception.
 
 The offline Trivy scans used the same fresh database and covered all 16
 Alpine packages and all effective Go binaries in each image. Control
@@ -375,6 +377,24 @@ High and Unknown. Private originals and receipts are in
 `slice6-go1275-tls-current-export-20261209-v1/`. Use these exact OCI
 originals in the formal source and role binding. Both candidates remain
 held for Profile v2 supply and runtime admission.
+
+### December 9 held Control artifact review
+
+The new `control-source-review -artifact` mode reopens the fixed ARM64
+Control originals before Profile composition. It pins the original key,
+checkout and tree, complete BuildKit archive and blob set, selected image
+and configuration, two inherited base layers and three effective ELFs.
+It reuses the fixed trust-v4 rebuild and verifies these originals again
+before returning the held result. The existing `-candidate` mode still
+verifies the complete Profile against the declared image and launch.
+
+The command passed against the `37b13940` Control OCI, fixed base and
+original public-key input with Go 1.27.5. It exited zero in 17.693 seconds
+under the existing 90-second limit with networking denied. Five changed
+input pins were refused with no success output. Independent review,
+full race/shuffle with `-p=6` and `go vet ./...` passed. The receipts are
+in `slice6-control-artifact-cli-20261209-v1/`. Profile v2 image supply
+still needs its independent operator, role and source bindings.
 
 ### December 9 Scanner mounted output directory
 
