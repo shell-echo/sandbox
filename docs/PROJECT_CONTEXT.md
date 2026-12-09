@@ -136,14 +136,19 @@ The vendor's CVD-Update client acquired official main 63, daily 28206 and
 bytecode 339. Independent readback matched all three to the concurrent
 DNS declaration and verified the embedded ClamAV 1.4.7 signatures and
 118 signed member hashes. The exact three files are staged in a private
-read-only directory. Bind their current-check receipt and contents to
-the selected engine, then verify the actual mounted and loaded set.
+read-only directory. The Scanner command's existing rule verifier
+reopened all three files after an official TXT recheck. Its canonical
+manifest binds the current-check receipt, exact engine OCI manifest,
+startup configuration and daily version. The dedicated ARM64 recipe
+adds the Scanner executable to the fixed engine OCI. Export and verify
+the composite image, then prove the mounted and loaded set.
 [Base and Alpine package evidence](STATUS.md#december-9-alpine-3244-base-and-complete-candidate-apk-originals)
 [Source and native install preparation](STATUS.md#december-9-alpine-clamav-source-and-install-preparation)
 [Actual engine OCI and scan](STATUS.md#december-9-scanner-engine-oci-export-and-vulnerability-scan)
 [Scanner source build](STATUS.md#december-9-scanner-source-build-and-clamd-147-configuration)
 [Rule verifier materials](STATUS.md#december-9-clamav-rule-verifier-materials)
 [Official rule originals](STATUS.md#december-9-official-scanner-rule-acquisition-and-signature-checks)
+[Scanner recipe and rules binding](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package

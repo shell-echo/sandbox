@@ -865,6 +865,23 @@ verified CVDs. Bind their SHA-256 values and current-check receipt to the
 selected engine. Verify fresh official versions, the actual read-only
 mount and ClamD's complete loaded set at the runtime gate.
 
+### December 9 Scanner composite recipe and rule manifest
+
+The dedicated ARM64 Scanner Dockerfile inherits the selected ClamAV
+1.4.7 engine manifest and adds the static Scanner program at the fixed
+role path. It starts the command directly and receives its bounded
+configuration through stdin. The Profile supplies the runtime identity,
+private tmpfs and exact read-only rule mount.
+[Recipe](phase6-local-role-candidate.md#profile-v2-scanner-recipe)
+
+A new official TXT check matched the three retained versions. The
+Scanner source's config function and existing rule verifier encoded and
+checked the canonical snapshot against the actual three files. The rule
+manifest SHA-256 is `4e421932bb465518433d7f87d7daabdfba17236f7d8b3410d2783e6df4212f91`.
+The verifier returned daily 28206 after reopening all three originals.
+Private receipts are in `slice6-scanner-rule-config-binding-20261209-v1/`.
+The composite OCI export and cold-start loaded-set observation remain open.
+
 ### December 9 ClamAV rule verifier materials
 
 The Alpine 3.24 community index binds the 10,142,641-byte ARM64

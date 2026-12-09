@@ -1,0 +1,14 @@
+FROM alpine@sha256:defc76bc983c6ecaf569dafdfa6283736c7bf4bb2d7305ee0341ae37d3761901 AS scanner
+
+ARG VCS_REF
+
+LABEL io.github.shell-echo.sandbox-runtime.phase6-candidate="local-only-non-release" \
+      io.github.shell-echo.sandbox-runtime.source-revision="${VCS_REF}" \
+      io.github.shell-echo.sandbox-runtime.role-target="provider-artifact-scanner" \
+      io.github.shell-echo.sandbox-runtime.go-version="go1.27.5"
+
+COPY --chmod=0555 role /usr/local/bin/phase6-role
+
+USER 65532:65532
+WORKDIR /
+ENTRYPOINT ["/usr/local/bin/phase6-role"]

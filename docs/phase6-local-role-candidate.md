@@ -64,3 +64,22 @@ and the byte-identical private recipe. For current source supply, reopen
 the OCI and compile both files again, then bind the selected manifest,
 config and each deployment to the same Profile v2 source. Formal supply
 and runtime acceptance still require their respective gates.
+
+## Profile v2 Scanner recipe
+
+Build `./cmd/provider-artifact-scanner` from the clean shared source with
+Go 1.27.5 and the existing offline role build flags. Stage the resulting
+Linux ARM64 executable as `role` beside the dedicated Scanner Dockerfile.
+Set `VCS_REF` to the full revision used for that build. Resolve its pinned
+ClamAV 1.4.7 ARM64 manifest from the verified local OCI layout, using the
+BuildKit policy that denies registry image sources. The added layer contains
+the single role executable. [Scanner Dockerfile](../profiles/phase6/local-role/Dockerfile.scanner-arm64)
+
+The container entrypoint starts Scanner directly. At launch, use the
+Profile's numeric UID and GID explicitly. The Profile and launch configuration
+supply bounded stdin and the private tmpfs. Mount the exact three verified
+rule originals read-only at
+`/var/lib/clamav`. Bind their manifest to the selected engine and the actual
+configuration digest. Verify the inherited layers, effective role bytes and
+complete vulnerability scan on the composite OCI. The actual loaded set
+and the role's full Profile v2 startup still require live evidence.
