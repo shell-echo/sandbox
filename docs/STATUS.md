@@ -437,6 +437,29 @@ verified a 9,999,999-byte synthetic archive. The payload is in
 fresh recovery and run the network-none Docker archive readback. Outbound
 route qualification and the actual module GET remain pending.
 
+### December 9 ClamAV RPM signature diagnostic
+
+The asset-specific GitHub metadata response for the fixed ClamAV 1.4.6
+aarch64 RPM signature had one matching Content-Length over HTTP/2.
+The isolated signature retrieval followed the recorded GitHub 302 to the
+fixed release-assets host. It matched all 801 bytes and the declared
+SHA-256 in 8.492 seconds under the original 10-second limit. The response
+headers were hashed in memory. The transport review covered the fetch
+code and the retained receipt fields.
+
+Independent parsing confirmed one OpenPGP v4 RSA binary-document
+signature with hash algorithm 2 (SHA-1). The only issuer Key ID is
+unhashed and corresponds to the low 64 bits of the prior primary
+certificate fingerprint. The documentation repository key is still
+byte-identical to the previously refused SHA-1 certificate. The fixed RPM
+signature itself also fails the active strong-hash policy. The GitHub
+attestations endpoint for the declared package digest returned 404.
+
+The private originals are in `slice6-clamav-release-current-20261209-v1/`.
+The RPM and publisher remain unauthenticated. The Scanner supply plan
+retains the other official package, fixed OCI and source routes for
+separate evaluation under their existing requirements.
+
 ### December 9 Scanner startup daily database binding
 
 Scanner startup now asks the owned ClamD process for `VERSION` over

@@ -60,6 +60,11 @@ The Scanner startup now checks the running ClamD's fixed engine and daily
 database versions against the verified snapshot before listening. The
 real engine and complete loaded rule set remain live verification inputs.
 [Startup daily binding](STATUS.md#december-9-scanner-startup-daily-database-binding)
+The fixed ClamAV 1.4.6 aarch64 RPM signature was recovered and its
+OpenPGP packet independently read. SHA-1 in the signature is a separate
+refusal under the existing hash policy. The official package remains
+unauthenticated. The recorded GitHub attestation query returned 404.
+[RPM signature diagnostic](STATUS.md#december-9-clamav-rpm-signature-diagnostic)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
