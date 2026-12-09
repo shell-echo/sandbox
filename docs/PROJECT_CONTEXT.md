@@ -88,6 +88,13 @@ artifact review, and establish Debian key authority and state before
 Release verification. [Build preparation](STATUS.md#december-9-alpine-verifier-carrier-scan-and-build-preparation)
 [Bookworm-security materials](STATUS.md#december-9-bookworm-security-clamav-materials)
 
+The Bookworm-security Scanner candidate is held because the Debian
+tracker reports ten unresolved vulnerabilities rated High by Cisco.
+The upstream 1.4.7 release and Debian Forky and Sid identify fixed
+versions. Select the successor engine and its authenticated supply before
+freezing the joint Profile. The three rule HEAD requests returned 403.
+[Current Scanner disposition](STATUS.md#december-9-clamav-candidate-vulnerability-and-rule-route)
+
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
 Alpine and Go 1.26.10. Its launcher and BuildKit exited zero, and independent

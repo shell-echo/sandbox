@@ -11,7 +11,12 @@ The upstream ARM64 RPM, ARM64 DEB and source tarball use SHA-1 in their
 detached signatures. Independent parsing verified the three original
 packets. The existing hash policy refuses these fixed signature inputs.
 
-Continue with Debian Bookworm-security's `1.4.6+dfsg-0+deb12u1`.
+The Debian Bookworm-security `1.4.6+dfsg-0+deb12u1` candidate is held.
+Ten issues rated High by Cisco appear as affected for Bookworm in the
+Debian tracker. ClamAV 1.4.7 and Debian `1.4.7+dfsg-1` are fixed-version
+leads pending operator selection and exact supply review.
+[Current disposition](../STATUS.md#december-9-clamav-candidate-vulnerability-and-rule-route)
+
 The current InRelease, complete ARM64 and source indexes, daemon DEB
 and source descriptor are retained. Each retrieved object matches
 its parent declaration. The daemon DEB contains the ARM64 ELF at

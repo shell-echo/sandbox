@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **Alpine 离线构建输入已备齐** | 固定构建载体已复扫全部 16 个包，只有 1 项 Medium。八个 `gpgv` 运行包均已通过材料复核 | 取得本次构建授权，导出并核验 OCI。并行推进 Debian 签名者授权和 Linux 来宾出站验证 |
+| Slice 6 step 2 · Scanner | **Bookworm 引擎候选因 10 项 High 暂停准入** | Debian 跟踪器将候选对应的 Bookworm 标为受影响。Alpine 验签器构建入口已复核 | 审定修复后的引擎版本和来源。并行推进验签器和 Linux 来宾出站验证 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
 | Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
@@ -493,6 +493,10 @@ separate evaluation under their existing requirements.
 
 ### December 9 Bookworm-security ClamAV materials
 
+The December 9 advisory comparison holds this candidate at the
+vulnerability gate. Keep these original archive materials for provenance.
+[Current disposition](#december-9-clamav-candidate-vulnerability-and-rule-route)
+
 The official ClamAV 1.4.6 ARM64 DEB and source tarball companion
 signatures matched their asset declarations at 801 bytes each. The
 two reads took 2.991 and 3.021 seconds. Independent parsing confirmed
@@ -577,6 +581,28 @@ into a new root. The final scratch stage copies that installed root and
 starts at UID/GID `65532:65532`. The private preparation is in
 `slice6-alpine-verifier-build-carrier-20261209-v1/`. One offline OCI
 export, its installed database and fresh final scan remain pending.
+
+### December 9 ClamAV candidate vulnerability and rule route
+
+Independent review matched ten fixes in the official ClamAV 1.4.7
+release to Cisco CNA scores of 7.5 High and the Debian tracker. Debian
+marks all ten as affected for Bookworm and Trixie and fixed for Forky and
+Sid. The tracker associates `1.4.7+dfsg-1` with Forky and Sid, and
+`1.4.6+dfsg-0+deb12u1` with Bookworm-security. The retained ARM64 daemon
+and `libclamav12` index entries share the latter version. This holds the
+candidate at the vulnerability gate. Changing the fixed engine version
+or accepting an exact backport requires an operator decision. The Alpine
+verifier export remains a separate supply operation.
+[Upstream release](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.4.7) · [Debian tracker](https://security-tracker.debian.org/tracker/source-package/clamav)
+
+HEAD requests for the three official CVD URLs returned HTTP 403. The
+ClamAV DNS record declares 1.4.7 and a record timestamp of December 9
+at 05:00 UTC. Actual signed rule bytes, the trusted 72-hour check and
+ClamD loaded-set evidence remain required. The upstream release declares
+ARM64 packages, source and companion signatures. The Debian source API
+also lists `1.4.7+dfsg-1`. Select an authenticated source and a supported
+FreshClam acquisition path before actual Scanner verification. Private
+records are under `slice6-clamav-rule-endpoint-metadata-20261209-v1/`.
 
 ### December 9 Scanner startup daily database binding
 
@@ -2010,7 +2036,7 @@ Contract source is unchanged.
 | Control C2 OCI export | Reuse the Go 1.27.5 OCI at source `37b13940`, the closure, inherited-base and three ELF proofs, and the same-builder fixed registry denial. Close formal supply and admission. [Current export](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Control C2 vulnerability database | The `37b13940` archive reports 3 Medium and zero Critical, High or Unknown. Keep the exact archive-to-report binding and recheck freshness for admission. [Latest scan](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Scanner module acquisition | Reuse the accepted archive reader and the 1,998,204-byte host HEAD declaration. Qualify the Linux guest's fixed outbound route before the real `x/sys v0.35.0` GET and check both parent H1 commitments. [Route metadata](#december-9-scanner-module-route-metadata) |
-| Scanner engine supply | Establish Debian signer authority and state. Use the scanned carrier and the eight signed runtime packages for one authorized offline export, then reopen and scan the installed OCI before current Release verification. [Build preparation](#december-9-alpine-verifier-carrier-scan-and-build-preparation) |
+| Scanner engine supply | Select a fixed release or an exact security backport. Preserve the Bookworm material and identify the appropriate signer authority for the successor. Use the scanned carrier and eight signed packages for the separately authorized verifier OCI. [Candidate disposition](#december-9-clamav-candidate-vulnerability-and-rule-route) |
 | Dedicated TLS agent supply | Reopen the `37b13940` ARM64 TLS source and OCI originals, then bind both dedicated roles before admission. [TLS export](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
