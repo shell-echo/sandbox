@@ -194,6 +194,11 @@ two dedicated-agent bindings. Use the original archives and matching
 source in the full freeze once the Scanner main image and remaining
 Profile inputs are ready.
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
+The offline `4f6bd738` rebuild matches the previously exported loader
+in full. Control, TLS and probe differ in debugging and Go line-table
+sections. Re-export both images from the final clean source selected
+for the joint Profile and verify their full ELF bytes.
+[Current-source comparison](STATUS.md#december-9-control-and-tls-current-source-byte-comparison)
 [Successor OCI results](STATUS.md#december-9-go-1275-successor-oci-results)
 [Dedicated TLS recipe](phase6-local-role-candidate.md#profile-v2-dedicated-tls-agent-recipe)
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)

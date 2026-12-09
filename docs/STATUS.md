@@ -412,6 +412,23 @@ The original inputs and receipt are in
 The full image supply and freeze need the Scanner main image and the
 remaining Profile inputs.
 
+### December 9 Control and TLS current-source byte comparison
+
+A network-denied Go 1.27.5 rebuild from clean `4f6bd738` produced the
+Control role, dedicated TLS role, shared loader and Control probe in
+9.530 seconds. The comparison used the four effective ELF digests from
+the verified `37b13940` OCI archives. The loader matches in full. The
+other three files have different section contents in `.debug_info`,
+`.debug_line` and `.gopclntab`, with corresponding section offset
+changes. All four `.text` sections match byte for byte. Independent
+review reproduced the source archive and the ELF comparison.
+
+The current image review requires the exact source revision, source
+tree and effective ELF bytes. Keep the `37b13940` receipts for their
+original images. A joint freeze using a later clean revision needs
+Control and dedicated TLS exports from that revision. Private inputs
+and results are in `slice6-control-tls-current-byte-comparison-20261209-v1/`.
+
 ### December 9 Scanner mounted output directory
 
 The approved local recovery loaded the exact retained Linux/amd64 OCI in
