@@ -237,6 +237,11 @@ and other High and Unknown Go module findings. Establish the repaired
 ordinary source and recipe before selecting the common revision for
 the formal Profile. The existing preparation remains evidence for its
 original revision. [Provider core supply](STATUS.md#december-9-provider-core-and-ordinary-role-supply)
+The verified successor locks DTLS 3.1.14, x/net 0.64.0 and its matching
+x/crypto and transitive modules. The rebuilt ARM64 core with Go 1.27.5
+reports one Medium and no gate-blocking findings. Align the ordinary
+ARM64 recipe and both image readers with that toolchain, then rebuild
+and rescan the final common-source images.
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 The offline `4f6bd738` rebuild matches the previously exported loader

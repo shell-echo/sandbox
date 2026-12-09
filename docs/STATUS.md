@@ -12,7 +12,7 @@
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
 | Slice 6 step 2 · Scanner | **引擎与规则已核对，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包，原基底 7 条 High 已消除。main 63、daily 28206、bytecode 339 通过嵌入签名及内容复核 | 执行已复核的同源 OCI 导出，核对规则时效并验证实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
-| Slice 6 step 2 · Profile v2 | **冻结入口已接入，Provider core 供应 held** | `-v2-freeze` 的规范文档夹具已通过。用 Go 1.27.5 重建 `f71ce413` 的 Provider core 后，仍有 2 Critical、4 High、3 Unknown | 修复并复扫 Provider core 的模块与普通镜像配方，冻结共同源码。三份 `f71ce413` 导出对应原修订 |
+| Slice 6 step 2 · Profile v2 | **冻结入口已接入，Provider core 修复候选已复扫** | `-v2-freeze` 的规范文档夹具已通过。使用修订后的依赖和 Go 1.27.5 构建的 Provider core ELF 覆盖 84 个包，只有 1 条 Medium | 对齐普通 ARM64 镜像配方和校验入口，冻结共同源码，再构建并复扫同源 OCI |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Scanner OCI 验收代码在 Go 1.26.8 上通过全仓 race/shuffle，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16。沿用已审查 ARM64 资源限制时，含预留内存下限为 17,168 MiB。当前 Docker VM 约 7,934 MiB | 冻结 Profile v2 并核定目标主机容量，再用一个新 run ID 完成 16 个场景 |
@@ -324,6 +324,28 @@ The private `slice6-f71-ordinary-role-offline-build-20261209-v1/` and
 executables, build and scan receipts and bounded advisory readback. The
 scan scope is the ELF files. Complete OCI coverage and live checks
 follow the repaired source and image build.
+
+The successor module graph uses DTLS 3.1.14 with transport/v5 and x/net
+0.64.0 with x/crypto 0.60.0. The indirect x/sys, x/term, x/text and x/sync
+versions follow the selected modules' own requirements. The ZIP and
+`go.mod` checksums were verified via the official Go proxy and checksum
+database. The final lock files match the dependency candidate. The
+network-denied ARM64 build using retained Go 1.27.5 completed in
+13.943 seconds. Trivy recognized all 84 packages and reported one
+Medium, clearing Critical, High and Unknown for the exact ELF.
+Independent review verified the lock mapping and build/scan receipt
+identities. Two existing OCI modules moved to the direct dependency
+group at the same versions during tidy. Full OCI coverage still needs
+the ordinary build recipe, including the verifier's toolchain and
+image labels, to select Go 1.27.5. Private receipts and verified module
+materials are in `slice6-ordinary-module-fix-preparation-20261209-v1/`.
+Module verification, tidy check, full vet and both Contract lock
+verifiers passed. The first race run refused local loopback listeners
+under the network-denial sandbox and was stopped. The standard
+loopback-enabled race/shuffle run used the verified offline module
+cache and passed in 268.861 seconds, with 232 tested packages and 37
+without tests. The Browser and Desktop WebRTC media and input tests
+both passed.
 
 ### December 9 Go 1.27.5 successor OCI results
 
