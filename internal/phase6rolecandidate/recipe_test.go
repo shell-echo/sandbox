@@ -75,7 +75,7 @@ func TestBuildScriptSelectsControlBaseAndToolchainOnlyForTrustARM64(t *testing.T
 	for _, test := range []struct {
 		platform, target, key, dockerfile, goVersion string
 	}{
-		{"linux/arm64/v8", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile.control-arm64", "go1.26.10"},
+		{"linux/arm64/v8", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile.control-arm64", "go1.27.5"},
 		{"linux/amd64", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile", "go1.26.8"},
 		{"linux/arm64/v8", phase6fdloader.ControlSourceTarget, "operator.pub", "Dockerfile", "go1.26.8"},
 		{"linux/arm64/v8", "core", "", "Dockerfile", "go1.26.8"},

@@ -108,7 +108,7 @@ func TestSourceImageLabelsCannotBeAddedOnlyAtContainerCreate(t *testing.T) {
 	s.Principal.ImagePlatform = "linux/arm64/v8"
 	s.Launch.Target = ControlTrustTarget
 	labels = ControlSourceImageLabels(s)
-	if labels["io.github.shell-echo.sandbox-runtime.go-version"] != "go1.26.10" || !controlSourceLabelsMatch(raw(labels), s) {
+	if labels["io.github.shell-echo.sandbox-runtime.go-version"] != "go1.27.5" || !controlSourceLabelsMatch(raw(labels), s) {
 		t.Fatal("Control trust-v4 ARM64 did not bind the patched toolchain")
 	}
 	labels["io.github.shell-echo.sandbox-runtime.go-version"] = "go1.26.8"

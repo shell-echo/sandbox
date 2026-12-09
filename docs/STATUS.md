@@ -275,6 +275,26 @@ selecting a successor toolchain and rescanning. The scan receipts are in
 `slice6-v2-tls-agent-repaired-rescan-20261208-v1/candidate-scan/` and
 `slice6-c2-current-fresh-rescan-20261209-v1/candidate-scan/`.
 
+Go's six advisory records confirm that five fixes are available in 1.26.12.
+GO-2026-7038 still includes the 1.26 series in its `encoding/json/v2`
+affected range. Go 1.27.5 covers all six. The official Darwin arm64
+archive matched its release size and SHA-256. Under network denial, a
+clean source archive built the Control role, loader, probe and TLS agent
+role in 14.753 seconds. A fresh Trivy rootfs scan recognized all four
+exact ARM64 ELF files and reported two Medium findings with zero
+Critical, High and Unknown. The first scan had nonexecutable copies and
+recognized no Go targets. The recorded coverage used fresh copies with
+the image recipe's executable mode.
+
+The ARM64 Control trust-v4 build recipe, source verifier and OCI label
+now require Go 1.27.5. Targeted race tests, the complete Go 1.26.8
+race/shuffle suite with `-p=6`, full vet and independent source review
+passed. The TLS agent context is ready for its source-bound recipe.
+Both successor OCIs still require build, archive and vulnerability
+readback. Private advisory and executable evidence is in
+`slice6-go-current-advisories-20261209-v1/` and
+`slice6-go1275-c2-tls-context-20261209-v1/`.
+
 ### December 3 Scanner image recovery
 
 Docker Desktop restarted. The previous Rosetta peer and socket bindings no

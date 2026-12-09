@@ -38,7 +38,7 @@ dockerfile=Dockerfile
 go_version=go1.26.8
 if [ "$target" = provider-docker-control-trust-v4 ] && [ "$platform" = linux/arm64/v8 ]; then
     dockerfile=Dockerfile.control-arm64
-    go_version=go1.26.10
+    go_version=go1.27.5
 fi
 
 # Same closed compilation environment as phase6rolecandidate. Storage and

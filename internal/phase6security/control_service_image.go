@@ -75,7 +75,7 @@ func controlServiceConfigMatches(document []byte, entrypoint []string) bool {
 // LocalRoleGoVersion selects the pinned local-role recipe toolchain.
 func LocalRoleGoVersion(target, platform string) string {
 	if target == ControlTrustTarget && platform == "linux/arm64/v8" {
-		return "go1.26.10"
+		return "go1.27.5"
 	}
 	return "go1.26.8"
 }

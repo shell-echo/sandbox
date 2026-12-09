@@ -76,7 +76,7 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 		}
 	}
 	recipe := roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"}
-	for _, version := range []string{"go1.26.8", "go1.26.11"} {
+	for _, version := range []string{"go1.26.8", "go1.26.10", "go1.26.12"} {
 		t.Run(version+"-wrong-for-trust-arm64", func(t *testing.T) {
 			useFixtureToolchain(t, version)
 			if _, err := collectSourceInputs(t.Context(), root, "provider-docker-control", "linux/arm64/v8",
@@ -92,7 +92,7 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 	} {
 		t.Run(test.target+"/"+test.platform, func(t *testing.T) {
 			if test.target == phase6security.ControlTrustTarget && test.platform == "linux/arm64/v8" {
-				useFixtureToolchain(t, "go1.26.10")
+				useFixtureToolchain(t, "go1.27.5")
 			}
 			got, err := collectSourceInputs(t.Context(), root, "provider-docker-control", test.platform, test.target, recipe, "-buildid=")
 			if err != nil || got.BaseImageDigest != test.digest {
@@ -103,7 +103,7 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 	write(controlDockerfile, strings.Replace(controlRecipe, controlARM64BaseImageDigest, baseImageDigest, 1))
 	commit("wrong Control base")
 	t.Run("legacy-base-for-trust-arm64", func(t *testing.T) {
-		useFixtureToolchain(t, "go1.26.10")
+		useFixtureToolchain(t, "go1.27.5")
 		if _, err := collectSourceInputs(t.Context(), root, "provider-docker-control", "linux/arm64/v8",
 			phase6security.ControlTrustTarget, recipe, "-buildid="); err == nil {
 			t.Fatal("legacy base admitted for ARM64 Control trust")

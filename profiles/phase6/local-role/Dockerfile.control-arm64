@@ -6,7 +6,7 @@ ARG ROLE_TARGET
 LABEL io.github.shell-echo.sandbox-runtime.phase6-candidate="local-only-non-release" \
       io.github.shell-echo.sandbox-runtime.source-revision="${VCS_REF}" \
       io.github.shell-echo.sandbox-runtime.role-target="${ROLE_TARGET}" \
-      io.github.shell-echo.sandbox-runtime.go-version="go1.26.10"
+      io.github.shell-echo.sandbox-runtime.go-version="go1.27.5"
 
 COPY --chmod=0555 role /usr/local/bin/phase6-role
 COPY --chmod=0555 loader /usr/local/bin/phase6-fd-loader
