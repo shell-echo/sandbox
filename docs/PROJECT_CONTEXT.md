@@ -207,6 +207,11 @@ them. Use a clean checkout of their built revision for original-archive
 review, then use the accepted originals in the complete Profile freeze.
 The code and regression assertions passed independent review, full
 race/shuffle and vet. The real three-archive review remains pending.
+The combined entry accepts the Scanner rule originals. The offline
+builder reopened all three verified CVDs and their bound current-check
+receipt with the runtime verifier. Refresh the authoritative current
+check as required by the live gate and prove the actual mount and
+loaded set.
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 The offline `4f6bd738` rebuild matches the previously exported loader

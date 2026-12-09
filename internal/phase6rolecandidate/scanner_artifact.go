@@ -8,7 +8,8 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
-const scannerARM64BaseImageDigest = "sha256:defc76bc983c6ecaf569dafdfa6283736c7bf4bb2d7305ee0341ae37d3761901"
+// ScannerARM64BaseImageDigest is the selected ClamAV engine manifest.
+const ScannerARM64BaseImageDigest = "sha256:defc76bc983c6ecaf569dafdfa6283736c7bf4bb2d7305ee0341ae37d3761901"
 const scannerARM64DockerfileDigest = "sha256:0162d98ae435b2412ca74f7ed49ef406f9e3302ebacf3dc9e8a4dcf603b14c94"
 
 func scannerBuildRecipe() roleBuildRecipe {

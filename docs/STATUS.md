@@ -12,7 +12,7 @@
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
 | Slice 6 step 2 · Scanner | **引擎与规则已核对，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包，原基底 7 条 High 已消除。main 63、daily 28206、bytecode 339 通过嵌入签名及内容复核 | 执行已复核的同源 OCI 导出，核对规则时效并验证实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
-| Slice 6 step 2 · Profile v2 | **Scanner 原件验收入口已接入** | `37b13940` 的 Control 和两个专用代理已有原件绑定。新入口可从三份同源 OCI 派生四个部署绑定。当前冻结入口构建 v1 | 完成三份 `f71ce413` 同源导出和复扫，使用原件及规则清单接入完整 v2 冻结 |
+| Slice 6 step 2 · Profile v2 | **四个部署的镜像验收入口已接入，Scanner 规则原件已离线重读** | `37b13940` 的 Control 和两个专用代理已有原件绑定。新入口可以校验同源的三份 OCI 及 Scanner 规则回执。当前冻结入口构建 v1 | 完成三份 `f71ce413` 同源导出和复扫，使用原件接入完整 v2 冻结 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Scanner OCI 验收代码在 Go 1.26.8 上通过全仓 race/shuffle，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
@@ -892,6 +892,18 @@ ARM64 ClamAV engine manifest, both inherited descriptors and DiffIDs,
 the exact archive closure, the direct entrypoint and source labels, and
 the rebuilt executable in the final COPY layer. The prepared exports
 must be reviewed using their original source revision after they run.
+
+The same entry now accepts the private Scanner rule inputs. The runtime
+verifier reopens all three CVDs and enforces the 72-hour window. The rule
+manifest binds the official current-check receipt, the selected engine and
+the exact generated ClamD configuration. A private offline readback with
+the new builder returned daily 28206 on the original files. Independent
+review verified the actual file hashes, header versions, strict receipt
+shape and the configuration generated at `f71ce413`. Full race/shuffle
+passed in 214.976 seconds with 232 tested packages and 37 packages without
+tests, and full vet passed. Private receipts are in
+`slice6-scanner-rule-supply-validation-20261209-v1/`. The full three-archive
+review and live mount and load checks remain pending.
 
 Independent source review accepted the exact scanner configuration,
 Dockerfile pin and final layer framing. An added fixture confirmed that

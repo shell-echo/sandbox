@@ -103,7 +103,7 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 			platform != "linux/arm64/v8" || ldflags != "-buildid=" {
 			return SourceInputs{}, ErrInvalidSourceInputs
 		}
-		dockerfileName, baseDigest, baseStage = "Dockerfile.scanner-arm64", scannerARM64BaseImageDigest, "scanner"
+		dockerfileName, baseDigest, baseStage = "Dockerfile.scanner-arm64", ScannerARM64BaseImageDigest, "scanner"
 	}
 	if dedicatedTLS {
 		if target != "workload-tls-agent" || platform != "linux/arm64/v8" ||

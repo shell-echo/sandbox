@@ -89,6 +89,9 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 			return errors.New("invalid held v2 role images input")
 		}
 		review, err := phase6profilebuilder.ReviewSlice6V2RoleImages(ctx, request)
+		if errors.Is(err, phase6profilebuilder.ErrInvalidScannerRuleSupply) {
+			return errors.New("held v2 Scanner rule correspondence unavailable")
+		}
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held v2 role image correspondence unavailable")
 		}

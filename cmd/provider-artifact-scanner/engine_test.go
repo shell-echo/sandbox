@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
 )
 
 // This child exercises process/socket lifecycle only. It is not ClamAV or a
@@ -204,7 +206,11 @@ func TestEngineCleanupPreservesReplacementFiles(t *testing.T) {
 }
 
 func TestFixedEngineConfigurationBoundsIOAndUsesPrivateRuntime(t *testing.T) {
-	config := string(engineConfiguration())
+	data := engineConfiguration()
+	if digestBytes(data) != artifactscanner.Phase6ClamdConfigDigest {
+		t.Fatal("generated ClamD configuration differs from the pin used for the rule supply")
+	}
+	config := string(data)
 	for _, line := range []string{"TemporaryDirectory /run/phase6-scanner\n", "OfficialDatabaseOnly yes\n", "FixStaleSocket no\n", "MaxThreads 1\n", "StreamMaxLength 64M\n", "MaxScanTime 30000\n", "ConcurrentDatabaseReload no\n", "DisableCache yes\n", "AlertExceedsMax yes\n", "AlertEncrypted yes\n"} {
 		if !strings.Contains(config, line) {
 			t.Fatalf("missing bound %q", line)

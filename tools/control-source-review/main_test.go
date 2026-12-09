@@ -51,6 +51,9 @@ func TestSourceReviewV2RoleImagesRequiresScannerOriginal(t *testing.T) {
 		{phase6profilebuilder.Slice6V2RoleImageReview{Scanner: phase6rolecandidate.ScannerArtifactReview{
 			Admission: "held-not-a-permit"}}, "invalid held v2 role images input"},
 		{phase6profilebuilder.Slice6V2RoleImageInputs{}, "held v2 role image correspondence unavailable"},
+		{phase6profilebuilder.Slice6V2RoleImageInputs{
+			ScannerRules: &phase6profilebuilder.Slice6V2ScannerRuleInputs{},
+		}, "held v2 Scanner rule correspondence unavailable"},
 	} {
 		raw, err := json.Marshal(test.input)
 		if err != nil {

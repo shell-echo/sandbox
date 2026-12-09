@@ -96,6 +96,14 @@ revision.
 
 The command derives four held deployment image bindings after checking the
 ordered inherited layers and DiffIDs, the Scanner's direct entrypoint, and
-the single executable added to the pinned engine. Use those originals in
-the Profile v2 freeze. Vulnerability coverage, the rules snapshot, the
-ClamD loaded set and runtime admission have separate evidence.
+the single executable added to the pinned engine. The request can also
+include `scanner_rules` with `manifest`, `manifest_digest`,
+`current_check_receipt` and `rules_directory`. The command reopens the
+rule files and the pinned current-check receipt, verifies their freshness
+using the runtime verifier, and matches the rule snapshot to the selected
+engine. The rule binding expects the prepared `f71ce413` role source,
+whose generated ClamD configuration was verified during acquisition
+readback. Re-derive the configuration binding when selecting a new role
+source. Use the original images and rule inputs in the Profile v2 freeze.
+Retain authenticated acquisition, vulnerability coverage, actual mount
+and ClamD loaded-set evidence for the respective acceptance gates.

@@ -2,6 +2,7 @@ package phase6profilebuilder
 
 import (
 	"context"
+	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
@@ -63,17 +64,22 @@ func localControlImageBinding(proof phase6rolecandidate.InheritedBaseCorresponde
 // and TLS deployment bindings.
 type Slice6V2RoleImageInputs struct {
 	Slice6V2ControlImageInputs
-	Scanner phase6rolecandidate.ScannerArtifactInput `json:"scanner"`
+	Scanner      phase6rolecandidate.ScannerArtifactInput `json:"scanner"`
+	ScannerRules *Slice6V2ScannerRuleInputs               `json:"scanner_rules,omitempty"`
 }
 
 // Slice6V2RoleImageReview supplies four held image bindings. The rule
 // snapshot, runtime launch and remaining Profile inputs have their own gates.
 type Slice6V2RoleImageReview struct {
 	Slice6V2ControlImageReview
-	Scanner phase6rolecandidate.ScannerArtifactReview `json:"scanner"`
+	Scanner      phase6rolecandidate.ScannerArtifactReview `json:"scanner"`
+	ScannerRules *Slice6V2ScannerRuleReview                `json:"scanner_rules,omitempty"`
 }
 
 func ReviewSlice6V2RoleImages(ctx context.Context, in Slice6V2RoleImageInputs) (Slice6V2RoleImageReview, error) {
+	if in.ScannerRules != nil && in.Control.SourceRevision != scannerRuleConfigSourceRevision {
+		return Slice6V2RoleImageReview{}, ErrInvalidScannerRuleSupply
+	}
 	if in.Scanner.IndexDigest == in.Control.IndexDigest || in.Scanner.IndexDigest == in.DedicatedTLS.IndexDigest ||
 		in.Scanner.Archive == in.Control.Archive || in.Scanner.Archive == in.DedicatedTLS.Archive {
 		return Slice6V2RoleImageReview{}, ErrInvalidImageSupply
@@ -91,6 +97,14 @@ func ReviewSlice6V2RoleImages(ctx context.Context, in Slice6V2RoleImageInputs) (
 		scanner.Source.Platform != source.Platform || scanner.Source.ToolchainDigest != source.ToolchainDigest {
 		return Slice6V2RoleImageReview{}, ErrInvalidImageSupply
 	}
+	var rules *Slice6V2ScannerRuleReview
+	if in.ScannerRules != nil {
+		verified, err := ReviewSlice6V2ScannerRules(ctx, *in.ScannerRules, time.Now().UTC())
+		if err != nil || verified.EngineManifestDigest != scanner.InheritedBase.BaseManifestDigest {
+			return Slice6V2RoleImageReview{}, ErrInvalidScannerRuleSupply
+		}
+		rules = &verified
+	}
 	review.Images[phase6security.ScannerArtifactTarget] = localControlImageBinding(scanner.InheritedBase)
-	return Slice6V2RoleImageReview{Slice6V2ControlImageReview: review, Scanner: scanner}, nil
+	return Slice6V2RoleImageReview{Slice6V2ControlImageReview: review, Scanner: scanner, ScannerRules: rules}, nil
 }
