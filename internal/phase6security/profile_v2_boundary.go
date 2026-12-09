@@ -170,21 +170,29 @@ func validateV2ScannerAuthority(p ProfileV2, principals map[string]Principal, ed
 		!digestPattern.MatchString(a.RuleManifestDigest) || a.MaxRuleAgeSeconds != 72*60*60 ||
 		a.MaxArtifactBytes != 64<<20 || a.MaxConcurrentScans != 1 ||
 		!slices.Equal(scanner.Networks, []string{a.Network}) || len(scanner.Listeners) != 1 ||
-		!exactPolicyMount(scanner, "scanner_rules", a.RuleTarget, a.RuleStorageID, true) ||
 		validateScannerRuntimeMountsV2(p, scanner) != nil ||
 		validateV2PrivateEdge(p, principals, edges, a.ProviderDeployment, scanner.Name,
 			a.Network, a.EdgeID, a.RoutePath, "scanner") != nil {
 		return ErrInvalidProfile
 	}
+	wantRules := Mount{Target: a.RuleTarget, Kind: "scanner_rules", StorageID: a.RuleStorageID,
+		ReadOnly: true, MaxBytes: v2ScannerRuleMaxBytes}
+	ruleMounts := 0
 	for _, principal := range principals {
-		if principal.Name == scanner.Name {
-			continue
-		}
 		for _, mount := range principal.Mounts {
-			if mount.Kind == "scanner_rules" || mount.StorageID == a.RuleStorageID || mount.Target == a.RuleTarget {
+			isScanner := principal.Name == scanner.Name
+			overlapsRules := mount.Target == a.RuleTarget || isScanner && sourceTargetsOverlap(mount.Target, a.RuleTarget)
+			if mount.Kind != wantRules.Kind && mount.StorageID != wantRules.StorageID && !overlapsRules {
+				continue
+			}
+			if !isScanner || mount != wantRules {
 				return ErrInvalidProfile
 			}
+			ruleMounts++
 		}
+	}
+	if ruleMounts != 1 {
+		return ErrInvalidProfile
 	}
 	for _, edge := range p.TrustEdges {
 		if edge.Authentication == "mtls" && edge.To == scanner.Name && edge.ID != a.EdgeID {

@@ -581,6 +581,15 @@ envelope. The 82-entry static roster and the eight held Control launch
 bindings cover their respective inventories. The full topology still
 requires all 16 scenarios under one fresh run ID.
 
+The December 9 Profile v2 field check requires one exact read-only
+Scanner rule mount. The Scanner cannot declare a parent or child mount
+over its rule tree, and no deployment can reuse the rule storage ID in
+another mount. The whole-profile synthetic check reproduced acceptance of
+a nested mount before the fix. Focused race tests, independent source review,
+full repository race/shuffle with `-p=6` and full vet passed with Go 1.26.8.
+Actual rule originals, mounted bytes and startup admission remain part of the
+live gate.
+
 ### December 7 current Control executable context
 
 The fixed Go 1.26.10 ARM64 recipe rebuilt the Control context from clean

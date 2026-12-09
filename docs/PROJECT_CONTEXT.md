@@ -49,6 +49,8 @@ properties with the reviewed metadata-only diagnostic. The fixed-image
 recovery and diagnostic await their operator decision. The fixed outbound
 route remains open. The 64 KiB control capture and original shared
 10/88/90 limits apply.
+Profile v2 now requires one exact read-only Scanner rule mount and refuses
+overlapping Scanner mounts or reuse of its rule storage identity.
 [Current Scanner evidence](STATUS.md#december-8-current-source-control-and-scanner-observations)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh

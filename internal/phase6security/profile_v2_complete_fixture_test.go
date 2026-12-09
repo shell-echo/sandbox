@@ -360,6 +360,22 @@ func TestCompleteV2SyntheticFieldsHaveSuccessPathButNoAdmission(t *testing.T) {
 				}
 			}
 		},
+		"scanner rules parent mount": func(v *ProfileV2) {
+			for index := range v.Principals {
+				scanner := &v.Principals[index]
+				if scanner.Name == "provider-artifact-scanner" {
+					scanner.Mounts = append(scanner.Mounts, Mount{Target: "/var/lib", Kind: "tmpfs", MaxBytes: 4096})
+				}
+			}
+		},
+		"scanner rules nested mount": func(v *ProfileV2) {
+			for index := range v.Principals {
+				scanner := &v.Principals[index]
+				if scanner.Name == "provider-artifact-scanner" {
+					scanner.Mounts = append(scanner.Mounts, Mount{Target: v2ScannerRuleTarget + "/nested", Kind: "tmpfs", MaxBytes: 4096})
+				}
+			}
+		},
 		"tls agent listener": func(v *ProfileV2) {
 			for index := range v.Principals {
 				if v.Principals[index].Name == "provider-docker-control-tls-agent" {
