@@ -84,7 +84,11 @@ The dedicated ARM64 TLS Dockerfile now matches the reviewed Go 1.27.5
 export recipe byte for byte. Use it with the existing private OCI export
 path for the two dedicated deployments and keep their separate Profile
 identities and subject delegations. The existing OCI proof remains bound
-to its original source revision.
+to its original source revision. A network-disabled Go 1.27.5 rebuild at
+`37b13940` reproduced all four executables and matched both recipes.
+The Control collector verified the embedded public-key pin. Independent
+review bound both private build contexts to the current source tree.
+Use those contexts for the next private OCI export and readback.
 [Successor OCI results](STATUS.md#december-9-go-1275-successor-oci-results)
 [Dedicated TLS recipe](phase6-local-role-candidate.md#profile-v2-dedicated-tls-agent-recipe)
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)

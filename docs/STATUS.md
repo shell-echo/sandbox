@@ -9,9 +9,9 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **Go 1.27.5 OCI 与固定 registry source 拒绝探针通过核验，候选仍 held** | `46706093` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。复扫为 3 Medium、0 Unknown、0 High、0 Critical。同一 BuildKit 对指定 loopback 来源返回明确策略拒绝 | 复用已核验原件，补齐供应链与运行准入 |
+| Slice 6 step 2 · Control C2 | **Go 1.27.5 当前源码复建通过，候选仍 held** | `37b13940` 复建的三个 ELF 和配方与 `46706093` OCI 对应。历史复扫为 3 Medium、0 Unknown、0 High、0 Critical。同一 BuildKit 对指定 loopback 来源返回明确策略拒绝 | 用已复核上下文导出绑定当前源码的 OCI，补齐供应链与运行准入 |
 | Slice 6 step 2 · Scanner | **禁网挂载诊断通过，已定位 `/tmp` 非空** | 实际挂载后的目录为 `01777`、`0:0`，含 1 个条目。容器、卷和固定镜像已精确清理 | 使用独占输出子目录的后续载荷，完成禁网归档读回验证 |
-| Slice 6 step 2 · 专用 TLS agent | **Go 1.27.5 ARM64 专用配方已纳入源码，历史 OCI 已复扫** | 两份 ELF 与 `46706093` 重建输入逐字节一致。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 从当前源码重开 OCI 供应原件，将两个独立代理部署绑定到同一份 Profile v2 |
+| Slice 6 step 2 · 专用 TLS agent | **Go 1.27.5 ARM64 当前源码复建通过** | `37b13940` 的两份 ELF 和专用配方与历史 OCI 逐字节一致。历史复扫为 1 Medium、0 Unknown、0 High、0 Critical | 用已复核上下文导出绑定当前源码的 OCI，将两个独立代理部署绑定到同一份 Profile v2 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -328,6 +328,17 @@ Independent review confirmed the recipe, OCI and role mapping. The
 `phase6rolecandidate`, `phase6security` and `workload-tls-agent`
 race/shuffle tests and full `go vet` passed under Go 1.26.8.
 [Dedicated TLS recipe](phase6-local-role-candidate.md#profile-v2-dedicated-tls-agent-recipe)
+
+The clean `37b13940` source rebuilt Control, the TLS agent, the shared
+FD loader and the Control probe in 10.326 seconds using the pinned
+Go 1.27.5 archive through mise with network access denied. All five
+effective ELF files and the two recipes match the independently reviewed
+`46706093` OCI inputs byte for byte. The Control source collector passed
+in 10.632 seconds and verified the embedded public-key pin. Independent
+review matched the original receipts to the two exact private contexts in
+`slice6-go1275-current-source-readback-20261209-v1/`. The existing OCI
+labels still identify `46706093`. Use the staged contexts for a new export
+and verify its source, archive and scan before supply or role admission.
 
 A separate 10-second negative probe used the same Buildx revision, local
 daemon, Docker driver and registry source policy. BuildKit explicitly
