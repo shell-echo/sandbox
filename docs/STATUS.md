@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **Go 1.27.5 OCI 已导出并复扫，候选仍 held** | `46706093` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。复扫为 3 Medium、0 Unknown、0 High、0 Critical。Buildx 退出 0，启动器误判访问时间变化后退出 1 | 保留两种退出结果，复用已核验原件，补齐 registry source-denial、供应链与运行准入 |
+| Slice 6 step 2 · Control C2 | **Go 1.27.5 OCI 与固定 registry source 拒绝探针通过核验，候选仍 held** | `46706093` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。复扫为 3 Medium、0 Unknown、0 High、0 Critical。同一 BuildKit 对指定 loopback 来源返回明确策略拒绝 | 复用已核验原件，补齐供应链与运行准入 |
 | Slice 6 step 2 · Scanner | **实际禁网卷观察在 `/tmp` 检查退出，下一次诊断已准备** | 来宾自然退出 1，容器、卷和固定镜像已精确清理。新的挂载元数据载荷通过离线模拟和独立复核 | 获得本次镜像恢复与禁网观察授权后，读取挂载后的 `/tmp` 类型、模式、属主和条目数 |
 | Slice 6 step 2 · 专用 TLS agent | **Go 1.27.5 OCI 已导出并复扫，候选仍 held** | 两份 ELF 与 `46706093` 重建输入逐字节一致。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 评审专用配方与两项角色绑定，补齐正式供应链及运行准入 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
@@ -314,10 +314,18 @@ matched the verified source contexts.
 Both fresh Trivy reports covered 16 Alpine packages and all selected Go
 binaries. Control reported 3 Medium and TLS reported 1 Medium. Both
 reported zero Critical, High or Unknown and cleared the vulnerability
-criterion for these archives. Registry-source denial, formal supply and
-role admission remain open. Private originals are in
+criterion for these archives. Formal supply and role admission remain open.
+Private originals are in
 `slice6-go1275-control-export-20261209-v1/` and
 `slice6-go1275-tls-export-20261209-v1/`.
+
+A separate 10-second negative probe used the same Buildx revision, local
+daemon, Docker driver and registry source policy. BuildKit explicitly
+denied the fixed loopback registry source and exited 1 in 0.170 seconds.
+The child was reaped and no archive was generated. Independent readback
+confirmed the fixed URI, denial, normal exit and raw evidence binding.
+This receipt covers that probe on the recorded builder. Private evidence
+is in `slice6-go1275-buildkit-source-denial-20261209-v1/`.
 
 ### December 3 Scanner image recovery
 

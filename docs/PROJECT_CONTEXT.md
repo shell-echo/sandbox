@@ -73,8 +73,9 @@ and passed archive, base, ELF and fresh Trivy readback. The Control
 launcher exited 1 on an atime comparison after Buildx exited zero. The
 offline readback preserved that exit and verified the original outputs.
 Control reports 3 Medium and TLS reports 1 Medium, each with zero
-Critical, High or Unknown. Registry-source denial and formal supply and
-runtime admission remain open.
+Critical, High or Unknown. A separate negative probe confirmed that the
+same BuildKit and policy explicitly denied the fixed loopback registry
+source. Formal supply and runtime admission remain open.
 [Successor OCI results](STATUS.md#december-9-go-1275-successor-oci-results)
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)
 
