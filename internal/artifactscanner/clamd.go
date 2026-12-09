@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
@@ -39,35 +40,72 @@ type Clamd struct {
 }
 
 func (c *Clamd) Ready(ctx context.Context) error {
-	if ctx == nil {
-		return context.Canceled
-	}
-	if err := ctx.Err(); err != nil {
+	reply, err := c.query(ctx, "zPING\x00", 15)
+	if err != nil {
 		return err
 	}
-	if c == nil || c.dial == nil || !restrictedunix.ValidateSocket(c.socketPath, c.layout) {
+	if !bytes.Equal(reply, []byte("PONG\x00")) {
 		return ErrClamdUnavailable
+	}
+	return nil
+}
+
+// VerifyLoadedDaily checks the engine version and the daily database version
+// reported by the fixed ClamD protocol.
+func (c *Clamd) VerifyLoadedDaily(ctx context.Context, dailyVersion uint64) error {
+	reply, err := c.query(ctx, "zVERSION\x00", 64)
+	if err != nil {
+		return err
+	}
+	if !matchesClamdVersion(reply, dailyVersion) {
+		return ErrClamdUnavailable
+	}
+	return nil
+}
+
+func matchesClamdVersion(reply []byte, dailyVersion uint64) bool {
+	if dailyVersion == 0 || dailyVersion > 1<<32-1 || len(reply) == 0 || reply[len(reply)-1] != 0 {
+		return false
+	}
+	prefix := []byte("ClamAV 1.4.6/" + strconv.FormatUint(dailyVersion, 10) + "/")
+	timestamp, ok := bytes.CutPrefix(reply[:len(reply)-1], prefix)
+	if !ok || len(timestamp) != len(time.ANSIC) {
+		return false
+	}
+	parsed, err := time.Parse(time.ANSIC, string(timestamp))
+	return err == nil && parsed.Format(time.ANSIC) == string(timestamp)
+}
+
+func (c *Clamd) query(ctx context.Context, command string, limit int64) ([]byte, error) {
+	if ctx == nil {
+		return nil, context.Canceled
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if c == nil || c.dial == nil || !restrictedunix.ValidateSocket(c.socketPath, c.layout) {
+		return nil, ErrClamdUnavailable
 	}
 	operation, cancel := context.WithTimeout(ctx, clamdMaxDuration)
 	defer cancel()
 	connection, err := c.dial(operation, "unix", c.socketPath)
 	if err != nil {
-		return ErrClamdUnavailable
+		return nil, ErrClamdUnavailable
 	}
 	defer connection.Close()
 	stop := context.AfterFunc(operation, func() { _ = connection.Close() })
 	defer stop()
 	if deadline, ok := operation.Deadline(); ok && connection.SetDeadline(deadline) != nil {
-		return ErrClamdUnavailable
+		return nil, ErrClamdUnavailable
 	}
-	if err := writeClamdAll(connection, []byte("zPING\x00")); err != nil {
-		return clamdError(operation, err)
+	if err := writeClamdAll(connection, []byte(command)); err != nil {
+		return nil, clamdError(operation, err)
 	}
-	reply, err := io.ReadAll(io.LimitReader(connection, 16))
-	if err != nil || !bytes.Equal(reply, []byte("PONG\x00")) {
-		return clamdError(operation, err)
+	reply, err := io.ReadAll(io.LimitReader(connection, limit+1))
+	if err != nil || int64(len(reply)) > limit {
+		return nil, clamdError(operation, err)
 	}
-	return operation.Err()
+	return reply, operation.Err()
 }
 
 func NewClamd(socketPath string, layout restrictedunix.Layout) (*Clamd, error) {

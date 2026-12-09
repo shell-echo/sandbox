@@ -56,6 +56,10 @@ readback and fixed outbound route. The 64 KiB control capture and original share
 Profile v2 now requires one exact read-only Scanner rule mount and refuses
 overlapping Scanner mounts or reuse of its rule storage identity.
 [Current Scanner evidence](STATUS.md#december-9-scanner-mounted-output-directory)
+The Scanner startup now checks the running ClamD's fixed engine and daily
+database versions against the verified snapshot before listening. The
+real engine and complete loaded rule set remain live verification inputs.
+[Startup daily binding](STATUS.md#december-9-scanner-startup-daily-database-binding)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package

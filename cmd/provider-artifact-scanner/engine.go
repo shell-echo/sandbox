@@ -153,6 +153,26 @@ func startEngineCommand(ctx context.Context, uid, gid uint32, socket, config str
 		}
 	}
 }
+func (p *engineProcess) verifyLoadedDaily(ctx context.Context, dailyVersion uint64) error {
+	before, err := os.Lstat(p.socketPath)
+	if err != nil || p.socketInfo == nil || !os.SameFile(p.socketInfo, before) {
+		return errScanner
+	}
+	if err := p.adapter.VerifyLoadedDaily(ctx, dailyVersion); err != nil {
+		return err
+	}
+	after, err := os.Lstat(p.socketPath)
+	if err != nil || !os.SameFile(p.socketInfo, after) {
+		return errScanner
+	}
+	select {
+	case <-p.done:
+		return errScanner
+	default:
+		return ctx.Err()
+	}
+}
+
 func (p *engineProcess) Close() {
 	if p == nil {
 		return

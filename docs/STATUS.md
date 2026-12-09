@@ -437,6 +437,24 @@ verified a 9,999,999-byte synthetic archive. The payload is in
 fresh recovery and run the network-none Docker archive readback. Outbound
 route qualification and the actual module GET remain pending.
 
+### December 9 Scanner startup daily database binding
+
+Scanner startup now asks the owned ClamD process for `VERSION` over
+the same private Unix socket after the complete rule snapshot is
+verified again. The command requires ClamAV 1.4.6 and the exact daily
+version from that snapshot before the TLS probe and listener. The
+request shares the existing operation deadline. The lookup checks the
+socket identity on both sides of the exchange and confirms that the
+child process is running.
+
+The fixed upstream source and the focused process and framing fixtures
+were independently reviewed. The fixtures cover the matching reply,
+wrong engine or daily version, missing daily data, malformed framing
+and changed rule bytes. Full race/shuffle with `-p=6`, full vet and the
+Linux ARM64 cross-build passed. The `VERSION` reply reports the daily version.
+The actual engine and signed rules, live main and bytecode loading,
+and the complete Scanner image still require their existing gates.
+
 ### December 3 Scanner image recovery
 
 Docker Desktop restarted. The previous Rosetta peer and socket bindings no

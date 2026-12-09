@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
@@ -48,9 +49,14 @@ func TestEngineChild(t *testing.T) {
 		if err != nil {
 			os.Exit(10)
 		}
-		command := make([]byte, 6)
-		if _, err := io.ReadFull(c, command); err == nil && bytes.Equal(command, []byte("zPING\x00")) {
-			_, _ = c.Write([]byte("PONG\x00"))
+		command, err := bufio.NewReader(io.LimitReader(c, 16)).ReadString(0)
+		if err == nil {
+			switch command {
+			case "zPING\x00":
+				_, _ = c.Write([]byte("PONG\x00"))
+			case "zVERSION\x00":
+				_, _ = c.Write([]byte("ClamAV 1.4.6/27665/Mon Nov  2 08:51:21 2026\x00"))
+			}
 		}
 		_ = c.Close()
 	}
@@ -93,6 +99,12 @@ func TestEngineProcessLifecycle(t *testing.T) {
 	}
 	if err := process.adapter.Ready(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if err := process.verifyLoadedDaily(ctx, 27665); err != nil {
+		t.Fatalf("expected loaded daily database: %v", err)
+	}
+	if err := process.verifyLoadedDaily(ctx, 27666); err == nil {
+		t.Fatal("accepted a different daily database version")
 	}
 	process.Close()
 	process.Close()

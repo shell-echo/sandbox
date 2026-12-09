@@ -138,7 +138,11 @@ func run(ctx context.Context, input io.Reader) error {
 	}
 	defer engine.Close()
 	operation, cancel = context.WithTimeout(ctx, s.authority.OperationTimeout)
-	if _, err = s.rules.Verify(operation, time.Now().UTC()); err == nil {
+	dailyVersion, err := s.rules.VerifiedDailyVersion(operation, time.Now().UTC())
+	if err == nil {
+		err = engine.verifyLoadedDaily(operation, dailyVersion)
+	}
+	if err == nil {
 		err = probe(operation)
 	}
 	cancel()

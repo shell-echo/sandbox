@@ -110,14 +110,31 @@ func NewRuleVerifierFromDocument(document []byte, rulesDirectory, expectedRuleSe
 }
 
 func (v *RuleVerifier) Verify(ctx context.Context, now time.Time) (string, error) {
-	if ctx == nil {
-		return "", context.Canceled
-	}
-	if err := ctx.Err(); err != nil {
+	if _, err := v.verifySnapshot(ctx, now); err != nil {
 		return "", err
 	}
+	return v.config.ExpectedRuleSet, nil
+}
+
+// VerifiedDailyVersion returns the daily database version recorded in a
+// snapshot after verifying the complete on-disk rule set.
+func (v *RuleVerifier) VerifiedDailyVersion(ctx context.Context, now time.Time) (uint64, error) {
+	manifest, err := v.verifySnapshot(ctx, now)
+	if err != nil {
+		return 0, err
+	}
+	return manifest.Files[1].Version, nil
+}
+
+func (v *RuleVerifier) verifySnapshot(ctx context.Context, now time.Time) (RuleManifest, error) {
+	if ctx == nil {
+		return RuleManifest{}, context.Canceled
+	}
+	if err := ctx.Err(); err != nil {
+		return RuleManifest{}, err
+	}
 	if v == nil || (len(v.document) == 0 && !absoluteClean(v.config.ManifestPath)) || !absoluteClean(v.config.RulesDirectory) {
-		return "", ErrRulesUnavailable
+		return RuleManifest{}, ErrRulesUnavailable
 	}
 	v.mu.Lock()
 	if now.Before(v.lastNow) {
@@ -125,7 +142,7 @@ func (v *RuleVerifier) Verify(ctx context.Context, now time.Time) (string, error
 	}
 	if v.clockRolled {
 		v.mu.Unlock()
-		return "", ErrRulesUnavailable
+		return RuleManifest{}, ErrRulesUnavailable
 	}
 	v.lastNow = now
 	v.mu.Unlock()
@@ -134,12 +151,12 @@ func (v *RuleVerifier) Verify(ctx context.Context, now time.Time) (string, error
 		var err error
 		manifestBytes, err = secretfile.Read(v.config.ManifestPath, ruleManifestMaxBytes)
 		if err != nil {
-			return "", ErrRulesUnavailable
+			return RuleManifest{}, ErrRulesUnavailable
 		}
 	}
 	var manifest RuleManifest
 	if json.Unmarshal(manifestBytes, &manifest) != nil {
-		return "", ErrRulesUnavailable
+		return RuleManifest{}, ErrRulesUnavailable
 	}
 	canonical, err := json.Marshal(manifest)
 	if err != nil || !bytes.Equal(manifestBytes, canonical) ||
@@ -150,18 +167,18 @@ func (v *RuleVerifier) Verify(ctx context.Context, now time.Time) (string, error
 		manifest.TrustedCheckAt.IsZero() || manifest.TrustedCheckAt.After(now) ||
 		now.Sub(manifest.TrustedCheckAt) > RuleMaxAge ||
 		!validRuleFiles(manifest.Files, v.config.VersionFloor) {
-		return "", ErrRulesUnavailable
+		return RuleManifest{}, ErrRulesUnavailable
 	}
 	if scanDigest(manifestBytes) != v.config.ExpectedRuleSet {
-		return "", ErrRulesUnavailable
+		return RuleManifest{}, ErrRulesUnavailable
 	}
 	if err := verifyRuleDirectory(ctx, v.config.RulesDirectory, manifest.Files); err != nil {
-		return "", err
+		return RuleManifest{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return RuleManifest{}, err
 	}
-	return v.config.ExpectedRuleSet, nil
+	return manifest, nil
 }
 
 func validRuleFiles(files []RuleFile, floor RuleVersionFloor) bool {

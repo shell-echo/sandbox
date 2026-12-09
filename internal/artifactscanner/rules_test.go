@@ -63,15 +63,21 @@ func writeTestRuleManifest(t *testing.T, path string, manifest RuleManifest) {
 }
 
 func TestRuleVerifierBindsProfileSnapshotAndActualBytes(t *testing.T) {
-	verifier, _, directory := testRuleSnapshot(t)
+	verifier, manifest, directory := testRuleSnapshot(t)
 	if digest, err := verifier.Verify(context.Background(), time.Now().UTC()); err != nil || digest != verifier.config.ExpectedRuleSet {
 		t.Fatalf("verified snapshot = %q, %v", digest, err)
+	}
+	if version, err := verifier.VerifiedDailyVersion(context.Background(), time.Now().UTC()); err != nil || version != manifest.Files[1].Version {
+		t.Fatalf("verified daily version = %d, %v", version, err)
 	}
 	if err := os.WriteFile(filepath.Join(directory, "daily.cvd"), []byte("test-only:DAILY"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := verifier.Verify(context.Background(), time.Now().UTC()); !errors.Is(err, ErrRulesUnavailable) {
 		t.Fatalf("mutated rule bytes = %v", err)
+	}
+	if version, err := verifier.VerifiedDailyVersion(context.Background(), time.Now().UTC()); version != 0 || !errors.Is(err, ErrRulesUnavailable) {
+		t.Fatalf("version from mutated rules = %d, %v", version, err)
 	}
 }
 
