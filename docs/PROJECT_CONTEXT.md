@@ -126,6 +126,10 @@ match the originals. A fresh scan of the exact output covered all
 37 packages, with zero findings and all seven base High findings cleared.
 Use this OCI for the engine version decision, official rule acquisition
 and actual ClamD loading.
+The current Scanner command also passed its offline Linux ARM64 build
+at `e02ac110` with the same pinned Go 1.27.5 toolchain used for Control
+and the TLS agents. ClamAV 1.4.7 source defines all 20 fixed config
+directives. The Scanner's startup version check still expects 1.4.6.
 The same Alpine 1.4.7 build now has a retained, separate `sigtool` APK
 for offline per-CVD verification. The fixed FreshClam source identifies
 all three official database families and verifies full downloads before
@@ -135,6 +139,7 @@ to the selected engine.
 [Base and Alpine package evidence](STATUS.md#december-9-alpine-3244-base-and-complete-candidate-apk-originals)
 [Source and native install preparation](STATUS.md#december-9-alpine-clamav-source-and-install-preparation)
 [Actual engine OCI and scan](STATUS.md#december-9-scanner-engine-oci-export-and-vulnerability-scan)
+[Scanner source build](STATUS.md#december-9-scanner-source-build-and-clamd-147-configuration)
 [Rule verifier materials](STATUS.md#december-9-clamav-rule-verifier-materials)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh

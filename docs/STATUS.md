@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **ClamAV 1.4.7 引擎已导出，成品扫描通过** | 37 包、6 项升级、30 条 ELF 路径已回读。成品扫描覆盖全部 37 包，原基底 7 条 High 已消除 | 确认引擎版本和正式供应绑定，取得三份官方规则并验证实际加载 |
+| Slice 6 step 2 · Scanner | **ClamAV 1.4.7 引擎已导出，Scanner 源码交叉编译通过** | 成品扫描覆盖全部 37 包，原基底 7 条 High 已消除。Go 1.27.5 禁网构建了当前源码的 Linux ARM64 程序 | 确认固定引擎版本，取得三份官方规则并验证实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
 | Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
@@ -788,6 +788,25 @@ December 10 at 01:22 UTC. The private archive and original receipts
 are in `slice6-alpine324-clamav-147-engine-build-20261209-v1/`.
 Actual FreshClam acquisition, the engine version binding and live
 ClamD startup remain open.
+
+### December 9 Scanner source build and ClamD 1.4.7 configuration
+
+The offline Go 1.27.5 build from clean source revision `e02ac110`
+produced an 11,342,510-byte static Linux ARM64
+`provider-artifact-scanner` executable in 7.790 seconds. It used the
+same pinned toolchain archive as the current Control and TLS
+candidate builds. The sandbox denied network access and the
+supervisor observed a natural exit and collected the owned child.
+
+The verified ClamAV 1.4.7 source defines all 20 directives emitted
+by the current Scanner startup configuration. The compiled Scanner
+still requires the exact `ClamAV 1.4.6` version in the private Unix
+socket reply. The isolated engine build authorization covers the
+1.4.7 OCI candidate. Select the release-gate version before changing
+this startup binding. Actual configuration acceptance, rule
+acquisition and the full loaded set remain runtime checks.
+Private inputs and results are in
+`slice6-scanner-current-source-build-20261209-v1/`.
 
 ### December 9 ClamAV rule verifier materials
 
