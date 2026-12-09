@@ -230,6 +230,13 @@ limits. The Mac has 16 GiB of physical memory and its Docker VM exposes
 about 7,934 MiB. Keep the original-count topology on a host that can
 admit the exact frozen budget. The three prepared exports are a separate
 operation. [Capacity readback](STATUS.md#december-9-complete-topology-memory-floor)
+The ordinary ARM64 Provider core, TLS agent and loader now have an
+offline `f71ce413` build and scan. Go 1.27.5 clears the standard-library
+findings in Provider core, which still reports two Critical DTLS findings
+and other High and Unknown Go module findings. Establish the repaired
+ordinary source and recipe before selecting the common revision for
+the formal Profile. The existing preparation remains evidence for its
+original revision. [Provider core supply](STATUS.md#december-9-provider-core-and-ordinary-role-supply)
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 The offline `4f6bd738` rebuild matches the previously exported loader

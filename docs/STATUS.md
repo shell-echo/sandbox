@@ -12,7 +12,7 @@
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
 | Slice 6 step 2 · Scanner | **引擎与规则已核对，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包，原基底 7 条 High 已消除。main 63、daily 28206、bytecode 339 通过嵌入签名及内容复核 | 执行已复核的同源 OCI 导出，核对规则时效并验证实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
-| Slice 6 step 2 · Profile v2 | **四个部署的镜像验收入口已接入，Scanner 规则原件已离线重读** | `37b13940` 的 Control 和两个专用代理已有原件绑定。新入口可以校验同源的三份 OCI 及 Scanner 规则回执。当前冻结入口构建 v1 | 完成三份 `f71ce413` 同源导出和复扫，使用原件接入完整 v2 冻结 |
+| Slice 6 step 2 · Profile v2 | **冻结入口已接入，Provider core 供应 held** | `-v2-freeze` 的规范文档夹具已通过。用 Go 1.27.5 重建 `f71ce413` 的 Provider core 后，仍有 2 Critical、4 High、3 Unknown | 修复并复扫 Provider core 的模块与普通镜像配方，冻结共同源码。三份 `f71ce413` 导出对应原修订 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Scanner OCI 验收代码在 Go 1.26.8 上通过全仓 race/shuffle，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16。沿用已审查 ARM64 资源限制时，含预留内存下限为 17,168 MiB。当前 Docker VM 约 7,934 MiB | 冻结 Profile v2 并核定目标主机容量，再用一个新 run ID 完成 16 个场景 |
@@ -292,6 +292,38 @@ race/shuffle suite with `-p=6`, full vet and independent source review
 passed. Private advisory and executable evidence is in
 `slice6-go-current-advisories-20261209-v1/` and
 `slice6-go1275-c2-tls-context-20261209-v1/`.
+
+### December 9 Provider core and ordinary role supply
+
+The v2 bootstrap inventory includes three Provider core deployments and
+their ordinary TLS agents. The ordinary ARM64 role recipe still selects
+Go 1.26.8. A network-denied build from the same archived `f71ce413`
+source produced the core, TLS agent and loader ELF files in 22.471
+seconds. Trivy recognized all three and reported 2 Critical, 16 High,
+40 Medium, 3 Low and 21 Unknown in aggregate. The TLS agent and loader
+findings are from the standard library. Provider core uses
+`github.com/pion/dtls/v3 v3.1.8` and contains both Critical findings.
+
+A separate network-denied build of Provider core from the same source
+using the retained verified Go 1.27.5 toolchain completed in 31.080
+seconds. The same database recognized 83 packages and reported 2 Critical,
+4 High, 10 Medium and 3 Unknown. The standard-library findings cleared.
+The remaining blockers are DTLS, `golang.org/x/net` and
+`golang.org/x/crypto`. The two Critical GitHub advisories confirm that
+the installed DTLS version is affected and record fixes in 3.1.13 and
+3.1.14. One of the two High DTLS advisory reads timed out. The local
+module cache has no DTLS 3.1.14 or x/net 0.64.0 ZIP. Resolve and verify
+the module graph and ordinary role recipe before selecting the common
+source for the complete freeze. The prepared `f71ce413` exports
+remain scoped to that revision.
+[First Critical advisory](https://github.com/advisories/GHSA-7c2r-jhm9-43vf) ·
+[Second Critical advisory](https://github.com/advisories/GHSA-hhpj-h56m-9f2p)
+
+The private `slice6-f71-ordinary-role-offline-build-20261209-v1/` and
+`slice6-f71-core-go1275-offline-build-20261209-v1/` roots retain the
+executables, build and scan receipts and bounded advisory readback. The
+scan scope is the ELF files. Complete OCI coverage and live checks
+follow the repaired source and image build.
 
 ### December 9 Go 1.27.5 successor OCI results
 
@@ -2482,7 +2514,7 @@ run records are in `slice6-control-base-integration-20261116-v1/`.
 | Scanner module acquisition | Reuse the accepted archive reader and the 1,998,204-byte host HEAD declaration. Qualify the Linux guest's fixed outbound route before the real `x/sys v0.35.0` GET and check both parent H1 commitments. [Route metadata](#december-9-scanner-module-route-metadata) |
 | Scanner engine supply | Reuse the selected Alpine ClamAV 1.4.7 OCI, passing 37-package scan and three verified CVDs. Build the source-bound Scanner image and verify current rule versions and the live ClamD loaded set. [Official rules](#december-9-official-scanner-rule-acquisition-and-signature-checks) |
 | Dedicated TLS agent supply | Reopen the successor ARM64 TLS source and OCI originals, then bind both dedicated roles to that image before admission. [Prepared export](#december-9-scanner-composite-recipe-and-rule-manifest) |
-| Profile v2 and startup | Reopen the three same-source OCI archives with `-v2-role-images`. Add the four bindings to the v2 freeze with the original rules, identity configuration and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
+| Profile v2 and startup | Repair the ordinary Provider core supply, select one common source, and reopen the same-source role archives. Freeze Profile v2 with the original rules, identity configuration and storage seal, then close the remaining startup audit rows on the named real processes. [Provider core supply](#december-9-provider-core-and-ordinary-role-supply) · [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 
 Independent review verified the 38 source files in the earlier Scanner
