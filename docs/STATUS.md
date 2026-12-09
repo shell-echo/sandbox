@@ -2192,6 +2192,24 @@ Contract source is unchanged.
 | Runtime material | The retained 426,102,272-byte OCI binds the selected Linux/amd64 manifest, config and eight layers. Offline file correspondence and the November 29 actual Python/SSL/default-CA observation passed with exact cleanup and independent review. Complete runtime dependencies, default CA directory closure and sys admission remain open. The archive index differs from the former Docker cache index. |
 | Formal runtime | The patched C2 candidate passed fresh vulnerability coverage at build time. Complete Profile and source binding, the remaining supply and signature work, real Control and Scanner admission, and startup and security rows remain open. The final 16 scenarios still need one full-topology run. |
 
+### November 16 C2 race timeout ordered output
+
+The sealed `root-race-v2` command reached the 600-second limit. The
+supervisor actively signalled and reaped its owned process. The complete
+captured stdout was 8,592 bytes and ended with a passing
+`internal/phase6rolecandidate` result. Its 111 package records match
+the prefix of the 267-package order in both adjacent runs, each with
+the same recorded HEAD and test command.
+
+Independent review checked the ordered result handling in Go 1.26.8.
+Each package's print action follows the previous print action and its
+own test and cleanup actions. The first missing print in both comparisons
+is `internal/phase6security`, at position 112. Later packages may already
+have finished. The build, test, cleanup and print state at position 112
+all remain unknown. The later complete race and vet receipts supply the
+validation evidence for their checked source. Raw inputs and all three
+run records are in `slice6-control-base-integration-20261116-v1/`.
+
 ### Where to resume
 
 | Queue | Next action and acceptance evidence |

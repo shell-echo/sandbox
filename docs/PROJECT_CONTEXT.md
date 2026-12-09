@@ -723,13 +723,16 @@ The real fixed-d858 end-to-end positive remains unverified.
 
 Earlier compile failure, focused90s timeout, root-race-v1 environment-injection
 failure and root-race-v2 600s timeout remain sealed. The first root completed
-but config correctly rejected the global synthetic selector; the second does
-not identify its blocking package. The new test-only fixture change justified
-the final full run; its success proves neither a prior timeout cause nor a
-stable performance guarantee. Private evidence and Git disposition:
+with a config refusal of the global synthetic selector. The second retained
+111 package results through `internal/phase6rolecandidate`. The first
+unprinted result was `internal/phase6security` in Go's ordered output.
+The build, test and cleanup states at timeout remain unknown. The new
+test-only fixture change supplied the final full run's validation basis.
+Private evidence and Git disposition are in
 `slice6-control-base-integration-20261116-v1/`. Earlier independent component
 records remain under `slice6-control-c2-reentry-20261113-v1/` and
 `slice6-c2-validation-resume-20261116-v1/`.
+[Ordered output analysis](STATUS.md#november-16-c2-race-timeout-ordered-output)
 
 Do not add more correspondence wrappers. Real C2 still requires trusted base
 publisher/signature/source evidence, an admitted complete verifier with fresh
