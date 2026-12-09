@@ -118,14 +118,14 @@ The complete 1.4.7 source matches both the Alpine recipe and upstream
 Release digests. The retained APKBUILD and three installed-script inputs
 match the exact aports commit declared by the package index. The base
 and pinned `alpine-keys 2.6-r0` source supply the same public key used
-for both signed indexes. The offline ARM64 build context fixes that key,
-both repositories and the 29 packages. Resolve the scoped APKv2
-verification decision, then perform the authorized export and read back
-all 37 expected package versions, install effects and a fresh image scan.
-The prepared export now has an original-byte comparison for 30 expected
-ARM64 executable, interpreter and library paths. Reopen those paths in
-the resulting image after the existing OCI preflight.
-Proceed with separate official rule acquisition and actual ClamD loading.
+for both signed indexes. The approved offline ARM64 export used that key,
+both repositories and the 29 packages. The resulting OCI passed closure,
+inherited-base and installed-filesystem readback. The package database
+matches all 37 versions and six upgrades, and the 30 effective ELF paths
+match the originals. A fresh scan of the exact output covered all
+37 packages, with zero findings and all seven base High findings cleared.
+Use this OCI for the engine version decision, official rule acquisition
+and actual ClamD loading.
 The same Alpine 1.4.7 build now has a retained, separate `sigtool` APK
 for offline per-CVD verification. The fixed FreshClam source identifies
 all three official database families and verifies full downloads before
@@ -134,6 +134,7 @@ of each rule, then bind the immutable directory and actual loaded set
 to the selected engine.
 [Base and Alpine package evidence](STATUS.md#december-9-alpine-3244-base-and-complete-candidate-apk-originals)
 [Source and native install preparation](STATUS.md#december-9-alpine-clamav-source-and-install-preparation)
+[Actual engine OCI and scan](STATUS.md#december-9-scanner-engine-oci-export-and-vulnerability-scan)
 [Rule verifier materials](STATUS.md#december-9-clamav-rule-verifier-materials)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh

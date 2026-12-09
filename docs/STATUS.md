@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **引擎构建预检通过，规则验证材料已取得** | Alpine 3.24.4 基底、29 个 APK 和 1.4.7 源码已核对。同版 `sigtool` 原件可用于独立回读三份规则 | 批准一次离线构建及固定 Alpine 签名范围，回读并复扫成品，再取得并验证实际规则 |
+| Slice 6 step 2 · Scanner | **ClamAV 1.4.7 引擎已导出，成品扫描通过** | 37 包、6 项升级、30 条 ELF 路径已回读。成品扫描覆盖全部 37 包，原基底 7 条 High 已消除 | 确认引擎版本和正式供应绑定，取得三份官方规则并验证实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
 | Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
@@ -723,7 +723,7 @@ The separate per-APK signature and payload checks are part of the
 fixed material inputs. The 37-package expectation comprises 21 new
 packages, six upgrades and two already satisfied pins among the 29.
 
-The requested operation is one 90-second offline ARM64 engine export
+The approved operation was one 90-second offline ARM64 engine export
 using the original base in the isolated build. Its seven High findings
 are covered by the staged upgrades. Validate the resulting installed
 package set, scripts and triggers, interpreter and libraries, and scan
@@ -751,6 +751,43 @@ the complete installed APK database, the ClamAV account and rule path
 ownership, the BusyBox trigger, and the fresh scan on the exported
 image. Actual loader selection and Scanner startup still need runtime
 evidence.
+
+### December 9 Scanner engine OCI export and vulnerability scan
+
+The operator approved the single offline export and the exact Alpine
+APKv2 scope. Buildx and the launcher exited zero. The supervised build
+took 2.165 seconds and produced a 22,841,856-byte OCI archive.
+The archive digest is `sha256:17fbcf847fa64eba5fee1f3a767a0b9ea16ed94ef805b741421e08bddbae22b9`.
+The selected runtime manifest is
+`sha256:defc76bc983c6ecaf569dafdfa6283736c7bf4bb2d7305ee0341ae37d3761901`.
+OCI preflight verified all eight blobs and both runtime layers.
+The inherited base descriptor and DiffID match the locked Alpine
+originals. The BuildKit attachment links to the runtime manifest by
+descriptor annotation and names the local base in its materials. The
+in-toto statement has an empty subject list. Independent review
+reopened the export, its authorization chain and its OCI layout.
+
+The effective installed APK database matches all 37 planned versions
+and all 29 candidate Q1 records. Three packages declare `noarch` in
+their APKs and are recorded as `aarch64` in both the signed index and
+the installed database. The six upgrades include `ssl_client` r32.
+The 30 effective ELF paths match all frozen original byte digests and
+link targets. The build log records the BusyBox r32 trigger. The root
+filesystem has the corresponding `/bin/sh` link and the `clamav` user
+and group at UID 101 and GID 102. Both ClamAV directories have mode
+`0755` under that account. The OCI config selects UID/GID
+`65532:65532` for the default process. The installed layer contains
+no staged repositories or APK payload archives.
+
+Trivy used the same fresh Alpine database as the base scan and
+matched all 37 package versions, the selected config and both
+DiffIDs. The network-denied scan reported zero findings. The seven
+previous High findings and all other base findings were on packages
+upgraded in this export. The database freshness window ends on
+December 10 at 01:22 UTC. The private archive and original receipts
+are in `slice6-alpine324-clamav-147-engine-build-20261209-v1/`.
+Actual FreshClam acquisition, the engine version binding and live
+ClamD startup remain open.
 
 ### December 9 ClamAV rule verifier materials
 
@@ -2238,7 +2275,7 @@ run records are in `slice6-control-base-integration-20261116-v1/`.
 | Control C2 OCI export | Reuse the Go 1.27.5 OCI at source `37b13940`, the closure, inherited-base and three ELF proofs, and the same-builder fixed registry denial. Close formal supply and admission. [Current export](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Control C2 vulnerability database | The `37b13940` archive reports 3 Medium and zero Critical, High or Unknown. Keep the exact archive-to-report binding and recheck freshness for admission. [Latest scan](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Scanner module acquisition | Reuse the accepted archive reader and the 1,998,204-byte host HEAD declaration. Qualify the Linux guest's fixed outbound route before the real `x/sys v0.35.0` GET and check both parent H1 commitments. [Route metadata](#december-9-scanner-module-route-metadata) |
-| Scanner engine supply | Establish the successor engine decision and the Alpine publisher and APKv2 policy scope. Use the fixed base and 29 verified APKs for a bounded native install, then check effective packages, hook results, OCI and full vulnerability coverage. [Current materials](#december-9-alpine-3244-base-and-complete-candidate-apk-originals) |
+| Scanner engine supply | Reuse the exported Alpine ClamAV 1.4.7 OCI and the passing 37-package scan. Confirm the successor engine binding, obtain all three official rules and verify the live ClamD loaded set. [Actual engine and scan](#december-9-scanner-engine-oci-export-and-vulnerability-scan) |
 | Dedicated TLS agent supply | Reopen the `37b13940` ARM64 TLS source and OCI originals, then bind both dedicated roles before admission. [TLS export](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
