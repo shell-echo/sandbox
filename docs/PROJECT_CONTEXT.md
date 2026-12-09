@@ -103,6 +103,14 @@ actual library needs glibc 2.39, so a new base and dependency closure are
 required before a Forky package build.
 [ClamAV 1.4.7 candidate originals](STATUS.md#december-9-clamav-147-candidate-originals)
 
+The exact Forky ARM64 base contains glibc 2.43. Trivy read all 77 package
+versions, but the detector used `forky/sid` and the corresponding DB
+bucket is `debian 14`. Alpine 3.24 now has four verified core ARM64
+`1.4.7-r0` package originals and a directly matching vulnerability DB
+bucket. Continue with the engine decision and the Alpine publisher,
+APKv2 signature policy, base, full dependency and rule evidence.
+[Base and Alpine package evidence](STATUS.md#december-9-forky-base-and-alpine-324-clamav-packages)
+
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
 Alpine and Go 1.26.10. Its launcher and BuildKit exited zero, and independent

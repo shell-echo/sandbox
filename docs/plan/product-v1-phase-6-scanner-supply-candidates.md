@@ -25,6 +25,16 @@ policy review if selected. The ARM64 library imports `GLIBC_2.39`,
 which requires a new compatible base and verified dependency closure.
 [1.4.7 materials](../STATUS.md#december-9-clamav-147-candidate-originals)
 
+Alpine 3.24 community now has exact `1.4.7-r0` daemon, library, FreshClam
+and clamdscan originals. The two repository indexes and four packages
+passed independent APKv2 signature and payload readback. The current DB
+maps the ten named fixes to this version in its Alpine 3.24 bucket.
+Continue with scope-specific publisher and APKv2 hash policy review,
+exact stable base and dependency closure, install hook effects and the
+full installed-image scan. The Forky scan needs a proven mapping from
+its detected `forky/sid` version to the available `debian 14` data.
+[Current package evidence](../STATUS.md#december-9-forky-base-and-alpine-324-clamav-packages)
+
 The current InRelease, complete ARM64 and source indexes, daemon DEB
 and source descriptor are retained. Each retrieved object matches
 its parent declaration. The daemon DEB contains the ARM64 ELF at
