@@ -95,6 +95,16 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
 	dockerfileName, baseDigest, baseStage := "Dockerfile", baseImageDigest, "role-base"
+	goVersion := phase6security.LocalRoleGoVersion(target, platform)
+	dedicatedTLS := phase6security.IsSlice6V2DedicatedTLSAgent(deployment)
+	if dedicatedTLS {
+		if target != "workload-tls-agent" || platform != "linux/arm64/v8" ||
+			recipe != (roleBuildRecipe{"./cmd/workload-tls-agent", "fd-loader"}) || ldflags != "-buildid=" {
+			return SourceInputs{}, ErrInvalidSourceInputs
+		}
+		dockerfileName, baseDigest = "Dockerfile.tls-agent-arm64", controlARM64BaseImageDigest
+		goVersion = phase6security.LocalRoleGoVersion(phase6security.ControlTrustTarget, platform)
+	}
 	if target == phase6security.ControlTrustTarget && platform == "linux/arm64/v8" {
 		dockerfileName, baseDigest, baseStage = "Dockerfile.control-arm64", controlARM64BaseImageDigest, "control-delivery"
 	}
@@ -104,9 +114,13 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	if err != nil || !strings.HasPrefix(string(dockerfile), "FROM alpine@"+baseDigest+" AS "+baseStage+"\n") {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
-	script, err := privateSourceFile(buildScriptPath)
-	if err != nil || len(script) == 0 {
-		return SourceInputs{}, ErrInvalidSourceInputs
+	scriptDigest := ""
+	if !dedicatedTLS {
+		script, err := privateSourceFile(buildScriptPath)
+		if err != nil || len(script) == 0 {
+			return SourceInputs{}, ErrInvalidSourceInputs
+		}
+		scriptDigest = hashBytes(script)
 	}
 	goMod, err := privateSourceFile(filepath.Join(sourceRoot, "go.mod"))
 	if err != nil {
@@ -116,7 +130,7 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	if err != nil {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
-	toolchain, err := exactToolchainDigest(ctx, phase6security.LocalRoleGoVersion(target, platform))
+	toolchain, err := exactToolchainDigest(ctx, goVersion)
 	if err != nil {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
@@ -137,13 +151,16 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 		parameters.Probe = "./tools/control-process-observe"
 		parameters.Docker = "--no-cache --network none --provenance=mode=min --pull=false SOURCE_DATE_EPOCH=0"
 	}
+	if dedicatedTLS {
+		parameters.Docker = "--no-cache --network none --provenance=mode=min --pull=false SOURCE_DATE_EPOCH=0 fixed local OCI base, registry source denied"
+	}
 	parameterBytes, err := json.Marshal(parameters)
 	if err != nil {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
 	return SourceInputs{Deployment: deployment, BuildTarget: target, Platform: platform,
 		SourceRevision: revision, SourceTreeDigest: tree,
-		DockerfileDigest: hashBytes(dockerfile), BuildScriptDigest: hashBytes(script),
+		DockerfileDigest: hashBytes(dockerfile), BuildScriptDigest: scriptDigest,
 		ToolchainDigest: toolchain, BaseImageDigest: baseDigest,
 		DependencyLockDigest:  hashFields("sandbox-runtime/phase6-role-dependency-lock/v1", goMod, goSum),
 		BuildParametersDigest: hashFields("sandbox-runtime/phase6-role-build-parameters/v1", parameterBytes)}, nil

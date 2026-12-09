@@ -101,6 +101,14 @@ all three trust-v4 binaries before the complete Profile exists. The
 complete Profile review and the operator key origin remain separately
 required. Application signing and publication evidence follow at Slice 7.
 [Control artifact review](STATUS.md#december-9-held-control-artifact-review)
+
+The held `-v2-control-images` review reopened the Control and dedicated
+TLS archives and rebuilt their effective binaries from the same
+`37b13940` source. It derived the exact Control image binding and the
+two dedicated-agent bindings. Use the original archives and matching
+source in the full freeze once the Scanner main image and remaining
+Profile inputs are ready.
+[Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Successor OCI results](STATUS.md#december-9-go-1275-successor-oci-results)
 [Dedicated TLS recipe](phase6-local-role-candidate.md#profile-v2-dedicated-tls-agent-recipe)
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)

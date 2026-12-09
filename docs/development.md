@@ -1812,6 +1812,16 @@ rebuilds all three ELF files under the existing 90-second supervision
 boundary. Its output records held byte correspondence. The complete
 Profile mode and live execution use their own verified inputs and gates.
 
+Use `tools/control-source-review -v2-control-images` to review the
+Control image and the shared image for the two dedicated TLS agents
+together. Its canonical input has a `control` object matching
+`ControlArtifactInput` and a `dedicated_tls` object matching
+`DedicatedTLSArtifactInput`. The TLS object pins its own archive and two
+ELFs. The verifier reopens both images and derives the three fixed
+deployment bindings using the same source, platform, toolchain and base.
+The full Profile freeze still requires the Scanner image and must
+reopen the underlying originals.
+
 `tools/control-source-review -candidate` consumes canonical JSON containing
 exactly `source_root`, `profile`, `public_key`, `archive`, `base_manifest`
 and `base_config` absolute paths. The independent base originals must match

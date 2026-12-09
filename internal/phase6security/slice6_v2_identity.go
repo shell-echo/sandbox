@@ -24,6 +24,12 @@ var slice6V2TLSAgentDelta = map[string]string{
 	"provider-artifact-scanner-tls-agent": "provider-artifact-scanner",
 }
 
+// IsSlice6V2DedicatedTLSAgent identifies the two new dedicated deployments.
+func IsSlice6V2DedicatedTLSAgent(deployment string) bool {
+	_, ok := slice6V2TLSAgentDelta[deployment]
+	return ok
+}
+
 // Slice6V2ProvisionalStaticInventoryNames adds the reviewed four-principal
 // delta to the historical 78-entry Profile inventory. Those 78 include
 // one-shot migration bundles and Browser/Desktop dynamic templates, not 78

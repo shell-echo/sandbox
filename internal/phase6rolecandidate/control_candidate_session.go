@@ -196,7 +196,7 @@ func (s *controlCandidateSession) open(path string, maximum int64) (*candidateFi
 
 func (s *controlCandidateSession) collect() (SourceInputs, error) {
 	return collectSourceInputs(s.ctx, s.input.SourceRoot, s.service.Principal.Name, s.service.Principal.ImagePlatform,
-		phase6security.ControlTrustTarget, s.recipe, s.ldflags)
+		s.service.Launch.Target, s.recipe, s.ldflags)
 }
 
 func (s *controlCandidateSession) verifyInheritedBase() (InheritedBaseCorrespondence, error) {
@@ -264,15 +264,19 @@ func (s *controlCandidateSession) verifySourceCore() (controlCandidateCoreResult
 }
 
 func (s *controlCandidateSession) verifySourceBinaries(docs phase6security.ImageDescriptorDocuments, proof phase6security.ImageDescriptorProof) (controlCandidateCoreResult, error) {
-	digests := make([]string, 0, 3)
-	for _, binary := range []struct {
+	type executable struct {
 		name, pkg, flags, digest string
 		read                     func(string, []byte, []byte) ([]byte, error)
-	}{
+	}
+	executables := []executable{
 		{"role", s.recipe.packagePath, s.ldflags, s.service.Launch.ExecutableDigest, phase6security.ReadVerifiedOCIArchiveRoleExecutable},
 		{"loader", "./cmd/phase6-fd-loader", "-buildid=", s.service.Launch.LoaderDigest, phase6security.ReadVerifiedOCIArchiveFDLoader},
-		{"probe", "./tools/control-process-observe", "-buildid=", s.service.Launch.ProbeDigest, phase6security.ReadVerifiedOCIArchiveControlProbe},
-	} {
+	}
+	if s.service.Launch.Target == phase6security.ControlTrustTarget {
+		executables = append(executables, executable{"probe", "./tools/control-process-observe", "-buildid=", s.service.Launch.ProbeDigest, phase6security.ReadVerifiedOCIArchiveControlProbe})
+	}
+	var digests [3]string
+	for i, binary := range executables {
 		s.stage = "source-binary-" + binary.name
 		original, e := binary.read(s.snapshotPath, docs.Manifest, docs.Config)
 		if e != nil || s.ctx.Err() != nil || hashBytes(original) != binary.digest {
@@ -282,7 +286,7 @@ func (s *controlCandidateSession) verifySourceBinaries(docs phase6security.Image
 		if e != nil || !bytes.Equal(original, rebuilt) {
 			return controlCandidateCoreResult{}, ErrInvalidControlCandidate
 		}
-		digests = append(digests, hashBytes(rebuilt))
+		digests[i] = hashBytes(rebuilt)
 	}
 	return controlCandidateCoreResult{publicKeyDigest: s.pin, descriptorProofDigest: proof.ProofDigest,
 		roleDigest: digests[0], loaderDigest: digests[1], probeDigest: digests[2]}, nil

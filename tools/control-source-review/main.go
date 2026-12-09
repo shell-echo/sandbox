@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"io"
@@ -19,17 +20,17 @@ import (
 	"time"
 )
 
-var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact or -candidate input from stdin")
+var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact, -v2-control-images or -candidate input from stdin")
 
 func run(ctx context.Context, args []string, input io.Reader, output io.Writer) error {
-	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-base" && args[0] != "-candidate" && args[0] != "-artifact" {
+	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-base" && args[0] != "-candidate" && args[0] != "-artifact" && args[0] != "-v2-control-images" {
 		return errUsage
 	}
 	if ctx == nil || ctx.Err() != nil {
 		return errors.New("invalid input")
 	}
 	maximum := 4 << 20
-	if len(args) == 1 && (args[0] == "-candidate" || args[0] == "-base" || args[0] == "-artifact") {
+	if len(args) == 1 && args[0] != "-intent" {
 		maximum = 64 << 10
 	}
 	data, e := io.ReadAll(io.LimitReader(input, int64(maximum)+1))
@@ -66,6 +67,17 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 		review, err := phase6rolecandidate.ReviewControlArtifact(ctx, request)
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held Control artifact correspondence unavailable")
+		}
+		return json.NewEncoder(output).Encode(review)
+	}
+	if len(args) == 1 && args[0] == "-v2-control-images" {
+		var request phase6profilebuilder.Slice6V2ControlImageInputs
+		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+			return errors.New("invalid held v2 Control images input")
+		}
+		review, err := phase6profilebuilder.ReviewSlice6V2ControlImages(ctx, request)
+		if err != nil || ctx.Err() != nil {
+			return errors.New("held v2 Control image correspondence unavailable")
 		}
 		return json.NewEncoder(output).Encode(review)
 	}

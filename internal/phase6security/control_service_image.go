@@ -62,6 +62,25 @@ func ReviewControlTrustArtifactConfig(p Principal, revision string, docs ImageDe
 	}, docs)
 }
 
+// ReviewDedicatedTLSArtifactConfig checks the ARM64 image shared by the two
+// dedicated TLS agents. Runtime identities and delegations are bound by Profile.
+func ReviewDedicatedTLSArtifactConfig(p Principal, revision string, docs ImageDescriptorDocuments) (ImageDescriptorProof, error) {
+	if !IsSlice6V2DedicatedTLSAgent(p.Name) || p.ImagePlatform != "linux/arm64/v8" {
+		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
+	}
+	service := ControlServiceIdentityV1{
+		Principal:  p,
+		Launch:     ControlServiceLaunchV1{Target: "workload-tls-agent", SourceRevision: revision},
+		Entrypoint: []string{"/bin/sh", "-ec", phase6fdloader.FixedEntrypointCommand},
+	}
+	labels := ControlSourceImageLabels(service)
+	labels["io.github.shell-echo.sandbox-runtime.go-version"] = LocalRoleGoVersion(ControlTrustTarget, p.ImagePlatform)
+	if !imageLabelsMatch(docs.Config, labels) {
+		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
+	}
+	return reviewControlImageConfig(service, docs)
+}
+
 func reviewControlImageConfig(s ControlServiceIdentityV1, docs ImageDescriptorDocuments) (ImageDescriptorProof, error) {
 	p := s.Principal
 	if p.ImageLocation != "local" || p.ImageIdentityKind != ImageIdentityOCIIndex {
@@ -119,10 +138,14 @@ func controlSourceLabelsMatch(document []byte, s ControlServiceIdentityV1) bool 
 	if !ControlObservesSource(s.Launch.Target) {
 		return true
 	}
+	return imageLabelsMatch(document, ControlSourceImageLabels(s))
+}
+
+func imageLabelsMatch(document []byte, labels map[string]string) bool {
 	var c struct {
 		Config struct {
 			Labels map[string]string `json:"Labels"`
 		} `json:"config"`
 	}
-	return decodeImageJSON(document, &c) && maps.Equal(c.Config.Labels, ControlSourceImageLabels(s))
+	return decodeImageJSON(document, &c) && maps.Equal(c.Config.Labels, labels)
 }

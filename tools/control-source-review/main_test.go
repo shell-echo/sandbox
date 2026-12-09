@@ -14,8 +14,33 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
 )
+
+func TestSourceReviewV2ControlImagesRejectsAliasedOrProjectedInputs(t *testing.T) {
+	const digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	raw, err := json.Marshal(phase6profilebuilder.Slice6V2ControlImageInputs{
+		Control:      phase6rolecandidate.ControlArtifactInput{IndexDigest: digest},
+		DedicatedTLS: phase6rolecandidate.DedicatedTLSArtifactInput{IndexDigest: digest},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	err = run(t.Context(), []string{"-v2-control-images"}, bytes.NewReader(raw), &output)
+	if err == nil || err.Error() != "held v2 Control image correspondence unavailable" || output.Len() != 0 {
+		t.Fatalf("aliased Control and TLS images produced output: %v", err)
+	}
+	raw, err = json.Marshal(phase6profilebuilder.Slice6V2ControlImageReview{Admission: "held-not-a-permit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = run(t.Context(), []string{"-v2-control-images"}, bytes.NewReader(raw), &output)
+	if err == nil || err.Error() != "invalid held v2 Control images input" || output.Len() != 0 {
+		t.Fatalf("projected supply accepted as original input: %v", err)
+	}
+}
 
 func TestSourceReviewArtifactDoesNotAcceptCandidateInput(t *testing.T) {
 	artifact, err := json.Marshal(phase6rolecandidate.ControlArtifactInput{})

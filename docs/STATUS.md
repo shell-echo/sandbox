@@ -12,7 +12,7 @@
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
 | Slice 6 step 2 · Scanner | **禁网挂载诊断通过，已定位 `/tmp` 非空** | 实际挂载后的目录为 `01777`、`0:0`，含 1 个条目。容器、卷和固定镜像已精确清理 | 使用独占输出子目录的后续载荷，完成禁网归档读回验证 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
-| Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
+| Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
@@ -395,6 +395,22 @@ input pins were refused with no success output. Independent review,
 full race/shuffle with `-p=6` and `go vet ./...` passed. The receipts are
 in `slice6-control-artifact-cli-20261209-v1/`. Profile v2 image supply
 still needs its independent operator, role and source bindings.
+
+### December 9 Control and dedicated agents in Profile v2 supply
+
+The held `-v2-control-images` review reopened both `37b13940` OCI
+originals and used the fixed Go 1.27.5 toolchain and reviewed Alpine base
+for both. It checked the complete TLS blob graph, both ELF readbacks,
+the exact TLS configuration and the same-source and shared-loader
+correspondence with Control. The resulting three deployment entries bind
+Control to its OCI and the two dedicated agents to their common TLS OCI.
+Their distinct principal, subject and private configuration remain
+Profile bindings. The network-disabled run exited zero in 21.720 seconds.
+Independent review, full race/shuffle with `-p=6` and full vet passed.
+The original inputs and receipt are in
+`slice6-v2-control-image-review-20261209-v1/`.
+The full image supply and freeze need the Scanner main image and the
+remaining Profile inputs.
 
 ### December 9 Scanner mounted output directory
 

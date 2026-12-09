@@ -122,24 +122,9 @@ func ReviewControlArtifact(ctx context.Context, in ControlArtifactInput) (out Co
 	if err := s.snapshotArchive(temp); err != nil {
 		return out, err
 	}
-	s.stage = "archive-closure"
-	if s.archiveDigest != in.ArchiveDigest || s.archive.size() != in.ArchiveSize {
-		return out, ErrInvalidControlCandidate
-	}
-	wrapper, err := phase6security.ReadOCIArchiveWrapper(s.snapshotPath, in.ArchiveDigest, in.ArchiveSize, platform, phase6security.OCIArchiveBuildKitExport)
-	if err != nil || wrapper.TargetKind != phase6security.ImageIdentityOCIIndex || wrapper.Target.Digest != in.IndexDigest ||
-		wrapper.SelectedManifestDigest != in.SelectedManifestDigest || !slices.Equal(wrapper.BlobDigests, in.BlobDigests) {
-		return out, ErrInvalidControlCandidate
-	}
-	inherited, err := s.verifyInheritedBase()
-	if err != nil || inherited.BaseLayers != 2 || inherited.CandidateLayers != 5 {
-		return out, ErrInvalidControlCandidate
-	}
-	s.stage = "artifact-image"
-	docs, err := phase6security.ReadOCIArchiveDocuments(s.snapshotPath, phase6security.ImageIdentityOCIIndex,
-		in.IndexDigest, in.SelectedManifestDigest, in.ConfigDigest)
-	if err != nil || ctx.Err() != nil {
-		return out, ErrInvalidControlCandidate
+	docs, inherited, err := s.verifyArtifactArchive(in.ArchiveDigest, in.ArchiveSize, in.BlobDigests, 5)
+	if err != nil {
+		return out, err
 	}
 	proof, err := phase6security.ReviewControlTrustArtifactConfig(s.service.Principal, s.source.SourceRevision, docs)
 	if err != nil {
@@ -156,4 +141,28 @@ func ReviewControlArtifact(ctx context.Context, in ControlArtifactInput) (out Co
 		OperatorKeyOrigin: "not-verified", Source: s.source, PublicKeyDigest: core.publicKeyDigest,
 		DescriptorProofDigest: core.descriptorProofDigest, RoleDigest: core.roleDigest, LoaderDigest: core.loaderDigest,
 		ProbeDigest: core.probeDigest, InheritedBase: inherited}, nil
+}
+
+func (s *controlCandidateSession) verifyArtifactArchive(digest string, size int64, blobs []string, layers int) (phase6security.ImageDescriptorDocuments, InheritedBaseCorrespondence, error) {
+	s.stage = "archive-closure"
+	if s.archiveDigest != digest || s.archive.size() != size {
+		return phase6security.ImageDescriptorDocuments{}, InheritedBaseCorrespondence{}, ErrInvalidControlCandidate
+	}
+	p := s.service.Principal
+	wrapper, err := phase6security.ReadOCIArchiveWrapper(s.snapshotPath, digest, size, p.ImagePlatform, phase6security.OCIArchiveBuildKitExport)
+	if err != nil || wrapper.TargetKind != p.ImageIdentityKind || wrapper.Target.Digest != p.ImageDigest ||
+		wrapper.SelectedManifestDigest != p.ImageSelectedManifestDigest || !slices.Equal(wrapper.BlobDigests, blobs) {
+		return phase6security.ImageDescriptorDocuments{}, InheritedBaseCorrespondence{}, ErrInvalidControlCandidate
+	}
+	inherited, err := s.verifyInheritedBase()
+	if err != nil || inherited.BaseLayers != 2 || inherited.CandidateLayers != layers {
+		return phase6security.ImageDescriptorDocuments{}, InheritedBaseCorrespondence{}, ErrInvalidControlCandidate
+	}
+	s.stage = "artifact-image"
+	docs, err := phase6security.ReadOCIArchiveDocuments(s.snapshotPath, p.ImageIdentityKind,
+		p.ImageDigest, p.ImageSelectedManifestDigest, p.ImageConfigDigest)
+	if err != nil || s.ctx.Err() != nil {
+		return phase6security.ImageDescriptorDocuments{}, InheritedBaseCorrespondence{}, ErrInvalidControlCandidate
+	}
+	return docs, inherited, nil
 }
