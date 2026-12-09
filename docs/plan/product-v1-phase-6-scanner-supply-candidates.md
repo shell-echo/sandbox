@@ -267,12 +267,20 @@ Phase6 **5/15**, Slice6 step2; full topology16/acceptance/formalstep4 remain ope
 
 ## Fixed authority
 
-ClamAV remains **1.4.6 LTS**, with complete authenticated engine/base/dependency/
-rule inputs, full-image vulnerability coverage, exact loaded official rules and
-a real operator check no older than72hours. Scanner limits stay4GiB/2CPU/64PIDs/
-one scan; no runtime updater, raw unauthenticated TCP or credential expansion.
-Keep RuleManifest.EngineImageDigest as the independent engine OCI identity,
-separate from the composite Scanner image. A package-set hash cannot replace it.
+On December 9 the operator selected **ClamAV 1.4.7** for Slice 6,
+superseding the 1.4.6 version binding. The selected Alpine 3.24.4
+ARM64 engine contains `clamav-daemon 1.4.7-r0`. Its runtime manifest is
+`sha256:defc76bc983c6ecaf569dafdfa6283736c7bf4bb2d7305ee0341ae37d3761901`.
+Startup requires the exact 1.4.7 version and the daily database version
+from the verified snapshot.
+
+Require complete authenticated engine, base, dependency and rule inputs,
+full-image vulnerability coverage, actual loading of the official rule set
+and an operator check no older than 72 hours. Scanner has limits of 4 GiB
+RAM, 2 CPU, 64 PIDs and one scan. Runtime updates, unauthenticated TCP and
+credential expansion remain forbidden. Bind `RuleManifest.EngineImageDigest`
+to the independent engine OCI identity. The composite Scanner image has
+its own identity. [Engine export and scan](../STATUS.md#december-9-scanner-engine-oci-export-and-vulnerability-scan)
 
 ## Debian verification-object graph (2026-10-30)
 

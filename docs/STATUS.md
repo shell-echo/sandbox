@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **ClamAV 1.4.7 引擎已导出，Scanner 源码交叉编译通过** | 成品扫描覆盖全部 37 包，原基底 7 条 High 已消除。Go 1.27.5 禁网构建了当前源码的 Linux ARM64 程序 | 确认固定引擎版本，取得三份官方规则并验证实际加载 |
+| Slice 6 step 2 · Scanner | **已选定 ClamAV 1.4.7，启动绑定已更新** | ARM64 引擎扫描覆盖全部 37 包，原基底 7 条 High 已消除。启动检查要求精确的 1.4.7 和规则 daily 版本 | 取得三份官方规则，构建同源 Scanner 镜像并验证实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
 | Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
@@ -803,8 +803,8 @@ previous High findings and all other base findings were on packages
 upgraded in this export. The database freshness window ends on
 December 10 at 01:22 UTC. The private archive and original receipts
 are in `slice6-alpine324-clamav-147-engine-build-20261209-v1/`.
-Actual FreshClam acquisition, the engine version binding and live
-ClamD startup remain open.
+FreshClam acquisition, the composite Scanner image and live ClamD
+startup remain open.
 
 ### December 9 Scanner source build and ClamD 1.4.7 configuration
 
@@ -816,14 +816,31 @@ candidate builds. The sandbox denied network access and the
 supervisor observed a natural exit and collected the owned child.
 
 The verified ClamAV 1.4.7 source defines all 20 directives emitted
-by the current Scanner startup configuration. The compiled Scanner
-still requires the exact `ClamAV 1.4.6` version in the private Unix
-socket reply. The isolated engine build authorization covers the
-1.4.7 OCI candidate. Select the release-gate version before changing
-this startup binding. Actual configuration acceptance, rule
-acquisition and the full loaded set remain runtime checks.
+by the Scanner startup configuration. The `e02ac110` executable
+required `ClamAV 1.4.6` in its private Unix socket reply. Its build
+preceded the operator's version selection and the updated source binding.
 Private inputs and results are in
 `slice6-scanner-current-source-build-20261209-v1/`.
+
+### December 9 Scanner ClamD 1.4.7 startup binding
+
+The operator selected ClamAV 1.4.7 for Slice 6 and bound the selection
+to the verified Alpine ARM64 engine OCI. The startup adapter accepts
+the exact 1.4.7 engine and the verified snapshot's daily database version
+before opening the listener. The updated tests cover a successful
+1.4.7 reply and refusal of 1.4.6, a nonexact version, daily mismatch
+and malformed framing. [Engine selection](plan/product-v1-phase-6-scanner-supply-candidates.md#fixed-authority)
+
+Independent review, the focused Scanner race tests, full
+`go test -race -shuffle=on -count=1 -p=6 ./...` and `go vet ./...`
+passed. The full race run completed in 210.447 seconds, with 232 tested
+packages and 37 packages without tests. The official TXT record dated
+08:00 UTC on December 9 declared main 63, daily 28206 and bytecode 339.
+Capture the official versions again with the actual rule acquisition.
+
+The next runtime gate needs the three current official rule originals,
+their signature and freshness receipts, the source-bound Scanner image,
+and proof of the actual loaded set.
 
 ### December 9 ClamAV rule verifier materials
 
@@ -863,7 +880,8 @@ execution are pending.
 
 ### December 9 Scanner startup daily database binding
 
-Scanner startup now asks the owned ClamD process for `VERSION` over
+In the earlier 1.4.6 checkpoint, Scanner startup began asking the owned
+ClamD process for `VERSION` over
 the same private Unix socket after the complete rule snapshot is
 verified again. The command requires ClamAV 1.4.6 and the exact daily
 version from that snapshot before the TLS probe and listener. The
@@ -2311,7 +2329,7 @@ run records are in `slice6-control-base-integration-20261116-v1/`.
 | Control C2 OCI export | Reuse the Go 1.27.5 OCI at source `37b13940`, the closure, inherited-base and three ELF proofs, and the same-builder fixed registry denial. Close formal supply and admission. [Current export](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Control C2 vulnerability database | The `37b13940` archive reports 3 Medium and zero Critical, High or Unknown. Keep the exact archive-to-report binding and recheck freshness for admission. [Latest scan](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Scanner module acquisition | Reuse the accepted archive reader and the 1,998,204-byte host HEAD declaration. Qualify the Linux guest's fixed outbound route before the real `x/sys v0.35.0` GET and check both parent H1 commitments. [Route metadata](#december-9-scanner-module-route-metadata) |
-| Scanner engine supply | Reuse the exported Alpine ClamAV 1.4.7 OCI and the passing 37-package scan. Confirm the successor engine binding, obtain all three official rules and verify the live ClamD loaded set. [Actual engine and scan](#december-9-scanner-engine-oci-export-and-vulnerability-scan) |
+| Scanner engine supply | Reuse the selected Alpine ClamAV 1.4.7 OCI and the passing 37-package scan. Obtain all three official rules, build the source-bound Scanner image and verify the live ClamD loaded set. [Actual engine and scan](#december-9-scanner-engine-oci-export-and-vulnerability-scan) |
 | Dedicated TLS agent supply | Reopen the `37b13940` ARM64 TLS source and OCI originals, then bind both dedicated roles before admission. [TLS export](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |

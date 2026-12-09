@@ -871,9 +871,11 @@ resources until externally proved quiescent; restart never blindly repeats it.
 
 The coding Provider's mandatory active-content and malware checks must be
 real before it advertises artifact acceptance. `/bin/true` is a component
-fixture only. The selected candidate engine is ClamAV 1.4.6 LTS, fixed to
-its verified platform digest before use; its whole rule set/config/engine
-binding requires a real operator-side successful check no older than 72 hours.
+fixture only. The operator selected ClamAV 1.4.7 on December 9. Bind the
+engine to its verified platform digest before use. Its whole rule set,
+config and engine binding require a successful operator-side check no
+older than 72 hours.
+[Engine selection](../plan/product-v1-phase-6-scanner-supply-candidates.md#fixed-authority)
 Runtime updater/network access and an unauthenticated raw TCP listener are
 forbidden. Skip, unsupported/encrypted content, oversize, stale/missing rules,
 error and cancellation fail closed; an unchanged old rule set cannot become
@@ -1062,7 +1064,7 @@ config digest must match that manifest before child startup. It fixes the
 absolute executable `/usr/sbin/clamd`, Unix-only socket, private temporary
 directory, one scan thread, official-only database loading, no automatic
 reload or scan cache, and explicit size/time/error limits. Configuration
-options follow the [ClamAV 1.4.6 sample](https://raw.githubusercontent.com/Cisco-Talos/clamav/clamav-1.4.6/etc/clamd.conf.sample).
+options follow the [ClamAV 1.4.7 sample](https://raw.githubusercontent.com/Cisco-Talos/clamav/clamav-1.4.7/etc/clamd.conf.sample).
 The adapter's context/deadline remains required: `MaxScanTime` is not a
 universal cancellation guarantee. The 4 GiB/2 CPU/64 PID and single-operation
 limits stay fixed. A ClamD PING proves liveness only; image supply provenance,

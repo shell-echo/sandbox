@@ -116,19 +116,20 @@ func TestClamdINSTREAMExactVerdicts(t *testing.T) {
 }
 
 func TestClamdVersionReplyBindsFixedEngineAndDailyDatabase(t *testing.T) {
-	const valid = "ClamAV 1.4.6/27665/Mon Nov  2 08:51:21 2026\x00"
+	const valid = "ClamAV 1.4.7/27665/Mon Nov  2 08:51:21 2026\x00"
 	for _, test := range []struct {
 		name, reply string
 		version     uint64
 		want        bool
 	}{
 		{"fixed engine and daily", valid, 27665, true},
-		{"wrong engine", "ClamAV 1.4.7/27665/Mon Nov  2 08:51:21 2026\x00", 27665, false},
+		{"previous engine", "ClamAV 1.4.6/27665/Mon Nov  2 08:51:21 2026\x00", 27665, false},
+		{"nonexact engine", "ClamAV 1.4.70/27665/Mon Nov  2 08:51:21 2026\x00", 27665, false},
 		{"wrong daily", valid, 27666, false},
-		{"no daily loaded", "ClamAV 1.4.6\x00", 27665, false},
+		{"no daily loaded", "ClamAV 1.4.7\x00", 27665, false},
 		{"invalid version pin", valid, 1 << 32, false},
-		{"leading zero", "ClamAV 1.4.6/027665/Mon Nov  2 08:51:21 2026\x00", 27665, false},
-		{"invalid timestamp", "ClamAV 1.4.6/27665/Mon Nov 31 08:51:21 2026\x00", 27665, false},
+		{"leading zero", "ClamAV 1.4.7/027665/Mon Nov  2 08:51:21 2026\x00", 27665, false},
+		{"invalid timestamp", "ClamAV 1.4.7/27665/Mon Nov 31 08:51:21 2026\x00", 27665, false},
 		{"missing terminator", valid[:len(valid)-1], 27665, false},
 		{"multiple replies", valid + "PONG\x00", 27665, false},
 	} {

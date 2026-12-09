@@ -124,12 +124,14 @@ inherited-base and installed-filesystem readback. The package database
 matches all 37 versions and six upgrades, and the 30 effective ELF paths
 match the originals. A fresh scan of the exact output covered all
 37 packages, with zero findings and all seven base High findings cleared.
-Use this OCI for the engine version decision, official rule acquisition
-and actual ClamD loading.
+The operator selected ClamAV 1.4.7 for Slice 6. Use this OCI for
+official rule acquisition and actual ClamD loading.
 The current Scanner command also passed its offline Linux ARM64 build
 at `e02ac110` with the same pinned Go 1.27.5 toolchain used for Control
 and the TLS agents. ClamAV 1.4.7 source defines all 20 fixed config
-directives. The Scanner's startup version check still expects 1.4.6.
+directives. The Scanner startup now expects 1.4.7 and the daily version
+from the verified snapshot. Rebuild the composite Scanner image using
+the selected engine and the final shared source revision.
 The same Alpine 1.4.7 build now has a retained, separate `sigtool` APK
 for offline per-CVD verification. The fixed FreshClam source identifies
 all three official database families and verifies full downloads before
@@ -2475,7 +2477,7 @@ The closure-routing table owns the exact next actions and affected scope.
 - Real Control needs an authenticated deployment/daemon scope and actual
   endpoint permission, denial and cleanup evidence. Daemon/operator/host
   administrators remain trusted; metadata digests cannot create that trust.
-- Scanner: complete authenticated ClamAV1.4.6 engine/base/dependency/rule inputs,
+- Scanner: complete authenticated ClamAV 1.4.7 engine/base/dependency/rule inputs,
   full required vulnerability coverage, current operator rule check within72h
   and actual loaded-set evidence remain open.
 - The bounded input/route decision keeps Alpine GPG HELD: retained APK/source

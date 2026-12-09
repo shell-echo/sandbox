@@ -67,7 +67,7 @@ func matchesClamdVersion(reply []byte, dailyVersion uint64) bool {
 	if dailyVersion == 0 || dailyVersion > 1<<32-1 || len(reply) == 0 || reply[len(reply)-1] != 0 {
 		return false
 	}
-	prefix := []byte("ClamAV 1.4.6/" + strconv.FormatUint(dailyVersion, 10) + "/")
+	prefix := []byte("ClamAV 1.4.7/" + strconv.FormatUint(dailyVersion, 10) + "/")
 	timestamp, ok := bytes.CutPrefix(reply[:len(reply)-1], prefix)
 	if !ok || len(timestamp) != len(time.ANSIC) {
 		return false

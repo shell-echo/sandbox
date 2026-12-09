@@ -44,7 +44,7 @@ scenarios remain the only formal closure sequence.
 | Original gates and accepted amendments | Keep real Vault PKI, broker/general only with PostgreSQL general, live TLS/CRL rotation/revoke/loss, isolated networks, active privilege probes, immutable current inputs and one complete same-run inventory/original16 gate |
 | Accepted prelaunch migration | Complete one current Profile, strict decoder/validator, constructors, three tagged builders and real command/consumer chain together; remove history-only runtime fallbacks; existing public holds stay until actual admission |
 | Permitted Slice6 local candidates | Reviewed non-release repository role images with immutable clean source/build/toolchain/base/dependency/OCI originals and real commands are allowed by ADR0055. Do not make Slice7 application publication/signatures/SBOM an extra prerequisite for this local scope |
-| Necessary third-party/Scanner supply | Keep actual engine/base/dependency/rule origin and signature/source/vulnerability checks, ClamAV1.4.6, current operator rule check within72h, loaded-set evidence, isolation and original scanner limits. Local-candidate permission does not waive them |
+| Necessary third-party/Scanner supply | Use the operator-selected ClamAV 1.4.7 candidate with the exact Alpine ARM64 engine OCI. Require actual engine, base, dependency and rule origin, signature, source and vulnerability checks, a current operator rule check within 72 hours, loaded-set evidence, isolation and the original Scanner limits. [Engine selection](product-v1-phase-6-scanner-supply-candidates.md#fixed-authority) |
 | Unactivated policy candidates | Fixed-two-valid-signatures/required-S is an extra inactive proposal. Decide the applicable signature policy independently before actual admission; do not silently activate it, treat all13 statements/five certifiers as roots, or ignore a packet under an undefined policy |
 | Tool/material route | Alpine GPG remains the preferred HELD material route, not the only implementation mandated by Slice6. Review its complete authority/dependency/install/helper/execution chain before another recovery/build/crypto attempt; do not recursively add a new tool family as the default response to a missing input |
 | Optional diagnostic qualification | Linux/native/P2 isolation and management proofs apply to that route. They do not automatically block every unrelated component. Real Control still separately requires an authenticated endpoint/deployment scope and selected-daemon access/denial/cleanup evidence |
@@ -4906,7 +4906,7 @@ recovery boundary packet, with old→new inventory and R/F/E impact; the 16
 scenario semantics remain fixed. Sandbox has since reviewed that packet:
 three isolated control networks, direct mTLS without a second message-signing
 key, per-allocation whole coding volumes, `passive-json-v1` content policy,
-and a fixed ClamAV 1.4.6 LTS candidate with a 72-hour verified-rule freshness
+and a then-fixed ClamAV 1.4.6 LTS candidate with a 72-hour verified-rule freshness
 bound and 4 GiB scanner cap. The standalone JSON policy/checker and private
 scanner are source components, not yet wired to `provider serve`. One isolated
 pinned-image ClamD/Unix-adapter probe has now passed real benign/EICAR scans

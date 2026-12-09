@@ -55,7 +55,7 @@ func TestEngineChild(t *testing.T) {
 			case "zPING\x00":
 				_, _ = c.Write([]byte("PONG\x00"))
 			case "zVERSION\x00":
-				_, _ = c.Write([]byte("ClamAV 1.4.6/27665/Mon Nov  2 08:51:21 2026\x00"))
+				_, _ = c.Write([]byte("ClamAV 1.4.7/27665/Mon Nov  2 08:51:21 2026\x00"))
 			}
 		}
 		_ = c.Close()
