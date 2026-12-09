@@ -95,6 +95,14 @@ versions. Select the successor engine and its authenticated supply before
 freezing the joint Profile. The three rule HEAD requests returned 403.
 [Current Scanner disposition](STATUS.md#december-9-clamav-candidate-vulnerability-and-rule-route)
 
+Upstream 1.4.7 ARM64 DEB and source signatures also use SHA-1. The Forky
+Release, both its by-hash indexes, the 1.4.7 daemon, library and source
+descriptor now match their parent declarations. The Release uses two
+ordinary archive signing subkeys and needs its own authority review. The
+actual library needs glibc 2.39, so a new base and dependency closure are
+required before a Forky package build.
+[ClamAV 1.4.7 candidate originals](STATUS.md#december-9-clamav-147-candidate-originals)
+
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
 Alpine and Go 1.26.10. Its launcher and BuildKit exited zero, and independent

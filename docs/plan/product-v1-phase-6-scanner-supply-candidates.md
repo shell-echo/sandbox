@@ -17,6 +17,14 @@ Debian tracker. ClamAV 1.4.7 and Debian `1.4.7+dfsg-1` are fixed-version
 leads pending operator selection and exact supply review.
 [Current disposition](../STATUS.md#december-9-clamav-candidate-vulnerability-and-rule-route)
 
+The separately recovered 1.4.7 upstream ARM64 DEB and source signatures
+also specify SHA-1. The Forky candidate has exact Release, ARM64 and
+source index, daemon, library and descriptor originals. Its ordinary
+archive signatures declare SHA-256. Use its own signer authority and
+policy review if selected. The ARM64 library imports `GLIBC_2.39`,
+which requires a new compatible base and verified dependency closure.
+[1.4.7 materials](../STATUS.md#december-9-clamav-147-candidate-originals)
+
 The current InRelease, complete ARM64 and source indexes, daemon DEB
 and source descriptor are retained. Each retrieved object matches
 its parent declaration. The daemon DEB contains the ARM64 ELF at
