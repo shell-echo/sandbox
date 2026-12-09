@@ -109,7 +109,13 @@ bucket is `debian 14`. Alpine 3.24 now has four verified core ARM64
 `1.4.7-r0` package originals and a directly matching vulnerability DB
 bucket. Continue with the engine decision and the Alpine publisher,
 APKv2 signature policy, base, full dependency and rule evidence.
-[Base and Alpine package evidence](STATUS.md#december-9-forky-base-and-alpine-324-clamav-packages)
+The official Alpine 3.24.4 rootfs and pinned ARM64 layer now match across
+all 514 effective entries. All 29 candidate packages and the six proposed
+upgrades bind to the signed indexes and original APKs. The exact base scan
+reports seven High rows with corresponding replacement APKs. Verify actual
+install hooks and full vulnerability cover on the installed OCI after the
+engine, publisher scope and execution decisions.
+[Base and Alpine package evidence](STATUS.md#december-9-alpine-3244-base-and-complete-candidate-apk-originals)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package

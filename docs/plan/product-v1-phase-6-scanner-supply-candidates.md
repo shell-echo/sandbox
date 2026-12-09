@@ -35,6 +35,14 @@ full installed-image scan. The Forky scan needs a proven mapping from
 its detected `forky/sid` version to the available `debian 14` data.
 [Current package evidence](../STATUS.md#december-9-forky-base-and-alpine-324-clamav-packages)
 
+The exact Alpine 3.24.4 ARM64 base now has signature and source-to-layer
+data correspondence. The 29 candidate APK originals cover the six planned
+base upgrades and all seven High fix versions from the fresh base scan.
+Independently establish the release key scope, APKv2 signature policy and
+operator execution decision, then validate the native installation and
+the effective OCI's vulnerability coverage.
+[Base and dependency evidence](../STATUS.md#december-9-alpine-3244-base-and-complete-candidate-apk-originals)
+
 The current InRelease, complete ARM64 and source indexes, daemon DEB
 and source descriptor are retained. Each retrieved object matches
 its parent declaration. The daemon DEB contains the ARM64 ELF at
