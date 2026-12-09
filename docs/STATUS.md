@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **禁网归档读回通过，供应仍待验收** | 真实 Docker 容器退出后回读 9,999,999 字节合成实体。容器、卷和固定镜像已精确清理 | 并行推进固定模块出站路径和 Debian 安全归档验签器、发布授权及完整引擎供料 |
+| Slice 6 step 2 · Scanner | **禁网归档读回通过，宿主机 ZIP HEAD 返回 200** | Docker 回读完整的 9,999,999 字节合成实体并精确清理。宿主机观察到固定模块 ZIP 声明长度 1,998,204 字节 | 验证 Linux 来宾固定出站路径。并行推进 Debian 签名者授权、验签器供应和完整引擎供料 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
 | Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
@@ -454,6 +454,20 @@ and `slice6-node-oci-import-20261209-v4/`. The guest used `network=none`.
 The remaining module step requires qualification of the fixed outbound
 route before the real `x/sys v0.35.0` GET.
 
+### December 9 Scanner module route metadata
+
+The macOS host resolved `proxy.golang.org` to a public IPv4 address and
+completed verified TLS 1.3 in 0.799 seconds with zero HTTP request bytes.
+A separate fixed ZIP HEAD returned HTTP 200 in 0.381 seconds within the
+original eight-second metadata budget. The response had 769 header
+bytes, `application/zip`, one declared length of 1,998,204 bytes and no
+redirect. The independent review confirmed the observation's host scope
+and the absence of an acquired body. Originals are in
+`slice6-dec9-scanner-route-readonly-v1/`. Next qualify the same target
+from the fixed Linux guest, retain the original 10/88/90-second limits
+and verify the acquired ZIP and top-level `go.mod` against both parent H1
+commitments. The December 7 timeout remains in its original receipt.
+
 ### December 9 ClamAV RPM signature diagnostic
 
 The asset-specific GitHub metadata response for the fixed ClamAV 1.4.6
@@ -515,6 +529,11 @@ authority, expiry and revocation evidence. The Alpine catalog still
 lists the held edge `gpg 2.5.22-r0` and its `gpgv` subpackage. The
 complete installation and execution recipe, trusted verifier admission,
 Release signature verification and remaining engine supply are open.
+Independent review accepted a two-signature design for this exact Release,
+with the Bookworm security subkey responsible for publication. The scoped
+package installer and runtime are the next Alpine preparation. An offline
+BuildKit installation snapshot would seal the complete installed filesystem
+before the separate restricted verification run. [Current design](plan/product-v1-phase-6-scanner-supply-candidates.md#current-release-signature-policy-design)
 
 ### December 9 Scanner startup daily database binding
 
@@ -1947,8 +1966,8 @@ Contract source is unchanged.
 | --- | --- |
 | Control C2 OCI export | Reuse the Go 1.27.5 OCI at source `37b13940`, the closure, inherited-base and three ELF proofs, and the same-builder fixed registry denial. Close formal supply and admission. [Current export](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Control C2 vulnerability database | The `37b13940` archive reports 3 Medium and zero Critical, High or Unknown. Keep the exact archive-to-report binding and recheck freshness for admission. [Latest scan](#december-9-control-and-tls-oci-at-source-37b13940) |
-| Scanner module acquisition | Reuse the accepted network-none archive readback. Qualify the fixed outbound route before the real `x/sys v0.35.0` GET, then validate the module against both parent H1 commitments. [Archive readback](#december-9-scanner-network-none-archive-readback) |
-| Scanner engine supply | Establish Debian signer authority and state and independently admit a verifier, then verify the current Release and complete the package, source, base and rule supply. [Bookworm materials](#december-9-bookworm-security-clamav-materials) |
+| Scanner module acquisition | Reuse the accepted archive reader and the 1,998,204-byte host HEAD declaration. Qualify the Linux guest's fixed outbound route before the real `x/sys v0.35.0` GET and check both parent H1 commitments. [Route metadata](#december-9-scanner-module-route-metadata) |
+| Scanner engine supply | Establish Debian signer authority and state. Bind the Alpine installer and exact `gpgv` package closure, then qualify the installed verifier before authenticating the current Release and complete engine supply. [Bookworm materials](#december-9-bookworm-security-clamav-materials) |
 | Dedicated TLS agent supply | Reopen the `37b13940` ARM64 TLS source and OCI originals, then bind both dedicated roles before admission. [TLS export](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |

@@ -53,12 +53,14 @@ model passed full-size archive readback and preexisting-path refusals.
 The approved successor has now passed the network-none Docker archive
 readback with a fresh import and exact cleanup. Independent review matched
 the complete 9,999,999-byte synthetic entity to the exited container's
-owned volume. Qualify the fixed outbound route before the real
+owned volume. A host HEAD now declares a 1,998,204-byte ZIP with no
+redirect. Qualify the Linux guest's fixed outbound route before the real
 `x/sys v0.35.0` GET. The 64 KiB control capture and original shared
 10/88/90 limits apply.
 Profile v2 now requires one exact read-only Scanner rule mount and refuses
 overlapping Scanner mounts or reuse of its rule storage identity.
 [Current Scanner evidence](STATUS.md#december-9-scanner-network-none-archive-readback)
+[Module route metadata](STATUS.md#december-9-scanner-module-route-metadata)
 The Scanner startup now checks the running ClamD's fixed engine and daily
 database versions against the verified snapshot before listening. The
 real engine and complete loaded rule set remain live verification inputs.
@@ -73,9 +75,12 @@ The Debian Bookworm-security alternative now has the current InRelease,
 matching ARM64 and source indexes, and the exact daemon and source
 descriptor bytes for `1.4.6+dfsg-0+deb12u1`. The daemon package contains
 the expected ARM64 executable path. The two Release issuer claims now
-match the published Bullseye and Bookworm security subkeys. Continue
-with current signer authority and key state, the existing held Alpine
-verifier recipe, and then the complete engine and rule supply review.
+match the published Bullseye and Bookworm security subkeys. Independent
+review accepted the two-signature design for this Release and found an
+offline installation phase conditionally feasible for Alpine ARM64
+`gpgv 2.5.22-r0`. Continue with current key authority and state, the
+exact Alpine installer and package closure, then complete engine and
+rule supply review.
 [Bookworm-security materials](STATUS.md#december-9-bookworm-security-clamav-materials)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh

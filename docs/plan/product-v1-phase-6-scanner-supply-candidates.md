@@ -17,12 +17,42 @@ and source descriptor are retained. Each retrieved object matches
 its parent declaration. The daemon DEB contains the ARM64 ELF at
 `/usr/sbin/clamd`. Independent readback matched the two Release issuer
 claims to the Bullseye and Bookworm security signing subkeys in the
-published Debian FTP certificates. The current Release has a different
-digest from the October original, so the earlier two-signature proposal
-requires a new review for this Release. Establish signer authority and
-state and admit a verifier before signature verification. The complete
-dependency closure, base, scan and rule inputs remain required.
+published Debian FTP certificates. Establish signer authority and state
+and admit a verifier before signature verification. The complete dependency
+closure, base, scan and rule inputs remain required.
 [Current records](../STATUS.md#december-9-bookworm-security-clamav-materials)
+
+### Current Release signature policy design
+
+Independent review accepts the design for the December 9 Release original
+with SHA-256 `f3395d3be4e86690064f5978c27e025c19deb659adf45bbf9b116a922db364d9`.
+The design requires both packets to verify. The Bookworm security subkey
+alone fulfills the proposed publisher role. The Bullseye signing subkey
+must independently pass its own key and signature checks. Match by full
+authenticated key pairs and exact packets. Apply the existing authority,
+binding, algorithm, expiry and revocation criteria to both pairs, and
+check trusted time and rollback state for this suite. The declared
+freshness interval ends December 16 at 03:17:18 UTC. The design remains
+inactive pending those inputs and the allowed verification environment.
+
+### Alpine verifier installation design
+
+Independent review found an offline BuildKit installation phase conditionally
+feasible for the ARM64 `gpgv 2.5.22-r0` candidate. Resolve the exact package
+set from an authenticated edge APK index and verify the selected ARM64
+carrier, installer, package sources, keys and dependencies. Include the
+actual solver, providers and `install-if` behavior. The older 37-package
+`gpg` proposal omits `apk-tools` and describes a different dependency root.
+
+Run the reviewed install scripts and triggers inside a private, separately
+authorized, network-disabled build snapshot. Seal the installed filesystem
+as an OCI and read back package, file, ownership, loader, library and helper
+correspondence. Use fresh full vulnerability coverage at each applicable
+stage. The later verifier runs with read-only inputs and root, a writable
+`noexec` temporary area, no network, no capabilities and a non-root UID.
+Require per-packet machine status and independently authenticated key state
+for actual Release verification. Current package and installer pins,
+build entry and effective runtime evidence remain open.
 
 ## Current execution route (2026-10-30)
 
