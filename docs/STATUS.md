@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **Go 1.27.5 OCI 与固定 registry source 拒绝探针通过核验，候选仍 held** | `46706093` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。复扫为 3 Medium、0 Unknown、0 High、0 Critical。同一 BuildKit 对指定 loopback 来源返回明确策略拒绝 | 复用已核验原件，补齐供应链与运行准入 |
-| Slice 6 step 2 · Scanner | **实际禁网卷观察在 `/tmp` 检查退出，下一次诊断已准备** | 来宾自然退出 1，容器、卷和固定镜像已精确清理。新的挂载元数据载荷通过离线模拟和独立复核 | 获得本次镜像恢复与禁网观察授权后，读取挂载后的 `/tmp` 类型、模式、属主和条目数 |
+| Slice 6 step 2 · Scanner | **禁网挂载诊断通过，已定位 `/tmp` 非空** | 实际挂载后的目录为 `01777`、`0:0`，含 1 个条目。容器、卷和固定镜像已精确清理 | 使用独占输出子目录的后续载荷，完成禁网归档读回验证 |
 | Slice 6 step 2 · 专用 TLS agent | **Go 1.27.5 OCI 已导出并复扫，候选仍 held** | 两份 ELF 与 `46706093` 重建输入逐字节一致。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 评审专用配方与两项角色绑定，补齐正式供应链及运行准入 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
@@ -326,6 +326,31 @@ The child was reaped and no archive was generated. Independent readback
 confirmed the fixed URI, denial, normal exit and raw evidence binding.
 This receipt covers that probe on the recorded builder. Private evidence
 is in `slice6-go1275-buildkit-source-denial-20261209-v1/`.
+
+### December 9 Scanner mounted output directory
+
+The approved local recovery loaded the exact retained Linux/amd64 OCI in
+12.656 seconds and verified the unstarted unpack. The network-none guest
+reported a directory at `/tmp`, mode `01777`, UID/GID `0:0` and one
+entry. The observed nonempty mount fails the earlier probe's emptiness
+condition. The observation measured only the count and mount metadata.
+
+The primary exited naturally at 0 in 0.481 seconds and was reaped.
+Independent review verified the original observations and exact cleanup.
+The container and volume were removed and each returned 404. Exact image
+removal restored the four Docker inventories and layer bytes. The private
+originals are in `slice6-scanner-mount-metadata-20261209-v3/` and
+`slice6-node-oci-import-20261208-v3/`. The capture, worker and owner
+limits were 10, 88 and 90 seconds.
+
+The offline successor payload verifies the sticky directory type, mode
+and ownership. The existing producer creates the fixed private output
+subdirectory exclusively and refuses a directory, file or symlink collision
+before any request. The local model preserved a preexisting sibling and
+verified a 9,999,999-byte synthetic archive. The payload is in
+`slice6-scanner-output-volume-payload-20261209-v1/`. Next bind it to a
+fresh recovery and run the network-none Docker archive readback. Outbound
+route qualification and the actual module GET remain pending.
 
 ### December 3 Scanner image recovery
 
@@ -1738,10 +1763,10 @@ Contract source is unchanged.
 
 | Queue | Next action and acceptance evidence |
 | --- | --- |
-| Control C2 OCI export | Use the source-bound `6edea8b` archive, closure, inherited-base and three ELF proofs. Preserve the launcher's original metadata-mode refusal and the independent offline readback. Close the remaining source-policy, supply and admission evidence. [Current-source export](#december-8-current-source-control-and-scanner-observations) |
+| Control C2 OCI export | Reuse the Go 1.27.5 OCI at source `46706093`, the closure, inherited-base and three ELF proofs, and the same-builder fixed registry denial. Close formal supply and admission. [Current export](#december-9-go-1275-successor-oci-results) |
 | Control C2 vulnerability database | The Go 1.27.5 archive reports 3 Medium and zero Critical, High or Unknown. Keep the exact archive-to-report binding for the subsequent admission review. [Latest scan](#december-9-go-1275-successor-oci-results) |
-| Scanner runtime and verifier | Observe the mounted `/tmp` values in a new network-disabled diagnostic before generating the archive. Reuse the exact cleanup and source binders. Qualify post-exit archive readback and the outbound route before the actual module GET. [Current Scanner evidence](#december-8-scanner-output-volume-and-tls-agent-export) |
-| Dedicated TLS agent supply | Reuse the repaired diagnostic OCI and the accepted base/ELF readback, complete a fresh scan, then evaluate a source-bound recipe and exact role bindings. [TLS export](#december-8-scanner-output-volume-and-tls-agent-export) |
+| Scanner runtime and verifier | Bind the reviewed mount conditions to the successor payload, then qualify the post-exit Docker archive readback and outbound route before the actual module GET. [Current Scanner evidence](#december-9-scanner-mounted-output-directory) |
+| Dedicated TLS agent supply | Reuse the Go 1.27.5 OCI and the accepted base, ELF and scan readbacks. Review the source-bound recipe and the two exact role bindings before admission. [TLS export](#december-9-go-1275-successor-oci-results) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 

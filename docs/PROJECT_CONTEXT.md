@@ -43,15 +43,19 @@ readback and Docker archive connection passed offline fixtures and
 independent component review. The approved real volume probe reached
 startup and exited 1 at the combined mounted `/tmp` permission and
 emptiness check before producing an archive. Recovery independently
-confirmed container and volume absence. Exact image removal restored
-the Docker inventory and layer bytes. Next observe the four mount
-properties with the reviewed metadata-only diagnostic. The fixed-image
-recovery and diagnostic await their operator decision. The fixed outbound
-route remains open. The 64 KiB control capture and original shared
+confirmed container and volume absence. The December 9 approved diagnostic
+observed `/tmp` as a directory at `01777`, with ownership `0:0` and one
+entry. Independent review verified natural exit and exact container,
+volume and image cleanup with the original inventory and layer bytes
+restored. The successor payload keeps the mount type, mode and ownership
+checks and uses the existing exclusive private subdirectory. Its offline
+model passed full-size archive readback and preexisting-path refusals.
+Bind it to a fresh import, then qualify the offline Docker archive
+readback and fixed outbound route. The 64 KiB control capture and original shared
 10/88/90 limits apply.
 Profile v2 now requires one exact read-only Scanner rule mount and refuses
 overlapping Scanner mounts or reuse of its rule storage identity.
-[Current Scanner evidence](STATUS.md#december-8-current-source-control-and-scanner-observations)
+[Current Scanner evidence](STATUS.md#december-9-scanner-mounted-output-directory)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
