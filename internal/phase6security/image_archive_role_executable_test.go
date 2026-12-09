@@ -14,6 +14,7 @@ type roleTarEntry struct {
 	data     []byte
 	mode     int64
 	typeFlag byte
+	pax      map[string]string
 }
 
 func TestReadVerifiedOCIArchiveRoleExecutableUsesOrderedLayers(t *testing.T) {
@@ -22,7 +23,7 @@ func TestReadVerifiedOCIArchiveRoleExecutableUsesOrderedLayers(t *testing.T) {
 		var buffer bytes.Buffer
 		writer := tar.NewWriter(&buffer)
 		for _, entry := range entries {
-			header := &tar.Header{Name: entry.name, Size: int64(len(entry.data)), Mode: entry.mode, Typeflag: entry.typeFlag}
+			header := &tar.Header{Name: entry.name, Size: int64(len(entry.data)), Mode: entry.mode, Typeflag: entry.typeFlag, PAXRecords: entry.pax}
 			if err := writer.WriteHeader(header); err != nil {
 				t.Fatal(err)
 			}
@@ -40,7 +41,7 @@ func TestReadVerifiedOCIArchiveRoleExecutableUsesOrderedLayers(t *testing.T) {
 	role := func(value string, mode int64) roleTarEntry {
 		return roleTarEntry{name: "usr/local/bin/phase6-role", data: []byte(value), mode: mode, typeFlag: tar.TypeReg}
 	}
-	check := func(layers [][]byte) ([]byte, error) {
+	check := func(layers [][]byte, read func(string, []byte, []byte) ([]byte, error)) ([]byte, error) {
 		t.Helper()
 		var descriptors []map[string]any
 		var diffIDs []string
@@ -75,11 +76,11 @@ func TestReadVerifiedOCIArchiveRoleExecutableUsesOrderedLayers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ReadVerifiedOCIArchiveRoleExecutable(archive, manifest, config)
+		return read(archive, manifest, config)
 	}
 	old := makeLayer(role("old", 0o555))
 	newer := makeLayer(role("new", 0o555))
-	if value, err := check([][]byte{old, newer}); err != nil || string(value) != "new" {
+	if value, err := check([][]byte{old, newer}, ReadVerifiedOCIArchiveRoleExecutable); err != nil || string(value) != "new" {
 		t.Fatalf("ordered replacement = %q, %v", value, err)
 	}
 	for name, layer := range map[string][]byte{
@@ -91,15 +92,49 @@ func TestReadVerifiedOCIArchiveRoleExecutableUsesOrderedLayers(t *testing.T) {
 		"absent":            makeLayer(roleTarEntry{name: "usr/local/bin/other", data: []byte("other"), mode: 0o555, typeFlag: tar.TypeReg}),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := check([][]byte{layer}); err == nil {
+			if _, err := check([][]byte{layer}, ReadVerifiedOCIArchiveRoleExecutable); err == nil {
 				t.Fatal("invalid role executable layer admitted")
 			}
 		})
 	}
 	whiteout := makeLayer(roleTarEntry{name: "usr/local/bin/.wh.phase6-role", mode: 0, typeFlag: tar.TypeReg})
-	if _, err := check([][]byte{old, whiteout}); err == nil {
+	if _, err := check([][]byte{old, whiteout}, ReadVerifiedOCIArchiveRoleExecutable); err == nil {
 		t.Fatal("later role whiteout retained an earlier executable")
 	}
+	t.Run("Scanner addition", func(t *testing.T) {
+		parent := roleTarEntry{name: "usr/local/bin/", mode: 0o755, typeFlag: tar.TypeDir}
+		baseFile := roleTarEntry{name: "etc/engine.conf", data: []byte("engine"), mode: 0o644, typeFlag: tar.TypeReg}
+		scanner := role("scanner", 0o555)
+		base := makeLayer(baseFile)
+		added := makeLayer(parent, scanner)
+		extended := scanner
+		extended.pax = map[string]string{"test.record": "extra"}
+		paxLayer := makeLayer(extended)
+		if paxLayer[156] != tar.TypeXHeader {
+			t.Fatal("fixture did not emit a local PAX header")
+		}
+		paxTrailer := append(bytes.Clone(added[:len(added)-1024]), paxLayer[:1024]...)
+		if value, err := check([][]byte{base, added}, ReadVerifiedOCIArchiveScannerExecutable); err != nil || string(value) != "scanner" {
+			t.Fatalf("Scanner COPY layer = %q, %v", value, err)
+		}
+		for name, layer := range map[string][]byte{
+			"base overwrite":       makeLayer(parent, scanner, baseFile),
+			"unrelated whiteout":   makeLayer(scanner, roleTarEntry{name: "etc/.wh.engine.conf", typeFlag: tar.TypeReg}),
+			"inherited role only":  makeLayer(parent),
+			"unexpected file mode": makeLayer(role("scanner", 0o4555)),
+			"duplicate parent":     makeLayer(parent, parent, scanner),
+			"aliased parent":       makeLayer(roleTarEntry{name: "./usr/local/bin/", mode: 0o755, typeFlag: tar.TypeDir}, scanner),
+			"short trailer":        added[:len(added)-512],
+			"extra trailer":        append(bytes.Clone(added), []byte("extra")...),
+			"PAX trailer":          paxTrailer,
+		} {
+			t.Run(name, func(t *testing.T) {
+				if _, err := check([][]byte{old, layer}, ReadVerifiedOCIArchiveScannerExecutable); err == nil {
+					t.Fatal("Scanner accepted changes outside the fixed COPY")
+				}
+			})
+		}
+	})
 }
 
 func TestReadVerifiedOCIArchiveDesktopBrokerRejectsAmbiguousLayers(t *testing.T) {

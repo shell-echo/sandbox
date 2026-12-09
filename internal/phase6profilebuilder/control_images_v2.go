@@ -58,3 +58,39 @@ func localControlImageBinding(proof phase6rolecandidate.InheritedBaseCorresponde
 		Kind: phase6security.ImageIdentityOCIIndex, Platform: proof.Platform, SelectedManifestDigest: proof.CandidateSelectedManifestDigest,
 		ConfigDigest: proof.CandidateConfigDigest}
 }
+
+// Slice6V2RoleImageInputs adds the Scanner main image to the three Control
+// and TLS deployment bindings.
+type Slice6V2RoleImageInputs struct {
+	Slice6V2ControlImageInputs
+	Scanner phase6rolecandidate.ScannerArtifactInput `json:"scanner"`
+}
+
+// Slice6V2RoleImageReview supplies four held image bindings. The rule
+// snapshot, runtime launch and remaining Profile inputs have their own gates.
+type Slice6V2RoleImageReview struct {
+	Slice6V2ControlImageReview
+	Scanner phase6rolecandidate.ScannerArtifactReview `json:"scanner"`
+}
+
+func ReviewSlice6V2RoleImages(ctx context.Context, in Slice6V2RoleImageInputs) (Slice6V2RoleImageReview, error) {
+	if in.Scanner.IndexDigest == in.Control.IndexDigest || in.Scanner.IndexDigest == in.DedicatedTLS.IndexDigest ||
+		in.Scanner.Archive == in.Control.Archive || in.Scanner.Archive == in.DedicatedTLS.Archive {
+		return Slice6V2RoleImageReview{}, ErrInvalidImageSupply
+	}
+	review, err := ReviewSlice6V2ControlImages(ctx, in.Slice6V2ControlImageInputs)
+	if err != nil {
+		return Slice6V2RoleImageReview{}, err
+	}
+	scanner, err := phase6rolecandidate.ReviewScannerArtifact(ctx, in.Control, in.Scanner)
+	if err != nil || ctx.Err() != nil {
+		return Slice6V2RoleImageReview{}, ErrInvalidImageSupply
+	}
+	source := review.Control.Source
+	if scanner.Source.SourceRevision != source.SourceRevision || scanner.Source.SourceTreeDigest != source.SourceTreeDigest ||
+		scanner.Source.Platform != source.Platform || scanner.Source.ToolchainDigest != source.ToolchainDigest {
+		return Slice6V2RoleImageReview{}, ErrInvalidImageSupply
+	}
+	review.Images[phase6security.ScannerArtifactTarget] = localControlImageBinding(scanner.InheritedBase)
+	return Slice6V2RoleImageReview{Slice6V2ControlImageReview: review, Scanner: scanner}, nil
+}

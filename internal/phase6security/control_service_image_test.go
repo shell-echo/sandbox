@@ -120,3 +120,66 @@ func TestSourceImageLabelsCannotBeAddedOnlyAtContainerCreate(t *testing.T) {
 		t.Fatal("Control trust-v4 AMD64 did not retain its recipe")
 	}
 }
+
+func TestScannerArtifactConfigRequiresDirectEntryAndSourceLabels(t *testing.T) {
+	const revision = "0123456789abcdef0123456789abcdef01234567"
+	encode := func(value any) []byte {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	check := func(change func(map[string]any)) error {
+		t.Helper()
+		configFields := map[string]any{
+			"Entrypoint": []string{"/usr/local/bin/phase6-role"},
+			"User":       "65532:65532", "WorkingDir": "/",
+			"Env": []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			"Labels": map[string]string{
+				"io.github.shell-echo.sandbox-runtime.phase6-candidate": "local-only-non-release",
+				"io.github.shell-echo.sandbox-runtime.source-revision":  revision,
+				"io.github.shell-echo.sandbox-runtime.role-target":      "provider-artifact-scanner",
+				"io.github.shell-echo.sandbox-runtime.go-version":       "go1.27.5",
+			},
+		}
+		change(configFields)
+		config := encode(map[string]any{"architecture": "arm64", "os": "linux", "config": configFields,
+			"rootfs": map[string]any{"type": "layers", "diff_ids": []string{testDigest("uncompressed")}}})
+		configID := hashImageBytes(config)
+		manifest := encode(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+			"config": map[string]any{"mediaType": "application/vnd.oci.image.config.v1+json", "digest": configID, "size": len(config)},
+			"layers": []any{map[string]any{"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": testDigest("compressed"), "size": 17}}})
+		manifestID := hashImageBytes(manifest)
+		index := encode(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
+			"manifests": []any{map[string]any{"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": manifestID,
+				"size": len(manifest), "platform": map[string]string{"os": "linux", "architecture": "arm64"}}}})
+		indexID := hashImageBytes(index)
+		_, err := ReviewScannerArtifactConfig(Principal{Name: "provider-artifact-scanner", ImageLocation: "local",
+			ImageIdentityKind: ImageIdentityOCIIndex, ImageReference: indexID, ImageDigest: indexID, ImagePlatform: "linux/arm64/v8",
+			ImageSelectedManifestDigest: manifestID, ImageConfigDigest: configID},
+			revision, ImageDescriptorDocuments{Index: index, Manifest: manifest, Config: config})
+		return err
+	}
+	if err := check(func(map[string]any) {}); err != nil {
+		t.Fatal("Scanner config rejected", err)
+	}
+	for name, change := range map[string]func(map[string]any){
+		"extra stop signal":      func(c map[string]any) { c["StopSignal"] = "SIGKILL" },
+		"loader entry":           func(c map[string]any) { c["Entrypoint"] = []string{"/usr/local/bin/phase6-fd-loader"} },
+		"inherited engine entry": func(c map[string]any) { c["Entrypoint"] = []string{"/usr/sbin/clamd"} },
+		"stale source": func(c map[string]any) {
+			c["Labels"].(map[string]string)["io.github.shell-echo.sandbox-runtime.source-revision"] = strings.Repeat("a", 40)
+		},
+		"wrong Go version": func(c map[string]any) {
+			c["Labels"].(map[string]string)["io.github.shell-echo.sandbox-runtime.go-version"] = "go1.26.8"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := check(change); err == nil {
+				t.Fatal("Scanner accepted conflicting config")
+			}
+		})
+	}
+}

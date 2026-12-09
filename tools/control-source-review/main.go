@@ -11,19 +11,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"time"
+
 	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"io"
-	"os"
-	"time"
 )
 
-var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact, -v2-control-images or -candidate input from stdin")
+var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact, -v2-control-images, -v2-role-images or -candidate input from stdin")
 
 func run(ctx context.Context, args []string, input io.Reader, output io.Writer) error {
-	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-base" && args[0] != "-candidate" && args[0] != "-artifact" && args[0] != "-v2-control-images" {
+	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-base" && args[0] != "-candidate" &&
+		args[0] != "-artifact" && args[0] != "-v2-control-images" && args[0] != "-v2-role-images" {
 		return errUsage
 	}
 	if ctx == nil || ctx.Err() != nil {
@@ -78,6 +80,17 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 		review, err := phase6profilebuilder.ReviewSlice6V2ControlImages(ctx, request)
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held v2 Control image correspondence unavailable")
+		}
+		return json.NewEncoder(output).Encode(review)
+	}
+	if len(args) == 1 && args[0] == "-v2-role-images" {
+		var request phase6profilebuilder.Slice6V2RoleImageInputs
+		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+			return errors.New("invalid held v2 role images input")
+		}
+		review, err := phase6profilebuilder.ReviewSlice6V2RoleImages(ctx, request)
+		if err != nil || ctx.Err() != nil {
+			return errors.New("held v2 role image correspondence unavailable")
 		}
 		return json.NewEncoder(output).Encode(review)
 	}

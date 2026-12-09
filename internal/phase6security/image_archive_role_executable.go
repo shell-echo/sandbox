@@ -2,6 +2,8 @@ package phase6security
 
 import (
 	"archive/tar"
+	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
@@ -24,14 +26,20 @@ type roleLayerFile struct {
 // whiteouts, links and ambiguous replacements at the exact role path. A
 // separately rebuilt source binary must still be compared to these bytes.
 func ReadVerifiedOCIArchiveRoleExecutable(archivePath string, manifestDocument, configDocument []byte) ([]byte, error) {
-	return readVerifiedOCIArchiveExecutable(archivePath, manifestDocument, configDocument, "usr/local/bin/phase6-role")
+	return readVerifiedOCIArchiveExecutable(archivePath, manifestDocument, configDocument, "usr/local/bin/phase6-role", false)
+}
+
+// ReadVerifiedOCIArchiveScannerExecutable requires the final layer to contain
+// only the Scanner executable and optional parent directories from COPY.
+func ReadVerifiedOCIArchiveScannerExecutable(archivePath string, manifestDocument, configDocument []byte) ([]byte, error) {
+	return readVerifiedOCIArchiveExecutable(archivePath, manifestDocument, configDocument, "usr/local/bin/phase6-role", true)
 }
 
 // ReadVerifiedOCIArchiveFDLoader returns the distinct one-shot startup loader
 // bytes from the ordered image layers. Callers compare an independent source
 // rebuild before treating a descriptor-bearing role candidate as current.
 func ReadVerifiedOCIArchiveFDLoader(archivePath string, manifestDocument, configDocument []byte) ([]byte, error) {
-	return readVerifiedOCIArchiveExecutable(archivePath, manifestDocument, configDocument, "usr/local/bin/phase6-fd-loader")
+	return readVerifiedOCIArchiveExecutable(archivePath, manifestDocument, configDocument, "usr/local/bin/phase6-fd-loader", false)
 }
 
 // ReadVerifiedOCIArchiveDesktopBroker binds the component digest to the
@@ -40,15 +48,15 @@ func ReadVerifiedOCIArchiveFDLoader(archivePath string, manifestDocument, config
 // observed by the live gate.
 func ReadVerifiedOCIArchiveDesktopBroker(archivePath string, manifestDocument, configDocument []byte) ([]byte, error) {
 	return readVerifiedOCIArchiveExecutable(archivePath, manifestDocument, configDocument,
-		"usr/local/libexec/sandbox-runtime/desktop-broker")
+		"usr/local/libexec/sandbox-runtime/desktop-broker", false)
 }
 
 // ReadVerifiedOCIArchiveControlProbe verifies the fixed delivery probe bytes.
 func ReadVerifiedOCIArchiveControlProbe(archivePath string, manifestDocument, configDocument []byte) ([]byte, error) {
-	return readVerifiedOCIArchiveExecutable(archivePath, manifestDocument, configDocument, "usr/local/bin/control-process-observe")
+	return readVerifiedOCIArchiveExecutable(archivePath, manifestDocument, configDocument, "usr/local/bin/control-process-observe", false)
 }
 
-func readVerifiedOCIArchiveExecutable(archivePath string, manifestDocument, configDocument []byte, target string) ([]byte, error) {
+func readVerifiedOCIArchiveExecutable(archivePath string, manifestDocument, configDocument []byte, target string, onlyExecutableInLastLayer bool) ([]byte, error) {
 	if len(manifestDocument) < 1 || len(manifestDocument) > 4<<20 ||
 		(target != "usr/local/bin/phase6-role" && target != "usr/local/bin/phase6-fd-loader" && target != "usr/local/bin/control-process-observe" &&
 			target != "usr/local/libexec/sandbox-runtime/desktop-broker") ||
@@ -104,7 +112,8 @@ func readVerifiedOCIArchiveExecutable(archivePath string, manifestDocument, conf
 			return nil, ErrInvalidImageDescriptor
 		}
 		seen[index] = true
-		value, err := readPhase6ExecutableFromLayer(reader, header.Size, manifest.Layers[index].MediaType, target)
+		exact := onlyExecutableInLastLayer && index == len(manifest.Layers)-1
+		value, err := readPhase6ExecutableFromLayer(reader, header.Size, manifest.Layers[index].MediaType, target, exact)
 		if err != nil {
 			return nil, ErrInvalidImageDescriptor
 		}
@@ -128,7 +137,7 @@ func readVerifiedOCIArchiveExecutable(archivePath string, manifestDocument, conf
 	return effective, nil
 }
 
-func readPhase6ExecutableFromLayer(reader io.Reader, size int64, mediaType, target string) (roleLayerFile, error) {
+func readPhase6ExecutableFromLayer(reader io.Reader, size int64, mediaType, target string, exact bool) (roleLayerFile, error) {
 	limited := &io.LimitedReader{R: reader, N: size}
 	var stream io.Reader = limited
 	var compressed *gzip.Reader
@@ -144,11 +153,38 @@ func readPhase6ExecutableFromLayer(reader io.Reader, size int64, mediaType, targ
 		return roleLayerFile{}, ErrInvalidImageDescriptor
 	}
 	bounded := &io.LimitedReader{R: stream, N: maxUncompressedLayerBytes + 1}
-	tarReader := tar.NewReader(bounded)
+	var input io.Reader = bounded
 	var result roleLayerFile
+	var seen map[string]bool
+	var buffered *bufio.Reader
+	var lastSize int64
+	var zeroPaddingAndTrailer [511 + 1024]byte
+	if exact {
+		seen = make(map[string]bool)
+		buffered = bufio.NewReaderSize(bounded, len(zeroPaddingAndTrailer))
+		input = buffered
+	}
+	tarReader := tar.NewReader(input)
 	for {
+		padding := (512 - lastSize%512) % 512
+		zeroTrailer := false
+		before := bounded.N
+		if exact {
+			// archive/tar also returns EOF after skipping an extension header.
+			// Inspect the actual bytes before Next can discard them.
+			tail, err := buffered.Peek(int(padding) + 1024)
+			zeroTrailer = err == nil && bytes.Equal(tail, zeroPaddingAndTrailer[:len(tail)])
+			before = bounded.N + int64(buffered.Buffered())
+		}
 		header, err := tarReader.Next()
+		consumed := before - bounded.N
+		if exact {
+			consumed -= int64(buffered.Buffered())
+		}
 		if errors.Is(err, io.EOF) {
+			if exact && (!zeroTrailer || consumed != padding+1024) {
+				return roleLayerFile{}, ErrInvalidImageDescriptor
+			}
 			break
 		}
 		if err != nil || header.Name == "" || path.IsAbs(header.Name) {
@@ -157,6 +193,16 @@ func readPhase6ExecutableFromLayer(reader io.Reader, size int64, mediaType, targ
 		name := path.Clean(strings.TrimPrefix(header.Name, "./"))
 		if name == ".." || strings.HasPrefix(name, "../") {
 			return roleLayerFile{}, ErrInvalidImageDescriptor
+		}
+		if exact {
+			if consumed != padding+512 || seen[name] || strings.TrimSuffix(header.Name, "/") != name ||
+				header.Uid != 0 || header.Gid != 0 || len(header.PAXRecords) != 0 || len(header.Xattrs) != 0 ||
+				(name != target && (!slice6ExecutableAncestor(name, target) || header.Typeflag != tar.TypeDir || header.Mode != 0o755 || header.Size != 0)) ||
+				(name == target && (header.Name != target || header.Mode != 0o555)) {
+				return roleLayerFile{}, ErrInvalidImageDescriptor
+			}
+			seen[name] = true
+			lastSize = header.Size
 		}
 		if slice6ExecutableAncestor(name, target) && header.Typeflag != tar.TypeDir {
 			return roleLayerFile{}, ErrInvalidImageDescriptor
@@ -181,7 +227,8 @@ func readPhase6ExecutableFromLayer(reader io.Reader, size int64, mediaType, targ
 		}
 		result.data, result.present = data, true
 	}
-	if _, err := io.Copy(io.Discard, bounded); err != nil || bounded.N <= 0 {
+	drained, err := io.Copy(io.Discard, input)
+	if err != nil || bounded.N <= 0 || exact && (!result.present || drained != 0) {
 		return roleLayerFile{}, ErrInvalidImageDescriptor
 	}
 	if compressed != nil && compressed.Close() != nil {

@@ -198,10 +198,17 @@ required. Application signing and publication evidence follow at Slice 7.
 The held `-v2-control-images` review reopened the Control and dedicated
 TLS archives and rebuilt their effective binaries from the same
 `37b13940` source. It derived the exact Control image binding and the
-two dedicated-agent bindings. Use the original archives and matching
-source in the full freeze once the Scanner main image and remaining
-Profile inputs are ready.
+two dedicated-agent bindings. The follow-up `-v2-role-images` entry adds
+the Scanner main image and keeps all four bindings held. It checks the
+pinned engine lineage, the final COPY layer, direct entry and full
+reproduced role bytes. The three private export contexts prepared from
+`f71ce413` remain ready for the specific operator decision to run
+them. Use a clean checkout of their built revision for original-archive
+review, then use the accepted originals in the complete Profile freeze.
+The code and regression assertions passed independent review, full
+race/shuffle and vet. The real three-archive review remains pending.
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
+[Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 The offline `4f6bd738` rebuild matches the previously exported loader
 in full. Control, TLS and probe differ in debugging and Go line-table
 sections. Re-export both images from the final clean source selected

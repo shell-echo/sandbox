@@ -83,3 +83,19 @@ rule originals read-only at
 configuration digest. Verify the inherited layers, effective role bytes and
 complete vulnerability scan on the composite OCI. The actual loaded set
 and the role's full Profile v2 startup still require live evidence.
+
+Run `go run ./tools/control-source-review -v2-role-images` to reopen
+the three original OCI archives from one common, clean source revision.
+Its canonical stdin request has `control`, `dedicated_tls` and
+`scanner` objects. The Scanner input binds the private archive path,
+size, archive/index/selected-manifest/config/role digests, all nine
+sorted blob digests, and the original ClamAV base manifest and config
+paths. Supply the clean source checkout in the Control input. An archive
+from an earlier revision must be checked against a clean checkout of that
+revision.
+
+The command derives four held deployment image bindings after checking the
+ordered inherited layers and DiffIDs, the Scanner's direct entrypoint, and
+the single executable added to the pinned engine. Use those originals in
+the Profile v2 freeze. Vulnerability coverage, the rules snapshot, the
+ClamD loaded set and runtime admission have separate evidence.

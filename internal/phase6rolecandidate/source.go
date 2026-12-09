@@ -66,8 +66,8 @@ func CollectSourceInputs(ctx context.Context, sourceRoot, deployment, platform s
 	return collectSourceInputs(ctx, sourceRoot, deployment, platform, target, recipe, "-buildid=")
 }
 
-// Only the closed ordinary selector above and the held Control verifier select
-// this private recipe. It does not expand ordinary Manifest/VerifySource input.
+// Held artifact reviews can select dedicated recipes without expanding
+// ordinary Manifest/VerifySource input.
 func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, target string,
 	recipe roleBuildRecipe, ldflags string) (SourceInputs, error) {
 	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(sourceRoot) || filepath.Clean(sourceRoot) != sourceRoot ||
@@ -97,6 +97,14 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	dockerfileName, baseDigest, baseStage := "Dockerfile", baseImageDigest, "role-base"
 	goVersion := phase6security.LocalRoleGoVersion(target, platform)
 	dedicatedTLS := phase6security.IsSlice6V2DedicatedTLSAgent(deployment)
+	scanner := recipe == scannerBuildRecipe()
+	if scanner {
+		if deployment != phase6security.ScannerArtifactTarget || target != deployment ||
+			platform != "linux/arm64/v8" || ldflags != "-buildid=" {
+			return SourceInputs{}, ErrInvalidSourceInputs
+		}
+		dockerfileName, baseDigest, baseStage = "Dockerfile.scanner-arm64", scannerARM64BaseImageDigest, "scanner"
+	}
 	if dedicatedTLS {
 		if target != "workload-tls-agent" || platform != "linux/arm64/v8" ||
 			recipe != (roleBuildRecipe{"./cmd/workload-tls-agent", "fd-loader"}) || ldflags != "-buildid=" {
@@ -114,8 +122,12 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	if err != nil || !strings.HasPrefix(string(dockerfile), "FROM alpine@"+baseDigest+" AS "+baseStage+"\n") {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
+	dockerfileDigest := hashBytes(dockerfile)
+	if scanner && dockerfileDigest != scannerARM64DockerfileDigest {
+		return SourceInputs{}, ErrInvalidSourceInputs
+	}
 	scriptDigest := ""
-	if !dedicatedTLS {
+	if !dedicatedTLS && !scanner {
 		script, err := privateSourceFile(buildScriptPath)
 		if err != nil || len(script) == 0 {
 			return SourceInputs{}, ErrInvalidSourceInputs
@@ -151,7 +163,7 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 		parameters.Probe = "./tools/control-process-observe"
 		parameters.Docker = "--no-cache --network none --provenance=mode=min --pull=false SOURCE_DATE_EPOCH=0"
 	}
-	if dedicatedTLS {
+	if dedicatedTLS || scanner {
 		parameters.Docker = "--no-cache --network none --provenance=mode=min --pull=false SOURCE_DATE_EPOCH=0 fixed local OCI base, registry source denied"
 	}
 	parameterBytes, err := json.Marshal(parameters)
@@ -160,7 +172,7 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	}
 	return SourceInputs{Deployment: deployment, BuildTarget: target, Platform: platform,
 		SourceRevision: revision, SourceTreeDigest: tree,
-		DockerfileDigest: hashBytes(dockerfile), BuildScriptDigest: scriptDigest,
+		DockerfileDigest: dockerfileDigest, BuildScriptDigest: scriptDigest,
 		ToolchainDigest: toolchain, BaseImageDigest: baseDigest,
 		DependencyLockDigest:  hashFields("sandbox-runtime/phase6-role-dependency-lock/v1", goMod, goSum),
 		BuildParametersDigest: hashFields("sandbox-runtime/phase6-role-build-parameters/v1", parameterBytes)}, nil

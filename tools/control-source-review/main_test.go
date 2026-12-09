@@ -42,6 +42,28 @@ func TestSourceReviewV2ControlImagesRejectsAliasedOrProjectedInputs(t *testing.T
 	}
 }
 
+func TestSourceReviewV2RoleImagesRequiresScannerOriginal(t *testing.T) {
+	for _, test := range []struct {
+		input any
+		want  string
+	}{
+		{phase6profilebuilder.Slice6V2ControlImageInputs{}, "invalid held v2 role images input"},
+		{phase6profilebuilder.Slice6V2RoleImageReview{Scanner: phase6rolecandidate.ScannerArtifactReview{
+			Admission: "held-not-a-permit"}}, "invalid held v2 role images input"},
+		{phase6profilebuilder.Slice6V2RoleImageInputs{}, "held v2 role image correspondence unavailable"},
+	} {
+		raw, err := json.Marshal(test.input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		err = run(t.Context(), []string{"-v2-role-images"}, bytes.NewReader(raw), &output)
+		if err == nil || err.Error() != test.want || output.Len() != 0 {
+			t.Fatalf("response %q with error %v, want %q", output.String(), err, test.want)
+		}
+	}
+}
+
 func TestSourceReviewArtifactDoesNotAcceptCandidateInput(t *testing.T) {
 	artifact, err := json.Marshal(phase6rolecandidate.ControlArtifactInput{})
 	if err != nil {

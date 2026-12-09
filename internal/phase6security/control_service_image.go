@@ -1,6 +1,7 @@
 package phase6security
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 
@@ -81,6 +82,38 @@ func ReviewDedicatedTLSArtifactConfig(p Principal, revision string, docs ImageDe
 	return reviewControlImageConfig(service, docs)
 }
 
+// ScannerArtifactTarget names the dedicated Profile v2 Scanner image.
+const ScannerArtifactTarget = "provider-artifact-scanner"
+
+// ReviewScannerArtifactConfig checks the dedicated ARM64 Scanner image's
+// direct entry, exact source labels and closed image configuration.
+func ReviewScannerArtifactConfig(p Principal, revision string, docs ImageDescriptorDocuments) (ImageDescriptorProof, error) {
+	if p.Name != ScannerArtifactTarget || p.ImagePlatform != "linux/arm64/v8" ||
+		len(revision) != 40 || !slice6RevisionPattern.MatchString(revision) {
+		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
+	}
+	service := ControlServiceIdentityV1{
+		Principal:  p,
+		Launch:     ControlServiceLaunchV1{Target: ScannerArtifactTarget, SourceRevision: revision},
+		Entrypoint: []string{"/usr/local/bin/phase6-role"},
+	}
+	// The fixed engine and BuildKit recipe supply these five runtime fields.
+	// Reject additional metadata that could change how the role starts or stops.
+	var config struct {
+		Config map[string]json.RawMessage `json:"config"`
+	}
+	if !decodeImageJSON(docs.Config, &config) || len(config.Config) != 5 ||
+		!imageLabelsMatch(docs.Config, ControlSourceImageLabels(service)) {
+		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
+	}
+	for _, field := range []string{"Entrypoint", "Env", "Labels", "User", "WorkingDir"} {
+		if _, ok := config.Config[field]; !ok {
+			return ImageDescriptorProof{}, ErrInvalidImageDescriptor
+		}
+	}
+	return reviewControlImageConfig(service, docs)
+}
+
 func reviewControlImageConfig(s ControlServiceIdentityV1, docs ImageDescriptorDocuments) (ImageDescriptorProof, error) {
 	p := s.Principal
 	if p.ImageLocation != "local" || p.ImageIdentityKind != ImageIdentityOCIIndex {
@@ -117,7 +150,7 @@ func controlServiceConfigMatches(document []byte, entrypoint []string) bool {
 
 // LocalRoleGoVersion selects the pinned local-role recipe toolchain.
 func LocalRoleGoVersion(target, platform string) string {
-	if target == ControlTrustTarget && platform == "linux/arm64/v8" {
+	if (target == ControlTrustTarget || target == ScannerArtifactTarget) && platform == "linux/arm64/v8" {
 		return "go1.27.5"
 	}
 	return "go1.26.8"

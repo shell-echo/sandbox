@@ -270,7 +270,11 @@ func (s *controlCandidateSession) verifySourceBinaries(docs phase6security.Image
 	}
 	executables := []executable{
 		{"role", s.recipe.packagePath, s.ldflags, s.service.Launch.ExecutableDigest, phase6security.ReadVerifiedOCIArchiveRoleExecutable},
-		{"loader", "./cmd/phase6-fd-loader", "-buildid=", s.service.Launch.LoaderDigest, phase6security.ReadVerifiedOCIArchiveFDLoader},
+	}
+	if s.recipe == scannerBuildRecipe() {
+		executables[0].read = phase6security.ReadVerifiedOCIArchiveScannerExecutable
+	} else {
+		executables = append(executables, executable{"loader", "./cmd/phase6-fd-loader", "-buildid=", s.service.Launch.LoaderDigest, phase6security.ReadVerifiedOCIArchiveFDLoader})
 	}
 	if s.service.Launch.Target == phase6security.ControlTrustTarget {
 		executables = append(executables, executable{"probe", "./tools/control-process-observe", "-buildid=", s.service.Launch.ProbeDigest, phase6security.ReadVerifiedOCIArchiveControlProbe})

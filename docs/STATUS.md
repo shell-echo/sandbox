@@ -10,10 +10,10 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **ClamAV 1.4.7 引擎与三份官方规则已核对** | ARM64 引擎扫描覆盖全部 37 包，原基底 7 条 High 已消除。main 63、daily 28206、bytecode 339 均通过嵌入签名及内容复核 | 构建同源 Scanner 镜像，核对规则检查时效并验证实际加载 |
+| Slice 6 step 2 · Scanner | **引擎与规则已核对，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包，原基底 7 条 High 已消除。main 63、daily 28206、bytecode 339 通过嵌入签名及内容复核 | 执行已复核的同源 OCI 导出，核对规则时效并验证实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
-| Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
-| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
+| Slice 6 step 2 · Profile v2 | **Scanner 原件验收入口已接入** | `37b13940` 的 Control 和两个专用代理已有原件绑定。新入口可从三份同源 OCI 派生四个部署绑定。当前冻结入口构建 v1 | 完成三份 `f71ce413` 同源导出和复扫，使用原件及规则清单接入完整 v2 冻结 |
+| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Scanner OCI 验收代码在 Go 1.26.8 上通过全仓 race/shuffle，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -880,7 +880,29 @@ checked the canonical snapshot against the actual three files. The rule
 manifest SHA-256 is `4e421932bb465518433d7f87d7daabdfba17236f7d8b3410d2783e6df4212f91`.
 The verifier returned daily 28206 after reopening all three originals.
 Private receipts are in `slice6-scanner-rule-config-binding-20261209-v1/`.
-The composite OCI export and cold-start loaded-set observation remain open.
+The three offline export contexts prepared from `f71ce413` cover Control,
+dedicated TLS and Scanner. Their independent preparation review and
+five offline executable builds passed. The actual exports await the
+operator's specific decision. The Scanner's cold-start loaded-set
+observation remains open.
+
+The `-v2-role-images` entry reopens all three original archives and
+derives four held bindings. The Scanner review requires the selected
+ARM64 ClamAV engine manifest, both inherited descriptors and DiffIDs,
+the exact archive closure, the direct entrypoint and source labels, and
+the rebuilt executable in the final COPY layer. The prepared exports
+must be reviewed using their original source revision after they run.
+
+Independent source review accepted the exact scanner configuration,
+Dockerfile pin and final layer framing. An added fixture confirmed that
+an extension header cannot take the place of the two zero tar blocks.
+The final full race/shuffle run with `-p=6 -json` passed in 246.061 seconds
+and full vet passed in 3.812 seconds. An earlier run stalled in
+`product/adapter/development` at macOS `_dyld_start` and was stopped
+after the replacement run passed. That observation applies to the
+earlier run in this checkpoint. The older 600-second failure remains
+separately sealed. Private receipts are in
+`slice6-scanner-composite-review-validation-20261209-v1/`.
 
 ### December 9 ClamAV rule verifier materials
 
@@ -2366,12 +2388,12 @@ run records are in `slice6-control-base-integration-20261116-v1/`.
 
 | Queue | Next action and acceptance evidence |
 | --- | --- |
-| Control C2 OCI export | Reuse the Go 1.27.5 OCI at source `37b13940`, the closure, inherited-base and three ELF proofs, and the same-builder fixed registry denial. Close formal supply and admission. [Current export](#december-9-control-and-tls-oci-at-source-37b13940) |
-| Control C2 vulnerability database | The `37b13940` archive reports 3 Medium and zero Critical, High or Unknown. Keep the exact archive-to-report binding and recheck freshness for admission. [Latest scan](#december-9-control-and-tls-oci-at-source-37b13940) |
+| Control C2 OCI export | Run the prepared same-source export at `f71ce413` after the operator decision. Verify its closure, inherited base and all three executable bytes. The held `37b13940` evidence supplies the previous reviewed boundary. [Prepared export](#december-9-scanner-composite-recipe-and-rule-manifest) |
+| Control C2 vulnerability database | The `37b13940` archive reports 3 Medium and zero Critical, High or Unknown. Scan the exact successor OCI with a fresh database before admission. [Previous scan](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Scanner module acquisition | Reuse the accepted archive reader and the 1,998,204-byte host HEAD declaration. Qualify the Linux guest's fixed outbound route before the real `x/sys v0.35.0` GET and check both parent H1 commitments. [Route metadata](#december-9-scanner-module-route-metadata) |
 | Scanner engine supply | Reuse the selected Alpine ClamAV 1.4.7 OCI, passing 37-package scan and three verified CVDs. Build the source-bound Scanner image and verify current rule versions and the live ClamD loaded set. [Official rules](#december-9-official-scanner-rule-acquisition-and-signature-checks) |
-| Dedicated TLS agent supply | Reopen the `37b13940` ARM64 TLS source and OCI originals, then bind both dedicated roles before admission. [TLS export](#december-9-control-and-tls-oci-at-source-37b13940) |
-| Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
+| Dedicated TLS agent supply | Reopen the successor ARM64 TLS source and OCI originals, then bind both dedicated roles to that image before admission. [Prepared export](#december-9-scanner-composite-recipe-and-rule-manifest) |
+| Profile v2 and startup | Reopen the three same-source OCI archives with `-v2-role-images`. Add the four bindings to the v2 freeze with the original rules, identity configuration and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 
 Independent review verified the 38 source files in the earlier Scanner
