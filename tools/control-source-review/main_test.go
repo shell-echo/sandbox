@@ -54,6 +54,9 @@ func TestSourceReviewV2RoleImagesRequiresScannerOriginal(t *testing.T) {
 		{phase6profilebuilder.Slice6V2RoleImageInputs{
 			ScannerRules: &phase6profilebuilder.Slice6V2ScannerRuleInputs{},
 		}, "held v2 Scanner rule correspondence unavailable"},
+		{phase6profilebuilder.Slice6V2RoleImageInputs{
+			Profile: "/unavailable/profile.json",
+		}, "held v2 Profile role correspondence unavailable"},
 	} {
 		raw, err := json.Marshal(test.input)
 		if err != nil {

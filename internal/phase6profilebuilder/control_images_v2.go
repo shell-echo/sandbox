@@ -66,6 +66,7 @@ type Slice6V2RoleImageInputs struct {
 	Slice6V2ControlImageInputs
 	Scanner      phase6rolecandidate.ScannerArtifactInput `json:"scanner"`
 	ScannerRules *Slice6V2ScannerRuleInputs               `json:"scanner_rules,omitempty"`
+	Profile      string                                   `json:"profile,omitempty"`
 }
 
 // Slice6V2RoleImageReview supplies four held image bindings. The rule
@@ -74,9 +75,20 @@ type Slice6V2RoleImageReview struct {
 	Slice6V2ControlImageReview
 	Scanner      phase6rolecandidate.ScannerArtifactReview `json:"scanner"`
 	ScannerRules *Slice6V2ScannerRuleReview                `json:"scanner_rules,omitempty"`
+	Profile      *Slice6V2RoleProfileReview                `json:"profile,omitempty"`
 }
 
 func ReviewSlice6V2RoleImages(ctx context.Context, in Slice6V2RoleImageInputs) (Slice6V2RoleImageReview, error) {
+	if ctx == nil || ctx.Err() != nil {
+		return Slice6V2RoleImageReview{}, ErrInvalidImageSupply
+	}
+	if in.Profile != "" {
+		return reviewSlice6V2RoleProfile(ctx, in)
+	}
+	return reviewSlice6V2RoleMaterials(ctx, in)
+}
+
+func reviewSlice6V2RoleMaterials(ctx context.Context, in Slice6V2RoleImageInputs) (Slice6V2RoleImageReview, error) {
 	if in.ScannerRules != nil && in.Control.SourceRevision != scannerRuleConfigSourceRevision {
 		return Slice6V2RoleImageReview{}, ErrInvalidScannerRuleSupply
 	}

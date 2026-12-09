@@ -212,6 +212,11 @@ builder reopened all three verified CVDs and their bound current-check
 receipt with the runtime verifier. Refresh the authoritative current
 check as required by the live gate and prove the actual mount and
 loaded set.
+The held image tooling can now compare the original materials to a
+complete canonical Profile v2, including the four deployment image
+identities, Scanner rule manifest and covered trust-v4 launch bytes.
+The review outputs the Profile, declared Source Intent and seal digests
+for subsequent storage and topology gates.
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 The offline `4f6bd738` rebuild matches the previously exported loader

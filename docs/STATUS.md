@@ -1296,6 +1296,25 @@ envelope. The 82-entry static roster and the eight held Control launch
 bindings cover their respective inventories. The full topology still
 requires all 16 scenarios under one fresh run ID.
 
+The held role-image review now accepts a private canonical Profile v2
+and requires its original Scanner rules along with the three OCI
+archives. The successful path binds the four image identities, Scanner
+rule digest and storage ID, and the Control trust-v4 bootstrap key and
+covered launch bytes. It verifies common revision and tree claims for
+the eight bootstrap launches. The declared Control Source Intent and
+seal are reported for the subsequent original and physical verification.
+The complete Profile assembly still needs the revised topology inputs.
+The canonical trust-v4 test declaration passed the new private reader
+and retained its public hold. The same reader refused a noncanonical
+document, a hard link and an identical-byte file replacement. A read-only
+query measured 10 logical CPUs and 8,319,504,384 bytes of memory available
+to the local Docker VM. Compare the actual v2 peak budget to that capacity
+when the full inventory is frozen.
+Independent review accepted the revised file custody. Full race/shuffle
+passed in 219.032 seconds with 232 tested packages and 37 without tests.
+Full vet passed. Private receipts are in
+`slice6-profile-v2-role-correspondence-validation-20261209-v1/`.
+
 The December 9 Profile v2 field check requires one exact read-only
 Scanner rule mount. The Scanner cannot declare a parent or child mount
 over its rule tree, and no deployment can reuse the rule storage ID in

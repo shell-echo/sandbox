@@ -107,3 +107,14 @@ readback. Re-derive the configuration binding when selecting a new role
 source. Use the original images and rule inputs in the Profile v2 freeze.
 Retain authenticated acquisition, vulnerability coverage, actual mount
 and ClamD loaded-set evidence for the respective acceptance gates.
+
+With `scanner_rules` present, the same request can include `profile`, the
+absolute path of a canonical held Profile v2 file in private storage.
+The tool checks the existing full field chain and trust-v4 bootstrap, then
+matches all four deployment image identities, the Scanner rule manifest,
+the Control public key, and the Control and its TLS agent executable
+claims against the reopened originals. All eight Control bootstrap launch
+declarations must name the same source revision and tree. The response
+records the checked Profile digest, rule storage ID and declared Source
+Intent and seal digests. Physical backing, actual seal bytes and the
+running container graph still require their respective verification.
