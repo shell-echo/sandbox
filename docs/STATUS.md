@@ -256,6 +256,16 @@ an incorrect standard library version. The private coverage receipt is
 in `slice6-v2-tls-agent-repaired-rescan-20261208-v1/`. Vulnerability
 findings for this OCI await a current database.
 
+On December 9 the public `mirror.gcr.io` descriptor declared a newer
+153,304,815-byte DB layer. A separate blob HEAD returned HTTP 200 with
+that exact length. The direct HTTPS preparation passed independent
+review and range validation. It requires 37 exact HTTP 206 responses,
+rejects redirects and retains the 450-second shared acquisition and
+90-second offline import bounds. The actual GET, offline import,
+freshness check and TLS OCI rescan await the current operator decision.
+Private evidence is in `slice6-c2-db-mirror-descriptor-20261209-v1/`
+and `slice6-c2-db-mirror-layer-20261209-v1/`.
+
 ### December 3 Scanner image recovery
 
 Docker Desktop restarted. The previous Rosetta peer and socket bindings no

@@ -59,8 +59,10 @@ Alpine and Go 1.26.10. Its launcher and BuildKit exited zero, and independent
 review verified the OCI closure, two inherited layers and both ELF files.
 Both executables also matched an offline clean-source rebuild of
 `53014ec7` byte for byte with Go 1.26.10. The Trivy database expired before
-export. The new fixed GHCR database preparation passed review and awaits
-authorization. Fresh coverage and source-bound admission remain open.
+export. The December 9 GHCR token request timed out. The newer fixed
+mirror layer passed descriptor, HEAD length and independent preparation
+review. Direct acquisition and offline import await authorization.
+Fresh coverage and source-bound admission remain open.
 The offline package inventory recognized all 16 APKs and both exact Go
 binary paths on the selected TLS agent OCI.
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)
