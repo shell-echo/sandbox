@@ -57,6 +57,9 @@ func TestSourceReviewV2RoleImagesRequiresScannerOriginal(t *testing.T) {
 		{phase6profilebuilder.Slice6V2RoleImageInputs{
 			Profile: "/unavailable/profile.json",
 		}, "held v2 Profile role correspondence unavailable"},
+		{phase6profilebuilder.Slice6V2RoleImageInputs{
+			ControlStorage: &phase6profilebuilder.Slice6V2ControlStorageInputs{},
+		}, "held v2 Control storage correspondence unavailable"},
 	} {
 		raw, err := json.Marshal(test.input)
 		if err != nil {

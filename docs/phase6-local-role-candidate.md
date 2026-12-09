@@ -117,4 +117,15 @@ claims against the reopened originals. All eight Control bootstrap launch
 declarations must name the same source revision and tree. The response
 records the checked Profile digest, rule storage ID and declared Source
 Intent and seal digests. Physical backing, actual seal bytes and the
-running container graph still require their respective verification.
+running container graph have separate checks.
+
+To check the retained storage documents with the Profile, also supply
+`control_storage` with the private paths `source_intent` and `seal`.
+Use the canonical pre-seal Source Intent and the exact bytes of
+`backend.json` retained from that namespace. Stage each retained file
+as a mode-0600 private file under an operator-owned mode-0700 directory.
+The tool holds all three
+originals during review and checks the separate intent and seal digests.
+It uses the Store's seal decoder to match the namespace, loop device,
+GID and backing size. Successful review includes `verified_seal_digest`.
+The live Store checks the backing inode, loop attachment and mount.

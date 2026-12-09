@@ -64,9 +64,10 @@ func localControlImageBinding(proof phase6rolecandidate.InheritedBaseCorresponde
 // and TLS deployment bindings.
 type Slice6V2RoleImageInputs struct {
 	Slice6V2ControlImageInputs
-	Scanner      phase6rolecandidate.ScannerArtifactInput `json:"scanner"`
-	ScannerRules *Slice6V2ScannerRuleInputs               `json:"scanner_rules,omitempty"`
-	Profile      string                                   `json:"profile,omitempty"`
+	Scanner        phase6rolecandidate.ScannerArtifactInput `json:"scanner"`
+	ScannerRules   *Slice6V2ScannerRuleInputs               `json:"scanner_rules,omitempty"`
+	Profile        string                                   `json:"profile,omitempty"`
+	ControlStorage *Slice6V2ControlStorageInputs            `json:"control_storage,omitempty"`
 }
 
 // Slice6V2RoleImageReview supplies four held image bindings. The rule
@@ -84,6 +85,9 @@ func ReviewSlice6V2RoleImages(ctx context.Context, in Slice6V2RoleImageInputs) (
 	}
 	if in.Profile != "" {
 		return reviewSlice6V2RoleProfile(ctx, in)
+	}
+	if in.ControlStorage != nil {
+		return Slice6V2RoleImageReview{}, ErrInvalidControlStorageSupply
 	}
 	return reviewSlice6V2RoleMaterials(ctx, in)
 }

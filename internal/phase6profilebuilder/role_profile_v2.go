@@ -20,6 +20,7 @@ type Slice6V2RoleProfileReview struct {
 	RuleStorageID      string `json:"rule_storage_id"`
 	SourceIntentDigest string `json:"source_intent_digest"`
 	DeclaredSealDigest string `json:"declared_seal_digest"`
+	VerifiedSealDigest string `json:"verified_seal_digest,omitempty"`
 }
 
 type slice6V2RoleDeclaration struct {
@@ -34,20 +35,37 @@ func reviewSlice6V2RoleProfile(ctx context.Context, in Slice6V2RoleImageInputs) 
 	}
 	var out Slice6V2RoleImageReview
 	var materialErr error
-	err := phase6rolecandidate.ReviewPrivateProfileOriginal(ctx, in.Profile, func(document []byte) error {
-		declaration, err := decodeSlice6V2RoleDeclaration(document)
+	originals, err := slice6RoleProfileOriginals(in)
+	if err != nil {
+		return out, err
+	}
+	var storageErr error
+	err = phase6rolecandidate.ReviewPrivateOriginals(ctx, originals, func(documents [][]byte) error {
+		declaration, err := decodeSlice6V2RoleDeclaration(documents[0])
 		if err != nil {
 			return err
+		}
+		if in.ControlStorage != nil {
+			storageErr = verifySlice6V2ControlStorage(declaration.bootstrap.Source.Source, documents[1], documents[2])
+			if storageErr != nil {
+				return storageErr
+			}
 		}
 		out, materialErr = reviewSlice6V2RoleMaterials(ctx, in)
 		if materialErr != nil {
 			return materialErr
 		}
 		out.Profile, err = declaration.bind(out)
+		if err == nil && in.ControlStorage != nil {
+			out.Profile.VerifiedSealDigest = out.Profile.DeclaredSealDigest
+		}
 		return err
 	})
 	if materialErr != nil {
 		return Slice6V2RoleImageReview{}, materialErr
+	}
+	if storageErr != nil {
+		return Slice6V2RoleImageReview{}, storageErr
 	}
 	if err != nil {
 		return Slice6V2RoleImageReview{}, ErrInvalidRoleProfile

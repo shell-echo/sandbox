@@ -217,6 +217,9 @@ complete canonical Profile v2, including the four deployment image
 identities, Scanner rule manifest and covered trust-v4 launch bytes.
 The review outputs the Profile, declared Source Intent and seal digests
 for subsequent storage and topology gates.
+The same request can verify the private intent and seal originals
+against the Profile. The actual backing and loop still need live proof
+for the newly selected namespace.
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 The offline `4f6bd738` rebuild matches the previously exported loader

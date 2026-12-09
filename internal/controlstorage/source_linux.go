@@ -2,7 +2,6 @@ package controlstorage
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,16 +12,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type sourceRecord struct {
-	Protocol           string `json:"protocol"`
-	Namespace          string `json:"namespace"`
-	LoopDevice         string `json:"loop_device"`
-	FileDevice         uint64 `json:"file_device"`
-	FileInode          uint64 `json:"file_inode"`
-	Bytes              int64  `json:"bytes"`
-	InitialImageSHA256 string `json:"initial_image_sha256"`
-	ControlGID         uint32 `json:"control_gid,omitempty"`
-}
 type sourceAnchor struct {
 	Device, Inode, Mount, Rdev uint64
 	Mode                       uint16
@@ -98,14 +87,14 @@ func openSource(b Binding, backend DedicatedBackend, expected, volumeBinding str
 		return nil, ErrInvalid
 	}
 	raw, e := s.readSeal()
-	if e != nil || sum(raw) != expected || json.Unmarshal(raw, &s.record) != nil {
+	if e != nil {
 		return nil, ErrInvalid
 	}
-	canonical, _ := json.Marshal(s.record)
-	r := s.record
-	if !bytes.Equal(raw, canonical) || r.Protocol != SourceProvisionProtocol || r.Namespace != b.Namespace || r.LoopDevice != backend.Device || r.ControlGID != b.GID || r.Bytes != DedicatedBackendBytes || !hashPattern.MatchString(r.InitialImageSHA256) || r.FileDevice != s.anchors[2].Device || r.FileInode != s.anchors[2].Inode {
+	r, e := decodeSourceSeal(raw, expected, b.Namespace, backend.Device, b.GID)
+	if e != nil || r.FileDevice != s.anchors[2].Device || r.FileInode != s.anchors[2].Inode {
 		return nil, ErrInvalid
 	}
+	s.record = r
 	s.original = raw
 	s.identity = sourceIdentity{volumeBinding, SourceProvisionProtocol, sum(raw), identity{s.anchors[0].Device, s.anchors[0].Inode}, identity{r.FileDevice, r.FileInode}, s.anchors[4].Rdev}
 	if s.check(s.identity.Device) != nil {
@@ -116,12 +105,12 @@ func openSource(b Binding, backend DedicatedBackend, expected, volumeBinding str
 
 func (s *sourceSession) readSeal() ([]byte, error) {
 	var st unix.Stat_t
-	if len(s.fds) != 5 || unix.Fstat(s.fds[3], &st) != nil || st.Size <= 0 || st.Size > 4096 {
+	if len(s.fds) != 5 || unix.Fstat(s.fds[3], &st) != nil || st.Size <= 0 || st.Size > sourceSealMaxBytes {
 		return nil, ErrInvalid
 	}
-	d := make([]byte, 4097)
+	d := make([]byte, sourceSealMaxBytes+1)
 	n, e := unix.Pread(s.fds[3], d, 0)
-	if e != nil || int64(n) != st.Size || n > 4096 {
+	if e != nil || int64(n) != st.Size || n > sourceSealMaxBytes {
 		return nil, ErrInvalid
 	}
 	return d[:n], nil

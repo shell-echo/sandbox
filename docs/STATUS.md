@@ -1315,6 +1315,22 @@ passed in 219.032 seconds with 232 tested packages and 37 without tests.
 Full vet passed. Private receipts are in
 `slice6-profile-v2-role-correspondence-validation-20261209-v1/`.
 
+When the pre-seal Source Intent and `backend.json` originals are supplied,
+the held Profile and role review now verifies both before reopening the
+images. It retains the three file identities through review and reuses the
+Linux Store's canonical seal decoder. The backend namespace, loop device,
+GID and size must match the expected Source Intent. Physical backing and
+loop checks and the new namespace's original storage materials remain open.
+Independent review found the live Linux checks equivalent. The complete
+canonical Profile fixture rejected a mismatched seal and allowed the
+matching pair to advance to image validation. The custody tests rejected
+replacement of each of the three originals. Full vet and Linux ARM64
+integration-tagged vet passed. A preliminary race run stalled in
+`internal/sandboxidentity` at macOS `_dyld_start`. The test process was
+stopped and its sample retained. The replacement full race passed in
+336.463 seconds, with 232 tested packages and 37 without tests.
+Private receipts are in `slice6-v2-control-seal-validation-20261209-v1/`.
+
 The December 9 Profile v2 field check requires one exact read-only
 Scanner rule mount. The Scanner cannot declare a parent or child mount
 over its rule tree, and no deployment can reuse the rule storage ID in

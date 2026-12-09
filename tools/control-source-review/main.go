@@ -89,6 +89,9 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 			return errors.New("invalid held v2 role images input")
 		}
 		review, err := phase6profilebuilder.ReviewSlice6V2RoleImages(ctx, request)
+		if errors.Is(err, phase6profilebuilder.ErrInvalidControlStorageSupply) {
+			return errors.New("held v2 Control storage correspondence unavailable")
+		}
 		if errors.Is(err, phase6profilebuilder.ErrInvalidRoleProfile) {
 			return errors.New("held v2 Profile role correspondence unavailable")
 		}
