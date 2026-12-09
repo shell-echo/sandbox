@@ -80,9 +80,12 @@ review accepted the two-signature design for this Release and found an
 offline installation phase conditionally feasible for Alpine ARM64
 `gpgv 2.5.22-r0`. The static APK installer, eight runtime packages and
 seven ELF library providers now pass independent material readback.
-The reviewed v2 offline context is prepared for an empty install root. Continue with
-the builder and scanner gates and Debian key authority and state before
-the corresponding executions. [Alpine verifier materials](STATUS.md#december-9-alpine-verifier-material-closure)
+The current offline context uses the fixed Alpine carrier's `/sbin/apk`
+to install the eight packages into an empty root. A fresh scan covered all
+16 carrier packages and returned one Medium finding. The read-only build
+preflight passed. Continue with one authorized OCI export and installed
+artifact review, and establish Debian key authority and state before
+Release verification. [Build preparation](STATUS.md#december-9-alpine-verifier-carrier-scan-and-build-preparation)
 [Bookworm-security materials](STATUS.md#december-9-bookworm-security-clamav-materials)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
