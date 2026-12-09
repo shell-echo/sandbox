@@ -45,3 +45,22 @@ clean checkout and requires exact coverage of the profile's distinct local
 role images; missing, extra, duplicate, cross-target and profile-drifted
 candidates stop before topology side effects. The Desktop candidate uses its
 separate manifest path and is not accepted as a role candidate.
+
+## Profile v2 dedicated TLS agent recipe
+
+The two ARM64 deployments `provider-docker-control-tls-agent` and
+`provider-artifact-scanner-tls-agent` use the same workload TLS agent build
+recipe. Their Profile identities, subject delegations and private config
+volumes are distinct. Use the [dedicated ARM64 Dockerfile](../profiles/phase6/local-role/Dockerfile.tls-agent-arm64)
+with the existing private Buildx OCI export path. Select target `fd-loader`
+and role label `workload-tls-agent`. Build `./cmd/workload-tls-agent` and
+`./cmd/phase6-fd-loader` from the same clean source with Go 1.27.5 and the
+existing offline role build flags. The fixed Alpine manifest comes from the
+verified local OCI layout under the registry-denial source policy. The
+export retains minimal BuildKit provenance for independent readback.
+
+The December 9 export binds its original source revision `46706093`
+and the byte-identical private recipe. For current source supply, reopen
+the OCI and compile both files again, then bind the selected manifest,
+config and each deployment to the same Profile v2 source. Formal supply
+and runtime acceptance still require their respective gates.
