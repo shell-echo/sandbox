@@ -9,9 +9,9 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **同源 OCI 已导出，更新数据库复扫未通过准入** | `6edea8b` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。12 月 9 日复扫为 6 Medium、18 Unknown、0 High、0 Critical | 核对 Go 官方公告和修复版本，保留原始导出退出结果，补齐 registry source-denial 与正式准入 |
+| Slice 6 step 2 · Control C2 | **Go 1.27.5 OCI 已导出并复扫，候选仍 held** | `46706093` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。复扫为 3 Medium、0 Unknown、0 High、0 Critical。Buildx 退出 0，启动器误判访问时间变化后退出 1 | 保留两种退出结果，复用已核验原件，补齐 registry source-denial、供应链与运行准入 |
 | Slice 6 step 2 · Scanner | **实际禁网卷观察在 `/tmp` 检查退出，下一次诊断已准备** | 来宾自然退出 1，容器、卷和固定镜像已精确清理。新的挂载元数据载荷通过离线模拟和独立复核 | 获得本次镜像恢复与禁网观察授权后，读取挂载后的 `/tmp` 类型、模式、属主和条目数 |
-| Slice 6 step 2 · 专用 TLS agent | **源码重建通过，更新数据库复扫未通过准入** | 两份 ELF 从固定提交离线重建后与 OCI 成品逐字节一致。12 月 9 日复扫为 3 Medium、12 Unknown、0 High、0 Critical | 共同核对 Go 修复版本，再评审配方及两项专属角色绑定 |
+| Slice 6 step 2 · 专用 TLS agent | **Go 1.27.5 OCI 已导出并复扫，候选仍 held** | 两份 ELF 与 `46706093` 重建输入逐字节一致。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 评审专用配方与两项角色绑定，补齐正式供应链及运行准入 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -289,11 +289,35 @@ the image recipe's executable mode.
 The ARM64 Control trust-v4 build recipe, source verifier and OCI label
 now require Go 1.27.5. Targeted race tests, the complete Go 1.26.8
 race/shuffle suite with `-p=6`, full vet and independent source review
-passed. The TLS agent context is ready for its source-bound recipe.
-Both successor OCIs still require build, archive and vulnerability
-readback. Private advisory and executable evidence is in
+passed. Private advisory and executable evidence is in
 `slice6-go-current-advisories-20261209-v1/` and
 `slice6-go1275-c2-tls-context-20261209-v1/`.
+
+### December 9 Go 1.27.5 successor OCI results
+
+Both exports used the existing local Docker driver, fixed Alpine OCI,
+network-none build options and a private OCI file destination. They
+completed under the existing 90-second per-build bound. The private
+TLS recipe proposal retains the previous fixed base and updates the Go
+label. The Control recipe is committed at `46706093`.
+
+Buildx exited zero for Control in 1.830 seconds and for TLS in 0.818
+seconds. The Control launcher exited 1 after interpreting an atime change
+as a file identity change. TLS completed with launcher exit zero. Separate
+offline recovery compared device, inode, mode, owner, link count, size,
+mtime, ctime and content, preserving both original outcomes. The exact
+Control and TLS archives have 24,235,520 and 14,903,296 bytes. OCI preflight
+verified 11 blobs and 5 layers for Control and 10 blobs and 4 layers for TLS.
+Both retained the two fixed base layers. All five effective ELF readbacks
+matched the verified source contexts.
+
+Both fresh Trivy reports covered 16 Alpine packages and all selected Go
+binaries. Control reported 3 Medium and TLS reported 1 Medium. Both
+reported zero Critical, High or Unknown and cleared the vulnerability
+criterion for these archives. Registry-source denial, formal supply and
+role admission remain open. Private originals are in
+`slice6-go1275-control-export-20261209-v1/` and
+`slice6-go1275-tls-export-20261209-v1/`.
 
 ### December 3 Scanner image recovery
 
@@ -1707,7 +1731,7 @@ Contract source is unchanged.
 | Queue | Next action and acceptance evidence |
 | --- | --- |
 | Control C2 OCI export | Use the source-bound `6edea8b` archive, closure, inherited-base and three ELF proofs. Preserve the launcher's original metadata-mode refusal and the independent offline readback. Close the remaining source-policy, supply and admission evidence. [Current-source export](#december-8-current-source-control-and-scanner-observations) |
-| Control C2 vulnerability database | The December 9 rescan shows 6 Medium and 18 Unknown. Verify Go advisory affected ranges and fixes, then use current database coverage for the successor. [Latest scan](#december-8-scanner-output-volume-and-tls-agent-export) |
+| Control C2 vulnerability database | The Go 1.27.5 archive reports 3 Medium and zero Critical, High or Unknown. Keep the exact archive-to-report binding for the subsequent admission review. [Latest scan](#december-9-go-1275-successor-oci-results) |
 | Scanner runtime and verifier | Observe the mounted `/tmp` values in a new network-disabled diagnostic before generating the archive. Reuse the exact cleanup and source binders. Qualify post-exit archive readback and the outbound route before the actual module GET. [Current Scanner evidence](#december-8-scanner-output-volume-and-tls-agent-export) |
 | Dedicated TLS agent supply | Reuse the repaired diagnostic OCI and the accepted base/ELF readback, complete a fresh scan, then evaluate a source-bound recipe and exact role bindings. [TLS export](#december-8-scanner-output-volume-and-tls-agent-export) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |

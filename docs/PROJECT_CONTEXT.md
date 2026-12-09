@@ -68,10 +68,14 @@ advisory correspondence and remediation.
 The offline package inventory recognized all 16 APKs and both exact Go
 binary paths on the selected TLS agent OCI.
 The same-day Go advisory readback identifies 1.27.5 as a fix for all six.
-The verified official compiler built four ARM64 executables from clean
-source. Offline Trivy found two Medium and zero Critical, High or Unknown
-across those four executables. The ARM64 Control trust-v4 recipe now pins
-1.27.5. Rebuild and rescan both successor OCIs before evaluating admission.
+Both successor OCI exports used the corrected source inputs at `46706093`
+and passed archive, base, ELF and fresh Trivy readback. The Control
+launcher exited 1 on an atime comparison after Buildx exited zero. The
+offline readback preserved that exit and verified the original outputs.
+Control reports 3 Medium and TLS reports 1 Medium, each with zero
+Critical, High or Unknown. Registry-source denial and formal supply and
+runtime admission remain open.
+[Successor OCI results](STATUS.md#december-9-go-1275-successor-oci-results)
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
