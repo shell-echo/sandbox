@@ -123,8 +123,15 @@ both repositories and the 29 packages. Resolve the scoped APKv2
 verification decision, then perform the authorized export and read back
 all 37 expected package versions, install effects and a fresh image scan.
 Proceed with separate official rule acquisition and actual ClamD loading.
+The same Alpine 1.4.7 build now has a retained, separate `sigtool` APK
+for offline per-CVD verification. The fixed FreshClam source identifies
+all three official database families and verifies full downloads before
+installation. Capture the trusted acquisition time, version and digest
+of each rule, then bind the immutable directory and actual loaded set
+to the selected engine.
 [Base and Alpine package evidence](STATUS.md#december-9-alpine-3244-base-and-complete-candidate-apk-originals)
 [Source and native install preparation](STATUS.md#december-9-alpine-clamav-source-and-install-preparation)
+[Rule verifier materials](STATUS.md#december-9-clamav-rule-verifier-materials)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package

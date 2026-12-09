@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **Alpine 3.24.4 基底、29 个 APK 和 1.4.7 源码已核对** | 46,034,197 字节源码同时匹配 Alpine 和上游发布摘要。固定 aports 版本的三个安装脚本与包内原件相同 | 审定固定 Alpine 公钥及 APKv2 的使用范围，完成本机离线安装、成品回读和扫描 |
+| Slice 6 step 2 · Scanner | **引擎构建预检通过，规则验证材料已取得** | Alpine 3.24.4 基底、29 个 APK 和 1.4.7 源码已核对。同版 `sigtool` 原件可用于独立回读三份规则 | 批准一次离线构建及固定 Alpine 签名范围，回读并复扫成品，再取得并验证实际规则 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
 | Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
@@ -730,6 +730,42 @@ package set, scripts and triggers, interpreter and libraries, and scan
 the full image before runtime admission. The official rules still
 require FreshClam acquisition, current verification and a live ClamD
 load.
+
+### December 9 ClamAV rule verifier materials
+
+The Alpine 3.24 community index binds the 10,142,641-byte ARM64
+`clamav-scanner 1.4.7-r0` package to the same aports commit as the
+engine. The complete APK was acquired in 1.052 seconds within 10 seconds.
+The APK matches the signed index Q1, its RSA signature verifies with
+the retained Alpine key, and the SHA-256 payload matches the signed
+control metadata. The package has no install hooks. Independent review
+matched `/usr/bin/sigtool` to the ARM64 musl interpreter and all 11
+direct or transitive ELF dependencies in the retained package inputs. Retain
+this separate tool in `rule-verifier-package-v1/` within the existing
+Alpine material root. The frozen engine build still uses its original
+29-package set.
+
+The retained FreshClam source maps the official TXT declaration to
+main 63, daily 28205 and bytecode 339 at 05:00 UTC on December 9.
+Use the declaration captured at acquisition time for actual freshness.
+Starting with an empty private database directory, the one-shot official
+client selects these three standard families. Its CVD download path
+calls `cl_cvdverify`. Some fallback paths may keep a behind-mirror
+version, and CDN cooldown may produce exit zero. Require all three CVDs,
+verification of each file and external comparison with the official
+versions declared at acquisition. Preserve the trusted acquisition receipt.
+The downloader permits redirects and applies its receive timeout to
+low transfer speed. Retain the approved outbound boundary and an
+independent wall-clock bound for the acquisition.
+
+An offline `sigtool --info` run can use the same qualified library to
+verify each exact CVD's signature and report its version. Require the
+three expected CVD names and the explicit verification result. CLD
+uses a distinct verification path and an unsigned CUD may exit zero.
+The optional tool has its own APK verification and execution scope.
+The Scanner service still needs its own cold-start loaded-set evidence
+on the exact read-only rule files. Actual rule bytes, freshness and
+execution are pending.
 
 ### December 9 Scanner startup daily database binding
 
