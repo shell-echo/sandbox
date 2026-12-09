@@ -220,6 +220,10 @@ for subsequent storage and topology gates.
 The same request can verify the private intent and seal originals
 against the Profile. The actual backing and loop still need live proof
 for the newly selected namespace.
+The `-v2-freeze` entry composes a held canonical Profile from a complete
+topology draft and the original image, rule and storage inputs. It fills
+their derived fields and calculates the complete Coding resource budget.
+Real use requires the drafted topology and the three prepared role exports.
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 The offline `4f6bd738` rebuild matches the previously exported loader

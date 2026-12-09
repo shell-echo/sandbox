@@ -21,11 +21,11 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
-var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact, -v2-control-images, -v2-role-images or -candidate input from stdin")
+var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact, -v2-control-images, -v2-role-images, -v2-freeze or -candidate input from stdin")
 
 func run(ctx context.Context, args []string, input io.Reader, output io.Writer) error {
 	if len(args) > 1 || len(args) == 1 && args[0] != "-intent" && args[0] != "-base" && args[0] != "-candidate" &&
-		args[0] != "-artifact" && args[0] != "-v2-control-images" && args[0] != "-v2-role-images" {
+		args[0] != "-artifact" && args[0] != "-v2-control-images" && args[0] != "-v2-role-images" && args[0] != "-v2-freeze" {
 		return errUsage
 	}
 	if ctx == nil || ctx.Err() != nil {
@@ -102,6 +102,21 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 			return errors.New("held v2 role image correspondence unavailable")
 		}
 		return json.NewEncoder(output).Encode(review)
+	}
+	if len(args) == 1 && args[0] == "-v2-freeze" {
+		var request phase6profilebuilder.Slice6V2RoleImageInputs
+		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+			return errors.New("invalid held v2 freeze input")
+		}
+		document, err := phase6profilebuilder.FreezeSlice6V2RoleProfile(ctx, request)
+		if err != nil || ctx.Err() != nil {
+			return errors.New("held v2 Profile freeze unavailable")
+		}
+		n, err := output.Write(document)
+		if err == nil && n != len(document) {
+			return io.ErrShortWrite
+		}
+		return err
 	}
 	if len(args) == 1 {
 		intent, d, e := phase6security.ReviewControlSourceIntent(data)

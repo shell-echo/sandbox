@@ -73,6 +73,22 @@ func TestSourceReviewV2RoleImagesRequiresScannerOriginal(t *testing.T) {
 	}
 }
 
+func TestSourceReviewV2FreezeRequiresOriginals(t *testing.T) {
+	var output bytes.Buffer
+	raw, err := json.Marshal(phase6profilebuilder.Slice6V2RoleImageInputs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t.Context(), []string{"-v2-freeze"}, bytes.NewReader(raw), &output); err == nil ||
+		err.Error() != "held v2 Profile freeze unavailable" || output.Len() != 0 {
+		t.Fatal("freeze produced output with missing originals", err)
+	}
+	if err := run(t.Context(), []string{"-v2-freeze"}, bytes.NewBufferString(`{"profile_digest":"claim"}`), &output); err == nil ||
+		err.Error() != "invalid held v2 freeze input" || output.Len() != 0 {
+		t.Fatal("freeze admitted a projected result as input", err)
+	}
+}
+
 func TestSourceReviewArtifactDoesNotAcceptCandidateInput(t *testing.T) {
 	artifact, err := json.Marshal(phase6rolecandidate.ControlArtifactInput{})
 	if err != nil {

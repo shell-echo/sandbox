@@ -1331,6 +1331,22 @@ stopped and its sample retained. The replacement full race passed in
 336.463 seconds, with 232 tested packages and 37 without tests.
 Private receipts are in `slice6-v2-control-seal-validation-20261209-v1/`.
 
+The operator tool's `-v2-freeze` mode now fills the material-derived
+fields of a canonical v2 topology draft. It reopens the three role
+archives, Scanner rules, Source Intent and seal, derives the Coding
+budget, and checks the resulting held Profile against the complete
+field chain. It refuses conflicting prefilled values. The cross-package
+fixture reconstructed the canonical trust-v4 document byte for byte
+from synthetic material projections. The real role archives and
+topology materials are required for the actual freeze.
+The final fixture also accepted partially filled image fields and retained
+an equivalent declared ARM64 spelling. Independent review, full vet and
+full race/shuffle passed. The final race completed in 250.429 seconds
+with 232 tested packages and 37 without tests. The preliminary run's
+`workloadcredentialv2` child stalled at macOS `_dyld_start` and was stopped
+after its sample was saved. Private receipts are in
+`slice6-held-profile-v2-freeze-validation-20261209-v1/`.
+
 The December 9 Profile v2 field check requires one exact read-only
 Scanner rule mount. The Scanner cannot declare a parent or child mount
 over its rule tree, and no deployment can reuse the rule storage ID in

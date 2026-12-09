@@ -129,3 +129,19 @@ originals during review and checks the separate intent and seal digests.
 It uses the Store's seal decoder to match the namespace, loop device,
 GID and backing size. Successful review includes `verified_seal_digest`.
 The live Store checks the backing inode, loop attachment and mount.
+
+Use `go run ./tools/control-source-review -v2-freeze` with the same
+canonical request to generate a held Profile v2. The `profile` path then
+selects a canonical topology draft with an empty `profile_digest`.
+Supply the original images, `scanner_rules` and `control_storage`.
+The draft carries the topology, the original Source Intent and seal pins,
+and the eight trust-v4 launch entries. The builder fills the four image
+bindings, rule manifest digest, Control public-key pin, the Control and
+Control TLS-agent startup file digests and their source identities. It
+calculates the Coding resource budget and checks the full field chain.
+Conflicting values in the draft cause refusal.
+
+Capture stdout as a new private mode-0600 file. Stdout contains the exact
+canonical document with no added newline. Use `-v2-role-images` with
+that file to reopen the same original inputs for subsequent review. The
+live gates still require the actual runtime identities and evidence.

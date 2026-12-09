@@ -98,14 +98,7 @@ func (d slice6V2RoleDeclaration) bind(images Slice6V2RoleImageReview) (*Slice6V2
 		if !selected {
 			continue
 		}
-		platform := principal.ImagePlatform
-		if platform == "linux/arm64" {
-			platform = "linux/arm64/v8"
-		}
-		got := ImageBinding{Reference: principal.ImageReference, Digest: principal.ImageDigest,
-			Location: principal.ImageLocation, Kind: principal.ImageIdentityKind, Platform: platform,
-			SelectedManifestDigest: principal.ImageSelectedManifestDigest, ConfigDigest: principal.ImageConfigDigest}
-		if got != want {
+		if v2PrincipalImage(principal) != want {
 			return nil, ErrInvalidRoleProfile
 		}
 		delete(expected, principal.Name)
@@ -116,6 +109,16 @@ func (d slice6V2RoleDeclaration) bind(images Slice6V2RoleImageReview) (*Slice6V2
 	return &Slice6V2RoleProfileReview{ProfileDigest: bootstrap.ProfileDigest,
 		ProfileBytesDigest: bootstrap.ProfileBytesDigest, RuleStorageID: p.ArtifactScanner.RuleStorageID,
 		SourceIntentDigest: bootstrap.Source.Source.IntentDigest, DeclaredSealDigest: bootstrap.Source.Source.SealDigest}, nil
+}
+
+func v2PrincipalImage(principal phase6security.Principal) ImageBinding {
+	platform := principal.ImagePlatform
+	if platform == "linux/arm64" {
+		platform = "linux/arm64/v8"
+	}
+	return ImageBinding{Reference: principal.ImageReference, Digest: principal.ImageDigest,
+		Location: principal.ImageLocation, Kind: principal.ImageIdentityKind, Platform: platform,
+		SelectedManifestDigest: principal.ImageSelectedManifestDigest, ConfigDigest: principal.ImageConfigDigest}
 }
 
 func matchesV2RoleLaunches(launches []phase6security.ControlServiceLaunchV1, images Slice6V2RoleImageReview) bool {
