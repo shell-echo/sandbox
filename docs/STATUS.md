@@ -2,7 +2,7 @@
 
 ## 实时进度表
 
-最后核对日期为 2026-12-08。分支为
+最后核对日期为 2026-12-09。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
@@ -10,8 +10,8 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **同源 OCI 已导出并复扫，候选仍 held** | 独立复核确认干净提交 `6edea8b` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。Trivy 复扫为 6 Medium，Critical/High/Unknown 均为 0。Buildx 退出 0，启动器因元数据原件为 `0644` 退出 1 | 保留原始退出及只读复核。补齐实际 registry source-denial、正式供应链与运行准入 |
-| Slice 6 step 2 · Scanner | **实际禁网卷观察在 `/tmp` 检查退出，资源已精确清理** | 来宾自然退出 1，未生成归档。容器、卷和固定镜像删除后均返回 404，Docker 库存恢复，层字节变化为 0 | 用新禁网诊断逐项读取挂载后的 `/tmp` 类型、模式、属主和条目数，再处理具体差异 |
-| Slice 6 step 2 · 专用 TLS agent | **修复提案 OCI 导出及成品回读通过** | 原固定 Alpine 基底新鲜复扫为 12 High。私有提案使用五包修复基底与 Go 1.26.10，10 个 blob、4 层、两层继承与两个 ELF 已通过成品核验 | 用有效期内数据库复扫同一归档，再评审配方采用及两项专属角色绑定 |
+| Slice 6 step 2 · Scanner | **实际禁网卷观察在 `/tmp` 检查退出，下一次诊断已准备** | 来宾自然退出 1，容器、卷和固定镜像已精确清理。新的挂载元数据载荷通过离线模拟和独立复核 | 获得本次镜像恢复与禁网观察授权后，读取挂载后的 `/tmp` 类型、模式、属主和条目数 |
+| Slice 6 step 2 · 专用 TLS agent | **修复提案 OCI 及干净源码重建通过** | 五包修复基底和 Go 1.26.10 组成的归档通过 10 个 blob、4 层及两个 ELF 的成品核验。两份 ELF 从固定提交离线重建后逐字节一致 | 获得本次 Trivy DB 获取与导入授权后，复扫同一归档，再评审配方及两项专属角色绑定 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -211,6 +211,12 @@ diagnostic identity with the four mounted-directory values recorded before
 any archive generation. The outbound route and actual module GET remain
 pending.
 
+The metadata-only successor uses the existing supervisor and exact cleanup.
+Its plan binds the new import readiness original to the reviewed launch.
+Nine offline lifecycle models and independent preparation review passed.
+The new fixed-image recovery and diagnostic are staged for the operator
+decision. The original 10/88/90 sys limits apply.
+
 The existing TLS agent Alpine manifest `d858bb54…` reported 12 High,
 17 Medium and 22 Low findings across its 16 installed APKs. The actual
 scan and independent review remain bound to that original base. A local
@@ -228,6 +234,19 @@ reviewed context. The Trivy snapshot expired at 21:03 on December 8
 Asia/Shanghai before this export. It needs fresh coverage for this exact
 archive. Keep the proposal held pending scan and formal supply admission.
 Private evidence is in `slice6-v2-tls-agent-repaired-build-20261208-v1/`.
+
+On the same host, a clean Git archive of `53014ec7`, Go 1.26.10 and a new
+build cache reproduced both held ARM64 executables byte for byte in 9.799
+seconds with networking denied. The corresponding OCI is ready for an
+offline scan. The two inherited layers match the December 8 Control C2
+archive. All 16 installed Alpine package names, versions, sources and
+architectures match its retained package inventory. GHCR published a
+152,528,837-byte Trivy v2 layer on December 8. Its
+37-range preparation passed independent review. On December 9 the
+bounded GHCR descriptor refresh timed out during the token request.
+Layer acquisition and offline import await one-time authorization under
+the existing 450/90 second limits. Confirm the current descriptor before
+acquisition and database expiry before rescanning.
 
 ### December 3 Scanner image recovery
 

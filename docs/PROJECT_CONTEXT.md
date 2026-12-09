@@ -45,7 +45,8 @@ startup and exited 1 at the combined mounted `/tmp` permission and
 emptiness check before producing an archive. Recovery independently
 confirmed container and volume absence. Exact image removal restored
 the Docker inventory and layer bytes. Next observe the four mount
-properties in a new network-disabled diagnostic. The fixed outbound
+properties with the reviewed metadata-only diagnostic. The fixed-image
+recovery and diagnostic await their operator decision. The fixed outbound
 route remains open. The 64 KiB control capture and original shared
 10/88/90 limits apply.
 [Current Scanner evidence](STATUS.md#december-8-current-source-control-and-scanner-observations)
@@ -54,8 +55,10 @@ The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
 Alpine and Go 1.26.10. Its launcher and BuildKit exited zero, and independent
 review verified the OCI closure, two inherited layers and both ELF files.
-The Trivy database expired before export. Fresh coverage and source-bound
-admission remain open.
+Both executables also matched an offline clean-source rebuild of
+`53014ec7` byte for byte with Go 1.26.10. The Trivy database expired before
+export. The new fixed GHCR database preparation passed review and awaits
+authorization. Fresh coverage and source-bound admission remain open.
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux
