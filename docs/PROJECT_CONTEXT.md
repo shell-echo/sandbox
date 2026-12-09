@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-12-08
+Updated: 2026-12-09
 
 ## Phase 6 handoff — 2026-11-28
 
@@ -59,6 +59,8 @@ Both executables also matched an offline clean-source rebuild of
 `53014ec7` byte for byte with Go 1.26.10. The Trivy database expired before
 export. The new fixed GHCR database preparation passed review and awaits
 authorization. Fresh coverage and source-bound admission remain open.
+The offline package inventory recognized all 16 APKs and both exact Go
+binary paths on the selected TLS agent OCI.
 [Scanner trial and TLS export](STATUS.md#december-8-scanner-output-volume-and-tls-agent-export)
 
 The December 7 fixed OCI recovery, unstarted unpack, Rosetta v13 and Linux

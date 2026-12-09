@@ -248,6 +248,14 @@ Layer acquisition and offline import await one-time authorization under
 the existing 450/90 second limits. Confirm the current descriptor before
 acquisition and database expiry before rescanning.
 
+Trivy 0.74.0 also completed a network-denied package inventory on the
+selected TLS agent OCI without a vulnerability database. The report
+matched all 16 APK records and both exact Go binary paths. The rescan
+checker rejected six altered reports, including a substituted binary and
+an incorrect standard library version. The private coverage receipt is
+in `slice6-v2-tls-agent-repaired-rescan-20261208-v1/`. Vulnerability
+findings for this OCI await a current database.
+
 ### December 3 Scanner image recovery
 
 Docker Desktop restarted. The previous Rosetta peer and socket bindings no
