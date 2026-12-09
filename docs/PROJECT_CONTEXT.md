@@ -78,9 +78,11 @@ the expected ARM64 executable path. The two Release issuer claims now
 match the published Bullseye and Bookworm security subkeys. Independent
 review accepted the two-signature design for this Release and found an
 offline installation phase conditionally feasible for Alpine ARM64
-`gpgv 2.5.22-r0`. Continue with current key authority and state, the
-exact Alpine installer and package closure, then complete engine and
-rule supply review.
+`gpgv 2.5.22-r0`. The static APK installer, eight runtime packages and
+seven ELF library providers now pass independent material readback.
+The reviewed v2 offline context is prepared for an empty install root. Continue with
+the builder and scanner gates and Debian key authority and state before
+the corresponding executions. [Alpine verifier materials](STATUS.md#december-9-alpine-verifier-material-closure)
 [Bookworm-security materials](STATUS.md#december-9-bookworm-security-clamav-materials)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh

@@ -51,8 +51,13 @@ correspondence. Use fresh full vulnerability coverage at each applicable
 stage. The later verifier runs with read-only inputs and root, a writable
 `noexec` temporary area, no network, no capabilities and a non-root UID.
 Require per-packet machine status and independently authenticated key state
-for actual Release verification. Current package and installer pins,
-build entry and effective runtime evidence remain open.
+for actual Release verification. The nine package originals and static
+installer now pass offline signature and payload correspondence. The
+reviewed v2 Dockerfile uses the native solver with a signed local index and
+an empty install root. It places the installer in the build stage and sets
+the verifier image to UID/GID `65532:65532`. Build entry, complete scan
+coverage and effective runtime evidence remain open.
+[Actual material checks](../STATUS.md#december-9-alpine-verifier-material-closure)
 
 ## Current execution route (2026-10-30)
 
