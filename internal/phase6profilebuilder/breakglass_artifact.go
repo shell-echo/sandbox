@@ -28,14 +28,13 @@ func LoadSlice6BreakGlassExecutableArtifact(ctx context.Context, images ImageSup
 		!cleanAbsolute(images.sourceRoot) {
 		return phase6security.Slice6BreakGlassExecutableArtifact{}, ErrInvalidBreakGlassArtifact
 	}
-	sourceInputs, err := phase6rolecandidate.CollectSourceInputs(ctx, images.sourceRoot,
-		"break-glass-controller", images.Platform)
-	if err != nil || sourceInputs.SourceRevision != images.RuntimeRevision ||
-		sourceInputs.SourceTreeDigest != images.RuntimeTreeDigest {
+	revision, tree, err := phase6rolecandidate.CleanSourceIdentity(ctx, images.sourceRoot)
+	if err != nil || revision != images.RuntimeRevision || tree != images.RuntimeTreeDigest {
 		return phase6security.Slice6BreakGlassExecutableArtifact{}, ErrInvalidBreakGlassArtifact
 	}
-	version, err := exec.CommandContext(ctx, "go", "env", "GOVERSION").Output()
-	if err != nil || string(bytes.TrimSpace(version)) != "go1.26.8" {
+	const operatorGoVersion = "go1.26.8"
+	operatorToolchainDigest, err := phase6rolecandidate.GoToolchainDigest(ctx, operatorGoVersion)
+	if err != nil {
 		return phase6security.Slice6BreakGlassExecutableArtifact{}, ErrInvalidBreakGlassArtifact
 	}
 	source, size, err := readSlice6OperatorBinary(binaryPath)
@@ -53,7 +52,7 @@ func LoadSlice6BreakGlassExecutableArtifact(ctx context.Context, images ImageSup
 		"-ldflags=-buildid=", "-o", rebuiltPath, "./cmd/phase6-break-glass-operator")
 	command.Dir = images.sourceRoot
 	command.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64",
-		"GOTOOLCHAIN=local", "GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOWORK=off")
+		"GOROOT=", "GOENV=off", "GOTOOLCHAIN=local", "GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOWORK=off")
 	if _, err := command.CombinedOutput(); err != nil {
 		return phase6security.Slice6BreakGlassExecutableArtifact{}, ErrInvalidBreakGlassArtifact
 	}
@@ -66,7 +65,7 @@ func LoadSlice6BreakGlassExecutableArtifact(ctx context.Context, images ImageSup
 	digest := sha256.Sum256(source)
 	artifact := phase6security.Slice6BreakGlassExecutableArtifact{ID: "break-glass-operator",
 		SourceRevision: images.RuntimeRevision, SourceTreeDigest: images.RuntimeTreeDigest,
-		Toolchain: "go1.26.8", ToolchainDigest: sourceInputs.ToolchainDigest,
+		Toolchain: operatorGoVersion, ToolchainDigest: operatorToolchainDigest,
 		BuildTarget:     "./cmd/phase6-break-glass-operator",
 		BuildParameters: phase6security.Slice6BreakGlassBuildParameters, Platform: "linux/arm64/v8",
 		BinaryDigest: "sha256:" + hex.EncodeToString(digest[:]), BinaryBytes: size,

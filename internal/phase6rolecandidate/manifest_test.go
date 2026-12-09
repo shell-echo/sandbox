@@ -104,10 +104,16 @@ func TestPrivateManifestRequiresPrivateDirectoryAndExclusiveCreate(t *testing.T)
 }
 
 func TestRoleConfigBindsSourceTargetAndDefaultIdentity(t *testing.T) {
-	source := SourceInputs{SourceRevision: strings.Repeat("a", 40), BuildTarget: "core"}
+	source := SourceInputs{SourceRevision: strings.Repeat("a", 40), BuildTarget: "core", Platform: "linux/amd64"}
 	config := []byte(`{"config":{"User":"65532:65532","Entrypoint":["/usr/local/bin/phase6-role"],"Labels":{"io.github.shell-echo.sandbox-runtime.phase6-candidate":"local-only-non-release","io.github.shell-echo.sandbox-runtime.source-revision":"` + source.SourceRevision + `","io.github.shell-echo.sandbox-runtime.role-target":"core","io.github.shell-echo.sandbox-runtime.go-version":"go1.26.8"}}}`)
 	if !validRoleConfig(config, source) {
 		t.Fatal("valid role config rejected")
+	}
+	arm64 := source
+	arm64.Platform = "linux/arm64/v8"
+	arm64Config := bytes.Replace(config, []byte("go1.26.8"), []byte("go1.27.5"), 1)
+	if !validRoleConfig(arm64Config, arm64) || validRoleConfig(config, arm64) || validRoleConfig(arm64Config, source) {
+		t.Fatal("archive did not bind the role toolchain to its platform")
 	}
 	for _, changed := range []SourceInputs{
 		{SourceRevision: strings.Repeat("b", 40), BuildTarget: "core"},

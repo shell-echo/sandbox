@@ -25,7 +25,7 @@ func TestSlice6LocalRoleImageInspectBindsSourceTargetAndEntrypoint(t *testing.T)
 					"io.github.shell-echo.sandbox-runtime.phase6-candidate": "local-only-non-release",
 					"io.github.shell-echo.sandbox-runtime.source-revision":  source,
 					"io.github.shell-echo.sandbox-runtime.role-target":      target,
-					"io.github.shell-echo.sandbox-runtime.go-version":       "go1.26.8",
+					"io.github.shell-echo.sandbox-runtime.go-version":       "go1.27.5",
 				},
 			},
 		}})
@@ -50,7 +50,7 @@ func TestSlice6LocalRoleImageInspectBindsSourceTargetAndEntrypoint(t *testing.T)
 				"io.github.shell-echo.sandbox-runtime.phase6-candidate": "local-only-non-release",
 				"io.github.shell-echo.sandbox-runtime.source-revision":  revision,
 				"io.github.shell-echo.sandbox-runtime.role-target":      "certificate-controller",
-				"io.github.shell-echo.sandbox-runtime.go-version":       "go1.26.8",
+				"io.github.shell-echo.sandbox-runtime.go-version":       "go1.27.5",
 			},
 		},
 	}
@@ -71,6 +71,7 @@ func TestSlice6LocalRoleImageInspectBindsSourceTargetAndEntrypoint(t *testing.T)
 		"root default user":      document(digest, "arm64", "core", revision, "0:0", "/usr/local/bin/phase6-role", manifestType),
 		"wrong entrypoint":       document(digest, "arm64", "core", revision, "65532:65532", "/bin/sh", manifestType),
 		"wrong descriptor kind":  document(digest, "arm64", "core", revision, "65532:65532", "/usr/local/bin/phase6-role", "application/vnd.oci.image.index.v1+json"),
+		"old ARM64 toolchain":    bytes.Replace(good, []byte("go1.27.5"), []byte("go1.26.8"), 1),
 		"duplicate top-level ID": bytes.Replace(good, []byte(`"Id":"`), []byte(`"Id":"`+digest+`","Id":"`), 1),
 	} {
 		t.Run(name, func(t *testing.T) {

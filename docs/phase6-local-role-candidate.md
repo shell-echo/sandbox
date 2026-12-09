@@ -6,8 +6,17 @@ image for a reviewed Slice 6 role deployment. It is a
 published image, signature, SBOM, provenance receipt, running-role observation,
 or production admission.
 
-The repository checkout must be clean and committed, and Go 1.26.8 must be the
-active toolchain. Build a selected target with
+Use a clean, committed checkout. Ordinary ARM64 roles use Go 1.27.5 and the
+fixed five-package Alpine ARM64 base from `Dockerfile.tls-agent-arm64`.
+The AMD64 recipe and older Control targets use Go 1.26.8. For a preflight
+that also needs Go 1.26.8, keep it on `PATH` and set
+`SANDBOX_RUNTIME_PHASE6_GO1275` to the absolute path of the verified Go 1.27.5
+executable. This option selects the compiler for the shell build, source
+check and executable rebuild. A standalone invocation can select the exact
+version through `PATH`. The independent Break Glass operator still uses
+Go 1.26.8 with its own toolchain digest.
+
+Build a selected target with
 `profiles/phase6/local-role/build.sh <platform> <target>` and use its printed
 `image=sha256:...` value. Create a private mode-0700 directory outside the
 checkout, then run:

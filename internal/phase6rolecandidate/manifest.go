@@ -292,5 +292,5 @@ func validRoleConfig(document []byte, source SourceInputs) bool {
 	return labels["io.github.shell-echo.sandbox-runtime.phase6-candidate"] == "local-only-non-release" &&
 		labels["io.github.shell-echo.sandbox-runtime.source-revision"] == source.SourceRevision &&
 		labels["io.github.shell-echo.sandbox-runtime.role-target"] == source.BuildTarget &&
-		labels["io.github.shell-echo.sandbox-runtime.go-version"] == "go1.26.8"
+		labels["io.github.shell-echo.sandbox-runtime.go-version"] == phase6security.LocalRoleGoVersion(source.BuildTarget, source.Platform)
 }

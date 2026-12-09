@@ -36,9 +36,26 @@ esac
 
 dockerfile=Dockerfile
 go_version=go1.26.8
-if [ "$target" = provider-docker-control-trust-v4 ] && [ "$platform" = linux/arm64/v8 ]; then
-    dockerfile=Dockerfile.control-arm64
-    go_version=go1.27.5
+if [ "$platform" = linux/arm64/v8 ]; then
+    case "$target" in
+        provider-docker-control-trust-v4)
+            dockerfile=Dockerfile.control-arm64
+            go_version=go1.27.5
+            ;;
+        provider-docker-control-*) ;;
+        *)
+            dockerfile=Dockerfile.tls-agent-arm64
+            go_version=go1.27.5
+            ;;
+    esac
+fi
+
+go_executable=go
+if [ "$go_version" = go1.27.5 ] && [ -n "${SANDBOX_RUNTIME_PHASE6_GO1275:-}" ]; then
+    case "$SANDBOX_RUNTIME_PHASE6_GO1275" in
+        /*) go_executable=$SANDBOX_RUNTIME_PHASE6_GO1275 ;;
+        *) echo "Phase 6 Go 1.27.5 executable path must be absolute" >&2; exit 2 ;;
+    esac
 fi
 
 # Same closed compilation environment as phase6rolecandidate. Storage and
@@ -58,7 +75,7 @@ role_go() (
         GO111MODULE=on GOEXPERIMENT= GOAMD64=v1 GOARM64=v8.0 \
         GOPROXY=off GOSUMDB=off GOPRIVATE= GONOPROXY=none GONOSUMDB=none GOINSECURE= \
         GOAUTH=off 'GOVCS=*:off' MISE_AUTO_INSTALL=0 LANG=C LC_ALL=C \
-        GOOS="$role_goos" GOARCH="$role_goarch" go "$@"
+        GOOS="$role_goos" GOARCH="$role_goarch" "$go_executable" "$@"
 )
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

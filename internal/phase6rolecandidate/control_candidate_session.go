@@ -280,13 +280,15 @@ func (s *controlCandidateSession) verifySourceBinaries(docs phase6security.Image
 		executables = append(executables, executable{"probe", "./tools/control-process-observe", "-buildid=", s.service.Launch.ProbeDigest, phase6security.ReadVerifiedOCIArchiveControlProbe})
 	}
 	var digests [3]string
+	goVersion := phase6security.LocalRoleGoVersion(s.source.BuildTarget, s.source.Platform)
 	for i, binary := range executables {
 		s.stage = "source-binary-" + binary.name
 		original, e := binary.read(s.snapshotPath, docs.Manifest, docs.Config)
 		if e != nil || s.ctx.Err() != nil || hashBytes(original) != binary.digest {
 			return controlCandidateCoreResult{}, ErrInvalidControlCandidate
 		}
-		rebuilt, e := rebuildExecutable(s.ctx, s.input.SourceRoot, filepath.Join(s.buildDir, binary.name), s.source.Platform, binary.pkg, binary.flags)
+		rebuilt, e := rebuildExecutable(s.ctx, s.input.SourceRoot, filepath.Join(s.buildDir, binary.name),
+			s.source.Platform, binary.pkg, binary.flags, goVersion)
 		if e != nil || !bytes.Equal(original, rebuilt) {
 			return controlCandidateCoreResult{}, ErrInvalidControlCandidate
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -58,6 +59,18 @@ const fixedGoEnvironment = "CGO_ENABLED=0 GOENV=off GOWORK=off GOTOOLCHAIN=local
 
 const goPathInputs = "PATH HOME TMPDIR GOTMPDIR GOCACHE GOMODCACHE XDG_CACHE_HOME SystemRoot SYSTEMROOT TEMP TMP"
 
+func roleGoExecutable(version string) string {
+	if version == "go1.27.5" {
+		if path := os.Getenv("SANDBOX_RUNTIME_PHASE6_GO1275"); path != "" {
+			if !filepath.IsAbs(path) {
+				return ""
+			}
+			return path
+		}
+	}
+	return "go"
+}
+
 func offlineGoEnvironment() []string {
 	var env []string
 	for _, key := range strings.Fields(goPathInputs) {
@@ -69,7 +82,7 @@ func offlineGoEnvironment() []string {
 }
 
 // Package and flags come only from the closed recipes and Control verifier.
-func rebuildExecutable(ctx context.Context, sourceRoot, outputPath, platform, packagePath, ldflags string) ([]byte, error) {
+func rebuildExecutable(ctx context.Context, sourceRoot, outputPath, platform, packagePath, ldflags, goVersion string) ([]byte, error) {
 	if ctx == nil || ctx.Err() != nil {
 		return nil, ErrInvalidBuildContext
 	}
@@ -84,7 +97,7 @@ func rebuildExecutable(ctx context.Context, sourceRoot, outputPath, platform, pa
 	}
 	buildContext, cancel := context.WithCancel(ctx)
 	defer cancel()
-	command := exec.CommandContext(buildContext, "go", "build", "-p=2", "-mod=readonly", "-trimpath", "-buildvcs=false",
+	command := exec.CommandContext(buildContext, roleGoExecutable(goVersion), "build", "-p=2", "-mod=readonly", "-trimpath", "-buildvcs=false",
 		"-ldflags="+ldflags, "-o", outputPath, packagePath)
 	command.Dir = sourceRoot
 	command.Env = append(offlineGoEnvironment(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+architecture)

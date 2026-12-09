@@ -66,36 +66,51 @@ func CollectSourceInputs(ctx context.Context, sourceRoot, deployment, platform s
 	return collectSourceInputs(ctx, sourceRoot, deployment, platform, target, recipe, "-buildid=")
 }
 
+// CleanSourceIdentity verifies the checked-out tree against the exact commit.
+func CleanSourceIdentity(ctx context.Context, sourceRoot string) (revision, tree string, err error) {
+	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(sourceRoot) || filepath.Clean(sourceRoot) != sourceRoot ||
+		sourceRoot == string(filepath.Separator) {
+		return "", "", ErrInvalidSourceInputs
+	}
+	info, err := os.Lstat(sourceRoot)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", "", ErrInvalidSourceInputs
+	}
+	status, err := gitOutput(ctx, sourceRoot, "status", "--porcelain", "--untracked-files=all")
+	if err != nil || status != "" {
+		return "", "", ErrInvalidSourceInputs
+	}
+	revision, err = gitOutput(ctx, sourceRoot, "rev-parse", "HEAD")
+	if err != nil || len(revision) != 40 || !lowerHex(revision) {
+		return "", "", ErrInvalidSourceInputs
+	}
+	tree, err = desktopcandidate.SourceTreeDigest(sourceRoot)
+	if err != nil {
+		return "", "", ErrInvalidSourceInputs
+	}
+	committedTree, err := desktopcandidate.SourceTreeDigestAtRevision(sourceRoot, revision)
+	if err != nil || committedTree != tree {
+		return "", "", ErrInvalidSourceInputs
+	}
+	return revision, tree, nil
+}
+
 // Held artifact reviews can select dedicated recipes without expanding
 // ordinary Manifest/VerifySource input.
 func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, target string,
 	recipe roleBuildRecipe, ldflags string) (SourceInputs, error) {
-	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(sourceRoot) || filepath.Clean(sourceRoot) != sourceRoot ||
-		sourceRoot == string(filepath.Separator) || (platform != "linux/amd64" && platform != "linux/arm64/v8") {
+	if platform != "linux/amd64" && platform != "linux/arm64/v8" {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
-	info, err := os.Lstat(sourceRoot)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return SourceInputs{}, ErrInvalidSourceInputs
-	}
-	status, err := gitOutput(ctx, sourceRoot, "status", "--porcelain", "--untracked-files=all")
-	if err != nil || status != "" {
-		return SourceInputs{}, ErrInvalidSourceInputs
-	}
-	revision, err := gitOutput(ctx, sourceRoot, "rev-parse", "HEAD")
-	if err != nil || len(revision) != 40 || !lowerHex(revision) {
-		return SourceInputs{}, ErrInvalidSourceInputs
-	}
-	tree, err := desktopcandidate.SourceTreeDigest(sourceRoot)
+	revision, tree, err := CleanSourceIdentity(ctx, sourceRoot)
 	if err != nil {
-		return SourceInputs{}, ErrInvalidSourceInputs
-	}
-	committedTree, err := desktopcandidate.SourceTreeDigestAtRevision(sourceRoot, revision)
-	if err != nil || committedTree != tree {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
 	dockerfileName, baseDigest, baseStage := "Dockerfile", baseImageDigest, "role-base"
 	goVersion := phase6security.LocalRoleGoVersion(target, platform)
+	if goVersion == "go1.27.5" {
+		dockerfileName, baseDigest = "Dockerfile.tls-agent-arm64", controlARM64BaseImageDigest
+	}
 	dedicatedTLS := phase6security.IsSlice6V2DedicatedTLSAgent(deployment)
 	scanner := recipe == scannerBuildRecipe()
 	if scanner {
@@ -110,8 +125,6 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 			recipe != (roleBuildRecipe{"./cmd/workload-tls-agent", "fd-loader"}) || ldflags != "-buildid=" {
 			return SourceInputs{}, ErrInvalidSourceInputs
 		}
-		dockerfileName, baseDigest = "Dockerfile.tls-agent-arm64", controlARM64BaseImageDigest
-		goVersion = phase6security.LocalRoleGoVersion(phase6security.ControlTrustTarget, platform)
 	}
 	if target == phase6security.ControlTrustTarget && platform == "linux/arm64/v8" {
 		dockerfileName, baseDigest, baseStage = "Dockerfile.control-arm64", controlARM64BaseImageDigest, "control-delivery"
@@ -142,7 +155,7 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 	if err != nil {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
-	toolchain, err := exactToolchainDigest(ctx, goVersion)
+	toolchain, err := GoToolchainDigest(ctx, goVersion)
 	if err != nil {
 		return SourceInputs{}, ErrInvalidSourceInputs
 	}
@@ -197,8 +210,13 @@ func privateSourceFile(path string) ([]byte, error) {
 	return document, nil
 }
 
-func exactToolchainDigest(ctx context.Context, wantVersion string) (string, error) {
-	command := exec.CommandContext(ctx, "go", "env", "GOVERSION", "GOROOT")
+// GoToolchainDigest verifies the selected exact Go version and binds its
+// compiler, linker and standard-library sources to a build receipt.
+func GoToolchainDigest(ctx context.Context, wantVersion string) (string, error) {
+	if ctx == nil || ctx.Err() != nil {
+		return "", ErrInvalidSourceInputs
+	}
+	command := exec.CommandContext(ctx, roleGoExecutable(wantVersion), "env", "GOVERSION", "GOROOT")
 	command.Env = offlineGoEnvironment()
 	document, err := command.Output()
 	fields := strings.Split(strings.TrimSpace(string(document)), "\n")

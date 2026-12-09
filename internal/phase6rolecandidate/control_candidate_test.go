@@ -167,7 +167,7 @@ func newControlCandidateFixture(t *testing.T) controlCandidateFixture {
 	for _, item := range []struct{ name, pkg, flags string }{
 		{"role", "./cmd/provider-docker-control", flags}, {"loader", "./cmd/phase6-fd-loader", "-buildid="}, {"probe", "./tools/control-process-observe", "-buildid="},
 	} {
-		f.binaries[item.name], err = rebuildExecutable(t.Context(), root, filepath.Join(bin, item.name), "linux/arm64/v8", item.pkg, item.flags)
+		f.binaries[item.name], err = rebuildExecutable(t.Context(), root, filepath.Join(bin, item.name), "linux/arm64/v8", item.pkg, item.flags, "go1.27.5")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -498,7 +498,7 @@ func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	changedPin := hashBytes(pub)
-	changed, err := rebuildExecutable(t.Context(), f.input.SourceRoot, filepath.Join(candidateTestDirectory(t), "changed-role"), "linux/arm64/v8", "./cmd/provider-docker-control", "-buildid= -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin="+changedPin)
+	changed, err := rebuildExecutable(t.Context(), f.input.SourceRoot, filepath.Join(candidateTestDirectory(t), "changed-role"), "linux/arm64/v8", "./cmd/provider-docker-control", "-buildid= -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin="+changedPin, "go1.27.5")
 	if err != nil || bytes.Equal(changed, f.binaries["role"]) || embeddedControlPin(t, changed) != changedPin {
 		t.Fatal("changed pin was not actually linked", err)
 	}

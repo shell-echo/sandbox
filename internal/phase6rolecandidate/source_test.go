@@ -16,6 +16,7 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 	// Candidate verification must use the managed toolchain, not user Go
 	// configuration or a workspace selected by the invoking process.
 	poisonGoConfiguration(t)
+	t.Setenv("SANDBOX_RUNTIME_PHASE6_GO1275", "")
 	root := t.TempDir()
 	write := func(name, value string) {
 		t.Helper()
@@ -28,6 +29,9 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 		}
 	}
 	write("profiles/phase6/local-role/Dockerfile", "FROM alpine@"+baseImageDigest+" AS role-base\nUSER 65532:65532\n")
+	const ordinaryARM64Dockerfile = "profiles/phase6/local-role/Dockerfile.tls-agent-arm64"
+	ordinaryARM64Recipe := "FROM alpine@" + controlARM64BaseImageDigest + " AS role-base\nUSER 65532:65532\n"
+	write(ordinaryARM64Dockerfile, ordinaryARM64Recipe)
 	const controlDockerfile = "profiles/phase6/local-role/Dockerfile.control-arm64"
 	controlRecipe := "FROM alpine@" + controlARM64BaseImageDigest + " AS control-delivery\nUSER 65532:65532\n"
 	write(controlDockerfile, controlRecipe)
@@ -49,9 +53,9 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 		git("-c", "user.name=Phase6Test", "-c", "user.email=phase6@example.test", "commit", "-qam", message)
 	}
 	commit("fixture")
-	inputs, err := CollectSourceInputs(t.Context(), root, "product-runtime", "linux/arm64/v8")
+	inputs, err := CollectSourceInputs(t.Context(), root, "product-runtime", "linux/amd64")
 	if err != nil || inputs.BuildTarget != "core" || inputs.Deployment != "product-runtime" ||
-		inputs.Platform != "linux/arm64/v8" || len(inputs.SourceRevision) != 40 ||
+		inputs.Platform != "linux/amd64" || len(inputs.SourceRevision) != 40 ||
 		!strings.HasPrefix(inputs.SourceTreeDigest, "sha256:") ||
 		!strings.HasPrefix(inputs.ToolchainDigest, "sha256:") ||
 		inputs.BaseImageDigest != baseImageDigest {
@@ -65,6 +69,36 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 	if err := changed.VerifySource(t.Context(), root); err == nil {
 		t.Fatal("self-reported build parameter digest admitted")
 	}
+	if _, err := CollectSourceInputs(t.Context(), root, "product-runtime", "linux/arm64/v8"); err == nil {
+		t.Fatal("old Go toolchain admitted for ordinary ARM64 source")
+	}
+	t.Run("ordinary-arm64", func(t *testing.T) {
+		originalPath := os.Getenv("PATH")
+		go1275 := useFixtureToolchain(t, "go1.27.5")
+		t.Setenv("PATH", originalPath)
+		t.Setenv("SANDBOX_RUNTIME_PHASE6_GO1275", go1275)
+		got, err := CollectSourceInputs(t.Context(), root, "product-runtime", "linux/arm64/v8")
+		if err != nil || got.BaseImageDigest != controlARM64BaseImageDigest ||
+			got.DockerfileDigest != hashBytes([]byte(ordinaryARM64Recipe)) ||
+			got.BuildScriptDigest != inputs.BuildScriptDigest {
+			t.Fatalf("ordinary ARM64 source recipe = %#v, %v", got, err)
+		}
+		if err := got.VerifySource(t.Context(), root); err != nil {
+			t.Fatalf("ordinary ARM64 source receipt failed independent recheck: %v", err)
+		}
+		if err := inputs.VerifySource(t.Context(), root); err != nil {
+			t.Fatalf("Go 1.27.5 route affected AMD64 recipe: %v", err)
+		}
+		command := exec.CommandContext(t.Context(), "sh", "-c", scriptSelection(t)+"\nrole_go env GOVERSION GOROOT",
+			"role-selection", "linux/arm64/v8", "core")
+		if output, err := command.CombinedOutput(); err != nil || !strings.HasPrefix(string(output), "go1.27.5\n") {
+			t.Fatalf("build script ignored the explicit toolchain: %s, %v", output, err)
+		}
+		t.Setenv("SANDBOX_RUNTIME_PHASE6_GO1275", "./go")
+		if err := got.VerifySource(t.Context(), root); err == nil {
+			t.Fatal("relative Go 1.27.5 path admitted")
+		}
+	})
 	for _, tc := range []struct{ deployment, platform string }{
 		{"browser-sandbox-runtime", "linux/arm64/v8"},
 		{"desktop-sandbox-runtime", "linux/arm64/v8"},
@@ -118,7 +152,7 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 	}
 }
 
-func useFixtureToolchain(t *testing.T, version string) {
+func useFixtureToolchain(t *testing.T, version string) string {
 	t.Helper()
 	root := t.TempDir()
 	toolDir := filepath.Join(root, "pkg", "tool", runtime.GOOS+"_"+runtime.GOARCH)
@@ -139,6 +173,7 @@ func useFixtureToolchain(t *testing.T, version string) {
 		}
 	}
 	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return filepath.Join(root, "bin", "go")
 }
 
 func TestToolchainSourceDigestBindsFilesAndRejectsLinks(t *testing.T) {

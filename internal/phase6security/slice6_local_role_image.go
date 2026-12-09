@@ -56,7 +56,7 @@ func VerifySlice6LocalRoleImageInspect(principal Principal, sourceRevision strin
 	if labels["io.github.shell-echo.sandbox-runtime.phase6-candidate"] != "local-only-non-release" ||
 		labels["io.github.shell-echo.sandbox-runtime.source-revision"] != sourceRevision ||
 		labels["io.github.shell-echo.sandbox-runtime.role-target"] != target ||
-		labels["io.github.shell-echo.sandbox-runtime.go-version"] != "go1.26.8" {
+		labels["io.github.shell-echo.sandbox-runtime.go-version"] != LocalRoleGoVersion(target, principal.ImagePlatform) {
 		return errors.New("Slice 6 local role image labels differ from source target")
 	}
 	return nil

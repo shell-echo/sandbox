@@ -52,11 +52,19 @@ func TestRecipesMatchReviewedTargetsAndBuildScript(t *testing.T) {
 			if hasLoader != (recipe.stage == "fd-loader") {
 				t.Fatal("loader specification and recipe disagree")
 			}
-			command := exec.CommandContext(t.Context(), "sh", "-c",
-				selection+"\nprintf '%s\\n' \"$package\" \"$stage\"\n", "role-selection", "linux/arm64/v8", target)
-			output, err := command.CombinedOutput()
-			if err != nil || string(output) != recipe.packagePath+"\n"+recipe.stage+"\n" {
-				t.Fatalf("build script recipe differs: %s, %v", output, err)
+			for _, platform := range []struct{ name, dockerfile, version string }{
+				{"linux/amd64", "Dockerfile", "go1.26.8"},
+				{"linux/arm64/v8", "Dockerfile.tls-agent-arm64", "go1.27.5"},
+			} {
+				command := exec.CommandContext(t.Context(), "sh", "-c",
+					selection+"\nprintf '%s\\n' \"$package\" \"$stage\" \"$dockerfile\" \"$go_version\"\n",
+					"role-selection", platform.name, target)
+				output, err := command.CombinedOutput()
+				expected := strings.Join([]string{recipe.packagePath, recipe.stage, platform.dockerfile, platform.version, ""}, "\n")
+				if err != nil || string(output) != expected ||
+					phase6security.LocalRoleGoVersion(target, platform.name) != platform.version {
+					t.Fatalf("%s build script or verifier recipe differs: %s, %v", platform.name, output, err)
+				}
 			}
 		})
 	}
@@ -70,7 +78,7 @@ func TestRecipesMatchReviewedTargetsAndBuildScript(t *testing.T) {
 	}
 }
 
-func TestBuildScriptSelectsControlBaseAndToolchainOnlyForTrustARM64(t *testing.T) {
+func TestBuildScriptSelectsPinnedBaseAndToolchainForControlAndOrdinaryRole(t *testing.T) {
 	selection := scriptSelection(t)
 	for _, test := range []struct {
 		platform, target, key, dockerfile, goVersion string
@@ -78,7 +86,11 @@ func TestBuildScriptSelectsControlBaseAndToolchainOnlyForTrustARM64(t *testing.T
 		{"linux/arm64/v8", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile.control-arm64", "go1.27.5"},
 		{"linux/amd64", phase6fdloader.ControlTrustTarget, "operator.pub", "Dockerfile", "go1.26.8"},
 		{"linux/arm64/v8", phase6fdloader.ControlSourceTarget, "operator.pub", "Dockerfile", "go1.26.8"},
-		{"linux/arm64/v8", "core", "", "Dockerfile", "go1.26.8"},
+		{"linux/arm64/v8", phase6fdloader.ControlDeliveryTarget, "operator.pub", "Dockerfile", "go1.26.8"},
+		{"linux/arm64/v8", "provider-docker-control-bootstrap-v1", "", "Dockerfile", "go1.26.8"},
+		{"linux/arm64/v8", "core", "", "Dockerfile.tls-agent-arm64", "go1.27.5"},
+		{"linux/arm64/v8", "workload-tls-agent", "", "Dockerfile.tls-agent-arm64", "go1.27.5"},
+		{"linux/amd64", "core", "", "Dockerfile", "go1.26.8"},
 	} {
 		t.Run(test.platform+"/"+test.target, func(t *testing.T) {
 			args := []string{"-c", selection + "\nprintf '%s\\n' \"$dockerfile\" \"$go_version\"\n", "role-selection", test.platform, test.target}
@@ -176,7 +188,7 @@ func TestNativeHelperGoEnvironmentMatchesBuildScript(t *testing.T) {
 	// Call only the extracted function, never the script's source checks, pin
 	// reading, Docker commands, complete image build or publication.
 	command = exec.CommandContext(t.Context(), "sh", "-c", scriptSelection(t)+"\nrole_go env -json "+strings.Join(keys, " "),
-		"native-environment", "linux/arm64/v8", "core")
+		"native-environment", "linux/amd64", "core")
 	output, err = command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("script native environment: %s, %v", output, err)
@@ -215,7 +227,7 @@ func TestOfflineRebuildIgnoresCallerGoConfiguration(t *testing.T) {
 	var executables [][]byte
 	selection := scriptSelection(t)
 	for name, packagePath := range map[string]string{"role": recipe.packagePath, "loader": "./cmd/phase6-fd-loader"} {
-		executable, err := rebuildExecutable(t.Context(), root, filepath.Join(t.TempDir(), name), "linux/arm64/v8", packagePath, "-buildid=")
+		executable, err := rebuildExecutable(t.Context(), root, filepath.Join(t.TempDir(), name), "linux/arm64/v8", packagePath, "-buildid=", "go1.26.8")
 		if err != nil {
 			t.Fatalf("isolated scratch %s build: %v", name, err)
 		}
@@ -238,7 +250,7 @@ func TestOfflineRebuildIgnoresCallerGoConfiguration(t *testing.T) {
 		shellOutput := filepath.Join(t.TempDir(), name)
 		command := exec.CommandContext(t.Context(), "sh", "-c", selection+
 			"\nrole_go build -p=2 -mod=readonly -trimpath -buildvcs=false -ldflags=-buildid= -o \"$ROLE_TEST_OUTPUT\" \"$ROLE_TEST_PACKAGE\"",
-			"scratch-build", "linux/arm64/v8", "core")
+			"scratch-build", "linux/arm64/v8", "provider-docker-control-bootstrap-v1")
 		command.Dir = root
 		command.Env = append(os.Environ(), "ROLE_TEST_OUTPUT="+shellOutput, "ROLE_TEST_PACKAGE="+packagePath)
 		output, err := command.CombinedOutput()
@@ -255,11 +267,11 @@ func TestOfflineRebuildIgnoresCallerGoConfiguration(t *testing.T) {
 		t.Fatal("role and loader package selection collapsed")
 	}
 	for _, ctx := range []context.Context{nil, canceledContext()} {
-		if _, err := rebuildExecutable(ctx, root, filepath.Join(t.TempDir(), "rejected"), "linux/arm64/v8", recipe.packagePath, "-buildid="); err == nil {
+		if _, err := rebuildExecutable(ctx, root, filepath.Join(t.TempDir(), "rejected"), "linux/arm64/v8", recipe.packagePath, "-buildid=", "go1.26.8"); err == nil {
 			t.Fatal("invalid context admitted a build")
 		}
 	}
-	if _, err := rebuildExecutable(t.Context(), root, filepath.Join(t.TempDir(), "rejected"), "linux/386", recipe.packagePath, "-buildid="); err == nil {
+	if _, err := rebuildExecutable(t.Context(), root, filepath.Join(t.TempDir(), "rejected"), "linux/386", recipe.packagePath, "-buildid=", "go1.26.8"); err == nil {
 		t.Fatal("unsupported platform admitted a build")
 	}
 }
@@ -298,7 +310,7 @@ func TestRebuildExecutableRejectsDiagnosticOverflow(t *testing.T) {
 			// output-bound assertion deterministic without weakening production.
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			data, err := rebuildExecutable(ctx, root, filepath.Join(root, "output"), "linux/arm64/v8", ".", "-buildid=")
+			data, err := rebuildExecutable(ctx, root, filepath.Join(root, "output"), "linux/arm64/v8", ".", "-buildid=", "go1.26.8")
 			if tc.reject {
 				if err == nil || data != nil {
 					t.Fatal("oversized compiler diagnostics admitted executable")

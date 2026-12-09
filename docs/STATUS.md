@@ -9,11 +9,11 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **引擎与规则已核对，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包，原基底 7 条 High 已消除。main 63、daily 28206、bytecode 339 通过嵌入签名及内容复核 | 执行已复核的同源 OCI 导出，核对规则时效并验证实际加载 |
-| Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
-| Slice 6 step 2 · Profile v2 | **冻结入口已接入，Provider core 修复候选已复扫** | `-v2-freeze` 的规范文档夹具已通过。使用修订后的依赖和 Go 1.27.5 构建的 Provider core ELF 覆盖 84 个包，只有 1 条 Medium | 对齐普通 ARM64 镜像配方和校验入口，冻结共同源码，再构建并复扫同源 OCI |
-| Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Scanner OCI 验收代码在 Go 1.26.8 上通过全仓 race/shuffle，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
+| Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 该 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 从最终共同源码重导出，使用 OCI、源码和公钥原件补齐正式供应及运行准入 |
+| Slice 6 step 2 · Scanner | **引擎与规则已核对，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包，原基底 7 条 High 已消除。main 63、daily 28206、bytecode 339 通过嵌入签名及内容复核 | 将规则与配置绑定到最终共同源码，导出并复扫复合 OCI，核对规则时效和实际加载 |
+| Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 该 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 从最终共同源码重导出并复扫，将 OCI 原件绑定到 Profile v2 的两个独立代理部署 |
+| Slice 6 step 2 · Profile v2 | **冻结入口已接入，普通 ARM64 配方已对齐** | `-v2-freeze` 的规范文档夹具已通过。修订依赖后的 Provider core ELF 扫描覆盖 84 个包，报告 1 条 Medium。普通 ARM64 构建、源码和镜像读取端统一选用 Go 1.27.5 | 重新绑定 Scanner 配置与规则，选定共同源码，构建并复扫同源 OCI |
+| Slice 6 step 2 · Go 验证 | **普通 ARM64 配方候选全仓 race 和 vet 已通过** | Go 1.26.8 下，race/shuffle 260.891 秒，232 个包通过、37 个包无测试。全仓 vet 和标记版镜像预检回归通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16。沿用已审查 ARM64 资源限制时，含预留内存下限为 17,168 MiB。当前 Docker VM 约 7,934 MiB | 冻结 Profile v2 并核定目标主机容量，再用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -296,8 +296,8 @@ passed. Private advisory and executable evidence is in
 ### December 9 Provider core and ordinary role supply
 
 The v2 bootstrap inventory includes three Provider core deployments and
-their ordinary TLS agents. The ordinary ARM64 role recipe still selects
-Go 1.26.8. A network-denied build from the same archived `f71ce413`
+their ordinary TLS agents. At this checkpoint the ordinary ARM64 role
+recipe selected Go 1.26.8. A network-denied build from archived `f71ce413`
 source produced the core, TLS agent and loader ELF files in 22.471
 seconds. Trivy recognized all three and reported 2 Critical, 16 High,
 40 Medium, 3 Low and 21 Unknown in aggregate. The TLS agent and loader
@@ -346,6 +346,35 @@ loopback-enabled race/shuffle run used the verified offline module
 cache and passed in 268.861 seconds, with 232 tested packages and 37
 without tests. The Browser and Desktop WebRTC media and input tests
 both passed.
+
+### December 9 ordinary ARM64 role recipe and preflight
+
+The 12 ordinary ARM64 targets select Go 1.27.5 and the five-package Alpine
+manifest used by the dedicated TLS recipe. The shell build, clean-source
+receipt, archive config and Docker inspection agree on that recipe. AMD64
+and the older Control targets continue to select Go 1.26.8. The v1 tagged
+preflight can use Go 1.26.8 on PATH while an explicit absolute
+`SANDBOX_RUNTIME_PHASE6_GO1275` selects the 1.27.5 role compiler. The separate
+Break Glass operator verifies the same exact clean source and binds its own
+Go 1.26.8 compiler digest. Independent source review accepted these
+component changes. [Build and verifier entry points](phase6-local-role-candidate.md)
+
+Focused recipe, source, archive and inspection race tests passed. The
+stable candidate passed `go vet ./...` in 4.194 seconds and the tagged
+image preflight and role candidate coverage regressions in 10.037 seconds.
+The same Go 1.26.8 candidate passed the loopback-enabled full
+`go test -race -shuffle=on -count=1 -p=6 -json ./...` in 260.891 seconds
+with 232 tested packages, 37 without tests and zero failures. The longest
+package was `internal/phase6security` at 224.858 seconds. The module proxy
+was disabled and the verified local cache was used. The recorded source
+diff matched before and after the tests. The earlier loopback-denied
+attempt closed with cancellation, and the historical 600-second timeout
+remains sealed with its root cause unknown.
+
+The exact new ARM64 image bytes, inherited base and full OCI scan remain
+required for admission. Rebind the Scanner rule and configuration evidence
+to the final common source before freezing Profile v2. The prepared
+`f71ce413` contexts remain scoped to that historical source.
 
 ### December 9 Go 1.27.5 successor OCI results
 
@@ -2531,12 +2560,12 @@ run records are in `slice6-control-base-integration-20261116-v1/`.
 
 | Queue | Next action and acceptance evidence |
 | --- | --- |
-| Control C2 OCI export | Run the prepared same-source export at `f71ce413` after the operator decision. Verify its closure, inherited base and all three executable bytes. The held `37b13940` evidence supplies the previous reviewed boundary. [Prepared export](#december-9-scanner-composite-recipe-and-rule-manifest) |
+| Control C2 OCI export | Prepare the successor export from the final common source. Verify its closure, inherited base and all three executable bytes. Use the held `37b13940` evidence and the `f71ce413` preparation for their exact source revisions. [Prepared export](#december-9-scanner-composite-recipe-and-rule-manifest) |
 | Control C2 vulnerability database | The `37b13940` archive reports 3 Medium and zero Critical, High or Unknown. Scan the exact successor OCI with a fresh database before admission. [Previous scan](#december-9-control-and-tls-oci-at-source-37b13940) |
 | Scanner module acquisition | Reuse the accepted archive reader and the 1,998,204-byte host HEAD declaration. Qualify the Linux guest's fixed outbound route before the real `x/sys v0.35.0` GET and check both parent H1 commitments. [Route metadata](#december-9-scanner-module-route-metadata) |
 | Scanner engine supply | Reuse the selected Alpine ClamAV 1.4.7 OCI, passing 37-package scan and three verified CVDs. Build the source-bound Scanner image and verify current rule versions and the live ClamD loaded set. [Official rules](#december-9-official-scanner-rule-acquisition-and-signature-checks) |
 | Dedicated TLS agent supply | Reopen the successor ARM64 TLS source and OCI originals, then bind both dedicated roles to that image before admission. [Prepared export](#december-9-scanner-composite-recipe-and-rule-manifest) |
-| Profile v2 and startup | Repair the ordinary Provider core supply, select one common source, and reopen the same-source role archives. Freeze Profile v2 with the original rules, identity configuration and storage seal, then close the remaining startup audit rows on the named real processes. [Provider core supply](#december-9-provider-core-and-ordinary-role-supply) · [Profile freeze](#profile-v2-source-and-image-freeze) |
+| Profile v2 and startup | Rebind Scanner rules and configuration, select one common source, and export and reopen the ordinary and dedicated role archives. Freeze Profile v2 with the original rules, identity configuration and storage seal, then close the remaining startup audit rows on the named real processes. [ARM64 recipe](#december-9-ordinary-arm64-role-recipe-and-preflight) · [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 
 Independent review verified the 38 source files in the earlier Scanner
