@@ -10,7 +10,7 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 用此 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **Alpine 3.24.4 基底及 29 个 APK 已复核** | 官方根文件系统与 OCI 层的 514 个有效条目相同。基底的七条 High 都已对应到候选升级包 | 确认 1.4.7 候选及 Alpine 签名准入范围，执行原生安装、回读并扫描成品 |
+| Slice 6 step 2 · Scanner | **Alpine 3.24.4 基底、29 个 APK 和 1.4.7 源码已核对** | 46,034,197 字节源码同时匹配 Alpine 和上游发布摘要。固定 aports 版本的三个安装脚本与包内原件相同 | 审定固定 Alpine 公钥及 APKv2 的使用范围，完成本机离线安装、成品回读和扫描 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 当前 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 将此 OCI 原件与两个独立代理部署绑定到同一份 Profile v2 |
 | Slice 6 step 2 · Profile v2 | **Control 和两个专用代理的镜像原件绑定已通过** | 同一 `37b13940` 源码重建并验证两份 OCI，派生三个部署的镜像绑定。当前冻结入口仍构建 v1 | 补齐 Scanner 主镜像及其规则，接入完整 v2 冻结并重开全部原件 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
@@ -685,6 +685,51 @@ packages. The effective installed image still needs a new scan. Current
 release-key authority, the scoped APKv2 RSA/SHA-1 and Q1 policy decision,
 engine selection and bounded execution authority remain open. Private
 originals are in `slice6-alpine324-clamav-147-materials-20261209-v1/`.
+
+### December 9 Alpine ClamAV source and install preparation
+
+The original full-body request timed out at 10 seconds after 17,055,726
+of 46,034,197 bytes. Keep the partial file at
+`source147/clamav-1.4.7.tar.gz` with that failure. A separate request
+group acquired all eight disjoint ranges in 4.117 seconds under a shared
+10-second limit. The combined source in `source147-distfiles-ranges-v1/`
+matches the upstream Release SHA-256 and the Alpine APKBUILD SHA-512.
+Independent review reopened the whole gzip stream, matched all eight
+ranges and checked the eight auxiliary files against the recipe.
+
+The community index and official package page identify aports commit
+`b1b3bfe3756fbac5029deaba411987817c059d89`. The exact-commit APKBUILD
+matches the retained recipe. Both daemon install scripts and the
+FreshClam pre-install script match the downloaded APKs byte for byte.
+The official ARM64 build log records the nine source inputs, two patches,
+eight passing tests, package generation and index signing. The log
+carries no signature linking it to the exact retained APK bytes.
+
+The `616ae350` public key matches the signed 3.24.4 root filesystem,
+the key used for both index signatures, and the exact Alpine
+`alpine-keys 2.6-r0` source and recipe checksum. The APKv2 signatures use
+RSA/SHA-1, index control records use Q1, and package control records
+commit to SHA-256 payload digests. The decision for these two indexes
+and 29 exact packages remains scoped to this candidate.
+
+The private `slice6-alpine324-clamav-147-engine-build-20261209-v1/`
+context pins the ARM64 OCI base, two signed local repositories, one key
+and 29 package versions. Current read-only checks observed a running
+ARM64 Docker builder with the containerd snapshotter. Independent
+review matched the 34 context files, five OCI layout files and eight
+material receipts in `ENGINE-EXPORT-ENTRY-v1.json`. The installer verifies
+index signatures and package identities during indexed installation.
+The separate per-APK signature and payload checks are part of the
+fixed material inputs. The 37-package expectation comprises 21 new
+packages, six upgrades and two already satisfied pins among the 29.
+
+The requested operation is one 90-second offline ARM64 engine export
+using the original base in the isolated build. Its seven High findings
+are covered by the staged upgrades. Validate the resulting installed
+package set, scripts and triggers, interpreter and libraries, and scan
+the full image before runtime admission. The official rules still
+require FreshClam acquisition, current verification and a live ClamD
+load.
 
 ### December 9 Scanner startup daily database binding
 

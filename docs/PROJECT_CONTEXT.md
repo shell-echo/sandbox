@@ -113,9 +113,18 @@ The official Alpine 3.24.4 rootfs and pinned ARM64 layer now match across
 all 514 effective entries. All 29 candidate packages and the six proposed
 upgrades bind to the signed indexes and original APKs. The exact base scan
 reports seven High rows with corresponding replacement APKs. Verify actual
-install hooks and full vulnerability cover on the installed OCI after the
-engine, publisher scope and execution decisions.
+install hooks and full vulnerability coverage on the installed OCI.
+The complete 1.4.7 source matches both the Alpine recipe and upstream
+Release digests. The retained APKBUILD and three installed-script inputs
+match the exact aports commit declared by the package index. The base
+and pinned `alpine-keys 2.6-r0` source supply the same public key used
+for both signed indexes. The offline ARM64 build context fixes that key,
+both repositories and the 29 packages. Resolve the scoped APKv2
+verification decision, then perform the authorized export and read back
+all 37 expected package versions, install effects and a fresh image scan.
+Proceed with separate official rule acquisition and actual ClamD loading.
 [Base and Alpine package evidence](STATUS.md#december-9-alpine-3244-base-and-complete-candidate-apk-originals)
+[Source and native install preparation](STATUS.md#december-9-alpine-clamav-source-and-install-preparation)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
