@@ -15,7 +15,7 @@
 | Slice 6 step 2 · Profile v2 | **四个部署的镜像验收入口已接入，Scanner 规则原件已离线重读** | `37b13940` 的 Control 和两个专用代理已有原件绑定。新入口可以校验同源的三份 OCI 及 Scanner 规则回执。当前冻结入口构建 v1 | 完成三份 `f71ce413` 同源导出和复扫，使用原件接入完整 v2 冻结 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | Scanner OCI 验收代码在 Go 1.26.8 上通过全仓 race/shuffle，232 个包通过，37 个包无测试。全仓 vet 通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
-| Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16 | 冻结 Profile-v2、Control/Scanner/专用代理和资源清单，使用一个新 run ID 完成 16 个场景 |
+| Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16。沿用已审查 ARM64 资源限制时，含预留内存下限为 17,168 MiB。当前 Docker VM 约 7,934 MiB | 冻结 Profile v2 并核定目标主机容量，再用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
 | Slice 7 | **排队** | 依赖 Slice 6 通过 | 应用镜像供应链、SBOM、签名和多平台可复现构建 |
 | Slice 8 | **排队** | 依赖 Slice 7 及完整产品图 | PostgreSQL、对象存储、Files、Development、transfer 和 recording 正式入口 |
@@ -1346,6 +1346,32 @@ with 232 tested packages and 37 without tests. The preliminary run's
 `workloadcredentialv2` child stalled at macOS `_dyld_start` and was stopped
 after its sample was saved. Private receipts are in
 `slice6-held-profile-v2-freeze-validation-20261209-v1/`.
+
+#### December 9 complete-topology memory floor
+
+The reviewed ARM64 policy at `f71ce413` and `d7e31ab2` has identical
+bytes. Applying those limits to the Coding Execution v3 budget counts
+7,104 MiB for the 76 existing non-template deployments, including the
+one-shot bundles, 1,536 MiB for one Browser and one Desktop workload, and
+1,664 MiB for the five external services. The four new deployments add
+the fixed 4,096 MiB Scanner and at least 48 MiB for Control and the two
+dedicated TLS-agent deployments. Two Browser/Desktop gateways add at
+least 32 MiB. The two fixed Coding slots add 2,048 MiB and artifact double
+parsing adds 128 MiB. The total is at least **16,656 MiB** before the
+existing 512 MiB VM reserve, or **17,168 MiB** including it.
+
+The repository calculator reproduced this floor with one slot per media
+template and the minimum valid limits for the unassigned roles and
+gateways. The diagnostic fixture recomputed each selected slot's
+template digest after applying the ARM64 limits. On December 9 at
+10:39 UTC, direct read-only queries measured **8,319,504,384 bytes**
+(about 7,934 MiB) and ten logical CPUs in the current Docker VM, and
+**16,384 MiB** of physical memory on the Mac. The floor exceeds the
+Mac's physical memory even before macOS overhead. The prepared image
+exports are separate from the topology capacity gate. Evaluate the
+exact frozen budget on the selected execution host before starting the
+16 scenarios. The private capacity calculation and host receipt are in
+`slice6-v2-host-capacity-readback-20261209-v1/`.
 
 The December 9 Profile v2 field check requires one exact read-only
 Scanner rule mount. The Scanner cannot declare a parent or child mount

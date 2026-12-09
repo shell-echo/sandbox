@@ -224,6 +224,12 @@ The `-v2-freeze` entry composes a held canonical Profile from a complete
 topology draft and the original image, rule and storage inputs. It fills
 their derived fields and calculates the complete Coding resource budget.
 Real use requires the drafted topology and the three prepared role exports.
+The full topology now has a reproduced memory floor of 17,168 MiB
+including the existing VM reserve when retaining the reviewed ARM64
+limits. The Mac has 16 GiB of physical memory and its Docker VM exposes
+about 7,934 MiB. Keep the original-count topology on a host that can
+admit the exact frozen budget. The three prepared exports are a separate
+operation. [Capacity readback](STATUS.md#december-9-complete-topology-memory-floor)
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)
 The offline `4f6bd738` rebuild matches the previously exported loader
