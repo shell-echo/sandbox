@@ -15,8 +15,12 @@ Continue with Debian Bookworm-security's `1.4.6+dfsg-0+deb12u1`.
 The current InRelease, complete ARM64 and source indexes, daemon DEB
 and source descriptor are retained. Each retrieved object matches
 its parent declaration. The daemon DEB contains the ARM64 ELF at
-`/usr/sbin/clamd`. Start with the Release signer authority and verifier
-before treating those package bytes as authenticated. The rest of the
+`/usr/sbin/clamd`. Independent readback matched the two Release issuer
+claims to the Bullseye and Bookworm security signing subkeys in the
+published Debian FTP certificates. The current Release has a different
+digest from the October original, so the earlier two-signature proposal
+requires a new review for this Release. Establish signer authority and
+state and admit a verifier before signature verification. The complete
 dependency closure, base, scan and rule inputs remain required.
 [Current records](../STATUS.md#december-9-bookworm-security-clamav-materials)
 
