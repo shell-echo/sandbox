@@ -17,9 +17,12 @@ import (
 
 var ErrInvalidScannerRuleSupply = errors.New("invalid Phase 6 Scanner rule supply")
 
-// This is the frozen role source whose engine configuration was read back
-// when the original rule snapshot was prepared.
-const scannerRuleConfigSourceRevision = "f71ce41304ffc8871d1d4aef991823b4e3c98aef"
+// Both clean role revisions reproduced Phase6ClamdConfigDigest and reopened
+// the original CVD snapshot using the Scanner command's rule verifier.
+const (
+	scannerRuleOriginalSourceRevision  = "f71ce41304ffc8871d1d4aef991823b4e3c98aef"
+	scannerRuleSuccessorSourceRevision = "23b3ec9ccf78e8c49cde1aa786d9ddbfc5d96073"
+)
 
 // Slice6V2ScannerRuleInputs selects the retained private snapshot and the
 // original operator current-check receipt. The manifest digest comes from

@@ -110,10 +110,14 @@ include `scanner_rules` with `manifest`, `manifest_digest`,
 `current_check_receipt` and `rules_directory`. The command reopens the
 rule files and the pinned current-check receipt, verifies their freshness
 using the runtime verifier, and matches the rule snapshot to the selected
-engine. The rule binding expects the prepared `f71ce413` role source,
-whose generated ClamD configuration was verified during acquisition
-readback. Re-derive the configuration binding when selecting a new role
-source. Use the original images and rule inputs in the Profile v2 freeze.
+engine. The rule binding accepts the full reviewed revisions
+`f71ce41304ffc8871d1d4aef991823b4e3c98aef` and
+`23b3ec9ccf78e8c49cde1aa786d9ddbfc5d96073`. Both generated the pinned
+ClamD configuration and reopened the same original rule snapshot. Run
+the verifier from the branch containing the source binding. Set
+`control.source_root` to the separate clean checkout used to build all
+three images. Re-derive the configuration binding before adding a new
+role revision. Use the image and rule originals in the Profile v2 freeze.
 Retain authenticated acquisition, vulnerability coverage, actual mount
 and ClamD loaded-set evidence for the respective acceptance gates.
 

@@ -10,10 +10,10 @@
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 该 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 从最终共同源码重导出，使用 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **引擎与规则已核对，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包，原基底 7 条 High 已消除。main 63、daily 28206、bytecode 339 通过嵌入签名及内容复核 | 将规则与配置绑定到最终共同源码，导出并复扫复合 OCI，核对规则时效和实际加载 |
+| Slice 6 step 2 · Scanner | **`23b3ec9c` 配置与规则已绑定，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包。Go 1.27.5 从共同源码重开 main 63、daily 28206、bytecode 339，清单逐字节一致 | 导出并复扫复合 OCI，核对规则时效和实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 该 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 从最终共同源码重导出并复扫，将 OCI 原件绑定到 Profile v2 的两个独立代理部署 |
-| Slice 6 step 2 · Profile v2 | **冻结入口已接入，普通 ARM64 配方已对齐** | `-v2-freeze` 的规范文档夹具已通过。修订依赖后的 Provider core ELF 扫描覆盖 84 个包，报告 1 条 Medium。普通 ARM64 构建、源码和镜像读取端统一选用 Go 1.27.5 | 重新绑定 Scanner 配置与规则，选定共同源码，构建并复扫同源 OCI |
-| Slice 6 step 2 · Go 验证 | **普通 ARM64 配方候选全仓 race 和 vet 已通过** | Go 1.26.8 下，race/shuffle 260.891 秒，232 个包通过、37 个包无测试。全仓 vet 和标记版镜像预检回归通过 | 对后续行为变化按影响范围补测 |
+| Slice 6 step 2 · Profile v2 | **已选共同源码 `23b3ec9c`，三份 OCI 待导出** | `-v2-freeze` 的规范文档夹具已通过。同一干净源码离线构建了六份 Linux ARM64 ELF，已准备 Control、专用 TLS、Scanner 三份导出上下文及普通 Provider core 上下文 | 执行获准的同源 OCI 导出，核对继承层、实际 ELF 和完整扫描，再用原件冻结 Profile v2 |
+| Slice 6 step 2 · Go 验证 | **共同源码规则绑定全仓 race 和 vet 已通过** | Go 1.26.8 下，race/shuffle 212.336 秒，232 个包通过、37 个包无测试。全仓 vet 和 Scanner 定向回归通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16。沿用已审查 ARM64 资源限制时，含预留内存下限为 17,168 MiB。当前 Docker VM 约 7,934 MiB | 冻结 Profile v2 并核定目标主机容量，再用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
@@ -375,6 +375,40 @@ The exact new ARM64 image bytes, inherited base and full OCI scan remain
 required for admission. Rebind the Scanner rule and configuration evidence
 to the final common source before freezing Profile v2. The prepared
 `f71ce413` contexts remain scoped to that historical source.
+
+### December 9 common role source and Scanner rule binding
+
+The retained official snapshot was reopened by the Scanner command
+built with Go 1.27.5 at clean `23b3ec9ccf78e8c49cde1aa786d9ddbfc5d96073`.
+The generated ClamD configuration passed its fixed digest and bounds
+checks. All three CVDs passed byte and freshness checks, and the
+re-generated canonical rule manifest matched the retained manifest byte
+for byte. The holder accepts this exact revision and the previously
+reviewed `f71ce413`; the image and rule checks still run at review time.
+Independent source review covered both full revisions and refusal of
+prefixes, missing and different values.
+Focused Scanner rule and Profile builder race tests passed. The verifier
+change passed the full race/shuffle suite in 212.336 seconds with 232
+passing packages, 37 without tests and zero failures. Full vet passed
+in 1.217 seconds. The code diff matched before and after both commands.
+
+A detached checkout of `23b3ec9c` supplied the Control, dedicated TLS
+agent, loader, probe, Scanner and ordinary Provider core ELF files.
+The network-denied Go 1.27.5 build prepared their four private contexts
+in 9.690 seconds. The public-key pin matched the retained independent
+public key, and the six executables reported Linux ARM64 and CGO off.
+The first offline preparation stopped before cross-compilation because
+its local precheck omitted the public-key digest prefix. It is retained.
+The successor three-archive preparation rechecked all 16 retained
+base-layout files, pins the existing local layouts, uses the reviewed
+registry-source denial policy and retains the 90-second per-export bound.
+The Docker export count is zero. The working tool branch and the
+detached artifact source have separate identities.
+Use the private `slice6-profile-v2-successor-build-20261209-m0hdjl7p/`
+preparation, the detached source path identified by its result and
+the original materials. The Scanner replay receipt is in
+`slice6-scanner-rule-successor-20261209-38z7zfh5/`.
+[Operator entry points](phase6-local-role-candidate.md#profile-v2-scanner-recipe)
 
 ### December 9 Go 1.27.5 successor OCI results
 
@@ -2565,7 +2599,7 @@ run records are in `slice6-control-base-integration-20261116-v1/`.
 | Scanner module acquisition | Reuse the accepted archive reader and the 1,998,204-byte host HEAD declaration. Qualify the Linux guest's fixed outbound route before the real `x/sys v0.35.0` GET and check both parent H1 commitments. [Route metadata](#december-9-scanner-module-route-metadata) |
 | Scanner engine supply | Reuse the selected Alpine ClamAV 1.4.7 OCI, passing 37-package scan and three verified CVDs. Build the source-bound Scanner image and verify current rule versions and the live ClamD loaded set. [Official rules](#december-9-official-scanner-rule-acquisition-and-signature-checks) |
 | Dedicated TLS agent supply | Reopen the successor ARM64 TLS source and OCI originals, then bind both dedicated roles to that image before admission. [Prepared export](#december-9-scanner-composite-recipe-and-rule-manifest) |
-| Profile v2 and startup | Rebind Scanner rules and configuration, select one common source, and export and reopen the ordinary and dedicated role archives. Freeze Profile v2 with the original rules, identity configuration and storage seal, then close the remaining startup audit rows on the named real processes. [ARM64 recipe](#december-9-ordinary-arm64-role-recipe-and-preflight) · [Profile freeze](#profile-v2-source-and-image-freeze) |
+| Profile v2 and startup | Use the prepared `23b3ec9c` source to export and reopen the ordinary and dedicated role archives. Freeze Profile v2 with the original rules, identity configuration and storage seal, then close the remaining startup audit rows on the named real processes. [Common source](#december-9-common-role-source-and-scanner-rule-binding) · [Profile freeze](#profile-v2-source-and-image-freeze) |
 | Formal Slice 6 gate | Freeze the complete Profile v2 inventory and peak resource envelope. Bind source, image, config, raw observations and exact cleanup to one new run ID for all 16 scenarios. Formal independent acceptance advances Slice 6. |
 
 Independent review verified the 38 source files in the earlier Scanner

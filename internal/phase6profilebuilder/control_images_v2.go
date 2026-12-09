@@ -93,8 +93,12 @@ func ReviewSlice6V2RoleImages(ctx context.Context, in Slice6V2RoleImageInputs) (
 }
 
 func reviewSlice6V2RoleMaterials(ctx context.Context, in Slice6V2RoleImageInputs) (Slice6V2RoleImageReview, error) {
-	if in.ScannerRules != nil && in.Control.SourceRevision != scannerRuleConfigSourceRevision {
-		return Slice6V2RoleImageReview{}, ErrInvalidScannerRuleSupply
+	if in.ScannerRules != nil {
+		switch in.Control.SourceRevision {
+		case scannerRuleOriginalSourceRevision, scannerRuleSuccessorSourceRevision:
+		default:
+			return Slice6V2RoleImageReview{}, ErrInvalidScannerRuleSupply
+		}
 	}
 	if in.Scanner.IndexDigest == in.Control.IndexDigest || in.Scanner.IndexDigest == in.DedicatedTLS.IndexDigest ||
 		in.Scanner.Archive == in.Control.Archive || in.Scanner.Archive == in.DedicatedTLS.Archive {

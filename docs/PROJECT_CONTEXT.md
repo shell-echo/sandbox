@@ -244,8 +244,14 @@ build, source receipt and both image readers now pin Go 1.27.5 and the
 five-package Alpine recipe. Mixed-version preflight can keep Go 1.26.8
 on PATH and supply the verified 1.27.5 executable by absolute path.
 The independent Break Glass operator retains its separate Go 1.26.8
-toolchain identity. Rebind Scanner rules and configuration for the final
-common source, then build and scan the exact successor images.
+toolchain identity. At clean `23b3ec9c` the Scanner rule verifier reopened
+all three original CVDs and reproduced the canonical manifest. The rule
+binding recognizes this complete source revision. The same source built
+six Linux ARM64 executables under registry-free Go compilation and
+prepared the three successor OCI contexts plus the ordinary Provider
+core context. Continue with the specifically authorized exports, archive
+review, fresh scans and Profile v2 original-material freeze.
+[Current common source](STATUS.md#december-9-common-role-source-and-scanner-rule-binding)
 [ARM64 recipe checkpoint](STATUS.md#december-9-ordinary-arm64-role-recipe-and-preflight)
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)
 [Scanner review checkpoint](STATUS.md#december-9-scanner-composite-recipe-and-rule-manifest)

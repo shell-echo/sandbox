@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,32 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
 )
+
+func TestSlice6V2ScannerRuleSourceRequiresExactReviewedRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name, revision string
+		reviewed       bool
+	}{
+		{"original", "f71ce41304ffc8871d1d4aef991823b4e3c98aef", true},
+		{"successor", "23b3ec9ccf78e8c49cde1aa786d9ddbfc5d96073", true},
+		{"prefix", "23b3ec9c", false},
+		{"different revision", "23b3ec9ccf78e8c49cde1aa786d9ddbfc5d96074", false},
+		{"missing", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := Slice6V2RoleImageInputs{ScannerRules: &Slice6V2ScannerRuleInputs{}}
+			in.Control.SourceRevision = tc.revision
+			// The empty artifacts must fail even for a reviewed rule source.
+			want := ErrInvalidScannerRuleSupply
+			if tc.reviewed {
+				want = ErrInvalidImageSupply
+			}
+			if _, err := ReviewSlice6V2RoleImages(t.Context(), in); !errors.Is(err, want) {
+				t.Fatalf("rule source result = %v, want %v", err, want)
+			}
+		})
+	}
+}
 
 func TestSlice6V2ScannerRuleSupplyReopensOriginals(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
