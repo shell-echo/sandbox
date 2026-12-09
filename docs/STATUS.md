@@ -731,6 +731,27 @@ the full image before runtime admission. The official rules still
 require FreshClam acquisition, current verification and a live ClamD
 load.
 
+Independent review matched all 30 paths and 69 shared-library
+references for `clamd`, `freshclam`, `clamdscan`, `ssl_client`,
+`busybox` and `apk` to the frozen base and APK originals.
+The record `STATIC-ENGINE-ELF-READBACK-v1.json`
+binds each effective path and file digest to its original provider and
+the exact export entry. It covers the musl interpreter and the direct
+and transitive `DT_NEEDED` entries. Only `apk` and `libapk` use
+providers from the base. The other providers are the frozen APKs.
+The `ssl_client` ELF bytes are identical across r31 and r32. Its
+installed APK record is required to confirm the version upgrade.
+
+After export, use the existing `oci-recovery-preflight` BuildKit mode
+with the actual export's index, selected manifest, config, archive
+size, digest and exact blob set. Compare the inherited base descriptor
+and DiffID with the approved local layout. Use the static ELF record
+as the expected file set when reopening effective image paths. Recheck
+the complete installed APK database, the ClamAV account and rule path
+ownership, the BusyBox trigger, and the fresh scan on the exported
+image. Actual loader selection and Scanner startup still need runtime
+evidence.
+
 ### December 9 ClamAV rule verifier materials
 
 The Alpine 3.24 community index binds the 10,142,641-byte ARM64

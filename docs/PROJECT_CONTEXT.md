@@ -122,6 +122,9 @@ for both signed indexes. The offline ARM64 build context fixes that key,
 both repositories and the 29 packages. Resolve the scoped APKv2
 verification decision, then perform the authorized export and read back
 all 37 expected package versions, install effects and a fresh image scan.
+The prepared export now has an original-byte comparison for 30 expected
+ARM64 executable, interpreter and library paths. Reopen those paths in
+the resulting image after the existing OCI preflight.
 Proceed with separate official rule acquisition and actual ClamD loading.
 The same Alpine 1.4.7 build now has a retained, separate `sigtool` APK
 for offline per-CVD verification. The fixed FreshClam source identifies
