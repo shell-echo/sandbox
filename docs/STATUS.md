@@ -9,9 +9,9 @@
 | --- | --- | --- | --- |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **同源 OCI 已导出并复扫，候选仍 held** | 独立复核确认干净提交 `6edea8b` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。Trivy 复扫为 6 Medium，Critical/High/Unknown 均为 0。Buildx 退出 0，启动器因元数据原件为 `0644` 退出 1 | 保留原始退出及只读复核。补齐实际 registry source-denial、正式供应链与运行准入 |
+| Slice 6 step 2 · Control C2 | **同源 OCI 已导出，更新数据库复扫未通过准入** | `6edea8b` 的成品通过 11 个 blob、5 层、两层继承和三个 ELF 核验。12 月 9 日复扫为 6 Medium、18 Unknown、0 High、0 Critical | 核对 Go 官方公告和修复版本，保留原始导出退出结果，补齐 registry source-denial 与正式准入 |
 | Slice 6 step 2 · Scanner | **实际禁网卷观察在 `/tmp` 检查退出，下一次诊断已准备** | 来宾自然退出 1，容器、卷和固定镜像已精确清理。新的挂载元数据载荷通过离线模拟和独立复核 | 获得本次镜像恢复与禁网观察授权后，读取挂载后的 `/tmp` 类型、模式、属主和条目数 |
-| Slice 6 step 2 · 专用 TLS agent | **修复提案 OCI 及干净源码重建通过** | 五包修复基底和 Go 1.26.10 组成的归档通过 10 个 blob、4 层及两个 ELF 的成品核验。两份 ELF 从固定提交离线重建后逐字节一致 | 获得本次 Trivy DB 获取与导入授权后，复扫同一归档，再评审配方及两项专属角色绑定 |
+| Slice 6 step 2 · 专用 TLS agent | **源码重建通过，更新数据库复扫未通过准入** | 两份 ELF 从固定提交离线重建后与 OCI 成品逐字节一致。12 月 9 日复扫为 3 Medium、12 Unknown、0 High、0 Critical | 共同核对 Go 修复版本，再评审配方及两项专属角色绑定 |
 | Slice 6 step 2 · Profile v2 | **字段校验有测试正例，源码到镜像的绑定待完成** | 当前冻结入口只构建 v1，ImageSupply 核对其 78 项清单和 12 个本地构建目标。v2 的四个新增角色均校验本地 OCI manifest 或 index | 补齐 Control 和 Scanner 的同源候选，从原件冻结 v2 镜像、角色启动和资源清单 |
 | Slice 6 step 2 · Go 验证 | **全仓 race 和 vet 已通过** | 修正五包基底 pin 后，Go 1.26.8 全仓 race/shuffle `-p=6` 和 vet 均通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
@@ -244,9 +244,6 @@ architectures match its retained package inventory. GHCR published a
 152,528,837-byte Trivy v2 layer on December 8. Its
 37-range preparation passed independent review. On December 9 the
 bounded GHCR descriptor refresh timed out during the token request.
-Layer acquisition and offline import await one-time authorization under
-the existing 450/90 second limits. Confirm the current descriptor before
-acquisition and database expiry before rescanning.
 
 Trivy 0.74.0 also completed a network-denied package inventory on the
 selected TLS agent OCI without a vulnerability database. The report
@@ -254,17 +251,29 @@ matched all 16 APK records and both exact Go binary paths. The rescan
 checker rejected six altered reports, including a substituted binary and
 an incorrect standard library version. The private coverage receipt is
 in `slice6-v2-tls-agent-repaired-rescan-20261208-v1/`. Vulnerability
-findings for this OCI await a current database.
+findings for this OCI are recorded below.
 
 On December 9 the public `mirror.gcr.io` descriptor declared a newer
 153,304,815-byte DB layer. A separate blob HEAD returned HTTP 200 with
-that exact length. The direct HTTPS preparation passed independent
-review and range validation. It requires 37 exact HTTP 206 responses,
-rejects redirects and retains the 450-second shared acquisition and
-90-second offline import bounds. The actual GET, offline import,
-freshness check and TLS OCI rescan await the current operator decision.
-Private evidence is in `slice6-c2-db-mirror-descriptor-20261209-v1/`
-and `slice6-c2-db-mirror-layer-20261209-v1/`.
+that exact length. The direct GET returned HTTP 302. A new identity
+bound its exact same-origin object and rejected further redirects.
+The 4 MiB range attempt stopped when one HTTP 206 response delivered
+only 1,998,848 bytes in 25 seconds. Both failures are preserved.
+A new identity acquired all 147 ranges of up to 1 MiB in 151.936 seconds
+and imported the verified layer offline in 3.645 seconds. The database
+was current for both scans and expires December 10 at 09:22 Asia/Shanghai.
+The fixed public acquisition and private offline import used the
+450/90 second limits. Private evidence is in
+`slice6-c2-db-mirror-layer-20261209-v4/`.
+
+The updated database gave the held TLS agent OCI 3 Medium and 12 Unknown
+findings and the current-source Control C2 OCI 6 Medium and 18 Unknown.
+Both had zero High and zero Critical. Each Go 1.26.10 binary reported the
+same six standard-library CVEs as Unknown. Both vulnerability gates remain
+held. Verify authoritative Go advisory affected ranges and fixes before
+selecting a successor toolchain and rescanning. The scan receipts are in
+`slice6-v2-tls-agent-repaired-rescan-20261208-v1/candidate-scan/` and
+`slice6-c2-current-fresh-rescan-20261209-v1/candidate-scan/`.
 
 ### December 3 Scanner image recovery
 
@@ -1678,7 +1687,7 @@ Contract source is unchanged.
 | Queue | Next action and acceptance evidence |
 | --- | --- |
 | Control C2 OCI export | Use the source-bound `6edea8b` archive, closure, inherited-base and three ELF proofs. Preserve the launcher's original metadata-mode refusal and the independent offline readback. Close the remaining source-policy, supply and admission evidence. [Current-source export](#december-8-current-source-control-and-scanner-observations) |
-| Control C2 vulnerability database | The December 8 scan covers the current-source archive with 6 Medium and 0 Critical, High or Unknown. Verify database freshness again for any new scan or admission decision that requires current coverage. [Current-source scan](#december-8-current-source-control-and-scanner-observations) |
+| Control C2 vulnerability database | The December 9 rescan shows 6 Medium and 18 Unknown. Verify Go advisory affected ranges and fixes, then use current database coverage for the successor. [Latest scan](#december-8-scanner-output-volume-and-tls-agent-export) |
 | Scanner runtime and verifier | Observe the mounted `/tmp` values in a new network-disabled diagnostic before generating the archive. Reuse the exact cleanup and source binders. Qualify post-exit archive readback and the outbound route before the actual module GET. [Current Scanner evidence](#december-8-scanner-output-volume-and-tls-agent-export) |
 | Dedicated TLS agent supply | Reuse the repaired diagnostic OCI and the accepted base/ELF readback, complete a fresh scan, then evaluate a source-bound recipe and exact role bindings. [TLS export](#december-8-scanner-output-volume-and-tls-agent-export) |
 | Profile v2 and startup | Reopen the verified Control and Scanner source and image originals, scanner rules, dedicated TLS identities and storage seal. Close the remaining startup audit rows against the named real processes, including Provider Browser recovery, Guest revoke and CRL loss, live TLS, network policy and least privilege. [Profile freeze](#profile-v2-source-and-image-freeze) |
