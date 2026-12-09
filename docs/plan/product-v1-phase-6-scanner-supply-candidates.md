@@ -1,9 +1,24 @@
 # Scanner supply candidates and source-route decision
 
-Updated: 2026-10-30. Status: fixed-two-signature/required-S design candidate
+Updated: 2026-12-09. Status: fixed-two-signature/required-S design candidate
 reviewed, inactive. Current key/publisher authority, revocation and trusted
 verifier admission remain unestablished; official pages are material leads only.
 No signature math or runtime acceptance. Phase6 **5/15**, Slice6 step2.
+
+## December 9 ClamAV 1.4.6 package route
+
+The upstream ARM64 RPM, ARM64 DEB and source tarball use SHA-1 in their
+detached signatures. Independent parsing verified the three original
+packets. The existing hash policy refuses these fixed signature inputs.
+
+Continue with Debian Bookworm-security's `1.4.6+dfsg-0+deb12u1`.
+The current InRelease, complete ARM64 and source indexes, daemon DEB
+and source descriptor are retained. Each retrieved object matches
+its parent declaration. The daemon DEB contains the ARM64 ELF at
+`/usr/sbin/clamd`. Start with the Release signer authority and verifier
+before treating those package bytes as authenticated. The rest of the
+dependency closure, base, scan and rule inputs remain required.
+[Current records](../STATUS.md#december-9-bookworm-security-clamav-materials)
 
 ## Current execution route (2026-10-30)
 

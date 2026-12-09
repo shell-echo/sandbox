@@ -460,6 +460,32 @@ The RPM and publisher remain unauthenticated. The Scanner supply plan
 retains the other official package, fixed OCI and source routes for
 separate evaluation under their existing requirements.
 
+### December 9 Bookworm-security ClamAV materials
+
+The official ClamAV 1.4.6 ARM64 DEB and source tarball companion
+signatures matched their asset declarations at 801 bytes each. The
+two reads took 2.991 and 3.021 seconds. Independent parsing confirmed
+SHA-1 in both signatures, the same hash policy refusal as the RPM.
+
+Debian's security tracker lists Bookworm-security ClamAV
+`1.4.6+dfsg-0+deb12u1`. Its 34,770-byte InRelease declared a valid
+window at acquisition. The first offline parser expected `main` and
+refused the actual `updates/main` Components field. A corrected offline
+read used the same original. The ARM64 and source indexes were fetched
+by hash and matched the exact InRelease declarations. The ARM64 index
+contains `clamav-daemon`, `libclamav12`, `clamav-base`, `clamav` and
+`clamav-freshclam` at that version.
+
+The 217,552-byte daemon DEB and 3,100-byte signed source descriptor
+match their respective index declarations. An in-memory read of the
+daemon package found a 264,392-byte ARM64 ELF at `/usr/sbin/clamd`.
+Independent inspection confirmed its glibc interpreter and the archive
+correspondence. The two InRelease packets declare SHA-256. The source
+descriptor packet declares SHA-512.
+The Release signatures, signer authority and complete dependency and
+base inputs remain pending. Originals are in
+`slice6-clamav-alternative-signatures-20261209-v1/`.
+
 ### December 9 Scanner startup daily database binding
 
 Scanner startup now asks the owned ClamD process for `VERSION` over

@@ -65,6 +65,13 @@ OpenPGP packet independently read. SHA-1 in the signature is a separate
 refusal under the existing hash policy. The official package remains
 unauthenticated. The recorded GitHub attestation query returned 404.
 [RPM signature diagnostic](STATUS.md#december-9-clamav-rpm-signature-diagnostic)
+The upstream ARM64 DEB and source tarball signatures also use SHA-1.
+The Debian Bookworm-security alternative now has the current InRelease,
+matching ARM64 and source indexes, and the exact daemon and source
+descriptor bytes for `1.4.6+dfsg-0+deb12u1`. The daemon package contains
+the expected ARM64 executable path. Continue with the Release signer
+and verifier, then the full package and engine image supply review.
+[Bookworm-security materials](STATUS.md#december-9-bookworm-security-clamav-materials)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
