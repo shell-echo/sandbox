@@ -132,17 +132,18 @@ and the TLS agents. ClamAV 1.4.7 source defines all 20 fixed config
 directives. The Scanner startup now expects 1.4.7 and the daily version
 from the verified snapshot. Rebuild the composite Scanner image using
 the selected engine and the final shared source revision.
-The same Alpine 1.4.7 build now has a retained, separate `sigtool` APK
-for offline per-CVD verification. The fixed FreshClam source identifies
-all three official database families and verifies full downloads before
-installation. Capture the trusted acquisition time, version and digest
-of each rule, then bind the immutable directory and actual loaded set
-to the selected engine.
+The vendor's CVD-Update client acquired official main 63, daily 28206 and
+bytecode 339. Independent readback matched all three to the concurrent
+DNS declaration and verified the embedded ClamAV 1.4.7 signatures and
+118 signed member hashes. The exact three files are staged in a private
+read-only directory. Bind their current-check receipt and contents to
+the selected engine, then verify the actual mounted and loaded set.
 [Base and Alpine package evidence](STATUS.md#december-9-alpine-3244-base-and-complete-candidate-apk-originals)
 [Source and native install preparation](STATUS.md#december-9-alpine-clamav-source-and-install-preparation)
 [Actual engine OCI and scan](STATUS.md#december-9-scanner-engine-oci-export-and-vulnerability-scan)
 [Scanner source build](STATUS.md#december-9-scanner-source-build-and-clamd-147-configuration)
 [Rule verifier materials](STATUS.md#december-9-clamav-rule-verifier-materials)
+[Official rule originals](STATUS.md#december-9-official-scanner-rule-acquisition-and-signature-checks)
 
 The TLS agent's committed Alpine base reported 12 High findings in a fresh
 offline scan. The separately approved repair proposal used five-package
