@@ -85,7 +85,16 @@ The implementation checkout is on the old machine.
     `Idempotency-Key`, rejecting unknown JSON fields, omitting `GuestID`, keeping
     `/gate/development` 404, and failing closed 503 when uncomposed), verified
     with `go test -race -shuffle=on -count=1 ./productweb/...` (2.05s).
-  - Verified full-repo `go vet ./...` passes cleanly.
+  - Added formal authenticated Recording Web BFF routes and closed DTOs in
+    `productweb/recording.go` (`POST /web/recordings/workspaces/{id}/start`,
+    `POST /web/recordings/{id}/finalize`, `GET /web/recordings/{id}/replay`,
+    enforcing session/Origin/Sec-Fetch-Site/CSRF, bounded segment replay,
+    omitting KMS handles and `consent_reference`, and returning 503 when
+    uncomposed), verified with `go test -race -shuffle=on -count=1 ./productweb/...`
+    (1.82s).
+  - Verified full-repo `go vet ./...`, `verify-contract`,
+    `verify-product-contract`, and all 233/233 tested packages pass
+    `-race -shuffle=on` locally.
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.
 

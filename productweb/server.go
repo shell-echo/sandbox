@@ -45,6 +45,7 @@ type Options struct {
 	Files                *product.FileService
 	Transfers            ProductTransferService
 	Development          ProductDevelopmentService
+	Recordings           ProductRecordingService
 	SessionEncryptionKey []byte
 	PublicOrigin         string
 	SessionTTL           time.Duration
@@ -74,6 +75,7 @@ type Server struct {
 	files         *product.FileService
 	transfers     ProductTransferService
 	development   ProductDevelopmentService
+	recordings    ProductRecordingService
 	origin        string
 	clock         func() time.Time
 	sessionTTL    time.Duration
@@ -144,7 +146,7 @@ func New(options Options) (*Server, error) {
 		return nil, product.ErrStoreUnavailable
 	}
 	return &Server{
-		productAPI: options.ProductAPI, authenticator: options.Authenticator, files: options.Files, transfers: options.Transfers, development: options.Development,
+		productAPI: options.ProductAPI, authenticator: options.Authenticator, files: options.Files, transfers: options.Transfers, development: options.Development, recordings: options.Recordings,
 		origin: strings.TrimSuffix(options.PublicOrigin, "/"), clock: clock, random: randomSource,
 		sessionTTL: sessionTTL,
 		aead:       aead, sessions: &sessionStore{records: make(map[[32]byte]browserSession), maximum: maximum, idleTTL: idleTTL, clock: clock},
@@ -171,6 +173,8 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		s.transferRoute(writer, request)
 	case strings.HasPrefix(request.URL.Path, "/web/development/"):
 		s.developmentRoute(writer, request)
+	case strings.HasPrefix(request.URL.Path, "/web/recordings/"):
+		s.recordingRoute(writer, request)
 	case request.Method == http.MethodGet && (request.URL.Path == "/" || strings.HasPrefix(request.URL.Path, "/assets/")):
 		if request.URL.Path == "/" {
 			document, err := assets.ReadFile("assets/index.html")
