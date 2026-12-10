@@ -87,6 +87,21 @@ func TestSourceReviewV2FreezeRequiresOriginals(t *testing.T) {
 		err.Error() != "invalid held v2 freeze input" || output.Len() != 0 {
 		t.Fatal("freeze admitted a projected result as input", err)
 	}
+	storageRaw, err := json.Marshal(phase6profilebuilder.Slice6V2RoleImageInputs{
+		Slice6V2ControlImageInputs: phase6profilebuilder.Slice6V2ControlImageInputs{
+			Control: phase6rolecandidate.ControlArtifactInput{SourceRoot: "/source"},
+		},
+		Profile:        "/private/profile.json",
+		ScannerRules:   &phase6profilebuilder.Slice6V2ScannerRuleInputs{},
+		ControlStorage: &phase6profilebuilder.Slice6V2ControlStorageInputs{SourceIntent: "/private/same", Seal: "/private/same"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t.Context(), []string{"-v2-freeze"}, bytes.NewReader(storageRaw), &output); err == nil ||
+		err.Error() != "held v2 Control storage correspondence unavailable" || output.Len() != 0 {
+		t.Fatalf("freeze did not classify Control storage refusal: %v", err)
+	}
 }
 
 func TestSourceReviewArtifactDoesNotAcceptCandidateInput(t *testing.T) {

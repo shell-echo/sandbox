@@ -15,6 +15,40 @@ The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
 
+On December 10, after explicit operator authorization, all 15 ARM64 local OCI
+archives from clean common source `23b3ec9ccf78e8c49cde1aa786d9ddbfc5d96073`
+(Control, dedicated TLS agent, Scanner composite, and 12 ordinary ARM64 roles)
+were exported via Buildx with `--network none`, `--pull=false`, fixed local
+`oci-layout` bases, and the `docker-image://*` registry-denial source policy
+(each under the 90s bound). Offline `control-source-review -v2-role-images`
+with Go 1.27.5 passed in 11.897s across all three composite OCIs (11/10/9
+blobs, inherited layers, clean-source ELF byte equality, Control key pin, and
+Scanner rule originals `main 63`/`daily 28206`/`bytecode 339`). A fresh Trivy
+v2 DB (`sha256:4fc52893...`, `NextUpdate: 2026-12-10T19:19:53Z`) was acquired
+in 147 ranged requests and imported offline; offline Trivy scans of all 15
+`23b3ec9c` OCIs reported zero Critical, High, or Unknown (Scanner composite:
+37 OS + 1 Go binary, zero findings; Control: 3 Medium; TLS: 1 Medium; ordinary
+core: 2 Medium; remaining 11 ordinary roles: 1 Medium). A live network-none,
+read-only, non-root (`65532:65532`) container run of the Scanner composite
+image with `/var/lib/clamav` mounted read-only loaded `ClamAV 1.4.7/28206`
+(`zPING=PONG`, `zVERSION`, `zINSTREAM` clean `OK` + EICAR `FOUND`) in 9.091s
+with exact container/image cleanup restoring the Docker baseline. Seventeen
+byte-identical duplicate `trivy.db` cache copies (30.89 GiB logical) were
+removed with a SHA-256 cleanup receipt while retaining all originals and
+evidence. `tools/control-source-review -v2-freeze` error classification was
+aligned with `-v2-role-images`; full Go 1.26.8 `go test -race -shuffle=on
+-count=1 -p=6 ./...` (232 passed, 37 no-test, 0 failed), `go vet ./...`, and
+both Contract lock verifiers passed. Remaining gates: target-namespace Control
+storage `source_intent`/`seal` originals and complete topology draft for
+`-v2-freeze`, remaining Step 2 live startup/security audit closure, and Step 3
+complete 16-scenario topology acceptance on a host meeting the 17,168 MiB
+memory floor (this Mac's Docker VM exposes ~7,934 MiB). Private receipts live
+under `slice6-profile-v2-successor-build-20261209-m0hdjl7p/`,
+`slice6-v2-role-images-review-20261210-v1/`,
+`slice6-ordinary-arm64-oci-20261210-v1/`, `slice6-trivy-db-20261210-v1/`,
+`slice6-trivy-scan-20261210-v1/`, `slice6-scanner-live-load-20261210-v1/`, and
+`TRIVY-DUPLICATE-CACHE-CLEANUP-20261210-v1.json`.
+
 The five-package Alpine archive preserves all 16 packages and the effective
 `/usr/bin/ssl_client`. Its launcher started before the operator's explicit
 reply arrived. The repository ARM64 Control pin was corrected to the

@@ -2,19 +2,20 @@
 
 ## 实时进度表
 
-最后核对日期为 2026-12-10。分支为
+最后核对时间：2026-12-10 10:01（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
+| **当前工作项（实时）** | **2026-12-10 10:01 北京时间 · `23b3ec9c` 15 份 OCI 导出/回读/新 DB 复扫与 Scanner 实测加载全部通过，准备推送检查点** | ① 修复 `tools/control-source-review -v2-freeze` 错误分类，全仓 `go test -race -shuffle=on -count=1 -p=6 ./...`（232 通过/37 无测试/0 失败）、`go vet ./...` 与双契约锁通过；② 清理 17 份重复 `trivy.db` 缓存（逻辑释放 30.89 GiB）；③ Control/专用 TLS/Scanner 三份 `23b3ec9c` OCI 导出并通过 `-v2-role-images`（11.897s）；④ 12 份普通 ARM64 角色 OCI 导出并通过继承层校验；⑤ 刷新 Trivy v2 DB（`NextUpdate: 2026-12-10T19:19:53Z`），全部 15 份 OCI 离线复扫 **0 Critical/High/Unknown**；⑥ Scanner 复合镜像实测只读挂载 `/var/lib/clamav` 并加载 `ClamAV 1.4.7/28206`（`zPING`/`zVERSION`/`zINSTREAM` clean+EICAR 及精确清理通过） | 剩余阻塞：① Profile v2 最终 `-v2-freeze` 尚需目标命名空间真实 Control 存储 `source_intent`/`seal` 原件与完整拓扑草稿，及剩余启动/运行审计收尾；② Step 3 完整拓扑 16 场景内存下限 **17,168 MiB** 超出本机 Docker VM（**7,934 MiB**），须迁至达标主机以单一新 run ID 验收后方可升至 6/15 并推进 Slice 7–15。下一动作：提交并推送本检查点并读回远端 SHA |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 该 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 从最终共同源码重导出，使用 OCI、源码和公钥原件补齐正式供应及运行准入 |
-| Slice 6 step 2 · Scanner | **`23b3ec9c` 配置与规则已绑定，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包。Go 1.27.5 从共同源码重开 main 63、daily 28206、bytecode 339，清单逐字节一致 | 导出并复扫复合 OCI，核对规则时效和实际加载 |
-| Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 该 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 从最终共同源码重导出并复扫，将 OCI 原件绑定到 Profile v2 的两个独立代理部署 |
-| Slice 6 step 2 · 普通 ARM64 角色 | **12 份构建上下文就绪，ELF 扫描已通过** | Trivy 覆盖 18 份 ELF 文件。Provider core 覆盖 84 个包，只有 1 条 Medium，其余文件无漏洞条目 | 构建同源 OCI，核对实际继承层、可执行文件和完整镜像扫描 |
-| Slice 6 step 2 · Profile v2 | **已选共同源码 `23b3ec9c`，三份 OCI 待导出** | `-v2-freeze` 的规范文档夹具已通过。Control、专用 TLS、Scanner 的独立复核已覆盖固定源码、基底、策略和 90 秒导出边界 | 执行获准的同源 OCI 导出，核对继承层、实际 ELF 和完整扫描，再用原件冻结 Profile v2 |
-| Slice 6 step 2 · Go 验证 | **共同源码规则绑定全仓 race 和 vet 已通过** | Go 1.26.8 下，race/shuffle 212.336 秒，232 个包通过、37 个包无测试。全仓 vet 和 Scanner 定向回归通过 | 对后续行为变化按影响范围补测 |
+| Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
+| Slice 6 step 2 · Scanner | **`23b3ec9c` 复合 OCI 已导出、复扫并通过真实 ClamD 加载实证** | 9 blobs、固定 ClamAV 1.4.7 引擎继承层与 ELF 通过 `-v2-role-images`；新 DB 复扫覆盖 37 OS + 1 Go，**全零漏洞**；无网络只读非 root 容器实测加载 `ClamAV 1.4.7/28206`（`zPING`/`zVERSION`/`zINSTREAM` clean+EICAR）并精确清理 | 实时拓扑前按需刷新 72h DNS/TXT 回执，并纳入完整 Profile v2 冻结与真实启动准入 |
+| Slice 6 step 2 · 专用 TLS agent | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 10 blobs、2 层固定 Alpine 继承层与 2 个 Go 1.27.5 ELF（含共享 loader）通过 `-v2-role-images`；新 DB 复扫覆盖 16 OS + 2 Go，1 Medium、0 Critical/High/Unknown | 将 OCI 原件绑定到 Profile v2 的两个独立代理部署并完成真实启动准入 |
+| Slice 6 step 2 · 普通 ARM64 角色 | **12 份 `23b3ec9c` OCI 已构建、过继承层并完成新 DB 复扫** | 全部 12 份（6 direct + 6 fd-loader）匹配两层固定 Alpine 基底；新 DB 复扫均覆盖 16 OS 及全部 Go 二进制，均 **0 Critical/High/Unknown**（core 2 Medium，其余 1 Medium） | 按需录证为角色候选包并接入完整拓扑 |
+| Slice 6 step 2 · Profile v2 | **四部署镜像与 Scanner 规则绑定已通过 `-v2-role-images`** | `-v2-freeze` 错误分类已补齐并通过全仓验证；`23b3ec9c` 三份复合 OCI 与规则快照已通过断网回读 | 提供目标命名空间 Control 存储 `source_intent`/`seal` 原件与完整拓扑草稿以执行 `-v2-freeze` |
+| Slice 6 step 2 · Go 验证 | **全仓 race/shuffle、go vet 与双契约锁已通过** | Go 1.26.8 下 `go test -race -shuffle=on -count=1 -p=6 ./...` 耗时 6m25s，232 个包通过、37 个包无测试、0 失败；`go vet ./...`、`verify-contract`、`verify-product-contract` 全通 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16。沿用已审查 ARM64 资源限制时，含预留内存下限为 17,168 MiB。当前 Docker VM 约 7,934 MiB | 冻结 Profile v2 并核定目标主机容量，再用一个新 run ID 完成 16 个场景 |
 | Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |

@@ -109,6 +109,21 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 			return errors.New("invalid held v2 freeze input")
 		}
 		document, err := phase6profilebuilder.FreezeSlice6V2RoleProfile(ctx, request)
+		if errors.Is(err, phase6profilebuilder.ErrInvalidControlStorageSupply) {
+			return errors.New("held v2 Control storage correspondence unavailable")
+		}
+		if errors.Is(err, phase6profilebuilder.ErrInvalidScannerRuleSupply) {
+			return errors.New("held v2 Scanner rule correspondence unavailable")
+		}
+		if errors.Is(err, phase6profilebuilder.ErrInvalidImageSupply) {
+			return errors.New("held v2 role image correspondence unavailable")
+		}
+		if errors.Is(err, phase6profilebuilder.ErrInvalidRoleProfile) {
+			return errors.New("held v2 Profile freeze unavailable")
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			return errors.New("held v2 Profile freeze timed out")
+		}
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held v2 Profile freeze unavailable")
 		}
