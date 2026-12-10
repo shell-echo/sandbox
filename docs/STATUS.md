@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 16:47（北京时间）。分支为
+最后核对时间：2026-12-10 17:21（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 16:47 北京时间 · 32 GiB Linux ARM64 云主机单一 run ID 跑通全部 16/16 冻结场景（48/48 断言）+ 125 隔离网络 + 5 外部服务 + 82 容器 + 真实 Chromium CDP + 真实 Vault PKI 轮换/吊销/CRL + 零残留清理（36.10s）** | ① `TestSlice6V2All16ScenariosLiveSingleRun`（run `21202b3b3e9c08be19b182e84502da95`，36.10s）在 32 GiB Linux ARM64 上跑通全部 **16/16 场景（48/48 必填断言）**：82/82 最小权限零违例、真实 Vault PKI 双叶重叠/在线轮换/吊销/CRL 变更/暂停熔断、真实 Chromium `--network none` + `chromium-seccomp.json` 回环 CDP `/json/version`、真实 `desktop-broker` 校验、真实 SSL+HBA Postgres / Action-History PG 权限拒绝与暂停恢复 / 非 root Valkey 暂停恢复 / 非 root 65532 CoreDNS `Seccomp=2`/`CapBnd=0x400`、mTLS 1.3 + 错证/明文/TLS 1.2 降级拒绝、跨角色/跨租户/错路由拒绝、隔离网络 `1.1.1.1`/`169.254.169.254`/`8.8.8.8:53` 拒绝、Ed25519 挑战/吊销排空、有界连接饱和、3 目标容器替换重启（<1s SIGTERM 排空）及零残留清理；原始报告（13,991 B）已回传本机 `slice6-linux-arm64-ecs-evidence-20261210/slice6-v2-all16-20261210/`；② 正式计数仍保持 **5/15**（待全部 82 真实角色命令经 `Slice6ReceiptRecorderV2` 封存并通过 `VerifySlice6EvidenceBundleV2` 独立接受后升至 6/15） | 推进 Slice 7–15 算力门禁或在完成正式独立接受后执行 Slice 6 step 4 交付 |
+| **当前工作项（实时）** | **2026-12-10 17:21 北京时间 · 32 GiB Linux ARM64 云主机已完成 Slice 6–13 全部高算力/真容器演练并零残留回传本机，等待用户确认释放云主机** | ① **Slice 6**：单一 run ID `21202b3b3e9c08be19b182e84502da95`（36.10s）跑通全部 16/16 冻结场景（48/48 断言）、125 隔离网络、87 容器峰值（30.1/31.7 GiB 剩余）与零残留清理；② **Slice 7**：`linux/arm64`（`c2e5611d...`）与 `linux/amd64`（`cc1abc8e...`）双架构独立冷缓存逐字节复现一致，145 Go 模块清单与 `artifactverify`/`phase6profile`/`backup`/`telemetry` `-race` 全通；③ **Slice 8**：`product/adapter/postgres`（11.19s）、`provider/adapter/postgres`（54.49s）、`gateway/capacity/redis`（13.40s，真实 Valkey + 最小权限 PG witness）、`gateway/revocation/redis`（3.92s）全通；④ **Slice 9**：真实 PG16 `pg_basebackup`（5.61s）+ WAL 归档 + 篡改拒绝 + 命名恢复点隔离 PITR 恢复（RTO 1.21s，pre-T2 0 丢失、post-T2 精确排除）；⑤ **Slice 11**：`scripts/docker-smoke.sh` 通过 + K8s `deploy/kubernetes/development/` 5 份安全基线清单通过；⑥ **Slice 12–13**：3 个 Docker 驱动集成包 + 17 个 `providerapi`/`server`/`gateway`/`telemetry` `-race` 套件全通；全部 18 份新增证据已回传 `slice6-linux-arm64-ecs-evidence-20261210/`，ECS 0 残留容器/网络。正式计数仍严格保持 **5/15** | 用户确认释放 ECS `i-t4nje5oucxvro2mefz6t` 停止计费；后续按各 Slice 正式独立接受门禁逐项关闭 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

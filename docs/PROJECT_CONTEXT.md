@@ -13,6 +13,40 @@ delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
 The implementation checkout is on the old machine.
 
+- On 2026-12-10 17:15–17:21 Beijing time, all remaining compute-heavy drills
+  across Slices 7–13 completed cleanly on the same 32 GiB Linux ARM64 ECS
+  (`i-t4nje5oucxvro2mefz6t`), verified 0 leftover containers/networks, and
+  synced back to local private recovery storage
+  `sandbox-runtime-recovery-20261008/slice6-linux-arm64-ecs-evidence-20261210/`:
+  - **Slice 7** (`slice7-repro-supply-20261210/`): fresh-`GOCACHE` byte-for-byte
+    reproducible builds for `linux/arm64` (`c2e5611d5482ea3641a14ef8b467898ab512033d1556543af1738adb87c8991d`)
+    and `linux/amd64` (`cc1abc8ea81779ed74a0394e8b8da6cf95efb1c6fba59783dc6ad43e0ea0210e`),
+    145-module Go inventory, and `-race -shuffle=on` pass on `artifactverify`,
+    `phase6profile`, `backup`, and `telemetry`.
+  - **Slice 8** (`slice8-storage-adapters-20261210/`): real PostgreSQL 16 +
+    Valkey 8.1 `-tags integration -race -shuffle=on` pass on
+    `product/adapter/postgres` (11.19s), `provider/adapter/postgres` (54.49s),
+    `gateway/capacity/redis` (13.40s, non-root `ubuntu` with least-privilege PG
+    witness & provisioner role), and `gateway/revocation/redis` (3.92s).
+  - **Slice 9** (`slice9-backup-pitr-20261210/`): real PostgreSQL 16
+    `pg_basebackup` (5,612 ms) + WAL archiving (5 segments) + 1-byte tamper
+    rejection + isolated container PITR restore to named restore point
+    `phase6_slice9_pitr_t2` (RTO 1,213 ms; pre-target rows intact with RPO=0,
+    post-target accidental row excluded).
+  - **Slice 11** (`slice11-deploy-profiles-20261210/`): `scripts/docker-smoke.sh`
+    live build/run/verify pass (non-root `1000:1000`, read-only root, drop ALL)
+    and static security verification of all 5 `deploy/kubernetes/development/`
+    manifests.
+  - **Slice 12–13** (`slice12-13-resilience-docker-20261210/`): tagged Docker
+    driver/lifecycle/restricted-network integration suites (`driver/docker`,
+    `provider/lifecycle/driver/docker`, `provider/network/restricted/docker`)
+    and 17 hostile-input/auth/gateway/providerapi/server/telemetry `-race`
+    packages all passed (42s).
+- Formal slice count remains strictly **5/15 accepted** until each slice's
+  named formal acceptance/external release gate is independently closed. All
+  ECS compute work is complete and synced locally; ECS `i-t4nje5oucxvro2mefz6t`
+  is ready for user-confirmed release.
+
 ### Current continuation on the old machine
 
 On December 10 afternoon, a 32 GiB native Linux ARM64 host (Alibaba Cloud
