@@ -1,6 +1,6 @@
 # Project Context
 
-Updated: 2026-12-09
+Updated: 2026-12-10
 
 ## Phase 6 handoff — 2026-11-28
 
@@ -247,10 +247,14 @@ The independent Break Glass operator retains its separate Go 1.26.8
 toolchain identity. At clean `23b3ec9c` the Scanner rule verifier reopened
 all three original CVDs and reproduced the canonical manifest. The rule
 binding recognizes this complete source revision. The same source built
-six Linux ARM64 executables under registry-free Go compilation and
-prepared the three successor OCI contexts plus the ordinary Provider
-core context. Continue with the specifically authorized exports, archive
-review, fresh scans and Profile v2 original-material freeze.
+six Linux ARM64 executables under network-denied Go compilation and
+prepared the three successor OCI contexts. All 12 ordinary ARM64 role
+contexts now use the same source. A fresh offline Trivy rootfs scan
+verified coverage of all 18 role and loader ELF files, with one Medium
+finding in Provider core. The three composite export preparations passed
+independent review and await the operator's decision. Continue with
+the exports, archive review, full OCI scans and Profile v2 original-material
+freeze. [Ordinary role and scan handoff](STATUS.md#december-10-ordinary-arm64-build-and-elf-scan-handoff)
 [Current common source](STATUS.md#december-9-common-role-source-and-scanner-rule-binding)
 [ARM64 recipe checkpoint](STATUS.md#december-9-ordinary-arm64-role-recipe-and-preflight)
 [Profile v2 image bindings](STATUS.md#december-9-control-and-dedicated-agents-in-profile-v2-supply)

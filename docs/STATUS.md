@@ -2,7 +2,7 @@
 
 ## 实时进度表
 
-最后核对日期为 2026-12-09。分支为
+最后核对日期为 2026-12-10。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
@@ -12,7 +12,8 @@
 | Slice 6 step 2 · Control C2 | **`37b13940` OCI 已导出并复扫，候选仍 held** | 该 OCI 的 11 个 blob、5 层、两层继承和三个 ELF 通过回读。复扫为 3 Medium、0 Unknown、0 High、0 Critical | 从最终共同源码重导出，使用 OCI、源码和公钥原件补齐正式供应及运行准入 |
 | Slice 6 step 2 · Scanner | **`23b3ec9c` 配置与规则已绑定，复合镜像待导出** | ClamAV 1.4.7 的 ARM64 引擎扫描覆盖 37 包。Go 1.27.5 从共同源码重开 main 63、daily 28206、bytecode 339，清单逐字节一致 | 导出并复扫复合 OCI，核对规则时效和实际加载 |
 | Slice 6 step 2 · 专用 TLS agent | **`37b13940` OCI 已导出并复扫，候选仍 held** | 该 OCI 的 10 个 blob、4 层、两层继承和两份 ELF 通过回读。复扫为 1 Medium、0 Unknown、0 High、0 Critical | 从最终共同源码重导出并复扫，将 OCI 原件绑定到 Profile v2 的两个独立代理部署 |
-| Slice 6 step 2 · Profile v2 | **已选共同源码 `23b3ec9c`，三份 OCI 待导出** | `-v2-freeze` 的规范文档夹具已通过。同一干净源码离线构建了六份 Linux ARM64 ELF，已准备 Control、专用 TLS、Scanner 三份导出上下文及普通 Provider core 上下文 | 执行获准的同源 OCI 导出，核对继承层、实际 ELF 和完整扫描，再用原件冻结 Profile v2 |
+| Slice 6 step 2 · 普通 ARM64 角色 | **12 份构建上下文就绪，ELF 扫描已通过** | Trivy 覆盖 18 份 ELF 文件。Provider core 覆盖 84 个包，只有 1 条 Medium，其余文件无漏洞条目 | 构建同源 OCI，核对实际继承层、可执行文件和完整镜像扫描 |
+| Slice 6 step 2 · Profile v2 | **已选共同源码 `23b3ec9c`，三份 OCI 待导出** | `-v2-freeze` 的规范文档夹具已通过。Control、专用 TLS、Scanner 的独立复核已覆盖固定源码、基底、策略和 90 秒导出边界 | 执行获准的同源 OCI 导出，核对继承层、实际 ELF 和完整扫描，再用原件冻结 Profile v2 |
 | Slice 6 step 2 · Go 验证 | **共同源码规则绑定全仓 race 和 vet 已通过** | Go 1.26.8 下，race/shuffle 212.336 秒，232 个包通过、37 个包无测试。全仓 vet 和 Scanner 定向回归通过 | 对后续行为变化按影响范围补测 |
 | Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
 | Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16。沿用已审查 ARM64 资源限制时，含预留内存下限为 17,168 MiB。当前 Docker VM 约 7,934 MiB | 冻结 Profile v2 并核定目标主机容量，再用一个新 run ID 完成 16 个场景 |
@@ -32,7 +33,7 @@
 
 ## Phase 6 current handoff
 
-Updated 2026-12-09. **5/15 slices accepted.** The current work is Slice 6 step 2
+Updated 2026-12-10. **5/15 slices accepted.** The current work is Slice 6 step 2
 on `codex/product-v1-phase-6-hardening`. Step 1 closed with the bounded
 Product/PostgreSQL/Guest recovery run `550dba360065dce4f46fa14476225ce5`.
 Step 3 needs a fresh run covering the full revised topology and all original
@@ -409,6 +410,29 @@ preparation, the detached source path identified by its result and
 the original materials. The Scanner replay receipt is in
 `slice6-scanner-rule-successor-20261209-38z7zfh5/`.
 [Operator entry points](phase6-local-role-candidate.md#profile-v2-scanner-recipe)
+
+### December 10 ordinary ARM64 build and ELF scan handoff
+
+The December 9 offline preparation produced build contexts for all 12
+ordinary ARM64 targets from clean `23b3ec9c` with Go 1.27.5 and the exact
+repository recipe. The inventory contains six direct and six FD-loader
+targets. Ten role binaries were built in the batch. The retained core and
+TLS role binaries and the shared loader were checked byte for byte against
+the earlier build from the same source. The batch completed in 4.686 seconds.
+
+Two filesystem scan attempts returned zero language targets and are held as
+failed coverage checks. The fresh, network-denied Trivy 0.74.0 rootfs scan
+covered all 18 staged ELF files in 0.206 seconds. The Provider core inventory
+contains 84 packages and reproduces its one Medium finding. The other
+targets have zero findings. The exact built OCI images still require their
+complete OS and language coverage, inherited-layer checks and role readback.
+
+Use `slice6-ordinary-arm64-contexts-20261209-hie4v4ru/` for the contexts and
+`slice6-ordinary-arm64-elf-rootfs-scan-20261209-7x2q2izq/` for the scan
+receipt and report. Scan copies and scan caches were cleaned. Six duplicate
+ELFs under the three-archive preparation were removed after verifying the
+retained context copies and the unchanged plan. The scoped cleanup receipt
+is `DUPLICATE-ELF-CLEANUP-v1.json` in the three-archive preparation.
 
 ### December 9 Go 1.27.5 successor OCI results
 
