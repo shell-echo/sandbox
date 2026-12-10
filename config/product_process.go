@@ -37,17 +37,19 @@ const (
 // configure the Provider, Gateway, Guest process, Browser, Desktop, or local
 // /instances listeners. Its Guest-control listener is Product-owned.
 type ProductProcessConfig struct {
-	SchemaVersion              string                 `mapstructure:"schema_version"`
-	Enabled                    bool                   `mapstructure:"enabled"`
-	DeploymentLevel            ProductDeploymentLevel `mapstructure:"deployment_level"`
-	API                        option.HTTP            `mapstructure:"api"`
-	GuestControl               option.HTTP            `mapstructure:"guest_control"`
-	GuestControlMaxConnections int                    `mapstructure:"guest_control_max_connections"`
-	TLS                        ProductTLSConfig       `mapstructure:"tls"`
-	Postgres                   ProductPostgresConfig  `mapstructure:"postgres"`
-	Identity                   ProductIdentityConfig  `mapstructure:"identity"`
-	Materials                  ProductMaterialsConfig `mapstructure:"materials"`
-	PrivateGuestReceipt        bool                   `mapstructure:"private_guest_receipt"`
+	SchemaVersion              string                     `mapstructure:"schema_version"`
+	Enabled                    bool                       `mapstructure:"enabled"`
+	DeploymentLevel            ProductDeploymentLevel     `mapstructure:"deployment_level"`
+	API                        option.HTTP                `mapstructure:"api"`
+	GuestControl               option.HTTP                `mapstructure:"guest_control"`
+	GuestControlMaxConnections int                        `mapstructure:"guest_control_max_connections"`
+	TLS                        ProductTLSConfig           `mapstructure:"tls"`
+	Postgres                   ProductPostgresConfig      `mapstructure:"postgres"`
+	Identity                   ProductIdentityConfig      `mapstructure:"identity"`
+	Materials                  ProductMaterialsConfig     `mapstructure:"materials"`
+	ObjectStorage              ProductObjectStorageConfig `mapstructure:"object_storage"`
+	Capabilities               ProductCapabilitiesConfig  `mapstructure:"capabilities"`
+	PrivateGuestReceipt        bool                       `mapstructure:"private_guest_receipt"`
 }
 
 // ProductTLSConfig selects either explicit historical v2 material bindings or
@@ -294,7 +296,7 @@ func (c *ProductProcessConfig) validateProduction() error {
 	if c.Identity.MaxTokenLifetimeSeconds < 60 || c.Identity.MaxTokenLifetimeSeconds > 3600 {
 		return errors.New("product_process.identity.max_token_lifetime_seconds must be between 60 and 3600")
 	}
-	return nil
+	return c.validateSlice8StorageAndCapabilities()
 }
 
 func validProductServerName(value string) bool {

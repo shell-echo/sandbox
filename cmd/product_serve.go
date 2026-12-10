@@ -130,9 +130,15 @@ func runDevelopmentProduct(ctx context.Context, productConfig *config.ProductPro
 }
 
 func runProductionProduct(ctx context.Context, productConfig *config.ProductProcessConfig) error {
+	objectStore, err := buildProductProductionObjectStorage(productConfig.ObjectStorage)
+	if err != nil {
+		return err
+	}
+	if err := validateProductProductionCapabilities(productConfig, objectStore); err != nil {
+		return err
+	}
 	var securityProfile phase6security.Profile
 	var guestReceipt *phase6guestreceipt.Recorder
-	var err error
 	if productConfig.SchemaVersion == config.ProductProductionSchemaV3 {
 		securityProfile, err = preflightProductV3Postgres(productConfig)
 		if err != nil {

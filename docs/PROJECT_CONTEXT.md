@@ -73,6 +73,12 @@ The implementation checkout is on the old machine.
     with zero new third-party dependencies, TLS 1.3 enforcement, AWS SigV4
     signing, no-redirect credential protection, quota/offset-conflict checks,
     and verified streaming SHA-256 tamper rejection (`-race -shuffle=on`, 1.36s).
+  - Added Slice 8 `ProductObjectStorageConfig` and `ProductCapabilitiesConfig`
+    in `config/product_storage_slice8.go` and fail-closed startup preflight +
+    `0600` secretfile S3 adapter construction in `cmd/product_storage_slice8.go`
+    (wired into `runProductionProduct` in `cmd/product_serve.go`), verified
+    with `-race -shuffle=on` across `./config/... ./cmd/... ./product/adapter/blob/...`
+    (22s) and full-repo `go vet ./...`.
   - Verified full-repo `go vet ./...` passes cleanly.
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.

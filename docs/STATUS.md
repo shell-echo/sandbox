@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 18:03（北京时间）。分支为
+最后核对时间：2026-12-10 18:06（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 18:03 北京时间 · 本机完成 Slice 8 生产对象存储适配器 `product/adapter/blob/s3`（TLS 1.3 + SigV4 + 内容寻址防篡改流式校验，全绿通过）** | ① 新增零新增第三方依赖的 S3 兼容外部对象存储适配器 `product/adapter/blob/s3`（实现 `product.BlobStore` 与 `product.WorkspaceContentSource`）：强制 HTTPS/TLS 1.3、AWS SigV4 签名、禁止跨源重定向防凭据泄漏、配额限制、偏移版本冲突（`ErrVersionConflict`）、`Commit` 与流式 `Open` SHA-256 静默篡改 fail-closed 拒收及错误零凭据泄漏；② `go test -race -shuffle=on -count=1 ./product/adapter/blob/...`（`local` 1.41s、`s3` 1.36s）与全仓 `go vet ./...` 全绿；③ 前置 Slice 6 v2 封存/校验/82 角色目录与活体组装器均已推送并验证。正式计数仍严格保持 **5/15** | 继续推进 Slice 8 剩余缺口（`cmd/product_serve.go` 生产业务图接线：Files/Transfers/Development/Recording 与启动 fail-closed 检查） |
+| **当前工作项（实时）** | **2026-12-10 18:06 北京时间 · 本机完成 Slice 8 `product_process` 对象存储配置与显式生产能力启动 fail-closed 拦截（全绿通过）** | ① 新增 `config/product_storage_slice8.go`（`ProductObjectStorageConfig` 强制 HTTPS/合法 bucket/region/无穿越前缀/绝对路径私密凭据与 `ProductCapabilitiesConfig`）并接入 `ProductProcessConfig.Validate()`；② 新增 `cmd/product_storage_slice8.go`（基于 `secretfile.Read` 的 `0600` 凭据与 CA 加载构造 TLS 1.3 `blobs3.Store`，并对 `runProductionProduct` 中显式要求但尚未完整组装的生产能力 `files`/`transfers`/`development`/`recording` 启动时 fail-closed 拒绝，默认空能力仍保持 `unavailable` 快照）；③ `./config/...`、`./cmd/...`、`./product/adapter/blob/...` 全量 `-race -shuffle=on`（22s）与全仓 `go vet ./...` 全绿。正式计数仍严格保持 **5/15** | 继续推进 Slice 8：`cmd/product_serve.go` 正式 Files/Transfers/Recording 业务图接线或正式 Development 认证入口与 DTO |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
