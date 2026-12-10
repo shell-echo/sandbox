@@ -79,6 +79,12 @@ The implementation checkout is on the old machine.
     (wired into `runProductionProduct` in `cmd/product_serve.go`), verified
     with `-race -shuffle=on` across `./config/... ./cmd/... ./product/adapter/blob/...`
     (22s) and full-repo `go vet ./...`.
+  - Added formal authenticated Development Web BFF routes and closed public DTO
+    in `productweb/development.go` (`POST /web/development/workspaces/{id}/start`
+    and `POST /web/development/startups/{id}/resume`, enforcing session/Origin/CSRF/
+    `Idempotency-Key`, rejecting unknown JSON fields, omitting `GuestID`, keeping
+    `/gate/development` 404, and failing closed 503 when uncomposed), verified
+    with `go test -race -shuffle=on -count=1 ./productweb/...` (2.05s).
   - Verified full-repo `go vet ./...` passes cleanly.
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.
