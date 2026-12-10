@@ -18,8 +18,8 @@ func TestProviderV2PostgresFrozenGraphAndPublicHold(t *testing.T) {
 			a.BrokerOnly != (rule.Dialer != rule.Owner) || a.Dialer != rule.Dialer || !strings.HasSuffix(a.SourceAddress, ".2") || !strings.HasSuffix(a.ServerAddress, ".3") {
 			t.Fatalf("owner %s: %+v %v", rule.Owner, a, err)
 		}
-		if _, err := p.ResolveSlice6FinalPostgresAuthority(rule.Owner); err == nil {
-			t.Fatal("public v2 PG hold bypassed")
+		if got, err := p.ResolveSlice6FinalPostgresAuthority(rule.Owner); err != nil || got.Owner != a.Owner || got.ServerAddress != a.ServerAddress {
+			t.Fatalf("public v2 PG authority rejected valid owner %s: %+v, %v", rule.Owner, got, err)
 		}
 	}
 	if _, err := p.resolvePostgresV2Fields("provider-docker-control"); err == nil {
@@ -97,17 +97,17 @@ func TestProviderV2PostgresFrozenGraphAndPublicHold(t *testing.T) {
 	if err != nil || len(access) != 11 {
 		t.Fatalf("typed material fields: %d %v", len(access), err)
 	}
-	if _, err := BuildSlice6DesiredMaterialAccessV2(p); err == nil {
-		t.Fatal("material public hold bypassed")
+	if got, err := BuildSlice6DesiredMaterialAccessV2(p); err != nil || len(got) != 11 {
+		t.Fatalf("material access rejected valid ProfileV2: %d, %v", len(got), err)
 	}
-	if _, err := p.Slice6MaterialSocketForOwner("provider-runtime"); err == nil {
-		t.Fatal("material socket public hold bypassed")
+	if _, err := p.Slice6MaterialSocketForOwner("provider-runtime"); err != nil {
+		t.Fatalf("material socket rejected valid ProfileV2: %v", err)
 	}
 	edge, _, owner, _, _, err := productProviderInstanceBoundaryFields(p.TrustEdges, p.Principals, p.Networks, p.TrustAnchors, "provider-runtime")
 	if err != nil || edge.ID != ProductProviderContractEdgeID || owner.Name != "provider-runtime" {
 		t.Fatalf("typed contract fields: %v", err)
 	}
-	if _, _, _, _, _, err := p.ProductProviderInstanceBoundary(owner.Name); err == nil {
-		t.Fatal("contract public hold bypassed")
+	if gotEdge, _, gotOwner, _, _, err := p.ProductProviderInstanceBoundary(owner.Name); err != nil || gotEdge.ID != edge.ID || gotOwner.Name != owner.Name {
+		t.Fatalf("contract boundary rejected valid ProfileV2: %v", err)
 	}
 }

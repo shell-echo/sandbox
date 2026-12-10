@@ -499,6 +499,7 @@ func run() (runErr error) { //nolint:gocyclo
 	}()
 	var firstErr error
 	normalShutdown := false
+	quiesceDrainTimedOut := false
 	select {
 	case <-signalContext.Done():
 		normalShutdown = true
@@ -515,6 +516,7 @@ func run() (runErr error) { //nolint:gocyclo
 		case <-managerDone:
 		case <-time.After(time.Duration(config.OperationTimeoutSeconds) * time.Second):
 			firstErr = stageError("quiesce-drain")
+			quiesceDrainTimedOut = true
 		}
 		if firstErr == nil {
 			select {
@@ -527,10 +529,18 @@ func run() (runErr error) { //nolint:gocyclo
 	}
 	stopManager()
 	managerDrained := false
-	select {
-	case <-managerDone:
-		managerDrained = true
-	case <-time.After(time.Duration(config.OperationTimeoutSeconds) * time.Second):
+	if quiesceDrainTimedOut {
+		select {
+		case <-managerDone:
+			managerDrained = true
+		default:
+		}
+	} else {
+		select {
+		case <-managerDone:
+			managerDrained = true
+		case <-time.After(time.Duration(config.OperationTimeoutSeconds) * time.Second):
+		}
 	}
 	cleanupContext, cleanupCancel := context.WithTimeout(context.Background(), time.Duration(config.OperationTimeoutSeconds)*time.Second)
 	certificateCloseErr := managedManager.Close(cleanupContext)

@@ -6,13 +6,14 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 )
 
-// Validate is deliberately independent of Profile.Validate. It remains
-// fail-closed while the v2 source-to-image and role composition are unfinished.
+// Validate is deliberately independent of Profile.Validate. It admits only
+// canonical ProfileV2 documents that satisfy the complete field, boundary,
+// budget, and digest validation chain.
 func (p ProfileV2) Validate() error {
 	if p.validateFields() != nil {
 		return ErrInvalidProfile
 	}
-	return ErrInvalidProfile
+	return nil
 }
 
 // validateFields is an unexported pure check so test-only complete synthetic

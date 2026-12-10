@@ -73,8 +73,8 @@ func TestV2PeerCRLCompleteMappingAndRoleMinimumRemainHeld(t *testing.T) {
 	if decoded, err := decodePeerCRLSourcesV2Fields(sourceDocument, profile, sources.Digest()); err != nil || decoded.Digest() != sources.Digest() {
 		t.Fatalf("complete canonical source decode: %v", err)
 	}
-	if _, err := DecodePeerCRLSourcesV2(sourceDocument, profile, sources.Digest()); err == nil {
-		t.Fatal("public source decoder bypassed Profile-v2 hold")
+	if decoded, err := DecodePeerCRLSourcesV2(sourceDocument, profile, sources.Digest()); err != nil || decoded.Digest() != sources.Digest() {
+		t.Fatalf("public source decoder rejected valid ProfileV2: %v", err)
 	}
 	for name, bad := range map[string][]byte{
 		"whitespace": append([]byte(" "), sourceDocument...),
@@ -93,15 +93,15 @@ func TestV2PeerCRLCompleteMappingAndRoleMinimumRemainHeld(t *testing.T) {
 		testDigest("not-the-externally-pinned-source")); err == nil {
 		t.Fatal("source self-digest replaced external expected digest")
 	}
-	if sources.ValidateV2(profile) == nil {
-		t.Fatal("source mapping bypassed public Profile-v2 hold")
+	if err := sources.ValidateV2(profile); err != nil {
+		t.Fatalf("source mapping rejected valid ProfileV2: %v", err)
 	}
 	index, err := compilePeerCRLAuthorizerV2Fields(profile, sources)
 	if err != nil || index.MappingDigest() != sources.Digest() {
 		t.Fatalf("v2 source index: %v", err)
 	}
-	if _, err := CompilePeerCRLAuthorizerV2(profile, sources, sources.Digest()); err == nil {
-		t.Fatal("public source compiler bypassed Profile-v2 hold")
+	if compiled, err := CompilePeerCRLAuthorizerV2(profile, sources, sources.Digest()); err != nil || compiled.MappingDigest() != sources.Digest() {
+		t.Fatalf("public source compiler rejected valid ProfileV2: %v", err)
 	}
 	required, err := requiredPeerCRLV2(profile)
 	if err != nil {
@@ -175,16 +175,16 @@ func TestV2PeerCRLCompleteMappingAndRoleMinimumRemainHeld(t *testing.T) {
 			sources.Digest(), role.Digest(), testDigest("wrong-subject")); err == nil {
 			t.Fatal("role principal swapped despite pinned digest")
 		}
-		if _, err := DecodePeerCRLRoleDocumentV2(roleDocument, profile,
-			sources.Digest(), role.Digest(), principal.PrincipalDigest); err == nil {
-			t.Fatal("public role decoder bypassed Profile-v2 hold")
+		if decoded, err := DecodePeerCRLRoleDocumentV2(roleDocument, profile,
+			sources.Digest(), role.Digest(), principal.PrincipalDigest); err != nil || decoded.Digest() != role.Digest() {
+			t.Fatalf("public role decoder rejected valid ProfileV2: %v", err)
 		}
-		if role.ValidateV2(profile, sources.Digest(), principal.PrincipalDigest) == nil {
-			t.Fatal("role document bypassed public Profile-v2 hold")
+		if err := role.ValidateV2(profile, sources.Digest(), principal.PrincipalDigest); err != nil {
+			t.Fatalf("role document rejected valid ProfileV2: %v", err)
 		}
-		if _, err := DerivePeerCRLRoleDocumentV2(profile, sources,
-			sources.Digest(), principal.PrincipalDigest); err == nil {
-			t.Fatal("production derivation bypassed Profile-v2 hold")
+		if derived, err := DerivePeerCRLRoleDocumentV2(profile, sources,
+			sources.Digest(), principal.PrincipalDigest); err != nil || derived.Digest() != role.Digest() {
+			t.Fatalf("production derivation rejected valid ProfileV2: %v", err)
 		}
 	}
 	for name, mutate := range map[string]func(*PeerCRLSources){

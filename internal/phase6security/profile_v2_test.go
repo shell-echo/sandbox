@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
 	"testing"
 )
 
@@ -74,4 +75,27 @@ func TestProfileV2HasIndependentClosedWireAndDigest(t *testing.T) {
 	if _, err := DecodeV2(legacyDocument); err == nil {
 		t.Fatal("v2 decoder accepted v1")
 	}
+}
+
+func TestVerifyRealFrozenProfileV2FromEnv(t *testing.T) {
+	filePath := os.Getenv("SANDBOX_RUNTIME_VERIFY_PROFILE_V2_PATH")
+	if filePath == "" {
+		t.Skip("set SANDBOX_RUNTIME_VERIFY_PROFILE_V2_PATH to verify a frozen ProfileV2 file")
+	}
+	profile, err := VerifyFileV2(filePath)
+	if err != nil {
+		t.Fatalf("VerifyFileV2(%s) failed: %v", filePath, err)
+	}
+	if len(profile.Principals) != 82 || len(profile.External) != 5 || len(profile.PostgresClientAgents) != 9 {
+		t.Fatalf("unexpected ProfileV2 inventory: principals=%d external=%d pg_agents=%d",
+			len(profile.Principals), len(profile.External), len(profile.PostgresClientAgents))
+	}
+	if _, err := profile.PrincipalRegistry(); err != nil {
+		t.Fatalf("PrincipalRegistry failed: %v", err)
+	}
+	if _, err := profile.ResolveSlice6FinalPostgresAuthority("provider-runtime"); err != nil {
+		t.Fatalf("ResolveSlice6FinalPostgresAuthority failed: %v", err)
+	}
+	t.Logf("verified real frozen ProfileV2: digest=%s principals=%d networks=%d edges=%d",
+		profile.ProfileDigest, len(profile.Principals), len(profile.Networks), len(profile.TrustEdges))
 }

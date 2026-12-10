@@ -33,8 +33,8 @@ func TestControlConsumerBoundaryProjectionAndHold(t *testing.T) {
 			}
 		}
 	}
-	if p.Validate() == nil {
-		t.Fatal("public hold")
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid canonical ProfileV2 rejected: %v", err)
 	}
 	for _, a := range p.TrustAnchors {
 		if a.ID == "internal-client-ca" && len(a.Consumers) < 2 {

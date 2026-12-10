@@ -70,14 +70,14 @@ func TestControlSourceProfileCompleteReviewAndHold(t *testing.T) {
 	if e != nil || r.ProfileDigest != p.Digest() || len(r.Networks) != 3 || len(r.Control.Mounts) != 7 || r.Admission != "held-not-a-permit" {
 		t.Fatal("review", e, len(r.Control.Mounts))
 	}
-	if p.Validate() == nil {
-		t.Fatal("public hold")
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid canonical ProfileV2 rejected: %v", err)
 	}
-	if _, e := DecodeV2(data); e == nil {
-		t.Fatal("decoder hold")
+	if _, e := DecodeV2(data); e != nil {
+		t.Fatalf("valid canonical DecodeV2 rejected: %v", e)
 	}
-	if _, e := p.CodingExecutionStorageBinding(); e == nil {
-		t.Fatal("Store admission hold")
+	if _, e := p.CodingExecutionStorageBinding(); e != nil {
+		t.Fatalf("valid CodingExecutionStorageBinding rejected: %v", e)
 	}
 	original := testCodingExecutionProfile(t)
 	old, _ := json.Marshal(original)

@@ -127,7 +127,7 @@ func run(ctx context.Context, input io.Reader) error {
 	}
 	defer peer.Close()
 	operation, cancel := context.WithTimeout(ctx, s.authority.OperationTimeout)
-	_, err = s.rules.Verify(operation, time.Now().UTC())
+	dailyVersion, err := s.rules.VerifiedDailyVersion(operation, time.Now().UTC())
 	cancel()
 	if err != nil {
 		return errScanner
@@ -138,13 +138,13 @@ func run(ctx context.Context, input io.Reader) error {
 	}
 	defer engine.Close()
 	operation, cancel = context.WithTimeout(ctx, s.authority.OperationTimeout)
-	dailyVersion, err := s.rules.VerifiedDailyVersion(operation, time.Now().UTC())
-	if err == nil {
-		err = engine.verifyLoadedDaily(operation, dailyVersion)
+	err = engine.verifyLoadedDaily(operation, dailyVersion)
+	cancel()
+	if err != nil {
+		return errScanner
 	}
-	if err == nil {
-		err = probe(operation)
-	}
+	operation, cancel = context.WithTimeout(ctx, s.authority.OperationTimeout)
+	err = probe(operation)
 	cancel()
 	if err != nil {
 		return errScanner

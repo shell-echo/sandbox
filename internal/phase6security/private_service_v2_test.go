@@ -19,8 +19,8 @@ func TestPrivateServiceV2SelectsExactScopedEdgesAndRetainsHold(t *testing.T) {
 		if err != nil || b.Edge.ID != edgeID || b.Provider.Name != b.Edge.From || b.Service.Name != b.Edge.To {
 			t.Fatalf("scope %s: %+v %v", scope, b, err)
 		}
-		if _, err := p.PrivateServiceBoundary(scope, address); err == nil {
-			t.Fatal("public hold bypassed")
+		if got, err := p.PrivateServiceBoundary(scope, address); err != nil || got.Edge.ID != edgeID {
+			t.Fatalf("public boundary rejected valid ProfileV2 scope %s: %+v, %v", scope, got, err)
 		}
 		if _, err := p.privateServiceBoundaryFields(scope, "0.0.0.0:8446"); err == nil {
 			t.Fatal("unbound listener accepted")

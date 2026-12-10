@@ -3,7 +3,6 @@ package phase6security
 import (
 	"bytes"
 	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -70,14 +69,14 @@ func TestPostgresPeerCRLV2OwnerIsolationAndPinnedDecode(t *testing.T) {
 			if role.validateV2Fields(profile, sources.Digest()) == nil {
 				t.Fatal("ordinary role accepted PostgreSQL edge")
 			}
-			if role.ValidatePostgresV2(profile, sources.Digest(), target.SubjectDeployment, role.LocalPrincipalDigest) == nil {
-				t.Fatal("public validator bypassed hold")
+			if err := role.ValidatePostgresV2(profile, sources.Digest(), target.SubjectDeployment, role.LocalPrincipalDigest); err != nil {
+				t.Fatalf("public validator rejected valid PostgreSQL role: %v", err)
 			}
-			if _, err := DerivePostgresPeerCRLRoleDocumentV2(profile, sources, sources.Digest(), target.SubjectDeployment); err == nil {
-				t.Fatal("public derive bypassed hold")
+			if derived, err := DerivePostgresPeerCRLRoleDocumentV2(profile, sources, sources.Digest(), target.SubjectDeployment); err != nil || derived.Digest() != role.Digest() {
+				t.Fatalf("public derive rejected valid PostgreSQL role: %v", err)
 			}
-			if _, err := DecodePostgresPeerCRLRoleDocumentV2(document, profile, sources.Digest(), role.Digest(), target.SubjectDeployment, role.LocalPrincipalDigest); err == nil {
-				t.Fatal("public decode bypassed hold")
+			if decoded, err := DecodePostgresPeerCRLRoleDocumentV2(document, profile, sources.Digest(), role.Digest(), target.SubjectDeployment, role.LocalPrincipalDigest); err != nil || decoded.Digest() != role.Digest() {
+				t.Fatalf("public decode rejected valid PostgreSQL role: %v", err)
 			}
 		})
 	}
@@ -129,8 +128,8 @@ func TestPrivatePeerCRLV2SnapshotIsolationAndAdmissionHold(t *testing.T) {
 		t.Fatal("snapshot aliases caller input")
 	}
 	p, s, index, err := CompilePrivatePeerCRLAuthorizerV2(privateProfile, privateSources, privateSources.Digest())
-	if err == nil || !reflect.DeepEqual(p, ProfileV2{}) || !reflect.DeepEqual(s, PeerCRLSources{}) || index.MappingDigest() != "" {
-		t.Fatal("held snapshot escaped compiler")
+	if err != nil || p.ProfileDigest != privateProfile.ProfileDigest || s.Digest() != privateSources.Digest() || index.MappingDigest() != privateSources.Digest() {
+		t.Fatalf("valid snapshot rejected by compiler: %v", err)
 	}
 	privateProfile.Principals[0].Name = strings.Repeat("a", maxBytes+1)
 	if _, _, err := copyPeerCRLSnapshotV2(privateProfile, privateSources); err == nil {

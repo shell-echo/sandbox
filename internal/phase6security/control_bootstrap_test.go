@@ -41,11 +41,11 @@ func TestControlBootstrapDeclarationPreservesHolds(t *testing.T) {
 			t.Fatal("fixed loader")
 		}
 	}
-	if p.Validate() == nil {
-		t.Fatal("public hold removed")
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid canonical ProfileV2 rejected: %v", err)
 	}
-	if _, e := DecodeV2(data); e == nil {
-		t.Fatal("decoder hold removed")
+	if _, e := DecodeV2(data); e != nil {
+		t.Fatalf("valid canonical DecodeV2 rejected: %v", e)
 	}
 	old := testControlSourceProfile(t, strings.Repeat("a", 32), "", "", testDigest("seal"))
 	b, _ := json.Marshal(old)

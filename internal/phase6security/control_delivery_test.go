@@ -23,8 +23,8 @@ func TestControlDeliveryDeclarationHasDistinctScopeAndHolds(t *testing.T) {
 	if _, e := ReviewControlBootstrap(raw); e != nil {
 		t.Fatal(e)
 	}
-	if p.Validate() == nil {
-		t.Fatal("hold")
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid canonical ProfileV2 rejected: %v", err)
 	}
 	for name, mutate := range map[string]func(*ControlOperatorBootstrapV1){"old observation": func(b *ControlOperatorBootstrapV1) { b.ObservationProtocol = ControlOperatorObservationProtocol }, "old target": func(b *ControlOperatorBootstrapV1) { b.Target = ControlBootstrapTarget }, "old version": func(b *ControlOperatorBootstrapV1) { b.Protocol = ControlBootstrapProtocol }, "missing probe": func(b *ControlOperatorBootstrapV1) {
 		for i := range b.Launches {
@@ -69,11 +69,11 @@ func TestControlSourceDeclarationCannotReuseProcessOnlyAuthority(t *testing.T) {
 	if e != nil || review.Source == nil || review.Source.Source.IntentDigest != p.DockerControl.SourceAccess.IntentDigest {
 		t.Fatal("complete source declaration", e)
 	}
-	if p.Validate() == nil {
-		t.Fatal("public admission")
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid canonical ProfileV2 rejected: %v", err)
 	}
-	if _, e := p.CodingExecutionStorageBinding(); e == nil {
-		t.Fatal("Store admission")
+	if _, e := p.CodingExecutionStorageBinding(); e != nil {
+		t.Fatalf("valid CodingExecutionStorageBinding rejected: %v", e)
 	}
 	for name, mutate := range map[string]func(*ProfileV2){
 		"old domain": func(q *ProfileV2) {

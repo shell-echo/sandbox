@@ -45,12 +45,24 @@ physical memory and native Linux loop/ext4 blockers:
   `internal/artifactscanner/rules_custody_test.go`; verified with 10x `-race
   -shuffle=on` on both macOS ARM64 and non-root Linux ARM64 plus full Linux
   `go vet ./...`.
+- Lifted the `ProfileV2.Validate()` public hold in
+  `internal/phase6security/profile_v2_validate.go`, updated the 14 hold-only
+  tests (retaining all negative/tamper assertions), and folded in the two
+  audited runtime fixes (`cmd/provider-artifact-scanner/main.go` single-pass
+  rule verification + separate timeout budgets; `cmd/certificate-controller/main.go`
+  avoiding double wait after `quiesce-drain` timeout). Verified the real frozen
+  `ProfileV2` (`sha256:36ef32f5...`, 82 principals / 125 networks / 152 edges)
+  passes `VerifyFileV2`, `PrincipalRegistry`, and
+  `ResolveSlice6FinalPostgresAuthority`, and passed the full non-root Linux
+  ARM64 `go vet ./...`, dual Contract verifiers, and
+  `go test -race -shuffle=on -count=1 ./...` (8m50s, 0 failures).
 - All native Linux evidence was synced back to
   `slice6-linux-arm64-ecs-evidence-20261210/`.
-- Remaining work to move Phase 6 from **5/15** to **6/15**: complete Row M
-  (migrate single Profile v2 model/validators/builders/real commands and remove
-  the public hold) and Row G (implement and execute the single-run-ID 78-deployment
-  16-scenario runner with raw receipts and exact cleanup on a 32 GiB Linux ARM64
+- Remaining work to move Phase 6 from **5/15** to **6/15**: rebuild/rescan the
+  affected ARM64 OCIs from the lifted-hold commit, refreeze `ProfileV2`, and
+  complete Row G (implement and execute the single-run-ID full-topology
+  16-scenario runner with raw receipts and exact cleanup on the 32 GiB Linux
+  ARM64 host).
   host), then proceed to Slices 7–15.
 
 On December 10, after explicit operator authorization, all 15 ARM64 local OCI

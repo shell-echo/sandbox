@@ -55,11 +55,11 @@ func TestControlTrustDirectoriesBindEveryConsumerAndPreserveHolds(t *testing.T) 
 	if _, err := ReviewControlConsumerBoundary(doc); err == nil {
 		t.Fatal("v4 exchanged for old diagnostic admission description")
 	}
-	if p.Validate() == nil {
-		t.Fatal("public hold")
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid canonical ProfileV2 rejected: %v", err)
 	}
-	if _, err := p.CodingExecutionStorageBinding(); err == nil {
-		t.Fatal("Store hold")
+	if _, err := p.CodingExecutionStorageBinding(); err != nil {
+		t.Fatalf("valid CodingExecutionStorageBinding rejected: %v", err)
 	}
 	for name, mutate := range map[string]func(*ProfileV2){
 		"old target":  func(p *ProfileV2) { p.DockerControl.OperatorBootstrap.Target = ControlSourceTarget },

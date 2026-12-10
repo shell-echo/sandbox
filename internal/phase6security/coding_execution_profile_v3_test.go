@@ -57,14 +57,14 @@ func TestCodingExecutionProfileCompleteFieldBindingAndPublicHold(t *testing.T) {
 		}
 	}
 	data, _ := json.Marshal(p)
-	if p.Validate() == nil {
-		t.Fatal("public Profile hold opened")
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid canonical ProfileV2 rejected: %v", err)
 	}
-	if _, err := DecodeV2(data); err == nil {
-		t.Fatal("decoder hold opened")
+	if _, err := DecodeV2(data); err != nil {
+		t.Fatalf("valid canonical DecodeV2 rejected: %v", err)
 	}
-	if got, err := p.CodingExecutionStorageBinding(); err == nil || got.ProfileDigest != "" {
-		t.Fatal("public storage binding bypassed admission")
+	if got, err := p.CodingExecutionStorageBinding(); err != nil || got.ProfileDigest != p.ProfileDigest {
+		t.Fatalf("public storage binding rejected valid ProfileV2: %+v, %v", got, err)
 	}
 	decoded, err := decodeV2Canonical(data)
 	if err != nil || decoded.validateFields() != nil {

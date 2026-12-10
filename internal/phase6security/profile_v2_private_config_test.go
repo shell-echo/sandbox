@@ -96,28 +96,33 @@ func TestV2PrivateStartupVolumesAndLedgerAliases(t *testing.T) {
 
 func TestV2CommandAccessorsRetainAdmissionHold(t *testing.T) {
 	p := testCompleteV2Fields(t)
-	if _, err := p.PrincipalRegistry(); err == nil {
-		t.Fatal("registry bypassed hold")
+	if _, err := p.PrincipalRegistry(); err != nil {
+		t.Fatalf("registry rejected valid ProfileV2: %v", err)
 	}
-	if _, _, _, err := p.TLSAgentForSubject("provider-docker-control"); err == nil {
-		t.Fatal("ordinary lookup bypassed hold")
+	if _, _, _, err := p.TLSAgentForSubject("provider-docker-control"); err != nil {
+		t.Fatalf("ordinary lookup rejected valid ProfileV2: %v", err)
 	}
-	if _, _, _, _, _, err := p.PostgresClientSignerForOwner("product-runtime"); err == nil {
-		t.Fatal("PG lookup bypassed hold")
+	if _, _, _, _, _, err := p.PostgresClientSignerForOwner("product-runtime"); err != nil {
+		t.Fatalf("PG lookup rejected valid ProfileV2: %v", err)
 	}
-	if _, _, _, err := p.CredentialIssuerSocketForClient("certificate-controller"); err == nil {
-		t.Fatal("credential lookup bypassed hold")
+	if _, _, _, err := p.CredentialIssuerSocketForClient("certificate-controller"); err != nil {
+		t.Fatalf("credential lookup rejected valid ProfileV2: %v", err)
 	}
-	if _, _, err := p.EdgeTrustAnchors("certificate-vault"); err == nil {
-		t.Fatal("edge lookup bypassed hold")
+	if _, _, err := p.EdgeTrustAnchors("certificate-vault"); err != nil {
+		t.Fatalf("edge lookup rejected valid ProfileV2: %v", err)
 	}
-	if _, err := p.ConsumerTrustAnchor(p.CertificateController.BootstrapClientAnchorID, "certificate-controller", "client_verification"); err == nil {
-		t.Fatal("anchor lookup bypassed hold")
+	if _, err := p.ConsumerTrustAnchor(p.CertificateController.BootstrapClientAnchorID, "certificate-controller", "client_verification"); err != nil {
+		t.Fatalf("anchor lookup rejected valid ProfileV2: %v", err)
 	}
-	if VerifySlice6PrivateConfigPathV2(p, "provider-docker-control", Slice6ProfileConfigFile, path.Join(Slice6PrivateConfigDirectory, Slice6ProfileConfigFile)) == nil {
-		t.Fatal("path lookup bypassed hold")
+	if err := VerifySlice6PrivateConfigPathV2(p, "provider-docker-control", Slice6ProfileConfigFile, path.Join(Slice6PrivateConfigDirectory, Slice6ProfileConfigFile)); err != nil {
+		t.Fatalf("path lookup rejected valid ProfileV2: %v", err)
 	}
-	if VerifySlice6ControllerLedgerMountsV2(p) == nil {
-		t.Fatal("ledger lookup bypassed hold")
+	if err := VerifySlice6ControllerLedgerMountsV2(p); err != nil {
+		t.Fatalf("ledger lookup rejected valid ProfileV2: %v", err)
+	}
+	invalid := p
+	invalid.ProfileDigest = testDigest("tampered")
+	if _, err := invalid.PrincipalRegistry(); err == nil {
+		t.Fatal("tampered ProfileV2 admitted by registry")
 	}
 }

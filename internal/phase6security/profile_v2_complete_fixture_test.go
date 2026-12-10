@@ -305,15 +305,15 @@ func TestCompleteV2SyntheticFieldsHaveSuccessPathButNoAdmission(t *testing.T) {
 	if err := p.validateFields(); err != nil {
 		t.Fatalf("complete synthetic v2 field chain failed: %v", err)
 	}
-	if p.Validate() == nil {
-		t.Fatal("source/image hold opened")
+	if err := p.Validate(); err != nil {
+		t.Fatalf("complete canonical v2 profile rejected: %v", err)
 	}
 	encoded, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DecodeV2(encoded); err == nil {
-		t.Fatal("synthetic field fixture bypassed production v2 hold")
+	if decoded, err := DecodeV2(encoded); err != nil || decoded.ProfileDigest != p.ProfileDigest {
+		t.Fatalf("complete canonical v2 profile decode rejected: %v", err)
 	}
 	for name, mutate := range map[string]func(*ProfileV2){
 		"v1 protocol downgrade":   func(v *ProfileV2) { v.Protocol = ProtocolID },
