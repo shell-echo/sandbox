@@ -107,6 +107,11 @@ The implementation checkout is on the old machine.
     and domain-separated timed restore drill receipt verifier
     (`RestoreDrillReceipt.Validate`) in `internal/backup/drill.go`, verified
     with `go test -race -shuffle=on -count=1 ./internal/backup/...` (1.43s).
+  - Added Slice 12 `internal/rollout` (`plan.go`, `plan_test.go`): N/N-1
+    upgrade/rollback skew & expand/migrate/contract guardrails, Canary
+    evaluator (`hold`/`promote`/`abort`), and domain-separated
+    `RegionalDRReceipt` verifier, verified with `go test -race -shuffle=on
+    -count=1 ./internal/rollout/...` (1.44s).
   - Verified full-repo `go vet ./...`, `verify-contract`,
     `verify-product-contract`, and all 233/233 tested packages pass
     `-race -shuffle=on` locally.
