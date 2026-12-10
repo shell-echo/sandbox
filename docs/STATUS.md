@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 18:29（北京时间）。分支为
+最后核对时间：2026-12-10 18:33（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 18:29 北京时间 · 本机完成 Slice 8 认证 Recording Web BFF 入口与加密回放封闭 DTO（`/web/recordings/...`），全仓 233/233 测试包与双契约锁全绿** | ① 在 `productweb` 新增 `ProductRecordingService` 端口（编译期约束 `*product.RecordingService`）及认证路由 `POST /web/recordings/workspaces/{id}/start`、`POST /web/recordings/{id}/finalize`、`GET /web/recordings/{id}/replay`；严格复用会话/Origin/Sec-Fetch-Site/CSRF 边界与有界段数限制，显式剔除 KMS 密钥句柄、`consent_reference` 与存储路径，未注入时返回 `503`；② `go test -race -shuffle=on -count=1 ./productweb/...`（1.82s，10 组全绿）、全仓 `go vet ./...`、`verify-contract`、`verify-product-contract` 及全仓 233/233 测试包 `-race -shuffle=on` 全通。正式计数仍严格保持 **5/15** | 继续推进 Slice 8：`cmd/product_serve.go` 将 `productweb`（Files/Transfers/Development/Recordings）、`blobs3.Store` 与 KMS 录像存储组合进运行时 |
+| **当前工作项（实时）** | **2026-12-10 18:33 北京时间 · 本机完成 Slice 8 Product Web BFF 与动态能力关闭/恢复组合器，并跑通 `productweb → TransferService → TLS 1.3 SigV4 S3 BlobStore` 端到端链路（全绿通过）** | ① 新增 `cmd/product_composition_slice8.go`（`composeProductSlice8WebBFF` 对 Files/Transfers/Development/Recording 缺端口启动 fail-closed 拒收；`dynamicSlice8Capabilities` 在依赖失活时立即关闭为 `unavailable` 并在恢复后自动回升 `ready`）；② `TestSlice8ProductWebTransferEndToEndWithRealS3BlobStore` 跑通完整认证会话 + Origin/CSRF/`Idempotency-Key` + `TransferService` + TLS 1.3/SigV4 `blobs3.Store` 内容寻址落盘与暂存对象精确清理；③ `cmd`、`productweb`、`product/adapter/blob/...`、`config` `-race -shuffle=on`（12s）与全仓 `go vet ./...` 全绿。正式计数仍严格保持 **5/15** | 后续按固定门禁：① 短时 32 GiB ARM64 主机跑 82 真实生产角色命令正式封存冲 6/15；② 将 `composeProductSlice8WebBFF` 接入生产 `cmd/product_serve.go` 并开展外部 S3/KMS 实测 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

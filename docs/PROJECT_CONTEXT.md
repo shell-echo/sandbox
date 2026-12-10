@@ -92,6 +92,11 @@ The implementation checkout is on the old machine.
     omitting KMS handles and `consent_reference`, and returning 503 when
     uncomposed), verified with `go test -race -shuffle=on -count=1 ./productweb/...`
     (1.82s).
+  - Added Slice 8 Product Web BFF composition builder and dynamic capability
+    closure/recovery snapshot in `cmd/product_composition_slice8.go` and
+    verified end-to-end `productweb.Server → product.TransferService → TLS 1.3
+    SigV4 blobs3.Store` upload + staging cleanup (`go test -race -shuffle=on`
+    across `cmd`, `productweb`, `product/adapter/blob/...`, `config`, 12s).
   - Verified full-repo `go vet ./...`, `verify-contract`,
     `verify-product-contract`, and all 233/233 tested packages pass
     `-race -shuffle=on` locally.
