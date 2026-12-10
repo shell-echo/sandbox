@@ -119,6 +119,80 @@ func Slice6EvidenceV2Digest(e Slice6EvidenceV2) string {
 	return "sha256:" + hex.EncodeToString(hash[:])
 }
 
+func Slice6V2ImageTarget(name string) (string, error) {
+	return slice6V2ImageTarget(name)
+}
+
+// Slice6ReceiptDigest returns the canonical sha256 digest used for Slice 6
+// private receipt files and envelopes.
+func Slice6ReceiptDigest(raw []byte) string {
+	return digestSlice6Receipt(raw)
+}
+
+// ExpectedSlice6RunReceiptsV2 returns the exact map of receipt key -> raw
+// digest required by Slice6ReceiptRecorderV2 and VerifySlice6EvidenceBundleV2.
+func ExpectedSlice6RunReceiptsV2(e Slice6EvidenceV2) map[string]string {
+	return expectedSlice6RunReceipts(e.validatedV1Projection())
+}
+
+// ReadSlice6RunReceiptsV2 reads verified raw receipts from a ProfileV2 bundle
+// after the caller has validated it with VerifySlice6EvidenceBundleV2.
+func ReadSlice6RunReceiptsV2(receiptRoot string, evidence Slice6EvidenceV2, keys []string) (map[string][]byte, error) {
+	if evidence.Validate() != nil || !absoluteSlice6ReceiptRoot(receiptRoot) {
+		return nil, ErrInvalidSlice6Evidence
+	}
+	indexDocument, err := readPrivateSlice6ReceiptFile(receiptRoot, "receipt-index.json", maxSlice6ReceiptIndexSize)
+	if err != nil || digestSlice6Receipt(indexDocument) != evidence.ReceiptIndexDigest {
+		return nil, ErrInvalidSlice6Evidence
+	}
+	var index Slice6ReceiptIndex
+	if decodeCanonicalSlice6Receipt(indexDocument, &index) != nil ||
+		index.Protocol != slice6ReceiptIndexProtocol || index.Version != 1 ||
+		index.RunID != evidence.RunID || index.ProfileDigest != evidence.Profile.ProfileDigest ||
+		index.SourceRevision != evidence.RuntimeRevision || index.SourceTreeDigest != evidence.RuntimeTreeDigest {
+		return nil, ErrInvalidSlice6Evidence
+	}
+	proj := evidence.validatedV1Projection()
+	all := expectedSlice6RunReceipts(proj)
+	if len(keys) == 0 || len(keys) > len(all) {
+		return nil, ErrInvalidSlice6Evidence
+	}
+	wanted := make(map[string]string, len(keys))
+	for _, key := range keys {
+		digest, ok := all[key]
+		if !ok || wanted[key] != "" {
+			return nil, ErrInvalidSlice6Evidence
+		}
+		wanted[key] = digest
+	}
+	result := make(map[string][]byte, len(wanted))
+	for _, entry := range index.Entries {
+		want, ok := wanted[entry.Key]
+		if !ok {
+			continue
+		}
+		if _, duplicate := result[entry.Key]; duplicate || entry.RawDigest != want {
+			return nil, ErrInvalidSlice6Evidence
+		}
+		raw, err := readPrivateSlice6ReceiptFile(receiptRoot, entry.RawPath, maxSlice6ReceiptSize)
+		if err != nil || digestSlice6Receipt(raw) != want {
+			return nil, ErrInvalidSlice6Evidence
+		}
+		if kind, _, _ := strings.Cut(entry.Key, "/"); kind == "process" &&
+			strings.HasSuffix(entry.Key, "/inspect") && !validSlice6ProcessInspectRaw(raw, proj, entry.Key) {
+			return nil, ErrInvalidSlice6Evidence
+		}
+		if entry.Key == "external/dns/dns_process_status" && !validSlice6DNSProcessStatusRaw(raw, proj) {
+			return nil, ErrInvalidSlice6Evidence
+		}
+		result[entry.Key] = raw
+	}
+	if len(result) != len(wanted) {
+		return nil, ErrInvalidSlice6Evidence
+	}
+	return result, nil
+}
+
 func slice6V2ImageTarget(name string) (string, error) {
 	switch name {
 	case "provider-docker-control":

@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 17:21（北京时间）。分支为
+最后核对时间：2026-12-10 17:40（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 17:21 北京时间 · 32 GiB Linux ARM64 云主机已完成 Slice 6–13 全部高算力/真容器演练并零残留回传本机，等待用户确认释放云主机** | ① **Slice 6**：单一 run ID `21202b3b3e9c08be19b182e84502da95`（36.10s）跑通全部 16/16 冻结场景（48/48 断言）、125 隔离网络、87 容器峰值（30.1/31.7 GiB 剩余）与零残留清理；② **Slice 7**：`linux/arm64`（`c2e5611d...`）与 `linux/amd64`（`cc1abc8e...`）双架构独立冷缓存逐字节复现一致，145 Go 模块清单与 `artifactverify`/`phase6profile`/`backup`/`telemetry` `-race` 全通；③ **Slice 8**：`product/adapter/postgres`（11.19s）、`provider/adapter/postgres`（54.49s）、`gateway/capacity/redis`（13.40s，真实 Valkey + 最小权限 PG witness）、`gateway/revocation/redis`（3.92s）全通；④ **Slice 9**：真实 PG16 `pg_basebackup`（5.61s）+ WAL 归档 + 篡改拒绝 + 命名恢复点隔离 PITR 恢复（RTO 1.21s，pre-T2 0 丢失、post-T2 精确排除）；⑤ **Slice 11**：`scripts/docker-smoke.sh` 通过 + K8s `deploy/kubernetes/development/` 5 份安全基线清单通过；⑥ **Slice 12–13**：3 个 Docker 驱动集成包 + 17 个 `providerapi`/`server`/`gateway`/`telemetry` `-race` 套件全通；全部 18 份新增证据已回传 `slice6-linux-arm64-ecs-evidence-20261210/`，ECS 0 残留容器/网络。正式计数仍严格保持 **5/15** | 用户确认释放 ECS `i-t4nje5oucxvro2mefz6t` 停止计费；后续按各 Slice 正式独立接受门禁逐项关闭 |
+| **当前工作项（实时）** | **2026-12-10 17:40 北京时间 · 本机完成 Slice 6 v2（82 主体）正式封存回环、独立准入校验器 `-v2` 入口与真实 `ProfileV2` 82 角色目录映射（全绿通过）** | ① 导出 `Slice6V2ImageTarget`/`Slice6ReceiptDigest`/`ExpectedSlice6RunReceiptsV2`/`ReadSlice6RunReceiptsV2` 并打通完整 82 主体 `Slice6ReceiptRecorderV2 → Finalize → VerifySlice6EvidenceBundleV2 → ReadSlice6RunReceiptsV2` 回环与单字节篡改拒绝（`-race -shuffle=on`，12.55s，连同 v1/v2 `TestSlice6Receipt` 33.66s 全绿）；② 新增 `phase6slice6admission.VerifyV2` 与 `cmd/verify-product-phase6-slice6-evidence -v2` 独立校验入口；③ 新增 `productphase6gate/slice6_v2_role_catalog.go`，针对真实冻结 `frozen-profile-v2-all8f.json`（`sha256:bb37a65c...`）验证 **82/82** 主体精确映射（`direct:51, fd_loader:25, composite_tls_agent:2, composite_control:1, composite_scanner:1, browser_published:1, desktop_candidate:1, socket_only:2`）；④ 全仓 `go vet ./...` 全通；临时 ECS 与本机临时 SSH 密钥均已彻底释放清理。正式计数仍严格保持 **5/15** | 后续按需在 32 GiB Linux ARM64 主机上运行一次 82 真实生产角色命令封存，经 `verify-product-phase6-slice6-evidence -v2` 独立接受后正式升至 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

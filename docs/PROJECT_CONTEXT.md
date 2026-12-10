@@ -42,10 +42,23 @@ The implementation checkout is on the old machine.
     `provider/lifecycle/driver/docker`, `provider/network/restricted/docker`)
     and 17 hostile-input/auth/gateway/providerapi/server/telemetry `-race`
     packages all passed (42s).
+- On 2026-12-10 17:28–17:40 Beijing time, ECS `i-t4nje5oucxvro2mefz6t` (plus
+  disk, snapshots, and EIP) was verified completely released (0 leftover
+  resources) and the temporary local SSH key was deleted. Locally on macOS:
+  - Added `Slice6V2ImageTarget`, `Slice6ReceiptDigest`,
+    `ExpectedSlice6RunReceiptsV2`, and `ReadSlice6RunReceiptsV2` in
+    `internal/phase6security/slice6_evidence_v2.go`, plus full 82-principal
+    `Slice6ReceiptRecorderV2` → `Finalize` → `VerifySlice6EvidenceBundleV2` →
+    `ReadSlice6RunReceiptsV2` + tamper-rejection tests (passing `-race
+    -shuffle=on`, 33.66s for all v1+v2 receipt suites).
+  - Added `phase6slice6admission.VerifyV2` and `-v2` CLI support in
+    `cmd/verify-product-phase6-slice6-evidence`.
+  - Added `productphase6gate/slice6_v2_role_catalog.go` mapping all 82
+    `ProfileV2` principals and verified 82/82 coverage against the real local
+    `frozen-profile-v2-all8f.json` (`sha256:bb37a65c...`).
+  - Verified full-repo `go vet ./...` passes cleanly.
 - Formal slice count remains strictly **5/15 accepted** until each slice's
-  named formal acceptance/external release gate is independently closed. All
-  ECS compute work is complete and synced locally; ECS `i-t4nje5oucxvro2mefz6t`
-  is ready for user-confirmed release.
+  named formal acceptance/external release gate is independently closed.
 
 ### Current continuation on the old machine
 

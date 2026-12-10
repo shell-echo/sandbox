@@ -758,7 +758,7 @@ func validSlice6ScenarioRawFixture(t *testing.T, evidence Slice6Evidence, name s
 		case "zero":
 			probe.Result = "observed"
 		case "count82":
-			probe.Result, probe.Count = "observed", int64(len(Slice6DesiredDeploymentNames()))
+			probe.Result, probe.Count = "observed", int64(len(evidence.Profile.Principals))
 		case "distinct":
 			probe.Result, probe.IdentityBefore, probe.IdentityAfter = "observed", testDigest("before"), testDigest("after")
 		case "stable":
