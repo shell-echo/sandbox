@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 18:58（北京时间）。分支为
+最后核对时间：2026-12-10 19:00（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 18:58 北京时间 · 本机完成 Slice 11 Kubernetes 生产 Overlay 清单（6 份 YAML：不可变摘要、PDB、拓扑分布、双向 NetworkPolicy、0400 密钥卷与探针）及静态安全校验测试（全绿通过）** | ① 新增 `deploy/kubernetes/production/`（`kustomization.yaml`、`serviceaccount.yaml`、`service.yaml`、`deployment.yaml`、`pdb.yaml`、`networkpolicy.yaml`）：禁用 `automountServiceAccountToken`、不可变 `@sha256:` 镜像引用、2 副本 `maxUnavailable: 0`、`topologySpreadConstraints` 跨区分散、`PodDisruptionBudget (minAvailable: 1)`、Ingress+Egress 双向 `NetworkPolicy`、`0400` 只读 Secret 卷、HTTPS `/livez` & `/readyz` 探针、`runAsNonRoot`/`readOnlyRootFilesystem`/`drop ALL`/`RuntimeDefault`；② 新增 `internal/phase6profile/k8s_production_overlay_test.go`，`go test -race -shuffle=on -count=1 ./internal/phase6profile/...`（1.44s）与全仓 `go vet ./...` 全绿。正式计数仍严格保持 **5/15** | 后续按固定门禁推进 Slice 6 正式封存接受（冲 6/15）与 Slice 7–15 外部环境验收 |
+| **当前工作项（实时）** | **2026-12-10 19:00 北京时间 · 本机完成 Slice 13 对抗弹性矩阵校验器与 Slice 14 Ed25519 签名 RC 证据清单校验器（Slice 6–14 仓库内校验引擎全部齐备并全绿）** | ① 在 `internal/phase6profile/slice13_14_gates.go` 新增 Slice 13 `AdversarialMatrixReceipt.Validate`（强制覆盖 9 大固定对抗类别、`-race` 通过、零资源泄漏、显式 `hostile_workload_isolation` 非宣称与域分离摘要）与 Slice 14 `ReleaseCandidateManifest.ValidateAndVerify`（强制绑定 9 项黑盒 E2E 场景、不可变 Profile/配置/身份/拓扑摘要、非宣称与 Ed25519 验签防篡改）；② `go test -race -shuffle=on -count=1 ./internal/phase6profile/...`（1.45s）与全仓 `go vet ./...` 全绿；③ 至此 Slice 6–14 全部仓库侧代码基础、适配器、Web BFF 入口、K8s 生产 Overlay 与门禁校验器均已推送全绿。正式计数仍严格保持 **5/15** | 剩余均为外部/独立运行门禁（短时 32 GiB ARM64 正式封存冲 6/15、外部镜像签名发布、独立集群/RC 黑盒实测与人工签收） |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

@@ -120,6 +120,12 @@ The implementation checkout is on the old machine.
     secret mounts, HTTPS `/livez` & `/readyz` probes, and static verification in
     `internal/phase6profile/k8s_production_overlay_test.go` (`-race -shuffle=on`,
     1.44s).
+  - Added Slice 13 `AdversarialMatrixReceipt` (9 fixed adversarial categories,
+    race-passed, zero leaks, explicit `hostile_workload_isolation` non-claim)
+    and Slice 14 `ReleaseCandidateManifest` (9 mandatory black-box E2E
+    scenarios, Ed25519 signature verification, tamper rejection) in
+    `internal/phase6profile/slice13_14_gates.go`, verified with
+    `go test -race -shuffle=on -count=1 ./internal/phase6profile/...` (1.45s).
   - Verified full-repo `go vet ./...`, `verify-contract`,
     `verify-product-contract`, and all 233/233 tested packages pass
     `-race -shuffle=on` locally.
