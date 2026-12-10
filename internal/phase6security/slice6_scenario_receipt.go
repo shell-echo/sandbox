@@ -246,7 +246,7 @@ func validSlice6ScenarioCriterion(m slice6ScenarioMeasurement, spec slice6ProbeS
 	case "zero":
 		return m.Result == "observed" && m.Count == 0 && m.IdentityBefore == "" && m.IdentityAfter == "" && m.UID == 0 && m.GID == 0
 	case "count82":
-		return m.Result == "observed" && m.Count == int64(len(Slice6DesiredDeploymentNames())) && m.IdentityBefore == "" && m.IdentityAfter == "" && m.UID == 0 && m.GID == 0
+		return m.Result == "observed" && m.Count == int64(len(e.Profile.Principals)) && m.IdentityBefore == "" && m.IdentityAfter == "" && m.UID == 0 && m.GID == 0
 	case "distinct":
 		return m.Result == "observed" && m.Count == 0 &&
 			digestPattern.MatchString(m.IdentityBefore) && digestPattern.MatchString(m.IdentityAfter) &&
