@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 16:25（北京时间）。分支为
+最后核对时间：2026-12-10 16:37（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 16:25 北京时间 · 全部 15/15 份 `8f354de3` OCI 离线重编入库、82 部署统一 `ProfileV2` 冻结、125 隔离网络 + 5 外部服务 + Vault 双签发器云主机实测全通过** | ① 32 GiB Linux ARM64 云主机离线重编全部 12 份普通 + 3 份复合 = 15/15 `8f354de3` ARM64 OCI 并导入 Docker；② 全部 82 部署绑定 `8f354de3` OCI 通过 `-v2-freeze`（`profile_digest=sha256:bb37a65c...`）、`-v2-role-images`、`VerifyFileV2`（0.05s）与 16 场景路由计划校验；③ 新增 `Slice6EvidenceV2` / `Slice6ReceiptRecorderV2` / `VerifySlice6EvidenceBundleV2`（强制 `count82==82`）并通过 `-race`；④ 实测通过：`TestPhase6Slice6VaultPersistentTrustSwitch`（7.33s，真实非 dev Vault 双签发器与 CRL 切换）、`TestPhase6Slice6FDLoaderRestrictedDocker`（33.75s）、`TestSlice6V2NetworksAndCleanupLiveDocker`（13.82s，全部 125 隔离网络创建/校验/零残留清理）与 `TestSlice6V2AllFiveExternalsLiveDocker`（16.41s，Vault + SSL/HBA Postgres + 隔离 Action-History PG 权限拒绝 + 非 root Valkey 126ms 故障恢复 + 非 root 65532 CoreDNS `Seccomp=2`/`CapBnd=0x400` 探针） | 在 `productphase6gate/` 完成 82 容器库存与全部 16 冻结场景（48 探针）单一 run ID 完整执行器，实跑并通过 `VerifySlice6EvidenceBundleV2` 后升至 6/15 |
+| **当前工作项（实时）** | **2026-12-10 16:37 北京时间 · 32 GiB Linux ARM64 云主机首次整机实跑通过：125 隔离网络 + 5 外部服务 + 82 容器同时拉起（共 87 容器）、82/82 最小权限零违例、mTLS/重启/排空/隔离出网探针与零残留清理全通（32.87s）** | ① `TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic`（run `4ce8e02486d8ce7884aa2ad1f295a847`，32.87s）在 32 GiB Linux ARM64 上跑通 7 个阶段：125/125 隔离网络（5.887s）、5 外部服务实时探针（2.653s，Valkey 恢复 129ms、CoreDNS 非 root 65532 `Seccomp=2`/`CapBnd=0x400`、SSL+HBA Postgres、Action-History PG 权限拒绝）、82/82 `ProfileV2` 容器同时拉起（7.558s）、82/82 最小权限零违例（`inspect_digest=sha256:422dddc3...`）、mTLS 1.3 + 错证/明文/TLS 1.2 降级拒绝、3 目标容器替换重启（`provider-runtime` 862ms / `browser-executor-backend` 489ms / `desktop-executor-backend` 843ms）、隔离网络直连 `1.1.1.1` 与 `169.254.169.254` 拒绝、87 容器峰值可用内存仍剩 **30.1 GiB / 31.7 GiB**、清理后全类 `remaining=0`；② 明确界定：此项为整机包络与实时探针诊断，尚非 82 真实角色命令全量业务流（正式计数保持 5/15、完整拓扑 0/16） | 在同一 run ID 下把 82 部署中剩余真实角色命令（Vault 双签发器控制器链、Product/Gateway/Provider/Guest/Browser/Desktop/Egress/Control/Scanner 真实业务流）接入 `Slice6ReceiptRecorderV2` 并通过 `VerifySlice6EvidenceBundleV2` 独立接受，推进至 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

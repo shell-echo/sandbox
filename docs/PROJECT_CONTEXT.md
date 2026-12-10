@@ -74,10 +74,31 @@ physical memory and native Linux loop/ext4 blockers:
   `phase6-break-glass-operator`, `phase6-dns-status-inspector`, `dockercontrol`,
   `phase6slice6admission`, `secretref/workloadagent`, `artifactscanner`,
   `phase6profilebuilder`) on the 32 GiB Linux ARM64 ECS.
-- Remaining work to move Phase 6 from **5/15** to **6/15**: migrate
-  `Slice6Evidence` to support 82-principal `ProfileV2` and implement/execute the
-  single-run-ID full-topology 16-scenario (48-probe) runner with raw receipts
-  and 12-class zero-resource cleanup on the 32 GiB Linux ARM64 host.
+- Rebuilt all 12 ordinary ARM64 role OCIs cleanly offline from `8f354de3` (30s)
+  and loaded all 15/15 `8f354de3` OCIs into Docker on the 32 GiB Linux ARM64
+  ECS; froze unified `ProfileV2` (`frozen-profile-v2-all8f.json`,
+  `profile_digest=sha256:bb37a65c...`) and verified `VerifyFileV2` (0.05s) +
+  16-scenario routing plan (`TestSlice6V2FrozenScenarioRoutingPlan`).
+- Added `Slice6EvidenceV2`, `Slice6ReceiptRecorderV2`, and
+  `VerifySlice6EvidenceBundleV2` in `internal/phase6security/` (enforcing
+  `count82 == 82` for `ProfileV2` while keeping v1 `78` intact).
+- Passed live Docker gates on the 32 GiB Linux ARM64 ECS:
+  `TestPhase6Slice6VaultPersistentTrustSwitch` (7.33s),
+  `TestPhase6Slice6FDLoaderRestrictedDocker` (33.75s),
+  `TestSlice6EarlyControllerOwnerRealDockerNoIssuer` (5.68s),
+  `TestSlice6GuestRecoveryBStopAndRemovalNoIssuerDocker` (1.45s),
+  `TestSlice6V2NetworksAndCleanupLiveDocker` (13.82s, 125 networks),
+  `TestSlice6V2AllFiveExternalsLiveDocker` (16.41s, 5 externals), and
+  `TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic` (32.87s, run
+  `4ce8e02486d8ce7884aa2ad1f295a847`: 125 networks + 5 externals + 82
+  simultaneous least-privilege containers = 87 live containers with 0
+  violations, mTLS 1.3 + downgrade/plaintext/wrong-cert denial, 3 container
+  restarts with <1s SIGTERM drain, isolated direct-IP/metadata denial, 30.1 GiB
+  available RAM at peak, and exact zero-resource cleanup).
+- Remaining work to move Phase 6 from **5/15** to **6/15**: wire the real role
+  commands across all 16 frozen scenarios (48 probes) into
+  `Slice6ReceiptRecorderV2` under one run ID and pass independent
+  `VerifySlice6EvidenceBundleV2` acceptance, then advance Slices 7–15.
   host), then proceed to Slices 7–15.
 
 On December 10, after explicit operator authorization, all 15 ARM64 local OCI

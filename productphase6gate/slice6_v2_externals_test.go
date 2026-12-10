@@ -113,6 +113,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	if err := os.MkdirAll(extDir, 0o755); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(extDir, 0o755)
 
 	// Build phase6-dns-status-inspector static linux/arm64 binary for real /proc/1/status inspection
 	inspectorBin := filepath.Join(extDir, "phase6-dns-status-inspector")
@@ -160,6 +161,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	if err := os.MkdirAll(pgDir, 0o755); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(pgDir, 0o755)
 	pgCertPEM, pgKeyPEM, err := generateSignedServerLeaf(genCA, genKey, "postgres.sandbox-runtime.test",
 		[]string{"postgres.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
 	if err != nil {
@@ -169,15 +171,19 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	if err := os.WriteFile(filepath.Join(pgDir, "server.crt"), pgCertPEM, 0o444); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(filepath.Join(pgDir, "server.crt"), 0o444)
 	if err := os.WriteFile(filepath.Join(pgDir, "server.key"), pgKeyPEM, 0o400); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(filepath.Join(pgDir, "server.key"), 0o400)
 	if err := os.WriteFile(filepath.Join(pgDir, "client-ca.pem"), genCAPEM, 0o444); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(filepath.Join(pgDir, "client-ca.pem"), 0o444)
 	if err := os.WriteFile(filepath.Join(pgDir, "pg_hba.conf"), []byte(hbaContent), 0o444); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(filepath.Join(pgDir, "pg_hba.conf"), 0o444)
 	// Postgres container runs as uid 70 (postgres in alpine); make key readable by postgres container uid
 	_ = os.Chown(filepath.Join(pgDir, "server.key"), 70, 70)
 	pgNet := e.dockerNetName("service-product-postgres")
@@ -250,13 +256,16 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	if err := os.MkdirAll(dnsDir, 0o755); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(dnsDir, 0o755)
 	if err := os.WriteFile(filepath.Join(dnsDir, "dns-broker-client-ca.pem"), brokerCAPEM, 0o444); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(filepath.Join(dnsDir, "dns-broker-client-ca.pem"), 0o444)
 	corefile := ".:1053 {\n  whoami\n}\n"
 	if err := os.WriteFile(filepath.Join(dnsDir, "Corefile"), []byte(corefile), 0o444); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(filepath.Join(dnsDir, "Corefile"), 0o444)
 	dnsNet := e.dockerNetName("service-product-dns")
 	dnsOut, err := e.docker(ctx, "run", "-d",
 		"--label", e.label,
