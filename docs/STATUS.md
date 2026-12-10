@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 18:33（北京时间）。分支为
+最后核对时间：2026-12-10 18:38（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 18:33 北京时间 · 本机完成 Slice 8 Product Web BFF 与动态能力关闭/恢复组合器，并跑通 `productweb → TransferService → TLS 1.3 SigV4 S3 BlobStore` 端到端链路（全绿通过）** | ① 新增 `cmd/product_composition_slice8.go`（`composeProductSlice8WebBFF` 对 Files/Transfers/Development/Recording 缺端口启动 fail-closed 拒收；`dynamicSlice8Capabilities` 在依赖失活时立即关闭为 `unavailable` 并在恢复后自动回升 `ready`）；② `TestSlice8ProductWebTransferEndToEndWithRealS3BlobStore` 跑通完整认证会话 + Origin/CSRF/`Idempotency-Key` + `TransferService` + TLS 1.3/SigV4 `blobs3.Store` 内容寻址落盘与暂存对象精确清理；③ `cmd`、`productweb`、`product/adapter/blob/...`、`config` `-race -shuffle=on`（12s）与全仓 `go vet ./...` 全绿。正式计数仍严格保持 **5/15** | 后续按固定门禁：① 短时 32 GiB ARM64 主机跑 82 真实生产角色命令正式封存冲 6/15；② 将 `composeProductSlice8WebBFF` 接入生产 `cmd/product_serve.go` 并开展外部 S3/KMS 实测 |
+| **当前工作项（实时）** | **2026-12-10 18:38 北京时间 · 本机完成 Slice 10 冻结 9 域 SLI/SLO 预算、多窗口错误预算燃烧率告警评估器与结构化安全日志脱敏器（全绿通过）** | ① 在 `internal/telemetry/slo.go` 冻结全部 9 项 Slice 10 SLO（`api_availability`/`api_latency_p99`/`saturation_rejection`/`reconciliation_convergence`/`queue_age_budget`/`session_health`/`recording_integrity`/`storage_availability`/`dependency_failure_isolation`）及低基数 `NewPhase6Registry()`；② 实现多窗口 `EvaluateBurnRate`（`AlertOK`/`AlertTicket`/`AlertPage` 双窗口确认防单点误报、异常观测 fail-closed）与 `SanitizeLogFields`（自动脱敏 token/secret/dsn/host_path/backend_id、剥离控制字符并限制字段与值长度）；③ `go test -race -shuffle=on -count=1 ./internal/telemetry/...`（1.63s）与全仓 `go vet ./...` 全绿。正式计数仍严格保持 **5/15** | 后续按固定门禁继续推进 Slice 6 正式封存验收（冲 6/15）与 Slice 8/10/11 外部部署实测 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
