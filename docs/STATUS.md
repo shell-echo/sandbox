@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 18:38（北京时间）。分支为
+最后核对时间：2026-12-10 18:41（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 18:38 北京时间 · 本机完成 Slice 10 冻结 9 域 SLI/SLO 预算、多窗口错误预算燃烧率告警评估器与结构化安全日志脱敏器（全绿通过）** | ① 在 `internal/telemetry/slo.go` 冻结全部 9 项 Slice 10 SLO（`api_availability`/`api_latency_p99`/`saturation_rejection`/`reconciliation_convergence`/`queue_age_budget`/`session_health`/`recording_integrity`/`storage_availability`/`dependency_failure_isolation`）及低基数 `NewPhase6Registry()`；② 实现多窗口 `EvaluateBurnRate`（`AlertOK`/`AlertTicket`/`AlertPage` 双窗口确认防单点误报、异常观测 fail-closed）与 `SanitizeLogFields`（自动脱敏 token/secret/dsn/host_path/backend_id、剥离控制字符并限制字段与值长度）；③ `go test -race -shuffle=on -count=1 ./internal/telemetry/...`（1.63s）与全仓 `go vet ./...` 全绿。正式计数仍严格保持 **5/15** | 后续按固定门禁继续推进 Slice 6 正式封存验收（冲 6/15）与 Slice 8/10/11 外部部署实测 |
+| **当前工作项（实时）** | **2026-12-10 18:41 北京时间 · 本机完成 Slice 9 冻结备份/PITR 周期策略与计时演练回执校验器（全绿通过）** | ① 在 `internal/backup/drill.go` 新增 `FrozenPhase6SchedulePolicy()`（24h 全量、5m WAL 归档上限、30d 保留、30m RTO 上限、强制对象版本化与 KMS 托管密钥校验）与域分离摘要绑定的 `RestoreDrillReceipt.Validate`（校验隔离目标、延后切流、RTO 预算内、RPO=0、篡改拒收与 8 步恢复顺序严格一致）；② `go test -race -shuffle=on -count=1 ./internal/backup/...`（1.43s）与全仓 `go vet ./...` 全绿；③ Slice 6 v2 封存/校验/82 角色目录、Slice 8 S3/配置/四大 Web BFF 入口/端到端组合、Slice 10 9 域 SLO 与日志脱敏均已推送全绿。正式计数仍严格保持 **5/15** | 后续按固定门禁推进 Slice 6 正式封存接受（冲 6/15）与 Slice 7–15 外部环境验收 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

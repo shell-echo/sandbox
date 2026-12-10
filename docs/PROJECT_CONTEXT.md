@@ -103,6 +103,10 @@ The implementation checkout is on the old machine.
     log sanitizer (`SanitizeLogFields`) in `internal/telemetry/slo.go`,
     verified with `go test -race -shuffle=on -count=1 ./internal/telemetry/...`
     (1.63s).
+  - Added Slice 9 frozen backup/PITR schedule policy (`FrozenPhase6SchedulePolicy`)
+    and domain-separated timed restore drill receipt verifier
+    (`RestoreDrillReceipt.Validate`) in `internal/backup/drill.go`, verified
+    with `go test -race -shuffle=on -count=1 ./internal/backup/...` (1.43s).
   - Verified full-repo `go vet ./...`, `verify-contract`,
     `verify-product-contract`, and all 233/233 tested packages pass
     `-race -shuffle=on` locally.
