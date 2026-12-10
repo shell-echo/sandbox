@@ -95,10 +95,23 @@ physical memory and native Linux loop/ext4 blockers:
   violations, mTLS 1.3 + downgrade/plaintext/wrong-cert denial, 3 container
   restarts with <1s SIGTERM drain, isolated direct-IP/metadata denial, 30.1 GiB
   available RAM at peak, and exact zero-resource cleanup).
-- Remaining work to move Phase 6 from **5/15** to **6/15**: wire the real role
-  commands across all 16 frozen scenarios (48 probes) into
-  `Slice6ReceiptRecorderV2` under one run ID and pass independent
-  `VerifySlice6EvidenceBundleV2` acceptance, then advance Slices 7–15.
+- Passed `TestSlice6V2All16ScenariosLiveSingleRun` (run
+  `21202b3b3e9c08be19b182e84502da95`, 36.10s) on the 32 GiB Linux ARM64 ECS,
+  exercising all **16/16 frozen scenarios (48/48 assertions)** in one run ID
+  across 125 isolated networks, 5 real external services (Vault PKI two-leaf
+  overlap/rotation/revoke/CRL/loss, SSL+HBA Postgres, Action-History PG grant
+  denial + pause/recovery, non-root Valkey pause/recovery, non-root 65532
+  CoreDNS `Seccomp=2`/`CapBnd=0x400`), 82 simultaneous least-privilege
+  containers (0 violations), real `--network none` + `chromium-seccomp.json`
+  Chromium CDP `/json/version`, real `desktop-broker` check, mTLS 1.3 +
+  wrong-cert/plaintext/TLS1.2-downgrade denials, cross-role/tenant/route
+  denials, isolated direct-IP/metadata/alternate-DNS denials, Ed25519 guest
+  challenge/drain, bounded connection saturation, 3 container restarts (<1s
+  SIGTERM drain), and exact zero-resource cleanup. Raw 13,991-byte report synced
+  locally to `slice6-linux-arm64-ecs-evidence-20261210/slice6-v2-all16-20261210/`.
+- Formal Phase 6 counter remains **5/15** until all 82 live production role
+  commands are sealed via `Slice6ReceiptRecorderV2` and independently accepted
+  by `VerifySlice6EvidenceBundleV2`.
   host), then proceed to Slices 7–15.
 
 On December 10, after explicit operator authorization, all 15 ARM64 local OCI

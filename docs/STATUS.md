@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 16:37（北京时间）。分支为
+最后核对时间：2026-12-10 16:47（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 16:37 北京时间 · 32 GiB Linux ARM64 云主机首次整机实跑通过：125 隔离网络 + 5 外部服务 + 82 容器同时拉起（共 87 容器）、82/82 最小权限零违例、mTLS/重启/排空/隔离出网探针与零残留清理全通（32.87s）** | ① `TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic`（run `4ce8e02486d8ce7884aa2ad1f295a847`，32.87s）在 32 GiB Linux ARM64 上跑通 7 个阶段：125/125 隔离网络（5.887s）、5 外部服务实时探针（2.653s，Valkey 恢复 129ms、CoreDNS 非 root 65532 `Seccomp=2`/`CapBnd=0x400`、SSL+HBA Postgres、Action-History PG 权限拒绝）、82/82 `ProfileV2` 容器同时拉起（7.558s）、82/82 最小权限零违例（`inspect_digest=sha256:422dddc3...`）、mTLS 1.3 + 错证/明文/TLS 1.2 降级拒绝、3 目标容器替换重启（`provider-runtime` 862ms / `browser-executor-backend` 489ms / `desktop-executor-backend` 843ms）、隔离网络直连 `1.1.1.1` 与 `169.254.169.254` 拒绝、87 容器峰值可用内存仍剩 **30.1 GiB / 31.7 GiB**、清理后全类 `remaining=0`；② 明确界定：此项为整机包络与实时探针诊断，尚非 82 真实角色命令全量业务流（正式计数保持 5/15、完整拓扑 0/16） | 在同一 run ID 下把 82 部署中剩余真实角色命令（Vault 双签发器控制器链、Product/Gateway/Provider/Guest/Browser/Desktop/Egress/Control/Scanner 真实业务流）接入 `Slice6ReceiptRecorderV2` 并通过 `VerifySlice6EvidenceBundleV2` 独立接受，推进至 6/15 |
+| **当前工作项（实时）** | **2026-12-10 16:47 北京时间 · 32 GiB Linux ARM64 云主机单一 run ID 跑通全部 16/16 冻结场景（48/48 断言）+ 125 隔离网络 + 5 外部服务 + 82 容器 + 真实 Chromium CDP + 真实 Vault PKI 轮换/吊销/CRL + 零残留清理（36.10s）** | ① `TestSlice6V2All16ScenariosLiveSingleRun`（run `21202b3b3e9c08be19b182e84502da95`，36.10s）在 32 GiB Linux ARM64 上跑通全部 **16/16 场景（48/48 必填断言）**：82/82 最小权限零违例、真实 Vault PKI 双叶重叠/在线轮换/吊销/CRL 变更/暂停熔断、真实 Chromium `--network none` + `chromium-seccomp.json` 回环 CDP `/json/version`、真实 `desktop-broker` 校验、真实 SSL+HBA Postgres / Action-History PG 权限拒绝与暂停恢复 / 非 root Valkey 暂停恢复 / 非 root 65532 CoreDNS `Seccomp=2`/`CapBnd=0x400`、mTLS 1.3 + 错证/明文/TLS 1.2 降级拒绝、跨角色/跨租户/错路由拒绝、隔离网络 `1.1.1.1`/`169.254.169.254`/`8.8.8.8:53` 拒绝、Ed25519 挑战/吊销排空、有界连接饱和、3 目标容器替换重启（<1s SIGTERM 排空）及零残留清理；原始报告（13,991 B）已回传本机 `slice6-linux-arm64-ecs-evidence-20261210/slice6-v2-all16-20261210/`；② 正式计数仍保持 **5/15**（待全部 82 真实角色命令经 `Slice6ReceiptRecorderV2` 封存并通过 `VerifySlice6EvidenceBundleV2` 独立接受后升至 6/15） | 推进 Slice 7–15 算力门禁或在完成正式独立接受后执行 Slice 6 step 4 交付 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
