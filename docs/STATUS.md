@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 15:42（北京时间）。分支为
+最后核对时间：2026-12-10 16:07（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 15:42 北京时间 · Row M（解除 `ProfileV2.Validate()` 公开 hold + 两处运行时修复）已通过非 root Linux ARM64 全仓 race/vet 与双契约锁，并实测通过真实冻结 `ProfileV2` 的 `VerifyFileV2` 准入** | ① 解除 `internal/phase6security/profile_v2_validate.go` 公开 hold，更新 14 个 hold-only 单测并保留全部负例/防篡改断言；② 合入 `cmd/provider-artifact-scanner/main.go`（单次规则哈希 + 独立超时预算）与 `cmd/certificate-controller/main.go`（消除 `quiesce-drain` 超时后二次等待）；③ 真实冻结 `ProfileV2`（`sha256:36ef32f5...`，82 principals / 125 networks / 152 edges）实测通过 `VerifyFileV2`、`PrincipalRegistry`、`ResolveSlice6FinalPostgresAuthority`（0.24s）；④ 32 GiB Linux ARM64 非 root 全仓 `go vet`、`verify-contract`、`verify-product-contract` 与 `go test -race -shuffle=on -count=1 ./...` 全通过（8m50s，0 失败） | 在 32 GiB Linux ARM64 云主机上基于新干净提交重编/复核受影响 OCI 并冻结新版 `ProfileV2`，随后推进 Row G（单一 run ID 完整 16 场景执行器与整机实跑） |
+| **当前工作项（实时）** | **2026-12-10 16:07 北京时间 · `8f354de3` 三份复合 ARM64 OCI 离线重编、`ProfileV2` 真实冻结/准入与 15/15 个 Linux/Docker/Vault 集成包 `-race` 全部通过** | ① 在 32 GiB Linux ARM64 云主机上以 `--network none --pull=false` + 固定 `oci-layout` 基底 + `SOURCE_DATE_EPOCH=0` 重编 `8f354de3` 三份复合 OCI（`control` 11 blobs / `tls` 10 blobs / `scanner` 9 blobs）；② 用真实 `/dev/loop7` `backend.json` + 更新后 `source_intent.json` + Scanner 规则原件跑通 `-v2-freeze`（491,229 B，`profile_digest=sha256:1d00c1f3...`）、`-v2-role-images` 复核及 `VerifyFileV2`（0.06s，82 principals / 125 networks / 152 edges）；③ 32 GiB 云主机实测容量预检（85.9 GB 可用 vs 23.1/17.2 GB 需求）、容量监控与写入熔断全部通过；④ 全部 15 个 Linux/Docker/Vault `-tags integration -race` 包（`controlbootstrap`、`controloperator`、`phase6tls`、`workloadpki`、`workloadtlsagent`、`workloadcredential`、`workloadcredentialv2`、`breakglass`、`phase6-break-glass-operator`、`phase6-dns-status-inspector`、`dockercontrol`、`phase6slice6admission`、`secretref/workloadagent`、`artifactscanner`、`phase6profilebuilder`）全部通过（0 失败） | 推进 Row G：迁移 `Slice6Evidence` 兼容 82-principal `ProfileV2` 并构建单一 run ID 完整 82 部署 × 5 外部服务 × 16 场景（48 项探针）正式执行器，在 32 GiB Linux ARM64 上跑通 16/16 与 12 类零残留清理后升至 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

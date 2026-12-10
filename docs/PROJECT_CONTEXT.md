@@ -58,11 +58,26 @@ physical memory and native Linux loop/ext4 blockers:
   `go test -race -shuffle=on -count=1 ./...` (8m50s, 0 failures).
 - All native Linux evidence was synced back to
   `slice6-linux-arm64-ecs-evidence-20261210/`.
-- Remaining work to move Phase 6 from **5/15** to **6/15**: rebuild/rescan the
-  affected ARM64 OCIs from the lifted-hold commit, refreeze `ProfileV2`, and
-  complete Row G (implement and execute the single-run-ID full-topology
-  16-scenario runner with raw receipts and exact cleanup on the 32 GiB Linux
-  ARM64 host).
+- Rebuilt all three composite ARM64 OCIs (`control` 11 blobs, `tls` 10 blobs,
+  `scanner` 9 blobs) cleanly offline from `8f354de3c5614b379bd2042ba0289842f14a8e3e`
+  on the 32 GiB Linux ARM64 ECS (`--network none --pull=false`, pinned
+  `oci-layout` bases, `SOURCE_DATE_EPOCH=0`), updated `source_intent.json`
+  (`intent_digest=sha256:6a745c4a...`), and passed `-v2-freeze` (491,229 B,
+  `profile_digest=sha256:1d00c1f3...`), `-v2-role-images`, and `VerifyFileV2`
+  (0.06s, 82 principals / 125 networks / 152 edges). Evidence synced locally to
+  `slice6-linux-arm64-ecs-evidence-20261210/profile-v2-real-freeze-8f354de3-20261210/`.
+- Passed Slice 6 capacity preflight (85.9 GB host/Docker backing available vs
+  23.1/17.2 GB required), capacity monitor/writer-stop diagnostics, and all
+  15/15 Linux/Docker/Vault `-tags integration -race` packages (`controlbootstrap`,
+  `controloperator`, `phase6tls`, `workloadpki`, `workloadtlsagent`,
+  `workloadcredential`, `workloadcredentialv2`, `breakglass`,
+  `phase6-break-glass-operator`, `phase6-dns-status-inspector`, `dockercontrol`,
+  `phase6slice6admission`, `secretref/workloadagent`, `artifactscanner`,
+  `phase6profilebuilder`) on the 32 GiB Linux ARM64 ECS.
+- Remaining work to move Phase 6 from **5/15** to **6/15**: migrate
+  `Slice6Evidence` to support 82-principal `ProfileV2` and implement/execute the
+  single-run-ID full-topology 16-scenario (48-probe) runner with raw receipts
+  and 12-class zero-resource cleanup on the 32 GiB Linux ARM64 host.
   host), then proceed to Slices 7–15.
 
 On December 10, after explicit operator authorization, all 15 ARM64 local OCI
