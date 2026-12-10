@@ -54,8 +54,11 @@ The implementation checkout is on the old machine.
   - Added `phase6slice6admission.VerifyV2` and `-v2` CLI support in
     `cmd/verify-product-phase6-slice6-evidence`.
   - Added `productphase6gate/slice6_v2_role_catalog.go` mapping all 82
-    `ProfileV2` principals and verified 82/82 coverage against the real local
-    `frozen-profile-v2-all8f.json` (`sha256:bb37a65c...`).
+    `ProfileV2` principals (verified 82/82 against `frozen-profile-v2-all8f.json`)
+    and `productphase6gate/slice6_v2_bundle_sealer.go` (fail-closed cleanup &
+    scenario receipt encoders, receipt completeness pre-check, and
+    `Slice6ReceiptRecorderV2` → `VerifySlice6EvidenceBundleV2` sealing bridge),
+    verified with `-tags phase6slice6gate -race -shuffle=on` (3.31s).
   - Verified full-repo `go vet ./...` passes cleanly.
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.
