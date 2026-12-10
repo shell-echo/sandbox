@@ -15,6 +15,34 @@ The implementation checkout is on the old machine.
 
 ### Current continuation on the old machine
 
+On December 10 afternoon, a 32 GiB native Linux ARM64 host (Alibaba Cloud
+Singapore `ecs.r8y.xlarge`, `MemTotal=32,442,830,848 B`, Docker 29.10.1,
+native `/dev/loop0..7`, Go 1.26.8 & Go 1.27.5 linux/arm64) removed the
+physical memory and native Linux loop/ext4 blockers:
+- Native Linux `internal/controlstorage` and `tools/control-storage-backend`
+  race tests, tagged `driver/docker` and `provider/lifecycle/driver/docker`
+  integration tests, and `TestSlice6GuestRecoveryOriginalNetworkCreationNoIssuerDocker`
+  all passed.
+- Real Linux `source-v2` Control storage ceremonies (`prepare` → `mke2fs -E
+  nodiscard` → `seal` → `census` → `attach` → `inspect` → `detach`) passed on
+  `/dev/loop0` and `/dev/loop7` (namespace `d5a3215d21dbec2162ffa9ab7af5fb50`,
+  `seal_digest=sha256:3a1f995bdee98971b4efbdc06c712cb54e065fea25e35e87dd40f1ad16a7f7eb`).
+- All 12 ordinary ARM64 `23b3ec9c` roles passed `record-phase6-local-role-candidate`
+  on native Linux ARM64.
+- End-to-end `control-source-review -v2-freeze` (11s, 491,229 B,
+  `profile_digest=sha256:36ef32f59f8d1ea4f1fb0d1c4c73ec7e001ef5639a65200dfffd0eaaea46347f`)
+  and `-v2-role-images` re-verification (11s, `verified_seal_digest` matching
+  `declared_seal_digest`) passed using the real `/dev/loop7` `backend.json`,
+  real `/var/run/docker.sock` `source_intent.json`, three `23b3ec9c` composite
+  OCIs, and Scanner rule originals.
+- All native Linux evidence was synced back to
+  `slice6-linux-arm64-ecs-evidence-20261210/`.
+- Remaining work to move Phase 6 from **5/15** to **6/15**: complete Row M
+  (migrate single Profile v2 model/validators/builders/real commands and remove
+  the public hold) and Row G (implement and execute the single-run-ID 78-deployment
+  16-scenario runner with raw receipts and exact cleanup on a 32 GiB Linux ARM64
+  host), then proceed to Slices 7–15.
+
 On December 10, after explicit operator authorization, all 15 ARM64 local OCI
 archives from clean common source `23b3ec9ccf78e8c49cde1aa786d9ddbfc5d96073`
 (Control, dedicated TLS agent, Scanner composite, and 12 ordinary ARM64 roles)

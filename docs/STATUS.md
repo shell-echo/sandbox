@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 10:01（北京时间）。分支为
+最后核对时间：2026-12-10 14:42（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 10:01 北京时间 · `23b3ec9c` 15 份 OCI 导出/回读/新 DB 复扫与 Scanner 实测加载全部通过，准备推送检查点** | ① 修复 `tools/control-source-review -v2-freeze` 错误分类，全仓 `go test -race -shuffle=on -count=1 -p=6 ./...`（232 通过/37 无测试/0 失败）、`go vet ./...` 与双契约锁通过；② 清理 17 份重复 `trivy.db` 缓存（逻辑释放 30.89 GiB）；③ Control/专用 TLS/Scanner 三份 `23b3ec9c` OCI 导出并通过 `-v2-role-images`（11.897s）；④ 12 份普通 ARM64 角色 OCI 导出并通过继承层校验；⑤ 刷新 Trivy v2 DB（`NextUpdate: 2026-12-10T19:19:53Z`），全部 15 份 OCI 离线复扫 **0 Critical/High/Unknown**；⑥ Scanner 复合镜像实测只读挂载 `/var/lib/clamav` 并加载 `ClamAV 1.4.7/28206`（`zPING`/`zVERSION`/`zINSTREAM` clean+EICAR 及精确清理通过） | 剩余阻塞：① Profile v2 最终 `-v2-freeze` 尚需目标命名空间真实 Control 存储 `source_intent`/`seal` 原件与完整拓扑草稿，及剩余启动/运行审计收尾；② Step 3 完整拓扑 16 场景内存下限 **17,168 MiB** 超出本机 Docker VM（**7,934 MiB**），须迁至达标主机以单一新 run ID 验收后方可升至 6/15 并推进 Slice 7–15。下一动作：提交并推送本检查点并读回远端 SHA |
+| **当前工作项（实时）** | **2026-12-10 14:42 北京时间 · 32 GiB 原生 Linux ARM64 上完成 Control `loop7/ext4` 仪式、12/12 角色录证、真实原件 Profile v2 `-v2-freeze` 冻结与反向重开核验，证据已回传本机** | ① 在新加坡 `ecs.r8y.xlarge`（30,940 MiB 可用、Docker 29.10.1、原生 `/dev/loop0..7`）跑通 `internal/controlstorage` + `tools/control-storage-backend` race、`driver/docker` + `provider/lifecycle/driver/docker` 集成测试及 78-网络分配精确清理实测；② 原生 Linux `/dev/loop7` + 1 GiB `ext4` 完成 `source-v2` 密封仪式（namespace `d5a3215d21dbec2162ffa9ab7af5fb50`，`seal_digest = sha256:3a1f995b...`）；③ 12 份普通 ARM64 角色全部通过 `record-phase6-local-role-candidate` 录证（12/12）；④ 以真实 `backend.json` + `/var/run/docker.sock` `source_intent.json` + 三份 `23b3ec9c` OCI + Scanner 规则原件跑通 `-v2-freeze`（11s，491,229 B，`profile_digest = sha256:36ef32f5...`）与 `-v2-role-images` 反向核验（11s，`verified_seal_digest == declared_seal_digest`）；⑤ 外部 5 锁定镜像（Vault/PG/Valkey/CoreDNS/Browser）全部拉齐，原始证据回传至 `slice6-linux-arm64-ecs-evidence-20261210/` | 剩余工程门禁（硬件与原生 Linux 阻塞已解除）：① 完成交付计划 Row M（将单模型、严格校验、构造器、三个 tagged builder 及 Provider/Control/Scanner 真实命令链统一迁至 Profile v2 并解除 public hold）；② 完成 Row G（在单一新 run ID 下编排完整 78 部署并执行全部 16 场景探测与精确清理的正式执行器），在 32 GiB Linux ARM64 主机验收通过后升至 6/15 并推进 Slice 7–15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
