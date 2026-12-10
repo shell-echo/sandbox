@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 17:55（北京时间）。分支为
+最后核对时间：2026-12-10 18:03（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 17:55 北京时间 · 本机完成 11.89 GiB 过时 Trivy 缓存精确清理 + Slice 6 v2 活体执行器到封存摘要的端到端接线（全绿通过）** | ① 新增 `productphase6gate/slice6_v2_live_assembler.go`（`captureLiveSlice6V2Inspects`、`buildSlice6V2CleanupRawReceipts`、`buildSlice6V2ScenarioRawReceipts` 强制 16 场景 48 断言全覆盖、`writeSlice6V2LiveCaptureSummary`）并接入 `TestSlice6V2All16ScenariosLiveSingleRun` 的可选 `SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR` 钩子；② `productphase6gate` 6 个 v2 套件（含真实 `frozen-profile-v2-all8f.json` 82 角色目录与 16 场景路由）`-tags phase6slice6gate -race -shuffle=on`（4.89s）与全仓 `go vet ./...` 全通；③ 本机清理 7 份过时历史 `trivy.db` 释放 **11.89 GiB**（保留 12 月 10 日最新库及全部证据/报告，恢复目录降至 21 GiB，可用磁盘升至 93 GiB）。正式计数仍严格保持 **5/15** | 可继续在本地推进 Slice 8 仓库代码能力，或按需开短时 32 GiB ARM64 主机跑 82 真实生产角色命令正式封存并冲 6/15 |
+| **当前工作项（实时）** | **2026-12-10 18:03 北京时间 · 本机完成 Slice 8 生产对象存储适配器 `product/adapter/blob/s3`（TLS 1.3 + SigV4 + 内容寻址防篡改流式校验，全绿通过）** | ① 新增零新增第三方依赖的 S3 兼容外部对象存储适配器 `product/adapter/blob/s3`（实现 `product.BlobStore` 与 `product.WorkspaceContentSource`）：强制 HTTPS/TLS 1.3、AWS SigV4 签名、禁止跨源重定向防凭据泄漏、配额限制、偏移版本冲突（`ErrVersionConflict`）、`Commit` 与流式 `Open` SHA-256 静默篡改 fail-closed 拒收及错误零凭据泄漏；② `go test -race -shuffle=on -count=1 ./product/adapter/blob/...`（`local` 1.41s、`s3` 1.36s）与全仓 `go vet ./...` 全绿；③ 前置 Slice 6 v2 封存/校验/82 角色目录与活体组装器均已推送并验证。正式计数仍严格保持 **5/15** | 继续推进 Slice 8 剩余缺口（`cmd/product_serve.go` 生产业务图接线：Files/Transfers/Development/Recording 与启动 fail-closed 检查） |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

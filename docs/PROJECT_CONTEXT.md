@@ -67,6 +67,12 @@ The implementation checkout is on the old machine.
     storage (0 open handles), freeing 11.89 GiB (12,771,209,216 bytes) while
     retaining `slice6-trivy-db-20261210-v1/cache/db/trivy.db` and all reports,
     receipts, build contexts, and evidence (recovery dir now 21 GiB).
+  - Added production S3-compatible external object-storage adapter in
+    `product/adapter/blob/s3` (`sigv4.go`, `store.go`, `store_test.go`)
+    implementing both `product.BlobStore` and `product.WorkspaceContentSource`
+    with zero new third-party dependencies, TLS 1.3 enforcement, AWS SigV4
+    signing, no-redirect credential protection, quota/offset-conflict checks,
+    and verified streaming SHA-256 tamper rejection (`-race -shuffle=on`, 1.36s).
   - Verified full-repo `go vet ./...` passes cleanly.
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.
