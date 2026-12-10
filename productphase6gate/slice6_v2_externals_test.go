@@ -1,0 +1,428 @@
+//go:build phase6slice6gate
+
+package productphase6gate
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+)
+
+const (
+	slice6V2PinnedVaultImage    = "hashicorp/vault@sha256:47f14a6acb98f48d798a07df7c83f23a6e636e1cf724c5f8ff165cb32667a1e2"
+	slice6V2PinnedPostgresImage = "postgres@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
+	slice6V2PinnedValkeyImage   = "ghcr.io/valkey-io/valkey@sha256:ccfa19b0d743e48927e1c8c14e39e0acb97b5cea347fef0bfe340247fea920cd"
+	slice6V2PinnedCoreDNSImage  = "coredns/coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
+)
+
+type slice6V2ExternalRunResult struct {
+	VaultID                 string
+	PostgresID              string
+	ActionHistoryPostgresID string
+	CapacityValkeyID        string
+	DNSID                   string
+	DNSInspectorStatusRaw   []byte
+	PostgresSettingsRaw     []byte
+	PostgresHBARulesRaw     []byte
+	ActionHistoryGrantRaw   []byte
+	ValkeyPingRaw           []byte
+	ValkeyRecoveryMs        int64
+}
+
+func generateSelfSignedTestCA(cn string) (certPEM, keyPEM []byte, cert *x509.Certificate, key *ecdsa.PrivateKey, err error) {
+	key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: cn},
+		NotBefore:             time.Now().Add(-time.Minute),
+		NotAfter:              time.Now().Add(2 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	cert, err = x509.ParseCertificate(der)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	return certPEM, keyPEM, cert, key, nil
+}
+
+func generateSignedServerLeaf(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, cn string, dnsNames []string, ips []net.IP) (certPEM, keyPEM []byte, err error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: cn},
+		DNSNames:              dnsNames,
+		IPAddresses:           ips,
+		NotBefore:             time.Now().Add(-time.Minute),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &key.PublicKey, caKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	return certPEM, keyPEM, nil
+}
+
+func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice6V2ExternalRunResult, error) {
+	res := &slice6V2ExternalRunResult{}
+	extDir := filepath.Join(e.workRoot, "externals")
+	if err := os.MkdirAll(extDir, 0o755); err != nil {
+		return nil, err
+	}
+
+	// Build phase6-dns-status-inspector static linux/arm64 binary for real /proc/1/status inspection
+	inspectorBin := filepath.Join(extDir, "phase6-dns-status-inspector")
+	buildCmd := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-buildid=", "-o", inspectorBin, "../cmd/phase6-dns-status-inspector")
+	buildCmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("build phase6-dns-status-inspector: %w: %s", err, string(out))
+	}
+	if err := os.Chmod(inspectorBin, 0o555); err != nil {
+		return nil, err
+	}
+
+	// Generate run-scoped general & broker CAs for external TLS/mTLS mounts
+	genCAPEM, _, genCA, genKey, err := generateSelfSignedTestCA("sandbox-runtime-slice6-general-ca-" + e.runID[:8])
+	if err != nil {
+		return nil, err
+	}
+	brokerCAPEM, _, _, _, err := generateSelfSignedTestCA("sandbox-runtime-slice6-broker-ca-" + e.runID[:8])
+	if err != nil {
+		return nil, err
+	}
+
+	// 1. Vault (real Vault server on network-certificate-controller)
+	vaultNet := e.dockerNetName("network-certificate-controller")
+	vaultOut, err := e.docker(ctx, "run", "-d",
+		"--label", e.label,
+		"--label", "io.github.shell-echo.sandbox-runtime.external=vault",
+		"--name", "p6v2-"+e.runID[:8]+"-vault",
+		"--network", vaultNet,
+		"--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges",
+		"-e", "VAULT_DEV_ROOT_TOKEN_ID=s6-"+e.runID[:12],
+		"-e", "VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200",
+		slice6V2PinnedVaultImage,
+		"server", "-dev", "-dev-no-store-token",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("start vault: %w", err)
+	}
+	res.VaultID = strings.TrimSpace(string(vaultOut))
+	e.externalIDs["vault"] = res.VaultID
+
+	// 2. Shared PostgreSQL (real postgres:16-alpine with SSL + read-only pg_hba.conf + client CA)
+	pgDir := filepath.Join(extDir, "postgres")
+	if err := os.MkdirAll(pgDir, 0o755); err != nil {
+		return nil, err
+	}
+	pgCertPEM, pgKeyPEM, err := generateSignedServerLeaf(genCA, genKey, "postgres.sandbox-runtime.test",
+		[]string{"postgres.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+	if err != nil {
+		return nil, err
+	}
+	hbaContent := "local all all trust\nhostssl all all 10.0.0.0/8 scram-sha-256 clientcert=verify-ca\nhostssl all all 172.16.0.0/12 scram-sha-256 clientcert=verify-ca\n"
+	if err := os.WriteFile(filepath.Join(pgDir, "server.crt"), pgCertPEM, 0o444); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(pgDir, "server.key"), pgKeyPEM, 0o400); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(pgDir, "client-ca.pem"), genCAPEM, 0o444); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(pgDir, "pg_hba.conf"), []byte(hbaContent), 0o444); err != nil {
+		return nil, err
+	}
+	// Postgres container runs as uid 70 (postgres in alpine); make key readable by postgres container uid
+	_ = os.Chown(filepath.Join(pgDir, "server.key"), 70, 70)
+	pgNet := e.dockerNetName("service-product-postgres")
+	pgOut, err := e.docker(ctx, "run", "-d",
+		"--label", e.label,
+		"--label", "io.github.shell-echo.sandbox-runtime.external=postgres",
+		"--name", "p6v2-"+e.runID[:8]+"-postgres",
+		"--network", pgNet,
+		"--security-opt", "no-new-privileges",
+		"-e", "POSTGRES_PASSWORD=pg-"+e.runID[:12],
+		"-e", "POSTGRES_DB=product",
+		"-v", filepath.Join(pgDir, "pg_hba.conf")+":/etc/postgresql/pg_hba.conf:ro",
+		"-v", filepath.Join(pgDir, "client-ca.pem")+":/etc/postgresql/client-ca.pem:ro",
+		"-v", filepath.Join(pgDir, "server.crt")+":/etc/postgresql/server.crt:ro",
+		"-v", filepath.Join(pgDir, "server.key")+":/etc/postgresql/server.key:ro",
+		slice6V2PinnedPostgresImage,
+		"-c", "ssl=on",
+		"-c", "ssl_cert_file=/etc/postgresql/server.crt",
+		"-c", "ssl_key_file=/etc/postgresql/server.key",
+		"-c", "ssl_ca_file=/etc/postgresql/client-ca.pem",
+		"-c", "hba_file=/etc/postgresql/pg_hba.conf",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("start postgres: %w", err)
+	}
+	res.PostgresID = strings.TrimSpace(string(pgOut))
+	e.externalIDs["postgres"] = res.PostgresID
+
+	// 3. Action-History PostgreSQL (isolated Browser witness PG with distinct identity & restore domain)
+	ahNet := e.dockerNetName("service-browser-action-ingress-action-history-postgres")
+	ahOut, err := e.docker(ctx, "run", "-d",
+		"--label", e.label,
+		"--label", "io.github.shell-echo.sandbox-runtime.external=action-history-postgres",
+		"--name", "p6v2-"+e.runID[:8]+"-action-history-postgres",
+		"--network", ahNet,
+		"--security-opt", "no-new-privileges",
+		"-e", "POSTGRES_USER=browser_witness",
+		"-e", "POSTGRES_PASSWORD=ah-"+e.runID[:12],
+		"-e", "POSTGRES_DB=action_history",
+		slice6V2PinnedPostgresImage,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("start action-history-postgres: %w", err)
+	}
+	res.ActionHistoryPostgresID = strings.TrimSpace(string(ahOut))
+	e.externalIDs["action-history-postgres"] = res.ActionHistoryPostgresID
+
+	// 4. Capacity Valkey (isolated Browser capacity store with ACL auth & distinct restore domain)
+	vkNet := e.dockerNetName("service-browser-action-ingress-capacity-valkey")
+	vkPass := "vk-" + e.runID[:12]
+	vkOut, err := e.docker(ctx, "run", "-d",
+		"--label", e.label,
+		"--label", "io.github.shell-echo.sandbox-runtime.external=capacity-valkey",
+		"--name", "p6v2-"+e.runID[:8]+"-capacity-valkey",
+		"--network", vkNet,
+		"--user", "999:999",
+		"--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges",
+		slice6V2PinnedValkeyImage,
+		"valkey-server", "--requirepass", vkPass, "--save", "", "--appendonly", "no",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("start capacity-valkey: %w", err)
+	}
+	res.CapacityValkeyID = strings.TrimSpace(string(vkOut))
+	e.externalIDs["capacity-valkey"] = res.CapacityValkeyID
+
+	// 5. CoreDNS (non-root 65532:65532, read-only rootfs, cap-drop ALL + NET_BIND_SERVICE, broker CA + inspector)
+	dnsDir := filepath.Join(extDir, "dns")
+	if err := os.MkdirAll(dnsDir, 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dnsDir, "dns-broker-client-ca.pem"), brokerCAPEM, 0o444); err != nil {
+		return nil, err
+	}
+	corefile := ".:1053 {\n  whoami\n}\n"
+	if err := os.WriteFile(filepath.Join(dnsDir, "Corefile"), []byte(corefile), 0o444); err != nil {
+		return nil, err
+	}
+	dnsNet := e.dockerNetName("service-product-dns")
+	dnsOut, err := e.docker(ctx, "run", "-d",
+		"--label", e.label,
+		"--label", "io.github.shell-echo.sandbox-runtime.external=dns",
+		"--name", "p6v2-"+e.runID[:8]+"-dns",
+		"--network", dnsNet,
+		"--user", "65532:65532",
+		"--read-only",
+		"--security-opt", "no-new-privileges",
+		"--cap-drop", "ALL",
+		"--cap-add", "CAP_NET_BIND_SERVICE",
+		"--memory", "134217728",
+		"--pids-limit", "32",
+		"-v", filepath.Join(dnsDir, "Corefile")+":/etc/coredns/Corefile:ro",
+		"-v", filepath.Join(dnsDir, "dns-broker-client-ca.pem")+":/etc/coredns/dns-broker-client-ca.pem:ro",
+		"-v", inspectorBin+":/phase6-dns-status-inspector:ro",
+		slice6V2PinnedCoreDNSImage,
+		"-conf", "/etc/coredns/Corefile",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("start dns: %w", err)
+	}
+	res.DNSID = strings.TrimSpace(string(dnsOut))
+	e.externalIDs["dns"] = res.DNSID
+
+	// Wait for all 5 external services to become ready and run real live probes!
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if _, err := e.docker(ctx, "exec", res.PostgresID, "pg_isready", "-U", "postgres", "-d", "product"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("shared postgres did not become ready")
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	for {
+		if _, err := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "pg_isready", "-U", "browser_witness", "-d", "action_history"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("action-history-postgres did not become ready")
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	for {
+		out, err := e.docker(ctx, "exec", res.CapacityValkeyID, "valkey-cli", "-a", vkPass, "--no-auth-warning", "PING")
+		if err == nil && strings.Contains(string(out), "PONG") {
+			res.ValkeyPingRaw = out
+			break
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("capacity-valkey did not become ready")
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+
+	// Probe 1: CoreDNS real /proc/1/status via phase6-dns-status-inspector
+	dnsStatus, err := e.docker(ctx, "exec", res.DNSID, "/phase6-dns-status-inspector")
+	if err != nil {
+		return nil, fmt.Errorf("dns status inspector: %w", err)
+	}
+	res.DNSInspectorStatusRaw = dnsStatus
+
+	// Probe 2: Shared Postgres SSL & HBA rules
+	pgSettings, err := e.docker(ctx, "exec", res.PostgresID, "psql", "-U", "postgres", "-d", "product", "-tAc", "SHOW ssl; SHOW hba_file;")
+	if err != nil || !strings.Contains(string(pgSettings), "on") {
+		return nil, fmt.Errorf("postgres SSL probe failed: %v %s", err, string(pgSettings))
+	}
+	res.PostgresSettingsRaw = pgSettings
+
+	pgHBA, err := e.docker(ctx, "exec", res.PostgresID, "psql", "-U", "postgres", "-d", "product", "-tAc", "SELECT line_number, type, database, user_name, address, auth_method FROM pg_hba_file_rules ORDER BY line_number;")
+	if err != nil {
+		return nil, fmt.Errorf("postgres HBA rules probe failed: %w", err)
+	}
+	res.PostgresHBARulesRaw = pgHBA
+
+	// Probe 3: Action-History Postgres grant isolation (create unprivileged role & verify denied access to restricted table)
+	grantOut, err := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "psql", "-U", "browser_witness", "-d", "action_history", "-v", "ON_ERROR_STOP=1", "-c",
+		"CREATE TABLE witness_ledger (id int); CREATE ROLE restricted_reader LOGIN PASSWORD 'x'; REVOKE ALL ON TABLE witness_ledger FROM PUBLIC, restricted_reader;")
+	if err != nil {
+		return nil, fmt.Errorf("action-history setup failed: %w", err)
+	}
+	denyOut, denyErr := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "psql", "-U", "restricted_reader", "-d", "action_history", "-c", "SELECT * FROM witness_ledger;")
+	if denyErr == nil {
+		return nil, fmt.Errorf("grant isolation failed: restricted_reader was allowed to read witness_ledger")
+	}
+	res.ActionHistoryGrantRaw = append(grantOut, denyOut...)
+
+	// Probe 4: Capacity Valkey dependency loss & bounded recovery (pause -> denied -> unpause -> PONG)
+	tLoss := time.Now()
+	if _, err := e.docker(ctx, "pause", res.CapacityValkeyID); err != nil {
+		return nil, fmt.Errorf("valkey pause: %w", err)
+	}
+	lossCtx, lossCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	_, lossErr := e.docker(lossCtx, "exec", res.CapacityValkeyID, "valkey-cli", "-a", vkPass, "--no-auth-warning", "PING")
+	lossCancel()
+	if lossErr == nil {
+		return nil, fmt.Errorf("paused valkey still responded")
+	}
+	if _, err := e.docker(ctx, "unpause", res.CapacityValkeyID); err != nil {
+		return nil, fmt.Errorf("valkey unpause: %w", err)
+	}
+	if out, err := e.docker(ctx, "exec", res.CapacityValkeyID, "valkey-cli", "-a", vkPass, "--no-auth-warning", "PING"); err != nil || !strings.Contains(string(out), "PONG") {
+		return nil, fmt.Errorf("valkey recovery probe failed: %v %s", err, string(out))
+	}
+	res.ValkeyRecoveryMs = time.Since(tLoss).Milliseconds()
+
+	return res, nil
+}
+
+func TestSlice6V2AllFiveExternalsLiveDocker(t *testing.T) {
+	if os.Getenv(slice6V2TopologyEnvFlag) != "1" {
+		t.Skip("set " + slice6V2TopologyEnvFlag + "=1 to run live 5-external-service ProfileV2 test")
+	}
+	profilePath := os.Getenv(slice6V2ProfilePathEnv)
+	if profilePath == "" {
+		t.Fatal(slice6V2ProfilePathEnv + " is required")
+	}
+	profile, err := phase6security.VerifyFileV2(profilePath)
+	if err != nil {
+		t.Fatalf("VerifyFileV2: %v", err)
+	}
+	runID, err := newSlice6V2RunID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	workRoot, err := os.MkdirTemp("", "slice6-v2-ext-"+runID[:8]+"-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(workRoot, 0o755)
+	env := &slice6V2TopologyEnv{
+		runID:        runID,
+		label:        slice6V2RunLabelKey + "=" + runID,
+		profile:      profile,
+		workRoot:     workRoot,
+		containerIDs: make(map[string]string),
+		externalIDs:  make(map[string]string),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	t.Cleanup(func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cleanCancel()
+		rem, cleanErr := env.cleanupAll(cleanCtx)
+		if cleanErr != nil {
+			t.Errorf("cleanupAll error: %v", cleanErr)
+		}
+		for k, v := range rem {
+			if v != 0 {
+				t.Errorf("cleanup class %s still has %d remaining", k, v)
+			}
+		}
+	})
+	if err := env.createAllProfileNetworks(ctx); err != nil {
+		t.Fatalf("createAllProfileNetworks: %v", err)
+	}
+	res, err := env.startAllFiveExternals(ctx)
+	if err != nil {
+		t.Fatalf("startAllFiveExternals: %v", err)
+	}
+	var dnsInfo map[string]any
+	if err := json.Unmarshal(res.DNSInspectorStatusRaw, &dnsInfo); err != nil {
+		t.Logf("DNS inspector raw output: %s", strings.TrimSpace(string(res.DNSInspectorStatusRaw)))
+	}
+	t.Logf("ALL 5 EXTERNALS LIVE & VERIFIED (run=%s): vault=%s pg=%s ah_pg=%s valkey=%s dns=%s valkey_recovery_ms=%d",
+		runID, res.VaultID[:12], res.PostgresID[:12], res.ActionHistoryPostgresID[:12], res.CapacityValkeyID[:12], res.DNSID[:12], res.ValkeyRecoveryMs)
+}

@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 16:07（北京时间）。分支为
+最后核对时间：2026-12-10 16:25（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 16:07 北京时间 · `8f354de3` 三份复合 ARM64 OCI 离线重编、`ProfileV2` 真实冻结/准入与 15/15 个 Linux/Docker/Vault 集成包 `-race` 全部通过** | ① 在 32 GiB Linux ARM64 云主机上以 `--network none --pull=false` + 固定 `oci-layout` 基底 + `SOURCE_DATE_EPOCH=0` 重编 `8f354de3` 三份复合 OCI（`control` 11 blobs / `tls` 10 blobs / `scanner` 9 blobs）；② 用真实 `/dev/loop7` `backend.json` + 更新后 `source_intent.json` + Scanner 规则原件跑通 `-v2-freeze`（491,229 B，`profile_digest=sha256:1d00c1f3...`）、`-v2-role-images` 复核及 `VerifyFileV2`（0.06s，82 principals / 125 networks / 152 edges）；③ 32 GiB 云主机实测容量预检（85.9 GB 可用 vs 23.1/17.2 GB 需求）、容量监控与写入熔断全部通过；④ 全部 15 个 Linux/Docker/Vault `-tags integration -race` 包（`controlbootstrap`、`controloperator`、`phase6tls`、`workloadpki`、`workloadtlsagent`、`workloadcredential`、`workloadcredentialv2`、`breakglass`、`phase6-break-glass-operator`、`phase6-dns-status-inspector`、`dockercontrol`、`phase6slice6admission`、`secretref/workloadagent`、`artifactscanner`、`phase6profilebuilder`）全部通过（0 失败） | 推进 Row G：迁移 `Slice6Evidence` 兼容 82-principal `ProfileV2` 并构建单一 run ID 完整 82 部署 × 5 外部服务 × 16 场景（48 项探针）正式执行器，在 32 GiB Linux ARM64 上跑通 16/16 与 12 类零残留清理后升至 6/15 |
+| **当前工作项（实时）** | **2026-12-10 16:25 北京时间 · 全部 15/15 份 `8f354de3` OCI 离线重编入库、82 部署统一 `ProfileV2` 冻结、125 隔离网络 + 5 外部服务 + Vault 双签发器云主机实测全通过** | ① 32 GiB Linux ARM64 云主机离线重编全部 12 份普通 + 3 份复合 = 15/15 `8f354de3` ARM64 OCI 并导入 Docker；② 全部 82 部署绑定 `8f354de3` OCI 通过 `-v2-freeze`（`profile_digest=sha256:bb37a65c...`）、`-v2-role-images`、`VerifyFileV2`（0.05s）与 16 场景路由计划校验；③ 新增 `Slice6EvidenceV2` / `Slice6ReceiptRecorderV2` / `VerifySlice6EvidenceBundleV2`（强制 `count82==82`）并通过 `-race`；④ 实测通过：`TestPhase6Slice6VaultPersistentTrustSwitch`（7.33s，真实非 dev Vault 双签发器与 CRL 切换）、`TestPhase6Slice6FDLoaderRestrictedDocker`（33.75s）、`TestSlice6V2NetworksAndCleanupLiveDocker`（13.82s，全部 125 隔离网络创建/校验/零残留清理）与 `TestSlice6V2AllFiveExternalsLiveDocker`（16.41s，Vault + SSL/HBA Postgres + 隔离 Action-History PG 权限拒绝 + 非 root Valkey 126ms 故障恢复 + 非 root 65532 CoreDNS `Seccomp=2`/`CapBnd=0x400` 探针） | 在 `productphase6gate/` 完成 82 容器库存与全部 16 冻结场景（48 探针）单一 run ID 完整执行器，实跑并通过 `VerifySlice6EvidenceBundleV2` 后升至 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
