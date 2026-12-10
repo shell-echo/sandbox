@@ -99,9 +99,17 @@ func TestSlice6V2All16ScenariosLiveSingleRun(t *testing.T) {
 	}
 
 	var finalCleanup map[string]int
+	var liveCapture *slice6V2LiveCaptureBundle
 	t.Cleanup(func() {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cleanCancel()
+		if sealDir := os.Getenv(slice6V2SealBundleDirEnv); sealDir != "" && len(probes) == 48 {
+			if capBundle, capErr := captureLiveSlice6V2Inspects(cleanCtx, env); capErr != nil {
+				t.Errorf("captureLiveSlice6V2Inspects: %v", capErr)
+			} else {
+				liveCapture = capBundle
+			}
+		}
 		rem, cleanErr := env.cleanupAll(cleanCtx)
 		finalCleanup = rem
 		if cleanErr != nil {
@@ -110,6 +118,23 @@ func TestSlice6V2All16ScenariosLiveSingleRun(t *testing.T) {
 		for k, v := range rem {
 			if v != 0 {
 				t.Errorf("cleanup class %s still has %d remaining", k, v)
+			}
+		}
+		if sealDir := os.Getenv(slice6V2SealBundleDirEnv); sealDir != "" && liveCapture != nil && len(probes) == 48 {
+			cleanReceipts, cErr := buildSlice6V2CleanupRawReceipts(runID, finalCleanup)
+			scenReceipts, sErr := buildSlice6V2ScenarioRawReceipts(runID, slice6ScenarioRoutes, probes)
+			if cErr != nil {
+				t.Errorf("buildSlice6V2CleanupRawReceipts: %v", cErr)
+			} else if sErr != nil {
+				t.Errorf("buildSlice6V2ScenarioRawReceipts: %v", sErr)
+			} else {
+				liveCapture.CleanupRawReceipts = cleanReceipts
+				liveCapture.ScenarioRawReceipts = scenReceipts
+				if summaryPath, wErr := writeSlice6V2LiveCaptureSummary(sealDir, liveCapture); wErr != nil {
+					t.Errorf("writeSlice6V2LiveCaptureSummary: %v", wErr)
+				} else {
+					t.Logf("wrote Slice 6 v2 live capture summary to %s", summaryPath)
+				}
 			}
 		}
 		if outDir := os.Getenv(slice6V2EvidenceRootEnv); outDir != "" && len(probes) == 48 {

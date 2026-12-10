@@ -54,11 +54,19 @@ The implementation checkout is on the old machine.
   - Added `phase6slice6admission.VerifyV2` and `-v2` CLI support in
     `cmd/verify-product-phase6-slice6-evidence`.
   - Added `productphase6gate/slice6_v2_role_catalog.go` mapping all 82
-    `ProfileV2` principals (verified 82/82 against `frozen-profile-v2-all8f.json`)
-    and `productphase6gate/slice6_v2_bundle_sealer.go` (fail-closed cleanup &
+    `ProfileV2` principals (verified 82/82 against `frozen-profile-v2-all8f.json`),
+    `productphase6gate/slice6_v2_bundle_sealer.go` (fail-closed cleanup &
     scenario receipt encoders, receipt completeness pre-check, and
     `Slice6ReceiptRecorderV2` → `VerifySlice6EvidenceBundleV2` sealing bridge),
-    verified with `-tags phase6slice6gate -race -shuffle=on` (3.31s).
+    and `productphase6gate/slice6_v2_live_assembler.go` (live Docker inspect
+    capture, 16-scenario/48-assertion & 6-class cleanup receipt assembly, and
+    optional `SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR` hook in
+    `TestSlice6V2All16ScenariosLiveSingleRun`), verified with
+    `-tags phase6slice6gate -race -shuffle=on` (4.89s).
+  - Cleaned 7 superseded historical `trivy.db` files under local recovery
+    storage (0 open handles), freeing 11.89 GiB (12,771,209,216 bytes) while
+    retaining `slice6-trivy-db-20261210-v1/cache/db/trivy.db` and all reports,
+    receipts, build contexts, and evidence (recovery dir now 21 GiB).
   - Verified full-repo `go vet ./...` passes cleanly.
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.
