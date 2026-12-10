@@ -112,6 +112,14 @@ The implementation checkout is on the old machine.
     evaluator (`hold`/`promote`/`abort`), and domain-separated
     `RegionalDRReceipt` verifier, verified with `go test -race -shuffle=on
     -count=1 ./internal/rollout/...` (1.44s).
+  - Added Slice 11 Kubernetes production overlay under
+    `deploy/kubernetes/production/` (`kustomization.yaml`, `serviceaccount.yaml`,
+    `service.yaml`, `deployment.yaml`, `pdb.yaml`, `networkpolicy.yaml`) with
+    digest-pinned image policy, zone `topologySpreadConstraints`,
+    `PodDisruptionBudget`, Ingress+Egress `NetworkPolicy`, `0400` read-only
+    secret mounts, HTTPS `/livez` & `/readyz` probes, and static verification in
+    `internal/phase6profile/k8s_production_overlay_test.go` (`-race -shuffle=on`,
+    1.44s).
   - Verified full-repo `go vet ./...`, `verify-contract`,
     `verify-product-contract`, and all 233/233 tested packages pass
     `-race -shuffle=on` locally.
