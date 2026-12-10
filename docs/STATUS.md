@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-10 14:42（北京时间）。分支为
+最后核对时间：2026-12-10 15:15（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-10 14:42 北京时间 · 32 GiB 原生 Linux ARM64 上完成 Control `loop7/ext4` 仪式、12/12 角色录证、真实原件 Profile v2 `-v2-freeze` 冻结与反向重开核验，证据已回传本机** | ① 在新加坡 `ecs.r8y.xlarge`（30,940 MiB 可用、Docker 29.10.1、原生 `/dev/loop0..7`）跑通 `internal/controlstorage` + `tools/control-storage-backend` race、`driver/docker` + `provider/lifecycle/driver/docker` 集成测试及 78-网络分配精确清理实测；② 原生 Linux `/dev/loop7` + 1 GiB `ext4` 完成 `source-v2` 密封仪式（namespace `d5a3215d21dbec2162ffa9ab7af5fb50`，`seal_digest = sha256:3a1f995b...`）；③ 12 份普通 ARM64 角色全部通过 `record-phase6-local-role-candidate` 录证（12/12）；④ 以真实 `backend.json` + `/var/run/docker.sock` `source_intent.json` + 三份 `23b3ec9c` OCI + Scanner 规则原件跑通 `-v2-freeze`（11s，491,229 B，`profile_digest = sha256:36ef32f5...`）与 `-v2-role-images` 反向核验（11s，`verified_seal_digest == declared_seal_digest`）；⑤ 外部 5 锁定镜像（Vault/PG/Valkey/CoreDNS/Browser）全部拉齐，原始证据回传至 `slice6-linux-arm64-ecs-evidence-20261210/` | 剩余工程门禁（硬件与原生 Linux 阻塞已解除）：① 完成交付计划 Row M（将单模型、严格校验、构造器、三个 tagged builder 及 Provider/Control/Scanner 真实命令链统一迁至 Profile v2 并解除 public hold）；② 完成 Row G（在单一新 run ID 下编排完整 78 部署并执行全部 16 场景探测与精确清理的正式执行器），在 32 GiB Linux ARM64 主机验收通过后升至 6/15 并推进 Slice 7–15 |
+| **当前工作项（实时）** | **2026-12-10 15:15 北京时间 · 32 GiB 原生 Linux ARM64 全部现有重算力/Docker/PG/一致性门禁已跑完，Linux `ext4` coarse `ctime` 测试缺陷已修复并双平台 10 连通过** | ① 原生 Linux ARM64 跑通：`controlstorage` + `control-storage-backend` race、`/dev/loop0` 与 `/dev/loop7` 真实 `source-v2` 仪式、12/12 普通角色录证、真实原件 `-v2-freeze`（11s）+ `-v2-role-images`（11s）、全部 159 个 `phase6slice6gate` 文件 race（20.713s）、Clean VCS-built 71-case Conformance Runner（`-race -shuffle`）、全部 Contract/Phase 3–5 证据校验器、真实 PG `./product/adapter/postgres` race（8.748s）、`driver/docker`、`provider/lifecycle/driver/docker`、`browser/driver/docker`、`desktop/driver/docker`、`docker-smoke.sh` 及 78-网络精确清理；② 抓出并修复 `internal/artifactscanner/rules_custody_test.go` 在 Linux 6.8 `ext4` coarse tick 下的 `ctime` 竞态（macOS 与 Linux 非 root 各 10 连 `-race` 及全仓 `go vet` 全过）；③ 所有原生 Linux 原始证据已回传本机 `slice6-linux-arm64-ecs-evidence-20261210/` | 现有算力门禁已全部在云主机跑完并回传，**可先释放临时云主机停费**。下一步进入纯代码开发阶段：在本机完成 Row M（Profile v2 单模型迁移与解除 public hold）与 Row G（单一 run ID 78 部署 × 16 场景正式执行器）并通过单测，再重开 32 GiB Linux ARM64 执行正式 16 场景验收升至 6/15 并推进 Slice 7–15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

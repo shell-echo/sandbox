@@ -35,6 +35,16 @@ physical memory and native Linux loop/ext4 blockers:
   `declared_seal_digest`) passed using the real `/dev/loop7` `backend.json`,
   real `/var/run/docker.sock` `source_intent.json`, three `23b3ec9c` composite
   OCIs, and Scanner rule originals.
+- Additional native Linux ARM64 gates passed on the same 32 GiB host: all 159
+  `phase6slice6gate` files (`-race -shuffle=on`, 20.713s), clean VCS-built
+  71-case Provider Conformance Suite (`-race -shuffle`), Contract and Phase 3–5
+  evidence verifiers, disposable real PostgreSQL `./product/adapter/postgres`
+  (`-race -shuffle=on`, 8.748s), `./provider/browser/driver/docker`,
+  `./provider/desktop/driver/docker`, and `./scripts/docker-smoke.sh`.
+- Fixed a Linux 6.8 `ext4` coarse-timer `ctime` flake in
+  `internal/artifactscanner/rules_custody_test.go`; verified with 10x `-race
+  -shuffle=on` on both macOS ARM64 and non-root Linux ARM64 plus full Linux
+  `go vet ./...`.
 - All native Linux evidence was synced back to
   `slice6-linux-arm64-ecs-evidence-20261210/`.
 - Remaining work to move Phase 6 from **5/15** to **6/15**: complete Row M

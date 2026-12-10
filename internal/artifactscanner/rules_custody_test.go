@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -81,6 +82,9 @@ func TestRuleDirectoryRetainsOriginalCustody(t *testing.T) {
 					must(err)
 					var before, after unix.Stat_t
 					must(unix.Lstat(path, &before))
+					// Linux ext4 updates ctime with coarse kernel timer ticks (~4ms);
+					// cross at least one tick so restored-mtime mutations advance ctime.
+					time.Sleep(15 * time.Millisecond)
 					if name == "directory-restored" {
 						extra := filepath.Join(directory, "temporary.ndb")
 						must(os.WriteFile(extra, []byte("temporary"), 0600))
@@ -100,6 +104,7 @@ func TestRuleDirectoryRetainsOriginalCustody(t *testing.T) {
 						t.Fatal("fixture did not restore mtime while changing ctime")
 					}
 				case "earlier-file":
+					time.Sleep(15 * time.Millisecond)
 					changed := append([]byte(nil), original...)
 					changed[0] ^= 1
 					must(os.WriteFile(first, changed, 0600))
