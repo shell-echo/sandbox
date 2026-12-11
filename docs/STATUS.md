@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-11 10:47（北京时间）。分支为
+最后核对时间：2026-12-11 11:55（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-11 10:47 北京时间 · 本机完成 Slice 6 v2 82 主体完整生产编排器全栈实现与离线端到端干跑验签（基于真实冻结 `ProfileV2` 全绿，零云成本）** | ① 6 波次编排器全栈齐备：`slice6_v2_orchestration_dag.go`（82/82 6 波次无环 DAG 与零 `/bin/sh` 生产命令）、`slice6_v2_mount_layout.go`（225 项存储绑定，成对 socket ≤ 2、`/var/run/docker.sock` 仅属 `provider-docker-control`）、`slice6_v2_wave_runner.go`（6 波次并发启动、3 次强制重启产 85 条进程记录/170 份原始回执、失败自动逆序回滚与逆序关停）、`slice6_v2_docker_launcher.go`（真实 Docker CLI 生产启动器，验证 642 次调用/68 次多网连接/12 个迁移退出校验）、`slice6_v2_config_renderer.go`（82/82 独立 `0600` 私密运行配置 + 42 个成对 `ReadySocketHostPath`）；② `slice6_v2_formal_gate_test.go`：离线端到端干跑通过（82 主体 85 进程/170 回执 + 16 场景 48 断言 + 6 类零残留清理 = 192 份回执 100% 通过 `checkSlice6V2ReceiptCompleteness`），`-tags phase6slice6gate -race -shuffle=on`（3.64s）与 `go vet` 全绿。正式计数仍严格保持 **5/15** | 开启一次短时（约 30 分钟）32 GiB Linux ARM64 ECS，运行 `TestSlice6V2Formal82PrincipalSingleRunGate` 封存全部回执并经 `verify-product-phase6-slice6-evidence -v2` 独立接受 → 正式升至 6/15，随后立即释放云主机 |
+| **当前工作项（实时）** | **2026-12-11 11:55 北京时间 · 完成 15 份 ARM64 生产镜像真机入口探测并将 82 主体目录对齐至真实 `phase6-fd-loader`（58）/ `phase6-role`（22）入口；临时云主机已彻底释放（0 实例/0 云盘）** | ① 在 32 GiB ARM64 ECS（`i-t4n6wa9wxu2jpkecuft2`，已彻底释放并复核 0 实例/0 云盘，本机临时私钥已删）完成 15 份 ARM64 角色镜像真实入口探测并留存本机私有恢复目录 `phase6-linux-arm64-ecs-evidence-20261211/role-image-probes-20261211/entrypoints.txt`；② 更新 `productphase6gate/slice6_v2_role_catalog.go` 对齐真机入口（58 个走 `/usr/local/bin/phase6-fd-loader`，22 个走 `/usr/local/bin/phase6-role`，2 个 sandbox）；③ `-tags phase6slice6gate -race -shuffle=on ./productphase6gate -run TestSlice6V2`（5.95s）与 `go vet` 全绿。正式计数仍严格保持 **5/15** | 在本机零云成本补齐 FD 3/4/5/6 逐角色配置注入与 ~560 份回执完整 `Slice6ReceiptRecorderV2` 组装并在本机通过 `VerifySlice6EvidenceBundleV2` 离线验签，随后再开短时 32 GiB ARM64 ECS 一次通过正式 run → 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

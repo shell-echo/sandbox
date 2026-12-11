@@ -4,18 +4,24 @@ package productphase6gate
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
+const (
+	slice6V2FDLoaderBinaryPath = "/usr/local/bin/phase6-fd-loader"
+	slice6V2RoleBinaryPath     = "/usr/local/bin/phase6-role"
+)
+
 // slice6V2RoleExecutionSpec binds each of the 82 ProfileV2 principals to its
-// authoritative production build target, runtime execution class, and network
-// isolation mode so the live formal gate never uses ad-hoc role guesses.
+// authoritative production build target, runtime execution class, verified
+// in-image binary path (probed directly on the 15 ARM64 OCI images), and
+// network isolation mode.
 type slice6V2RoleExecutionSpec struct {
 	DeploymentName string
 	BuildTarget    string
 	ExecutionClass string // "direct", "fd_loader", "composite_control", "composite_scanner", "composite_tls_agent", "browser_published", "desktop_candidate"
+	UsesFDLoader   bool
 	SocketOnly     bool
 	BinaryPath     string
 }
@@ -43,13 +49,16 @@ func resolveSlice6V2RoleCatalog(profile phase6security.ProfileV2) ([]slice6V2Rol
 		switch p.Name {
 		case "provider-docker-control":
 			spec.ExecutionClass = "composite_control"
-			spec.BinaryPath = "/usr/local/bin/provider-docker-control"
+			spec.UsesFDLoader = true
+			spec.BinaryPath = slice6V2FDLoaderBinaryPath
 		case "provider-artifact-scanner":
 			spec.ExecutionClass = "composite_scanner"
-			spec.BinaryPath = "/usr/local/bin/provider-artifact-scanner"
+			spec.UsesFDLoader = false
+			spec.BinaryPath = slice6V2RoleBinaryPath
 		case "provider-docker-control-tls-agent", "provider-artifact-scanner-tls-agent":
 			spec.ExecutionClass = "composite_tls_agent"
-			spec.BinaryPath = "/usr/local/bin/workload-tls-agent"
+			spec.UsesFDLoader = true
+			spec.BinaryPath = slice6V2FDLoaderBinaryPath
 		default:
 			switch target {
 			case phase6security.Slice6BrowserPublishedImage:
@@ -57,24 +66,20 @@ func resolveSlice6V2RoleCatalog(profile phase6security.ProfileV2) ([]slice6V2Rol
 				spec.BinaryPath = "/usr/bin/chromium"
 			case phase6security.Slice6DesktopCandidateImage:
 				spec.ExecutionClass = "desktop_candidate"
-				spec.BinaryPath = "/usr/local/bin/desktop-broker"
+				spec.BinaryPath = slice6V2RoleBinaryPath
+			case "break-glass-controller",
+				"certificate-controller",
+				"egress-policy-state-authority",
+				"workload-credential-controller-v2",
+				"workload-material-agent",
+				"workload-tls-agent":
+				spec.ExecutionClass = "fd_loader"
+				spec.UsesFDLoader = true
+				spec.BinaryPath = slice6V2FDLoaderBinaryPath
 			default:
-				if strings.HasSuffix(p.Name, "-tls-agent") || strings.HasSuffix(p.Name, "-material-agent") {
-					spec.ExecutionClass = "direct"
-				} else if target == "core" || target == "browser-action-ingress" ||
-					target == "browser-egress-gateway" || target == "egress-policy-broker" ||
-					target == "egress-policy-state-authority" || target == "terminal-broker" ||
-					target == "desktop-broker" || target == "browser-executor-backend" ||
-					target == "desktop-executor-backend" {
-					spec.ExecutionClass = "fd_loader"
-				} else {
-					spec.ExecutionClass = "direct"
-				}
-				if target == "core" {
-					spec.BinaryPath = "/usr/local/bin/sandbox-runtime"
-				} else {
-					spec.BinaryPath = "/usr/local/bin/" + target
-				}
+				spec.ExecutionClass = "direct"
+				spec.UsesFDLoader = false
+				spec.BinaryPath = slice6V2RoleBinaryPath
 			}
 		}
 		specs = append(specs, spec)
