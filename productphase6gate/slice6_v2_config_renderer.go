@@ -1,0 +1,292 @@
+//go:build phase6slice6gate
+
+package productphase6gate
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+)
+
+const slice6V2ContainerConfigPath = "/run/sandbox-runtime/slice6-v2-config.json"
+
+// slice6V2ExternalEndpoints holds non-secret internal addresses of the 5
+// external infrastructure services for one Slice 6 formal run.
+type slice6V2ExternalEndpoints struct {
+	PostgresAddr string `json:"postgres_addr,omitempty"`
+	ValkeyAddr   string `json:"valkey_addr,omitempty"`
+	VaultAddr    string `json:"vault_addr,omitempty"`
+	OIDCAddr     string `json:"oidc_addr,omitempty"`
+	RegistryAddr string `json:"registry_addr,omitempty"`
+}
+
+// slice6V2RenderedPrincipalConfig is the canonical non-secret runtime wiring
+// document mounted read-only (0600) into each of the 82 ProfileV2 containers.
+type slice6V2RenderedPrincipalConfig struct {
+	SchemaVersion      string                    `json:"schema_version"`
+	RunID              string                    `json:"run_id"`
+	ProfileDigest      string                    `json:"profile_digest"`
+	DeploymentName     string                    `json:"deployment_name"`
+	Wave               int                       `json:"wave"`
+	BuildTarget        string                    `json:"build_target"`
+	ExecutionClass     string                    `json:"execution_class"`
+	Networks           []string                  `json:"networks,omitempty"`
+	ServedSockets      []string                  `json:"served_sockets,omitempty"`
+	ConsumedSockets    []string                  `json:"consumed_sockets,omitempty"`
+	TLSAgentSubject    string                    `json:"tls_agent_subject,omitempty"`
+	MaterialOwner      string                    `json:"material_owner,omitempty"`
+	DockerControl      *slice6V2ControlCfg       `json:"docker_control,omitempty"`
+	ArtifactScanner    *slice6V2ScannerCfg       `json:"artifact_scanner,omitempty"`
+	ExternalEndpoints  slice6V2ExternalEndpoints `json:"external_endpoints,omitempty"`
+	EgressPolicyIDs    []string                  `json:"egress_policy_ids,omitempty"`
+	ProviderDatabaseID string                    `json:"provider_database_id,omitempty"`
+}
+
+type slice6V2ControlCfg struct {
+	DaemonSocketPath string `json:"daemon_socket_path"`
+	ReceiptTarget    string `json:"receipt_target"`
+	EndpointCount    int    `json:"endpoint_count"`
+}
+
+type slice6V2ScannerCfg struct {
+	RuleTarget         string `json:"rule_target"`
+	RuleManifestDigest string `json:"rule_manifest_digest"`
+	MaxRuleAgeSeconds  int64  `json:"max_rule_age_seconds"`
+	MaxArtifactBytes   int64  `json:"max_artifact_bytes"`
+	MaxConcurrentScans int    `json:"max_concurrent_scans"`
+}
+
+// slice6V2ConfigRenderer renders and caches per-principal 0600 runtime config
+// files derived strictly from the frozen ProfileV2 and mount layout.
+type slice6V2ConfigRenderer struct {
+	profile     phase6security.ProfileV2
+	plan        *slice6V2StartupPlan
+	layout      *slice6V2MountLayout
+	runID       string
+	configDir   string
+	external    slice6V2ExternalEndpoints
+	attachments map[string]slice6V2PrincipalConfigAttachment
+}
+
+func newSlice6V2ConfigRenderer(
+	profile phase6security.ProfileV2,
+	plan *slice6V2StartupPlan,
+	layout *slice6V2MountLayout,
+	runID string,
+	external slice6V2ExternalEndpoints,
+) (*slice6V2ConfigRenderer, error) {
+	if plan == nil || layout == nil || len(runID) != 32 {
+		return nil, fmt.Errorf("valid plan, layout, and 32-char runID required")
+	}
+	return &slice6V2ConfigRenderer{
+		profile:     profile,
+		plan:        plan,
+		layout:      layout,
+		runID:       runID,
+		configDir:   filepath.Join(layout.WorkRoot, "configs"),
+		external:    external,
+		attachments: make(map[string]slice6V2PrincipalConfigAttachment, len(profile.Principals)),
+	}, nil
+}
+
+// RenderAll writes private 0600 canonical JSON configs for all 82 ProfileV2
+// principals and precomputes their ConfigDigest and ReadySocketHostPath.
+func (r *slice6V2ConfigRenderer) RenderAll() error {
+	if err := os.MkdirAll(r.configDir, 0o700); err != nil {
+		return fmt.Errorf("mkdir config dir: %w", err)
+	}
+
+	// Pre-index bindings by agent/consumer for O(1) lookup.
+	tlsByAgent := make(map[string]phase6security.TLSAgentBinding, len(r.profile.TLSAgentBindings))
+	tlsBySubject := make(map[string][]phase6security.TLSAgentBinding)
+	for _, b := range r.profile.TLSAgentBindings {
+		tlsByAgent[b.AgentDeployment] = b
+		tlsBySubject[b.SubjectDeployment] = append(tlsBySubject[b.SubjectDeployment], b)
+	}
+
+	matByAgent := make(map[string]phase6security.Slice6MaterialSocketBinding, len(r.profile.MaterialSockets))
+	matByOwner := make(map[string][]phase6security.Slice6MaterialSocketBinding)
+	for _, ms := range r.profile.MaterialSockets {
+		matByAgent[ms.AgentDeployment] = ms
+		matByOwner[ms.OwnerDeployment] = append(matByOwner[ms.OwnerDeployment], ms)
+	}
+
+	credClients := make(map[string][]string)
+	var credServed []string
+	for _, cs := range r.profile.CredentialIssuerSockets {
+		credServed = append(credServed, cs.SocketPath)
+		credClients[cs.ClientDeployment] = append(credClients[cs.ClientDeployment], cs.SocketPath)
+	}
+	sort.Strings(credServed)
+
+	bgByConsumer := make(map[string][]string)
+	var bgServed []string
+	for _, bs := range r.profile.BreakGlassSockets {
+		bgServed = append(bgServed, bs.SocketPath)
+		if bs.ClientDeployment != "" {
+			bgByConsumer[bs.ClientDeployment] = append(bgByConsumer[bs.ClientDeployment], bs.SocketPath)
+		}
+	}
+	sort.Strings(bgServed)
+
+	dbByDeployment := make(map[string]string)
+	for _, db := range r.profile.ProviderDatabases {
+		if db.OwnerDeployment != "" {
+			dbByDeployment[db.OwnerDeployment] = db.DatabaseName
+		}
+	}
+
+	egressByDeployment := make(map[string][]string)
+	for _, ep := range r.profile.EgressPolicies {
+		if ep.Broker != "" {
+			egressByDeployment[ep.Broker] = append(egressByDeployment[ep.Broker], ep.ID)
+		}
+		if ep.Principal != "" {
+			egressByDeployment[ep.Principal] = append(egressByDeployment[ep.Principal], ep.ID)
+		}
+	}
+
+	resolveHostSocket := func(storageID, socketPath string) string {
+		if storageID == "" || socketPath == "" {
+			return ""
+		}
+		vol, ok := r.layout.BindingsByStorage[storageID]
+		if !ok || vol.HostPath == "" {
+			return ""
+		}
+		base := filepath.Base(socketPath)
+		if base == "." || base == "/" || base == "" {
+			return ""
+		}
+		return filepath.Join(vol.HostPath, base)
+	}
+
+	for _, p := range r.profile.Principals {
+		spec, ok := r.plan.CatalogByName[p.Name]
+		if !ok {
+			return fmt.Errorf("principal %s missing from catalog", p.Name)
+		}
+		doc := slice6V2RenderedPrincipalConfig{
+			SchemaVersion:     "sandbox-runtime/phase6-slice6-v2-principal-config/v1",
+			RunID:             r.runID,
+			ProfileDigest:     r.profile.ProfileDigest,
+			DeploymentName:    p.Name,
+			Wave:              r.plan.WaveByName[p.Name],
+			BuildTarget:       spec.BuildTarget,
+			ExecutionClass:    spec.ExecutionClass,
+			Networks:          append([]string(nil), p.Networks...),
+			ExternalEndpoints: r.external,
+		}
+
+		var readySockHost string
+		if p.Name == "workload-credential-controller" {
+			doc.ServedSockets = append(doc.ServedSockets, credServed...)
+			if len(r.profile.CredentialIssuerSockets) > 0 {
+				first := r.profile.CredentialIssuerSockets[0]
+				readySockHost = resolveHostSocket(first.SocketStorageID, first.SocketPath)
+			}
+		}
+		if p.Name == "break-glass-controller" {
+			doc.ServedSockets = append(doc.ServedSockets, bgServed...)
+			if len(r.profile.BreakGlassSockets) > 0 {
+				first := r.profile.BreakGlassSockets[0]
+				readySockHost = resolveHostSocket(first.SocketStorageID, first.SocketPath)
+			}
+		}
+		if b, ok := tlsByAgent[p.Name]; ok {
+			doc.TLSAgentSubject = b.SubjectDeployment
+			if b.SocketPath != "" {
+				doc.ServedSockets = append(doc.ServedSockets, b.SocketPath)
+				readySockHost = resolveHostSocket(b.SocketStorageID, b.SocketPath)
+			}
+		}
+		if ms, ok := matByAgent[p.Name]; ok {
+			doc.MaterialOwner = ms.OwnerDeployment
+			if ms.SocketPath != "" {
+				doc.ServedSockets = append(doc.ServedSockets, ms.SocketPath)
+				readySockHost = resolveHostSocket(ms.SocketStorageID, ms.SocketPath)
+			}
+		}
+		for _, b := range tlsBySubject[p.Name] {
+			if b.SocketPath != "" {
+				doc.ConsumedSockets = append(doc.ConsumedSockets, b.SocketPath)
+			}
+		}
+		for _, ms := range matByOwner[p.Name] {
+			if ms.SocketPath != "" {
+				doc.ConsumedSockets = append(doc.ConsumedSockets, ms.SocketPath)
+			}
+		}
+		doc.ConsumedSockets = append(doc.ConsumedSockets, credClients[p.Name]...)
+		doc.ConsumedSockets = append(doc.ConsumedSockets, bgByConsumer[p.Name]...)
+		sort.Strings(doc.ServedSockets)
+		sort.Strings(doc.ConsumedSockets)
+
+		if p.Name == r.profile.DockerControl.Deployment {
+			doc.DockerControl = &slice6V2ControlCfg{
+				DaemonSocketPath: r.profile.DockerControl.DaemonSocketPath,
+				ReceiptTarget:    r.profile.DockerControl.ReceiptTarget,
+				EndpointCount:    len(r.profile.DockerControl.Endpoints),
+			}
+		}
+		if p.Name == r.profile.ArtifactScanner.Deployment {
+			doc.ArtifactScanner = &slice6V2ScannerCfg{
+				RuleTarget:         r.profile.ArtifactScanner.RuleTarget,
+				RuleManifestDigest: r.profile.ArtifactScanner.RuleManifestDigest,
+				MaxRuleAgeSeconds:  r.profile.ArtifactScanner.MaxRuleAgeSeconds,
+				MaxArtifactBytes:   r.profile.ArtifactScanner.MaxArtifactBytes,
+				MaxConcurrentScans: r.profile.ArtifactScanner.MaxConcurrentScans,
+			}
+		}
+		if dbScope, ok := dbByDeployment[p.Name]; ok {
+			doc.ProviderDatabaseID = dbScope
+		}
+		if eScopes := egressByDeployment[p.Name]; len(eScopes) > 0 {
+			sort.Strings(eScopes)
+			doc.EgressPolicyIDs = eScopes
+		}
+
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			return fmt.Errorf("marshal config %s: %w", p.Name, err)
+		}
+		hostPath := filepath.Join(r.configDir, p.Name+".json")
+		if err := os.WriteFile(hostPath, raw, 0o600); err != nil {
+			return fmt.Errorf("write config %s: %w", p.Name, err)
+		}
+		if err := os.Chmod(hostPath, 0o600); err != nil {
+			return fmt.Errorf("chmod config %s: %w", p.Name, err)
+		}
+
+		env := []string{
+			"SANDBOX_RUNTIME_PHASE6_CONFIG=" + slice6V2ContainerConfigPath,
+			"SANDBOX_RUNTIME_PHASE6_PROFILE_DIGEST=" + r.profile.ProfileDigest,
+			"SANDBOX_RUNTIME_PHASE6_RUN_ID=" + r.runID,
+		}
+		if strings.HasPrefix(p.Name, "provider-docker-control") {
+			env = append(env, "DOCKER_HOST=unix://"+r.profile.DockerControl.DaemonSocketPath)
+		}
+
+		r.attachments[p.Name] = slice6V2PrincipalConfigAttachment{
+			HostConfigPath:      hostPath,
+			ContainerConfigPath: slice6V2ContainerConfigPath,
+			ConfigDigest:        sha256HexPrefixed(raw),
+			Env:                 env,
+			ReadySocketHostPath: readySockHost,
+		}
+	}
+	return nil
+}
+
+func (r *slice6V2ConfigRenderer) ConfigFor(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error) {
+	att, ok := r.attachments[deploymentName]
+	if !ok {
+		return slice6V2PrincipalConfigAttachment{}, false, fmt.Errorf("no rendered config for %s", deploymentName)
+	}
+	return att, true, nil
+}
