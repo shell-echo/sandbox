@@ -34,7 +34,10 @@ import (
 	"github.com/shell-echo/sandbox-runtime/providerapi"
 )
 
-const authorityProtocol = "sandbox-runtime.browser-action-ingress-authority.v1"
+const (
+	authorityProtocol   = "sandbox-runtime.browser-action-ingress-authority.v1"
+	authorityProtocolV2 = "sandbox-runtime.browser-action-ingress-authority.v2"
+)
 
 var (
 	digestPattern     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -122,7 +125,8 @@ func decodeAuthority(document []byte) (authority, error) {
 		return authority{}, errors.New("invalid Browser action ingress authority")
 	}
 	canonical, err := json.Marshal(value)
-	if err != nil || !bytes.Equal(canonical, document) || value.Protocol != authorityProtocol ||
+	if err != nil || !bytes.Equal(canonical, document) ||
+		(value.Protocol != authorityProtocol && value.Protocol != authorityProtocolV2) ||
 		!filepath.IsAbs(value.SecurityProfilePath) || !filepath.IsAbs(value.PeerCRLRoleFile) ||
 		!filepath.IsAbs(value.TLSAgentSocket) || filepath.Clean(value.SecurityProfilePath) != value.SecurityProfilePath ||
 		filepath.Clean(value.PeerCRLRoleFile) != value.PeerCRLRoleFile ||
@@ -190,6 +194,9 @@ func (a authority) materials(profile phase6security.Profile) (config.RoleMateria
 }
 
 func serve(ctx context.Context, a authority, authorityPath string) error { //nolint:cyclop
+	if a.Protocol == authorityProtocolV2 {
+		return serveV2(ctx, a, authorityPath)
+	}
 	profile, err := phase6security.VerifySlice6ProfileForDeployment(a.SecurityProfilePath, "browser-action-ingress-runtime")
 	if err != nil || profile.ProfileDigest != a.SecurityProfileDigest ||
 		phase6security.VerifySlice6PrivateConfigPath(profile, "browser-action-ingress-runtime",

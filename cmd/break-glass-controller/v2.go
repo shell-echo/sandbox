@@ -51,16 +51,38 @@ func prepareV2(document []byte) (preparedV2, error) {
 		return preparedV2{}, breakglass.ErrUnavailable
 	}
 	canonical, err := json.Marshal(config)
-	if err != nil || !bytes.Equal(canonical, document) || config.Protocol != configProtocolV2 ||
+	if err != nil || !bytes.Equal(canonical, document) ||
+		(config.Protocol != configProtocolV2 && config.Protocol != configProtocolV3) ||
 		config.MaxTTLSeconds < 60 || config.MaxTTLSeconds > 900 {
 		return preparedV2{}, breakglass.ErrUnavailable
 	}
-	profile, err := phase6security.VerifyFile(config.SecurityProfilePath)
-	if err != nil || profile.ProfileDigest != config.SecurityProfileDigest ||
-		phase6security.VerifySlice6FinalGateProfile(profile) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "break-glass-controller",
-			phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
-		return preparedV2{}, breakglass.ErrUnavailable
+	var (
+		principals []phase6security.Principal
+		keyAuth    phase6security.Slice6BreakGlassKeyAuthority
+		bgSockets  []phase6security.Slice6BreakGlassSocketBinding
+	)
+	if config.Protocol == configProtocolV3 {
+		profile, err := phase6security.VerifyFileV2(config.SecurityProfilePath)
+		if err != nil || profile.ProfileDigest != config.SecurityProfileDigest ||
+			phase6security.VerifySlice6PrivateConfigPathV2(profile, "break-glass-controller",
+				phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil ||
+			phase6security.VerifySlice6ControllerLedgerMountsV2(profile) != nil {
+			return preparedV2{}, breakglass.ErrUnavailable
+		}
+		principals = profile.Principals
+		keyAuth = profile.BreakGlassKeyAuthority
+		bgSockets = profile.BreakGlassSockets
+	} else {
+		profile, err := phase6security.VerifyFile(config.SecurityProfilePath)
+		if err != nil || profile.ProfileDigest != config.SecurityProfileDigest ||
+			phase6security.VerifySlice6FinalGateProfile(profile) != nil ||
+			phase6security.VerifySlice6PrivateConfigPath(profile, "break-glass-controller",
+				phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
+			return preparedV2{}, breakglass.ErrUnavailable
+		}
+		principals = profile.Principals
+		keyAuth = profile.BreakGlassKeyAuthority
+		bgSockets = profile.BreakGlassSockets
 	}
 	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("break-glass-controller")
 	if err != nil {
@@ -68,13 +90,13 @@ func prepareV2(document []byte) (preparedV2, error) {
 	}
 	auditPath, err := phase6security.Slice6BreakGlassAuditPath()
 	if err != nil || config.LedgerPath != ledgerPath || config.AuditPath != auditPath ||
-		len(config.Actors) != len(profile.BreakGlassKeyAuthority.Actors) {
+		len(config.Actors) != len(keyAuth.Actors) {
 		return preparedV2{}, breakglass.ErrUnavailable
 	}
 	var controller *phase6security.Principal
-	for i := range profile.Principals {
-		if profile.Principals[i].Name == "break-glass-controller" {
-			controller = &profile.Principals[i]
+	for i := range principals {
+		if principals[i].Name == "break-glass-controller" {
+			controller = &principals[i]
 			break
 		}
 	}
@@ -83,11 +105,11 @@ func prepareV2(document []byte) (preparedV2, error) {
 	}
 	result := preparedV2{ledgerPath: ledgerPath, auditPath: auditPath,
 		maxTTL:           time.Duration(config.MaxTTLSeconds) * time.Second,
-		controllerDigest: profile.BreakGlassKeyAuthority.ControllerPublicKeyDigest,
+		controllerDigest: keyAuth.ControllerPublicKeyDigest,
 		actors:           make([]breakglass.Actor, 0, len(config.Actors)),
 		sockets:          make([]breakglass.V2ControllerServerConfig, 0, 8)}
 	for i, actor := range config.Actors {
-		binding := profile.BreakGlassKeyAuthority.Actors[i]
+		binding := keyAuth.Actors[i]
 		public, err := base64.RawURLEncoding.DecodeString(actor.PublicKey)
 		if err != nil || len(public) != ed25519.PublicKeySize || actor.ID != binding.ID ||
 			actor.Kind != v2BusinessKind(binding.Kind) ||
@@ -96,7 +118,7 @@ func prepareV2(document []byte) (preparedV2, error) {
 		}
 		result.actors = append(result.actors, breakglass.Actor{ID: actor.ID, Kind: actor.Kind, PublicKey: public})
 	}
-	for _, binding := range profile.BreakGlassSockets {
+	for _, binding := range bgSockets {
 		if binding.ServerDeployment != controller.Name {
 			continue
 		}

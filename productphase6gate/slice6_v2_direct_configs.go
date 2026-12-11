@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	slice6V2EgressBrokerProtoV3        = "sandbox-runtime.egress-policy-broker-config.v3"
+	slice6V2EgressBrokerProtoV3        = "sandbox-runtime.egress-policy-broker-config.v4"
 	slice6V2ScannerConfigProtoV1       = "sandbox-runtime.provider-artifact-scanner-config.v1"
-	slice6V2BrowserActionIngressProto  = "sandbox-runtime.browser-action-ingress-authority.v1"
+	slice6V2BrowserActionIngressProto  = "sandbox-runtime.browser-action-ingress-authority.v2"
 	slice6V2IngressRelaySchemaTag      = "sandbox-runtime.phase6-ingress-relay-authority.v1"
 	slice6V2ExecutorBackendSchemaTag   = "sandbox-runtime.phase6-executor-backend-authority.v1"
 	slice6V2CoreRuntimeConfigProtoV1   = "sandbox-runtime.phase6-core-runtime-config.v1"
@@ -103,8 +103,8 @@ func buildSlice6V2DirectRoleConfig(
 			PolicyAuthorityTimeoutMS   int    `json:"policy_authority_timeout_ms"`
 		}{
 			Protocol:                   slice6V2EgressBrokerProtoV3,
-			SecurityProfilePath:        "/run/sandbox-runtime/profile-v2.json",
-			PeerCRLRoleFile:            "/run/sandbox-runtime/peer-crl-role.json",
+			SecurityProfilePath:        slice6V2PrivateProfilePath,
+			PeerCRLRoleFile:            slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:          peerCRLDigest,
 			PeerCRLSourceMappingDigest: peerCRLDigest,
 			PolicyID:                   ep.ID,
@@ -150,12 +150,12 @@ func buildSlice6V2DirectRoleConfig(
 			EngineInputImageDigest  string `json:"engine_input_image_digest"`
 		}{
 			Protocol:                slice6V2ScannerConfigProtoV1,
-			SecurityProfilePath:     "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:     slice6V2PrivateProfilePath,
 			SecurityProfileDigest:   profile.ProfileDigest,
 			EnvironmentDigest:       profile.EnvironmentDigest,
 			PrincipalProfileDigest:  profile.PrincipalProfileDigest,
 			ListenAddress:           "0.0.0.0:9444",
-			PeerCRLRolePath:         "/run/sandbox-runtime/peer-crl-role.json",
+			PeerCRLRolePath:         slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:       peerCRLDigest,
 			SourceMappingDigest:     peerCRLDigest,
 			AgentSocket:             tlsSock,
@@ -177,7 +177,7 @@ func buildSlice6V2DirectRoleConfig(
 			RelayPrincipalDigest  string `json:"relay_principal_digest"`
 		}{
 			Version:               1,
-			SecurityProfilePath:   "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:   slice6V2PrivateProfilePath,
 			SecurityProfileDigest: profile.ProfileDigest,
 			RelayPrincipalDigest:  principal.PrincipalDigest,
 		}
@@ -201,7 +201,7 @@ func buildSlice6V2DirectRoleConfig(
 			ValkeyAddr            string `json:"valkey_addr,omitempty"`
 		}{
 			Protocol:              slice6V2BrowserActionIngressProto,
-			SecurityProfilePath:   "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:   slice6V2PrivateProfilePath,
 			SecurityProfileDigest: profile.ProfileDigest,
 			PrincipalDigest:       principal.PrincipalDigest,
 			TLSAgentSocket:        tlsSock,
@@ -236,9 +236,9 @@ func buildSlice6V2DirectRoleConfig(
 			Version:                    1,
 			Role:                       deploymentName,
 			ListenAddress:              "0.0.0.0:9445",
-			SecurityProfilePath:        "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:        slice6V2PrivateProfilePath,
 			SecurityProfileDigest:      profile.ProfileDigest,
-			PeerCRLRoleFile:            "/run/sandbox-runtime/peer-crl-role.json",
+			PeerCRLRoleFile:            slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:          peerCRLDigest,
 			PeerCRLSourceMappingDigest: peerCRLDigest,
 			TLSAgentSocket:             tlsSock,
@@ -296,7 +296,7 @@ func buildSlice6V2DirectRoleConfig(
 		Protocol:              slice6V2CoreRuntimeConfigProtoV1,
 		RunID:                 runID,
 		DeploymentName:        deploymentName,
-		SecurityProfilePath:   "/run/sandbox-runtime/profile-v2.json",
+		SecurityProfilePath:   slice6V2PrivateProfilePath,
 		SecurityProfileDigest: profile.ProfileDigest,
 		PrincipalDigest:       principal.PrincipalDigest,
 		TLSAgentSocket:        tlsSock,

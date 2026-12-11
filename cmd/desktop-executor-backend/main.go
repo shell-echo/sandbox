@@ -63,26 +63,59 @@ func run(arguments []string) error {
 	if err := validateAuthority(value); err != nil {
 		return err
 	}
-	profile, err := phase6security.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "desktop-executor-backend")
-	if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "desktop-executor-backend",
-			phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "desktop-executor-backend",
-			phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
-		return errors.New("Desktop executor security profile mismatch")
-	}
-	roleDocument, err := phase6security.VerifyPeerCRLRoleFile(value.PeerCRLRoleFile, profile,
-		value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
-	if err != nil {
-		return errors.New("Desktop executor peer CRL role binding mismatch")
-	}
-	tlsEndpoint, err := executorbackend.ProductionServerTLS(profile, executorbackend.ProductionTLSAuthority{
-		DeploymentName: "desktop-executor-backend", ListenAddress: value.ListenAddress,
-		PeerCRLRole: roleDocument,
-		AgentSocket: value.TLSAgentSocket, AgentUID: value.TLSAgentUID, AgentGID: value.TLSAgentGID,
-		OperationTimeout: time.Duration(value.OperationTimeoutMillis) * time.Millisecond})
-	if err != nil {
-		return err
+	var tlsEndpoint executorbackend.ProductionTLSEndpoint
+	if value.Version == 3 {
+		profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(value.SecurityProfilePath, "desktop-executor-backend")
+		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
+			phase6security.VerifySlice6PrivateConfigPathV2(profile, "desktop-executor-backend",
+				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
+			phase6security.VerifySlice6PrivateConfigPathV2(profile, "desktop-executor-backend",
+				phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
+			return errors.New("Desktop executor security profile mismatch")
+		}
+		var backendDigest string
+		for _, p := range profile.Principals {
+			if p.Name == "desktop-executor-backend" {
+				backendDigest = p.PrincipalDigest
+				break
+			}
+		}
+		roleDocument, err := phase6security.VerifyPeerCRLRoleFileV2(value.PeerCRLRoleFile, profile,
+			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest, backendDigest)
+		if err != nil {
+			return errors.New("Desktop executor peer CRL role binding mismatch")
+		}
+		tlsEndpoint, err = executorbackend.ProductionServerTLSV2(profile, executorbackend.ProductionTLSAuthority{
+			DeploymentName: "desktop-executor-backend", ListenAddress: value.ListenAddress,
+			PeerCRLRole: roleDocument,
+			AgentSocket: value.TLSAgentSocket, AgentUID: value.TLSAgentUID, AgentGID: value.TLSAgentGID,
+			OperationTimeout: time.Duration(value.OperationTimeoutMillis) * time.Millisecond},
+			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
+		if err != nil {
+			return err
+		}
+	} else {
+		profile, err := phase6security.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "desktop-executor-backend")
+		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
+			phase6security.VerifySlice6PrivateConfigPath(profile, "desktop-executor-backend",
+				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
+			phase6security.VerifySlice6PrivateConfigPath(profile, "desktop-executor-backend",
+				phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
+			return errors.New("Desktop executor security profile mismatch")
+		}
+		roleDocument, err := phase6security.VerifyPeerCRLRoleFile(value.PeerCRLRoleFile, profile,
+			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
+		if err != nil {
+			return errors.New("Desktop executor peer CRL role binding mismatch")
+		}
+		tlsEndpoint, err = executorbackend.ProductionServerTLS(profile, executorbackend.ProductionTLSAuthority{
+			DeploymentName: "desktop-executor-backend", ListenAddress: value.ListenAddress,
+			PeerCRLRole: roleDocument,
+			AgentSocket: value.TLSAgentSocket, AgentUID: value.TLSAgentUID, AgentGID: value.TLSAgentGID,
+			OperationTimeout: time.Duration(value.OperationTimeoutMillis) * time.Millisecond})
+		if err != nil {
+			return err
+		}
 	}
 	backend, err := executorbackend.NewDesktop(executorbackend.DesktopConfig{
 		Role: value.Role, ListenAddress: value.ListenAddress, BrokerSocketPath: value.BrokerSocketPath, ExecutorIdentity: value.ExecutorIdentity,
@@ -100,7 +133,7 @@ func run(arguments []string) error {
 
 func parseAuthority(document []byte) (authority, error) {
 	var value authority
-	if err := executorprotocol.Decode(document, &value); err != nil || value.Version != 2 || value.Role != executorprotocol.RoleDesktop {
+	if err := executorprotocol.Decode(document, &value); err != nil || (value.Version != 2 && value.Version != 3) || value.Role != executorprotocol.RoleDesktop {
 		return authority{}, errors.New("invalid Desktop executor backend authority")
 	}
 	return value, nil

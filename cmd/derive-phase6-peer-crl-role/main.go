@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 )
 
 type options struct {
@@ -53,22 +54,56 @@ func run(arguments []string, result io.Writer) error {
 		value.profileDigest == "" || value.sourcesDigest == "" || value.principal == "" {
 		return errors.New("exact private input paths, digests and output are required")
 	}
-	profile, err := phase6security.VerifyFile(value.profilePath)
-	if err != nil || profile.ProfileDigest != value.profileDigest {
+	rawProfile, err := secretfile.Read(value.profilePath, 2<<20)
+	if err != nil {
 		return errors.New("security profile is unavailable or does not match digest")
 	}
-	sources, err := phase6security.VerifyPeerCRLSourcesFile(value.sourcesPath, profile)
-	if err != nil || sources.Digest() != value.sourcesDigest {
-		return errors.New("peer CRL source mapping is unavailable or does not match digest")
+	var protoHeader struct {
+		Protocol string `json:"protocol"`
+	}
+	protoErr := json.Unmarshal(rawProfile, &protoHeader)
+	clear(rawProfile)
+	if protoErr != nil {
+		return errors.New("security profile is unavailable or does not match digest")
 	}
 	var role phase6security.PeerCRLRoleDocument
-	if value.postgresOwner == "" {
-		role, err = phase6security.DerivePeerCRLRoleDocument(profile, sources, value.principal)
+	if protoHeader.Protocol == phase6security.ProtocolIDV2 {
+		profile, err := phase6security.VerifyFileV2(value.profilePath)
+		if err != nil || profile.ProfileDigest != value.profileDigest {
+			return errors.New("security profile is unavailable or does not match digest")
+		}
+		sources, err := phase6security.VerifyPeerCRLSourcesFileV2(value.sourcesPath, profile, value.sourcesDigest)
+		if err != nil || sources.Digest() != value.sourcesDigest {
+			return errors.New("peer CRL source mapping is unavailable or does not match digest")
+		}
+		if value.postgresOwner == "" {
+			role, err = phase6security.DerivePeerCRLRoleDocumentV2(profile, sources, value.sourcesDigest, value.principal)
+			if err != nil || role.ValidateV2(profile, value.sourcesDigest, value.principal) != nil {
+				return errors.New("principal has no complete peer CRL role binding")
+			}
+		} else {
+			role, err = phase6security.DerivePostgresPeerCRLRoleDocumentV2(profile, sources, value.sourcesDigest, value.postgresOwner)
+			if err != nil || role.ValidatePostgresV2(profile, value.sourcesDigest, value.postgresOwner, value.principal) != nil {
+				return errors.New("principal has no complete peer CRL role binding")
+			}
+		}
 	} else {
-		role, err = phase6security.DerivePostgresPeerCRLRoleDocument(profile, sources, value.postgresOwner)
-	}
-	if err != nil || role.ValidateForPrincipal(profile, value.sourcesDigest, value.principal) != nil {
-		return errors.New("principal has no complete peer CRL role binding")
+		profile, err := phase6security.VerifyFile(value.profilePath)
+		if err != nil || profile.ProfileDigest != value.profileDigest {
+			return errors.New("security profile is unavailable or does not match digest")
+		}
+		sources, err := phase6security.VerifyPeerCRLSourcesFile(value.sourcesPath, profile)
+		if err != nil || sources.Digest() != value.sourcesDigest {
+			return errors.New("peer CRL source mapping is unavailable or does not match digest")
+		}
+		if value.postgresOwner == "" {
+			role, err = phase6security.DerivePeerCRLRoleDocument(profile, sources, value.principal)
+		} else {
+			role, err = phase6security.DerivePostgresPeerCRLRoleDocument(profile, sources, value.postgresOwner)
+		}
+		if err != nil || role.ValidateForPrincipal(profile, value.sourcesDigest, value.principal) != nil {
+			return errors.New("principal has no complete peer CRL role binding")
+		}
 	}
 	document, err := json.Marshal(role)
 	if err != nil {

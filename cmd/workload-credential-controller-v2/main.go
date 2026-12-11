@@ -23,7 +23,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
@@ -120,7 +119,8 @@ func run() (runErr error) {
 		return stageError("config-trailing")
 	}
 	canonical, err := json.Marshal(config)
-	if err != nil || !bytes.Equal(canonical, document) || config.Protocol != configProtocol ||
+	if err != nil || !bytes.Equal(canonical, document) ||
+		(config.Protocol != configProtocol && config.Protocol != configProtocolV3) ||
 		!filepath.IsAbs(config.SecurityProfilePath) || len(config.Listeners) < 1 || len(config.Listeners) > 128 ||
 		len(config.Policies) < 1 || len(config.Policies) > 128 || len(config.VaultClientCertificatePEM) < 1 ||
 		config.VaultServerName == "" || config.ControllerKeyID == "" || config.ControllerPublicKey == "" ||
@@ -139,27 +139,11 @@ func run() (runErr error) {
 		return stageError("config-validate")
 	}
 	clear(canonical)
-	profile, err := phase6security.VerifyFile(config.SecurityProfilePath)
-	if err != nil || profile.ProfileDigest != config.SecurityProfileDigest ||
-		profile.EnvironmentDigest != config.EnvironmentDigest || profile.PrincipalProfileDigest != config.ProfileDigest ||
-		!vaultTrustEdgeMatches(profile, config.VaultEndpoint, config.VaultServerName) ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "workload-credential-controller",
-			phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
-		return stageError("security-profile")
-	}
-	_, ledgerPath, ledgerErr := phase6security.Slice6ControllerLedgerMount("workload-credential-controller")
-	if ledgerErr != nil || config.LedgerPath != ledgerPath ||
-		phase6security.VerifySlice6ControllerLedgerMounts(profile) != nil {
-		return stageError("ledger-binding")
-	}
-	materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
-	if err != nil || !validateMaterialPolicyBindings(profile, config.Policies, materialPlan) {
-		return stageError("material-policy-binding")
-	}
-	registry, err := profile.PrincipalRegistry()
+	profile, err := loadCredentialProfile(config)
 	if err != nil {
-		return stageError("profile-principal-registry")
+		return err
 	}
+	registry := profile.registry
 	requestPrivate, err := readPrivateFD(vaultRequestFD, "vault-tls-certificate-request-key", ed25519.PrivateKeySize)
 	if err != nil || len(requestPrivate) != ed25519.PrivateKeySize {
 		clear(requestPrivate)
@@ -167,7 +151,7 @@ func run() (runErr error) {
 	}
 	defer clear(requestPrivate)
 	controllerPublic, err := decodePublicKey(config.ControllerPublicKey)
-	if err != nil || !validateProfileConfig(profile, config,
+	if err != nil || !validateProfileConfigView(profile, config,
 		ed25519.PrivateKey(requestPrivate).Public().(ed25519.PublicKey), controllerPublic) {
 		clear(controllerPublic)
 		return stageError("security-profile-binding")
@@ -233,7 +217,7 @@ func run() (runErr error) {
 		return stageError("vault-bootstrap-tls-key")
 	}
 	defer clear(vaultKey)
-	vaultAnchor, _, err := profile.EdgeTrustAnchors("credential-controller-vault")
+	vaultAnchor, _, err := profile.edgeTrustAnchors("credential-controller-vault")
 	if err != nil {
 		return stageError("vault-edge-anchor")
 	}
@@ -247,7 +231,7 @@ func run() (runErr error) {
 		return stageError("vault-ca")
 	}
 	clear(vaultBundle)
-	bootstrapAnchor, err := profile.ConsumerTrustAnchor(profile.CertificateController.BootstrapClientAnchorID,
+	bootstrapAnchor, err := profile.consumerTrustAnchor(profile.CertificateController.BootstrapClientAnchorID,
 		"workload-credential-controller", "client_verification")
 	if err != nil {
 		return stageError("vault-bootstrap-anchor")
@@ -262,7 +246,7 @@ func run() (runErr error) {
 		return stageError("vault-bootstrap-ca")
 	}
 	clear(bootstrapBundle)
-	managedPolicy, err := managedPolicyForProfile(profile, registry, config, requestPrivate, controllerPublic)
+	managedPolicy, err := managedPolicyForProfileView(profile, registry, config, requestPrivate, controllerPublic)
 	if err != nil {
 		return stageError("managed-policy")
 	}

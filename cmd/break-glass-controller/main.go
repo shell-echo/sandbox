@@ -23,6 +23,7 @@ import (
 const (
 	configProtocol   = "sandbox-runtime.break-glass-controller-config.v1"
 	configProtocolV2 = "sandbox-runtime.break-glass-controller-config.v2"
+	configProtocolV3 = "sandbox-runtime.break-glass-controller-config.v3"
 	maxConfigBytes   = 1 << 20
 	signingKeyFD     = 3
 )
@@ -67,7 +68,7 @@ func run() error {
 	if json.Unmarshal(document, &selector) != nil {
 		return breakglass.ErrUnavailable
 	}
-	if selector.Protocol == configProtocolV2 {
+	if selector.Protocol == configProtocolV2 || selector.Protocol == configProtocolV3 {
 		return runV2(document)
 	}
 	var config configDocument

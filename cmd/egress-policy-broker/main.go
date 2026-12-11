@@ -82,41 +82,26 @@ func run() error { //nolint:gocyclo
 	if err != nil {
 		return err
 	}
-	profile, err := phase6security.VerifyFile(config.SecurityProfilePath)
+	profile, profilePolicy, err := loadBrokerProfile(config)
 	if err != nil {
-		return stageError("security-profile")
+		return err
 	}
-	var profilePolicy phase6security.EgressPolicy
-	for _, policy := range profile.EgressPolicies {
-		if policy.ID == config.PolicyID {
-			profilePolicy = policy
-		}
-	}
-	if profilePolicy.ID == "" {
-		return stageError("policy")
-	}
-	if phase6security.VerifySlice6PrivateConfigPath(profile, profilePolicy.Broker,
-		phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, profilePolicy.Broker,
-			phase6security.Slice6PeerCRLRoleFile, config.PeerCRLRoleFile) != nil {
-		return stageError("private-config")
-	}
-	principal, principalOK := deploymentPrincipal(profile, profilePolicy.Principal)
-	broker, brokerOK := deploymentPrincipal(profile, profilePolicy.Broker)
+	principal, principalOK := deploymentPrincipalView(profile, profilePolicy.Principal)
+	broker, brokerOK := deploymentPrincipalView(profile, profilePolicy.Broker)
 	if !principalOK || !brokerOK || principal.AuthorizationPrincipal == nil || broker.AuthorizationPrincipal == nil ||
 		principal.PrincipalDigest != profilePolicy.PrincipalDigest || broker.PrincipalDigest != profilePolicy.BrokerDigest ||
 		principal.TLS == nil || broker.TLS == nil {
 		return stageError("policy-principal")
 	}
-	if !validatePolicyAuthorityConfig(profile, profilePolicy, broker, config) {
+	if !validatePolicyAuthorityConfigView(profile, profilePolicy, broker, config) {
 		return stageError("policy-authority-binding")
 	}
-	if !validateTLSAgentConfig(profile, broker, config) {
+	if !validateTLSAgentConfigView(profile, broker, config) {
 		return stageError("tls-agent-binding")
 	}
-	roleDocument, err := phase6security.VerifyPeerCRLRoleFile(config.PeerCRLRoleFile, profile,
-		config.PeerCRLSourceMappingDigest, config.PeerCRLRoleDigest)
-	if err != nil || roleDocument.LocalPrincipalDigest != broker.PrincipalDigest {
+	roleDocument, err := profile.verifyPeerCRLRoleFile(config.PeerCRLRoleFile,
+		config.PeerCRLSourceMappingDigest, config.PeerCRLRoleDigest, broker.PrincipalDigest)
+	if err != nil {
 		return stageError("peer-crl-role")
 	}
 	if uint32(os.Getuid()) != broker.UID || uint32(os.Getgid()) != broker.GID {
@@ -125,7 +110,7 @@ func run() error { //nolint:gocyclo
 	if !validateBrokerListenConfig(broker, config.ListenAddress) {
 		return stageError("broker-listener-binding")
 	}
-	registry, err := principalRegistry(profile)
+	registry, err := principalRegistryView(profile)
 	if err != nil {
 		return stageError("principal-registry")
 	}
@@ -151,12 +136,12 @@ func run() error { //nolint:gocyclo
 	if err != nil {
 		return stageError("tls-agent")
 	}
-	inboundEdge, boundCaller, boundBroker, _, err := profile.BrokerBoundaryForPolicy(profilePolicy.ID)
+	inboundEdge, boundCaller, boundBroker, _, err := profile.brokerBoundaryForPolicy(profilePolicy.ID)
 	if err != nil || boundCaller.Name != principal.Name || boundBroker.Name != broker.Name ||
 		inboundEdge.TargetAddress != config.ListenAddress {
 		return stageError("broker-inbound-edge")
 	}
-	_, clientAnchor, err := profile.EdgeTrustAnchors(inboundEdge.ID)
+	_, clientAnchor, err := profile.edgeTrustAnchors(inboundEdge.ID)
 	if err != nil {
 		return stageError("broker-client-anchor")
 	}
@@ -169,15 +154,15 @@ func run() error { //nolint:gocyclo
 	if err != nil {
 		return stageError("client-ca")
 	}
-	dnsService, ok := validateDNSConfig(profile, profilePolicy.Broker, config.DNSServerName, config.DNSAddress)
+	dnsService, ok := validateDNSConfigView(profile, profilePolicy.Broker, config.DNSServerName, config.DNSAddress)
 	if !ok {
 		return stageError("dns-binding")
 	}
-	_, dnsEdge, ok := dnsBinding(profile, broker.Name)
+	_, dnsEdge, ok := dnsBindingView(profile, broker.Name)
 	if !ok {
 		return stageError("dns-edge")
 	}
-	dnsAnchor, _, err := profile.EdgeTrustAnchors(dnsEdge.ID)
+	dnsAnchor, _, err := profile.edgeTrustAnchors(dnsEdge.ID)
 	if err != nil {
 		return stageError("dns-anchor")
 	}
@@ -192,13 +177,13 @@ func run() error { //nolint:gocyclo
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	inboundGuard, err := phase6tls.NewPeerCRLGuard(profile, roleDocument, inboundEdge.ID, broker.PrincipalDigest,
+	inboundGuard, err := profile.newPeerCRLGuard(roleDocument, config.PeerCRLSourceMappingDigest, config.PeerCRLRoleDigest, inboundEdge.ID, broker.PrincipalDigest,
 		"inbound", agentClient, time.Duration(config.OperationTimeoutSeconds)*time.Second, time.Now)
 	if err != nil {
 		return stageError("inbound-peer-guard")
 	}
 	defer inboundGuard.Close()
-	dnsGuard, err := phase6tls.NewPeerCRLGuard(profile, roleDocument, dnsEdge.ID, broker.PrincipalDigest,
+	dnsGuard, err := profile.newPeerCRLGuard(roleDocument, config.PeerCRLSourceMappingDigest, config.PeerCRLRoleDigest, dnsEdge.ID, broker.PrincipalDigest,
 		"outbound", agentClient, time.Duration(config.OperationTimeoutSeconds)*time.Second, time.Now)
 	if err != nil {
 		return stageError("dns-peer-guard")
@@ -346,7 +331,8 @@ func decodeConfig(document []byte) (configDocument, error) {
 		return configDocument{}, stageError("config-trailing")
 	}
 	canonical, err := json.Marshal(config)
-	if err != nil || !bytes.Equal(canonical, document) || config.Protocol != configProtocol ||
+	if err != nil || !bytes.Equal(canonical, document) ||
+		(config.Protocol != configProtocol && config.Protocol != configProtocolV4) ||
 		!filepath.IsAbs(config.SecurityProfilePath) || config.PolicyID == "" || config.ListenAddress == "" ||
 		!filepath.IsAbs(config.PeerCRLRoleFile) || filepath.Clean(config.PeerCRLRoleFile) != config.PeerCRLRoleFile ||
 		config.PeerCRLRoleFile == config.SecurityProfilePath ||
@@ -417,7 +403,12 @@ func (c *guardedDNSConn) SetWriteDeadline(deadline time.Time) error {
 
 func validatePolicyAuthorityConfig(profile phase6security.Profile, policy phase6security.EgressPolicy,
 	broker phase6security.Principal, config configDocument) bool {
-	authority, found := deploymentPrincipal(profile, policy.Authority.DeploymentName)
+	return validatePolicyAuthorityConfigView(brokerViewV1(profile), policy, broker, config)
+}
+
+func validatePolicyAuthorityConfigView(profile brokerProfileView, policy phase6security.EgressPolicy,
+	broker phase6security.Principal, config configDocument) bool {
+	authority, found := deploymentPrincipalView(profile, policy.Authority.DeploymentName)
 	return found && authority.Kind == "controller" && authority.PrincipalDigest == policy.Authority.PrincipalDigest &&
 		config.PolicyAuthoritySocket == filepath.Join(policy.Authority.SocketDirectory, "current.sock") &&
 		config.PolicyStateKeyID == policy.Authority.KeyID &&
@@ -429,7 +420,11 @@ func validatePolicyAuthorityConfig(profile phase6security.Profile, policy phase6
 }
 
 func validateTLSAgentConfig(profile phase6security.Profile, broker phase6security.Principal, config configDocument) bool {
-	binding, agent, subject, err := profile.TLSAgentForSubject(broker.Name)
+	return validateTLSAgentConfigView(brokerViewV1(profile), broker, config)
+}
+
+func validateTLSAgentConfigView(profile brokerProfileView, broker phase6security.Principal, config configDocument) bool {
+	binding, agent, subject, err := profile.tlsAgentForSubject(broker.Name)
 	return err == nil && matchesTLSAgentConfig(binding, agent, subject, broker, config)
 }
 
@@ -455,6 +450,10 @@ func validateBrokerListenConfig(broker phase6security.Principal, address string)
 }
 
 func deploymentPrincipal(profile phase6security.Profile, name string) (phase6security.Principal, bool) {
+	return deploymentPrincipalView(brokerViewV1(profile), name)
+}
+
+func deploymentPrincipalView(profile brokerProfileView, name string) (phase6security.Principal, bool) {
 	for _, principal := range profile.Principals {
 		if principal.Name == name {
 			return principal, true
@@ -464,6 +463,10 @@ func deploymentPrincipal(profile phase6security.Profile, name string) (phase6sec
 }
 
 func principalRegistry(profile phase6security.Profile) (*securityprincipal.Registry, error) {
+	return principalRegistryView(brokerViewV1(profile))
+}
+
+func principalRegistryView(profile brokerProfileView) (*securityprincipal.Registry, error) {
 	egress := make(map[string]securityprincipal.Role)
 	for _, principal := range profile.Principals {
 		if principal.AuthorizationPrincipal != nil && principal.AuthorizationPrincipal.Kind == securityprincipal.KindEgressBroker {
@@ -474,6 +477,10 @@ func principalRegistry(profile phase6security.Profile) (*securityprincipal.Regis
 }
 
 func dnsBinding(profile phase6security.Profile, broker string) (phase6security.ExternalService, phase6security.TrustEdge, bool) {
+	return dnsBindingView(brokerViewV1(profile), broker)
+}
+
+func dnsBindingView(profile brokerProfileView, broker string) (phase6security.ExternalService, phase6security.TrustEdge, bool) {
 	var service phase6security.ExternalService
 	for _, external := range profile.External {
 		if external.Name == "dns" {
@@ -490,7 +497,11 @@ func dnsBinding(profile phase6security.Profile, broker string) (phase6security.E
 }
 
 func validateDNSConfig(profile phase6security.Profile, broker, serverName, address string) (phase6security.ExternalService, bool) {
-	service, edge, ok := dnsBinding(profile, broker)
+	return validateDNSConfigView(brokerViewV1(profile), broker, serverName, address)
+}
+
+func validateDNSConfigView(profile brokerProfileView, broker, serverName, address string) (phase6security.ExternalService, bool) {
+	service, edge, ok := dnsBindingView(profile, broker)
 	if !ok || len(service.DNSNames) != 1 || service.DNSNames[0] != serverName {
 		return phase6security.ExternalService{}, false
 	}

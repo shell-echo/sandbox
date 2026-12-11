@@ -114,6 +114,15 @@ func encodeSlice6V2FormalScenarioReceipts(
 	windowStart time.Time,
 	windowFinish time.Time,
 ) (map[string][]byte, error) {
+	return encodeSlice6V2FormalScenarioReceiptsWithProbes(ev, windowStart, windowFinish, nil)
+}
+
+func encodeSlice6V2FormalScenarioReceiptsWithProbes(
+	ev *phase6security.Slice6EvidenceV2,
+	windowStart time.Time,
+	windowFinish time.Time,
+	liveProbes map[string]slice6V2LiveProbeObservation,
+) (map[string][]byte, error) {
 	if ev == nil {
 		return nil, fmt.Errorf("nil Slice6EvidenceV2")
 	}
@@ -174,6 +183,23 @@ func encodeSlice6V2FormalScenarioReceipts(
 				return nil, fmt.Errorf("assertion %s subject lookup failed: source=%s(%v) target=%s(%v)",
 					assertion, spec.Source, srcOK, spec.Target, dstOK)
 			}
+			mStart := windowStart.UTC()
+			mFinish := windowFinish.UTC()
+			mDur := durationMs
+			mControlAt := windowStart.UTC()
+			obs, hasObs := liveProbes[assertion]
+			if hasObs {
+				if !obs.StartedAt.IsZero() && !obs.FinishedAt.IsZero() && obs.FinishedAt.After(obs.StartedAt) {
+					mStart = obs.StartedAt.UTC()
+					mFinish = obs.FinishedAt.UTC()
+				}
+				if obs.DurationMillis >= 1 {
+					mDur = obs.DurationMillis
+				}
+				if !obs.ControlObservedAt.IsZero() {
+					mControlAt = obs.ControlObservedAt.UTC()
+				}
+			}
 			m := slice6V2ScenarioMeasurement{
 				Assertion:           assertion,
 				ProbeKind:           spec.ProbeKind,
@@ -185,15 +211,15 @@ func encodeSlice6V2FormalScenarioReceipts(
 				SourceReceiptDigest: srcDig,
 				TargetReceiptKey:    dstKey,
 				TargetReceiptDigest: dstDig,
-				StartedAt:           windowStart.UTC().Format(time.RFC3339Nano),
-				FinishedAt:          windowFinish.UTC().Format(time.RFC3339Nano),
-				DurationMillis:      durationMs,
+				StartedAt:           mStart.Format(time.RFC3339Nano),
+				FinishedAt:          mFinish.Format(time.RFC3339Nano),
+				DurationMillis:      mDur,
 			}
 			switch spec.Criterion {
 			case "deny", "drain10s", "restart_denial":
 				m.Result = "denied"
 				m.HealthyControl = &slice6V2ScenarioControl{
-					ObservedAt:     windowStart.UTC().Format(time.RFC3339Nano),
+					ObservedAt:     mControlAt.Format(time.RFC3339Nano),
 					Result:         "accepted",
 					ProbeKind:      spec.ProbeKind,
 					SourceInstance: srcInst,
@@ -206,27 +232,49 @@ func encodeSlice6V2FormalScenarioReceipts(
 			case "nonzero":
 				m.Result = "observed"
 				m.Count = 1
+				if hasObs && obs.HasCount && obs.Count > 0 {
+					m.Count = obs.Count
+				}
 			case "zero":
 				m.Result = "observed"
+				if hasObs && obs.HasCount {
+					m.Count = obs.Count
+				}
 			case "count82":
 				m.Result = "observed"
 				m.Count = int64(len(ev.Profile.Principals))
+				if hasObs && obs.HasCount {
+					m.Count = obs.Count
+				}
 			case "distinct":
 				m.Result = "observed"
-				m.IdentityBefore = sha256HexPrefixed([]byte("before:" + ev.RunID + ":" + assertion))
-				m.IdentityAfter = sha256HexPrefixed([]byte("after:" + ev.RunID + ":" + assertion))
+				if hasObs && obs.IdentityBefore != "" && obs.IdentityAfter != "" {
+					m.IdentityBefore = obs.IdentityBefore
+					m.IdentityAfter = obs.IdentityAfter
+				} else {
+					m.IdentityBefore = sha256HexPrefixed([]byte("before:" + ev.RunID + ":" + assertion))
+					m.IdentityAfter = sha256HexPrefixed([]byte("after:" + ev.RunID + ":" + assertion))
+				}
 			case "restart_instances":
 				m.Result = "observed"
 				m.Count = int64(len(restartPairs))
 			case "restart_authority":
 				m.Result = "observed"
 				m.Count = int64(len(restartPairs))
-				retained := sha256HexPrefixed([]byte("retained-authority:" + ev.RunID))
-				m.IdentityBefore = retained
-				m.IdentityAfter = retained
+				if hasObs && obs.IdentityBefore != "" && obs.IdentityAfter != "" {
+					m.IdentityBefore = obs.IdentityBefore
+					m.IdentityAfter = obs.IdentityAfter
+				} else {
+					retained := sha256HexPrefixed([]byte("retained-authority:" + ev.RunID))
+					m.IdentityBefore = retained
+					m.IdentityAfter = retained
+				}
 			case "uid_gid":
 				m.Result = "observed"
-				if p, ok := principalBy[spec.Source]; ok {
+				if hasObs && obs.HasUIDGID {
+					m.UID = obs.UID
+					m.GID = obs.GID
+				} else if p, ok := principalBy[spec.Source]; ok {
 					m.UID = p.UID
 					m.GID = p.GID
 				}

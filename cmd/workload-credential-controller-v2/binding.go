@@ -17,6 +17,10 @@ import (
 )
 
 func validateProfileConfig(profile phase6security.Profile, config configDocument, requestPublic, controllerPublic ed25519.PublicKey) bool {
+	return validateProfileConfigView(credentialViewV1(profile), config, requestPublic, controllerPublic)
+}
+
+func validateProfileConfigView(profile credentialProfileView, config configDocument, requestPublic, controllerPublic ed25519.PublicKey) bool {
 	if uint32(os.Getuid()) == 0 || uint32(os.Getgid()) == 0 || len(requestPublic) != ed25519.PublicKeySize ||
 		len(controllerPublic) != ed25519.PublicKeySize ||
 		config.ControllerKeyID != profile.CertificateController.ResponseKeyID ||
@@ -26,7 +30,7 @@ func validateProfileConfig(profile phase6security.Profile, config configDocument
 		config.ManagedVaultTLS.ControllerSocket != profile.CertificateController.CredentialController.SocketPath ||
 		len(config.Policies) != len(profile.CredentialIssuerSockets) ||
 		len(config.Listeners) != len(profile.CredentialIssuerSockets) ||
-		!validateCredentialListenerBindings(profile, config.Listeners) {
+		!validateCredentialListenerBindingsView(profile, config.Listeners) {
 		return false
 	}
 	var credential, certificate phase6security.Principal
@@ -58,7 +62,7 @@ func validateProfileConfig(profile phase6security.Profile, config configDocument
 	for _, policy := range config.Policies {
 		matchedPrincipal := false
 		for _, binding := range profile.CredentialIssuerSockets {
-			_, _, principal, err := profile.CredentialIssuerSocketForClient(binding.ClientDeployment)
+			_, _, principal, err := profile.issuerSocketForClient(binding.ClientDeployment)
 			if err == nil && principal.AuthorizationPrincipal != nil && policy.Principal == *principal.AuthorizationPrincipal &&
 				policy.ExpectedUID == principal.UID && policy.ExpectedGID == principal.GID {
 				matchedPrincipal = true
@@ -84,6 +88,11 @@ func validateProfileConfig(profile phase6security.Profile, config configDocument
 // selecting a different Vault policy than the closed v3 material inventory.
 // The certificate-controller policy is intentionally a separate PKI domain.
 func validateMaterialPolicyBindings(profile phase6security.Profile, policies []policyDocument,
+	plan []phase6security.Slice6MaterialAccess) bool {
+	return validateMaterialPolicyBindingsView(credentialViewV1(profile), policies, plan)
+}
+
+func validateMaterialPolicyBindingsView(profile credentialProfileView, policies []policyDocument,
 	plan []phase6security.Slice6MaterialAccess) bool {
 	if len(plan) != 11 || len(policies) != len(plan)+1 {
 		return false
@@ -131,12 +140,16 @@ func validateMaterialPolicyBindings(profile phase6security.Profile, policies []p
 }
 
 func validateCredentialListenerBindings(profile phase6security.Profile, listeners []listenerDocument) bool {
+	return validateCredentialListenerBindingsView(credentialViewV1(profile), listeners)
+}
+
+func validateCredentialListenerBindingsView(profile credentialProfileView, listeners []listenerDocument) bool {
 	if len(listeners) != len(profile.CredentialIssuerSockets) {
 		return false
 	}
 	seen := make(map[string]bool, len(listeners))
 	for _, binding := range profile.CredentialIssuerSockets {
-		_, server, client, err := profile.CredentialIssuerSocketForClient(binding.ClientDeployment)
+		_, server, client, err := profile.issuerSocketForClient(binding.ClientDeployment)
 		if err != nil {
 			return false
 		}
@@ -161,8 +174,13 @@ func validateCredentialListenerBindings(profile phase6security.Profile, listener
 
 func managedPolicyForProfile(profile phase6security.Profile, registry *securityprincipal.Registry,
 	config configDocument, requestPrivate []byte, controllerPublic []byte) (workloadpki.Policy, error) {
+	return managedPolicyForProfileView(credentialViewV1(profile), registry, config, requestPrivate, controllerPublic)
+}
+
+func managedPolicyForProfileView(profile credentialProfileView, registry *securityprincipal.Registry,
+	config configDocument, requestPrivate []byte, controllerPublic []byte) (workloadpki.Policy, error) {
 	if registry == nil || len(requestPrivate) != ed25519.PrivateKeySize ||
-		!validateProfileConfig(profile, config, ed25519.PrivateKey(requestPrivate).Public().(ed25519.PublicKey), controllerPublic) {
+		!validateProfileConfigView(profile, config, ed25519.PrivateKey(requestPrivate).Public().(ed25519.PublicKey), controllerPublic) {
 		return workloadpki.Policy{}, workloadpki.ErrUnavailable
 	}
 	var principal phase6security.Principal
@@ -185,6 +203,10 @@ func managedPolicyForProfile(profile phase6security.Profile, registry *securityp
 }
 
 func vaultTrustEdgeMatches(profile phase6security.Profile, endpoint, serverName string) bool {
+	return vaultTrustEdgeMatchesView(credentialViewV1(profile), endpoint, serverName)
+}
+
+func vaultTrustEdgeMatchesView(profile credentialProfileView, endpoint, serverName string) bool {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Hostname() != serverName ||
 		parsed.RawQuery != "" || parsed.ForceQuery || parsed.RawPath != "" || parsed.Fragment != "" ||
