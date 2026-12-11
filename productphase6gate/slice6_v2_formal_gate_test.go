@@ -287,7 +287,8 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err := env.createAllProfileNetworks(ctx); err != nil {
 		t.Fatalf("createAllProfileNetworks: %v", err)
 	}
-	if _, err := env.startAllFiveExternals(ctx); err != nil {
+	extRes, err := env.startAllFiveExternals(ctx)
+	if err != nil {
 		t.Fatalf("startAllFiveExternals: %v", err)
 	}
 
@@ -304,6 +305,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err := renderer.RenderAll(); err != nil {
 		t.Fatalf("RenderAll: %v", err)
 	}
+	defer renderer.Zeroize()
 
 	launcher, err := newSlice6V2DockerLauncher(
 		profile,
@@ -320,6 +322,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		t.Fatalf("newSlice6V2WaveRunner: %v", err)
 	}
 
+	windowStart := time.Now().UTC()
 	if err := runner.StartAllWaves(ctx); err != nil {
 		t.Fatalf("StartAllWaves: %v", err)
 	}
@@ -340,6 +343,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err := runner.ShutdownReverse(ctx, 10*time.Second); err != nil {
 		t.Fatalf("ShutdownReverse: %v", err)
 	}
+	windowFinish := time.Now().UTC()
 	remaining, err := env.cleanupAll(ctx)
 	if err != nil {
 		t.Fatalf("cleanupAll: %v", err)
@@ -353,11 +357,32 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		t.Fatalf("verifySlice6V2FormalProcessLedger: %v", err)
 	}
 	if sealDir := os.Getenv(slice6V2SealBundleDirEnv); sealDir != "" {
-		if summaryPath, err := writeSlice6V2LiveCaptureSummary(sealDir, liveCapture); err != nil {
-			t.Fatalf("writeSlice6V2LiveCaptureSummary: %v", err)
-		} else {
-			t.Logf("wrote formal live capture summary to %s", summaryPath)
+		repoRoot, absErr := filepath.Abs("..")
+		if absErr != nil {
+			t.Fatalf("resolve repo root: %v", absErr)
 		}
+		bundleDir := filepath.Join(sealDir, "bundle-"+runID[:12])
+		admitted, manifestPath, sealErr := sealLiveSlice6V2FormalRun(ctx, slice6V2LiveSealParams{
+			SealRoot:        bundleDir,
+			RuntimeRepoRoot: repoRoot,
+			EvidenceRepo:    repoRoot,
+			Profile:         profile,
+			RunID:           runID,
+			WindowStart:     windowStart,
+			WindowFinish:    windowFinish,
+			Runner:          runner,
+			LiveCapture:     liveCapture,
+			NetworkIDs:      env.networkIDs,
+			ExternalIDs:     env.externalIDs,
+			ExternalResult:  extRes,
+			FormalCleanup12: formal12,
+			ExecDocker:      env.docker,
+		})
+		if sealErr != nil {
+			t.Fatalf("sealLiveSlice6V2FormalRun: %v", sealErr)
+		}
+		t.Logf("sealed and VerifyV2-admitted live bundle: run_id=%s manifest=%s path=%s",
+			admitted.RunID, admitted.ManifestDigest, manifestPath)
 	}
 	t.Logf("formal 82-principal live single-run gate completed cleanly: run_id=%s processes=%d containers=%d networks=%d externals=%d",
 		runID, len(procs), len(liveCapture.ContainerInspects), len(liveCapture.NetworkInspects), len(liveCapture.ExternalInspects))
