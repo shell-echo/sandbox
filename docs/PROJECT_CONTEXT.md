@@ -129,6 +129,28 @@ The implementation checkout is on the old machine.
   - Verified full-repo `go vet ./...`, `verify-contract`,
     `verify-product-contract`, and all 233/233 tested packages pass
     `-race -shuffle=on` locally.
+- On 2026-12-11 09:41–09:57 Beijing time, a fresh 32 GiB Linux ARM64 ECS
+  (`i-t4n66w0a63pehr13n6bf`, Ubuntu 24.04 ARM64, Go 1.26.8, Docker 29.1.3)
+  completed three real-infrastructure cloud gates and synced all evidence back
+  to `sandbox-runtime-recovery-20261008/phase6-linux-arm64-ecs-evidence-20261211/`:
+  - **Slice 8 Real External S3 (`slice8-real-s3-20261211/`)**: Added
+    `product/adapter/blob/s3/minio_integration_test.go` (`-tags integration`)
+    and passed `TestStoreRealS3TLSIntegrationLifecycle` (0.18s) as non-root
+    `ubuntu` against a live TLS 1.3 + AWS SigV4 `ghcr.io/versity/versitygw`
+    (`sha256:6c597c8e...`) S3 server (full `EnsureStaging` / `Append` /
+    `ErrVersionConflict` / `Inspect` / `Commit` / staging cleanup / `Read` /
+    verified streaming `Open`).
+  - **Slice 11 Real Kubernetes Cluster (`slice11-real-k3s-cluster-20261211/`)**:
+    Provisioned single-node `k3s v1.37.3+k3s1` (ARM64), passed
+    `kubectl apply --dry-run=server` on both `deploy/kubernetes/development`
+    and `deploy/kubernetes/production`, and passed live admission of all 5
+    production resources (`ServiceAccount`, `Service`, `Deployment`,
+    `PodDisruptionBudget`, `NetworkPolicy`) inside a `PodSecurity: restricted`
+    namespace with zero warnings and clean teardown.
+  - **Linux ARM64 Non-Root Regression (`full-repo-linux-arm64-20261211/`)**:
+    Passed `go vet ./...`, `verify-contract`, `verify-product-contract`, and
+    `-race -shuffle=on` across all Slice 6–14 packages as non-root `ubuntu`
+    (with `umask 077` for `TestDerivePeerCRLRoleCommandWritesPrivateCanonicalArtifact`).
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.
 
