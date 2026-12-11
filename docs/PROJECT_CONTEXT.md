@@ -151,6 +151,13 @@ The implementation checkout is on the old machine.
     Passed `go vet ./...`, `verify-contract`, `verify-product-contract`, and
     `-race -shuffle=on` across all Slice 6–14 packages as non-root `ubuntu`
     (with `umask 077` for `TestDerivePeerCRLRoleCommandWritesPrivateCanonicalArtifact`).
+  - On 2026-12-11 10:15–10:19 Beijing time, ECS `i-t4n66w0a63pehr13n6bf` (plus
+    disk, snapshots, and EIP) was verified completely released (0 leftover
+    resources) and the temporary local SSH key was deleted. Locally added
+    `config.ProductWebConfig` and `buildProductProductionWebBFF` wired into
+    `runProductionProduct` in `cmd/product_serve.go`, verified with `go vet`,
+    dual contract locks, and `-race -shuffle=on` across `./config/... ./cmd/...
+    ./productweb/...` (22s).
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.
 

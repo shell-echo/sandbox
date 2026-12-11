@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -333,5 +335,56 @@ func TestSlice8ProductWebTransferEndToEndWithRealS3BlobStore(t *testing.T) {
 	}
 	if len(s3Objects) != 1 {
 		t.Fatalf("expected staging object cleaned up leaving 1 final blob, got %d keys", len(s3Objects))
+	}
+}
+
+func TestBuildProductProductionWebBFFLoadsPrivateKeyAndRejectsUnsafeFiles(t *testing.T) {
+	// Disabled returns (nil, nil).
+	srv, err := buildProductProductionWebBFF(config.ProductWebConfig{}, nil, nil)
+	if err != nil || srv != nil {
+		t.Fatalf("disabled web BFF = (%v, %v), want (nil, nil)", srv, err)
+	}
+
+	dir := t.TempDir()
+	hexKeyPath := filepath.Join(dir, "web-session.key")
+	if err := os.WriteFile(hexKeyPath, []byte(strings.Repeat("ab", 32)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	auth := slice8TestAuth{tokens: map[string]string{"tok": "tenant-a"}}
+
+	srv, err = buildProductProductionWebBFF(config.ProductWebConfig{
+		Enabled:        true,
+		PublicOrigin:   "https://product.example.test",
+		SessionKeyFile: hexKeyPath,
+	}, api, auth)
+	if err != nil || srv == nil {
+		t.Fatalf("valid 64-hex key web BFF = (%v, %v)", srv, err)
+	}
+
+	// World-readable 0644 key file must fail closed.
+	worldPath := filepath.Join(dir, "world.key")
+	if err := os.WriteFile(worldPath, bytes.Repeat([]byte{0x42}, 32), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildProductProductionWebBFF(config.ProductWebConfig{
+		Enabled:        true,
+		PublicOrigin:   "https://product.example.test",
+		SessionKeyFile: worldPath,
+	}, api, auth); err == nil {
+		t.Fatal("expected error for 0644 session key file")
+	}
+
+	// Short key file must fail closed.
+	shortPath := filepath.Join(dir, "short.key")
+	if err := os.WriteFile(shortPath, []byte("too-short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildProductProductionWebBFF(config.ProductWebConfig{
+		Enabled:        true,
+		PublicOrigin:   "https://product.example.test",
+		SessionKeyFile: shortPath,
+	}, api, auth); err == nil {
+		t.Fatal("expected error for short session key file")
 	}
 }

@@ -76,6 +76,24 @@ func TestValidateSlice8StorageAndCapabilities(t *testing.T) {
 				c.Capabilities.Recording = true
 			},
 		},
+		{
+			name: "web stray field when disabled",
+			mutate: func(c *ProductProcessConfig) {
+				c.Web = ProductWebConfig{Enabled: false, PublicOrigin: "https://product.example.test"}
+			},
+		},
+		{
+			name: "web plaintext origin",
+			mutate: func(c *ProductProcessConfig) {
+				c.Web = ProductWebConfig{Enabled: true, PublicOrigin: "http://product.example.test", SessionKeyFile: "/etc/sandbox-runtime/web.key"}
+			},
+		},
+		{
+			name: "web relative key path",
+			mutate: func(c *ProductProcessConfig) {
+				c.Web = ProductWebConfig{Enabled: true, PublicOrigin: "https://product.example.test", SessionKeyFile: "relative.key"}
+			},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

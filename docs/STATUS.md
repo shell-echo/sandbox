@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-11 09:57（北京时间）。分支为
+最后核对时间：2026-12-11 10:19（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-11 09:57 北京时间 · 32 GiB Linux ARM64 云主机完成 Slice 8 真实 TLS 1.3 S3 (`VersityGW`) 集成实测、Slice 11 真实 `k3s v1.37.3` Kubernetes `PodSecurity: restricted` 集群门禁与 Linux ARM64 非 root 回归，证据已全量回传本机并准备释放云主机** | ① **Slice 8 真实外部 S3**：在 `ghcr.io/versity/versitygw@sha256:6c597c8e...` TLS 1.3 + AWS SigV4 容器上以非 root `ubuntu` 一次跑通 `TestStoreRealS3TLSIntegrationLifecycle`（0.18s，覆盖 `EnsureStaging`/`Append`/偏移冲突/`Inspect`/`Commit`/暂存清理/`Read`/流式 SHA-256 `Open`）；② **Slice 11 真实 Kubernetes 集群**：在单节点 `k3s v1.37.3+k3s1`（ARM64）上，`deploy/kubernetes/development` 与 `deploy/kubernetes/production` 均通过 `--dry-run=server`，且在强制 `PodSecurity: restricted` 命名空间下全部 5 类生产资源（`ServiceAccount`/`Service`/`Deployment`/`PodDisruptionBudget`/`NetworkPolicy`）0 告警准入并精确清理；③ Linux ARM64 非 root `go vet ./...`、`verify-contract`、`verify-product-contract` 与全部 Slice 6–14 包 `-race -shuffle=on` 全通；全部原始日志与回执已同步至本机 `phase6-linux-arm64-ecs-evidence-20261211/`，ECS 0 残留容器。正式计数仍严格保持 **5/15** | 用户确认释放 ECS `i-t4n66w0a63pehr13n6bf` 停止计费；后续按固定门禁完成外部发布签名与独立正式接受 |
+| **当前工作项（实时）** | **2026-12-11 10:19 北京时间 · 完成 `ProductWebConfig` 严格配置与 `cmd/product_serve.go` 生产 Web BFF 监听接线（全绿通过），云端 0 残留且全部证据已回传** | ① 新增 `config.ProductWebConfig`（强制 HTTPS `public_origin`、绝对路径 `0600` 会话密钥文件、关闭态拒收孤立字段）与 `buildProductProductionWebBFF`（经 `secretfile.Read` 加载 32B/64hex 私密密钥并封装 `productweb.Server`），正式接入 `cmd/product_serve.go` 生产 TLS 监听（默认关闭 100% 兼容）；② `go vet ./...`、`verify-contract`、`verify-product-contract` 及 `./config/... ./cmd/... ./productweb/...` 全量 `-race -shuffle=on`（22s）全绿；③ 云端 ECS `i-t4n66w0a63pehr13n6bf`、云盘、快照与 EIP 均已核对归零（0 残留），本机临时 SSH 密钥已删除。正式计数仍严格保持 **5/15** | 仓库侧 Slice 6–14 代码、适配器、Web BFF、K8s Overlay 与校验引擎均已就绪；剩余为外部发布签名与独立环境正式接受门禁 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

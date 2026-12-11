@@ -312,7 +312,15 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 	readiness := productprocess.ReadinessFunc(func(checkContext context.Context) error {
 		return productGuestReadiness(checkContext, monitor, guestHub)
 	})
-	productServer, err := productprocess.NewTLSServer(productConfig.API, apiHandler, readiness, tlsConfig)
+	var servedHandler http.Handler = apiHandler
+	if productConfig.Web.Enabled {
+		webServer, webErr := buildProductProductionWebBFF(productConfig.Web, apiHandler, authenticator)
+		if webErr != nil {
+			return webErr
+		}
+		servedHandler = webServer
+	}
+	productServer, err := productprocess.NewTLSServer(productConfig.API, servedHandler, readiness, tlsConfig)
 	if err != nil {
 		return err
 	}

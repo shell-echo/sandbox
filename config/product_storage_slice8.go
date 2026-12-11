@@ -40,6 +40,19 @@ type ProductCapabilitiesConfig struct {
 	Recording   bool `mapstructure:"recording"`
 }
 
+// ProductWebConfig declares the optional authenticated Web BFF wrapper
+// (/web/session, /web/api, /web/data, /web/transfers, /web/development,
+// /web/recordings) for production Product deployments.
+type ProductWebConfig struct {
+	Enabled        bool   `mapstructure:"enabled"`
+	PublicOrigin   string `mapstructure:"public_origin"`
+	SessionKeyFile string `mapstructure:"session_key_file"`
+}
+
+func (c ProductWebConfig) isZero() bool {
+	return !c.Enabled && c.PublicOrigin == "" && c.SessionKeyFile == ""
+}
+
 func (c ProductObjectStorageConfig) isZero() bool {
 	return !c.Enabled && c.Endpoint == "" && c.Bucket == "" && c.Region == "" &&
 		c.KeyPrefix == "" && c.CredentialsFile == "" && c.CAFile == "" &&
@@ -87,6 +100,20 @@ func (c *ProductProcessConfig) validateSlice8StorageAndCapabilities() error {
 	}
 	if (c.Capabilities.Files || c.Capabilities.Transfers || c.Capabilities.Recording) && !c.ObjectStorage.Enabled {
 		return errors.New("requested production Files, Transfers, or Recording capabilities require product_process.object_storage.enabled=true")
+	}
+	if !c.Web.Enabled {
+		if !c.Web.isZero() {
+			return errors.New("product_process.web fields require web.enabled=true")
+		}
+	} else {
+		parsedOrigin, err := url.Parse(strings.TrimSpace(c.Web.PublicOrigin))
+		if err != nil || parsedOrigin.Scheme != "https" || parsedOrigin.Host == "" || parsedOrigin.User != nil ||
+			parsedOrigin.Path != "" && parsedOrigin.Path != "/" || parsedOrigin.RawQuery != "" || parsedOrigin.Fragment != "" {
+			return errors.New("product_process.web.public_origin must be a clean https origin")
+		}
+		if err := validateAbsoluteSecretPath("product_process.web.session_key_file", c.Web.SessionKeyFile); err != nil {
+			return err
+		}
 	}
 	return nil
 }

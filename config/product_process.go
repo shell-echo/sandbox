@@ -49,6 +49,7 @@ type ProductProcessConfig struct {
 	Materials                  ProductMaterialsConfig     `mapstructure:"materials"`
 	ObjectStorage              ProductObjectStorageConfig `mapstructure:"object_storage"`
 	Capabilities               ProductCapabilitiesConfig  `mapstructure:"capabilities"`
+	Web                        ProductWebConfig           `mapstructure:"web"`
 	PrivateGuestReceipt        bool                       `mapstructure:"private_guest_receipt"`
 }
 

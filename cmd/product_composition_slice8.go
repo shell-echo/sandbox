@@ -2,16 +2,62 @@ package cmd
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/config"
+	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/product"
 	"github.com/shell-echo/sandbox-runtime/productapi"
 	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
 	"github.com/shell-echo/sandbox-runtime/productweb"
 )
+
+const maxProductWebSessionKeyFileBytes int64 = 128
+
+// buildProductProductionWebBFF loads the private 0600 32-byte (raw or 64-hex)
+// session encryption key and wraps apiHandler in an authenticated
+// productweb.Server. Returns (nil, nil) when cfg.Enabled is false.
+func buildProductProductionWebBFF(
+	cfg config.ProductWebConfig,
+	apiHandler http.Handler,
+	authenticator productapi.Authenticator,
+) (*productweb.Server, error) {
+	if !cfg.Enabled {
+		return nil, nil
+	}
+	raw, err := secretfile.Read(cfg.SessionKeyFile, maxProductWebSessionKeyFileBytes)
+	if err != nil {
+		return nil, errors.New("load product web session key: invalid or unreadable private file")
+	}
+	var key []byte
+	if len(raw) == 32 {
+		key = raw
+	} else {
+		trimmed := strings.TrimSpace(string(raw))
+		if len(trimmed) != 64 {
+			return nil, errors.New("load product web session key: must be 32 raw bytes or 64 hex characters")
+		}
+		decoded, decErr := hex.DecodeString(trimmed)
+		if decErr != nil || len(decoded) != 32 {
+			return nil, errors.New("load product web session key: invalid hex encoding")
+		}
+		key = decoded
+	}
+	composed, err := composeProductSlice8WebBFF(productSlice8CompositionInputs{
+		ProductAPI:           apiHandler,
+		Authenticator:        authenticator,
+		SessionEncryptionKey: key,
+		PublicOrigin:         cfg.PublicOrigin,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return composed.Web, nil
+}
 
 // productSlice8CompositionInputs collects the real domain ports required to
 // compose the Slice 8 authenticated Product Web BFF and its capabilities.
