@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
 	"github.com/shell-echo/sandbox-runtime/provider/browser"
 )
 
@@ -19,6 +20,19 @@ type Store interface {
 }
 type SessionReader interface {
 	GetOpen(context.Context, string) (browser.Record, error)
+}
+
+// BoundAttacher is an optional private executor adapter. It receives the
+// complete Provider-owned opaque reference record so the adapter can bind a
+// short-lived executor capability without copying or owning the record.
+type BoundAttacher interface {
+	AttachBound(context.Context, Record) (browser.Stream, error)
+}
+
+// ConnectionAttacher is the only allowed v2 downstream path. The Provider
+// store reserves the exact executor attempt before this adapter sends it.
+type ConnectionAttacher interface {
+	AttachConnection(context.Context, Record, string) (browser.Stream, error)
 }
 type Clock interface{ Now() time.Time }
 type ClockFunc func() time.Time
@@ -51,6 +65,14 @@ func NewRegistrar(store Store, clock Clock, generator Generator) (*Registrar, er
 	return &Registrar{store: store, clock: clock, generator: generator}, nil
 }
 func (r *Registrar) Register(ctx context.Context, source browser.Record) (Registration, error) {
+	return r.register(ctx, source, "")
+}
+
+func (r *Registrar) RegisterWithTenantBinding(ctx context.Context, source browser.Record, tenantBindingDigest string) (Registration, error) {
+	return r.register(ctx, source, tenantBindingDigest)
+}
+
+func (r *Registrar) register(ctx context.Context, source browser.Record, tenantBindingDigest string) (Registration, error) {
 	if r == nil || r.store == nil || r.clock == nil || r.generator == nil {
 		return Registration{}, ErrUnavailable
 	}
@@ -60,7 +82,7 @@ func (r *Registrar) Register(ctx context.Context, source browser.Record) (Regist
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if existing, err := r.store.FindRunning(ctx, source); err == nil {
-		if existing.RevokedAt != nil {
+		if existing.RevokedAt != nil || (tenantBindingDigest != "" && existing.TenantBindingDigest != tenantBindingDigest) {
 			return Registration{}, ErrUnavailable
 		}
 		return Registration{Record: existing.Clone(), Evidence: existing.Evidence()}, nil
@@ -76,7 +98,12 @@ func (r *Registrar) Register(ctx context.Context, source browser.Record) (Regist
 		if err != nil {
 			return Registration{}, err
 		}
-		record, err := NewRecord(value, source, now)
+		var record Record
+		if tenantBindingDigest == "" {
+			record, err = NewRecord(value, source, now)
+		} else {
+			record, err = NewRecordWithTenantBinding(value, source, tenantBindingDigest, now)
+		}
 		if err != nil {
 			return Registration{}, err
 		}
@@ -98,6 +125,7 @@ type Endpoint struct {
 	CapabilityProfileID  string
 	ConnectionGeneration int64
 	ExpiresAt            time.Time
+	TenantBindingDigest  string
 	Dial                 func(context.Context) (browser.Stream, error)
 }
 type Resolver struct {
@@ -118,13 +146,18 @@ func (r *Resolver) Resolve(ctx context.Context, value string) (Endpoint, error) 
 	if err != nil {
 		return Endpoint{}, err
 	}
-	endpoint := Endpoint{Reference: record.Reference, SandboxID: record.SandboxID, BrowserSessionID: record.BrowserSessionID, CapabilityProfileID: record.CapabilityProfileID, ConnectionGeneration: record.ConnectionGeneration, ExpiresAt: record.ExpiresAt.UTC()}
+	endpoint := Endpoint{Reference: record.Reference, SandboxID: record.SandboxID, BrowserSessionID: record.BrowserSessionID, CapabilityProfileID: record.CapabilityProfileID, ConnectionGeneration: record.ConnectionGeneration, ExpiresAt: record.ExpiresAt.UTC(), TenantBindingDigest: record.TenantBindingDigest}
 	endpoint.Dial = func(dialCtx context.Context) (browser.Stream, error) {
 		fresh, err := r.lookup(dialCtx, value)
 		if err != nil {
 			return nil, err
 		}
-		stream, err := r.attacher.Attach(dialCtx, fresh.Receipt)
+		var stream browser.Stream
+		if bound, ok := r.attacher.(BoundAttacher); ok {
+			stream, err = bound.AttachBound(dialCtx, fresh)
+		} else {
+			stream, err = r.attacher.Attach(dialCtx, fresh.Receipt)
+		}
 		if err != nil {
 			if contextErr := contextError(dialCtx); contextErr != nil {
 				return nil, contextErr
@@ -137,6 +170,58 @@ func (r *Resolver) Resolve(ctx context.Context, value string) (Endpoint, error) 
 		return stream, nil
 	}
 	return endpoint, nil
+}
+
+// ResolveConnection binds a private v2 request to a persisted exact epoch.
+// Both the initial lookup and the eventual Dial re-read current Provider
+// authority; callers can also use it for continuous close/drift monitoring.
+func (r *Resolver) ResolveConnection(ctx context.Context, open browserhandoffv2.OpenRequest) (Endpoint, error) {
+	if r == nil || r.clock == nil {
+		return Endpoint{}, ErrUnavailable
+	}
+	attacher, ok := r.attacher.(ConnectionAttacher)
+	if !ok {
+		return Endpoint{}, ErrUnavailable
+	}
+	record, err := r.lookup(ctx, open.HandoffReference)
+	if err != nil || matchConnectionOpen(record, open, r.clock.Now().UTC()) != nil {
+		return Endpoint{}, ErrUnavailable
+	}
+	endpoint := Endpoint{Reference: record.Reference, SandboxID: record.SandboxID, BrowserSessionID: record.BrowserSessionID,
+		CapabilityProfileID: record.CapabilityProfileID, ConnectionGeneration: record.ConnectionGeneration,
+		ExpiresAt: record.ExpiresAt.UTC(), TenantBindingDigest: record.TenantBindingDigest}
+	endpoint.Dial = func(dialCtx context.Context) (browser.Stream, error) {
+		fresh, err := r.lookup(dialCtx, open.HandoffReference)
+		if err != nil || matchConnectionOpen(fresh, open, r.clock.Now().UTC()) != nil {
+			return nil, ErrUnavailable
+		}
+		stream, err := attacher.AttachConnection(dialCtx, fresh, open.ConnectionEpoch)
+		if err != nil || stream == nil {
+			return nil, ErrUnavailable
+		}
+		return stream, nil
+	}
+	return endpoint, nil
+}
+
+func matchConnectionOpen(record Record, open browserhandoffv2.OpenRequest, now time.Time) error {
+	if record.Validate() != nil || open.Validate(now) != nil ||
+		record.Reference != open.HandoffReference || record.TenantBindingDigest != open.TenantBindingDigest ||
+		record.ProviderRevisionID != open.ProviderRevisionID || record.SandboxID != open.SandboxID ||
+		record.BrowserSessionID != open.BrowserSessionID || record.CapabilityProfileID != open.CapabilityProfileID ||
+		record.ConnectionGeneration != open.ConnectionGeneration ||
+		record.ExpiresAt.UTC().Format(time.RFC3339Nano) != open.HandoffExpiresAt {
+		return ErrStale
+	}
+	claim, ok := record.ConnectionClaims[open.ConnectionEpoch]
+	if !ok || claim.Status == ConnectionClosed || !claim.AuthorityExpiresAt.After(now) ||
+		claim.PrivateRequestID != open.RequestID || claim.PrivateRequestDigest != open.RequestDigest ||
+		claim.AuthorityDigest != open.AuthorityDigest || claim.ControlLeaseDigest != open.ControlLeaseDigest ||
+		claim.ControlFence != open.ControlFence ||
+		claim.AuthorityExpiresAt.UTC().Format(time.RFC3339Nano) != open.AuthorityExpiresAt {
+		return ErrStale
+	}
+	return nil
 }
 func (r *Resolver) lookup(ctx context.Context, value string) (Record, error) {
 	if r == nil || r.store == nil || r.sessions == nil || r.attacher == nil || r.clock == nil {
@@ -171,6 +256,20 @@ func (r *Resolver) lookup(ctx context.Context, value string) (Record, error) {
 	}
 	if err := record.matchesSucceeded(source); err != nil {
 		return Record{}, ErrStale
+	}
+	if authorityReader, ok := r.sessions.(interface {
+		GetSandboxAuthority(context.Context, string) (browser.SandboxAuthority, error)
+	}); ok {
+		authority, authorityErr := authorityReader.GetSandboxAuthority(ctx, record.SandboxID)
+		if authorityErr != nil {
+			return Record{}, ErrUnavailable
+		}
+		if authority.Validate() != nil || !authority.Ready || authority.SandboxID != record.SandboxID ||
+			authority.ProviderRevisionID != record.ProviderRevisionID || authority.Generation != source.Request.ExpectedGeneration ||
+			authority.FencingToken != source.Request.FencingToken || !authority.LeaseExpiresAt.After(now) ||
+			record.ExpiresAt.After(authority.LeaseExpiresAt) {
+			return Record{}, ErrStale
+		}
 	}
 	return record.Clone(), nil
 }

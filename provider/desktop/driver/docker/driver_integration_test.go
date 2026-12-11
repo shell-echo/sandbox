@@ -6,12 +6,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/moby/moby/client"
 
+	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
 )
 
@@ -26,9 +29,18 @@ func TestDesktopBrokerTransportIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	manifest, err := desktopimage.Load("../../../../profiles/desktop/image/manifest.json")
+	manifest, err := desktopimage.LoadPhase5ProductionRelease("../../../../profiles/desktop/image/" + desktopimage.Phase5ProductionReleaseManifestPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	publication := desktopimage.LockedPublication()
+	if len(publication.Platforms) != len(manifest.Source.Manifests) {
+		t.Fatalf("publication/manifest platform counts differ: %d != %d", len(publication.Platforms), len(manifest.Source.Manifests))
+	}
+	for _, published := range publication.Platforms {
+		if _, ok := manifest.Source.Manifests[published.Platform]; !ok {
+			t.Fatalf("published platform %q is absent from the production manifest", published.Platform)
+		}
 	}
 	backend, err := newMobyEngine(os.Getenv("DOCKER_HOST"))
 	if err != nil {
@@ -38,12 +50,12 @@ func TestDesktopBrokerTransportIntegration(t *testing.T) {
 	if err := backend.ping(ctx); err != nil {
 		t.Fatal(err)
 	}
-	image := desktopimage.LockedPublication().Image()
+	image := publication.Image()
 	if err := backend.ensureImage(ctx, image, PullIfNotPresent); err != nil {
 		t.Fatal(err)
 	}
 	inspected, err := backend.inspectImage(ctx, image)
-	if err != nil || validateImage(inspected, manifest, desktopimage.LockedPublication()) != nil {
+	if err != nil || validateImage(inspected, manifest, publication) != nil {
 		t.Fatalf("locked image inspection failed: %v", err)
 	}
 	name := fmt.Sprintf("sandbox-runtime-desktop-broker-%d", time.Now().UnixNano())
@@ -65,6 +77,14 @@ func TestDesktopBrokerTransportIntegration(t *testing.T) {
 	if err := backend.start(ctx, id); err != nil {
 		t.Fatal(err)
 	}
+	installed, err := exec.CommandContext(ctx, "docker", "exec", id, "/bin/sh", "-c", "apk info -v | LC_ALL=C sort | sha256sum").Output()
+	if err != nil {
+		t.Fatalf("inspect installed package set: %v", err)
+	}
+	wantInstalled := strings.TrimPrefix(manifest.Packages.InstalledSetDigest, "sha256:") + "  -"
+	if got := strings.TrimSpace(string(installed)); got != wantInstalled {
+		t.Fatalf("installed package set digest = %q, want %q", got, wantInstalled)
+	}
 	inspection, err := backend.client.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +99,7 @@ func TestDesktopBrokerTransportIntegration(t *testing.T) {
 	}
 	driver := &Driver{engine: backend}
 	for {
-		descriptor, describeErr := driver.brokerDescriptor(ctx, id)
+		descriptor, describeErr := driver.brokerDescriptor(ctx, id, sandboxidentity.Slot{})
 		if describeErr == nil {
 			if descriptor.Validate() != nil {
 				t.Fatalf("invalid broker descriptor = %#v", descriptor)
@@ -90,11 +110,11 @@ func TestDesktopBrokerTransportIntegration(t *testing.T) {
 			t.Fatalf("private Desktop broker did not become ready: %v", describeErr)
 		}
 	}
-	first, err := driver.brokerDescriptor(ctx, id)
+	first, err := driver.brokerDescriptor(ctx, id, sandboxidentity.Slot{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := driver.brokerDescriptor(ctx, id)
+	second, err := driver.brokerDescriptor(ctx, id, sandboxidentity.Slot{})
 	if err != nil || !reflect.DeepEqual(first, second) {
 		t.Fatalf("fresh reconnect descriptor = %#v, %v", second, err)
 	}

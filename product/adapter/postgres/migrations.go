@@ -54,6 +54,9 @@ var productPhase5DesktopRecoveryMigration string
 //go:embed migrations/0013_product_phase5_development_environment.sql
 var productPhase5DevelopmentEnvironmentMigration string
 
+//go:embed migrations/0014_product_phase6_browser_handoff_binding.sql
+var productPhase6BrowserHandoffBindingMigration string
+
 type migration struct {
 	version int64
 	name    string
@@ -74,9 +77,25 @@ var productMigrations = []migration{
 	{version: 11, name: "phase 5 desktop policy", sql: productPhase5DesktopPolicyMigration},
 	{version: 12, name: "phase 5 desktop recovery", sql: productPhase5DesktopRecoveryMigration},
 	{version: 13, name: "phase 5 development environment", sql: productPhase5DevelopmentEnvironmentMigration},
+	{version: 14, name: "phase 6 Browser handoff binding", sql: productPhase6BrowserHandoffBindingMigration},
 }
 
+// CurrentSchemaVersion is the newest Product migration understood by this
+// binary. Runtime processes accept neither missing nor newer migrations.
+func CurrentSchemaVersion() int64 { return productMigrations[len(productMigrations)-1].version }
+
 func ApplyMigrations(ctx context.Context, pool *pgxpool.Pool) error {
+	return applyMigrations(ctx, pool, true)
+}
+
+// ApplyMigrationsPrecreatedSchema is the v2 least-privilege path. The
+// controlled PostgreSQL service operator, not this SQL login, owns and
+// pre-creates the schema and its ACL before this one-shot command starts.
+func ApplyMigrationsPrecreatedSchema(ctx context.Context, pool *pgxpool.Pool) error {
+	return applyMigrations(ctx, pool, false)
+}
+
+func applyMigrations(ctx context.Context, pool *pgxpool.Pool, createSchema bool) error {
 	if ctx == nil || pool == nil {
 		return errors.New("product PostgreSQL migration context and pool are required")
 	}
@@ -92,9 +111,13 @@ func ApplyMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, migrationLockID); err != nil {
 		return fmt.Errorf("lock product migration: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS sandbox_runtime_product;
-REVOKE ALL ON SCHEMA sandbox_runtime_product FROM PUBLIC;
-CREATE TABLE IF NOT EXISTS sandbox_runtime_product.schema_migrations (
+	if createSchema {
+		if _, err := tx.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS sandbox_runtime_product;
+REVOKE ALL ON SCHEMA sandbox_runtime_product FROM PUBLIC;`); err != nil {
+			return fmt.Errorf("prepare product migration schema: %w", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS sandbox_runtime_product.schema_migrations (
     version bigint PRIMARY KEY,
     digest text NOT NULL,
     applied_at timestamp with time zone NOT NULL DEFAULT clock_timestamp(),
@@ -135,6 +158,39 @@ REVOKE ALL ON TABLE sandbox_runtime_product.schema_migrations FROM PUBLIC;`); er
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit product migration: %w", err)
+	}
+	return nil
+}
+
+// VerifySchemaCompatibility performs a read-only exact ledger check suitable
+// for the unprivileged runtime role. It rejects missing, modified, duplicate,
+// or newer migrations without attempting DDL.
+func VerifySchemaCompatibility(ctx context.Context, pool *pgxpool.Pool) error {
+	if ctx == nil || pool == nil {
+		return errors.New("product PostgreSQL schema context and pool are required")
+	}
+	rows, err := pool.Query(ctx, `SELECT version, digest FROM sandbox_runtime_product.schema_migrations ORDER BY version`)
+	if err != nil {
+		return errors.New("read product schema compatibility ledger")
+	}
+	defer rows.Close()
+	index := 0
+	for rows.Next() {
+		var version int64
+		var digest string
+		if err := rows.Scan(&version, &digest); err != nil || index >= len(productMigrations) {
+			return errors.New("database product schema is incompatible with this binary")
+		}
+		expected := productMigrations[index]
+		digestBytes := sha256.Sum256([]byte(expected.sql))
+		expectedDigest := "sha256:" + hex.EncodeToString(digestBytes[:])
+		if version != expected.version || digest != expectedDigest {
+			return errors.New("database product schema is incompatible with this binary")
+		}
+		index++
+	}
+	if rows.Err() != nil || index != len(productMigrations) {
+		return errors.New("database product schema is incompatible with this binary")
 	}
 	return nil
 }

@@ -25,6 +25,13 @@ import (
 	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
 )
 
+func TestCodingRetirementBarrierMapsToExistingRetryableUnavailable(t *testing.T) {
+	status, code, retryable := mapLifecycleError(repository.ErrRetirementBlocked)
+	if status != http.StatusServiceUnavailable || code != "SANDBOX_PROVIDER_UNAVAILABLE" || !retryable {
+		t.Fatalf("retirement conflict must not masquerade as stale authority: %d %s %v", status, code, retryable)
+	}
+}
+
 type projectionApplication struct {
 	accepted          lifecycle.CreateRequest
 	acceptedDesired   lifecycle.DesiredStateRequest
@@ -265,6 +272,27 @@ func TestDecodeCreateRequestBindsBrowserRestrictedNetworkPolicy(t *testing.T) {
 	want := lifecycle.NetworkPolicy{Mode: lifecycle.NetworkRestricted, PolicyReference: "browser-egress-policy-1", EgressGatewayRequired: true}
 	if projected.Spec.Network != want {
 		t.Fatalf("network policy = %#v", projected.Spec.Network)
+	}
+}
+
+func TestProjectCreateNetworkPolicyBindsDesktopRestrictedNetwork(t *testing.T) {
+	required := true
+	policy, err := projectCreateNetworkPolicy(providerv1.SandboxSpec{
+		RuntimeProfile: lifecycle.DesktopRuntimeProfile,
+		Network: providerv1.NetworkPolicy{
+			Mode: providerv1.NetworkRestricted, PolicyReference: "desktop-egress-policy-1",
+			EgressGatewayRequired: &required,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := lifecycle.NetworkPolicy{Mode: lifecycle.NetworkRestricted, PolicyReference: "desktop-egress-policy-1", EgressGatewayRequired: true}
+	if policy != want {
+		t.Fatalf("Desktop network policy = %#v", policy)
+	}
+	if _, err := projectCreateNetworkPolicy(providerv1.SandboxSpec{RuntimeProfile: lifecycle.DesktopRuntimeProfile, Network: providerv1.NetworkPolicy{Mode: providerv1.NetworkNone}}); err == nil {
+		t.Fatal("Desktop network-none downgrade was accepted")
 	}
 }
 

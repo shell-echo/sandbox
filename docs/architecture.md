@@ -179,6 +179,86 @@ derived only inside that exact topology. The production command remains
 uncomposed; deployment, HA, hostile multi-tenant, independently implemented
 caller, and production-readiness evidence remain absent.
 
+The [Product v1 Phase 6 production-hardening plan](plan/product-v1-phase-6-production-hardening.md)
+is **5/15 complete** after Slice 5's immutable credential and recording
+evidence passed.
+ADR 0051 fixes a dependency order from deployable
+process boundaries through identity, storage, network, supply chain,
+observability, recovery, deployment, release candidate, and final release
+gates. Slice 1 adds only an independent development Product command, strict
+private configuration, real PostgreSQL startup/storage, frozen development
+identity, and separate process liveness/readiness. It advertises no runtime
+capability and denies primary-slot mutations. Product still reaches runtime
+execution only through a later locked Provider adapter composition; the local
+API and Provider command do not host Product authority. No standalone,
+production, deployment, HA, hostile-multitenant, or SLO claim follows.
+
+Slice 2 adds the production Product kernel without crossing into the later
+Provider role: TLS 1.3 terminates at the Product listener; a closed Ed25519 JWT
+key ring binds issuer, audience, tenant, actor and Product role; migration and
+runtime PostgreSQL identities are exact and disjoint; runtime performs only a
+read-only migration-ledger compatibility check; and an independent monitor
+drives readiness through dependency loss and recovery. With no Provider or
+Gateway composed, the complete capability result is
+`product.workspace=unavailable` and the application policy denies mutation
+before any durable command. This is production-mode process evidence, not a
+complete production topology or release result.
+
+Slice 3 adds a separate production-only `provider serve` process. It never
+hosts the Product API or local `/instances` service. Exact mTLS/JWS admission,
+the one-use fencing guard, lifecycle, exec, Terminal, artifact, usage, Desktop,
+and opaque-reference state use a role-separated PostgreSQL aggregate row; a
+row lock serializes cross-controller mutation and strict bounded snapshots are
+stored byte-exact inside JSONB. Coding-shell and Desktop remain separate
+single-profile Provider processes because the locked Provider v1 capability
+shape forbids combining them in one snapshot. Startup recovery and a bounded
+reconciler drive loopback readiness through database/schema and operation
+recovery failure. Real PostgreSQL concurrency/restart/fault, real process, real
+coding-shell Docker, and signed Desktop broker gates pass locally. This does
+not yet compose Product dispatch, Gateway, Guest, Browser/Desktop public data
+planes, deployment, HA, or production release authority.
+
+Slice 4 adds separately configured Gateway, outbound Guest, Browser and
+Desktop processes. Browser/Desktop executors accept only closed `executor.v2`
+authority; Provider alone owns handoff truth, PostgreSQL and Docker. Desktop
+uses a signed short-lived capability through a Provider-owned Unix broker mux,
+while sealed role-specific restricted-egress identity prevents Browser/
+Desktop workload substitution. The bounded local six-role gate passes real
+Chromium and Desktop VP8/input paths, dependency faults, reconnect, replay,
+capacity, drift, restarts, drain and exact cleanup. Its Desktop OCI remains a
+non-release local candidate, so this is not public Product E2E, deployment or
+production-release evidence. The accepted
+[strict manifest](audits/product-phase-6-slice-4-evidence.json) binds runtime
+revision `78f5987fda45873e497bce6d336e29dd4a61dc74`, evidence-tool revision
+`e2f4abacf03418c7b18f179c3e7459292d8626df`, and manifest digest
+`sha256:d01b3c41a0094657f18b4014b0649a799ea7fcf0e4ccaf07aa82cdd2052cc0d2`.
+
+Slice 5 passed its bounded independent-process and real-adapter gates. Its secret boundary
+uses a shared implementation but a separate immutable typed registry inside
+each OS role. A registry admits only that role's exact secret purposes and
+tenant/version bindings; it is not a cross-role service, global cache or
+dynamic plugin host. Product's first production vertical separates the
+one-shot `product migrate` process, no-cache migration registry and one-use
+migration agent/socket from the long-running `product serve` process, runtime
+registry and runtime agent/socket. The runtime v2 schema contains only its TLS
+certificate/private key bundle, runtime PostgreSQL DSN and identity key ring;
+it cannot parse a migration binding or DDL credential and never runs
+migrations. It verifies TLS pair, SAN, usage and validity before constructing
+the TLS 1.3 listener, clears resolved bytes, and monitors only four runtime
+dependencies after a bounded cache lifetime. A strict Vault KV v2 adapter and
+separate-process gates prove overlap, migration/runtime cross-purpose denial,
+one-shot socket cleanup, restart, provider loss and recovery. The local gate
+records `distinct_os_uid_established=false`; deployment qualification must use
+distinct service accounts or an equivalent platform boundary. Provider,
+Gateway, Guest, Browser and Desktop now have separate role-owned material
+registries and agents; an independent credential controller issues six
+renewable runtime and two one-shot migration leases, while a separate
+break-glass controller enforces dual approval and metadata-only audit. The
+accepted immutable Slice 5 evidence binds these gates, not an HSM or Product
+recording-content composition. Legacy
+absolute-path inputs are reserved for explicit development/legacy profiles and
+cannot become a production fallback. ADR 0054 records the complete boundary.
+
 ## Purpose
 
 `sandbox-runtime` is a backend-independent sandbox provider. Its first useful

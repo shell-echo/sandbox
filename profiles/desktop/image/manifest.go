@@ -14,26 +14,26 @@ import (
 )
 
 const (
-	ManifestPath            = "manifest.json"
-	DockerfilePath          = "Dockerfile"
-	BuildScriptPath         = "build.sh"
-	EntrypointPath          = "entrypoint.sh"
-	PublicationWorkflowPath = "../../../.github/workflows/desktop-image.yml"
-	SchemaVersion           = "sandbox.runtime/desktop-image/v1"
-	ProfileID               = "sandbox-runtime-desktop-v1"
-	RuntimeClassName        = "sandbox-runtime-desktop"
-	SourceRepository        = "docker.io/library/alpine"
-	SourceRelease           = "3.23"
-	SourceIndexDigest       = "sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40"
-	BrokerPath              = "/usr/local/libexec/sandbox-runtime/desktop-broker"
-	Entrypoint              = "/usr/local/bin/desktop-runtime"
-	BrokerSocket            = "/tmp/sandbox-runtime-desktop-broker.sock"
-	BrokerProtocol          = "sandbox.runtime/desktop-broker/v1"
-	DisplayReference        = "ref:desktop-display:primary"
-	InstalledSetDigest      = "sha256:6b5fc1ece685456ed20f474c9af9547c597210f9105f7f12e9cf21d8377db4b5"
-	RequiredUID             = 1000
-	RequiredGID             = 1000
-	MaxManifestBytes        = 64 << 10
+	LocalCandidateManifestPath = "phase6-local-candidate-manifest.json"
+	DockerfilePath             = "Dockerfile"
+	BuildScriptPath            = "build.sh"
+	EntrypointPath             = "entrypoint.sh"
+	PublicationWorkflowPath    = "../../../.github/workflows/desktop-image.yml"
+	SchemaVersion              = "sandbox.runtime/desktop-image/v1"
+	ProfileID                  = "sandbox-runtime-desktop-v1"
+	RuntimeClassName           = "sandbox-runtime-desktop"
+	SourceRepository           = "docker.io/library/alpine"
+	SourceRelease              = "3.23"
+	SourceIndexDigest          = "sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40"
+	BrokerPath                 = "/usr/local/libexec/sandbox-runtime/desktop-broker"
+	Entrypoint                 = "/usr/local/bin/desktop-runtime"
+	BrokerSocket               = "/tmp/sandbox-runtime-desktop-broker.sock"
+	BrokerProtocol             = "sandbox.runtime/desktop-broker/v1"
+	SessionBrokerProtocol      = "sandbox.runtime/desktop-session/v1"
+	DisplayReference           = "ref:desktop-display:primary"
+	RequiredUID                = 1000
+	RequiredGID                = 1000
+	MaxManifestBytes           = 64 << 10
 )
 
 var (
@@ -68,6 +68,7 @@ type Platform struct {
 	Architecture            string `json:"architecture"`
 	Variant                 string `json:"variant,omitempty"`
 	PackageArchiveSetDigest string `json:"package_archive_set_digest"`
+	InstalledSetDigest      string `json:"installed_set_digest"`
 }
 
 type Package struct {
@@ -76,19 +77,23 @@ type Package struct {
 }
 
 type Packages struct {
-	Repositories       []string  `json:"repositories"`
-	Required           []Package `json:"required"`
-	InstalledSetDigest string    `json:"installed_set_digest"`
+	Repositories []string  `json:"repositories"`
+	Required     []Package `json:"required"`
 }
 
 type Broker struct {
-	Path           string   `json:"path"`
-	Socket         string   `json:"socket"`
-	Protocol       string   `json:"protocol"`
-	Methods        []string `json:"methods"`
-	MaxRequest     int      `json:"max_request_bytes"`
-	MaxResponse    int      `json:"max_response_bytes"`
-	MaxConnections int      `json:"max_connections"`
+	Path               string   `json:"path"`
+	Socket             string   `json:"socket"`
+	Protocol           string   `json:"protocol"`
+	Methods            []string `json:"methods"`
+	SessionProtocol    string   `json:"session_protocol"`
+	SessionMethods     []string `json:"session_methods"`
+	MaxRequest         int      `json:"max_request_bytes"`
+	MaxResponse        int      `json:"max_response_bytes"`
+	MaxConnections     int      `json:"max_connections"`
+	SessionMaxDocument int      `json:"session_max_document_bytes"`
+	SessionMaxFrame    int      `json:"session_max_frame_bytes"`
+	SessionMaxQueue    int      `json:"session_max_queue"`
 }
 
 type Display struct {
@@ -194,12 +199,14 @@ func (m Manifest) Validate() error {
 		"linux/amd64": {
 			Digest:                  "sha256:1beb0dc0a51de7ff38e3b5274078a2e0b81113ba5c7535e1a03d5913a5edbda3",
 			Architecture:            "amd64",
-			PackageArchiveSetDigest: "sha256:591fef77f3bdbac861ef71ad7cfca7ef6e86a0ac092a7c10084118af10f40097",
+			PackageArchiveSetDigest: "sha256:c067649357db75300c5eaa2b12a3c3eb11dcc406b92bf67374d62ca17de5f3e5",
+			InstalledSetDigest:      "sha256:ddf5a3a93e3a97a50758ef1ba017c57143af22d537ec70755cfbb6b38583d601",
 		},
 		"linux/arm64/v8": {
 			Digest:       "sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c",
 			Architecture: "arm64", Variant: "v8",
-			PackageArchiveSetDigest: "sha256:28468a7b60dc3228ae95f738e7083f6c41b02d381aa1ae6f42afe8424e9a4727",
+			PackageArchiveSetDigest: "sha256:9384be286d35a86578e2f444acf636ff129c048e5c28d9760dd47187e2b7ba2c",
+			InstalledSetDigest:      "sha256:2290a8c1abee9457d1e47d4889e421538cb0f067eda2325c0e73d53d5c7f28fb",
 		},
 	}
 	if len(m.Source.Manifests) != len(wantPlatforms) {
@@ -221,14 +228,16 @@ func (m Manifest) Validate() error {
 		{Name: "xset", Version: "1.2.5-r1"},
 		{Name: "xwd", Version: "1.0.9-r2"},
 		{Name: "font-dejavu", Version: "2.37-r6"},
+		{Name: "ffmpeg", Version: "8.0.1-r1"},
 	}
-	if !equal(m.Packages.Repositories, wantRepositories) || !equal(m.Packages.Required, wantPackages) || m.Packages.InstalledSetDigest != InstalledSetDigest {
+	if !equal(m.Packages.Repositories, wantRepositories) || !equal(m.Packages.Required, wantPackages) {
 		return invalid("package authority is invalid")
 	}
-	wantBroker := Broker{Path: BrokerPath, Socket: BrokerSocket, Protocol: BrokerProtocol, Methods: []string{"probe", "describe"}, MaxRequest: 4096, MaxResponse: 8192, MaxConnections: 16}
+	wantBroker := Broker{Path: BrokerPath, Socket: BrokerSocket, Protocol: BrokerProtocol, Methods: []string{"probe", "describe"}, SessionProtocol: SessionBrokerProtocol, SessionMethods: []string{"open", "video.rtp", "input", "stream.configure", "stream.resync", "keyframe", "close"}, MaxRequest: 4096, MaxResponse: 8192, MaxConnections: 16, SessionMaxDocument: 64 << 10, SessionMaxFrame: 16 << 10, SessionMaxQueue: 32}
 	if m.Broker.Path != wantBroker.Path || m.Broker.Socket != wantBroker.Socket || m.Broker.Protocol != wantBroker.Protocol ||
 		!equal(m.Broker.Methods, wantBroker.Methods) || m.Broker.MaxRequest != wantBroker.MaxRequest ||
-		m.Broker.MaxResponse != wantBroker.MaxResponse || m.Broker.MaxConnections != wantBroker.MaxConnections {
+		m.Broker.MaxResponse != wantBroker.MaxResponse || m.Broker.MaxConnections != wantBroker.MaxConnections || m.Broker.SessionProtocol != wantBroker.SessionProtocol ||
+		!equal(m.Broker.SessionMethods, wantBroker.SessionMethods) || m.Broker.SessionMaxDocument != wantBroker.SessionMaxDocument || m.Broker.SessionMaxFrame != wantBroker.SessionMaxFrame || m.Broker.SessionMaxQueue != wantBroker.SessionMaxQueue {
 		return invalid("broker protocol authority is invalid")
 	}
 	wantDisplay := Display{Server: "/usr/bin/Xvfb", WindowManager: "/usr/bin/openbox", Display: ":99", Reference: DisplayReference, Width: 1280, Height: 720, Depth: 24, TCPListen: false, AudioOutput: false, UserLaunchOverrides: "rejected"}
@@ -250,22 +259,12 @@ func (m Manifest) Validate() error {
 	if m.Network != (Network{Mode: "restricted", EgressGatewayRequired: true, BrokerUnixOnly: true, ListeningTCPPorts: 0}) {
 		return invalid("network authority is invalid")
 	}
-	wantOutputs := map[string]Output{
-		"linux/amd64":    {ImageDigest: "sha256:47999b3fb061fee77a1d1ab53d8bc9045d5082dc00cc6e9626ff6e0e113721d6", Evidence: "double_cross_build"},
-		"linux/arm64/v8": {ImageDigest: "sha256:ec8da6b3e48d145a960d1faa3a5a7202c43221de0f3a7d73e6f62783cc92efe6", Evidence: "native_build_after_double_build_and_smoke"},
-	}
-	if m.Outputs.VCSReference != "slice4-output" || len(m.Outputs.Platforms) != len(wantOutputs) {
-		return invalid("reproducible output authority is invalid")
-	}
-	for platform, want := range wantOutputs {
-		got, ok := m.Outputs.Platforms[platform]
-		if !ok || got != want || !digestPattern.MatchString(got.ImageDigest) {
-			return invalid("reproducible output %q is invalid", platform)
-		}
+	if m.Outputs.VCSReference != "pending-phase6-locked" || len(m.Outputs.Platforms) != 0 {
+		return invalid("unverified Phase 6 candidate output was claimed")
 	}
 	if m.Provenance.UpstreamSource != "https://github.com/alpinelinux/docker-alpine" ||
 		m.Provenance.UpstreamIndexDigest != m.Source.IndexDigest ||
-		m.Provenance.BuildContext != "profiles/desktop/image" || m.Provenance.GoVersion != "go1.26.5" ||
+		m.Provenance.BuildContext != "profiles/desktop/image" || m.Provenance.GoVersion != "go1.26.8" ||
 		!m.Provenance.ReproducibleInputs || !m.Provenance.NativeDoubleBuildRequired ||
 		!m.Provenance.SignedAttestationRequiredForAdapter ||
 		m.Provenance.IndependentVerificationWorkflowPath != "github.com/shell-echo/sandbox-runtime/.github/workflows/desktop-image.yml" {

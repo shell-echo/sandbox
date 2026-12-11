@@ -1,0 +1,107 @@
+{
+  "schema_version": "sandbox.runtime/desktop-image/v1",
+  "profile_id": "sandbox-runtime-desktop-v1",
+  "runtime_class_name": "sandbox-runtime-desktop",
+  "source": {
+    "repository": "docker.io/library/alpine",
+    "release": "3.23",
+    "index_digest": "sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40",
+    "manifests": {
+      "linux/amd64": {
+        "digest": "sha256:1beb0dc0a51de7ff38e3b5274078a2e0b81113ba5c7535e1a03d5913a5edbda3",
+        "architecture": "amd64",
+        "package_archive_set_digest": "sha256:c067649357db75300c5eaa2b12a3c3eb11dcc406b92bf67374d62ca17de5f3e5",
+        "installed_set_digest": "sha256:ddf5a3a93e3a97a50758ef1ba017c57143af22d537ec70755cfbb6b38583d601"
+      },
+      "linux/arm64/v8": {
+        "digest": "sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c",
+        "architecture": "arm64",
+        "variant": "v8",
+        "package_archive_set_digest": "sha256:9384be286d35a86578e2f444acf636ff129c048e5c28d9760dd47187e2b7ba2c",
+        "installed_set_digest": "sha256:2290a8c1abee9457d1e47d4889e421538cb0f067eda2325c0e73d53d5c7f28fb"
+      }
+    }
+  },
+  "packages": {
+    "repositories": [
+      "https://dl-cdn.alpinelinux.org/alpine/v3.23/main",
+      "https://dl-cdn.alpinelinux.org/alpine/v3.23/community"
+    ],
+    "required": [
+      {"name": "xvfb", "version": "21.1.23-r0"},
+      {"name": "openbox", "version": "3.6.1-r8"},
+      {"name": "xterm", "version": "403-r0"},
+      {"name": "xdotool", "version": "4.20251130.1-r0"},
+      {"name": "xdpyinfo", "version": "1.4.0-r0"},
+      {"name": "xset", "version": "1.2.5-r1"},
+      {"name": "xwd", "version": "1.0.9-r2"},
+      {"name": "font-dejavu", "version": "2.37-r6"},
+      {"name": "ffmpeg", "version": "8.0.1-r1"}
+    ]
+  },
+  "broker": {
+    "path": "/usr/local/libexec/sandbox-runtime/desktop-broker",
+    "socket": "/tmp/sandbox-runtime-desktop-broker.sock",
+    "protocol": "sandbox.runtime/desktop-broker/v1",
+    "methods": ["probe", "describe"],
+    "session_protocol": "sandbox.runtime/desktop-session/v1",
+    "session_methods": ["open", "video.rtp", "input", "stream.configure", "stream.resync", "keyframe", "close"],
+    "max_request_bytes": 4096,
+    "max_response_bytes": 8192,
+    "max_connections": 16,
+    "session_max_document_bytes": 65536,
+    "session_max_frame_bytes": 16384,
+    "session_max_queue": 32
+  },
+  "display": {
+    "server": "/usr/bin/Xvfb",
+    "window_manager": "/usr/bin/openbox",
+    "display": ":99",
+    "reference": "ref:desktop-display:primary",
+    "width": 1280,
+    "height": 720,
+    "depth": 24,
+    "tcp_listen": false,
+    "audio_output": false,
+    "user_launch_overrides": "rejected"
+  },
+  "security": {
+    "uid": 1000,
+    "gid": 1000,
+    "root_filesystem": "read_only",
+    "no_new_privileges": true,
+    "capabilities": "drop_all",
+    "privileged": false,
+    "seccomp": "runtime_default",
+    "ipc": "private",
+    "devices": [],
+    "device_requests": "none",
+    "container_isolation_required": true
+  },
+  "mounts": [
+    {"path": "/inputs", "mode": "ro", "required": true},
+    {"path": "/workspace", "mode": "rw", "required": true},
+    {"path": "/outputs", "mode": "rw", "required": true},
+    {"path": "/tmp", "mode": "rw", "required": true}
+  ],
+  "network": {
+    "mode": "restricted",
+    "egress_gateway_required": true,
+    "broker_unix_only": true,
+    "listening_tcp_ports": 0
+  },
+  "reproducible_outputs": {
+    "vcs_reference": "pending-phase6-locked",
+    "platforms": {}
+  },
+  "provenance": {
+    "upstream_source": "https://github.com/alpinelinux/docker-alpine",
+    "upstream_index_digest": "sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40",
+    "build_context": "profiles/desktop/image",
+    "go_version": "go1.26.8",
+    "reproducible_inputs": true,
+    "native_double_build_required": true,
+    "signed_attestation_required_for_adapter": true,
+    "independent_verification_workflow_path": "github.com/shell-echo/sandbox-runtime/.github/workflows/desktop-image.yml"
+  }
+}

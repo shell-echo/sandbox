@@ -17,17 +17,21 @@ import (
 type OperationHandler func(context.Context, json.RawMessage) (any, error)
 
 type AgentOptions struct {
-	URL, GuestID      string
-	BindingGeneration int64
-	PrivateKey        ed25519.PrivateKey
-	Handlers          map[string]OperationHandler
-	ReconnectBackoff  time.Duration
-	HTTPClient        *http.Client
+	URL, GuestID       string
+	BindingGeneration  int64
+	PrivateKey         ed25519.PrivateKey
+	Handlers           map[string]OperationHandler
+	ReconnectBackoff   time.Duration
+	HTTPClient         *http.Client
+	Observation        ObservationSink
+	RetryTemporaryAuth bool
 }
 
 type Agent struct {
 	options      AgentOptions
 	capabilities []string
+	mu           sync.RWMutex
+	connected    bool
 }
 
 func NewAgent(options AgentOptions) (*Agent, error) {
@@ -58,6 +62,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	if a == nil || ctx == nil {
 		return ErrInvalid
 	}
+	a.setConnected(false)
 	for {
 		err := a.connect(ctx)
 		if errors.Is(err, ErrIncompatible) || errors.Is(err, ErrUnauthorized) {
@@ -74,6 +79,25 @@ func (a *Agent) Run(ctx context.Context) error {
 		case <-timer.C:
 		}
 	}
+}
+
+// Ready reports whether the Guest has an authenticated, currently serving
+// connection. A configured outbound URL or a successful process start is not
+// sufficient for role readiness.
+func (a *Agent) Ready(ctx context.Context) error {
+	if a == nil || ctx == nil {
+		return ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a.mu.RLock()
+	connected := a.connected
+	a.mu.RUnlock()
+	if !connected {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 func (a *Agent) connect(ctx context.Context) error {
@@ -100,18 +124,50 @@ func (a *Agent) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	attemptDigest, err := auth.AttemptDigest()
+	if err != nil {
+		return err
+	}
 	hello.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(a.options.PrivateKey, signing))
 	if err := writeJSON(ctx, connection, hello); err != nil {
 		return ErrUnavailable
 	}
+	a.emit(Observation{Event: ObservationGuestHelloWritten, AttemptDigest: attemptDigest,
+		BindingGeneration: a.options.BindingGeneration})
 	var welcome Welcome
 	if err := readJSON(ctx, connection, &welcome); err != nil {
+		if a.options.RetryTemporaryAuth && websocket.CloseStatus(err) == websocket.StatusTryAgainLater {
+			a.emit(Observation{Event: ObservationGuestAuthRetry, AttemptDigest: attemptDigest,
+				BindingGeneration: a.options.BindingGeneration})
+			return ErrUnavailable
+		}
 		return ErrUnauthorized
 	}
 	if welcome.Type != "welcome" || welcome.ProtocolVersion != ProtocolVersion || welcome.BindingGeneration != a.options.BindingGeneration || !subset(welcome.Capabilities, a.capabilities) {
 		return ErrIncompatible
 	}
-	return a.serve(ctx, connection, welcome.Capabilities)
+	a.emit(Observation{Event: ObservationGuestWelcomeAccepted, AttemptDigest: attemptDigest,
+		BindingGeneration: a.options.BindingGeneration})
+	a.setConnected(true)
+	defer a.setConnected(false)
+	serveErr := a.serve(ctx, connection, welcome.Capabilities)
+	if closeErr := connection.CloseNow(); closeErr == nil {
+		a.emit(Observation{Event: ObservationGuestReadTerminated, AttemptDigest: attemptDigest,
+			BindingGeneration: a.options.BindingGeneration})
+	}
+	return serveErr
+}
+
+func (a *Agent) emit(value Observation) {
+	if a.options.Observation != nil {
+		a.options.Observation(value)
+	}
+}
+
+func (a *Agent) setConnected(value bool) {
+	a.mu.Lock()
+	a.connected = value
+	a.mu.Unlock()
 }
 
 func (a *Agent) serve(ctx context.Context, connection *websocket.Conn, selected []string) error {

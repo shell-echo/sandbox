@@ -5,12 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
+	"strings"
+	"sync"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
+	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox-runtime/internal/sessiontermination"
 )
 
 type engine interface {
@@ -21,24 +26,32 @@ type engine interface {
 	inspect(context.Context, string) (containerInfo, error)
 	start(context.Context, string) error
 	remove(context.Context, string) error
-	describe(context.Context, string) ([]byte, error)
+	describe(context.Context, string, string) ([]byte, error)
 	close() error
 }
 
+// sessionEngine is optional so lifecycle-only test engines do not acquire a
+// media capability they cannot implement.
+type sessionEngine interface {
+	openSession(context.Context, string, string) (io.ReadWriteCloser, error)
+}
+
 type imageInfo struct {
-	id                string
-	repositoryDigests []string
-	descriptorDigest  string
-	labels            map[string]string
-	user              string
-	entrypoint        []string
-	command           []string
-	workingDirectory  string
-	architecture      string
-	variant           string
-	operatingSystem   string
-	exposedPorts      int
-	environment       []string
+	id                  string
+	repositoryDigests   []string
+	descriptorDigest    string
+	descriptorMediaType string
+	descriptorSize      int64
+	labels              map[string]string
+	user                string
+	entrypoint          []string
+	command             []string
+	workingDirectory    string
+	architecture        string
+	variant             string
+	operatingSystem     string
+	exposedPorts        int
+	environment         []string
 }
 
 type createRequest struct {
@@ -46,6 +59,7 @@ type createRequest struct {
 	image            string
 	labels           map[string]string
 	user             string
+	slot             sandboxidentity.Slot
 	workingDirectory string
 	memoryBytes      int64
 	nanoCPUs         int64
@@ -57,10 +71,14 @@ type createRequest struct {
 	stopTimeout      int
 	networkName      string
 	dnsResolver      string
+	environment      []string
 }
 
 type containerInfo struct {
 	id, imageID, imageReference string
+	selectedManifestDigest      string
+	selectedManifestMediaType   string
+	selectedManifestSize        int64
 	labels                      map[string]string
 	user, workingDirectory      string
 	entrypoint, command         []string
@@ -164,12 +182,17 @@ func (e *mobyEngine) inspectImage(ctx context.Context, image string) (imageInfo,
 		return imageInfo{}, errors.New("incomplete Desktop image inspection")
 	}
 	descriptorDigest := ""
+	descriptorMediaType := ""
+	var descriptorSize int64
 	if result.Descriptor != nil {
 		descriptorDigest = result.Descriptor.Digest.String()
+		descriptorMediaType = result.Descriptor.MediaType
+		descriptorSize = result.Descriptor.Size
 	}
 	return imageInfo{
 		id:                result.ID,
 		repositoryDigests: append([]string(nil), result.RepoDigests...), descriptorDigest: descriptorDigest,
+		descriptorMediaType: descriptorMediaType, descriptorSize: descriptorSize,
 		labels: cloneStrings(result.Config.Labels), user: result.Config.User,
 		entrypoint: append([]string(nil), result.Config.Entrypoint...), command: append([]string(nil), result.Config.Cmd...),
 		workingDirectory: result.Config.WorkingDir, architecture: result.Architecture,
@@ -188,7 +211,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 		Name: request.name,
 		Config: &container.Config{
 			Image: request.image, User: request.user, WorkingDir: request.workingDirectory,
-			Labels: cloneStrings(request.labels), StopTimeout: &request.stopTimeout,
+			Labels: cloneStrings(request.labels), StopTimeout: &request.stopTimeout, Env: append([]string(nil), request.environment...),
 		},
 		HostConfig: &container.HostConfig{
 			NetworkMode:  container.NetworkMode(request.networkName),
@@ -200,8 +223,8 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			Tmpfs: map[string]string{
 				"/inputs":    fmt.Sprintf("ro,noexec,nosuid,nodev,size=%d,mode=0555", request.inputsBytes),
 				"/tmp":       fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=1777", request.tmpfsBytes),
-				"/workspace": fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=0700", request.workspaceBytes),
-				"/outputs":   fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=0700", request.outputsBytes),
+				"/workspace": desktopWritableTmpfs(request.workspaceBytes, request.slot),
+				"/outputs":   desktopWritableTmpfs(request.outputsBytes, request.slot),
 			},
 			LogConfig: container.LogConfig{Type: "local", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
 			Resources: container.Resources{
@@ -248,6 +271,11 @@ func (e *mobyEngine) inspect(ctx context.Context, id string) (containerInfo, err
 		restartPolicy: string(response.HostConfig.RestartPolicy.Name), logType: response.HostConfig.LogConfig.Type,
 		logConfig: cloneStrings(response.HostConfig.LogConfig.Config), networks: make(map[string]netip.Addr, len(response.NetworkSettings.Networks)),
 	}
+	if response.ImageManifestDescriptor != nil {
+		info.selectedManifestDigest = response.ImageManifestDescriptor.Digest.String()
+		info.selectedManifestMediaType = response.ImageManifestDescriptor.MediaType
+		info.selectedManifestSize = response.ImageManifestDescriptor.Size
+	}
 	if response.Config.StopTimeout != nil {
 		info.stopTimeout = *response.Config.StopTimeout
 	}
@@ -272,9 +300,9 @@ func (e *mobyEngine) remove(ctx context.Context, id string) error {
 	return err
 }
 
-func (e *mobyEngine) describe(ctx context.Context, containerID string) ([]byte, error) {
+func (e *mobyEngine) describe(ctx context.Context, containerID, user string) ([]byte, error) {
 	created, err := e.client.ExecCreate(ctx, containerID, client.ExecCreateOptions{
-		User: DesktopUser, Privileged: false, TTY: false,
+		User: user, Privileged: false, TTY: false,
 		AttachStdin: false, AttachStdout: true, AttachStderr: true,
 		WorkingDir: "/workspace",
 		Cmd:        []string{desktopBrokerPath, "describe", "--socket", desktopBrokerSocket},
@@ -297,6 +325,79 @@ func (e *mobyEngine) describe(ctx context.Context, containerID string) ([]byte, 
 		return nil, errors.New("desktop broker describe failed")
 	}
 	return append([]byte(nil), stdout.Bytes()...), nil
+}
+
+func (e *mobyEngine) openSession(ctx context.Context, containerID, user string) (io.ReadWriteCloser, error) {
+	created, err := e.client.ExecCreate(ctx, containerID, client.ExecCreateOptions{
+		User: user, Privileged: false, TTY: false,
+		AttachStdin: true, AttachStdout: true, AttachStderr: true,
+		WorkingDir: "/workspace",
+		Cmd:        []string{desktopBrokerPath, "session", "--socket", desktopBrokerSocket},
+	})
+	if err != nil {
+		return nil, err
+	}
+	response, err := e.client.ExecAttach(ctx, created.ID, client.ExecAttachOptions{})
+	if err != nil {
+		return nil, err
+	}
+	reader, writer := io.Pipe()
+	stream := &execSession{response: response, reader: reader, writer: writer, terminal: make(chan sessiontermination.Record, 1)}
+	go stream.copyOutput()
+	return stream, nil
+}
+
+type execSession struct {
+	response  client.ExecAttachResult
+	reader    *io.PipeReader
+	writer    *io.PipeWriter
+	closeOnce sync.Once
+	terminal  chan sessiontermination.Record
+	termOnce  sync.Once
+}
+
+func (s *execSession) Read(value []byte) (int, error)  { return s.reader.Read(value) }
+func (s *execSession) Write(value []byte) (int, error) { return s.response.Conn.Write(value) }
+func (s *execSession) CloseWrite() error               { return s.response.CloseWrite() }
+func (s *execSession) Terminal() <-chan sessiontermination.Record {
+	return s.terminal
+}
+func (s *execSession) Close() error {
+	s.closeOnce.Do(func() {
+		_ = s.writer.Close()
+		_ = s.reader.Close()
+		s.response.Close()
+	})
+	return nil
+}
+func (s *execSession) copyOutput() {
+	stderr := &limitedBuffer{limit: maxBrokerExecBytes}
+	_, err := stdcopy.StdCopy(s.writer, stderr, s.response.Reader)
+	if stderr.Len() != 0 {
+		record, ok := parseBrokerSessionTermination(stderr.String())
+		if ok {
+			s.publishTerminal(record)
+			err = sessiontermination.Error{Record: record}
+		} else if err == nil {
+			err = errors.New("desktop broker session wrote diagnostics")
+		}
+	}
+	_ = s.writer.CloseWithError(err)
+}
+
+func (s *execSession) publishTerminal(record sessiontermination.Record) {
+	if s == nil || s.terminal == nil || !record.Valid() {
+		return
+	}
+	s.termOnce.Do(func() { s.terminal <- record })
+}
+
+func parseBrokerSessionTermination(value string) (sessiontermination.Record, bool) {
+	const prefix = "desktop_broker_session_terminal "
+	if !strings.HasSuffix(value, "\n") || strings.Count(value, "\n") != 1 || !strings.HasPrefix(value, prefix) {
+		return sessiontermination.Record{}, false
+	}
+	return sessiontermination.Parse(strings.TrimSuffix(strings.TrimPrefix(value, prefix), "\n"))
 }
 
 func (e *mobyEngine) close() error { return e.client.Close() }

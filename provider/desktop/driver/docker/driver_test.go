@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +16,8 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
+	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
 	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
 )
@@ -61,7 +64,8 @@ func newFakeNetwork() *fakeNetwork {
 	return &fakeNetwork{attachment: NetworkAttachment{
 		DockerName: "desktop-egress-network-1", GatewayContainer: "desktop-egress-gateway-1", GatewayAddress: "10.88.0.2",
 		LeaseID: "desktop-network-lease-1", PolicyReference: "desktop-egress-policy-1",
-		PolicyDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", EgressGateway: true,
+		PolicyDigest:           "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		WorkloadIdentityDigest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", EgressGateway: true,
 	}}
 }
 func (n *fakeNetwork) Ready(_ context.Context, policy string) error {
@@ -80,6 +84,7 @@ func (n *fakeNetwork) Acquire(_ context.Context, request NetworkRequest) (Networ
 	if request.PolicyReference != n.attachment.PolicyReference || request.SandboxID == "" || request.DesktopSessionID == "" {
 		return NetworkAttachment{}, ErrNetworkUnavailable
 	}
+	n.attachment.Slot = request.Slot
 	return n.attachment, n.acquireErr
 }
 func (n *fakeNetwork) Inspect(_ context.Context, attachment NetworkAttachment) error {
@@ -99,6 +104,14 @@ func (n *fakeNetwork) Release(_ context.Context, attachment NetworkAttachment) e
 		return ErrNetworkUnavailable
 	}
 	return n.releaseErr
+}
+func (n *fakeNetwork) Absent(_ context.Context, attachment NetworkAttachment) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if attachment != n.attachment || n.releases == 0 {
+		return ErrNetworkUnavailable
+	}
+	return nil
 }
 func (n *fakeNetwork) counts() (int, int, int, int) {
 	n.mu.Lock()
@@ -124,6 +137,19 @@ type fakeEngine struct {
 	closed         bool
 }
 
+type fakeDesktopDrainer struct {
+	calls     int
+	sandboxID string
+	sessionID string
+	err       error
+}
+
+func (d *fakeDesktopDrainer) FenceAndDrain(_ context.Context, sandboxID, sessionID string) error {
+	d.calls++
+	d.sandboxID, d.sessionID = sandboxID, sessionID
+	return d.err
+}
+
 const fakeContainerID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 func (e *fakeEngine) ping(context.Context) error                            { return e.pingErr }
@@ -146,12 +172,12 @@ func (e *fakeEngine) create(_ context.Context, request createRequest) (string, e
 		id: fakeContainerID, imageID: e.image.id, imageReference: request.image,
 		labels: cloneStrings(request.labels), user: request.user, workingDirectory: request.workingDirectory,
 		entrypoint: append([]string(nil), e.image.entrypoint...), command: append([]string(nil), e.image.command...),
-		environment: append([]string(nil), e.image.environment...), stopTimeout: request.stopTimeout, status: "created",
+		environment: append([]string(nil), request.environment...), stopTimeout: request.stopTimeout, status: "created",
 		readOnlyRoot: true, tmpfs: map[string]string{
 			"/inputs":    fmt.Sprintf("ro,noexec,nosuid,nodev,size=%d,mode=0555", request.inputsBytes),
 			"/tmp":       fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=1777", request.tmpfsBytes),
-			"/workspace": fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=0700", request.workspaceBytes),
-			"/outputs":   fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=0700", request.outputsBytes),
+			"/workspace": desktopWritableTmpfs(request.workspaceBytes, request.slot),
+			"/outputs":   desktopWritableTmpfs(request.outputsBytes, request.slot),
 		},
 		dns: []netip.Addr{resolver}, capDrop: []string{"ALL"},
 		securityOptions: []string{"no-new-privileges:true"},
@@ -207,7 +233,7 @@ func (e *fakeEngine) remove(context.Context, string) error {
 	e.container = nil
 	return nil
 }
-func (e *fakeEngine) describe(context.Context, string) ([]byte, error) {
+func (e *fakeEngine) describe(context.Context, string, string) ([]byte, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.describeCalls++
@@ -242,7 +268,7 @@ func validOptions(t *testing.T, root string, clock Clock) Options {
 		InputsBytes: 16 << 20, TmpfsBytes: 256 << 20, WorkspaceBytes: 256 << 20, OutputsBytes: 256 << 20,
 		OperationTimeoutSeconds: 5, ProvenanceTimeoutSeconds: 120,
 		PullTimeoutSeconds: 5, StopTimeoutSeconds: 10,
-		DataRoot: root, ManifestPath: filepath.Join(imageRoot, "manifest.json"),
+		DataRoot: root, ProductionManifestPath: filepath.Join(imageRoot, desktopimage.Phase5ProductionReleaseManifestPath),
 		Namespace: "desktop-test", ControllerID: "controller-1",
 		NetworkPolicyReference: "desktop-egress-policy-1",
 		MaxSessionsPerSandbox:  1, MaxSessionsPerController: 8, Clock: clock,
@@ -251,7 +277,7 @@ func validOptions(t *testing.T, root string, clock Clock) Options {
 
 func validImageInfo(t *testing.T) imageInfo {
 	t.Helper()
-	manifest, err := desktopimage.Load("../../../../profiles/desktop/image/manifest.json")
+	manifest, err := desktopimage.LoadPhase5ProductionRelease("../../../../profiles/desktop/image/" + desktopimage.Phase5ProductionReleaseManifestPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,16 +288,50 @@ func validImageInfo(t *testing.T) imageInfo {
 		user: DesktopUser, entrypoint: []string{"/usr/local/bin/desktop-runtime"}, workingDirectory: "/workspace",
 		architecture: "amd64", operatingSystem: "linux",
 		labels: map[string]string{
-			"io.github.shell-echo.sandbox-runtime.profile":                    desktopimage.ProfileID,
-			"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":    desktopimage.BrokerProtocol,
-			"io.github.shell-echo.sandbox-runtime.desktop-broker-path":        desktopimage.BrokerPath,
-			"io.github.shell-echo.sandbox-runtime.package-archive-set-digest": manifest.Source.Manifests["linux/amd64"].PackageArchiveSetDigest,
-			"io.github.shell-echo.sandbox-runtime.provenance.source-digest":   manifest.Source.Manifests["linux/amd64"].Digest,
-			"org.opencontainers.image.base.digest":                            manifest.Source.Manifests["linux/amd64"].Digest,
-			"org.opencontainers.image.base.name":                              desktopimage.SourceRepository,
-			"org.opencontainers.image.revision":                               publication.SourceCommit,
-			"org.opencontainers.image.source":                                 "https://github.com/shell-echo/sandbox-runtime",
-			"org.opencontainers.image.version":                                desktopimage.ProfileID,
+			"io.github.shell-echo.sandbox-runtime.profile":                      desktopimage.ProfileID,
+			"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":      desktopimage.BrokerProtocol,
+			"io.github.shell-echo.sandbox-runtime.desktop-broker-path":          desktopimage.BrokerPath,
+			"io.github.shell-echo.sandbox-runtime.package-archive-set-digest":   manifest.Source.Manifests["linux/amd64"].PackageArchiveSetDigest,
+			"io.github.shell-echo.sandbox-runtime.provenance.source-digest":     manifest.Source.Manifests["linux/amd64"].Digest,
+			"io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch": "0",
+			"org.opencontainers.image.base.digest":                              manifest.Source.Manifests["linux/amd64"].Digest,
+			"org.opencontainers.image.base.name":                                desktopimage.SourceRepository,
+			"org.opencontainers.image.revision":                                 publication.SourceCommit,
+			"org.opencontainers.image.source":                                   "https://github.com/shell-echo/sandbox-runtime",
+			"org.opencontainers.image.version":                                  desktopimage.ProfileID,
+		},
+	}
+}
+
+func validCandidateImageInfo(t *testing.T, candidate desktopcandidate.Manifest) imageInfo {
+	t.Helper()
+	manifest, err := desktopimage.Load("../../../../profiles/desktop/image/" + desktopimage.LocalCandidateManifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	platform, ok := manifest.Source.Manifests[candidate.Platform]
+	if !ok {
+		t.Fatalf("candidate platform %q is absent", candidate.Platform)
+	}
+	variant := platform.Variant
+	return imageInfo{
+		id: candidate.ImageDigest, user: DesktopUser, entrypoint: []string{"/usr/local/bin/desktop-runtime"}, workingDirectory: "/workspace",
+		architecture: platform.Architecture, variant: variant, operatingSystem: "linux",
+		labels: map[string]string{
+			"io.github.shell-echo.sandbox-runtime.profile":                      candidate.ProfileID,
+			"io.github.shell-echo.sandbox-runtime.candidate-classification":     desktopcandidate.Classification,
+			"io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest":    candidate.APKLockDigest,
+			"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":      candidate.BrokerProtocol,
+			"io.github.shell-echo.sandbox-runtime.desktop-broker-path":          desktopimage.BrokerPath,
+			"io.github.shell-echo.sandbox-runtime.package-archive-set-digest":   candidate.PackageArchiveSetDigest,
+			"io.github.shell-echo.sandbox-runtime.installed-set-digest":         candidate.InstalledSetDigest,
+			"io.github.shell-echo.sandbox-runtime.provenance.source-digest":     candidate.BaseImageDigest,
+			"io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch": "0",
+			"org.opencontainers.image.base.digest":                              candidate.BaseImageDigest,
+			"org.opencontainers.image.base.name":                                desktopimage.SourceRepository,
+			"org.opencontainers.image.revision":                                 candidate.SourceRevision,
+			"org.opencontainers.image.source":                                   "https://github.com/shell-echo/sandbox-runtime",
+			"org.opencontainers.image.version":                                  candidate.ProfileID,
 		},
 	}
 }
@@ -335,27 +395,170 @@ func testDriver(t *testing.T, backend *fakeEngine, network *fakeNetwork, options
 	return driver
 }
 
+func TestLocalCandidateDriverIsDigestOnlyAndSeparateFromPublication(t *testing.T) {
+	sourceRoot, err := filepath.Abs("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := "sha256:" + strings.Repeat("9", 64)
+	candidate, err := desktopcandidate.New(sourceRoot, "linux/amd64", digest, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewLocalCandidate(context.Background(), Options{}, candidate, newFakeNetwork(), filepath.Join(t.TempDir(), "legacy.json")); !errors.Is(err, ErrInvalidDriver) {
+		t.Fatalf("public current admission accepted historical v1 candidate: %v", err)
+	}
+	clock := &fakeClock{now: desktopDriverTestTime}
+	options := validOptions(t, t.TempDir(), clock)
+	options.Image = digest
+	options.PullPolicy = PullNever
+	options.CandidateManifestPath = filepath.Join(sourceRoot, "profiles", "desktop", "image", desktopimage.LocalCandidateManifestPath)
+	options.ProductionManifestPath = ""
+	backend := &fakeEngine{image: validCandidateImageInfo(t, candidate)}
+	driver, err := newCandidateDriver(context.Background(), backend, options, candidate, newFakeNetwork())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if driver.candidate == nil || driver.provenance != nil || driver.publication.Digest != "" || len(driver.publication.Platforms) != 0 {
+		t.Fatal("local candidate was mixed with production publication authority")
+	}
+	if err := driver.Ready(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	options.PullPolicy = PullIfNotPresent
+	if _, err := newCandidateDriver(context.Background(), backend, options, candidate, newFakeNetwork()); !errors.Is(err, ErrInvalidDriver) {
+		t.Fatalf("mutable local candidate policy error = %v", err)
+	}
+	options.PullPolicy = PullNever
+	options.Image = desktopimage.LockedPublication().Image()
+	if _, err := newCandidateDriver(context.Background(), backend, options, candidate, newFakeNetwork()); !errors.Is(err, ErrInvalidDriver) {
+		t.Fatalf("published image was accepted as local candidate: %v", err)
+	}
+}
+
+func TestProductionAndCandidateImagesRejectCrossUse(t *testing.T) {
+	sourceRoot, err := filepath.Abs("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := "sha256:" + strings.Repeat("8", 64)
+	candidate, err := desktopcandidate.New(sourceRoot, "linux/amd64", digest, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	productionManifest, err := desktopimage.LoadPhase5ProductionRelease(filepath.Join(sourceRoot, "profiles", "desktop", "image", desktopimage.Phase5ProductionReleaseManifestPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidateManifest, err := desktopimage.Load(filepath.Join(sourceRoot, "profiles", "desktop", "image", desktopimage.LocalCandidateManifestPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	productionImage := validImageInfo(t)
+	candidateImage := validCandidateImageInfo(t, candidate)
+	publication := desktopimage.LockedPublication()
+	if err := validateImage(productionImage, productionManifest, publication); err != nil {
+		t.Fatalf("Phase 5 image with Phase 5 manifest = %v", err)
+	}
+	if err := validateCandidateImage(candidateImage, candidateManifest, candidate); err != nil {
+		t.Fatalf("Phase 6 candidate with Phase 6 manifest = %v", err)
+	}
+	for name, mutate := range map[string]func(*imageInfo){
+		"unexpected candidate identity": func(info *imageInfo) {
+			info.labels["io.github.shell-echo.sandbox-runtime.future"] = "unsafe"
+		},
+		"missing candidate lock": func(info *imageInfo) {
+			delete(info.labels, "io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest")
+		},
+		"wrong candidate lock": func(info *imageInfo) {
+			info.labels["io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest"] = "sha256:" + strings.Repeat("0", 64)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			drifted := candidateImage
+			drifted.labels = cloneStrings(candidateImage.labels)
+			mutate(&drifted)
+			if err := validateCandidateImage(drifted, candidateManifest, candidate); !errors.Is(err, ErrInvalidRuntime) {
+				t.Fatalf("candidate identity label drift accepted: %v", err)
+			}
+		})
+	}
+	if err := validateImage(candidateImage, productionManifest, publication); !errors.Is(err, ErrInvalidRuntime) {
+		t.Fatalf("Phase 6 candidate accepted by Phase 5 manifest: %v", err)
+	}
+	if err := validateCandidateImage(productionImage, candidateManifest, candidate); !errors.Is(err, ErrInvalidRuntime) {
+		t.Fatalf("Phase 5 image accepted by Phase 6 manifest: %v", err)
+	}
+	for name, mutate := range map[string]func(*imageInfo){
+		"unexpected installed-set label": func(info *imageInfo) {
+			info.labels["io.github.shell-echo.sandbox-runtime.installed-set-digest"] = desktopimage.Phase5InstalledSetDigest
+		},
+		"missing historical custom label": func(info *imageInfo) {
+			delete(info.labels, "io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch")
+		},
+		"unexpected custom label": func(info *imageInfo) {
+			info.labels["io.github.shell-echo.sandbox-runtime.future"] = "unsafe"
+		},
+		"archive drift": func(info *imageInfo) {
+			info.labels["io.github.shell-echo.sandbox-runtime.package-archive-set-digest"] = "sha256:" + strings.Repeat("0", 64)
+		},
+		"source drift": func(info *imageInfo) {
+			info.labels["io.github.shell-echo.sandbox-runtime.provenance.source-digest"] = "sha256:" + strings.Repeat("0", 64)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			drifted := productionImage
+			drifted.labels = cloneStrings(productionImage.labels)
+			mutate(&drifted)
+			if err := validateImage(drifted, productionManifest, publication); !errors.Is(err, ErrInvalidRuntime) {
+				t.Fatalf("historical image label drift accepted: %v", err)
+			}
+		})
+	}
+	driftedPublication := publication
+	driftedPublication.Platforms = append([]desktopimage.PublishedPlatform(nil), publication.Platforms...)
+	driftedPublication.Platforms[0].Digest = "sha256:" + strings.Repeat("0", 64)
+	if err := validateImage(productionImage, productionManifest, driftedPublication); !errors.Is(err, ErrInvalidRuntime) {
+		t.Fatalf("publication platform digest drift accepted: %v", err)
+	}
+
+	clock := &fakeClock{now: desktopDriverTestTime}
+	productionOptions := validOptions(t, t.TempDir(), clock)
+	productionOptions.ProductionManifestPath = filepath.Join(sourceRoot, "profiles", "desktop", "image", desktopimage.LocalCandidateManifestPath)
+	if _, err := newDriver(context.Background(), &fakeEngine{image: productionImage}, productionOptions, &fakeProvenance{}, newFakeNetwork()); !errors.Is(err, ErrInvalidOptions) {
+		t.Fatalf("production constructor accepted candidate manifest: %v", err)
+	}
+	candidateOptions := validOptions(t, t.TempDir(), clock)
+	candidateOptions.Image = digest
+	candidateOptions.ProductionManifestPath = ""
+	candidateOptions.CandidateManifestPath = filepath.Join(sourceRoot, "profiles", "desktop", "image", desktopimage.Phase5ProductionReleaseManifestPath)
+	if _, err := newCandidateDriver(context.Background(), &fakeEngine{image: candidateImage}, candidateOptions, candidate, newFakeNetwork()); !errors.Is(err, ErrInvalidOptions) {
+		t.Fatalf("candidate constructor accepted production manifest: %v", err)
+	}
+}
+
 func TestOptionsFailClosed(t *testing.T) {
 	clock := &fakeClock{now: desktopDriverTestTime}
 	base := validOptions(t, t.TempDir(), clock)
 	tests := map[string]func(*Options){
-		"mutable image":       func(o *Options) { o.Image = desktopimage.PublishedRepository + ":latest" },
-		"unknown pull policy": func(o *Options) { o.PullPolicy = "sometimes" },
-		"memory":              func(o *Options) { o.MemoryBytes = 0 },
-		"cpu":                 func(o *Options) { o.NanoCPUs = 0 },
-		"pids":                func(o *Options) { o.PidsLimit = maxPIDs + 1 },
-		"inputs":              func(o *Options) { o.InputsBytes = 0 },
-		"tmpfs":               func(o *Options) { o.TmpfsBytes = o.MemoryBytes + 1 },
-		"workspace":           func(o *Options) { o.WorkspaceBytes = o.MemoryBytes + 1 },
-		"outputs":             func(o *Options) { o.OutputsBytes = 0 },
-		"timeout":             func(o *Options) { o.OperationTimeoutSeconds = 0 },
-		"provenance timeout":  func(o *Options) { o.ProvenanceTimeoutSeconds = 0 },
-		"relative manifest":   func(o *Options) { o.ManifestPath = "manifest.json" },
-		"namespace":           func(o *Options) { o.Namespace = "unsafe/name" },
-		"network policy":      func(o *Options) { o.NetworkPolicyReference = "" },
-		"sandbox concurrency": func(o *Options) { o.MaxSessionsPerSandbox = 2 },
-		"capacity":            func(o *Options) { o.MaxSessionsPerController = 0 },
-		"clock":               func(o *Options) { o.Clock = nil },
+		"mutable image":                func(o *Options) { o.Image = desktopimage.PublishedRepository + ":latest" },
+		"unknown pull policy":          func(o *Options) { o.PullPolicy = "sometimes" },
+		"memory":                       func(o *Options) { o.MemoryBytes = 0 },
+		"cpu":                          func(o *Options) { o.NanoCPUs = 0 },
+		"pids":                         func(o *Options) { o.PidsLimit = maxPIDs + 1 },
+		"inputs":                       func(o *Options) { o.InputsBytes = 0 },
+		"tmpfs":                        func(o *Options) { o.TmpfsBytes = o.MemoryBytes + 1 },
+		"workspace":                    func(o *Options) { o.WorkspaceBytes = o.MemoryBytes + 1 },
+		"outputs":                      func(o *Options) { o.OutputsBytes = 0 },
+		"timeout":                      func(o *Options) { o.OperationTimeoutSeconds = 0 },
+		"provenance timeout":           func(o *Options) { o.ProvenanceTimeoutSeconds = 0 },
+		"relative production manifest": func(o *Options) { o.ProductionManifestPath = "manifest.json" },
+		"candidate manifest":           func(o *Options) { o.CandidateManifestPath = filepath.Join(t.TempDir(), "candidate.json") },
+		"namespace":                    func(o *Options) { o.Namespace = "unsafe/name" },
+		"network policy":               func(o *Options) { o.NetworkPolicyReference = "" },
+		"sandbox concurrency":          func(o *Options) { o.MaxSessionsPerSandbox = 2 },
+		"capacity":                     func(o *Options) { o.MaxSessionsPerController = 0 },
+		"clock":                        func(o *Options) { o.Clock = nil },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -477,6 +680,151 @@ func TestReadyRevalidatesRuntimeDependenciesAndHidesDetails(t *testing.T) {
 	}
 	if err := driver.Ready(nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("nil context readiness = %v", err)
+	}
+}
+
+func TestDesktopBoundAuthorityProjectsPureSlotSpecsAndClosesBareAllocate(t *testing.T) {
+	clock := &fakeClock{now: desktopDriverTestTime}
+	options := validOptions(t, t.TempDir(), clock)
+	options.MaxSessionsPerController = 2
+	backend := &fakeEngine{image: validImageInfo(t)}
+	network := newFakeNetwork()
+	driver, err := newDriver(context.Background(), backend, options, &fakeProvenance{}, network)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority := sandboxidentity.RuntimeAuthority{
+		PlanDigest: "sha256:" + strings.Repeat("a", 64), OwnerDeployment: "provider-desktop-runtime",
+		Template: "desktop-sandbox-runtime", Namespace: options.Namespace, ControllerID: options.ControllerID,
+		Capacity: 2, Slots: []sandboxidentity.Slot{
+			{ID: "desktop-0000", WorkloadUID: 21000, WorkloadGID: 31000, GatewayUID: 21001, GatewayGID: 31001},
+			{ID: "desktop-0001", WorkloadUID: 21002, WorkloadGID: 31002, GatewayUID: 21003, GatewayGID: 31003},
+		},
+	}
+	if err := validateDesktopBoundAuthority(options, authority); err != nil {
+		t.Fatal(err)
+	}
+	driver.bindDesktop(authority)
+	wantAuthority := driver.RuntimeAuthority()
+	wantAuthority.Slots[0].WorkloadUID++
+	if driver.RuntimeAuthority().Slots[0] != authority.Slots[0] {
+		t.Fatal("Desktop bound authority was mutable through accessor")
+	}
+	allocation := allocation(clock.Now())
+	specs, err := driver.DesiredSpecDigests(allocation)
+	if err != nil || len(specs) != 2 || specs[authority.Slots[0].ID] == specs[authority.Slots[1].ID] {
+		t.Fatalf("Desktop slot specs = %+v, %v", specs, err)
+	}
+	if _, err := driver.Allocate(t.Context(), allocation); !errors.Is(err, providerdesktop.ErrDesktopUnsupported) {
+		t.Fatalf("bare bound Desktop Allocate = %v", err)
+	}
+	_, acquired, _, _ := network.counts()
+	if acquired != 0 || len(backend.createRequests) != 0 {
+		t.Fatal("Desktop bound spec projection or bare Allocate caused side effects")
+	}
+}
+
+func TestDesktopBoundCreatingCompletionIsExactAndReadOnly(t *testing.T) {
+	clock := &fakeClock{now: desktopDriverTestTime}
+	backend := &fakeEngine{}
+	network := newFakeNetwork()
+	driver := testDriver(t, backend, network, validOptions(t, t.TempDir(), clock))
+	slot := sandboxidentity.Slot{ID: "desktop-0000", WorkloadUID: 21000, WorkloadGID: 31000, GatewayUID: 21001, GatewayGID: 31001}
+	authority := sandboxidentity.RuntimeAuthority{PlanDigest: "sha256:" + strings.Repeat("a", 64),
+		OwnerDeployment: "provider-desktop-runtime", Template: "desktop-sandbox-runtime",
+		Namespace: driver.options.Namespace, ControllerID: driver.options.ControllerID,
+		Capacity: 1, Slots: []sandboxidentity.Slot{slot}}
+	driver.bindDesktop(authority)
+	allocation := allocation(clock.Now())
+	specs, err := driver.DesiredSpecDigests(allocation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket := sandboxidentity.Reservation{PlanDigest: authority.PlanDigest, Slot: slot,
+		Claim: sandboxidentity.Claim{SandboxID: allocation.Request.SandboxID, SessionID: allocation.Request.DesktopSessionID,
+			OperationID: allocation.Request.OperationID, AttemptID: allocation.Request.AttemptID,
+			RequestDigest: allocation.Request.RequestDigest, Generation: allocation.Request.ExpectedGeneration,
+			Fence: allocation.Request.FencingToken},
+		SpecDigest: specs[slot.ID], Status: sandboxidentity.Creating}
+	if _, err := driver.CompletedBound(t.Context(), allocation, ticket); !errors.Is(err, providerdesktop.ErrAllocationUnknown) {
+		t.Fatalf("unstarted Creating proof = %v", err)
+	}
+	wrong := ticket
+	wrong.Slot.WorkloadUID++
+	if _, err := driver.AllocateBound(t.Context(), allocation, wrong); !errors.Is(err, providerdesktop.ErrDesktopUnsupported) {
+		t.Fatalf("wrong slot = %v", err)
+	}
+	if len(backend.createRequests) != 0 {
+		t.Fatal("rejected ticket dispatched Docker")
+	}
+	receipt, err := driver.AllocateBound(t.Context(), allocation, ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backend.createRequests[0].user != desktopWorkloadUser(slot) {
+		t.Fatalf("slot user = %q", backend.createRequests[0].user)
+	}
+	if got := desktopWritableTmpfs(256<<20, backend.createRequests[0].slot); got !=
+		"rw,noexec,nosuid,nodev,size=268435456,mode=0700,uid=21000,gid=31000" {
+		t.Fatalf("bound writable tmpfs identity = %q", got)
+	}
+	completed, err := driver.CompletedBound(t.Context(), allocation, ticket)
+	if err != nil || !sameReceipt(completed, receipt) {
+		t.Fatalf("completed Creating proof = %+v, %v", completed, err)
+	}
+	_, path, err := driver.stateLocation(allocation.Request.SandboxID, allocation.Request.DesktopSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadDesktopState(path, driver.options.NetworkPolicyReference)
+	if err != nil || state.Version != desktopSlotStateVersion || state.CompletedBound == nil {
+		t.Fatalf("v3 state = %+v, %v", state, err)
+	}
+	state.CompletedBound.Ticket.SpecDigest = "sha256:" + strings.Repeat("b", 64)
+	if err := persistDesktopState(path, state, driver.options.NetworkPolicyReference); !errors.Is(err, ErrInvalidRuntime) {
+		t.Fatalf("drifted completion persisted: %v", err)
+	}
+	if _, err := driver.Allocate(t.Context(), allocation); !errors.Is(err, providerdesktop.ErrDesktopUnsupported) {
+		t.Fatalf("bare allocation after completed ticket = %v", err)
+	}
+	if len(backend.createRequests) != 1 {
+		t.Fatalf("Docker create calls = %d", len(backend.createRequests))
+	}
+	active := ticket
+	active.Status = sandboxidentity.Active
+	if _, err := driver.AttachBound(t.Context(), receipt, active); err != nil {
+		t.Fatalf("active attach = %v", err)
+	}
+	cleaning := ticket
+	cleaning.Status = sandboxidentity.Cleaning
+	if err := driver.CleanupBound(t.Context(), receipt, cleaning); !errors.Is(err, providerdesktop.ErrAllocationUnknown) {
+		t.Fatalf("cleanup without drainer = %v", err)
+	}
+	if backend.container == nil {
+		t.Fatal("cleanup removed Docker before broker drain")
+	}
+	if _, err := driver.AttachBound(t.Context(), receipt, active); !errors.Is(err, providerdesktop.ErrDesktopConflict) {
+		t.Fatalf("attach after durable fence = %v", err)
+	}
+	drainer := &fakeDesktopDrainer{}
+	driver.boundSessionDrainer = drainer
+	if err := driver.CleanupBound(t.Context(), receipt, cleaning); err != nil {
+		t.Fatalf("fenced cleanup = %v", err)
+	}
+	if drainer.calls != 1 || drainer.sandboxID != receipt.SandboxID || drainer.sessionID != receipt.DesktopSessionID {
+		t.Fatalf("drain identity = %+v", drainer)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("cleanup removed local tombstone before PG release: %v", err)
+	}
+	if err := driver.ConfirmAbsentBound(t.Context(), receipt, cleaning); err != nil {
+		t.Fatalf("independent absence = %v", err)
+	}
+	if err := driver.FinalizeCleanupBound(t.Context(), receipt, cleaning); err != nil {
+		t.Fatalf("local finalization = %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("local tombstone remains: %v", err)
 	}
 }
 

@@ -4,6 +4,29 @@ This directory defines the Product Phase 5 Slice 4 Desktop image component.
 It is not a Provider adapter, private resolver, public Gateway, Product
 dispatcher, or capability advertisement.
 
+Two immutable-purpose manifests are intentionally separate:
+
+- `phase5-production-release-manifest.json` is the byte-exact build identity
+  for signed publication
+  `sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300`.
+  Its file digest is
+  `sha256:a03c1426058ef6fe18a70329610d0495d267cd1aa9513e650367e3f9a8857887`;
+  the production adapter accepts no other manifest for that lock.
+- `phase6-local-candidate-manifest.json` contains the newer session/media
+  inputs used to build the Phase 6 executor-v2 local candidate. It is not a
+  publication manifest and the production adapter rejects it.
+
+Neither path is auto-selected from image labels. The Provider deployment level
+chooses one closed constructor, and the constructor verifies the corresponding
+manifest, image digest and labels without fallback.
+
+The Phase 5 build checked
+`sha256:6b5fc1ece685456ed20f474c9af9547c597210f9105f7f12e9cf21d8377db4b5`
+as its installed-package-set input but did not publish that value as an OCI
+label. The Phase 5 runtime schema requires the label to be absent and does not
+claim startup-time installed-set attestation. The Phase 6 candidate schema is
+separate and requires its per-platform installed-set label.
+
 The image uses the same immutable Alpine 3.23 source index selected by the
 qualified coding/shell image, but Desktop has its own per-platform source
 manifest and package-archive locks. `build.sh` fetches exact package versions,
@@ -23,6 +46,42 @@ VCS stamping, and no build ID. The final scratch repack normalizes build-owned
 timestamps and contains no inherited port metadata. The runtime entrypoint
 rejects arguments and starts only the fixed Desktop broker.
 
+Phase 6 does **not** use that historical recipe or its signed Phase 5 output.
+The non-release candidate uses `Dockerfile.phase6-candidate`,
+`build-phase6-locked.sh`, and separate closed amd64/arm64 APK locks. Each lock
+records exact architecture, repository, package version, archive SHA-256, size,
+and declared license for every recursive dependency (177 amd64, 176 arm64).
+Staging verifies every byte and refuses missing, extra, symlinked, or modified
+archives; the Docker build runs with network disabled, checks `SHA256SUMS`,
+installs only the staged signed APKs, and verifies the complete installed set.
+The candidate uses Go 1.26.8, bound to its source manifest and build script.
+These inputs never update `build.sh`, the Phase 5 signed manifest, or the
+manual publication workflow.
+
+On a clean committed source tree, build and record a candidate identity
+outside the repository with the matching toolchain and an optional preverified
+cache. The third argument is a private mode-0600 canonical JSON file (one
+to 1000 strictly UID-sorted, distinct UID/GID pairs in 10000..60000); for
+example `{"schema":"sandbox.runtime/desktop-phase6-workload-accounts/v1","accounts":[{"uid":20000,"gid":30000}]}`.
+The list is an immutable image capability, not a Provider allocation grant:
+
+```bash
+SANDBOX_RUNTIME_DESKTOP_APK_CACHE=/absolute/private/apk-cache \
+  mise exec go@1.26.8 -- ./build-phase6-candidate.sh \
+  linux/arm64/v8 /absolute/private/desktop-phase6-candidate.json \
+  /absolute/private/workload-accounts.json
+```
+
+Without the cache, staging fetches only the lock's fixed HTTPS URLs, with no
+redirect, proxy, mirror, or dependency re-resolution, and fails closed if an
+archive is unavailable or differs. The candidate image carries distinct
+classification, APK-lock, archive-set, installed-set, and workload-account
+digest labels; its v3 local manifest binds the canonical account list to the
+same source and OCI identity. Provider
+requires the matching mode-0600 candidate identity. It is neither a signed
+release nor multi-platform native qualification. The archived old
+`reproducible_outputs` values do not apply to this rebuilt candidate.
+
 The broker owns one `1280x720x24` Xvfb display and Openbox session. X11 TCP is
 disabled. Its `0600` Unix socket accepts only strict, single-object `probe` and
 `describe` messages under protocol `sandbox.runtime/desktop-broker/v1`.
@@ -34,12 +93,14 @@ transport, public signaling, and end-user authorization are deliberately not
 part of this slice.
 
 The native smoke builds twice and requires identical image IDs. It runs the
-image as `1000:1000` with a read-only root filesystem, all capabilities
+historical-default image as `1000:1000` with a read-only root filesystem, all capabilities
 dropped, `no-new-privileges`, private IPC, no network, no device requests,
 finite CPU/memory/PID limits, exact mounts, and writable `/tmp` only. It probes
 the broker, validates its bounded descriptor, captures the native X root
 window with `xwd`, inspects the process and container policies, and removes all
-test resources:
+test resources. The Phase 6 candidate run additionally launches a second
+container as allowlisted `20000:30000` with owner-matched private tmpfs and
+checks effective identity, the broker socket, and real v2 VP8 media/input:
 
 ```bash
 SANDBOX_RUNTIME_DESKTOP_IMAGE_INTEGRATION=1 \

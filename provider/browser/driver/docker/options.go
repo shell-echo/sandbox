@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
 	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
 )
@@ -88,22 +89,24 @@ type ProvenanceVerifier interface {
 // restricted-egress provisioner. DockerName and LeaseID are never projected to
 // Provider or Gateway clients.
 type NetworkAttachment struct {
-	DockerName       string
-	GatewayContainer string
-	GatewayAddress   string
-	LeaseID          string
-	PolicyReference  string
-	PolicyDigest     string
-	EgressGateway    bool
-	Public           bool
+	DockerName             string
+	GatewayContainer       string
+	GatewayAddress         string
+	LeaseID                string
+	PolicyReference        string
+	PolicyDigest           string
+	WorkloadIdentityDigest string
+	EgressGateway          bool
+	Public                 bool
+	Slot                   sandboxidentity.Slot
 }
 
 func (a NetworkAttachment) validate(expectedPolicy string) error {
 	resolver, resolverErr := netip.ParseAddr(a.GatewayAddress)
 	if !networkNamePattern.MatchString(a.DockerName) || !networkNamePattern.MatchString(a.GatewayContainer) ||
 		!privateValuePattern.MatchString(a.LeaseID) || a.PolicyReference != expectedPolicy ||
-		!digestPattern.MatchString(a.PolicyDigest) || resolverErr != nil || !resolver.Is4() || !resolver.IsPrivate() ||
-		!a.EgressGateway || a.Public {
+		!digestPattern.MatchString(a.PolicyDigest) || !digestPattern.MatchString(a.WorkloadIdentityDigest) || resolverErr != nil || !resolver.Is4() || !resolver.IsPrivate() ||
+		!a.EgressGateway || a.Public || (a.Slot != (sandboxidentity.Slot{}) && a.Slot.Validate() != nil) {
 		return ErrNetworkUnavailable
 	}
 	switch a.DockerName {
@@ -119,6 +122,9 @@ type NetworkRequest struct {
 	Namespace        string
 	ControllerID     string
 	PolicyReference  string
+	Generation       int64
+	FencingToken     int64
+	Slot             sandboxidentity.Slot
 }
 
 type RestrictedNetwork interface {

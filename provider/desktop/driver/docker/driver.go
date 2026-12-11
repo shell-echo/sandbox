@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,8 +21,11 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
+	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
 	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
 )
 
 const (
@@ -44,18 +48,29 @@ const (
 	runtimeProfileLabel = "io.github.shell-echo.sandbox-runtime.runtime-profile"
 	specDigestLabel     = "io.github.shell-echo.sandbox-runtime.desktop-spec-digest"
 	providerOwner       = "provider-desktop-runtime"
+	imageIdentityPrefix = "io.github.shell-echo.sandbox-runtime."
 )
 
 type Driver struct {
-	engine      engine
-	options     Options
-	dataRoot    string
-	manifest    desktopimage.Manifest
-	publication desktopimage.Publication
-	image       imageInfo
-	provenance  ProvenanceVerifier
-	network     RestrictedNetwork
-	mu          sync.Mutex
+	engine              engine
+	options             Options
+	dataRoot            string
+	productionManifest  *desktopimage.Phase5ProductionReleaseManifest
+	candidateManifest   *desktopimage.Manifest
+	publication         desktopimage.Publication
+	candidate           *desktopcandidate.Manifest
+	image               imageInfo
+	provenance          ProvenanceVerifier
+	network             RestrictedNetwork
+	bound               *sandboxidentity.RuntimeAuthority
+	boundSessionDrainer boundSessionDrainer
+	mu                  sync.Mutex
+}
+
+// The only bound cleanup port: it fences the exact Desktop session and waits
+// for its already-admitted broker/media streams before Docker removal.
+type boundSessionDrainer interface {
+	FenceAndDrain(context.Context, string, string) error
 }
 
 func New(ctx context.Context, options Options, provenance ProvenanceVerifier, network RestrictedNetwork) (*Driver, error) {
@@ -74,6 +89,28 @@ func New(ctx context.Context, options Options, provenance ProvenanceVerifier, ne
 	return driver, nil
 }
 
+// NewLocalCandidate constructs the non-release Phase 6 local-gate adapter.
+// The candidate digest is never promoted to the signed production lock.
+func NewLocalCandidate(ctx context.Context, options Options, candidate desktopcandidate.Manifest, network RestrictedNetwork, candidatePath string) (*Driver, error) {
+	if err := contextError(ctx); err != nil {
+		return nil, err
+	}
+	loaded, loadErr := desktopcandidate.LoadCurrent(candidatePath)
+	if loadErr != nil || loaded != candidate {
+		return nil, ErrInvalidDriver
+	}
+	backend, err := newMobyEngine(options.Host)
+	if err != nil {
+		return nil, ErrInvalidDriver
+	}
+	driver, err := newCandidateDriver(ctx, backend, options, candidate, network)
+	if err != nil {
+		_ = backend.close()
+		return nil, err
+	}
+	return driver, nil
+}
+
 func newDriver(ctx context.Context, backend engine, options Options, provenance ProvenanceVerifier, network RestrictedNetwork) (*Driver, error) {
 	if err := contextError(ctx); err != nil {
 		return nil, err
@@ -84,7 +121,7 @@ func newDriver(ctx context.Context, backend engine, options Options, provenance 
 	if err := options.validate(); err != nil {
 		return nil, err
 	}
-	manifest, err := desktopimage.Load(options.ManifestPath)
+	manifest, err := desktopimage.LoadPhase5ProductionRelease(options.ProductionManifestPath)
 	if err != nil || manifest.ProfileID != DesktopRuntimeProfile {
 		return nil, ErrInvalidOptions
 	}
@@ -137,12 +174,62 @@ func newDriver(ctx context.Context, backend engine, options Options, provenance 
 		return nil, ErrInvalidRuntime
 	}
 	return &Driver{
-		engine: backend, options: options, dataRoot: root, manifest: manifest,
+		engine: backend, options: options, dataRoot: root, productionManifest: &manifest,
 		publication: publication, image: image, provenance: provenance, network: network,
 	}, nil
 }
 
-func validateImage(info imageInfo, manifest desktopimage.Manifest, publication desktopimage.Publication) error {
+func newCandidateDriver(ctx context.Context, backend engine, options Options, candidate desktopcandidate.Manifest, network RestrictedNetwork) (*Driver, error) {
+	if err := contextError(ctx); err != nil {
+		return nil, err
+	}
+	if backend == nil || network == nil || options.validateCandidate(candidate) != nil {
+		return nil, ErrInvalidDriver
+	}
+	manifest, err := desktopimage.Load(options.CandidateManifestPath)
+	if err != nil || manifest.ProfileID != DesktopRuntimeProfile {
+		return nil, ErrInvalidOptions
+	}
+	root, err := prepareDataRoot(options.DataRoot)
+	if err != nil {
+		return nil, ErrInvalidOptions
+	}
+	pingCtx, pingCancel := context.WithTimeout(ctx, connectTimeout)
+	if err := backend.ping(pingCtx); err != nil {
+		result := safeContextError(ErrInvalidDriver, pingCtx, err)
+		pingCancel()
+		return nil, result
+	}
+	pingCancel()
+	networkCtx, networkCancel := context.WithTimeout(ctx, connectTimeout)
+	if err := network.Ready(networkCtx, options.NetworkPolicyReference); err != nil {
+		result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
+		networkCancel()
+		return nil, result
+	}
+	networkCancel()
+	inspectCtx, inspectCancel := context.WithTimeout(ctx, time.Duration(options.OperationTimeoutSeconds)*time.Second)
+	image, err := backend.inspectImage(inspectCtx, options.Image)
+	if err != nil {
+		result := safeContextError(ErrInvalidRuntime, inspectCtx, err)
+		inspectCancel()
+		return nil, result
+	}
+	inspectCancel()
+	if validateCandidateImage(image, manifest, candidate) != nil {
+		return nil, ErrInvalidRuntime
+	}
+	copyCandidate := candidate
+	return &Driver{
+		engine: backend, options: options, dataRoot: root, candidateManifest: &manifest,
+		candidate: &copyCandidate, image: image, network: network,
+	}, nil
+}
+
+func validateImage(info imageInfo, manifest desktopimage.Phase5ProductionReleaseManifest, publication desktopimage.Publication) error {
+	if publication.Validate() != nil || manifest.Validate() != nil {
+		return ErrInvalidRuntime
+	}
 	bound := info.descriptorDigest == publication.Digest
 	for _, repositoryDigest := range info.repositoryDigests {
 		if repositoryDigest == publication.Image() {
@@ -166,14 +253,87 @@ func validateImage(info imageInfo, manifest desktopimage.Manifest, publication d
 	}
 	source, ok := manifest.Source.Manifests[platform]
 	labels := info.labels
-	if !ok || labels["io.github.shell-echo.sandbox-runtime.profile"] != desktopimage.ProfileID ||
-		labels["io.github.shell-echo.sandbox-runtime.desktop-broker-protocol"] != desktopimage.BrokerProtocol ||
-		labels["io.github.shell-echo.sandbox-runtime.desktop-broker-path"] != desktopimage.BrokerPath ||
-		labels["io.github.shell-echo.sandbox-runtime.package-archive-set-digest"] != source.PackageArchiveSetDigest ||
-		labels["io.github.shell-echo.sandbox-runtime.provenance.source-digest"] != source.Digest ||
+	wantIdentityLabels := map[string]string{
+		"io.github.shell-echo.sandbox-runtime.profile":                      desktopimage.ProfileID,
+		"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":      desktopimage.BrokerProtocol,
+		"io.github.shell-echo.sandbox-runtime.desktop-broker-path":          desktopimage.BrokerPath,
+		"io.github.shell-echo.sandbox-runtime.package-archive-set-digest":   source.PackageArchiveSetDigest,
+		"io.github.shell-echo.sandbox-runtime.provenance.source-digest":     source.Digest,
+		"io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch": "0",
+	}
+	if !ok || !exactIdentityLabels(labels, wantIdentityLabels) ||
 		labels["org.opencontainers.image.base.digest"] != source.Digest ||
 		labels["org.opencontainers.image.base.name"] != desktopimage.SourceRepository ||
 		labels["org.opencontainers.image.revision"] != publication.SourceCommit ||
+		labels["org.opencontainers.image.source"] != "https://github.com/shell-echo/sandbox-runtime" ||
+		labels["org.opencontainers.image.version"] != desktopimage.ProfileID {
+		return ErrInvalidRuntime
+	}
+	return nil
+}
+
+func exactIdentityLabels(actual, expected map[string]string) bool {
+	seen := 0
+	for key, value := range actual {
+		if !strings.HasPrefix(key, imageIdentityPrefix) {
+			continue
+		}
+		want, ok := expected[key]
+		if !ok || value != want {
+			return false
+		}
+		seen++
+	}
+	return seen == len(expected)
+}
+
+func validateCandidateImage(info imageInfo, manifest desktopimage.Manifest, candidate desktopcandidate.Manifest) error {
+	if candidate.Validate() != nil || info.id != candidate.ImageDigest ||
+		info.user != DesktopUser || info.workingDirectory != "/workspace" ||
+		strings.Join(info.entrypoint, "\x00") != "/usr/local/bin/desktop-runtime" || len(info.command) != 0 ||
+		info.operatingSystem != "linux" || info.exposedPorts != 0 {
+		return ErrInvalidRuntime
+	}
+	if candidate.Version == desktopcandidate.CurrentVersion {
+		if info.descriptorDigest != candidate.ImageDigest ||
+			info.descriptorMediaType != candidate.StoreDescriptorMediaType ||
+			info.descriptorSize != candidate.StoreDescriptorSize {
+			return ErrInvalidRuntime
+		}
+	} else if candidate.ConfigDigest != candidate.ImageDigest {
+		return ErrInvalidRuntime
+	}
+	platform := "linux/" + info.architecture
+	if info.architecture == "arm64" {
+		if info.variant != "" && info.variant != "v8" {
+			return ErrInvalidRuntime
+		}
+		platform = "linux/arm64/v8"
+	} else if info.architecture != "amd64" || info.variant != "" {
+		return ErrInvalidRuntime
+	}
+	source, ok := manifest.Source.Manifests[platform]
+	labels := info.labels
+	wantIdentityLabels := map[string]string{
+		"io.github.shell-echo.sandbox-runtime.profile":                      candidate.ProfileID,
+		"io.github.shell-echo.sandbox-runtime.candidate-classification":     desktopcandidate.Classification,
+		"io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest":    candidate.APKLockDigest,
+		"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":      candidate.BrokerProtocol,
+		"io.github.shell-echo.sandbox-runtime.desktop-broker-path":          desktopimage.BrokerPath,
+		"io.github.shell-echo.sandbox-runtime.package-archive-set-digest":   candidate.PackageArchiveSetDigest,
+		"io.github.shell-echo.sandbox-runtime.installed-set-digest":         candidate.InstalledSetDigest,
+		"io.github.shell-echo.sandbox-runtime.provenance.source-digest":     candidate.BaseImageDigest,
+		"io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch": "0",
+	}
+	if candidate.Version == desktopcandidate.CurrentVersion {
+		wantIdentityLabels["io.github.shell-echo.sandbox-runtime.workload-account-digest"] = candidate.WorkloadAccountDigest
+	}
+	if !ok || platform != candidate.Platform || source.Digest != candidate.BaseImageDigest ||
+		source.PackageArchiveSetDigest != candidate.PackageArchiveSetDigest || source.InstalledSetDigest != candidate.InstalledSetDigest ||
+		!exactIdentityLabels(labels, wantIdentityLabels) ||
+		labels["org.opencontainers.image.base.digest"] != candidate.BaseImageDigest ||
+		labels["org.opencontainers.image.base.name"] != desktopimage.SourceRepository ||
+		labels["org.opencontainers.image.revision"] != candidate.SourceRevision ||
 		labels["org.opencontainers.image.source"] != "https://github.com/shell-echo/sandbox-runtime" ||
 		labels["org.opencontainers.image.version"] != desktopimage.ProfileID {
 		return ErrInvalidRuntime
@@ -187,7 +347,7 @@ func (d *Driver) Ready(ctx context.Context) error {
 	if err := contextError(ctx); err != nil {
 		return err
 	}
-	if d == nil || d.engine == nil || d.provenance == nil || d.network == nil {
+	if d == nil || d.engine == nil || d.network == nil || (d.provenance == nil && d.candidate == nil) {
 		return ErrInvalidDriver
 	}
 	networkCtx, networkCancel := context.WithTimeout(ctx, connectTimeout)
@@ -197,13 +357,15 @@ func (d *Driver) Ready(ctx context.Context) error {
 		return result
 	}
 	networkCancel()
-	provenanceCtx, provenanceCancel := context.WithTimeout(ctx, time.Duration(d.options.ProvenanceTimeoutSeconds)*time.Second)
-	if err := d.provenance.Verify(provenanceCtx, d.publication); err != nil {
-		result := safeContextError(ErrInvalidProvenance, provenanceCtx, err)
+	if d.candidate == nil {
+		provenanceCtx, provenanceCancel := context.WithTimeout(ctx, time.Duration(d.options.ProvenanceTimeoutSeconds)*time.Second)
+		if err := d.provenance.Verify(provenanceCtx, d.publication); err != nil {
+			result := safeContextError(ErrInvalidProvenance, provenanceCtx, err)
+			provenanceCancel()
+			return result
+		}
 		provenanceCancel()
-		return result
 	}
-	provenanceCancel()
 	inspectCtx, inspectCancel := context.WithTimeout(ctx, time.Duration(d.options.OperationTimeoutSeconds)*time.Second)
 	image, err := d.engine.inspectImage(inspectCtx, d.options.Image)
 	if err != nil {
@@ -212,13 +374,25 @@ func (d *Driver) Ready(ctx context.Context) error {
 		return result
 	}
 	inspectCancel()
-	if validateImage(image, d.manifest, d.publication) != nil {
+	if d.candidate != nil {
+		if d.candidateManifest == nil || validateCandidateImage(image, *d.candidateManifest, *d.candidate) != nil {
+			return ErrInvalidRuntime
+		}
+	} else if d.productionManifest == nil || validateImage(image, *d.productionManifest, d.publication) != nil {
 		return ErrInvalidRuntime
 	}
 	return nil
 }
 
 func (d *Driver) Allocate(ctx context.Context, allocation providerdesktop.Allocation) (providerdesktop.AllocationReceipt, error) {
+	if d != nil && d.bound != nil {
+		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrDesktopUnsupported
+	}
+	return d.allocate(ctx, allocation, sandboxidentity.Slot{})
+}
+
+func (d *Driver) allocate(ctx context.Context, allocation providerdesktop.Allocation,
+	slot sandboxidentity.Slot) (providerdesktop.AllocationReceipt, error) {
 	if err := contextError(ctx); err != nil {
 		return providerdesktop.AllocationReceipt{}, err
 	}
@@ -241,7 +415,7 @@ func (d *Driver) Allocate(ctx context.Context, allocation providerdesktop.Alloca
 	if err != nil {
 		return providerdesktop.AllocationReceipt{}, err
 	}
-	specDigest, err := d.specDigest(allocation)
+	specDigest, err := d.specDigestForSlot(allocation, slot)
 	if err != nil {
 		return providerdesktop.AllocationReceipt{}, err
 	}
@@ -263,7 +437,9 @@ func (d *Driver) Allocate(ctx context.Context, allocation providerdesktop.Alloca
 	attachment, err := d.network.Acquire(operationCtx, NetworkRequest{
 		SandboxID: allocation.Request.SandboxID, DesktopSessionID: allocation.Request.DesktopSessionID,
 		Namespace: d.options.Namespace, ControllerID: d.options.ControllerID,
-		PolicyReference: allocation.Request.NetworkPolicyReference,
+		PolicyReference: allocation.Request.NetworkPolicyReference, Generation: allocation.Request.ExpectedGeneration,
+		FencingToken: allocation.Request.FencingToken,
+		Slot:         slot,
 	})
 	if err != nil {
 		if contextErr := allocationContextError(operationCtx, err); contextErr != nil {
@@ -271,7 +447,7 @@ func (d *Driver) Allocate(ctx context.Context, allocation providerdesktop.Alloca
 		}
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrDesktopUnsupported
 	}
-	if err := attachment.validate(d.options.NetworkPolicyReference); err != nil {
+	if err := attachment.validate(d.options.NetworkPolicyReference); err != nil || attachment.Slot != slot {
 		if releaseErr := d.network.Release(operationCtx, attachment); releaseErr != nil {
 			return providerdesktop.AllocationReceipt{}, providerdesktop.ErrAllocationUnknown
 		}
@@ -365,7 +541,7 @@ func (d *Driver) startAndProbe(ctx context.Context, statePath string, state desk
 		if !found || !confirmed.running || confirmed.status != "running" || confirmed.paused || confirmed.restarting || confirmed.dead {
 			return providerdesktop.AllocationReceipt{}, providerdesktop.ErrAllocationUnknown
 		}
-		if _, err := d.brokerDescriptor(ctx, state.BackendContainerID); err == nil {
+		if _, err := d.brokerDescriptor(ctx, state.BackendContainerID, state.Network.Slot); err == nil {
 			if !state.Ready {
 				state.Ready = true
 				if err := persistDesktopState(statePath, state, d.options.NetworkPolicyReference); err != nil {
@@ -381,6 +557,13 @@ func (d *Driver) startAndProbe(ctx context.Context, statePath string, state desk
 }
 
 func (d *Driver) Observe(ctx context.Context, allocation providerdesktop.Allocation) (providerdesktop.AllocationObservation, error) {
+	if d != nil && d.bound != nil {
+		return providerdesktop.AllocationObservation{}, providerdesktop.ErrDesktopUnsupported
+	}
+	return d.observe(ctx, allocation)
+}
+
+func (d *Driver) observe(ctx context.Context, allocation providerdesktop.Allocation) (providerdesktop.AllocationObservation, error) {
 	if err := contextError(ctx); err != nil {
 		return providerdesktop.AllocationObservation{}, err
 	}
@@ -444,7 +627,7 @@ func (d *Driver) Observe(ctx context.Context, allocation providerdesktop.Allocat
 		observation.State = providerdesktop.AllocationOutcomeUnknown
 		return observation, observation.Validate(allocation)
 	}
-	if _, err := d.brokerDescriptor(operationCtx, state.BackendContainerID); err != nil {
+	if _, err := d.brokerDescriptor(operationCtx, state.BackendContainerID, state.Network.Slot); err != nil {
 		observation.State = providerdesktop.AllocationOutcomeUnknown
 		return observation, observation.Validate(allocation)
 	}
@@ -455,6 +638,13 @@ func (d *Driver) Observe(ctx context.Context, allocation providerdesktop.Allocat
 }
 
 func (d *Driver) Attach(ctx context.Context, receipt providerdesktop.AllocationReceipt) (providerdesktop.Attachment, error) {
+	if d != nil && d.bound != nil {
+		return providerdesktop.Attachment{}, providerdesktop.ErrDesktopUnsupported
+	}
+	return d.attach(ctx, receipt)
+}
+
+func (d *Driver) attach(ctx context.Context, receipt providerdesktop.AllocationReceipt) (providerdesktop.Attachment, error) {
 	if err := contextError(ctx); err != nil {
 		return providerdesktop.Attachment{}, err
 	}
@@ -505,7 +695,7 @@ func (d *Driver) Attach(ctx context.Context, receipt providerdesktop.AllocationR
 	if !info.running || info.status != "running" || info.paused || info.restarting || info.dead {
 		return providerdesktop.Attachment{}, providerdesktop.ErrAllocationUnknown
 	}
-	descriptor, err := d.brokerDescriptor(operationCtx, state.BackendContainerID)
+	descriptor, err := d.brokerDescriptor(operationCtx, state.BackendContainerID, state.Network.Slot)
 	if err != nil {
 		return providerdesktop.Attachment{}, allocationUnknown(operationCtx, err)
 	}
@@ -524,6 +714,13 @@ func (d *Driver) Attach(ctx context.Context, receipt providerdesktop.AllocationR
 }
 
 func (d *Driver) Cleanup(ctx context.Context, receipt providerdesktop.AllocationReceipt) error {
+	if d != nil && d.bound != nil {
+		return providerdesktop.ErrDesktopUnsupported
+	}
+	return d.cleanup(ctx, receipt, false)
+}
+
+func (d *Driver) cleanup(ctx context.Context, receipt providerdesktop.AllocationReceipt, retainState bool) error {
 	if err := contextError(ctx); err != nil {
 		return err
 	}
@@ -549,6 +746,9 @@ func (d *Driver) Cleanup(ctx context.Context, receipt providerdesktop.Allocation
 	if !state.matchesReceipt(receipt) {
 		return providerdesktop.ErrDesktopConflict
 	}
+	if retainState && (!state.CleanupPending || state.CompletedBound == nil) {
+		return providerdesktop.ErrDesktopConflict
+	}
 	operationCtx, cancel := d.operationContext(ctx)
 	defer cancel()
 	info, found, err := d.inspectOwned(operationCtx, state)
@@ -565,6 +765,9 @@ func (d *Driver) Cleanup(ctx context.Context, receipt providerdesktop.Allocation
 	}
 	if err := d.network.Release(operationCtx, state.Network); err != nil {
 		return allocationUnknown(operationCtx, err)
+	}
+	if retainState {
+		return nil
 	}
 	if err := os.Remove(statePath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -601,6 +804,12 @@ func (d *Driver) inspectOwned(ctx context.Context, state desktopState) (containe
 	if validateContainerRuntime(info, d.createRequest(state), d.image) != nil {
 		return containerInfo{}, false, ErrOwnershipConflict
 	}
+	if d.candidate != nil && d.candidate.Version == desktopcandidate.CurrentVersion &&
+		(info.selectedManifestDigest != d.candidate.SelectedManifestDigest ||
+			info.selectedManifestMediaType != d.candidate.SelectedManifestMediaType ||
+			info.selectedManifestSize != d.candidate.SelectedManifestSize) {
+		return containerInfo{}, false, ErrOwnershipConflict
+	}
 	return info, true, nil
 }
 
@@ -608,8 +817,8 @@ func validateContainerRuntime(info containerInfo, request createRequest, image i
 	expectedTmpfs := map[string]string{
 		"/inputs":    fmt.Sprintf("ro,noexec,nosuid,nodev,size=%d,mode=0555", request.inputsBytes),
 		"/tmp":       fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=1777", request.tmpfsBytes),
-		"/workspace": fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=0700", request.workspaceBytes),
-		"/outputs":   fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=0700", request.outputsBytes),
+		"/workspace": desktopWritableTmpfs(request.workspaceBytes, request.slot),
+		"/outputs":   desktopWritableTmpfs(request.outputsBytes, request.slot),
 	}
 	resolver, resolverErr := netip.ParseAddr(request.dnsResolver)
 	address, attached := info.networks[request.networkName]
@@ -618,7 +827,7 @@ func validateContainerRuntime(info containerInfo, request createRequest, image i
 	if info.imageID != image.id || info.imageReference != request.image || info.user != request.user ||
 		info.workingDirectory != request.workingDirectory || strings.Join(info.entrypoint, "\x00") != strings.Join(image.entrypoint, "\x00") ||
 		strings.Join(info.command, "\x00") != strings.Join(image.command, "\x00") ||
-		strings.Join(info.environment, "\x00") != strings.Join(image.environment, "\x00") ||
+		strings.Join(info.environment, "\x00") != strings.Join(request.environment, "\x00") ||
 		info.stopTimeout != request.stopTimeout || info.exposedPorts != 0 || info.privileged || info.autoRemove ||
 		!info.readOnlyRoot || info.publishAllPorts || info.portBindings != 0 || info.binds != 0 || info.mounts != 0 ||
 		!stringMapEqual(info.tmpfs, expectedTmpfs) || resolverErr != nil || len(info.dns) != 1 || info.dns[0] != resolver ||
@@ -649,24 +858,40 @@ func stringMapEqual(left, right map[string]string) bool {
 }
 
 func (d *Driver) createRequest(state desktopState) createRequest {
+	environment := append([]string(nil), d.image.environment...)
+	sessionProtocol := desktopbroker.SessionProtocolID
+	if d.options.BridgeKeyID != "" {
+		sessionProtocol = desktopbroker.SessionProtocolV2ID
+		environment = append(environment,
+			"SANDBOX_RUNTIME_DESKTOP_BRIDGE_PUBLIC_KEY="+base64.RawStdEncoding.EncodeToString(d.options.BridgePublicKey),
+			"SANDBOX_RUNTIME_DESKTOP_BRIDGE_KEY_ID="+d.options.BridgeKeyID)
+	}
+	environment = append(environment, desktopbroker.SessionProtocolEnv+"="+sessionProtocol)
+	identity, _ := restricted.DesktopIdentity(d.options.Namespace, d.options.ControllerID, state.Request.SandboxID, state.Request.DesktopSessionID, state.Request.ExpectedGeneration, state.Request.FencingToken)
+	labels := identity.WorkloadLabels(state.Network.LeaseID)
+	labels[specDigestLabel] = state.SpecDigest
 	return createRequest{
-		name:  containerName(state.Request.SandboxID, state.Request.DesktopSessionID),
-		image: d.options.Image, user: DesktopUser, workingDirectory: "/workspace",
+		name:  identity.WorkloadName(),
+		image: d.options.Image, user: desktopWorkloadUser(state.Network.Slot), slot: state.Network.Slot, workingDirectory: "/workspace",
 		memoryBytes: d.options.MemoryBytes, nanoCPUs: d.options.NanoCPUs, pidsLimit: d.options.PidsLimit,
 		inputsBytes: d.options.InputsBytes, tmpfsBytes: d.options.TmpfsBytes,
 		workspaceBytes: d.options.WorkspaceBytes, outputsBytes: d.options.OutputsBytes,
 		stopTimeout: d.options.StopTimeoutSeconds, networkName: state.Network.DockerName,
 		dnsResolver: state.Network.GatewayAddress,
-		labels: map[string]string{
-			managedLabel: "true", ownerLabel: providerOwner,
-			sandboxLabel: state.Request.SandboxID, desktopSessionLabel: state.Request.DesktopSessionID,
-			namespaceLabel: d.options.Namespace, controllerLabel: d.options.ControllerID,
-			runtimeProfileLabel: DesktopRuntimeProfile, specDigestLabel: state.SpecDigest,
-		},
+		labels:      labels,
+		environment: environment,
 	}
 }
 
 func (d *Driver) specDigest(allocation providerdesktop.Allocation) (string, error) {
+	return d.specDigestForSlot(allocation, sandboxidentity.Slot{})
+}
+
+func (d *Driver) specDigestForSlot(allocation providerdesktop.Allocation, slot sandboxidentity.Slot) (string, error) {
+	runtimeAuthorityDigest := d.publication.Digest
+	if d.candidate != nil {
+		runtimeAuthorityDigest = d.candidate.ManifestDigest
+	}
 	value := struct {
 		Allocation       providerdesktop.Allocation
 		Image            string
@@ -681,18 +906,23 @@ func (d *Driver) specDigest(allocation providerdesktop.Allocation) (string, erro
 		StopTimeout      int
 		SeccompPolicy    string
 		NetworkPolicy    string
+		BridgeKeyID      string
+		BridgePublicKey  string
 		Namespace        string
 		ControllerID     string
 		RuntimeProfileID string
+		RuntimeAuthority string
 	}{
-		Allocation: allocation, Image: d.options.Image, User: DesktopUser,
+		Allocation: allocation, Image: d.options.Image, User: desktopWorkloadUser(slot),
 		MemoryBytes: d.options.MemoryBytes, NanoCPUs: d.options.NanoCPUs, PidsLimit: d.options.PidsLimit,
 		InputsBytes: d.options.InputsBytes, TmpfsBytes: d.options.TmpfsBytes,
 		WorkspaceBytes: d.options.WorkspaceBytes, OutputsBytes: d.options.OutputsBytes,
 		StopTimeout:   d.options.StopTimeoutSeconds,
-		SeccompPolicy: d.manifest.Security.Seccomp,
+		SeccompPolicy: d.seccompPolicy(),
 		NetworkPolicy: allocation.Request.NetworkPolicyReference, Namespace: d.options.Namespace,
 		ControllerID: d.options.ControllerID, RuntimeProfileID: DesktopRuntimeProfile,
+		RuntimeAuthority: runtimeAuthorityDigest,
+		BridgeKeyID:      d.options.BridgeKeyID, BridgePublicKey: base64.RawStdEncoding.EncodeToString(d.options.BridgePublicKey),
 	}
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -700,6 +930,31 @@ func (d *Driver) specDigest(allocation providerdesktop.Allocation) (string, erro
 	}
 	sum := sha256.Sum256(encoded)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+func desktopWorkloadUser(slot sandboxidentity.Slot) string {
+	if slot == (sandboxidentity.Slot{}) {
+		return DesktopUser
+	}
+	return fmt.Sprintf("%d:%d", slot.WorkloadUID, slot.WorkloadGID)
+}
+
+func desktopWritableTmpfs(size int64, slot sandboxidentity.Slot) string {
+	base := fmt.Sprintf("rw,noexec,nosuid,nodev,size=%d,mode=0700", size)
+	if slot == (sandboxidentity.Slot{}) {
+		return base
+	}
+	return fmt.Sprintf("%s,uid=%d,gid=%d", base, slot.WorkloadUID, slot.WorkloadGID)
+}
+
+func (d *Driver) seccompPolicy() string {
+	if d.candidateManifest != nil {
+		return d.candidateManifest.Security.Seccomp
+	}
+	if d.productionManifest != nil {
+		return d.productionManifest.Security.Seccomp
+	}
+	return ""
 }
 
 func (d *Driver) stateLocation(sandboxID, desktopSessionID string) (string, string, error) {
@@ -754,8 +1009,8 @@ func (d *Driver) operationContext(parent context.Context) (context.Context, cont
 	return context.WithTimeout(parent, time.Duration(d.options.OperationTimeoutSeconds)*time.Second)
 }
 
-func (d *Driver) brokerDescriptor(ctx context.Context, containerID string) (desktopbroker.Descriptor, error) {
-	output, err := d.engine.describe(ctx, containerID)
+func (d *Driver) brokerDescriptor(ctx context.Context, containerID string, slot sandboxidentity.Slot) (desktopbroker.Descriptor, error) {
+	output, err := d.engine.describe(ctx, containerID, desktopWorkloadUser(slot))
 	if err != nil || len(output) == 0 || len(output) > maxBrokerExecBytes {
 		return desktopbroker.Descriptor{}, ErrInvalidRuntime
 	}

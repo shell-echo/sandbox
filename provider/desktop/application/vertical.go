@@ -166,6 +166,8 @@ func (a *Vertical) Recover(ctx context.Context) ([]Operation, error) {
 				if cleanupErr := a.runtime.Cleanup(ctx, record.Allocation.Receipt); cleanupErr != nil {
 					return result, cleanupErr
 				}
+			} else if err := a.retireUnallocated(ctx, record); err != nil {
+				return result, err
 			}
 			continue
 		}
@@ -224,6 +226,11 @@ func (a *Vertical) progressOpen(ctx context.Context, record desktop.Record, fres
 		return desktop.Record{}, desktop.ErrInvalidRequest
 	}
 	if record.Status == desktop.StatusSucceeded || record.Status == desktop.StatusFailed || record.Status == desktop.StatusCancelled {
+		if record.Allocation == nil && record.Status != desktop.StatusSucceeded {
+			if err := a.retireUnallocated(ctx, record); err != nil {
+				return desktop.Record{}, err
+			}
+		}
 		return record.Clone(), nil
 	}
 	if !record.Request.Deadline.After(now) || !record.Request.ExpiresAt.After(now) {
@@ -253,6 +260,10 @@ func (a *Vertical) progressOpen(ctx context.Context, record desktop.Record, fres
 	}
 	if record.Status == desktop.StatusRunning && record.Allocation != nil {
 		return record.Clone(), nil
+	}
+	if record.Allocation == nil && a.boundIdentityRuntime() &&
+		(record.Status == desktop.StatusRunning || record.Status == desktop.StatusOutcomeUnknown) {
+		return a.dispatchOpen(ctx, record)
 	}
 	if fresh && record.Status == desktop.StatusRunning {
 		return a.dispatchOpen(ctx, record)
@@ -374,13 +385,17 @@ func (a *Vertical) progressClose(ctx context.Context, record desktop.CloseRecord
 		if err != nil {
 			return desktop.CloseRecord{}, err
 		}
-		writeCtx, cancel := persistenceContext(ctx)
-		err = a.authority.UpdateClose(writeCtx, running, desktop.StatusAccepted, source)
-		cancel()
+		var won bool
+		running, won, err = a.persistCloseTransition(ctx, running, desktop.StatusAccepted, source)
 		if err != nil {
 			return desktop.CloseRecord{}, err
 		}
 		record = running
+		if !won {
+			// A concurrent Close or Recover owns the transition and its effects.
+			// Return the exact durable projection without redispatching cleanup.
+			return record.Clone(), nil
+		}
 	}
 	source, err := a.retainedOpen(ctx, record.SourceOpenOperationID)
 	if err != nil {
@@ -389,8 +404,17 @@ func (a *Vertical) progressClose(ctx context.Context, record desktop.CloseRecord
 	if err := a.revoker.RevokeHandoff(ctx, source, a.monotonicNow(record.ObservedAt)); err != nil {
 		return a.finishClose(ctx, record, desktop.StatusOutcomeUnknown)
 	}
-	if err := a.runtime.Cleanup(ctx, record.Receipt); err != nil {
+	if err := a.cleanupClose(ctx, record); err != nil {
 		return a.finishClose(ctx, record, desktop.StatusOutcomeUnknown)
+	}
+	if checked, ok := a.runtime.(interface {
+		CompletedCloseRetirement(context.Context, desktop.CloseRecord) (bool, error)
+	}); ok {
+		completed, proofErr := checked.CompletedCloseRetirement(ctx, record)
+		if proofErr != nil || !completed {
+			return a.finishClose(ctx, record, desktop.StatusOutcomeUnknown)
+		}
+		return a.finishClose(ctx, record, desktop.StatusSucceeded)
 	}
 	allocation, err := a.allocationFor(ctx, source)
 	if err != nil {
@@ -413,6 +437,15 @@ func (a *Vertical) observeUnknownClose(ctx context.Context, record desktop.Close
 	allocation, allocationErr := a.allocationFor(ctx, source)
 	if revokeErr != nil || allocationErr != nil || !revoked {
 		return record.Clone(), nil
+	}
+	if checked, ok := a.runtime.(interface {
+		CompletedCloseRetirement(context.Context, desktop.CloseRecord) (bool, error)
+	}); ok {
+		completed, proofErr := checked.CompletedCloseRetirement(ctx, record)
+		if proofErr != nil || !completed {
+			return record.Clone(), nil
+		}
+		return a.finishClose(ctx, record, desktop.StatusSucceeded)
 	}
 	observation, observeErr := a.runtime.Observe(ctx, allocation)
 	if observeErr != nil || observation.Validate(allocation) != nil ||
@@ -444,13 +477,71 @@ func (a *Vertical) finishCloseAt(ctx context.Context, record desktop.CloseRecord
 	if err != nil {
 		return desktop.CloseRecord{}, err
 	}
+	persisted, _, err := a.persistCloseTransition(ctx, updated, record.Status, updatedSource)
+	return persisted, err
+}
+
+// persistCloseTransition is shared by admitted Close and background Recover.
+// A failed compare-and-swap gets one bounded re-read. It converges only when
+// the persisted record is the exact same immutable close attempt and its state
+// is a legal monotonic peer or successor of the attempted transition.
+func (a *Vertical) persistCloseTransition(ctx context.Context, attempted desktop.CloseRecord, expected desktop.Status, source desktop.Record) (desktop.CloseRecord, bool, error) {
 	writeCtx, cancel := persistenceContext(ctx)
-	err = a.authority.UpdateClose(writeCtx, updated, record.Status, updatedSource)
+	updateErr := a.authority.UpdateClose(writeCtx, attempted, expected, source)
 	cancel()
-	if err != nil {
-		return desktop.CloseRecord{}, err
+	if updateErr == nil {
+		return attempted, true, nil
 	}
-	return updated, nil
+	readCtx, cancel := persistenceContext(ctx)
+	persisted, readErr := a.authority.GetClose(readCtx, attempted.Request.OperationID)
+	cancel()
+	if readErr == nil && sameCloseAttempt(attempted, persisted) && closeStatusConverges(expected, attempted.Status, persisted.Status) {
+		return persisted, false, nil
+	}
+	return desktop.CloseRecord{}, false, updateErr
+}
+
+func sameCloseAttempt(left, right desktop.CloseRecord) bool {
+	return sameCloseRequest(left.Request, right.Request) &&
+		left.SourceOpenOperationID == right.SourceOpenOperationID &&
+		sameAllocationReceipt(left.Receipt, right.Receipt) &&
+		left.Expiration == right.Expiration && left.AcceptedAt.Equal(right.AcceptedAt)
+}
+
+func sameCloseRequest(left, right desktop.CloseRequest) bool {
+	return left.SandboxID == right.SandboxID && left.ProviderRevisionID == right.ProviderRevisionID &&
+		left.OperationID == right.OperationID && left.AttemptID == right.AttemptID &&
+		left.FencingToken == right.FencingToken && left.IdempotencyKey == right.IdempotencyKey &&
+		left.RequestDigest == right.RequestDigest && left.Deadline.Equal(right.Deadline) &&
+		left.ExpectedGeneration == right.ExpectedGeneration && left.DesktopSessionID == right.DesktopSessionID &&
+		left.ConnectionGeneration == right.ConnectionGeneration && left.Reason == right.Reason
+}
+
+func sameAllocationReceipt(left, right desktop.AllocationReceipt) bool {
+	return left.Reference == right.Reference && left.SandboxID == right.SandboxID &&
+		left.DesktopSessionID == right.DesktopSessionID && left.OperationID == right.OperationID &&
+		left.AttemptID == right.AttemptID && left.FencingToken == right.FencingToken &&
+		left.ExpectedGeneration == right.ExpectedGeneration && left.ConnectionGeneration == right.ConnectionGeneration &&
+		left.AllocatedAt.Equal(right.AllocatedAt) && left.ExpiresAt.Equal(right.ExpiresAt)
+}
+
+func closeStatusConverges(expected, attempted, persisted desktop.Status) bool {
+	switch attempted {
+	case desktop.StatusSucceeded, desktop.StatusFailed, desktop.StatusCancelled:
+		return persisted == attempted
+	}
+	switch expected {
+	case desktop.StatusAccepted:
+		return persisted == desktop.StatusAccepted || persisted == desktop.StatusRunning ||
+			persisted == desktop.StatusOutcomeUnknown || persisted == desktop.StatusSucceeded
+	case desktop.StatusRunning:
+		return persisted == desktop.StatusRunning || persisted == desktop.StatusOutcomeUnknown ||
+			persisted == desktop.StatusSucceeded
+	case desktop.StatusOutcomeUnknown:
+		return persisted == desktop.StatusOutcomeUnknown || persisted == desktop.StatusSucceeded
+	default:
+		return false
+	}
 }
 
 func (a *Vertical) expire(ctx context.Context, source desktop.Record) (Operation, error) {
@@ -513,7 +604,37 @@ func (a *Vertical) persistOpenStatus(ctx context.Context, record desktop.Record,
 	if err != nil {
 		return desktop.Record{}, err
 	}
+	if updated.Allocation == nil && (status == desktop.StatusFailed || status == desktop.StatusCancelled) {
+		if err := a.retireUnallocated(ctx, updated); err != nil {
+			return updated, err
+		}
+	}
 	return updated, nil
+}
+
+func (a *Vertical) boundIdentityRuntime() bool {
+	_, ok := a.runtime.(interface {
+		RetireUnallocated(context.Context, desktop.Record) error
+	})
+	return ok
+}
+
+func (a *Vertical) retireUnallocated(ctx context.Context, record desktop.Record) error {
+	if runtime, ok := a.runtime.(interface {
+		RetireUnallocated(context.Context, desktop.Record) error
+	}); ok {
+		return runtime.RetireUnallocated(ctx, record)
+	}
+	return nil
+}
+
+func (a *Vertical) cleanupClose(ctx context.Context, record desktop.CloseRecord) error {
+	if runtime, ok := a.runtime.(interface {
+		CleanupClose(context.Context, desktop.CloseRecord) error
+	}); ok {
+		return runtime.CleanupClose(ctx, record)
+	}
+	return a.runtime.Cleanup(ctx, record.Receipt)
 }
 
 func (a *Vertical) synchronizeAndReserve(ctx context.Context, request desktop.OpenRequest, now time.Time) (desktop.Reservation, error) {

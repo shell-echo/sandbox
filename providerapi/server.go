@@ -2,6 +2,7 @@ package providerapi
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
 	"github.com/shell-echo/sandbox-runtime/option"
 	"github.com/shell-echo/sandbox-runtime/provider"
 	"github.com/shell-echo/sandbox-runtime/provider/admission"
@@ -32,17 +34,22 @@ type TransportOptions struct {
 	ServerCertificateFile      string
 	ServerPrivateKeyFile       string
 	ClientCABundleFile         string
+	TLSConfig                  *tls.Config
 	AllowedClientURIIdentities []string
 	Protected                  *ProtectedTransportOptions
+	ConnectionMaxAge           time.Duration
+	PeerRevocationMonitor      PeerRevocationMonitor
 }
 
-// Server is the dedicated mTLS-only Provider API server. Construction loads
-// and freezes both TLS material and the capability response before Startup can
-// accept traffic.
+// Server is the dedicated mTLS-only Provider API server. Construction validates
+// either an exclusive live signer or a historical frozen identity and freezes
+// the capability response before Startup can accept traffic.
 type Server struct {
 	http              *http.Server
 	identityAdmission *clientIdentityAdmission
 	listen            func(context.Context, string, string) (net.Listener, error)
+	connections       *connectiondrain.Registry
+	peerRevocation    PeerRevocationMonitor
 }
 
 // NewServer constructs the complete Provider transport boundary. It is the
@@ -67,12 +74,33 @@ func NewServer(ctx context.Context, options TransportOptions, source provider.Ca
 	if err != nil {
 		return nil, err
 	}
-	tlsConfig, identityAdmission, err := loadMTLSConfigWithIdentity(
-		options.ServerCertificateFile,
-		options.ServerPrivateKeyFile,
-		options.ClientCABundleFile,
-		options.AllowedClientURIIdentities,
-	)
+	var tlsConfig *tls.Config
+	var identityAdmission *clientIdentityAdmission
+	if options.TLSConfig != nil {
+		if options.ServerCertificateFile != "" || options.ServerPrivateKeyFile != "" || options.ClientCABundleFile != "" {
+			return nil, errors.New("Provider server TLS configuration mixes static material")
+		}
+		if options.TLSConfig.GetCertificate != nil && options.ConnectionMaxAge == 0 {
+			return nil, errors.New("Provider live Contract TLS requires a bounded connection lifetime")
+		}
+		tlsConfig, err = cloneStrictProviderMTLS(options.TLSConfig)
+		if err != nil {
+			return nil, err
+		}
+		identityAdmission, err = bindProviderClientAdmission(tlsConfig, options.AllowedClientURIIdentities)
+	} else {
+		tlsConfig, identityAdmission, err = loadMTLSConfigWithIdentity(
+			options.ServerCertificateFile,
+			options.ServerPrivateKeyFile,
+			options.ClientCABundleFile,
+			options.AllowedClientURIIdentities,
+		)
+	}
+	if options.PeerRevocationMonitor != nil && (options.TLSConfig == nil || options.ConnectionMaxAge == 0 ||
+		options.PeerRevocationMonitor.PollInterval() < 100*time.Millisecond ||
+		options.PeerRevocationMonitor.PollInterval() > time.Minute) {
+		return nil, errors.New("Provider peer revocation monitor requires bounded live TLS")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -88,14 +116,27 @@ func NewServer(ctx context.Context, options TransportOptions, source provider.Ca
 		rootHandler = &providerHandler{capabilities: handler, protected: protected}
 		maxHeaderBytes = providerProtectedMaxHeaderBytes
 	}
+	var connections *connectiondrain.Registry
+	if options.ConnectionMaxAge != 0 {
+		connections, err = connectiondrain.New(options.ConnectionMaxAge)
+		if err != nil {
+			return nil, errors.New("Provider Contract connection lifetime is invalid")
+		}
+		if options.PeerRevocationMonitor != nil && connections.OnClose(options.PeerRevocationMonitor.Forget) != nil {
+			return nil, errors.New("Provider peer revocation cleanup is unavailable")
+		}
+	}
 
 	listenConfig := &net.ListenConfig{}
 	return &Server{
 		identityAdmission: identityAdmission,
+		connections:       connections,
+		peerRevocation:    options.PeerRevocationMonitor,
 		http: &http.Server{
 			Addr:              options.Address.Addr(),
 			Handler:           rootHandler,
 			TLSConfig:         tlsConfig,
+			ConnState:         peerRevocationConnState(options.PeerRevocationMonitor),
 			ReadHeaderTimeout: providerReadHeaderTimeout,
 			ReadTimeout:       providerReadTimeout,
 			WriteTimeout:      providerWriteTimeout,
@@ -120,7 +161,7 @@ func (h *providerHandler) ServeHTTP(response http.ResponseWriter, request *http.
 }
 
 // Startup serves HTTPS until Shutdown completes. Empty certificate arguments
-// are intentional: the validated key pair is already frozen in TLSConfig.
+// are intentional: the TLS identity is supplied by the validated TLSConfig.
 func (s *Server) Startup(ctx context.Context) error {
 	listener, err := s.listen(ctx, "tcp", s.http.Addr)
 	if err != nil {
@@ -129,8 +170,22 @@ func (s *Server) Startup(ctx context.Context) error {
 		}
 		return fmt.Errorf("bind Provider API server: %w", err)
 	}
+	if s.connections != nil {
+		tracked, trackErr := s.connections.Wrap(listener)
+		if trackErr != nil {
+			_ = listener.Close()
+			return errors.New("track Provider Contract connections")
+		}
+		listener = tracked
+		defer s.connections.Drain()
+	}
 	stopClosingListener := context.AfterFunc(ctx, func() { _ = listener.Close() })
 	defer stopClosingListener()
+	if s.peerRevocation != nil {
+		defer s.peerRevocation.Close()
+	}
+	stopPeerPoll := startPeerRevocationPoll(ctx, s.peerRevocation)
+	defer stopPeerPoll()
 
 	if err := s.http.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) && !(ctx.Err() != nil && errors.Is(err, net.ErrClosed)) {
 		return fmt.Errorf("start Provider API server: %w", err)
@@ -138,9 +193,15 @@ func (s *Server) Startup(ctx context.Context) error {
 	return nil
 }
 
-// Shutdown gracefully stops the Provider listener within the caller's
-// deadline.
+// Shutdown stops the Provider listener and closes tracked live connections,
+// including sockets no longer owned by net/http after a hijack.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.connections != nil {
+		s.connections.Drain()
+	}
+	if s.peerRevocation != nil {
+		s.peerRevocation.Close()
+	}
 	return normalizeProviderShutdownError(s.http.Shutdown(ctx))
 }
 

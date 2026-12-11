@@ -16,6 +16,10 @@ func snapshotGlobals(t *testing.T) {
 	app := Application
 	lg := Logger
 	srv := Server
+	productProcess := ProductProcess
+	productMigration := ProductMigration
+	providerProcess := ProviderProcess
+	providerMigration := ProviderMigration
 	runtimeConfig := Runtime
 	repository := Repository
 	loc := time.Local
@@ -23,6 +27,10 @@ func snapshotGlobals(t *testing.T) {
 		Application = app
 		Logger = lg
 		Server = srv
+		ProductProcess = productProcess
+		ProductMigration = productMigration
+		ProviderProcess = providerProcess
+		ProviderMigration = providerMigration
 		Runtime = runtimeConfig
 		Repository = repository
 		time.Local = loc

@@ -366,12 +366,12 @@ func projectCreateNetworkPolicy(spec providerv1.SandboxSpec) (lifecycle.NetworkP
 	case providerv1.NetworkNone:
 		if spec.Network.PolicyReference != "" ||
 			(spec.Network.EgressGatewayRequired != nil && *spec.Network.EgressGatewayRequired) ||
-			spec.RuntimeProfile == lifecycle.BrowserRuntimeProfile {
+			spec.RuntimeProfile == lifecycle.BrowserRuntimeProfile || spec.RuntimeProfile == lifecycle.DesktopRuntimeProfile {
 			return lifecycle.NetworkPolicy{}, errors.New("Provider network-none policy is not supported for this runtime")
 		}
 		return lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}, nil
 	case providerv1.NetworkRestricted:
-		if spec.RuntimeProfile != lifecycle.BrowserRuntimeProfile || spec.Network.PolicyReference == "" ||
+		if spec.RuntimeProfile != lifecycle.BrowserRuntimeProfile && spec.RuntimeProfile != lifecycle.DesktopRuntimeProfile || spec.Network.PolicyReference == "" ||
 			spec.Network.EgressGatewayRequired == nil || !*spec.Network.EgressGatewayRequired ||
 			lifecycle.ValidateIdentifier(spec.Network.PolicyReference) != nil {
 			return lifecycle.NetworkPolicy{}, errors.New("Provider restricted network policy is invalid")
@@ -519,6 +519,8 @@ func mapLifecycleError(err error) (int, string, bool) {
 		return http.StatusNotFound, "SANDBOX_NOT_FOUND", false
 	case errors.Is(err, repository.ErrIdempotencyConflict):
 		return http.StatusConflict, "SANDBOX_IDEMPOTENCY_CONFLICT", false
+	case errors.Is(err, repository.ErrRetirementBlocked):
+		return http.StatusServiceUnavailable, "SANDBOX_PROVIDER_UNAVAILABLE", true
 	case errors.Is(err, lifecycle.ErrGenerationConflict):
 		return http.StatusConflict, "SANDBOX_GENERATION_CONFLICT", false
 	case errors.Is(err, lifecycle.ErrStaleFencingToken):

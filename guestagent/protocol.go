@@ -5,7 +5,9 @@ package guestagent
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,10 +26,20 @@ const (
 )
 
 var (
-	ErrInvalid           = errors.New("invalid Guest Agent protocol message")
-	ErrUnauthorized      = errors.New("Guest Agent identity is unauthorized")
-	ErrIncompatible      = errors.New("Guest Agent protocol version is incompatible")
-	ErrUnavailable       = errors.New("Guest Agent channel is unavailable")
+	ErrInvalid      = errors.New("invalid Guest Agent protocol message")
+	ErrUnauthorized = errors.New("Guest Agent identity is unauthorized")
+	ErrIncompatible = errors.New("Guest Agent protocol version is incompatible")
+	ErrUnavailable  = errors.New("Guest Agent channel is unavailable")
+	// ErrAuthDependencyUnavailable is an internal, pre-commit authentication
+	// classification. It may request a retryable transport close only when both
+	// endpoints explicitly enable that behavior; unknown commit is excluded.
+	ErrAuthDependencyUnavailable = errors.New("Guest authentication dependency is temporarily unavailable")
+	// ErrAuthOutcomeUnknown means the authentication commit cannot be classified.
+	// It is never eligible for an automatic signed retry.
+	ErrAuthOutcomeUnknown = errors.New("Guest authentication outcome is unknown")
+	// ErrAuthConnectedBusy is only valid for a fully signed attempt whose
+	// connected row is owned by this Product process's pinned old transport.
+	ErrAuthConnectedBusy = errors.New("Guest connection is still locally owned")
 	ErrCapabilityMissing = errors.New("Guest Agent capability is unavailable")
 	ErrRemote            = errors.New("Guest Agent operation failed")
 )
@@ -92,6 +104,20 @@ func (r AuthRequest) SigningBytes() ([]byte, error) {
 		r.Hello.ClientNonce, r.Hello.GuestID, fmt.Sprintf("%d", r.Hello.BindingGeneration),
 		r.Hello.ProtocolVersion, strings.Join(capabilities, ","),
 	}, "\n")), nil
+}
+
+// AttemptDigest is a private observation correlation, not an authentication
+// token. Both peers derive it from the same validated challenge and hello;
+// neither nonce nor the canonical signed bytes need to appear in a receipt.
+func (r AuthRequest) AttemptDigest() (string, error) {
+	signing, err := r.SigningBytes()
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	_, _ = hash.Write([]byte("sandbox-runtime-phase6-guest-attempt-v1\x00"))
+	_, _ = hash.Write(signing)
+	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func (r AuthRequest) SignatureBytes() ([]byte, error) {
