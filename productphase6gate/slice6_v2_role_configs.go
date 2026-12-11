@@ -17,11 +17,11 @@ import (
 const (
 	slice6V2TLSAgentProtocolV5         = "sandbox-runtime.workload-tls-agent-config.v5"
 	slice6V2TLSAgentProtocolV6         = "sandbox-runtime.workload-tls-agent-config.v6"
-	slice6V2MaterialAgentProtoV2       = "sandbox-runtime.workload-material-agent-config.v2"
-	slice6V2EgressAuthorityProtoV1     = "sandbox-runtime.egress-policy-state-authority-config.v1"
-	slice6V2CredentialControllerProto  = "sandbox-runtime.workload-credential-controller-config.v2"
+	slice6V2MaterialAgentProtoV2       = "sandbox-runtime.workload-material-agent-config.v3"
+	slice6V2EgressAuthorityProtoV1     = "sandbox-runtime.egress-policy-state-authority-config.v2"
+	slice6V2CredentialControllerProto  = "sandbox-runtime.workload-credential-controller-config.v3"
 	slice6V2CertificateControllerProto = "sandbox-runtime.certificate-controller-config.v5"
-	slice6V2BreakGlassControllerProto  = "sandbox-runtime.break-glass-controller-config.v2"
+	slice6V2BreakGlassControllerProto  = "sandbox-runtime.break-glass-controller-config.v3"
 	slice6V2DockerControlTrustProto    = "sandbox-runtime.provider-docker-control-trust-config.v6"
 
 	slice6V2PrivateProfilePath        = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6ProfileConfigFile
@@ -255,11 +255,19 @@ func buildSlice6V2ProductionRoleConfig(
 			continue
 		}
 		broker := principalBy[ep.Broker]
-		sockPath := filepath.Join(ep.Authority.SocketDirectory, "policy-state.sock")
+		sockPath := filepath.Join(ep.Authority.SocketDirectory, "current.sock")
 		ledgerPath := filepath.Join(ep.Authority.LedgerMountTarget, "ledger.json")
 		refreshMs := ep.Authority.PollMillis
-		if refreshMs < 100 {
-			refreshMs = 2000
+		if refreshMs < 50 || refreshMs > 1000 {
+			refreshMs = 500
+		}
+		maxAge := ep.Authority.StateMaxAgeSeconds
+		if maxAge < 1 || maxAge > 30 {
+			maxAge = 30
+		}
+		opKeyID := ep.Authority.KeyID
+		if opKeyID == "" {
+			opKeyID = "phase6-op-" + runID[:8]
 		}
 		var opPub []byte
 		if _, files, ok := vault.MaterialFor(deploymentName); ok && len(files) > 0 && len(files[0].Data) == ed25519.PrivateKeySize {
@@ -272,13 +280,13 @@ func buildSlice6V2ProductionRoleConfig(
 			PolicyID:                 ep.ID,
 			LedgerPath:               ledgerPath,
 			SocketPath:               sockPath,
-			OperatorKeyID:            "phase6-op-" + runID[:8],
+			OperatorKeyID:            opKeyID,
 			OperatorPublicKey:        opPub,
 			ExpectedBrokerUID:        broker.UID,
 			ExpectedBrokerGID:        broker.GID,
 			MaxConnections:           16,
 			StateRefreshMillis:       refreshMs,
-			PolicyStateMaxAgeSeconds: 30,
+			PolicyStateMaxAgeSeconds: maxAge,
 		}
 		raw, err := json.Marshal(doc)
 		if err != nil {

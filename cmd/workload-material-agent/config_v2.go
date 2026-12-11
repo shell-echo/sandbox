@@ -90,21 +90,14 @@ func newCredentialIssuer(config configDocument, v2 *configDocumentV2, privateKey
 		}
 		return legacyCredentialIssuer{client}, nil
 	}
-	if config.Protocol != configProtocolV2 || v2.Protocol != configProtocolV2 {
+	if (config.Protocol != configProtocolV2 && config.Protocol != configProtocolV3) || v2.Protocol != config.Protocol {
 		return nil, secretref.ErrUnavailable
 	}
-	profile, err := phase6security.VerifyFile(v2.SecurityProfilePath)
-	if err != nil || profile.ProfileDigest != v2.SecurityProfileDigest ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, config.CredentialAgentID,
-			phase6security.Slice6ProfileConfigFile, v2.SecurityProfilePath) != nil ||
-		phase6security.VerifySlice6FinalGateProfile(profile) != nil ||
-		v2.CredentialMaxTTLSeconds < v2.CredentialTTLSeconds || v2.CredentialMaxTTLSeconds > 900 {
-		return nil, secretref.ErrUnavailable
-	}
-	registry, err := profile.PrincipalRegistry()
+	profile, err := loadMaterialProfileForIssuer(config, *v2)
 	if err != nil {
 		return nil, secretref.ErrUnavailable
 	}
+	registry := profile.registry
 	var agent, controller *phase6security.Principal
 	for index := range profile.Principals {
 		candidate := &profile.Principals[index]
@@ -123,10 +116,7 @@ func newCredentialIssuer(config configDocument, v2 *configDocumentV2, privateKey
 		registry.Validate(*agent.AuthorizationPrincipal) != nil {
 		return nil, secretref.ErrUnavailable
 	}
-	materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
-	if err != nil {
-		return nil, secretref.ErrUnavailable
-	}
+	materialPlan := profile.materialPlan
 	accessBound := false
 	for _, entry := range materialPlan {
 		if entry.Agent != agent.Name {
@@ -143,14 +133,14 @@ func newCredentialIssuer(config configDocument, v2 *configDocumentV2, privateKey
 	if !accessBound {
 		return nil, secretref.ErrUnavailable
 	}
-	if !validV2MaterialSocketInProfile(profile, config) {
+	if !validV2MaterialSocketInProfileView(profile, config) {
 		return nil, secretref.ErrUnavailable
 	}
-	if !validV2BreakGlassConfig(profile, config, *v2) ||
-		!validV2BreakGlassIdentity(profile, config, privateKey.Public().(ed25519.PublicKey)) {
+	if !validV2BreakGlassConfigView(profile, config, *v2) ||
+		!validV2BreakGlassIdentityView(profile, config, privateKey.Public().(ed25519.PublicKey)) {
 		return nil, secretref.ErrUnavailable
 	}
-	binding, boundController, boundAgent, err := profile.CredentialIssuerSocketForClient(agent.Name)
+	binding, boundController, boundAgent, err := profile.issuerSocketForClient(agent.Name)
 	if err != nil || binding.SocketPath != config.CredentialControllerSocket ||
 		boundController.UID != controller.UID || boundController.GID != controller.GID ||
 		boundAgent.UID != agent.UID || boundAgent.GID != agent.GID {
@@ -185,6 +175,10 @@ func validV2MaterialSocketConfig(binding phase6security.Slice6MaterialSocketBind
 }
 
 func validV2MaterialSocketInProfile(profile phase6security.Profile, config configDocument) bool {
+	return validV2MaterialSocketInProfileView(materialViewV1(profile), config)
+}
+
+func validV2MaterialSocketInProfileView(profile materialProfileView, config configDocument) bool {
 	found := false
 	for _, binding := range profile.MaterialSockets {
 		if binding.AgentDeployment != config.CredentialAgentID {
@@ -199,6 +193,10 @@ func validV2MaterialSocketInProfile(profile phase6security.Profile, config confi
 }
 
 func validV2BreakGlassConfig(profile phase6security.Profile, config configDocument, v2 configDocumentV2) bool {
+	return validV2BreakGlassConfigView(materialViewV1(profile), config, v2)
+}
+
+func validV2BreakGlassConfigView(profile materialProfileView, config configDocument, v2 configDocumentV2) bool {
 	if config.Migration {
 		return config.BreakGlassSocket == "" && config.BreakGlassControllerSocket == "" &&
 			v2.BreakGlassSocketGID == 0 && v2.BreakGlassControllerDirectoryGID == 0
@@ -234,6 +232,10 @@ func validV2BreakGlassConfig(profile phase6security.Profile, config configDocume
 }
 
 func validV2BreakGlassIdentity(profile phase6security.Profile, config configDocument, public ed25519.PublicKey) bool {
+	return validV2BreakGlassIdentityView(materialViewV1(profile), config, public)
+}
+
+func validV2BreakGlassIdentityView(profile materialProfileView, config configDocument, public ed25519.PublicKey) bool {
 	if config.Migration {
 		return true
 	}

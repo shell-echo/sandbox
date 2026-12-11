@@ -166,12 +166,12 @@ func run() error { //nolint:maintidx
 	var selector struct {
 		Protocol string `json:"protocol"`
 	}
-	if json.Unmarshal(document, &selector) != nil || (selector.Protocol != configProtocol && selector.Protocol != configProtocolV2) {
+	if json.Unmarshal(document, &selector) != nil || (selector.Protocol != configProtocol && selector.Protocol != configProtocolV2 && selector.Protocol != configProtocolV3) {
 		return stageError("config-protocol")
 	}
 	var config configDocument
 	var v2 *configDocumentV2
-	if selector.Protocol == configProtocolV2 {
+	if selector.Protocol == configProtocolV2 || selector.Protocol == configProtocolV3 {
 		v2 = new(configDocumentV2)
 		if decodeCanonicalConfig(document, v2) != nil {
 			return stageError("config-decode")

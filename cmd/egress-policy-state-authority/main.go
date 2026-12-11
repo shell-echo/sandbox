@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	configProtocol = "sandbox-runtime.egress-policy-state-authority-config.v1"
-	maxConfigBytes = 16 << 10
-	signingKeyFD   = 3
+	configProtocol   = "sandbox-runtime.egress-policy-state-authority-config.v1"
+	configProtocolV2 = "sandbox-runtime.egress-policy-state-authority-config.v2"
+	maxConfigBytes   = 16 << 10
+	signingKeyFD     = 3
 )
 
 type configDocument struct {
@@ -59,28 +60,58 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	profile, err := phase6security.VerifyFile(config.SecurityProfilePath)
-	if err != nil {
-		return stageError("security-profile")
-	}
-	var policy phase6security.EgressPolicy
-	for _, candidate := range profile.EgressPolicies {
-		if candidate.ID == config.PolicyID {
-			policy = candidate
+	var (
+		envDigest     string
+		profileDigest string
+		principals    []phase6security.Principal
+		policy        phase6security.EgressPolicy
+	)
+	if config.Protocol == configProtocolV2 {
+		profile, err := phase6security.VerifyFileV2(config.SecurityProfilePath)
+		if err != nil {
+			return stageError("security-profile")
 		}
+		for _, candidate := range profile.EgressPolicies {
+			if candidate.ID == config.PolicyID {
+				policy = candidate
+			}
+		}
+		if policy.ID == "" {
+			return stageError("policy")
+		}
+		if phase6security.VerifySlice6PrivateConfigPathV2(profile, policy.Authority.DeploymentName,
+			phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
+			return stageError("private-config")
+		}
+		envDigest = profile.EnvironmentDigest
+		profileDigest = profile.ProfileDigest
+		principals = profile.Principals
+	} else {
+		profile, err := phase6security.VerifyFile(config.SecurityProfilePath)
+		if err != nil {
+			return stageError("security-profile")
+		}
+		for _, candidate := range profile.EgressPolicies {
+			if candidate.ID == config.PolicyID {
+				policy = candidate
+			}
+		}
+		if policy.ID == "" {
+			return stageError("policy")
+		}
+		if phase6security.VerifySlice6PrivateConfigPath(profile, policy.Authority.DeploymentName,
+			phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
+			return stageError("private-config")
+		}
+		envDigest = profile.EnvironmentDigest
+		profileDigest = profile.ProfileDigest
+		principals = profile.Principals
 	}
-	if policy.ID == "" {
-		return stageError("policy")
-	}
-	if phase6security.VerifySlice6PrivateConfigPath(profile, policy.Authority.DeploymentName,
-		phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
-		return stageError("private-config")
-	}
-	if !validateProfileBinding(profile, policy, config) {
+	if !validateProfileBindingFields(principals, policy, config) {
 		return stageError("profile-binding")
 	}
 	binding, err := egresspolicystate.NewBinding(egresspolicystate.BindingConfig{
-		EnvironmentDigest: profile.EnvironmentDigest, ProfileDigest: profile.ProfileDigest,
+		EnvironmentDigest: envDigest, ProfileDigest: profileDigest,
 		Policy: policy, OperatorKeyID: config.OperatorKeyID, OperatorPublicKey: config.OperatorPublicKey,
 		MaxAge: time.Duration(config.PolicyStateMaxAgeSeconds) * time.Second})
 	if err != nil {
@@ -200,7 +231,8 @@ func decodeConfig(document []byte) (configDocument, error) {
 		return configDocument{}, stageError("config-trailing")
 	}
 	canonical, err := json.Marshal(config)
-	if err != nil || !bytes.Equal(canonical, document) || config.Protocol != configProtocol ||
+	if err != nil || !bytes.Equal(canonical, document) ||
+		(config.Protocol != configProtocol && config.Protocol != configProtocolV2) ||
 		(config.Mode != "initialize" && config.Mode != "serve" && config.Mode != "inspect") || !validPath(config.SecurityProfilePath) ||
 		!validPath(config.LedgerPath) || !validPath(config.SocketPath) ||
 		config.PolicyID == "" || config.OperatorKeyID == "" ||
@@ -221,8 +253,12 @@ func validPath(path string) bool {
 }
 
 func validateProfileBinding(profile phase6security.Profile, policy phase6security.EgressPolicy, config configDocument) bool {
+	return validateProfileBindingFields(profile.Principals, policy, config)
+}
+
+func validateProfileBindingFields(principals []phase6security.Principal, policy phase6security.EgressPolicy, config configDocument) bool {
 	var authority, broker phase6security.Principal
-	for _, principal := range profile.Principals {
+	for _, principal := range principals {
 		if principal.Name == policy.Authority.DeploymentName {
 			authority = principal
 		}

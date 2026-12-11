@@ -63,13 +63,9 @@ func vaultMTLSBootstrapCategory(err error) string {
 // is signed by its distinct TLS-agent process, while the Vault server remains
 // a separately pinned external identity on one isolated service bridge.
 func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Client, error) {
-	profile, err := phase6security.VerifyFile(v2.SecurityProfilePath)
-	if err != nil || phase6security.VerifySlice6FinalExternalDependencyClosure(profile) != nil ||
-		profile.ProfileDigest != v2.SecurityProfileDigest ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, config.CredentialAgentID,
-			phase6security.Slice6ProfileConfigFile, v2.SecurityProfilePath) != nil ||
-		config.Protocol != configProtocolV2 || len(config.VaultCABundle) != 0 {
-		return nil, vaultMTLSUnavailable("profile")
+	profile, err := loadMaterialProfileForVaultMTLS(config, v2)
+	if err != nil {
+		return nil, err
 	}
 	var subject phase6security.Principal
 	var vault phase6security.ExternalService
@@ -84,7 +80,7 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 		}
 	}
 	if !validV2MaterialProcessIdentity(observeV2MaterialProcessIdentity(), subject, config) ||
-		!validV2MaterialSocketInProfile(profile, config) || subject.TLS == nil ||
+		!validV2MaterialSocketInProfileView(profile, config) || subject.TLS == nil ||
 		vault.Name != "vault" || len(vault.DNSNames) != 1 ||
 		config.VaultServerName != vault.DNSNames[0] {
 		return nil, vaultMTLSUnavailable("identity")
@@ -141,15 +137,15 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 	if !edgeOK {
 		return nil, vaultMTLSUnavailable("edge")
 	}
-	binding, signer, material, err := profile.TLSAgentForSubject(subject.Name)
+	binding, signer, material, err := profile.tlsAgentForSubject(subject.Name)
 	if err != nil || !validV2VaultSignerBinding(binding, signer, material, subject, v2) {
 		return nil, vaultMTLSUnavailable("signer-binding")
 	}
-	serverAnchor, _, err := profile.EdgeTrustAnchors(dependency.EdgeID)
+	serverAnchor, _, err := profile.edgeTrustAnchors(dependency.EdgeID)
 	if err != nil {
 		return nil, vaultMTLSUnavailable("server-anchor")
 	}
-	clientAnchor, err := profile.ConsumerTrustAnchor("vault-client-ca", subject.Name, "client_verification")
+	clientAnchor, err := profile.consumerTrustAnchor("vault-client-ca", subject.Name, "client_verification")
 	if err != nil {
 		return nil, vaultMTLSUnavailable("client-anchor")
 	}
