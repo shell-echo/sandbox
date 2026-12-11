@@ -149,6 +149,8 @@ func classifySlice6V2Wave(name string) int {
 // binary (never a /bin/sh placeholder).
 type slice6V2ProductionLaunchSpec struct {
 	DeploymentName string
+	BuildTarget    string
+	UsesFDLoader   bool
 	Wave           int
 	ContainerName  string
 	ImageDigest    string
@@ -197,6 +199,8 @@ func buildSlice6V2ProductionLaunchSpec(
 	args := productionArgsForPrincipal(principal.Name, spec)
 	return slice6V2ProductionLaunchSpec{
 		DeploymentName: principal.Name,
+		BuildTarget:    spec.BuildTarget,
+		UsesFDLoader:   spec.UsesFDLoader,
 		Wave:           wave,
 		ContainerName:  containerName,
 		ImageDigest:    principal.ImageDigest,

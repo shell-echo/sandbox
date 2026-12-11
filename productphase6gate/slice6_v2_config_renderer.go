@@ -278,6 +278,7 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			ConfigDigest:        sha256HexPrefixed(raw),
 			Env:                 env,
 			ReadySocketHostPath: readySockHost,
+			FDLoaderConfig:      raw,
 		}
 	}
 	return nil

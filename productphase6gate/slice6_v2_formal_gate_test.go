@@ -112,10 +112,18 @@ func TestSlice6V2FormalOrchestratorEndToEndSealingDryRun(t *testing.T) {
 	}
 
 	netName := func(n string) string { return "p6v2-" + runID[:8] + "-" + n }
+	mockDockerStdin := func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+		if len(args) != 3 || args[0] != "start" || args[1] != "-i" {
+			return nil, fmt.Errorf("unexpected stdin docker args: %v", args)
+		}
+		return []byte(""), nil
+	}
 	launcher, err := newSlice6V2DockerLauncher(
 		profile,
 		netName,
+		withSlice6V2RunID(runID),
 		withSlice6V2DockerExec(mockDocker),
+		withSlice6V2DockerExecStdin(mockDockerStdin),
 		withSlice6V2ConfigProvider(renderer.ConfigFor),
 		withSlice6V2PollTiming(5*time.Millisecond, 2*time.Second),
 		withSlice6V2SkipHostMkdir(true),

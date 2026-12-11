@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
@@ -53,7 +54,25 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 	var recordedCalls [][]string
 	multiNetConnected := 0
 	migrationsObserved := 0
+	fdEnvelopesVerified := 0
 	seqByName := make(map[string]int)
+
+	mockExecStdin := func(_ context.Context, stdin []byte, args ...string) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(args) != 3 || args[0] != "start" || args[1] != "-i" {
+			return nil, fmt.Errorf("unexpected stdin docker args: %v", args)
+		}
+		var env phase6fdloader.Envelope
+		if err := json.Unmarshal(stdin, &env); err != nil {
+			return nil, fmt.Errorf("unmarshal fd-loader envelope: %w", err)
+		}
+		if env.Protocol != phase6fdloader.ProtocolID || env.RunID != runID || env.ContainerID != args[2] || len(env.Nonce) != 32 || env.Target == "" {
+			return nil, fmt.Errorf("invalid fd-loader envelope: %+v", env)
+		}
+		fdEnvelopesVerified++
+		return []byte(""), nil
+	}
 
 	mockExec := func(_ context.Context, args ...string) ([]byte, error) {
 		mu.Lock()
@@ -116,7 +135,9 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 	launcher, err := newSlice6V2DockerLauncher(
 		profile,
 		netName,
+		withSlice6V2RunID(runID),
 		withSlice6V2DockerExec(mockExec),
+		withSlice6V2DockerExecStdin(mockExecStdin),
 		withSlice6V2ConfigProvider(cfgProvider),
 		withSlice6V2PollTiming(5*time.Millisecond, 2*time.Second),
 		withSlice6V2SkipHostMkdir(true),
@@ -133,12 +154,15 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 			t.Fatalf("buildSlice6V2ProductionLaunchSpec(%s): %v", p.Name, err)
 		}
 		cfg, _, _ := cfgProvider(p.Name)
-		createArgs, extraNets, err := launcher.buildDockerCreateArgs(spec, layout.MountsByPrincipal[p.Name], &cfg)
+		createArgs, extraNets, err := launcher.buildDockerCreateArgs(spec, layout.MountsByPrincipal[p.Name], &cfg, "0123456789abcdef0123456789abcdef")
 		if err != nil {
 			t.Fatalf("buildDockerCreateArgs(%s): %v", p.Name, err)
 		}
 		if !slices.Contains(createArgs, "--read-only") || !slices.Contains(createArgs, "--cap-drop") {
 			t.Fatalf("principal %s missing hardened flags: %v", p.Name, createArgs)
+		}
+		if spec.UsesFDLoader && !slices.Contains(createArgs, "-i") {
+			t.Fatalf("fd-loader principal %s missing -i flag: %v", p.Name, createArgs)
 		}
 		if len(p.Networks) > 1 {
 			if len(extraNets) != len(p.Networks)-1 {
@@ -164,6 +188,9 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 	if multiNetConnected != expectedExtraNets {
 		t.Fatalf("docker network connect calls=%d want %d", multiNetConnected, expectedExtraNets)
 	}
+	if fdEnvelopesVerified != 58 {
+		t.Fatalf("fd-loader envelopes verified=%d want 58", fdEnvelopesVerified)
+	}
 	if migrationsObserved == 0 {
 		t.Fatalf("expected migration jobs to be observed with exited code 0")
 	}
@@ -171,6 +198,6 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 	if len(procs) != 82 {
 		t.Fatalf("Processes()=%d want 82", len(procs))
 	}
-	t.Logf("verified Docker launcher across all 82 principals: %d docker calls, %d secondary network attaches, %d migration checks",
-		len(recordedCalls), multiNetConnected, migrationsObserved)
+	t.Logf("verified Docker launcher across all 82 principals: %d docker calls, %d fd-loader envelopes, %d secondary network attaches, %d migration checks",
+		len(recordedCalls), fdEnvelopesVerified, multiNetConnected, migrationsObserved)
 }

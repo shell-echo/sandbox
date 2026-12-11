@@ -3,6 +3,7 @@
 package productphase6gate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,11 +15,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
 // slice6V2PrincipalConfigAttachment describes the optional read-only private
-// runtime configuration file and non-secret env/args injected into a container.
+// runtime configuration file, FD-loader stdin envelope payload (for the 58
+// phase6-fd-loader principals), and non-secret env/args injected into a container.
 type slice6V2PrincipalConfigAttachment struct {
 	HostConfigPath      string
 	ContainerConfigPath string
@@ -26,23 +29,32 @@ type slice6V2PrincipalConfigAttachment struct {
 	ExtraArgs           []string
 	Env                 []string
 	ReadySocketHostPath string
+	FDLoaderConfig      []byte
+	FDLoaderFiles       []phase6fdloader.PrivateFile
 }
 
 // slice6V2DockerExecFn executes a single docker CLI invocation.
 type slice6V2DockerExecFn func(ctx context.Context, args ...string) ([]byte, error)
 
+// slice6V2DockerExecStdinFn executes a docker CLI invocation with a one-shot
+// stdin payload (used for `docker start -i <cid>` FD-loader delivery).
+type slice6V2DockerExecStdinFn func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
+
 // slice6V2DockerLauncher implements slice6V2PrincipalLauncher using real
 // Docker CLI calls (`docker create`, `docker network connect`, `docker start`,
-// `docker inspect`, `docker stop`, `docker rm`).
+// `docker inspect`, `docker stop`, `docker rm`) with sealed stdin delivery for
+// the 58 `phase6-fd-loader` principals.
 type slice6V2DockerLauncher struct {
-	profile       phase6security.ProfileV2
-	principalBy   map[string]phase6security.Principal
-	netName       func(string) string
-	configFor     func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
-	execDocker    slice6V2DockerExecFn
-	pollInterval  time.Duration
-	readyTimeout  time.Duration
-	skipHostMkdir bool
+	profile         phase6security.ProfileV2
+	principalBy     map[string]phase6security.Principal
+	runID           string
+	netName         func(string) string
+	configFor       func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
+	execDocker      slice6V2DockerExecFn
+	execDockerStdin slice6V2DockerExecStdinFn
+	pollInterval    time.Duration
+	readyTimeout    time.Duration
+	skipHostMkdir   bool
 }
 
 type slice6V2DockerLauncherOption func(*slice6V2DockerLauncher)
@@ -50,6 +62,18 @@ type slice6V2DockerLauncherOption func(*slice6V2DockerLauncher)
 func withSlice6V2DockerExec(fn slice6V2DockerExecFn) slice6V2DockerLauncherOption {
 	return func(l *slice6V2DockerLauncher) {
 		l.execDocker = fn
+	}
+}
+
+func withSlice6V2DockerExecStdin(fn slice6V2DockerExecStdinFn) slice6V2DockerLauncherOption {
+	return func(l *slice6V2DockerLauncher) {
+		l.execDockerStdin = fn
+	}
+}
+
+func withSlice6V2RunID(runID string) slice6V2DockerLauncherOption {
+	return func(l *slice6V2DockerLauncher) {
+		l.runID = runID
 	}
 }
 
@@ -102,6 +126,15 @@ func newSlice6V2DockerLauncher(
 			}
 			return out, nil
 		},
+		execDockerStdin: func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+			cmd := exec.CommandContext(ctx, "docker", args...)
+			cmd.Stdin = bytes.NewReader(stdin)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				return out, fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+			}
+			return out, nil
+		},
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -113,11 +146,14 @@ func newSlice6V2DockerLauncher(
 
 // buildDockerCreateArgs produces the deterministic `docker create` argument
 // vector and extra network names (for `docker network connect`) for one
-// ProfileV2 principal.
+// ProfileV2 principal. When `spec.UsesFDLoader` is true, it passes `-i` and
+// the required `SR_PHASE6_FD_*` environment bindings while preserving the
+// image's built-in FD-loader entrypoint.
 func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 	spec slice6V2ProductionLaunchSpec,
 	mounts []slice6V2VolumeBinding,
 	cfg *slice6V2PrincipalConfigAttachment,
+	fdNonce string,
 ) (createArgs []string, extraNetworks []string, err error) {
 	principal, ok := l.principalBy[spec.DeploymentName]
 	if !ok {
@@ -128,6 +164,9 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 	}
 
 	args := []string{"create"}
+	if spec.UsesFDLoader {
+		args = append(args, "-i")
+	}
 	args = append(args, spec.DockerFlags...)
 
 	// Append volume / tmpfs mounts deterministically.
@@ -160,7 +199,7 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 
 	// Optional private read-only runtime config file and non-secret env vars.
 	if cfg != nil {
-		if cfg.HostConfigPath != "" && cfg.ContainerConfigPath != "" {
+		if !spec.UsesFDLoader && cfg.HostConfigPath != "" && cfg.ContainerConfigPath != "" {
 			args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=%s,readonly", cfg.HostConfigPath, cfg.ContainerConfigPath))
 		}
 		for _, envEntry := range cfg.Env {
@@ -168,12 +207,25 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 		}
 	}
 
-	// Override entrypoint directly to the verified production binary (never /bin/sh).
-	args = append(args, "--entrypoint", spec.BinaryPath)
-	args = append(args, spec.ImageDigest)
-	args = append(args, spec.Args...)
-	if cfg != nil && len(cfg.ExtraArgs) > 0 {
-		args = append(args, cfg.ExtraArgs...)
+	if spec.UsesFDLoader {
+		runID := l.runID
+		if runID == "" {
+			runID = extractRunIDFromFlags(spec.DockerFlags)
+		}
+		args = append(args,
+			"-e", "SR_PHASE6_FD_RUN_ID="+runID,
+			"-e", "SR_PHASE6_FD_TARGET="+spec.BuildTarget,
+			"-e", "SR_PHASE6_FD_NONCE="+fdNonce,
+			spec.ImageDigest,
+		)
+	} else {
+		// Direct production binaries override entrypoint directly (never /bin/sh).
+		args = append(args, "--entrypoint", spec.BinaryPath)
+		args = append(args, spec.ImageDigest)
+		args = append(args, spec.Args...)
+		if cfg != nil && len(cfg.ExtraArgs) > 0 {
+			args = append(args, cfg.ExtraArgs...)
+		}
 	}
 
 	// Secondary networks are attached between `docker create` and `docker start`.
@@ -188,6 +240,16 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 		}
 	}
 	return args, extraNetworks, nil
+}
+
+func extractRunIDFromFlags(flags []string) string {
+	prefix := slice6V2RunLabelKey + "="
+	for i := 0; i < len(flags)-1; i++ {
+		if flags[i] == "--label" && strings.HasPrefix(flags[i+1], prefix) {
+			return strings.TrimPrefix(flags[i+1], prefix)
+		}
+	}
+	return ""
 }
 
 func (l *slice6V2DockerLauncher) StartPrincipal(
@@ -208,7 +270,16 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 		}
 	}
 
-	createArgs, extraNets, err := l.buildDockerCreateArgs(spec, mounts, cfgPtr)
+	fdNonce := ""
+	if spec.UsesFDLoader {
+		var err error
+		fdNonce, err = phase6security.NewSlice6RunID()
+		if err != nil {
+			return "", nil, "", fmt.Errorf("generate fd nonce for %s: %w", spec.DeploymentName, err)
+		}
+	}
+
+	createArgs, extraNets, err := l.buildDockerCreateArgs(spec, mounts, cfgPtr, fdNonce)
 	if err != nil {
 		return "", nil, "", err
 	}
@@ -229,23 +300,60 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 		}
 	}
 
-	if _, err := l.execDocker(ctx, "start", containerID); err != nil {
-		_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
-		return "", nil, "", fmt.Errorf("start %s: %w", spec.DeploymentName, err)
+	if spec.UsesFDLoader {
+		runID := l.runID
+		if runID == "" {
+			runID = extractRunIDFromFlags(spec.DockerFlags)
+		}
+		envCfg := []byte(`{}`)
+		var envFiles []phase6fdloader.PrivateFile
+		if cfgPtr != nil {
+			if len(cfgPtr.FDLoaderConfig) > 0 {
+				envCfg = cfgPtr.FDLoaderConfig
+			}
+			envFiles = cfgPtr.FDLoaderFiles
+		}
+		envelope := phase6fdloader.Envelope{
+			Protocol:    phase6fdloader.ProtocolID,
+			RunID:       runID,
+			Target:      spec.BuildTarget,
+			ContainerID: containerID,
+			Nonce:       fdNonce,
+			Config:      envCfg,
+			Files:       envFiles,
+		}
+		payload, err := json.Marshal(envelope)
+		if err != nil {
+			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
+			return "", nil, "", fmt.Errorf("marshal fd-loader envelope %s: %w", spec.DeploymentName, err)
+		}
+		defer clear(payload)
+		if _, err := l.execDockerStdin(ctx, payload, "start", "-i", containerID); err != nil {
+			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
+			return "", nil, "", fmt.Errorf("start -i %s: %w", spec.DeploymentName, err)
+		}
+	} else {
+		if _, err := l.execDocker(ctx, "start", containerID); err != nil {
+			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
+			return "", nil, "", fmt.Errorf("start %s: %w", spec.DeploymentName, err)
+		}
 	}
 
+	// Non-secret command metadata only (never include FD-loader payload or nonce).
 	cmdPayload := struct {
 		DeploymentName string   `json:"deployment_name"`
 		ContainerName  string   `json:"container_name"`
 		ImageDigest    string   `json:"image_digest"`
 		BinaryPath     string   `json:"binary_path"`
-		Args           []string `json:"args"`
+		UsesFDLoader   bool     `json:"uses_fd_loader"`
+		Args           []string `json:"args,omitempty"`
 		ExtraNetworks  []string `json:"extra_networks,omitempty"`
 	}{
 		DeploymentName: spec.DeploymentName,
 		ContainerName:  spec.ContainerName,
 		ImageDigest:    spec.ImageDigest,
 		BinaryPath:     spec.BinaryPath,
+		UsesFDLoader:   spec.UsesFDLoader,
 		Args:           spec.Args,
 		ExtraNetworks:  extraNets,
 	}
