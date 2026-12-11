@@ -76,8 +76,12 @@ func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealPro
 			t.Fatalf("NewSlice6RunID nonce: %v", err)
 		}
 		cid := deterministicHex64("rolecfg:" + runID + ":" + p.Name)
+		envProto := phase6fdloader.ProtocolID
+		if ctrlProto := phase6fdloader.ControlStartupProtocol(target); ctrlProto != "" {
+			envProto = ctrlProto
+		}
 		env := phase6fdloader.Envelope{
-			Protocol:    phase6fdloader.ProtocolID,
+			Protocol:    envProto,
 			RunID:       runID,
 			Target:      target,
 			ContainerID: cid,
@@ -101,8 +105,8 @@ func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealPro
 		decoded.Destroy()
 	}
 
-	if matchedTotal < 54 {
-		t.Fatalf("matched %d production agent/authority configs, want >= 54", matchedTotal)
+	if matchedTotal != 58 {
+		t.Fatalf("matched %d production FD-loader configs, want all 58/58", matchedTotal)
 	}
-	t.Logf("verified %d production FD-loader role configs via phase6fdloader.Decode: protocols=%v", matchedTotal, protoCounts)
+	t.Logf("verified all %d/58 production FD-loader role configs via phase6fdloader.Decode: protocols=%v", matchedTotal, protoCounts)
 }

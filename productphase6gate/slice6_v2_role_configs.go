@@ -15,10 +15,14 @@ import (
 )
 
 const (
-	slice6V2TLSAgentProtocolV5     = "sandbox-runtime.workload-tls-agent-config.v5"
-	slice6V2TLSAgentProtocolV6     = "sandbox-runtime.workload-tls-agent-config.v6"
-	slice6V2MaterialAgentProtoV2   = "sandbox-runtime.workload-material-agent-config.v2"
-	slice6V2EgressAuthorityProtoV1 = "sandbox-runtime.egress-policy-state-authority-config.v1"
+	slice6V2TLSAgentProtocolV5         = "sandbox-runtime.workload-tls-agent-config.v5"
+	slice6V2TLSAgentProtocolV6         = "sandbox-runtime.workload-tls-agent-config.v6"
+	slice6V2MaterialAgentProtoV2       = "sandbox-runtime.workload-material-agent-config.v2"
+	slice6V2EgressAuthorityProtoV1     = "sandbox-runtime.egress-policy-state-authority-config.v1"
+	slice6V2CredentialControllerProto  = "sandbox-runtime.workload-credential-controller-config.v1"
+	slice6V2CertificateControllerProto = "sandbox-runtime.certificate-controller-config.v5"
+	slice6V2BreakGlassControllerProto  = "sandbox-runtime.break-glass-controller-config.v2"
+	slice6V2DockerControlTrustProto    = "sandbox-runtime.provider-docker-control-trust-config.v6"
 )
 
 type slice6V2TLSAgentConfigDoc struct {
@@ -278,6 +282,167 @@ func buildSlice6V2ProductionRoleConfig(
 		}
 		if spec, ok := phase6fdloader.SpecificationFor("egress-policy-state-authority"); ok && len(raw) > spec.MaxConfigBytes {
 			return nil, false, fmt.Errorf("egress authority %s config %d bytes exceeds max %d", deploymentName, len(raw), spec.MaxConfigBytes)
+		}
+		return raw, true, nil
+	}
+
+	// 4. Core FD-loader controllers (4 principals -> completes all 58/58 FD-loader principals).
+	switch deploymentName {
+	case "workload-credential-controller":
+		var sockPath string
+		if len(profile.CredentialIssuerSockets) > 0 {
+			sockPath = profile.CredentialIssuerSockets[0].SocketPath
+		}
+		doc := struct {
+			Protocol                string `json:"protocol"`
+			SocketPath              string `json:"socket_path"`
+			LedgerPath              string `json:"ledger_path"`
+			SocketUID               uint32 `json:"socket_uid"`
+			SocketGID               uint32 `json:"socket_gid"`
+			MaxConnections          int    `json:"max_connections"`
+			ReapIntervalSeconds     int    `json:"reap_interval_seconds"`
+			OverlapSeconds          int    `json:"overlap_seconds"`
+			VaultEndpoint           string `json:"vault_endpoint"`
+			VaultServerName         string `json:"vault_server_name"`
+			OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
+		}{
+			Protocol:                slice6V2CredentialControllerProto,
+			SocketPath:              sockPath,
+			LedgerPath:              "/var/lib/workload-credential-controller/ledger.json",
+			SocketUID:               agent.UID,
+			SocketGID:               agent.GID,
+			MaxConnections:          32,
+			ReapIntervalSeconds:     15,
+			OverlapSeconds:          60,
+			VaultEndpoint:           vaultEndpoint,
+			VaultServerName:         "vault",
+			OperationTimeoutSeconds: 10,
+		}
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			return nil, false, err
+		}
+		if spec, ok := phase6fdloader.SpecificationFor("workload-credential-controller-v2"); ok && len(raw) > spec.MaxConfigBytes {
+			return nil, false, fmt.Errorf("credential controller config %d exceeds max %d", len(raw), spec.MaxConfigBytes)
+		}
+		return raw, true, nil
+
+	case "certificate-controller":
+		cc := profile.CertificateController
+		doc := struct {
+			Protocol                  string `json:"protocol"`
+			SecurityProfilePath       string `json:"security_profile_path"`
+			SecurityProfileDigest     string `json:"security_profile_digest"`
+			PeerCRLSourcesPath        string `json:"peer_crl_sources_path"`
+			PeerCRLSourcesDigest      string `json:"peer_crl_sources_digest"`
+			EnvironmentDigest         string `json:"environment_digest"`
+			ProfileDigest             string `json:"profile_digest"`
+			LedgerPath                string `json:"ledger_path"`
+			ControllerKeyID           string `json:"controller_key_id"`
+			MaximumActiveCertificates int    `json:"maximum_active_certificates"`
+			MaximumLedgerAgeSeconds   int    `json:"maximum_ledger_age_seconds"`
+			ReapIntervalSeconds       int    `json:"reap_interval_seconds"`
+			VaultEndpoint             string `json:"vault_endpoint"`
+			VaultServerName           string `json:"vault_server_name"`
+			VaultMount                string `json:"vault_mount"`
+			OperationTimeoutSeconds   int    `json:"operation_timeout_seconds"`
+		}{
+			Protocol:                  slice6V2CertificateControllerProto,
+			SecurityProfilePath:       "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfileDigest:     profile.ProfileDigest,
+			PeerCRLSourcesPath:        "/run/sandbox-runtime/peer-crl-sources.json",
+			PeerCRLSourcesDigest:      peerCRLSourcesDigest,
+			EnvironmentDigest:         profile.EnvironmentDigest,
+			ProfileDigest:             profile.ProfileDigest,
+			LedgerPath:                "/var/lib/certificate-controller/ledger.json",
+			ControllerKeyID:           cc.ResponseKeyID,
+			MaximumActiveCertificates: 256,
+			MaximumLedgerAgeSeconds:   3600,
+			ReapIntervalSeconds:       15,
+			VaultEndpoint:             vaultEndpoint,
+			VaultServerName:           "vault",
+			VaultMount:                "pki",
+			OperationTimeoutSeconds:   10,
+		}
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			return nil, false, err
+		}
+		if spec, ok := phase6fdloader.SpecificationFor("certificate-controller"); ok && len(raw) > spec.MaxConfigBytes {
+			return nil, false, fmt.Errorf("certificate controller config %d exceeds max %d", len(raw), spec.MaxConfigBytes)
+		}
+		return raw, true, nil
+
+	case "break-glass-controller":
+		doc := struct {
+			Protocol              string `json:"protocol"`
+			SecurityProfilePath   string `json:"security_profile_path"`
+			SecurityProfileDigest string `json:"security_profile_digest"`
+			LedgerPath            string `json:"ledger_path"`
+			AuditPath             string `json:"audit_path"`
+			MaxTTLSeconds         int    `json:"max_ttl_seconds"`
+		}{
+			Protocol:              slice6V2BreakGlassControllerProto,
+			SecurityProfilePath:   "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfileDigest: profile.ProfileDigest,
+			LedgerPath:            "/var/lib/break-glass-controller/ledger.json",
+			AuditPath:             "/var/lib/break-glass-controller/audit.jsonl",
+			MaxTTLSeconds:         900,
+		}
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			return nil, false, err
+		}
+		if spec, ok := phase6fdloader.SpecificationFor("break-glass-controller"); ok && len(raw) > spec.MaxConfigBytes {
+			return nil, false, fmt.Errorf("break-glass controller config %d exceeds max %d", len(raw), spec.MaxConfigBytes)
+		}
+		return raw, true, nil
+
+	case "provider-docker-control":
+		var agentSock string
+		var agentUID, agentGID uint32
+		for _, tb := range profile.TLSAgentBindings {
+			if tb.SubjectDeployment == deploymentName {
+				agentSock = tb.SocketPath
+				if ta, ok := principalBy[tb.AgentDeployment]; ok {
+					agentUID, agentGID = ta.UID, ta.GID
+				}
+				break
+			}
+		}
+		doc := struct {
+			Protocol                string `json:"protocol"`
+			SecurityProfilePath     string `json:"security_profile_path"`
+			SecurityProfileDigest   string `json:"security_profile_digest"`
+			EnvironmentDigest       string `json:"environment_digest"`
+			PrincipalProfileDigest  string `json:"principal_profile_digest"`
+			ListenAddress           string `json:"listen_address"`
+			PeerCRLRolePath         string `json:"peer_crl_role_path"`
+			PeerCRLRoleDigest       string `json:"peer_crl_role_digest"`
+			AgentSocket             string `json:"agent_socket"`
+			AgentUID                uint32 `json:"agent_uid"`
+			AgentGID                uint32 `json:"agent_gid"`
+			OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
+		}{
+			Protocol:                slice6V2DockerControlTrustProto,
+			SecurityProfilePath:     "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfileDigest:   profile.ProfileDigest,
+			EnvironmentDigest:       profile.EnvironmentDigest,
+			PrincipalProfileDigest:  profile.PrincipalProfileDigest,
+			ListenAddress:           "0.0.0.0:9443",
+			PeerCRLRolePath:         "/run/sandbox-runtime/peer-crl-role.json",
+			PeerCRLRoleDigest:       peerCRLSourcesDigest,
+			AgentSocket:             agentSock,
+			AgentUID:                agentUID,
+			AgentGID:                agentGID,
+			OperationTimeoutSeconds: 10,
+		}
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			return nil, false, err
+		}
+		if spec, ok := phase6fdloader.SpecificationFor(phase6fdloader.ControlTrustTarget); ok && len(raw) > spec.MaxConfigBytes {
+			return nil, false, fmt.Errorf("docker control config %d exceeds max %d", len(raw), spec.MaxConfigBytes)
 		}
 		return raw, true, nil
 	}

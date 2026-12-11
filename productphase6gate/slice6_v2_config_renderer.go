@@ -261,6 +261,16 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		if err != nil {
 			return fmt.Errorf("marshal config %s: %w", p.Name, err)
 		}
+		fdTarget, fdFiles, isFD := r.fdVault.MaterialFor(p.Name)
+		if isFD {
+			if prodRaw, matched, err := buildSlice6V2ProductionRoleConfig(
+				r.profile, r.fdVault, p.Name, r.runID, r.external.VaultAddr, "", sha256HexPrefixed([]byte("peer-crl:"+r.runID)),
+			); err != nil {
+				return fmt.Errorf("production role config %s: %w", p.Name, err)
+			} else if matched {
+				raw = prodRaw
+			}
+		}
 		hostPath := filepath.Join(r.configDir, p.Name+".json")
 		if err := os.WriteFile(hostPath, raw, 0o600); err != nil {
 			return fmt.Errorf("write config %s: %w", p.Name, err)
@@ -278,7 +288,6 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			env = append(env, "DOCKER_HOST=unix://"+r.profile.DockerControl.DaemonSocketPath)
 		}
 
-		fdTarget, fdFiles, _ := r.fdVault.MaterialFor(p.Name)
 		r.attachments[p.Name] = slice6V2PrincipalConfigAttachment{
 			HostConfigPath:      hostPath,
 			ContainerConfigPath: slice6V2ContainerConfigPath,

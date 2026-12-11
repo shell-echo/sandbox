@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-11 14:25（北京时间）。分支为
+最后核对时间：2026-12-11 14:27（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-11 14:25 北京时间 · 本机完成 54/58 个 FD-loader 代理/权威主体真实生产配置协议适配并通过 `phase6fdloader.Decode` 全量解码验真（基于真实冻结 `ProfileV2` 全绿，零云成本）** | ① 新增 `productphase6gate/slice6_v2_role_configs.go` 与 `_test.go`：直接从真实冻结 `frozen-profile-v2-all8f.json` 生成全部 54 个代理/权威主体的精确生产配置协议（`workload-tls-agent-config.v5` × 29、`workload-tls-agent-config.v6` × 9、`workload-material-agent-config.v2` × 11、`egress-policy-state-authority-config.v1` × 5），并与 `slice6V2FDMaterialVault` 内存私钥配对 100% 通过 `phase6fdloader.Decode` 严苛解码（0.25s）；② `go vet ./...`、`go vet -tags phase6slice6gate ./productphase6gate/...` 与 `-race -shuffle=on` 全绿；云上 0 实例/0 云盘。正式计数仍严格保持 **5/15** | 补齐剩余 4 个 FD-loader 控制器（`workload-credential-controller`、`certificate-controller`、`break-glass-controller`、`provider-docker-control`）与 22 个 direct 角色生产配置适配并接入 `slice6V2ConfigRenderer`，随后上 32 GiB ARM64 ECS 跑通单次正式 run → 6/15 |
+| **当前工作项（实时）** | **2026-12-11 14:27 北京时间 · 本机完成全部 58/58 个 FD-loader 主体真实生产配置协议适配并全量接入 `slice6V2ConfigRenderer`（基于真实冻结 `ProfileV2` 全绿，零云成本）** | ① `productphase6gate/slice6_v2_role_configs.go` 与 `slice6_v2_config_renderer.go`：已覆盖全部 **58/58** 个 FD-loader 主体的真实生产协议（`workload-tls-agent-config.v5` × 29、`workload-tls-agent-config.v6` × 9、`workload-material-agent-config.v2` × 11、`egress-policy-state-authority-config.v1` × 5、`workload-credential-controller-config.v1` × 1、`certificate-controller-config.v5` × 1、`break-glass-controller-config.v2` × 1、`provider-docker-control-trust-config.v6` × 1），全部与 63 个内存态 FD 私钥配对通过 `phase6fdloader.Decode` 解码验真；② `go vet ./...` 与全套 15 项离线 `-tags phase6slice6gate -race -shuffle=on ./productphase6gate -run TestSlice6V2`（19.66s，含 611 回执落盘封存 + `phase6slice6admission.VerifyV2` + 1 字节篡改拒绝）全绿；云上 0 实例/0 云盘。正式计数仍严格保持 **5/15** | 补齐剩余 22 个 direct 角色（5 egress broker + 12 core + 5 ingress/executor/scanner）生产配置协议适配，随后在 32 GiB ARM64 ECS 跑通单次 82 主体正式 run 并经 `verify-product-phase6-slice6-evidence -v2` 升至 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
