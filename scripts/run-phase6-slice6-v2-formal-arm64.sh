@@ -59,6 +59,11 @@ if [[ "${SLICE6_V2_SKIP_EXTERNAL_PULL:-0}" != "1" ]]; then
   done
 fi
 
+if [[ "${SLICE6_V2_BUILD_IMAGES:-0}" == "1" ]]; then
+  echo "==> Building 15 HEAD ARM64 role images via build-phase6-slice6-v2-arm64-images.sh..."
+  "${REPO_ROOT}/scripts/build-phase6-slice6-v2-arm64-images.sh" "${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}/arm64-images"
+fi
+
 if [[ -n "${SLICE6_V2_OCI_TARBALL_DIR:-}" && -d "${SLICE6_V2_OCI_TARBALL_DIR}" ]]; then
   echo "==> Loading local OCI tarballs from ${SLICE6_V2_OCI_TARBALL_DIR}..."
   shopt -s nullglob
