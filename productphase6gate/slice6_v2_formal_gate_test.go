@@ -18,11 +18,7 @@ import (
 
 const slice6V2FormalGateEnvFlag = "SANDBOX_RUNTIME_PHASE6_SLICE6_FORMAL_V2"
 
-var slice6V2MandatoryRestartPrincipals = []string{
-	"product-runtime",
-	"provider-runtime",
-	"provider-docker-control",
-}
+var slice6V2MandatoryRestartPrincipals = slice6V2FormalRestartSubjects
 
 // TestSlice6V2FormalOrchestratorEndToEndSealingDryRun exercises the complete
 // 82-principal formal Slice 6 V2 pipeline offline against the real frozen
@@ -174,28 +170,29 @@ func TestSlice6V2FormalOrchestratorEndToEndSealingDryRun(t *testing.T) {
 		t.Fatalf("ActiveCount()=%d after ShutdownReverse, want 0", runner.ActiveCount())
 	}
 
-	cleanupRemaining := make(map[string]int, len(slice6V2RequiredCleanupClasses))
-	for _, cls := range slice6V2RequiredCleanupClasses {
-		cleanupRemaining[cls] = 0
-	}
-	cleanupRaw, err := buildSlice6V2CleanupRawReceipts(runID, cleanupRemaining)
+	cleanupRemaining := expandDockerCleanupCountsToFormal12(map[string]int{
+		"containers": 0, "networks": 0, "volumes": 0,
+		"sockets": 0, "credential_files": 0, "ephemeral_keys": 0,
+	})
+	cleanups, cleanupRaw, err := buildSlice6V2FormalCleanupReceipts(runID, cleanupRemaining)
 	if err != nil {
-		t.Fatalf("buildSlice6V2CleanupRawReceipts: %v", err)
+		t.Fatalf("buildSlice6V2FormalCleanupReceipts: %v", err)
 	}
 
 	procs := runner.Processes()
-	if len(procs) != 85 {
-		t.Fatalf("Processes()=%d want 85 (82 initial + 3 restarts)", len(procs))
-	}
 	procRaw := runner.ProcessRawReceipts()
-	if len(procRaw) != 170 {
-		t.Fatalf("ProcessRawReceipts()=%d want 170 (85 * 2)", len(procRaw))
+	if err := verifySlice6V2FormalProcessLedger(profile, procs, procRaw); err != nil {
+		t.Fatalf("verifySlice6V2FormalProcessLedger: %v", err)
 	}
 
 	// Build a Slice6EvidenceV2 projection covering processes, scenarios, and
-	// cleanup, and verify 100% receipt completeness via checkSlice6V2ReceiptCompleteness.
+	// 12-class formal cleanup, and verify 100% receipt completeness via
+	// checkSlice6V2ReceiptCompleteness.
 	allRaw := make(map[string][]byte, len(procRaw)+len(scenarioRaw)+len(cleanupRaw))
 	for k, v := range procRaw {
+		allRaw[k] = v
+	}
+	for k, v := range cleanupRaw {
 		allRaw[k] = v
 	}
 	scenarios := make([]phase6security.Slice6ScenarioEvidence, 0, len(slice6ScenarioRoutes))
@@ -207,16 +204,6 @@ func TestSlice6V2FormalOrchestratorEndToEndSealingDryRun(t *testing.T) {
 			Name:           route.name,
 			Outcome:        "passed",
 			EvidenceDigest: phase6security.Slice6ReceiptDigest(raw),
-		})
-	}
-	cleanups := make([]phase6security.Slice6ResourceEvidence, 0, len(slice6V2RequiredCleanupClasses))
-	for _, cls := range slice6V2RequiredCleanupClasses {
-		key := "cleanup/" + cls + "/inventory"
-		raw := cleanupRaw[key]
-		allRaw[key] = raw
-		cleanups = append(cleanups, phase6security.Slice6ResourceEvidence{
-			Name:            cls,
-			InspectorDigest: phase6security.Slice6ReceiptDigest(raw),
 		})
 	}
 
@@ -231,7 +218,7 @@ func TestSlice6V2FormalOrchestratorEndToEndSealingDryRun(t *testing.T) {
 	if err := checkSlice6V2ReceiptCompleteness(ev, allRaw); err != nil {
 		t.Fatalf("checkSlice6V2ReceiptCompleteness: %v", err)
 	}
-	t.Logf("offline formal orchestrator dry run passed: 82 principals (85 process records / 170 receipts) + 16 scenarios + 6 cleanup classes = %d verified raw receipts",
+	t.Logf("offline formal orchestrator dry run passed: 82 principals (85 process records / 170 receipts, exact 3 formal restarts) + 16 scenarios + 12 formal cleanup classes = %d verified raw receipts",
 		len(allRaw))
 }
 
