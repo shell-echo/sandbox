@@ -49,15 +49,21 @@ func (p Profile) privateRuntimeBoundary(callerName, providerName, edgeID, networ
 	if p.Validate() != nil {
 		return TrustEdge{}, Principal{}, Principal{}, TrustAnchor{}, TrustAnchor{}, ErrInvalidProfile
 	}
+	return privateRuntimeBoundaryFields(p.TrustEdges, p.Principals, p.Networks, p.TrustAnchors,
+		callerName, providerName, edgeID, networkName, route, listenerName, origin)
+}
+
+func privateRuntimeBoundaryFields(trustEdges []TrustEdge, principals []Principal, networks []Network, trustAnchors []TrustAnchor,
+	callerName, providerName, edgeID, networkName, route, listenerName, origin string) (TrustEdge, Principal, Principal, TrustAnchor, TrustAnchor, error) {
 	var edge TrustEdge
 	var caller, provider Principal
 	var network Network
-	for _, candidate := range p.TrustEdges {
+	for _, candidate := range trustEdges {
 		if candidate.ID == edgeID {
 			edge = candidate
 		}
 	}
-	for _, principal := range p.Principals {
+	for _, principal := range principals {
 		switch principal.Name {
 		case callerName:
 			caller = principal
@@ -65,7 +71,7 @@ func (p Profile) privateRuntimeBoundary(callerName, providerName, edgeID, networ
 			provider = principal
 		}
 	}
-	for _, candidate := range p.Networks {
+	for _, candidate := range networks {
 		if candidate.Name == networkName {
 			network = candidate
 		}
@@ -96,7 +102,7 @@ func (p Profile) privateRuntimeBoundary(callerName, providerName, edgeID, networ
 	if !listenerFound {
 		return TrustEdge{}, Principal{}, Principal{}, TrustAnchor{}, TrustAnchor{}, ErrInvalidProfile
 	}
-	server, client, err := p.EdgeTrustAnchors(edge.ID)
+	server, client, err := edgeTrustAnchorsFields(trustEdges, trustAnchors, edge.ID)
 	if err != nil {
 		return TrustEdge{}, Principal{}, Principal{}, TrustAnchor{}, TrustAnchor{}, ErrInvalidProfile
 	}

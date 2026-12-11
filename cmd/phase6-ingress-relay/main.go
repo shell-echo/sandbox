@@ -48,14 +48,34 @@ func run(arguments []string) error {
 	if err != nil {
 		return err
 	}
-	profile, err := phase6security.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "public-ingress-relay")
-	if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "public-ingress-relay",
-			phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil {
-		return errors.New("ingress relay security profile mismatch")
+	var (
+		config    ingressrelay.Config
+		principal phase6security.Principal
+	)
+	if value.Version == 2 {
+		profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(value.SecurityProfilePath, "public-ingress-relay")
+		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
+			phase6security.VerifySlice6PrivateConfigPathV2(profile, "public-ingress-relay",
+				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil {
+			return errors.New("ingress relay security profile mismatch")
+		}
+		config, principal, err = profile.IngressRelayConfig()
+		if err != nil {
+			return errors.New("ingress relay principal does not match profile")
+		}
+	} else {
+		profile, err := phase6security.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "public-ingress-relay")
+		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
+			phase6security.VerifySlice6PrivateConfigPath(profile, "public-ingress-relay",
+				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil {
+			return errors.New("ingress relay security profile mismatch")
+		}
+		config, principal, err = profile.IngressRelayConfig()
+		if err != nil {
+			return errors.New("ingress relay principal does not match profile")
+		}
 	}
-	config, principal, err := profile.IngressRelayConfig()
-	if err != nil || principal.PrincipalDigest != value.RelayPrincipalDigest || principal.Kind != "ingress_relay" ||
+	if principal.PrincipalDigest != value.RelayPrincipalDigest || principal.Kind != "ingress_relay" ||
 		uint32(os.Getuid()) != principal.UID || uint32(os.Getgid()) != principal.GID {
 		return errors.New("ingress relay principal does not match profile")
 	}
@@ -83,7 +103,7 @@ func parseAuthority(document []byte) (authority, error) {
 		return authority{}, errors.New("invalid ingress relay authority")
 	}
 	canonical, err := json.Marshal(value)
-	if err != nil || !bytes.Equal(canonical, document) || value.Version != 1 ||
+	if err != nil || !bytes.Equal(canonical, document) || (value.Version != 1 && value.Version != 2) ||
 		!filepath.IsAbs(value.SecurityProfilePath) || filepath.Clean(value.SecurityProfilePath) != value.SecurityProfilePath ||
 		!digestPattern.MatchString(value.SecurityProfileDigest) || !digestPattern.MatchString(value.RelayPrincipalDigest) {
 		return authority{}, errors.New("invalid ingress relay authority")

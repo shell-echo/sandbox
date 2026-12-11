@@ -891,6 +891,13 @@ func tlsAgentForSubjectFields(bindings []TLSAgentBinding, principals []Principal
 // ExecutorTLSBoundary resolves the sole declared role-to-executor mTLS edge.
 // A production executor may not invent an additional caller or listener.
 func (p Profile) ExecutorTLSBoundary(subjectName string, port int) (TLSAgentBinding, Principal, Principal, Principal, error) {
+	if p.Validate() != nil {
+		return TLSAgentBinding{}, Principal{}, Principal{}, Principal{}, ErrInvalidProfile
+	}
+	return executorTLSBoundaryFields(p.TLSAgentBindings, p.Principals, p.Networks, p.TrustEdges, subjectName, port)
+}
+
+func executorTLSBoundaryFields(tlsBindings []TLSAgentBinding, principals []Principal, networks []Network, trustEdges []TrustEdge, subjectName string, port int) (TLSAgentBinding, Principal, Principal, Principal, error) {
 	roleName, edgeID := "", ""
 	switch subjectName {
 	case "browser-executor-backend":
@@ -900,13 +907,13 @@ func (p Profile) ExecutorTLSBoundary(subjectName string, port int) (TLSAgentBind
 	default:
 		return TLSAgentBinding{}, Principal{}, Principal{}, Principal{}, ErrInvalidProfile
 	}
-	binding, agent, subject, err := p.TLSAgentForSubject(subjectName)
+	binding, agent, subject, err := tlsAgentForSubjectFields(tlsBindings, principals, subjectName)
 	if err != nil || subject.TLS == nil || !slices.Equal(subject.TLS.Usages, []string{"server_auth"}) ||
 		len(subject.TLS.DNSNames) != 1 || !validDNSName(subject.TLS.DNSNames[0]) {
 		return TLSAgentBinding{}, Principal{}, Principal{}, Principal{}, ErrInvalidProfile
 	}
 	var caller Principal
-	for _, principal := range p.Principals {
+	for _, principal := range principals {
 		if principal.Name == roleName {
 			caller = principal
 		}
@@ -917,7 +924,7 @@ func (p Profile) ExecutorTLSBoundary(subjectName string, port int) (TLSAgentBind
 		return TLSAgentBinding{}, Principal{}, Principal{}, Principal{}, ErrInvalidProfile
 	}
 	shared := 0
-	for _, network := range p.Networks {
+	for _, network := range networks {
 		if slices.Contains(caller.Networks, network.Name) && slices.Contains(subject.Networks, network.Name) {
 			if network.Kind != "trust_edge" || !network.Internal {
 				return TLSAgentBinding{}, Principal{}, Principal{}, Principal{}, ErrInvalidProfile
@@ -929,7 +936,7 @@ func (p Profile) ExecutorTLSBoundary(subjectName string, port int) (TLSAgentBind
 		return TLSAgentBinding{}, Principal{}, Principal{}, Principal{}, ErrInvalidProfile
 	}
 	count := 0
-	for _, edge := range p.TrustEdges {
+	for _, edge := range trustEdges {
 		if edge.To != subjectName || edge.Authentication != "mtls" {
 			continue
 		}

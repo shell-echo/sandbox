@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"syscall"
@@ -27,26 +28,9 @@ func loadCommandConfig(cmd *cobra.Command, path string) error {
 		}
 		return nil
 	}
-	profile, err := phase6security.VerifyFile(phase6CoreProfilePath)
-	if err != nil || phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
-		return errors.New("Phase 6 core startup Profile is unavailable")
-	}
-	owner := ""
-	for _, principal := range profile.Principals {
-		target, targetErr := phase6security.Slice6DesiredImageTarget(principal.Name)
-		if targetErr == nil && target == "core" && principal.UID == uint32(os.Getuid()) &&
-			principal.GID == uint32(os.Getgid()) {
-			if owner != "" {
-				return errors.New("Phase 6 core process identity is ambiguous")
-			}
-			owner = principal.Name
-		}
-	}
-	if owner == "" || phase6security.VerifySlice6PrivateConfigPath(profile, owner,
-		phase6security.Slice6StartupConfigFile, path) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, owner,
-			phase6security.Slice6ProfileConfigFile, phase6CoreProfilePath) != nil {
-		return errors.New("Phase 6 core startup file is not owned by this process")
+	owner, err := resolvePhase6CoreOwnerFromProfile(phase6CoreProfilePath, path)
+	if err != nil {
+		return err
 	}
 	info, err := os.Lstat(path)
 	if err != nil || info.Mode().Perm() != 0o600 || !info.Mode().IsRegular() {
@@ -68,6 +52,71 @@ func loadCommandConfig(cmd *cobra.Command, path string) error {
 		return errors.New("Phase 6 core command does not match its process identity")
 	}
 	return nil
+}
+
+func resolvePhase6CoreOwnerFromProfile(profilePath, startupPath string) (string, error) {
+	raw, err := secretfile.Read(profilePath, 2<<20)
+	if err != nil {
+		return "", errors.New("Phase 6 core startup Profile is unavailable")
+	}
+	var header struct {
+		Protocol string `json:"protocol"`
+	}
+	protoErr := json.Unmarshal(raw, &header)
+	clear(raw)
+	if protoErr != nil {
+		return "", errors.New("Phase 6 core startup Profile is unavailable")
+	}
+	if header.Protocol == phase6security.ProtocolIDV2 {
+		profile, err := phase6security.VerifyFileV2(profilePath)
+		if err != nil {
+			return "", errors.New("Phase 6 core startup Profile is unavailable")
+		}
+		owner, err := matchPhase6CoreOwner(profile.Principals)
+		if err != nil {
+			return "", err
+		}
+		if phase6security.VerifySlice6PrivateConfigPathV2(profile, owner,
+			phase6security.Slice6StartupConfigFile, startupPath) != nil ||
+			phase6security.VerifySlice6PrivateConfigPathV2(profile, owner,
+				phase6security.Slice6ProfileConfigFile, profilePath) != nil {
+			return "", errors.New("Phase 6 core startup file is not owned by this process")
+		}
+		return owner, nil
+	}
+	profile, err := phase6security.VerifyFile(profilePath)
+	if err != nil || phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
+		return "", errors.New("Phase 6 core startup Profile is unavailable")
+	}
+	owner, err := matchPhase6CoreOwner(profile.Principals)
+	if err != nil {
+		return "", err
+	}
+	if phase6security.VerifySlice6PrivateConfigPath(profile, owner,
+		phase6security.Slice6StartupConfigFile, startupPath) != nil ||
+		phase6security.VerifySlice6PrivateConfigPath(profile, owner,
+			phase6security.Slice6ProfileConfigFile, profilePath) != nil {
+		return "", errors.New("Phase 6 core startup file is not owned by this process")
+	}
+	return owner, nil
+}
+
+func matchPhase6CoreOwner(principals []phase6security.Principal) (string, error) {
+	owner := ""
+	for _, principal := range principals {
+		target, targetErr := phase6security.Slice6DesiredImageTarget(principal.Name)
+		if targetErr == nil && target == "core" && principal.UID == uint32(os.Getuid()) &&
+			principal.GID == uint32(os.Getgid()) {
+			if owner != "" {
+				return "", errors.New("Phase 6 core process identity is ambiguous")
+			}
+			owner = principal.Name
+		}
+	}
+	if owner == "" {
+		return "", errors.New("Phase 6 core startup file is not owned by this process")
+	}
+	return owner, nil
 }
 
 func phase6CoreCommandOwner(cmd *cobra.Command) string {

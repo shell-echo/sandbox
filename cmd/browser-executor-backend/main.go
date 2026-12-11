@@ -71,29 +71,67 @@ func run(arguments []string) error {
 	if err := validateAuthority(value); err != nil {
 		return err
 	}
-	profile, err := phase6security.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "browser-executor-backend")
-	if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "browser-executor-backend",
-			phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "browser-executor-backend",
-			phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
-		return errors.New("Browser executor security profile mismatch")
-	}
-	if err := validateMuxProfile(profile, value); err != nil {
-		return err
-	}
-	roleDocument, err := phase6security.VerifyPeerCRLRoleFile(value.PeerCRLRoleFile, profile,
-		value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
-	if err != nil {
-		return errors.New("Browser executor peer CRL role binding mismatch")
-	}
-	tlsEndpoint, err := executorbackend.ProductionServerTLS(profile, executorbackend.ProductionTLSAuthority{
-		DeploymentName: "browser-executor-backend", ListenAddress: value.ListenAddress,
-		PeerCRLRole: roleDocument,
-		AgentSocket: value.TLSAgentSocket, AgentUID: value.TLSAgentUID, AgentGID: value.TLSAgentGID,
-		OperationTimeout: time.Duration(value.OperationTimeoutMillis) * time.Millisecond})
-	if err != nil {
-		return err
+	var (
+		tlsEndpoint executorbackend.ProductionTLSEndpoint
+	)
+	if value.Version == 4 {
+		profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(value.SecurityProfilePath, "browser-executor-backend")
+		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
+			phase6security.VerifySlice6PrivateConfigPathV2(profile, "browser-executor-backend",
+				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
+			phase6security.VerifySlice6PrivateConfigPathV2(profile, "browser-executor-backend",
+				phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
+			return errors.New("Browser executor security profile mismatch")
+		}
+		if err := validateMuxProfilePrincipals(profile.Principals, value); err != nil {
+			return err
+		}
+		var backendDigest string
+		for _, p := range profile.Principals {
+			if p.Name == "browser-executor-backend" {
+				backendDigest = p.PrincipalDigest
+				break
+			}
+		}
+		roleDocument, err := phase6security.VerifyPeerCRLRoleFileV2(value.PeerCRLRoleFile, profile,
+			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest, backendDigest)
+		if err != nil {
+			return errors.New("Browser executor peer CRL role binding mismatch")
+		}
+		tlsEndpoint, err = executorbackend.ProductionServerTLSV2(profile, executorbackend.ProductionTLSAuthority{
+			DeploymentName: "browser-executor-backend", ListenAddress: value.ListenAddress,
+			PeerCRLRole: roleDocument,
+			AgentSocket: value.TLSAgentSocket, AgentUID: value.TLSAgentUID, AgentGID: value.TLSAgentGID,
+			OperationTimeout: time.Duration(value.OperationTimeoutMillis) * time.Millisecond},
+			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
+		if err != nil {
+			return err
+		}
+	} else {
+		profile, err := phase6security.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "browser-executor-backend")
+		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
+			phase6security.VerifySlice6PrivateConfigPath(profile, "browser-executor-backend",
+				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
+			phase6security.VerifySlice6PrivateConfigPath(profile, "browser-executor-backend",
+				phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
+			return errors.New("Browser executor security profile mismatch")
+		}
+		if err := validateMuxProfile(profile, value); err != nil {
+			return err
+		}
+		roleDocument, err := phase6security.VerifyPeerCRLRoleFile(value.PeerCRLRoleFile, profile,
+			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
+		if err != nil {
+			return errors.New("Browser executor peer CRL role binding mismatch")
+		}
+		tlsEndpoint, err = executorbackend.ProductionServerTLS(profile, executorbackend.ProductionTLSAuthority{
+			DeploymentName: "browser-executor-backend", ListenAddress: value.ListenAddress,
+			PeerCRLRole: roleDocument,
+			AgentSocket: value.TLSAgentSocket, AgentUID: value.TLSAgentUID, AgentGID: value.TLSAgentGID,
+			OperationTimeout: time.Duration(value.OperationTimeoutMillis) * time.Millisecond})
+		if err != nil {
+			return err
+		}
 	}
 	backend, err := executorbackend.New(executorbackend.Config{
 		Role: value.Role, ListenAddress: value.ListenAddress, MuxSocketPath: value.MuxSocketPath,
@@ -113,7 +151,7 @@ func run(arguments []string) error {
 
 func parseAuthority(document []byte) (authority, error) {
 	var value authority
-	if err := executorprotocol.Decode(document, &value); err != nil || value.Version != 3 || value.Role != executorprotocol.RoleBrowser {
+	if err := executorprotocol.Decode(document, &value); err != nil || (value.Version != 3 && value.Version != 4) || value.Role != executorprotocol.RoleBrowser {
 		return authority{}, errors.New("invalid Browser executor backend authority")
 	}
 	return value, nil
@@ -150,8 +188,12 @@ func validateAuthority(value authority) error {
 }
 
 func validateMuxProfile(profile phase6security.Profile, value authority) error {
+	return validateMuxProfilePrincipals(profile.Principals, value)
+}
+
+func validateMuxProfilePrincipals(principals []phase6security.Principal, value authority) error {
 	var provider, backend phase6security.Principal
-	for _, principal := range profile.Principals {
+	for _, principal := range principals {
 		switch principal.Name {
 		case "provider-browser-runtime":
 			provider = principal
