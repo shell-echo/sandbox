@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-11 10:19（北京时间）。分支为
+最后核对时间：2026-12-11 10:34（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-11 10:19 北京时间 · 完成 `ProductWebConfig` 严格配置与 `cmd/product_serve.go` 生产 Web BFF 监听接线（全绿通过），云端 0 残留且全部证据已回传** | ① 新增 `config.ProductWebConfig`（强制 HTTPS `public_origin`、绝对路径 `0600` 会话密钥文件、关闭态拒收孤立字段）与 `buildProductProductionWebBFF`（经 `secretfile.Read` 加载 32B/64hex 私密密钥并封装 `productweb.Server`），正式接入 `cmd/product_serve.go` 生产 TLS 监听（默认关闭 100% 兼容）；② `go vet ./...`、`verify-contract`、`verify-product-contract` 及 `./config/... ./cmd/... ./productweb/...` 全量 `-race -shuffle=on`（22s）全绿；③ 云端 ECS `i-t4n66w0a63pehr13n6bf`、云盘、快照与 EIP 均已核对归零（0 残留），本机临时 SSH 密钥已删除。正式计数仍严格保持 **5/15** | 仓库侧 Slice 6–14 代码、适配器、Web BFF、K8s Overlay 与校验引擎均已就绪；剩余为外部发布签名与独立环境正式接受门禁 |
+| **当前工作项（实时）** | **2026-12-11 10:34 北京时间 · 本机完成 Slice 6 v2 全部 82 主体 6 波次无环拓扑启动 DAG 与 82 条真实生产启动参数生成器（基于真实冻结 `ProfileV2` 全绿通过）** | ① 新增 `productphase6gate/slice6_v2_orchestration_dag.go`：将全部 **82/82** 主体精确排入 6 波次无环启动拓扑（Wave 1 根控制器 2 → Wave 2 证书控制器 1 → Wave 3 TLS 代理 38 → Wave 4 材料代理 11 → Wave 5 迁移/出口/Control/Scanner 16 → Wave 6 核心运行时/入口/执行器/沙箱 14），在真实 `frozen-profile-v2-all8f.json`（`sha256:bb37a65c...`）上验证全部 `TLSAgentBindings`/`MaterialSockets`/`CredentialIssuerSockets` 零依赖倒置；② `buildSlice6V2ProductionLaunchSpec` 为全部 82 主体生成零 `/bin/sh` 占位的最小权限真实生产二进制启动规格；③ `go test -tags phase6slice6gate -race -shuffle=on`（1.93s）与 `go vet` 全绿。正式计数仍严格保持 **5/15** | 下一步在本机补齐 6 波次配置文件/Unix socket 挂载编排与实时回执收集，完成后一次 32 GiB ARM64 正式 run 冲 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
