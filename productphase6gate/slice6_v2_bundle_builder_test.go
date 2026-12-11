@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/phase6slice6admission"
 )
 
 func deterministicHex64(seed string) string {
@@ -247,14 +250,34 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 		compRaw[prefix+"session"] = []byte(fmt.Sprintf(`{"component":%q,"kind":"session"}`, c.Name))
 	}
 
+	// Prepare a clean local clone of HEAD so phase6slice6admission.VerifyV2
+	// verifies real Git revision + desktopcandidate.SourceTreeDigest binding.
+	repoRoot, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	cleanRepo := filepath.Join(t.TempDir(), "clean-repo")
+	if out, err := exec.CommandContext(ctx, "git", "clone", "--quiet", "--local", "--depth", "1", repoRoot, cleanRepo).CombinedOutput(); err != nil {
+		t.Fatalf("git clone clean repo: %v: %s", err, string(out))
+	}
+	headOut, err := exec.CommandContext(ctx, "git", "-C", cleanRepo, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatalf("git rev-parse HEAD: %v", err)
+	}
+	cleanRev := strings.TrimSpace(string(headOut))
+	cleanTree, err := desktopcandidate.SourceTreeDigest(cleanRepo)
+	if err != nil {
+		t.Fatalf("desktopcandidate.SourceTreeDigest: %v", err)
+	}
+
 	observedAt := time.Now().UTC()
 	ev, allRaw, err := buildSlice6V2CompleteEvidence(slice6V2BundleBuildInput{
 		Profile:              profile,
 		RunID:                runID,
-		RuntimeRevision:      strings.Repeat("a", 40),
-		RuntimeTreeDigest:    sha256HexPrefixed([]byte("runtime-tree")),
-		EvidenceRevision:     strings.Repeat("b", 40),
-		EvidenceTreeDigest:   sha256HexPrefixed([]byte("evidence-tree")),
+		RuntimeRevision:      cleanRev,
+		RuntimeTreeDigest:    cleanTree,
+		EvidenceRevision:     cleanRev,
+		EvidenceTreeDigest:   cleanTree,
 		ObservedAt:           observedAt,
 		Processes:            procs,
 		ProcessRawReceipts:   procRaw,
@@ -357,6 +380,21 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 		if string(readBack[key]) != string(allRaw[key]) {
 			t.Fatalf("readBack[%s] bytes mismatch", key)
 		}
+	}
+
+	// Verify full admission via phase6slice6admission.VerifyV2 (the exact
+	// verifier backing `cmd/verify-product-phase6-slice6-evidence -v2`).
+	admitted, err := phase6slice6admission.VerifyV2(ctx, phase6slice6admission.CandidateInputsV2{
+		RuntimeSourceRoot:  cleanRepo,
+		EvidenceSourceRoot: cleanRepo,
+		ManifestPath:       filepath.Join(bundleRoot, "manifest.json"),
+		BundleRoot:         bundleRoot,
+	})
+	if err != nil {
+		t.Fatalf("phase6slice6admission.VerifyV2: %v", err)
+	}
+	if admitted.ManifestDigest != verified.ManifestDigest || admitted.RunID != runID {
+		t.Fatalf("VerifyV2 mismatch: got (%s,%s) want (%s,%s)", admitted.RunID, admitted.ManifestDigest, runID, verified.ManifestDigest)
 	}
 
 	// Negative tamper check: flipping 1 byte of any raw receipt must fail VerifySlice6EvidenceBundleV2.

@@ -284,6 +284,9 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err := env.createAllProfileNetworks(ctx); err != nil {
 		t.Fatalf("createAllProfileNetworks: %v", err)
 	}
+	if _, err := env.startAllFiveExternals(ctx); err != nil {
+		t.Fatalf("startAllFiveExternals: %v", err)
+	}
 
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
@@ -302,6 +305,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	launcher, err := newSlice6V2DockerLauncher(
 		profile,
 		env.dockerNetName,
+		withSlice6V2RunID(runID),
 		withSlice6V2ConfigProvider(renderer.ConfigFor),
 		withSlice6V2PollTiming(250*time.Millisecond, 60*time.Second),
 	)
@@ -325,6 +329,11 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		env.containerIDs[k] = v
 	}
 
+	liveCapture, err := captureLiveSlice6V2Inspects(ctx, env)
+	if err != nil {
+		t.Fatalf("captureLiveSlice6V2Inspects: %v", err)
+	}
+
 	if err := runner.ShutdownReverse(ctx, 10*time.Second); err != nil {
 		t.Fatalf("ShutdownReverse: %v", err)
 	}
@@ -332,9 +341,21 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cleanupAll: %v", err)
 	}
-	if _, err := buildSlice6V2CleanupRawReceipts(runID, remaining); err != nil {
-		t.Fatalf("buildSlice6V2CleanupRawReceipts: %v", err)
+	formal12 := expandDockerCleanupCountsToFormal12(remaining)
+	if _, _, err := buildSlice6V2FormalCleanupReceipts(runID, formal12); err != nil {
+		t.Fatalf("buildSlice6V2FormalCleanupReceipts: %v", err)
 	}
-	t.Logf("formal 82-principal live single-run gate completed cleanly: run_id=%s processes=%d",
-		runID, len(runner.Processes()))
+	procs := runner.Processes()
+	if err := verifySlice6V2FormalProcessLedger(profile, procs, runner.ProcessRawReceipts()); err != nil {
+		t.Fatalf("verifySlice6V2FormalProcessLedger: %v", err)
+	}
+	if sealDir := os.Getenv(slice6V2SealBundleDirEnv); sealDir != "" {
+		if summaryPath, err := writeSlice6V2LiveCaptureSummary(sealDir, liveCapture); err != nil {
+			t.Fatalf("writeSlice6V2LiveCaptureSummary: %v", err)
+		} else {
+			t.Logf("wrote formal live capture summary to %s", summaryPath)
+		}
+	}
+	t.Logf("formal 82-principal live single-run gate completed cleanly: run_id=%s processes=%d containers=%d networks=%d externals=%d",
+		runID, len(procs), len(liveCapture.ContainerInspects), len(liveCapture.NetworkInspects), len(liveCapture.ExternalInspects))
 }
