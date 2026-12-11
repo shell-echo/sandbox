@@ -284,4 +284,37 @@ func (r *slice6V2WaveRunner) ActiveCount() int {
 	return len(r.activeIDBy)
 }
 
+// ActiveContainerIDs returns a snapshot copy of currently active container IDs
+// keyed by deployment name.
+func (r *slice6V2WaveRunner) ActiveContainerIDs() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]string, len(r.activeIDBy))
+	for k, v := range r.activeIDBy {
+		out[k] = v
+	}
+	return out
+}
+
+// ProcessRawReceipts exports every recorded process command and inspect raw
+// receipt keyed by the exact Slice6ReceiptRecorderV2 receipt path:
+// `process/<deployment>/<sequence>/command` and `.../inspect`.
+func (r *slice6V2WaveRunner) ProcessRawReceipts() map[string][]byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string][]byte, len(r.profile.Principals)*2+8)
+	for _, p := range r.profile.Principals {
+		for _, e := range r.entriesByName[p.Name] {
+			prefix := fmt.Sprintf("process/%s/%d", e.Evidence.DeploymentName, e.Evidence.Sequence)
+			if len(e.CommandRaw) > 0 {
+				out[prefix+"/command"] = append([]byte(nil), e.CommandRaw...)
+			}
+			if len(e.InspectRaw) > 0 {
+				out[prefix+"/inspect"] = append([]byte(nil), e.InspectRaw...)
+			}
+		}
+	}
+	return out
+}
+
 var _ = slices.Contains[[]string, string]
