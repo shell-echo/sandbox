@@ -3,6 +3,8 @@
 package productphase6gate
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -64,14 +66,15 @@ type slice6V2ScannerCfg struct {
 // slice6V2ConfigRenderer renders and caches per-principal 0600 runtime config
 // files derived strictly from the frozen ProfileV2 and mount layout.
 type slice6V2ConfigRenderer struct {
-	profile     phase6security.ProfileV2
-	plan        *slice6V2StartupPlan
-	layout      *slice6V2MountLayout
-	runID       string
-	configDir   string
-	external    slice6V2ExternalEndpoints
-	fdVault     *slice6V2FDMaterialVault
-	attachments map[string]slice6V2PrincipalConfigAttachment
+	profile        phase6security.ProfileV2
+	plan           *slice6V2StartupPlan
+	layout         *slice6V2MountLayout
+	runID          string
+	configDir      string
+	external       slice6V2ExternalEndpoints
+	fdVault        *slice6V2FDMaterialVault
+	privateConfigs *slice6V2PrivateConfigArtifacts
+	attachments    map[string]slice6V2PrincipalConfigAttachment
 }
 
 func newSlice6V2ConfigRenderer(
@@ -106,6 +109,24 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		return fmt.Errorf("init fd material vault: %w", err)
 	}
 	r.fdVault = vault
+
+	privArtifacts, err := materializeSlice6V2PrivateConfigMounts(r.profile, r.layout, r.runID)
+	if err != nil {
+		return fmt.Errorf("materialize private_config mounts: %w", err)
+	}
+	r.privateConfigs = privArtifacts
+
+	// Derive real certificate-controller Ed25519 response public key from fdVault (FD 4).
+	var certControllerPubKeyB64 string
+	if _, ccFiles, ok := r.fdVault.MaterialFor("certificate-controller"); ok {
+		for _, f := range ccFiles {
+			if f.FD == 4 && len(f.Data) == ed25519.PrivateKeySize {
+				pub := ed25519.PrivateKey(f.Data).Public().(ed25519.PublicKey)
+				certControllerPubKeyB64 = base64.StdEncoding.EncodeToString(pub)
+				break
+			}
+		}
+	}
 
 	// Pre-index bindings by agent/consumer for O(1) lookup.
 	tlsByAgent := make(map[string]phase6security.TLSAgentBinding, len(r.profile.TLSAgentBindings))
@@ -263,10 +284,13 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		}
 		fdTarget, fdFiles, isFD := r.fdVault.MaterialFor(p.Name)
 		var extraArgs []string
-		peerCRLDigest := sha256HexPrefixed([]byte("peer-crl:" + r.runID))
+		peerCRLDigest := r.privateConfigs.SourcesDigest
+		if roleDigest, ok := r.privateConfigs.RoleDigests[p.Name]; ok && roleDigest != "" {
+			peerCRLDigest = roleDigest
+		}
 		if isFD {
 			if prodRaw, matched, err := buildSlice6V2ProductionRoleConfig(
-				r.profile, r.fdVault, p.Name, r.runID, r.external.VaultAddr, "", peerCRLDigest,
+				r.profile, r.fdVault, p.Name, r.runID, r.external.VaultAddr, certControllerPubKeyB64, peerCRLDigest,
 			); err != nil {
 				return fmt.Errorf("production role config %s: %w", p.Name, err)
 			} else if matched {

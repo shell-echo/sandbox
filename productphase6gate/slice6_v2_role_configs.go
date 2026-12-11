@@ -19,10 +19,14 @@ const (
 	slice6V2TLSAgentProtocolV6         = "sandbox-runtime.workload-tls-agent-config.v6"
 	slice6V2MaterialAgentProtoV2       = "sandbox-runtime.workload-material-agent-config.v2"
 	slice6V2EgressAuthorityProtoV1     = "sandbox-runtime.egress-policy-state-authority-config.v1"
-	slice6V2CredentialControllerProto  = "sandbox-runtime.workload-credential-controller-config.v1"
+	slice6V2CredentialControllerProto  = "sandbox-runtime.workload-credential-controller-config.v2"
 	slice6V2CertificateControllerProto = "sandbox-runtime.certificate-controller-config.v5"
 	slice6V2BreakGlassControllerProto  = "sandbox-runtime.break-glass-controller-config.v2"
 	slice6V2DockerControlTrustProto    = "sandbox-runtime.provider-docker-control-trust-config.v6"
+
+	slice6V2PrivateProfilePath        = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6ProfileConfigFile
+	slice6V2PrivatePeerCRLSourcesPath = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6PeerCRLSourcesFile
+	slice6V2PrivatePeerCRLRolePath    = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6PeerCRLRoleFile
 )
 
 type slice6V2TLSAgentConfigDoc struct {
@@ -221,7 +225,7 @@ func buildSlice6V2ProductionRoleConfig(
 			VaultServerName:                  "vault",
 			VaultMount:                       "secret",
 			OperationTimeoutSeconds:          10,
-			SecurityProfilePath:              "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:              slice6V2PrivateProfilePath,
 			SecurityProfileDigest:            profile.ProfileDigest,
 			CredentialBackendPolicy:          "phase6-read-only",
 			CredentialMaxTTLSeconds:          600,
@@ -264,7 +268,7 @@ func buildSlice6V2ProductionRoleConfig(
 		doc := slice6V2EgressAuthorityConfigDoc{
 			Protocol:                 slice6V2EgressAuthorityProtoV1,
 			Mode:                     "serve",
-			SecurityProfilePath:      "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:      slice6V2PrivateProfilePath,
 			PolicyID:                 ep.ID,
 			LedgerPath:               ledgerPath,
 			SocketPath:               sockPath,
@@ -293,8 +297,14 @@ func buildSlice6V2ProductionRoleConfig(
 		if len(profile.CredentialIssuerSockets) > 0 {
 			sockPath = profile.CredentialIssuerSockets[0].SocketPath
 		}
+		_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("workload-credential-controller")
+		if err != nil {
+			return nil, false, err
+		}
 		doc := struct {
 			Protocol                string `json:"protocol"`
+			SecurityProfilePath     string `json:"security_profile_path"`
+			SecurityProfileDigest   string `json:"security_profile_digest"`
 			SocketPath              string `json:"socket_path"`
 			LedgerPath              string `json:"ledger_path"`
 			SocketUID               uint32 `json:"socket_uid"`
@@ -307,8 +317,10 @@ func buildSlice6V2ProductionRoleConfig(
 			OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
 		}{
 			Protocol:                slice6V2CredentialControllerProto,
+			SecurityProfilePath:     slice6V2PrivateProfilePath,
+			SecurityProfileDigest:   profile.ProfileDigest,
 			SocketPath:              sockPath,
-			LedgerPath:              "/var/lib/workload-credential-controller/ledger.json",
+			LedgerPath:              ledgerPath,
 			SocketUID:               agent.UID,
 			SocketGID:               agent.GID,
 			MaxConnections:          32,
@@ -329,6 +341,10 @@ func buildSlice6V2ProductionRoleConfig(
 
 	case "certificate-controller":
 		cc := profile.CertificateController
+		_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("certificate-controller")
+		if err != nil {
+			return nil, false, err
+		}
 		doc := struct {
 			Protocol                  string `json:"protocol"`
 			SecurityProfilePath       string `json:"security_profile_path"`
@@ -348,13 +364,13 @@ func buildSlice6V2ProductionRoleConfig(
 			OperationTimeoutSeconds   int    `json:"operation_timeout_seconds"`
 		}{
 			Protocol:                  slice6V2CertificateControllerProto,
-			SecurityProfilePath:       "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:       slice6V2PrivateProfilePath,
 			SecurityProfileDigest:     profile.ProfileDigest,
-			PeerCRLSourcesPath:        "/run/sandbox-runtime/peer-crl-sources.json",
+			PeerCRLSourcesPath:        slice6V2PrivatePeerCRLSourcesPath,
 			PeerCRLSourcesDigest:      peerCRLSourcesDigest,
 			EnvironmentDigest:         profile.EnvironmentDigest,
-			ProfileDigest:             profile.ProfileDigest,
-			LedgerPath:                "/var/lib/certificate-controller/ledger.json",
+			ProfileDigest:             profile.PrincipalProfileDigest,
+			LedgerPath:                ledgerPath,
 			ControllerKeyID:           cc.ResponseKeyID,
 			MaximumActiveCertificates: 256,
 			MaximumLedgerAgeSeconds:   3600,
@@ -374,6 +390,14 @@ func buildSlice6V2ProductionRoleConfig(
 		return raw, true, nil
 
 	case "break-glass-controller":
+		_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("break-glass-controller")
+		if err != nil {
+			return nil, false, err
+		}
+		auditPath, err := phase6security.Slice6BreakGlassAuditPath()
+		if err != nil {
+			return nil, false, err
+		}
 		doc := struct {
 			Protocol              string `json:"protocol"`
 			SecurityProfilePath   string `json:"security_profile_path"`
@@ -383,10 +407,10 @@ func buildSlice6V2ProductionRoleConfig(
 			MaxTTLSeconds         int    `json:"max_ttl_seconds"`
 		}{
 			Protocol:              slice6V2BreakGlassControllerProto,
-			SecurityProfilePath:   "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:   slice6V2PrivateProfilePath,
 			SecurityProfileDigest: profile.ProfileDigest,
-			LedgerPath:            "/var/lib/break-glass-controller/ledger.json",
-			AuditPath:             "/var/lib/break-glass-controller/audit.jsonl",
+			LedgerPath:            ledgerPath,
+			AuditPath:             auditPath,
 			MaxTTLSeconds:         900,
 		}
 		raw, err := json.Marshal(doc)
@@ -425,12 +449,12 @@ func buildSlice6V2ProductionRoleConfig(
 			OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
 		}{
 			Protocol:                slice6V2DockerControlTrustProto,
-			SecurityProfilePath:     "/run/sandbox-runtime/profile-v2.json",
+			SecurityProfilePath:     slice6V2PrivateProfilePath,
 			SecurityProfileDigest:   profile.ProfileDigest,
 			EnvironmentDigest:       profile.EnvironmentDigest,
 			PrincipalProfileDigest:  profile.PrincipalProfileDigest,
 			ListenAddress:           "0.0.0.0:9443",
-			PeerCRLRolePath:         "/run/sandbox-runtime/peer-crl-role.json",
+			PeerCRLRolePath:         slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:       peerCRLSourcesDigest,
 			AgentSocket:             agentSock,
 			AgentUID:                agentUID,
@@ -490,14 +514,14 @@ func marshalTLSAgentCfg(
 	doc := slice6V2TLSAgentConfigDoc{
 		Protocol:                      proto,
 		Postgres:                      pgCfg,
-		SecurityProfilePath:           "/run/sandbox-runtime/profile-v2.json",
+		SecurityProfilePath:           slice6V2PrivateProfilePath,
 		SecurityProfileDigest:         profile.ProfileDigest,
-		PeerCRLSourcesPath:            "/run/sandbox-runtime/peer-crl-sources.json",
+		PeerCRLSourcesPath:            slice6V2PrivatePeerCRLSourcesPath,
 		PeerCRLSourcesDigest:          peerCRLSourcesDigest,
 		AgentDeployment:               agent.Name,
 		SubjectDeployment:             binding.SubjectDeployment,
 		EnvironmentDigest:             profile.EnvironmentDigest,
-		ProfileDigest:                 profile.ProfileDigest,
+		ProfileDigest:                 profile.PrincipalProfileDigest,
 		PolicyID:                      binding.IssuerPolicyID,
 		TrustDomain:                   "sandbox-runtime.internal",
 		URI:                           "spiffe://sandbox-runtime.internal/ns/phase6/sa/" + binding.SubjectDeployment,
