@@ -80,12 +80,19 @@ COPY --chmod=0555 phase6-role /usr/local/bin/phase6-role
 ENTRYPOINT ["/bin/sh","-ec","exec 3</dev/null 4</dev/null 5</dev/null 6</dev/null; exec /usr/local/bin/phase6-fd-loader"]
 EOF
   docker build -q -t "${tag}" "${ctx}" >/dev/null
-  local img_id bin_sha
+  local img_id bin_sha oci_tar index_digest manifest_digest
   img_id="$(docker image inspect --format '{{.Id}}' "${tag}")"
   bin_sha="sha256:$(sha256sum "${ctx}/phase6-role" | awk '{print $1}')"
-  printf '{"target":"%s","class":"fd_loader","tag":"%s","image_id":"%s","binary_sha256":"%s"}\n' \
-    "${target}" "${tag}" "${img_id}" "${bin_sha}" >> "${MANIFEST_TMP}"
-  echo "  [fd_loader] ${target} -> ${img_id}"
+  oci_tar="${OUT_DIR}/${target}.oci.tar"
+  docker save -o "${oci_tar}" "${tag}"
+  index_digest="sha256:$(tar -xOf "${oci_tar}" index.json 2>/dev/null | sha256sum | awk '{print $1}')"
+  manifest_digest="$(tar -xOf "${oci_tar}" index.json 2>/dev/null | jq -r '.manifests[0].digest // empty')"
+  if [[ -z "${manifest_digest}" ]]; then
+    manifest_digest="sha256:$(sha256sum "${oci_tar}" | awk '{print $1}')"
+  fi
+  printf '{"target":"%s","class":"fd_loader","tag":"%s","image_id":"%s","index_digest":"%s","manifest_digest":"%s","binary_sha256":"%s"}\n' \
+    "${target}" "${tag}" "${img_id}" "${index_digest}" "${manifest_digest}" "${bin_sha}" >> "${MANIFEST_TMP}"
+  echo "  [fd_loader] ${target} -> id=${img_id} manifest=${manifest_digest}"
 }
 
 build_direct_image() {
@@ -101,12 +108,19 @@ COPY --chmod=0555 phase6-role /usr/local/bin/phase6-role
 ENTRYPOINT ["/usr/local/bin/phase6-role"]
 EOF
   docker build -q -t "${tag}" "${ctx}" >/dev/null
-  local img_id bin_sha
+  local img_id bin_sha oci_tar index_digest manifest_digest
   img_id="$(docker image inspect --format '{{.Id}}' "${tag}")"
   bin_sha="sha256:$(sha256sum "${ctx}/phase6-role" | awk '{print $1}')"
-  printf '{"target":"%s","class":"direct","tag":"%s","image_id":"%s","binary_sha256":"%s"}\n' \
-    "${target}" "${tag}" "${img_id}" "${bin_sha}" >> "${MANIFEST_TMP}"
-  echo "  [direct]    ${target} -> ${img_id}"
+  oci_tar="${OUT_DIR}/${target}.oci.tar"
+  docker save -o "${oci_tar}" "${tag}"
+  index_digest="sha256:$(tar -xOf "${oci_tar}" index.json 2>/dev/null | sha256sum | awk '{print $1}')"
+  manifest_digest="$(tar -xOf "${oci_tar}" index.json 2>/dev/null | jq -r '.manifests[0].digest // empty')"
+  if [[ -z "${manifest_digest}" ]]; then
+    manifest_digest="sha256:$(sha256sum "${oci_tar}" | awk '{print $1}')"
+  fi
+  printf '{"target":"%s","class":"direct","tag":"%s","image_id":"%s","index_digest":"%s","manifest_digest":"%s","binary_sha256":"%s"}\n' \
+    "${target}" "${tag}" "${img_id}" "${index_digest}" "${manifest_digest}" "${bin_sha}" >> "${MANIFEST_TMP}"
+  echo "  [direct]    ${target} -> id=${img_id} manifest=${manifest_digest}"
 }
 
 echo "==> Building 8 FD-loader ARM64 OCI images..."
