@@ -29,6 +29,7 @@ type slice6V2LiveSealParams struct {
 	NetworkIDs      map[string]string
 	ExternalIDs     map[string]string
 	ExternalResult  *slice6V2ExternalRunResult
+	LiveProbes      map[string]slice6V2LiveProbeObservation
 	FormalCleanup12 map[string]int
 	ExecDocker      slice6V2DockerExecFn
 }
@@ -173,7 +174,7 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 		return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("buildSlice6V2CompleteEvidence: %w", err)
 	}
 
-	formalScenRaw, err := encodeSlice6V2FormalScenarioReceipts(&ev, params.WindowStart, params.WindowFinish)
+	formalScenRaw, err := encodeSlice6V2FormalScenarioReceiptsWithProbes(&ev, params.WindowStart, params.WindowFinish, params.LiveProbes)
 	if err != nil {
 		return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("encodeSlice6V2FormalScenarioReceipts: %w", err)
 	}

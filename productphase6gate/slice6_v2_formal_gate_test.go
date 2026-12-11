@@ -339,6 +339,18 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("captureLiveSlice6V2Inspects: %v", err)
 	}
+	liveProbes, err := runSlice6V2LiveScenarioProbes(ctx, slice6V2LiveProbeEnv{
+		Profile:        profile,
+		RunID:          runID,
+		Runner:         runner,
+		LiveCapture:    liveCapture,
+		ExternalIDs:    env.externalIDs,
+		ExternalResult: extRes,
+		ExecDocker:     env.docker,
+	})
+	if err != nil {
+		t.Fatalf("runSlice6V2LiveScenarioProbes: %v", err)
+	}
 
 	if err := runner.ShutdownReverse(ctx, 10*time.Second); err != nil {
 		t.Fatalf("ShutdownReverse: %v", err)
@@ -375,6 +387,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 			NetworkIDs:      env.networkIDs,
 			ExternalIDs:     env.externalIDs,
 			ExternalResult:  extRes,
+			LiveProbes:      liveProbes,
 			FormalCleanup12: formal12,
 			ExecDocker:      env.docker,
 		})
