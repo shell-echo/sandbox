@@ -62,6 +62,18 @@ fi
 if [[ "${SLICE6_V2_BUILD_IMAGES:-0}" == "1" ]]; then
   echo "==> Building 15 HEAD ARM64 role images via build-phase6-slice6-v2-arm64-images.sh..."
   "${REPO_ROOT}/scripts/build-phase6-slice6-v2-arm64-images.sh" "${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}/arm64-images"
+  REFROZEN_PROFILE="${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}/refrozen-profile-v2.json"
+  echo "==> Re-freezing ProfileV2 against HEAD ARM64 image-manifest.json..."
+  go run ./cmd/refreeze-phase6-slice6-profile-v2 \
+    -base-profile "${SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH}" \
+    -image-manifest "${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}/arm64-images/image-manifest.json" \
+    -output "${REFROZEN_PROFILE}" \
+    ${SLICE6_V2_DESKTOP_DIGEST:+-desktop-digest "${SLICE6_V2_DESKTOP_DIGEST}"} \
+    ${SLICE6_V2_DESKTOP_CONFIG_DIGEST:+-desktop-config-digest "${SLICE6_V2_DESKTOP_CONFIG_DIGEST}"} \
+    ${SLICE6_V2_BROWSER_DIGEST:+-browser-digest "${SLICE6_V2_BROWSER_DIGEST}"} \
+    ${SLICE6_V2_BROWSER_CONFIG_DIGEST:+-browser-config-digest "${SLICE6_V2_BROWSER_CONFIG_DIGEST}"} \
+    ${SLICE6_V2_BROWSER_REFERENCE:+-browser-reference "${SLICE6_V2_BROWSER_REFERENCE}"}
+  export SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH="${REFROZEN_PROFILE}"
 fi
 
 if [[ -n "${SLICE6_V2_OCI_TARBALL_DIR:-}" && -d "${SLICE6_V2_OCI_TARBALL_DIR}" ]]; then
