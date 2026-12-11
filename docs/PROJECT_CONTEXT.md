@@ -13,17 +13,28 @@ delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
 The implementation checkout is on the old machine.
 
-- On 2026-12-11 10:33–10:47 Beijing time, the complete 82-principal `ProfileV2`
-  production orchestrator stack was implemented and race-tested locally in
-  `productphase6gate/` (zero cloud cost, verified against real frozen
-  `frozen-profile-v2-all8f.json`):
+- On 2026-12-11 10:33–14:43 Beijing time, the complete 82-principal `ProfileV2`
+  production orchestrator, 58-principal in-memory `phase6-fd-loader` material
+  vault, 82/82 production role config protocols, and 611-receipt offline sealing
+  & `phase6slice6admission.VerifyV2` admission pipeline were implemented and
+  verified locally in `productphase6gate/` (zero cloud cost, verified against
+  real frozen `frozen-profile-v2-all8f.json`):
   - `slice6_v2_orchestration_dag.go`, `slice6_v2_mount_layout.go`,
     `slice6_v2_wave_runner.go`, `slice6_v2_docker_launcher.go`,
-    `slice6_v2_config_renderer.go`, and `slice6_v2_formal_gate_test.go`.
-  - All `TestSlice6V2*` offline tests (`-tags phase6slice6gate -race -shuffle=on -count=1`)
-    passed in 3.64s, including `TestSlice6V2FormalOrchestratorEndToEndSealingDryRun`
-    (82 principals / 85 process records / 170 process raw receipts + 16 scenarios /
-    48 assertions + 6 zero-leak cleanup classes = 192 verified raw receipts).
+    `slice6_v2_config_renderer.go`, `slice6_v2_fd_materials.go`,
+    `slice6_v2_role_configs.go`, `slice6_v2_direct_configs.go`,
+    `slice6_v2_evidence_assembler.go`, `slice6_v2_bundle_builder.go`,
+    `slice6_v2_scenario_encoder.go`, and `slice6_v2_formal_gate_test.go`.
+  - All 15 offline `TestSlice6V2*` tests (`-tags phase6slice6gate -race -shuffle=on -count=1`)
+    passed in 16.16s, including full 611-receipt disk sealing via
+    `Slice6ReceiptRecorderV2`, `VerifySlice6EvidenceBundleV2`,
+    `phase6slice6admission.VerifyV2`, `ReadSlice6RunReceiptsV2`, and 1-byte
+    tamper rejection, plus 58/58 `phase6fdloader.Decode` and 82/82 production
+    role protocol coverage.
+  - Full-repo validation at `42d1afa6`: `go test -race -shuffle=on -count=1 -p=6 ./...`
+    passed **234/234 tested packages** (+ 37 no-test, 0 failures, 6m32s);
+    `go vet ./...`, `go vet -tags phase6slice6gate ./productphase6gate/...`,
+    `verify-contract`, and `verify-product-contract` all passed.
   - **Next single actionable gate**: Provision one short (~30 min) 32 GiB Linux
     ARM64 ECS, execute `TestSlice6V2Formal82PrincipalSingleRunGate` to seal the
     single-run bundle via `Slice6ReceiptRecorderV2`, independently accept via
