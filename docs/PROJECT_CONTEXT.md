@@ -158,14 +158,15 @@ The implementation checkout is on the old machine.
     `runProductionProduct` in `cmd/product_serve.go`, verified with `go vet`,
     dual contract locks, and `-race -shuffle=on` across `./config/... ./cmd/...
     ./productweb/...` (22s).
-  - On 2026-12-11 10:34 Beijing time, added `productphase6gate/slice6_v2_orchestration_dag.go`
-    and verified a zero-inversion 6-wave topological startup DAG across all 82
-    principals (Wave 1: 2 root controllers → Wave 2: 1 certificate-controller →
-    Wave 3: 38 TLS agents → Wave 4: 11 material agents → Wave 5: 16 migrations/
-    egress/control/scanner → Wave 6: 14 core runtimes/ingress/executors/sandboxes)
-    plus 82 least-privilege production binary launch specs against the real
-    frozen `frozen-profile-v2-all8f.json` (`-tags phase6slice6gate -race
-    -shuffle=on`, 1.93s).
+  - On 2026-12-11 10:34–10:36 Beijing time, added
+    `productphase6gate/slice6_v2_orchestration_dag.go` (zero-inversion 6-wave
+    topological startup DAG across all 82 principals + 82 least-privilege
+    production binary launch specs) and
+    `productphase6gate/slice6_v2_mount_layout.go` (225 distinct storage bindings
+    across all 82 principals, proving pairwise TLS/material socket sharing <= 2
+    and single `provider-docker-control` ownership of `daemon_socket`), verified
+    against the real frozen `frozen-profile-v2-all8f.json` (`-tags
+    phase6slice6gate -race -shuffle=on`, 2.71s).
 - Formal slice count remains strictly **5/15 accepted** until each slice's
   named formal acceptance/external release gate is independently closed.
 
