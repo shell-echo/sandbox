@@ -14,7 +14,7 @@ import (
 const (
 	slice6V2EgressBrokerProtoV3        = "sandbox-runtime.egress-policy-broker-config.v4"
 	slice6V2ScannerConfigProtoV1       = "sandbox-runtime.provider-artifact-scanner-config.v1"
-	slice6V2BrowserActionIngressProto  = "sandbox-runtime.browser-action-ingress-authority.v1"
+	slice6V2BrowserActionIngressProto  = "sandbox-runtime.browser-action-ingress-authority.v2"
 	slice6V2IngressRelaySchemaTag      = "sandbox-runtime.phase6-ingress-relay-authority.v1"
 	slice6V2ExecutorBackendSchemaTag   = "sandbox-runtime.phase6-executor-backend-authority.v1"
 	slice6V2CoreRuntimeConfigProtoV1   = "sandbox-runtime.phase6-core-runtime-config.v1"
