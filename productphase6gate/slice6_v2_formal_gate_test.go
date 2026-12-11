@@ -281,6 +281,9 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		_, _ = env.cleanupAll(cleanCtx)
 	}()
 
+	if _, err := preflightSlice6V2LocalDockerImages(ctx, profile, env.docker); err != nil {
+		t.Fatalf("preflightSlice6V2LocalDockerImages: %v", err)
+	}
 	if err := env.createAllProfileNetworks(ctx); err != nil {
 		t.Fatalf("createAllProfileNetworks: %v", err)
 	}
