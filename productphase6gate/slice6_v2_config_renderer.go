@@ -262,13 +262,24 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			return fmt.Errorf("marshal config %s: %w", p.Name, err)
 		}
 		fdTarget, fdFiles, isFD := r.fdVault.MaterialFor(p.Name)
+		var extraArgs []string
+		peerCRLDigest := sha256HexPrefixed([]byte("peer-crl:" + r.runID))
 		if isFD {
 			if prodRaw, matched, err := buildSlice6V2ProductionRoleConfig(
-				r.profile, r.fdVault, p.Name, r.runID, r.external.VaultAddr, "", sha256HexPrefixed([]byte("peer-crl:"+r.runID)),
+				r.profile, r.fdVault, p.Name, r.runID, r.external.VaultAddr, "", peerCRLDigest,
 			); err != nil {
 				return fmt.Errorf("production role config %s: %w", p.Name, err)
 			} else if matched {
 				raw = prodRaw
+			}
+		} else {
+			if dirRaw, _, dirArgs, matched, err := buildSlice6V2DirectRoleConfig(
+				r.profile, r.plan, r.fdVault, p.Name, r.runID, r.external, peerCRLDigest,
+			); err != nil {
+				return fmt.Errorf("direct role config %s: %w", p.Name, err)
+			} else if matched {
+				raw = dirRaw
+				extraArgs = dirArgs
 			}
 		}
 		hostPath := filepath.Join(r.configDir, p.Name+".json")
@@ -292,6 +303,7 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			HostConfigPath:      hostPath,
 			ContainerConfigPath: slice6V2ContainerConfigPath,
 			ConfigDigest:        sha256HexPrefixed(raw),
+			ExtraArgs:           extraArgs,
 			Env:                 env,
 			ReadySocketHostPath: readySockHost,
 			FDLoaderTarget:      fdTarget,

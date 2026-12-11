@@ -109,4 +109,31 @@ func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealPro
 		t.Fatalf("matched %d production FD-loader configs, want all 58/58", matchedTotal)
 	}
 	t.Logf("verified all %d/58 production FD-loader role configs via phase6fdloader.Decode: protocols=%v", matchedTotal, protoCounts)
+
+	// Now verify all remaining 24 non-FD-loader principals (22 direct + 2 sandboxes) -> 82/82 total.
+	directCounts := make(map[string]int)
+	directTotal := 0
+	for _, p := range profile.Principals {
+		rawCfg, tag, _, ok, err := buildSlice6V2DirectRoleConfig(
+			profile, plan, vault, p.Name, runID,
+			slice6V2ExternalEndpoints{PostgresAddr: "postgres:5432", ValkeyAddr: "valkey:6379", VaultAddr: "https://vault:8200"},
+			peerCRLDigest,
+		)
+		if err != nil {
+			t.Fatalf("buildSlice6V2DirectRoleConfig(%s): %v", p.Name, err)
+		}
+		if !ok {
+			continue
+		}
+		if len(rawCfg) == 0 || !json.Valid(rawCfg) {
+			t.Fatalf("invalid JSON config for direct principal %s", p.Name)
+		}
+		directTotal++
+		directCounts[tag]++
+	}
+	if directTotal != 24 || matchedTotal+directTotal != 82 {
+		t.Fatalf("total production role configs = %d FD + %d direct = %d, want 58 + 24 = 82",
+			matchedTotal, directTotal, matchedTotal+directTotal)
+	}
+	t.Logf("verified all 82/82 production role configs (58 FD-loader + 24 direct/sandbox): direct_schemas=%v", directCounts)
 }
