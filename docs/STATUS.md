@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-11 14:06（北京时间）。分支为
+最后核对时间：2026-12-11 14:13（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-11 14:06 北京时间 · 本机跑通 `phase6slice6admission.VerifyV2`（`verify-product-phase6-slice6-evidence -v2` 底层准入器）611 份回执全量离线验签，并将 5 外部服务/实时抓取/12 类清理接入正式单 run 入口（零云成本）** | ① `TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline` 在真实冻结 `frozen-profile-v2-all8f.json` + 真实干净 Git checkout + `desktopcandidate.SourceTreeDigest` 绑定下，全量跑通 82 主体（58 FD-loader 信封 + 3 权威重启）→ 611 份回执落盘封存（`manifest.json` 914 KB）→ `VerifySlice6EvidenceBundleV2` → **`phase6slice6admission.VerifyV2` 准入通过** → `ReadSlice6RunReceiptsV2` 逐字节回读 → 1 字节篡改 fail-closed 拒绝（11.64s）；② `TestSlice6V2Formal82PrincipalSingleRunGate` 已接入 5 外部服务启动、实时 `captureLiveSlice6V2Inspects`、12 类权威清理与 85 条进程台账验真；③ `go vet ./...` 与全套 `-tags phase6slice6gate -race -shuffle=on ./productphase6gate -run TestSlice6V2`（15.31s）全绿；云上 0 实例/0 云盘。正式计数仍严格保持 **5/15** | 在本机为 58 个 `phase6-fd-loader` 角色补齐逐角色 FD 3/4/5/6 真实材料生成与实测探针接线，随后在 32 GiB ARM64 ECS 跑通一次真实 82 主体单 run 并经 `verify-product-phase6-slice6-evidence -v2` 正式升至 6/15 |
+| **当前工作项（实时）** | **2026-12-11 14:13 北京时间 · 本机完成全部 58 个 `phase6-fd-loader` 主体 / 63 个私密 FD 内存态材料库并通过 `phase6fdloader.Decode` 全量解码与 `Zeroize()` 擦除校验（零云成本）** | ① 新增 `productphase6gate/slice6_v2_fd_materials.go` 与 `_test.go`：精确映射全部 58 个 `UsesFDLoader` 主体至 `phase6fdloader.SpecificationFor` 封闭目标（含 `provider-docker-control-trust-v4` 的 v4 协议与 32B Ed25519 公钥、`certificate-controller` 4 FD、`workload-credential-controller-v2` 3 FD 及 55 个 64B Ed25519 私钥 = 63 个私密 FD），纯内存生成零落盘、全部通过 `phase6fdloader.Decode` 严格解码与 `Zeroize()` 清零，并已接入 `slice6V2ConfigRenderer` 与 `slice6V2DockerLauncher`；② `go vet ./...` 与全套 14 项离线 `-tags phase6slice6gate -race -shuffle=on ./productphase6gate -run TestSlice6V2`（16.69s，含 611 回执落盘封存 + `phase6slice6admission.VerifyV2` + 1 字节篡改拒绝）全绿；云上 0 实例/0 云盘。正式计数仍严格保持 **5/15** | 补齐逐角色真实业务配置 schema 适配（将 82 个容器内的 `phase6-role` 运行配置对齐为各自真实生产 JSON/YAML schema）并上 32 GiB ARM64 ECS 执行一次完整 82 主体单 run → 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |

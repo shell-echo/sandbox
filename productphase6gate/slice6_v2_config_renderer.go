@@ -70,6 +70,7 @@ type slice6V2ConfigRenderer struct {
 	runID       string
 	configDir   string
 	external    slice6V2ExternalEndpoints
+	fdVault     *slice6V2FDMaterialVault
 	attachments map[string]slice6V2PrincipalConfigAttachment
 }
 
@@ -100,6 +101,11 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 	if err := os.MkdirAll(r.configDir, 0o700); err != nil {
 		return fmt.Errorf("mkdir config dir: %w", err)
 	}
+	vault, err := newSlice6V2FDMaterialVault(r.profile, r.plan)
+	if err != nil {
+		return fmt.Errorf("init fd material vault: %w", err)
+	}
+	r.fdVault = vault
 
 	// Pre-index bindings by agent/consumer for O(1) lookup.
 	tlsByAgent := make(map[string]phase6security.TLSAgentBinding, len(r.profile.TLSAgentBindings))
@@ -272,16 +278,33 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			env = append(env, "DOCKER_HOST=unix://"+r.profile.DockerControl.DaemonSocketPath)
 		}
 
+		fdTarget, fdFiles, _ := r.fdVault.MaterialFor(p.Name)
 		r.attachments[p.Name] = slice6V2PrincipalConfigAttachment{
 			HostConfigPath:      hostPath,
 			ContainerConfigPath: slice6V2ContainerConfigPath,
 			ConfigDigest:        sha256HexPrefixed(raw),
 			Env:                 env,
 			ReadySocketHostPath: readySockHost,
+			FDLoaderTarget:      fdTarget,
 			FDLoaderConfig:      raw,
+			FDLoaderFiles:       fdFiles,
 		}
 	}
 	return nil
+}
+
+// Zeroize scrubs all in-memory private FD material held by the renderer.
+func (r *slice6V2ConfigRenderer) Zeroize() {
+	if r.fdVault != nil {
+		r.fdVault.Zeroize()
+	}
+	for k, att := range r.attachments {
+		for i := range att.FDLoaderFiles {
+			clear(att.FDLoaderFiles[i].Data)
+		}
+		att.FDLoaderFiles = nil
+		r.attachments[k] = att
+	}
 }
 
 func (r *slice6V2ConfigRenderer) ConfigFor(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error) {

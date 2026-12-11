@@ -29,6 +29,7 @@ type slice6V2PrincipalConfigAttachment struct {
 	ExtraArgs           []string
 	Env                 []string
 	ReadySocketHostPath string
+	FDLoaderTarget      string
 	FDLoaderConfig      []byte
 	FDLoaderFiles       []phase6fdloader.PrivateFile
 }
@@ -212,9 +213,13 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 		if runID == "" {
 			runID = extractRunIDFromFlags(spec.DockerFlags)
 		}
+		fdTarget := spec.BuildTarget
+		if cfg != nil && cfg.FDLoaderTarget != "" {
+			fdTarget = cfg.FDLoaderTarget
+		}
 		args = append(args,
 			"-e", "SR_PHASE6_FD_RUN_ID="+runID,
-			"-e", "SR_PHASE6_FD_TARGET="+spec.BuildTarget,
+			"-e", "SR_PHASE6_FD_TARGET="+fdTarget,
 			"-e", "SR_PHASE6_FD_NONCE="+fdNonce,
 			spec.ImageDigest,
 		)
@@ -306,17 +311,25 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 			runID = extractRunIDFromFlags(spec.DockerFlags)
 		}
 		envCfg := []byte(`{}`)
+		fdTarget := spec.BuildTarget
 		var envFiles []phase6fdloader.PrivateFile
 		if cfgPtr != nil {
+			if cfgPtr.FDLoaderTarget != "" {
+				fdTarget = cfgPtr.FDLoaderTarget
+			}
 			if len(cfgPtr.FDLoaderConfig) > 0 {
 				envCfg = cfgPtr.FDLoaderConfig
 			}
 			envFiles = cfgPtr.FDLoaderFiles
 		}
+		envProto := phase6fdloader.ProtocolID
+		if ctrlProto := phase6fdloader.ControlStartupProtocol(fdTarget); ctrlProto != "" {
+			envProto = ctrlProto
+		}
 		envelope := phase6fdloader.Envelope{
-			Protocol:    phase6fdloader.ProtocolID,
+			Protocol:    envProto,
 			RunID:       runID,
-			Target:      spec.BuildTarget,
+			Target:      fdTarget,
 			ContainerID: containerID,
 			Nonce:       fdNonce,
 			Config:      envCfg,

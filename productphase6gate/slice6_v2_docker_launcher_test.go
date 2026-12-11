@@ -67,7 +67,11 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 		if err := json.Unmarshal(stdin, &env); err != nil {
 			return nil, fmt.Errorf("unmarshal fd-loader envelope: %w", err)
 		}
-		if env.Protocol != phase6fdloader.ProtocolID || env.RunID != runID || env.ContainerID != args[2] || len(env.Nonce) != 32 || env.Target == "" {
+		wantProto := phase6fdloader.ProtocolID
+		if ctrlProto := phase6fdloader.ControlStartupProtocol(env.Target); ctrlProto != "" {
+			wantProto = ctrlProto
+		}
+		if env.Protocol != wantProto || env.RunID != runID || env.ContainerID != args[2] || len(env.Nonce) != 32 || env.Target == "" {
 			return nil, fmt.Errorf("invalid fd-loader envelope: %+v", env)
 		}
 		fdEnvelopesVerified++
