@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-11 14:43（北京时间）。分支为
+最后核对时间：2026-12-11 15:06（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-11 14:43 北京时间 · 当前最新候选 `42d1afa6` 全仓 `go test -race -shuffle=on -count=1 -p=6 ./...`（234/234 包 0 失败，6m32s）、双 `go vet` 与双契约锁全部通过（零云成本）** | ① 82/82 全主体生产编排器、58 FD-loader 内存私钥库、82/82 真实生产配置协议、611 份回执落盘封存 + `VerifySlice6EvidenceBundleV2` + `phase6slice6admission.VerifyV2` + `ReadSlice6RunReceiptsV2` + 1 字节篡改拒绝全部就绪（15/15 离线 `TestSlice6V2*` 全绿，16.16s）；② 全仓回归：`go test -race -shuffle=on -count=1 -p=6 ./...` **234 个包通过、37 个包无测试、0 失败**（6m32s），`go vet ./...`、`go vet -tags phase6slice6gate ./productphase6gate/...`、`verify-contract`、`verify-product-contract` 全绿；云上 0 实例/0 云盘。正式计数仍严格保持 **5/15** | 全部本机零云成本前置编排与全仓回归已收口；仅剩一次短时 32 GiB Linux ARM64 ECS 单 run 封存并经 `verify-product-phase6-slice6-evidence -v2` 独立接受 → 正式升至 6/15 |
+| **当前工作项（实时）** | **2026-12-11 15:06 北京时间 · 32 GiB Linux 6.8 ARM64（Docker 29.1.3 + Go 1.26.8，`2cc4c2bd`）真机实测全绿（限制容器 FD-loader + Linux 原生 15/15 `TestSlice6V2*` + 真实 5 外部服务 + 125 隔离网络 0 残留），云主机已彻底释放（0 实例/0 云盘）** | ① 真机证据留存本机私有目录 `phase6-linux-arm64-ecs-evidence-20261211/linux-arm64-20261211-r2/run.log`：`TestPhase6Slice6FDLoaderRestrictedDocker`（32.58s，真实 `seccomp`/只读/`65532:65532` FD 0/3..6 密封 PID 1 `exec`）、Linux 原生全套 15/15 `TestSlice6V2*`（含 611 回执落盘封存 + `VerifySlice6EvidenceBundleV2` + `phase6slice6admission.VerifyV2` 准入通过，10.18s）、`TestSlice6V2AllFiveExternalsLiveDocker`（15.08s，Valkey 恢复 102ms、CoreDNS `Uid:65532`/`CapEff:0400`/`NoNewPrivs:1`/`Seccomp:2`）、`TestSlice6V2NetworksAndCleanupLiveDocker`（12.81s，125 网 3.92s 拉起，`leftover_containers=0`/`leftover_slice6_networks=0`）全绿；② 本机全仓 `go test -race -shuffle=on -count=1 -p=6 ./...` **234/234 包通过**（6m32s）、双 `go vet` 与双契约锁全绿；③ 云上复核 **0 实例 / 0 云盘**，本机临时私钥已删。正式计数仍严格保持 **5/15** | 仅剩基于真实 15 份 `8f354de3` 生产镜像（经本地/私仓按 OCI manifest digest 拉取加载）跑通单次 82 主体真容器全活 16 场景正式 run 并经 `verify-product-phase6-slice6-evidence -v2` 独立接受 → 正式升至 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
