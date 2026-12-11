@@ -71,6 +71,8 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 	var mu sync.Mutex
 	seqByName := make(map[string]int, len(profile.Principals))
 	depByCID := make(map[string]string, len(profile.Principals)+4)
+	startedByCID := make(map[string]string, len(profile.Principals)+4)
+	stoppedByCID := make(map[string]string, len(profile.Principals)+4)
 
 	mockDocker := func(_ context.Context, args ...string) ([]byte, error) {
 		mu.Lock()
@@ -89,19 +91,42 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 			seqByName[name]++
 			cid := deterministicHex64(fmt.Sprintf("%s:%s:%d", runID, name, seqByName[name]))
 			depByCID[cid] = dep
+			startedByCID[cid] = time.Now().UTC().Format(time.RFC3339Nano)
 			return []byte(cid + "\n"), nil
-		case "network", "start", "stop", "rm":
+		case "network", "start", "rm":
+			return []byte(""), nil
+		case "stop":
+			cid := args[len(args)-1]
+			stoppedByCID[cid] = time.Now().UTC().Format(time.RFC3339Nano)
 			return []byte(""), nil
 		case "inspect":
 			cid := args[1]
 			dep := depByCID[cid]
-			state := slice6V2DockerState{Status: "running", Running: true, ExitCode: 0}
-			if strings.HasSuffix(dep, "-migration-job") {
-				state = slice6V2DockerState{Status: "exited", Running: false, ExitCode: 0}
+			startedAt := startedByCID[cid]
+			if startedAt == "" {
+				startedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			}
+			finishedAt := "0001-01-01T00:00:00Z"
+			running := true
+			status := "running"
+			if stopTS, stopped := stoppedByCID[cid]; stopped {
+				running = false
+				status = "exited"
+				finishedAt = stopTS
+			} else if strings.HasSuffix(dep, "-migration-job") {
+				running = false
+				status = "exited"
+				finishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 			}
 			payload := []map[string]any{{
-				"Id":    cid,
-				"State": state,
+				"Id": cid,
+				"State": map[string]any{
+					"Status":     status,
+					"Running":    running,
+					"ExitCode":   0,
+					"StartedAt":  startedAt,
+					"FinishedAt": finishedAt,
+				},
 				"Config": map[string]any{
 					"Labels": map[string]string{
 						slice6V2RunLabelKey: runID,
@@ -188,10 +213,15 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 				extRaw[prefix+sub] = []byte(`{"dns_proof":` + fmt.Sprintf("%q", sub) + `}`)
 			}
 			rt := ext.DNSRuntime
-			extRaw[prefix+"dns_process_status"] = []byte(fmt.Sprintf(
-				"Name:\tcoredns\nUid:\t%d\t%d\t%d\t%d\nGid:\t%d\t%d\t%d\t%d\nNoNewPrivs:\t1\nSeccomp:\t2\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000400\nCapEff:\t0000000000000400\nCapBnd:\t0000000000000400\nCapAmb:\t0000000000000000\n",
+			statusText := fmt.Sprintf(
+				"Name:\tcoredns\nPid:\t1\nUid:\t%d\t%d\t%d\t%d\nGid:\t%d\t%d\t%d\t%d\nNoNewPrivs:\t1\nSeccomp:\t2\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000400\nCapEff:\t0000000000000400\nCapBnd:\t0000000000000400\nCapAmb:\t0000000000000000\n",
 				rt.UID, rt.UID, rt.UID, rt.UID, rt.GID, rt.GID, rt.GID, rt.GID,
-			))
+			)
+			dnsStatusJSON, _ := json.Marshal(struct {
+				ContainerID string `json:"container_id"`
+				Status      string `json:"status"`
+			}{ContainerID: eid, Status: statusText})
+			extRaw[prefix+"dns_process_status"] = dnsStatusJSON
 		}
 	}
 
@@ -271,7 +301,79 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 	if err := ev.Validate(); err != nil {
 		t.Fatalf("Slice6EvidenceV2.Validate(): %v", err)
 	}
-	t.Logf("assembled & validated complete 82-principal Slice6EvidenceV2: %d containers, %d networks, %d processes, %d descriptors, %d candidates, %d externals, %d scenarios, %d cleanup classes -> %d exact raw receipts (100%% complete)",
-		len(ev.Observations.Containers), len(ev.Observations.Networks), len(ev.Processes),
-		len(ev.DescriptorReceipts), len(ev.Candidates), len(ev.External), len(ev.Scenarios), len(ev.Cleanup), len(allRaw))
+
+	// Replace scenario raw receipts with full authoritative 48-assertion
+	// structured measurements bound to live container/external/restart receipts.
+	windowStart := observedAt.Add(-5 * time.Second)
+	for _, p := range ev.Processes {
+		if ts, parseErr := time.Parse(time.RFC3339Nano, p.StartedAt); parseErr == nil && ts.Before(windowStart) {
+			windowStart = ts
+		}
+	}
+	windowFinish := time.Now().UTC()
+	formalScenRaw, err := encodeSlice6V2FormalScenarioReceipts(&ev, windowStart, windowFinish)
+	if err != nil {
+		t.Fatalf("encodeSlice6V2FormalScenarioReceipts: %v", err)
+	}
+	for k, v := range formalScenRaw {
+		allRaw[k] = v
+	}
+	if err := ev.Validate(); err != nil {
+		t.Fatalf("ev.Validate() after encodeSlice6V2FormalScenarioReceipts: %v", err)
+	}
+	if rawEv, mErr := json.Marshal(ev); mErr == nil {
+		t.Logf("manifest size=%d bytes, observedAt=%s", len(rawEv), ev.ObservedAt)
+		if _, vErr := phase6security.VerifySlice6EvidenceV2(rawEv); vErr != nil {
+			t.Fatalf("VerifySlice6EvidenceV2(rawEv) failed: %v", vErr)
+		}
+	}
+
+	// Seal all 611 raw receipts to disk via Slice6ReceiptRecorderV2 and
+	// independently verify via VerifySlice6EvidenceBundleV2.
+	bundleRoot := filepath.Join(t.TempDir(), "sealed-v2-bundle")
+	verified, err := sealSlice6V2EvidenceBundle(bundleRoot, &ev, allRaw, windowFinish)
+	if err != nil {
+		t.Fatalf("sealSlice6V2EvidenceBundle: %v", err)
+	}
+	if len(verified.Profile.Principals) != 82 || len(verified.Scenarios) != 16 || len(verified.Cleanup) != 12 {
+		t.Fatalf("verified bundle inventory mismatch: principals=%d scenarios=%d cleanup=%d",
+			len(verified.Profile.Principals), len(verified.Scenarios), len(verified.Cleanup))
+	}
+
+	// Read back sample receipts via ReadSlice6RunReceiptsV2 and confirm byte equality.
+	sampleKeys := []string{
+		"container/product-runtime/inspect",
+		"process/provider-runtime/1/inspect",
+		"process/provider-runtime/2/inspect",
+		"external/dns/dns_process_status",
+		"scenario/" + verified.Scenarios[0].Name + "/observation",
+		"cleanup/volumes/inventory",
+	}
+	readBack, err := phase6security.ReadSlice6RunReceiptsV2(bundleRoot, verified, sampleKeys)
+	if err != nil {
+		t.Fatalf("ReadSlice6RunReceiptsV2: %v", err)
+	}
+	for _, key := range sampleKeys {
+		if string(readBack[key]) != string(allRaw[key]) {
+			t.Fatalf("readBack[%s] bytes mismatch", key)
+		}
+	}
+
+	// Negative tamper check: flipping 1 byte of any raw receipt must fail VerifySlice6EvidenceBundleV2.
+	tamperToken := sha256.Sum256([]byte("cleanup/volumes/inventory"))
+	tamperTarget := filepath.Join(bundleRoot, "receipts", "raw", hex.EncodeToString(tamperToken[:])+".json")
+	origBytes, err := os.ReadFile(tamperTarget)
+	if err != nil {
+		t.Fatalf("read tamper target %s: %v", tamperTarget, err)
+	}
+	tampered := append([]byte(nil), origBytes...)
+	tampered[0] ^= 0xff
+	if err := os.WriteFile(tamperTarget, tampered, 0o600); err != nil {
+		t.Fatalf("write tamper target: %v", err)
+	}
+	if _, err := phase6security.VerifySlice6EvidenceBundleV2(filepath.Join(bundleRoot, "manifest.json"), bundleRoot); err == nil {
+		t.Fatal("VerifySlice6EvidenceBundleV2 admitted 1-byte tampered raw receipt")
+	}
+
+	t.Logf("sealed, independently verified (VerifySlice6EvidenceBundleV2), read back, and tamper-tested 82-principal bundle: %d exact raw receipts", len(allRaw))
 }

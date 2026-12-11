@@ -156,6 +156,16 @@ func (r *slice6V2WaveRunner) startOne(ctx context.Context, name string, sequence
 	if err != nil {
 		return fmt.Errorf("inspect: %w", err)
 	}
+	startedAtStr := startedAt.Format(time.RFC3339Nano)
+	finishedAtStr := ""
+	if inspStart, inspFinish := extractSlice6V2InspectTimestamps(inspectRaw); inspStart != "" || inspFinish != "" {
+		if inspStart != "" {
+			startedAtStr = inspStart
+		}
+		if inspFinish != "" {
+			finishedAtStr = inspFinish
+		}
+	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -168,7 +178,8 @@ func (r *slice6V2WaveRunner) startOne(ctx context.Context, name string, sequence
 			CommandDigest:  phase6security.Slice6ReceiptDigest(cmdRaw),
 			ConfigDigest:   cfgDigest,
 			InspectDigest:  phase6security.Slice6ReceiptDigest(inspectRaw),
-			StartedAt:      startedAt.Format(time.RFC3339Nano),
+			StartedAt:      startedAtStr,
+			FinishedAt:     finishedAtStr,
 			Final:          true,
 		},
 		CommandRaw: cmdRaw,
@@ -200,6 +211,9 @@ func (r *slice6V2WaveRunner) RestartPrincipal(ctx context.Context, name string, 
 	histInspect, err := r.launcher.InspectPrincipal(ctx, oldID)
 	if err != nil {
 		return fmt.Errorf("historical inspect %s (%s): %w", name, oldID, err)
+	}
+	if _, inspFinish := extractSlice6V2InspectTimestamps(histInspect); inspFinish != "" {
+		finishedAt = inspFinish
 	}
 	if err := r.launcher.RemovePrincipal(ctx, oldID); err != nil {
 		return fmt.Errorf("remove %s (%s): %w", name, oldID, err)
@@ -247,7 +261,9 @@ func (r *slice6V2WaveRunner) ShutdownReverse(ctx context.Context, drainTimeout t
 			r.mu.Lock()
 			if list := r.entriesByName[name]; len(list) > 0 {
 				last := &list[len(list)-1]
-				last.Evidence.FinishedAt = finishedAt
+				if last.Evidence.FinishedAt == "" {
+					last.Evidence.FinishedAt = finishedAt
+				}
 				last.Evidence.ExitCode = exitCode
 				last.Evidence.Final = true
 			}
@@ -315,6 +331,26 @@ func (r *slice6V2WaveRunner) ProcessRawReceipts() map[string][]byte {
 		}
 	}
 	return out
+}
+
+func extractSlice6V2InspectTimestamps(raw []byte) (startedAt, finishedAt string) {
+	var arr []struct {
+		State struct {
+			StartedAt  string `json:"StartedAt"`
+			FinishedAt string `json:"FinishedAt"`
+		} `json:"State"`
+	}
+	if err := json.Unmarshal(raw, &arr); err == nil && len(arr) > 0 {
+		s := arr[0].State.StartedAt
+		f := arr[0].State.FinishedAt
+		if s != "" && s != "0001-01-01T00:00:00Z" {
+			startedAt = s
+		}
+		if f != "" && f != "0001-01-01T00:00:00Z" {
+			finishedAt = f
+		}
+	}
+	return startedAt, finishedAt
 }
 
 var _ = slices.Contains[[]string, string]

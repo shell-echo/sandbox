@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-11 12:42（北京时间）。分支为
+最后核对时间：2026-12-11 13:18（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`，定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-11 12:42 北京时间 · 本机完成完整 82 主体 / 611 份回执 `Slice6EvidenceV2` 组装器并通过真实冻结 `ProfileV2` 的 `ValidateObservationsV2` 与 `Slice6EvidenceV2.Validate` 全量校验（零云成本）** | ① 新增 `productphase6gate/slice6_v2_bundle_builder.go` 与 `_test.go`：将 6 波次 `slice6V2WaveRunner`（58 个 `phase6-fd-loader` 信封 + 3 权威重启 = 85 进程/170 回执）+ 82 容器观测 + 125 网络观测（自动提取 `IngressBindings`/`TrustEdges` 权威 IPv4）+ 87 描述符 + 16 候选镜像 + 5 外部服务（含 Postgres 6 项 + DNS 9 项证明）+ 组件 + 16 场景 + 12 类精确清理完整组装为 **611 份精确回执**，100% 通过 `ValidateObservationsV2`、`Slice6EvidenceV2.Validate()` 与 `checkSlice6V2ReceiptCompleteness`（0.53s）；② `go vet ./...` 与全套 `-tags phase6slice6gate -race -shuffle=on ./productphase6gate -run TestSlice6V2` 全绿；云上 0 实例/0 云盘。正式计数仍严格保持 **5/15** | 在本机将 16 场景 48 条结构化 `slice6ScenarioMeasurement` 接入 `sealSlice6V2EvidenceBundle` 跑通离线 `VerifySlice6EvidenceBundleV2` 验签 + 1 字节篡改拒绝，随后补齐逐角色 FD 3/4/5/6 材料并上云完成单次正式 run → 6/15 |
+| **当前工作项（实时）** | **2026-12-11 13:18 北京时间 · 本机跑通全部 611 份回执真实落盘封存（`Slice6ReceiptRecorderV2`）+ `VerifySlice6EvidenceBundleV2` 独立验签 + `ReadSlice6RunReceiptsV2` 回读 + 1 字节篡改拒绝（基于真实冻结 `ProfileV2` 全绿，零云成本）** | ① 新增 `productphase6gate/slice6_v2_scenario_encoder.go`（严格实现全部 16 场景 48 条结构化 `slice6ScenarioMeasurement`、`HealthyControl` 与 3 组权威重启对）；② 修复 `slice6_v2_wave_runner.go` 从 `docker inspect` 精确提取 `State.StartedAt`/`State.FinishedAt`（含 migration job 退出时间保护）；③ `TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline` 在真实 `frozen-profile-v2-all8f.json` 上跑通 82 主体（58 FD-loader 信封 + 3 权威重启）→ 611 份回执落盘（`manifest.json` 914 KB + `receipt-index.json` + 611 raw/envelope）→ **`VerifySlice6EvidenceBundleV2` 独立验签通过** → `ReadSlice6RunReceiptsV2` 回读逐字节一致 → 1 字节篡改 fail-closed 拒绝（11.86s）；④ `go vet ./...` 与全套 `-tags phase6slice6gate -race -shuffle=on ./productphase6gate -run TestSlice6V2`（17.52s）全绿；云上 0 实例/0 云盘。正式计数仍严格保持 **5/15** | 仅剩将逐角色 FD 3/4/5/6 真实启动材料接入 `TestSlice6V2Formal82PrincipalSingleRunGate`，随后在 32 GiB ARM64 ECS 跑通一次真实 82 主体单 run 并经 `verify-product-phase6-slice6-evidence -v2` 正式升至 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
