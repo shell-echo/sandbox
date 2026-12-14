@@ -72,7 +72,7 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 			imgRaw = []byte(fmt.Sprintf(`[{"Id":%q}]`, p.ImageDigest))
 		}
 		containerImageRaw[p.Name] = imgRaw
-		descriptorRaw["container/"+p.Name+"/descriptor"] = []byte(fmt.Sprintf(`{"kind":"container","subject":%q,"digest":%q}`, p.Name, p.ImageDigest))
+		descriptorRaw["container/"+p.Name+"/descriptor"] = []byte(fmt.Sprintf(`{"kind":"container","digest":%q,"platform":%q}`, p.ImageDigest, p.ImagePlatform))
 	}
 
 	extRaw := make(map[string][]byte, 40)
@@ -149,6 +149,22 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 		placeholderScen["scenario/"+req.Name+"/observation"] = []byte(`{"pending":true}`)
 	}
 
+	procs := params.Runner.Processes()
+	procRaw := params.Runner.ProcessRawReceipts()
+	alignedContainerInspects := make(map[string][]byte, len(params.LiveCapture.ContainerInspects))
+	for k, v := range params.LiveCapture.ContainerInspects {
+		alignedContainerInspects[k] = v
+	}
+	for _, pr := range procs {
+		if !pr.Final {
+			continue
+		}
+		key := fmt.Sprintf("process/%s/%d/inspect", pr.DeploymentName, pr.Sequence)
+		if rawInsp, ok := procRaw[key]; ok && len(rawInsp) > 0 {
+			alignedContainerInspects[pr.DeploymentName] = rawInsp
+		}
+	}
+
 	ev, allRaw, err := buildSlice6V2CompleteEvidence(slice6V2BundleBuildInput{
 		Profile:              params.Profile,
 		RunID:                params.RunID,
@@ -157,9 +173,9 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 		EvidenceRevision:     evRev,
 		EvidenceTreeDigest:   evTree,
 		ObservedAt:           params.WindowFinish,
-		Processes:            params.Runner.Processes(),
-		ProcessRawReceipts:   params.Runner.ProcessRawReceipts(),
-		ContainerInspects:    params.LiveCapture.ContainerInspects,
+		Processes:            procs,
+		ProcessRawReceipts:   procRaw,
+		ContainerInspects:    alignedContainerInspects,
 		ContainerImageRaw:    containerImageRaw,
 		NetworkIDs:           params.NetworkIDs,
 		NetworkInspects:      params.LiveCapture.NetworkInspects,

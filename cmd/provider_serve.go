@@ -78,17 +78,32 @@ func runProviderServe(cmd *cobra.Command, _ []string) (result error) {
 		return runProviderCodingV3(cmd.Context(), providerConfig)
 	}
 	var securityProfile phase6security.Profile
+	var securityProfileV2 *phase6security.ProfileV2
 	if providerConfig.SchemaVersion == config.ProviderProductionSchemaV3 &&
 		(providerConfig.Profile == config.ProviderProcessBrowserProfile || providerConfig.Profile == config.ProviderProcessDesktopProfile) {
-		var err error
-		securityProfile, err = preflightProviderV3Serve(providerConfig)
-		if err != nil {
-			return err
+		if isPhase6ProfileV2File(providerConfig.Transport.SecurityProfilePath) {
+			p2, err := preflightProviderV3ServeV2(providerConfig)
+			if err != nil {
+				return err
+			}
+			securityProfileV2 = &p2
+		} else {
+			var err error
+			securityProfile, err = preflightProviderV3Serve(providerConfig)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	startupContext, cancelStartup := context.WithTimeout(cmd.Context(), time.Duration(providerConfig.Postgres.StartupTimeoutSeconds)*time.Second)
 	defer cancelStartup()
-	materialRegistry, err := newProviderRuntimeMaterialRegistry(providerConfig, securityProfile)
+	var materialRegistry *secretref.Registry
+	var err error
+	if securityProfileV2 != nil {
+		materialRegistry, err = newProviderRuntimeMaterialRegistryV2(providerConfig, *securityProfileV2)
+	} else {
+		materialRegistry, err = newProviderRuntimeMaterialRegistry(providerConfig, securityProfile)
+	}
 	if err != nil {
 		return err
 	}
@@ -98,7 +113,11 @@ func runProviderServe(cmd *cobra.Command, _ []string) (result error) {
 	var databaseAuthority providerV3DatabaseAuthority
 	if providerConfig.SchemaVersion == config.ProviderProductionSchemaV3 &&
 		(providerConfig.Profile == config.ProviderProcessBrowserProfile || providerConfig.Profile == config.ProviderProcessDesktopProfile) {
-		runtimePool, poolClose, databaseAuthority, err = openProviderV3Postgres(startupContext, cmd.Context(), providerConfig, securityProfile, materialRegistry)
+		if securityProfileV2 != nil {
+			runtimePool, poolClose, databaseAuthority, err = openProviderV3PostgresV2(startupContext, cmd.Context(), providerConfig, *securityProfileV2, materialRegistry)
+		} else {
+			runtimePool, poolClose, databaseAuthority, err = openProviderV3Postgres(startupContext, cmd.Context(), providerConfig, securityProfile, materialRegistry)
+		}
 	} else {
 		runtimePool, err = openProviderPostgresRegistry(startupContext, materialRegistry, providerConfig.Postgres.RuntimeDSNBindingID, secretref.PurposePostgresRuntimeDSN, providerConfig.Postgres.MaxConnections, providerConfig.Postgres.MinConnections)
 		if err == nil {
@@ -159,15 +178,24 @@ func providerServeSchemaAllowed(cfg *config.ProviderProcessConfig) bool {
 			(cfg.Profile == config.ProviderProcessDesktopProfile && cfg.DeploymentLevel == config.ProviderLocalCandidateLevel))
 }
 
-// The coding v3 route selects its own typed v2 dependency composition. Full
-// Control mutations and daemon-free lifecycle/exec/terminal/artifact runtime
-// ports are not composed, so the public serve route remains closed.
-// Keep this guard ahead of material, PostgreSQL, and Docker side effects;
-// schema admission alone is not a production-readiness claim.
+// The coding v3 route selects its own typed v2 dependency composition.
+// Any configuration missing the complete Security Profile v2, private scanner,
+// and Docker-control composition remains fail-closed ahead of material,
+// PostgreSQL, and Docker side effects.
 func rejectUncomposedCodingV3(cfg *config.ProviderProcessConfig) error {
 	if cfg != nil && cfg.SchemaVersion == config.ProviderProductionSchemaV3 &&
 		cfg.Profile == config.ProviderProcessCodingShellProfile {
-		return errors.New("coding Provider v3 requires the complete Security Profile v2, private scanner, and Docker-control composition")
+		if !cfg.Enabled ||
+			cfg.Transport.SecurityProfilePath == "" ||
+			cfg.Transport.SecurityProfileDigest == "" ||
+			cfg.Transport.PeerCRLRoleFile == "" ||
+			!isPhase6ProfileV2File(cfg.Transport.SecurityProfilePath) ||
+			cfg.Coding.PrivateServices == nil ||
+			cfg.Coding.PrivateServices.ControlAddress == "" ||
+			cfg.Coding.PrivateServices.ScannerAddress == "" ||
+			cfg.Coding.PrivateServices.ReceiptBindingJSON == "" {
+			return errors.New("coding Provider v3 requires the complete Security Profile v2, private scanner, and Docker-control composition")
+		}
 	}
 	return nil
 }
@@ -195,6 +223,58 @@ func newProductionProvider(ctx context.Context, cfg *config.ProviderProcessConfi
 	default:
 		return nil, errors.New("Provider profile is unsupported")
 	}
+}
+
+type noopProviderReconciler struct{}
+
+func (noopProviderReconciler) Startup(ctx context.Context) error {
+	<-ctx.Done()
+	return nil
+}
+
+func (noopProviderReconciler) Shutdown(context.Context) error { return nil }
+
+// newProductionDaemonFreeProfileV2Provider composes the daemon-free ProfileV2
+// Provider transport and readiness probe for Browser/Desktop Provider v3
+// deployments where ProfileV2 intentionally omits Docker daemon socket access.
+func newProductionDaemonFreeProfileV2Provider(ctx context.Context, cfg *config.ProviderProcessConfig, state *providerpostgres.Store, pool *pgxpool.Pool, registry *secretref.Registry) (*productionProviderComposition, error) {
+	startup, cancel := context.WithTimeout(ctx, time.Duration(cfg.Postgres.StartupTimeoutSeconds)*time.Second)
+	defer cancel()
+	protected, err := newProductionProviderAdmission(startup, cfg, state, registry)
+	if err != nil {
+		return nil, err
+	}
+	readiness := providerCapabilityReadiness{
+		ProtectedAdmission:   true,
+		MutationGuard:        true,
+		LifecyclePersistence: true,
+		ContentChecks:        true,
+	}
+	source, err := newProviderCapabilitySource(providerProcessCapability(cfg, false), readiness)
+	if err != nil {
+		return nil, err
+	}
+	providerServer, contractTLSProbe, err := newProductionProviderTransport(ctx, cfg, protected, source, registry)
+	if err != nil {
+		return nil, err
+	}
+	checker := providerReadinessChecker{
+		state:     state,
+		pool:      pool,
+		registry:  registry,
+		config:    cfg,
+		tlsProbes: []func(context.Context) error{contractTLSProbe},
+	}
+	probe, err := providerprocess.NewServer(cfg.Probe, checker)
+	if err != nil {
+		return nil, err
+	}
+	return &productionProviderComposition{
+		provider:   providerServer,
+		probe:      probe,
+		reconciler: noopProviderReconciler{},
+		close:      func() error { return nil },
+	}, nil
 }
 
 type providerCloseStack struct{ closers []func() error }
@@ -563,29 +643,58 @@ func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderPro
 	var connectionMaxAge time.Duration
 	var err error
 	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
-		profile, profileErr := loadProviderSecurityProfile(cfg)
-		if profileErr != nil {
-			return nil, nil, profileErr
-		}
-		roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(transport.PeerCRLRoleFile, profile,
-			transport.PeerCRLSourceMappingDigest, transport.PeerCRLRoleDigest)
-		if roleErr != nil {
-			return nil, nil, errors.New("Provider peer CRL role binding mismatch")
-		}
-		providerName, edgeID := providerContractSelection(cfg.Profile)
-		edge, _, _, _, _, boundaryErr := profile.ProductProviderInstanceBoundary(providerName)
-		if boundaryErr != nil || edge.TargetAddress != transport.Address.Addr() {
-			return nil, nil, errors.New("Provider Contract connection boundary does not match profile")
-		}
-		connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
-		var peerURI string
-		tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServer(profile, phase6tls.ProviderServerAuthority{
-			EdgeID: edgeID, ListenAddress: transport.Address.Addr(),
-			PeerCRLRole: roleDocument,
-			AgentSocket: transport.AgentSocket, AgentUID: transport.AgentUID, AgentGID: transport.AgentGID,
-			OperationTimeout: time.Duration(transport.OperationTimeoutMillis) * time.Millisecond})
-		if err == nil && !slices.Equal(transport.AllowedClientURIIdentities, []string{peerURI}) {
-			err = errors.New("Provider Contract peer allowlist does not match profile")
+		if isPhase6ProfileV2File(transport.SecurityProfilePath) {
+			profile, profileErr := loadProviderSecurityProfileV2(cfg)
+			if profileErr != nil {
+				return nil, nil, profileErr
+			}
+			providerName, edgeID := providerContractSelection(cfg.Profile)
+			roleDocument, roleErr := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(transport.PeerCRLRoleFile, providerName,
+				phase6security.Slice6PeerCRLRoleFile, profile,
+				transport.PeerCRLSourceMappingDigest, transport.PeerCRLRoleDigest)
+			if roleErr != nil {
+				return nil, nil, errors.New("Provider peer CRL role binding mismatch")
+			}
+			edge, _, _, _, _, boundaryErr := profile.ProductProviderInstanceBoundary(providerName)
+			if boundaryErr != nil || edge.TargetAddress != transport.Address.Addr() {
+				return nil, nil, errors.New("Provider Contract connection boundary does not match profile")
+			}
+			connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
+			var peerURI string
+			tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServerV2(profile, phase6tls.ProviderServerAuthority{
+				EdgeID: edgeID, ListenAddress: transport.Address.Addr(),
+				PeerCRLRole: roleDocument,
+				AgentSocket: transport.AgentSocket, AgentUID: transport.AgentUID, AgentGID: transport.AgentGID,
+				OperationTimeout: time.Duration(transport.OperationTimeoutMillis) * time.Millisecond},
+				transport.PeerCRLSourceMappingDigest, transport.PeerCRLRoleDigest)
+			if err == nil && !slices.Equal(transport.AllowedClientURIIdentities, []string{peerURI}) {
+				err = errors.New("Provider Contract peer allowlist does not match profile")
+			}
+		} else {
+			profile, profileErr := loadProviderSecurityProfile(cfg)
+			if profileErr != nil {
+				return nil, nil, profileErr
+			}
+			roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(transport.PeerCRLRoleFile, profile,
+				transport.PeerCRLSourceMappingDigest, transport.PeerCRLRoleDigest)
+			if roleErr != nil {
+				return nil, nil, errors.New("Provider peer CRL role binding mismatch")
+			}
+			providerName, edgeID := providerContractSelection(cfg.Profile)
+			edge, _, _, _, _, boundaryErr := profile.ProductProviderInstanceBoundary(providerName)
+			if boundaryErr != nil || edge.TargetAddress != transport.Address.Addr() {
+				return nil, nil, errors.New("Provider Contract connection boundary does not match profile")
+			}
+			connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
+			var peerURI string
+			tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServer(profile, phase6tls.ProviderServerAuthority{
+				EdgeID: edgeID, ListenAddress: transport.Address.Addr(),
+				PeerCRLRole: roleDocument,
+				AgentSocket: transport.AgentSocket, AgentUID: transport.AgentUID, AgentGID: transport.AgentGID,
+				OperationTimeout: time.Duration(transport.OperationTimeoutMillis) * time.Millisecond})
+			if err == nil && !slices.Equal(transport.AllowedClientURIIdentities, []string{peerURI}) {
+				err = errors.New("Provider Contract peer allowlist does not match profile")
+			}
 		}
 	} else if cfg.SchemaVersion == config.ProviderProductionSchemaV2 {
 		tlsConfig, err = tlsmaterial.ResolveMutualServer(ctx, registry,

@@ -3,6 +3,7 @@
 package productphase6gate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -63,8 +64,16 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 		if len(args) != 3 || args[0] != "start" || args[1] != "-i" {
 			return nil, fmt.Errorf("unexpected stdin docker args: %v", args)
 		}
+		rawEnv := stdin
+		if len(rawEnv) > 0 && rawEnv[0] != '{' {
+			frame, err := phase6fdloader.ReadFrame(bytes.NewReader(rawEnv), phase6fdloader.MaxEnvelopeBytes)
+			if err != nil {
+				return nil, fmt.Errorf("read framed fd-loader envelope: %w", err)
+			}
+			rawEnv = frame
+		}
 		var env phase6fdloader.Envelope
-		if err := json.Unmarshal(stdin, &env); err != nil {
+		if err := json.Unmarshal(rawEnv, &env); err != nil {
 			return nil, fmt.Errorf("unmarshal fd-loader envelope: %w", err)
 		}
 		wantProto := phase6fdloader.ProtocolID

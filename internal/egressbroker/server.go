@@ -378,10 +378,21 @@ func validatePeerIdentity(state tls.ConnectionState, uri string, dnsNames []stri
 func validateCertificateIdentity(leaf *x509.Certificate, uri string, dnsNames []string, usages []x509.ExtKeyUsage) error {
 	if leaf.Subject.String() != "" || len(leaf.URIs) != 1 || leaf.URIs[0].String() != uri ||
 		!slices.Equal(leaf.DNSNames, dnsNames) || len(leaf.EmailAddresses) != 0 || len(leaf.IPAddresses) != 0 ||
-		!slices.Equal(leaf.ExtKeyUsage, usages) || leaf.KeyUsage != x509.KeyUsageDigitalSignature {
+		!extKeyUsagesEqual(leaf.ExtKeyUsage, usages) || leaf.KeyUsage != x509.KeyUsageDigitalSignature {
 		return ErrDenied
 	}
 	return nil
+}
+
+func extKeyUsagesEqual(actual, expected []x509.ExtKeyUsage) bool {
+	if len(actual) != len(expected) {
+		return false
+	}
+	a := append([]x509.ExtKeyUsage(nil), actual...)
+	b := append([]x509.ExtKeyUsage(nil), expected...)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
 
 func parseUsages(values []string) ([]x509.ExtKeyUsage, error) {

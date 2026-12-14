@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
@@ -32,6 +34,7 @@ type slice6V2PrincipalConfigAttachment struct {
 	FDLoaderTarget      string
 	FDLoaderConfig      []byte
 	FDLoaderFiles       []phase6fdloader.PrivateFile
+	StdinConfig         []byte
 }
 
 // slice6V2DockerExecFn executes a single docker CLI invocation.
@@ -46,16 +49,20 @@ type slice6V2DockerExecStdinFn func(ctx context.Context, stdin []byte, args ...s
 // `docker inspect`, `docker stop`, `docker rm`) with sealed stdin delivery for
 // the 58 `phase6-fd-loader` principals.
 type slice6V2DockerLauncher struct {
-	profile         phase6security.ProfileV2
-	principalBy     map[string]phase6security.Principal
-	runID           string
-	netName         func(string) string
-	configFor       func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
-	execDocker      slice6V2DockerExecFn
-	execDockerStdin slice6V2DockerExecStdinFn
-	pollInterval    time.Duration
-	readyTimeout    time.Duration
-	skipHostMkdir   bool
+	profile                 phase6security.ProfileV2
+	principalBy             map[string]phase6security.Principal
+	runID                   string
+	netName                 func(string) string
+	configFor               func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
+	execDocker              slice6V2DockerExecFn
+	execDockerStdin         slice6V2DockerExecStdinFn
+	pollInterval            time.Duration
+	readyTimeout            time.Duration
+	skipHostMkdir           bool
+	imageRefs               map[string]string
+	desktopBrokerHostDir    string
+	desktopCandidateHostDir string
+	repoRootHostDir         string
 }
 
 type slice6V2DockerLauncherOption func(*slice6V2DockerLauncher)
@@ -101,6 +108,12 @@ func withSlice6V2SkipHostMkdir(skip bool) slice6V2DockerLauncherOption {
 	}
 }
 
+func withSlice6V2ImageRefs(refs map[string]string) slice6V2DockerLauncherOption {
+	return func(l *slice6V2DockerLauncher) {
+		l.imageRefs = refs
+	}
+}
+
 func newSlice6V2DockerLauncher(
 	profile phase6security.ProfileV2,
 	netName func(string) string,
@@ -129,12 +142,51 @@ func newSlice6V2DockerLauncher(
 		},
 		execDockerStdin: func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 			cmd := exec.CommandContext(ctx, "docker", args...)
-			cmd.Stdin = bytes.NewReader(stdin)
-			out, err := cmd.CombinedOutput()
+			stdinPipe, err := cmd.StdinPipe()
 			if err != nil {
-				return out, fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+				return nil, fmt.Errorf("docker %s stdin pipe: %w", strings.Join(args, " "), err)
 			}
-			return out, nil
+			var outMu sync.Mutex
+			var outBuf bytes.Buffer
+			writer := &lockedSlice6Buffer{mu: &outMu, buf: &outBuf}
+			cmd.Stdout = writer
+			cmd.Stderr = writer
+			if err := cmd.Start(); err != nil {
+				_ = stdinPipe.Close()
+				return nil, fmt.Errorf("docker %s start: %w", strings.Join(args, " "), err)
+			}
+			_, writeErr := stdinPipe.Write(stdin)
+			closeErr := stdinPipe.Close()
+			if writeErr != nil {
+				_ = cmd.Process.Kill()
+				_, _ = cmd.Process.Wait()
+				return nil, fmt.Errorf("docker %s write stdin: %w", strings.Join(args, " "), writeErr)
+			}
+			if closeErr != nil {
+				_ = cmd.Process.Kill()
+				_, _ = cmd.Process.Wait()
+				return nil, fmt.Errorf("docker %s close stdin: %w", strings.Join(args, " "), closeErr)
+			}
+			done := make(chan error, 1)
+			go func() {
+				done <- cmd.Wait()
+			}()
+			select {
+			case waitErr := <-done:
+				outMu.Lock()
+				captured := append([]byte(nil), outBuf.Bytes()...)
+				outMu.Unlock()
+				if waitErr != nil {
+					return captured, fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), waitErr, strings.TrimSpace(string(captured)))
+				}
+				return captured, nil
+			case <-time.After(450 * time.Millisecond):
+				// Long-running FD-loader daemon container stayed alive after consuming
+				// stdin EOF; WaitReady will now verify running state + socket readiness.
+				return nil, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 		},
 	}
 	for _, opt := range opts {
@@ -165,7 +217,7 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 	}
 
 	args := []string{"create"}
-	if spec.UsesFDLoader {
+	if spec.UsesFDLoader || (cfg != nil && len(cfg.StdinConfig) > 0) {
 		args = append(args, "-i")
 	}
 	args = append(args, spec.DockerFlags...)
@@ -176,9 +228,9 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			return nil, nil, fmt.Errorf("principal %s has mount with empty target path", spec.DeploymentName)
 		}
 		if m.Kind == "tmpfs" || m.HostPath == "" {
-			opts := "rw,noexec,nosuid,nodev"
+			opts := fmt.Sprintf("rw,noexec,nosuid,nodev,uid=%d,gid=%d,mode=0700", principal.UID, principal.GID)
 			if m.ReadOnly {
-				opts = "ro,noexec,nosuid,nodev"
+				opts = fmt.Sprintf("ro,noexec,nosuid,nodev,uid=%d,gid=%d,mode=0500", principal.UID, principal.GID)
 			}
 			if m.MaxBytes > 0 {
 				opts += ",size=" + strconv.FormatInt(m.MaxBytes, 10)
@@ -187,8 +239,10 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			continue
 		}
 		if !l.skipHostMkdir && m.Kind != "daemon_socket" {
-			if mkErr := os.MkdirAll(m.HostPath, 0o750); mkErr != nil {
-				return nil, nil, fmt.Errorf("mkdir host volume %s for %s: %w", m.HostPath, spec.DeploymentName, mkErr)
+			if _, statErr := os.Stat(m.HostPath); os.IsNotExist(statErr) {
+				if mkErr := os.MkdirAll(m.HostPath, 0o750); mkErr != nil {
+					return nil, nil, fmt.Errorf("mkdir host volume %s for %s: %w", m.HostPath, spec.DeploymentName, mkErr)
+				}
 			}
 		}
 		mountSpec := fmt.Sprintf("type=bind,source=%s,target=%s", m.HostPath, m.MountPath)
@@ -196,6 +250,55 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			mountSpec += ",readonly"
 		}
 		args = append(args, "--mount", mountSpec)
+	}
+
+	if spec.DeploymentName == "browser-sandbox-runtime" {
+		args = append(args, "--tmpfs", fmt.Sprintf("/tmp:rw,noexec,nosuid,nodev,size=67108864,uid=%d,gid=%d,mode=0700", principal.UID, principal.GID))
+		for _, cand := range []string{
+			"../profiles/browser/image/chromium-seccomp.json",
+			"profiles/browser/image/chromium-seccomp.json",
+		} {
+			if abs, err := filepath.Abs(cand); err == nil {
+				if _, statErr := os.Stat(abs); statErr == nil {
+					args = append(args, "--security-opt", "seccomp="+abs)
+					break
+				}
+			}
+		}
+	}
+	if spec.DeploymentName == "desktop-executor-backend" && l.desktopBrokerHostDir != "" {
+		args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/desktop-broker", l.desktopBrokerHostDir))
+	}
+	if spec.DeploymentName == "provider-browser-runtime" {
+		for _, cand := range []string{"../profiles/browser/image", "profiles/browser/image"} {
+			if abs, err := filepath.Abs(cand); err == nil {
+				if info, statErr := os.Stat(abs); statErr == nil && info.IsDir() {
+					args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/phase6/image-manifests,readonly", abs))
+					break
+				}
+			}
+		}
+	}
+	if spec.DeploymentName == "provider-desktop-runtime" {
+		for _, cand := range []string{"../profiles/desktop/image", "profiles/desktop/image"} {
+			if abs, err := filepath.Abs(cand); err == nil {
+				if info, statErr := os.Stat(abs); statErr == nil && info.IsDir() {
+					args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/phase6/image-manifests,readonly", abs))
+					break
+				}
+			}
+		}
+		if l.desktopCandidateHostDir != "" {
+			args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/var/lib/desktop-candidate,readonly", l.desktopCandidateHostDir))
+		}
+		if l.repoRootHostDir != "" {
+			args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/var/lib/desktop-source,readonly", l.repoRootHostDir))
+		}
+	}
+	if spec.DeploymentName == l.profile.DockerControl.Deployment {
+		for _, gid := range l.profile.DockerControl.SupplementaryGIDs {
+			args = append(args, "--group-add", strconv.FormatUint(uint64(gid), 10))
+		}
 	}
 
 	// Optional private read-only runtime config file and non-secret env vars.
@@ -206,6 +309,18 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 		for _, envEntry := range cfg.Env {
 			args = append(args, "-e", envEntry)
 		}
+	}
+
+	// Bind static IP on primary network if a TrustEdge pins TargetAddress for this principal on Networks[0].
+	if len(principal.Networks) > 0 {
+		if ip := l.plannedStaticIP(spec.DeploymentName, principal.Networks[0]); ip != "" {
+			args = append(args, "--ip", ip)
+		}
+	}
+
+	imageRef := spec.ImageDigest
+	if r := l.imageRefs[spec.ImageDigest]; r != "" {
+		imageRef = r
 	}
 
 	if spec.UsesFDLoader {
@@ -221,12 +336,16 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			"-e", "SR_PHASE6_FD_RUN_ID="+runID,
 			"-e", "SR_PHASE6_FD_TARGET="+fdTarget,
 			"-e", "SR_PHASE6_FD_NONCE="+fdNonce,
-			spec.ImageDigest,
+			imageRef,
 		)
+	} else if principal.Kind == "sandbox" {
+		// Sandbox images (browser-sandbox-runtime, desktop-sandbox-runtime) use
+		// their own image-baked production entrypoint with zero CLI overrides.
+		args = append(args, imageRef)
 	} else {
 		// Direct production binaries override entrypoint directly (never /bin/sh).
 		args = append(args, "--entrypoint", spec.BinaryPath)
-		args = append(args, spec.ImageDigest)
+		args = append(args, imageRef)
 		args = append(args, spec.Args...)
 		if cfg != nil && len(cfg.ExtraArgs) > 0 {
 			args = append(args, cfg.ExtraArgs...)
@@ -237,14 +356,50 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 	if len(principal.Networks) > 1 {
 		extraNetworks = make([]string, 0, len(principal.Networks)-1)
 		for _, rawNet := range principal.Networks[1:] {
-			n := rawNet
-			if l.netName != nil {
-				n = l.netName(rawNet)
-			}
-			extraNetworks = append(extraNetworks, n)
+			extraNetworks = append(extraNetworks, rawNet)
 		}
 	}
 	return args, extraNetworks, nil
+}
+
+func (l *slice6V2DockerLauncher) plannedStaticIP(principalName, rawNet string) string {
+	var subnet netip.Prefix
+	for _, n := range l.profile.Networks {
+		if n.Name == rawNet {
+			if p, err := netip.ParsePrefix(n.IPv4Subnet); err == nil {
+				subnet = p
+			}
+			break
+		}
+	}
+	if !subnet.IsValid() {
+		return ""
+	}
+	for _, edge := range l.profile.TrustEdges {
+		if edge.To == principalName && edge.TargetAddress != "" {
+			if ap, err := netip.ParseAddrPort(edge.TargetAddress); err == nil && subnet.Contains(ap.Addr()) {
+				return ap.Addr().String()
+			}
+		}
+	}
+	for _, ib := range l.profile.IngressBindings {
+		if ib.Relay == principalName && ib.FrontendNetwork == rawNet && ib.FrontendAddress != "" {
+			if ap, err := netip.ParseAddrPort(ib.FrontendAddress); err == nil && subnet.Contains(ap.Addr()) {
+				return ap.Addr().String()
+			}
+		}
+		if ib.Target == principalName && ib.TrustNetwork == rawNet && ib.UpstreamAddress != "" {
+			if ap, err := netip.ParseAddrPort(ib.UpstreamAddress); err == nil && subnet.Contains(ap.Addr()) {
+				return ap.Addr().String()
+			}
+		}
+	}
+	if ip, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(rawNet, principalName); err == nil && ip != "" {
+		if addr, err := netip.ParseAddr(ip); err == nil && subnet.Contains(addr) {
+			return addr.String()
+		}
+	}
+	return ""
 }
 
 func extractRunIDFromFlags(flags []string) string {
@@ -298,8 +453,17 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 		return "", nil, "", fmt.Errorf("create %s returned empty container ID", spec.DeploymentName)
 	}
 
-	for _, netName := range extraNets {
-		if _, err := l.execDocker(ctx, "network", "connect", netName, containerID); err != nil {
+	for _, rawNet := range extraNets {
+		netName := rawNet
+		if l.netName != nil {
+			netName = l.netName(rawNet)
+		}
+		connArgs := []string{"network", "connect"}
+		if ip := l.plannedStaticIP(spec.DeploymentName, rawNet); ip != "" {
+			connArgs = append(connArgs, "--ip", ip)
+		}
+		connArgs = append(connArgs, netName, containerID)
+		if _, err := l.execDocker(ctx, connArgs...); err != nil {
 			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
 			return "", nil, "", fmt.Errorf("connect %s to network %s: %w", spec.DeploymentName, netName, err)
 		}
@@ -341,7 +505,22 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 			return "", nil, "", fmt.Errorf("marshal fd-loader envelope %s: %w", spec.DeploymentName, err)
 		}
 		defer clear(payload)
-		if _, err := l.execDockerStdin(ctx, payload, "start", "-i", containerID); err != nil {
+		wirePayload := payload
+		if phase6fdloader.ControlStartupProtocol(fdTarget) != "" {
+			var framed bytes.Buffer
+			if err := phase6fdloader.WriteFrame(&framed, payload, phase6fdloader.MaxEnvelopeBytes); err != nil {
+				_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
+				return "", nil, "", fmt.Errorf("frame fd-loader envelope %s: %w", spec.DeploymentName, err)
+			}
+			wirePayload = framed.Bytes()
+			defer clear(wirePayload)
+		}
+		if _, err := l.execDockerStdin(ctx, wirePayload, "start", "-i", containerID); err != nil {
+			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
+			return "", nil, "", fmt.Errorf("start -i %s: %w", spec.DeploymentName, err)
+		}
+	} else if cfgPtr != nil && len(cfgPtr.StdinConfig) > 0 {
+		if _, err := l.execDockerStdin(ctx, cfgPtr.StdinConfig, "start", "-i", containerID); err != nil {
 			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
 			return "", nil, "", fmt.Errorf("start -i %s: %w", spec.DeploymentName, err)
 		}
@@ -380,6 +559,7 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 type slice6V2DockerState struct {
 	Status     string `json:"Status"`
 	Running    bool   `json:"Running"`
+	Pid        int    `json:"Pid"`
 	ExitCode   int    `json:"ExitCode"`
 	OOMKilled  bool   `json:"OOMKilled"`
 	Error      string `json:"Error"`
@@ -403,7 +583,12 @@ func parseSlice6V2DockerInspectState(raw []byte) (slice6V2DockerState, error) {
 }
 
 func (l *slice6V2DockerLauncher) WaitReady(ctx context.Context, spec slice6V2ProductionLaunchSpec, containerID string) error {
-	waitCtx, cancel := context.WithTimeout(ctx, l.readyTimeout)
+	timeout := l.readyTimeout
+	isScanner := l.profile.ArtifactScanner.Deployment != "" && spec.DeploymentName == l.profile.ArtifactScanner.Deployment
+	if isScanner && timeout < 75*time.Second {
+		timeout = 75 * time.Second
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	var readySocket string
@@ -430,29 +615,49 @@ func (l *slice6V2DockerLauncher) WaitReady(ctx context.Context, spec slice6V2Pro
 		if isMigration {
 			if !state.Running && state.Status != "created" {
 				if state.ExitCode != 0 {
-					return fmt.Errorf("migration %s exited with code %d (oom=%v, err=%q)",
-						spec.DeploymentName, state.ExitCode, state.OOMKilled, state.Error)
+					logs, _ := l.execDocker(context.WithoutCancel(ctx), "logs", "--tail", "20", containerID)
+					return fmt.Errorf("migration %s exited with code %d (oom=%v, err=%q, logs=%q)",
+						spec.DeploymentName, state.ExitCode, state.OOMKilled, state.Error, strings.TrimSpace(string(logs)))
 				}
 				return nil
 			}
 		} else {
 			if !state.Running && state.Status != "created" {
-				return fmt.Errorf("principal %s exited prematurely (status=%s, code=%d, oom=%v)",
-					spec.DeploymentName, state.Status, state.ExitCode, state.OOMKilled)
+				logs, _ := l.execDocker(context.WithoutCancel(ctx), "logs", "--tail", "20", containerID)
+				return fmt.Errorf("principal %s exited prematurely (status=%s, code=%d, oom=%v, logs=%q)",
+					spec.DeploymentName, state.Status, state.ExitCode, state.OOMKilled, strings.TrimSpace(string(logs)))
 			}
 			if state.Running {
-				if readySocket == "" {
+				if isScanner && state.Pid > 0 {
+					if data, rErr := os.ReadFile(fmt.Sprintf("/proc/%d/net/tcp", state.Pid)); rErr == nil {
+						listening := false
+						for _, line := range strings.Split(string(data), "\n") {
+							fields := strings.Fields(line)
+							if len(fields) >= 4 && fields[3] == "0A" {
+								listening = true
+								break
+							}
+						}
+						if listening {
+							return nil
+						}
+					}
+				} else if readySocket == "" {
 					return nil
-				}
-				if _, statErr := os.Stat(filepath.Clean(readySocket)); statErr == nil {
-					return nil
+				} else if info, statErr := os.Stat(filepath.Clean(readySocket)); statErr == nil {
+					if strings.HasSuffix(readySocket, "/current.sock") && info.Mode().Perm() != 0o666 {
+						// Wait for egress-policy-state-authority to finish chmod 0666.
+					} else {
+						return nil
+					}
 				}
 			}
 		}
 
 		select {
 		case <-waitCtx.Done():
-			return fmt.Errorf("wait ready %s timed out: %w", spec.DeploymentName, waitCtx.Err())
+			logs, _ := l.execDocker(context.WithoutCancel(ctx), "logs", "--tail", "20", containerID)
+			return fmt.Errorf("wait ready %s timed out (readySocket=%s, logs=%q): %w", spec.DeploymentName, readySocket, strings.TrimSpace(string(logs)), waitCtx.Err())
 		case <-ticker.C:
 		}
 	}
@@ -462,10 +667,24 @@ func (l *slice6V2DockerLauncher) InspectPrincipal(ctx context.Context, container
 	return l.execDocker(ctx, "inspect", containerID)
 }
 
+func (l *slice6V2DockerLauncher) QuiescePrincipal(ctx context.Context, containerID string) error {
+	_, err := l.execDocker(ctx, "kill", "--signal=USR1", containerID)
+	return err
+}
+
 func (l *slice6V2DockerLauncher) StopPrincipal(ctx context.Context, containerID string, timeout time.Duration) (int, error) {
 	sec := int(timeout.Seconds())
 	if sec < 1 {
 		sec = 1
+	}
+	// For browser-sandbox-runtime (Chromium headless-shell), attempt graceful
+	// CDP Browser.close inside its network namespace so Chromium exits 0
+	// instead of 143 on SIGTERM.
+	if nameOut, nErr := l.execDocker(ctx, "inspect", "--format", "{{.Name}} {{.State.Pid}}", containerID); nErr == nil {
+		fields := strings.Fields(strings.TrimSpace(string(nameOut)))
+		if len(fields) == 2 && strings.HasSuffix(fields[0], "-browser-sandbox-runtime") && fields[1] != "0" {
+			tryGracefulBrowserCDPClose(ctx, fields[1])
+		}
 	}
 	if _, err := l.execDocker(ctx, "stop", "-t", strconv.Itoa(sec), containerID); err != nil {
 		return -1, err
@@ -478,10 +697,59 @@ func (l *slice6V2DockerLauncher) StopPrincipal(ctx context.Context, containerID 
 	if err != nil {
 		return -1, err
 	}
+	if state.ExitCode != 0 {
+		logs, _ := l.execDocker(context.WithoutCancel(ctx), "logs", "--tail", "10", containerID)
+		nameOut, _ := l.execDocker(context.WithoutCancel(ctx), "inspect", "--format", "{{.Name}}", containerID)
+		fmt.Fprintf(os.Stderr, "[NONZERO-EXIT] %s code=%d logs=%q\n", strings.TrimSpace(string(nameOut)), state.ExitCode, strings.TrimSpace(string(logs)))
+	}
 	return state.ExitCode, nil
 }
 
 func (l *slice6V2DockerLauncher) RemovePrincipal(ctx context.Context, containerID string) error {
 	_, err := l.execDocker(ctx, "rm", "-f", "-v", containerID)
 	return err
+}
+
+type lockedSlice6Buffer struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (b *lockedSlice6Buffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func tryGracefulBrowserCDPClose(ctx context.Context, pid string) {
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	// Best-effort CDP Browser.close via host python3 inside container netns (Linux root).
+	script := `import json, urllib.request, socket, base64, hashlib, struct, os
+try:
+    info = json.loads(urllib.request.urlopen("http://127.0.0.1:9222/json/version", timeout=1.5).read())
+    ws = info.get("webSocketDebuggerUrl", "")
+    if not ws.startswith("ws://127.0.0.1:9222/"):
+        raise SystemExit(0)
+    path = ws[len("ws://127.0.0.1:9222"):]
+    s = socket.create_connection(("127.0.0.1", 9222), timeout=1.5)
+    key = base64.b64encode(os.urandom(16)).decode()
+    req = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:9222\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    s.sendall(req.encode())
+    s.recv(4096)
+    msg = b'{"id":1,"method":"Browser.close"}'
+    mask = os.urandom(4)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(msg))
+    frame = bytes([0x81, 0x80 | len(msg)]) + mask + masked
+    s.sendall(frame)
+    s.settimeout(1.0)
+    try: s.recv(1024)
+    except Exception: pass
+    s.close()
+except Exception:
+    pass
+`
+	cmd := exec.CommandContext(cctx, "nsenter", "-t", pid, "-n", "python3", "-c", script)
+	_ = cmd.Run()
+	time.Sleep(500 * time.Millisecond)
 }

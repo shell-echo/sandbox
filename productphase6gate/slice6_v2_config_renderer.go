@@ -66,15 +66,19 @@ type slice6V2ScannerCfg struct {
 // slice6V2ConfigRenderer renders and caches per-principal 0600 runtime config
 // files derived strictly from the frozen ProfileV2 and mount layout.
 type slice6V2ConfigRenderer struct {
-	profile        phase6security.ProfileV2
-	plan           *slice6V2StartupPlan
-	layout         *slice6V2MountLayout
-	runID          string
-	configDir      string
-	external       slice6V2ExternalEndpoints
-	fdVault        *slice6V2FDMaterialVault
-	privateConfigs *slice6V2PrivateConfigArtifacts
-	attachments    map[string]slice6V2PrincipalConfigAttachment
+	profile                     phase6security.ProfileV2
+	plan                        *slice6V2StartupPlan
+	layout                      *slice6V2MountLayout
+	runID                       string
+	configDir                   string
+	external                    slice6V2ExternalEndpoints
+	fdVault                     *slice6V2FDMaterialVault
+	privateConfigs              *slice6V2PrivateConfigArtifacts
+	attachments                 map[string]slice6V2PrincipalConfigAttachment
+	generalIssuerID             string
+	generalIssuerDg             string
+	guestShellDigest            string
+	desktopCandidateImageDigest string
 }
 
 func newSlice6V2ConfigRenderer(
@@ -104,17 +108,26 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 	if err := os.MkdirAll(r.configDir, 0o700); err != nil {
 		return fmt.Errorf("mkdir config dir: %w", err)
 	}
-	vault, err := newSlice6V2FDMaterialVault(r.profile, r.plan)
-	if err != nil {
-		return fmt.Errorf("init fd material vault: %w", err)
+	if r.fdVault == nil {
+		vault, err := newSlice6V2FDMaterialVault(r.profile, r.plan)
+		if err != nil {
+			return fmt.Errorf("init fd material vault: %w", err)
+		}
+		r.fdVault = vault
 	}
-	r.fdVault = vault
 
-	privArtifacts, err := materializeSlice6V2PrivateConfigMounts(r.profile, r.layout, r.runID)
+	privArtifacts, err := materializeSlice6V2PrivateConfigMountsWithIssuer(r.profile, r.layout, r.runID, r.generalIssuerID, r.generalIssuerDg)
 	if err != nil {
 		return fmt.Errorf("materialize private_config mounts: %w", err)
 	}
+	if r.guestShellDigest != "" {
+		privArtifacts.GuestShellDigest = r.guestShellDigest
+	}
+	if r.desktopCandidateImageDigest != "" {
+		privArtifacts.DesktopCandidateImageDigest = r.desktopCandidateImageDigest
+	}
 	r.privateConfigs = privArtifacts
+	r.fdVault.peerCRLSourcesDigest = privArtifacts.SourcesDigest
 
 	// Derive real certificate-controller Ed25519 response public key from fdVault (FD 4).
 	var certControllerPubKeyB64 string
@@ -122,7 +135,7 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		for _, f := range ccFiles {
 			if f.FD == 4 && len(f.Data) == ed25519.PrivateKeySize {
 				pub := ed25519.PrivateKey(f.Data).Public().(ed25519.PublicKey)
-				certControllerPubKeyB64 = base64.StdEncoding.EncodeToString(pub)
+				certControllerPubKeyB64 = base64.RawURLEncoding.EncodeToString(pub)
 				break
 			}
 		}
@@ -213,7 +226,16 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		var readySockHost string
 		if p.Name == "workload-credential-controller" {
 			doc.ServedSockets = append(doc.ServedSockets, credServed...)
-			if len(r.profile.CredentialIssuerSockets) > 0 {
+			// workload-credential-controller opens its bootstrap listener for
+			// certificate-controller first, then opens the other 11 listeners
+			// once certificate-controller issues its managed Vault TLS cert.
+			for _, cs := range r.profile.CredentialIssuerSockets {
+				if cs.ClientDeployment == "certificate-controller" {
+					readySockHost = resolveHostSocket(cs.SocketStorageID, cs.SocketPath)
+					break
+				}
+			}
+			if readySockHost == "" && len(r.profile.CredentialIssuerSockets) > 0 {
 				first := r.profile.CredentialIssuerSockets[0]
 				readySockHost = resolveHostSocket(first.SocketStorageID, first.SocketPath)
 			}
@@ -237,6 +259,14 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			if ms.SocketPath != "" {
 				doc.ServedSockets = append(doc.ServedSockets, ms.SocketPath)
 				readySockHost = resolveHostSocket(ms.SocketStorageID, ms.SocketPath)
+			}
+		}
+		for _, ep := range r.profile.EgressPolicies {
+			if ep.Authority.DeploymentName == p.Name && ep.Authority.SocketStorageID != "" {
+				sockPath := filepath.Join(ep.Authority.SocketDirectory, "current.sock")
+				doc.ServedSockets = append(doc.ServedSockets, sockPath)
+				readySockHost = resolveHostSocket(ep.Authority.SocketStorageID, sockPath)
+				break
 			}
 		}
 		for _, b := range tlsBySubject[p.Name] {
@@ -313,16 +343,91 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		if err := os.Chmod(hostPath, 0o600); err != nil {
 			return fmt.Errorf("chmod config %s: %w", p.Name, err)
 		}
-
-		env := []string{
-			"SANDBOX_RUNTIME_PHASE6_CONFIG=" + slice6V2ContainerConfigPath,
-			"SANDBOX_RUNTIME_PHASE6_PROFILE_DIGEST=" + r.profile.ProfileDigest,
-			"SANDBOX_RUNTIME_PHASE6_RUN_ID=" + r.runID,
+		if os.Geteuid() == 0 {
+			_ = os.Chown(hostPath, int(p.UID), int(p.GID))
 		}
-		if strings.HasPrefix(p.Name, "provider-docker-control") {
-			env = append(env, "DOCKER_HOST=unix://"+r.profile.DockerControl.DaemonSocketPath)
+		var env []string
+		if !isSlice6V2CoreRole(p.Name) {
+			env = []string{
+				"SANDBOX_RUNTIME_PHASE6_CONFIG=" + slice6V2ContainerConfigPath,
+				"SANDBOX_RUNTIME_PHASE6_PROFILE_DIGEST=" + r.profile.ProfileDigest,
+				"SANDBOX_RUNTIME_PHASE6_RUN_ID=" + r.runID,
+			}
+			if strings.HasPrefix(p.Name, "provider-docker-control") {
+				env = append(env, "DOCKER_HOST=unix://"+r.profile.DockerControl.DaemonSocketPath)
+			}
 		}
 
+		// If this principal's private_config mount declares startup-authority.json or
+		// startup-config.toml, materialize the canonical config directly inside
+		// /run/phase6/config with strict 0600 owned by p.UID:p.GID.
+		for _, m := range p.Mounts {
+			if m.Kind != "private_config" {
+				continue
+			}
+			vol, ok := r.layout.BindingsByStorage[m.StorageID]
+			if !ok || vol.HostPath == "" {
+				continue
+			}
+			if strings.Contains(m.PrivateFiles, phase6security.Slice6StartupAuthorityFile) {
+				targetFile := filepath.Join(vol.HostPath, phase6security.Slice6StartupAuthorityFile)
+				if err := os.WriteFile(targetFile, raw, 0o600); err != nil {
+					return fmt.Errorf("write %s for %s: %w", phase6security.Slice6StartupAuthorityFile, p.Name, err)
+				}
+				_ = os.Chmod(targetFile, 0o600)
+				if os.Geteuid() == 0 {
+					_ = os.Chown(targetFile, int(p.UID), int(p.GID))
+				}
+				if extraFiles, extraErr := buildSlice6V2DataPlaneAuthorityFiles(r.profile, r.privateConfigs, p.Name, r.runID); extraErr != nil {
+					return fmt.Errorf("build data-plane authority files %s: %w", p.Name, extraErr)
+				} else {
+					for fname, fbytes := range extraFiles {
+						fp := filepath.Join(vol.HostPath, fname)
+						if err := os.WriteFile(fp, fbytes, 0o600); err != nil {
+							return fmt.Errorf("write %s for %s: %w", fname, p.Name, err)
+						}
+						_ = os.Chmod(fp, 0o600)
+						if os.Geteuid() == 0 {
+							_ = os.Chown(fp, int(p.UID), int(p.GID))
+						}
+					}
+				}
+			}
+			if strings.Contains(m.PrivateFiles, phase6security.Slice6StartupConfigFile) && isSlice6V2CoreRole(p.Name) {
+				tomlBytes, tomlErr := buildSlice6V2CoreStartupTOML(r.profile, r.privateConfigs, p.Name, r.runID)
+				if tomlErr != nil {
+					return fmt.Errorf("build core TOML %s: %w", p.Name, tomlErr)
+				}
+				targetFile := filepath.Join(vol.HostPath, phase6security.Slice6StartupConfigFile)
+				if err := os.WriteFile(targetFile, tomlBytes, 0o600); err != nil {
+					return fmt.Errorf("write %s for %s: %w", phase6security.Slice6StartupConfigFile, p.Name, err)
+				}
+				_ = os.Chmod(targetFile, 0o600)
+				if os.Geteuid() == 0 {
+					_ = os.Chown(targetFile, int(p.UID), int(p.GID))
+				}
+				if extraFiles, extraErr := buildSlice6V2DataPlaneAuthorityFiles(r.profile, r.privateConfigs, p.Name, r.runID); extraErr != nil {
+					return fmt.Errorf("build data-plane authority files %s: %w", p.Name, extraErr)
+				} else {
+					for fname, fbytes := range extraFiles {
+						fp := filepath.Join(vol.HostPath, fname)
+						if err := os.WriteFile(fp, fbytes, 0o600); err != nil {
+							return fmt.Errorf("write %s for %s: %w", fname, p.Name, err)
+						}
+						_ = os.Chmod(fp, 0o600)
+						if os.Geteuid() == 0 {
+							_ = os.Chown(fp, int(p.UID), int(p.GID))
+						}
+					}
+				}
+			}
+			break
+		}
+
+		var stdinCfg []byte
+		if !isFD && (strings.HasPrefix(p.Name, "egress-broker-") || p.Name == r.profile.ArtifactScanner.Deployment) {
+			stdinCfg = append([]byte(nil), raw...)
+		}
 		r.attachments[p.Name] = slice6V2PrincipalConfigAttachment{
 			HostConfigPath:      hostPath,
 			ContainerConfigPath: slice6V2ContainerConfigPath,
@@ -333,6 +438,7 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			FDLoaderTarget:      fdTarget,
 			FDLoaderConfig:      raw,
 			FDLoaderFiles:       fdFiles,
+			StdinConfig:         stdinCfg,
 		}
 	}
 	return nil

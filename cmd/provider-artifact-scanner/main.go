@@ -178,14 +178,20 @@ func run(ctx context.Context, input io.Reader) error {
 	go func() { result <- service.Serve(lifetime, bounded) }()
 	select {
 	case err := <-result:
+		if ctx.Err() != nil {
+			return nil
+		}
 		if err != nil {
 			return errScanner
 		}
-		return ctx.Err()
+		return nil
 	case <-engine.done:
 		stop()
 		_ = service.Close()
 		<-result
+		if ctx.Err() != nil {
+			return nil
+		}
 		return errScanner
 	case <-ctx.Done():
 		stop()

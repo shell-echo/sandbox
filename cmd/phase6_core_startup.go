@@ -54,6 +54,19 @@ func loadCommandConfig(cmd *cobra.Command, path string) error {
 	return nil
 }
 
+func isPhase6ProfileV2File(profilePath string) bool {
+	raw, err := secretfile.Read(profilePath, 2<<20)
+	if err != nil {
+		return false
+	}
+	var header struct {
+		Protocol string `json:"protocol"`
+	}
+	protoErr := json.Unmarshal(raw, &header)
+	clear(raw)
+	return protoErr == nil && header.Protocol == phase6security.ProtocolIDV2
+}
+
 func resolvePhase6CoreOwnerFromProfile(profilePath, startupPath string) (string, error) {
 	raw, err := secretfile.Read(profilePath, 2<<20)
 	if err != nil {

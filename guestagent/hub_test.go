@@ -122,10 +122,12 @@ func TestOutboundAgentAuthenticatesCallsCancelsAndReconnects(t *testing.T) {
 	if json.Unmarshal(response, &health) != nil || !health.Ready {
 		t.Fatalf("health response = %s", response)
 	}
-	callCtx, stopCall := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	callCtx, stopCall := context.WithTimeout(context.Background(), 5*time.Second)
+	cancelTimer := time.AfterFunc(40*time.Millisecond, stopCall)
 	_, err = hub.Call(callCtx, "tenant-test", "wrk-test", "primary-code", "guest.wait", map[string]any{})
+	cancelTimer.Stop()
 	stopCall()
-	if !errors.Is(err, context.DeadlineExceeded) {
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled Call() err=%v", err)
 	}
 	deadline := time.Now().Add(time.Second)

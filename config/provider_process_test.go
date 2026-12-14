@@ -653,3 +653,33 @@ func validProviderProcessConfig(t *testing.T) *ProviderProcessConfig {
 	candidate.Coding.Artifact.MalwareCommand = []string{"/bin/true"}
 	return candidate
 }
+
+func TestProviderProcessV3CodingUnmarshalTOML(t *testing.T) {
+	v := newViper()
+	v.SetConfigType("toml")
+	raw := `[provider_process]
+schema_version = "sandbox-runtime.provider-process.v3"
+enabled = true
+[provider_process.coding.private_services]
+control_address = "10.16.0.10:8444"
+scanner_address = "10.16.0.11:8446"
+receipt_binding_json = "{}"
+`
+	if err := v.ReadConfig(strings.NewReader(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err := bindEnvDefaults(v, "provider_process", defaultProviderProcessConfig()); err != nil {
+		t.Fatal(err)
+	}
+	sec := v.Sub("provider_process")
+	c := &ProviderProcessConfig{}
+	if err := sec.UnmarshalExact(c); err != nil {
+		t.Fatalf("UnmarshalExact: %v", err)
+	}
+	if err := c.validateCoding(); err != nil {
+		legacy := normalizeCodingLegacyForCompare(c.Coding)
+		want := normalizeCodingLegacyForCompare(defaultProviderProcessConfig().Coding)
+		t.Fatalf("validateCoding=%v p=%+v\nlegacy.Lifecycle=%+v\n  want.Lifecycle=%+v\nlegacy.Terminal=%+v\n  want.Terminal=%+v\nlegacy.Artifact=%+v\n  want.Artifact=%+v",
+			err, c.Coding.PrivateServices, legacy.Lifecycle, want.Lifecycle, legacy.Terminal, want.Terminal, legacy.Artifact, want.Artifact)
+	}
+}

@@ -51,3 +51,41 @@ func NewProviderPostgresAlias(ctx context.Context, profile phase6security.Profil
 	}
 	return NewFixedAlias(profile, owner, "postgres", client, guard, certificate, lease)
 }
+
+// NewProviderPostgresAliasV2 binds the Browser/Desktop Provider's PostgreSQL
+// fixed-alias broker tunnel directly to one verified ProfileV2 without v1 fallback.
+func NewProviderPostgresAliasV2(ctx context.Context, profile phase6security.ProfileV2, owner string,
+	client *egressbroker.Client, guard *phase6tls.PeerCRLGuard,
+	source remotetls.CertificateSource) (*FixedAlias, error) {
+	if ctx == nil || ctx.Err() != nil ||
+		(owner != "provider-browser-runtime" && owner != "provider-desktop-runtime") ||
+		profile.Validate() != nil || source == nil {
+		return nil, ErrUnavailable
+	}
+	binding, target, _, principal, anchor, err := profile.PostgresClientSignerForOwner(owner)
+	if err != nil || principal.TLS == nil || binding.SubjectDeployment != target.SubjectDeployment {
+		return nil, ErrUnavailable
+	}
+	pem, err := trustanchor.Load(anchor, time.Now().UTC())
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer clear(pem)
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		return nil, ErrUnavailable
+	}
+	certificate, err := newPostgresClientCertificate(ctx, roots, workloadpki.PostgresClientIdentity{
+		OwnerDeployment: owner, DatabaseName: target.DatabaseName, RuntimeRole: target.SQLRole,
+		ServiceName: "postgres", URI: principal.TLS.URI, CommonName: binding.CommonName,
+		MaxTTL: time.Duration(principal.TLS.TTLSeconds) * time.Second,
+	}, source, time.Now)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	_, _, lease, err := selectTargetV2(profile, owner, "postgres")
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	return NewFixedAliasV2(profile, owner, "postgres", client, guard, certificate, lease)
+}

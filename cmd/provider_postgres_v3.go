@@ -14,6 +14,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
@@ -23,10 +24,11 @@ import (
 )
 
 type providerV3DatabaseAuthority struct {
-	profile  phase6security.Profile
-	owner    string
-	template string
-	capacity int
+	profile   phase6security.Profile
+	profileV2 *phase6security.ProfileV2
+	owner     string
+	template  string
+	capacity  int
 }
 
 // preflightProviderV3Serve binds every file/profile fact available without a
@@ -318,7 +320,13 @@ func openProviderV3Postgres(ctx context.Context, lifetime context.Context, cfg *
 
 func verifyProviderV3IdentityState(ctx context.Context, state *providerpostgres.Store,
 	authority providerV3DatabaseAuthority) error {
-	plan, err := authority.profile.ProjectSandboxIdentityPlan(authority.template, authority.owner, authority.capacity)
+	var plan sandboxidentity.Plan
+	var err error
+	if authority.profileV2 != nil {
+		plan, err = authority.profileV2.ProjectSandboxIdentityPlan(authority.template, authority.owner, authority.capacity)
+	} else {
+		plan, err = authority.profile.ProjectSandboxIdentityPlan(authority.template, authority.owner, authority.capacity)
+	}
 	if err != nil {
 		return errors.New("Provider v3 identity authority is unavailable")
 	}

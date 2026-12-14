@@ -146,7 +146,7 @@ func TestSlice6V2PrivateConfigMountsAndRoleConfigsParityFromRealProfile(t *testi
 		if doc.ProfileDigest != profile.PrincipalProfileDigest {
 			t.Fatalf("%s ProfileDigest=%q want PrincipalProfileDigest %q", b.AgentDeployment, doc.ProfileDigest, profile.PrincipalProfileDigest)
 		}
-		pubBytes, berr := base64.StdEncoding.DecodeString(doc.CertificateControllerPublic)
+		pubBytes, berr := base64.RawURLEncoding.DecodeString(doc.CertificateControllerPublic)
 		if berr != nil || len(pubBytes) != 32 {
 			t.Fatalf("%s invalid CertificateControllerPublic (len=%d err=%v)", b.AgentDeployment, len(pubBytes), berr)
 		}

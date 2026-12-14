@@ -12,18 +12,19 @@ import (
 )
 
 type slice6V2RequiredImage struct {
-	Digest       string
-	ConfigDigest string
-	Reference    string
-	Subjects     []string
-	IsExternal   bool
+	Digest                 string
+	SelectedManifestDigest string
+	ConfigDigest           string
+	Reference              string
+	Subjects               []string
+	IsExternal             bool
 }
 
 // collectSlice6V2RequiredImages extracts the deduplicated set of principal and
 // external Docker images required by a frozen ProfileV2.
 func collectSlice6V2RequiredImages(profile phase6security.ProfileV2) []slice6V2RequiredImage {
 	byDigest := make(map[string]*slice6V2RequiredImage, 24)
-	add := func(digest, cfgDigest, ref, subject string, isExt bool) {
+	add := func(digest, selectedManifest, cfgDigest, ref, subject string, isExt bool) {
 		key := digest
 		if isExt {
 			key = "ext:" + subject + ":" + digest
@@ -31,20 +32,21 @@ func collectSlice6V2RequiredImages(profile phase6security.ProfileV2) []slice6V2R
 		entry, ok := byDigest[key]
 		if !ok {
 			entry = &slice6V2RequiredImage{
-				Digest:       digest,
-				ConfigDigest: cfgDigest,
-				Reference:    ref,
-				IsExternal:   isExt,
+				Digest:                 digest,
+				SelectedManifestDigest: selectedManifest,
+				ConfigDigest:           cfgDigest,
+				Reference:              ref,
+				IsExternal:             isExt,
 			}
 			byDigest[key] = entry
 		}
 		entry.Subjects = append(entry.Subjects, subject)
 	}
 	for _, p := range profile.Principals {
-		add(p.ImageDigest, p.ImageConfigDigest, p.ImageReference, p.Name, false)
+		add(p.ImageDigest, p.ImageSelectedManifestDigest, p.ImageConfigDigest, p.ImageReference, p.Name, false)
 	}
 	for _, ext := range profile.External {
-		add(ext.ImageDigest, ext.ImageConfigDigest, ext.ImageReference, ext.Name, true)
+		add(ext.ImageDigest, ext.ImageSelectedManifestDigest, ext.ImageConfigDigest, ext.ImageReference, ext.Name, true)
 	}
 	out := make([]slice6V2RequiredImage, 0, len(byDigest))
 	for _, v := range byDigest {
@@ -85,10 +87,13 @@ func preflightSlice6V2LocalDockerImages(
 			continue
 		}
 		candidates := []string{img.Digest}
-		if img.ConfigDigest != "" && img.ConfigDigest != img.Digest {
+		if img.SelectedManifestDigest != "" && img.SelectedManifestDigest != img.Digest {
+			candidates = append(candidates, img.SelectedManifestDigest)
+		}
+		if img.ConfigDigest != "" && img.ConfigDigest != img.Digest && img.ConfigDigest != img.SelectedManifestDigest {
 			candidates = append(candidates, img.ConfigDigest)
 		}
-		if img.Reference != "" && img.Reference != img.Digest && img.Reference != img.ConfigDigest {
+		if img.Reference != "" && img.Reference != img.Digest && img.Reference != img.SelectedManifestDigest && img.Reference != img.ConfigDigest {
 			candidates = append(candidates, img.Reference)
 		}
 		foundRef := ""

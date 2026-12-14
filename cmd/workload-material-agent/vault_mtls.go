@@ -86,7 +86,9 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 		return nil, vaultMTLSUnavailable("identity")
 	}
 	var dependency phase6security.Slice6DirectExternalDependency
-	for _, candidate := range phase6security.Slice6RequiredDirectExternalDependencies() {
+	allDirectDeps := append(phase6security.Slice6RequiredDirectExternalDependencies(),
+		phase6security.Slice6ProviderMigrationExternalDependencies()...)
+	for _, candidate := range allDirectDeps {
 		if candidate.Dialer == subject.Name && candidate.Service == "vault" {
 			dependency = candidate
 			break
@@ -95,7 +97,7 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 	if dependency.Network == "" || dependency.EdgeID == "" {
 		return nil, vaultMTLSUnavailable("dependency")
 	}
-	address, err := phase6security.Slice6DesiredServiceEndpointAddress(dependency.Network, "vault")
+	address, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(dependency.Network, "vault")
 	endpoint, parseErr := url.Parse(config.VaultEndpoint)
 	if err != nil || parseErr != nil || endpoint.Scheme != "https" ||
 		endpoint.Host != net.JoinHostPort(address, "8200") || endpoint.Path != "" ||
@@ -105,7 +107,7 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 	}
 	bridgeOK := false
 	var plannedBridge phase6security.Network
-	for _, candidate := range phase6security.Slice6DesiredServiceBridges() {
+	for _, candidate := range phase6security.Slice6DesiredFinalServiceBridges() {
 		if candidate.Name == dependency.Network {
 			plannedBridge = candidate
 			break

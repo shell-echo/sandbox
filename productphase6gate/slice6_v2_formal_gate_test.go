@@ -49,6 +49,9 @@ func TestSlice6V2FormalOrchestratorEndToEndSealingDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildSlice6V2MountLayout: %v", err)
 	}
+	if err := prepareSlice6V2HostMountDirectories(profile, layout); err != nil {
+		t.Fatalf("prepareSlice6V2HostMountDirectories: %v", err)
+	}
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
 		ValkeyAddr:   "valkey:6379",
@@ -262,6 +265,9 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildSlice6V2MountLayout: %v", err)
 	}
+	if err := prepareSlice6V2HostMountDirectories(profile, layout); err != nil {
+		t.Fatalf("prepareSlice6V2HostMountDirectories: %v", err)
+	}
 
 	env := &slice6V2TopologyEnv{
 		runID:        runID,
@@ -281,26 +287,151 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		_, _ = env.cleanupAll(cleanCtx)
 	}()
 
-	if _, err := preflightSlice6V2LocalDockerImages(ctx, profile, env.docker); err != nil {
+	resolvedImages, err := preflightSlice6V2LocalDockerImages(ctx, profile, env.docker)
+	if err != nil {
 		t.Fatalf("preflightSlice6V2LocalDockerImages: %v", err)
 	}
+	fdVault, err := newSlice6V2FDMaterialVault(profile, plan)
+	if err != nil {
+		t.Fatalf("newSlice6V2FDMaterialVault: %v", err)
+	}
+	runPKI, err := rebindSlice6V2ProfileCrypto(&profile, fdVault, "s6-"+runID[:12])
+	if err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("rebindSlice6V2ProfileCrypto: %v", err)
+	}
+	env.profile = profile
+	env.runPKI = runPKI
+	if err := materializeSlice6V2TrustAnchors(profile, layout, runPKI); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("materializeSlice6V2TrustAnchors: %v", err)
+	}
 	if err := env.createAllProfileNetworks(ctx); err != nil {
+		fdVault.Zeroize()
 		t.Fatalf("createAllProfileNetworks: %v", err)
 	}
 	extRes, err := env.startAllFiveExternals(ctx)
 	if err != nil {
+		fdVault.Zeroize()
 		t.Fatalf("startAllFiveExternals: %v", err)
+	}
+	if extRes.VaultBootstrap != nil && extRes.VaultBootstrap.BrokerIssuerID != "" {
+		for i := range profile.External {
+			if profile.External[i].Name == "dns" && profile.External[i].DNSClientCA != nil {
+				profile.External[i].DNSClientCA.IssuerID = extRes.VaultBootstrap.BrokerIssuerID
+				profile.External[i].DNSClientCA.IssuerDigest = extRes.VaultBootstrap.BrokerIssuerDigest
+				profile.External[i].DNSClientCA.BundleDigest = sha256HexPrefixed([]byte(extRes.VaultBootstrap.BrokerRootCertPEM))
+				profile.External[i].IdentityDigest = profile.External[i].Digest()
+				for j := range profile.TrustEdges {
+					if profile.TrustEdges[j].To == "dns" {
+						profile.TrustEdges[j].ExternalIdentityDigest = profile.External[i].IdentityDigest
+					}
+				}
+			}
+		}
+		profile.ProfileDigest = ""
+		profile.ProfileDigest = profile.Digest()
+		if err := profile.Validate(); err != nil {
+			fdVault.Zeroize()
+			t.Fatalf("validate ProfileV2 after Vault issuer bind: %v", err)
+		}
+		env.profile = profile
+	}
+	clamavRulesDir := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_CLAMAV_RULES_DIR")
+	if clamavRulesDir == "" {
+		if _, statErr := os.Stat("/root/slice6-v2-evidence/clamav-rules"); statErr == nil {
+			clamavRulesDir = "/root/slice6-v2-evidence/clamav-rules"
+		}
+	}
+	if clamavRulesDir == "" {
+		for _, p := range profile.Principals {
+			if p.Name == profile.ArtifactScanner.Deployment {
+				imgRef := resolvedImages[p.ImageDigest]
+				if imgRef == "" {
+					imgRef = p.ImageDigest
+				}
+				extractedDir := filepath.Join(workRoot, "clamav-rules-src")
+				if mkErr := os.MkdirAll(extractedDir, 0o755); mkErr == nil {
+					if cidBytes, cErr := env.docker(ctx, "create", "--entrypoint", "/bin/true", imgRef); cErr == nil {
+						cid := strings.TrimSpace(string(cidBytes))
+						_, cpErr := env.docker(ctx, "cp", cid+":/var/lib/clamav/.", extractedDir)
+						_, _ = env.docker(ctx, "rm", "-f", cid)
+						if cpErr == nil {
+							clamavRulesDir = extractedDir
+						}
+					}
+				}
+				break
+			}
+		}
+	}
+	if clamavRulesDir != "" {
+		if err := prepareSlice6V2ScannerRules(&profile, layout, fdVault, clamavRulesDir); err != nil {
+			fdVault.Zeroize()
+			t.Fatalf("prepareSlice6V2ScannerRules: %v", err)
+		}
+		env.profile = profile
+	}
+	if err := initializeSlice6V2EgressAuthorityLedgers(profile, layout, fdVault); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("initializeSlice6V2EgressAuthorityLedgers: %v", err)
+	}
+	if err := initializeSlice6V2CodingReceiptLedger(ctx, profile, layout); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("initializeSlice6V2CodingReceiptLedger: %v", err)
+	}
+	if err := prepareSlice6V2GuestStorage(profile, layout, runID); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("prepareSlice6V2GuestStorage: %v", err)
+	}
+	desktopBrokerDir, closeDesktopBroker, err := prepareSlice6V2DesktopBrokerSocket(profile, workRoot, runID)
+	if err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("prepareSlice6V2DesktopBrokerSocket: %v", err)
+	}
+	defer closeDesktopBroker()
+
+	repoRoot, _ := filepath.Abs("..")
+	desktopCandDir, desktopCandImg, err := prepareSlice6V2DesktopCandidate(profile, repoRoot, workRoot)
+	if err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("prepareSlice6V2DesktopCandidate: %v", err)
+	}
+
+	var guestShellDigest string
+	for _, p := range profile.Principals {
+		if p.Name == "guest-runtime" {
+			imgRef := resolvedImages[p.ImageDigest]
+			if imgRef == "" {
+				imgRef = p.ImageDigest
+			}
+			if out, shErr := env.docker(ctx, "run", "--rm", "--entrypoint", "/bin/sh", imgRef, "-c", "sha256sum /bin/busybox"); shErr == nil {
+				fields := strings.Fields(string(out))
+				if len(fields) > 0 && len(fields[0]) == 64 {
+					guestShellDigest = "sha256:" + fields[0]
+				}
+			}
+			break
+		}
 	}
 
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
 		ValkeyAddr:   "valkey:6379",
-		VaultAddr:    "https://vault:8200",
+		VaultAddr:    "https://vault.sandbox-runtime.test:8200",
 		OIDCAddr:     "https://oidc:8443",
 		RegistryAddr: "https://registry:5000",
 	})
 	if err != nil {
+		fdVault.Zeroize()
 		t.Fatalf("newSlice6V2ConfigRenderer: %v", err)
+	}
+	renderer.fdVault = fdVault
+	renderer.guestShellDigest = guestShellDigest
+	renderer.desktopCandidateImageDigest = desktopCandImg
+	if extRes.VaultBootstrap != nil {
+		renderer.generalIssuerID = extRes.VaultBootstrap.PKIIssuerID
+		renderer.generalIssuerDg = extRes.VaultBootstrap.PKIIssuerDigest
 	}
 	if err := renderer.RenderAll(); err != nil {
 		t.Fatalf("RenderAll: %v", err)
@@ -311,15 +442,30 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		profile,
 		env.dockerNetName,
 		withSlice6V2RunID(runID),
+		withSlice6V2ImageRefs(resolvedImages),
 		withSlice6V2ConfigProvider(renderer.ConfigFor),
 		withSlice6V2PollTiming(250*time.Millisecond, 60*time.Second),
 	)
 	if err != nil {
 		t.Fatalf("newSlice6V2DockerLauncher: %v", err)
 	}
+	launcher.desktopBrokerHostDir = desktopBrokerDir
+	launcher.desktopCandidateHostDir = desktopCandDir
+	launcher.repoRootHostDir = repoRoot
 	runner, err := newSlice6V2WaveRunner(profile, plan, layout, launcher, runID, env.dockerNetName)
 	if err != nil {
 		t.Fatalf("newSlice6V2WaveRunner: %v", err)
+	}
+	runner.onWaveDone = func(waveCtx context.Context, wave int) error {
+		if wave == 5 {
+			if err := env.grantPostMigrationRuntimePrivileges(waveCtx, extRes.PostgresID); err != nil {
+				return err
+			}
+			if extRes.VaultBootstrap != nil && len(extRes.VaultBootstrap.GuestPublicKey) == 32 {
+				return env.seedAuthorizedGuestBinding(waveCtx, extRes.PostgresID, extRes.VaultBootstrap.GuestPublicKey)
+			}
+		}
+		return nil
 	}
 
 	windowStart := time.Now().UTC()

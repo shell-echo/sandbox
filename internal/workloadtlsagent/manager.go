@@ -281,6 +281,46 @@ func (m *Manager) Sign(generation int64, digest []byte, opts crypto.SignerOpts) 
 	return signature, nil
 }
 
+// RevokeForQuiesce revokes the current and previous managed certificates in
+// Vault while retaining the in-memory certificate material until Close() so a
+// quiescing credential controller can still complete final peer token revokes.
+func (m *Manager) RevokeForQuiesce(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	if m.closed || m.closing {
+		m.mu.Unlock()
+		return nil
+	}
+	current, previous := m.current, m.previous
+	var serials []string
+	if previous != nil && previous.serial != "" {
+		serials = append(serials, previous.serial)
+	}
+	if current != nil && current.serial != "" {
+		serials = append(serials, current.serial)
+	}
+	m.mu.Unlock()
+	for _, serial := range serials {
+		if ctx == nil {
+			return ErrUnavailable
+		}
+		if err := m.config.Client.Revoke(ctx, serial); err != nil {
+			return ErrUnavailable
+		}
+	}
+	m.mu.Lock()
+	if m.previous != nil && previous == m.previous {
+		m.previous.serial = ""
+	}
+	if m.current != nil && current == m.current {
+		m.current.serial = ""
+	}
+	m.mu.Unlock()
+	return nil
+}
+
 func (m *Manager) Close(ctx context.Context) error {
 	if m == nil {
 		return nil

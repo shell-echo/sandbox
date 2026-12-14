@@ -124,7 +124,8 @@ func NewBrokerClientV2(profile phase6security.ProfileV2, authority BrokerClientA
 }
 
 func selectTargetV2(profile phase6security.ProfileV2, principal, alias string) (phase6security.EgressTarget, phase6security.ExternalService, time.Duration, error) {
-	if principal != "gateway-runtime" && principal != "browser-action-ingress-runtime" {
+	if principal != "gateway-runtime" && principal != "browser-action-ingress-runtime" &&
+		principal != "provider-browser-runtime" && principal != "provider-desktop-runtime" {
 		return phase6security.EgressTarget{}, phase6security.ExternalService{}, 0, ErrUnavailable
 	}
 	var policy phase6security.EgressPolicy
@@ -149,6 +150,13 @@ func selectTargetV2(profile phase6security.ProfileV2, principal, alias string) (
 		serviceName = "capacity-valkey"
 	case principal == "browser-action-ingress-runtime" && alias == "action-history":
 		serviceName = "action-history-postgres"
+	case principal == "provider-browser-runtime" && alias == "postgres",
+		principal == "provider-desktop-runtime" && alias == "postgres":
+		binding, _, _, _, authorityErr := profile.ProviderDatabaseAuthority(principal)
+		if authorityErr != nil || binding.EgressPolicyID != policy.ID || binding.BrokerDeployment != policy.Broker {
+			return phase6security.EgressTarget{}, phase6security.ExternalService{}, 0, ErrUnavailable
+		}
+		serviceName = binding.ServiceName
 	default:
 		return phase6security.EgressTarget{}, phase6security.ExternalService{}, 0, ErrUnavailable
 	}
@@ -159,7 +167,7 @@ func selectTargetV2(profile phase6security.ProfileV2, principal, alias string) (
 		}
 	}
 	protocol := "tls"
-	if serviceName == "action-history-postgres" {
+	if serviceName == "action-history-postgres" || serviceName == "postgres" {
 		protocol = "postgres"
 	}
 	if len(service.DNSNames) != 1 || target.Host != service.DNSNames[0] || target.Protocol != protocol ||
@@ -188,6 +196,13 @@ func NewFixedAliasV2(profile phase6security.ProfileV2, principal, alias string, 
 		edgeID = "browser-capacity-valkey"
 	case principal == "browser-action-ingress-runtime" && alias == "action-history":
 		edgeID = "browser-action-history-postgres"
+	case principal == "provider-browser-runtime" && alias == "postgres",
+		principal == "provider-desktop-runtime" && alias == "postgres":
+		binding, _, _, _, authorityErr := profile.ProviderDatabaseAuthority(principal)
+		if authorityErr != nil {
+			return nil, ErrUnavailable
+		}
+		edgeID = binding.TrustEdgeID
 	default:
 		return nil, ErrUnavailable
 	}

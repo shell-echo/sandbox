@@ -38,12 +38,13 @@ type slice6V2ProcessLedgerEntry struct {
 // restarts (producing sequence=1 historical + sequence=2 final records), and
 // strict reverse-wave shutdown while recording bounded non-secret receipts.
 type slice6V2WaveRunner struct {
-	profile  phase6security.ProfileV2
-	plan     *slice6V2StartupPlan
-	layout   *slice6V2MountLayout
-	launcher slice6V2PrincipalLauncher
-	runID    string
-	netName  func(string) string
+	profile    phase6security.ProfileV2
+	plan       *slice6V2StartupPlan
+	layout     *slice6V2MountLayout
+	launcher   slice6V2PrincipalLauncher
+	runID      string
+	netName    func(string) string
+	onWaveDone func(ctx context.Context, wave int) error
 
 	mu            sync.Mutex
 	principalBy   map[string]phase6security.Principal
@@ -89,6 +90,14 @@ func (r *slice6V2WaveRunner) StartAllWaves(ctx context.Context) error {
 			_ = r.ShutdownReverse(cleanCtx, 10*time.Second)
 			cancel()
 			return fmt.Errorf("wave %d (%s): %w", wave.Wave, wave.Name, err)
+		}
+		if r.onWaveDone != nil {
+			if err := r.onWaveDone(ctx, wave.Wave); err != nil {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				_ = r.ShutdownReverse(cleanCtx, 10*time.Second)
+				cancel()
+				return fmt.Errorf("after wave %d (%s): %w", wave.Wave, wave.Name, err)
+			}
 		}
 	}
 	return nil
@@ -246,35 +255,64 @@ func (r *slice6V2WaveRunner) RestartPrincipal(ctx context.Context, name string, 
 // and finish timestamp.
 func (r *slice6V2WaveRunner) ShutdownReverse(ctx context.Context, drainTimeout time.Duration) error {
 	var firstErr error
+	stopOne := func(name string) {
+		r.mu.Lock()
+		cid := r.activeIDBy[name]
+		r.mu.Unlock()
+		if cid == "" {
+			return
+		}
+		exitCode, stopErr := r.launcher.StopPrincipal(ctx, cid, drainTimeout)
+		finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
+		rmErr := r.launcher.RemovePrincipal(ctx, cid)
+		r.mu.Lock()
+		if list := r.entriesByName[name]; len(list) > 0 {
+			last := &list[len(list)-1]
+			if last.Evidence.FinishedAt == "" {
+				last.Evidence.FinishedAt = finishedAt
+			}
+			last.Evidence.ExitCode = exitCode
+			last.Evidence.Final = true
+		}
+		delete(r.activeIDBy, name)
+		r.mu.Unlock()
+		if stopErr != nil && firstErr == nil {
+			firstErr = fmt.Errorf("stop %s: %w", name, stopErr)
+		}
+		if rmErr != nil && firstErr == nil {
+			firstErr = fmt.Errorf("remove %s: %w", name, rmErr)
+		}
+	}
 	for idx := len(r.plan.Waves) - 1; idx >= 0; idx-- {
 		wave := r.plan.Waves[idx]
-		for _, name := range wave.Principals {
-			r.mu.Lock()
-			cid := r.activeIDBy[name]
-			r.mu.Unlock()
-			if cid == "" {
-				continue
+		// Quiesce workload-credential-controller via SIGUSR1 first so it revokes
+		// its managed Vault TLS certificate while certificate-controller is still
+		// live, while keeping its credential-revoke listener open until SIGTERM.
+		// Then stop certificate-controller, then stop workload-credential-controller.
+		if wave.Wave == 2 {
+			type principalQuiescer interface {
+				QuiescePrincipal(ctx context.Context, containerID string) error
 			}
-			exitCode, stopErr := r.launcher.StopPrincipal(ctx, cid, drainTimeout)
-			finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
-			rmErr := r.launcher.RemovePrincipal(ctx, cid)
-			r.mu.Lock()
-			if list := r.entriesByName[name]; len(list) > 0 {
-				last := &list[len(list)-1]
-				if last.Evidence.FinishedAt == "" {
-					last.Evidence.FinishedAt = finishedAt
+			if q, ok := r.launcher.(principalQuiescer); ok {
+				r.mu.Lock()
+				wccID := r.activeIDBy["workload-credential-controller"]
+				r.mu.Unlock()
+				if wccID != "" {
+					_ = q.QuiescePrincipal(ctx, wccID)
+					select {
+					case <-time.After(300 * time.Millisecond):
+					case <-ctx.Done():
+					}
 				}
-				last.Evidence.ExitCode = exitCode
-				last.Evidence.Final = true
 			}
-			delete(r.activeIDBy, name)
-			r.mu.Unlock()
-			if stopErr != nil && firstErr == nil {
-				firstErr = fmt.Errorf("stop %s: %w", name, stopErr)
+			for _, name := range wave.Principals {
+				stopOne(name)
 			}
-			if rmErr != nil && firstErr == nil {
-				firstErr = fmt.Errorf("remove %s: %w", name, rmErr)
-			}
+			stopOne("workload-credential-controller")
+			continue
+		}
+		for _, name := range wave.Principals {
+			stopOne(name)
 		}
 	}
 	return firstErr

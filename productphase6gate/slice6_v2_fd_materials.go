@@ -25,7 +25,7 @@ func slice6V2FDTargetForPrincipal(spec slice6V2RoleExecutionSpec) (string, bool)
 	}
 	switch spec.ExecutionClass {
 	case "composite_control":
-		return phase6fdloader.ControlTrustTarget, true
+		return "provider-docker-control-bootstrap-v1", true
 	case "composite_tls_agent":
 		return "workload-tls-agent", true
 	default:
@@ -45,7 +45,12 @@ type slice6V2FDMaterialEntry struct {
 // materials for all 58 phase6-fd-loader principals. Nothing is written to the
 // host filesystem; call Zeroize() once startup completes to scrub key material.
 type slice6V2FDMaterialVault struct {
-	entries map[string]slice6V2FDMaterialEntry
+	entries                  map[string]slice6V2FDMaterialEntry
+	breakGlassActors         []slice6V2BreakGlassActorDoc
+	vaultClientCerts         map[string][]byte
+	peerCRLSourcesDigest     string
+	scannerRuleManifest      []byte
+	scannerEngineImageDigest string
 }
 
 func newSlice6V2FDMaterialVault(profile phase6security.ProfileV2, plan *slice6V2StartupPlan) (*slice6V2FDMaterialVault, error) {

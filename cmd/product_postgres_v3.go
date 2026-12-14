@@ -49,8 +49,57 @@ func preflightProductV3Postgres(cfg *config.ProductProcessConfig) (phase6securit
 	return profile, nil
 }
 
+func preflightProductV3PostgresV2(cfg *config.ProductProcessConfig) (phase6security.ProfileV2, error) {
+	if cfg == nil || cfg.SchemaVersion != config.ProductProductionSchemaV3 || cfg.Validate() != nil {
+		return phase6security.ProfileV2{}, errors.New("Product v3 PostgreSQL configuration is unavailable")
+	}
+	profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(cfg.TLS.SecurityProfilePath, "product-runtime")
+	if err != nil || profile.ProfileDigest != cfg.TLS.SecurityProfileDigest {
+		return phase6security.ProfileV2{}, errors.New("Product v3 security profile mismatch")
+	}
+	authority, err := profile.ResolveSlice6FinalPostgresAuthority("product-runtime")
+	if err != nil || authority.BrokerOnly || authority.Dialer != "product-runtime" ||
+		authority.SQLRole != cfg.Postgres.RuntimeRole || authority.Signer.SocketPath != cfg.Postgres.ClientAgentSocket ||
+		authority.Signer.AgentUID != cfg.Postgres.ClientAgentUID ||
+		authority.Signer.AgentGID != cfg.Postgres.ClientAgentGID {
+		return phase6security.ProfileV2{}, errors.New("Product v3 PostgreSQL target does not match profile")
+	}
+	role, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Postgres.PeerCRLRoleFile,
+		"product-runtime", phase6security.Slice6PostgresPeerCRLRoleFile, profile,
+		cfg.Postgres.PeerCRLSourceMappingDigest, cfg.Postgres.PeerCRLRoleDigest)
+	if err != nil || len(role.Edges) != 1 || role.Edges[0].EdgeID != authority.PeerEdgeID ||
+		role.Edges[0].Direction != "outbound" || role.Edges[0].PeerAnchorID != authority.ServerAnchor.ID {
+		return phase6security.ProfileV2{}, errors.New("Product v3 PostgreSQL peer CRL role does not match profile")
+	}
+	if _, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile,
+		"product-runtime", phase6security.Slice6PeerCRLRoleFile, profile,
+		cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest); err != nil {
+		return phase6security.ProfileV2{}, errors.New("Product v3 private peer CRL role does not match profile")
+	}
+	return profile, nil
+}
+
 func openProductV3Postgres(ctx, lifetime context.Context, cfg *config.ProductProcessConfig,
 	profile phase6security.Profile, registry *secretref.Registry) (*pgxpool.Pool, func(), error) {
+	return openDirectV3Postgres(ctx, lifetime, profile, registry, directV3PostgresSettings{
+		Owner: "product-runtime", RuntimeRole: cfg.Postgres.RuntimeRole,
+		DSNBindingID:      cfg.Postgres.RuntimeDSNBindingID,
+		Purpose:           secretref.PurposePostgresRuntimeDSN,
+		ClientAgentSocket: cfg.Postgres.ClientAgentSocket,
+		ClientAgentUID:    cfg.Postgres.ClientAgentUID, ClientAgentGID: cfg.Postgres.ClientAgentGID,
+		PeerCRLRoleFile:            cfg.Postgres.PeerCRLRoleFile,
+		PeerCRLRoleDigest:          cfg.Postgres.PeerCRLRoleDigest,
+		PeerCRLSourceMappingDigest: cfg.Postgres.PeerCRLSourceMappingDigest,
+		OperationTimeout:           time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond,
+		MaxConnections:             cfg.Postgres.MaxConnections, MinConnections: cfg.Postgres.MinConnections,
+		AfterConnect: func(ctx context.Context, connection *pgx.Conn) error {
+			return productpostgres.VerifyBoundRuntimeConnection(ctx, connection, "product", cfg.Postgres.RuntimeRole)
+		},
+	})
+}
+
+func openProductV3PostgresV2(ctx, lifetime context.Context, cfg *config.ProductProcessConfig,
+	profile phase6security.ProfileV2, registry *secretref.Registry) (*pgxpool.Pool, func(), error) {
 	return openDirectV3Postgres(ctx, lifetime, profile, registry, directV3PostgresSettings{
 		Owner: "product-runtime", RuntimeRole: cfg.Postgres.RuntimeRole,
 		DSNBindingID:      cfg.Postgres.RuntimeDSNBindingID,

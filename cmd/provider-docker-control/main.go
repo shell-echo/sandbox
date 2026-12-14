@@ -97,7 +97,7 @@ func preflight(c configDocument) (phase6security.ProfileV2, phase6tls.PrivateSer
 		return p, a, errControl
 	}
 	b, err := p.PrivateServiceBoundary("coding", c.ListenAddress)
-	if err != nil || c.ReceiptBinding.Validate() != nil || c.ReceiptBinding.ProfileDigest != p.ProfileDigest || c.ReceiptBinding.PeerPrincipalDigest != b.Provider.PrincipalDigest || p.CodingTemplate.BindPlan(c.ReceiptBinding.Plan) != nil {
+	if err != nil || c.ReceiptBinding.Validate() != nil || c.ReceiptBinding.ProfileDigest != p.ProfileDigest || c.ReceiptBinding.PeerPrincipalDigest != b.Provider.PrincipalDigest || p.BindCodingPlan(c.ReceiptBinding.Plan) != nil {
 		return p, a, errControl
 	}
 	if phase6security.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, phase6security.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil || phase6security.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, phase6security.Slice6PeerCRLRoleFile, c.PeerCRLRolePath) != nil {

@@ -37,7 +37,7 @@ func NewCodingExecutorV2(p phase6security.ProfileV2, address string, binding Cod
 	}
 	boundary, err := p.PrivateServiceBoundary("coding", address)
 	if err != nil || binding.Validate() != nil || binding.ProfileDigest != p.ProfileDigest ||
-		binding.PeerPrincipalDigest != boundary.Provider.PrincipalDigest || p.CodingTemplate.BindPlan(binding.Plan) != nil ||
+		binding.PeerPrincipalDigest != boundary.Provider.PrincipalDigest || p.BindCodingPlan(binding.Plan) != nil ||
 		verifyCodingCreationSource(binding, p.CodingTemplate, documents, policy) != nil {
 		return nil, ErrInvalidCodingCreation
 	}

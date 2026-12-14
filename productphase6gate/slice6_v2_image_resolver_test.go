@@ -52,11 +52,12 @@ func TestSlice6V2ImagePreflightCoversAll17PrincipalAnd5ExternalImagesFromRealPro
 
 	// 2. Missing 1 image -> fails closed with actionable missing digest & subjects.
 	missingOneDigest := req[0].Digest
+	missingOneManifest := req[0].SelectedManifestDigest
 	missingOneConfig := req[0].ConfigDigest
 	missingOneRef := req[0].Reference
 	oneMissing := func(_ context.Context, args ...string) ([]byte, error) {
 		ref := args[2]
-		if ref == missingOneDigest || ref == missingOneConfig || ref == missingOneRef {
+		if ref == missingOneDigest || ref == missingOneManifest || ref == missingOneConfig || ref == missingOneRef {
 			return nil, fmt.Errorf("No such image: %s", ref)
 		}
 		return []byte(`[{"Id":"` + ref + `"}]`), nil

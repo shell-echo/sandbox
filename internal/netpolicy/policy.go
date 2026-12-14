@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
 	"strings"
 )
@@ -30,9 +31,10 @@ var blockedCIDRs = mustCIDRs([]string{
 })
 
 type Policy struct {
-	AllowedHosts []string
-	AllowedPorts map[int]struct{}
-	MaxAnswers   int
+	AllowedHosts      []string
+	AllowedPorts      map[int]struct{}
+	MaxAnswers        int
+	AllowedServiceIPs map[string]netip.Addr
 }
 
 func New(allowedHosts []string, allowedPorts []int) (Policy, error) {
@@ -96,7 +98,16 @@ func (p Policy) Check(host string, port int, resolved []net.IP) error {
 		return ErrDenied
 	}
 	for _, address := range resolved {
-		if address == nil || isBlocked(address) {
+		if address == nil {
+			return ErrDenied
+		}
+		if isBlocked(address) {
+			if pinned, ok := p.AllowedServiceIPs[host]; ok {
+				if addr, ok4 := netip.AddrFromSlice(address.To4()); ok4 && addr == pinned &&
+					!addr.IsLoopback() && !addr.IsLinkLocalUnicast() && !addr.IsUnspecified() {
+					continue
+				}
+			}
 			return ErrDenied
 		}
 	}

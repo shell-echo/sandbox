@@ -138,24 +138,39 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 		return err
 	}
 	var securityProfile phase6security.Profile
+	var securityProfileV2 *phase6security.ProfileV2
 	var guestReceipt *phase6guestreceipt.Recorder
 	if productConfig.SchemaVersion == config.ProductProductionSchemaV3 {
-		securityProfile, err = preflightProductV3Postgres(productConfig)
-		if err != nil {
-			return err
-		}
-		if productConfig.PrivateGuestReceipt {
-			guestReceipt, err = newLocalGuestReceipt("product-runtime", securityProfile, productGuestReceiptOrigin(securityProfile))
+		if isPhase6ProfileV2File(productConfig.TLS.SecurityProfilePath) {
+			p2, p2Err := preflightProductV3PostgresV2(productConfig)
+			if p2Err != nil {
+				return p2Err
+			}
+			securityProfileV2 = &p2
+		} else {
+			securityProfile, err = preflightProductV3Postgres(productConfig)
 			if err != nil {
 				return err
 			}
-			defer guestReceipt.Abort()
+			if productConfig.PrivateGuestReceipt {
+				guestReceipt, err = newLocalGuestReceipt("product-runtime", securityProfile, productGuestReceiptOrigin(securityProfile))
+				if err != nil {
+					return err
+				}
+				defer guestReceipt.Abort()
+			}
 		}
 	}
 	startupContext, cancelStartup := context.WithTimeout(ctx, time.Duration(productConfig.Postgres.StartupTimeoutSeconds)*time.Second)
 	defer cancelStartup()
-	materialRegistry, err := newProductRuntimeMaterialRegistry(productConfig.Materials,
-		productConfig.SchemaVersion, securityProfile)
+	var materialRegistry *secretref.Registry
+	if securityProfileV2 != nil {
+		materialRegistry, err = rolematerials.NewSlice6ForDeploymentV2(productConfig.Materials, "product-runtime", *securityProfileV2,
+			secretref.RoleProduct, []secretref.Purpose{secretref.PurposePostgresRuntimeDSN, secretref.PurposeIdentityKeyRing}, true, time.Now)
+	} else {
+		materialRegistry, err = newProductRuntimeMaterialRegistry(productConfig.Materials,
+			productConfig.SchemaVersion, securityProfile)
+	}
 	if err != nil {
 		return err
 	}
@@ -163,7 +178,11 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 	var runtimePool *pgxpool.Pool
 	var closePool func()
 	if productConfig.SchemaVersion == config.ProductProductionSchemaV3 {
-		runtimePool, closePool, err = openProductV3Postgres(startupContext, ctx, productConfig, securityProfile, materialRegistry)
+		if securityProfileV2 != nil {
+			runtimePool, closePool, err = openProductV3PostgresV2(startupContext, ctx, productConfig, *securityProfileV2, materialRegistry)
+		} else {
+			runtimePool, closePool, err = openProductV3Postgres(startupContext, ctx, productConfig, securityProfile, materialRegistry)
+		}
 	} else {
 		runtimePool, err = openProductPostgresRegistry(startupContext, materialRegistry, productConfig.Postgres.RuntimeDSNBindingID,
 			secretref.PurposePostgresRuntimeDSN, productConfig.Postgres.MaxConnections, productConfig.Postgres.MinConnections)
@@ -198,10 +217,15 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 	var tlsConfig *tls.Config
 	var tlsProbe func(context.Context) error
 	if productConfig.SchemaVersion == config.ProductProductionSchemaV3 {
-		tlsConfig, tlsProbe, err = phase6tls.PublicServer(securityProfile, phase6tls.PublicServerAuthority{
+		pubAuth := phase6tls.PublicServerAuthority{
 			ListenerID: "product-public", ListenAddress: productConfig.API.Addr(), Port: productConfig.API.Port,
 			AgentSocket: productConfig.TLS.AgentSocket, AgentUID: productConfig.TLS.AgentUID, AgentGID: productConfig.TLS.AgentGID,
-			OperationTimeout: time.Duration(productConfig.TLS.OperationTimeoutMillis) * time.Millisecond})
+			OperationTimeout: time.Duration(productConfig.TLS.OperationTimeoutMillis) * time.Millisecond}
+		if securityProfileV2 != nil {
+			tlsConfig, tlsProbe, err = phase6tls.PublicServerV2(*securityProfileV2, pubAuth)
+		} else {
+			tlsConfig, tlsProbe, err = phase6tls.PublicServer(securityProfile, pubAuth)
+		}
 	} else {
 		tlsConfig, err = productprocess.LoadTLSConfigFromRegistry(startupContext, materialRegistry, productConfig.TLS.CertificateBindingID,
 			productConfig.TLS.PrivateKeyBindingID, productConfig.TLS.ExpectedServerName, time.Now)
@@ -227,16 +251,36 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 	var guestHub *guestagent.Hub
 	var monitor *productprocess.DependencyMonitor
 	if productConfig.SchemaVersion == config.ProductProductionSchemaV3 {
-		roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(productConfig.TLS.PeerCRLRoleFile,
-			securityProfile, productConfig.TLS.PeerCRLSourceMappingDigest, productConfig.TLS.PeerCRLRoleDigest)
-		if roleErr != nil {
-			return errors.New("Product Guest peer CRL role binding mismatch")
+		var guestTLS *tls.Config
+		var probe func(context.Context) error
+		var guard *phase6tls.PeerCRLGuard
+		var maxAge time.Duration
+		var guestTLSErr error
+		if securityProfileV2 != nil {
+			roleDocument, roleErr := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(productConfig.TLS.PeerCRLRoleFile,
+				"product-runtime", phase6security.Slice6PeerCRLRoleFile, *securityProfileV2,
+				productConfig.TLS.PeerCRLSourceMappingDigest, productConfig.TLS.PeerCRLRoleDigest)
+			if roleErr != nil {
+				return errors.New("Product Guest peer CRL role binding mismatch")
+			}
+			guestTLS, probe, guard, maxAge, guestTLSErr = phase6tls.ProductGuestServerV2(*securityProfileV2,
+				phase6tls.ProductGuestServerAuthority{ListenAddress: productConfig.GuestControl.Addr(), PeerCRLRole: roleDocument,
+					AgentSocket: productConfig.TLS.AgentSocket, AgentUID: productConfig.TLS.AgentUID,
+					AgentGID:         productConfig.TLS.AgentGID,
+					OperationTimeout: time.Duration(productConfig.TLS.OperationTimeoutMillis) * time.Millisecond},
+				productConfig.TLS.PeerCRLSourceMappingDigest, productConfig.TLS.PeerCRLRoleDigest)
+		} else {
+			roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(productConfig.TLS.PeerCRLRoleFile,
+				securityProfile, productConfig.TLS.PeerCRLSourceMappingDigest, productConfig.TLS.PeerCRLRoleDigest)
+			if roleErr != nil {
+				return errors.New("Product Guest peer CRL role binding mismatch")
+			}
+			guestTLS, probe, guard, maxAge, guestTLSErr = phase6tls.ProductGuestServer(securityProfile,
+				phase6tls.ProductGuestServerAuthority{ListenAddress: productConfig.GuestControl.Addr(), PeerCRLRole: roleDocument,
+					AgentSocket: productConfig.TLS.AgentSocket, AgentUID: productConfig.TLS.AgentUID,
+					AgentGID:         productConfig.TLS.AgentGID,
+					OperationTimeout: time.Duration(productConfig.TLS.OperationTimeoutMillis) * time.Millisecond})
 		}
-		guestTLS, probe, guard, maxAge, guestTLSErr := phase6tls.ProductGuestServer(securityProfile,
-			phase6tls.ProductGuestServerAuthority{ListenAddress: productConfig.GuestControl.Addr(), PeerCRLRole: roleDocument,
-				AgentSocket: productConfig.TLS.AgentSocket, AgentUID: productConfig.TLS.AgentUID,
-				AgentGID:         productConfig.TLS.AgentGID,
-				OperationTimeout: time.Duration(productConfig.TLS.OperationTimeoutMillis) * time.Millisecond})
 		if guestTLSErr != nil {
 			return guestTLSErr
 		}
@@ -326,8 +370,12 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 	}
 	components := map[string]server.Server{"product": productServer, "product-dependencies": monitor}
 	if privateGuest != nil {
+		var receiptFinalizer guestReceiptFinalizer
+		if guestReceipt != nil {
+			receiptFinalizer = guestReceipt
+		}
 		components["product-guest"] = productGuestReceiptServer{Server: privateGuest,
-			hub: guestHub, recorder: guestReceipt, retirement: true}
+			hub: guestHub, recorder: receiptFinalizer, retirement: true}
 	}
 	return server.RunE(components)
 }

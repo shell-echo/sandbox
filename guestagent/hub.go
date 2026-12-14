@@ -478,6 +478,9 @@ func (p *peer) call(ctx context.Context, operation string, payload any) (json.Ra
 	select {
 	case result := <-response:
 		if !result.OK {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			return nil, errors.Join(ErrRemote, errors.New(result.ErrorCode))
 		}
 		return append(json.RawMessage(nil), result.Payload...), nil

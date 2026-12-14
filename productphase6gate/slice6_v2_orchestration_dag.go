@@ -128,6 +128,9 @@ func classifySlice6V2Wave(name string) int {
 	case "certificate-controller":
 		return 2
 	}
+	if strings.HasPrefix(name, "egress-policy-authority-") {
+		return 1
+	}
 	if strings.HasSuffix(name, "-tls-agent") {
 		return 3
 	}
@@ -135,7 +138,6 @@ func classifySlice6V2Wave(name string) int {
 		return 4
 	}
 	if strings.HasSuffix(name, "-migration-job") ||
-		strings.HasPrefix(name, "egress-policy-authority-") ||
 		strings.HasPrefix(name, "egress-broker-") ||
 		name == "provider-docker-control" ||
 		name == "provider-artifact-scanner" {
@@ -226,6 +228,10 @@ func productionArgsForPrincipal(name string, spec slice6V2RoleExecutionSpec) []s
 			return []string{"gateway", "serve"}
 		case name == "guest-runtime":
 			return []string{"guest", "serve"}
+		case name == "browser-runtime-role":
+			return []string{"browser", "serve"}
+		case name == "desktop-runtime-role":
+			return []string{"desktop", "serve"}
 		default:
 			return []string{"serve"}
 		}

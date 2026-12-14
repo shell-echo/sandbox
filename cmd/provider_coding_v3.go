@@ -22,6 +22,8 @@ import (
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
 	lifecyclecoordinator "github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	providerprocess "github.com/shell-echo/sandbox-runtime/providerapi/process"
+	"github.com/shell-echo/sandbox-runtime/server"
 )
 
 var errCodingV3 = errors.New("Coding v3 dependency composition unavailable")
@@ -91,7 +93,7 @@ func preflightProviderCodingV3(cfg *config.ProviderProcessConfig) (codingV3Input
 	}
 	binding, err := decodeCodingReceiptBinding(cfg.Coding.PrivateServices.ReceiptBindingJSON)
 	if err != nil || binding.ProfileDigest != p.ProfileDigest || binding.PeerPrincipalDigest != owner.PrincipalDigest ||
-		binding.RuntimePlatform != p.CodingTemplate.Image.Platform || p.CodingTemplate.BindPlan(binding.Plan) != nil {
+		binding.RuntimePlatform != p.CodingRuntimePlatform() || p.BindCodingPlan(binding.Plan) != nil {
 		return empty, errCodingV3
 	}
 	makeAuthority := func(scope, address string) (phase6tls.PrivateServiceAuthorityV2, error) {
@@ -153,9 +155,39 @@ func runProviderCodingV3(ctx context.Context, cfg *config.ProviderProcessConfig)
 		return err
 	}
 	defer dependencies.Close()
-	// No Application constructor: it would start a mutation-producing lease
-	// sweep before all required runtime ports are composed. No public API is served.
-	return errCodingV3Execution
+	protected, err := newProductionProviderAdmission(startup, cfg, state, registry)
+	if err != nil {
+		return errCodingV3
+	}
+	readiness := providerCapabilityReadiness{
+		ProtectedAdmission:   true,
+		MutationGuard:        true,
+		LifecyclePersistence: true,
+		ContentChecks:        true,
+	}
+	source, err := newProviderCapabilitySource(providerProcessCapability(cfg, false), readiness)
+	if err != nil {
+		return errCodingV3
+	}
+	providerServer, contractTLSProbe, err := newProductionProviderTransport(ctx, cfg, protected, source, registry)
+	if err != nil {
+		return errCodingV3
+	}
+	checker := providerReadinessChecker{
+		state:     state,
+		pool:      pool,
+		registry:  registry,
+		config:    cfg,
+		tlsProbes: []func(context.Context) error{contractTLSProbe},
+	}
+	probe, err := providerprocess.NewServer(cfg.Probe, checker)
+	if err != nil {
+		return errCodingV3
+	}
+	return server.RunE(map[string]server.Server{
+		"provider":       providerServer,
+		"provider-probe": probe,
+	})
 }
 
 type codingV3Dependencies struct {
@@ -183,7 +215,7 @@ func (d *codingV3Dependencies) Close() {
 // Begin/Finish are intentionally not registered with an automatic worker.
 func newCodingV3Dependencies(startup, lifetime context.Context, state *providerpostgres.Store, in codingV3Inputs) (*codingV3Dependencies, error) {
 	if startup == nil || lifetime == nil || startup.Err() != nil || lifetime.Err() != nil || state == nil || in.profile.Validate() != nil ||
-		in.binding.Validate() != nil || in.binding.ProfileDigest != in.profile.ProfileDigest || in.profile.CodingTemplate.BindPlan(in.binding.Plan) != nil {
+		in.binding.Validate() != nil || in.binding.ProfileDigest != in.profile.ProfileDigest || in.profile.BindCodingPlan(in.binding.Plan) != nil {
 		return nil, errCodingV3
 	}
 	repository, err := providerpostgres.NewCodingLifecycleRepositoryWithPolicy(state, in.binding.Plan, in.binding.SpecBySlot, in.binding.ControlPolicyDigest)

@@ -15,6 +15,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
 	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
+	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
 	"github.com/shell-echo/sandbox-runtime/provider"
@@ -54,14 +55,32 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 	}
 	stack := &providerCloseStack{}
 	fail := func(err error) (*productionProviderComposition, error) { return nil, errors.Join(err, stack.close()) }
-	profile, err := loadProviderSecurityProfile(cfg)
-	if err != nil {
-		return fail(err)
+	var profile phase6security.Profile
+	var profileV2 *phase6security.ProfileV2
+	var roleDocument phase6security.PeerCRLRoleDocument
+	var err error
+	if isPhase6ProfileV2File(cfg.Transport.SecurityProfilePath) {
+		p2, p2Err := loadProviderSecurityProfileV2(cfg)
+		if p2Err != nil {
+			return fail(p2Err)
+		}
+		profileV2 = &p2
+		roleDocument, err = phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile,
+			"provider-browser-runtime", phase6security.Slice6PeerCRLRoleFile, p2,
+			cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
+	} else {
+		profile, err = loadProviderSecurityProfile(cfg)
+		if err != nil {
+			return fail(err)
+		}
+		roleDocument, err = phase6security.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
+			cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
 	}
-	roleDocument, err := phase6security.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
-		cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
 	if err != nil {
 		return fail(errors.New("Browser Provider peer CRL role binding mismatch"))
+	}
+	if profileV2 != nil {
+		return newProductionDaemonFreeProfileV2Provider(ctx, cfg, state, pool, registry)
 	}
 	browserConfig := cfg.Browser
 	policies := make([]browsernetworkgateway.Policy, len(browserConfig.RestrictedNetwork.Policies))
@@ -86,8 +105,14 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 		return fail(fmt.Errorf("construct Browser image verifier: %w", err))
 	}
 	dockerConfig := browserConfig.Docker
-	identityPlan, err := profile.ProjectSandboxIdentityPlan("browser-sandbox-runtime", "provider-browser-runtime",
-		dockerConfig.MaxSessionsPerController)
+	var identityPlan sandboxidentity.Plan
+	if profileV2 != nil {
+		identityPlan, err = profileV2.ProjectSandboxIdentityPlan("browser-sandbox-runtime", "provider-browser-runtime",
+			dockerConfig.MaxSessionsPerController)
+	} else {
+		identityPlan, err = profile.ProjectSandboxIdentityPlan("browser-sandbox-runtime", "provider-browser-runtime",
+			dockerConfig.MaxSessionsPerController)
+	}
 	if err != nil {
 		return fail(errors.New("Browser identity plan does not match the production profile"))
 	}
@@ -199,10 +224,18 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 		return fail(err)
 	}
 	stack.add(closeComposedProviderServer(contractServer))
-	executorTransport, executorGuard, err := phase6tls.ProviderPrivateRoleClient(profile, phase6tls.ProviderPrivateRoleClientAuthority{
+	var executorTransport *http.Transport
+	var executorGuard *phase6tls.PeerCRLGuard
+	execAuth := phase6tls.ProviderPrivateRoleClientAuthority{
 		Role: "browser", Origin: browserConfig.ExecutorURL, PeerCRLRole: roleDocument,
 		AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
-		OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond})
+		OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond}
+	if profileV2 != nil {
+		executorTransport, executorGuard, err = phase6tls.ProviderPrivateRoleClientV2(*profileV2, execAuth,
+			cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
+	} else {
+		executorTransport, executorGuard, err = phase6tls.ProviderPrivateRoleClient(profile, execAuth)
+	}
 	if err != nil {
 		return fail(errors.New("Browser executor TLS authority is unavailable"))
 	}
@@ -226,7 +259,13 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 	if err != nil {
 		return fail(err)
 	}
-	privateServer, privateProbe, err := newProductionProviderPrivateBrowserServer(ctx, cfg, profile, roleDocument, resolver, references)
+	var privateServer server.Server
+	var privateProbe func(context.Context) error
+	if profileV2 != nil {
+		privateServer, privateProbe, err = newProductionProviderPrivateBrowserServerV2(ctx, cfg, *profileV2, roleDocument, resolver, references)
+	} else {
+		privateServer, privateProbe, err = newProductionProviderPrivateBrowserServer(ctx, cfg, profile, roleDocument, resolver, references)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -359,6 +398,49 @@ func newProductionProviderPrivateBrowserServer(ctx context.Context, cfg *config.
 		PeerCRLRole: roleDocument, AgentSocket: cfg.Transport.AgentSocket,
 		AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
 		OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond})
+	if err != nil || peerURI != ingress.TLS.URI {
+		if peerMonitor != nil {
+			peerMonitor.Close()
+		}
+		return nil, nil, errors.New("Browser Provider private TLS authority is unavailable")
+	}
+	result, err := providerapi.NewPrivateServer(ctx, providerapi.PrivateTransportOptions{Address: private.Address,
+		TLSConfig: tlsConfig, PeerRevocationMonitor: peerMonitor,
+		ConnectionMaxAge:           time.Duration(edge.MaxConnectionSeconds) * time.Second,
+		AllowedClientURIIdentities: append([]string(nil), private.AllowedClientURIIdentities...), Handler: handler,
+		ReadHeaderTimeout: time.Duration(private.ReadHeaderTimeoutMillis) * time.Millisecond,
+		ReadTimeout:       time.Duration(private.ReadTimeoutMillis) * time.Millisecond,
+		WriteTimeout:      time.Duration(private.WriteTimeoutMillis) * time.Millisecond,
+		IdleTimeout:       time.Duration(private.IdleTimeoutMillis) * time.Millisecond,
+		MaxHeaderBytes:    private.MaxHeaderBytes, MaxBodyBytes: private.MaxBodyBytes})
+	if err != nil && peerMonitor != nil {
+		peerMonitor.Close()
+	}
+	return result, tlsProbe, err
+}
+
+func newProductionProviderPrivateBrowserServerV2(ctx context.Context, cfg *config.ProviderProcessConfig, profile phase6security.ProfileV2,
+	roleDocument phase6security.PeerCRLRoleDocument, resolver *browserreference.Resolver,
+	references *providerpostgres.BrowserReferenceStore) (server.Server, func(context.Context) error, error) {
+	private := cfg.Transport.Private
+	edge, ingress, _, _, _, err := profile.BrowserActionIngressProviderBoundary("wss://" + private.Address.Addr() + browsergateway.PrivateV2Path)
+	if err != nil || edge.TargetAddress != private.Address.Addr() || !slices.Equal(private.AllowedClientURIIdentities, []string{ingress.TLS.URI}) {
+		return nil, nil, errors.New("Browser Provider private ingress boundary does not match profile")
+	}
+	handler, err := browsergateway.NewV2(browsergateway.V2Options{Resolver: resolver, Store: references,
+		ExpectedPeerURI: ingress.TLS.URI, ExpectedHost: private.Address.Addr(),
+		MaxSessions:           cfg.Browser.Docker.MaxSessionsPerController,
+		OperationTimeout:      time.Duration(min(private.ReadTimeoutMillis, 30_000)) * time.Millisecond,
+		AuthorityPollInterval: 100 * time.Millisecond})
+	if err != nil {
+		return nil, nil, err
+	}
+	tlsConfig, tlsProbe, peerURI, peerMonitor, err := phase6tls.ProviderServerV2(profile, phase6tls.ProviderServerAuthority{
+		EdgeID: phase6security.BrowserActionIngressProviderPrivateEdgeID, ListenAddress: private.Address.Addr(),
+		PeerCRLRole: roleDocument, AgentSocket: cfg.Transport.AgentSocket,
+		AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
+		OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond},
+		cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
 	if err != nil || peerURI != ingress.TLS.URI {
 		if peerMonitor != nil {
 			peerMonitor.Close()
