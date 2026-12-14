@@ -291,28 +291,39 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("preflightSlice6V2LocalDockerImages: %v", err)
 	}
-	if err := env.createAllProfileNetworks(ctx); err != nil {
-		t.Fatalf("createAllProfileNetworks: %v", err)
-	}
-	extRes, err := env.startAllFiveExternals(ctx)
-	if err != nil {
-		t.Fatalf("startAllFiveExternals: %v", err)
-	}
-
 	fdVault, err := newSlice6V2FDMaterialVault(profile, plan)
 	if err != nil {
 		t.Fatalf("newSlice6V2FDMaterialVault: %v", err)
 	}
-	if err := rebindSlice6V2ProfileCrypto(&profile, fdVault, "s6-"+runID[:12]); err != nil {
+	runPKI, err := rebindSlice6V2ProfileCrypto(&profile, fdVault, "s6-"+runID[:12])
+	if err != nil {
 		fdVault.Zeroize()
 		t.Fatalf("rebindSlice6V2ProfileCrypto: %v", err)
 	}
 	env.profile = profile
+	env.runPKI = runPKI
+	if err := materializeSlice6V2TrustAnchors(profile, layout, runPKI); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("materializeSlice6V2TrustAnchors: %v", err)
+	}
+	if err := initializeSlice6V2EgressAuthorityLedgers(profile, layout, fdVault); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("initializeSlice6V2EgressAuthorityLedgers: %v", err)
+	}
+	if err := env.createAllProfileNetworks(ctx); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("createAllProfileNetworks: %v", err)
+	}
+	extRes, err := env.startAllFiveExternals(ctx)
+	if err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("startAllFiveExternals: %v", err)
+	}
 
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
 		ValkeyAddr:   "valkey:6379",
-		VaultAddr:    "https://vault:8200",
+		VaultAddr:    "https://vault.sandbox-runtime.test:8200",
 		OIDCAddr:     "https://oidc:8443",
 		RegistryAddr: "https://registry:5000",
 	})

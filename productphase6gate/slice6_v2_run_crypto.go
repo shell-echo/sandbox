@@ -3,12 +3,25 @@
 package productphase6gate
 
 import (
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/pem"
 	"fmt"
+	"math/big"
+	"net"
+	"net/url"
 	"os"
+	"path/filepath"
+	"time"
 
+	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
@@ -16,6 +29,96 @@ type slice6V2BreakGlassActorDoc struct {
 	ID        string `json:"id"`
 	Kind      string `json:"kind"`
 	PublicKey string `json:"public_key"`
+}
+
+// slice6V2RunPKI holds the run-scoped Trust Anchor CAs and external server /
+// Vault bootstrap client certificates bound into ProfileV2.TrustAnchors.
+type slice6V2RunPKI struct {
+	CAPEMs            map[string][]byte
+	CACerts           map[string]*x509.Certificate
+	CAKeys            map[string]*ecdsa.PrivateKey
+	VaultServerCert   []byte
+	VaultServerKey    []byte
+	PostgresServerCrt []byte
+	PostgresServerKey []byte
+	AdminClientCert   []byte
+	AdminClientKey    []byte
+}
+
+func generateRunCA(cn string) (pemBytes []byte, cert *x509.Certificate, key *ecdsa.PrivateKey, err error) {
+	key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: cn},
+		NotBefore:             time.Now().UTC().Add(-5 * time.Minute),
+		NotAfter:              time.Now().UTC().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cert, err = x509.ParseCertificate(der)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	pemBytes = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	return pemBytes, cert, key, nil
+}
+
+func generateRunLeaf(
+	ca *x509.Certificate,
+	caKey *ecdsa.PrivateKey,
+	cn string,
+	dnsNames []string,
+	ips []net.IP,
+	uriRaw string,
+	extUsage x509.ExtKeyUsage,
+) (certPEM, keyPEM []byte, err error) {
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: cn},
+		NotBefore:    time.Now().UTC().Add(-5 * time.Minute),
+		NotAfter:     time.Now().UTC().Add(12 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{extUsage},
+		DNSNames:     dnsNames,
+		IPAddresses:  ips,
+	}
+	if uriRaw != "" {
+		u, err := url.Parse(uriRaw)
+		if err != nil {
+			return nil, nil, err
+		}
+		tmpl.URIs = []*url.URL{u}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &leafKey.PublicKey, caKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyDER, err := x509.MarshalECPrivateKey(leafKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer clear(keyDER)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), nil
+}
+
+func sha256DigestPEM(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 func extractFDBytes(vault *slice6V2FDMaterialVault, deploymentName string, fd int) ([]byte, bool) {
@@ -69,23 +172,99 @@ func setFDBytes(vault *slice6V2FDMaterialVault, deploymentName string, fd int, d
 }
 
 // rebindSlice6V2ProfileCrypto updates all run-scoped Ed25519 public-key digests
-// in profile to match the live in-memory private keys held in vault (plus fresh
-// independent break-glass actor keys), injects the live Vault bootstrap token
-// into workload-credential-controller FD3, recomputes ProfileDigest, and
+// and TrustAnchor CA bundle digests in profile to match the live in-memory
+// private keys held in vault (plus fresh independent break-glass actor keys and
+// real Vault mTLS bootstrap certificates), injects the live Vault bootstrap
+// token into workload-credential-controller FD3, recomputes ProfileDigest, and
 // verifies the resulting ProfileV2 with Validate().
 func rebindSlice6V2ProfileCrypto(
 	profile *phase6security.ProfileV2,
 	vault *slice6V2FDMaterialVault,
 	vaultRootToken string,
-) error {
+) (*slice6V2RunPKI, error) {
 	if profile == nil || vault == nil {
-		return fmt.Errorf("profile and vault are required")
+		return nil, fmt.Errorf("profile and vault are required")
+	}
+
+	// 0. Generate real run-scoped Trust Anchor CAs and bind their digests into ProfileV2.
+	pki := &slice6V2RunPKI{
+		CAPEMs:  make(map[string][]byte, len(profile.TrustAnchors)),
+		CACerts: make(map[string]*x509.Certificate, len(profile.TrustAnchors)),
+		CAKeys:  make(map[string]*ecdsa.PrivateKey, len(profile.TrustAnchors)),
+	}
+	for i := range profile.TrustAnchors {
+		ta := &profile.TrustAnchors[i]
+		pemBytes, cert, key, err := generateRunCA("sandbox-runtime-slice6-" + ta.ID)
+		if err != nil {
+			return nil, fmt.Errorf("generate trust anchor CA %s: %w", ta.ID, err)
+		}
+		pki.CAPEMs[ta.ID] = pemBytes
+		pki.CACerts[ta.ID] = cert
+		pki.CAKeys[ta.ID] = key
+		ta.BundleDigest = sha256DigestPEM(pemBytes)
+	}
+	if extCA, ok := pki.CACerts["external-server-ca"]; ok {
+		extKey := pki.CAKeys["external-server-ca"]
+		vCert, vKey, err := generateRunLeaf(extCA, extKey, "vault.sandbox-runtime.test",
+			[]string{"vault.sandbox-runtime.test", "vault", "localhost"},
+			[]net.IP{net.ParseIP("127.0.0.1")},
+			"spiffe://sandbox-runtime.test/external/vault",
+			x509.ExtKeyUsageServerAuth)
+		if err != nil {
+			return nil, fmt.Errorf("generate vault server cert: %w", err)
+		}
+		pki.VaultServerCert, pki.VaultServerKey = vCert, vKey
+
+		pgCert, pgKey, err := generateRunLeaf(extCA, extKey, "postgres.sandbox-runtime.test",
+			[]string{"postgres.sandbox-runtime.test", "postgres", "localhost"},
+			[]net.IP{net.ParseIP("127.0.0.1")},
+			"spiffe://sandbox-runtime.test/external/postgres",
+			x509.ExtKeyUsageServerAuth)
+		if err != nil {
+			return nil, fmt.Errorf("generate postgres server cert: %w", err)
+		}
+		pki.PostgresServerCrt, pki.PostgresServerKey = pgCert, pgKey
+	}
+	if vaultClientCA, ok := pki.CACerts["vault-client-ca"]; ok {
+		vcKey := pki.CAKeys["vault-client-ca"]
+		if vault.vaultClientCerts == nil {
+			vault.vaultClientCerts = make(map[string][]byte, 4)
+		}
+		if extPEM, ok := pki.CAPEMs["external-server-ca"]; ok {
+			vault.vaultClientCerts["external-server-ca"] = extPEM
+		}
+		adminCert, adminKey, err := generateRunLeaf(vaultClientCA, vcKey, "slice6-v2-vault-bootstrap-admin",
+			nil, nil, "spiffe://sandbox-runtime.test/operator/bootstrap", x509.ExtKeyUsageClientAuth)
+		if err != nil {
+			return nil, fmt.Errorf("generate vault admin client cert: %w", err)
+		}
+		pki.AdminClientCert, pki.AdminClientKey = adminCert, adminKey
+
+		credCert, credKey, err := generateRunLeaf(vaultClientCA, vcKey, "workload-credential-controller",
+			nil, nil, "spiffe://sandbox-runtime.test/controller/workload_credential_controller", x509.ExtKeyUsageClientAuth)
+		if err != nil {
+			return nil, fmt.Errorf("generate credential-controller vault bootstrap cert: %w", err)
+		}
+		vault.vaultClientCerts["workload-credential-controller"] = credCert
+		if err := setFDBytes(vault, "workload-credential-controller", 4, credKey); err != nil {
+			return nil, fmt.Errorf("inject credential-controller vault TLS key FD4: %w", err)
+		}
+
+		ccCert, ccKey, err := generateRunLeaf(vaultClientCA, vcKey, "certificate-controller",
+			nil, nil, "spiffe://sandbox-runtime.test/controller/certificate_controller", x509.ExtKeyUsageClientAuth)
+		if err != nil {
+			return nil, fmt.Errorf("generate certificate-controller vault bootstrap cert: %w", err)
+		}
+		vault.vaultClientCerts["certificate-controller"] = ccCert
+		if err := setFDBytes(vault, "certificate-controller", 5, ccKey); err != nil {
+			return nil, fmt.Errorf("inject certificate-controller vault TLS key FD5: %w", err)
+		}
 	}
 
 	// 1. Break-glass controller signing key (FD3) + 11 actor keys.
 	bgPub, err := extractFDEd25519Pub(vault, "break-glass-controller", 3)
 	if err != nil {
-		return fmt.Errorf("break-glass controller key: %w", err)
+		return nil, fmt.Errorf("break-glass controller key: %w", err)
 	}
 	profile.BreakGlassKeyAuthority.ControllerPublicKeyDigest = phase6security.Slice6BreakGlassPublicKeyDigest(bgPub)
 	actors := make([]slice6V2BreakGlassActorDoc, 0, len(profile.BreakGlassKeyAuthority.Actors))
@@ -95,13 +274,13 @@ func rebindSlice6V2ProfileCrypto(
 		if a.Kind == "target" {
 			pub, err = extractFDEd25519Pub(vault, a.Owner, 3)
 			if err != nil {
-				return fmt.Errorf("break-glass target actor %s (%s): %w", a.ID, a.Owner, err)
+				return nil, fmt.Errorf("break-glass target actor %s (%s): %w", a.ID, a.Owner, err)
 			}
 		} else {
 			var priv ed25519.PrivateKey
 			pub, priv, err = ed25519.GenerateKey(rand.Reader)
 			if err != nil {
-				return fmt.Errorf("generate break-glass actor %s: %w", a.ID, err)
+				return nil, fmt.Errorf("generate break-glass actor %s: %w", a.ID, err)
 			}
 			clear(priv)
 		}
@@ -121,15 +300,15 @@ func rebindSlice6V2ProfileCrypto(
 	// 2. Certificate controller response (FD4), managed request (FD6), and credential-controller request (FD5).
 	ccRespPub, err := extractFDEd25519Pub(vault, "certificate-controller", 4)
 	if err != nil {
-		return fmt.Errorf("certificate-controller FD4: %w", err)
+		return nil, fmt.Errorf("certificate-controller FD4: %w", err)
 	}
 	ccReqPub, err := extractFDEd25519Pub(vault, "certificate-controller", 6)
 	if err != nil {
-		return fmt.Errorf("certificate-controller FD6: %w", err)
+		return nil, fmt.Errorf("certificate-controller FD6: %w", err)
 	}
 	credReqPub, err := extractFDEd25519Pub(vault, "workload-credential-controller", 5)
 	if err != nil {
-		return fmt.Errorf("workload-credential-controller FD5: %w", err)
+		return nil, fmt.Errorf("workload-credential-controller FD5: %w", err)
 	}
 	profile.CertificateController.ResponsePublicKeyDigest = phase6security.CertificateControllerPublicKeyDigest(ccRespPub)
 	profile.CertificateController.ManagedRequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(ccReqPub)
@@ -138,7 +317,7 @@ func rebindSlice6V2ProfileCrypto(
 	// 3. Inject real live Vault token into workload-credential-controller FD3.
 	if vaultRootToken != "" {
 		if err := setFDBytes(vault, "workload-credential-controller", 3, []byte(vaultRootToken)); err != nil {
-			return fmt.Errorf("inject vault token: %w", err)
+			return nil, fmt.Errorf("inject vault token: %w", err)
 		}
 	}
 
@@ -147,7 +326,7 @@ func rebindSlice6V2ProfileCrypto(
 		b := &profile.TLSAgentBindings[i]
 		pub, err := extractFDEd25519Pub(vault, b.AgentDeployment, 3)
 		if err != nil {
-			return fmt.Errorf("tls agent %s FD3: %w", b.AgentDeployment, err)
+			return nil, fmt.Errorf("tls agent %s FD3: %w", b.AgentDeployment, err)
 		}
 		b.AgentRequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(pub)
 	}
@@ -155,7 +334,7 @@ func rebindSlice6V2ProfileCrypto(
 		b := &profile.PostgresClientAgents[i]
 		pub, err := extractFDEd25519Pub(vault, b.AgentDeployment, 3)
 		if err != nil {
-			return fmt.Errorf("postgres tls agent %s FD3: %w", b.AgentDeployment, err)
+			return nil, fmt.Errorf("postgres tls agent %s FD3: %w", b.AgentDeployment, err)
 		}
 		b.AgentRequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(pub)
 	}
@@ -165,7 +344,7 @@ func rebindSlice6V2ProfileCrypto(
 		dep := profile.EgressPolicies[i].Authority.DeploymentName
 		egressPub, err := extractFDEd25519Pub(vault, dep, 3)
 		if err != nil {
-			return fmt.Errorf("egress authority %s FD3: %w", dep, err)
+			return nil, fmt.Errorf("egress authority %s FD3: %w", dep, err)
 		}
 		profile.EgressPolicies[i].Authority.PublicKeyDigest = phase6security.OperatorPublicKeyDigest(egressPub)
 	}
@@ -174,7 +353,125 @@ func rebindSlice6V2ProfileCrypto(
 	profile.ProfileDigest = ""
 	profile.ProfileDigest = profile.Digest()
 	if err := profile.Validate(); err != nil {
-		return fmt.Errorf("validate rebound ProfileV2: %w", err)
+		return nil, fmt.Errorf("validate rebound ProfileV2: %w", err)
+	}
+	return pki, nil
+}
+
+// materializeSlice6V2TrustAnchors writes each run-scoped CA PEM bundle to the
+// exact host path bound to ta.StorageID so containers read verified bundles at
+// ta.TargetPath.
+func materializeSlice6V2TrustAnchors(
+	profile phase6security.ProfileV2,
+	layout *slice6V2MountLayout,
+	pki *slice6V2RunPKI,
+) error {
+	if layout == nil || pki == nil {
+		return fmt.Errorf("layout and pki are required")
+	}
+	for _, ta := range profile.TrustAnchors {
+		pemBytes, ok := pki.CAPEMs[ta.ID]
+		if !ok || len(pemBytes) == 0 {
+			return fmt.Errorf("missing generated CA PEM for trust anchor %s", ta.ID)
+		}
+		vol, ok := layout.BindingsByStorage[ta.StorageID]
+		if !ok || vol.HostPath == "" {
+			return fmt.Errorf("missing volume binding for trust anchor storage %s", ta.StorageID)
+		}
+		// If the mount is a directory (e.g. /run/trust/internal-client-ca -> bundle.pem),
+		// write <HostPath>/<basename(TargetPath)>; if the mount target IS the file itself,
+		// write <HostPath> directly as a file.
+		var targetFile string
+		if ta.MountDirectory != "" && ta.MountDirectory != ta.TargetPath {
+			if err := os.MkdirAll(vol.HostPath, 0o755); err != nil {
+				return fmt.Errorf("mkdir trust anchor dir %s: %w", vol.HostPath, err)
+			}
+			targetFile = filepath.Join(vol.HostPath, filepath.Base(ta.TargetPath))
+		} else {
+			if err := os.MkdirAll(filepath.Dir(vol.HostPath), 0o755); err != nil {
+				return fmt.Errorf("mkdir parent of trust anchor %s: %w", vol.HostPath, err)
+			}
+			_ = os.RemoveAll(vol.HostPath)
+			targetFile = vol.HostPath
+		}
+		if err := os.WriteFile(targetFile, pemBytes, 0o444); err != nil {
+			return fmt.Errorf("write trust anchor %s: %w", targetFile, err)
+		}
+		_ = os.Chmod(targetFile, 0o444)
+	}
+	return nil
+}
+
+// initializeSlice6V2EgressAuthorityLedgers pre-initializes the durable ledger
+// of all 5 egress-policy-authority-* principals to status="active" using each
+// authority's live FD3 Ed25519 key so Wave 1 `serve` mode opens cleanly.
+func initializeSlice6V2EgressAuthorityLedgers(
+	profile phase6security.ProfileV2,
+	layout *slice6V2MountLayout,
+	vault *slice6V2FDMaterialVault,
+) error {
+	if layout == nil || vault == nil {
+		return fmt.Errorf("layout and vault are required")
+	}
+	principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+	for _, p := range profile.Principals {
+		principalBy[p.Name] = p
+	}
+	for _, ep := range profile.EgressPolicies {
+		dep := ep.Authority.DeploymentName
+		authPrincipal, ok := principalBy[dep]
+		if !ok {
+			return fmt.Errorf("unknown egress authority principal %s", dep)
+		}
+		privRaw, ok := extractFDBytes(vault, dep, 3)
+		if !ok || len(privRaw) != ed25519.PrivateKeySize {
+			return fmt.Errorf("missing FD3 signing key for %s", dep)
+		}
+		priv := ed25519.PrivateKey(privRaw)
+		pub := priv.Public().(ed25519.PublicKey)
+		vol, ok := layout.BindingsByStorage[ep.Authority.LedgerStorageID]
+		if !ok || vol.HostPath == "" {
+			return fmt.Errorf("missing ledger storage %s for %s", ep.Authority.LedgerStorageID, dep)
+		}
+		binding, err := egresspolicystate.NewBinding(egresspolicystate.BindingConfig{
+			EnvironmentDigest: profile.EnvironmentDigest,
+			ProfileDigest:     profile.ProfileDigest,
+			Policy:            ep,
+			OperatorKeyID:     ep.Authority.KeyID,
+			OperatorPublicKey: pub,
+			MaxAge:            time.Duration(ep.Authority.StateMaxAgeSeconds) * time.Second,
+		})
+		if err != nil {
+			return fmt.Errorf("egress authority binding %s: %w", dep, err)
+		}
+		if err := os.MkdirAll(vol.HostPath, 0o700); err != nil {
+			return fmt.Errorf("mkdir egress ledger %s: %w", vol.HostPath, err)
+		}
+		_ = os.Chmod(vol.HostPath, 0o700)
+		realHostDir := vol.HostPath
+		if resolved, err := filepath.EvalSymlinks(vol.HostPath); err == nil && resolved != "" {
+			realHostDir = resolved
+		}
+		ledgerFile := filepath.Join(realHostDir, "ledger.json")
+		authority, err := egresspolicystate.OpenAuthority(egresspolicystate.AuthorityConfig{
+			Binding:         binding,
+			LedgerPath:      ledgerFile,
+			PrivateKey:      priv,
+			Now:             time.Now,
+			AllowInitialize: true,
+		})
+		if err != nil {
+			return fmt.Errorf("open egress authority %s: %w", dep, err)
+		}
+		if _, err := authority.Commit(0, "active", time.Duration(ep.Authority.StateMaxAgeSeconds)*time.Second); err != nil {
+			_ = authority.Close()
+			return fmt.Errorf("commit initial active state %s: %w", dep, err)
+		}
+		_ = authority.Close()
+		if os.Geteuid() == 0 {
+			_ = os.Chown(vol.HostPath, int(authPrincipal.UID), int(authPrincipal.GID))
+			_ = os.Chown(ledgerFile, int(authPrincipal.UID), int(authPrincipal.GID))
+		}
 	}
 	return nil
 }

@@ -69,6 +69,7 @@ type slice6V2TopologyEnv struct {
 	containerIDs  map[string]string
 	externalIDs   map[string]string
 	volumeNames   []string
+	runPKI        *slice6V2RunPKI
 }
 
 func newSlice6V2RunID() (string, error) {

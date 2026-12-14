@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
 const (
@@ -84,38 +87,46 @@ type slice6V2PostgresClientCfg struct {
 }
 
 type slice6V2MaterialAgentConfigDoc struct {
-	Protocol                         string `json:"protocol"`
-	SocketPath                       string `json:"socket_path"`
-	SocketUID                        uint32 `json:"socket_uid"`
-	SocketGID                        uint32 `json:"socket_gid"`
-	ExpectedClientUID                uint32 `json:"expected_client_uid"`
-	ExpectedClientGID                uint32 `json:"expected_client_gid"`
-	MaxConnections                   int    `json:"max_connections"`
-	MaxResolutions                   int    `json:"max_resolutions"`
-	CredentialControllerSocket       string `json:"credential_controller_socket"`
-	CredentialControllerUID          uint32 `json:"credential_controller_uid"`
-	CredentialControllerGID          uint32 `json:"credential_controller_gid"`
-	CredentialAgentID                string `json:"credential_agent_id"`
-	CredentialPolicyID               string `json:"credential_policy_id"`
-	CredentialBackendID              string `json:"credential_backend_id"`
-	CredentialTTLSeconds             int    `json:"credential_ttl_seconds"`
-	VaultEndpoint                    string `json:"vault_endpoint"`
-	VaultServerName                  string `json:"vault_server_name"`
-	VaultMount                       string `json:"vault_mount"`
-	OperationTimeoutSeconds          int    `json:"operation_timeout_seconds"`
-	SecurityProfilePath              string `json:"security_profile_path"`
-	SecurityProfileDigest            string `json:"security_profile_digest"`
-	CredentialBackendPolicy          string `json:"credential_backend_policy"`
-	CredentialMaxTTLSeconds          int    `json:"credential_max_ttl_seconds"`
-	VaultTLSAgentSocket              string `json:"vault_tls_agent_socket,omitempty"`
-	VaultTLSAgentUID                 uint32 `json:"vault_tls_agent_uid,omitempty"`
-	VaultTLSAgentGID                 uint32 `json:"vault_tls_agent_gid,omitempty"`
-	BreakGlassSocket                 string `json:"break_glass_socket,omitempty"`
-	BreakGlassControllerSocket       string `json:"break_glass_controller_socket,omitempty"`
-	BreakGlassControllerUID          uint32 `json:"break_glass_controller_uid,omitempty"`
-	BreakGlassControllerGID          uint32 `json:"break_glass_controller_gid,omitempty"`
-	BreakGlassSocketGID              uint32 `json:"break_glass_socket_gid,omitempty"`
-	BreakGlassControllerDirectoryGID uint32 `json:"break_glass_controller_directory_gid,omitempty"`
+	Protocol                         string              `json:"protocol"`
+	SocketPath                       string              `json:"socket_path"`
+	SocketUID                        uint32              `json:"socket_uid"`
+	SocketGID                        uint32              `json:"socket_gid"`
+	ExpectedClientUID                uint32              `json:"expected_client_uid"`
+	ExpectedClientGID                uint32              `json:"expected_client_gid"`
+	Role                             secretref.Role      `json:"role"`
+	MaxConnections                   int                 `json:"max_connections"`
+	MaxResolutions                   int                 `json:"max_resolutions"`
+	Migration                        bool                `json:"migration"`
+	CredentialControllerSocket       string              `json:"credential_controller_socket"`
+	CredentialControllerUID          uint32              `json:"credential_controller_uid"`
+	CredentialControllerGID          uint32              `json:"credential_controller_gid"`
+	CredentialAgentID                string              `json:"credential_agent_id"`
+	CredentialPolicyID               string              `json:"credential_policy_id"`
+	CredentialBackendID              string              `json:"credential_backend_id"`
+	CredentialTTLSeconds             int                 `json:"credential_ttl_seconds"`
+	CredentialBinding                secretref.Binding   `json:"credential_binding"`
+	VaultEndpoint                    string              `json:"vault_endpoint"`
+	VaultCABundle                    []byte              `json:"vault_ca_bundle"`
+	VaultServerName                  string              `json:"vault_server_name"`
+	VaultMount                       string              `json:"vault_mount"`
+	VaultReferenceAuthority          string              `json:"vault_reference_authority"`
+	OperationTimeoutSeconds          int                 `json:"operation_timeout_seconds"`
+	Bindings                         []secretref.Binding `json:"bindings"`
+	BreakGlassSocket                 string              `json:"break_glass_socket"`
+	BreakGlassControllerSocket       string              `json:"break_glass_controller_socket"`
+	BreakGlassControllerUID          uint32              `json:"break_glass_controller_uid"`
+	BreakGlassControllerGID          uint32              `json:"break_glass_controller_gid"`
+	ExpectedOperatorUID              uint32              `json:"expected_operator_uid"`
+	ExpectedOperatorGID              uint32              `json:"expected_operator_gid"`
+	SecurityProfilePath              string              `json:"security_profile_path"`
+	SecurityProfileDigest            string              `json:"security_profile_digest"`
+	CredentialBackendPolicy          string              `json:"credential_backend_policy"`
+	CredentialMaxTTLSeconds          int                 `json:"credential_max_ttl_seconds"`
+	VaultTLSAgentSocket              string              `json:"vault_tls_agent_socket"`
+	VaultTLSAgentUID                 uint32              `json:"vault_tls_agent_uid"`
+	VaultTLSAgentGID                 uint32              `json:"vault_tls_agent_gid"`
+	BreakGlassSocketGID              uint32              `json:"break_glass_socket_gid"`
+	BreakGlassControllerDirectoryGID uint32              `json:"break_glass_controller_directory_gid"`
 }
 
 type slice6V2EgressAuthorityConfigDoc struct {
@@ -170,19 +181,26 @@ func buildSlice6V2ProductionRoleConfig(
 		return marshalTLSAgentCfg(profile, principalBy, vault, agent, b, nil, certControllerPubKeyB64, peerCRLSourcesDigest)
 	}
 
-	// 2. Check MaterialSockets (workload-material-agent v2 protocol).
+	// 2. Check MaterialSockets (workload-material-agent v3 protocol).
 	for _, ms := range profile.MaterialSockets {
 		if ms.AgentDeployment != deploymentName {
 			continue
 		}
 		owner := principalBy[ms.OwnerDeployment]
 		credCtrl := principalBy["workload-credential-controller"]
-		var credSock string
-		for _, cs := range profile.CredentialIssuerSockets {
-			if cs.ClientDeployment == deploymentName {
-				credSock = cs.SocketPath
+		materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccessV2(profile)
+		if err != nil {
+			return nil, false, fmt.Errorf("build material plan for %s: %w", deploymentName, err)
+		}
+		var access phase6security.Slice6MaterialAccess
+		for _, entry := range materialPlan {
+			if entry.Agent == deploymentName {
+				access = entry
 				break
 			}
+		}
+		if access.Agent == "" {
+			return nil, false, fmt.Errorf("material agent %s not found in desired material access plan", deploymentName)
 		}
 		var vaultTLSSock string
 		var vaultTLSUID, vaultTLSGID uint32
@@ -205,6 +223,21 @@ func buildSlice6V2ProductionRoleConfig(
 				bgCtrlSock = bs.SocketPath
 			}
 		}
+		vaultURL := vaultEndpoint
+		if vaultURL == "" || vaultURL == "https://vault:8200" {
+			vaultURL = "https://vault.sandbox-runtime.test:8200"
+		}
+		caBundle := vault.vaultClientCerts["external-server-ca"]
+		if len(caBundle) == 0 {
+			caBundle = []byte("-----BEGIN CERTIFICATE-----\nT0ZGTElORQ==\n-----END CERTIFICATE-----\n")
+		}
+		credBinding := secretref.Binding{
+			Role:    access.Role,
+			Purpose: secretref.PurposeWorkloadCredential,
+		}
+		if len(access.Bindings) > 0 {
+			credBinding = access.Bindings[0]
+		}
 		doc := slice6V2MaterialAgentConfigDoc{
 			Protocol:                         slice6V2MaterialAgentProtoV2,
 			SocketPath:                       ms.SocketPath,
@@ -212,30 +245,38 @@ func buildSlice6V2ProductionRoleConfig(
 			SocketGID:                        owner.GID,
 			ExpectedClientUID:                owner.UID,
 			ExpectedClientGID:                owner.GID,
+			Role:                             access.Role,
 			MaxConnections:                   16,
 			MaxResolutions:                   64,
-			CredentialControllerSocket:       credSock,
+			Migration:                        access.Migration,
+			CredentialControllerSocket:       access.CredentialSocket,
 			CredentialControllerUID:          credCtrl.UID,
 			CredentialControllerGID:          credCtrl.GID,
 			CredentialAgentID:                deploymentName,
-			CredentialPolicyID:               "phase6-" + deploymentName,
-			CredentialBackendID:              "vault-kv-v2",
+			CredentialPolicyID:               access.CredentialPolicyID,
+			CredentialBackendID:              "vault",
 			CredentialTTLSeconds:             300,
-			VaultEndpoint:                    vaultEndpoint,
-			VaultServerName:                  "vault",
-			VaultMount:                       "secret",
+			CredentialBinding:                credBinding,
+			VaultEndpoint:                    vaultURL,
+			VaultCABundle:                    caBundle,
+			VaultServerName:                  "vault.sandbox-runtime.test",
+			VaultMount:                       "kv",
+			VaultReferenceAuthority:          "vault.sandbox-runtime.test",
 			OperationTimeoutSeconds:          10,
-			SecurityProfilePath:              slice6V2PrivateProfilePath,
-			SecurityProfileDigest:            profile.ProfileDigest,
-			CredentialBackendPolicy:          "phase6-read-only",
-			CredentialMaxTTLSeconds:          600,
-			VaultTLSAgentSocket:              vaultTLSSock,
-			VaultTLSAgentUID:                 vaultTLSUID,
-			VaultTLSAgentGID:                 vaultTLSGID,
+			Bindings:                         access.Bindings,
 			BreakGlassSocket:                 bgSock,
 			BreakGlassControllerSocket:       bgCtrlSock,
 			BreakGlassControllerUID:          bgCtrl.UID,
 			BreakGlassControllerGID:          bgCtrl.GID,
+			ExpectedOperatorUID:              bgCtrl.UID,
+			ExpectedOperatorGID:              bgCtrl.GID,
+			SecurityProfilePath:              slice6V2PrivateProfilePath,
+			SecurityProfileDigest:            profile.ProfileDigest,
+			CredentialBackendPolicy:          access.BackendPolicy,
+			CredentialMaxTTLSeconds:          600,
+			VaultTLSAgentSocket:              vaultTLSSock,
+			VaultTLSAgentUID:                 vaultTLSUID,
+			VaultTLSAgentGID:                 vaultTLSGID,
 			BreakGlassSocketGID:              owner.GID,
 			BreakGlassControllerDirectoryGID: bgCtrl.GID,
 		}
@@ -301,42 +342,160 @@ func buildSlice6V2ProductionRoleConfig(
 	// 4. Core FD-loader controllers (4 principals -> completes all 58/58 FD-loader principals).
 	switch deploymentName {
 	case "workload-credential-controller":
-		var sockPath string
-		if len(profile.CredentialIssuerSockets) > 0 {
-			sockPath = profile.CredentialIssuerSockets[0].SocketPath
-		}
 		_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("workload-credential-controller")
 		if err != nil {
 			return nil, false, err
 		}
+		if agent.TLS == nil {
+			return nil, false, fmt.Errorf("workload-credential-controller missing TLS spec")
+		}
+		managedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(agent.TLS.TTLSeconds, agent.TLS.RotateAfterSeconds)
+		if err != nil {
+			return nil, false, fmt.Errorf("credential-controller managed TTL: %w", err)
+		}
+		materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccessV2(profile)
+		if err != nil {
+			return nil, false, fmt.Errorf("build material plan: %w", err)
+		}
+		type credManagedTLS struct {
+			PolicyID                      string `json:"policy_id"`
+			ControllerSocket              string `json:"controller_socket"`
+			ControllerReadyTimeoutSeconds int    `json:"controller_ready_timeout_seconds"`
+			CertificateTTLSeconds         int    `json:"certificate_ttl_seconds"`
+			RotateAfterSeconds            int    `json:"rotate_after_seconds"`
+			OverlapSeconds                int    `json:"overlap_seconds"`
+			CheckIntervalMilliseconds     int    `json:"check_interval_milliseconds"`
+			RevocationPollIntervalSeconds int    `json:"revocation_poll_interval_seconds"`
+			RevocationMaxStalenessSeconds int    `json:"revocation_max_staleness_seconds"`
+		}
+		type credListener struct {
+			SocketPath        string `json:"socket_path"`
+			SocketUID         uint32 `json:"socket_uid"`
+			SocketGID         uint32 `json:"socket_gid"`
+			ExpectedClientUID uint32 `json:"expected_client_uid"`
+			ExpectedClientGID uint32 `json:"expected_client_gid"`
+			MaxConnections    int    `json:"max_connections"`
+		}
+		type credPolicy struct {
+			ID            string                      `json:"id"`
+			Principal     securityprincipal.Principal `json:"principal"`
+			Purpose       secretref.Purpose           `json:"purpose"`
+			BackendPolicy string                      `json:"backend_policy"`
+			MaxTTLSeconds int                         `json:"max_ttl_seconds"`
+			Renewable     bool                        `json:"renewable"`
+			PublicKey     string                      `json:"public_key"`
+			ExpectedUID   uint32                      `json:"expected_uid"`
+			ExpectedGID   uint32                      `json:"expected_gid"`
+		}
+		listeners := make([]credListener, 0, len(profile.CredentialIssuerSockets))
+		for _, cs := range profile.CredentialIssuerSockets {
+			client := principalBy[cs.ClientDeployment]
+			listeners = append(listeners, credListener{
+				SocketPath:        cs.SocketPath,
+				SocketUID:         agent.UID,
+				SocketGID:         client.GID,
+				ExpectedClientUID: client.UID,
+				ExpectedClientGID: client.GID,
+				MaxConnections:    8,
+			})
+		}
+		policies := make([]credPolicy, 0, len(materialPlan)+1)
+		ccPrincipal := principalBy["certificate-controller"]
+		if ccPrincipal.AuthorizationPrincipal == nil {
+			return nil, false, fmt.Errorf("certificate-controller missing authorization_principal")
+		}
+		ccCredPub, err := extractFDEd25519Pub(vault, "certificate-controller", 3)
+		if err != nil {
+			return nil, false, fmt.Errorf("certificate-controller FD3 key: %w", err)
+		}
+		policies = append(policies, credPolicy{
+			ID:            "cred-certificate-controller",
+			Principal:     *ccPrincipal.AuthorizationPrincipal,
+			Purpose:       secretref.PurposeWorkloadCredential,
+			BackendPolicy: "certificate-controller-pki",
+			MaxTTLSeconds: 600,
+			Renewable:     true,
+			PublicKey:     base64.RawURLEncoding.EncodeToString(ccCredPub),
+			ExpectedUID:   ccPrincipal.UID,
+			ExpectedGID:   ccPrincipal.GID,
+		})
+		for _, entry := range materialPlan {
+			matAgent := principalBy[entry.Agent]
+			if matAgent.AuthorizationPrincipal == nil {
+				return nil, false, fmt.Errorf("material agent %s missing authorization_principal", entry.Agent)
+			}
+			pub, err := extractFDEd25519Pub(vault, entry.Agent, 3)
+			if err != nil {
+				return nil, false, fmt.Errorf("material agent %s FD3 key: %w", entry.Agent, err)
+			}
+			policies = append(policies, credPolicy{
+				ID:            entry.CredentialPolicyID,
+				Principal:     *matAgent.AuthorizationPrincipal,
+				Purpose:       secretref.PurposeWorkloadCredential,
+				BackendPolicy: entry.BackendPolicy,
+				MaxTTLSeconds: 600,
+				Renewable:     !entry.Migration,
+				PublicKey:     base64.RawURLEncoding.EncodeToString(pub),
+				ExpectedUID:   entry.AgentUID,
+				ExpectedGID:   entry.AgentGID,
+			})
+		}
+		clientCertPEM := vault.vaultClientCerts["workload-credential-controller"]
+		if len(clientCertPEM) == 0 {
+			clientCertPEM = []byte("-----BEGIN CERTIFICATE-----\nT0ZGTElORQ==\n-----END CERTIFICATE-----\n")
+		}
+		vaultURL := vaultEndpoint
+		if vaultURL == "" || vaultURL == "https://vault:8200" {
+			vaultURL = "https://vault.sandbox-runtime.test:8200"
+		}
 		doc := struct {
-			Protocol                string `json:"protocol"`
-			SecurityProfilePath     string `json:"security_profile_path"`
-			SecurityProfileDigest   string `json:"security_profile_digest"`
-			SocketPath              string `json:"socket_path"`
-			LedgerPath              string `json:"ledger_path"`
-			SocketUID               uint32 `json:"socket_uid"`
-			SocketGID               uint32 `json:"socket_gid"`
-			MaxConnections          int    `json:"max_connections"`
-			ReapIntervalSeconds     int    `json:"reap_interval_seconds"`
-			OverlapSeconds          int    `json:"overlap_seconds"`
-			VaultEndpoint           string `json:"vault_endpoint"`
-			VaultServerName         string `json:"vault_server_name"`
-			OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
+			Protocol                  string         `json:"protocol"`
+			SecurityProfilePath       string         `json:"security_profile_path"`
+			SecurityProfileDigest     string         `json:"security_profile_digest"`
+			LedgerPath                string         `json:"ledger_path"`
+			ReapIntervalSeconds       int            `json:"reap_interval_seconds"`
+			OverlapSeconds            int            `json:"overlap_seconds"`
+			EnvironmentDigest         string         `json:"environment_digest"`
+			ProfileDigest             string         `json:"profile_digest"`
+			VaultEndpoint             string         `json:"vault_endpoint"`
+			VaultServerName           string         `json:"vault_server_name"`
+			VaultClientCertificatePEM []byte         `json:"vault_client_certificate_pem"`
+			VaultBackendID            string         `json:"vault_backend_id"`
+			ControllerKeyID           string         `json:"controller_key_id"`
+			ControllerPublicKey       string         `json:"controller_public_key"`
+			ManagedVaultTLS           credManagedTLS `json:"managed_vault_tls"`
+			OperationTimeoutSeconds   int            `json:"operation_timeout_seconds"`
+			Listeners                 []credListener `json:"listeners"`
+			Policies                  []credPolicy   `json:"policies"`
 		}{
-			Protocol:                slice6V2CredentialControllerProto,
-			SecurityProfilePath:     slice6V2PrivateProfilePath,
-			SecurityProfileDigest:   profile.ProfileDigest,
-			SocketPath:              sockPath,
-			LedgerPath:              ledgerPath,
-			SocketUID:               agent.UID,
-			SocketGID:               agent.GID,
-			MaxConnections:          32,
-			ReapIntervalSeconds:     15,
-			OverlapSeconds:          60,
-			VaultEndpoint:           vaultEndpoint,
-			VaultServerName:         "vault",
+			Protocol:                  slice6V2CredentialControllerProto,
+			SecurityProfilePath:       slice6V2PrivateProfilePath,
+			SecurityProfileDigest:     profile.ProfileDigest,
+			LedgerPath:                ledgerPath,
+			ReapIntervalSeconds:       15,
+			OverlapSeconds:            60,
+			EnvironmentDigest:         profile.EnvironmentDigest,
+			ProfileDigest:             profile.PrincipalProfileDigest,
+			VaultEndpoint:             vaultURL,
+			VaultServerName:           "vault.sandbox-runtime.test",
+			VaultClientCertificatePEM: clientCertPEM,
+			VaultBackendID:            "vault",
+			ControllerKeyID:           profile.CertificateController.ResponseKeyID,
+			ControllerPublicKey:       certControllerPubKeyB64,
+			ManagedVaultTLS: credManagedTLS{
+				PolicyID:                      profile.CertificateController.CredentialController.PolicyID,
+				ControllerSocket:              profile.CertificateController.CredentialController.SocketPath,
+				ControllerReadyTimeoutSeconds: 60,
+				CertificateTTLSeconds:         int(managedTTL),
+				RotateAfterSeconds:            int(agent.TLS.RotateAfterSeconds),
+				OverlapSeconds:                int(agent.TLS.OverlapSeconds),
+				CheckIntervalMilliseconds:     500,
+				RevocationPollIntervalSeconds: 5,
+				RevocationMaxStalenessSeconds: int(agent.TLS.RevocationMaxStalenessSeconds),
+			},
 			OperationTimeoutSeconds: 10,
+			Listeners:               listeners,
+			Policies:                policies,
 		}
 		raw, err := json.Marshal(doc)
 		if err != nil {
@@ -353,23 +512,267 @@ func buildSlice6V2ProductionRoleConfig(
 		if err != nil {
 			return nil, false, err
 		}
+		if agent.TLS == nil || agent.AuthorizationPrincipal == nil {
+			return nil, false, fmt.Errorf("certificate-controller missing TLS or authorization_principal")
+		}
+		managedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(agent.TLS.TTLSeconds, agent.TLS.RotateAfterSeconds)
+		if err != nil {
+			return nil, false, fmt.Errorf("certificate-controller managed TTL: %w", err)
+		}
+		issuerSock, credServer, credClient, err := profile.CredentialIssuerSocketForClient("certificate-controller")
+		if err != nil {
+			return nil, false, fmt.Errorf("certificate-controller credential socket: %w", err)
+		}
+		ccCredPub, err := extractFDEd25519Pub(vault, "certificate-controller", 3)
+		if err != nil {
+			return nil, false, fmt.Errorf("certificate-controller FD3: %w", err)
+		}
+		ccReqPub, err := extractFDEd25519Pub(vault, "certificate-controller", 6)
+		if err != nil {
+			return nil, false, fmt.Errorf("certificate-controller FD6: %w", err)
+		}
+		credCtrl := principalBy["workload-credential-controller"]
+		if credCtrl.TLS == nil || credCtrl.AuthorizationPrincipal == nil {
+			return nil, false, fmt.Errorf("workload-credential-controller missing TLS or authorization_principal")
+		}
+		credReqPub, err := extractFDEd25519Pub(vault, "workload-credential-controller", 5)
+		if err != nil {
+			return nil, false, fmt.Errorf("workload-credential-controller FD5: %w", err)
+		}
+		type ccManagedTLS struct {
+			PolicyID                      string `json:"policy_id"`
+			ControllerSocket              string `json:"controller_socket"`
+			CertificateTTLSeconds         int    `json:"certificate_ttl_seconds"`
+			RotateAfterSeconds            int    `json:"rotate_after_seconds"`
+			OverlapSeconds                int    `json:"overlap_seconds"`
+			CheckIntervalMilliseconds     int    `json:"check_interval_milliseconds"`
+			RevocationPollIntervalSeconds int    `json:"revocation_poll_interval_seconds"`
+			RevocationMaxStalenessSeconds int    `json:"revocation_max_staleness_seconds"`
+		}
+		type ccCredential struct {
+			SocketPath           string                      `json:"socket_path"`
+			ExpectedUID          uint32                      `json:"expected_uid"`
+			ExpectedGID          uint32                      `json:"expected_gid"`
+			Principal            securityprincipal.Principal `json:"principal"`
+			PolicyID             string                      `json:"policy_id"`
+			Purpose              secretref.Purpose           `json:"purpose"`
+			BackendID            string                      `json:"backend_id"`
+			BackendPolicy        string                      `json:"backend_policy"`
+			MaxTTLSeconds        int                         `json:"max_ttl_seconds"`
+			CredentialTTLSeconds int                         `json:"credential_ttl_seconds"`
+			PublicKey            string                      `json:"public_key"`
+			ControllerUID        uint32                      `json:"controller_uid"`
+			ControllerGID        uint32                      `json:"controller_gid"`
+		}
+		type ccListener struct {
+			SocketPath        string `json:"socket_path"`
+			SocketUID         uint32 `json:"socket_uid"`
+			SocketGID         uint32 `json:"socket_gid"`
+			ExpectedClientUID uint32 `json:"expected_client_uid"`
+			ExpectedClientGID uint32 `json:"expected_client_gid"`
+			MaxConnections    int    `json:"max_connections"`
+		}
+		type ccPostgres struct {
+			OwnerDeployment string `json:"owner_deployment"`
+			DatabaseName    string `json:"database_name"`
+			RuntimeRole     string `json:"runtime_role"`
+			CommonName      string `json:"common_name"`
+			IssuerAnchorID  string `json:"issuer_anchor_id"`
+		}
+		type ccPolicy struct {
+			ID                string                      `json:"id"`
+			Purpose           string                      `json:"purpose,omitempty"`
+			Postgres          *ccPostgres                 `json:"postgres,omitempty"`
+			AgentRequestKeyID string                      `json:"agent_request_key_id"`
+			Requester         securityprincipal.Principal `json:"requester"`
+			Subject           securityprincipal.Principal `json:"subject"`
+			TrustDomain       string                      `json:"trust_domain"`
+			URI               string                      `json:"uri"`
+			DNSNames          []string                    `json:"dns_names"`
+			Usages            []string                    `json:"usages"`
+			VaultRole         string                      `json:"vault_role"`
+			IssuerSourceID    string                      `json:"issuer_source_id,omitempty"`
+			MaxTTLSeconds     int64                       `json:"max_ttl_seconds"`
+			ExpectedUID       uint32                      `json:"expected_uid"`
+			ExpectedGID       uint32                      `json:"expected_gid"`
+			AgentPublicKey    string                      `json:"agent_public_key"`
+		}
+
+		listeners := make([]ccListener, 0, len(profile.TLSAgentBindings)+len(profile.PostgresClientAgents)+2)
+		listeners = append(listeners,
+			ccListener{
+				SocketPath:        cc.SelfSocketPath,
+				SocketUID:         cc.UID,
+				SocketGID:         cc.GID,
+				ExpectedClientUID: cc.UID,
+				ExpectedClientGID: cc.GID,
+				MaxConnections:    8,
+			},
+			ccListener{
+				SocketPath:        cc.CredentialController.SocketPath,
+				SocketUID:         cc.UID,
+				SocketGID:         credCtrl.GID,
+				ExpectedClientUID: credCtrl.UID,
+				ExpectedClientGID: credCtrl.GID,
+				MaxConnections:    8,
+			},
+		)
+
+		policies := make([]ccPolicy, 0, len(profile.TLSAgentBindings)+len(profile.PostgresClientAgents)+2)
+		policies = append(policies,
+			ccPolicy{
+				ID:                cc.ManagedPolicyID,
+				AgentRequestKeyID: cc.ManagedRequestKeyID,
+				Requester:         *agent.AuthorizationPrincipal,
+				Subject:           *agent.AuthorizationPrincipal,
+				TrustDomain:       agent.TLS.TrustDomain,
+				URI:               agent.TLS.URI,
+				DNSNames:          agent.TLS.DNSNames,
+				Usages:            agent.TLS.Usages,
+				VaultRole:         cc.ManagedVaultRole,
+				IssuerSourceID:    "general-peer",
+				MaxTTLSeconds:     agent.TLS.TTLSeconds,
+				ExpectedUID:       cc.UID,
+				ExpectedGID:       cc.GID,
+				AgentPublicKey:    base64.RawURLEncoding.EncodeToString(ccReqPub),
+			},
+			ccPolicy{
+				ID:                cc.CredentialController.PolicyID,
+				AgentRequestKeyID: cc.CredentialController.RequestKeyID,
+				Requester:         *credCtrl.AuthorizationPrincipal,
+				Subject:           *credCtrl.AuthorizationPrincipal,
+				TrustDomain:       credCtrl.TLS.TrustDomain,
+				URI:               credCtrl.TLS.URI,
+				DNSNames:          credCtrl.TLS.DNSNames,
+				Usages:            credCtrl.TLS.Usages,
+				VaultRole:         cc.CredentialController.VaultRole,
+				IssuerSourceID:    "general-peer",
+				MaxTTLSeconds:     credCtrl.TLS.TTLSeconds,
+				ExpectedUID:       credCtrl.UID,
+				ExpectedGID:       credCtrl.GID,
+				AgentPublicKey:    base64.RawURLEncoding.EncodeToString(credReqPub),
+			},
+		)
+
+		for _, b := range profile.TLSAgentBindings {
+			ta := principalBy[b.AgentDeployment]
+			sub := principalBy[b.SubjectDeployment]
+			if ta.AuthorizationPrincipal == nil || sub.AuthorizationPrincipal == nil || sub.TLS == nil {
+				return nil, false, fmt.Errorf("tls binding %s missing principal/TLS", b.IssuerPolicyID)
+			}
+			pub, err := extractFDEd25519Pub(vault, b.AgentDeployment, 3)
+			if err != nil {
+				return nil, false, fmt.Errorf("tls agent %s FD3: %w", b.AgentDeployment, err)
+			}
+			srcID := "general-peer"
+			if strings.HasPrefix(b.SubjectDeployment, "egress-broker-") {
+				srcID = "broker-peer"
+			}
+			listeners = append(listeners, ccListener{
+				SocketPath:        b.ControllerSocketPath,
+				SocketUID:         cc.UID,
+				SocketGID:         b.AgentGID,
+				ExpectedClientUID: b.AgentUID,
+				ExpectedClientGID: b.AgentGID,
+				MaxConnections:    8,
+			})
+			policies = append(policies, ccPolicy{
+				ID:                b.IssuerPolicyID,
+				AgentRequestKeyID: b.AgentRequestKeyID,
+				Requester:         *ta.AuthorizationPrincipal,
+				Subject:           *sub.AuthorizationPrincipal,
+				TrustDomain:       sub.TLS.TrustDomain,
+				URI:               sub.TLS.URI,
+				DNSNames:          sub.TLS.DNSNames,
+				Usages:            sub.TLS.Usages,
+				VaultRole:         b.IssuerVaultRole,
+				IssuerSourceID:    srcID,
+				MaxTTLSeconds:     sub.TLS.TTLSeconds,
+				ExpectedUID:       b.AgentUID,
+				ExpectedGID:       b.AgentGID,
+				AgentPublicKey:    base64.RawURLEncoding.EncodeToString(pub),
+			})
+		}
+
+		pgTargets := make(map[string]phase6security.Slice6PostgresSignerTarget, 9)
+		for _, tgt := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+			pgTargets[tgt.SubjectDeployment] = tgt
+		}
+		for _, pg := range profile.PostgresClientAgents {
+			ta := principalBy[pg.AgentDeployment]
+			sub := principalBy[pg.SubjectDeployment]
+			tgt := pgTargets[pg.SubjectDeployment]
+			if ta.AuthorizationPrincipal == nil || sub.AuthorizationPrincipal == nil || sub.TLS == nil || tgt.SubjectDeployment == "" {
+				return nil, false, fmt.Errorf("postgres binding %s missing target/TLS", pg.IssuerPolicyID)
+			}
+			pub, err := extractFDEd25519Pub(vault, pg.AgentDeployment, 3)
+			if err != nil {
+				return nil, false, fmt.Errorf("postgres tls agent %s FD3: %w", pg.AgentDeployment, err)
+			}
+			listeners = append(listeners, ccListener{
+				SocketPath:        pg.ControllerSocketPath,
+				SocketUID:         cc.UID,
+				SocketGID:         pg.AgentGID,
+				ExpectedClientUID: pg.AgentUID,
+				ExpectedClientGID: pg.AgentGID,
+				MaxConnections:    8,
+			})
+			policies = append(policies, ccPolicy{
+				ID:      pg.IssuerPolicyID,
+				Purpose: workloadpki.PostgresClientPurpose,
+				Postgres: &ccPostgres{
+					OwnerDeployment: tgt.SubjectDeployment,
+					DatabaseName:    tgt.DatabaseName,
+					RuntimeRole:     tgt.SQLRole,
+					CommonName:      pg.CommonName,
+					IssuerAnchorID:  pg.IssuerAnchorID,
+				},
+				AgentRequestKeyID: pg.AgentRequestKeyID,
+				Requester:         *ta.AuthorizationPrincipal,
+				Subject:           *sub.AuthorizationPrincipal,
+				TrustDomain:       sub.TLS.TrustDomain,
+				URI:               sub.TLS.URI,
+				DNSNames:          nil,
+				Usages:            []string{"client_auth"},
+				VaultRole:         pg.IssuerVaultRole,
+				IssuerSourceID:    "general-peer",
+				MaxTTLSeconds:     sub.TLS.TTLSeconds,
+				ExpectedUID:       pg.AgentUID,
+				ExpectedGID:       pg.AgentGID,
+				AgentPublicKey:    base64.RawURLEncoding.EncodeToString(pub),
+			})
+		}
+
+		clientCertPEM := vault.vaultClientCerts["certificate-controller"]
+		if len(clientCertPEM) == 0 {
+			clientCertPEM = []byte("-----BEGIN CERTIFICATE-----\nT0ZGTElORQ==\n-----END CERTIFICATE-----\n")
+		}
+		vaultURL := vaultEndpoint
+		if vaultURL == "" || vaultURL == "https://vault:8200" {
+			vaultURL = "https://vault.sandbox-runtime.test:8200"
+		}
 		doc := struct {
-			Protocol                  string `json:"protocol"`
-			SecurityProfilePath       string `json:"security_profile_path"`
-			SecurityProfileDigest     string `json:"security_profile_digest"`
-			PeerCRLSourcesPath        string `json:"peer_crl_sources_path"`
-			PeerCRLSourcesDigest      string `json:"peer_crl_sources_digest"`
-			EnvironmentDigest         string `json:"environment_digest"`
-			ProfileDigest             string `json:"profile_digest"`
-			LedgerPath                string `json:"ledger_path"`
-			ControllerKeyID           string `json:"controller_key_id"`
-			MaximumActiveCertificates int    `json:"maximum_active_certificates"`
-			MaximumLedgerAgeSeconds   int    `json:"maximum_ledger_age_seconds"`
-			ReapIntervalSeconds       int    `json:"reap_interval_seconds"`
-			VaultEndpoint             string `json:"vault_endpoint"`
-			VaultServerName           string `json:"vault_server_name"`
-			VaultMount                string `json:"vault_mount"`
-			OperationTimeoutSeconds   int    `json:"operation_timeout_seconds"`
+			Protocol                  string       `json:"protocol"`
+			SecurityProfilePath       string       `json:"security_profile_path"`
+			SecurityProfileDigest     string       `json:"security_profile_digest"`
+			PeerCRLSourcesPath        string       `json:"peer_crl_sources_path"`
+			PeerCRLSourcesDigest      string       `json:"peer_crl_sources_digest"`
+			EnvironmentDigest         string       `json:"environment_digest"`
+			ProfileDigest             string       `json:"profile_digest"`
+			LedgerPath                string       `json:"ledger_path"`
+			ControllerKeyID           string       `json:"controller_key_id"`
+			MaximumActiveCertificates int          `json:"maximum_active_certificates"`
+			MaximumLedgerAgeSeconds   int          `json:"maximum_ledger_age_seconds"`
+			ReapIntervalSeconds       int          `json:"reap_interval_seconds"`
+			VaultEndpoint             string       `json:"vault_endpoint"`
+			VaultServerName           string       `json:"vault_server_name"`
+			VaultClientCertificatePEM []byte       `json:"vault_client_certificate_pem"`
+			VaultMount                string       `json:"vault_mount"`
+			OperationTimeoutSeconds   int          `json:"operation_timeout_seconds"`
+			ManagedVaultTLS           ccManagedTLS `json:"managed_vault_tls"`
+			Credential                ccCredential `json:"credential"`
+			Listeners                 []ccListener `json:"listeners"`
+			Policies                  []ccPolicy   `json:"policies"`
 		}{
 			Protocol:                  slice6V2CertificateControllerProto,
 			SecurityProfilePath:       slice6V2PrivateProfilePath,
@@ -380,13 +783,41 @@ func buildSlice6V2ProductionRoleConfig(
 			ProfileDigest:             profile.PrincipalProfileDigest,
 			LedgerPath:                ledgerPath,
 			ControllerKeyID:           cc.ResponseKeyID,
-			MaximumActiveCertificates: 256,
+			MaximumActiveCertificates: 2,
 			MaximumLedgerAgeSeconds:   3600,
 			ReapIntervalSeconds:       15,
-			VaultEndpoint:             vaultEndpoint,
-			VaultServerName:           "vault",
+			VaultEndpoint:             vaultURL,
+			VaultServerName:           "vault.sandbox-runtime.test",
+			VaultClientCertificatePEM: clientCertPEM,
 			VaultMount:                "pki",
 			OperationTimeoutSeconds:   10,
+			ManagedVaultTLS: ccManagedTLS{
+				PolicyID:                      cc.ManagedPolicyID,
+				ControllerSocket:              cc.SelfSocketPath,
+				CertificateTTLSeconds:         int(managedTTL),
+				RotateAfterSeconds:            int(agent.TLS.RotateAfterSeconds),
+				OverlapSeconds:                int(agent.TLS.OverlapSeconds),
+				CheckIntervalMilliseconds:     500,
+				RevocationPollIntervalSeconds: 5,
+				RevocationMaxStalenessSeconds: int(agent.TLS.RevocationMaxStalenessSeconds),
+			},
+			Credential: ccCredential{
+				SocketPath:           issuerSock.SocketPath,
+				ExpectedUID:          credServer.UID,
+				ExpectedGID:          credServer.GID,
+				Principal:            *agent.AuthorizationPrincipal,
+				PolicyID:             "cred-certificate-controller",
+				Purpose:              secretref.PurposeWorkloadCredential,
+				BackendID:            "vault",
+				BackendPolicy:        "certificate-controller-pki",
+				MaxTTLSeconds:        600,
+				CredentialTTLSeconds: 300,
+				PublicKey:            base64.RawURLEncoding.EncodeToString(ccCredPub),
+				ControllerUID:        credClient.UID,
+				ControllerGID:        credClient.GID,
+			},
+			Listeners: listeners,
+			Policies:  policies,
 		}
 		raw, err := json.Marshal(doc)
 		if err != nil {

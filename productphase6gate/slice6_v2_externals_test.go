@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -136,25 +138,132 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, err
 	}
 
-	// 1. Vault (real Vault server on network-certificate-controller)
+	// 1. Vault (real Vault server; when e.runPKI != nil, serves real mTLS on 0.0.0.0:8200
+	// across all 13 ProfileV2 vault networks and runs bootstrapSlice6V2Vault over mTLS).
 	vaultNet := e.dockerNetName("network-certificate-controller")
-	vaultOut, err := e.docker(ctx, "run", "-d",
-		"--label", e.label,
-		"--label", "io.github.shell-echo.sandbox-runtime.external=vault",
-		"--name", "p6v2-"+e.runID[:8]+"-vault",
-		"--network", vaultNet,
-		"--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges",
-		"-e", "VAULT_DEV_ROOT_TOKEN_ID=s6-"+e.runID[:12],
-		"-e", "VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200",
-		slice6V2PinnedVaultImage,
-		"server", "-dev", "-dev-no-store-token",
-	)
+	vaultRootToken := "s6-" + e.runID[:12]
+	var vaultArgs []string
+	if e.runPKI != nil && len(e.runPKI.VaultServerCert) > 0 && len(e.runPKI.CAPEMs["vault-client-ca"]) > 0 {
+		vaultDir := filepath.Join(extDir, "vault")
+		if err := os.MkdirAll(vaultDir, 0o755); err != nil {
+			return nil, err
+		}
+		_ = os.Chmod(vaultDir, 0o755)
+		hcl := `listener "tcp" {
+  address                            = "0.0.0.0:8200"
+  tls_disable                        = 0
+  tls_cert_file                      = "/vault/tls/server.crt"
+  tls_key_file                       = "/vault/tls/server.key"
+  tls_client_ca_file                 = "/vault/tls/client-ca.pem"
+  tls_require_and_verify_client_cert = true
+}
+`
+		for name, data := range map[string][]byte{
+			"tls.hcl":       []byte(hcl),
+			"server.crt":    e.runPKI.VaultServerCert,
+			"server.key":    e.runPKI.VaultServerKey,
+			"client-ca.pem": e.runPKI.CAPEMs["vault-client-ca"],
+		} {
+			p := filepath.Join(vaultDir, name)
+			mode := os.FileMode(0o444)
+			if name == "server.key" {
+				mode = 0o400
+			}
+			if err := os.WriteFile(p, data, mode); err != nil {
+				return nil, err
+			}
+			_ = os.Chmod(p, mode)
+			if name == "server.key" && os.Geteuid() == 0 {
+				// hashicorp/vault runs as uid 100, gid 1000
+				_ = os.Chown(p, 100, 1000)
+			}
+		}
+		vaultArgs = []string{"run", "-d",
+			"--label", e.label,
+			"--label", "io.github.shell-echo.sandbox-runtime.external=vault",
+			"--name", "p6v2-" + e.runID[:8] + "-vault",
+			"--network", vaultNet,
+			"--network-alias", "vault.sandbox-runtime.test",
+			"--network-alias", "vault",
+			"-p", "127.0.0.1:0:8200",
+			"--cap-drop", "ALL",
+			"--security-opt", "no-new-privileges",
+			"-e", "VAULT_DEV_ROOT_TOKEN_ID=" + vaultRootToken,
+			"-e", "VAULT_DEV_LISTEN_ADDRESS=127.0.0.1:8201",
+			"-v", vaultDir + ":/vault/tls:ro",
+			slice6V2PinnedVaultImage,
+			"server", "-dev", "-dev-no-store-token", "-config=/vault/tls/tls.hcl",
+		}
+	} else {
+		vaultArgs = []string{"run", "-d",
+			"--label", e.label,
+			"--label", "io.github.shell-echo.sandbox-runtime.external=vault",
+			"--name", "p6v2-" + e.runID[:8] + "-vault",
+			"--network", vaultNet,
+			"--network-alias", "vault.sandbox-runtime.test",
+			"--network-alias", "vault",
+			"--cap-drop", "ALL",
+			"--security-opt", "no-new-privileges",
+			"-e", "VAULT_DEV_ROOT_TOKEN_ID=" + vaultRootToken,
+			"-e", "VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200",
+			slice6V2PinnedVaultImage,
+			"server", "-dev", "-dev-no-store-token",
+		}
+	}
+	vaultOut, err := e.docker(ctx, vaultArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("start vault: %w", err)
 	}
 	res.VaultID = strings.TrimSpace(string(vaultOut))
 	e.externalIDs["vault"] = res.VaultID
+
+	// Connect Vault to all remaining ProfileV2 external vault networks with DNS alias.
+	for _, ext := range e.profile.External {
+		if ext.Name != "vault" {
+			continue
+		}
+		for _, rawNet := range ext.Networks {
+			dn := e.dockerNetName(rawNet)
+			if dn == vaultNet {
+				continue
+			}
+			if _, err := e.docker(ctx, "network", "connect",
+				"--alias", "vault.sandbox-runtime.test",
+				"--alias", "vault",
+				dn, res.VaultID); err != nil {
+				return nil, fmt.Errorf("connect vault to network %s: %w", rawNet, err)
+			}
+		}
+	}
+
+	// Bootstrap Vault PKI, KV v2, ACL policies, and scoped token roles over live mTLS.
+	if e.runPKI != nil && len(e.runPKI.AdminClientCert) > 0 {
+		portOut, err := e.docker(ctx, "port", res.VaultID, "8200/tcp")
+		if err != nil {
+			return nil, fmt.Errorf("inspect vault host port: %w", err)
+		}
+		hostPort := strings.TrimSpace(strings.Split(strings.TrimSpace(string(portOut)), "\n")[0])
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM(e.runPKI.CAPEMs["external-server-ca"])
+		clientPair, err := tls.X509KeyPair(e.runPKI.AdminClientCert, e.runPKI.AdminClientKey)
+		if err != nil {
+			return nil, fmt.Errorf("load vault admin mTLS keypair: %w", err)
+		}
+		mtlsClient := &http.Client{
+			Timeout: 10 * time.Second,
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{
+					MinVersion:   tls.VersionTLS13,
+					RootCAs:      pool,
+					ServerName:   "vault.sandbox-runtime.test",
+					Certificates: []tls.Certificate{clientPair},
+				},
+			},
+		}
+		if _, err := bootstrapSlice6V2Vault(ctx, mtlsClient, "https://"+hostPort, vaultRootToken, e.profile, e.runID); err != nil {
+			return nil, fmt.Errorf("bootstrapSlice6V2Vault: %w", err)
+		}
+	}
 
 	// 2. Shared PostgreSQL (real postgres:16-alpine with SSL + read-only pg_hba.conf + client CA)
 	pgDir := filepath.Join(extDir, "postgres")
@@ -162,10 +271,18 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, err
 	}
 	_ = os.Chmod(pgDir, 0o755)
-	pgCertPEM, pgKeyPEM, err := generateSignedServerLeaf(genCA, genKey, "postgres.sandbox-runtime.test",
-		[]string{"postgres.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
-	if err != nil {
-		return nil, err
+	var pgCertPEM, pgKeyPEM, pgClientCA []byte
+	if e.runPKI != nil && len(e.runPKI.PostgresServerCrt) > 0 && len(e.runPKI.CAPEMs["postgres-client-ca"]) > 0 {
+		pgCertPEM = e.runPKI.PostgresServerCrt
+		pgKeyPEM = e.runPKI.PostgresServerKey
+		pgClientCA = e.runPKI.CAPEMs["postgres-client-ca"]
+	} else {
+		pgCertPEM, pgKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "postgres.sandbox-runtime.test",
+			[]string{"postgres.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+		if err != nil {
+			return nil, err
+		}
+		pgClientCA = genCAPEM
 	}
 	hbaContent := "local all all trust\nhostssl all all 10.0.0.0/8 scram-sha-256 clientcert=verify-ca\nhostssl all all 172.16.0.0/12 scram-sha-256 clientcert=verify-ca\n"
 	if err := os.WriteFile(filepath.Join(pgDir, "server.crt"), pgCertPEM, 0o444); err != nil {
@@ -176,7 +293,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, err
 	}
 	_ = os.Chmod(filepath.Join(pgDir, "server.key"), 0o400)
-	if err := os.WriteFile(filepath.Join(pgDir, "client-ca.pem"), genCAPEM, 0o444); err != nil {
+	if err := os.WriteFile(filepath.Join(pgDir, "client-ca.pem"), pgClientCA, 0o444); err != nil {
 		return nil, err
 	}
 	_ = os.Chmod(filepath.Join(pgDir, "client-ca.pem"), 0o444)

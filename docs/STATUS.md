@@ -2,12 +2,12 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-11 17:10（北京时间）。分支为
-`codex/product-v1-phase-6-hardening`（已基于 PR #67 合并后的 `origin/main` `412b4e23` 续办），定时任务关闭。
+最后核对时间：2026-12-14 09:58（北京时间）。分支为
+`codex/product-v1-phase-6-hardening`（已基于 PR #68 合并后的 `origin/main` `06a737c9` 续办），定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-11 17:10 北京时间 · 全部 82/82 生产角色二进制 100% 原生支持 fail-closed `ProfileV2`；80/80 `private_config` 落盘与 611 回执自动封存闭环已就绪（零云成本）** | ① **PR #67**（`412b4e23`）已合入 `origin/main`；② `0f5d0aa4` 接入 `sealLiveSlice6V2FormalRun`（611 回执自动封存 + `VerifyV2` 准入，11.80s PASS）；③ `9ee2962a` 完成 80/80 `/run/phase6/config` 严格 `0600` 落盘（`profile.json=80`、`peer-crl-sources=39`、`peer-crl-role=18`、`postgres-peer-crl-role=9`）、真实 FD4 Ed25519 公钥注入及 ARM64 执行脚本 `scripts/run-phase6-slice6-v2-formal-arm64.sh`；④ `094a2101`、`82da1ad7`、`383844a5` 补齐全部剩余 FD-loader/直启角色二进制及 `derive-phase6-peer-crl-role` 的显式 fail-closed `ProfileV2` 支持（82/82 全覆盖，全仓 `go vet ./...`、`verify-contract`、`verify-product-contract` 与各包 `-race -shuffle=on` 全绿）；⑤ 云上 **0 实例 / 0 云盘**。正式计数仍严格保持 **5/15** | 在新加坡开通 1 台短时 32 GiB Linux ARM64 抢占式 ECS（`ecs.g8y.2xlarge`），基于新代码重建/加载 ARM64 生产镜像并跑通单次 82 主体真容器全活 16 场景正式 run，经 `verify-product-phase6-slice6-evidence -v2` 独立接受 → 正式升至 6/15 |
+| **当前工作项（实时）** | **2026-12-14 09:58 北京时间 · ARM64 实机验证完成 15 角色镜像构建、`ProfileV2` 重封存及 Wave 1 `break-glass-controller` 真容器启动；本地已完成 Wave 1+2（57 主体）严格配置 schema 对齐与 Vault 真 mTLS（零云成本）** | ① **PR #68**（`06a737c9`）已合入 `origin/main`；② `39d0f0a1`、`7adc8112`、`fb1939b5` 补齐 15 角色 ARM64 镜像构建、ProfileV2 重封存、run-scoped Ed25519 重绑定、非阻塞 `docker start -i` 与 `0710`/`0700` `restrictedunix` 目录权限；③ 2026-12-14 在新加坡 32 GiB ARM64 ECS（`i-t4n5jfwywzd3iybh5xy4`，已彻底释放）实机验证：15/15 角色镜像（含真实 `config`/`manifest`/`index` 三元组）+ 4 外部镜像 + `browser-sandbox-runtime` + `desktop-sandbox-runtime` 82/82 preflight 全通，`break-glass-controller`（v3）真容器启动并通过 `WaitReady`；④ 本地已完成 Wave 1+2 全部 57 个主体（`break-glass`、5×`egress-authority` 及 ledger 预初始化、`credential-controller` 12 listeners/policies、`certificate-controller` 40 listeners/policies、38×`workload-tls-agent`、11×`workload-material-agent`）严格 `DisallowUnknownFields()` schema 对齐及 5 个 Trust Anchor CA + Vault 真 mTLS（13 网络 + `bootstrapSlice6V2Vault`），`TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas` `-race -shuffle=on` PASS（5.94s）；⑤ 云上已核验 **0 实例 / 0 云盘**。正式计数仍严格保持 **5/15** | 本地补齐 Wave 3–4 剩余 23 个角色（`provider-docker-control`、5×`egress-policy-broker`、12×`core`、5 直启服务）严格 schema 对齐并本地验证通过后，再开一次短时 32 GiB ARM64 ECS 一轮跑通 82 容器全活 16 场景正式 run 并经 `verify-product-phase6-slice6-evidence -v2` 独立接受 → 正式升至 6/15 |
 | Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
 | Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
