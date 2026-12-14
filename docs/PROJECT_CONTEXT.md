@@ -4,13 +4,33 @@ Updated: 2026-12-14
 
 ## Phase 6 handoff — 2026-12-14
 
-**7/15 accepted. Slices 1–7 are formally closed and accepted; Slice 8 is next.** The next
+**8/15 accepted. Slices 1–8 are formally closed and accepted; Slice 9 is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+
+- On 2026-12-14 23:19 Beijing time, **Slice 8 was formally accepted (`7/15 → 8/15`)**
+  with zero cloud spend:
+  - Wired `guestagent/files` (`files.list`, `files.stat`, `files.snapshot`,
+    `O_NOFOLLOW` confined root FD + clean `Shutdown` close) alongside
+    `guestagent/development` in `roleprocess/guest.go`, completing the full
+    production Guest/Product business graph (`cmd/product_storage_slice8.go`,
+    `cmd/product_composition_slice8.go`, `productweb` authenticated Files,
+    Transfers, Development, Recording routes with `/gate/development` 404).
+  - Passed `-race -shuffle=on -count=1` across `product/adapter/blob/s3`
+    (`1.57s`), `productweb` (`1.56s`), `guestagent/...` (`3.56s`), `roleprocess`
+    (`1.38s`), `config` (`1.92s`), and `cmd` Slice 8 composition/capability
+    closure & recovery suites (`2.29s`).
+  - Passed live Docker `-tags integration -race -shuffle=on -count=1` suites:
+    `product/adapter/postgres` (real PG 16, `6.02s`),
+    `provider/adapter/postgres` (pinned PG 16, `30.08s`),
+    `gateway/revocation/redis` (real Redis/Valkey 8, `4.33s`), and
+    `gateway/capacity/redis` (real Redis/Valkey 8, `1.85s`), with exact cleanup.
+  - **Next active slice**: **Slice 9** (backup, PITR, restore, reconstruction,
+    and data-integrity drills). Cloud resources remain **0 / all released**.
 
 - On 2026-12-14 23:08 Beijing time, **Slice 7 was formally accepted (`6/15 → 7/15`)**
   via **`Application Image Publication #2`** (GitHub Actions run `49315441078`,

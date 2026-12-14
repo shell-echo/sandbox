@@ -2,13 +2,13 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-14 23:09（北京时间）。分支为
-`codex/product-v1-phase-6-hardening`（已合入 PR #69 `16f731f3` 与 PR #70 `3d858560` 至 `origin/main`），定时任务关闭。
+最后核对时间：2026-12-14 23:19（北京时间）。分支为
+`codex/product-v1-phase-6-hardening`（已基于 PR #69 `16f731f3` 与 PR #70 `3d858560` 合并后的 `origin/main` 续办），定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-14 23:09 北京时间 · Slice 7 已正式验收通过（正式进度升至 `7 / 15`）！下一步进入 Slice 8（生产 PostgreSQL、协调存储与对象存储适配器 + 完整业务图正式入口）** | ① **PR `#69`（`16f731f3`，6/6 核心 CI 全绿）与 PR `#70`（`3d858560`）已合入 `origin/main`**；② 在 `main`（`3d85856087e0e6122a6dbdc82d97175a41c46c64`）上执行 **`Application Image Publication #2`**（run `49315441078`，**4/4 jobs 全绿**，`8m 55s`）：GitHub 托管 `ubuntu-24.04`（`linux/amd64`）与 `ubuntu-24.04-arm`（`linux/arm64/v8`）均通过冷缓存逐字节可复现构建比对，推送不可变多平台 OCI index **`ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1`**（`amd64=sha256:53e7f39bb9670a04e4a6624c330c95bd6716861798deccba5980a629237333da`、`arm64=sha256:095f1bf40f4c3e7b3fdb8675dbc1b2c43b9641ad55b1f401ef0d214dc38d5f8c`），生成并签发 CycloneDX 1.5 SBOM（2 份）、SLSA v1 provenance（2 份）、84 项许可证与 copyleft 源码提供合规记录（`distribution_ready=true`）与 Ed25519 签名包（`bundle_digest=sha256:a2f1b51945f9b50892dd366df67ccab2f772097ae05592b5cd5dbc48038e4664`，artifact `sha256:57a9cf9aca795bdf0f11a41490a75317e54da1f79326a2cd2f987f43f4ad1280`）；③ 独立 runner job `independent-verify`（`44s`）核验实时 GHCR 双架构 index 一致性、`cmd/verify-product-phase6-slice7-evidence` `exit 0` 接受，以及 1 字节 SBOM 篡改拒绝通过；④ 启动前 `artifactverify` 强制预检已接入 `cmd/root.go` `PersistentPreRunE`。阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **6/15 升至 7/15** | 推进 **Slice 8**（PostgreSQL、Valkey 协调与 S3 对象存储适配器 + Files / Development / transfer / recording 正式业务入口门禁） |
-| Phase 6 总体 | **7/15 已接受** | Slice 1–7 已接受（Slice 6 run `f9140f7c65407dfa156c0fb12b32569b`；Slice 7 run `49315441078`） | 完成 Slice 8 完整验收后推进至 8/15 |
+| **当前工作项（实时）** | **2026-12-14 23:19 北京时间 · Slice 8 已正式验收通过（正式进度升至 `8 / 15`）！下一步进入 Slice 9（备份、PITR、恢复、重建与数据完整性演练）** | ① 将 `guestagent/files`（`files.list`/`files.stat`/`files.snapshot`，`O_NOFOLLOW` 受限 root FD 与 `Shutdown` 清理）接入生产 `roleprocess/guest.go` 生命周期，与 `guestagent/development`、`cmd/product_storage_slice8.go`、`cmd/product_composition_slice8.go`、`productweb`（`/web/data/.../files`、`/web/transfers/...`、`/web/development/...`、`/web/recordings/...`、`/gate/development` 严格 404）共同构成完整生产业务图；② 本地 `-race -shuffle=on -count=1` 全通：`product/adapter/blob/s3`（`1.57s`，TLS 1.3 + SigV4 + 流式 SHA-256 篡改拒绝）、`productweb`（`1.56s`）、`guestagent/...`（`3.56s`）、`roleprocess`（`1.38s`）、`config`（`1.92s`）、`cmd` Slice 8 组合/动态能力关闭与恢复（`2.29s`）；③ 本地真实 Docker 容器 `-tags integration -race -shuffle=on -count=1` 全通：`product/adapter/postgres`（real PG 16，`6.02s`）、`provider/adapter/postgres`（pinned PG 16，`30.08s`）、`gateway/revocation/redis`（real Redis/Valkey 8，`4.33s`）、`gateway/capacity/redis`（real Redis/Valkey 8，`1.85s`），且零残留容器；④ 阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **7/15 升至 8/15** | 推进 **Slice 9**（备份、PITR、恢复、重建与数据完整性演练） |
+| Phase 6 总体 | **8/15 已接受** | Slice 1–8 已接受（Slice 6 run `f9140f7c65407dfa156c0fb12b32569b`；Slice 7 run `49315441078`；Slice 8 全套真实 PG 16 + Valkey 8 + S3 + BFF/Guest 门禁通过） | 完成 Slice 9 完整验收后推进至 9/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 已纳入 Slice 6 完整验收基线 |
 | Slice 6 step 2 · Control C2 | **已通过并纳入 82/82 正式封存** | 真实 `provider-docker-control` v6 + 2-slot `CodingReceiptBinding` 在 ARM64 实机单 run 中完成启动与 `ExitCode=0` 优雅收口 | 已随 Slice 6 关闭 |
 | Slice 6 step 2 · Scanner | **已通过并纳入 82/82 正式封存** | `alpine:edge` `ClamAV 1.4.7` 复合镜像在无网络只读非 root 容器中实测监听并经 `SIGTERM` `ExitCode=0` 收口 | 已随 Slice 6 关闭 |
@@ -20,8 +20,8 @@
 | Slice 6 step 3 · 完整拓扑 | **已接受（16/16 场景、82/82 主体、611/611 回执）** | run `f9140f7c65407dfa156c0fb12b32569b`（manifest `sha256:2180dbea7ea2e02911872cc737480dec28e9fabe7efcf9815cd05d24084842a1`）已通过独立 `cmd/verify-product-phase6-slice6-evidence -v2`（`exit 0`） | 已完成 |
 | Slice 6 step 4 · 交付 | **已完成** | 已同步私有证据包至本地恢复目录（未入库）、释放全部云资源至 0/0、更新 `STATUS.md` / `PROJECT_CONTEXT.md` 并正常推送读回 SHA | 切入 Slice 7 |
 | Slice 7 | **已正式验收（run `49315441078` 4/4 全绿）** | GHCR 不可变双架构 OCI index `ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1`、双架构冷缓存逐字节可复现、CycloneDX 1.5 SBOM、SLSA v1 provenance、84 项许可证合规（`distribution_ready=true`）、Ed25519 独立验签与 1 字节篡改拒绝全通 | 已完成 |
-| Slice 8 | **当前排队（下一项）** | Slice 7 已通过，解除前置依赖；S3 适配器、Files/Development/Recording BFF 与真实 PG/Valkey 组件已有基线 | PostgreSQL、对象存储、Files、Development、transfer 和 recording 正式入口 |
-| Slice 9 | **排队** | 依赖 Slice 8 | 备份、PITR、恢复、重建和数据完整性演练 |
+| Slice 8 | **已正式验收（真实 PG 16 + Valkey 8 + S3 + 完整业务图全通）** | `guestagent/files` 已接入生产 `roleprocess/guest.go`；`product/adapter/postgres`（`6.02s`）、`provider/adapter/postgres`（`30.08s`）、`gateway/revocation/redis`（`4.33s`）、`gateway/capacity/redis`（`1.85s`）、`product/adapter/blob/s3`、`productweb`、`cmd` Slice 8 全套 `-race -shuffle=on` 通过 | 已完成 |
+| Slice 9 | **当前排队（下一项）** | Slice 8 已通过，解除前置依赖；前期已有真实 PG 16 `pg_basebackup` + WAL + PITR 演练基线 | 备份、PITR、恢复、重建和数据完整性演练 |
 | Slice 10 | **排队** | 依赖 Slice 9 | 指标、日志、追踪、SLO 和告警窗口 |
 | Slice 11 | **排队** | 依赖 Slice 10 | Docker、Apple Container、Kubernetes 部署配置和烟测 |
 | Slice 12 | **排队** | 依赖 Slice 11 | 升级、迁移、canary、回滚和灾难恢复 |
