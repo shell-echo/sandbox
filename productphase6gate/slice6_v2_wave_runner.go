@@ -255,35 +255,43 @@ func (r *slice6V2WaveRunner) RestartPrincipal(ctx context.Context, name string, 
 // and finish timestamp.
 func (r *slice6V2WaveRunner) ShutdownReverse(ctx context.Context, drainTimeout time.Duration) error {
 	var firstErr error
+	stopOne := func(name string) {
+		r.mu.Lock()
+		cid := r.activeIDBy[name]
+		r.mu.Unlock()
+		if cid == "" {
+			return
+		}
+		exitCode, stopErr := r.launcher.StopPrincipal(ctx, cid, drainTimeout)
+		finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
+		rmErr := r.launcher.RemovePrincipal(ctx, cid)
+		r.mu.Lock()
+		if list := r.entriesByName[name]; len(list) > 0 {
+			last := &list[len(list)-1]
+			if last.Evidence.FinishedAt == "" {
+				last.Evidence.FinishedAt = finishedAt
+			}
+			last.Evidence.ExitCode = exitCode
+			last.Evidence.Final = true
+		}
+		delete(r.activeIDBy, name)
+		r.mu.Unlock()
+		if stopErr != nil && firstErr == nil {
+			firstErr = fmt.Errorf("stop %s: %w", name, stopErr)
+		}
+		if rmErr != nil && firstErr == nil {
+			firstErr = fmt.Errorf("remove %s: %w", name, rmErr)
+		}
+	}
 	for idx := len(r.plan.Waves) - 1; idx >= 0; idx-- {
 		wave := r.plan.Waves[idx]
+		// Stop workload-credential-controller right before Wave 2 (certificate-controller)
+		// so its managed-close revocation call reaches a live certificate-controller.
+		if wave.Wave == 2 {
+			stopOne("workload-credential-controller")
+		}
 		for _, name := range wave.Principals {
-			r.mu.Lock()
-			cid := r.activeIDBy[name]
-			r.mu.Unlock()
-			if cid == "" {
-				continue
-			}
-			exitCode, stopErr := r.launcher.StopPrincipal(ctx, cid, drainTimeout)
-			finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
-			rmErr := r.launcher.RemovePrincipal(ctx, cid)
-			r.mu.Lock()
-			if list := r.entriesByName[name]; len(list) > 0 {
-				last := &list[len(list)-1]
-				if last.Evidence.FinishedAt == "" {
-					last.Evidence.FinishedAt = finishedAt
-				}
-				last.Evidence.ExitCode = exitCode
-				last.Evidence.Final = true
-			}
-			delete(r.activeIDBy, name)
-			r.mu.Unlock()
-			if stopErr != nil && firstErr == nil {
-				firstErr = fmt.Errorf("stop %s: %w", name, stopErr)
-			}
-			if rmErr != nil && firstErr == nil {
-				firstErr = fmt.Errorf("remove %s: %w", name, rmErr)
-			}
+			stopOne(name)
 		}
 	}
 	return firstErr

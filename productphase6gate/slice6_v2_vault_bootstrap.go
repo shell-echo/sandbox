@@ -455,6 +455,33 @@ func bootstrapSlice6V2VaultWithBundles(
 					Username: "browser_capacity",
 					Password: "valkey-" + runID[:12],
 				})
+			case secretref.PurposeIdentityKeyRing:
+				pub, _, keyErr := ed25519.GenerateKey(rand.Reader)
+				if keyErr != nil {
+					return nil, fmt.Errorf("generate identity key ring for %s: %w", entry.Agent, keyErr)
+				}
+				type ringKey struct {
+					KeyID     string `json:"kid"`
+					Algorithm string `json:"alg"`
+					PublicKey string `json:"public_key"`
+					NotBefore string `json:"not_before"`
+					NotAfter  string `json:"not_after"`
+				}
+				valBytes, _ = json.Marshal(struct {
+					Version       string    `json:"version"`
+					Keys          []ringKey `json:"keys"`
+					RevokedKeyIDs []string  `json:"revoked_key_ids"`
+				}{
+					Version: "sandbox-runtime-product-access-key-ring-v1",
+					Keys: []ringKey{{
+						KeyID:     "product-identity-1",
+						Algorithm: "EdDSA",
+						PublicKey: base64.RawURLEncoding.EncodeToString(pub),
+						NotBefore: now.Add(-time.Minute).Format(time.RFC3339),
+						NotAfter:  now.Add(24 * time.Hour).Format(time.RFC3339),
+					}},
+					RevokedKeyIDs: []string{},
+				})
 			default:
 				_, priv, keyErr := ed25519.GenerateKey(rand.Reader)
 				if keyErr != nil {

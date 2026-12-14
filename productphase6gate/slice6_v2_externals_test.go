@@ -675,6 +675,12 @@ func (e *slice6V2TopologyEnv) bootstrapSharedPostgresLeastPrivilege(ctx context.
 		if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", dbPrivSQL); err != nil {
 			return fmt.Errorf("grant database %s privileges: %v %s", s.db, err, strings.TrimSpace(string(out)))
 		}
+		if s.db == "product" {
+			gwSQL := fmt.Sprintf("CREATE ROLE product_gateway LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '%s'; GRANT CONNECT ON DATABASE product TO product_gateway;", pgPass)
+			if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", gwSQL); err != nil {
+				return fmt.Errorf("create role product_gateway: %v %s", err, strings.TrimSpace(string(out)))
+			}
+		}
 		schemaSQL := fmt.Sprintf(
 			"CREATE SCHEMA %s; REVOKE ALL ON SCHEMA %s FROM PUBLIC; GRANT USAGE, CREATE ON SCHEMA %s TO %s; GRANT USAGE ON SCHEMA %s TO %s;",
 			s.schema, s.schema, s.schema, s.migrator, s.schema, s.runtime,
@@ -688,9 +694,10 @@ func (e *slice6V2TopologyEnv) bootstrapSharedPostgresLeastPrivilege(ctx context.
 
 func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Context, pgID string) error {
 	productSQL := strings.Join([]string{
-		"GRANT USAGE ON SCHEMA sandbox_runtime_product TO product_runtime;",
+		"GRANT USAGE ON SCHEMA sandbox_runtime_product TO product_runtime, product_gateway;",
 		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_runtime_product TO product_runtime;",
-		"REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_product.schema_migrations FROM product_runtime;",
+		"GRANT SELECT ON ALL TABLES IN SCHEMA sandbox_runtime_product TO product_gateway;",
+		"REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_product.schema_migrations FROM product_runtime, product_gateway;",
 	}, " ")
 	if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", productSQL); err != nil {
 		return fmt.Errorf("grant product_runtime privileges: %v %s", err, strings.TrimSpace(string(out)))

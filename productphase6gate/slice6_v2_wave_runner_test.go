@@ -127,8 +127,16 @@ func TestSlice6V2WaveRunnerFull82LifecycleRestartAndRollbackFromRealProfile(t *t
 	if runner.ActiveCount() != 0 {
 		t.Fatalf("ActiveCount after shutdown = %d, want 0", runner.ActiveCount())
 	}
+	// Verify reverse-wave shutdown (6 -> 1), allowing the single intentional
+	// mutual-dependency transition where workload-credential-controller (wave 1)
+	// stops right before certificate-controller (wave 2) so managed-close succeeds.
+	wave2AfterCredCtrl := 0
 	for i := 1; i < len(launcher.stopWaves); i++ {
 		if launcher.stopWaves[i] > launcher.stopWaves[i-1] {
+			if launcher.stopWaves[i-1] == 1 && launcher.stopWaves[i] == 2 && wave2AfterCredCtrl == 0 {
+				wave2AfterCredCtrl++
+				continue
+			}
 			t.Fatalf("reverse shutdown violated at index %d: wave %d stopped after wave %d",
 				i, launcher.stopWaves[i], launcher.stopWaves[i-1])
 		}
