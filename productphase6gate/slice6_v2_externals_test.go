@@ -388,19 +388,72 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		}
 	}
 
-	// 3. Action-History PostgreSQL (isolated Browser witness PG with distinct identity & restore domain)
-	ahNet := e.dockerNetName("service-browser-action-ingress-action-history-postgres")
-	ahOut, err := e.docker(ctx, "run", "-d",
+	// 3. Action-History PostgreSQL (isolated Browser witness PG with TLS + distinct identity & restore domain)
+	ahDir := filepath.Join(extDir, "action-history-postgres")
+	if err := os.MkdirAll(ahDir, 0o755); err != nil {
+		return nil, err
+	}
+	_ = os.Chmod(ahDir, 0o755)
+	var ahCertPEM, ahKeyPEM, ahClientCA []byte
+	if e.runPKI != nil && len(e.runPKI.ActionHistoryPGCert) > 0 && len(e.runPKI.CAPEMs["postgres-client-ca"]) > 0 {
+		ahCertPEM = e.runPKI.ActionHistoryPGCert
+		ahKeyPEM = e.runPKI.ActionHistoryPGKey
+		ahClientCA = e.runPKI.CAPEMs["postgres-client-ca"]
+	} else {
+		ahCertPEM, ahKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "action-history-postgres.sandbox-runtime.test",
+			[]string{"action-history-postgres.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+		if err != nil {
+			return nil, err
+		}
+		ahClientCA = genCAPEM
+	}
+	ahHBA := "local all all trust\nhostssl all all 10.0.0.0/8 scram-sha-256\nhostssl all all 172.16.0.0/12 scram-sha-256\n"
+	for _, f := range []struct {
+		name string
+		data []byte
+		mode os.FileMode
+	}{
+		{"server.crt", ahCertPEM, 0o444},
+		{"server.key", ahKeyPEM, 0o400},
+		{"client-ca.pem", ahClientCA, 0o444},
+		{"pg_hba.conf", []byte(ahHBA), 0o444},
+	} {
+		fp := filepath.Join(ahDir, f.name)
+		if err := os.WriteFile(fp, f.data, f.mode); err != nil {
+			return nil, err
+		}
+		_ = os.Chmod(fp, f.mode)
+	}
+	_ = os.Chown(filepath.Join(ahDir, "server.key"), 70, 70)
+	ahRawNet := "service-browser-action-ingress-action-history-postgres"
+	ahNet := e.dockerNetName(ahRawNet)
+	ahRunArgs := []string{"run", "-d",
 		"--label", e.label,
 		"--label", "io.github.shell-echo.sandbox-runtime.external=action-history-postgres",
-		"--name", "p6v2-"+e.runID[:8]+"-action-history-postgres",
+		"--name", "p6v2-" + e.runID[:8] + "-action-history-postgres",
 		"--network", ahNet,
+		"--network-alias", "action-history-postgres.sandbox-runtime.test",
+	}
+	if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(ahRawNet, "action-history-postgres"); ipErr == nil && staticIP != "" {
+		ahRunArgs = append(ahRunArgs, "--ip", staticIP)
+	}
+	ahRunArgs = append(ahRunArgs,
 		"--security-opt", "no-new-privileges",
 		"-e", "POSTGRES_USER=browser_witness",
 		"-e", "POSTGRES_PASSWORD=ah-"+e.runID[:12],
 		"-e", "POSTGRES_DB=action_history",
+		"-v", filepath.Join(ahDir, "pg_hba.conf")+":/etc/postgresql/pg_hba.conf:ro",
+		"-v", filepath.Join(ahDir, "client-ca.pem")+":/etc/postgresql/client-ca.pem:ro",
+		"-v", filepath.Join(ahDir, "server.crt")+":/etc/postgresql/server.crt:ro",
+		"-v", filepath.Join(ahDir, "server.key")+":/etc/postgresql/server.key:ro",
 		slice6V2PinnedPostgresImage,
+		"-c", "ssl=on",
+		"-c", "ssl_cert_file=/etc/postgresql/server.crt",
+		"-c", "ssl_key_file=/etc/postgresql/server.key",
+		"-c", "ssl_ca_file=/etc/postgresql/client-ca.pem",
+		"-c", "hba_file=/etc/postgresql/pg_hba.conf",
 	)
+	ahOut, err := e.docker(ctx, ahRunArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("start action-history-postgres: %w", err)
 	}
@@ -408,19 +461,39 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	e.externalIDs["action-history-postgres"] = res.ActionHistoryPostgresID
 
 	// 4. Capacity Valkey (isolated Browser capacity store with ACL auth & distinct restore domain)
-	vkNet := e.dockerNetName("service-browser-action-ingress-capacity-valkey")
-	vkPass := "vk-" + e.runID[:12]
-	vkOut, err := e.docker(ctx, "run", "-d",
+	vkDir := filepath.Join(extDir, "capacity-valkey")
+	if err := os.MkdirAll(vkDir, 0o755); err != nil {
+		return nil, err
+	}
+	_ = os.Chmod(vkDir, 0o755)
+	vkPass := "valkey-" + e.runID[:12]
+	aclContent := fmt.Sprintf("user default on >%s ~* &* +@all\nuser browser_capacity on >%s ~* &* +@all\n", vkPass, vkPass)
+	aclPath := filepath.Join(vkDir, "users.acl")
+	if err := os.WriteFile(aclPath, []byte(aclContent), 0o444); err != nil {
+		return nil, err
+	}
+	_ = os.Chmod(aclPath, 0o444)
+	vkRawNet := "service-browser-action-ingress-capacity-valkey"
+	vkNet := e.dockerNetName(vkRawNet)
+	vkRunArgs := []string{"run", "-d",
 		"--label", e.label,
 		"--label", "io.github.shell-echo.sandbox-runtime.external=capacity-valkey",
-		"--name", "p6v2-"+e.runID[:8]+"-capacity-valkey",
+		"--name", "p6v2-" + e.runID[:8] + "-capacity-valkey",
 		"--network", vkNet,
+		"--network-alias", "capacity-valkey.sandbox-runtime.test",
+	}
+	if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(vkRawNet, "capacity-valkey"); ipErr == nil && staticIP != "" {
+		vkRunArgs = append(vkRunArgs, "--ip", staticIP)
+	}
+	vkRunArgs = append(vkRunArgs,
 		"--user", "999:999",
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
+		"-v", aclPath+":/etc/valkey/users.acl:ro",
 		slice6V2PinnedValkeyImage,
-		"valkey-server", "--requirepass", vkPass, "--save", "", "--appendonly", "no",
+		"valkey-server", "--aclfile", "/etc/valkey/users.acl", "--save", "", "--appendonly", "no",
 	)
+	vkOut, err := e.docker(ctx, vkRunArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("start capacity-valkey: %w", err)
 	}

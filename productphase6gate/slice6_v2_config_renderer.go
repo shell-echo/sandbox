@@ -253,6 +253,14 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 				readySockHost = resolveHostSocket(ms.SocketStorageID, ms.SocketPath)
 			}
 		}
+		for _, ep := range r.profile.EgressPolicies {
+			if ep.Authority.DeploymentName == p.Name && ep.Authority.SocketStorageID != "" {
+				sockPath := filepath.Join(ep.Authority.SocketDirectory, "current.sock")
+				doc.ServedSockets = append(doc.ServedSockets, sockPath)
+				readySockHost = resolveHostSocket(ep.Authority.SocketStorageID, sockPath)
+				break
+			}
+		}
 		for _, b := range tlsBySubject[p.Name] {
 			if b.SocketPath != "" {
 				doc.ConsumedSockets = append(doc.ConsumedSockets, b.SocketPath)

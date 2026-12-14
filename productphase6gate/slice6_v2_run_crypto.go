@@ -34,19 +34,23 @@ type slice6V2BreakGlassActorDoc struct {
 // slice6V2RunPKI holds the run-scoped Trust Anchor CAs and external server /
 // Vault bootstrap client certificates bound into ProfileV2.TrustAnchors.
 type slice6V2RunPKI struct {
-	CAPEMs             map[string][]byte
-	CACerts            map[string]*x509.Certificate
-	CAKeys             map[string]*ecdsa.PrivateKey
-	GeneralPeerCertPEM []byte
-	GeneralPeerBundle  string
-	BrokerPeerCertPEM  []byte
-	BrokerPeerBundle   string
-	VaultServerCert    []byte
-	VaultServerKey     []byte
-	PostgresServerCrt  []byte
-	PostgresServerKey  []byte
-	AdminClientCert    []byte
-	AdminClientKey     []byte
+	CAPEMs              map[string][]byte
+	CACerts             map[string]*x509.Certificate
+	CAKeys              map[string]*ecdsa.PrivateKey
+	GeneralPeerCertPEM  []byte
+	GeneralPeerBundle   string
+	BrokerPeerCertPEM   []byte
+	BrokerPeerBundle    string
+	VaultServerCert     []byte
+	VaultServerKey      []byte
+	PostgresServerCrt   []byte
+	PostgresServerKey   []byte
+	ActionHistoryPGCert []byte
+	ActionHistoryPGKey  []byte
+	CapacityValkeyCert  []byte
+	CapacityValkeyKey   []byte
+	AdminClientCert     []byte
+	AdminClientKey      []byte
 }
 
 func generateRunCA(cn string) (pemBytes []byte, cert *x509.Certificate, key *ecdsa.PrivateKey, err error) {
@@ -263,12 +267,18 @@ func rebindSlice6V2ProfileCrypto(
 		extKey := pki.CAKeys["external-server-ca"]
 		vaultURI, vaultDNS := "spiffe://sandbox-runtime.test/external/vault", []string{"vault.sandbox-runtime.test"}
 		pgURI, pgDNS := "spiffe://sandbox-runtime.test/external/postgres", []string{"postgres.sandbox-runtime.test"}
+		ahURI, ahDNS := "spiffe://sandbox-runtime.test/external/action_history_postgres", []string{"action-history-postgres.sandbox-runtime.test"}
+		vkURI, vkDNS := "spiffe://sandbox-runtime.test/external/capacity_valkey", []string{"capacity-valkey.sandbox-runtime.test"}
 		for _, ext := range profile.External {
 			switch ext.Name {
 			case "vault":
 				vaultURI, vaultDNS = ext.URI, append([]string(nil), ext.DNSNames...)
 			case "postgres":
 				pgURI, pgDNS = ext.URI, append([]string(nil), ext.DNSNames...)
+			case "action-history-postgres":
+				ahURI, ahDNS = ext.URI, append([]string(nil), ext.DNSNames...)
+			case "capacity-valkey":
+				vkURI, vkDNS = ext.URI, append([]string(nil), ext.DNSNames...)
 			}
 		}
 		vCert, vKey, err := generateRunLeafWithTTL(extCA, extKey, "",
@@ -284,6 +294,20 @@ func rebindSlice6V2ProfileCrypto(
 			return nil, fmt.Errorf("generate postgres server cert: %w", err)
 		}
 		pki.PostgresServerCrt, pki.PostgresServerKey = pgCert, pgKey
+
+		ahCert, ahKey, err := generateRunLeafWithTTL(extCA, extKey, "",
+			ahDNS, nil, ahURI, x509.ExtKeyUsageServerAuth, 55*time.Minute)
+		if err != nil {
+			return nil, fmt.Errorf("generate action-history-postgres server cert: %w", err)
+		}
+		pki.ActionHistoryPGCert, pki.ActionHistoryPGKey = ahCert, ahKey
+
+		vkCert, vkKey, err := generateRunLeafWithTTL(extCA, extKey, "",
+			vkDNS, nil, vkURI, x509.ExtKeyUsageServerAuth, 55*time.Minute)
+		if err != nil {
+			return nil, fmt.Errorf("generate capacity-valkey server cert: %w", err)
+		}
+		pki.CapacityValkeyCert, pki.CapacityValkeyKey = vkCert, vkKey
 	}
 	if vaultClientCA, ok := pki.CACerts["vault-client-ca"]; ok {
 		vcKey := pki.CAKeys["vault-client-ca"]
@@ -684,6 +708,33 @@ func prepareSlice6V2HostMountDirectories(profile phase6security.ProfileV2, layou
 		}
 		if err := setDir(ep.Authority.LedgerStorageID, auth.UID, auth.GID, 0o700); err != nil {
 			return err
+		}
+	}
+
+	// Browser Provider <-> Browser Executor Backend pairwise mux socket (0710).
+	if provBrowser, okP := principalBy["provider-browser-runtime"]; okP {
+		if browBackend, okB := principalBy["browser-executor-backend"]; okB {
+			if _, okVol := layout.BindingsByStorage["browser-provider-mux-socket"]; okVol {
+				if err := setDir("browser-provider-mux-socket", provBrowser.UID, browBackend.GID, 0o710); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	// Provider Docker Control persistent ledger (0700 control:control) & control source (0755).
+	if ctrlP, ok := principalBy[profile.DockerControl.Deployment]; ok {
+		for _, m := range ctrlP.Mounts {
+			switch m.Kind {
+			case "persistent_ledger":
+				if err := setDir(m.StorageID, ctrlP.UID, ctrlP.GID, 0o700); err != nil {
+					return err
+				}
+			case "control_source":
+				if err := setDir(m.StorageID, 0, 0, 0o755); err != nil {
+					return err
+				}
+			}
 		}
 	}
 
