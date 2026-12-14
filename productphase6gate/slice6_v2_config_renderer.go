@@ -66,15 +66,17 @@ type slice6V2ScannerCfg struct {
 // slice6V2ConfigRenderer renders and caches per-principal 0600 runtime config
 // files derived strictly from the frozen ProfileV2 and mount layout.
 type slice6V2ConfigRenderer struct {
-	profile        phase6security.ProfileV2
-	plan           *slice6V2StartupPlan
-	layout         *slice6V2MountLayout
-	runID          string
-	configDir      string
-	external       slice6V2ExternalEndpoints
-	fdVault        *slice6V2FDMaterialVault
-	privateConfigs *slice6V2PrivateConfigArtifacts
-	attachments    map[string]slice6V2PrincipalConfigAttachment
+	profile         phase6security.ProfileV2
+	plan            *slice6V2StartupPlan
+	layout          *slice6V2MountLayout
+	runID           string
+	configDir       string
+	external        slice6V2ExternalEndpoints
+	fdVault         *slice6V2FDMaterialVault
+	privateConfigs  *slice6V2PrivateConfigArtifacts
+	attachments     map[string]slice6V2PrincipalConfigAttachment
+	generalIssuerID string
+	generalIssuerDg string
 }
 
 func newSlice6V2ConfigRenderer(
@@ -112,7 +114,7 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		r.fdVault = vault
 	}
 
-	privArtifacts, err := materializeSlice6V2PrivateConfigMounts(r.profile, r.layout, r.runID)
+	privArtifacts, err := materializeSlice6V2PrivateConfigMountsWithIssuer(r.profile, r.layout, r.runID, r.generalIssuerID, r.generalIssuerDg)
 	if err != nil {
 		return fmt.Errorf("materialize private_config mounts: %w", err)
 	}
@@ -125,7 +127,7 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		for _, f := range ccFiles {
 			if f.FD == 4 && len(f.Data) == ed25519.PrivateKeySize {
 				pub := ed25519.PrivateKey(f.Data).Public().(ed25519.PublicKey)
-				certControllerPubKeyB64 = base64.StdEncoding.EncodeToString(pub)
+				certControllerPubKeyB64 = base64.RawURLEncoding.EncodeToString(pub)
 				break
 			}
 		}
@@ -216,7 +218,16 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		var readySockHost string
 		if p.Name == "workload-credential-controller" {
 			doc.ServedSockets = append(doc.ServedSockets, credServed...)
-			if len(r.profile.CredentialIssuerSockets) > 0 {
+			// workload-credential-controller opens its bootstrap listener for
+			// certificate-controller first, then opens the other 11 listeners
+			// once certificate-controller issues its managed Vault TLS cert.
+			for _, cs := range r.profile.CredentialIssuerSockets {
+				if cs.ClientDeployment == "certificate-controller" {
+					readySockHost = resolveHostSocket(cs.SocketStorageID, cs.SocketPath)
+					break
+				}
+			}
+			if readySockHost == "" && len(r.profile.CredentialIssuerSockets) > 0 {
 				first := r.profile.CredentialIssuerSockets[0]
 				readySockHost = resolveHostSocket(first.SocketStorageID, first.SocketPath)
 			}

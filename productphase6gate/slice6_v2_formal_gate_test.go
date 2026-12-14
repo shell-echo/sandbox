@@ -306,10 +306,6 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		fdVault.Zeroize()
 		t.Fatalf("materializeSlice6V2TrustAnchors: %v", err)
 	}
-	if err := initializeSlice6V2EgressAuthorityLedgers(profile, layout, fdVault); err != nil {
-		fdVault.Zeroize()
-		t.Fatalf("initializeSlice6V2EgressAuthorityLedgers: %v", err)
-	}
 	if err := env.createAllProfileNetworks(ctx); err != nil {
 		fdVault.Zeroize()
 		t.Fatalf("createAllProfileNetworks: %v", err)
@@ -318,6 +314,45 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err != nil {
 		fdVault.Zeroize()
 		t.Fatalf("startAllFiveExternals: %v", err)
+	}
+	if extRes.VaultBootstrap != nil && extRes.VaultBootstrap.BrokerIssuerID != "" {
+		for i := range profile.External {
+			if profile.External[i].Name == "dns" && profile.External[i].DNSClientCA != nil {
+				profile.External[i].DNSClientCA.IssuerID = extRes.VaultBootstrap.BrokerIssuerID
+				profile.External[i].DNSClientCA.IssuerDigest = extRes.VaultBootstrap.BrokerIssuerDigest
+				profile.External[i].DNSClientCA.BundleDigest = sha256HexPrefixed([]byte(extRes.VaultBootstrap.BrokerRootCertPEM))
+				profile.External[i].IdentityDigest = profile.External[i].Digest()
+				for j := range profile.TrustEdges {
+					if profile.TrustEdges[j].To == "dns" {
+						profile.TrustEdges[j].ExternalIdentityDigest = profile.External[i].IdentityDigest
+					}
+				}
+			}
+		}
+		profile.ProfileDigest = ""
+		profile.ProfileDigest = profile.Digest()
+		if err := profile.Validate(); err != nil {
+			fdVault.Zeroize()
+			t.Fatalf("validate ProfileV2 after Vault issuer bind: %v", err)
+		}
+		env.profile = profile
+	}
+	clamavRulesDir := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_CLAMAV_RULES_DIR")
+	if clamavRulesDir == "" {
+		if _, statErr := os.Stat("/root/slice6-v2-evidence/clamav-rules"); statErr == nil {
+			clamavRulesDir = "/root/slice6-v2-evidence/clamav-rules"
+		}
+	}
+	if clamavRulesDir != "" {
+		if err := prepareSlice6V2ScannerRules(&profile, layout, fdVault, clamavRulesDir); err != nil {
+			fdVault.Zeroize()
+			t.Fatalf("prepareSlice6V2ScannerRules: %v", err)
+		}
+		env.profile = profile
+	}
+	if err := initializeSlice6V2EgressAuthorityLedgers(profile, layout, fdVault); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("initializeSlice6V2EgressAuthorityLedgers: %v", err)
 	}
 
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
@@ -332,6 +367,10 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		t.Fatalf("newSlice6V2ConfigRenderer: %v", err)
 	}
 	renderer.fdVault = fdVault
+	if extRes.VaultBootstrap != nil {
+		renderer.generalIssuerID = extRes.VaultBootstrap.PKIIssuerID
+		renderer.generalIssuerDg = extRes.VaultBootstrap.PKIIssuerDigest
+	}
 	if err := renderer.RenderAll(); err != nil {
 		t.Fatalf("RenderAll: %v", err)
 	}

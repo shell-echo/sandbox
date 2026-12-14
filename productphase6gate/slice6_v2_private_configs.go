@@ -161,6 +161,16 @@ func materializeSlice6V2PrivateConfigMounts(
 	layout *slice6V2MountLayout,
 	runID string,
 ) (*slice6V2PrivateConfigArtifacts, error) {
+	return materializeSlice6V2PrivateConfigMountsWithIssuer(profile, layout, runID, "", "")
+}
+
+func materializeSlice6V2PrivateConfigMountsWithIssuer(
+	profile phase6security.ProfileV2,
+	layout *slice6V2MountLayout,
+	runID string,
+	generalIssuerID string,
+	generalIssuerDigest string,
+) (*slice6V2PrivateConfigArtifacts, error) {
 	profileBytes, err := json.Marshal(profile)
 	if err != nil {
 		return nil, fmt.Errorf("marshal canonical ProfileV2: %w", err)
@@ -168,7 +178,7 @@ func materializeSlice6V2PrivateConfigMounts(
 	if _, err := phase6security.DecodeV2(profileBytes); err != nil {
 		return nil, fmt.Errorf("DecodeV2 self-check: %w", err)
 	}
-	sources, sourcesBytes, err := buildSlice6V2PeerCRLSources(profile, "", "")
+	sources, sourcesBytes, err := buildSlice6V2PeerCRLSources(profile, generalIssuerID, generalIssuerDigest)
 	if err != nil {
 		return nil, err
 	}

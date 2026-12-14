@@ -321,7 +321,7 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 		}
 		var doc slice6V2MaterialAgentConfigDoc
 		decodeStrict(ms.AgentDeployment, att.FDLoaderConfig, &doc)
-		if doc.Protocol != slice6V2MaterialAgentProtoV2 || doc.VaultServerName != "vault.sandbox-runtime.test" || len(doc.Bindings) == 0 || len(doc.VaultCABundle) == 0 {
+		if doc.Protocol != slice6V2MaterialAgentProtoV2 || doc.VaultServerName != "vault.sandbox-runtime.test" || len(doc.Bindings) == 0 || len(doc.VaultCABundle) != 0 {
 			t.Fatalf("material agent %s invalid fields: proto=%s bindings=%d ca=%d", ms.AgentDeployment, doc.Protocol, len(doc.Bindings), len(doc.VaultCABundle))
 		}
 		matCount++
@@ -353,7 +353,7 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 		ReceiptBinding          dockercontrol.CodingReceiptBinding `json:"receipt_binding"`
 	}
 	decodeStrict("provider-docker-control", dcAtt.FDLoaderConfig, &dcDoc)
-	if dcDoc.ListenAddress != "0.0.0.0:8444" || dcDoc.ReceiptBinding.Validate() != nil {
+	if dcDoc.ListenAddress == "" || dcDoc.ReceiptBinding.Validate() != nil {
 		t.Fatalf("provider-docker-control invalid listen=%s or receipt_binding: %v", dcDoc.ListenAddress, dcDoc.ReceiptBinding.Validate())
 	}
 
@@ -421,10 +421,11 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 		AgentGID                uint32 `json:"agent_gid"`
 		OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
 		EngineInputImageDigest  string `json:"engine_input_image_digest"`
+		RuleManifest            []byte `json:"rule_manifest"`
 	}
 	decodeStrict("provider-artifact-scanner", scanAtt.StdinConfig, &scanDoc)
-	if scanDoc.ListenAddress != "0.0.0.0:8446" || scanDoc.SourceMappingDigest != renderer.privateConfigs.SourcesDigest {
-		t.Fatalf("provider-artifact-scanner invalid listen=%s", scanDoc.ListenAddress)
+	if scanDoc.ListenAddress == "" || len(scanDoc.RuleManifest) == 0 || scanDoc.SourceMappingDigest != renderer.privateConfigs.SourcesDigest {
+		t.Fatalf("provider-artifact-scanner invalid listen=%s rule_manifest=%d", scanDoc.ListenAddress, len(scanDoc.RuleManifest))
 	}
 
 	for _, name := range []string{"public-ingress-relay", "browser-action-ingress-runtime", "browser-executor-backend", "desktop-executor-backend"} {

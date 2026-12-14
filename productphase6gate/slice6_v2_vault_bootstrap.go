@@ -5,7 +5,11 @@ package productphase6gate
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +18,8 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
 )
 
 // slice6V2VaultBootstrapResult summarizes the live Vault PKI, KV v2, ACL
@@ -21,6 +27,10 @@ import (
 type slice6V2VaultBootstrapResult struct {
 	PKIRootCertPEM      string
 	PKIIssuerID         string
+	PKIIssuerDigest     string
+	BrokerRootCertPEM   string
+	BrokerIssuerID      string
+	BrokerIssuerDigest  string
 	PKIRoles            []string
 	ACLPolicies         []string
 	ScopedTokenRoles    []string
@@ -75,6 +85,19 @@ func bootstrapSlice6V2Vault(
 	profile phase6security.ProfileV2,
 	runID string,
 ) (*slice6V2VaultBootstrapResult, error) {
+	return bootstrapSlice6V2VaultWithBundles(ctx, client, vaultAddr, rootToken, profile, runID, "", "")
+}
+
+func bootstrapSlice6V2VaultWithBundles(
+	ctx context.Context,
+	client *http.Client,
+	vaultAddr string,
+	rootToken string,
+	profile phase6security.ProfileV2,
+	runID string,
+	generalBundlePEM string,
+	brokerBundlePEM string,
+) (*slice6V2VaultBootstrapResult, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
@@ -103,7 +126,7 @@ func bootstrapSlice6V2Vault(
 		return nil, fmt.Errorf("vault health check did not succeed at %s", vaultAddr)
 	}
 
-	// 2. Enable PKI mount (idempotent if already mounted).
+	// 2. Enable PKI mount (idempotent if already mounted) and configure immediate complete CRL.
 	code, out, err := vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/sys/mounts/pki", map[string]any{
 		"type": "pki",
 		"config": map[string]any{
@@ -113,63 +136,218 @@ func bootstrapSlice6V2Vault(
 	if err != nil || (code != http.StatusOK && code != http.StatusNoContent && !(code == http.StatusBadRequest && strings.Contains(string(out), "already in use"))) {
 		return nil, fmt.Errorf("enable pki mount: status=%d err=%v body=%s", code, err, strings.TrimSpace(string(out)))
 	}
-
-	// 3. Generate internal root CA.
-	code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/root/generate/internal", map[string]any{
-		"common_name": "sandbox-runtime-slice6-v2-pki-" + runID[:8],
-		"ttl":         "24h",
-		"key_type":    "ec",
-		"key_bits":    256,
+	code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/config/crl", map[string]any{
+		"disable":      false,
+		"auto_rebuild": false,
+		"enable_delta": false,
 	})
-	if err != nil || code != http.StatusOK {
-		return nil, fmt.Errorf("generate pki root: status=%d err=%v body=%s", code, err, strings.TrimSpace(string(out)))
+	if err != nil || (code != http.StatusOK && code != http.StatusNoContent) {
+		return nil, fmt.Errorf("configure pki crl: status=%d err=%v body=%s", code, err, strings.TrimSpace(string(out)))
 	}
+
+	// 3. Provision general-peer and broker-peer root CAs (import pre-bound CAs when provided, else generate).
 	var rootResp struct {
 		Data struct {
 			Certificate string `json:"certificate"`
 			IssuerID    string `json:"issuer_id"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(out, &rootResp); err != nil {
-		return nil, fmt.Errorf("decode pki root response: %w", err)
+	var brokerRootResp struct {
+		Data struct {
+			Certificate string `json:"certificate"`
+			IssuerID    string `json:"issuer_id"`
+		} `json:"data"`
 	}
-
-	res := &slice6V2VaultBootstrapResult{
-		PKIRootCertPEM: rootResp.Data.Certificate,
-		PKIIssuerID:    rootResp.Data.IssuerID,
-	}
-
-	// 4. Create all unique PKI roles referenced by ProfileV2.
-	pkiRoleSet := make(map[string]struct{}, 48)
-	for _, b := range profile.TLSAgentBindings {
-		if b.IssuerVaultRole != "" {
-			pkiRoleSet[b.IssuerVaultRole] = struct{}{}
+	importIssuer := func(bundlePEM, issuerName string) (issuerID, certPEM string, err error) {
+		code, out, err := vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/issuers/import/bundle", map[string]any{
+			"pem_bundle": bundlePEM,
+		})
+		if err != nil || code != http.StatusOK {
+			return "", "", fmt.Errorf("import %s issuer bundle: status=%d err=%v body=%s", issuerName, code, err, strings.TrimSpace(string(out)))
 		}
+		var imp struct {
+			Data struct {
+				ImportedIssuers []string `json:"imported_issuers"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(out, &imp); err != nil || len(imp.Data.ImportedIssuers) == 0 {
+			return "", "", fmt.Errorf("decode %s import response: err=%v body=%s", issuerName, err, strings.TrimSpace(string(out)))
+		}
+		id := imp.Data.ImportedIssuers[0]
+		_, _, _ = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/issuer/"+id, map[string]any{
+			"issuer_name": issuerName,
+		})
+		code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodGet, "/v1/pki/issuer/"+id, nil)
+		if err != nil || code != http.StatusOK {
+			return "", "", fmt.Errorf("read %s issuer %s: status=%d err=%v body=%s", issuerName, id, code, err, strings.TrimSpace(string(out)))
+		}
+		var readResp struct {
+			Data struct {
+				Certificate string `json:"certificate"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(out, &readResp); err != nil || readResp.Data.Certificate == "" {
+			return "", "", fmt.Errorf("decode %s issuer cert: err=%v", issuerName, err)
+		}
+		return id, readResp.Data.Certificate, nil
+	}
+	if generalBundlePEM != "" && brokerBundlePEM != "" {
+		id, certPEM, err := importIssuer(generalBundlePEM, "general-peer")
+		if err != nil {
+			return nil, err
+		}
+		rootResp.Data.IssuerID, rootResp.Data.Certificate = id, certPEM
+		bid, bcertPEM, err := importIssuer(brokerBundlePEM, "broker-peer")
+		if err != nil {
+			return nil, err
+		}
+		brokerRootResp.Data.IssuerID, brokerRootResp.Data.Certificate = bid, bcertPEM
+	} else {
+		code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/root/generate/internal", map[string]any{
+			"common_name": "sandbox-runtime-slice6-v2-pki-" + runID[:8],
+			"issuer_name": "general-peer",
+			"ttl":         "24h",
+			"key_type":    "ec",
+			"key_bits":    256,
+		})
+		if err != nil || code != http.StatusOK {
+			return nil, fmt.Errorf("generate pki root: status=%d err=%v body=%s", code, err, strings.TrimSpace(string(out)))
+		}
+		if err := json.Unmarshal(out, &rootResp); err != nil {
+			return nil, fmt.Errorf("decode pki root response: %w", err)
+		}
+
+		code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/root/generate/internal", map[string]any{
+			"common_name": "sandbox-runtime-slice6-v2-broker-pki-" + runID[:8],
+			"issuer_name": "broker-peer",
+			"ttl":         "24h",
+			"key_type":    "ec",
+			"key_bits":    256,
+		})
+		if err != nil || code != http.StatusOK {
+			return nil, fmt.Errorf("generate broker pki root: status=%d err=%v body=%s", code, err, strings.TrimSpace(string(out)))
+		}
+		if err := json.Unmarshal(out, &brokerRootResp); err != nil {
+			return nil, fmt.Errorf("decode broker pki root response: %w", err)
+		}
+	}
+
+	generalBlock, _ := pem.Decode([]byte(rootResp.Data.Certificate))
+	if generalBlock == nil || len(generalBlock.Bytes) == 0 {
+		return nil, fmt.Errorf("decode general-peer root CA PEM")
+	}
+	brokerBlock, _ := pem.Decode([]byte(brokerRootResp.Data.Certificate))
+	if brokerBlock == nil || len(brokerBlock.Bytes) == 0 {
+		return nil, fmt.Errorf("decode broker-peer root CA PEM")
+	}
+	res := &slice6V2VaultBootstrapResult{
+		PKIRootCertPEM:     rootResp.Data.Certificate,
+		PKIIssuerID:        rootResp.Data.IssuerID,
+		PKIIssuerDigest:    sha256HexPrefixed(generalBlock.Bytes),
+		BrokerRootCertPEM:  brokerRootResp.Data.Certificate,
+		BrokerIssuerID:     brokerRootResp.Data.IssuerID,
+		BrokerIssuerDigest: sha256HexPrefixed(brokerBlock.Bytes),
+	}
+
+	code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/config/issuers", map[string]any{
+		"default":                       rootResp.Data.IssuerID,
+		"default_follows_latest_issuer": false,
+	})
+	if err != nil || (code != http.StatusOK && code != http.StatusNoContent) {
+		return nil, fmt.Errorf("configure pki default issuer: status=%d err=%v body=%s", code, err, strings.TrimSpace(string(out)))
+	}
+
+	// 4. Create all unique PKI roles referenced by ProfileV2 with exact EKU/KeyUsage/issuer bindings.
+	principalsByName := make(map[string]phase6security.Principal, len(profile.Principals))
+	for _, p := range profile.Principals {
+		principalsByName[p.Name] = p
+	}
+	brokerSubjects := make(map[string]struct{}, 8)
+	for _, ext := range profile.External {
+		if ext.Name == "dns" && ext.DNSClientCA != nil {
+			for _, subj := range ext.DNSClientCA.AllowedSubjects {
+				brokerSubjects[subj] = struct{}{}
+			}
+		}
+	}
+	type pkiRoleSpec struct {
+		issuerRef  string
+		clientAuth bool
+		serverAuth bool
+		postgres   bool
+	}
+	pkiRoleSpecs := make(map[string]pkiRoleSpec, 48)
+	for _, b := range profile.TLSAgentBindings {
+		if b.IssuerVaultRole == "" {
+			continue
+		}
+		issuer := rootResp.Data.IssuerID
+		if _, isBroker := brokerSubjects[b.SubjectDeployment]; isBroker {
+			issuer = brokerRootResp.Data.IssuerID
+		}
+		clientAuth, serverAuth := false, false
+		if subj, ok := principalsByName[b.SubjectDeployment]; ok && subj.TLS != nil {
+			for _, u := range subj.TLS.Usages {
+				switch u {
+				case "client_auth":
+					clientAuth = true
+				case "server_auth":
+					serverAuth = true
+				}
+			}
+		}
+		pkiRoleSpecs[b.IssuerVaultRole] = pkiRoleSpec{issuerRef: issuer, clientAuth: clientAuth, serverAuth: serverAuth}
 	}
 	for _, pg := range profile.PostgresClientAgents {
 		if pg.IssuerVaultRole != "" {
-			pkiRoleSet[pg.IssuerVaultRole] = struct{}{}
+			pkiRoleSpecs[pg.IssuerVaultRole] = pkiRoleSpec{issuerRef: rootResp.Data.IssuerID, clientAuth: true, postgres: true}
 		}
 	}
-	if r := profile.CertificateController.CredentialController.VaultRole; r != "" {
-		pkiRoleSet[r] = struct{}{}
+	if r := profile.CertificateController.ManagedVaultRole; r != "" {
+		pkiRoleSpecs[r] = pkiRoleSpec{issuerRef: rootResp.Data.IssuerID, clientAuth: true, serverAuth: false}
 	}
-	pkiRoles := make([]string, 0, len(pkiRoleSet))
-	for r := range pkiRoleSet {
+	if r := profile.CertificateController.CredentialController.VaultRole; r != "" {
+		pkiRoleSpecs[r] = pkiRoleSpec{issuerRef: rootResp.Data.IssuerID, clientAuth: true, serverAuth: false}
+	}
+	pkiRoles := make([]string, 0, len(pkiRoleSpecs))
+	for r := range pkiRoleSpecs {
 		pkiRoles = append(pkiRoles, r)
 	}
 	sort.Strings(pkiRoles)
 
 	for _, role := range pkiRoles {
-		code, out, err := vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/roles/"+role, map[string]any{
-			"allow_any_name":    true,
-			"enforce_hostnames": false,
-			"allowed_uri_sans":  []string{"spiffe://sandbox-runtime.internal/*"},
-			"max_ttl":           "3600s",
-			"ttl":               "600s",
-			"key_type":          "ec",
-			"key_bits":          256,
-		})
+		spec := pkiRoleSpecs[role]
+		ekus := make([]string, 0, 2)
+		if spec.clientAuth {
+			ekus = append(ekus, "ClientAuth")
+		}
+		if spec.serverAuth {
+			ekus = append(ekus, "ServerAuth")
+		}
+		payload := map[string]any{
+			"issuer_ref":                         spec.issuerRef,
+			"allow_any_name":                     true,
+			"enforce_hostnames":                  false,
+			"require_cn":                         spec.postgres,
+			"use_csr_common_name":                true,
+			"use_csr_sans":                       true,
+			"allow_bare_domains":                 true,
+			"allow_subdomains":                   true,
+			"client_flag":                        spec.clientAuth,
+			"server_flag":                        spec.serverAuth,
+			"code_signing_flag":                  false,
+			"email_protection_flag":              false,
+			"key_usage":                          []string{"DigitalSignature"},
+			"ext_key_usage":                      ekus,
+			"allowed_uri_sans":                   []string{"spiffe://sandbox-runtime.test/*", "spiffe://sandbox-runtime.internal/*"},
+			"basic_constraints_valid_for_non_ca": true,
+			"not_before_duration":                "15s",
+			"max_ttl":                            "3600s",
+			"ttl":                                "600s",
+			"key_type":                           "ec",
+			"key_bits":                           256,
+		}
+		code, out, err := vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/roles/"+role, payload)
 		if err != nil || (code != http.StatusOK && code != http.StatusNoContent) {
 			return nil, fmt.Errorf("write pki role %s: status=%d err=%v body=%s", role, code, err, strings.TrimSpace(string(out)))
 		}
@@ -194,9 +372,13 @@ func bootstrapSlice6V2Vault(
 		"certificate-controller-pki": `path "pki/*" { capabilities = ["create", "read", "update", "list"] }`,
 	}
 	for _, entry := range materialPlan {
-		policies[entry.BackendPolicy] = fmt.Sprintf(
-			`path "kv/data/phase6/%s/*" { capabilities = ["read"] }`, entry.Agent,
-		)
+		if entry.ACL != "" {
+			policies[entry.BackendPolicy] = entry.ACL
+		} else {
+			policies[entry.BackendPolicy] = fmt.Sprintf(
+				`path "kv/data/%s/*" { capabilities = ["read"] }`, entry.Agent,
+			)
+		}
 	}
 	policyNames := make([]string, 0, len(policies))
 	for name := range policies {
@@ -204,6 +386,7 @@ func bootstrapSlice6V2Vault(
 	}
 	sort.Strings(policyNames)
 
+	roleNames := make([]string, 0, len(policyNames))
 	for _, name := range policyNames {
 		code, out, err := vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPut, "/v1/sys/policies/acl/"+name, map[string]any{
 			"policy": policies[name],
@@ -211,34 +394,98 @@ func bootstrapSlice6V2Vault(
 		if err != nil || (code != http.StatusOK && code != http.StatusNoContent) {
 			return nil, fmt.Errorf("write acl policy %s: status=%d err=%v body=%s", name, code, err, strings.TrimSpace(string(out)))
 		}
-		code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/auth/token/roles/"+name, map[string]any{
-			"allowed_policies": []string{name},
-			"orphan":           true,
-			"renewable":        true,
-			"token_max_ttl":    900,
+		roleName := workloadcredential.Phase6TokenRole(name)
+		if roleName == "" {
+			roleName = name
+		}
+		code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/auth/token/roles/"+roleName, map[string]any{
+			"allowed_policies":        []string{name},
+			"disallowed_policies":     []string{"default", "root"},
+			"token_no_default_policy": true,
+			"token_type":              "service",
+			"orphan":                  false,
+			"renewable":               false,
+			"token_explicit_max_ttl":  900,
 		})
 		if err != nil || (code != http.StatusOK && code != http.StatusNoContent) {
-			return nil, fmt.Errorf("write token role %s: status=%d err=%v body=%s", name, code, err, strings.TrimSpace(string(out)))
+			return nil, fmt.Errorf("write token role %s: status=%d err=%v body=%s", roleName, code, err, strings.TrimSpace(string(out)))
 		}
+		roleNames = append(roleNames, roleName)
 	}
 	res.ACLPolicies = policyNames
-	res.ScopedTokenRoles = policyNames
+	res.ScopedTokenRoles = roleNames
 
-	// 7. Seed run-scoped KV v2 secrets for all 11 material agents.
-	seeded := make([]string, 0, len(materialPlan))
-	for _, entry := range materialPlan {
-		secretPath := fmt.Sprintf("/v1/kv/data/phase6/%s/runtime", entry.Agent)
-		code, out, err := vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, secretPath, map[string]any{
-			"data": map[string]string{
-				"run_id":          runID,
-				"agent":           entry.Agent,
-				"credential_seed": sha256HexPrefixed([]byte("kv:" + runID + ":" + entry.Agent)),
-			},
-		})
-		if err != nil || (code != http.StatusOK && code != http.StatusNoContent) {
-			return nil, fmt.Errorf("seed kv secret %s: status=%d err=%v body=%s", secretPath, code, err, strings.TrimSpace(string(out)))
+	// 7. Seed run-scoped KV v2 secrets in canonical sandbox-runtime.vault-kv-material.v1 format
+	// at every exact entry.KVDataPaths[i] for all 11 material agents.
+	pgTargetByOwner := make(map[string]phase6security.Slice6PostgresSignerTarget, 10)
+	for _, tgt := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+		pgTargetByOwner[tgt.SubjectDeployment] = tgt
+	}
+	directDeps := append(phase6security.Slice6RequiredDirectExternalDependencies(),
+		phase6security.Slice6ProviderMigrationExternalDependencies()...)
+	pgAddrByOwner := make(map[string]string, 10)
+	for _, dep := range directDeps {
+		if dep.Service == "postgres" {
+			if addr, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(dep.Network, "postgres"); err == nil && addr != "" {
+				pgAddrByOwner[dep.Dialer] = addr
+			}
 		}
-		seeded = append(seeded, secretPath)
+	}
+	now := time.Now().UTC()
+	seeded := make([]string, 0, len(materialPlan)*2)
+	for _, entry := range materialPlan {
+		for idx, binding := range entry.Bindings {
+			if idx >= len(entry.KVDataPaths) {
+				break
+			}
+			var valBytes []byte
+			switch binding.Purpose {
+			case secretref.PurposePostgresMigrationDSN, secretref.PurposePostgresRuntimeDSN:
+				host := pgAddrByOwner[entry.Owner]
+				if host == "" {
+					host = "postgres.sandbox-runtime.test"
+				}
+				tgt := pgTargetByOwner[entry.Owner]
+				sqlRole := tgt.SQLRole
+				if sqlRole == "" {
+					sqlRole = "postgres"
+				}
+				dbName := tgt.DatabaseName
+				if dbName == "" {
+					dbName = "product"
+				}
+				valBytes = []byte(fmt.Sprintf("postgres://%s@%s:5432/%s?sslmode=verify-full", sqlRole, host, dbName))
+			case secretref.PurposeActionHistoryWitnessDSN:
+				valBytes = []byte("postgres://action_history_witness@action-history-postgres.sandbox-runtime.test:5432/action_history?sslmode=verify-full")
+			case secretref.PurposeCapacityValkeyCredentials:
+				valBytes = []byte("valkey-" + runID[:12])
+			default:
+				_, priv, keyErr := ed25519.GenerateKey(rand.Reader)
+				if keyErr != nil {
+					return nil, fmt.Errorf("generate material key for %s: %w", entry.Agent, keyErr)
+				}
+				valBytes = []byte(base64.RawURLEncoding.EncodeToString(priv))
+			}
+			secretPath := "/v1/" + entry.KVDataPaths[idx]
+			doc := map[string]any{
+				"schema":         "sandbox-runtime.vault-kv-material.v1",
+				"binding_digest": binding.Digest(),
+				"version":        binding.Version,
+				"revision":       "rev-1",
+				"digest":         sha256HexPrefixed(valBytes),
+				"state":          string(secretref.KeyActive),
+				"not_before":     now.Add(-time.Minute).Format(time.RFC3339Nano),
+				"not_after":      now.Add(24 * time.Hour).Format(time.RFC3339Nano),
+				"material":       valBytes,
+			}
+			code, out, err := vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, secretPath, map[string]any{
+				"data": doc,
+			})
+			if err != nil || (code != http.StatusOK && code != http.StatusNoContent) {
+				return nil, fmt.Errorf("seed kv secret %s: status=%d err=%v body=%s", secretPath, code, err, strings.TrimSpace(string(out)))
+			}
+			seeded = append(seeded, secretPath)
+		}
 	}
 	sort.Strings(seeded)
 	res.SeededKVSecretPaths = seeded

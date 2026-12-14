@@ -102,12 +102,13 @@ EOF
 build_direct_image() {
   local target="$1"
   local bin_name="$2"
+  local from_image="${3:-${BASE_IMAGE}}"
   local tag="sandbox-runtime/phase6-v2-${target}:${GIT_REV:0:12}"
   local ctx="${STAGE_DIR}/ctx-${target}"
   mkdir -p "${ctx}"
   cp -p "${BIN_DIR}/${bin_name}" "${ctx}/phase6-role"
   cat > "${ctx}/Dockerfile" <<EOF
-FROM ${BASE_IMAGE}
+FROM ${from_image}
 COPY phase6-role /usr/local/bin/phase6-role
 ENTRYPOINT ["/usr/local/bin/phase6-role"]
 EOF
@@ -148,7 +149,7 @@ build_direct_image "phase6-ingress-relay" "phase6-ingress-relay"
 build_direct_image "browser-action-ingress" "browser-action-ingress"
 build_direct_image "browser-executor-backend" "browser-executor-backend"
 build_direct_image "desktop-executor-backend" "desktop-executor-backend"
-build_direct_image "provider-artifact-scanner" "provider-artifact-scanner"
+build_direct_image "provider-artifact-scanner" "provider-artifact-scanner" "clamav/clamav@sha256:6d0680780fd29855cb7018f68272cb520821f614259e2066f8ec669069ac91b3"
 
 jq -s --arg rev "${GIT_REV}" --arg base "${BASE_IMAGE}" \
   '{revision: $rev, platform: "linux/arm64", base_image: $base, images: .}' \

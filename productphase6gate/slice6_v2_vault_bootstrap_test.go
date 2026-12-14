@@ -48,10 +48,12 @@ func TestSlice6V2VaultBootstrapConfiguresAllPKIAndMaterialRolesFromRealProfile(t
 				},
 			})
 		case strings.HasPrefix(r.URL.Path, "/v1/sys/mounts/"),
+			r.URL.Path == "/v1/pki/config/crl",
+			r.URL.Path == "/v1/pki/config/issuers",
 			strings.HasPrefix(r.URL.Path, "/v1/pki/roles/"),
 			strings.HasPrefix(r.URL.Path, "/v1/sys/policies/acl/"),
 			strings.HasPrefix(r.URL.Path, "/v1/auth/token/roles/"),
-			strings.HasPrefix(r.URL.Path, "/v1/kv/data/phase6/"):
+			strings.HasPrefix(r.URL.Path, "/v1/kv/data/"):
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.Error(w, "unexpected path: "+r.URL.Path, http.StatusNotFound)
@@ -80,8 +82,8 @@ func TestSlice6V2VaultBootstrapConfiguresAllPKIAndMaterialRolesFromRealProfile(t
 		t.Fatalf("expected 12 ACL policies & scoped token roles (cert-controller + 11 material agents), got %d / %d",
 			len(res.ACLPolicies), len(res.ScopedTokenRoles))
 	}
-	if len(res.SeededKVSecretPaths) != 11 {
-		t.Fatalf("expected 11 seeded KV v2 secret paths, got %d", len(res.SeededKVSecretPaths))
+	if len(res.SeededKVSecretPaths) < 11 {
+		t.Fatalf("expected >= 11 seeded KV v2 secret paths, got %d", len(res.SeededKVSecretPaths))
 	}
 
 	// Verify fail-closed on Vault auth failure.

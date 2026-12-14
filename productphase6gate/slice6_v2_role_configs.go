@@ -216,29 +216,64 @@ func buildSlice6V2ProductionRoleConfig(
 			}
 		}
 		var bgSock, bgCtrlSock string
-		bgCtrl := principalBy["break-glass-controller"]
-		for _, bs := range profile.BreakGlassSockets {
-			if bs.ServerDeployment == deploymentName {
-				bgSock = bs.SocketPath
-			}
-			if bs.ClientDeployment == deploymentName {
-				bgCtrlSock = bs.SocketPath
+		var bgCtrlUID, bgCtrlGID, expOpUID, expOpGID, bgSockGID, bgCtrlDirGID uint32
+		if !access.Migration {
+			for _, bs := range profile.BreakGlassSockets {
+				if bs.TargetAgent != deploymentName {
+					continue
+				}
+				switch bs.Kind {
+				case "delivery":
+					bgSock = bs.SocketPath
+					expOpUID = bs.ClientUID
+					expOpGID = bs.ClientGID
+					bgSockGID = bs.ClientGID
+				case "consume":
+					bgCtrlSock = bs.SocketPath
+					bgCtrlUID = bs.ServerUID
+					bgCtrlGID = bs.ServerGID
+					bgCtrlDirGID = bs.ClientGID
+				}
 			}
 		}
 		vaultURL := vaultEndpoint
+		allDirectDeps := append(phase6security.Slice6RequiredDirectExternalDependencies(),
+			phase6security.Slice6ProviderMigrationExternalDependencies()...)
+		for _, dep := range allDirectDeps {
+			if dep.Dialer == deploymentName && dep.Service == "vault" {
+				if addr, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(dep.Network, "vault"); err == nil && addr != "" {
+					vaultURL = "https://" + addr + ":8200"
+				}
+				break
+			}
+		}
 		if vaultURL == "" || vaultURL == "https://vault:8200" {
 			vaultURL = "https://vault.sandbox-runtime.test:8200"
 		}
-		caBundle := vault.vaultClientCerts["external-server-ca"]
-		if len(caBundle) == 0 {
-			caBundle = []byte("-----BEGIN CERTIFICATE-----\nT0ZGTElORQ==\n-----END CERTIFICATE-----\n")
-		}
 		credBinding := secretref.Binding{
-			Role:    access.Role,
-			Purpose: secretref.PurposeWorkloadCredential,
+			Kind:     secretref.KindSecret,
+			Role:     access.Role,
+			Purpose:  secretref.PurposeWorkloadCredential,
+			TenantID: secretref.SystemTenant,
 		}
 		if len(access.Bindings) > 0 {
 			credBinding = access.Bindings[0]
+			credBinding.Kind = secretref.KindSecret
+			credBinding.Role = access.Role
+			credBinding.Purpose = secretref.PurposeWorkloadCredential
+			credBinding.TenantID = secretref.SystemTenant
+		}
+		maxRes := 0
+		if access.Migration {
+			maxRes = 1
+		}
+		maxConns := ms.MaxConnections
+		if maxConns < 1 {
+			maxConns = 16
+		}
+		opTimeout := 10
+		if ms.MaxOperationSeconds > 0 && opTimeout > ms.MaxOperationSeconds {
+			opTimeout = ms.MaxOperationSeconds
 		}
 		doc := slice6V2MaterialAgentConfigDoc{
 			Protocol:                         slice6V2MaterialAgentProtoV2,
@@ -248,8 +283,8 @@ func buildSlice6V2ProductionRoleConfig(
 			ExpectedClientUID:                owner.UID,
 			ExpectedClientGID:                owner.GID,
 			Role:                             access.Role,
-			MaxConnections:                   16,
-			MaxResolutions:                   64,
+			MaxConnections:                   maxConns,
+			MaxResolutions:                   maxRes,
 			Migration:                        access.Migration,
 			CredentialControllerSocket:       access.CredentialSocket,
 			CredentialControllerUID:          credCtrl.UID,
@@ -260,18 +295,18 @@ func buildSlice6V2ProductionRoleConfig(
 			CredentialTTLSeconds:             300,
 			CredentialBinding:                credBinding,
 			VaultEndpoint:                    vaultURL,
-			VaultCABundle:                    caBundle,
+			VaultCABundle:                    nil,
 			VaultServerName:                  "vault.sandbox-runtime.test",
 			VaultMount:                       "kv",
-			VaultReferenceAuthority:          "vault.sandbox-runtime.test",
-			OperationTimeoutSeconds:          10,
+			VaultReferenceAuthority:          "phase6",
+			OperationTimeoutSeconds:          opTimeout,
 			Bindings:                         access.Bindings,
 			BreakGlassSocket:                 bgSock,
 			BreakGlassControllerSocket:       bgCtrlSock,
-			BreakGlassControllerUID:          bgCtrl.UID,
-			BreakGlassControllerGID:          bgCtrl.GID,
-			ExpectedOperatorUID:              bgCtrl.UID,
-			ExpectedOperatorGID:              bgCtrl.GID,
+			BreakGlassControllerUID:          bgCtrlUID,
+			BreakGlassControllerGID:          bgCtrlGID,
+			ExpectedOperatorUID:              expOpUID,
+			ExpectedOperatorGID:              expOpGID,
 			SecurityProfilePath:              slice6V2PrivateProfilePath,
 			SecurityProfileDigest:            profile.ProfileDigest,
 			CredentialBackendPolicy:          access.BackendPolicy,
@@ -279,8 +314,8 @@ func buildSlice6V2ProductionRoleConfig(
 			VaultTLSAgentSocket:              vaultTLSSock,
 			VaultTLSAgentUID:                 vaultTLSUID,
 			VaultTLSAgentGID:                 vaultTLSGID,
-			BreakGlassSocketGID:              owner.GID,
-			BreakGlassControllerDirectoryGID: bgCtrl.GID,
+			BreakGlassSocketGID:              bgSockGID,
+			BreakGlassControllerDirectoryGID: bgCtrlDirGID,
 		}
 		raw, err := json.Marshal(doc)
 		if err != nil {
@@ -475,7 +510,7 @@ func buildSlice6V2ProductionRoleConfig(
 			SecurityProfileDigest:     profile.ProfileDigest,
 			LedgerPath:                ledgerPath,
 			ReapIntervalSeconds:       15,
-			OverlapSeconds:            60,
+			OverlapSeconds:            30,
 			EnvironmentDigest:         profile.EnvironmentDigest,
 			ProfileDigest:             profile.PrincipalProfileDigest,
 			VaultEndpoint:             vaultURL,
@@ -960,6 +995,18 @@ func buildSlice6V2ProductionRoleConfig(
 			PlanDigest:              planDigest,
 			Capacity:                len(codingPlan.Slots),
 		}
+		listenAddr := "0.0.0.0:8444"
+		for _, ep := range profile.DockerControl.Endpoints {
+			if ep.Scope == "coding" {
+				for _, edge := range profile.TrustEdges {
+					if edge.ID == ep.EdgeID && edge.TargetAddress != "" {
+						listenAddr = edge.TargetAddress
+						break
+					}
+				}
+				break
+			}
+		}
 		doc := struct {
 			Protocol                string                             `json:"protocol"`
 			SecurityProfilePath     string                             `json:"security_profile_path"`
@@ -981,7 +1028,7 @@ func buildSlice6V2ProductionRoleConfig(
 			SecurityProfileDigest:   profile.ProfileDigest,
 			EnvironmentDigest:       profile.EnvironmentDigest,
 			PrincipalProfileDigest:  profile.PrincipalProfileDigest,
-			ListenAddress:           "0.0.0.0:8444",
+			ListenAddress:           listenAddr,
 			PeerCRLRolePath:         slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:       peerCRLSourcesDigest,
 			SourceMappingDigest:     srcMappingDigest,
@@ -1019,18 +1066,25 @@ func marshalTLSAgentCfg(
 	var agentPubB64 string
 	if _, files, ok := vault.MaterialFor(agent.Name); ok && len(files) > 0 && len(files[0].Data) == ed25519.PrivateKeySize {
 		pub := ed25519.PrivateKey(files[0].Data).Public().(ed25519.PublicKey)
-		agentPubB64 = base64.StdEncoding.EncodeToString(pub)
+		agentPubB64 = base64.RawURLEncoding.EncodeToString(pub)
 	}
 	proto := slice6V2TLSAgentProtocolV5
+	purpose := ""
 	var pgCfg *slice6V2PostgresClientCfg
 	if pg != nil {
 		proto = slice6V2TLSAgentProtocolV6
+		purpose = workloadpki.PostgresClientPurpose
 		var dbName, runtimeRole string
-		for _, db := range profile.ProviderDatabases {
-			if db.OwnerDeployment == binding.SubjectDeployment {
-				dbName = db.DatabaseName
-				runtimeRole = db.RuntimeRole
-				break
+		if _, target, _, _, _, err := profile.PostgresClientSignerForOwner(binding.SubjectDeployment); err == nil {
+			dbName = target.DatabaseName
+			runtimeRole = target.SQLRole
+		} else {
+			for _, db := range profile.ProviderDatabases {
+				if db.OwnerDeployment == binding.SubjectDeployment {
+					dbName = db.DatabaseName
+					runtimeRole = db.RuntimeRole
+					break
+				}
 			}
 		}
 		pgCfg = &slice6V2PostgresClientCfg{
@@ -1041,8 +1095,44 @@ func marshalTLSAgentCfg(
 			IssuerAnchorID:  pg.IssuerAnchorID,
 		}
 	}
+	var requester, subjectPrincipal securityprincipal.Principal
+	if agent.AuthorizationPrincipal != nil {
+		requester = *agent.AuthorizationPrincipal
+	}
+	if subject.AuthorizationPrincipal != nil {
+		subjectPrincipal = *subject.AuthorizationPrincipal
+	}
+	trustDomain := "sandbox-runtime.test"
+	uri := "spiffe://sandbox-runtime.test/ns/phase6/sa/" + binding.SubjectDeployment
+	var dnsNames []string
+	usages := []string{"server_auth", "client_auth"}
+	var maxTTL int64 = 900
+	certTTL := 600
+	rotateAfter := 300
+	overlap := 30
+	revStaleness := 60
+	if subject.TLS != nil {
+		trustDomain = subject.TLS.TrustDomain
+		uri = subject.TLS.URI
+		dnsNames = append([]string(nil), subject.TLS.DNSNames...)
+		usages = append([]string(nil), subject.TLS.Usages...)
+		maxTTL = subject.TLS.TTLSeconds
+		if expectedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds, subject.TLS.RotateAfterSeconds); err == nil {
+			certTTL = int(expectedTTL)
+		} else {
+			certTTL = int(subject.TLS.TTLSeconds)
+		}
+		rotateAfter = int(subject.TLS.RotateAfterSeconds)
+		overlap = int(subject.TLS.OverlapSeconds)
+		revStaleness = int(subject.TLS.RevocationMaxStalenessSeconds)
+	}
+	if pg != nil {
+		dnsNames = nil
+		usages = []string{"client_auth"}
+	}
 	doc := slice6V2TLSAgentConfigDoc{
 		Protocol:                      proto,
+		Purpose:                       purpose,
 		Postgres:                      pgCfg,
 		SecurityProfilePath:           slice6V2PrivateProfilePath,
 		SecurityProfileDigest:         profile.ProfileDigest,
@@ -1052,12 +1142,15 @@ func marshalTLSAgentCfg(
 		SubjectDeployment:             binding.SubjectDeployment,
 		EnvironmentDigest:             profile.EnvironmentDigest,
 		ProfileDigest:                 profile.PrincipalProfileDigest,
+		Requester:                     requester,
+		Subject:                       subjectPrincipal,
 		PolicyID:                      binding.IssuerPolicyID,
-		TrustDomain:                   "sandbox-runtime.internal",
-		URI:                           "spiffe://sandbox-runtime.internal/ns/phase6/sa/" + binding.SubjectDeployment,
-		Usages:                        []string{"server_auth", "client_auth"},
+		TrustDomain:                   trustDomain,
+		URI:                           uri,
+		DNSNames:                      dnsNames,
+		Usages:                        usages,
 		VaultRole:                     binding.IssuerVaultRole,
-		MaxTTLSeconds:                 3600,
+		MaxTTLSeconds:                 maxTTL,
 		CertificateControllerSocket:   binding.ControllerSocketPath,
 		CertificateControllerUID:      cc.UID,
 		CertificateControllerGID:      cc.GID,
@@ -1074,12 +1167,12 @@ func marshalTLSAgentCfg(
 		ExpectedRoleGID:               subject.GID,
 		MaxConnections:                32,
 		ReplayCapacity:                1024,
-		CertificateTTLSeconds:         600,
-		RotateAfterSeconds:            300,
-		OverlapSeconds:                60,
+		CertificateTTLSeconds:         certTTL,
+		RotateAfterSeconds:            rotateAfter,
+		OverlapSeconds:                overlap,
 		CheckIntervalMilliseconds:     1000,
 		RevocationPollIntervalSeconds: 5,
-		RevocationMaxStalenessSeconds: 30,
+		RevocationMaxStalenessSeconds: revStaleness,
 		OperationTimeoutSeconds:       10,
 	}
 	raw, err := json.Marshal(doc)

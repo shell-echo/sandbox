@@ -45,6 +45,7 @@ type slice6V2ExternalRunResult struct {
 	ActionHistoryGrantRaw   []byte
 	ValkeyPingRaw           []byte
 	ValkeyRecoveryMs        int64
+	VaultBootstrap          *slice6V2VaultBootstrapResult
 }
 
 func generateSelfSignedTestCA(cn string) (certPEM, keyPEM []byte, cert *x509.Certificate, key *ecdsa.PrivateKey, err error) {
@@ -158,11 +159,16 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
   tls_require_and_verify_client_cert = true
 }
 `
+		vaultClientCA := append([]byte(nil), e.runPKI.CAPEMs["vault-client-ca"]...)
+		if len(e.runPKI.GeneralPeerCertPEM) > 0 {
+			vaultClientCA = append(vaultClientCA, '\n')
+			vaultClientCA = append(vaultClientCA, e.runPKI.GeneralPeerCertPEM...)
+		}
 		for name, data := range map[string][]byte{
 			"tls.hcl":       []byte(hcl),
 			"server.crt":    e.runPKI.VaultServerCert,
 			"server.key":    e.runPKI.VaultServerKey,
-			"client-ca.pem": e.runPKI.CAPEMs["vault-client-ca"],
+			"client-ca.pem": vaultClientCA,
 		} {
 			p := filepath.Join(vaultDir, name)
 			mode := os.FileMode(0o444)
@@ -185,7 +191,6 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 			"--network", vaultNet,
 			"--network-alias", "vault.sandbox-runtime.test",
 			"--network-alias", "vault",
-			"-p", "127.0.0.1:0:8200",
 			"--cap-drop", "ALL",
 			"--security-opt", "no-new-privileges",
 			"-e", "VAULT_DEV_ROOT_TOKEN_ID=" + vaultRootToken,
@@ -217,7 +222,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	res.VaultID = strings.TrimSpace(string(vaultOut))
 	e.externalIDs["vault"] = res.VaultID
 
-	// Connect Vault to all remaining ProfileV2 external vault networks with DNS alias.
+	// Connect Vault to all remaining ProfileV2 external vault networks with DNS alias and static service IP.
 	for _, ext := range e.profile.External {
 		if ext.Name != "vault" {
 			continue
@@ -227,22 +232,37 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 			if dn == vaultNet {
 				continue
 			}
-			if _, err := e.docker(ctx, "network", "connect",
+			connArgs := []string{"network", "connect",
 				"--alias", "vault.sandbox-runtime.test",
 				"--alias", "vault",
-				dn, res.VaultID); err != nil {
+			}
+			if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(rawNet, "vault"); ipErr == nil && staticIP != "" {
+				connArgs = append(connArgs, "--ip", staticIP)
+			}
+			connArgs = append(connArgs, dn, res.VaultID)
+			if _, err := e.docker(ctx, connArgs...); err != nil {
 				return nil, fmt.Errorf("connect vault to network %s: %w", rawNet, err)
 			}
 		}
 	}
 
-	// Bootstrap Vault PKI, KV v2, ACL policies, and scoped token roles over live mTLS.
+	// Bootstrap Vault PKI, KV v2, ACL policies, and scoped token roles over live mTLS
+	// via a temporary bridge attachment that is immediately disconnected before Wave 1.
 	if e.runPKI != nil && len(e.runPKI.AdminClientCert) > 0 {
-		portOut, err := e.docker(ctx, "port", res.VaultID, "8200/tcp")
-		if err != nil {
-			return nil, fmt.Errorf("inspect vault host port: %w", err)
+		if _, err := e.docker(ctx, "network", "connect", "bridge", res.VaultID); err != nil {
+			return nil, fmt.Errorf("temp connect vault to bridge: %w", err)
 		}
-		hostPort := strings.TrimSpace(strings.Split(strings.TrimSpace(string(portOut)), "\n")[0])
+		defer func() {
+			_, _ = e.docker(context.WithoutCancel(ctx), "network", "disconnect", "bridge", res.VaultID)
+		}()
+		ipOut, err := e.docker(ctx, "inspect", "--format", `{{(index .NetworkSettings.Networks "bridge").IPAddress}}`, res.VaultID)
+		if err != nil {
+			return nil, fmt.Errorf("inspect vault bridge IP: %w", err)
+		}
+		vaultIP := strings.TrimSpace(string(ipOut))
+		if vaultIP == "" {
+			return nil, fmt.Errorf("vault container IP on bridge is empty")
+		}
 		pool := x509.NewCertPool()
 		pool.AppendCertsFromPEM(e.runPKI.CAPEMs["external-server-ca"])
 		clientPair, err := tls.X509KeyPair(e.runPKI.AdminClientCert, e.runPKI.AdminClientKey)
@@ -260,8 +280,16 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 				},
 			},
 		}
-		if _, err := bootstrapSlice6V2Vault(ctx, mtlsClient, "https://"+hostPort, vaultRootToken, e.profile, e.runID); err != nil {
+		vbRes, err := bootstrapSlice6V2VaultWithBundles(
+			ctx, mtlsClient, "https://"+vaultIP+":8200", vaultRootToken, e.profile, e.runID,
+			e.runPKI.GeneralPeerBundle, e.runPKI.BrokerPeerBundle,
+		)
+		if err != nil {
 			return nil, fmt.Errorf("bootstrapSlice6V2Vault: %w", err)
+		}
+		res.VaultBootstrap = vbRes
+		if _, err := e.docker(ctx, "network", "disconnect", "bridge", res.VaultID); err != nil {
+			return nil, fmt.Errorf("disconnect vault from bridge: %w", err)
 		}
 	}
 
@@ -284,7 +312,24 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		}
 		pgClientCA = genCAPEM
 	}
-	hbaContent := "local all all trust\nhostssl all all 10.0.0.0/8 scram-sha-256 clientcert=verify-ca\nhostssl all all 172.16.0.0/12 scram-sha-256 clientcert=verify-ca\n"
+	hbaContent := "local all all trust\nhostssl all all 10.0.0.0/8 cert\nhostssl all all 172.16.0.0/12 cert\n"
+	var initSQL strings.Builder
+	seenDB := map[string]bool{"product": true}
+	seenRole := map[string]bool{}
+	for _, tgt := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+		if !seenRole[tgt.SQLRole] {
+			seenRole[tgt.SQLRole] = true
+			fmt.Fprintf(&initSQL, "CREATE ROLE %s LOGIN SUPERUSER;\n", tgt.SQLRole)
+		}
+		if !seenDB[tgt.DatabaseName] {
+			seenDB[tgt.DatabaseName] = true
+			fmt.Fprintf(&initSQL, "CREATE DATABASE %s;\n", tgt.DatabaseName)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(pgDir, "init.sql"), []byte(initSQL.String()), 0o444); err != nil {
+		return nil, err
+	}
+	_ = os.Chmod(filepath.Join(pgDir, "init.sql"), 0o444)
 	if err := os.WriteFile(filepath.Join(pgDir, "server.crt"), pgCertPEM, 0o444); err != nil {
 		return nil, err
 	}
@@ -303,15 +348,24 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	_ = os.Chmod(filepath.Join(pgDir, "pg_hba.conf"), 0o444)
 	// Postgres container runs as uid 70 (postgres in alpine); make key readable by postgres container uid
 	_ = os.Chown(filepath.Join(pgDir, "server.key"), 70, 70)
-	pgNet := e.dockerNetName("service-product-postgres")
-	pgOut, err := e.docker(ctx, "run", "-d",
+	pgPrimaryRawNet := "service-product-postgres"
+	pgNet := e.dockerNetName(pgPrimaryRawNet)
+	pgRunArgs := []string{"run", "-d",
 		"--label", e.label,
 		"--label", "io.github.shell-echo.sandbox-runtime.external=postgres",
-		"--name", "p6v2-"+e.runID[:8]+"-postgres",
+		"--name", "p6v2-" + e.runID[:8] + "-postgres",
 		"--network", pgNet,
+		"--network-alias", "postgres.sandbox-runtime.test",
+		"--network-alias", "postgres",
+	}
+	if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(pgPrimaryRawNet, "postgres"); ipErr == nil && staticIP != "" {
+		pgRunArgs = append(pgRunArgs, "--ip", staticIP)
+	}
+	pgRunArgs = append(pgRunArgs,
 		"--security-opt", "no-new-privileges",
 		"-e", "POSTGRES_PASSWORD=pg-"+e.runID[:12],
 		"-e", "POSTGRES_DB=product",
+		"-v", filepath.Join(pgDir, "init.sql")+":/docker-entrypoint-initdb.d/01-slice6.sql:ro",
 		"-v", filepath.Join(pgDir, "pg_hba.conf")+":/etc/postgresql/pg_hba.conf:ro",
 		"-v", filepath.Join(pgDir, "client-ca.pem")+":/etc/postgresql/client-ca.pem:ro",
 		"-v", filepath.Join(pgDir, "server.crt")+":/etc/postgresql/server.crt:ro",
@@ -323,11 +377,34 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		"-c", "ssl_ca_file=/etc/postgresql/client-ca.pem",
 		"-c", "hba_file=/etc/postgresql/pg_hba.conf",
 	)
+	pgOut, err := e.docker(ctx, pgRunArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("start postgres: %w", err)
 	}
 	res.PostgresID = strings.TrimSpace(string(pgOut))
 	e.externalIDs["postgres"] = res.PostgresID
+	// Connect Postgres to all remaining ProfileV2 external postgres networks with static service IPs.
+	for _, ext := range e.profile.External {
+		if ext.Name != "postgres" {
+			continue
+		}
+		for _, rawNet := range ext.Networks {
+			if rawNet == pgPrimaryRawNet {
+				continue
+			}
+			connArgs := []string{"network", "connect",
+				"--alias", "postgres.sandbox-runtime.test",
+				"--alias", "postgres",
+			}
+			if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(rawNet, "postgres"); ipErr == nil && staticIP != "" {
+				connArgs = append(connArgs, "--ip", staticIP)
+			}
+			connArgs = append(connArgs, e.dockerNetName(rawNet), res.PostgresID)
+			if _, err := e.docker(ctx, connArgs...); err != nil {
+				return nil, fmt.Errorf("connect postgres to network %s: %w", rawNet, err)
+			}
+		}
+	}
 
 	// 3. Action-History PostgreSQL (isolated Browser witness PG with distinct identity & restore domain)
 	ahNet := e.dockerNetName("service-browser-action-ingress-action-history-postgres")

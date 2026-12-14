@@ -4,10 +4,18 @@ package productphase6gate
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
+	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
 
@@ -149,6 +157,23 @@ func buildSlice6V2DirectRoleConfig(
 		if vault != nil && vault.peerCRLSourcesDigest != "" {
 			srcMappingDigest = vault.peerCRLSourcesDigest
 		}
+		listenAddr := "0.0.0.0:8446"
+		for _, edge := range profile.TrustEdges {
+			if edge.ID == profile.ArtifactScanner.EdgeID && edge.TargetAddress != "" {
+				listenAddr = edge.TargetAddress
+				break
+			}
+		}
+		engineImgDigest := principal.ImageDigest
+		var ruleManifest []byte
+		if vault != nil && len(vault.scannerRuleManifest) > 0 {
+			ruleManifest = vault.scannerRuleManifest
+			if vault.scannerEngineImageDigest != "" {
+				engineImgDigest = vault.scannerEngineImageDigest
+			}
+		} else {
+			ruleManifest = []byte("{}")
+		}
 		doc := struct {
 			Protocol                string `json:"protocol"`
 			SecurityProfilePath     string `json:"security_profile_path"`
@@ -164,13 +189,14 @@ func buildSlice6V2DirectRoleConfig(
 			AgentGID                uint32 `json:"agent_gid"`
 			OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
 			EngineInputImageDigest  string `json:"engine_input_image_digest"`
+			RuleManifest            []byte `json:"rule_manifest"`
 		}{
 			Protocol:                slice6V2ScannerConfigProtoV1,
 			SecurityProfilePath:     slice6V2PrivateProfilePath,
 			SecurityProfileDigest:   profile.ProfileDigest,
 			EnvironmentDigest:       profile.EnvironmentDigest,
 			PrincipalProfileDigest:  profile.PrincipalProfileDigest,
-			ListenAddress:           "0.0.0.0:8446",
+			ListenAddress:           listenAddr,
 			PeerCRLRolePath:         slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:       peerCRLDigest,
 			SourceMappingDigest:     srcMappingDigest,
@@ -178,7 +204,8 @@ func buildSlice6V2DirectRoleConfig(
 			AgentUID:                tlsUID,
 			AgentGID:                tlsGID,
 			OperationTimeoutSeconds: 10,
-			EngineInputImageDigest:  principal.ImageDigest,
+			EngineInputImageDigest:  engineImgDigest,
+			RuleManifest:            ruleManifest,
 		}
 		raw, err = json.Marshal(doc)
 		return raw, slice6V2ScannerConfigProtoV1, nil, true, err
@@ -487,4 +514,109 @@ func buildSlice6V2DirectRoleConfig(
 		coreArgs = []string{"desktop", "serve", "--config", cfgPath}
 	}
 	return raw, slice6V2CoreRuntimeConfigProtoV1, coreArgs, true, err
+}
+
+const slice6V2PinnedClamAVEngineDigest = "sha256:6d0680780fd29855cb7018f68272cb520821f614259e2066f8ec669069ac91b3"
+
+// prepareSlice6V2ScannerRules populates the scanner's mounted ClamAV rule
+// directory from sourceRulesDir, builds the canonical RuleManifest JSON bound
+// to the real CVD versions/digests, updates profile.ArtifactScanner.RuleManifestDigest
+// and ProfileDigest, and stores the manifest in vault for buildSlice6V2DirectRoleConfig.
+func prepareSlice6V2ScannerRules(
+	profile *phase6security.ProfileV2,
+	layout *slice6V2MountLayout,
+	vault *slice6V2FDMaterialVault,
+	sourceRulesDir string,
+) error {
+	if profile == nil || layout == nil || vault == nil || sourceRulesDir == "" {
+		return nil
+	}
+	if _, err := os.Stat(sourceRulesDir); err != nil {
+		return fmt.Errorf("stat clamav rules dir %s: %w", sourceRulesDir, err)
+	}
+	var hostRuleDir string
+	for _, m := range layout.MountsByPrincipal[profile.ArtifactScanner.Deployment] {
+		if m.MountPath == profile.ArtifactScanner.RuleTarget && m.HostPath != "" {
+			hostRuleDir = m.HostPath
+			break
+		}
+	}
+	if hostRuleDir == "" {
+		return fmt.Errorf("scanner rule mount %s not found in layout", profile.ArtifactScanner.RuleTarget)
+	}
+	if err := os.MkdirAll(hostRuleDir, 0o755); err != nil {
+		return fmt.Errorf("mkdir scanner rules host dir: %w", err)
+	}
+	_ = os.Chmod(hostRuleDir, 0o755)
+
+	names := []string{"bytecode.cvd", "daily.cvd", "main.cvd"}
+	ruleFiles := make([]artifactscanner.RuleFile, 0, len(names))
+	for _, name := range names {
+		srcPath := filepath.Join(sourceRulesDir, name)
+		dstPath := filepath.Join(hostRuleDir, name)
+		src, err := os.Open(srcPath)
+		if err != nil {
+			return fmt.Errorf("open %s: %w", srcPath, err)
+		}
+		header := make([]byte, 512)
+		if _, err := io.ReadFull(src, header); err != nil {
+			_ = src.Close()
+			return fmt.Errorf("read CVD header %s: %w", name, err)
+		}
+		fields := strings.Split(strings.TrimRight(string(header), " \x00"), ":")
+		if len(fields) < 3 || fields[0] != "ClamAV-VDB" {
+			_ = src.Close()
+			return fmt.Errorf("invalid CVD header in %s", name)
+		}
+		ver, err := strconv.ParseUint(fields[2], 10, 64)
+		if err != nil || ver == 0 {
+			_ = src.Close()
+			return fmt.Errorf("parse CVD version in %s: %w", name, err)
+		}
+		if _, err := src.Seek(0, io.SeekStart); err != nil {
+			_ = src.Close()
+			return err
+		}
+		dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			_ = src.Close()
+			return fmt.Errorf("create %s: %w", dstPath, err)
+		}
+		h := sha256.New()
+		n, copyErr := io.Copy(io.MultiWriter(dst, h), src)
+		closeSrcErr := src.Close()
+		closeDstErr := dst.Close()
+		if copyErr != nil || closeSrcErr != nil || closeDstErr != nil {
+			return fmt.Errorf("copy %s: copy=%v src=%v dst=%v", name, copyErr, closeSrcErr, closeDstErr)
+		}
+		_ = os.Chmod(dstPath, 0o644)
+		ruleFiles = append(ruleFiles, artifactscanner.RuleFile{
+			Name:      name,
+			Version:   ver,
+			SizeBytes: n,
+			Digest:    "sha256:" + hex.EncodeToString(h.Sum(nil)),
+		})
+	}
+	manifest := artifactscanner.RuleManifest{
+		Protocol:             artifactscanner.RuleSnapshotProtocol,
+		EngineImageDigest:    slice6V2PinnedClamAVEngineDigest,
+		EngineConfigDigest:   artifactscanner.Phase6ClamdConfigDigest,
+		TrustedCheckAt:       time.Now().UTC().Truncate(time.Second),
+		CurrentReceiptDigest: sha256HexPrefixed([]byte("slice6-v2-clamav-current:" + profile.Revision)),
+		Files:                ruleFiles,
+	}
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		return fmt.Errorf("marshal scanner rule manifest: %w", err)
+	}
+	sum := sha256.Sum256(raw)
+	profile.ArtifactScanner.RuleManifestDigest = "sha256:" + hex.EncodeToString(sum[:])
+	profile.ProfileDigest = ""
+	profile.ProfileDigest = profile.Digest()
+	if err := profile.Validate(); err != nil {
+		return fmt.Errorf("validate ProfileV2 after scanner rule bind: %w", err)
+	}
+	vault.scannerRuleManifest = raw
+	vault.scannerEngineImageDigest = slice6V2PinnedClamAVEngineDigest
+	return nil
 }

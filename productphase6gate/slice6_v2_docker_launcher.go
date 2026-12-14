@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -224,9 +225,9 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			return nil, nil, fmt.Errorf("principal %s has mount with empty target path", spec.DeploymentName)
 		}
 		if m.Kind == "tmpfs" || m.HostPath == "" {
-			opts := "rw,noexec,nosuid,nodev"
+			opts := fmt.Sprintf("rw,noexec,nosuid,nodev,uid=%d,gid=%d,mode=0700", principal.UID, principal.GID)
 			if m.ReadOnly {
-				opts = "ro,noexec,nosuid,nodev"
+				opts = fmt.Sprintf("ro,noexec,nosuid,nodev,uid=%d,gid=%d,mode=0500", principal.UID, principal.GID)
 			}
 			if m.MaxBytes > 0 {
 				opts += ",size=" + strconv.FormatInt(m.MaxBytes, 10)
@@ -255,6 +256,13 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 		}
 		for _, envEntry := range cfg.Env {
 			args = append(args, "-e", envEntry)
+		}
+	}
+
+	// Bind static IP on primary network if a TrustEdge pins TargetAddress for this principal on Networks[0].
+	if len(principal.Networks) > 0 {
+		if ip := l.plannedStaticIP(spec.DeploymentName, principal.Networks[0]); ip != "" {
+			args = append(args, "--ip", ip)
 		}
 	}
 
@@ -292,14 +300,33 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 	if len(principal.Networks) > 1 {
 		extraNetworks = make([]string, 0, len(principal.Networks)-1)
 		for _, rawNet := range principal.Networks[1:] {
-			n := rawNet
-			if l.netName != nil {
-				n = l.netName(rawNet)
-			}
-			extraNetworks = append(extraNetworks, n)
+			extraNetworks = append(extraNetworks, rawNet)
 		}
 	}
 	return args, extraNetworks, nil
+}
+
+func (l *slice6V2DockerLauncher) plannedStaticIP(principalName, rawNet string) string {
+	var subnet netip.Prefix
+	for _, n := range l.profile.Networks {
+		if n.Name == rawNet {
+			if p, err := netip.ParsePrefix(n.IPv4Subnet); err == nil {
+				subnet = p
+			}
+			break
+		}
+	}
+	if !subnet.IsValid() {
+		return ""
+	}
+	for _, edge := range l.profile.TrustEdges {
+		if edge.To == principalName && edge.TargetAddress != "" {
+			if ap, err := netip.ParseAddrPort(edge.TargetAddress); err == nil && subnet.Contains(ap.Addr()) {
+				return ap.Addr().String()
+			}
+		}
+	}
+	return ""
 }
 
 func extractRunIDFromFlags(flags []string) string {
@@ -353,8 +380,17 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 		return "", nil, "", fmt.Errorf("create %s returned empty container ID", spec.DeploymentName)
 	}
 
-	for _, netName := range extraNets {
-		if _, err := l.execDocker(ctx, "network", "connect", netName, containerID); err != nil {
+	for _, rawNet := range extraNets {
+		netName := rawNet
+		if l.netName != nil {
+			netName = l.netName(rawNet)
+		}
+		connArgs := []string{"network", "connect"}
+		if ip := l.plannedStaticIP(spec.DeploymentName, rawNet); ip != "" {
+			connArgs = append(connArgs, "--ip", ip)
+		}
+		connArgs = append(connArgs, netName, containerID)
+		if _, err := l.execDocker(ctx, connArgs...); err != nil {
 			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
 			return "", nil, "", fmt.Errorf("connect %s to network %s: %w", spec.DeploymentName, netName, err)
 		}
@@ -490,15 +526,17 @@ func (l *slice6V2DockerLauncher) WaitReady(ctx context.Context, spec slice6V2Pro
 		if isMigration {
 			if !state.Running && state.Status != "created" {
 				if state.ExitCode != 0 {
-					return fmt.Errorf("migration %s exited with code %d (oom=%v, err=%q)",
-						spec.DeploymentName, state.ExitCode, state.OOMKilled, state.Error)
+					logs, _ := l.execDocker(context.WithoutCancel(ctx), "logs", "--tail", "20", containerID)
+					return fmt.Errorf("migration %s exited with code %d (oom=%v, err=%q, logs=%q)",
+						spec.DeploymentName, state.ExitCode, state.OOMKilled, state.Error, strings.TrimSpace(string(logs)))
 				}
 				return nil
 			}
 		} else {
 			if !state.Running && state.Status != "created" {
-				return fmt.Errorf("principal %s exited prematurely (status=%s, code=%d, oom=%v)",
-					spec.DeploymentName, state.Status, state.ExitCode, state.OOMKilled)
+				logs, _ := l.execDocker(context.WithoutCancel(ctx), "logs", "--tail", "20", containerID)
+				return fmt.Errorf("principal %s exited prematurely (status=%s, code=%d, oom=%v, logs=%q)",
+					spec.DeploymentName, state.Status, state.ExitCode, state.OOMKilled, strings.TrimSpace(string(logs)))
 			}
 			if state.Running {
 				if readySocket == "" {
@@ -512,7 +550,8 @@ func (l *slice6V2DockerLauncher) WaitReady(ctx context.Context, spec slice6V2Pro
 
 		select {
 		case <-waitCtx.Done():
-			return fmt.Errorf("wait ready %s timed out: %w", spec.DeploymentName, waitCtx.Err())
+			logs, _ := l.execDocker(context.WithoutCancel(ctx), "logs", "--tail", "20", containerID)
+			return fmt.Errorf("wait ready %s timed out (readySocket=%s, logs=%q): %w", spec.DeploymentName, readySocket, strings.TrimSpace(string(logs)), waitCtx.Err())
 		case <-ticker.C:
 		}
 	}

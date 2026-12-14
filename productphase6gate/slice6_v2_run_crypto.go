@@ -34,15 +34,19 @@ type slice6V2BreakGlassActorDoc struct {
 // slice6V2RunPKI holds the run-scoped Trust Anchor CAs and external server /
 // Vault bootstrap client certificates bound into ProfileV2.TrustAnchors.
 type slice6V2RunPKI struct {
-	CAPEMs            map[string][]byte
-	CACerts           map[string]*x509.Certificate
-	CAKeys            map[string]*ecdsa.PrivateKey
-	VaultServerCert   []byte
-	VaultServerKey    []byte
-	PostgresServerCrt []byte
-	PostgresServerKey []byte
-	AdminClientCert   []byte
-	AdminClientKey    []byte
+	CAPEMs             map[string][]byte
+	CACerts            map[string]*x509.Certificate
+	CAKeys             map[string]*ecdsa.PrivateKey
+	GeneralPeerCertPEM []byte
+	GeneralPeerBundle  string
+	BrokerPeerCertPEM  []byte
+	BrokerPeerBundle   string
+	VaultServerCert    []byte
+	VaultServerKey     []byte
+	PostgresServerCrt  []byte
+	PostgresServerKey  []byte
+	AdminClientCert    []byte
+	AdminClientKey     []byte
 }
 
 func generateRunCA(cn string) (pemBytes []byte, cert *x509.Certificate, key *ecdsa.PrivateKey, err error) {
@@ -72,7 +76,7 @@ func generateRunCA(cn string) (pemBytes []byte, cert *x509.Certificate, key *ecd
 	return pemBytes, cert, key, nil
 }
 
-func generateRunLeaf(
+func generateRunLeafWithTTL(
 	ca *x509.Certificate,
 	caKey *ecdsa.PrivateKey,
 	cn string,
@@ -80,21 +84,27 @@ func generateRunLeaf(
 	ips []net.IP,
 	uriRaw string,
 	extUsage x509.ExtKeyUsage,
+	ttl time.Duration,
 ) (certPEM, keyPEM []byte, err error) {
 	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, err
 	}
 	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+	now := time.Now().UTC()
 	tmpl := &x509.Certificate{
-		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: cn},
-		NotBefore:    time.Now().UTC().Add(-5 * time.Minute),
-		NotAfter:     time.Now().UTC().Add(12 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage:  []x509.ExtKeyUsage{extUsage},
-		DNSNames:     dnsNames,
-		IPAddresses:  ips,
+		SerialNumber:          serial,
+		NotBefore:             now.Add(-5 * time.Second),
+		NotAfter:              now.Add(ttl),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{extUsage},
+		BasicConstraintsValid: true,
+		IsCA:                  false,
+		DNSNames:              dnsNames,
+		IPAddresses:           ips,
+	}
+	if cn != "" {
+		tmpl.Subject = pkix.Name{CommonName: cn}
 	}
 	if uriRaw != "" {
 		u, err := url.Parse(uriRaw)
@@ -114,6 +124,18 @@ func generateRunLeaf(
 	defer clear(keyDER)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), nil
+}
+
+func generateRunLeaf(
+	ca *x509.Certificate,
+	caKey *ecdsa.PrivateKey,
+	cn string,
+	dnsNames []string,
+	ips []net.IP,
+	uriRaw string,
+	extUsage x509.ExtKeyUsage,
+) (certPEM, keyPEM []byte, err error) {
+	return generateRunLeafWithTTL(ca, caKey, cn, dnsNames, ips, uriRaw, extUsage, 12*time.Hour)
 }
 
 func sha256DigestPEM(data []byte) string {
@@ -186,22 +208,56 @@ func rebindSlice6V2ProfileCrypto(
 		return nil, fmt.Errorf("profile and vault are required")
 	}
 
-	// 0. Generate real run-scoped Trust Anchor CAs and bind their digests into ProfileV2.
+	// 0. Generate real run-scoped Trust Anchor CAs + Vault PKI root CAs (general-peer & broker-peer).
+	generalPEM, generalCert, generalKey, err := generateRunCA("sandbox-runtime-slice6-general-peer")
+	if err != nil {
+		return nil, fmt.Errorf("generate general-peer CA: %w", err)
+	}
+	generalKeyDER, err := x509.MarshalECPrivateKey(generalKey)
+	if err != nil {
+		return nil, fmt.Errorf("marshal general-peer key: %w", err)
+	}
+	generalKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: generalKeyDER})
+	clear(generalKeyDER)
+
+	brokerPEM, _, brokerKey, err := generateRunCA("sandbox-runtime-slice6-broker-peer")
+	if err != nil {
+		return nil, fmt.Errorf("generate broker-peer CA: %w", err)
+	}
+	brokerKeyDER, err := x509.MarshalECPrivateKey(brokerKey)
+	if err != nil {
+		return nil, fmt.Errorf("marshal broker-peer key: %w", err)
+	}
+	brokerKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: brokerKeyDER})
+	clear(brokerKeyDER)
+
 	pki := &slice6V2RunPKI{
-		CAPEMs:  make(map[string][]byte, len(profile.TrustAnchors)),
-		CACerts: make(map[string]*x509.Certificate, len(profile.TrustAnchors)),
-		CAKeys:  make(map[string]*ecdsa.PrivateKey, len(profile.TrustAnchors)),
+		CAPEMs:             make(map[string][]byte, len(profile.TrustAnchors)),
+		CACerts:            make(map[string]*x509.Certificate, len(profile.TrustAnchors)),
+		CAKeys:             make(map[string]*ecdsa.PrivateKey, len(profile.TrustAnchors)),
+		GeneralPeerCertPEM: generalPEM,
+		GeneralPeerBundle:  string(generalPEM) + string(generalKeyPEM),
+		BrokerPeerCertPEM:  brokerPEM,
+		BrokerPeerBundle:   string(brokerPEM) + string(brokerKeyPEM),
 	}
 	for i := range profile.TrustAnchors {
 		ta := &profile.TrustAnchors[i]
-		pemBytes, cert, key, err := generateRunCA("sandbox-runtime-slice6-" + ta.ID)
-		if err != nil {
-			return nil, fmt.Errorf("generate trust anchor CA %s: %w", ta.ID, err)
+		switch ta.ID {
+		case "internal-client-ca", "internal-server-ca", "postgres-client-ca", "vault-client-ca":
+			pki.CAPEMs[ta.ID] = append([]byte(nil), generalPEM...)
+			pki.CACerts[ta.ID] = generalCert
+			pki.CAKeys[ta.ID] = generalKey
+			ta.BundleDigest = sha256DigestPEM(generalPEM)
+		default:
+			pemBytes, cert, key, err := generateRunCA("sandbox-runtime-slice6-" + ta.ID)
+			if err != nil {
+				return nil, fmt.Errorf("generate trust anchor CA %s: %w", ta.ID, err)
+			}
+			pki.CAPEMs[ta.ID] = pemBytes
+			pki.CACerts[ta.ID] = cert
+			pki.CAKeys[ta.ID] = key
+			ta.BundleDigest = sha256DigestPEM(pemBytes)
 		}
-		pki.CAPEMs[ta.ID] = pemBytes
-		pki.CACerts[ta.ID] = cert
-		pki.CAKeys[ta.ID] = key
-		ta.BundleDigest = sha256DigestPEM(pemBytes)
 	}
 	if extCA, ok := pki.CACerts["external-server-ca"]; ok {
 		extKey := pki.CAKeys["external-server-ca"]
@@ -240,22 +296,48 @@ func rebindSlice6V2ProfileCrypto(
 		}
 		pki.AdminClientCert, pki.AdminClientKey = adminCert, adminKey
 
-		credCert, credKey, err := generateRunLeaf(vaultClientCA, vcKey, "workload-credential-controller",
-			nil, nil, "spiffe://sandbox-runtime.test/controller/workload_credential_controller", x509.ExtKeyUsageClientAuth)
+		principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+		for _, p := range profile.Principals {
+			principalBy[p.Name] = p
+		}
+		credP := principalBy["workload-credential-controller"]
+		credURI := "spiffe://sandbox-runtime.test/controller/workload_credential_controller"
+		var credDNS []string
+		credTTL := 9 * time.Minute
+		if credP.TLS != nil {
+			credURI = credP.TLS.URI
+			credDNS = credP.TLS.DNSNames
+			if credP.TLS.TTLSeconds > 60 {
+				credTTL = time.Duration(credP.TLS.TTLSeconds-30) * time.Second
+			}
+		}
+		credCert, credKey, err := generateRunLeafWithTTL(vaultClientCA, vcKey, "",
+			credDNS, nil, credURI, x509.ExtKeyUsageClientAuth, credTTL)
 		if err != nil {
 			return nil, fmt.Errorf("generate credential-controller vault bootstrap cert: %w", err)
 		}
-		vault.vaultClientCerts["workload-credential-controller"] = credCert
+		vault.vaultClientCerts["workload-credential-controller"] = append(append([]byte(nil), credCert...), pki.CAPEMs["vault-client-ca"]...)
 		if err := setFDBytes(vault, "workload-credential-controller", 4, credKey); err != nil {
 			return nil, fmt.Errorf("inject credential-controller vault TLS key FD4: %w", err)
 		}
 
-		ccCert, ccKey, err := generateRunLeaf(vaultClientCA, vcKey, "certificate-controller",
-			nil, nil, "spiffe://sandbox-runtime.test/controller/certificate_controller", x509.ExtKeyUsageClientAuth)
+		ccP := principalBy["certificate-controller"]
+		ccURI := "spiffe://sandbox-runtime.test/controller/certificate_controller"
+		var ccDNS []string
+		ccTTL := 9 * time.Minute
+		if ccP.TLS != nil {
+			ccURI = ccP.TLS.URI
+			ccDNS = ccP.TLS.DNSNames
+			if ccP.TLS.TTLSeconds > 60 {
+				ccTTL = time.Duration(ccP.TLS.TTLSeconds-30) * time.Second
+			}
+		}
+		ccCert, ccKey, err := generateRunLeafWithTTL(vaultClientCA, vcKey, "",
+			ccDNS, nil, ccURI, x509.ExtKeyUsageClientAuth, ccTTL)
 		if err != nil {
 			return nil, fmt.Errorf("generate certificate-controller vault bootstrap cert: %w", err)
 		}
-		vault.vaultClientCerts["certificate-controller"] = ccCert
+		vault.vaultClientCerts["certificate-controller"] = append(append([]byte(nil), ccCert...), pki.CAPEMs["vault-client-ca"]...)
 		if err := setFDBytes(vault, "certificate-controller", 5, ccKey); err != nil {
 			return nil, fmt.Errorf("inject certificate-controller vault TLS key FD5: %w", err)
 		}
@@ -447,6 +529,9 @@ func initializeSlice6V2EgressAuthorityLedgers(
 		if err := os.MkdirAll(vol.HostPath, 0o700); err != nil {
 			return fmt.Errorf("mkdir egress ledger %s: %w", vol.HostPath, err)
 		}
+		if os.Geteuid() == 0 {
+			_ = os.Chown(vol.HostPath, 0, 0)
+		}
 		_ = os.Chmod(vol.HostPath, 0o700)
 		realHostDir := vol.HostPath
 		if resolved, err := filepath.EvalSymlinks(vol.HostPath); err == nil && resolved != "" {
@@ -469,8 +554,9 @@ func initializeSlice6V2EgressAuthorityLedgers(
 		}
 		_ = authority.Close()
 		if os.Geteuid() == 0 {
-			_ = os.Chown(vol.HostPath, int(authPrincipal.UID), int(authPrincipal.GID))
+			_ = os.Chown(realHostDir, int(authPrincipal.UID), int(authPrincipal.GID))
 			_ = os.Chown(ledgerFile, int(authPrincipal.UID), int(authPrincipal.GID))
+			_ = os.Chown(ledgerFile+".lock", int(authPrincipal.UID), int(authPrincipal.GID))
 		}
 	}
 	return nil
