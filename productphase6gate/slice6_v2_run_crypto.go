@@ -258,7 +258,15 @@ func rebindSlice6V2ProfileCrypto(
 	for i := range profile.TrustAnchors {
 		ta := &profile.TrustAnchors[i]
 		switch ta.ID {
-		case "external-server-ca", "internal-client-ca", "internal-server-ca", "postgres-client-ca", "vault-client-ca":
+		case "internal-server-ca":
+			combined := make([]byte, 0, len(generalPEM)+len(brokerPEM))
+			combined = append(combined, generalPEM...)
+			combined = append(combined, brokerPEM...)
+			pki.CAPEMs[ta.ID] = combined
+			pki.CACerts[ta.ID] = generalCert
+			pki.CAKeys[ta.ID] = generalKey
+			ta.BundleDigest = sha256DigestPEM(combined)
+		case "external-server-ca", "internal-client-ca", "postgres-client-ca", "vault-client-ca":
 			pki.CAPEMs[ta.ID] = append([]byte(nil), generalPEM...)
 			pki.CACerts[ta.ID] = generalCert
 			pki.CAKeys[ta.ID] = generalKey
