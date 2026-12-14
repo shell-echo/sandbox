@@ -104,11 +104,13 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 	if err := os.MkdirAll(r.configDir, 0o700); err != nil {
 		return fmt.Errorf("mkdir config dir: %w", err)
 	}
-	vault, err := newSlice6V2FDMaterialVault(r.profile, r.plan)
-	if err != nil {
-		return fmt.Errorf("init fd material vault: %w", err)
+	if r.fdVault == nil {
+		vault, err := newSlice6V2FDMaterialVault(r.profile, r.plan)
+		if err != nil {
+			return fmt.Errorf("init fd material vault: %w", err)
+		}
+		r.fdVault = vault
 	}
-	r.fdVault = vault
 
 	privArtifacts, err := materializeSlice6V2PrivateConfigMounts(r.profile, r.layout, r.runID)
 	if err != nil {

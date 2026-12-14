@@ -71,16 +71,16 @@ build_fd_image() {
   local tag="sandbox-runtime/phase6-v2-${target}:${GIT_REV:0:12}"
   local ctx="${STAGE_DIR}/ctx-${target}"
   mkdir -p "${ctx}"
-  cp "${BIN_DIR}/phase6-fd-loader" "${ctx}/phase6-fd-loader"
-  cp "${BIN_DIR}/${bin_name}" "${ctx}/phase6-role"
+  cp -p "${BIN_DIR}/phase6-fd-loader" "${ctx}/phase6-fd-loader"
+  cp -p "${BIN_DIR}/${bin_name}" "${ctx}/phase6-role"
   cat > "${ctx}/Dockerfile" <<EOF
 FROM ${BASE_IMAGE}
-COPY --chmod=0555 phase6-fd-loader /usr/local/bin/phase6-fd-loader
-COPY --chmod=0555 phase6-role /usr/local/bin/phase6-role
+COPY phase6-fd-loader /usr/local/bin/phase6-fd-loader
+COPY phase6-role /usr/local/bin/phase6-role
 ENTRYPOINT ["/bin/sh","-ec","exec 3</dev/null 4</dev/null 5</dev/null 6</dev/null; exec /usr/local/bin/phase6-fd-loader"]
 EOF
   docker build -q -t "${tag}" "${ctx}" >/dev/null
-  local img_id bin_sha oci_tar index_digest manifest_digest
+  local img_id bin_sha oci_tar index_digest manifest_digest cfg_digest
   img_id="$(docker image inspect --format '{{.Id}}' "${tag}")"
   bin_sha="sha256:$(sha256sum "${ctx}/phase6-role" | awk '{print $1}')"
   oci_tar="${OUT_DIR}/${target}.oci.tar"
@@ -90,9 +90,13 @@ EOF
   if [[ -z "${manifest_digest}" ]]; then
     manifest_digest="sha256:$(sha256sum "${oci_tar}" | awk '{print $1}')"
   fi
+  cfg_digest="$(tar -xOf "${oci_tar}" "blobs/sha256/${manifest_digest#sha256:}" 2>/dev/null | jq -r '.config.digest // empty')"
+  if [[ -n "${cfg_digest}" ]]; then
+    img_id="${cfg_digest}"
+  fi
   printf '{"target":"%s","class":"fd_loader","tag":"%s","image_id":"%s","index_digest":"%s","manifest_digest":"%s","binary_sha256":"%s"}\n' \
     "${target}" "${tag}" "${img_id}" "${index_digest}" "${manifest_digest}" "${bin_sha}" >> "${MANIFEST_TMP}"
-  echo "  [fd_loader] ${target} -> id=${img_id} manifest=${manifest_digest}"
+  echo "  [fd_loader] ${target} -> config=${img_id} manifest=${manifest_digest} index=${index_digest}"
 }
 
 build_direct_image() {
@@ -101,14 +105,14 @@ build_direct_image() {
   local tag="sandbox-runtime/phase6-v2-${target}:${GIT_REV:0:12}"
   local ctx="${STAGE_DIR}/ctx-${target}"
   mkdir -p "${ctx}"
-  cp "${BIN_DIR}/${bin_name}" "${ctx}/phase6-role"
+  cp -p "${BIN_DIR}/${bin_name}" "${ctx}/phase6-role"
   cat > "${ctx}/Dockerfile" <<EOF
 FROM ${BASE_IMAGE}
-COPY --chmod=0555 phase6-role /usr/local/bin/phase6-role
+COPY phase6-role /usr/local/bin/phase6-role
 ENTRYPOINT ["/usr/local/bin/phase6-role"]
 EOF
   docker build -q -t "${tag}" "${ctx}" >/dev/null
-  local img_id bin_sha oci_tar index_digest manifest_digest
+  local img_id bin_sha oci_tar index_digest manifest_digest cfg_digest
   img_id="$(docker image inspect --format '{{.Id}}' "${tag}")"
   bin_sha="sha256:$(sha256sum "${ctx}/phase6-role" | awk '{print $1}')"
   oci_tar="${OUT_DIR}/${target}.oci.tar"
@@ -118,9 +122,13 @@ EOF
   if [[ -z "${manifest_digest}" ]]; then
     manifest_digest="sha256:$(sha256sum "${oci_tar}" | awk '{print $1}')"
   fi
+  cfg_digest="$(tar -xOf "${oci_tar}" "blobs/sha256/${manifest_digest#sha256:}" 2>/dev/null | jq -r '.config.digest // empty')"
+  if [[ -n "${cfg_digest}" ]]; then
+    img_id="${cfg_digest}"
+  fi
   printf '{"target":"%s","class":"direct","tag":"%s","image_id":"%s","index_digest":"%s","manifest_digest":"%s","binary_sha256":"%s"}\n' \
     "${target}" "${tag}" "${img_id}" "${index_digest}" "${manifest_digest}" "${bin_sha}" >> "${MANIFEST_TMP}"
-  echo "  [direct]    ${target} -> id=${img_id} manifest=${manifest_digest}"
+  echo "  [direct]    ${target} -> config=${img_id} manifest=${manifest_digest} index=${index_digest}"
 }
 
 echo "==> Building 8 FD-loader ARM64 OCI images..."

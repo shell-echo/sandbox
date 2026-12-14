@@ -49,6 +49,9 @@ func TestSlice6V2FormalOrchestratorEndToEndSealingDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildSlice6V2MountLayout: %v", err)
 	}
+	if err := prepareSlice6V2HostMountDirectories(profile, layout); err != nil {
+		t.Fatalf("prepareSlice6V2HostMountDirectories: %v", err)
+	}
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
 		ValkeyAddr:   "valkey:6379",
@@ -262,6 +265,9 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildSlice6V2MountLayout: %v", err)
 	}
+	if err := prepareSlice6V2HostMountDirectories(profile, layout); err != nil {
+		t.Fatalf("prepareSlice6V2HostMountDirectories: %v", err)
+	}
 
 	env := &slice6V2TopologyEnv{
 		runID:        runID,
@@ -281,7 +287,8 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		_, _ = env.cleanupAll(cleanCtx)
 	}()
 
-	if _, err := preflightSlice6V2LocalDockerImages(ctx, profile, env.docker); err != nil {
+	resolvedImages, err := preflightSlice6V2LocalDockerImages(ctx, profile, env.docker)
+	if err != nil {
 		t.Fatalf("preflightSlice6V2LocalDockerImages: %v", err)
 	}
 	if err := env.createAllProfileNetworks(ctx); err != nil {
@@ -292,6 +299,16 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		t.Fatalf("startAllFiveExternals: %v", err)
 	}
 
+	fdVault, err := newSlice6V2FDMaterialVault(profile, plan)
+	if err != nil {
+		t.Fatalf("newSlice6V2FDMaterialVault: %v", err)
+	}
+	if err := rebindSlice6V2ProfileCrypto(&profile, fdVault, "s6-"+runID[:12]); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("rebindSlice6V2ProfileCrypto: %v", err)
+	}
+	env.profile = profile
+
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
 		ValkeyAddr:   "valkey:6379",
@@ -300,8 +317,10 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		RegistryAddr: "https://registry:5000",
 	})
 	if err != nil {
+		fdVault.Zeroize()
 		t.Fatalf("newSlice6V2ConfigRenderer: %v", err)
 	}
+	renderer.fdVault = fdVault
 	if err := renderer.RenderAll(); err != nil {
 		t.Fatalf("RenderAll: %v", err)
 	}
@@ -311,6 +330,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		profile,
 		env.dockerNetName,
 		withSlice6V2RunID(runID),
+		withSlice6V2ImageRefs(resolvedImages),
 		withSlice6V2ConfigProvider(renderer.ConfigFor),
 		withSlice6V2PollTiming(250*time.Millisecond, 60*time.Second),
 	)

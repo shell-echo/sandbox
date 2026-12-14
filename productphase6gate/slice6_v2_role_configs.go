@@ -407,12 +407,13 @@ func buildSlice6V2ProductionRoleConfig(
 			return nil, false, err
 		}
 		doc := struct {
-			Protocol              string `json:"protocol"`
-			SecurityProfilePath   string `json:"security_profile_path"`
-			SecurityProfileDigest string `json:"security_profile_digest"`
-			LedgerPath            string `json:"ledger_path"`
-			AuditPath             string `json:"audit_path"`
-			MaxTTLSeconds         int    `json:"max_ttl_seconds"`
+			Protocol              string                       `json:"protocol"`
+			SecurityProfilePath   string                       `json:"security_profile_path"`
+			SecurityProfileDigest string                       `json:"security_profile_digest"`
+			LedgerPath            string                       `json:"ledger_path"`
+			AuditPath             string                       `json:"audit_path"`
+			MaxTTLSeconds         int                          `json:"max_ttl_seconds"`
+			Actors                []slice6V2BreakGlassActorDoc `json:"actors"`
 		}{
 			Protocol:              slice6V2BreakGlassControllerProto,
 			SecurityProfilePath:   slice6V2PrivateProfilePath,
@@ -420,6 +421,7 @@ func buildSlice6V2ProductionRoleConfig(
 			LedgerPath:            ledgerPath,
 			AuditPath:             auditPath,
 			MaxTTLSeconds:         900,
+			Actors:                vault.breakGlassActors,
 		}
 		raw, err := json.Marshal(doc)
 		if err != nil {

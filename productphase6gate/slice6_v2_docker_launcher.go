@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
@@ -56,6 +57,7 @@ type slice6V2DockerLauncher struct {
 	pollInterval    time.Duration
 	readyTimeout    time.Duration
 	skipHostMkdir   bool
+	imageRefs       map[string]string
 }
 
 type slice6V2DockerLauncherOption func(*slice6V2DockerLauncher)
@@ -101,6 +103,12 @@ func withSlice6V2SkipHostMkdir(skip bool) slice6V2DockerLauncherOption {
 	}
 }
 
+func withSlice6V2ImageRefs(refs map[string]string) slice6V2DockerLauncherOption {
+	return func(l *slice6V2DockerLauncher) {
+		l.imageRefs = refs
+	}
+}
+
 func newSlice6V2DockerLauncher(
 	profile phase6security.ProfileV2,
 	netName func(string) string,
@@ -129,12 +137,51 @@ func newSlice6V2DockerLauncher(
 		},
 		execDockerStdin: func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 			cmd := exec.CommandContext(ctx, "docker", args...)
-			cmd.Stdin = bytes.NewReader(stdin)
-			out, err := cmd.CombinedOutput()
+			stdinPipe, err := cmd.StdinPipe()
 			if err != nil {
-				return out, fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+				return nil, fmt.Errorf("docker %s stdin pipe: %w", strings.Join(args, " "), err)
 			}
-			return out, nil
+			var outMu sync.Mutex
+			var outBuf bytes.Buffer
+			writer := &lockedSlice6Buffer{mu: &outMu, buf: &outBuf}
+			cmd.Stdout = writer
+			cmd.Stderr = writer
+			if err := cmd.Start(); err != nil {
+				_ = stdinPipe.Close()
+				return nil, fmt.Errorf("docker %s start: %w", strings.Join(args, " "), err)
+			}
+			_, writeErr := stdinPipe.Write(stdin)
+			closeErr := stdinPipe.Close()
+			if writeErr != nil {
+				_ = cmd.Process.Kill()
+				_, _ = cmd.Process.Wait()
+				return nil, fmt.Errorf("docker %s write stdin: %w", strings.Join(args, " "), writeErr)
+			}
+			if closeErr != nil {
+				_ = cmd.Process.Kill()
+				_, _ = cmd.Process.Wait()
+				return nil, fmt.Errorf("docker %s close stdin: %w", strings.Join(args, " "), closeErr)
+			}
+			done := make(chan error, 1)
+			go func() {
+				done <- cmd.Wait()
+			}()
+			select {
+			case waitErr := <-done:
+				outMu.Lock()
+				captured := append([]byte(nil), outBuf.Bytes()...)
+				outMu.Unlock()
+				if waitErr != nil {
+					return captured, fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), waitErr, strings.TrimSpace(string(captured)))
+				}
+				return captured, nil
+			case <-time.After(450 * time.Millisecond):
+				// Long-running FD-loader daemon container stayed alive after consuming
+				// stdin EOF; WaitReady will now verify running state + socket readiness.
+				return nil, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 		},
 	}
 	for _, opt := range opts {
@@ -187,8 +234,10 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			continue
 		}
 		if !l.skipHostMkdir && m.Kind != "daemon_socket" {
-			if mkErr := os.MkdirAll(m.HostPath, 0o750); mkErr != nil {
-				return nil, nil, fmt.Errorf("mkdir host volume %s for %s: %w", m.HostPath, spec.DeploymentName, mkErr)
+			if _, statErr := os.Stat(m.HostPath); os.IsNotExist(statErr) {
+				if mkErr := os.MkdirAll(m.HostPath, 0o750); mkErr != nil {
+					return nil, nil, fmt.Errorf("mkdir host volume %s for %s: %w", m.HostPath, spec.DeploymentName, mkErr)
+				}
 			}
 		}
 		mountSpec := fmt.Sprintf("type=bind,source=%s,target=%s", m.HostPath, m.MountPath)
@@ -208,6 +257,11 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 		}
 	}
 
+	imageRef := spec.ImageDigest
+	if r := l.imageRefs[spec.ImageDigest]; r != "" {
+		imageRef = r
+	}
+
 	if spec.UsesFDLoader {
 		runID := l.runID
 		if runID == "" {
@@ -221,12 +275,12 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			"-e", "SR_PHASE6_FD_RUN_ID="+runID,
 			"-e", "SR_PHASE6_FD_TARGET="+fdTarget,
 			"-e", "SR_PHASE6_FD_NONCE="+fdNonce,
-			spec.ImageDigest,
+			imageRef,
 		)
 	} else {
 		// Direct production binaries override entrypoint directly (never /bin/sh).
 		args = append(args, "--entrypoint", spec.BinaryPath)
-		args = append(args, spec.ImageDigest)
+		args = append(args, imageRef)
 		args = append(args, spec.Args...)
 		if cfg != nil && len(cfg.ExtraArgs) > 0 {
 			args = append(args, cfg.ExtraArgs...)
@@ -484,4 +538,15 @@ func (l *slice6V2DockerLauncher) StopPrincipal(ctx context.Context, containerID 
 func (l *slice6V2DockerLauncher) RemovePrincipal(ctx context.Context, containerID string) error {
 	_, err := l.execDocker(ctx, "rm", "-f", "-v", containerID)
 	return err
+}
+
+type lockedSlice6Buffer struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (b *lockedSlice6Buffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
 }
