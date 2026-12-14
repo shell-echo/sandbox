@@ -1029,9 +1029,17 @@ func (e *slice6V2TopologyEnv) provisionBrowserCapacityAndWitness(ctx context.Con
 		return fmt.Errorf("invalid CA PEM for capacity/witness provisioning")
 	}
 	redisClient := goredis.NewClient(&goredis.Options{
-		Addr:     vkIP + ":6379",
-		Username: "browser_capacity",
-		Password: vkPass,
+		Addr:                  vkIP + ":6379",
+		Username:              "browser_capacity",
+		Password:              vkPass,
+		MaxRetries:            -1,
+		ContextTimeoutEnabled: true,
+		Protocol:              2,
+		DisableIdentity:       true,
+		DialTimeout:           3 * time.Second,
+		ReadTimeout:           3 * time.Second,
+		WriteTimeout:          3 * time.Second,
+		PoolTimeout:           3 * time.Second,
 		TLSConfig: &tls.Config{
 			MinVersion: tls.VersionTLS13,
 			RootCAs:    roots,
