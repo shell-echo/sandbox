@@ -677,7 +677,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, fmt.Errorf("valkey pause: %w", err)
 	}
 	lossCtx, lossCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	_, lossErr := e.docker(lossCtx, "exec", res.CapacityValkeyID, "valkey-cli", "-a", vkPass, "--no-auth-warning", "PING")
+	_, lossErr := e.docker(lossCtx, "exec", res.CapacityValkeyID, "valkey-cli", "--tls", "--cacert", "/etc/valkey/ca.pem", "-a", vkPass, "--no-auth-warning", "PING")
 	lossCancel()
 	if lossErr == nil {
 		return nil, fmt.Errorf("paused valkey still responded")
@@ -685,7 +685,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	if _, err := e.docker(ctx, "unpause", res.CapacityValkeyID); err != nil {
 		return nil, fmt.Errorf("valkey unpause: %w", err)
 	}
-	if out, err := e.docker(ctx, "exec", res.CapacityValkeyID, "valkey-cli", "-a", vkPass, "--no-auth-warning", "PING"); err != nil || !strings.Contains(string(out), "PONG") {
+	if out, err := e.docker(ctx, "exec", res.CapacityValkeyID, "valkey-cli", "--tls", "--cacert", "/etc/valkey/ca.pem", "-a", vkPass, "--no-auth-warning", "PING"); err != nil || !strings.Contains(string(out), "PONG") {
 		return nil, fmt.Errorf("valkey recovery probe failed: %v %s", err, string(out))
 	}
 	res.ValkeyRecoveryMs = time.Since(tLoss).Milliseconds()
