@@ -377,7 +377,7 @@ func buildSlice6V2DirectRoleConfig(
 			RenewalSafetyMillis:    5000,
 			OperationTimeoutMillis: 3000,
 			ActionTimeoutMillis:    20000,
-			CredentialPollMillis:   5000,
+			CredentialPollMillis:   1000,
 			MaxSessions:            64,
 			MaxActionBytes:         65536,
 		}
