@@ -35,6 +35,9 @@ isolated Linux sandbox instances.`,
 	// `--help` or a bare invocation (the root has no RunE), so those never touch
 	// the log file.
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		if err := verifyConfiguredStartupArtifacts(); err != nil {
+			return err
+		}
 		if err := loadCommandConfig(cmd, configPath); err != nil {
 			return err
 		}

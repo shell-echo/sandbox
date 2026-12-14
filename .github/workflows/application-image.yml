@@ -1,0 +1,212 @@
+name: Application Image Publication
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: application-image-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/sandbox-runtime
+  BUILDER_BASE_DIGEST: sha256:51a7c389a5ddaf82f527191a1e9bff9928655130a44e4975dd1d7e0acf59f1ae
+  RUNTIME_BASE_DIGEST: sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+
+jobs:
+  build-platform:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            goarch: amd64
+            runner: ubuntu-24.04
+            artifact_suffix: amd64
+          - platform: linux/arm64/v8
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            artifact_suffix: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the exact publication source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: 1.26.8
+          cache: true
+
+      - name: Verify byte-for-byte Go binary reproducibility
+        env:
+          TARGET_GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          build_once() {
+            local out="$1"
+            local cache="$2"
+            env -i \
+              HOME="${HOME}" PATH="${PATH}" \
+              GOCACHE="${cache}" GOMODCACHE="$(go env GOMODCACHE)" \
+              GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local \
+              CGO_ENABLED=0 GOOS=linux GOARCH="${TARGET_GOARCH}" \
+              GOAMD64=v1 GOARM64=v8.0 \
+              go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "${out}" .
+          }
+          dir1="$(mktemp -d)"
+          dir2="$(mktemp -d)"
+          trap 'rm -rf "${dir1}" "${dir2}"' EXIT
+          build_once "${dir1}/bin" "${dir1}/cache"
+          build_once "${dir2}/bin" "${dir2}/cache"
+          h1="$(sha256sum "${dir1}/bin" | awk '{print $1}')"
+          h2="$(sha256sum "${dir2}/bin" | awk '{print $1}')"
+          echo "repro_sha256_${TARGET_GOARCH}=${h1}"
+          test "${h1}" = "${h2}"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+
+      - name: Log in to the GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push reproducible platform image
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          PLATFORM_ID: ${{ matrix.artifact_suffix }}
+        run: |
+          set -euo pipefail
+          reference="${IMAGE_NAME}:platform-${PLATFORM_ID}-${GITHUB_SHA}"
+          docker buildx build \
+            --platform "${PLATFORM}" \
+            --build-arg "VCS_REF=${GITHUB_SHA}" \
+            --build-arg "SOURCE_DATE_EPOCH=0" \
+            --build-arg "BUILDER_BASE_DIGEST=${BUILDER_BASE_DIGEST}" \
+            --build-arg "RUNTIME_BASE_DIGEST=${RUNTIME_BASE_DIGEST}" \
+            --provenance=false \
+            --sbom=false \
+            --push \
+            --tag "${reference}" \
+            .
+          digest="$(docker buildx imagetools inspect "${reference}" --format '{{json .Manifest}}' | jq -r .digest)"
+          test "${digest#sha256:}" != "${digest}"
+          mkdir -p "${RUNNER_TEMP}/digests"
+          touch "${RUNNER_TEMP}/digests/${PLATFORM_ID}-${digest#sha256:}"
+
+      - name: Upload the platform manifest digest
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: application-image-digest-${{ matrix.artifact_suffix }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-index:
+    if: github.ref == 'refs/heads/main'
+    needs: build-platform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the platform manifest digests
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: application-image-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+
+      - name: Log in to the GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the immutable multi-platform index
+        id: index
+        env:
+          IMAGE_TAG: sha-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mapfile -t digest_files < <(find "${RUNNER_TEMP}/digests" -maxdepth 1 -type f -print | sort)
+          test "${#digest_files[@]}" -eq 2
+          mkdir -p "${RUNNER_TEMP}/descriptors"
+          descriptor_args=()
+          for digest_file in "${digest_files[@]}"; do
+            filename="$(basename "${digest_file}")"
+            platform_id="${filename%%-*}"
+            digest="${filename#*-}"
+            case "${platform_id}" in
+              amd64) platform_json='{"architecture":"amd64","os":"linux"}' ;;
+              arm64) platform_json='{"architecture":"arm64","os":"linux","variant":"v8"}' ;;
+              *) exit 1 ;;
+            esac
+            descriptor_path="${RUNNER_TEMP}/descriptors/${platform_id}.json"
+            docker buildx imagetools inspect "${IMAGE_NAME}@sha256:${digest}" --format '{{json .Manifest}}' \
+              | jq --argjson platform "${platform_json}" '.platform = $platform' > "${descriptor_path}"
+            descriptor_args+=(--file "${descriptor_path}")
+          done
+          docker buildx imagetools create --tag "${IMAGE_NAME}:${IMAGE_TAG}" "${descriptor_args[@]}"
+          manifest="$(docker buildx imagetools inspect "${IMAGE_NAME}:${IMAGE_TAG}" --format '{{json .Manifest}}')"
+          jq -e '(.manifests | map(.platform) | sort_by(.architecture)) == ([{"architecture":"amd64","os":"linux"},{"architecture":"arm64","os":"linux","variant":"v8"}] | sort_by(.architecture))' <<< "${manifest}" >/dev/null
+          echo "digest=$(jq -r .digest <<< "${manifest}")" >> "${GITHUB_OUTPUT}"
+
+      - name: Attest the published index with GitHub OIDC
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+
+  independent-verify:
+    if: github.ref == 'refs/heads/main'
+    needs: publish-index
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+
+      - name: Independently verify signer, source, and hosted runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.publish-index.outputs.digest }}
+        run: >-
+          gh attestation verify "oci://${IMAGE_NAME}@${DIGEST}"
+          --repo "${GITHUB_REPOSITORY}"
+          --signer-workflow "github.com/${GITHUB_REPOSITORY}/.github/workflows/application-image.yml"
+          --source-digest "${GITHUB_SHA}"
+          --deny-self-hosted-runners
+
+      - name: Independently verify the exact architecture matrix
+        env:
+          DIGEST: ${{ needs.publish-index.outputs.digest }}
+        run: |
+          manifest="$(docker buildx imagetools inspect "${IMAGE_NAME}@${DIGEST}" --format '{{json .Manifest}}')"
+          jq -e '(.manifests | map(.platform) | sort_by(.architecture)) == ([{"architecture":"amd64","os":"linux"},{"architecture":"arm64","os":"linux","variant":"v8"}] | sort_by(.architecture))' <<< "${manifest}" >/dev/null
+          echo "Verified ${IMAGE_NAME}@${DIGEST} from ${GITHUB_SHA}" >> "${GITHUB_STEP_SUMMARY}"
