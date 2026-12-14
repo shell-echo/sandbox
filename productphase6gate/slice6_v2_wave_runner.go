@@ -285,10 +285,25 @@ func (r *slice6V2WaveRunner) ShutdownReverse(ctx context.Context, drainTimeout t
 	}
 	for idx := len(r.plan.Waves) - 1; idx >= 0; idx-- {
 		wave := r.plan.Waves[idx]
-		// Stop workload-credential-controller right before Wave 2 (certificate-controller)
-		// so its managed-close revocation call reaches a live certificate-controller.
+		// Stop workload-credential-controller and certificate-controller concurrently
+		// in Wave 2 so both complete their mutual revocation calls while draining.
 		if wave.Wave == 2 {
-			stopOne("workload-credential-controller")
+			var wg sync.WaitGroup
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				stopOne("workload-credential-controller")
+			}()
+			for _, name := range wave.Principals {
+				n := name
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					stopOne(n)
+				}()
+			}
+			wg.Wait()
+			continue
 		}
 		for _, name := range wave.Principals {
 			stopOne(name)

@@ -252,6 +252,17 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 
 	if spec.DeploymentName == "browser-sandbox-runtime" {
 		args = append(args, "--tmpfs", fmt.Sprintf("/tmp:rw,noexec,nosuid,nodev,size=67108864,uid=%d,gid=%d,mode=0700", principal.UID, principal.GID))
+		for _, cand := range []string{
+			"../profiles/browser/image/chromium-seccomp.json",
+			"profiles/browser/image/chromium-seccomp.json",
+		} {
+			if abs, err := filepath.Abs(cand); err == nil {
+				if _, statErr := os.Stat(abs); statErr == nil {
+					args = append(args, "--security-opt", "seccomp="+abs)
+					break
+				}
+			}
+		}
 	}
 	if spec.DeploymentName == "desktop-executor-backend" && l.desktopBrokerHostDir != "" {
 		args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/desktop-broker", l.desktopBrokerHostDir))

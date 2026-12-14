@@ -214,10 +214,32 @@ func buildSlice6V2CoreStartupTOML(
 		if err != nil {
 			return nil, err
 		}
+		apiHost, apiPort := "172.31.16.2", 8444
+		for _, ib := range profile.IngressBindings {
+			if ib.Target == "product-runtime" && ib.UpstreamAddress != "" {
+				if h, pStr, err := net.SplitHostPort(ib.UpstreamAddress); err == nil {
+					if pNum, cErr := strconv.Atoi(pStr); cErr == nil && h != "" && pNum > 0 {
+						apiHost, apiPort = h, pNum
+					}
+				}
+				break
+			}
+		}
+		guestCtrlHost, guestCtrlPort := "127.0.0.1", 8449
+		for _, edge := range profile.TrustEdges {
+			if edge.ID == "guest-product" && edge.TargetAddress != "" {
+				if h, pStr, err := net.SplitHostPort(edge.TargetAddress); err == nil {
+					if pNum, cErr := strconv.Atoi(pStr); cErr == nil && h != "" && pNum > 0 {
+						guestCtrlHost, guestCtrlPort = h, pNum
+					}
+				}
+				break
+			}
+		}
 		fmt.Fprintf(&buf, "[product_process]\nschema_version = %q\nenabled = true\ndeployment_level = %q\nguest_control_max_connections = 64\n\n",
 			config.ProductProductionSchemaV3, string(config.ProductProductionLevel))
-		fmt.Fprintf(&buf, "[product_process.api]\nhost = \"0.0.0.0\"\nport = 8443\n\n")
-		fmt.Fprintf(&buf, "[product_process.guest_control]\nhost = \"127.0.0.1\"\nport = 8449\n\n")
+		fmt.Fprintf(&buf, "[product_process.api]\nhost = %q\nport = %d\n\n", apiHost, apiPort)
+		fmt.Fprintf(&buf, "[product_process.guest_control]\nhost = %q\nport = %d\n\n", guestCtrlHost, guestCtrlPort)
 		fmt.Fprintf(&buf, "[product_process.tls]\n")
 		fmt.Fprintf(&buf, "security_profile_path = %q\n", profilePath)
 		fmt.Fprintf(&buf, "security_profile_digest = %q\n", profile.ProfileDigest)
@@ -271,7 +293,18 @@ func buildSlice6V2CoreStartupTOML(
 		fmt.Fprintf(&buf, "\n")
 		if meta.port > 0 {
 			if deploymentName == "gateway-runtime" {
-				fmt.Fprintf(&buf, "[%s.public]\nhost = \"0.0.0.0\"\nport = %d\n\n", meta.section, meta.port)
+				gwHost, gwPort := "0.0.0.0", meta.port
+				for _, ib := range profile.IngressBindings {
+					if ib.Target == "gateway-runtime" && ib.UpstreamAddress != "" {
+						if h, pStr, err := net.SplitHostPort(ib.UpstreamAddress); err == nil {
+							if pNum, cErr := strconv.Atoi(pStr); cErr == nil && h != "" && pNum > 0 {
+								gwHost, gwPort = h, pNum
+							}
+						}
+						break
+					}
+				}
+				fmt.Fprintf(&buf, "[%s.public]\nhost = %q\nport = %d\n\n", meta.section, gwHost, gwPort)
 			} else {
 				fmt.Fprintf(&buf, "[%s.public]\nhost = \"0.0.0.0\"\nport = %d\n\n[%s.private]\nhost = \"0.0.0.0\"\nport = %d\n\n", meta.section, meta.port, meta.section, meta.port)
 			}
@@ -462,7 +495,7 @@ func buildSlice6V2CoreStartupTOML(
 				dbController = "browser-provider-1"
 			}
 			fmt.Fprintf(&buf, "namespace = %q\ncontroller_id = %q\nnetwork_policy_reference = \"browser-egress-policy-1\"\n", dbNamespace, dbController)
-			fmt.Fprintf(&buf, "max_sessions_per_sandbox = 1\nmax_sessions_per_controller = 16\n\n")
+			fmt.Fprintf(&buf, "max_sessions_per_sandbox = 1\nmax_sessions_per_controller = 1\n\n")
 			fmt.Fprintf(&buf, "[provider_process.browser.provenance]\nexecutable_path = \"/usr/local/bin/gh\"\nexecutable_digest = %q\n\n", sha256HexPrefixed([]byte("gh-provenance")))
 			fmt.Fprintf(&buf, "[provider_process.browser.restricted_network]\ngateway_image = %q\nuplink_network = \"browser-production-uplink\"\nnamespace = %q\ncontroller_id = %q\n", sha256HexPrefixed([]byte("browser-gw")), dbNamespace, dbController)
 			fmt.Fprintf(&buf, "memory_bytes = 134217728\nnano_cpus = 500000000\npids_limit = 64\noperation_timeout_seconds = 90\nstop_timeout_seconds = 10\n\n")
@@ -495,7 +528,7 @@ func buildSlice6V2CoreStartupTOML(
 				dbController = "desktop-provider-1"
 			}
 			fmt.Fprintf(&buf, "namespace = %q\ncontroller_id = %q\nnetwork_policy_reference = \"desktop-egress-policy-1\"\n", dbNamespace, dbController)
-			fmt.Fprintf(&buf, "max_sessions_per_sandbox = 1\nmax_sessions_per_controller = 16\n\n")
+			fmt.Fprintf(&buf, "max_sessions_per_sandbox = 1\nmax_sessions_per_controller = 1\n\n")
 			fmt.Fprintf(&buf, "[provider_process.desktop.restricted_network]\ngateway_image = %q\nuplink_network = \"desktop-production-uplink\"\nnamespace = %q\ncontroller_id = %q\n", sha256HexPrefixed([]byte("desktop-gw")), dbNamespace, dbController)
 			fmt.Fprintf(&buf, "memory_bytes = 134217728\nnano_cpus = 500000000\npids_limit = 64\noperation_timeout_seconds = 90\nstop_timeout_seconds = 10\n\n")
 			fmt.Fprintf(&buf, "[[provider_process.desktop.restricted_network.policies]]\nreference = \"desktop-egress-policy-1\"\nallowed_hosts = [\"packages.example.test\"]\n\n")
@@ -605,7 +638,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			GrantKeyBindingID:                  "gateway-grant",
 		}
 		depObj = roleprocess.GatewayDependencyAuthority{
-			Version:                  4,
+			Version:                  3,
 			Role:                     string(config.DataPlaneGateway),
 			OperationTimeoutMillis:   5000,
 			MaxConnections:           64,
@@ -613,21 +646,15 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			OriginPatterns:           []string{"https://*.sandbox-runtime.test"},
 		}
 		polObj = roleprocess.GatewayPolicyAuthority{
-			Version:           4,
-			Role:              string(config.DataPlaneGateway),
-			Terminal:          "enabled",
-			BrowserAutomation: "enabled",
-			BrowserLive:       "enabled",
-			DesktopLive:       "enabled",
+			Version:                 3,
+			Role:                    string(config.DataPlaneGateway),
+			Terminal:                "enabled",
+			BrowserAutomation:       "authority_unavailable",
+			BrowserLive:             "authority_unavailable",
+			DesktopLive:             "authority_unavailable",
+			DeferredAuthorityReason: "phase6-slice5-6-authority-required",
 		}
 	case "browser-runtime-role":
-		provURI := "spiffe://sandbox-runtime.test/role/provider_browser_runtime"
-		for _, p := range profile.Principals {
-			if p.Name == "provider-browser-runtime" && p.TLS != nil && p.TLS.URI != "" {
-				provURI = p.TLS.URI
-				break
-			}
-		}
 		backendTarget := findEdgeTarget(deploymentName, "browser-executor-backend")
 		if backendTarget == "" {
 			backendTarget = "172.31.30.2:8443"
@@ -636,7 +663,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			Version:        3,
 			Role:           string(config.DataPlaneBrowser),
 			ExecutorID:     "browser-exec-" + runID[:12],
-			ProviderOrigin: provURI,
+			ProviderOrigin: "https://provider-browser-runtime.sandbox-runtime.test",
 		}
 		depObj = roleprocess.ExecutorDependencyAuthority{
 			Version:    3,
@@ -650,13 +677,6 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			MaxSessions:            16,
 		}
 	case "desktop-runtime-role":
-		provURI := "spiffe://sandbox-runtime.test/role/provider_desktop_runtime"
-		for _, p := range profile.Principals {
-			if p.Name == "provider-desktop-runtime" && p.TLS != nil && p.TLS.URI != "" {
-				provURI = p.TLS.URI
-				break
-			}
-		}
 		backendTarget := findEdgeTarget(deploymentName, "desktop-executor-backend")
 		if backendTarget == "" {
 			backendTarget = "172.31.31.2:8443"
@@ -665,7 +685,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			Version:        3,
 			Role:           string(config.DataPlaneDesktop),
 			ExecutorID:     "desktop-exec-" + runID[:12],
-			ProviderOrigin: provURI,
+			ProviderOrigin: "https://provider-desktop-runtime.sandbox-runtime.test",
 		}
 		depObj = roleprocess.ExecutorDependencyAuthority{
 			Version:    3,
