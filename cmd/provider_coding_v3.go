@@ -215,7 +215,7 @@ func (d *codingV3Dependencies) Close() {
 // Begin/Finish are intentionally not registered with an automatic worker.
 func newCodingV3Dependencies(startup, lifetime context.Context, state *providerpostgres.Store, in codingV3Inputs) (*codingV3Dependencies, error) {
 	if startup == nil || lifetime == nil || startup.Err() != nil || lifetime.Err() != nil || state == nil || in.profile.Validate() != nil ||
-		in.binding.Validate() != nil || in.binding.ProfileDigest != in.profile.ProfileDigest || in.profile.CodingTemplate.BindPlan(in.binding.Plan) != nil {
+		in.binding.Validate() != nil || in.binding.ProfileDigest != in.profile.ProfileDigest || in.profile.BindCodingPlan(in.binding.Plan) != nil {
 		return nil, errCodingV3
 	}
 	repository, err := providerpostgres.NewCodingLifecycleRepositoryWithPolicy(state, in.binding.Plan, in.binding.SpecBySlot, in.binding.ControlPolicyDigest)

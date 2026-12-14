@@ -317,6 +317,7 @@ func buildSlice6V2CoreStartupTOML(
 						break
 					}
 				}
+				fmt.Fprintf(&buf, "[%s.public]\nhost = %q\nport = %d\n\n", meta.section, privHost, privPort)
 				fmt.Fprintf(&buf, "[%s.private]\nhost = %q\nport = %d\n\n", meta.section, privHost, privPort)
 			}
 		}

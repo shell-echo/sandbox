@@ -383,7 +383,7 @@ func buildSlice6V2DirectRoleConfig(
 		}
 		raw, err = json.Marshal(doc)
 		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
-		return raw, slice6V2BrowserActionIngressProto, []string{authPath}, true, err
+		return raw, slice6V2BrowserActionIngressProto, []string{"serve", authPath}, true, err
 	}
 
 	// 5. Browser & Desktop executor backends (2 principals).

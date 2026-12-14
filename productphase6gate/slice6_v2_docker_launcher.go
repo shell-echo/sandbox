@@ -559,6 +559,7 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 type slice6V2DockerState struct {
 	Status     string `json:"Status"`
 	Running    bool   `json:"Running"`
+	Pid        int    `json:"Pid"`
 	ExitCode   int    `json:"ExitCode"`
 	OOMKilled  bool   `json:"OOMKilled"`
 	Error      string `json:"Error"`
@@ -582,7 +583,12 @@ func parseSlice6V2DockerInspectState(raw []byte) (slice6V2DockerState, error) {
 }
 
 func (l *slice6V2DockerLauncher) WaitReady(ctx context.Context, spec slice6V2ProductionLaunchSpec, containerID string) error {
-	waitCtx, cancel := context.WithTimeout(ctx, l.readyTimeout)
+	timeout := l.readyTimeout
+	isScanner := l.profile.ArtifactScanner.Deployment != "" && spec.DeploymentName == l.profile.ArtifactScanner.Deployment
+	if isScanner && timeout < 75*time.Second {
+		timeout = 75 * time.Second
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	var readySocket string
@@ -622,10 +628,23 @@ func (l *slice6V2DockerLauncher) WaitReady(ctx context.Context, spec slice6V2Pro
 					spec.DeploymentName, state.Status, state.ExitCode, state.OOMKilled, strings.TrimSpace(string(logs)))
 			}
 			if state.Running {
-				if readySocket == "" {
+				if isScanner && state.Pid > 0 {
+					if data, rErr := os.ReadFile(fmt.Sprintf("/proc/%d/net/tcp", state.Pid)); rErr == nil {
+						listening := false
+						for _, line := range strings.Split(string(data), "\n") {
+							fields := strings.Fields(line)
+							if len(fields) >= 4 && fields[3] == "0A" {
+								listening = true
+								break
+							}
+						}
+						if listening {
+							return nil
+						}
+					}
+				} else if readySocket == "" {
 					return nil
-				}
-				if info, statErr := os.Stat(filepath.Clean(readySocket)); statErr == nil {
+				} else if info, statErr := os.Stat(filepath.Clean(readySocket)); statErr == nil {
 					if strings.HasSuffix(readySocket, "/current.sock") && info.Mode().Perm() != 0o666 {
 						// Wait for egress-policy-state-authority to finish chmod 0666.
 					} else {

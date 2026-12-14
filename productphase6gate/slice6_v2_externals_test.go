@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -539,7 +540,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	res.CapacityValkeyID = strings.TrimSpace(string(vkOut))
 	e.externalIDs["capacity-valkey"] = res.CapacityValkeyID
 
-	// 5. CoreDNS (non-root 65532:65532, read-only rootfs, cap-drop ALL + NET_BIND_SERVICE, broker CA + inspector)
+	// 5. CoreDNS (non-root 65532:65532, read-only rootfs, cap-drop ALL + NET_BIND_SERVICE, broker CA + DoT 853 + inspector)
 	dnsDir := filepath.Join(extDir, "dns")
 	if err := os.MkdirAll(dnsDir, 0o755); err != nil {
 		return nil, err
@@ -549,23 +550,107 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, err
 	}
 	_ = os.Chmod(filepath.Join(dnsDir, "dns-broker-client-ca.pem"), 0o444)
-	corefile := ".:1053 {\n  whoami\n}\n"
-	if err := os.WriteFile(filepath.Join(dnsDir, "Corefile"), []byte(corefile), 0o444); err != nil {
+	var dnsCertPEM, dnsKeyPEM []byte
+	if e.runPKI != nil && len(e.runPKI.DNSServerCert) > 0 {
+		dnsCertPEM = e.runPKI.DNSServerCert
+		dnsKeyPEM = e.runPKI.DNSServerKey
+	} else {
+		dnsCertPEM, dnsKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "dns.sandbox-runtime.test",
+			[]string{"dns.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dnsDir, "server.crt"), dnsCertPEM, 0o444); err != nil {
+		return nil, err
+	}
+	_ = os.Chmod(filepath.Join(dnsDir, "server.crt"), 0o444)
+	if err := os.WriteFile(filepath.Join(dnsDir, "server.key"), dnsKeyPEM, 0o400); err != nil {
+		return nil, err
+	}
+	_ = os.Chmod(filepath.Join(dnsDir, "server.key"), 0o400)
+	_ = os.Chown(filepath.Join(dnsDir, "server.key"), 65532, 65532)
+
+	// Build per-broker DoT (port 853) blocks so each egress broker resolves its
+	// own isolated service network's external endpoints over mTLS DNS-over-TLS.
+	extDNSNames := make(map[string][]string, len(e.profile.External))
+	for _, ext := range e.profile.External {
+		extDNSNames[ext.Name] = append([]string(nil), ext.DNSNames...)
+	}
+	type brokerDNSEntry struct {
+		dnsIP string
+		hosts []string
+	}
+	brokerDNS := make(map[string]*brokerDNSEntry)
+	for _, tp := range phase6security.Slice6DesiredExternalTransports() {
+		if tp.Service == "dns" {
+			if ip, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(tp.Network, "dns"); ipErr == nil && ip != "" {
+				ent := brokerDNS[tp.Dialer]
+				if ent == nil {
+					ent = &brokerDNSEntry{}
+					brokerDNS[tp.Dialer] = ent
+				}
+				ent.dnsIP = ip
+			}
+		}
+	}
+	for _, tp := range phase6security.Slice6DesiredExternalTransports() {
+		if tp.Service == "dns" {
+			continue
+		}
+		ent := brokerDNS[tp.Dialer]
+		if ent == nil {
+			continue
+		}
+		ip, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(tp.Network, tp.Service)
+		if ipErr != nil || ip == "" {
+			ip, _ = phase6security.Slice6DesiredServiceEndpointAddress(tp.Network, tp.Service)
+		}
+		if ip == "" {
+			continue
+		}
+		for _, dn := range extDNSNames[tp.Service] {
+			ent.hosts = append(ent.hosts, fmt.Sprintf("    %s %s", ip, dn))
+		}
+	}
+	var corefileBuf strings.Builder
+	corefileBuf.WriteString(".:1053 {\n  whoami\n}\n")
+	brokerDialers := make([]string, 0, len(brokerDNS))
+	for d := range brokerDNS {
+		brokerDialers = append(brokerDialers, d)
+	}
+	sort.Strings(brokerDialers)
+	for _, d := range brokerDialers {
+		ent := brokerDNS[d]
+		if ent.dnsIP == "" {
+			continue
+		}
+		fmt.Fprintf(&corefileBuf, "tls://.:853 {\n  bind %s\n  tls /etc/coredns/server.crt /etc/coredns/server.key /etc/coredns/dns-broker-client-ca.pem\n", ent.dnsIP)
+		if len(ent.hosts) > 0 {
+			corefileBuf.WriteString("  hosts {\n")
+			for _, h := range ent.hosts {
+				corefileBuf.WriteString(h + "\n")
+			}
+			corefileBuf.WriteString("    fallthrough\n  }\n")
+		}
+		corefileBuf.WriteString("}\n")
+	}
+	if err := os.WriteFile(filepath.Join(dnsDir, "Corefile"), []byte(corefileBuf.String()), 0o444); err != nil {
 		return nil, err
 	}
 	_ = os.Chmod(filepath.Join(dnsDir, "Corefile"), 0o444)
 	dnsPrimaryRawNet := "service-product-dns"
 	dnsNet := e.dockerNetName(dnsPrimaryRawNet)
-	dnsRunArgs := []string{"run", "-d",
+	dnsCreateArgs := []string{"create",
 		"--label", e.label,
 		"--label", "io.github.shell-echo.sandbox-runtime.external=dns",
 		"--name", "p6v2-" + e.runID[:8] + "-dns",
 		"--network", dnsNet,
 	}
 	if staticIP, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(dnsPrimaryRawNet, "dns"); ipErr == nil && staticIP != "" {
-		dnsRunArgs = append(dnsRunArgs, "--ip", staticIP)
+		dnsCreateArgs = append(dnsCreateArgs, "--ip", staticIP)
 	}
-	dnsRunArgs = append(dnsRunArgs,
+	dnsCreateArgs = append(dnsCreateArgs,
 		"--user", "65532:65532",
 		"--read-only",
 		"--security-opt", "no-new-privileges",
@@ -575,13 +660,15 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		"--pids-limit", "32",
 		"-v", filepath.Join(dnsDir, "Corefile")+":/etc/coredns/Corefile:ro",
 		"-v", filepath.Join(dnsDir, "dns-broker-client-ca.pem")+":/etc/coredns/dns-broker-client-ca.pem:ro",
+		"-v", filepath.Join(dnsDir, "server.crt")+":/etc/coredns/server.crt:ro",
+		"-v", filepath.Join(dnsDir, "server.key")+":/etc/coredns/server.key:ro",
 		"-v", inspectorBin+":/phase6-dns-status-inspector:ro",
 		slice6V2PinnedCoreDNSImage,
 		"-conf", "/etc/coredns/Corefile",
 	)
-	dnsOut, err := e.docker(ctx, dnsRunArgs...)
+	dnsOut, err := e.docker(ctx, dnsCreateArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("start dns: %w", err)
+		return nil, fmt.Errorf("create dns: %w", err)
 	}
 	res.DNSID = strings.TrimSpace(string(dnsOut))
 	e.externalIDs["dns"] = res.DNSID
@@ -602,6 +689,9 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 				return nil, fmt.Errorf("connect dns to network %s: %w", rawNet, err)
 			}
 		}
+	}
+	if _, err := e.docker(ctx, "start", res.DNSID); err != nil {
+		return nil, fmt.Errorf("start dns: %w", err)
 	}
 
 	// Wait for all 5 external services to become ready and run real live probes!

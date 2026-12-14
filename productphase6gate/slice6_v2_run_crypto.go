@@ -58,6 +58,8 @@ type slice6V2RunPKI struct {
 	ActionHistoryPGKey  []byte
 	CapacityValkeyCert  []byte
 	CapacityValkeyKey   []byte
+	DNSServerCert       []byte
+	DNSServerKey        []byte
 	AdminClientCert     []byte
 	AdminClientKey      []byte
 }
@@ -278,6 +280,7 @@ func rebindSlice6V2ProfileCrypto(
 		pgURI, pgDNS := "spiffe://sandbox-runtime.test/external/postgres", []string{"postgres.sandbox-runtime.test"}
 		ahURI, ahDNS := "spiffe://sandbox-runtime.test/external/action_history_postgres", []string{"action-history-postgres.sandbox-runtime.test"}
 		vkURI, vkDNS := "spiffe://sandbox-runtime.test/external/capacity_valkey", []string{"capacity-valkey.sandbox-runtime.test"}
+		dnsURI, dnsDNS := "spiffe://sandbox-runtime.test/external/dns", []string{"dns.sandbox-runtime.test"}
 		for _, ext := range profile.External {
 			switch ext.Name {
 			case "vault":
@@ -288,6 +291,8 @@ func rebindSlice6V2ProfileCrypto(
 				ahURI, ahDNS = ext.URI, append([]string(nil), ext.DNSNames...)
 			case "capacity-valkey":
 				vkURI, vkDNS = ext.URI, append([]string(nil), ext.DNSNames...)
+			case "dns":
+				dnsURI, dnsDNS = ext.URI, append([]string(nil), ext.DNSNames...)
 			}
 		}
 		vCert, vKey, err := generateRunLeafWithTTL(extCA, extKey, "",
@@ -317,6 +322,13 @@ func rebindSlice6V2ProfileCrypto(
 			return nil, fmt.Errorf("generate capacity-valkey server cert: %w", err)
 		}
 		pki.CapacityValkeyCert, pki.CapacityValkeyKey = vkCert, vkKey
+
+		dnsCert, dnsKey, err := generateRunLeafWithTTL(extCA, extKey, "",
+			dnsDNS, nil, dnsURI, x509.ExtKeyUsageServerAuth, 55*time.Minute)
+		if err != nil {
+			return nil, fmt.Errorf("generate dns server cert: %w", err)
+		}
+		pki.DNSServerCert, pki.DNSServerKey = dnsCert, dnsKey
 	}
 	if vaultClientCA, ok := pki.CACerts["vault-client-ca"]; ok {
 		vcKey := pki.CAKeys["vault-client-ca"]
@@ -803,9 +815,6 @@ func prepareSlice6V2GuestStorage(profile phase6security.ProfileV2, layout *slice
 			return fmt.Errorf("marshal guest receipt %s: %w", entry.storageID, err)
 		}
 		receiptMode := os.FileMode(0o600)
-		if entry.isInputs {
-			receiptMode = 0o400
-		}
 		receiptPath := filepath.Join(vol.HostPath, guestdevelopment.StorageIdentityFileName)
 		if err := os.WriteFile(receiptPath, receiptBytes, receiptMode); err != nil {
 			return fmt.Errorf("write guest receipt %s: %w", receiptPath, err)
@@ -816,10 +825,10 @@ func prepareSlice6V2GuestStorage(profile phase6security.ProfileV2, layout *slice
 		}
 		if entry.isInputs {
 			manifestPath := filepath.Join(vol.HostPath, phase6security.Slice6GuestInputsManifestFileName)
-			if err := os.WriteFile(manifestPath, []byte(phase6security.Slice6GuestInputsManifest), 0o400); err != nil {
+			if err := os.WriteFile(manifestPath, []byte(phase6security.Slice6GuestInputsManifest), 0o600); err != nil {
 				return fmt.Errorf("write guest inputs manifest: %w", err)
 			}
-			_ = os.Chmod(manifestPath, 0o400)
+			_ = os.Chmod(manifestPath, 0o600)
 			if os.Geteuid() == 0 {
 				_ = os.Chown(manifestPath, int(guest.UID), int(guest.GID))
 			}
