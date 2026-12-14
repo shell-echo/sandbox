@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -35,6 +36,7 @@ type slice6V2VaultBootstrapResult struct {
 	ACLPolicies         []string
 	ScopedTokenRoles    []string
 	SeededKVSecretPaths []string
+	GuestPublicKey      []byte
 }
 
 func vaultAPICall(
@@ -492,11 +494,18 @@ func bootstrapSlice6V2VaultWithBundles(
 				if keyErr != nil {
 					return nil, fmt.Errorf("generate admission verification key for %s: %w", entry.Agent, keyErr)
 				}
-				valBytes = []byte(pub)
+				pkixDER, derErr := x509.MarshalPKIXPublicKey(pub)
+				if derErr != nil {
+					return nil, fmt.Errorf("marshal admission verification key for %s: %w", entry.Agent, derErr)
+				}
+				valBytes = pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pkixDER})
 			case secretref.PurposeGuestSigningKey, secretref.PurposeExecutorBridgeKey:
-				_, priv, keyErr := ed25519.GenerateKey(rand.Reader)
+				pub, priv, keyErr := ed25519.GenerateKey(rand.Reader)
 				if keyErr != nil {
 					return nil, fmt.Errorf("generate signing key for %s: %w", entry.Agent, keyErr)
+				}
+				if binding.Purpose == secretref.PurposeGuestSigningKey {
+					res.GuestPublicKey = append([]byte(nil), pub...)
 				}
 				valBytes = []byte(priv)
 			default:

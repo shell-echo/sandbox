@@ -186,6 +186,9 @@ func run(ctx context.Context, input io.Reader) error {
 		stop()
 		_ = service.Close()
 		<-result
+		if ctx.Err() != nil {
+			return nil
+		}
 		return errScanner
 	case <-ctx.Done():
 		stop()

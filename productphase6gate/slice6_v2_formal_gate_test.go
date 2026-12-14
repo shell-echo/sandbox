@@ -458,7 +458,12 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	}
 	runner.onWaveDone = func(waveCtx context.Context, wave int) error {
 		if wave == 5 {
-			return env.grantPostMigrationRuntimePrivileges(waveCtx, extRes.PostgresID)
+			if err := env.grantPostMigrationRuntimePrivileges(waveCtx, extRes.PostgresID); err != nil {
+				return err
+			}
+			if extRes.VaultBootstrap != nil && len(extRes.VaultBootstrap.GuestPublicKey) == 32 {
+				return env.seedAuthorizedGuestBinding(waveCtx, extRes.PostgresID, extRes.VaultBootstrap.GuestPublicKey)
+			}
 		}
 		return nil
 	}

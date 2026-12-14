@@ -7,9 +7,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -546,7 +548,11 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, err
 	}
 	_ = os.Chmod(dnsDir, 0o755)
-	if err := os.WriteFile(filepath.Join(dnsDir, "dns-broker-client-ca.pem"), brokerCAPEM, 0o444); err != nil {
+	dnsBrokerCA := brokerCAPEM
+	if res.VaultBootstrap != nil && res.VaultBootstrap.BrokerRootCertPEM != "" {
+		dnsBrokerCA = []byte(res.VaultBootstrap.BrokerRootCertPEM)
+	}
+	if err := os.WriteFile(filepath.Join(dnsDir, "dns-broker-client-ca.pem"), dnsBrokerCA, 0o444); err != nil {
 		return nil, err
 	}
 	_ = os.Chmod(filepath.Join(dnsDir, "dns-broker-client-ca.pem"), 0o444)
@@ -916,6 +922,50 @@ func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Co
 		if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", item.db, "-v", "ON_ERROR_STOP=1", "-c", providerSQL); err != nil {
 			return fmt.Errorf("grant %s privileges on %s: %v %s", item.role, item.db, err, strings.TrimSpace(string(out)))
 		}
+	}
+	return nil
+}
+
+func (e *slice6V2TopologyEnv) seedAuthorizedGuestBinding(ctx context.Context, pgID string, guestPubKey []byte) error {
+	if len(guestPubKey) != 32 {
+		return nil
+	}
+	guestID := "guest-" + e.runID[:12]
+	pubHex := hex.EncodeToString(guestPubKey)
+	credSum := sha256.Sum256(guestPubKey)
+	credHex := hex.EncodeToString(credSum[:])
+	caps := `["development.health","workspace.materialize.prepare","workspace.materialize.write","workspace.materialize.commit","workspace.materialize.finalize","workspace.materialize.rollback"]`
+	sql := fmt.Sprintf(`
+INSERT INTO sandbox_runtime_product.workspaces (
+	tenant_id, workspace_id, owner_actor_type, owner_actor_id, display_name,
+	primary_slot_key, desired_state, observed_state, version, lease_expires_at,
+	next_event_sequence, created_at, updated_at
+) VALUES (
+	'tenant-phase6-gate', 'ws-phase6-gate', 'service', 'phase6-gate', 'Phase 6 Gate Workspace',
+	'primary-code', 'active', 'active', 1, clock_timestamp() + interval '2 hours',
+	2, clock_timestamp(), clock_timestamp()
+) ON CONFLICT DO NOTHING;
+
+INSERT INTO sandbox_runtime_product.workspace_slots (
+	tenant_id, workspace_id, slot_key, kind, profile_id, required_capabilities,
+	desired_state, observed_state, generation, observed_generation, version, created_at, updated_at
+) VALUES (
+	'tenant-phase6-gate', 'ws-phase6-gate', 'primary-code', 'code', 'coding-shell-v1',
+	'%s'::jsonb, 'ready', 'ready', 1, 1, 1, clock_timestamp(), clock_timestamp()
+) ON CONFLICT DO NOTHING;
+
+INSERT INTO sandbox_runtime_product.guest_bindings (
+	tenant_id, workspace_id, slot_key, slot_profile_id, slot_generation, binding_generation,
+	guest_id, credential_digest, public_key, protocol_version, capabilities, state,
+	expires_at, created_at, updated_at
+) VALUES (
+	'tenant-phase6-gate', 'ws-phase6-gate', 'primary-code', 'coding-shell-v1', 1, 1,
+	'%s', decode('%s', 'hex'), decode('%s', 'hex'), '1.0.0', '%s'::jsonb, 'issued',
+	clock_timestamp() + interval '2 hours', clock_timestamp(), clock_timestamp()
+) ON CONFLICT DO NOTHING;
+`, caps, guestID, credHex, pubHex, caps)
+	if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", sql); err != nil {
+		return fmt.Errorf("seed authorized guest binding: %v %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
