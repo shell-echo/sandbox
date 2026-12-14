@@ -267,6 +267,11 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 	if spec.DeploymentName == "desktop-executor-backend" && l.desktopBrokerHostDir != "" {
 		args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/desktop-broker", l.desktopBrokerHostDir))
 	}
+	if spec.DeploymentName == l.profile.DockerControl.Deployment {
+		for _, gid := range l.profile.DockerControl.SupplementaryGIDs {
+			args = append(args, "--group-add", strconv.FormatUint(uint64(gid), 10))
+		}
+	}
 
 	// Optional private read-only runtime config file and non-secret env vars.
 	if cfg != nil {
