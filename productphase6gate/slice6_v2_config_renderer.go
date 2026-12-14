@@ -66,17 +66,18 @@ type slice6V2ScannerCfg struct {
 // slice6V2ConfigRenderer renders and caches per-principal 0600 runtime config
 // files derived strictly from the frozen ProfileV2 and mount layout.
 type slice6V2ConfigRenderer struct {
-	profile         phase6security.ProfileV2
-	plan            *slice6V2StartupPlan
-	layout          *slice6V2MountLayout
-	runID           string
-	configDir       string
-	external        slice6V2ExternalEndpoints
-	fdVault         *slice6V2FDMaterialVault
-	privateConfigs  *slice6V2PrivateConfigArtifacts
-	attachments     map[string]slice6V2PrincipalConfigAttachment
-	generalIssuerID string
-	generalIssuerDg string
+	profile          phase6security.ProfileV2
+	plan             *slice6V2StartupPlan
+	layout           *slice6V2MountLayout
+	runID            string
+	configDir        string
+	external         slice6V2ExternalEndpoints
+	fdVault          *slice6V2FDMaterialVault
+	privateConfigs   *slice6V2PrivateConfigArtifacts
+	attachments      map[string]slice6V2PrincipalConfigAttachment
+	generalIssuerID  string
+	generalIssuerDg  string
+	guestShellDigest string
 }
 
 func newSlice6V2ConfigRenderer(
@@ -117,6 +118,9 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 	privArtifacts, err := materializeSlice6V2PrivateConfigMountsWithIssuer(r.profile, r.layout, r.runID, r.generalIssuerID, r.generalIssuerDg)
 	if err != nil {
 		return fmt.Errorf("materialize private_config mounts: %w", err)
+	}
+	if r.guestShellDigest != "" {
+		privArtifacts.GuestShellDigest = r.guestShellDigest
 	}
 	r.privateConfigs = privArtifacts
 	r.fdVault.peerCRLSourcesDigest = privArtifacts.SourcesDigest

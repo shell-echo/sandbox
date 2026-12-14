@@ -178,15 +178,24 @@ func providerServeSchemaAllowed(cfg *config.ProviderProcessConfig) bool {
 			(cfg.Profile == config.ProviderProcessDesktopProfile && cfg.DeploymentLevel == config.ProviderLocalCandidateLevel))
 }
 
-// The coding v3 route selects its own typed v2 dependency composition. Full
-// Control mutations and daemon-free lifecycle/exec/terminal/artifact runtime
-// ports are not composed, so the public serve route remains closed.
-// Keep this guard ahead of material, PostgreSQL, and Docker side effects;
-// schema admission alone is not a production-readiness claim.
+// The coding v3 route selects its own typed v2 dependency composition.
+// Any configuration missing the complete Security Profile v2, private scanner,
+// and Docker-control composition remains fail-closed ahead of material,
+// PostgreSQL, and Docker side effects.
 func rejectUncomposedCodingV3(cfg *config.ProviderProcessConfig) error {
 	if cfg != nil && cfg.SchemaVersion == config.ProviderProductionSchemaV3 &&
 		cfg.Profile == config.ProviderProcessCodingShellProfile {
-		return errors.New("coding Provider v3 requires the complete Security Profile v2, private scanner, and Docker-control composition")
+		if !cfg.Enabled ||
+			cfg.Transport.SecurityProfilePath == "" ||
+			cfg.Transport.SecurityProfileDigest == "" ||
+			cfg.Transport.PeerCRLRoleFile == "" ||
+			!isPhase6ProfileV2File(cfg.Transport.SecurityProfilePath) ||
+			cfg.Coding.PrivateServices == nil ||
+			cfg.Coding.PrivateServices.ControlAddress == "" ||
+			cfg.Coding.PrivateServices.ScannerAddress == "" ||
+			cfg.Coding.PrivateServices.ReceiptBindingJSON == "" {
+			return errors.New("coding Provider v3 requires the complete Security Profile v2, private scanner, and Docker-control composition")
+		}
 	}
 	return nil
 }

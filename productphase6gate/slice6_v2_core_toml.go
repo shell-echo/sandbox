@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/config"
@@ -335,11 +337,29 @@ func buildSlice6V2CoreStartupTOML(
 			"provider-browser-runtime": "browser_provider_runtime",
 			"provider-desktop-runtime": "desktop_provider_runtime",
 		}[deploymentName]
-		privClientURI := map[string]string{
-			"provider-runtime":         "spiffe://sandbox-runtime.test/gateway-runtime",
-			"provider-browser-runtime": "spiffe://sandbox-runtime.test/browser-action-ingress-runtime",
-			"provider-desktop-runtime": "spiffe://sandbox-runtime.test/gateway-runtime",
+		privClientDep := map[string]string{
+			"provider-runtime":         "gateway-runtime",
+			"provider-browser-runtime": "browser-action-ingress-runtime",
+			"provider-desktop-runtime": "gateway-runtime",
 		}[deploymentName]
+		privClientURI := "spiffe://sandbox-runtime.test/" + privClientDep
+		if c, ok := principalBy[privClientDep]; ok && c.TLS != nil && c.TLS.URI != "" {
+			privClientURI = c.TLS.URI
+		}
+		prodClientURI := "spiffe://sandbox-runtime.test/product-runtime"
+		if prod, ok := principalBy["product-runtime"]; ok && prod.TLS != nil && prod.TLS.URI != "" {
+			prodClientURI = prod.TLS.URI
+		}
+		transportHost := "0.0.0.0"
+		transportPort := 8443
+		if edge, _, _, _, _, bErr := profile.ProductProviderInstanceBoundary(deploymentName); bErr == nil && edge.TargetAddress != "" {
+			if h, pStr, splitErr := net.SplitHostPort(edge.TargetAddress); splitErr == nil {
+				if pNum, convErr := strconv.Atoi(pStr); convErr == nil && h != "" && pNum > 0 {
+					transportHost = h
+					transportPort = pNum
+				}
+			}
+		}
 		privRoute := map[string]string{
 			"provider-runtime":         config.ProviderPrivateRouteTerminal,
 			"provider-browser-runtime": config.ProviderPrivateRouteBrowser,
@@ -357,11 +377,11 @@ func buildSlice6V2CoreStartupTOML(
 		fmt.Fprintf(&buf, "[provider_process.capability.limits]\nmax_cpu_millis = 1000\nmax_memory_bytes = 1073741824\nmax_ephemeral_storage_bytes = 1073741824\nmax_lease_seconds = 3600\nmax_exec_seconds = 300\n\n")
 		fmt.Fprintf(&buf, "[[provider_process.capability.snapshot_restore_profiles]]\nprofile_id = \"snapshot-v1\"\nlevel = \"workspace\"\nsuite_id = \"sandbox-provider\"\nsuite_version = \"1.0.0\"\nsuite_digest = %q\n\n", sha256HexPrefixed([]byte("snapshot-suite")))
 		fmt.Fprintf(&buf, "[provider_process.transport]\nenabled = true\n")
-		fmt.Fprintf(&buf, "allowed_client_uri_identities = [\"spiffe://sandbox-runtime.test/product-runtime\"]\n")
+		fmt.Fprintf(&buf, "allowed_client_uri_identities = [%q]\n", prodClientURI)
 		fmt.Fprintf(&buf, "security_profile_path = %q\nsecurity_profile_digest = %q\n", profilePath, profile.ProfileDigest)
 		fmt.Fprintf(&buf, "peer_crl_role_file = %q\npeer_crl_role_digest = %q\npeer_crl_source_mapping_digest = %q\n", peerRolePath, roleDigest, sourcesDigest)
 		fmt.Fprintf(&buf, "agent_socket = %q\nagent_uid = %d\nagent_gid = %d\noperation_timeout_millis = 3000\n\n", tlsSock, tlsUID, tlsGID)
-		fmt.Fprintf(&buf, "[provider_process.transport.address]\nhost = \"0.0.0.0\"\nport = 8443\n\n")
+		fmt.Fprintf(&buf, "[provider_process.transport.address]\nhost = %q\nport = %d\n\n", transportHost, transportPort)
 		fmt.Fprintf(&buf, "[provider_process.transport.private]\n")
 		fmt.Fprintf(&buf, "enabled = true\n")
 		fmt.Fprintf(&buf, "allowed_client_uri_identities = [%q]\n", privClientURI)
@@ -394,10 +414,37 @@ func buildSlice6V2CoreStartupTOML(
 		fmt.Fprintf(&buf, "id = \"provider-admission-1\"\nalgorithm = \"EdDSA\"\npublic_key_binding_id = \"provider-admission-key\"\n\n")
 		switch deploymentName {
 		case "provider-runtime":
+			controlAddr := "10.16.0.10:8444"
+			for _, ep := range profile.DockerControl.Endpoints {
+				if ep.Scope == "coding" {
+					for _, edge := range profile.TrustEdges {
+						if edge.ID == ep.EdgeID && edge.TargetAddress != "" {
+							controlAddr = edge.TargetAddress
+							break
+						}
+					}
+					break
+				}
+			}
+			scannerAddr := "10.16.0.11:8446"
+			for _, edge := range profile.TrustEdges {
+				if edge.ID == profile.ArtifactScanner.EdgeID && edge.TargetAddress != "" {
+					scannerAddr = edge.TargetAddress
+					break
+				}
+			}
+			binding, bErr := buildSlice6V2CodingReceiptBinding(profile)
+			if bErr != nil {
+				return nil, bErr
+			}
+			bindingRaw, mErr := json.Marshal(binding)
+			if mErr != nil {
+				return nil, mErr
+			}
 			fmt.Fprintf(&buf, "[provider_process.coding.private_services]\n")
-			fmt.Fprintf(&buf, "control_address = \"10.16.0.10:8444\"\n")
-			fmt.Fprintf(&buf, "scanner_address = \"10.16.0.11:8446\"\n")
-			fmt.Fprintf(&buf, "receipt_binding_json = %q\n\n", `{"plan_digest":"`+sha256HexPrefixed([]byte("coding-plan:"+profile.ProfileDigest))+`"}`)
+			fmt.Fprintf(&buf, "control_address = %q\n", controlAddr)
+			fmt.Fprintf(&buf, "scanner_address = %q\n", scannerAddr)
+			fmt.Fprintf(&buf, "receipt_binding_json = %q\n\n", string(bindingRaw))
 		case "provider-browser-runtime":
 			fmt.Fprintf(&buf, "[provider_process.browser]\n")
 			fmt.Fprintf(&buf, "executor_url = \"wss://127.0.0.1:8443/executor\"\n")
@@ -522,7 +569,12 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 				ID:         "posix-shell",
 				Version:    "1.37.0",
 				Executable: "/bin/sh",
-				Digest:     sha256HexPrefixed([]byte("posix-shell")),
+				Digest: func() string {
+					if priv != nil && priv.GuestShellDigest != "" {
+						return priv.GuestShellDigest
+					}
+					return sha256HexPrefixed([]byte("posix-shell"))
+				}(),
 			}},
 		}
 		polObj = roleprocess.GuestPolicyAuthority{

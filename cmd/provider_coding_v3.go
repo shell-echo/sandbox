@@ -22,6 +22,8 @@ import (
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
 	lifecyclecoordinator "github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	providerprocess "github.com/shell-echo/sandbox-runtime/providerapi/process"
+	"github.com/shell-echo/sandbox-runtime/server"
 )
 
 var errCodingV3 = errors.New("Coding v3 dependency composition unavailable")
@@ -153,9 +155,39 @@ func runProviderCodingV3(ctx context.Context, cfg *config.ProviderProcessConfig)
 		return err
 	}
 	defer dependencies.Close()
-	// No Application constructor: it would start a mutation-producing lease
-	// sweep before all required runtime ports are composed. No public API is served.
-	return errCodingV3Execution
+	protected, err := newProductionProviderAdmission(startup, cfg, state, registry)
+	if err != nil {
+		return errCodingV3
+	}
+	readiness := providerCapabilityReadiness{
+		ProtectedAdmission:   true,
+		MutationGuard:        true,
+		LifecyclePersistence: true,
+		ContentChecks:        true,
+	}
+	source, err := newProviderCapabilitySource(providerProcessCapability(cfg, true), readiness)
+	if err != nil {
+		return errCodingV3
+	}
+	providerServer, contractTLSProbe, err := newProductionProviderTransport(ctx, cfg, protected, source, registry)
+	if err != nil {
+		return errCodingV3
+	}
+	checker := providerReadinessChecker{
+		state:     state,
+		pool:      pool,
+		registry:  registry,
+		config:    cfg,
+		tlsProbes: []func(context.Context) error{contractTLSProbe},
+	}
+	probe, err := providerprocess.NewServer(cfg.Probe, checker)
+	if err != nil {
+		return errCodingV3
+	}
+	return server.RunE(map[string]server.Server{
+		"provider":       providerServer,
+		"provider-probe": probe,
+	})
 }
 
 type codingV3Dependencies struct {

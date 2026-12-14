@@ -3,6 +3,8 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -109,5 +111,51 @@ func TestCodingV3SelectedCommandAndAllConstructorsRemainHeld(t *testing.T) {
 	dependencies.Close()
 	if closed != 1 {
 		t.Fatal("dependency resources closed more than once")
+	}
+}
+
+func TestRejectUncomposedCodingV3FailClosedAndCompleteAdmission(t *testing.T) {
+	profilePath := filepath.Join(t.TempDir(), "profile.json")
+	if err := os.WriteFile(profilePath, []byte(`{"protocol":"`+phase6security.ProtocolIDV2+`"}`), 0o600); err != nil {
+		t.Fatalf("write profile fixture: %v", err)
+	}
+	complete := config.ProviderProcessConfig{
+		Enabled:       true,
+		SchemaVersion: config.ProviderProductionSchemaV3,
+		Profile:       config.ProviderProcessCodingShellProfile,
+		Transport: config.ProviderTransportConfig{
+			SecurityProfilePath:   profilePath,
+			SecurityProfileDigest: "sha256:" + strings.Repeat("a", 64),
+			PeerCRLRoleFile:       "/run/phase6/config/peer-crl-role.json",
+		},
+		Coding: config.ProviderProcessCodingConfig{
+			PrivateServices: &config.ProviderCodingPrivateServicesConfig{
+				ControlAddress:     "172.31.40.2:8444",
+				ScannerAddress:     "172.31.41.2:8446",
+				ReceiptBindingJSON: `{"plan_digest":"sha256:0"}`,
+			},
+		},
+	}
+	if err := rejectUncomposedCodingV3(&complete); err != nil {
+		t.Fatalf("complete Coding v3 composition rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*config.ProviderProcessConfig){
+		"missing profile path":    func(c *config.ProviderProcessConfig) { c.Transport.SecurityProfilePath = "" },
+		"missing profile digest":  func(c *config.ProviderProcessConfig) { c.Transport.SecurityProfileDigest = "" },
+		"missing peer CRL role":   func(c *config.ProviderProcessConfig) { c.Transport.PeerCRLRoleFile = "" },
+		"nil private services":    func(c *config.ProviderProcessConfig) { c.Coding.PrivateServices = nil },
+		"missing control address": func(c *config.ProviderProcessConfig) { c.Coding.PrivateServices.ControlAddress = "" },
+		"missing scanner address": func(c *config.ProviderProcessConfig) { c.Coding.PrivateServices.ScannerAddress = "" },
+		"missing receipt binding": func(c *config.ProviderProcessConfig) { c.Coding.PrivateServices.ReceiptBindingJSON = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := complete
+			ps := *complete.Coding.PrivateServices
+			candidate.Coding.PrivateServices = &ps
+			mutate(&candidate)
+			if err := rejectUncomposedCodingV3(&candidate); err == nil {
+				t.Fatalf("incomplete Coding v3 config (%s) admitted", name)
+			}
+		})
 	}
 }

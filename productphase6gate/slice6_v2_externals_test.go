@@ -460,7 +460,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	res.ActionHistoryPostgresID = strings.TrimSpace(string(ahOut))
 	e.externalIDs["action-history-postgres"] = res.ActionHistoryPostgresID
 
-	// 4. Capacity Valkey (isolated Browser capacity store with ACL auth & distinct restore domain)
+	// 4. Capacity Valkey (isolated Browser capacity store with TLS + ACL auth & distinct restore domain)
 	vkDir := filepath.Join(extDir, "capacity-valkey")
 	if err := os.MkdirAll(vkDir, 0o755); err != nil {
 		return nil, err
@@ -473,6 +473,37 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, err
 	}
 	_ = os.Chmod(aclPath, 0o444)
+	var vkCertPEM, vkKeyPEM, vkCAPEM []byte
+	if e.runPKI != nil && len(e.runPKI.CapacityValkeyCert) > 0 && len(e.runPKI.CAPEMs["external-server-ca"]) > 0 {
+		vkCertPEM = e.runPKI.CapacityValkeyCert
+		vkKeyPEM = e.runPKI.CapacityValkeyKey
+		vkCAPEM = e.runPKI.CAPEMs["external-server-ca"]
+	} else {
+		vkCertPEM, vkKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "capacity-valkey.sandbox-runtime.test",
+			[]string{"capacity-valkey.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+		if err != nil {
+			return nil, err
+		}
+		vkCAPEM = genCAPEM
+	}
+	for _, f := range []struct {
+		name string
+		data []byte
+		mode os.FileMode
+	}{
+		{"server.crt", vkCertPEM, 0o444},
+		{"server.key", vkKeyPEM, 0o400},
+		{"ca.pem", vkCAPEM, 0o444},
+	} {
+		fp := filepath.Join(vkDir, f.name)
+		if err := os.WriteFile(fp, f.data, f.mode); err != nil {
+			return nil, err
+		}
+		_ = os.Chmod(fp, f.mode)
+		if os.Geteuid() == 0 {
+			_ = os.Chown(fp, 999, 999)
+		}
+	}
 	vkRawNet := "service-browser-action-ingress-capacity-valkey"
 	vkNet := e.dockerNetName(vkRawNet)
 	vkRunArgs := []string{"run", "-d",
@@ -489,9 +520,17 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		"--user", "999:999",
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
-		"-v", aclPath+":/etc/valkey/users.acl:ro",
+		"-v", vkDir+":/etc/valkey:ro",
 		slice6V2PinnedValkeyImage,
-		"valkey-server", "--aclfile", "/etc/valkey/users.acl", "--save", "", "--appendonly", "no",
+		"valkey-server",
+		"--aclfile", "/etc/valkey/users.acl",
+		"--port", "0",
+		"--tls-port", "6379",
+		"--tls-cert-file", "/etc/valkey/server.crt",
+		"--tls-key-file", "/etc/valkey/server.key",
+		"--tls-ca-cert-file", "/etc/valkey/ca.pem",
+		"--tls-auth-clients", "no",
+		"--save", "", "--appendonly", "no",
 	)
 	vkOut, err := e.docker(ctx, vkRunArgs...)
 	if err != nil {

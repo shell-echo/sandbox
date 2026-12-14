@@ -24,6 +24,7 @@ type slice6V2PrivateConfigArtifacts struct {
 	RoleDigests         map[string]string
 	PostgresRoleDigests map[string]string
 	MaterializedFiles   map[string][]string
+	GuestShellDigest    string
 }
 
 // buildSlice6V2PeerCRLSources constructs and validates the canonical

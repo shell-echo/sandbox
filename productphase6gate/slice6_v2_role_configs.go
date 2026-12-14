@@ -916,84 +916,9 @@ func buildSlice6V2ProductionRoleConfig(
 		if vault != nil && vault.peerCRLSourcesDigest != "" {
 			srcMappingDigest = vault.peerCRLSourcesDigest
 		}
-		providerRuntime := principalBy["provider-runtime"]
-		ct := profile.CodingTemplate
-		var codingPlan codingidentity.Plan
-		var specBySlot map[string]string
-		runtimePlatform := "linux/arm64/v8"
-		if ct.Protocol != "" {
-			ctDigest, err := ct.Digest()
-			if err != nil {
-				return nil, false, fmt.Errorf("coding template digest: %w", err)
-			}
-			specBySlot = make(map[string]string, len(ct.Slots))
-			for _, slot := range ct.Slots {
-				specBySlot[slot.ID] = ctDigest
-			}
-			codingPlan = codingidentity.Plan{
-				Protocol:             codingidentity.Protocol,
-				Version:              codingidentity.Version,
-				ProfileDigest:        profile.ProfileDigest,
-				OwnerDeployment:      ct.OwnerDeployment,
-				OwnerPrincipalDigest: ct.OwnerPrincipalDigest,
-				Namespace:            "provider-coding",
-				ControllerID:         "provider-coding-controller",
-				Template:             "coding-sandbox-runtime",
-				TemplateDigest:       ctDigest,
-				ImageDigest:          ct.Image.Descriptor.Digest,
-				ImageConfigDigest:    ct.Image.ConfigDigest,
-				NetworkMode:          ct.NetworkMode,
-				Limits:               ct.Limits,
-				Capacity:             len(ct.Slots),
-				Slots:                ct.Slots,
-			}
-			runtimePlatform = ct.Image.Platform
-		} else {
-			tmplDigest := sha256HexPrefixed([]byte("slice6-v2-coding-template:" + profile.ProfileDigest))
-			imgDigest := sha256HexPrefixed([]byte("slice6-v2-coding-image:" + profile.ProfileDigest))
-			cfgDigest := sha256HexPrefixed([]byte("slice6-v2-coding-config:" + profile.ProfileDigest))
-			slots := []codingidentity.Slot{
-				{ID: "coding-0000", WorkloadUID: 57000, WorkloadGID: 58000, InputsVolume: "coding-0000-inputs", WorkspaceVolume: "coding-0000-workspace", OutputsVolume: "coding-0000-outputs"},
-				{ID: "coding-0001", WorkloadUID: 57001, WorkloadGID: 58001, InputsVolume: "coding-0001-inputs", WorkspaceVolume: "coding-0001-workspace", OutputsVolume: "coding-0001-outputs"},
-			}
-			specBySlot = map[string]string{"coding-0000": tmplDigest, "coding-0001": tmplDigest}
-			codingPlan = codingidentity.Plan{
-				Protocol:             codingidentity.Protocol,
-				Version:              codingidentity.Version,
-				ProfileDigest:        profile.ProfileDigest,
-				OwnerDeployment:      "provider-runtime",
-				OwnerPrincipalDigest: providerRuntime.PrincipalDigest,
-				Namespace:            "provider-coding",
-				ControllerID:         "provider-coding-controller",
-				Template:             "coding-sandbox-runtime",
-				TemplateDigest:       tmplDigest,
-				ImageDigest:          imgDigest,
-				ImageConfigDigest:    cfgDigest,
-				NetworkMode:          "none",
-				Limits:               codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},
-				Capacity:             2,
-				Slots:                slots,
-			}
-		}
-		planDigest, err := codingPlan.Digest()
+		receiptBinding, err := buildSlice6V2CodingReceiptBinding(profile)
 		if err != nil {
-			return nil, false, fmt.Errorf("coding plan digest: %w", err)
-		}
-		controlPolicyDigest := sha256HexPrefixed([]byte("slice6-v2-docker-control-policy:" + profile.ProfileDigest))
-		daemonDigest := sha256HexPrefixed([]byte("slice6-v2-docker-daemon:" + profile.DockerControl.DaemonSocketPath))
-		endpointScopeDigest := sha256HexPrefixed([]byte("slice6-v2-endpoint-scope:" + profile.DockerControl.Deployment))
-		receiptBinding := dockercontrol.CodingReceiptBinding{
-			Plan:                    codingPlan,
-			SpecBySlot:              specBySlot,
-			ProfileDigest:           profile.ProfileDigest,
-			DaemonDigest:            daemonDigest,
-			DaemonEnvironmentDigest: profile.EnvironmentDigest,
-			EndpointScopeDigest:     endpointScopeDigest,
-			RuntimePlatform:         runtimePlatform,
-			ControlPolicyDigest:     controlPolicyDigest,
-			PeerPrincipalDigest:     providerRuntime.PrincipalDigest,
-			PlanDigest:              planDigest,
-			Capacity:                len(codingPlan.Slots),
+			return nil, false, err
 		}
 		listenAddr := "0.0.0.0:8444"
 		for _, ep := range profile.DockerControl.Endpoints {
@@ -1049,6 +974,94 @@ func buildSlice6V2ProductionRoleConfig(
 	}
 
 	return nil, false, nil
+}
+
+func buildSlice6V2CodingReceiptBinding(profile phase6security.ProfileV2) (dockercontrol.CodingReceiptBinding, error) {
+	var providerRuntime phase6security.Principal
+	for _, p := range profile.Principals {
+		if p.Name == "provider-runtime" {
+			providerRuntime = p
+			break
+		}
+	}
+	ct := profile.CodingTemplate
+	var codingPlan codingidentity.Plan
+	var specBySlot map[string]string
+	runtimePlatform := "linux/arm64/v8"
+	if ct.Protocol != "" {
+		ctDigest, err := ct.Digest()
+		if err != nil {
+			return dockercontrol.CodingReceiptBinding{}, fmt.Errorf("coding template digest: %w", err)
+		}
+		specBySlot = make(map[string]string, len(ct.Slots))
+		for _, slot := range ct.Slots {
+			specBySlot[slot.ID] = ctDigest
+		}
+		codingPlan = codingidentity.Plan{
+			Protocol:             codingidentity.Protocol,
+			Version:              codingidentity.Version,
+			ProfileDigest:        profile.ProfileDigest,
+			OwnerDeployment:      ct.OwnerDeployment,
+			OwnerPrincipalDigest: ct.OwnerPrincipalDigest,
+			Namespace:            "provider-coding",
+			ControllerID:         "provider-coding-controller",
+			Template:             "coding-sandbox-runtime",
+			TemplateDigest:       ctDigest,
+			ImageDigest:          ct.Image.Descriptor.Digest,
+			ImageConfigDigest:    ct.Image.ConfigDigest,
+			NetworkMode:          ct.NetworkMode,
+			Limits:               ct.Limits,
+			Capacity:             len(ct.Slots),
+			Slots:                ct.Slots,
+		}
+		runtimePlatform = ct.Image.Platform
+	} else {
+		tmplDigest := sha256HexPrefixed([]byte("slice6-v2-coding-template:" + profile.ProfileDigest))
+		imgDigest := sha256HexPrefixed([]byte("slice6-v2-coding-image:" + profile.ProfileDigest))
+		cfgDigest := sha256HexPrefixed([]byte("slice6-v2-coding-config:" + profile.ProfileDigest))
+		slots := []codingidentity.Slot{
+			{ID: "coding-0000", WorkloadUID: 57000, WorkloadGID: 58000, InputsVolume: "coding-0000-inputs", WorkspaceVolume: "coding-0000-workspace", OutputsVolume: "coding-0000-outputs"},
+			{ID: "coding-0001", WorkloadUID: 57001, WorkloadGID: 58001, InputsVolume: "coding-0001-inputs", WorkspaceVolume: "coding-0001-workspace", OutputsVolume: "coding-0001-outputs"},
+		}
+		specBySlot = map[string]string{"coding-0000": tmplDigest, "coding-0001": tmplDigest}
+		codingPlan = codingidentity.Plan{
+			Protocol:             codingidentity.Protocol,
+			Version:              codingidentity.Version,
+			ProfileDigest:        profile.ProfileDigest,
+			OwnerDeployment:      "provider-runtime",
+			OwnerPrincipalDigest: providerRuntime.PrincipalDigest,
+			Namespace:            "provider-coding",
+			ControllerID:         "provider-coding-controller",
+			Template:             "coding-sandbox-runtime",
+			TemplateDigest:       tmplDigest,
+			ImageDigest:          imgDigest,
+			ImageConfigDigest:    cfgDigest,
+			NetworkMode:          "none",
+			Limits:               codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},
+			Capacity:             2,
+			Slots:                slots,
+		}
+	}
+	planDigest, err := codingPlan.Digest()
+	if err != nil {
+		return dockercontrol.CodingReceiptBinding{}, fmt.Errorf("coding plan digest: %w", err)
+	}
+	controlPolicyDigest := sha256HexPrefixed([]byte("slice6-v2-docker-control-policy:" + profile.ProfileDigest))
+	daemonDigest := sha256HexPrefixed([]byte("slice6-v2-docker-daemon:" + profile.DockerControl.DaemonSocketPath))
+	endpointScopeDigest := sha256HexPrefixed([]byte("slice6-v2-endpoint-scope:" + profile.DockerControl.Deployment))
+	return dockercontrol.CodingReceiptBinding{
+		Plan:                    codingPlan,
+		SpecBySlot:              specBySlot,
+		ProfileDigest:           profile.ProfileDigest,
+		DaemonDigest:            daemonDigest,
+		DaemonEnvironmentDigest: profile.EnvironmentDigest,
+		EndpointScopeDigest:     endpointScopeDigest,
+		RuntimePlatform:         runtimePlatform,
+		ControlPolicyDigest:     controlPolicyDigest,
+		PeerPrincipalDigest:     providerRuntime.PrincipalDigest,
+		PlanDigest:              planDigest,
+		Capacity:                len(codingPlan.Slots),
+	}, nil
 }
 
 func marshalTLSAgentCfg(

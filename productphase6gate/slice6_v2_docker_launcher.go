@@ -49,17 +49,18 @@ type slice6V2DockerExecStdinFn func(ctx context.Context, stdin []byte, args ...s
 // `docker inspect`, `docker stop`, `docker rm`) with sealed stdin delivery for
 // the 58 `phase6-fd-loader` principals.
 type slice6V2DockerLauncher struct {
-	profile         phase6security.ProfileV2
-	principalBy     map[string]phase6security.Principal
-	runID           string
-	netName         func(string) string
-	configFor       func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
-	execDocker      slice6V2DockerExecFn
-	execDockerStdin slice6V2DockerExecStdinFn
-	pollInterval    time.Duration
-	readyTimeout    time.Duration
-	skipHostMkdir   bool
-	imageRefs       map[string]string
+	profile              phase6security.ProfileV2
+	principalBy          map[string]phase6security.Principal
+	runID                string
+	netName              func(string) string
+	configFor            func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
+	execDocker           slice6V2DockerExecFn
+	execDockerStdin      slice6V2DockerExecStdinFn
+	pollInterval         time.Duration
+	readyTimeout         time.Duration
+	skipHostMkdir        bool
+	imageRefs            map[string]string
+	desktopBrokerHostDir string
 }
 
 type slice6V2DockerLauncherOption func(*slice6V2DockerLauncher)
@@ -251,6 +252,9 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 
 	if spec.DeploymentName == "browser-sandbox-runtime" {
 		args = append(args, "--tmpfs", fmt.Sprintf("/tmp:rw,noexec,nosuid,nodev,size=67108864,uid=%d,gid=%d,mode=0700", principal.UID, principal.GID))
+	}
+	if spec.DeploymentName == "desktop-executor-backend" && l.desktopBrokerHostDir != "" {
+		args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/desktop-broker", l.desktopBrokerHostDir))
 	}
 
 	// Optional private read-only runtime config file and non-secret env vars.

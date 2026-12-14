@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"math/big"
@@ -21,6 +22,7 @@ import (
 	"path/filepath"
 	"time"
 
+	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
@@ -745,4 +747,122 @@ func prepareSlice6V2HostMountDirectories(profile phase6security.ProfileV2, layou
 		}
 	}
 	return nil
+}
+
+// prepareSlice6V2GuestStorage initializes the three persistent guest_storage
+// volumes (guest-workspace, guest-state, guest-inputs) with canonical
+// Slice6GuestStorageReceipt files, input-manifest.json, and strict ownership/modes
+// required by roleprocess.verifyGuestV3Directories and verifyGuestV3StorageReceipts.
+func prepareSlice6V2GuestStorage(profile phase6security.ProfileV2, layout *slice6V2MountLayout, runID string) error {
+	if layout == nil || len(runID) != 32 {
+		return fmt.Errorf("valid layout and 32-char runID required")
+	}
+	var guest phase6security.Principal
+	found := false
+	for _, p := range profile.Principals {
+		if p.Name == "guest-runtime" {
+			guest = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil
+	}
+	for _, entry := range []struct {
+		storageID string
+		dirMode   os.FileMode
+		isInputs  bool
+	}{
+		{"guest-workspace", 0o700, false},
+		{"guest-state", 0o700, false},
+		{"guest-inputs", 0o500, true},
+	} {
+		vol, ok := layout.BindingsByStorage[entry.storageID]
+		if !ok || vol.HostPath == "" {
+			continue
+		}
+		if err := os.MkdirAll(vol.HostPath, 0o700); err != nil {
+			return fmt.Errorf("mkdir guest storage %s: %w", entry.storageID, err)
+		}
+		_ = os.Chmod(vol.HostPath, 0o700)
+		receipt := phase6security.Slice6GuestStorageReceipt{
+			Protocol:  "sandbox-runtime.guest-storage.v1",
+			Identity:  runID,
+			StorageID: entry.storageID,
+		}
+		receiptBytes, err := json.Marshal(receipt)
+		if err != nil {
+			return fmt.Errorf("marshal guest receipt %s: %w", entry.storageID, err)
+		}
+		receiptPath := filepath.Join(vol.HostPath, guestdevelopment.StorageIdentityFileName)
+		if err := os.WriteFile(receiptPath, receiptBytes, 0o400); err != nil {
+			return fmt.Errorf("write guest receipt %s: %w", receiptPath, err)
+		}
+		_ = os.Chmod(receiptPath, 0o400)
+		if os.Geteuid() == 0 {
+			_ = os.Chown(receiptPath, int(guest.UID), int(guest.GID))
+		}
+		if entry.isInputs {
+			manifestPath := filepath.Join(vol.HostPath, phase6security.Slice6GuestInputsManifestFileName)
+			if err := os.WriteFile(manifestPath, []byte(phase6security.Slice6GuestInputsManifest), 0o400); err != nil {
+				return fmt.Errorf("write guest inputs manifest: %w", err)
+			}
+			_ = os.Chmod(manifestPath, 0o400)
+			if os.Geteuid() == 0 {
+				_ = os.Chown(manifestPath, int(guest.UID), int(guest.GID))
+			}
+		}
+		if err := os.Chmod(vol.HostPath, entry.dirMode); err != nil {
+			return fmt.Errorf("chmod guest storage %s: %w", entry.storageID, err)
+		}
+		if os.Geteuid() == 0 {
+			if err := os.Chown(vol.HostPath, int(guest.UID), int(guest.GID)); err != nil {
+				return fmt.Errorf("chown guest storage %s: %w", entry.storageID, err)
+			}
+		}
+	}
+	return nil
+}
+
+// prepareSlice6V2DesktopBrokerSocket prepares a restricted 0700 host directory
+// and Unix domain listener matching desktop-executor-backend's BrokerSocketPath
+// ownership requirements (validateDesktopBrokerSocket).
+func prepareSlice6V2DesktopBrokerSocket(profile phase6security.ProfileV2, workRoot, runID string) (string, func(), error) {
+	if workRoot == "" || len(runID) != 32 {
+		return "", func() {}, fmt.Errorf("valid workRoot and 32-char runID required")
+	}
+	var deskBackend phase6security.Principal
+	found := false
+	for _, p := range profile.Principals {
+		if p.Name == "desktop-executor-backend" {
+			deskBackend = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", func() {}, nil
+	}
+	dir := filepath.Join(workRoot, "desktop-broker")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", func() {}, fmt.Errorf("mkdir desktop-broker dir: %w", err)
+	}
+	_ = os.Chmod(dir, 0o700)
+	sockPath := filepath.Join(dir, "desktop-broker-"+runID+".sock")
+	_ = os.Remove(sockPath)
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		return "", func() {}, fmt.Errorf("listen desktop-broker socket: %w", err)
+	}
+	_ = os.Chmod(sockPath, 0o600)
+	if os.Geteuid() == 0 {
+		_ = os.Chown(dir, int(deskBackend.UID), int(deskBackend.GID))
+		_ = os.Chown(sockPath, int(deskBackend.UID), int(deskBackend.GID))
+	}
+	cleanup := func() {
+		_ = ln.Close()
+		_ = os.Remove(sockPath)
+	}
+	return dir, cleanup, nil
 }
