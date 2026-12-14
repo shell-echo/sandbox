@@ -423,7 +423,7 @@ func run() (runErr error) {
 		}
 		if firstErr == nil {
 			quiesceCloseCtx, quiesceCloseCancel := context.WithTimeout(context.Background(), time.Duration(config.OperationTimeoutSeconds)*time.Second)
-			quiesceCloseErr := manager.Close(quiesceCloseCtx)
+			quiesceCloseErr := manager.RevokeForQuiesce(quiesceCloseCtx)
 			quiesceCloseCancel()
 			if quiesceCloseErr != nil {
 				firstErr = stageError("managed-close")

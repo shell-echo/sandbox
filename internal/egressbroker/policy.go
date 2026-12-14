@@ -6,6 +6,7 @@ package egressbroker
 import (
 	"errors"
 	"net"
+	"net/netip"
 	"regexp"
 	"sort"
 	"strings"
@@ -82,6 +83,25 @@ func NewPolicy(id, revision string, registry *securityprincipal.Registry, princi
 	}
 	policy.network = network
 	return policy, nil
+}
+
+func (p Policy) WithAllowedServiceIPs(allowed map[string]netip.Addr) (Policy, error) {
+	if len(allowed) == 0 {
+		return p, nil
+	}
+	targetHosts := make(map[string]struct{}, len(p.Targets))
+	for _, t := range p.Targets {
+		targetHosts[t.Host] = struct{}{}
+	}
+	pinned := make(map[string]netip.Addr, len(allowed))
+	for host, addr := range allowed {
+		if _, ok := targetHosts[host]; !ok || !addr.Is4() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsUnspecified() {
+			return Policy{}, ErrInvalid
+		}
+		pinned[host] = addr
+	}
+	p.network.AllowedServiceIPs = pinned
+	return p, nil
 }
 
 func (p Policy) Validate() error {

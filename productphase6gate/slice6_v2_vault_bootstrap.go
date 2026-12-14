@@ -446,7 +446,7 @@ func bootstrapSlice6V2VaultWithBundles(
 				}
 				valBytes = []byte(fmt.Sprintf("postgres://%s:%s@postgres.sandbox-runtime.test:5432/%s?sslmode=verify-full", sqlRole, pgPass, dbName))
 			case secretref.PurposeActionHistoryWitnessDSN:
-				valBytes = []byte(fmt.Sprintf("postgres://browser_witness:%s@action-history-postgres.sandbox-runtime.test:5432/action_history?sslmode=verify-full", ahPass))
+				valBytes = []byte(fmt.Sprintf("postgres://browser_witness:%s@action-history.sandbox-runtime.test:5432/action_history?sslmode=verify-full", ahPass))
 			case secretref.PurposeCapacityValkeyCredentials:
 				valBytes, _ = json.Marshal(struct {
 					Protocol string `json:"protocol"`

@@ -123,6 +123,12 @@ func run() error { //nolint:gocyclo
 	if err != nil {
 		return stageError("broker-policy")
 	}
+	if pinnedServiceIPs := profileBrokerServiceIPs(profile, broker.Name, profilePolicy.Targets); len(pinnedServiceIPs) > 0 {
+		policy, err = policy.WithAllowedServiceIPs(pinnedServiceIPs)
+		if err != nil {
+			return stageError("broker-policy")
+		}
+	}
 	stateBinding, err := egresspolicystate.NewBinding(egresspolicystate.BindingConfig{
 		EnvironmentDigest: profile.EnvironmentDigest, ProfileDigest: profile.ProfileDigest, Policy: profilePolicy,
 		OperatorKeyID: config.PolicyStateKeyID, OperatorPublicKey: config.PolicyStatePublicKey,
@@ -553,4 +559,38 @@ func strictCertPool(document []byte) (*x509.CertPool, error) {
 
 func stageError(stage string) error {
 	return fmt.Errorf("stage %s: %w", stage, egressbroker.ErrUnavailable)
+}
+
+func profileBrokerServiceIPs(profile brokerProfileView, brokerName string, targets []phase6security.EgressTarget) map[string]netip.Addr {
+	extDNSByName := make(map[string][]string, len(profile.External))
+	for _, ext := range profile.External {
+		extDNSByName[ext.Name] = ext.DNSNames
+	}
+	targetHosts := make(map[string]struct{}, len(targets))
+	for _, t := range targets {
+		targetHosts[t.Host] = struct{}{}
+	}
+	out := make(map[string]netip.Addr)
+	for _, tp := range phase6security.Slice6DesiredExternalTransports() {
+		if tp.Dialer != brokerName || tp.Service == "dns" {
+			continue
+		}
+		ipStr, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(tp.Network, tp.Service)
+		if err != nil || ipStr == "" {
+			ipStr, err = phase6security.Slice6DesiredServiceEndpointAddress(tp.Network, tp.Service)
+		}
+		if err != nil || ipStr == "" {
+			continue
+		}
+		addr, parseErr := netip.ParseAddr(ipStr)
+		if parseErr != nil || !addr.Is4() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsUnspecified() {
+			continue
+		}
+		for _, dn := range extDNSByName[tp.Service] {
+			if _, ok := targetHosts[dn]; ok {
+				out[dn] = addr
+			}
+		}
+	}
+	return out
 }

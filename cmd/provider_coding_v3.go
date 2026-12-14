@@ -165,7 +165,7 @@ func runProviderCodingV3(ctx context.Context, cfg *config.ProviderProcessConfig)
 		LifecyclePersistence: true,
 		ContentChecks:        true,
 	}
-	source, err := newProviderCapabilitySource(providerProcessCapability(cfg, true), readiness)
+	source, err := newProviderCapabilitySource(providerProcessCapability(cfg, false), readiness)
 	if err != nil {
 		return errCodingV3
 	}
