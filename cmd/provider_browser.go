@@ -79,6 +79,9 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 	if err != nil {
 		return fail(errors.New("Browser Provider peer CRL role binding mismatch"))
 	}
+	if profileV2 != nil {
+		return newProductionDaemonFreeProfileV2Provider(ctx, cfg, state, pool, registry)
+	}
 	browserConfig := cfg.Browser
 	policies := make([]browsernetworkgateway.Policy, len(browserConfig.RestrictedNetwork.Policies))
 	for index, policy := range browserConfig.RestrictedNetwork.Policies {

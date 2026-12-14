@@ -225,6 +225,58 @@ func newProductionProvider(ctx context.Context, cfg *config.ProviderProcessConfi
 	}
 }
 
+type noopProviderReconciler struct{}
+
+func (noopProviderReconciler) Startup(ctx context.Context) error {
+	<-ctx.Done()
+	return nil
+}
+
+func (noopProviderReconciler) Shutdown(context.Context) error { return nil }
+
+// newProductionDaemonFreeProfileV2Provider composes the daemon-free ProfileV2
+// Provider transport and readiness probe for Browser/Desktop Provider v3
+// deployments where ProfileV2 intentionally omits Docker daemon socket access.
+func newProductionDaemonFreeProfileV2Provider(ctx context.Context, cfg *config.ProviderProcessConfig, state *providerpostgres.Store, pool *pgxpool.Pool, registry *secretref.Registry) (*productionProviderComposition, error) {
+	startup, cancel := context.WithTimeout(ctx, time.Duration(cfg.Postgres.StartupTimeoutSeconds)*time.Second)
+	defer cancel()
+	protected, err := newProductionProviderAdmission(startup, cfg, state, registry)
+	if err != nil {
+		return nil, err
+	}
+	readiness := providerCapabilityReadiness{
+		ProtectedAdmission:   true,
+		MutationGuard:        true,
+		LifecyclePersistence: true,
+		ContentChecks:        true,
+	}
+	source, err := newProviderCapabilitySource(providerProcessCapability(cfg, false), readiness)
+	if err != nil {
+		return nil, err
+	}
+	providerServer, contractTLSProbe, err := newProductionProviderTransport(ctx, cfg, protected, source, registry)
+	if err != nil {
+		return nil, err
+	}
+	checker := providerReadinessChecker{
+		state:     state,
+		pool:      pool,
+		registry:  registry,
+		config:    cfg,
+		tlsProbes: []func(context.Context) error{contractTLSProbe},
+	}
+	probe, err := providerprocess.NewServer(cfg.Probe, checker)
+	if err != nil {
+		return nil, err
+	}
+	return &productionProviderComposition{
+		provider:   providerServer,
+		probe:      probe,
+		reconciler: noopProviderReconciler{},
+		close:      func() error { return nil },
+	}, nil
+}
+
 type providerCloseStack struct{ closers []func() error }
 
 func closeComposedProviderServer(component server.Server) func() error {

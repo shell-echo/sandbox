@@ -62,6 +62,9 @@ func newProductionDesktopProvider(ctx context.Context, cfg *config.ProviderProce
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate Desktop Provider production authority: %w", err)
 	}
+	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 && isPhase6ProfileV2File(cfg.Transport.SecurityProfilePath) {
+		return newProductionDaemonFreeProfileV2Provider(ctx, cfg, state, pool, registry)
+	}
 	stack := &providerCloseStack{}
 	fail := func(err error) (*productionProviderComposition, error) { return nil, errors.Join(err, stack.close()) }
 	desktopConfig := cfg.Desktop
