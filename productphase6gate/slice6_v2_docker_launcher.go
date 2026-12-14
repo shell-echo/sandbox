@@ -667,6 +667,11 @@ func (l *slice6V2DockerLauncher) InspectPrincipal(ctx context.Context, container
 	return l.execDocker(ctx, "inspect", containerID)
 }
 
+func (l *slice6V2DockerLauncher) QuiescePrincipal(ctx context.Context, containerID string) error {
+	_, err := l.execDocker(ctx, "kill", "--signal=USR1", containerID)
+	return err
+}
+
 func (l *slice6V2DockerLauncher) StopPrincipal(ctx context.Context, containerID string, timeout time.Duration) (int, error) {
 	sec := int(timeout.Seconds())
 	if sec < 1 {

@@ -422,6 +422,14 @@ func run() (runErr error) {
 			firstErr = stageError("quiesce-drain")
 		}
 		if firstErr == nil {
+			quiesceCloseCtx, quiesceCloseCancel := context.WithTimeout(context.Background(), time.Duration(config.OperationTimeoutSeconds)*time.Second)
+			quiesceCloseErr := manager.Close(quiesceCloseCtx)
+			quiesceCloseCancel()
+			if quiesceCloseErr != nil {
+				firstErr = stageError("managed-close")
+			}
+		}
+		if firstErr == nil {
 			select {
 			case <-signalContext.Done():
 				normalShutdown = true

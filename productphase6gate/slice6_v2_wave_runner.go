@@ -285,25 +285,30 @@ func (r *slice6V2WaveRunner) ShutdownReverse(ctx context.Context, drainTimeout t
 	}
 	for idx := len(r.plan.Waves) - 1; idx >= 0; idx-- {
 		wave := r.plan.Waves[idx]
-		// Stop workload-credential-controller and certificate-controller
-		// simultaneously in parallel so both complete their mutual shutdown RPCs
-		// (manager.Close and credential-revoke) while both listeners remain live.
+		// Quiesce workload-credential-controller via SIGUSR1 first so it revokes
+		// its managed Vault TLS certificate while certificate-controller is still
+		// live, while keeping its credential-revoke listener open until SIGTERM.
+		// Then stop certificate-controller, then stop workload-credential-controller.
 		if wave.Wave == 2 {
-			var wg sync.WaitGroup
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				stopOne("workload-credential-controller")
-			}()
-			for _, name := range wave.Principals {
-				n := name
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					stopOne(n)
-				}()
+			type principalQuiescer interface {
+				QuiescePrincipal(ctx context.Context, containerID string) error
 			}
-			wg.Wait()
+			if q, ok := r.launcher.(principalQuiescer); ok {
+				r.mu.Lock()
+				wccID := r.activeIDBy["workload-credential-controller"]
+				r.mu.Unlock()
+				if wccID != "" {
+					_ = q.QuiescePrincipal(ctx, wccID)
+					select {
+					case <-time.After(300 * time.Millisecond):
+					case <-ctx.Done():
+					}
+				}
+			}
+			for _, name := range wave.Principals {
+				stopOne(name)
+			}
+			stopOne("workload-credential-controller")
 			continue
 		}
 		for _, name := range wave.Principals {

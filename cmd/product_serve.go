@@ -370,8 +370,12 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 	}
 	components := map[string]server.Server{"product": productServer, "product-dependencies": monitor}
 	if privateGuest != nil {
+		var receiptFinalizer guestReceiptFinalizer
+		if guestReceipt != nil {
+			receiptFinalizer = guestReceipt
+		}
 		components["product-guest"] = productGuestReceiptServer{Server: privateGuest,
-			hub: guestHub, recorder: guestReceipt, retirement: true}
+			hub: guestHub, recorder: receiptFinalizer, retirement: true}
 	}
 	return server.RunE(components)
 }
