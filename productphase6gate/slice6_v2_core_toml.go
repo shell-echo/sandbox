@@ -317,7 +317,7 @@ func buildSlice6V2CoreStartupTOML(
 						break
 					}
 				}
-				fmt.Fprintf(&buf, "[%s.public]\nhost = \"0.0.0.0\"\nport = %d\n\n[%s.private]\nhost = %q\nport = %d\n\n", meta.section, meta.port, meta.section, privHost, privPort)
+				fmt.Fprintf(&buf, "[%s.private]\nhost = %q\nport = %d\n\n", meta.section, privHost, privPort)
 			}
 		}
 		recRef := "kms://recording/phase6/" + string(meta.role)

@@ -797,11 +797,15 @@ func prepareSlice6V2GuestStorage(profile phase6security.ProfileV2, layout *slice
 		if err != nil {
 			return fmt.Errorf("marshal guest receipt %s: %w", entry.storageID, err)
 		}
+		receiptMode := os.FileMode(0o600)
+		if entry.isInputs {
+			receiptMode = 0o400
+		}
 		receiptPath := filepath.Join(vol.HostPath, guestdevelopment.StorageIdentityFileName)
-		if err := os.WriteFile(receiptPath, receiptBytes, 0o400); err != nil {
+		if err := os.WriteFile(receiptPath, receiptBytes, receiptMode); err != nil {
 			return fmt.Errorf("write guest receipt %s: %w", receiptPath, err)
 		}
-		_ = os.Chmod(receiptPath, 0o400)
+		_ = os.Chmod(receiptPath, receiptMode)
 		if os.Geteuid() == 0 {
 			_ = os.Chown(receiptPath, int(guest.UID), int(guest.GID))
 		}
