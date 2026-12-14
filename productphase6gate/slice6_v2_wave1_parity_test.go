@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
@@ -326,4 +327,111 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 		t.Fatalf("verified material agents=%d, want 11", matCount)
 	}
 	t.Logf("all 49 Wave 2 agents verified: 38 workload-tls-agent (29 v5 + 9 v6) + 11 workload-material-agent (v3)")
+
+	// 7. Wave 3: provider-docker-control (v6 + CodingReceiptBinding) + 5x egress-policy-broker (v4 + StdinConfig)
+	dcAtt, ok, err := renderer.ConfigFor("provider-docker-control")
+	if err != nil || !ok {
+		t.Fatalf("provider-docker-control config missing: %v", err)
+	}
+	var dcDoc struct {
+		Protocol                string                             `json:"protocol"`
+		SecurityProfilePath     string                             `json:"security_profile_path"`
+		SecurityProfileDigest   string                             `json:"security_profile_digest"`
+		EnvironmentDigest       string                             `json:"environment_digest"`
+		PrincipalProfileDigest  string                             `json:"principal_profile_digest"`
+		ListenAddress           string                             `json:"listen_address"`
+		PeerCRLRolePath         string                             `json:"peer_crl_role_path"`
+		PeerCRLRoleDigest       string                             `json:"peer_crl_role_digest"`
+		SourceMappingDigest     string                             `json:"source_mapping_digest"`
+		AgentSocket             string                             `json:"agent_socket"`
+		AgentUID                uint32                             `json:"agent_uid"`
+		AgentGID                uint32                             `json:"agent_gid"`
+		OperationTimeoutSeconds int                                `json:"operation_timeout_seconds"`
+		ReceiptBinding          dockercontrol.CodingReceiptBinding `json:"receipt_binding"`
+	}
+	decodeStrict("provider-docker-control", dcAtt.FDLoaderConfig, &dcDoc)
+	if dcDoc.ListenAddress != "0.0.0.0:8444" || dcDoc.ReceiptBinding.Validate() != nil {
+		t.Fatalf("provider-docker-control invalid listen=%s or receipt_binding: %v", dcDoc.ListenAddress, dcDoc.ReceiptBinding.Validate())
+	}
+
+	brokerCount := 0
+	for _, ep := range profile.EgressPolicies {
+		att, ok, err := renderer.ConfigFor(ep.Broker)
+		if err != nil || !ok {
+			t.Fatalf("egress broker %s config missing: %v", ep.Broker, err)
+		}
+		if len(att.StdinConfig) == 0 {
+			t.Fatalf("egress broker %s missing StdinConfig", ep.Broker)
+		}
+		var bDoc struct {
+			Protocol                   string `json:"protocol"`
+			SecurityProfilePath        string `json:"security_profile_path"`
+			PeerCRLRoleFile            string `json:"peer_crl_role_file"`
+			PeerCRLRoleDigest          string `json:"peer_crl_role_digest"`
+			PeerCRLSourceMappingDigest string `json:"peer_crl_source_mapping_digest"`
+			PolicyID                   string `json:"policy_id"`
+			ListenAddress              string `json:"listen_address"`
+			TLSAgentSocket             string `json:"tls_agent_socket"`
+			TLSAgentExpectedUID        uint32 `json:"tls_agent_expected_uid"`
+			TLSAgentExpectedGID        uint32 `json:"tls_agent_expected_gid"`
+			DNSAddress                 string `json:"dns_address"`
+			DNSServerName              string `json:"dns_server_name"`
+			MaxConnections             int    `json:"max_connections"`
+			ReplayCapacity             int    `json:"replay_capacity"`
+			OperationTimeoutSeconds    int    `json:"operation_timeout_seconds"`
+			PolicyStateKeyID           string `json:"policy_state_key_id"`
+			PolicyStatePublicKey       []byte `json:"policy_state_public_key"`
+			PolicyCurrentPollMillis    int    `json:"policy_current_poll_millis"`
+			PolicyAuthoritySocket      string `json:"policy_authority_socket"`
+			PolicyAuthorityUID         uint32 `json:"policy_authority_uid"`
+			PolicyAuthorityGID         uint32 `json:"policy_authority_gid"`
+			PolicyBrokerGID            uint32 `json:"policy_broker_gid"`
+			PolicyAuthorityTimeoutMS   int    `json:"policy_authority_timeout_ms"`
+		}
+		decodeStrict(ep.Broker, att.StdinConfig, &bDoc)
+		if bDoc.DNSServerName != "dns.sandbox-runtime.test" || bDoc.PeerCRLSourceMappingDigest != renderer.privateConfigs.SourcesDigest {
+			t.Fatalf("egress broker %s invalid dns=%s or sourceMappingDigest", ep.Broker, bDoc.DNSServerName)
+		}
+		brokerCount++
+	}
+	if brokerCount != 5 {
+		t.Fatalf("verified egress brokers=%d, want 5", brokerCount)
+	}
+
+	// 8. Wave 4: provider-artifact-scanner + 4 startup-authority.json direct services
+	scanAtt, ok, err := renderer.ConfigFor(profile.ArtifactScanner.Deployment)
+	if err != nil || !ok || len(scanAtt.StdinConfig) == 0 {
+		t.Fatalf("provider-artifact-scanner config or StdinConfig missing: %v", err)
+	}
+	var scanDoc struct {
+		Protocol                string `json:"protocol"`
+		SecurityProfilePath     string `json:"security_profile_path"`
+		SecurityProfileDigest   string `json:"security_profile_digest"`
+		EnvironmentDigest       string `json:"environment_digest"`
+		PrincipalProfileDigest  string `json:"principal_profile_digest"`
+		ListenAddress           string `json:"listen_address"`
+		PeerCRLRolePath         string `json:"peer_crl_role_path"`
+		PeerCRLRoleDigest       string `json:"peer_crl_role_digest"`
+		SourceMappingDigest     string `json:"source_mapping_digest"`
+		AgentSocket             string `json:"agent_socket"`
+		AgentUID                uint32 `json:"agent_uid"`
+		AgentGID                uint32 `json:"agent_gid"`
+		OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
+		EngineInputImageDigest  string `json:"engine_input_image_digest"`
+	}
+	decodeStrict("provider-artifact-scanner", scanAtt.StdinConfig, &scanDoc)
+	if scanDoc.ListenAddress != "0.0.0.0:8446" || scanDoc.SourceMappingDigest != renderer.privateConfigs.SourcesDigest {
+		t.Fatalf("provider-artifact-scanner invalid listen=%s", scanDoc.ListenAddress)
+	}
+
+	for _, name := range []string{"public-ingress-relay", "browser-action-ingress-runtime", "browser-executor-backend", "desktop-executor-backend"} {
+		att, ok, err := renderer.ConfigFor(name)
+		if err != nil || !ok {
+			t.Fatalf("%s config missing: %v", name, err)
+		}
+		if len(att.ExtraArgs) != 2 || att.ExtraArgs[0] != "serve" || att.ExtraArgs[1] != "/run/phase6/config/startup-authority.json" {
+			t.Fatalf("%s ExtraArgs=%v, want [serve /run/phase6/config/startup-authority.json]", name, att.ExtraArgs)
+		}
+	}
+	t.Logf("all Wave 3+4 specialized roles verified: provider-docker-control (v6 + CodingReceiptBinding), 5x egress-policy-broker (v4 stdin), provider-artifact-scanner (v1 stdin), 4x startup-authority.json services")
 }

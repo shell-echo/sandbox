@@ -77,6 +77,18 @@ func buildSlice6V2DirectRoleConfig(
 		if _, files, ok := vault.MaterialFor(ep.Authority.DeploymentName); ok && len(files) > 0 && len(files[0].Data) == ed25519.PrivateKeySize {
 			authPub = append([]byte(nil), ed25519.PrivateKey(files[0].Data).Public().(ed25519.PublicKey)...)
 		}
+		srcMappingDigest := peerCRLDigest
+		if vault != nil && vault.peerCRLSourcesDigest != "" {
+			srcMappingDigest = vault.peerCRLSourcesDigest
+		}
+		pollMs := ep.Authority.PollMillis
+		if pollMs < 50 {
+			pollMs = 500
+		}
+		timeoutMs := ep.Authority.CurrentTimeoutMS
+		if timeoutMs < 100 {
+			timeoutMs = 1000
+		}
 		doc := struct {
 			Protocol                   string `json:"protocol"`
 			SecurityProfilePath        string `json:"security_profile_path"`
@@ -106,25 +118,25 @@ func buildSlice6V2DirectRoleConfig(
 			SecurityProfilePath:        slice6V2PrivateProfilePath,
 			PeerCRLRoleFile:            slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:          peerCRLDigest,
-			PeerCRLSourceMappingDigest: peerCRLDigest,
+			PeerCRLSourceMappingDigest: srcMappingDigest,
 			PolicyID:                   ep.ID,
 			ListenAddress:              "0.0.0.0:8443",
 			TLSAgentSocket:             tlsSock,
 			TLSAgentExpectedUID:        tlsUID,
 			TLSAgentExpectedGID:        tlsGID,
-			DNSAddress:                 "dns:853",
-			DNSServerName:              "dns",
+			DNSAddress:                 "dns.sandbox-runtime.test:853",
+			DNSServerName:              "dns.sandbox-runtime.test",
 			MaxConnections:             32,
 			ReplayCapacity:             1024,
 			OperationTimeoutSeconds:    10,
 			PolicyStateKeyID:           ep.Authority.KeyID,
 			PolicyStatePublicKey:       authPub,
-			PolicyCurrentPollMillis:    2000,
-			PolicyAuthoritySocket:      filepath.Join(ep.Authority.SocketDirectory, "policy-state.sock"),
+			PolicyCurrentPollMillis:    pollMs,
+			PolicyAuthoritySocket:      filepath.Join(ep.Authority.SocketDirectory, "current.sock"),
 			PolicyAuthorityUID:         auth.UID,
 			PolicyAuthorityGID:         auth.GID,
 			PolicyBrokerGID:            principal.GID,
-			PolicyAuthorityTimeoutMS:   5000,
+			PolicyAuthorityTimeoutMS:   timeoutMs,
 		}
 		raw, err = json.Marshal(doc)
 		return raw, slice6V2EgressBrokerProtoV3, nil, true, err
@@ -133,6 +145,10 @@ func buildSlice6V2DirectRoleConfig(
 	// 2. Provider artifact scanner (1 principal).
 	if deploymentName == profile.ArtifactScanner.Deployment {
 		tlsSock, tlsUID, tlsGID := findTLSSocket(deploymentName)
+		srcMappingDigest := peerCRLDigest
+		if vault != nil && vault.peerCRLSourcesDigest != "" {
+			srcMappingDigest = vault.peerCRLSourcesDigest
+		}
 		doc := struct {
 			Protocol                string `json:"protocol"`
 			SecurityProfilePath     string `json:"security_profile_path"`
@@ -154,10 +170,10 @@ func buildSlice6V2DirectRoleConfig(
 			SecurityProfileDigest:   profile.ProfileDigest,
 			EnvironmentDigest:       profile.EnvironmentDigest,
 			PrincipalProfileDigest:  profile.PrincipalProfileDigest,
-			ListenAddress:           "0.0.0.0:9444",
+			ListenAddress:           "0.0.0.0:8446",
 			PeerCRLRolePath:         slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:       peerCRLDigest,
-			SourceMappingDigest:     peerCRLDigest,
+			SourceMappingDigest:     srcMappingDigest,
 			AgentSocket:             tlsSock,
 			AgentUID:                tlsUID,
 			AgentGID:                tlsGID,
@@ -176,52 +192,145 @@ func buildSlice6V2DirectRoleConfig(
 			SecurityProfileDigest string `json:"security_profile_digest"`
 			RelayPrincipalDigest  string `json:"relay_principal_digest"`
 		}{
-			Version:               1,
+			Version:               2,
 			SecurityProfilePath:   slice6V2PrivateProfilePath,
 			SecurityProfileDigest: profile.ProfileDigest,
 			RelayPrincipalDigest:  principal.PrincipalDigest,
 		}
 		raw, err = json.Marshal(doc)
-		return raw, slice6V2IngressRelaySchemaTag, []string{slice6V2ContainerConfigPath}, true, err
+		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
+		return raw, slice6V2IngressRelaySchemaTag, []string{"serve", authPath}, true, err
 	}
 
 	// 4. Browser action ingress runtime (1 principal).
 	if deploymentName == "browser-action-ingress-runtime" {
 		tlsSock, tlsUID, tlsGID := findTLSSocket(deploymentName)
+		srcMappingDigest := peerCRLDigest
+		if vault != nil && vault.peerCRLSourcesDigest != "" {
+			srcMappingDigest = vault.peerCRLSourcesDigest
+		}
+		var matSock string
+		var matUID, matGID uint32
+		for _, ms := range profile.MaterialSockets {
+			if ms.OwnerDeployment == deploymentName {
+				matSock = ms.SocketPath
+				if ma, ok := principalBy[ms.AgentDeployment]; ok {
+					matUID, matGID = ma.UID, ma.GID
+				}
+				break
+			}
+		}
+		type matProvDoc struct {
+			Type                    string `json:"type"`
+			Alias                   string `json:"alias"`
+			SocketPath              string `json:"socket_path"`
+			ExpectedUID             int64  `json:"expected_uid"`
+			ExpectedGID             int64  `json:"expected_gid"`
+			OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
+			CacheSeconds            int    `json:"cache_seconds"`
+		}
+		type matBindDoc struct {
+			ID       string `json:"id"`
+			Provider string `json:"provider"`
+			Document string `json:"document"`
+		}
 		doc := struct {
-			Protocol              string `json:"protocol"`
-			SecurityProfilePath   string `json:"security_profile_path"`
-			SecurityProfileDigest string `json:"security_profile_digest"`
-			PrincipalDigest       string `json:"principal_digest"`
-			TLSAgentSocket        string `json:"tls_agent_socket"`
-			TLSAgentUID           uint32 `json:"tls_agent_uid"`
-			TLSAgentGID           uint32 `json:"tls_agent_gid"`
-			MaterialSocket        string `json:"material_socket,omitempty"`
-			PostgresAddr          string `json:"postgres_addr,omitempty"`
-			ValkeyAddr            string `json:"valkey_addr,omitempty"`
+			Protocol                   string       `json:"protocol"`
+			SecurityProfilePath        string       `json:"security_profile_path"`
+			SecurityProfileDigest      string       `json:"security_profile_digest"`
+			PeerCRLRoleFile            string       `json:"peer_crl_role_file"`
+			PeerCRLRoleDigest          string       `json:"peer_crl_role_digest"`
+			PeerCRLSourceMappingDigest string       `json:"peer_crl_source_mapping_digest"`
+			ListenAddress              string       `json:"listen_address"`
+			ProviderOrigin             string       `json:"provider_origin"`
+			ProviderAudience           string       `json:"provider_audience"`
+			TLSAgentSocket             string       `json:"tls_agent_socket"`
+			TLSAgentUID                uint32       `json:"tls_agent_uid"`
+			TLSAgentGID                uint32       `json:"tls_agent_gid"`
+			MaterialProvider           matProvDoc   `json:"material_provider"`
+			MaterialBindings           []matBindDoc `json:"material_bindings"`
+			CapacityBindingID          string       `json:"capacity_binding_id"`
+			WitnessBindingID           string       `json:"witness_binding_id"`
+			ExpectedCapacityUser       string       `json:"expected_capacity_user"`
+			WitnessDatabase            string       `json:"witness_database"`
+			WitnessUser                string       `json:"witness_user"`
+			CapacityNamespace          string       `json:"capacity_namespace"`
+			CapacityMaxTotal           int          `json:"capacity_max_total"`
+			CapacityMaxPerTenant       int          `json:"capacity_max_per_tenant"`
+			LeaseTTLMillis             int          `json:"lease_ttl_millis"`
+			RenewIntervalMillis        int          `json:"renew_interval_millis"`
+			RenewalSafetyMillis        int          `json:"renewal_safety_millis"`
+			OperationTimeoutMillis     int          `json:"operation_timeout_millis"`
+			ActionTimeoutMillis        int          `json:"action_timeout_millis"`
+			CredentialPollMillis       int          `json:"credential_poll_millis"`
+			MaxSessions                int          `json:"max_sessions"`
+			MaxActionBytes             int64        `json:"max_action_bytes"`
 		}{
-			Protocol:              slice6V2BrowserActionIngressProto,
-			SecurityProfilePath:   slice6V2PrivateProfilePath,
-			SecurityProfileDigest: profile.ProfileDigest,
-			PrincipalDigest:       principal.PrincipalDigest,
-			TLSAgentSocket:        tlsSock,
-			TLSAgentUID:           tlsUID,
-			TLSAgentGID:           tlsGID,
-			MaterialSocket:        findMaterialSocket(deploymentName),
-			PostgresAddr:          external.PostgresAddr,
-			ValkeyAddr:            external.ValkeyAddr,
+			Protocol:                   slice6V2BrowserActionIngressProto,
+			SecurityProfilePath:        slice6V2PrivateProfilePath,
+			SecurityProfileDigest:      profile.ProfileDigest,
+			PeerCRLRoleFile:            slice6V2PrivatePeerCRLRolePath,
+			PeerCRLRoleDigest:          peerCRLDigest,
+			PeerCRLSourceMappingDigest: srcMappingDigest,
+			ListenAddress:              "0.0.0.0:8452",
+			ProviderOrigin:             "https://provider-browser-runtime.sandbox-runtime.test:8443",
+			ProviderAudience:           "spiffe://sandbox-runtime.test/role/provider_browser_runtime",
+			TLSAgentSocket:             tlsSock,
+			TLSAgentUID:                tlsUID,
+			TLSAgentGID:                tlsGID,
+			MaterialProvider: matProvDoc{
+				Type:                    "workload_material_agent",
+				Alias:                   "browser-action-ingress-agent",
+				SocketPath:              matSock,
+				ExpectedUID:             int64(matUID),
+				ExpectedGID:             int64(matGID),
+				OperationTimeoutSeconds: 10,
+				CacheSeconds:            30,
+			},
+			MaterialBindings: []matBindDoc{
+				{ID: "capacity-valkey", Provider: "browser-action-ingress-agent", Document: "browser-action-ingress-capacity-valkey"},
+				{ID: "witness-postgres", Provider: "browser-action-ingress-agent", Document: "browser-action-ingress-action-history-postgres"},
+			},
+			CapacityBindingID:      "capacity-valkey",
+			WitnessBindingID:       "witness-postgres",
+			ExpectedCapacityUser:   "default",
+			WitnessDatabase:        "action_history",
+			WitnessUser:            "browser_witness",
+			CapacityNamespace:      "browser-action-ingress",
+			CapacityMaxTotal:       64,
+			CapacityMaxPerTenant:   16,
+			LeaseTTLMillis:         30000,
+			RenewIntervalMillis:    10000,
+			RenewalSafetyMillis:    5000,
+			OperationTimeoutMillis: 10000,
+			ActionTimeoutMillis:    15000,
+			CredentialPollMillis:   5000,
+			MaxSessions:            64,
+			MaxActionBytes:         1 << 20,
 		}
 		raw, err = json.Marshal(doc)
-		return raw, slice6V2BrowserActionIngressProto, []string{slice6V2ContainerConfigPath}, true, err
+		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
+		return raw, slice6V2BrowserActionIngressProto, []string{"serve", authPath}, true, err
 	}
 
 	// 5. Browser & Desktop executor backends (2 principals).
-	if deploymentName == "browser-executor-backend" || deploymentName == "desktop-executor-backend" {
+	if deploymentName == "browser-executor-backend" {
 		tlsSock, tlsUID, tlsGID := findTLSSocket(deploymentName)
+		srcMappingDigest := peerCRLDigest
+		if vault != nil && vault.peerCRLSourcesDigest != "" {
+			srcMappingDigest = vault.peerCRLSourcesDigest
+		}
+		provBrowser := principalBy["provider-browser-runtime"]
 		doc := struct {
 			Version                    int    `json:"version"`
 			Role                       string `json:"role"`
 			ListenAddress              string `json:"listen_address"`
+			UpstreamURL                string `json:"upstream_url"`
+			MuxSocketPath              string `json:"mux_socket_path"`
+			MuxDirectoryMode           uint32 `json:"mux_directory_mode"`
+			MuxSocketMode              uint32 `json:"mux_socket_mode"`
+			MuxOwnerUID                uint32 `json:"mux_owner_uid"`
+			MuxDirectoryGID            uint32 `json:"mux_directory_gid"`
 			SecurityProfilePath        string `json:"security_profile_path"`
 			SecurityProfileDigest      string `json:"security_profile_digest"`
 			PeerCRLRoleFile            string `json:"peer_crl_role_file"`
@@ -233,14 +342,20 @@ func buildSlice6V2DirectRoleConfig(
 			MaxSessions                int    `json:"max_sessions"`
 			OperationTimeoutMillis     int    `json:"operation_timeout_millis"`
 		}{
-			Version:                    1,
+			Version:                    4,
 			Role:                       deploymentName,
-			ListenAddress:              "0.0.0.0:9445",
+			ListenAddress:              "0.0.0.0:8443",
+			UpstreamURL:                "http://unix/cdp",
+			MuxSocketPath:              "/run/browser-mux/browser-mux-" + runID + ".sock",
+			MuxDirectoryMode:           0o710,
+			MuxSocketMode:              0o666,
+			MuxOwnerUID:                provBrowser.UID,
+			MuxDirectoryGID:            principal.GID,
 			SecurityProfilePath:        slice6V2PrivateProfilePath,
 			SecurityProfileDigest:      profile.ProfileDigest,
 			PeerCRLRoleFile:            slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:          peerCRLDigest,
-			PeerCRLSourceMappingDigest: peerCRLDigest,
+			PeerCRLSourceMappingDigest: srcMappingDigest,
 			TLSAgentSocket:             tlsSock,
 			TLSAgentUID:                tlsUID,
 			TLSAgentGID:                tlsGID,
@@ -248,7 +363,51 @@ func buildSlice6V2DirectRoleConfig(
 			OperationTimeoutMillis:     10000,
 		}
 		raw, err = json.Marshal(doc)
-		return raw, slice6V2ExecutorBackendSchemaTag, []string{slice6V2ContainerConfigPath}, true, err
+		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
+		return raw, slice6V2ExecutorBackendSchemaTag, []string{"serve", authPath}, true, err
+	}
+	if deploymentName == "desktop-executor-backend" {
+		tlsSock, tlsUID, tlsGID := findTLSSocket(deploymentName)
+		srcMappingDigest := peerCRLDigest
+		if vault != nil && vault.peerCRLSourcesDigest != "" {
+			srcMappingDigest = vault.peerCRLSourcesDigest
+		}
+		doc := struct {
+			Version                    int    `json:"version"`
+			Role                       string `json:"role"`
+			ListenAddress              string `json:"listen_address"`
+			BrokerSocketPath           string `json:"broker_socket_path"`
+			ExecutorIdentity           string `json:"executor_identity"`
+			SecurityProfilePath        string `json:"security_profile_path"`
+			SecurityProfileDigest      string `json:"security_profile_digest"`
+			PeerCRLRoleFile            string `json:"peer_crl_role_file"`
+			PeerCRLRoleDigest          string `json:"peer_crl_role_digest"`
+			PeerCRLSourceMappingDigest string `json:"peer_crl_source_mapping_digest"`
+			TLSAgentSocket             string `json:"tls_agent_socket"`
+			TLSAgentUID                uint32 `json:"tls_agent_uid"`
+			TLSAgentGID                uint32 `json:"tls_agent_gid"`
+			MaxSessions                int    `json:"max_sessions"`
+			OperationTimeoutMillis     int    `json:"operation_timeout_millis"`
+		}{
+			Version:                    3,
+			Role:                       deploymentName,
+			ListenAddress:              "0.0.0.0:8443",
+			BrokerSocketPath:           "/run/desktop-broker/desktop-broker-" + runID + ".sock",
+			ExecutorIdentity:           principal.PrincipalDigest,
+			SecurityProfilePath:        slice6V2PrivateProfilePath,
+			SecurityProfileDigest:      profile.ProfileDigest,
+			PeerCRLRoleFile:            slice6V2PrivatePeerCRLRolePath,
+			PeerCRLRoleDigest:          peerCRLDigest,
+			PeerCRLSourceMappingDigest: srcMappingDigest,
+			TLSAgentSocket:             tlsSock,
+			TLSAgentUID:                tlsUID,
+			TLSAgentGID:                tlsGID,
+			MaxSessions:                16,
+			OperationTimeoutMillis:     10000,
+		}
+		raw, err = json.Marshal(doc)
+		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
+		return raw, slice6V2ExecutorBackendSchemaTag, []string{"serve", authPath}, true, err
 	}
 
 	// 6. Browser & Desktop sandboxes (2 principals).
@@ -307,5 +466,25 @@ func buildSlice6V2DirectRoleConfig(
 		ExternalEndpoints:     external,
 	}
 	raw, err = json.Marshal(doc)
-	return raw, slice6V2CoreRuntimeConfigProtoV1, nil, true, err
+	cfgPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupConfigFile
+	var coreArgs []string
+	switch deploymentName {
+	case "product-runtime":
+		coreArgs = []string{"product", "serve", "--config", cfgPath}
+	case "product-migration-job":
+		coreArgs = []string{"product", "migrate", "--config", cfgPath}
+	case "provider-runtime", "provider-browser-runtime", "provider-desktop-runtime":
+		coreArgs = []string{"provider", "serve", "--config", cfgPath}
+	case "provider-migration-job", "provider-browser-migration-job", "provider-desktop-migration-job":
+		coreArgs = []string{"provider", "migrate", "--config", cfgPath}
+	case "gateway-runtime":
+		coreArgs = []string{"gateway", "serve", "--config", cfgPath}
+	case "guest-runtime":
+		coreArgs = []string{"guest", "serve", "--config", cfgPath}
+	case "browser-runtime-role":
+		coreArgs = []string{"browser", "serve", "--config", cfgPath}
+	case "desktop-runtime-role":
+		coreArgs = []string{"desktop", "serve", "--config", cfgPath}
+	}
+	return raw, slice6V2CoreRuntimeConfigProtoV1, coreArgs, true, err
 }

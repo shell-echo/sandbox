@@ -33,6 +33,7 @@ type slice6V2PrincipalConfigAttachment struct {
 	FDLoaderTarget      string
 	FDLoaderConfig      []byte
 	FDLoaderFiles       []phase6fdloader.PrivateFile
+	StdinConfig         []byte
 }
 
 // slice6V2DockerExecFn executes a single docker CLI invocation.
@@ -212,7 +213,7 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 	}
 
 	args := []string{"create"}
-	if spec.UsesFDLoader {
+	if spec.UsesFDLoader || (cfg != nil && len(cfg.StdinConfig) > 0) {
 		args = append(args, "-i")
 	}
 	args = append(args, spec.DockerFlags...)
@@ -396,6 +397,11 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 		}
 		defer clear(payload)
 		if _, err := l.execDockerStdin(ctx, payload, "start", "-i", containerID); err != nil {
+			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
+			return "", nil, "", fmt.Errorf("start -i %s: %w", spec.DeploymentName, err)
+		}
+	} else if cfgPtr != nil && len(cfgPtr.StdinConfig) > 0 {
+		if _, err := l.execDockerStdin(ctx, cfgPtr.StdinConfig, "start", "-i", containerID); err != nil {
 			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
 			return "", nil, "", fmt.Errorf("start -i %s: %w", spec.DeploymentName, err)
 		}

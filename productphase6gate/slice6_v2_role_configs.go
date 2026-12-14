@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
+	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -875,32 +877,119 @@ func buildSlice6V2ProductionRoleConfig(
 				break
 			}
 		}
+		srcMappingDigest := peerCRLSourcesDigest
+		if vault != nil && vault.peerCRLSourcesDigest != "" {
+			srcMappingDigest = vault.peerCRLSourcesDigest
+		}
+		providerRuntime := principalBy["provider-runtime"]
+		ct := profile.CodingTemplate
+		var codingPlan codingidentity.Plan
+		var specBySlot map[string]string
+		runtimePlatform := "linux/arm64/v8"
+		if ct.Protocol != "" {
+			ctDigest, err := ct.Digest()
+			if err != nil {
+				return nil, false, fmt.Errorf("coding template digest: %w", err)
+			}
+			specBySlot = make(map[string]string, len(ct.Slots))
+			for _, slot := range ct.Slots {
+				specBySlot[slot.ID] = ctDigest
+			}
+			codingPlan = codingidentity.Plan{
+				Protocol:             codingidentity.Protocol,
+				Version:              codingidentity.Version,
+				ProfileDigest:        profile.ProfileDigest,
+				OwnerDeployment:      ct.OwnerDeployment,
+				OwnerPrincipalDigest: ct.OwnerPrincipalDigest,
+				Namespace:            "provider-coding",
+				ControllerID:         "provider-coding-controller",
+				Template:             "coding-sandbox-runtime",
+				TemplateDigest:       ctDigest,
+				ImageDigest:          ct.Image.Descriptor.Digest,
+				ImageConfigDigest:    ct.Image.ConfigDigest,
+				NetworkMode:          ct.NetworkMode,
+				Limits:               ct.Limits,
+				Capacity:             len(ct.Slots),
+				Slots:                ct.Slots,
+			}
+			runtimePlatform = ct.Image.Platform
+		} else {
+			tmplDigest := sha256HexPrefixed([]byte("slice6-v2-coding-template:" + profile.ProfileDigest))
+			imgDigest := sha256HexPrefixed([]byte("slice6-v2-coding-image:" + profile.ProfileDigest))
+			cfgDigest := sha256HexPrefixed([]byte("slice6-v2-coding-config:" + profile.ProfileDigest))
+			slots := []codingidentity.Slot{
+				{ID: "coding-0000", WorkloadUID: 57000, WorkloadGID: 58000, InputsVolume: "coding-0000-inputs", WorkspaceVolume: "coding-0000-workspace", OutputsVolume: "coding-0000-outputs"},
+				{ID: "coding-0001", WorkloadUID: 57001, WorkloadGID: 58001, InputsVolume: "coding-0001-inputs", WorkspaceVolume: "coding-0001-workspace", OutputsVolume: "coding-0001-outputs"},
+			}
+			specBySlot = map[string]string{"coding-0000": tmplDigest, "coding-0001": tmplDigest}
+			codingPlan = codingidentity.Plan{
+				Protocol:             codingidentity.Protocol,
+				Version:              codingidentity.Version,
+				ProfileDigest:        profile.ProfileDigest,
+				OwnerDeployment:      "provider-runtime",
+				OwnerPrincipalDigest: providerRuntime.PrincipalDigest,
+				Namespace:            "provider-coding",
+				ControllerID:         "provider-coding-controller",
+				Template:             "coding-sandbox-runtime",
+				TemplateDigest:       tmplDigest,
+				ImageDigest:          imgDigest,
+				ImageConfigDigest:    cfgDigest,
+				NetworkMode:          "none",
+				Limits:               codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},
+				Capacity:             2,
+				Slots:                slots,
+			}
+		}
+		planDigest, err := codingPlan.Digest()
+		if err != nil {
+			return nil, false, fmt.Errorf("coding plan digest: %w", err)
+		}
+		controlPolicyDigest := sha256HexPrefixed([]byte("slice6-v2-docker-control-policy:" + profile.ProfileDigest))
+		daemonDigest := sha256HexPrefixed([]byte("slice6-v2-docker-daemon:" + profile.DockerControl.DaemonSocketPath))
+		endpointScopeDigest := sha256HexPrefixed([]byte("slice6-v2-endpoint-scope:" + profile.DockerControl.Deployment))
+		receiptBinding := dockercontrol.CodingReceiptBinding{
+			Plan:                    codingPlan,
+			SpecBySlot:              specBySlot,
+			ProfileDigest:           profile.ProfileDigest,
+			DaemonDigest:            daemonDigest,
+			DaemonEnvironmentDigest: profile.EnvironmentDigest,
+			EndpointScopeDigest:     endpointScopeDigest,
+			RuntimePlatform:         runtimePlatform,
+			ControlPolicyDigest:     controlPolicyDigest,
+			PeerPrincipalDigest:     providerRuntime.PrincipalDigest,
+			PlanDigest:              planDigest,
+			Capacity:                len(codingPlan.Slots),
+		}
 		doc := struct {
-			Protocol                string `json:"protocol"`
-			SecurityProfilePath     string `json:"security_profile_path"`
-			SecurityProfileDigest   string `json:"security_profile_digest"`
-			EnvironmentDigest       string `json:"environment_digest"`
-			PrincipalProfileDigest  string `json:"principal_profile_digest"`
-			ListenAddress           string `json:"listen_address"`
-			PeerCRLRolePath         string `json:"peer_crl_role_path"`
-			PeerCRLRoleDigest       string `json:"peer_crl_role_digest"`
-			AgentSocket             string `json:"agent_socket"`
-			AgentUID                uint32 `json:"agent_uid"`
-			AgentGID                uint32 `json:"agent_gid"`
-			OperationTimeoutSeconds int    `json:"operation_timeout_seconds"`
+			Protocol                string                             `json:"protocol"`
+			SecurityProfilePath     string                             `json:"security_profile_path"`
+			SecurityProfileDigest   string                             `json:"security_profile_digest"`
+			EnvironmentDigest       string                             `json:"environment_digest"`
+			PrincipalProfileDigest  string                             `json:"principal_profile_digest"`
+			ListenAddress           string                             `json:"listen_address"`
+			PeerCRLRolePath         string                             `json:"peer_crl_role_path"`
+			PeerCRLRoleDigest       string                             `json:"peer_crl_role_digest"`
+			SourceMappingDigest     string                             `json:"source_mapping_digest"`
+			AgentSocket             string                             `json:"agent_socket"`
+			AgentUID                uint32                             `json:"agent_uid"`
+			AgentGID                uint32                             `json:"agent_gid"`
+			OperationTimeoutSeconds int                                `json:"operation_timeout_seconds"`
+			ReceiptBinding          dockercontrol.CodingReceiptBinding `json:"receipt_binding"`
 		}{
 			Protocol:                slice6V2DockerControlTrustProto,
 			SecurityProfilePath:     slice6V2PrivateProfilePath,
 			SecurityProfileDigest:   profile.ProfileDigest,
 			EnvironmentDigest:       profile.EnvironmentDigest,
 			PrincipalProfileDigest:  profile.PrincipalProfileDigest,
-			ListenAddress:           "0.0.0.0:9443",
+			ListenAddress:           "0.0.0.0:8444",
 			PeerCRLRolePath:         slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:       peerCRLSourcesDigest,
+			SourceMappingDigest:     srcMappingDigest,
 			AgentSocket:             agentSock,
 			AgentUID:                agentUID,
 			AgentGID:                agentGID,
 			OperationTimeoutSeconds: 10,
+			ReceiptBinding:          receiptBinding,
 		}
 		raw, err := json.Marshal(doc)
 		if err != nil {
