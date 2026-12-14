@@ -628,7 +628,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		time.Sleep(300 * time.Millisecond)
 	}
 	for {
-		out, err := e.docker(ctx, "exec", res.CapacityValkeyID, "valkey-cli", "-a", vkPass, "--no-auth-warning", "PING")
+		out, err := e.docker(ctx, "exec", res.CapacityValkeyID, "valkey-cli", "--tls", "--cacert", "/etc/valkey/ca.pem", "-a", vkPass, "--no-auth-warning", "PING")
 		if err == nil && strings.Contains(string(out), "PONG") {
 			res.ValkeyPingRaw = out
 			break
