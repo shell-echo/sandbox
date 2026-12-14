@@ -2,24 +2,24 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-14 10:27（北京时间）。分支为
-`codex/product-v1-phase-6-hardening`（已基于 PR #68 合并后的 `origin/main` `06a737c9` 续办），定时任务关闭。
+最后核对时间：2026-12-14 17:40（北京时间）。分支为
+`codex/product-v1-phase-6-hardening`（基于 PR #68 合并后的 `origin/main` `06a737c9` 续办，Slice 6 封存验收干净基线为 `3c4cced261809f882e77d9cd4e5f27d6b16c8b16`），定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-14 10:27 北京时间 · 全部 80/80 生产角色配置（Wave 1–4 专职角色严格 `DisallowUnknownFields()` JSON + 12×`core` 精确 `startup-config.toml` 直通 `config.LoadPhase6CoreBytes`）+ 5 Trust Anchor CA + Vault 真 mTLS 已本地 `-race` 100% 验通（零云成本）** | ① **PR #68**（`06a737c9`）已合入 `origin/main`；② 2026-12-14 新加坡 32 GiB ARM64 ECS（`i-t4n5jfwywzd3iybh5xy4`，已彻底释放至 **0 实例 / 0 云盘**）实机验证：15/15 角色镜像（含真实 `config`/`manifest`/`index` 三元组）+ 4 外部镜像 + `browser-sandbox-runtime` + `desktop-sandbox-runtime` 82/82 preflight 全通，`break-glass-controller`（v3）真容器启动并通过 `WaitReady`；③ 本地已完成全部 **80/80 生产主体**严格配置对齐并直通各生产解析器验通：Wave 1（8 根控制器）、Wave 2（38×`workload-tls-agent` + 11×`workload-material-agent`）、Wave 3（`provider-docker-control` v6 + 2-slot `CodingReceiptBinding` + 5×`egress-policy-broker` v4 stdin）、Wave 4（`provider-artifact-scanner` v1 stdin + 4×`startup-authority.json` 直启服务 + 全部 12×`core` 精确 `startup-config.toml` 直通 `config.LoadPhase6CoreBytes` 且零 `SANDBOX_RUNTIME_*` 环境变量），并同步修复 `config/provider_process.go` 中 Viper 零值段误判 Coding v3 / Browser v3 TOML 的真实生产 bug（含 `TestProviderProcessV3CodingUnmarshalTOML` 回归测试）；④ `./config` 与 `TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas` `-race -shuffle=on -count=1` 全通（16.05s）。正式计数仍严格保持 **5/15** | 在新加坡开通一次短时 32 GiB ARM64 抢占式 ECS（`ecs.g8y.2xlarge`），基于已 80/80 本地验通的配置与 Vault 真 mTLS 一轮跑通 82 容器全活 16 场景正式 run 并经 `verify-product-phase6-slice6-evidence -v2` 独立接受 → 正式升至 6/15 |
-| Phase 6 总体 | **5/15 已接受** | Slice 1–5 已接受 | 完成 Slice 6 的完整验收后才能变为 6/15 |
-| Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 证据继续作为当前基线复用 |
-| Slice 6 step 2 · Control C2 | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 11 blobs、2 层固定 Alpine 继承层与 3 个 Go 1.27.5 ELF 通过 `-v2-role-images` 重建比对；新 DB 复扫覆盖 16 OS + 3 Go，3 Medium、0 Critical/High/Unknown | 绑定目标命名空间真实 Control 存储 `source_intent`/`seal` 原件并完成真实启动准入 |
-| Slice 6 step 2 · Scanner | **`23b3ec9c` 复合 OCI 已导出、复扫并通过真实 ClamD 加载实证** | 9 blobs、固定 ClamAV 1.4.7 引擎继承层与 ELF 通过 `-v2-role-images`；新 DB 复扫覆盖 37 OS + 1 Go，**全零漏洞**；无网络只读非 root 容器实测加载 `ClamAV 1.4.7/28206`（`zPING`/`zVERSION`/`zINSTREAM` clean+EICAR）并精确清理 | 实时拓扑前按需刷新 72h DNS/TXT 回执，并纳入完整 Profile v2 冻结与真实启动准入 |
-| Slice 6 step 2 · 专用 TLS agent | **`23b3ec9c` OCI 已导出、回读并复扫，候选仍 held** | 10 blobs、2 层固定 Alpine 继承层与 2 个 Go 1.27.5 ELF（含共享 loader）通过 `-v2-role-images`；新 DB 复扫覆盖 16 OS + 2 Go，1 Medium、0 Critical/High/Unknown | 将 OCI 原件绑定到 Profile v2 的两个独立代理部署并完成真实启动准入 |
-| Slice 6 step 2 · 普通 ARM64 角色 | **12 份 `23b3ec9c` OCI 已构建、过继承层并完成新 DB 复扫** | 全部 12 份（6 direct + 6 fd-loader）匹配两层固定 Alpine 基底；新 DB 复扫均覆盖 16 OS 及全部 Go 二进制，均 **0 Critical/High/Unknown**（core 2 Medium，其余 1 Medium） | 按需录证为角色候选包并接入完整拓扑 |
-| Slice 6 step 2 · Profile v2 | **公开 hold 已解除，真实冻结 `ProfileV2` 已通过 `VerifyFileV2` 准入** | 真实 `/dev/loop7` `backend.json` + `/var/run/docker.sock` `source_intent.json` + `23b3ec9c` 复合 OCI + Scanner 规则原件已通过 `-v2-freeze`、`VerifyFileV2`、`PrincipalRegistry` 与 PG 权威解析 | 基于新干净提交更新受影响 OCI 并接入完整 16 场景执行器 |
-| Slice 6 step 2 · Go 验证 | **全仓 race/shuffle、go vet 与双契约锁已通过** | Go 1.26.8 下 `go test -race -shuffle=on -count=1 -p=6 ./...` 耗时 6m25s，232 个包通过、37 个包无测试、0 失败；`go vet ./...`、`verify-contract`、`verify-product-contract` 全通 | 对后续行为变化按影响范围补测 |
-| Slice 6 step 2 · 启动与运行审计 | **组件证据部分通过** | Python、OpenSSL、默认 CA、固定来宾 TLS 和清理证据已通过对应范围复核。证书控制器复合关停失败的判定已修正并完成离线验证 | 收尾 Provider、Browser、Guest、TLS/CRL、网络、UID/GID、权限和隔离的真实入口 |
-| Slice 6 step 3 · 完整拓扑 | **尚未开始** | 当前完整拓扑接受数为 0/16。沿用已审查 ARM64 资源限制时，含预留内存下限为 17,168 MiB。当前 Docker VM 约 7,934 MiB | 冻结 Profile v2 并核定目标主机容量，再用一个新 run ID 完成 16 个场景 |
-| Slice 6 step 4 · 交付 | **待 step 3 接受后执行** | 既有提交已正常推送并完成远端 SHA 读回 | 更新 checkpoint、STATUS、PROJECT_CONTEXT 和交接文档，提交并推送最终 Slice 6 证据 |
-| Slice 7 | **排队** | 依赖 Slice 6 通过 | 应用镜像供应链、SBOM、签名和多平台可复现构建 |
+| **当前工作项（实时）** | **2026-12-14 17:40 北京时间 · Slice 6 已正式验收通过（正式进度升至 `6 / 15`）！下一步进入 Slice 7（应用镜像供应链、SBOM、签名和多平台可复现构建）** | ① 在新加坡 32 GiB Linux ARM64 实机（`ecs.g8y.2xlarge` Spot `i-t4n37hr9l8y1sx4hqyyp`，已彻底释放并只读核验 **0 实例 / 0 云盘**，临时 SSH 密钥已删除）基于干净提交 `3c4cced261809f882e77d9cd4e5f27d6b16`（tree `sha256:91c6fe2cef88373669fb0ae5d130f152ed37a6a157ba4bf36fd4f6f301b87c82`）执行单次全拓扑门禁 `TestSlice6V2Formal82PrincipalSingleRunGate`（耗时 `60.72s`），**82/82 真实生产主体全部 `ExitCode=0`（0 失败）**、`processes=85 containers=82 networks=125 externals=5`、`16/16` 场景与 `611/611` 原始收据经 `Slice6ReceiptRecorderV2` 封存为 `run_id=f9140f7c65407dfa156c0fb12b32569b`（`manifest=sha256:2180dbea7ea2e02911872cc737480dec28e9fabe7efcf9815cd05d24084842a1`，`profile=sha256:9c2073784311f0fb2b3bfbd627a28d72a654ef93fd6c7e879c547c4958b1bb05`）；② 私有证据包已全量同步至本地恢复目录（未入库），并经可复现构建的独立 CLI `cmd/verify-product-phase6-slice6-evidence -v2`（含 `VerifyV2` + `VerifyExecutable` 二进制同源重建比对）**以 `exit 0` 独立接受**；③ 阿里云新加坡区域只读核验 **0 实例 / 0 云盘**，ECS 退出前 `CONTAINERS=0 SLICE6_NETWORKS=0`。正式计数由 **5/15 升至 6/15** | 推进 **Slice 7**（应用镜像供应链、SBOM、签名和多平台可复现构建）正式门禁与收口 |
+| Phase 6 总体 | **6/15 已接受** | Slice 1–6 已接受（Slice 6 独立 `VerifyV2` 接受 run `f9140f7c65407dfa156c0fb12b32569b`） | 完成 Slice 7 完整验收后推进至 7/15 |
+| Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 已纳入 Slice 6 完整验收基线 |
+| Slice 6 step 2 · Control C2 | **已通过并纳入 82/82 正式封存** | 真实 `provider-docker-control` v6 + 2-slot `CodingReceiptBinding` 在 ARM64 实机单 run 中完成启动与 `ExitCode=0` 优雅收口 | 已随 Slice 6 关闭 |
+| Slice 6 step 2 · Scanner | **已通过并纳入 82/82 正式封存** | `alpine:edge` `ClamAV 1.4.7` 复合镜像在无网络只读非 root 容器中实测监听并经 `SIGTERM` `ExitCode=0` 收口 | 已随 Slice 6 关闭 |
+| Slice 6 step 2 · 专用 TLS agent | **已通过并纳入 82/82 正式封存** | 38/38 `workload-tls-agent`（含 `RevokeForQuiesce` `SIGUSR1` 双控无竞态停机）在实机单 run 中全部 `ExitCode=0` | 已随 Slice 6 关闭 |
+| Slice 6 step 2 · 普通 ARM64 角色 | **已通过并纳入 82/82 正式封存** | 全部 82/82 真实生产主体在单次实机 run 中全部 `ExitCode=0` | 已随 Slice 6 关闭 |
+| Slice 6 step 2 · Profile v2 | **已冻结并经 `VerifyFileV2` 与 `VerifyV2` 独立接受** | `refrozen-profile-v2.json`（`sha256:9c2073784311f0fb2b3bfbd627a28d72a654ef93fd6c7e879c547c4958b1bb05`）完整通过 `ProfileV2.Validate()`、`VerifySlice6EvidenceBundleV2` 与 `VerifyV2` | 已随 Slice 6 关闭 |
+| Slice 6 step 2 · Go 验证 | **全仓 race/shuffle、go vet 与双契约锁持续通过** | 每次修复均执行 `gofmt`、`go vet` 与 `-race -shuffle=on -count=1` | 本次状态更新前再次执行全仓 `go test -race -shuffle=on -count=1 ./...` 与 `go vet ./...` |
+| Slice 6 step 2 · 启动与运行审计 | **已关闭（82/82 全通过）** | Provider（Coding/Browser/Desktop）、Browser Action Ingress、Guest、TLS/CRL、网络、UID/GID、权限与隔离全部在单次 82 容器实机 run 中通过 | 已随 Slice 6 关闭 |
+| Slice 6 step 3 · 完整拓扑 | **已接受（16/16 场景、82/82 主体、611/611 回执）** | run `f9140f7c65407dfa156c0fb12b32569b`（manifest `sha256:2180dbea7ea2e02911872cc737480dec28e9fabe7efcf9815cd05d24084842a1`）已通过独立 `cmd/verify-product-phase6-slice6-evidence -v2`（`exit 0`） | 已完成 |
+| Slice 6 step 4 · 交付 | **已完成** | 已同步私有证据包至本地恢复目录（未入库）、释放全部云资源至 0/0、更新 `STATUS.md` / `PROJECT_CONTEXT.md` 并正常推送读回 SHA | 切入 Slice 7 |
+| Slice 7 | **当前排队（下一项）** | Slice 6 已通过，解除前置依赖；前期已有可复现构建组件演练记录 | 应用镜像供应链、SBOM、签名和多平台可复现构建 |
 | Slice 8 | **排队** | 依赖 Slice 7 及完整产品图 | PostgreSQL、对象存储、Files、Development、transfer 和 recording 正式入口 |
 | Slice 9 | **排队** | 依赖 Slice 8 | 备份、PITR、恢复、重建和数据完整性演练 |
 | Slice 10 | **排队** | 依赖 Slice 9 | 指标、日志、追踪、SLO 和告警窗口 |

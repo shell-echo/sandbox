@@ -1,17 +1,39 @@
 # Project Context
 
-Updated: 2026-12-11
+Updated: 2026-12-14
 
-## Phase 6 handoff — 2026-11-28
+## Phase 6 handoff — 2026-12-14
 
-**5/15 accepted. Slice 6 step 1 is closed and step 2 is open.** The next
+**6/15 accepted. Slice 6 is formally closed and accepted; Slice 7 is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
-The implementation checkout is on the old machine.
+
+- On 2026-12-14 17:32–17:39 Beijing time, **Slice 6 was formally accepted
+  (`5/15 → 6/15`)** from a clean single-run live 82-principal Linux ARM64 32 GiB
+  execution (`ecs.g8y.2xlarge` Spot `i-t4n37hr9l8y1sx4hqyyp`, Singapore
+  `ap-southeast-1`, subsequently released and read-only verified at **0 instances
+  / 0 disks** with local temporary SSH key deleted):
+  - Clean committed source baseline: `3c4cced261809f882e77d9cd4e5f27d6b16c8b16`
+    (`tree_digest=sha256:91c6fe2cef88373669fb0ae5d130f152ed37a6a157ba4bf36fd4f6f301b87c82`).
+  - Single-run gate `TestSlice6V2Formal82PrincipalSingleRunGate` passed in `60.72s`
+    with **82/82 production principals exiting `0` (zero nonzero exits)**,
+    `processes=85 containers=82 networks=125 externals=5`, and all **611/611 raw
+    receipts** + **16/16 scenarios** sealed via `Slice6ReceiptRecorderV2`:
+    - `run_id`: `f9140f7c65407dfa156c0fb12b32569b`
+    - `manifest_digest`: `sha256:2180dbea7ea2e02911872cc737480dec28e9fabe7efcf9815cd05d24084842a1`
+    - `profile_digest`: `sha256:9c2073784311f0fb2b3bfbd627a28d72a654ef93fd6c7e879c547c4958b1bb05`
+  - Independent reproducible CLI verification (`cmd/verify-product-phase6-slice6-evidence -v2`
+    including `VerifyV2` + `VerifyExecutable` bit-for-bit binary rebuild) exited `0`
+    on the synced private bundle under local recovery directory
+    `sandbox-runtime-recovery-20261008/phase6-linux-arm64-ecs-evidence-20261214f/bundle-f9140f7c6540`
+    (never committed to git).
+  - **Next active slice**: **Slice 7** (application image supply chain, SBOM,
+    signing, and multi-platform reproducible builds). Cloud resources remain **0 /
+    all released**.
 
 - On 2026-12-11 10:33–14:43 Beijing time, the complete 82-principal `ProfileV2`
   production orchestrator, 58-principal in-memory `phase6-fd-loader` material
