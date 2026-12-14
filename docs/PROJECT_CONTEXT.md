@@ -4,13 +4,33 @@ Updated: 2026-12-14
 
 ## Phase 6 handoff — 2026-12-14
 
-**6/15 accepted. Slice 6 is formally closed and accepted; Slice 7 is next.** The next
+**7/15 accepted. Slices 1–7 are formally closed and accepted; Slice 8 is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+
+- On 2026-12-14 23:08 Beijing time, **Slice 7 was formally accepted (`6/15 → 7/15`)**
+  via **`Application Image Publication #2`** (GitHub Actions run `49315441078`,
+  4/4 jobs green in `8m 55s`) on `main` (`3d85856087e0e6122a6dbdc82d97175a41c46c64`,
+  following PR `#69` `16f731f3` with 6/6 core CI green and PR `#70` `3d858560`):
+  - Native `linux/amd64` (`ubuntu-24.04`) and `linux/arm64/v8` (`ubuntu-24.04-arm`)
+    verified fresh-`GOCACHE` byte-for-byte Go binary reproducibility and pushed
+    immutable platform manifests (`amd64=sha256:53e7f39bb9670a04e4a6624c330c95bd6716861798deccba5980a629237333da`,
+    `arm64=sha256:095f1bf40f4c3e7b3fdb8675dbc1b2c43b9641ad55b1f401ef0d214dc38d5f8c`).
+  - Published immutable multi-platform OCI index:
+    `ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1`.
+  - Independent runner `independent-verify` (`44s`) verified live GHCR index
+    architecture matrix & digests, accepted the signed Slice 7 supply-chain
+    bundle (`cmd/verify-product-phase6-slice7-evidence`, `images=1 licenses=84 sboms=2 provenances=2 distribution_ready=true digest=sha256:a2f1b51945f9b50892dd366df67ccab2f772097ae05592b5cd5dbc48038e4664`,
+    artifact `sha256:57a9cf9aca795bdf0f11a41490a75317e54da1f79326a2cd2f987f43f4ad1280`),
+    and verified 1-byte SBOM tamper rejection.
+  - Pre-startup fail-closed `artifactverify` preflight wired in `cmd/root.go`.
+  - **Next active slice**: **Slice 8** (production PostgreSQL, Valkey coordination,
+    and S3 object-storage adapters + Files/Development/transfer/recording formal
+    entry gates). Cloud resources remain **0 / all released**.
 
 - On 2026-12-14 17:32–17:39 Beijing time, **Slice 6 was formally accepted
   (`5/15 → 6/15`)** from a clean single-run live 82-principal Linux ARM64 32 GiB
