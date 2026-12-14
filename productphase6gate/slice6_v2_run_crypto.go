@@ -844,7 +844,7 @@ func prepareSlice6V2DesktopBrokerSocket(profile phase6security.ProfileV2, workRo
 	if !found {
 		return "", func() {}, nil
 	}
-	dir := filepath.Join(workRoot, "desktop-broker")
+	dir := filepath.Join(os.TempDir(), "p6db-"+runID[:8])
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", func() {}, fmt.Errorf("mkdir desktop-broker dir: %w", err)
 	}
@@ -862,7 +862,7 @@ func prepareSlice6V2DesktopBrokerSocket(profile phase6security.ProfileV2, workRo
 	}
 	cleanup := func() {
 		_ = ln.Close()
-		_ = os.Remove(sockPath)
+		_ = os.RemoveAll(dir)
 	}
 	return dir, cleanup, nil
 }
