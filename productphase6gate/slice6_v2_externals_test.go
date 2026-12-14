@@ -11,6 +11,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -981,16 +982,27 @@ func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Co
 			if sErr != nil {
 				return fmt.Errorf("new sandbox identity state for %s: %w", item.owner, sErr)
 			}
-			docsMap := map[string]any{
-				"sandbox_identity_" + item.suffix + "_marker": map[string]any{
-					"initialized": true,
-					"plan_digest": planDigest,
-				},
-				"sandbox_identity_" + item.suffix + "_state": state,
-			}
-			docsRaw, mErr := json.Marshal(docsMap)
+			markerRaw, mErr := json.Marshal(struct {
+				Initialized bool   `json:"initialized"`
+				PlanDigest  string `json:"plan_digest"`
+			}{
+				Initialized: true,
+				PlanDigest:  planDigest,
+			})
 			if mErr != nil {
-				return fmt.Errorf("marshal sandbox identity docs for %s: %w", item.owner, mErr)
+				return fmt.Errorf("marshal sandbox identity marker for %s: %w", item.owner, mErr)
+			}
+			stateRaw, sErr2 := json.Marshal(state)
+			if sErr2 != nil {
+				return fmt.Errorf("marshal sandbox identity state for %s: %w", item.owner, sErr2)
+			}
+			docsMap := map[string]string{
+				"sandbox_identity_" + item.suffix + "_marker": base64.StdEncoding.EncodeToString(markerRaw),
+				"sandbox_identity_" + item.suffix + "_state":  base64.StdEncoding.EncodeToString(stateRaw),
+			}
+			docsRaw, dErr2 := json.Marshal(docsMap)
+			if dErr2 != nil {
+				return fmt.Errorf("marshal sandbox identity docs for %s: %w", item.owner, dErr2)
 			}
 			initSQL := fmt.Sprintf(
 				`INSERT INTO sandbox_runtime_provider.control_state (singleton, revision, documents) VALUES (true, 1, '%s'::jsonb) ON CONFLICT (singleton) DO UPDATE SET documents = sandbox_runtime_provider.control_state.documents || EXCLUDED.documents, revision = sandbox_runtime_provider.control_state.revision + 1;`,
