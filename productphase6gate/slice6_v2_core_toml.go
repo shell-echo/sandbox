@@ -306,7 +306,18 @@ func buildSlice6V2CoreStartupTOML(
 				}
 				fmt.Fprintf(&buf, "[%s.public]\nhost = %q\nport = %d\n\n", meta.section, gwHost, gwPort)
 			} else {
-				fmt.Fprintf(&buf, "[%s.public]\nhost = \"0.0.0.0\"\nport = %d\n\n[%s.private]\nhost = \"0.0.0.0\"\nport = %d\n\n", meta.section, meta.port, meta.section, meta.port)
+				privHost, privPort := "0.0.0.0", meta.port
+				for _, edge := range profile.TrustEdges {
+					if edge.To == deploymentName && edge.TargetAddress != "" {
+						if h, pStr, err := net.SplitHostPort(edge.TargetAddress); err == nil {
+							if pNum, cErr := strconv.Atoi(pStr); cErr == nil && h != "" && pNum > 0 {
+								privHost, privPort = h, pNum
+							}
+						}
+						break
+					}
+				}
+				fmt.Fprintf(&buf, "[%s.public]\nhost = \"0.0.0.0\"\nport = %d\n\n[%s.private]\nhost = %q\nport = %d\n\n", meta.section, meta.port, meta.section, privHost, privPort)
 			}
 		}
 		recRef := "kms://recording/phase6/" + string(meta.role)

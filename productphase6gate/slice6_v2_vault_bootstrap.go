@@ -482,6 +482,23 @@ func bootstrapSlice6V2VaultWithBundles(
 					}},
 					RevokedKeyIDs: []string{},
 				})
+			case secretref.PurposeGatewayGrantKey:
+				valBytes = make([]byte, 32)
+				if _, keyErr := rand.Read(valBytes); keyErr != nil {
+					return nil, fmt.Errorf("generate gateway grant key for %s: %w", entry.Agent, keyErr)
+				}
+			case secretref.PurposeAdmissionVerification:
+				pub, _, keyErr := ed25519.GenerateKey(rand.Reader)
+				if keyErr != nil {
+					return nil, fmt.Errorf("generate admission verification key for %s: %w", entry.Agent, keyErr)
+				}
+				valBytes = []byte(pub)
+			case secretref.PurposeGuestSigningKey, secretref.PurposeExecutorBridgeKey:
+				_, priv, keyErr := ed25519.GenerateKey(rand.Reader)
+				if keyErr != nil {
+					return nil, fmt.Errorf("generate signing key for %s: %w", entry.Agent, keyErr)
+				}
+				valBytes = []byte(priv)
 			default:
 				_, priv, keyErr := ed25519.GenerateKey(rand.Reader)
 				if keyErr != nil {
