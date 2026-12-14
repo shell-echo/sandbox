@@ -26,7 +26,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+	goredis "github.com/redis/go-redis/v9"
+
+	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 )
 
 const (
@@ -442,7 +447,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	}
 	ahRunArgs = append(ahRunArgs,
 		"--security-opt", "no-new-privileges",
-		"-e", "POSTGRES_USER=browser_witness",
+		"-e", "POSTGRES_USER=postgres",
 		"-e", "POSTGRES_PASSWORD=ah-"+e.runID[:12],
 		"-e", "POSTGRES_DB=action_history",
 		"-v", filepath.Join(ahDir, "pg_hba.conf")+":/etc/postgresql/pg_hba.conf:ro",
@@ -715,7 +720,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, fmt.Errorf("bootstrap shared postgres least privilege: %w", err)
 	}
 	for {
-		if _, err := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "pg_isready", "-U", "browser_witness", "-d", "action_history"); err == nil {
+		if _, err := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "pg_isready", "-U", "postgres", "-d", "action_history"); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -755,17 +760,52 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	}
 	res.PostgresHBARulesRaw = pgHBA
 
-	// Probe 3: Action-History Postgres grant isolation (create unprivileged role & verify denied access to restricted table)
-	grantOut, err := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "psql", "-U", "browser_witness", "-d", "action_history", "-v", "ON_ERROR_STOP=1", "-c",
-		"CREATE TABLE witness_ledger (id int); CREATE ROLE restricted_reader LOGIN PASSWORD 'x'; REVOKE ALL ON TABLE witness_ledger FROM PUBLIC, restricted_reader;")
+	// Probe 3: Action-History Postgres witness schema + least-privilege browser_witness role + grant isolation
+	ahPass := "ah-" + e.runID[:12]
+	ahInitSQL := fmt.Sprintf(`
+CREATE SCHEMA IF NOT EXISTS sandbox_runtime;
+REVOKE ALL ON SCHEMA sandbox_runtime FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS sandbox_runtime.action_history_witnesses (
+	namespace_fingerprint bytea NOT NULL,
+	policy_fingerprint bytea NOT NULL,
+	format_version smallint NOT NULL,
+	sequence bigint NOT NULL,
+	token bytea NOT NULL,
+	updated_at timestamp with time zone NOT NULL DEFAULT clock_timestamp(),
+	CONSTRAINT action_history_witnesses_primary_key PRIMARY KEY (namespace_fingerprint, policy_fingerprint),
+	CONSTRAINT action_history_witnesses_namespace_length CHECK (octet_length(namespace_fingerprint) = 32),
+	CONSTRAINT action_history_witnesses_policy_length CHECK (octet_length(policy_fingerprint) = 32),
+	CONSTRAINT action_history_witnesses_format_version CHECK (format_version = 1),
+	CONSTRAINT action_history_witnesses_sequence_range CHECK (sequence >= 0 AND sequence <= 999999999999999),
+	CONSTRAINT action_history_witnesses_token_length CHECK (octet_length(token) = 32)
+);
+REVOKE ALL ON TABLE sandbox_runtime.action_history_witnesses FROM PUBLIC;
+CREATE ROLE browser_witness LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '%s';
+REVOKE ALL ON DATABASE action_history FROM PUBLIC;
+REVOKE CREATE, TEMPORARY ON DATABASE action_history FROM PUBLIC, browser_witness;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC, browser_witness;
+GRANT CONNECT ON DATABASE action_history TO browser_witness;
+GRANT USAGE ON SCHEMA sandbox_runtime TO browser_witness;
+GRANT SELECT ON TABLE sandbox_runtime.action_history_witnesses TO browser_witness;
+GRANT UPDATE (sequence, token, updated_at) ON TABLE sandbox_runtime.action_history_witnesses TO browser_witness;
+CREATE TABLE witness_ledger (id int);
+CREATE ROLE restricted_reader LOGIN PASSWORD 'x';
+REVOKE ALL ON TABLE witness_ledger FROM PUBLIC, restricted_reader;
+`, ahPass)
+	grantOut, err := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "psql", "-U", "postgres", "-d", "action_history", "-v", "ON_ERROR_STOP=1", "-c", ahInitSQL)
 	if err != nil {
-		return nil, fmt.Errorf("action-history setup failed: %w", err)
+		return nil, fmt.Errorf("action-history setup failed: %v %s", err, strings.TrimSpace(string(grantOut)))
 	}
 	denyOut, denyErr := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "psql", "-U", "restricted_reader", "-d", "action_history", "-c", "SELECT * FROM witness_ledger;")
 	if denyErr == nil {
 		return nil, fmt.Errorf("grant isolation failed: restricted_reader was allowed to read witness_ledger")
 	}
 	res.ActionHistoryGrantRaw = append(grantOut, denyOut...)
+
+	// Provision Browser Capacity Valkey & Action-History Witness policy/checkpoint via temporary bridge access.
+	if err := e.provisionBrowserCapacityAndWitness(ctx, res.ActionHistoryPostgresID, res.CapacityValkeyID, ahPass, vkPass, vkCAPEM); err != nil {
+		return nil, fmt.Errorf("provision browser capacity and witness: %w", err)
+	}
 
 	// Probe 4: Capacity Valkey dependency loss & bounded recovery (pause -> denied -> unpause -> PONG)
 	tLoss := time.Now()
@@ -910,18 +950,142 @@ func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Co
 	if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", productSQL); err != nil {
 		return fmt.Errorf("grant product_runtime privileges: %v %s", err, strings.TrimSpace(string(out)))
 	}
-	for _, item := range []struct{ db, role string }{
-		{"provider", "provider_runtime"},
-		{"provider_browser", "browser_provider_runtime"},
-		{"provider_desktop", "desktop_provider_runtime"},
+	for _, item := range []struct {
+		db       string
+		role     string
+		owner    string
+		template string
+		suffix   string
+	}{
+		{"provider", "provider_runtime", "", "", ""},
+		{"provider_browser", "browser_provider_runtime", "provider-browser-runtime", "browser-sandbox-runtime", "browser"},
+		{"provider_desktop", "desktop_provider_runtime", "provider-desktop-runtime", "desktop-sandbox-runtime", "desktop"},
 	} {
 		providerSQL := fmt.Sprintf(
-			"GRANT USAGE ON SCHEMA sandbox_runtime_provider TO %s; GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO %s; GRANT SELECT, UPDATE ON sandbox_runtime_provider.control_state TO %s; REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_provider.schema_migrations FROM %s;",
-			item.role, item.role, item.role, item.role,
+			"GRANT USAGE ON SCHEMA sandbox_runtime_provider TO %s; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_runtime_provider TO %s; REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_provider.schema_migrations FROM %s;",
+			item.role, item.role, item.role,
 		)
 		if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", item.db, "-v", "ON_ERROR_STOP=1", "-c", providerSQL); err != nil {
 			return fmt.Errorf("grant %s privileges on %s: %v %s", item.role, item.db, err, strings.TrimSpace(string(out)))
 		}
+		if item.owner != "" {
+			plan, pErr := e.profile.ProjectSandboxIdentityPlan(item.template, item.owner, 1)
+			if pErr != nil {
+				return fmt.Errorf("project sandbox identity plan for %s: %w", item.owner, pErr)
+			}
+			planDigest, dErr := plan.Digest()
+			if dErr != nil {
+				return fmt.Errorf("digest sandbox identity plan for %s: %w", item.owner, dErr)
+			}
+			state, sErr := sandboxidentity.NewState(plan)
+			if sErr != nil {
+				return fmt.Errorf("new sandbox identity state for %s: %w", item.owner, sErr)
+			}
+			docsMap := map[string]any{
+				"sandbox_identity_" + item.suffix + "_marker": map[string]any{
+					"initialized": true,
+					"plan_digest": planDigest,
+				},
+				"sandbox_identity_" + item.suffix + "_state": state,
+			}
+			docsRaw, mErr := json.Marshal(docsMap)
+			if mErr != nil {
+				return fmt.Errorf("marshal sandbox identity docs for %s: %w", item.owner, mErr)
+			}
+			initSQL := fmt.Sprintf(
+				`INSERT INTO sandbox_runtime_provider.control_state (singleton, revision, documents) VALUES (true, 1, '%s'::jsonb) ON CONFLICT (singleton) DO UPDATE SET documents = sandbox_runtime_provider.control_state.documents || EXCLUDED.documents, revision = sandbox_runtime_provider.control_state.revision + 1;`,
+				strings.ReplaceAll(string(docsRaw), "'", "''"),
+			)
+			if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", item.db, "-v", "ON_ERROR_STOP=1", "-c", initSQL); err != nil {
+				return fmt.Errorf("init sandbox identity ledger on %s: %v %s", item.db, err, strings.TrimSpace(string(out)))
+			}
+		}
+	}
+	return nil
+}
+
+func (e *slice6V2TopologyEnv) provisionBrowserCapacityAndWitness(ctx context.Context, ahID, vkID, ahPass, vkPass string, caPEM []byte) error {
+	if _, err := e.docker(ctx, "network", "connect", "bridge", ahID); err != nil {
+		return fmt.Errorf("connect ah-pg to bridge: %w", err)
+	}
+	defer func() { _, _ = e.docker(context.WithoutCancel(ctx), "network", "disconnect", "bridge", ahID) }()
+	if _, err := e.docker(ctx, "network", "connect", "bridge", vkID); err != nil {
+		return fmt.Errorf("connect valkey to bridge: %w", err)
+	}
+	defer func() { _, _ = e.docker(context.WithoutCancel(ctx), "network", "disconnect", "bridge", vkID) }()
+
+	ahIPRaw, err := e.docker(ctx, "inspect", "-f", "{{.NetworkSettings.Networks.bridge.IPAddress}}", ahID)
+	if err != nil {
+		return fmt.Errorf("inspect ah-pg bridge IP: %w", err)
+	}
+	vkIPRaw, err := e.docker(ctx, "inspect", "-f", "{{.NetworkSettings.Networks.bridge.IPAddress}}", vkID)
+	if err != nil {
+		return fmt.Errorf("inspect valkey bridge IP: %w", err)
+	}
+	ahIP := strings.TrimSpace(string(ahIPRaw))
+	vkIP := strings.TrimSpace(string(vkIPRaw))
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		return fmt.Errorf("invalid CA PEM for capacity/witness provisioning")
+	}
+	redisClient := goredis.NewClient(&goredis.Options{
+		Addr:     vkIP + ":6379",
+		Username: "browser_capacity",
+		Password: vkPass,
+		TLSConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13,
+			RootCAs:    roots,
+			ServerName: "capacity.sandbox-runtime.test",
+		},
+	})
+	defer func() { _ = redisClient.Close() }()
+
+	pgCfg, err := pgxpool.ParseConfig(fmt.Sprintf("postgres://postgres:%s@%s:5432/action_history?sslmode=verify-full", ahPass, ahIP))
+	if err != nil {
+		return fmt.Errorf("parse ah-pg provision DSN: %w", err)
+	}
+	pgCfg.ConnConfig.TLSConfig = &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		RootCAs:    roots,
+		ServerName: "action-history.sandbox-runtime.test",
+	}
+	pgPool, err := pgxpool.NewWithConfig(ctx, pgCfg)
+	if err != nil {
+		return fmt.Errorf("open ah-pg provision pool: %w", err)
+	}
+	defer pgPool.Close()
+
+	capStore, err := rediscapacity.New(rediscapacity.Options{
+		Client:              redisClient,
+		Namespace:           "browser-action-ingress",
+		MaxTotal:            64,
+		MaxPerTenant:        16,
+		MaxPerSession:       1,
+		LeaseTTL:            30 * time.Second,
+		RenewInterval:       10 * time.Second,
+		RenewalSafetyMargin: 5 * time.Second,
+		OperationTimeout:    3 * time.Second,
+	})
+	if err != nil {
+		return fmt.Errorf("new capacity store for provision: %w", err)
+	}
+	if err := capStore.Provision(ctx); err != nil {
+		return fmt.Errorf("provision capacity store: %w", err)
+	}
+	witness, err := rediscapacity.NewPostgresActionHistoryWitness(rediscapacity.PostgresActionHistoryWitnessOptions{
+		Capacity:         capStore,
+		Pool:             pgPool,
+		OperationTimeout: 3 * time.Second,
+	})
+	if err != nil {
+		return fmt.Errorf("new witness store for provision: %w", err)
+	}
+	fencer, err := rediscapacity.NewWitnessedActionFencer(capStore, witness)
+	if err != nil {
+		return fmt.Errorf("new witnessed fencer for provision: %w", err)
+	}
+	if err := fencer.Provision(ctx); err != nil {
+		return fmt.Errorf("provision witnessed fencer: %w", err)
 	}
 	return nil
 }
