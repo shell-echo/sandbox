@@ -376,6 +376,10 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		fdVault.Zeroize()
 		t.Fatalf("initializeSlice6V2EgressAuthorityLedgers: %v", err)
 	}
+	if err := initializeSlice6V2CodingReceiptLedger(ctx, profile, layout); err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("initializeSlice6V2CodingReceiptLedger: %v", err)
+	}
 	if err := prepareSlice6V2GuestStorage(profile, layout, runID); err != nil {
 		fdVault.Zeroize()
 		t.Fatalf("prepareSlice6V2GuestStorage: %v", err)

@@ -581,8 +581,12 @@ func (l *slice6V2DockerLauncher) WaitReady(ctx context.Context, spec slice6V2Pro
 				if readySocket == "" {
 					return nil
 				}
-				if _, statErr := os.Stat(filepath.Clean(readySocket)); statErr == nil {
-					return nil
+				if info, statErr := os.Stat(filepath.Clean(readySocket)); statErr == nil {
+					if strings.HasSuffix(readySocket, "/current.sock") && info.Mode().Perm() != 0o666 {
+						// Wait for egress-policy-state-authority to finish chmod 0666.
+					} else {
+						return nil
+					}
 				}
 			}
 		}

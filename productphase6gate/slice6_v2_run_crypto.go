@@ -3,6 +3,7 @@
 package productphase6gate
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
+	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 )
@@ -865,4 +867,49 @@ func prepareSlice6V2DesktopBrokerSocket(profile phase6security.ProfileV2, workRo
 		_ = os.RemoveAll(dir)
 	}
 	return dir, cleanup, nil
+}
+
+// initializeSlice6V2CodingReceiptLedger pre-initializes provider-docker-control's
+// persistent coding-receipts.json ledger bound to the exact CodingReceiptBinding
+// before provider-docker-control opens it exclusively via OpenCodingReceiptLedger.
+func initializeSlice6V2CodingReceiptLedger(ctx context.Context, profile phase6security.ProfileV2, layout *slice6V2MountLayout) error {
+	if layout == nil || profile.DockerControl.Deployment == "" || profile.DockerControl.ReceiptStorageID == "" {
+		return nil
+	}
+	vol, ok := layout.BindingsByStorage[profile.DockerControl.ReceiptStorageID]
+	if !ok || vol.HostPath == "" {
+		return nil
+	}
+	var ctrlP phase6security.Principal
+	found := false
+	for _, p := range profile.Principals {
+		if p.Name == profile.DockerControl.Deployment {
+			ctrlP = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil
+	}
+	binding, err := buildSlice6V2CodingReceiptBinding(profile)
+	if err != nil {
+		return fmt.Errorf("build coding receipt binding: %w", err)
+	}
+	if err := os.MkdirAll(vol.HostPath, 0o700); err != nil {
+		return fmt.Errorf("mkdir control receipt dir: %w", err)
+	}
+	_ = os.Chmod(vol.HostPath, 0o700)
+	ledgerPath := filepath.Join(vol.HostPath, "coding-receipts.json")
+	ledger, err := dockercontrol.InitializeCodingReceiptLedger(ctx, ledgerPath, binding, func(context.Context) error { return nil })
+	if err != nil {
+		return fmt.Errorf("initialize coding receipt ledger: %w", err)
+	}
+	_ = ledger.Close()
+	_ = os.Chmod(ledgerPath, 0o600)
+	if os.Geteuid() == 0 {
+		_ = os.Chown(vol.HostPath, int(ctrlP.UID), int(ctrlP.GID))
+		_ = os.Chown(ledgerPath, int(ctrlP.UID), int(ctrlP.GID))
+	}
+	return nil
 }
