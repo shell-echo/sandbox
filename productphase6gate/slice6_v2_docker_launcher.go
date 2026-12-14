@@ -267,6 +267,26 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 	if spec.DeploymentName == "desktop-executor-backend" && l.desktopBrokerHostDir != "" {
 		args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/desktop-broker", l.desktopBrokerHostDir))
 	}
+	if spec.DeploymentName == "provider-browser-runtime" {
+		for _, cand := range []string{"../profiles/browser/image", "profiles/browser/image"} {
+			if abs, err := filepath.Abs(cand); err == nil {
+				if info, statErr := os.Stat(abs); statErr == nil && info.IsDir() {
+					args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/phase6/image-manifests,readonly", abs))
+					break
+				}
+			}
+		}
+	}
+	if spec.DeploymentName == "provider-desktop-runtime" {
+		for _, cand := range []string{"../profiles/desktop/image", "profiles/desktop/image"} {
+			if abs, err := filepath.Abs(cand); err == nil {
+				if info, statErr := os.Stat(abs); statErr == nil && info.IsDir() {
+					args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/run/phase6/image-manifests,readonly", abs))
+					break
+				}
+			}
+		}
+	}
 	if spec.DeploymentName == l.profile.DockerControl.Deployment {
 		for _, gid := range l.profile.DockerControl.SupplementaryGIDs {
 			args = append(args, "--group-add", strconv.FormatUint(uint64(gid), 10))

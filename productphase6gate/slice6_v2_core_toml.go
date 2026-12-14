@@ -420,7 +420,18 @@ func buildSlice6V2CoreStartupTOML(
 		fmt.Fprintf(&buf, "allowed_client_uri_identities = [%q]\n", privClientURI)
 		fmt.Fprintf(&buf, "route_policy = [%q]\n", privRoute)
 		fmt.Fprintf(&buf, "read_header_timeout_millis = 5000\nread_timeout_millis = 30000\nwrite_timeout_millis = 30000\nidle_timeout_millis = 60000\nmax_header_bytes = 32768\nmax_body_bytes = 262144\n\n")
-		fmt.Fprintf(&buf, "[provider_process.transport.private.address]\nhost = \"127.0.0.1\"\nport = 8448\n\n")
+		privHost, privPort := "127.0.0.1", 8448
+		for _, edge := range profile.TrustEdges {
+			if edge.From == privClientDep && edge.To == deploymentName && edge.TargetAddress != "" {
+				if h, pStr, splitErr := net.SplitHostPort(edge.TargetAddress); splitErr == nil {
+					if pNum, convErr := strconv.Atoi(pStr); convErr == nil && h != "" && pNum > 0 {
+						privHost, privPort = h, pNum
+					}
+				}
+				break
+			}
+		}
+		fmt.Fprintf(&buf, "[provider_process.transport.private.address]\nhost = %q\nport = %d\n\n", privHost, privPort)
 		dsnBindingID := "provider-runtime-dsn"
 		dbNamespace := ""
 		dbController := ""
@@ -479,15 +490,22 @@ func buildSlice6V2CoreStartupTOML(
 			fmt.Fprintf(&buf, "scanner_address = %q\n", scannerAddr)
 			fmt.Fprintf(&buf, "receipt_binding_json = %q\n\n", string(bindingRaw))
 		case "provider-browser-runtime":
+			execTarget := "127.0.0.1:8443"
+			for _, edge := range profile.TrustEdges {
+				if edge.From == "provider-browser-runtime" && edge.To == "browser-runtime-role" && edge.TargetAddress != "" {
+					execTarget = edge.TargetAddress
+					break
+				}
+			}
 			fmt.Fprintf(&buf, "[provider_process.browser]\n")
-			fmt.Fprintf(&buf, "executor_url = \"wss://127.0.0.1:8443/executor\"\n")
+			fmt.Fprintf(&buf, "executor_url = %q\n", "wss://"+execTarget+"/executor")
 			fmt.Fprintf(&buf, "mux_socket_path = %q\n", filepath.Join(phase6security.BrowserMuxSocketDirectory, "browser-mux-"+runID+".sock"))
 			fmt.Fprintf(&buf, "usage_retention_seconds = 3600\nshutdown_cleanup_seconds = 10\n\n")
 			fmt.Fprintf(&buf, "[provider_process.browser.docker]\n")
 			fmt.Fprintf(&buf, "image = %q\npull_policy = \"never\"\nmemory_bytes = 1073741824\nnano_cpus = 1000000000\npids_limit = 256\n", browserimage.LockedPublication().Image())
 			fmt.Fprintf(&buf, "inputs_bytes = 16777216\ntmpfs_bytes = 268435456\nworkspace_bytes = 268435456\noutputs_bytes = 134217728\n")
 			fmt.Fprintf(&buf, "operation_timeout_seconds = 90\nprovenance_timeout_seconds = 120\npull_timeout_seconds = 120\nstop_timeout_seconds = 10\n")
-			fmt.Fprintf(&buf, "data_root = \"/var/lib/browser-runtime\"\nmanifest_path = \"/run/phase6/config/profile.json\"\nseccomp_path = \"/run/phase6/config/peer-crl-role.json\"\n")
+			fmt.Fprintf(&buf, "data_root = \"/var/lib/browser-runtime\"\nmanifest_path = \"/run/phase6/image-manifests/manifest.json\"\nseccomp_path = \"/run/phase6/image-manifests/chromium-seccomp.json\"\n")
 			if dbNamespace == "" {
 				dbNamespace = "browser-production"
 			}
@@ -506,13 +524,20 @@ func buildSlice6V2CoreStartupTOML(
 			if deskImg == "" {
 				deskImg = sha256HexPrefixed([]byte("desktop-sandbox-runtime"))
 			}
+			execTarget := "127.0.0.1:8443"
+			for _, edge := range profile.TrustEdges {
+				if edge.From == "provider-desktop-runtime" && edge.To == "desktop-runtime-role" && edge.TargetAddress != "" {
+					execTarget = edge.TargetAddress
+					break
+				}
+			}
 			fmt.Fprintf(&buf, "[provider_process.desktop]\n")
 			fmt.Fprintf(&buf, "architecture = \"arm64\"\n")
-			fmt.Fprintf(&buf, "executor_url = \"wss://127.0.0.1:8443/executor\"\n")
+			fmt.Fprintf(&buf, "executor_url = %q\n", "wss://"+execTarget+"/executor")
 			fmt.Fprintf(&buf, "executor_identity = \"desktop-executor-backend\"\n")
 			fmt.Fprintf(&buf, "executor_bridge_key_id = \"desktop-bridge-1\"\n")
 			fmt.Fprintf(&buf, "broker_mux_socket_path = \"/run/desktop-broker/desktop-broker-%s.sock\"\n", runID)
-			fmt.Fprintf(&buf, "local_candidate_manifest_file = \"/run/phase6/config/profile.json\"\n")
+			fmt.Fprintf(&buf, "local_candidate_manifest_file = \"/run/phase6/image-manifests/phase6-local-candidate-manifest.json\"\n")
 			fmt.Fprintf(&buf, "local_candidate_source_root = \"/var/lib/desktop-source\"\n")
 			fmt.Fprintf(&buf, "executor_bridge_private_key_binding_id = \"desktop-executor-bridge-key\"\n")
 			fmt.Fprintf(&buf, "usage_retention_seconds = 3600\nshutdown_cleanup_seconds = 10\n\n")
@@ -520,7 +545,7 @@ func buildSlice6V2CoreStartupTOML(
 			fmt.Fprintf(&buf, "image = %q\npull_policy = \"never\"\nmemory_bytes = 1073741824\nnano_cpus = 1000000000\npids_limit = 256\n", deskImg)
 			fmt.Fprintf(&buf, "inputs_bytes = 16777216\ntmpfs_bytes = 268435456\nworkspace_bytes = 268435456\noutputs_bytes = 134217728\n")
 			fmt.Fprintf(&buf, "operation_timeout_seconds = 90\nprovenance_timeout_seconds = 120\npull_timeout_seconds = 120\nstop_timeout_seconds = 10\n")
-			fmt.Fprintf(&buf, "data_root = \"/var/lib/desktop-runtime\"\nlocal_candidate_image_manifest_path = \"/run/phase6/config/peer-crl-role.json\"\n")
+			fmt.Fprintf(&buf, "data_root = \"/var/lib/desktop-runtime\"\nlocal_candidate_image_manifest_path = \"/run/phase6/image-manifests/phase6-local-candidate-manifest.json\"\n")
 			if dbNamespace == "" {
 				dbNamespace = "desktop-production"
 			}
@@ -638,7 +663,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			GrantKeyBindingID:                  "gateway-grant",
 		}
 		depObj = roleprocess.GatewayDependencyAuthority{
-			Version:                  3,
+			Version:                  2,
 			Role:                     string(config.DataPlaneGateway),
 			OperationTimeoutMillis:   5000,
 			MaxConnections:           64,
@@ -646,7 +671,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			OriginPatterns:           []string{"https://*.sandbox-runtime.test"},
 		}
 		polObj = roleprocess.GatewayPolicyAuthority{
-			Version:                 3,
+			Version:                 2,
 			Role:                    string(config.DataPlaneGateway),
 			Terminal:                "enabled",
 			BrowserAutomation:       "authority_unavailable",
@@ -655,45 +680,59 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			DeferredAuthorityReason: "phase6-slice5-6-authority-required",
 		}
 	case "browser-runtime-role":
+		provURI := "spiffe://sandbox-runtime.test/role/provider_browser_runtime"
+		for _, p := range profile.Principals {
+			if p.Name == "provider-browser-runtime" && p.TLS != nil && p.TLS.URI != "" {
+				provURI = p.TLS.URI
+				break
+			}
+		}
 		backendTarget := findEdgeTarget(deploymentName, "browser-executor-backend")
 		if backendTarget == "" {
 			backendTarget = "172.31.30.2:8443"
 		}
 		credObj = roleprocess.ExecutorCredentialAuthority{
-			Version:        3,
+			Version:        2,
 			Role:           string(config.DataPlaneBrowser),
 			ExecutorID:     "browser-exec-" + runID[:12],
-			ProviderOrigin: "https://provider-browser-runtime.sandbox-runtime.test",
+			ProviderOrigin: provURI,
 		}
 		depObj = roleprocess.ExecutorDependencyAuthority{
-			Version:    3,
+			Version:    2,
 			Role:       string(config.DataPlaneBrowser),
 			BackendURL: "wss://" + backendTarget + "/executor",
 		}
 		polObj = roleprocess.ExecutorPolicyAuthority{
-			Version:                3,
+			Version:                2,
 			Role:                   string(config.DataPlaneBrowser),
 			OperationTimeoutMillis: 5000,
 			MaxSessions:            16,
 		}
 	case "desktop-runtime-role":
+		provURI := "spiffe://sandbox-runtime.test/role/provider_desktop_runtime"
+		for _, p := range profile.Principals {
+			if p.Name == "provider-desktop-runtime" && p.TLS != nil && p.TLS.URI != "" {
+				provURI = p.TLS.URI
+				break
+			}
+		}
 		backendTarget := findEdgeTarget(deploymentName, "desktop-executor-backend")
 		if backendTarget == "" {
 			backendTarget = "172.31.31.2:8443"
 		}
 		credObj = roleprocess.ExecutorCredentialAuthority{
-			Version:        3,
+			Version:        2,
 			Role:           string(config.DataPlaneDesktop),
 			ExecutorID:     "desktop-exec-" + runID[:12],
-			ProviderOrigin: "https://provider-desktop-runtime.sandbox-runtime.test",
+			ProviderOrigin: provURI,
 		}
 		depObj = roleprocess.ExecutorDependencyAuthority{
-			Version:    3,
+			Version:    2,
 			Role:       string(config.DataPlaneDesktop),
 			BackendURL: "wss://" + backendTarget + "/executor",
 		}
 		polObj = roleprocess.ExecutorPolicyAuthority{
-			Version:                3,
+			Version:                2,
 			Role:                   string(config.DataPlaneDesktop),
 			OperationTimeoutMillis: 5000,
 			MaxSessions:            16,
