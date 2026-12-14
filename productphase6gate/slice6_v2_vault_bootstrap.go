@@ -421,16 +421,8 @@ func bootstrapSlice6V2VaultWithBundles(
 	for _, tgt := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
 		pgTargetByOwner[tgt.SubjectDeployment] = tgt
 	}
-	directDeps := append(phase6security.Slice6RequiredDirectExternalDependencies(),
-		phase6security.Slice6ProviderMigrationExternalDependencies()...)
-	pgAddrByOwner := make(map[string]string, 10)
-	for _, dep := range directDeps {
-		if dep.Service == "postgres" {
-			if addr, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(dep.Network, "postgres"); err == nil && addr != "" {
-				pgAddrByOwner[dep.Dialer] = addr
-			}
-		}
-	}
+	pgPass := "pg-" + runID[:12]
+	ahPass := "ah-" + runID[:12]
 	now := time.Now().UTC()
 	seeded := make([]string, 0, len(materialPlan)*2)
 	for _, entry := range materialPlan {
@@ -441,10 +433,6 @@ func bootstrapSlice6V2VaultWithBundles(
 			var valBytes []byte
 			switch binding.Purpose {
 			case secretref.PurposePostgresMigrationDSN, secretref.PurposePostgresRuntimeDSN:
-				host := pgAddrByOwner[entry.Owner]
-				if host == "" {
-					host = "postgres.sandbox-runtime.test"
-				}
 				tgt := pgTargetByOwner[entry.Owner]
 				sqlRole := tgt.SQLRole
 				if sqlRole == "" {
@@ -454,11 +442,19 @@ func bootstrapSlice6V2VaultWithBundles(
 				if dbName == "" {
 					dbName = "product"
 				}
-				valBytes = []byte(fmt.Sprintf("postgres://%s@%s:5432/%s?sslmode=verify-full", sqlRole, host, dbName))
+				valBytes = []byte(fmt.Sprintf("postgres://%s:%s@postgres.sandbox-runtime.test:5432/%s?sslmode=verify-full", sqlRole, pgPass, dbName))
 			case secretref.PurposeActionHistoryWitnessDSN:
-				valBytes = []byte("postgres://action_history_witness@action-history-postgres.sandbox-runtime.test:5432/action_history?sslmode=verify-full")
+				valBytes = []byte(fmt.Sprintf("postgres://browser_witness:%s@action-history-postgres.sandbox-runtime.test:5432/action_history?sslmode=verify-full", ahPass))
 			case secretref.PurposeCapacityValkeyCredentials:
-				valBytes = []byte("valkey-" + runID[:12])
+				valBytes, _ = json.Marshal(struct {
+					Protocol string `json:"protocol"`
+					Username string `json:"username"`
+					Password string `json:"password"`
+				}{
+					Protocol: "sandbox-runtime.capacity-valkey-credentials.v1",
+					Username: "browser_capacity",
+					Password: "valkey-" + runID[:12],
+				})
 			default:
 				_, priv, keyErr := ed25519.GenerateKey(rand.Reader)
 				if keyErr != nil {

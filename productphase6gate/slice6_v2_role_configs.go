@@ -27,7 +27,7 @@ const (
 	slice6V2CredentialControllerProto  = "sandbox-runtime.workload-credential-controller-config.v3"
 	slice6V2CertificateControllerProto = "sandbox-runtime.certificate-controller-config.v5"
 	slice6V2BreakGlassControllerProto  = "sandbox-runtime.break-glass-controller-config.v3"
-	slice6V2DockerControlTrustProto    = "sandbox-runtime.provider-docker-control-trust-config.v6"
+	slice6V2DockerControlTrustProto    = "sandbox-runtime.provider-docker-control-status-config.v1"
 
 	slice6V2PrivateProfilePath        = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6ProfileConfigFile
 	slice6V2PrivatePeerCRLSourcesPath = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6PeerCRLSourcesFile
@@ -271,8 +271,8 @@ func buildSlice6V2ProductionRoleConfig(
 		if maxConns < 1 {
 			maxConns = 16
 		}
-		opTimeout := 10
-		if ms.MaxOperationSeconds > 0 && opTimeout > ms.MaxOperationSeconds {
+		opTimeout := 15
+		if ms.MaxOperationSeconds > 0 && ms.MaxOperationSeconds <= 30 {
 			opTimeout = ms.MaxOperationSeconds
 		}
 		doc := slice6V2MaterialAgentConfigDoc{

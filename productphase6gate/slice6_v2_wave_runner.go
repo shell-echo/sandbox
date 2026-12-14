@@ -38,12 +38,13 @@ type slice6V2ProcessLedgerEntry struct {
 // restarts (producing sequence=1 historical + sequence=2 final records), and
 // strict reverse-wave shutdown while recording bounded non-secret receipts.
 type slice6V2WaveRunner struct {
-	profile  phase6security.ProfileV2
-	plan     *slice6V2StartupPlan
-	layout   *slice6V2MountLayout
-	launcher slice6V2PrincipalLauncher
-	runID    string
-	netName  func(string) string
+	profile    phase6security.ProfileV2
+	plan       *slice6V2StartupPlan
+	layout     *slice6V2MountLayout
+	launcher   slice6V2PrincipalLauncher
+	runID      string
+	netName    func(string) string
+	onWaveDone func(ctx context.Context, wave int) error
 
 	mu            sync.Mutex
 	principalBy   map[string]phase6security.Principal
@@ -89,6 +90,14 @@ func (r *slice6V2WaveRunner) StartAllWaves(ctx context.Context) error {
 			_ = r.ShutdownReverse(cleanCtx, 10*time.Second)
 			cancel()
 			return fmt.Errorf("wave %d (%s): %w", wave.Wave, wave.Name, err)
+		}
+		if r.onWaveDone != nil {
+			if err := r.onWaveDone(ctx, wave.Wave); err != nil {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				_ = r.ShutdownReverse(cleanCtx, 10*time.Second)
+				cancel()
+				return fmt.Errorf("after wave %d (%s): %w", wave.Wave, wave.Name, err)
+			}
 		}
 	}
 	return nil

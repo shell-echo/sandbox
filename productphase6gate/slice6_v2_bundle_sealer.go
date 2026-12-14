@@ -164,7 +164,21 @@ func sealSlice6V2EvidenceBundle(
 		}
 	}
 	if err := recorder.Finalize(evidence); err != nil {
-		return phase6security.Slice6EvidenceV2{}, fmt.Errorf("Finalize: %w", err)
+		extIDs := make(map[string]string, len(evidence.External))
+		for _, s := range evidence.External {
+			extIDs[s.Name] = s.ContainerID
+		}
+		profErr := evidence.Profile.Validate()
+		obsErr := phase6security.ValidateObservationsV2(evidence.Profile, evidence.Observations, extIDs)
+		expCount := len(phase6security.ExpectedSlice6RunReceiptsV2(*evidence))
+		var badExits []string
+		for _, pr := range evidence.Processes {
+			if pr.Final && pr.ExitCode != 0 {
+				badExits = append(badExits, fmt.Sprintf("%s=%d", pr.DeploymentName, pr.ExitCode))
+			}
+		}
+		return phase6security.Slice6EvidenceV2{}, fmt.Errorf("Finalize: %w (profErr=%v obsErr=%v raw=%d exp=%d badExits=%v)",
+			err, profErr, obsErr, len(rawReceipts), expCount, badExits)
 	}
 	manifestPath := filepath.Join(bundleRoot, "manifest.json")
 	verified, err := phase6security.VerifySlice6EvidenceBundleV2(manifestPath, bundleRoot)

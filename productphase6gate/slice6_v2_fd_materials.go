@@ -25,7 +25,7 @@ func slice6V2FDTargetForPrincipal(spec slice6V2RoleExecutionSpec) (string, bool)
 	}
 	switch spec.ExecutionClass {
 	case "composite_control":
-		return phase6fdloader.ControlTrustTarget, true
+		return "provider-docker-control-bootstrap-v1", true
 	case "composite_tls_agent":
 		return "workload-tls-agent", true
 	default:

@@ -15,8 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
 const (
@@ -97,6 +99,22 @@ func buildSlice6V2DirectRoleConfig(
 		if timeoutMs < 100 {
 			timeoutMs = 1000
 		}
+		listenAddr := "0.0.0.0:8443"
+		for _, edge := range profile.TrustEdges {
+			if edge.To == deploymentName && edge.TargetAddress != "" {
+				listenAddr = edge.TargetAddress
+				break
+			}
+		}
+		dnsAddr := "dns.sandbox-runtime.test:853"
+		for _, path := range phase6security.Slice6DesiredExternalTransports() {
+			if path.Dialer == deploymentName && path.Service == "dns" {
+				if ip, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(path.Network, "dns"); ipErr == nil && ip != "" {
+					dnsAddr = ip + ":853"
+				}
+				break
+			}
+		}
 		doc := struct {
 			Protocol                   string `json:"protocol"`
 			SecurityProfilePath        string `json:"security_profile_path"`
@@ -128,11 +146,11 @@ func buildSlice6V2DirectRoleConfig(
 			PeerCRLRoleDigest:          peerCRLDigest,
 			PeerCRLSourceMappingDigest: srcMappingDigest,
 			PolicyID:                   ep.ID,
-			ListenAddress:              "0.0.0.0:8443",
+			ListenAddress:              listenAddr,
 			TLSAgentSocket:             tlsSock,
 			TLSAgentExpectedUID:        tlsUID,
 			TLSAgentExpectedGID:        tlsGID,
-			DNSAddress:                 "dns.sandbox-runtime.test:853",
+			DNSAddress:                 dnsAddr,
 			DNSServerName:              "dns.sandbox-runtime.test",
 			MaxConnections:             32,
 			ReplayCapacity:             1024,
@@ -226,7 +244,7 @@ func buildSlice6V2DirectRoleConfig(
 		}
 		raw, err = json.Marshal(doc)
 		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
-		return raw, slice6V2IngressRelaySchemaTag, []string{"serve", authPath}, true, err
+		return raw, slice6V2IngressRelaySchemaTag, []string{authPath}, true, err
 	}
 
 	// 4. Browser action ingress runtime (1 principal).
@@ -260,6 +278,34 @@ func buildSlice6V2DirectRoleConfig(
 			ID       string `json:"id"`
 			Provider string `json:"provider"`
 			Document string `json:"document"`
+		}
+		listenAddr := "0.0.0.0:8452"
+		providerOrigin := "wss://172.31.0.2:8443/private/browser"
+		for _, edge := range profile.TrustEdges {
+			if edge.To == deploymentName && edge.TargetAddress != "" {
+				listenAddr = edge.TargetAddress
+			}
+			if edge.From == deploymentName && edge.To == "provider-browser-runtime" && edge.TargetAddress != "" {
+				providerOrigin = "wss://" + edge.TargetAddress + "/private/browser"
+			}
+		}
+		var capDoc, witDoc string
+		if matPlan, mpErr := phase6security.BuildSlice6DesiredMaterialAccessV2(profile); mpErr == nil {
+			for _, entry := range matPlan {
+				if entry.Owner != deploymentName {
+					continue
+				}
+				for _, b := range entry.Bindings {
+					if rawB, mErr := json.Marshal(b); mErr == nil {
+						switch b.Purpose {
+						case secretref.PurposeCapacityValkeyCredentials:
+							capDoc = string(rawB)
+						case secretref.PurposeActionHistoryWitnessDSN:
+							witDoc = string(rawB)
+						}
+					}
+				}
+			}
 		}
 		doc := struct {
 			Protocol                   string       `json:"protocol"`
@@ -299,28 +345,28 @@ func buildSlice6V2DirectRoleConfig(
 			PeerCRLRoleFile:            slice6V2PrivatePeerCRLRolePath,
 			PeerCRLRoleDigest:          peerCRLDigest,
 			PeerCRLSourceMappingDigest: srcMappingDigest,
-			ListenAddress:              "0.0.0.0:8452",
-			ProviderOrigin:             "https://provider-browser-runtime.sandbox-runtime.test:8443",
+			ListenAddress:              listenAddr,
+			ProviderOrigin:             providerOrigin,
 			ProviderAudience:           "spiffe://sandbox-runtime.test/role/provider_browser_runtime",
 			TLSAgentSocket:             tlsSock,
 			TLSAgentUID:                tlsUID,
 			TLSAgentGID:                tlsGID,
 			MaterialProvider: matProvDoc{
-				Type:                    "workload_material_agent",
+				Type:                    config.UnixWorkloadMaterialProviderV2,
 				Alias:                   "browser-action-ingress-agent",
 				SocketPath:              matSock,
 				ExpectedUID:             int64(matUID),
 				ExpectedGID:             int64(matGID),
-				OperationTimeoutSeconds: 10,
-				CacheSeconds:            30,
+				OperationTimeoutSeconds: 4,
+				CacheSeconds:            0,
 			},
 			MaterialBindings: []matBindDoc{
-				{ID: "capacity-valkey", Provider: "browser-action-ingress-agent", Document: "browser-action-ingress-capacity-valkey"},
-				{ID: "witness-postgres", Provider: "browser-action-ingress-agent", Document: "browser-action-ingress-action-history-postgres"},
+				{ID: "capacity-valkey", Provider: "browser-action-ingress-agent", Document: capDoc},
+				{ID: "witness-postgres", Provider: "browser-action-ingress-agent", Document: witDoc},
 			},
 			CapacityBindingID:      "capacity-valkey",
 			WitnessBindingID:       "witness-postgres",
-			ExpectedCapacityUser:   "default",
+			ExpectedCapacityUser:   "browser_capacity",
 			WitnessDatabase:        "action_history",
 			WitnessUser:            "browser_witness",
 			CapacityNamespace:      "browser-action-ingress",
@@ -329,15 +375,15 @@ func buildSlice6V2DirectRoleConfig(
 			LeaseTTLMillis:         30000,
 			RenewIntervalMillis:    10000,
 			RenewalSafetyMillis:    5000,
-			OperationTimeoutMillis: 10000,
-			ActionTimeoutMillis:    15000,
+			OperationTimeoutMillis: 3000,
+			ActionTimeoutMillis:    20000,
 			CredentialPollMillis:   5000,
 			MaxSessions:            64,
-			MaxActionBytes:         1 << 20,
+			MaxActionBytes:         65536,
 		}
 		raw, err = json.Marshal(doc)
 		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
-		return raw, slice6V2BrowserActionIngressProto, []string{"serve", authPath}, true, err
+		return raw, slice6V2BrowserActionIngressProto, []string{authPath}, true, err
 	}
 
 	// 5. Browser & Desktop executor backends (2 principals).
@@ -348,6 +394,13 @@ func buildSlice6V2DirectRoleConfig(
 			srcMappingDigest = vault.peerCRLSourcesDigest
 		}
 		provBrowser := principalBy["provider-browser-runtime"]
+		listenAddr := "0.0.0.0:8443"
+		for _, edge := range profile.TrustEdges {
+			if edge.To == deploymentName && edge.TargetAddress != "" {
+				listenAddr = edge.TargetAddress
+				break
+			}
+		}
 		doc := struct {
 			Version                    int    `json:"version"`
 			Role                       string `json:"role"`
@@ -370,10 +423,10 @@ func buildSlice6V2DirectRoleConfig(
 			OperationTimeoutMillis     int    `json:"operation_timeout_millis"`
 		}{
 			Version:                    4,
-			Role:                       deploymentName,
-			ListenAddress:              "0.0.0.0:8443",
-			UpstreamURL:                "http://unix/cdp",
-			MuxSocketPath:              "/run/browser-mux/browser-mux-" + runID + ".sock",
+			Role:                       "browser",
+			ListenAddress:              listenAddr,
+			UpstreamURL:                "",
+			MuxSocketPath:              filepath.Join(phase6security.BrowserMuxSocketDirectory, "browser-mux-"+runID+".sock"),
 			MuxDirectoryMode:           0o710,
 			MuxSocketMode:              0o666,
 			MuxOwnerUID:                provBrowser.UID,
@@ -391,13 +444,20 @@ func buildSlice6V2DirectRoleConfig(
 		}
 		raw, err = json.Marshal(doc)
 		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
-		return raw, slice6V2ExecutorBackendSchemaTag, []string{"serve", authPath}, true, err
+		return raw, slice6V2ExecutorBackendSchemaTag, []string{authPath}, true, err
 	}
 	if deploymentName == "desktop-executor-backend" {
 		tlsSock, tlsUID, tlsGID := findTLSSocket(deploymentName)
 		srcMappingDigest := peerCRLDigest
 		if vault != nil && vault.peerCRLSourcesDigest != "" {
 			srcMappingDigest = vault.peerCRLSourcesDigest
+		}
+		listenAddr := "0.0.0.0:8443"
+		for _, edge := range profile.TrustEdges {
+			if edge.To == deploymentName && edge.TargetAddress != "" {
+				listenAddr = edge.TargetAddress
+				break
+			}
 		}
 		doc := struct {
 			Version                    int    `json:"version"`
@@ -417,8 +477,8 @@ func buildSlice6V2DirectRoleConfig(
 			OperationTimeoutMillis     int    `json:"operation_timeout_millis"`
 		}{
 			Version:                    3,
-			Role:                       deploymentName,
-			ListenAddress:              "0.0.0.0:8443",
+			Role:                       "desktop",
+			ListenAddress:              listenAddr,
 			BrokerSocketPath:           "/run/desktop-broker/desktop-broker-" + runID + ".sock",
 			ExecutorIdentity:           principal.PrincipalDigest,
 			SecurityProfilePath:        slice6V2PrivateProfilePath,
@@ -434,7 +494,7 @@ func buildSlice6V2DirectRoleConfig(
 		}
 		raw, err = json.Marshal(doc)
 		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
-		return raw, slice6V2ExecutorBackendSchemaTag, []string{"serve", authPath}, true, err
+		return raw, slice6V2ExecutorBackendSchemaTag, []string{authPath}, true, err
 	}
 
 	// 6. Browser & Desktop sandboxes (2 principals).

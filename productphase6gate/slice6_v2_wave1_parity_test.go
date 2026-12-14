@@ -433,8 +433,8 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("%s config missing: %v", name, err)
 		}
-		if len(att.ExtraArgs) != 2 || att.ExtraArgs[0] != "serve" || att.ExtraArgs[1] != "/run/phase6/config/startup-authority.json" {
-			t.Fatalf("%s ExtraArgs=%v, want [serve /run/phase6/config/startup-authority.json]", name, att.ExtraArgs)
+		if len(att.ExtraArgs) != 1 || att.ExtraArgs[0] != "/run/phase6/config/startup-authority.json" {
+			t.Fatalf("%s ExtraArgs=%v, want [/run/phase6/config/startup-authority.json]", name, att.ExtraArgs)
 		}
 	}
 	t.Logf("all Wave 3+4 specialized roles verified: provider-docker-control (v6 + CodingReceiptBinding), 5x egress-policy-broker (v4 stdin), provider-artifact-scanner (v1 stdin), 4x startup-authority.json services")

@@ -313,23 +313,6 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		pgClientCA = genCAPEM
 	}
 	hbaContent := "local all all trust\nhostssl all all 10.0.0.0/8 cert\nhostssl all all 172.16.0.0/12 cert\n"
-	var initSQL strings.Builder
-	seenDB := map[string]bool{"product": true}
-	seenRole := map[string]bool{}
-	for _, tgt := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
-		if !seenRole[tgt.SQLRole] {
-			seenRole[tgt.SQLRole] = true
-			fmt.Fprintf(&initSQL, "CREATE ROLE %s LOGIN SUPERUSER;\n", tgt.SQLRole)
-		}
-		if !seenDB[tgt.DatabaseName] {
-			seenDB[tgt.DatabaseName] = true
-			fmt.Fprintf(&initSQL, "CREATE DATABASE %s;\n", tgt.DatabaseName)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(pgDir, "init.sql"), []byte(initSQL.String()), 0o444); err != nil {
-		return nil, err
-	}
-	_ = os.Chmod(filepath.Join(pgDir, "init.sql"), 0o444)
 	if err := os.WriteFile(filepath.Join(pgDir, "server.crt"), pgCertPEM, 0o444); err != nil {
 		return nil, err
 	}
@@ -365,7 +348,6 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		"--security-opt", "no-new-privileges",
 		"-e", "POSTGRES_PASSWORD=pg-"+e.runID[:12],
 		"-e", "POSTGRES_DB=product",
-		"-v", filepath.Join(pgDir, "init.sql")+":/docker-entrypoint-initdb.d/01-slice6.sql:ro",
 		"-v", filepath.Join(pgDir, "pg_hba.conf")+":/etc/postgresql/pg_hba.conf:ro",
 		"-v", filepath.Join(pgDir, "client-ca.pem")+":/etc/postgresql/client-ca.pem:ro",
 		"-v", filepath.Join(pgDir, "server.crt")+":/etc/postgresql/server.crt:ro",
@@ -460,12 +442,18 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		return nil, err
 	}
 	_ = os.Chmod(filepath.Join(dnsDir, "Corefile"), 0o444)
-	dnsNet := e.dockerNetName("service-product-dns")
-	dnsOut, err := e.docker(ctx, "run", "-d",
+	dnsPrimaryRawNet := "service-product-dns"
+	dnsNet := e.dockerNetName(dnsPrimaryRawNet)
+	dnsRunArgs := []string{"run", "-d",
 		"--label", e.label,
 		"--label", "io.github.shell-echo.sandbox-runtime.external=dns",
-		"--name", "p6v2-"+e.runID[:8]+"-dns",
+		"--name", "p6v2-" + e.runID[:8] + "-dns",
 		"--network", dnsNet,
+	}
+	if staticIP, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(dnsPrimaryRawNet, "dns"); ipErr == nil && staticIP != "" {
+		dnsRunArgs = append(dnsRunArgs, "--ip", staticIP)
+	}
+	dnsRunArgs = append(dnsRunArgs,
 		"--user", "65532:65532",
 		"--read-only",
 		"--security-opt", "no-new-privileges",
@@ -479,22 +467,44 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		slice6V2PinnedCoreDNSImage,
 		"-conf", "/etc/coredns/Corefile",
 	)
+	dnsOut, err := e.docker(ctx, dnsRunArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("start dns: %w", err)
 	}
 	res.DNSID = strings.TrimSpace(string(dnsOut))
 	e.externalIDs["dns"] = res.DNSID
+	for _, ext := range e.profile.External {
+		if ext.Name != "dns" {
+			continue
+		}
+		for _, rawNet := range ext.Networks {
+			if rawNet == dnsPrimaryRawNet {
+				continue
+			}
+			connArgs := []string{"network", "connect"}
+			if staticIP, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(rawNet, "dns"); ipErr == nil && staticIP != "" {
+				connArgs = append(connArgs, "--ip", staticIP)
+			}
+			connArgs = append(connArgs, e.dockerNetName(rawNet), res.DNSID)
+			if _, err := e.docker(ctx, connArgs...); err != nil {
+				return nil, fmt.Errorf("connect dns to network %s: %w", rawNet, err)
+			}
+		}
+	}
 
 	// Wait for all 5 external services to become ready and run real live probes!
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		if _, err := e.docker(ctx, "exec", res.PostgresID, "pg_isready", "-U", "postgres", "-d", "product"); err == nil {
+		if _, err := e.docker(ctx, "exec", res.PostgresID, "psql", "-U", "postgres", "-d", "product", "-tAc", "SELECT 1"); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("shared postgres did not become ready")
 		}
 		time.Sleep(300 * time.Millisecond)
+	}
+	if err := e.bootstrapSharedPostgresLeastPrivilege(ctx, res.PostgresID); err != nil {
+		return nil, fmt.Errorf("bootstrap shared postgres least privilege: %w", err)
 	}
 	for {
 		if _, err := e.docker(ctx, "exec", res.ActionHistoryPostgresID, "pg_isready", "-U", "browser_witness", "-d", "action_history"); err == nil {
@@ -628,4 +638,75 @@ func TestSlice6V2AllFiveExternalsLiveDocker(t *testing.T) {
 	}
 	t.Logf("ALL 5 EXTERNALS LIVE & VERIFIED (run=%s): vault=%s pg=%s ah_pg=%s valkey=%s dns=%s valkey_recovery_ms=%d",
 		runID, res.VaultID[:12], res.PostgresID[:12], res.ActionHistoryPostgresID[:12], res.CapacityValkeyID[:12], res.DNSID[:12], res.ValkeyRecoveryMs)
+}
+
+func (e *slice6V2TopologyEnv) bootstrapSharedPostgresLeastPrivilege(ctx context.Context, pgID string) error {
+	pgPass := "pg-" + e.runID[:12]
+	type dbSpec struct {
+		db       string
+		schema   string
+		migrator string
+		runtime  string
+	}
+	specs := []dbSpec{
+		{db: "product", schema: "sandbox_runtime_product", migrator: "product_migrator", runtime: "product_runtime"},
+		{db: "provider", schema: "sandbox_runtime_provider", migrator: "provider_migrator", runtime: "provider_runtime"},
+		{db: "provider_browser", schema: "sandbox_runtime_provider", migrator: "browser_provider_migrator", runtime: "browser_provider_runtime"},
+		{db: "provider_desktop", schema: "sandbox_runtime_provider", migrator: "desktop_provider_migrator", runtime: "desktop_provider_runtime"},
+	}
+	// Create all roles (least-privilege, non-superuser, no group membership) and non-default databases.
+	for _, s := range specs {
+		for _, role := range []string{s.migrator, s.runtime} {
+			sql := fmt.Sprintf("CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '%s';", role, pgPass)
+			if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", sql); err != nil {
+				return fmt.Errorf("create role %s: %v %s", role, err, strings.TrimSpace(string(out)))
+			}
+		}
+		if s.db != "product" {
+			sql := fmt.Sprintf("CREATE DATABASE %s;", s.db)
+			if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", sql); err != nil {
+				return fmt.Errorf("create database %s: %v %s", s.db, err, strings.TrimSpace(string(out)))
+			}
+		}
+		dbPrivSQL := fmt.Sprintf(
+			"REVOKE CONNECT ON DATABASE %s FROM PUBLIC; REVOKE CREATE ON DATABASE %s FROM PUBLIC; GRANT CONNECT ON DATABASE %s TO %s, %s;",
+			s.db, s.db, s.db, s.migrator, s.runtime,
+		)
+		if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", dbPrivSQL); err != nil {
+			return fmt.Errorf("grant database %s privileges: %v %s", s.db, err, strings.TrimSpace(string(out)))
+		}
+		schemaSQL := fmt.Sprintf(
+			"CREATE SCHEMA %s; REVOKE ALL ON SCHEMA %s FROM PUBLIC; GRANT USAGE, CREATE ON SCHEMA %s TO %s; GRANT USAGE ON SCHEMA %s TO %s;",
+			s.schema, s.schema, s.schema, s.migrator, s.schema, s.runtime,
+		)
+		if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", s.db, "-v", "ON_ERROR_STOP=1", "-c", schemaSQL); err != nil {
+			return fmt.Errorf("create schema %s.%s: %v %s", s.db, s.schema, err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
+func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Context, pgID string) error {
+	productSQL := strings.Join([]string{
+		"GRANT USAGE ON SCHEMA sandbox_runtime_product TO product_runtime;",
+		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_runtime_product TO product_runtime;",
+		"REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_product.schema_migrations FROM product_runtime;",
+	}, " ")
+	if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", productSQL); err != nil {
+		return fmt.Errorf("grant product_runtime privileges: %v %s", err, strings.TrimSpace(string(out)))
+	}
+	for _, item := range []struct{ db, role string }{
+		{"provider", "provider_runtime"},
+		{"provider_browser", "browser_provider_runtime"},
+		{"provider_desktop", "desktop_provider_runtime"},
+	} {
+		providerSQL := fmt.Sprintf(
+			"GRANT USAGE ON SCHEMA sandbox_runtime_provider TO %s; GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO %s; GRANT SELECT, UPDATE ON sandbox_runtime_provider.control_state TO %s; REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_provider.schema_migrations FROM %s;",
+			item.role, item.role, item.role, item.role,
+		)
+		if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", item.db, "-v", "ON_ERROR_STOP=1", "-c", providerSQL); err != nil {
+			return fmt.Errorf("grant %s privileges on %s: %v %s", item.role, item.db, err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
 }

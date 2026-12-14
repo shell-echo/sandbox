@@ -362,6 +362,20 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 				if os.Geteuid() == 0 {
 					_ = os.Chown(targetFile, int(p.UID), int(p.GID))
 				}
+				if extraFiles, extraErr := buildSlice6V2DataPlaneAuthorityFiles(r.profile, r.privateConfigs, p.Name, r.runID); extraErr != nil {
+					return fmt.Errorf("build data-plane authority files %s: %w", p.Name, extraErr)
+				} else {
+					for fname, fbytes := range extraFiles {
+						fp := filepath.Join(vol.HostPath, fname)
+						if err := os.WriteFile(fp, fbytes, 0o600); err != nil {
+							return fmt.Errorf("write %s for %s: %w", fname, p.Name, err)
+						}
+						_ = os.Chmod(fp, 0o600)
+						if os.Geteuid() == 0 {
+							_ = os.Chown(fp, int(p.UID), int(p.GID))
+						}
+					}
+				}
 			}
 			if strings.Contains(m.PrivateFiles, phase6security.Slice6StartupConfigFile) && isSlice6V2CoreRole(p.Name) {
 				tomlBytes, tomlErr := buildSlice6V2CoreStartupTOML(r.profile, r.privateConfigs, p.Name, r.runID)
@@ -375,6 +389,20 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 				_ = os.Chmod(targetFile, 0o600)
 				if os.Geteuid() == 0 {
 					_ = os.Chown(targetFile, int(p.UID), int(p.GID))
+				}
+				if extraFiles, extraErr := buildSlice6V2DataPlaneAuthorityFiles(r.profile, r.privateConfigs, p.Name, r.runID); extraErr != nil {
+					return fmt.Errorf("build data-plane authority files %s: %w", p.Name, extraErr)
+				} else {
+					for fname, fbytes := range extraFiles {
+						fp := filepath.Join(vol.HostPath, fname)
+						if err := os.WriteFile(fp, fbytes, 0o600); err != nil {
+							return fmt.Errorf("write %s for %s: %w", fname, p.Name, err)
+						}
+						_ = os.Chmod(fp, 0o600)
+						if os.Geteuid() == 0 {
+							_ = os.Chown(fp, int(p.UID), int(p.GID))
+						}
+					}
 				}
 			}
 			break

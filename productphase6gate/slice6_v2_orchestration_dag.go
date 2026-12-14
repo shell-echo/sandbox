@@ -226,6 +226,10 @@ func productionArgsForPrincipal(name string, spec slice6V2RoleExecutionSpec) []s
 			return []string{"gateway", "serve"}
 		case name == "guest-runtime":
 			return []string{"guest", "serve"}
+		case name == "browser-runtime-role":
+			return []string{"browser", "serve"}
+		case name == "desktop-runtime-role":
+			return []string{"desktop", "serve"}
 		default:
 			return []string{"serve"}
 		}

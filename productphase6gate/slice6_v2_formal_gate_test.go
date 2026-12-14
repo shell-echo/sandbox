@@ -391,6 +391,12 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newSlice6V2WaveRunner: %v", err)
 	}
+	runner.onWaveDone = func(waveCtx context.Context, wave int) error {
+		if wave == 5 {
+			return env.grantPostMigrationRuntimePrivileges(waveCtx, extRes.PostgresID)
+		}
+		return nil
+	}
 
 	windowStart := time.Now().UTC()
 	if err := runner.StartAllWaves(ctx); err != nil {

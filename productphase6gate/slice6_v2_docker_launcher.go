@@ -249,6 +249,10 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 		args = append(args, "--mount", mountSpec)
 	}
 
+	if spec.DeploymentName == "browser-sandbox-runtime" {
+		args = append(args, "--tmpfs", fmt.Sprintf("/tmp:rw,noexec,nosuid,nodev,size=67108864,uid=%d,gid=%d,mode=0700", principal.UID, principal.GID))
+	}
+
 	// Optional private read-only runtime config file and non-secret env vars.
 	if cfg != nil {
 		if !spec.UsesFDLoader && cfg.HostConfigPath != "" && cfg.ContainerConfigPath != "" {
@@ -286,6 +290,10 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			"-e", "SR_PHASE6_FD_NONCE="+fdNonce,
 			imageRef,
 		)
+	} else if principal.Kind == "sandbox" {
+		// Sandbox images (browser-sandbox-runtime, desktop-sandbox-runtime) use
+		// their own image-baked production entrypoint with zero CLI overrides.
+		args = append(args, imageRef)
 	} else {
 		// Direct production binaries override entrypoint directly (never /bin/sh).
 		args = append(args, "--entrypoint", spec.BinaryPath)
@@ -324,6 +332,23 @@ func (l *slice6V2DockerLauncher) plannedStaticIP(principalName, rawNet string) s
 			if ap, err := netip.ParseAddrPort(edge.TargetAddress); err == nil && subnet.Contains(ap.Addr()) {
 				return ap.Addr().String()
 			}
+		}
+	}
+	for _, ib := range l.profile.IngressBindings {
+		if ib.Relay == principalName && ib.FrontendNetwork == rawNet && ib.FrontendAddress != "" {
+			if ap, err := netip.ParseAddrPort(ib.FrontendAddress); err == nil && subnet.Contains(ap.Addr()) {
+				return ap.Addr().String()
+			}
+		}
+		if ib.Target == principalName && ib.TrustNetwork == rawNet && ib.UpstreamAddress != "" {
+			if ap, err := netip.ParseAddrPort(ib.UpstreamAddress); err == nil && subnet.Contains(ap.Addr()) {
+				return ap.Addr().String()
+			}
+		}
+	}
+	if ip, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(rawNet, principalName); err == nil && ip != "" {
+		if addr, err := netip.ParseAddr(ip); err == nil && subnet.Contains(addr) {
+			return addr.String()
 		}
 	}
 	return ""
@@ -432,7 +457,17 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 			return "", nil, "", fmt.Errorf("marshal fd-loader envelope %s: %w", spec.DeploymentName, err)
 		}
 		defer clear(payload)
-		if _, err := l.execDockerStdin(ctx, payload, "start", "-i", containerID); err != nil {
+		wirePayload := payload
+		if phase6fdloader.ControlStartupProtocol(fdTarget) != "" {
+			var framed bytes.Buffer
+			if err := phase6fdloader.WriteFrame(&framed, payload, phase6fdloader.MaxEnvelopeBytes); err != nil {
+				_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
+				return "", nil, "", fmt.Errorf("frame fd-loader envelope %s: %w", spec.DeploymentName, err)
+			}
+			wirePayload = framed.Bytes()
+			defer clear(wirePayload)
+		}
+		if _, err := l.execDockerStdin(ctx, wirePayload, "start", "-i", containerID); err != nil {
 			_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
 			return "", nil, "", fmt.Errorf("start -i %s: %w", spec.DeploymentName, err)
 		}
@@ -576,6 +611,11 @@ func (l *slice6V2DockerLauncher) StopPrincipal(ctx context.Context, containerID 
 	state, err := parseSlice6V2DockerInspectState(raw)
 	if err != nil {
 		return -1, err
+	}
+	if state.ExitCode != 0 {
+		logs, _ := l.execDocker(context.WithoutCancel(ctx), "logs", "--tail", "10", containerID)
+		nameOut, _ := l.execDocker(context.WithoutCancel(ctx), "inspect", "--format", "{{.Name}}", containerID)
+		fmt.Fprintf(os.Stderr, "[NONZERO-EXIT] %s code=%d logs=%q\n", strings.TrimSpace(string(nameOut)), state.ExitCode, strings.TrimSpace(string(logs)))
 	}
 	return state.ExitCode, nil
 }

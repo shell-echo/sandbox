@@ -10,9 +10,11 @@ import (
 	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/config"
+	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	"github.com/shell-echo/sandbox-runtime/roleprocess"
 )
 
 func isSlice6V2CoreRole(name string) bool {
@@ -255,7 +257,14 @@ func buildSlice6V2CoreStartupTOML(
 		fmt.Fprintf(&buf, "[%s]\nschema_version = %q\nenabled = true\ndeployment_level = %q\n",
 			meta.section, config.DataPlaneProductionSchemaV3, string(config.ProviderProductionLevel))
 		if deploymentName == "guest-runtime" {
-			fmt.Fprintf(&buf, "outbound_url = \"wss://product-runtime.sandbox-runtime.test:8449/guest\"\n")
+			origin := "wss://product-runtime.sandbox-runtime.test:8449/guest"
+			for _, edge := range profile.TrustEdges {
+				if edge.ID == "guest-product" && edge.TargetAddress != "" {
+					origin = "wss://" + edge.TargetAddress + edge.RoutePath
+					break
+				}
+			}
+			fmt.Fprintf(&buf, "outbound_url = %q\n", origin)
 		}
 		fmt.Fprintf(&buf, "\n")
 		if meta.port > 0 {
@@ -270,9 +279,9 @@ func buildSlice6V2CoreStartupTOML(
 			recRef = config.GuestV3NoRecordingReference
 		}
 		fmt.Fprintf(&buf, "[%s.authority]\n", meta.section)
-		fmt.Fprintf(&buf, "credential_file = \"/run/phase6/config/authority-credential.json\"\n")
-		fmt.Fprintf(&buf, "dependency_file = \"/run/phase6/config/authority-dependency.json\"\n")
-		fmt.Fprintf(&buf, "policy_file = \"/run/phase6/config/authority-policy.json\"\n")
+		fmt.Fprintf(&buf, "credential_file = %q\n", phase6security.Slice6PrivateConfigDirectory+"/"+phase6security.Slice6CredentialAuthorityFile)
+		fmt.Fprintf(&buf, "dependency_file = %q\n", phase6security.Slice6PrivateConfigDirectory+"/"+phase6security.Slice6DependencyAuthorityFile)
+		fmt.Fprintf(&buf, "policy_file = %q\n", phase6security.Slice6PrivateConfigDirectory+"/"+phase6security.Slice6PolicyAuthorityFile)
 		fmt.Fprintf(&buf, "recording_key_reference = %q\n\n", recRef)
 		fmt.Fprintf(&buf, "[%s.tls]\n", meta.section)
 		fmt.Fprintf(&buf, "security_profile_path = %q\n", profilePath)
@@ -435,4 +444,172 @@ func buildSlice6V2CoreStartupTOML(
 		return nil, fmt.Errorf("empty TOML generated for %s", deploymentName)
 	}
 	return out, nil
+}
+
+func buildSlice6V2DataPlaneAuthorityFiles(
+	profile phase6security.ProfileV2,
+	priv *slice6V2PrivateConfigArtifacts,
+	deploymentName string,
+	runID string,
+) (map[string][]byte, error) {
+	findPG := func(dep string) (sock string, uid, gid uint32) {
+		for _, pg := range profile.PostgresClientAgents {
+			if pg.SubjectDeployment == dep {
+				return pg.SocketPath, pg.AgentUID, pg.AgentGID
+			}
+		}
+		return "", 0, 0
+	}
+	findEdgeTarget := func(from, to string) string {
+		for _, e := range profile.TrustEdges {
+			if e.From == from && e.To == to && e.TargetAddress != "" {
+				return e.TargetAddress
+			}
+		}
+		return ""
+	}
+	var credObj, depObj, polObj any
+	switch deploymentName {
+	case "guest-runtime":
+		credObj = roleprocess.GuestCredentialAuthority{
+			Version:             3,
+			Role:                string(config.DataPlaneGuest),
+			GuestID:             "guest-" + runID[:12],
+			BindingGeneration:   1,
+			PrivateKeyBindingID: "guest-signing-key",
+		}
+		depObj = roleprocess.GuestDependencyAuthority{
+			Version:         3,
+			Role:            string(config.DataPlaneGuest),
+			WorkspaceRoot:   phase6security.Slice6GuestWorkspaceRoot,
+			StateRoot:       phase6security.Slice6GuestStateRoot,
+			StorageIdentity: runID,
+			Mounts: []guestdevelopment.Mount{
+				{Path: phase6security.Slice6GuestInputsRoot, Mode: "ro"},
+				{Path: phase6security.Slice6GuestWorkspaceRoot, Mode: "rw"},
+				{Path: phase6security.Slice6GuestOutputsRoot, Mode: "rw"},
+				{Path: phase6security.Slice6GuestTempRoot, Mode: "rw"},
+			},
+			Toolchains: []guestdevelopment.Toolchain{{
+				ID:         "posix-shell",
+				Version:    "1.37.0",
+				Executable: "/bin/sh",
+				Digest:     sha256HexPrefixed([]byte("posix-shell")),
+			}},
+		}
+		polObj = roleprocess.GuestPolicyAuthority{
+			Version:                3,
+			Role:                   string(config.DataPlaneGuest),
+			ReconnectBackoffMillis: 250,
+		}
+	case "gateway-runtime":
+		pgSock, pgUID, pgGID := findPG(deploymentName)
+		provTarget := findEdgeTarget(deploymentName, "provider-runtime")
+		if provTarget == "" {
+			provTarget = "172.31.10.2:8443"
+		}
+		credObj = roleprocess.GatewayCredentialAuthority{
+			Version:                            3,
+			Role:                               string(config.DataPlaneGateway),
+			GrantKeyID:                         "gateway-grant-v1",
+			ProviderOrigin:                     "https://" + provTarget,
+			ProductRuntimeDSNBindingID:         "gateway-dsn",
+			PostgresRuntimeRole:                "product_runtime",
+			PostgresMaxConnections:             4,
+			PostgresClientAgentSocket:          pgSock,
+			PostgresClientAgentUID:             pgUID,
+			PostgresClientAgentGID:             pgGID,
+			PostgresPeerCRLRoleFile:            phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6PostgresPeerCRLRoleFile,
+			PostgresPeerCRLRoleDigest:          priv.PostgresRoleDigests[deploymentName],
+			PostgresPeerCRLSourceMappingDigest: priv.SourcesDigest,
+			GrantKeyBindingID:                  "gateway-grant",
+		}
+		depObj = roleprocess.GatewayDependencyAuthority{
+			Version:                  3,
+			Role:                     string(config.DataPlaneGateway),
+			OperationTimeoutMillis:   5000,
+			MaxConnections:           64,
+			MaxConnectionsPerSession: 8,
+			OriginPatterns:           []string{"https://*.sandbox-runtime.test"},
+		}
+		polObj = roleprocess.GatewayPolicyAuthority{
+			Version:           3,
+			Role:              string(config.DataPlaneGateway),
+			Terminal:          "enabled",
+			BrowserAutomation: "enabled",
+			BrowserLive:       "enabled",
+			DesktopLive:       "enabled",
+		}
+	case "browser-runtime-role":
+		provTarget := findEdgeTarget("provider-browser-runtime", deploymentName)
+		if provTarget == "" {
+			provTarget = "172.31.20.2:8446"
+		}
+		backendTarget := findEdgeTarget(deploymentName, "browser-executor-backend")
+		if backendTarget == "" {
+			backendTarget = "172.31.30.2:8443"
+		}
+		credObj = roleprocess.ExecutorCredentialAuthority{
+			Version:        3,
+			Role:           string(config.DataPlaneBrowser),
+			ExecutorID:     "browser-exec-" + runID[:12],
+			ProviderOrigin: "https://" + provTarget,
+		}
+		depObj = roleprocess.ExecutorDependencyAuthority{
+			Version:    3,
+			Role:       string(config.DataPlaneBrowser),
+			BackendURL: "https://" + backendTarget,
+		}
+		polObj = roleprocess.ExecutorPolicyAuthority{
+			Version:                3,
+			Role:                   string(config.DataPlaneBrowser),
+			OperationTimeoutMillis: 5000,
+			MaxSessions:            16,
+		}
+	case "desktop-runtime-role":
+		provTarget := findEdgeTarget("provider-desktop-runtime", deploymentName)
+		if provTarget == "" {
+			provTarget = "172.31.21.2:8447"
+		}
+		backendTarget := findEdgeTarget(deploymentName, "desktop-executor-backend")
+		if backendTarget == "" {
+			backendTarget = "172.31.31.2:8443"
+		}
+		credObj = roleprocess.ExecutorCredentialAuthority{
+			Version:        3,
+			Role:           string(config.DataPlaneDesktop),
+			ExecutorID:     "desktop-exec-" + runID[:12],
+			ProviderOrigin: "https://" + provTarget,
+		}
+		depObj = roleprocess.ExecutorDependencyAuthority{
+			Version:    3,
+			Role:       string(config.DataPlaneDesktop),
+			BackendURL: "https://" + backendTarget,
+		}
+		polObj = roleprocess.ExecutorPolicyAuthority{
+			Version:                3,
+			Role:                   string(config.DataPlaneDesktop),
+			OperationTimeoutMillis: 5000,
+			MaxSessions:            16,
+		}
+	default:
+		return nil, nil
+	}
+	credBytes, err := json.Marshal(credObj)
+	if err != nil {
+		return nil, err
+	}
+	depBytes, err := json.Marshal(depObj)
+	if err != nil {
+		return nil, err
+	}
+	polBytes, err := json.Marshal(polObj)
+	if err != nil {
+		return nil, err
+	}
+	return map[string][]byte{
+		phase6security.Slice6CredentialAuthorityFile: credBytes,
+		phase6security.Slice6DependencyAuthorityFile: depBytes,
+		phase6security.Slice6PolicyAuthorityFile:     polBytes,
+	}, nil
 }

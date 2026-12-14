@@ -243,7 +243,7 @@ func rebindSlice6V2ProfileCrypto(
 	for i := range profile.TrustAnchors {
 		ta := &profile.TrustAnchors[i]
 		switch ta.ID {
-		case "internal-client-ca", "internal-server-ca", "postgres-client-ca", "vault-client-ca":
+		case "external-server-ca", "internal-client-ca", "internal-server-ca", "postgres-client-ca", "vault-client-ca":
 			pki.CAPEMs[ta.ID] = append([]byte(nil), generalPEM...)
 			pki.CACerts[ta.ID] = generalCert
 			pki.CAKeys[ta.ID] = generalKey
@@ -261,21 +261,25 @@ func rebindSlice6V2ProfileCrypto(
 	}
 	if extCA, ok := pki.CACerts["external-server-ca"]; ok {
 		extKey := pki.CAKeys["external-server-ca"]
-		vCert, vKey, err := generateRunLeaf(extCA, extKey, "vault.sandbox-runtime.test",
-			[]string{"vault.sandbox-runtime.test", "vault", "localhost"},
-			[]net.IP{net.ParseIP("127.0.0.1")},
-			"spiffe://sandbox-runtime.test/external/vault",
-			x509.ExtKeyUsageServerAuth)
+		vaultURI, vaultDNS := "spiffe://sandbox-runtime.test/external/vault", []string{"vault.sandbox-runtime.test"}
+		pgURI, pgDNS := "spiffe://sandbox-runtime.test/external/postgres", []string{"postgres.sandbox-runtime.test"}
+		for _, ext := range profile.External {
+			switch ext.Name {
+			case "vault":
+				vaultURI, vaultDNS = ext.URI, append([]string(nil), ext.DNSNames...)
+			case "postgres":
+				pgURI, pgDNS = ext.URI, append([]string(nil), ext.DNSNames...)
+			}
+		}
+		vCert, vKey, err := generateRunLeafWithTTL(extCA, extKey, "",
+			vaultDNS, nil, vaultURI, x509.ExtKeyUsageServerAuth, 55*time.Minute)
 		if err != nil {
 			return nil, fmt.Errorf("generate vault server cert: %w", err)
 		}
 		pki.VaultServerCert, pki.VaultServerKey = vCert, vKey
 
-		pgCert, pgKey, err := generateRunLeaf(extCA, extKey, "postgres.sandbox-runtime.test",
-			[]string{"postgres.sandbox-runtime.test", "postgres", "localhost"},
-			[]net.IP{net.ParseIP("127.0.0.1")},
-			"spiffe://sandbox-runtime.test/external/postgres",
-			x509.ExtKeyUsageServerAuth)
+		pgCert, pgKey, err := generateRunLeafWithTTL(extCA, extKey, "",
+			pgDNS, nil, pgURI, x509.ExtKeyUsageServerAuth, 55*time.Minute)
 		if err != nil {
 			return nil, fmt.Errorf("generate postgres server cert: %w", err)
 		}
