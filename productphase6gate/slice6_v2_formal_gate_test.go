@@ -391,6 +391,13 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	}
 	defer closeDesktopBroker()
 
+	repoRoot, _ := filepath.Abs("..")
+	desktopCandDir, desktopCandImg, err := prepareSlice6V2DesktopCandidate(profile, repoRoot, workRoot)
+	if err != nil {
+		fdVault.Zeroize()
+		t.Fatalf("prepareSlice6V2DesktopCandidate: %v", err)
+	}
+
 	var guestShellDigest string
 	for _, p := range profile.Principals {
 		if p.Name == "guest-runtime" {
@@ -421,6 +428,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	}
 	renderer.fdVault = fdVault
 	renderer.guestShellDigest = guestShellDigest
+	renderer.desktopCandidateImageDigest = desktopCandImg
 	if extRes.VaultBootstrap != nil {
 		renderer.generalIssuerID = extRes.VaultBootstrap.PKIIssuerID
 		renderer.generalIssuerDg = extRes.VaultBootstrap.PKIIssuerDigest
@@ -442,6 +450,8 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		t.Fatalf("newSlice6V2DockerLauncher: %v", err)
 	}
 	launcher.desktopBrokerHostDir = desktopBrokerDir
+	launcher.desktopCandidateHostDir = desktopCandDir
+	launcher.repoRootHostDir = repoRoot
 	runner, err := newSlice6V2WaveRunner(profile, plan, layout, launcher, runID, env.dockerNetName)
 	if err != nil {
 		t.Fatalf("newSlice6V2WaveRunner: %v", err)

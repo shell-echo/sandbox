@@ -66,18 +66,19 @@ type slice6V2ScannerCfg struct {
 // slice6V2ConfigRenderer renders and caches per-principal 0600 runtime config
 // files derived strictly from the frozen ProfileV2 and mount layout.
 type slice6V2ConfigRenderer struct {
-	profile          phase6security.ProfileV2
-	plan             *slice6V2StartupPlan
-	layout           *slice6V2MountLayout
-	runID            string
-	configDir        string
-	external         slice6V2ExternalEndpoints
-	fdVault          *slice6V2FDMaterialVault
-	privateConfigs   *slice6V2PrivateConfigArtifacts
-	attachments      map[string]slice6V2PrincipalConfigAttachment
-	generalIssuerID  string
-	generalIssuerDg  string
-	guestShellDigest string
+	profile                     phase6security.ProfileV2
+	plan                        *slice6V2StartupPlan
+	layout                      *slice6V2MountLayout
+	runID                       string
+	configDir                   string
+	external                    slice6V2ExternalEndpoints
+	fdVault                     *slice6V2FDMaterialVault
+	privateConfigs              *slice6V2PrivateConfigArtifacts
+	attachments                 map[string]slice6V2PrincipalConfigAttachment
+	generalIssuerID             string
+	generalIssuerDg             string
+	guestShellDigest            string
+	desktopCandidateImageDigest string
 }
 
 func newSlice6V2ConfigRenderer(
@@ -121,6 +122,9 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 	}
 	if r.guestShellDigest != "" {
 		privArtifacts.GuestShellDigest = r.guestShellDigest
+	}
+	if r.desktopCandidateImageDigest != "" {
+		privArtifacts.DesktopCandidateImageDigest = r.desktopCandidateImageDigest
 	}
 	r.privateConfigs = privArtifacts
 	r.fdVault.peerCRLSourcesDigest = privArtifacts.SourcesDigest

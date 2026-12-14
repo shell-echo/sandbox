@@ -3,6 +3,9 @@
 package productphase6gate
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -21,9 +24,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
+	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
@@ -923,4 +928,169 @@ func initializeSlice6V2CodingReceiptLedger(ctx context.Context, profile phase6se
 		_ = os.Chown(ledgerPath+".lock", int(ctrlP.UID), int(ctrlP.GID))
 	}
 	return nil
+}
+
+// prepareSlice6V2DesktopCandidate builds a verified desktopcandidate.Manifest
+// and sidecar .oci.tar covering the profile's Desktop sandbox identity slots,
+// bound to the current repository source tree for linux/arm64/v8.
+func prepareSlice6V2DesktopCandidate(profile phase6security.ProfileV2, repoRoot, workRoot string) (dir string, imageDigest string, err error) {
+	if repoRoot == "" || workRoot == "" {
+		return "", "", fmt.Errorf("repoRoot and workRoot required")
+	}
+	var provDesktop phase6security.Principal
+	found := false
+	for _, p := range profile.Principals {
+		if p.Name == "provider-desktop-runtime" {
+			provDesktop = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", "", nil
+	}
+	accounts := desktopcandidate.AccountAllowlist{
+		Schema: desktopcandidate.AccountAllowlistSchema,
+	}
+	for _, slot := range profile.SandboxIdentitySlots {
+		if slot.Template == "desktop-sandbox-runtime" {
+			accounts.Accounts = append(accounts.Accounts, desktopcandidate.WorkloadAccount{
+				UID: slot.WorkloadUID,
+				GID: slot.WorkloadGID,
+			})
+		}
+	}
+	if len(accounts.Accounts) == 0 {
+		return "", "", fmt.Errorf("no desktop-sandbox-runtime slots in profile")
+	}
+	passwdFrag, groupFrag, err := accounts.NSSFragments()
+	if err != nil {
+		return "", "", fmt.Errorf("desktop candidate NSS fragments: %w", err)
+	}
+	passwd := append([]byte("root:x:0:0:root:/root:/bin/sh\ndesktop:x:1000:1000::/tmp/desktop-home:/bin/sh\n"), passwdFrag...)
+	group := append([]byte("root:x:0:\ndesktop:x:1000:\n"), groupFrag...)
+	var layerBuf bytes.Buffer
+	lw := tar.NewWriter(&layerBuf)
+	for _, item := range []struct {
+		name string
+		data []byte
+	}{{"etc/passwd", passwd}, {"etc/group", group}} {
+		if err := lw.WriteHeader(&tar.Header{Name: item.name, Mode: 0o644, Size: int64(len(item.data))}); err != nil {
+			return "", "", err
+		}
+		if _, err := lw.Write(item.data); err != nil {
+			return "", "", err
+		}
+	}
+	if err := lw.Close(); err != nil {
+		return "", "", err
+	}
+	layerBytes := layerBuf.Bytes()
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	if _, err := gw.Write(layerBytes); err != nil {
+		return "", "", err
+	}
+	if err := gw.Close(); err != nil {
+		return "", "", err
+	}
+	accDigest, err := accounts.Digest()
+	if err != nil {
+		return "", "", err
+	}
+	cfgBytes, err := json.Marshal(map[string]any{
+		"architecture": "arm64",
+		"os":           "linux",
+		"config": map[string]any{
+			"Labels": map[string]string{
+				"io.github.shell-echo.sandbox-runtime.workload-account-digest": accDigest,
+			},
+		},
+		"rootfs": map[string]any{
+			"type":     "layers",
+			"diff_ids": []string{sha256HexPrefixed(layerBytes)},
+		},
+	})
+	if err != nil {
+		return "", "", err
+	}
+	cfgDigest := sha256HexPrefixed(cfgBytes)
+	manifestBytes, err := json.Marshal(map[string]any{
+		"schemaVersion": 2,
+		"mediaType":     "application/vnd.oci.image.manifest.v1+json",
+		"config": map[string]any{
+			"mediaType": "application/vnd.oci.image.config.v1+json",
+			"digest":    cfgDigest,
+			"size":      len(cfgBytes),
+		},
+		"layers": []any{map[string]any{
+			"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+			"digest":    sha256HexPrefixed(gzBuf.Bytes()),
+			"size":      gzBuf.Len(),
+		}},
+	})
+	if err != nil {
+		return "", "", err
+	}
+	manifestDigest := sha256HexPrefixed(manifestBytes)
+	var arcBuf bytes.Buffer
+	aw := tar.NewWriter(&arcBuf)
+	for _, blob := range [][]byte{manifestBytes, cfgBytes, gzBuf.Bytes()} {
+		if err := aw.WriteHeader(&tar.Header{
+			Name: "blobs/sha256/" + strings.TrimPrefix(sha256HexPrefixed(blob), "sha256:"),
+			Mode: 0o600,
+			Size: int64(len(blob)),
+		}); err != nil {
+			return "", "", err
+		}
+		if _, err := aw.Write(blob); err != nil {
+			return "", "", err
+		}
+	}
+	if err := aw.Close(); err != nil {
+		return "", "", err
+	}
+	arcBytes := arcBuf.Bytes()
+	proof, err := phase6security.VerifyImageDescriptorDocuments(
+		"local", phase6security.ImageIdentityOCIManifest,
+		manifestDigest, manifestDigest, "linux/arm64/v8", "", cfgDigest,
+		phase6security.ImageDescriptorDocuments{Manifest: manifestBytes, Config: cfgBytes},
+	)
+	if err != nil {
+		return "", "", fmt.Errorf("verify desktop candidate descriptors: %w", err)
+	}
+	cand, err := desktopcandidate.NewCurrent(repoRoot, "linux/arm64/v8", desktopcandidate.CurrentIdentity{
+		Accounts:              accounts,
+		Kind:                  phase6security.ImageIdentityOCIManifest,
+		Store:                 phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifestBytes))},
+		Selected:              phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifestBytes))},
+		ConfigDigest:          cfgDigest,
+		DescriptorProofDigest: proof.ProofDigest,
+		ArchiveDigest:         sha256HexPrefixed(arcBytes),
+		ArchiveSize:           int64(len(arcBytes)),
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("desktopcandidate.NewCurrent: %w", err)
+	}
+	dir = filepath.Join(workRoot, "desktop-candidate")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", "", err
+	}
+	_ = os.Chmod(dir, 0o755)
+	manifestPath := filepath.Join(dir, "candidate.json")
+	archivePath := manifestPath + ".oci.tar"
+	if err := os.WriteFile(archivePath, arcBytes, 0o600); err != nil {
+		return "", "", err
+	}
+	if err := desktopcandidate.Save(manifestPath, cand); err != nil {
+		return "", "", fmt.Errorf("desktopcandidate.Save: %w", err)
+	}
+	_ = os.Chmod(manifestPath, 0o600)
+	_ = os.Chmod(archivePath, 0o600)
+	if os.Geteuid() == 0 {
+		_ = os.Chown(dir, int(provDesktop.UID), int(provDesktop.GID))
+		_ = os.Chown(manifestPath, int(provDesktop.UID), int(provDesktop.GID))
+		_ = os.Chown(archivePath, int(provDesktop.UID), int(provDesktop.GID))
+	}
+	return dir, cand.ImageDigest, nil
 }

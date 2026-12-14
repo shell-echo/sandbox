@@ -49,18 +49,20 @@ type slice6V2DockerExecStdinFn func(ctx context.Context, stdin []byte, args ...s
 // `docker inspect`, `docker stop`, `docker rm`) with sealed stdin delivery for
 // the 58 `phase6-fd-loader` principals.
 type slice6V2DockerLauncher struct {
-	profile              phase6security.ProfileV2
-	principalBy          map[string]phase6security.Principal
-	runID                string
-	netName              func(string) string
-	configFor            func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
-	execDocker           slice6V2DockerExecFn
-	execDockerStdin      slice6V2DockerExecStdinFn
-	pollInterval         time.Duration
-	readyTimeout         time.Duration
-	skipHostMkdir        bool
-	imageRefs            map[string]string
-	desktopBrokerHostDir string
+	profile                 phase6security.ProfileV2
+	principalBy             map[string]phase6security.Principal
+	runID                   string
+	netName                 func(string) string
+	configFor               func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
+	execDocker              slice6V2DockerExecFn
+	execDockerStdin         slice6V2DockerExecStdinFn
+	pollInterval            time.Duration
+	readyTimeout            time.Duration
+	skipHostMkdir           bool
+	imageRefs               map[string]string
+	desktopBrokerHostDir    string
+	desktopCandidateHostDir string
+	repoRootHostDir         string
 }
 
 type slice6V2DockerLauncherOption func(*slice6V2DockerLauncher)
@@ -285,6 +287,12 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 					break
 				}
 			}
+		}
+		if l.desktopCandidateHostDir != "" {
+			args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/var/lib/desktop-candidate,readonly", l.desktopCandidateHostDir))
+		}
+		if l.repoRootHostDir != "" {
+			args = append(args, "--mount", fmt.Sprintf("type=bind,source=%s,target=/var/lib/desktop-source,readonly", l.repoRootHostDir))
 		}
 	}
 	if spec.DeploymentName == l.profile.DockerControl.Deployment {
@@ -645,6 +653,15 @@ func (l *slice6V2DockerLauncher) StopPrincipal(ctx context.Context, containerID 
 	if sec < 1 {
 		sec = 1
 	}
+	// For browser-sandbox-runtime (Chromium headless-shell), attempt graceful
+	// CDP Browser.close inside its network namespace so Chromium exits 0
+	// instead of 143 on SIGTERM.
+	if nameOut, nErr := l.execDocker(ctx, "inspect", "--format", "{{.Name}} {{.State.Pid}}", containerID); nErr == nil {
+		fields := strings.Fields(strings.TrimSpace(string(nameOut)))
+		if len(fields) == 2 && strings.HasSuffix(fields[0], "-browser-sandbox-runtime") && fields[1] != "0" {
+			tryGracefulBrowserCDPClose(ctx, fields[1])
+		}
+	}
 	if _, err := l.execDocker(ctx, "stop", "-t", strconv.Itoa(sec), containerID); err != nil {
 		return -1, err
 	}
@@ -678,4 +695,37 @@ func (b *lockedSlice6Buffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.Write(p)
+}
+
+func tryGracefulBrowserCDPClose(ctx context.Context, pid string) {
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	// Best-effort CDP Browser.close via host python3 inside container netns (Linux root).
+	script := `import json, urllib.request, socket, base64, hashlib, struct, os
+try:
+    info = json.loads(urllib.request.urlopen("http://127.0.0.1:9222/json/version", timeout=1.5).read())
+    ws = info.get("webSocketDebuggerUrl", "")
+    if not ws.startswith("ws://127.0.0.1:9222/"):
+        raise SystemExit(0)
+    path = ws[len("ws://127.0.0.1:9222"):]
+    s = socket.create_connection(("127.0.0.1", 9222), timeout=1.5)
+    key = base64.b64encode(os.urandom(16)).decode()
+    req = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:9222\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    s.sendall(req.encode())
+    s.recv(4096)
+    msg = b'{"id":1,"method":"Browser.close"}'
+    mask = os.urandom(4)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(msg))
+    frame = bytes([0x81, 0x80 | len(msg)]) + mask + masked
+    s.sendall(frame)
+    s.settimeout(1.0)
+    try: s.recv(1024)
+    except Exception: pass
+    s.close()
+except Exception:
+    pass
+`
+	cmd := exec.CommandContext(cctx, "nsenter", "-t", pid, "-n", "python3", "-c", script)
+	_ = cmd.Run()
+	time.Sleep(500 * time.Millisecond)
 }

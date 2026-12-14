@@ -17,14 +17,15 @@ import (
 // source mapping and per-principal derived role digests materialized into
 // each principal's read-only `/run/phase6/config` bind mount.
 type slice6V2PrivateConfigArtifacts struct {
-	ProfileBytes        []byte
-	Sources             phase6security.PeerCRLSources
-	SourcesBytes        []byte
-	SourcesDigest       string
-	RoleDigests         map[string]string
-	PostgresRoleDigests map[string]string
-	MaterializedFiles   map[string][]string
-	GuestShellDigest    string
+	ProfileBytes                []byte
+	Sources                     phase6security.PeerCRLSources
+	SourcesBytes                []byte
+	SourcesDigest               string
+	RoleDigests                 map[string]string
+	PostgresRoleDigests         map[string]string
+	MaterializedFiles           map[string][]string
+	GuestShellDigest            string
+	DesktopCandidateImageDigest string
 }
 
 // buildSlice6V2PeerCRLSources constructs and validates the canonical

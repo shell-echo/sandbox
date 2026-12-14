@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/shell-echo/sandbox-runtime/config"
+	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -209,5 +210,25 @@ func TestSlice6V2LocalPreflightParity(t *testing.T) {
 			t.Errorf("browser-action-ingress binding %s role=%q want gateway", b.ID, sb.Role)
 		}
 	}
+	// 5. provider-desktop-runtime desktopcandidate LoadCurrent + VerifySource parity
+	repoRoot, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatalf("abs repoRoot: %v", err)
+	}
+	candDir, candImg, err := prepareSlice6V2DesktopCandidate(profile, repoRoot, workRoot)
+	if err != nil {
+		t.Fatalf("prepareSlice6V2DesktopCandidate: %v", err)
+	}
+	loadedCand, err := desktopcandidate.LoadCurrent(filepath.Join(candDir, "candidate.json"))
+	if err != nil {
+		t.Fatalf("desktopcandidate.LoadCurrent: %v", err)
+	}
+	if loadedCand.ImageDigest != candImg {
+		t.Errorf("desktop candidate image digest mismatch: %q vs %q", loadedCand.ImageDigest, candImg)
+	}
+	if err := loadedCand.VerifySource(repoRoot); err != nil {
+		t.Errorf("desktop candidate VerifySource: %v", err)
+	}
+
 	t.Log("preflight parity check complete")
 }

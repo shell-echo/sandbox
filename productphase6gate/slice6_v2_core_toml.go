@@ -532,6 +532,9 @@ func buildSlice6V2CoreStartupTOML(
 		case "provider-desktop-runtime":
 			deskSandbox := principalBy["desktop-sandbox-runtime"]
 			deskImg := deskSandbox.ImageDigest
+			if priv != nil && priv.DesktopCandidateImageDigest != "" {
+				deskImg = priv.DesktopCandidateImageDigest
+			}
 			if deskImg == "" {
 				deskImg = sha256HexPrefixed([]byte("desktop-sandbox-runtime"))
 			}
@@ -548,7 +551,7 @@ func buildSlice6V2CoreStartupTOML(
 			fmt.Fprintf(&buf, "executor_identity = \"desktop-executor-backend\"\n")
 			fmt.Fprintf(&buf, "executor_bridge_key_id = \"desktop-bridge-1\"\n")
 			fmt.Fprintf(&buf, "broker_mux_socket_path = \"/run/desktop-broker/desktop-broker-%s.sock\"\n", runID)
-			fmt.Fprintf(&buf, "local_candidate_manifest_file = \"/run/phase6/image-manifests/phase6-local-candidate-manifest.json\"\n")
+			fmt.Fprintf(&buf, "local_candidate_manifest_file = \"/var/lib/desktop-candidate/candidate.json\"\n")
 			fmt.Fprintf(&buf, "local_candidate_source_root = \"/var/lib/desktop-source\"\n")
 			fmt.Fprintf(&buf, "executor_bridge_private_key_binding_id = \"desktop-executor-bridge-key\"\n")
 			fmt.Fprintf(&buf, "usage_retention_seconds = 3600\nshutdown_cleanup_seconds = 10\n\n")
