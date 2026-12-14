@@ -220,3 +220,27 @@ func VerifySlice6PeerCRLRoleForDeployment(actualPath, deployment, filename strin
 	}
 	return VerifyPeerCRLRoleFile(actualPath, profile, expectedMappingDigest, expectedRoleDigest)
 }
+
+// VerifySlice6PeerCRLRoleForDeploymentV2 enforces the ProfileV2 private config
+// slot and binds the decoded role document to the deployment's exact principal digest.
+func VerifySlice6PeerCRLRoleForDeploymentV2(actualPath, deployment, filename string, profile ProfileV2,
+	expectedMappingDigest, expectedRoleDigest string) (PeerCRLRoleDocument, error) {
+	if filename != Slice6PeerCRLRoleFile && filename != Slice6PostgresPeerCRLRoleFile ||
+		VerifySlice6PrivateConfigPathV2(profile, deployment, filename, actualPath) != nil {
+		return PeerCRLRoleDocument{}, ErrInvalidProfile
+	}
+	localDigest := ""
+	for _, principal := range profile.Principals {
+		if principal.Name == deployment {
+			localDigest = principal.PrincipalDigest
+			break
+		}
+	}
+	if localDigest == "" {
+		return PeerCRLRoleDocument{}, ErrInvalidProfile
+	}
+	if filename == Slice6PostgresPeerCRLRoleFile {
+		return VerifyPostgresPeerCRLRoleFileV2(actualPath, profile, expectedMappingDigest, expectedRoleDigest, deployment, localDigest)
+	}
+	return VerifyPeerCRLRoleFileV2(actualPath, profile, expectedMappingDigest, expectedRoleDigest, localDigest)
+}

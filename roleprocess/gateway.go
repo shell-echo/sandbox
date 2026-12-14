@@ -197,10 +197,19 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 		return ApplicationGraph{}, err
 	}
 	var securityProfile phase6security.Profile
+	var securityProfileV2 *phase6security.ProfileV2
 	if cfg.SchemaVersion == config.DataPlaneProductionSchemaV3 {
-		securityProfile, err = preflightGatewayV3Postgres(cfg, authority.Credential)
-		if err != nil {
-			return ApplicationGraph{}, err
+		if isRoleProfileV2File(cfg.TLS.SecurityProfilePath) {
+			p2, p2Err := preflightGatewayV3PostgresV2(cfg, authority.Credential)
+			if p2Err != nil {
+				return ApplicationGraph{}, p2Err
+			}
+			securityProfileV2 = &p2
+		} else {
+			securityProfile, err = preflightGatewayV3Postgres(cfg, authority.Credential)
+			if err != nil {
+				return ApplicationGraph{}, err
+			}
 		}
 	}
 	var registry *secretref.Registry
@@ -228,8 +237,13 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 			purposes = append(purposes, secretref.PurposeTLSCertificate, secretref.PurposeTLSPrivateKey, secretref.PurposeCABundle)
 		}
 		if v3 {
-			registry, err = rolematerials.NewSlice6ForDeployment(cfg.Materials, "gateway-runtime",
-				securityProfile, secretref.RoleGateway, purposes, true, time.Now)
+			if securityProfileV2 != nil {
+				registry, err = rolematerials.NewSlice6ForDeploymentV2(cfg.Materials, "gateway-runtime",
+					*securityProfileV2, secretref.RoleGateway, purposes, true, time.Now)
+			} else {
+				registry, err = rolematerials.NewSlice6ForDeployment(cfg.Materials, "gateway-runtime",
+					securityProfile, secretref.RoleGateway, purposes, true, time.Now)
+			}
 		} else {
 			registry, err = rolematerials.New(cfg.Materials, secretref.RoleGateway, purposes, true, time.Now)
 		}
@@ -246,15 +260,26 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 		}
 		var peerCRLRole phase6security.PeerCRLRoleDocument
 		if v3 {
-			peerCRLRole, err = phase6security.VerifyPeerCRLRoleFile(cfg.TLS.PeerCRLRoleFile, securityProfile,
-				cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
-			if err != nil {
-				return ApplicationGraph{}, errors.New("Gateway peer CRL role binding mismatch")
-			}
-			transportTLS, tlsProbe, err = phase6tls.PublicServer(securityProfile, phase6tls.PublicServerAuthority{
+			pubAuth := phase6tls.PublicServerAuthority{
 				ListenerID: "gateway-public", ListenAddress: cfg.Public.Addr(), Port: cfg.Public.Port,
 				AgentSocket: cfg.TLS.AgentSocket, AgentUID: cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
-				OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond})
+				OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond}
+			if securityProfileV2 != nil {
+				peerCRLRole, err = phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile, "gateway-runtime",
+					phase6security.Slice6PeerCRLRoleFile, *securityProfileV2,
+					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
+				if err != nil {
+					return ApplicationGraph{}, errors.New("Gateway peer CRL role binding mismatch")
+				}
+				transportTLS, tlsProbe, err = phase6tls.PublicServerV2(*securityProfileV2, pubAuth)
+			} else {
+				peerCRLRole, err = phase6security.VerifyPeerCRLRoleFile(cfg.TLS.PeerCRLRoleFile, securityProfile,
+					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
+				if err != nil {
+					return ApplicationGraph{}, errors.New("Gateway peer CRL role binding mismatch")
+				}
+				transportTLS, tlsProbe, err = phase6tls.PublicServer(securityProfile, pubAuth)
+			}
 		} else {
 			transportTLS, err = tlsmaterial.ResolveServer(ctx, registry, cfg.TLS.CertificateBindingID,
 				cfg.TLS.PrivateKeyBindingID, cfg.TLS.ExpectedServerName, time.Now)
@@ -284,11 +309,17 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 		var clientTransport *http.Transport
 		var tlsErr error
 		if v3 {
-			clientTransport, peerCRLGuard, tlsErr = phase6tls.GatewayProviderClient(securityProfile, phase6tls.GatewayProviderClientAuthority{
+			gwAuth := phase6tls.GatewayProviderClientAuthority{
 				Origin: authority.Credential.ProviderOrigin, AgentSocket: cfg.TLS.AgentSocket,
 				PeerCRLRole: peerCRLRole,
 				AgentUID:    cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
-				OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond})
+				OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond}
+			if securityProfileV2 != nil {
+				clientTransport, peerCRLGuard, tlsErr = phase6tls.GatewayProviderClientV2(*securityProfileV2, gwAuth,
+					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
+			} else {
+				clientTransport, peerCRLGuard, tlsErr = phase6tls.GatewayProviderClient(securityProfile, gwAuth)
+			}
 		} else {
 			parsed, _ := url.Parse(authority.Credential.ProviderOrigin)
 			clientTLS, resolveErr := tlsmaterial.ResolveClient(ctx, registry,
@@ -324,7 +355,11 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 	var pool *pgxpool.Pool
 	var closePool func()
 	if cfg.SchemaVersion == config.DataPlaneProductionSchemaV3 {
-		pool, closePool, err = openGatewayV3Postgres(ctx, cfg, authority.Credential, securityProfile, registry)
+		if securityProfileV2 != nil {
+			pool, closePool, err = openGatewayV3PostgresV2(ctx, cfg, authority.Credential, *securityProfileV2, registry)
+		} else {
+			pool, closePool, err = openGatewayV3Postgres(ctx, cfg, authority.Credential, securityProfile, registry)
+		}
 	} else {
 		var poolConfig *pgxpool.Config
 		poolConfig, err = pgxpool.ParseConfig(dsn)

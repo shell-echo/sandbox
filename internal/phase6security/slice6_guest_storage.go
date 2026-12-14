@@ -131,3 +131,12 @@ func VerifySlice6GuestStorageMounts(profile Profile) error {
 	}
 	return nil
 }
+
+// VerifySlice6GuestStorageMountsV2 enforces the exact Guest storage mount
+// inventory on a verified ProfileV2 without v1 fallback.
+func VerifySlice6GuestStorageMountsV2(profile ProfileV2) error {
+	if profile.Validate() != nil {
+		return errSlice6DesiredInventory
+	}
+	return VerifySlice6GuestStorageMounts(Profile{Principals: profile.Principals})
+}

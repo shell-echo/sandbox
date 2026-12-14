@@ -117,12 +117,23 @@ func newProductionDesktopProvider(ctx context.Context, cfg *config.ProviderProce
 	var identityLedger *providerpostgres.DesktopBoundIdentityRepository
 	var runtimeAuthority sandboxidentity.RuntimeAuthority
 	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
-		profile, profileErr := loadProviderSecurityProfile(cfg)
-		if profileErr != nil {
-			return fail(profileErr)
+		var identityPlan sandboxidentity.Plan
+		var planErr error
+		if isPhase6ProfileV2File(cfg.Transport.SecurityProfilePath) {
+			profile, profileErr := loadProviderSecurityProfileV2(cfg)
+			if profileErr != nil {
+				return fail(profileErr)
+			}
+			identityPlan, planErr = profile.ProjectSandboxIdentityPlan("desktop-sandbox-runtime", "provider-desktop-runtime",
+				dockerConfig.MaxSessionsPerController)
+		} else {
+			profile, profileErr := loadProviderSecurityProfile(cfg)
+			if profileErr != nil {
+				return fail(profileErr)
+			}
+			identityPlan, planErr = profile.ProjectSandboxIdentityPlan("desktop-sandbox-runtime", "provider-desktop-runtime",
+				dockerConfig.MaxSessionsPerController)
 		}
-		identityPlan, planErr := profile.ProjectSandboxIdentityPlan("desktop-sandbox-runtime", "provider-desktop-runtime",
-			dockerConfig.MaxSessionsPerController)
 		if planErr != nil {
 			return fail(errors.New("Desktop identity plan does not match the production profile"))
 		}
@@ -266,19 +277,40 @@ func newProductionDesktopProvider(ctx context.Context, cfg *config.ProviderProce
 		var executorClient *http.Client
 		var clientErr error
 		if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
-			profile, profileErr := loadProviderSecurityProfile(cfg)
-			if profileErr != nil {
-				return fail(profileErr)
+			var clientTransport *http.Transport
+			var guard *phase6tls.PeerCRLGuard
+			var tlsErr error
+			if isPhase6ProfileV2File(cfg.Transport.SecurityProfilePath) {
+				profile, profileErr := loadProviderSecurityProfileV2(cfg)
+				if profileErr != nil {
+					return fail(profileErr)
+				}
+				roleDocument, roleErr := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile,
+					"provider-desktop-runtime", phase6security.Slice6PeerCRLRoleFile, profile,
+					cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
+				if roleErr != nil {
+					return fail(errors.New("Provider Desktop executor peer CRL role binding mismatch"))
+				}
+				clientTransport, guard, tlsErr = phase6tls.ProviderPrivateRoleClientV2(profile, phase6tls.ProviderPrivateRoleClientAuthority{
+					Role: "desktop", Origin: desktopConfig.ExecutorURL, PeerCRLRole: roleDocument,
+					AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
+					OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond},
+					cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
+			} else {
+				profile, profileErr := loadProviderSecurityProfile(cfg)
+				if profileErr != nil {
+					return fail(profileErr)
+				}
+				roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
+					cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
+				if roleErr != nil {
+					return fail(errors.New("Provider Desktop executor peer CRL role binding mismatch"))
+				}
+				clientTransport, guard, tlsErr = phase6tls.ProviderPrivateRoleClient(profile, phase6tls.ProviderPrivateRoleClientAuthority{
+					Role: "desktop", Origin: desktopConfig.ExecutorURL, PeerCRLRole: roleDocument,
+					AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
+					OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond})
 			}
-			roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
-				cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
-			if roleErr != nil {
-				return fail(errors.New("Provider Desktop executor peer CRL role binding mismatch"))
-			}
-			clientTransport, guard, tlsErr := phase6tls.ProviderPrivateRoleClient(profile, phase6tls.ProviderPrivateRoleClientAuthority{
-				Role: "desktop", Origin: desktopConfig.ExecutorURL, PeerCRLRole: roleDocument,
-				AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
-				OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond})
 			if tlsErr != nil {
 				return fail(errors.New("construct Provider Desktop executor live TLS client"))
 			}
@@ -508,27 +540,54 @@ func newProductionProviderPrivateDesktopServer(ctx context.Context, cfg *config.
 	var peerMonitor *phase6tls.PeerCRLGuard
 	var connectionMaxAge time.Duration
 	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
-		profile, profileErr := loadProviderSecurityProfile(cfg)
-		if profileErr != nil {
-			return nil, nil, profileErr
-		}
-		roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
-			cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
-		if roleErr != nil {
-			return nil, nil, errors.New("Provider Desktop peer CRL role binding mismatch")
-		}
-		edge, _, _, _, _, boundaryErr := profile.GatewayProviderInstanceBoundary("provider-desktop-runtime", "wss://"+private.Address.Addr()+"/desktop")
-		if boundaryErr != nil {
-			return nil, nil, errors.New("Provider private Desktop connection boundary does not match profile")
-		}
-		connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
-		var peerURI string
-		tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServer(profile, phase6tls.ProviderServerAuthority{
-			EdgeID: phase6security.GatewayProviderDesktopPrivateEdgeID, ListenAddress: private.Address.Addr(), PeerCRLRole: roleDocument,
-			AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
-			OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond})
-		if err == nil && !slices.Equal(private.AllowedClientURIIdentities, []string{peerURI}) {
-			err = errors.New("Provider private Desktop peer allowlist does not match profile")
+		if isPhase6ProfileV2File(cfg.Transport.SecurityProfilePath) {
+			profile, profileErr := loadProviderSecurityProfileV2(cfg)
+			if profileErr != nil {
+				return nil, nil, profileErr
+			}
+			roleDocument, roleErr := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile,
+				"provider-desktop-runtime", phase6security.Slice6PeerCRLRoleFile, profile,
+				cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
+			if roleErr != nil {
+				return nil, nil, errors.New("Provider Desktop peer CRL role binding mismatch")
+			}
+			edge, _, _, _, _, boundaryErr := profile.GatewayProviderInstanceBoundary("provider-desktop-runtime", "wss://"+private.Address.Addr()+"/desktop")
+			if boundaryErr != nil {
+				return nil, nil, errors.New("Provider private Desktop connection boundary does not match profile")
+			}
+			connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
+			var peerURI string
+			tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServerV2(profile, phase6tls.ProviderServerAuthority{
+				EdgeID: phase6security.GatewayProviderDesktopPrivateEdgeID, ListenAddress: private.Address.Addr(), PeerCRLRole: roleDocument,
+				AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
+				OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond},
+				cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
+			if err == nil && !slices.Equal(private.AllowedClientURIIdentities, []string{peerURI}) {
+				err = errors.New("Provider private Desktop peer allowlist does not match profile")
+			}
+		} else {
+			profile, profileErr := loadProviderSecurityProfile(cfg)
+			if profileErr != nil {
+				return nil, nil, profileErr
+			}
+			roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
+				cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
+			if roleErr != nil {
+				return nil, nil, errors.New("Provider Desktop peer CRL role binding mismatch")
+			}
+			edge, _, _, _, _, boundaryErr := profile.GatewayProviderInstanceBoundary("provider-desktop-runtime", "wss://"+private.Address.Addr()+"/desktop")
+			if boundaryErr != nil {
+				return nil, nil, errors.New("Provider private Desktop connection boundary does not match profile")
+			}
+			connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
+			var peerURI string
+			tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServer(profile, phase6tls.ProviderServerAuthority{
+				EdgeID: phase6security.GatewayProviderDesktopPrivateEdgeID, ListenAddress: private.Address.Addr(), PeerCRLRole: roleDocument,
+				AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
+				OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond})
+			if err == nil && !slices.Equal(private.AllowedClientURIIdentities, []string{peerURI}) {
+				err = errors.New("Provider private Desktop peer allowlist does not match profile")
+			}
 		}
 	} else if cfg.SchemaVersion == config.ProviderProductionSchemaV2 {
 		tlsConfig, err = tlsmaterial.ResolveMutualServer(ctx, registry,
