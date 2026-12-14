@@ -319,8 +319,20 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		if os.Geteuid() == 0 {
 			_ = os.Chown(hostPath, int(p.UID), int(p.GID))
 		}
+		var env []string
+		if !isSlice6V2CoreRole(p.Name) {
+			env = []string{
+				"SANDBOX_RUNTIME_PHASE6_CONFIG=" + slice6V2ContainerConfigPath,
+				"SANDBOX_RUNTIME_PHASE6_PROFILE_DIGEST=" + r.profile.ProfileDigest,
+				"SANDBOX_RUNTIME_PHASE6_RUN_ID=" + r.runID,
+			}
+			if strings.HasPrefix(p.Name, "provider-docker-control") {
+				env = append(env, "DOCKER_HOST=unix://"+r.profile.DockerControl.DaemonSocketPath)
+			}
+		}
+
 		// If this principal's private_config mount declares startup-authority.json or
-		// startup-config.json, materialize the canonical JSON directly inside
+		// startup-config.toml, materialize the canonical config directly inside
 		// /run/phase6/config with strict 0600 owned by p.UID:p.GID.
 		for _, m := range p.Mounts {
 			if m.Kind != "private_config" {
@@ -330,28 +342,31 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			if !ok || vol.HostPath == "" {
 				continue
 			}
-			for _, fname := range []string{phase6security.Slice6StartupAuthorityFile, phase6security.Slice6StartupConfigFile} {
-				if strings.Contains(m.PrivateFiles, fname) {
-					targetFile := filepath.Join(vol.HostPath, fname)
-					if err := os.WriteFile(targetFile, raw, 0o600); err != nil {
-						return fmt.Errorf("write %s for %s: %w", fname, p.Name, err)
-					}
-					_ = os.Chmod(targetFile, 0o600)
-					if os.Geteuid() == 0 {
-						_ = os.Chown(targetFile, int(p.UID), int(p.GID))
-					}
+			if strings.Contains(m.PrivateFiles, phase6security.Slice6StartupAuthorityFile) {
+				targetFile := filepath.Join(vol.HostPath, phase6security.Slice6StartupAuthorityFile)
+				if err := os.WriteFile(targetFile, raw, 0o600); err != nil {
+					return fmt.Errorf("write %s for %s: %w", phase6security.Slice6StartupAuthorityFile, p.Name, err)
+				}
+				_ = os.Chmod(targetFile, 0o600)
+				if os.Geteuid() == 0 {
+					_ = os.Chown(targetFile, int(p.UID), int(p.GID))
+				}
+			}
+			if strings.Contains(m.PrivateFiles, phase6security.Slice6StartupConfigFile) && isSlice6V2CoreRole(p.Name) {
+				tomlBytes, tomlErr := buildSlice6V2CoreStartupTOML(r.profile, r.privateConfigs, p.Name, r.runID)
+				if tomlErr != nil {
+					return fmt.Errorf("build core TOML %s: %w", p.Name, tomlErr)
+				}
+				targetFile := filepath.Join(vol.HostPath, phase6security.Slice6StartupConfigFile)
+				if err := os.WriteFile(targetFile, tomlBytes, 0o600); err != nil {
+					return fmt.Errorf("write %s for %s: %w", phase6security.Slice6StartupConfigFile, p.Name, err)
+				}
+				_ = os.Chmod(targetFile, 0o600)
+				if os.Geteuid() == 0 {
+					_ = os.Chown(targetFile, int(p.UID), int(p.GID))
 				}
 			}
 			break
-		}
-
-		env := []string{
-			"SANDBOX_RUNTIME_PHASE6_CONFIG=" + slice6V2ContainerConfigPath,
-			"SANDBOX_RUNTIME_PHASE6_PROFILE_DIGEST=" + r.profile.ProfileDigest,
-			"SANDBOX_RUNTIME_PHASE6_RUN_ID=" + r.runID,
-		}
-		if strings.HasPrefix(p.Name, "provider-docker-control") {
-			env = append(env, "DOCKER_HOST=unix://"+r.profile.DockerControl.DaemonSocketPath)
 		}
 
 		var stdinCfg []byte

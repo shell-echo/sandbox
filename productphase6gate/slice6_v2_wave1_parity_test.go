@@ -6,8 +6,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -434,4 +437,64 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 		}
 	}
 	t.Logf("all Wave 3+4 specialized roles verified: provider-docker-control (v6 + CodingReceiptBinding), 5x egress-policy-broker (v4 stdin), provider-artifact-scanner (v1 stdin), 4x startup-authority.json services")
+
+	// 9. Wave 4: all 12 core roles verified directly against config.LoadPhase6CoreBytes
+	// with zero SANDBOX_RUNTIME_* env vars in the process environment.
+	coreRoles := []string{
+		"product-migration-job",
+		"provider-migration-job", "provider-browser-migration-job", "provider-desktop-migration-job",
+		"product-runtime",
+		"gateway-runtime", "guest-runtime", "browser-runtime-role", "desktop-runtime-role",
+		"provider-runtime", "provider-browser-runtime", "provider-desktop-runtime",
+	}
+	// Temporarily clear SANDBOX_RUNTIME_* env vars (like SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH)
+	// just as inside each isolated core container.
+	var savedEnv []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "SANDBOX_RUNTIME_") {
+			savedEnv = append(savedEnv, kv)
+			if k, _, ok := strings.Cut(kv, "="); ok {
+				_ = os.Unsetenv(k)
+			}
+		}
+	}
+	t.Cleanup(func() {
+		for _, kv := range savedEnv {
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				_ = os.Setenv(k, v)
+			}
+		}
+	})
+	for _, role := range coreRoles {
+		att, ok, err := renderer.ConfigFor(role)
+		if err != nil || !ok {
+			t.Fatalf("core role %s config missing: %v", role, err)
+		}
+		for _, e := range att.Env {
+			if strings.HasPrefix(e, "SANDBOX_RUNTIME_") {
+				t.Fatalf("core role %s must not receive SANDBOX_RUNTIME_* env %q", role, e)
+			}
+		}
+		var tomlPath string
+		for _, p := range profile.Principals {
+			if p.Name != role {
+				continue
+			}
+			for _, m := range p.Mounts {
+				if m.Kind == "private_config" {
+					if vol, ok := layout.BindingsByStorage[m.StorageID]; ok {
+						tomlPath = filepath.Join(vol.HostPath, phase6security.Slice6StartupConfigFile)
+					}
+				}
+			}
+		}
+		tomlBytes, err := os.ReadFile(tomlPath)
+		if err != nil {
+			t.Fatalf("read startup-config.toml for %s (%s): %v", role, tomlPath, err)
+		}
+		if err := config.LoadPhase6CoreBytes(tomlBytes, role); err != nil {
+			t.Fatalf("config.LoadPhase6CoreBytes(%s) rejected startup-config.toml: %v\ntoml:\n%s", role, err, string(tomlBytes))
+		}
+	}
+	t.Logf("all 12 core roles verified directly by config.LoadPhase6CoreBytes (80/80 production principals schema-verified!)")
 }

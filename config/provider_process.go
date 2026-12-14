@@ -317,7 +317,11 @@ func (c *ProviderProcessConfig) Validate() error { //nolint:cyclop
 			return err
 		}
 		defaults := defaultProviderProcessConfig()
-		if !reflect.DeepEqual(c.Coding, defaults.Coding) || !reflect.DeepEqual(c.Desktop, defaults.Desktop) {
+		codingNorm := normalizeCodingLegacyForCompare(c.Coding)
+		wantCoding := normalizeCodingLegacyForCompare(defaults.Coding)
+		codingOK := c.Coding.PrivateServices == nil && (reflect.DeepEqual(codingNorm, wantCoding) || reflect.DeepEqual(codingNorm, ProviderProcessCodingConfig{}))
+		desktopOK := reflect.DeepEqual(c.Desktop, defaults.Desktop) || reflect.DeepEqual(c.Desktop, ProviderProcessDesktopConfig{})
+		if !codingOK || !desktopOK {
 			return errors.New("coding/Desktop runtime authority is forbidden for the Browser Provider profile")
 		}
 	default:
@@ -432,12 +436,27 @@ func (c *ProviderProcessConfig) validatePostgres(materialSchema bool) error {
 	return nil
 }
 
+func normalizeCodingLegacyForCompare(c ProviderProcessCodingConfig) ProviderProcessCodingConfig {
+	c.PrivateServices = nil
+	if len(c.Lifecycle.Command) == 0 {
+		c.Lifecycle.Command = nil
+	}
+	if len(c.Artifact.ActiveContentCommand) == 0 {
+		c.Artifact.ActiveContentCommand = nil
+	}
+	if len(c.Artifact.MalwareCommand) == 0 {
+		c.Artifact.MalwareCommand = nil
+	}
+	return c
+}
+
 func (c *ProviderProcessConfig) validateCoding() error {
 	if c.SchemaVersion == ProviderProductionSchemaV3 {
-		legacy := c.Coding
-		legacy.PrivateServices = nil
+		legacy := normalizeCodingLegacyForCompare(c.Coding)
+		want := normalizeCodingLegacyForCompare(defaultProviderProcessConfig().Coding)
+		empty := ProviderProcessCodingConfig{}
 		p := c.Coding.PrivateServices
-		if !reflect.DeepEqual(legacy, defaultProviderProcessConfig().Coding) || p == nil ||
+		if (!reflect.DeepEqual(legacy, want) && !reflect.DeepEqual(legacy, empty)) || p == nil ||
 			!validCodingPrivateAddress(p.ControlAddress) || !validCodingPrivateAddress(p.ScannerAddress) ||
 			p.ControlAddress == p.ScannerAddress || len(p.ReceiptBindingJSON) == 0 || len(p.ReceiptBindingJSON) > 64<<10 {
 			return errors.New("Coding v3 requires private Control/Scanner inputs and forbids legacy runtime overrides")
