@@ -962,8 +962,8 @@ func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Co
 		{"provider_desktop", "desktop_provider_runtime", "provider-desktop-runtime", "desktop-sandbox-runtime", "desktop"},
 	} {
 		providerSQL := fmt.Sprintf(
-			"GRANT USAGE ON SCHEMA sandbox_runtime_provider TO %s; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_runtime_provider TO %s; REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_provider.schema_migrations FROM %s;",
-			item.role, item.role, item.role,
+			"GRANT USAGE ON SCHEMA sandbox_runtime_provider TO %s; GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO %s; GRANT SELECT, UPDATE ON sandbox_runtime_provider.control_state TO %s; REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_provider.schema_migrations FROM %s;",
+			item.role, item.role, item.role, item.role,
 		)
 		if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", item.db, "-v", "ON_ERROR_STOP=1", "-c", providerSQL); err != nil {
 			return fmt.Errorf("grant %s privileges on %s: %v %s", item.role, item.db, err, strings.TrimSpace(string(out)))
