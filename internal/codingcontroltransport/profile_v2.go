@@ -43,7 +43,7 @@ func runCodingV2(ctx context.Context, p phase6security.ProfileV2, a phase6tls.Pr
 		return ErrInvalidStatusServer
 	}
 	b, err := p.PrivateServiceBoundary("coding", a.Address)
-	if err != nil || binding.Validate() != nil || binding.ProfileDigest != p.ProfileDigest || binding.PeerPrincipalDigest != b.Provider.PrincipalDigest || p.CodingTemplate.BindPlan(binding.Plan) != nil {
+	if err != nil || binding.Validate() != nil || binding.ProfileDigest != p.ProfileDigest || binding.PeerPrincipalDigest != b.Provider.PrincipalDigest || p.BindCodingPlan(binding.Plan) != nil {
 		return ErrInvalidStatusServer
 	}
 	transport, probe, peer, err := phase6tls.PrivateServiceServerV2(p, a)

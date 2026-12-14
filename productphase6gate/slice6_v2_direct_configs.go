@@ -347,7 +347,7 @@ func buildSlice6V2DirectRoleConfig(
 			PeerCRLSourceMappingDigest: srcMappingDigest,
 			ListenAddress:              listenAddr,
 			ProviderOrigin:             providerOrigin,
-			ProviderAudience:           "spiffe://sandbox-runtime.test/role/provider_browser_runtime",
+			ProviderAudience:           "urn:shell-echo:sandbox-runtime:provider-instance:provider-browser-runtime",
 			TLSAgentSocket:             tlsSock,
 			TLSAgentUID:                tlsUID,
 			TLSAgentGID:                tlsGID,

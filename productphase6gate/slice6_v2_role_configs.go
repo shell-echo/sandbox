@@ -988,7 +988,37 @@ func buildSlice6V2CodingReceiptBinding(profile phase6security.ProfileV2) (docker
 	var codingPlan codingidentity.Plan
 	var specBySlot map[string]string
 	runtimePlatform := "linux/arm64/v8"
-	if ct.Protocol != "" {
+	if profile.CodingExecution != nil {
+		xt := profile.CodingExecution.Template
+		xtDigest, err := xt.Digest()
+		if err != nil {
+			return dockercontrol.CodingReceiptBinding{}, fmt.Errorf("coding execution template digest: %w", err)
+		}
+		slots := make([]codingidentity.Slot, len(xt.Slots))
+		specBySlot = make(map[string]string, len(xt.Slots))
+		for i, slot := range xt.Slots {
+			slots[i] = slot.Data
+			specBySlot[slot.Data.ID] = xtDigest
+		}
+		codingPlan = codingidentity.Plan{
+			Protocol:             codingidentity.Protocol,
+			Version:              codingidentity.Version,
+			ProfileDigest:        profile.ProfileDigest,
+			OwnerDeployment:      xt.OwnerDeployment,
+			OwnerPrincipalDigest: xt.OwnerPrincipalDigest,
+			Namespace:            "provider-coding",
+			ControllerID:         "provider-coding-controller",
+			Template:             "coding-sandbox-runtime",
+			TemplateDigest:       xtDigest,
+			ImageDigest:          xt.Image.Descriptor.Digest,
+			ImageConfigDigest:    xt.Image.ConfigDigest,
+			NetworkMode:          xt.NetworkMode,
+			Limits:               xt.Resources.Total,
+			Capacity:             len(slots),
+			Slots:                slots,
+		}
+		runtimePlatform = xt.Image.Platform
+	} else if ct.Protocol != "" {
 		ctDigest, err := ct.Digest()
 		if err != nil {
 			return dockercontrol.CodingReceiptBinding{}, fmt.Errorf("coding template digest: %w", err)

@@ -3,7 +3,9 @@ package phase6security
 import (
 	"reflect"
 	"regexp"
+	"slices"
 
+	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
 	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
 )
 
@@ -85,6 +87,39 @@ func (p ProfileV2) verifyCodingMode() error {
 	}
 	if count != 1 {
 		return ErrInvalidProfile
+	}
+	return nil
+}
+
+// CodingRuntimePlatform returns the frozen Coding container platform for either
+// legacy CodingTemplate or CodingExecution ProfileV2 modes.
+func (p ProfileV2) CodingRuntimePlatform() string {
+	if p.CodingExecution != nil {
+		return p.CodingExecution.Template.Image.Platform
+	}
+	return p.CodingTemplate.Image.Platform
+}
+
+// BindCodingPlan verifies that a Coding identity Plan matches the frozen Coding
+// template in either legacy CodingTemplate or CodingExecution ProfileV2 modes.
+func (p ProfileV2) BindCodingPlan(plan codingidentity.Plan) error {
+	if p.CodingExecution == nil {
+		return p.CodingTemplate.BindPlan(plan)
+	}
+	t := p.CodingExecution.Template
+	digest, err := t.Digest()
+	if err != nil || plan.Validate() != nil || plan.TemplateDigest != digest ||
+		plan.OwnerDeployment != t.OwnerDeployment || plan.OwnerPrincipalDigest != t.OwnerPrincipalDigest ||
+		plan.ImageDigest != t.Image.Descriptor.Digest || plan.ImageConfigDigest != t.Image.ConfigDigest ||
+		plan.NetworkMode != t.NetworkMode || plan.Limits != t.Resources.Total || len(plan.Slots) != len(t.Slots) {
+		return ErrInvalidCodingTemplate
+	}
+	slots := make([]codingidentity.Slot, len(t.Slots))
+	for i, s := range t.Slots {
+		slots[i] = s.Data
+	}
+	if !slices.Equal(plan.Slots, slots) {
+		return ErrInvalidCodingTemplate
 	}
 	return nil
 }

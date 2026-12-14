@@ -285,15 +285,11 @@ func (r *slice6V2WaveRunner) ShutdownReverse(ctx context.Context, drainTimeout t
 	}
 	for idx := len(r.plan.Waves) - 1; idx >= 0; idx-- {
 		wave := r.plan.Waves[idx]
-		// Stop workload-credential-controller and certificate-controller concurrently
-		// in Wave 2 so both complete their mutual revocation calls while draining.
+		// Stop certificate-controller first and stagger workload-credential-controller
+		// by 200ms so certificate-controller completes its Vault token credential-revoke
+		// while workload-credential-controller is still live, and vice versa during drain.
 		if wave.Wave == 2 {
 			var wg sync.WaitGroup
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				stopOne("workload-credential-controller")
-			}()
 			for _, name := range wave.Principals {
 				n := name
 				wg.Add(1)
@@ -302,6 +298,15 @@ func (r *slice6V2WaveRunner) ShutdownReverse(ctx context.Context, drainTimeout t
 					stopOne(n)
 				}()
 			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				select {
+				case <-time.After(200 * time.Millisecond):
+				case <-ctx.Done():
+				}
+				stopOne("workload-credential-controller")
+			}()
 			wg.Wait()
 			continue
 		}

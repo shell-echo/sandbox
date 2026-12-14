@@ -93,7 +93,7 @@ func preflightProviderCodingV3(cfg *config.ProviderProcessConfig) (codingV3Input
 	}
 	binding, err := decodeCodingReceiptBinding(cfg.Coding.PrivateServices.ReceiptBindingJSON)
 	if err != nil || binding.ProfileDigest != p.ProfileDigest || binding.PeerPrincipalDigest != owner.PrincipalDigest ||
-		binding.RuntimePlatform != p.CodingTemplate.Image.Platform || p.CodingTemplate.BindPlan(binding.Plan) != nil {
+		binding.RuntimePlatform != p.CodingRuntimePlatform() || p.BindCodingPlan(binding.Plan) != nil {
 		return empty, errCodingV3
 	}
 	makeAuthority := func(scope, address string) (phase6tls.PrivateServiceAuthorityV2, error) {

@@ -55,6 +55,9 @@ func TestSlice6V2LiveSealerProducesVerifyV2AdmittedBundleFromRealProfile(t *test
 		if ok && att.ReadySocketHostPath != "" {
 			_ = os.MkdirAll(filepath.Dir(att.ReadySocketHostPath), 0o750)
 			_ = os.WriteFile(att.ReadySocketHostPath, nil, 0o600)
+			if strings.HasSuffix(att.ReadySocketHostPath, "/current.sock") {
+				_ = os.Chmod(att.ReadySocketHostPath, 0o666)
+			}
 		}
 	}
 
