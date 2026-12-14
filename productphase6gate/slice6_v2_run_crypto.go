@@ -900,6 +900,11 @@ func initializeSlice6V2CodingReceiptLedger(ctx context.Context, profile phase6se
 		return fmt.Errorf("mkdir control receipt dir: %w", err)
 	}
 	_ = os.Chmod(vol.HostPath, 0o700)
+	if os.Geteuid() == 0 {
+		// Temporarily own directory as current UID so InitializeCodingReceiptLedger's
+		// validReceiptPath check passes, then chown directory, ledger, and lock to ctrlP.
+		_ = os.Chown(vol.HostPath, os.Getuid(), os.Getgid())
+	}
 	ledgerPath := filepath.Join(vol.HostPath, "coding-receipts.json")
 	ledger, err := dockercontrol.InitializeCodingReceiptLedger(ctx, ledgerPath, binding, func(context.Context) error { return nil })
 	if err != nil {
@@ -907,9 +912,11 @@ func initializeSlice6V2CodingReceiptLedger(ctx context.Context, profile phase6se
 	}
 	_ = ledger.Close()
 	_ = os.Chmod(ledgerPath, 0o600)
+	_ = os.Chmod(ledgerPath+".lock", 0o600)
 	if os.Geteuid() == 0 {
 		_ = os.Chown(vol.HostPath, int(ctrlP.UID), int(ctrlP.GID))
 		_ = os.Chown(ledgerPath, int(ctrlP.UID), int(ctrlP.GID))
+		_ = os.Chown(ledgerPath+".lock", int(ctrlP.UID), int(ctrlP.GID))
 	}
 	return nil
 }
