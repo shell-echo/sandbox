@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## 1. Interactive Live Workbench (Recommended · 30fps Cloud Desktop + Full Chrome + Real PTY)
 
-Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench (`http://127.0.0.1:18888`, supporting Light and True-Neutral Dark themes). Experience:
+Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench (`http://127.0.0.1:18888`, supporting Light/Dark themes and one-click `EN / 中文` switching via the header toggle or `?lang=en` / `?lang=zh`). Experience:
 
 - **30–60fps Native Cloud Desktop & Full GUI Chromium (`TigerVNC` + `noVNC` RFB)**: Real XFCE4 desktop (top panel, dock, Mousepad editor, Thunar file manager, XFCE terminal) running **full GUI Chromium 156** with simultaneous CDP — AI Agents and humans share the **exact same live browser window** with native mouse hover/drag/right-click/scroll and direct keyboard input.
 - **Real Interactive Linux PTY Terminal (`xterm.js 5.5` + WebSocket PTY)**: Genuine `/bin/bash -i` TTY with ANSI colors, Tab completion, `vim`, `python3` REPL, `Ctrl+C`, and dynamic window fit (assets bundled locally, zero external CDN).
@@ -19,13 +19,9 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
 # Open http://127.0.0.1:18888 in your browser
 ```
 
-### Live Preview (Real 30fps Container Recording & Workbench UI)
+### Live Preview (4-Scene Walkthrough & Real Task Outputs)
 
-![Live 30fps Desktop & Chrome Execution](../../docs/assets/demos/workbench-demo.gif)
-
-![Sandbox Interactive Workbench](../../docs/assets/demos/workbench-ui.png)
-
-![Tiered DevTools Inspector with Header Redaction](../../docs/assets/demos/workbench-devtools.png)
+![Live 4-Scene Interactive Workbench Walkthrough](../../docs/assets/demos/workbench-demo.gif)
 
 | Live YouTube Collection (Real Chromium) | Auto-Generated YouTube + GitHub Briefing |
 | :---: | :---: |

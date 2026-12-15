@@ -62,18 +62,16 @@ go run ./examples/demo/go_composable_demo.go
 
 ![Sandbox 4-Scene Interactive Workbench Walkthrough](docs/assets/demos/workbench-demo.gif)
 
-<details>
-<summary>View 16:9 Interactive Workbench HD screenshot &amp; Benchmark highlights</summary>
+#### Measured Infrastructure Baseline
 
-![Sandbox Interactive Workbench UI (16:9)](docs/assets/demos/workbench-ui.png)
+Reproducible 6-dimension suite ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md) · [Full Report](docs/benchmarks.md)):
 
-**Measured Infrastructure Baseline** ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md) · [Full Report](docs/benchmarks.md)):
-- **Cold Start → 1st `/exec`**: p50 **156 ms** · **Warm Pool Checkout**: p50 **24 ms** · **Exec RTT**: p50 **17 ms** (**58 ops/s**)
-- **Concurrency (`C=10`)**: 10/10 isolated namespaces, **1.46 MiB** avg RSS/sandbox, **0 leaked containers**
-- **Cross-Slot Shared Volume (`32 MiB`)**: **258 MiB/s** zero-copy read with 100% SHA-256 match
-- **Security & Governance Gate**: Non-root `1000:1000`, RO rootfs, path-traversal guard, `--cap-drop ALL` + custom `chromium-seccomp.json`, and Gateway revocation fencing **100% PASS**
-
-</details>
+| Dimension | Measured Result |
+| :--- | :--- |
+| **Lifecycle & Exec Latency** | Cold Start → 1st `/exec` p50 **156 ms** · Warm Pool Checkout p50 **24 ms** · Exec RTT p50 **17 ms** (**58 ops/s**) |
+| **Concurrency & Density (`C=10`)** | **10/10** isolated namespaces · **1.46 MiB** avg RSS/sandbox · **0 leaked containers** |
+| **Cross-Slot Shared Volume (`32 MiB`)** | **258 MiB/s** zero-copy read · **100%** SHA-256 integrity match |
+| **Security & Governance Gate** | Non-root `1000:1000`, RO rootfs, path-traversal guard, `--cap-drop ALL` + custom `chromium-seccomp.json`, and live revocation fencing **100% PASS** |
 
 Or launch the full stack with Docker Compose:
 

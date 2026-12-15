@@ -381,11 +381,12 @@
 
     <div class="gov-actions">
       <span class="status-badge status-AGENT" id="mode-badge"><span class="dot live"></span>AGENT AUTO</span>
-      <button class="btn amber" onclick="controlAction('takeover')">接管控制</button>
-      <button class="btn emerald" onclick="controlAction('handback')">交还 Agent</button>
-      <button class="btn destructive" onclick="controlAction('revoke')">实时吊销</button>
-      <button class="btn" onclick="controlAction('reset')">重置会话</button>
-      <button class="btn icon-only" id="theme-btn" title="切换浅色 / 纯黑深色主题" onclick="toggleTheme()">
+      <button class="btn amber" data-i18n="takeover" onclick="controlAction('takeover')">接管控制</button>
+      <button class="btn emerald" data-i18n="handback" onclick="controlAction('handback')">交还 Agent</button>
+      <button class="btn destructive" data-i18n="revoke" onclick="controlAction('revoke')">实时吊销</button>
+      <button class="btn" data-i18n="reset" onclick="controlAction('reset')">重置会话</button>
+      <button class="btn sm" id="lang-btn" title="Switch English / 中文" onclick="toggleLang()">EN</button>
+      <button class="btn icon-only" id="theme-btn" title="Toggle Light / Dark Theme" onclick="toggleTheme()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
       </button>
     </div>
@@ -403,16 +404,16 @@
     <aside class="sidebar">
       <div class="side-block">
         <div class="side-hdr">
-          <span class="side-title">端到端真实任务</span>
-          <button class="btn sm" id="stop-mission-btn" style="display:none;" onclick="stopMission()">中止任务</button>
+          <span class="side-title" data-i18n="missions_title">端到端真实任务</span>
+          <button class="btn sm" id="stop-mission-btn" data-i18n="stop_mission" style="display:none;" onclick="stopMission()">中止任务</button>
         </div>
         <div id="mission-list"></div>
       </div>
 
       <div class="timeline">
-        <div class="side-hdr"><span class="side-title">实时执行步骤</span></div>
+        <div class="side-hdr"><span class="side-title" data-i18n="timeline_title">实时执行步骤</span></div>
         <div id="step-timeline">
-          <div style="font-size:12px;color:var(--muted);line-height:1.65;">
+          <div id="timeline-empty-hint" style="font-size:12px;color:var(--muted);line-height:1.65;">
             右侧现在就是一台<b>真实运行中的 30fps Linux 云电脑</b>（XFCE4 + 完整图形 Chrome），你可以直接把鼠标移进去点开新标签、浏览网页或拖拽窗口。<br/><br/>
             点击上方任意任务可观看 Agent 与你<b>同屏操作同一个 Chrome 窗口</b>；切换其他任务时会自动安全中止当前任务。
           </div>
@@ -426,15 +427,15 @@
         <div class="tabs-list" role="tablist">
           <button class="tab-btn active" data-tab="desktop" onclick="switchTab('desktop')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
-            桌面 &amp; Chrome
+            <span data-i18n="tab_desktop">桌面 &amp; Chrome</span>
           </button>
           <button class="tab-btn" data-tab="terminal" onclick="switchTab('terminal')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-            PTY 终端
+            <span data-i18n="tab_terminal">PTY 终端</span>
           </button>
           <button class="tab-btn" data-tab="files" onclick="switchTab('files')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-            文件与审计
+            <span data-i18n="tab_files">文件与审计</span>
           </button>
         </div>
 
@@ -444,10 +445,10 @@
             DevTools <span class="badge-mini" id="dt-tab-badge">0</span>
           </button>
           <button class="btn sm" onclick="launchApp('chromium')">Chrome</button>
-          <button class="btn sm" onclick="launchApp('terminal')">桌面终端</button>
-          <button class="btn sm" onclick="launchApp('editor')">编辑器</button>
-          <button class="btn sm" onclick="launchApp('files')">文件管理</button>
-          <button class="btn sm" onclick="toggleFullscreen()">全屏</button>
+          <button class="btn sm" data-i18n="app_terminal" onclick="launchApp('terminal')">桌面终端</button>
+          <button class="btn sm" data-i18n="app_editor" onclick="launchApp('editor')">编辑器</button>
+          <button class="btn sm" data-i18n="app_files" onclick="launchApp('files')">文件管理</button>
+          <button class="btn sm" data-i18n="fullscreen" onclick="toggleFullscreen()">全屏</button>
         </div>
       </div>
 
@@ -455,9 +456,9 @@
       <div class="pane active" id="pane-desktop">
         <div class="toolbar">
           <input class="input" id="chrome-url" style="flex:1;min-width:240px;" value="http://127.0.0.1:18090/portal" placeholder="输入任意 URL 在桌面 Chrome 中打开..." onkeydown="if(event.key==='Enter') navChrome()" />
-          <button class="btn primary" onclick="navChrome()">前往</button>
-          <button class="btn" onclick="quickChrome('http://127.0.0.1:18090/portal')">审批系统</button>
-          <button class="btn" onclick="quickChrome('http://127.0.0.1:18090/files/outputs/analytics_dashboard.html')">数据看板</button>
+          <button class="btn primary" data-i18n="go" onclick="navChrome()">前往</button>
+          <button class="btn" data-i18n="quick_portal" onclick="quickChrome('http://127.0.0.1:18090/portal')">审批系统</button>
+          <button class="btn" data-i18n="quick_dashboard" onclick="quickChrome('http://127.0.0.1:18090/files/outputs/analytics_dashboard.html')">数据看板</button>
         </div>
 
         <div class="desktop-split dock-bottom" id="desktop-split">
@@ -470,13 +471,13 @@
             <div class="dock-hdr">
               <div style="display:flex;align-items:center;gap:6px;">
                 <div class="dt-subtabs" style="padding:2px;">
-                  <button class="dt-btn active" id="mode-official-btn" onclick="setDockMode('official')">官方完整 DevTools（全 10 面板）</button>
-                  <button class="dt-btn" id="mode-redacted-btn" onclick="setDockMode('redacted')">安全脱敏审计 (Tier 1)</button>
+                  <button class="dt-btn active" id="mode-official-btn" data-i18n="dt_official" onclick="setDockMode('official')">官方完整 DevTools（全 10 面板）</button>
+                  <button class="dt-btn" id="mode-redacted-btn" data-i18n="dt_redacted" onclick="setDockMode('redacted')">安全脱敏审计 (Tier 1)</button>
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:4px;">
-                <button class="btn sm" id="dock-pos-right" onclick="setDockPosition('dock-right')" title="右侧分屏">右分屏</button>
-                <button class="btn sm primary" id="dock-pos-bottom" onclick="setDockPosition('dock-bottom')" title="底部抽屉">下分屏</button>
+                <button class="btn sm" id="dock-pos-right" data-i18n="dock_right" onclick="setDockPosition('dock-right')" title="Dock Right">右分屏</button>
+                <button class="btn sm primary" id="dock-pos-bottom" data-i18n="dock_bottom" onclick="setDockPosition('dock-bottom')" title="Dock Bottom">下分屏</button>
                 <button class="btn sm" onclick="reloadOfficialDevTools()" title="重连 DevTools">↻</button>
                 <a class="btn sm" id="dt-popout" href="#" target="_blank" style="text-decoration:none;" title="新标签独立打开">↗</a>
                 <button class="btn sm" onclick="setDockPosition('none')" title="收起 DevTools">✕</button>
@@ -504,8 +505,8 @@
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;">
                     <span class="pill" id="dt-tier-pill">Tier 1 · Read-Only + Redacted</span>
-                    <button class="btn sm" onclick="refreshInspect(true)">刷新</button>
-                    <button class="btn sm" onclick="clearInspect()">清空</button>
+                    <button class="btn sm" data-i18n="refresh" onclick="refreshInspect(true)">刷新</button>
+                    <button class="btn sm" data-i18n="clear" onclick="clearInspect()">清空</button>
                   </div>
                 </div>
 
@@ -513,7 +514,7 @@
                 <div class="dt-pane active" id="dt-network" style="grid-template-columns:1.3fr 1fr;gap:8px;">
                   <div class="card">
                     <div class="card-hdr">
-                      <span>实时请求（Cookie / Authorization 自动脱敏）</span>
+                      <span data-i18n="net_hdr">实时请求（Cookie / Authorization 自动脱敏）</span>
                       <input class="input" id="net-filter" style="height:22px;width:150px;font-size:11px;" placeholder="过滤 URL..." oninput="renderNetwork()" />
                     </div>
                     <div class="card-body" style="padding:0;">
@@ -585,10 +586,10 @@
       <div class="pane" id="pane-terminal">
         <div class="toolbar">
           <span class="pill"><span class="dot live" id="pty-dot"></span><span id="pty-label">Real Linux PTY (/bin/bash)</span></span>
-          <button class="btn sm" onclick="reconnectPty()">重连 PTY</button>
-          <button class="btn sm" onclick="sendPtyLine('ls -la --color=always /mnt/user-data/workspace /mnt/user-data/outputs')">查看共享卷</button>
-          <button class="btn sm" onclick="sendPtyLine('python3 --version && node --version && id')">查看运行时</button>
-          <button class="btn sm" onclick="runCodingRoCheck()">验证 Coding 只读根容器隔离</button>
+          <button class="btn sm" data-i18n="pty_reconnect" onclick="reconnectPty()">重连 PTY</button>
+          <button class="btn sm" data-i18n="pty_shared" onclick="sendPtyLine('ls -la --color=always /mnt/user-data/workspace /mnt/user-data/outputs')">查看共享卷</button>
+          <button class="btn sm" data-i18n="pty_runtime" onclick="sendPtyLine('python3 --version && node --version && id')">查看运行时</button>
+          <button class="btn sm" data-i18n="pty_ro" onclick="runCodingRoCheck()">验证 Coding 只读根容器隔离</button>
         </div>
         <div class="xterm-shell"><div id="xterm-mount"></div></div>
         <div class="ro-result" id="ro-result"></div>
@@ -599,8 +600,8 @@
         <div class="files-grid">
           <div class="card">
             <div class="card-hdr">
-              <span>/mnt/user-data 共享卷</span>
-              <button class="btn sm" onclick="refreshFiles()">刷新</button>
+              <span data-i18n="files_vol">/mnt/user-data 共享卷</span>
+              <button class="btn sm" data-i18n="refresh" onclick="refreshFiles()">刷新</button>
             </div>
             <div class="card-body" id="file-list"></div>
           </div>
@@ -608,16 +609,16 @@
           <div style="display:grid;grid-template-rows:1.4fr 1fr;gap:12px;min-height:0;">
             <div class="card">
               <div class="card-hdr">
-                <span id="preview-title">文件在线预览</span>
-                <a id="preview-open" href="#" target="_blank" style="color:var(--fg);font-size:12px;display:none;text-decoration:underline;">新标签打开</a>
+                <span id="preview-title" data-i18n="files_preview">文件在线预览</span>
+                <a id="preview-open" href="#" target="_blank" data-i18n="open_new_tab" style="color:var(--fg);font-size:12px;display:none;text-decoration:underline;">新标签打开</a>
               </div>
               <div class="card-body" id="file-preview" style="padding:0;">
-                <div style="padding:18px;color:var(--muted);">点击左侧共享卷文件（HTML 看板 / PNG 截图 / JSON 报告 / Python 代码）直接在线预览。</div>
+                <div style="padding:18px;color:var(--muted);" data-i18n="files_hint">点击左侧共享卷文件（HTML 看板 / PNG 截图 / JSON 报告 / Python 代码）直接在线预览。</div>
               </div>
             </div>
 
             <div class="card">
-              <div class="card-hdr"><span>实时治理与安全审计流</span></div>
+              <div class="card-hdr"><span data-i18n="audit_title">实时治理与安全审计流</span></div>
               <div class="card-body" id="audit-log"></div>
             </div>
           </div>
@@ -650,6 +651,129 @@ let selectedNetId = null;
 let consoleFilter = '';
 let domNodesCache = [];
 let selectedSrcId = null;
+let uiLang = (() => {
+  const q = new URLSearchParams(window.location.search).get('lang');
+  if (q === 'en' || q === 'zh') return q;
+  const saved = localStorage.getItem('wb_lang');
+  if (saved === 'en' || saved === 'zh') return saved;
+  return (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+})();
+let lastStateSnapshot = null;
+
+const I18N = {
+  zh: {
+    takeover: '接管控制', handback: '交还 Agent', revoke: '实时吊销', reset: '重置会话',
+    missions_title: '端到端真实任务', stop_mission: '中止任务', timeline_title: '实时执行步骤',
+    tab_desktop: '桌面 & Chrome', tab_terminal: 'PTY 终端', tab_files: '文件与审计',
+    app_terminal: '桌面终端', app_editor: '编辑器', app_files: '文件管理', fullscreen: '全屏',
+    go: '前往', quick_portal: '审批系统', quick_dashboard: '数据看板',
+    dt_official: '官方完整 DevTools（全 10 面板）', dt_redacted: '安全脱敏审计 (Tier 1)',
+    dock_right: '右分屏', dock_bottom: '下分屏', refresh: '刷新', clear: '清空',
+    net_hdr: '实时请求（Cookie / Authorization 自动脱敏）',
+    pty_reconnect: '重连 PTY', pty_shared: '查看共享卷', pty_runtime: '查看运行时', pty_ro: '验证 Coding 只读根容器隔离',
+    files_vol: '/mnt/user-data 共享卷', files_preview: '文件在线预览', open_new_tab: '新标签打开',
+    files_hint: '点击左侧共享卷文件（HTML 看板 / PNG 截图 / JSON 报告 / Python 代码）直接在线预览。',
+    audit_title: '实时治理与安全审计流',
+    run_btn: '运行', running_btn: '运行中', query_ph: '输入任意 YouTube 采集主题...',
+    url_ph: '输入任意 URL 在桌面 Chrome 中打开...', filter_url_ph: '过滤 URL...',
+    reopen_chrome: '重新打开 Chrome',
+    revoked_title: '403 SESSION_REVOKED · DevTools 已实时围栏断链',
+    revoked_sub: '点击右上角「重置会话」签发新租约后自动恢复检查器',
+    closed_title: '沙箱内 Chrome 当前未打开（云桌面正常运行中）',
+    closed_sub: '点击下方按钮或直接输入 URL / 运行任务即可自动拉起浏览器并重连 DevTools',
+    lang_btn: 'EN',
+  },
+  en: {
+    takeover: 'Take Over', handback: 'Hand Back', revoke: 'Revoke', reset: 'Reset',
+    missions_title: 'End-to-End Missions', stop_mission: 'Stop', timeline_title: 'Live Execution Steps',
+    tab_desktop: 'Desktop & Chrome', tab_terminal: 'PTY Terminal', tab_files: 'Files & Audit',
+    app_terminal: 'Terminal', app_editor: 'Editor', app_files: 'Files', fullscreen: 'Fullscreen',
+    go: 'Go', quick_portal: 'Approval Portal', quick_dashboard: 'Dashboard',
+    dt_official: 'Official Chrome DevTools (All 10 Panels)', dt_redacted: 'Tier 1 Redacted Audit',
+    dock_right: 'Dock Right', dock_bottom: 'Dock Bottom', refresh: 'Refresh', clear: 'Clear',
+    net_hdr: 'Live Requests (Cookie / Authorization Auto-Redacted)',
+    pty_reconnect: 'Reconnect PTY', pty_shared: 'List Shared Volume', pty_runtime: 'Check Runtime', pty_ro: 'Verify Coding RO Rootfs',
+    files_vol: '/mnt/user-data Shared Volume', files_preview: 'File Preview', open_new_tab: 'Open in New Tab',
+    files_hint: 'Select any shared-volume file (HTML dashboard, PNG capture, JSON report, or source code) to preview.',
+    audit_title: 'Live Governance & Security Audit Stream',
+    run_btn: 'Run', running_btn: 'Running', query_ph: 'Enter any YouTube research topic...',
+    url_ph: 'Enter any URL to open in live sandbox Chrome...', filter_url_ph: 'Filter URL...',
+    reopen_chrome: 'Reopen Chrome',
+    revoked_title: '403 SESSION_REVOKED · DevTools Fenced in Real Time',
+    revoked_sub: 'Click Reset in the top bar to issue a fresh lease and reconnect DevTools',
+    closed_title: 'Sandbox Chrome is Closed (Cloud Desktop Still Live)',
+    closed_sub: 'Click below, enter a URL, or run any mission to relaunch Chrome and reconnect DevTools',
+    lang_btn: '中文',
+  },
+};
+
+function t(key) { return (I18N[uiLang] || I18N.en)[key] || key; }
+
+function translateBanner(st) {
+  if (uiLang === 'zh') return st.control_banner;
+  if (st.control_mode === 'REVOKED') return 'Session lease revoked (403 SESSION_REVOKED) — Desktop locked view-only and Agent calls blocked';
+  if (st.control_mode === 'HUMAN') {
+    if ((st.control_banner || '').includes('CHG-2026-409')) {
+      return 'High-risk change CHG-2026-409 awaiting human approval: click green Approve inside live 30fps Chrome, then click Hand Back';
+    }
+    return 'Human Takeover active: Agent paused — operate the live 30fps desktop & Chrome directly';
+  }
+  if (st.mission_status === 'done') return 'All mission steps completed — explore the live 30fps cloud desktop, Chrome, DevTools, or PTY freely';
+  if (st.mission_status === 'running') return 'Mission running live inside the hardened 30fps cloud desktop & read-only Coding container';
+  return 'Live 30fps cloud desktop & full GUI Chrome ready — interact directly or run any mission on the left';
+}
+
+function translateStep(name, detail) {
+  if (uiLang === 'zh') return { name, detail };
+  const mapName = [
+    ['1. 真实图形 Chrome 打开 YouTube 搜索', '1. Live GUI Chrome Searches YouTube & Scrolls'],
+    ['2. Coding/Full 槽位拉取同主题 GitHub 热门仓库', '2. Join Trending GitHub Repos & Zero-Copy CSV'],
+    ['3. 自动生成图文调研简报 HTML + Markdown + CSV', '3. Generate Visual Briefing (HTML + MD + CSV)'],
+    ['4. 桌面 Chrome 实时打开调研简报', '4. Open Visual Briefing Live in Chrome & Verify'],
+    ['1. 在桌面 Chrome 打开企业变更审批系统', '1. Open CloudOps Change Portal in Live Chrome'],
+    ['2. 筛选 Production 变更并提取结构化数据', '2. Filter Production Tickets & Extract JSON'],
+    ['3. 填写审核意见并触发「人工接管门禁」', '3. Fill Audit Note & Pause at Human Approval Gate'],
+    ['4. 校验审批状态并落盘审计回执', '4. Verify APPROVED Status & Write Audit Receipt'],
+  ];
+  let outName = name;
+  for (const [zh, en] of mapName) {
+    if (name.includes(zh)) { outName = en; break; }
+  }
+  let outDetail = detail || '';
+  if (outDetail.includes('实时 Chrome 已打开')) outDetail = 'Live Chrome opened: CloudOps Change Approval · Sandbox Portal';
+  else if (outDetail.includes('已提取 3 条 Production 工单')) outDetail = 'Extracted 3 Production tickets -> outputs/extracted_tickets.json';
+  else if (outDetail.includes('已暂停等待人工接管')) outDetail = 'Paused for operator review: click green Approve in Chrome, then Hand Back.';
+  else if (outDetail.includes('人工接管门禁放行')) outDetail = 'Human gate released; verifying final approval state.';
+  else if (outDetail.includes('CHG-2026-409 已 APPROVED')) outDetail = 'CHG-2026-409 APPROVED — receipt saved to outputs/approval_receipt.json';
+  else if (outDetail.includes('从真实 YouTube 实时采集')) outDetail = 'Collected 12 live YouTube videos & saved capture -> outputs/youtube_live_capture.png';
+  else if (outDetail.includes('Coding 只读容器零拷贝验证')) outDetail = outDetail.replace('Coding 只读容器零拷贝验证', 'Verified zero-copy read in RO Coding container ·').replace(' 行', ' rows').replace('行', ' rows');
+  else if (outDetail.includes('已生成 outputs/youtube_research_briefing')) outDetail = 'Generated outputs/youtube_research_briefing.{html,md} & youtube_videos.csv';
+  else if (outDetail.includes('桌面 Chrome 已打开图文简报')) outDetail = 'Live Chrome rendered briefing (12 YouTube videos + 6 GitHub repos) -> outputs/youtube_briefing_verified.png';
+  return { name: outName, detail: outDetail };
+}
+
+function applyLang() {
+  document.documentElement.lang = uiLang === 'zh' ? 'zh-CN' : 'en';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.dataset.i18n;
+    if (key) el.textContent = t(key);
+  });
+  const langBtn = document.getElementById('lang-btn');
+  if (langBtn) langBtn.textContent = t('lang_btn');
+  const urlBox = document.getElementById('chrome-url');
+  if (urlBox) urlBox.placeholder = t('url_ph');
+  const netFilter = document.getElementById('net-filter');
+  if (netFilter) netFilter.placeholder = t('filter_url_ph');
+  const reopenBtn = document.getElementById('dt-reopen-btn');
+  if (reopenBtn) reopenBtn.textContent = t('reopen_chrome');
+  if (lastStateSnapshot) renderState(lastStateSnapshot);
+}
+
+function toggleLang() {
+  uiLang = uiLang === 'zh' ? 'en' : 'zh';
+  try { localStorage.setItem('wb_lang', uiLang); } catch (_) {}
+  applyLang();
+}
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -1176,6 +1300,7 @@ function syncVncFencing(isRevoked) {
 }
 
 function renderState(st) {
+  lastStateSnapshot = st;
   if (!vncLoaded && st.vnc_embed_url) {
     document.getElementById('vnc-frame').src = st.vnc_embed_url;
     vncLoaded = true;
@@ -1186,8 +1311,8 @@ function renderState(st) {
   const dtMask = document.getElementById('dt-revoked-mask');
   const dtReopenBtn = document.getElementById('dt-reopen-btn');
   if (st.control_mode === 'REVOKED') {
-    document.getElementById('dt-mask-title').textContent = '403 SESSION_REVOKED · DevTools 已实时围栏断链';
-    document.getElementById('dt-mask-sub').textContent = '点击右上角「重置会话」签发新租约后自动恢复检查器';
+    document.getElementById('dt-mask-title').textContent = t('revoked_title');
+    document.getElementById('dt-mask-sub').textContent = t('revoked_sub');
     if (dtReopenBtn) dtReopenBtn.style.display = 'none';
     dtMask.style.display = 'flex';
   } else if (st.devtools_embed_url) {
@@ -1203,9 +1328,12 @@ function renderState(st) {
       document.getElementById('official-dt-frame').src = 'about:blank';
       officialDevToolsLoaded = false;
     }
-    document.getElementById('dt-mask-title').textContent = '沙箱内 Chrome 当前未打开（云桌面正常运行中）';
-    document.getElementById('dt-mask-sub').textContent = '点击下方按钮或直接输入 URL / 运行任务即可自动拉起浏览器并重连 DevTools';
-    if (dtReopenBtn) dtReopenBtn.style.display = 'inline-flex';
+    document.getElementById('dt-mask-title').textContent = t('closed_title');
+    document.getElementById('dt-mask-sub').textContent = t('closed_sub');
+    if (dtReopenBtn) {
+      dtReopenBtn.textContent = t('reopen_chrome');
+      dtReopenBtn.style.display = 'inline-flex';
+    }
     dtMask.style.display = 'flex';
   }
 
@@ -1226,7 +1354,7 @@ function renderState(st) {
 
   const strip = document.getElementById('strip');
   strip.className = 'strip ' + st.control_mode;
-  document.getElementById('banner-text').textContent = st.control_banner;
+  document.getElementById('banner-text').textContent = translateBanner(st);
   syncVncFencing(st.control_mode === 'REVOKED');
 
   const urlBox = document.getElementById('chrome-url');
@@ -1246,21 +1374,23 @@ function renderState(st) {
     const active = st.active_mission_id === m.id;
     const running = active && st.mission_status === 'running';
     const qVal = savedQueries['query-' + m.id] ?? (m.default_query || '');
+    const mTitle = uiLang === 'en' ? (m.title_en || m.title) : m.title;
+    const mSub = uiLang === 'en' ? (m.subtitle_en || m.subtitle) : m.subtitle;
     const queryBox = m.has_query ? `
       <div style="margin-bottom:8px;" onclick="event.stopPropagation()">
         <input class="input" id="query-${m.id}" style="width:100%;height:28px;font-size:12px;font-family:inherit;"
-          value="${escapeHtml(qVal)}" placeholder="输入任意 YouTube 采集主题..."
+          value="${escapeHtml(qVal)}" placeholder="${escapeHtml(t('query_ph'))}"
           onkeydown="if(event.key==='Enter'){event.stopPropagation();startMission('${m.id}','${m.default_tab}')}" />
       </div>` : '';
     return `
       <div class="mission-card ${active ? 'active' : ''}" onclick="startMission('${m.id}', '${m.default_tab}')">
-        <h4>${m.title}</h4>
-        <p>${m.subtitle}</p>
+        <h4>${mTitle}</h4>
+        <p>${mSub}</p>
         ${queryBox}
         <div class="mission-foot">
           <div class="mtags">${m.profiles.map(p => `<span class="mtag">${p}</span>`).join('')}</div>
           <button class="btn sm ${running ? 'amber' : 'primary'}" onclick="event.stopPropagation();startMission('${m.id}', '${m.default_tab}')">
-            ${running ? '运行中' : '运行'}
+            ${running ? t('running_btn') : t('run_btn')}
           </button>
         </div>
       </div>
@@ -1273,15 +1403,18 @@ function renderState(st) {
   }
 
   if (st.mission_steps && st.mission_steps.length) {
-    document.getElementById('step-timeline').innerHTML = st.mission_steps.map(s => `
+    document.getElementById('step-timeline').innerHTML = st.mission_steps.map(s => {
+      const tr = translateStep(s.name, s.detail);
+      return `
       <div class="step ${s.status}">
         <div class="step-row">
-          <span class="step-name">${s.name}</span>
+          <span class="step-name">${escapeHtml(tr.name)}</span>
           <span class="step-ms">${s.duration_ms ? s.duration_ms + 'ms' : s.status}</span>
         </div>
-        ${s.detail ? `<div class="step-detail">${escapeHtml(s.detail)}</div>` : ''}
+        ${tr.detail ? `<div class="step-detail">${escapeHtml(tr.detail)}</div>` : ''}
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   document.getElementById('audit-log').innerHTML = (st.audit_log || []).map(a => `
@@ -1295,6 +1428,7 @@ async function pollState() {
   } catch (_) {}
 }
 
+applyLang();
 pollState();
 setInterval(pollState, 900);
 setInterval(() => refreshInspect(false), 1500);

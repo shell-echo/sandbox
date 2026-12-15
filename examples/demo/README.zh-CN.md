@@ -4,7 +4,7 @@
 
 ## 1. 交互式实时体验工作台（推荐 · 30fps 云桌面 + 完整图形 Chrome + 真 PTY）
 
-一键启动真实 Docker 沙箱与 shadcn/ui 风格的交互式 Web 工作台（`http://127.0.0.1:18888`，支持浅色 / 纯黑深色切换），直观体验：
+一键启动真实 Docker 沙箱与 shadcn/ui 风格的交互式 Web 工作台（`http://127.0.0.1:18888`，支持浅色 / 纯黑深色与顶部 `EN / 中文` 一键双语切换，或通过 `?lang=en` / `?lang=zh` 指定语言），直观体验：
 
 - **30–60fps 原生云桌面 + 完整图形 Chromium（`TigerVNC` + `noVNC` RFB）**：运行真实 XFCE4 桌面（顶部任务栏、底部 Dock、Mousepad 代码编辑器、Thunar 文件管理器、XFCE 现代终端）以及**完整图形版 Chromium 156**（同步开启 CDP）——AI Agent 与人类**同屏共享同一个真实 Chrome 窗口**，支持原生鼠标悬停/拖拽/右键/滚轮与直接键盘快捷键输入。
 - **真实交互式 Linux PTY 终端（`xterm.js 5.5` + WebSocket PTY）**：直连容器内 `/bin/bash -i` 真 TTY，支持 ANSI 彩色、Tab 补全、`vim`、`python3` 交互 REPL、`Ctrl+C` 与窗口自适应缩放（静态资源本地打包，零外网 CDN 依赖）。
@@ -19,13 +19,9 @@
 # 然后在浏览器打开 http://127.0.0.1:18888
 ```
 
-### 实拍效果预览（真实 30fps 容器录制动图 & 工作台界面）
+### 实拍效果预览（4 场景工作台动图 & 真实任务产物）
 
-![30fps 实时云桌面与图形 Chrome 自动执行动图](../../docs/assets/demos/workbench-demo.gif)
-
-![Sandbox 交互式工作台全貌](../../docs/assets/demos/workbench-ui.png)
-
-![三级受控 DevTools 检查面板与敏感头自动脱敏](../../docs/assets/demos/workbench-devtools.png)
+![30fps 实时工作台 4 场景交互演示](../../docs/assets/demos/workbench-demo.zh-CN.gif)
 
 | 真实 Chrome 公网采集 YouTube | 自动生成 YouTube + GitHub 图文简报 |
 | :---: | :---: |

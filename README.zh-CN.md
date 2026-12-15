@@ -60,20 +60,18 @@ go run ./examples/demo/go_composable_demo.go
 
 > **交互式工作台 4 场景实拍导览**：`1/4` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/4` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/4` 同屏人工接管审批门禁（Human Takeover）→ `4/4` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷。
 
-![Sandbox 交互式工作台 4 场景演示](docs/assets/demos/workbench-demo.gif)
+![Sandbox 交互式工作台 4 场景演示](docs/assets/demos/workbench-demo.zh-CN.gif)
 
-<details>
-<summary>展开查看 16:9 交互式工作台高清截图与 6 维实测 Benchmark 摘要</summary>
+#### 基础设施实测基线
 
-![Sandbox 交互式实时工作台界面（16:9）](docs/assets/demos/workbench-ui.png)
+一键可复现的 6 维标准压测套件（[`./benchmarks/run-benchmark.sh`](benchmarks/README.zh-CN.md) · [完整性能报告](docs/benchmarks.zh-CN.md)）：
 
-**基础设施实测基线**（一键复现 [`./benchmarks/run-benchmark.sh`](benchmarks/README.zh-CN.md) · [完整性能报告](docs/benchmarks.zh-CN.md)）：
-- **冷启动 → 首次 `/exec`**：p50 **156 ms** · **Warm Pool 领取**：p50 **24 ms** · **Exec RTT**：p50 **17 ms**（**58 ops/s**）
-- **并发与密度（`C=10`）**：10/10 独立命名空间，单沙箱平均 RSS **1.46 MiB**，销毁后 **0 残留容器**
-- **跨槽位零拷贝共享卷（`32 MiB`）**：对端槽位读取 **258 MiB/s**，SHA-256 100% 一致
-- **安全与治理门禁**：非 root `1000:1000`、只读根、路径穿越拦截、`--cap-drop ALL` + 定制 `chromium-seccomp.json`、Gateway 实时吊销套件 **100% PASS**
-
-</details>
+| 维度 | 实测结果 |
+| :--- | :--- |
+| **启动与执行延迟** | 冷启动 → 首次 `/exec` p50 **156 ms** · Warm Pool 领取 p50 **24 ms** · Exec RTT p50 **17 ms**（**58 ops/s**） |
+| **并发与密度（`C=10`）** | **10/10** 独立命名空间 · 单沙箱平均 RSS **1.46 MiB** · 销毁后 **0 残留容器** |
+| **跨槽位共享卷（`32 MiB`）** | 对端零拷贝读取 **258 MiB/s** · SHA-256 **100%** 一致 |
+| **安全与治理门禁** | 非 root `1000:1000`、只读根、路径穿越拦截、`--cap-drop ALL` + 定制 `chromium-seccomp.json`、Gateway 实时吊销套件 **100% PASS** |
 
 或一条命令启动全栈 Docker Compose：
 
