@@ -29,6 +29,15 @@ class MissionCancelledError(RuntimeError):
 
 MISSIONS_META = [
     {
+        "id": "youtube_research_briefing",
+        "title": "真实公网：YouTube 视频采集 · GitHub 检索 · 自动调研简报",
+        "subtitle": "真实 Chrome 30fps 打开 YouTube 搜索并滚动采集视频元数据 → 联合 GitHub 热门仓库清洗分析 → 生成图文调研简报与 CSV",
+        "profiles": ["browser", "coding", "full"],
+        "default_tab": "desktop",
+        "has_query": True,
+        "default_query": "AI Agent Sandbox",
+    },
+    {
         "id": "fullstack_service_e2e",
         "title": "复杂任务：全栈 SQLite 微服务 · 真实 E2E · 多沙箱并发隔离",
         "subtitle": "Coding 只读容器脚手架 + 单测 → 拉起真实 API 服务 → Chrome 30fps 多步 CRUD 持久化验证 → 3 并发沙箱隔离压测与 0 残留销毁",
@@ -126,8 +135,17 @@ class MissionRunner:
             "if [ -n \"$WIN\" ]; then xdotool windowactivate \"$WIN\" >/dev/null 2>&1 || true; fi'"
         )
 
-    def run(self, mission_id: str, steps: list[dict[str, Any]], cancel_ev: threading.Event) -> None:
-        if mission_id == "fullstack_service_e2e":
+    def run(
+        self,
+        mission_id: str,
+        steps: list[dict[str, Any]],
+        cancel_ev: threading.Event,
+        params: dict[str, Any] | None = None,
+    ) -> None:
+        params = params or {}
+        if mission_id == "youtube_research_briefing":
+            self._run_youtube_research_briefing(steps, cancel_ev, str(params.get("query") or "AI Agent Sandbox"))
+        elif mission_id == "fullstack_service_e2e":
             self._run_fullstack_service_e2e(steps, cancel_ev)
         elif mission_id == "fullstack_analytics":
             self._run_fullstack_analytics(steps, cancel_ev)
@@ -137,6 +155,375 @@ class MissionRunner:
             self._run_desktop_gui_automation(steps, cancel_ev)
         else:
             raise ValueError(f"Unknown mission: {mission_id}")
+
+    # ------------------------------------------------------------------
+    # Real Public-Internet Mission: Live YouTube Collection + GitHub API + Briefing Report
+    # ------------------------------------------------------------------
+    def _run_youtube_research_briefing(
+        self,
+        steps: list[dict[str, Any]],
+        cancel_ev: threading.Event,
+        query: str,
+    ) -> None:
+        import urllib.parse
+
+        query = query.strip() or "AI Agent Sandbox"
+        steps[:] = [
+            {"name": f"1. 真实图形 Chrome 打开 YouTube 搜索「{query}」并滚动采集", "slot": "browser", "status": "pending", "detail": ""},
+            {"name": "2. Coding/Full 槽位拉取同主题 GitHub 热门仓库并清洗合并", "slot": "coding", "status": "pending", "detail": ""},
+            {"name": "3. 自动生成图文调研简报 HTML + Markdown + CSV", "slot": "full", "status": "pending", "detail": ""},
+            {"name": "4. 桌面 Chrome 实时打开调研简报并验收截图", "slot": "browser", "status": "pending", "detail": ""},
+        ]
+
+        def step1() -> str:
+            self.ctrl.audit("browser.youtube", f"Navigating live Chrome to YouTube search: {query}")
+            self._focus_chromium_window()
+            search_url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(query)
+            self.ctrl.cdp.navigate(search_url)
+
+            # Wait up to 12s for ytd-video-renderer items to mount on real YouTube DOM
+            videos: list[dict[str, Any]] = []
+            for attempt in range(24):
+                self._checkpoint("等待 YouTube 结果加载", cancel_ev)
+                # Detect consent / anti-bot gate honestly (never bypass!)
+                gate = self.ctrl.cdp.evaluate(
+                    "(() => {"
+                    "  const txt = (document.body?.innerText || '').slice(0, 1200);"
+                    "  const h = location.hostname || '';"
+                    "  if (h.includes('consent.youtube') || /Before you continue to YouTube/i.test(txt)) return 'consent';"
+                    "  if (/unusual traffic|not a robot|captcha/i.test(txt)) return 'captcha';"
+                    "  return '';"
+                    "})()"
+                )
+                if gate:
+                    self.ctrl.set_control_mode(
+                        "HUMAN",
+                        reason=f"YouTube 出现 {gate} 页面，请直接在右侧 30fps Chrome 中手动处理后点击「交还 Agent」继续",
+                    )
+                    steps[0]["detail"] = f"检测到 YouTube {gate} 页面，已暂停等待你在 Chrome 中手动确认后交还 Agent。"
+                    self._checkpoint(f"等待人工处理 YouTube {gate}", cancel_ev)
+
+                count = self.ctrl.cdp.evaluate("document.querySelectorAll('ytd-video-renderer').length") or 0
+                if int(count) >= 6:
+                    break
+                self._sleep(0.5, cancel_ev)
+
+            # Smooth scroll down twice so user sees live scrolling & more thumbnails load
+            for _ in range(2):
+                self._checkpoint("滚动 YouTube 页面", cancel_ev)
+                self.ctrl.cdp.evaluate("window.scrollBy({top: 680, behavior: 'smooth'})")
+                self._sleep(0.85, cancel_ev)
+            self.ctrl.cdp.evaluate("window.scrollTo({top: 0, behavior: 'smooth'})")
+            self._sleep(0.5, cancel_ev)
+
+            videos = self.ctrl.cdp.evaluate(
+                """(() => {
+                  const items = [];
+                  for (const el of document.querySelectorAll('ytd-video-renderer')) {
+                    const a = el.querySelector('a#video-title');
+                    if (!a) continue;
+                    const href = a.getAttribute('href') || '';
+                    const vidMatch = href.match(/[?&]v=([^&]+)/);
+                    const vid = vidMatch ? vidMatch[1] : '';
+                    const title = (a.getAttribute('title') || a.innerText || '').trim();
+                    const channelEl = el.querySelector('#channel-info ytd-channel-name a, #channel-name a, ytd-channel-name #text');
+                    const channel = (channelEl?.innerText || '').trim();
+                    const metaSpans = Array.from(el.querySelectorAll('#metadata-line span')).map(s => s.innerText.trim()).filter(Boolean);
+                    const durEl = el.querySelector('ytd-thumbnail-overlay-time-status-renderer #text, badge-shape .badge-shape-wiz__text');
+                    const duration = (durEl?.innerText || '').trim();
+                    const descEl = el.querySelector('.metadata-snippet-text, #description-text');
+                    const snippet = (descEl?.innerText || '').trim();
+                    const thumb = vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : '';
+                    if (title && href) {
+                      items.push({
+                        video_id: vid,
+                        title,
+                        channel: channel || 'Unknown Channel',
+                        views_text: metaSpans[0] || '',
+                        published_text: metaSpans[1] || '',
+                        duration: duration || '',
+                        snippet,
+                        url: href.startsWith('http') ? href : ('https://www.youtube.com' + href),
+                        thumbnail: thumb,
+                      });
+                    }
+                    if (items.length >= 12) break;
+                  }
+                  return items;
+                })()"""
+            ) or []
+
+            assert len(videos) > 0, "未能从 YouTube 页面提取到视频条目（请检查容器公网连通性或手动确认页面）"
+
+            png = self.ctrl.cdp.screenshot(fmt="png")
+            self.ctrl.write_shared_bytes("outputs/youtube_live_capture.png", png)
+            payload = {
+                "query": query,
+                "source_url": search_url,
+                "collected_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "video_count": len(videos),
+                "videos": videos,
+            }
+            self.ctrl.write_shared_bytes(
+                "workspace/youtube_raw.json",
+                json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"),
+            )
+            sample = videos[0]["title"][:44]
+            return f"从真实 YouTube 实时采集 {len(videos)} 条视频（首条：{sample}…），现场截图已存 outputs/youtube_live_capture.png"
+
+        def step2() -> str:
+            self.ctrl.audit("coding.research", f"Analyzing YouTube data + fetching GitHub top repos for '{query}'")
+            # Fetch GitHub repos + parse view counts + export clean CSV & joined JSON inside workbench
+            q_enc = urllib.parse.quote_plus(query)
+            script = f"""python3 - <<'PY'
+import csv, json, re, urllib.request
+
+with open("/mnt/user-data/workspace/youtube_raw.json", encoding="utf-8") as fh:
+    yt = json.load(fh)
+
+def parse_views(txt):
+    t = (txt or "").lower().replace(",", "")
+    m = re.search(r"([0-9]+(?:\\.[0-9]+)?)\\s*([kmb万亿]?)", t)
+    if not m:
+        return 0
+    val = float(m.group(1))
+    unit = m.group(2)
+    mult = {{"k": 1_000, "m": 1_000_000, "b": 1_000_000_000, "万": 10_000, "亿": 100_000_000}}.get(unit, 1)
+    return int(val * mult)
+
+for v in yt["videos"]:
+    v["views_num"] = parse_views(v.get("views_text", ""))
+
+yt_sorted = sorted(yt["videos"], key=lambda x: x["views_num"], reverse=True)
+
+# Fetch matching GitHub repositories (public API, graceful fallback if rate-limited)
+repos = []
+try:
+    req = urllib.request.Request(
+        "https://api.github.com/search/repositories?q={q_enc}&sort=stars&per_page=6",
+        headers={{"User-Agent": "sandbox-runtime-workbench", "Accept": "application/vnd.github+json"}},
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        gh = json.loads(resp.read().decode("utf-8"))
+        for r in gh.get("items", [])[:6]:
+            repos.append({{
+                "full_name": r.get("full_name", ""),
+                "stars": r.get("stargazers_count", 0),
+                "language": r.get("language") or "N/A",
+                "description": (r.get("description") or "")[:140],
+                "url": r.get("html_url", ""),
+            }})
+except Exception as err:
+    repos = [{{"full_name": "GitHub API unavailable", "stars": 0, "language": "-", "description": str(err)[:100], "url": ""}}]
+
+# Write CSV into shared outputs
+with open("/mnt/user-data/outputs/youtube_videos.csv", "w", encoding="utf-8", newline="") as fh:
+    w = csv.DictWriter(fh, fieldnames=["video_id", "title", "channel", "views_text", "views_num", "published_text", "duration", "url"])
+    w.writeheader()
+    for v in yt_sorted:
+        w.writerow({{k: v.get(k, "") for k in w.fieldnames}})
+
+total_views = sum(v["views_num"] for v in yt_sorted)
+channels = len({{v["channel"] for v in yt_sorted}})
+dataset = {{
+    "query": yt["query"],
+    "collected_at": yt["collected_at"],
+    "video_count": len(yt_sorted),
+    "unique_channels": channels,
+    "total_parsed_views": total_views,
+    "top_video": yt_sorted[0] if yt_sorted else None,
+    "videos": yt_sorted,
+    "github_repos": repos,
+}}
+with open("/mnt/user-data/outputs/research_dataset.json", "w", encoding="utf-8") as fh:
+    json.dump(dataset, fh, ensure_ascii=False, indent=2)
+
+print(f"videos={{len(yt_sorted)}} · channels={{channels}} · total_views={{total_views:,}} · github_repos={{len(repos)}}")
+PY
+"""
+            out = self.ctrl.exec_workbench(script).strip()
+            # Also verify zero-copy visibility from the read-only Coding container!
+            csv_lines = self.ctrl.exec_coding("wc -l < /mnt/user-data/outputs/youtube_videos.csv").strip()
+            return f"{out} · Coding 只读容器零拷贝验证 CSV={csv_lines} 行"
+
+        def step3() -> str:
+            self.ctrl.audit("full.briefing", "Generating shadcn-styled HTML + Markdown YouTube Research Briefing")
+            template = r'''<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>YouTube + GitHub Research Briefing · Sandbox Runtime</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Inter","WenQuanYi Zen Hei","DejaVu Sans",sans-serif; background:#fafafa; color:#09090b; padding:24px 30px; }
+  .wrap { max-width:1160px; margin:0 auto; }
+  .hdr { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:18px; }
+  .hdr h1 { margin:0; font-size:21px; font-weight:600; letter-spacing:-0.02em; }
+  .sub { font-size:12.5px; color:#71717a; margin-top:4px; }
+  .pill { font-size:12px; padding:4px 11px; border-radius:999px; background:#fff; border:1px solid #e4e4e7; color:#52525b; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:18px; }
+  .kpi { background:#fff; border:1px solid #e4e4e7; border-radius:11px; padding:14px 16px; box-shadow:0 1px 2px rgba(0,0,0,0.03); }
+  .kpi .lbl { font-size:12px; color:#71717a; }
+  .kpi .val { font-size:24px; font-weight:600; margin-top:5px; font-variant-numeric:tabular-nums; }
+  .controls { display:flex; gap:8px; margin-bottom:16px; align-items:center; }
+  input { flex:1; height:36px; padding:0 12px; border:1px solid #e4e4e7; border-radius:8px; font-size:13px; background:#fff; outline:none; }
+  input:focus { border-color:#18181b; }
+  .btn { height:36px; padding:0 13px; border:1px solid #e4e4e7; border-radius:8px; background:#fff; color:#18181b; font-size:12.5px; font-weight:500; cursor:pointer; }
+  .btn.active { background:#18181b; color:#fafafa; border-color:#18181b; }
+  .grid { display:grid; grid-template-columns:1.65fr 1fr; gap:16px; align-items:start; }
+  .card { background:#fff; border:1px solid #e4e4e7; border-radius:12px; padding:16px; box-shadow:0 1px 2px rgba(0,0,0,0.03); }
+  .sec-hdr { font-size:13.5px; font-weight:600; margin:0 0 12px; display:flex; justify-content:space-between; align-items:center; }
+  .vid { display:grid; grid-template-columns:148px 1fr; gap:12px; padding:10px 0; border-bottom:1px solid #f4f4f5; }
+  .vid:last-child { border-bottom:none; }
+  .thumb { width:148px; height:84px; object-fit:cover; border-radius:7px; border:1px solid #e4e4e7; background:#f4f4f5; }
+  .vtitle { font-size:13.5px; font-weight:600; color:#09090b; text-decoration:none; line-height:1.35; display:block; }
+  .vtitle:hover { text-decoration:underline; }
+  .vmeta { font-size:12px; color:#71717a; margin-top:4px; }
+  .vsnip { font-size:12px; color:#52525b; margin-top:4px; line-height:1.4; }
+  .repo { padding:10px 0; border-bottom:1px solid #f4f4f5; }
+  .repo:last-child { border-bottom:none; }
+  .rname { font-size:13px; font-weight:600; color:#09090b; text-decoration:none; font-family:ui-monospace,monospace; }
+  .rname:hover { text-decoration:underline; }
+  .rdesc { font-size:12px; color:#52525b; margin-top:4px; line-height:1.45; }
+  .rtags { display:flex; gap:6px; margin-top:6px; font-size:11px; color:#71717a; }
+  .rtag { background:#f4f4f5; border:1px solid #e4e4e7; padding:1px 7px; border-radius:5px; color:#3f3f46; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1 id="hdr-title">Research Briefing</h1>
+      <div class="sub" id="hdr-sub">Live collected via Chromium CDP + GitHub API inside Sandbox Runtime</div>
+    </div>
+    <span class="pill" id="hdr-time">-</span>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">采集 YouTube 视频</div><div class="val" id="k-vids">-</div></div>
+    <div class="kpi"><div class="lbl">覆盖创作者频道</div><div class="val" id="k-ch">-</div></div>
+    <div class="kpi"><div class="lbl">累计播放量（解析）</div><div class="val" id="k-views">-</div></div>
+    <div class="kpi"><div class="lbl">关联 GitHub 热门库</div><div class="val" id="k-gh">-</div></div>
+  </div>
+  <div class="controls">
+    <input id="q" placeholder="筛选视频标题、频道或关键词..." oninput="render()" />
+    <button class="btn active" id="s-views" onclick="setSort('views')">按播放量排序</button>
+    <button class="btn" id="s-orig" onclick="setSort('orig')">按原始相关性</button>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <div class="sec-hdr"><span>YouTube 实时采集结果</span><span style="font-size:11.5px;color:#71717a;" id="v-count"></span></div>
+      <div id="v-list"></div>
+    </div>
+    <div class="card">
+      <div class="sec-hdr"><span>同主题 GitHub 热门仓库</span></div>
+      <div id="g-list"></div>
+    </div>
+  </div>
+</div>
+<script>
+const DATA = __DATA_JSON__;
+let sortBy = 'views';
+
+document.getElementById('hdr-title').textContent = `公网调研简报 · ${DATA.query}`;
+document.getElementById('hdr-time').textContent = `Collected ${DATA.collected_at}`;
+document.getElementById('k-vids').textContent = String(DATA.video_count);
+document.getElementById('k-ch').textContent = String(DATA.unique_channels);
+document.getElementById('k-views').textContent = DATA.total_parsed_views.toLocaleString();
+document.getElementById('k-gh').textContent = String(DATA.github_repos.length);
+
+document.getElementById('g-list').innerHTML = DATA.github_repos.map(r => `
+  <div class="repo">
+    <a class="rname" href="${r.url}" target="_blank">${r.full_name}</a>
+    <div class="rdesc">${r.description || 'No description'}</div>
+    <div class="rtags"><span class="rtag">★ ${Number(r.stars || 0).toLocaleString()}</span><span class="rtag">${r.language}</span></div>
+  </div>
+`).join('');
+
+function setSort(mode) {
+  sortBy = mode;
+  document.getElementById('s-views').classList.toggle('active', mode === 'views');
+  document.getElementById('s-orig').classList.toggle('active', mode === 'orig');
+  render();
+}
+
+function render() {
+  const kw = (document.getElementById('q').value || '').trim().toLowerCase();
+  let rows = DATA.videos.filter(v => !kw || (v.title + ' ' + v.channel + ' ' + v.snippet).toLowerCase().includes(kw));
+  if (sortBy === 'views') rows = [...rows].sort((a, b) => (b.views_num || 0) - (a.views_num || 0));
+  document.getElementById('v-count').textContent = `${rows.length} videos`;
+  document.getElementById('v-list').innerHTML = rows.map(v => `
+    <div class="vid">
+      <a href="${v.url}" target="_blank"><img class="thumb" src="${v.thumbnail}" alt="" /></a>
+      <div>
+        <a class="vtitle" href="${v.url}" target="_blank">${v.title}</a>
+        <div class="vmeta">${v.channel} · ${v.views_text || '-'} ${v.published_text ? '· ' + v.published_text : ''} ${v.duration ? '· ' + v.duration : ''}</div>
+        ${v.snippet ? `<div class="vsnip">${v.snippet.slice(0, 120)}</div>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+render();
+</script>
+</body>
+</html>
+'''
+            self.ctrl.write_shared_bytes("workspace/youtube_briefing_template.html", template.encode("utf-8"))
+            gen_script = r"""python3 - <<'PY'
+import json
+
+with open("/mnt/user-data/outputs/research_dataset.json", encoding="utf-8") as fh:
+    d = json.load(fh)
+with open("/mnt/user-data/workspace/youtube_briefing_template.html", encoding="utf-8") as fh:
+    tpl = fh.read()
+
+html = tpl.replace("__DATA_JSON__", json.dumps(d, ensure_ascii=False))
+with open("/mnt/user-data/outputs/youtube_research_briefing.html", "w", encoding="utf-8") as fh:
+    fh.write(html)
+
+md_lines = [
+    f"# YouTube + GitHub Research Briefing: {d['query']}",
+    "",
+    f"- Collected at: `{d['collected_at']}`",
+    f"- Videos collected: **{d['video_count']}** ({d['unique_channels']} unique channels, {d['total_parsed_views']:,} parsed views)",
+    "",
+    "## Top YouTube Videos",
+    "",
+    "| # | Title | Channel | Views | Published |",
+    "| :--- | :--- | :--- | :--- | :--- |",
+]
+for i, v in enumerate(d["videos"], 1):
+    t = v["title"].replace("|", "/")
+    md_lines.append(f"| {i} | [{t}]({v['url']}) | {v['channel']} | {v['views_text']} | {v['published_text']} |")
+
+md_lines += ["", "## Top GitHub Repositories", "", "| Repository | Stars | Language | Description |", "| :--- | :---: | :--- | :--- |"]
+for r in d["github_repos"]:
+    desc = (r.get("description") or "").replace("|", "/")
+    md_lines.append(f"| [{r['full_name']}]({r['url']}) | {r['stars']:,} | {r['language']} | {desc} |")
+
+md_text = "\n".join(md_lines) + "\n"
+with open("/mnt/user-data/outputs/youtube_research_briefing.md", "w", encoding="utf-8") as fh:
+    fh.write(md_text)
+
+print(f"HTML={len(html.encode('utf-8'))}B · MD={len(md_text.encode('utf-8'))}B")
+PY
+"""
+            return "已生成 outputs/youtube_research_briefing.{html,md} 与 youtube_videos.csv · " + self.ctrl.exec_workbench(gen_script).strip()
+
+        def step4() -> str:
+            self.ctrl.audit("browser.briefing", "Opening generated YouTube Research Briefing in live 30fps Chrome")
+            self._focus_chromium_window()
+            self.ctrl.cdp.navigate("http://127.0.0.1:18090/files/outputs/youtube_research_briefing.html")
+            self._sleep(1.2, cancel_ev)
+            vids_shown = self.ctrl.cdp.evaluate("document.querySelectorAll('.vid').length") or 0
+            png = self.ctrl.cdp.screenshot(fmt="png")
+            self.ctrl.write_shared_bytes("outputs/youtube_briefing_verified.png", png)
+            assert int(vids_shown) > 0, "Briefing rendered 0 videos"
+            return f"桌面 Chrome 已打开图文简报（渲染 {vids_shown} 条真实 YouTube 视频，点击任意卡片即可直达播放！）"
+
+        self._run_step(steps, 0, cancel_ev, step1)
+        self._run_step(steps, 1, cancel_ev, step2)
+        self._run_step(steps, 2, cancel_ev, step3)
+        self._run_step(steps, 3, cancel_ev, step4)
 
     # ------------------------------------------------------------------
     # Complex Mission: Full-Stack SQLite Microservice -> Tests -> Live Chrome E2E -> Parallel Multi-Sandbox Isolation

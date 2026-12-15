@@ -510,9 +510,12 @@ async function api(path, opts = {}) {
 async function startMission(missionId, defaultTab) {
   try {
     if (defaultTab) switchTab(defaultTab);
+    const params = {};
+    const qInput = document.getElementById('query-' + missionId);
+    if (qInput && qInput.value.trim()) params.query = qInput.value.trim();
     await api('/api/mission/start', {
       method: 'POST',
-      body: JSON.stringify({ mission_id: missionId, interactive_gate: true }),
+      body: JSON.stringify({ mission_id: missionId, interactive_gate: true, params }),
     });
     showToast('任务已启动，正在实时 30fps 云桌面中执行');
     pollState();
@@ -765,13 +768,27 @@ function renderState(st) {
 
   document.getElementById('stop-mission-btn').style.display = st.mission_status === 'running' ? 'inline-flex' : 'none';
 
+  // Preserve any active query input value across state polls
+  const savedQueries = {};
+  document.querySelectorAll('input[id^="query-"]').forEach(el => { savedQueries[el.id] = el.value; });
+  const focusedId = document.activeElement?.id || '';
+  const selStart = document.activeElement?.selectionStart;
+
   document.getElementById('mission-list').innerHTML = st.missions.map(m => {
     const active = st.active_mission_id === m.id;
     const running = active && st.mission_status === 'running';
+    const qVal = savedQueries['query-' + m.id] ?? (m.default_query || '');
+    const queryBox = m.has_query ? `
+      <div style="margin-bottom:8px;" onclick="event.stopPropagation()">
+        <input class="input" id="query-${m.id}" style="width:100%;height:28px;font-size:12px;font-family:inherit;"
+          value="${escapeHtml(qVal)}" placeholder="输入任意 YouTube 采集主题..."
+          onkeydown="if(event.key==='Enter'){event.stopPropagation();startMission('${m.id}','${m.default_tab}')}" />
+      </div>` : '';
     return `
       <div class="mission-card ${active ? 'active' : ''}" onclick="startMission('${m.id}', '${m.default_tab}')">
         <h4>${m.title}</h4>
         <p>${m.subtitle}</p>
+        ${queryBox}
         <div class="mission-foot">
           <div class="mtags">${m.profiles.map(p => `<span class="mtag">${p}</span>`).join('')}</div>
           <button class="btn sm ${running ? 'amber' : 'primary'}" onclick="event.stopPropagation();startMission('${m.id}', '${m.default_tab}')">
@@ -781,6 +798,11 @@ function renderState(st) {
       </div>
     `;
   }).join('');
+
+  if (focusedId && focusedId.startsWith('query-')) {
+    const el = document.getElementById(focusedId);
+    if (el) { el.focus(); if (typeof selStart === 'number') el.setSelectionRange(selStart, selStart); }
+  }
 
   if (st.mission_steps && st.mission_steps.length) {
     document.getElementById('step-timeline').innerHTML = st.mission_steps.map(s => `

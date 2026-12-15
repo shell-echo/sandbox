@@ -22,16 +22,21 @@
 
 ![Sandbox Runtime 交互式工作台全貌](../../docs/assets/demos/workbench-ui.png)
 
+| 真实 Chrome 公网采集 YouTube | 自动生成 YouTube + GitHub 图文简报 |
+| :---: | :---: |
+| ![YouTube 实时采集现场](../../docs/assets/demos/youtube-live-capture.png) | ![YouTube + GitHub 调研简报](../../docs/assets/demos/youtube-briefing.png) |
+
 | 全栈 SQLite 微服务 E2E 回归 | 真实 Chrome Q4 商业看板 QA |
 | :---: | :---: |
 | ![全栈 SQLite 微服务 E2E](../../docs/assets/demos/fullstack-e2e.png) | ![Q4 商业看板验收](../../docs/assets/demos/analytics-chrome.png) |
 
-内置 4 个一键可触发的完整端到端真实任务（任意时刻点击新任务会自动安全中止旧任务）：
+内置 5 个一键可触发的完整端到端真实任务（任意时刻点击新任务会自动安全中止旧任务）：
 
-1. **复杂任务：全栈 SQLite 微服务 · 真实 E2E · 多沙箱并发隔离**（`coding` + `full` + `browser` + `concurrency`）：Coding 只读根容器脚手架真实 SQLite REST API + 前端页面 → 零拷贝共享卷跑通后端测试并拉起真实微服务 → 30fps 图形 Chrome 执行创建/勾选/硬刷新持久化 E2E 回归 → 并发拉起 **3 个独立 Docker 沙箱**验证独立命名空间、非 root `1000:1000` 与只读根，并在 1 秒内全部销毁实现 **0 残留**。
-2. **全栈数据分析 · 单测 · 浏览器实时验收**（`coding` + `full` + `browser`）：Coding 只读根容器生成 Q4 业务 CSV → 零拷贝共享卷编写 Python 分析脚本并跑通 `unittest` → 生成可交互商业看板 → 真实图形 Chrome 156 在 30fps 桌面中自动点击区域筛选按钮并断言 KPI 动态变化。
-3. **生产工单自动化 · 人工同屏接管审批**（`browser` + `governance`）：桌面真实 Chrome 打开企业变更审批系统，筛选 `Production` 工单并提取结构化 JSON、填写审核说明 → 到达高风险变更 `CHG-2026-409` 时自动暂停并触发 **Human Takeover**，你可以直接在真实 Chrome 中点击绿色 **Approve & Release Change** 按钮（或点「交还 Agent」自动完成并落盘审计回执）。
-4. **现代 Linux 桌面工作区**（`desktop` + `full`）：在 30fps XFCE4 桌面中拉起 **Mousepad 代码编辑器**、**Thunar 文件管理器** 与 **XFCE 现代终端**，自由拖拽缩放窗口、编辑代码或浏览 `/mnt/user-data`。
+1. **真实公网：YouTube 视频采集 · GitHub 热门检索 · 自动调研简报**（`browser` + `coding` + `full`，支持在侧边栏输入任意自定义关键词）：真实图形 Chrome 156 打开 `youtube.com` 并平滑滚动提取 Top 12 视频（标题、频道、播放量、时长、缩略图与直达链接）→ 联合 GitHub 公开 API 拉取同主题热门仓库并在只读 Coding 容器中零拷贝验证 CSV 导出 → 自动生成带实时搜索与排序功能的图文简报 `youtube_research_briefing.{html,md}` 并在桌面 Chrome 打开（若遇到地区弹窗/验证页会自动暂停进入 **Human Takeover** 由人工处理）。
+2. **复杂任务：全栈 SQLite 微服务 · 真实 E2E · 多沙箱并发隔离**（`coding` + `full` + `browser` + `concurrency`）：Coding 只读根容器脚手架真实 SQLite REST API + 前端页面 → 零拷贝共享卷跑通后端测试并拉起真实微服务 → 30fps 图形 Chrome 执行创建/勾选/硬刷新持久化 E2E 回归 → 并发拉起 **3 个独立 Docker 沙箱**验证独立命名空间、非 root `1000:1000` 与只读根，并在 1 秒内全部销毁实现 **0 残留**。
+3. **全栈数据分析 · 单测 · 浏览器实时验收**（`coding` + `full` + `browser`）：Coding 只读根容器生成 Q4 业务 CSV → 零拷贝共享卷编写 Python 分析脚本并跑通 `unittest` → 生成可交互商业看板 → 真实图形 Chrome 156 在 30fps 桌面中自动点击区域筛选按钮并断言 KPI 动态变化。
+4. **生产工单自动化 · 人工同屏接管审批**（`browser` + `governance`）：桌面真实 Chrome 打开企业变更审批系统，筛选 `Production` 工单并提取结构化 JSON、填写审核说明 → 到达高风险变更 `CHG-2026-409` 时自动暂停并触发 **Human Takeover**，你可以直接在真实 Chrome 中点击绿色 **Approve & Release Change** 按钮（或点「交还 Agent」自动完成并落盘审计回执）。
+5. **现代 Linux 桌面工作区**（`desktop` + `full`）：在 30fps XFCE4 桌面中拉起 **Mousepad 代码编辑器**、**Thunar 文件管理器** 与 **XFCE 现代终端**，自由拖拽缩放窗口、编辑代码或浏览 `/mnt/user-data`。
 
 ---
 

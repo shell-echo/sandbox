@@ -22,16 +22,21 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
 
 ![Sandbox Runtime Interactive Workbench](../../docs/assets/demos/workbench-ui.png)
 
+| Live YouTube Collection (Real Chromium) | Auto-Generated YouTube + GitHub Briefing |
+| :---: | :---: |
+| ![Live YouTube Capture](../../docs/assets/demos/youtube-live-capture.png) | ![YouTube Research Briefing](../../docs/assets/demos/youtube-briefing.png) |
+
 | Full-Stack SQLite Microservice E2E | Real Chrome Q4 Analytics QA |
 | :---: | :---: |
 | ![Full-Stack SQLite E2E](../../docs/assets/demos/fullstack-e2e.png) | ![Q4 Analytics Chrome](../../docs/assets/demos/analytics-chrome.png) |
 
 Built-in one-click end-to-end tasks (clicking any new task automatically cancels the previous one):
 
-1. **Complex Task: Full-Stack SQLite Microservice · Live E2E · Parallel Multi-Sandbox Stress** (`coding` + `full` + `browser` + `concurrency`): Read-only Coding slot scaffolds a real SQLite REST API + web frontend → runs unit tests and boots the live microservice → real GUI Chromium 156 creates tasks, toggles state, hard-reloads to verify SQLite persistence → spawns **3 concurrent isolated Docker sandboxes** in parallel, verifies 3 isolated namespaces + non-root `1000:1000` + RO rootfs, and tears down cleanly with **0 leaked containers**.
-2. **Full-Stack Data Analytics · Unit Tests · Live Chrome QA** (`coding` + `full` + `browser`): Read-only Coding slot generates Q4 sales CSV → Python analysis script & `unittest` pass via zero-copy shared volume → generates an interactive analytics dashboard → real GUI Chromium 156 clicks regional filter buttons live at 30fps and asserts dynamic KPI updates.
-3. **Production Change Portal · Same-Screen Human Takeover** (`browser` + `governance`): Real GUI Chrome opens the CloudOps Change Portal, filters `Production` tickets, extracts structured JSON, fills review notes, and pauses at the high-risk `CHG-2026-409` approval gate so you can click the green **Approve & Release Change** button directly inside Chrome (or hand control back to the Agent).
-4. **Modern Linux Desktop Workspace** (`desktop` + `full`): Launches **Mousepad** code editor, **Thunar** file manager, and **XFCE Terminal** on the 30fps XFCE4 desktop so you can drag windows, edit code, and browse `/mnt/user-data` directly.
+1. **Real Public-Web Research: YouTube Video Collection · GitHub Trending · Auto Briefing** (`browser` + `coding` + `full`, supports custom topic input): Live GUI Chrome 156 navigates to real `youtube.com`, scrolls and extracts top 12 videos (titles, channels, views, durations, thumbnails, URLs) → joins with live GitHub top repositories via API and verifies zero-copy CSV read in the read-only Coding container → generates an interactive HTML + Markdown + CSV research briefing (`youtube_research_briefing.html`) and opens it live in Chrome (if a region consent/verification wall appears, pauses cleanly in **Human Takeover** without bypassing checks).
+2. **Complex Task: Full-Stack SQLite Microservice · Live E2E · Parallel Multi-Sandbox Stress** (`coding` + `full` + `browser` + `concurrency`): Read-only Coding slot scaffolds a real SQLite REST API + web frontend → runs unit tests and boots the live microservice → real GUI Chromium 156 creates tasks, toggles state, hard-reloads to verify SQLite persistence → spawns **3 concurrent isolated Docker sandboxes** in parallel, verifies 3 isolated namespaces + non-root `1000:1000` + RO rootfs, and tears down cleanly with **0 leaked containers**.
+3. **Full-Stack Data Analytics · Unit Tests · Live Chrome QA** (`coding` + `full` + `browser`): Read-only Coding slot generates Q4 sales CSV → Python analysis script & `unittest` pass via zero-copy shared volume → generates an interactive analytics dashboard → real GUI Chromium 156 clicks regional filter buttons live at 30fps and asserts dynamic KPI updates.
+4. **Production Change Portal · Same-Screen Human Takeover** (`browser` + `governance`): Real GUI Chrome opens the CloudOps Change Portal, filters `Production` tickets, extracts structured JSON, fills review notes, and pauses at the high-risk `CHG-2026-409` approval gate so you can click the green **Approve & Release Change** button directly inside Chrome (or hand control back to the Agent).
+5. **Modern Linux Desktop Workspace** (`desktop` + `full`): Launches **Mousepad** code editor, **Thunar** file manager, and **XFCE Terminal** on the 30fps XFCE4 desktop so you can drag windows, edit code, and browse `/mnt/user-data` directly.
 
 ---
 

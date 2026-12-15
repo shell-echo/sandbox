@@ -295,7 +295,12 @@ PY"""
         self.audit("mission.stop", "Operator stopped active mission")
         return {"ok": True}
 
-    def start_mission(self, mission_id: str, interactive_gate: bool = True) -> dict[str, Any]:
+    def start_mission(
+        self,
+        mission_id: str,
+        interactive_gate: bool = True,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
             if self.control_mode == "REVOKED":
                 self.audit("fencing.blocked", f"Rejected start_mission({mission_id}): 403 SESSION_REVOKED")
@@ -325,7 +330,7 @@ PY"""
 
         def _worker() -> None:
             try:
-                self._runner.run(mission_id, self.mission_steps, cancel_ev)
+                self._runner.run(mission_id, self.mission_steps, cancel_ev, params=params)
                 with self._lock:
                     if self._cancel_event is cancel_ev:
                         self.mission_status = "done"
@@ -460,7 +465,8 @@ def make_handler(ctrl: WorkbenchController):
                 if path == "/api/mission/start":
                     mid = str(body.get("mission_id", ""))
                     gate = bool(body.get("interactive_gate", True))
-                    self._send_json(200, ctrl.start_mission(mid, interactive_gate=gate))
+                    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+                    self._send_json(200, ctrl.start_mission(mid, interactive_gate=gate, params=params))
                     return
 
                 if path == "/api/mission/stop":
