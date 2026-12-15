@@ -4,19 +4,19 @@
   "semantics_version": "1.0.0",
   "protocol_schema": {
     "path": "qualification/external-caller-coding-shell-v1/adapter-protocol.schema.json",
-    "digest": "sha256:a141d1b168137c7a056a3a20b1e9579c55e59836f7702114600f132ac638a25b",
+    "digest": "sha256:22c66b7a8153ef26a39dae730e6eb721bd21188a94a2832b05edf40687c4b15c",
     "digest_profile": "sha256-raw-file-bytes-v1",
     "schema_id": "urn:shell-echo:sandbox:qualification:external-caller-adapter-protocol:v1"
   },
   "profile": {
     "profile_id": "sandbox-external-caller-coding-shell-v1",
     "profile_version": "1.0.0",
-    "profile_digest": "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283",
+    "profile_digest": "sha256:7f694cea34a2bb624d1b99931b5a9f5357d3d88706f7b69b88bb0e7347063a14",
     "schema_digest": "sha256:11d793a91f7cc86b8c7cc6e8783addfda5d428b84b0d35631f9d52c18022f350"
   },
   "report_schema": {
     "path": "qualification/external-caller-coding-shell-v1/report.schema.json",
-    "digest": "sha256:1cbde1603d874dd84dcff42c01a0e3c1c526bb26dfb2017f3a18ae058e53045b",
+    "digest": "sha256:7e4aa1aad898d20f139ad8d7f690bf82d99201f0909d8a176c56460dae2dafe6",
     "digest_profile": "sha256-raw-file-bytes-v1",
     "schema_id": "urn:shell-echo:sandbox:qualification:external-caller-coding-shell-report:v1"
   },

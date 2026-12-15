@@ -2,8 +2,8 @@
   "format_version": 2,
   "source": {
     "repository": "https://github.com/shell-echo/sandbox.git",
-    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
-    "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168"
+    "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",
+    "contract_tree": "3b89227388128e1ef37206dcee7a583973588380"
   },
   "contract": {
     "root": "contract",

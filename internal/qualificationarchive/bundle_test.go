@@ -60,7 +60,7 @@ func testEnvelopeInput(t *testing.T) EnvelopeInput {
 	}
 	return EnvelopeInput{
 		ProfileID: "sandbox-external-caller-coding-shell-v1", ProfileVersion: "1.0.0",
-		ProfileDigest:    "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283",
+		ProfileDigest:    "sha256:7f694cea34a2bb624d1b99931b5a9f5357d3d88706f7b69b88bb0e7347063a14",
 		ProviderRevision: provider, ExternalRevision: external,
 		CheckpointPath: "/result/execution-checkpoint.json", CheckpointDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		Archive:       Result{Path: "/result/qualification-evidence.tar", Digest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Bytes: 1024, Files: 7},

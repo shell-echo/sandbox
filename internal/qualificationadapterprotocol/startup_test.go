@@ -27,9 +27,9 @@ func TestStartupIdentityStructuredCopyAndUniqueChannels(t *testing.T) {
 		identity.ProtocolSchemaDigest != ExpectedProtocolSchemaDigest || identity.ProtocolSemanticsDigest != ExpectedProtocolSemanticsDigest ||
 		identity.CallerRelease.Kind != "source-revision" || identity.CallerRelease.Value != strings.Repeat("a", 40) || !identity.CallerRelease.Immutable ||
 		identity.AdapterRelease.Kind != "source-revision" || identity.AdapterRelease.Value != strings.Repeat("a", 40) || !identity.AdapterRelease.Immutable ||
-		identity.ContractRevision != "9243ff9f1822d88364517511faca86b5a898c0a3" || identity.ContractTree != "19737971bcc6ee7a717f9ad4898f535a9f9cc168" ||
+		identity.ContractRevision != "c836637dc6a923f06a0d5346d42c3f95af5208ff" || identity.ContractTree != "3b89227388128e1ef37206dcee7a583973588380" ||
 		identity.ProfileID != "sandbox-external-caller-coding-shell-v1" || identity.ProfileVersion != "1.0.0" ||
-		identity.ProfileDigest != "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283" || identity.ExpectedValuesInjectedByHarness ||
+		identity.ProfileDigest != "sha256:7f694cea34a2bb624d1b99931b5a9f5357d3d88706f7b69b88bb0e7347063a14" || identity.ExpectedValuesInjectedByHarness ||
 		len(identity.CredentialChannels) != 2 || identity.CredentialChannels[0].Actor == nil || identity.CredentialChannels[1].Actor != nil {
 		t.Fatal(identity)
 	}

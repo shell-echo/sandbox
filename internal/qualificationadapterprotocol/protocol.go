@@ -36,8 +36,8 @@ const (
 	TranscriptSchemaID    = "urn:shell-echo:sandbox:qualification:external-caller-adapter-transcript:v1"
 	TranscriptSchemaPath  = "qualification/external-caller-coding-shell-v1/adapter-transcript.schema.json"
 
-	ExpectedProtocolSchemaDigest    = "sha256:a141d1b168137c7a056a3a20b1e9579c55e59836f7702114600f132ac638a25b"
-	ExpectedProtocolSemanticsDigest = "sha256:a1338b3b7c3f7c394dc2e844f8855ae29d19292cd3da11fc609315d4173dce99"
+	ExpectedProtocolSchemaDigest    = "sha256:22c66b7a8153ef26a39dae730e6eb721bd21188a94a2832b05edf40687c4b15c"
+	ExpectedProtocolSemanticsDigest = "sha256:074596e36ce9a831975d93a82838e6eea722e0156981bcb81cdf8ea570b7e20c"
 	ExpectedTranscriptSchemaDigest  = "sha256:dc38d3ab5d7bd952614bf51efb5ba33a9dba98c1a21c335ba559f9caaea3c19d"
 
 	maxDefinitionBytes      = 2 << 20
@@ -597,7 +597,7 @@ func validateLockedExamples(schema *jsonschema.Schema) error {
 		"message_type": "startup_identity", "sequence": float64(0),
 		"protocol_schema_digest": ExpectedProtocolSchemaDigest, "protocol_semantics_digest": ExpectedProtocolSemanticsDigest,
 		"caller_release_identity": release, "adapter_release_identity": release,
-		"contract_revision": "9243ff9f1822d88364517511faca86b5a898c0a3", "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+		"contract_revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff", "contract_tree": "3b89227388128e1ef37206dcee7a583973588380",
 		"profile_id": qualificationprofile.ProfileID, "profile_version": qualificationprofile.ProfileVersion,
 		"profile_digest": qualificationprofile.ExpectedProfileDigest, "expected_values_injected_by_harness": false,
 		"credential_channel_requirements": []any{requirement},

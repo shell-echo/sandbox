@@ -37,7 +37,7 @@ func TestFreezeBindsCompleteProfileInventory(t *testing.T) {
 	}
 	id, version, profileDigest := frozen.ProfileIdentity()
 	if id != "sandbox-external-caller-coding-shell-v1" || version != "1.0.0" ||
-		profileDigest != "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283" {
+		profileDigest != "sha256:7f694cea34a2bb624d1b99931b5a9f5357d3d88706f7b69b88bb0e7347063a14" {
 		t.Fatalf("unexpected profile identity: %q %q %q", id, version, profileDigest)
 	}
 	target := frozen.TargetIdentity()
@@ -96,7 +96,7 @@ func TestFreezeBindsCompleteProfileInventory(t *testing.T) {
 
 func TestFreezeHasStableKnownDigests(t *testing.T) {
 	frozen := freezeFixture(t)
-	if got, want := frozen.Digest(), "sha256:ce41d84bf099eaf13b4a9ac047726f62443d8cbb96fd09515f34192cbb20c6c4"; got != want {
+	if got, want := frozen.Digest(), "sha256:a5ae7a8a0424d471dd698636d64c1ad6bf62aa6cb258b1f770b7646969439d4b"; got != want {
 		t.Fatalf("commitment digest = %q, want %q", got, want)
 	}
 	configurations := frozen.ConfigurationExpectations()
@@ -106,7 +106,7 @@ func TestFreezeHasStableKnownDigests(t *testing.T) {
 	}{
 		{0, "sha256:a3432d314a98287ab4b7917cb390dea0f5daff4636c7ba01a2faf414d871b3a4"},
 		{8, "sha256:a8aaef7361bba05bd999d270a4c939302b292386223fddb6aa253ee23b392dcb"},
-		{9, "sha256:9857e4441a7dff5a94b2c78697805805e6eaffd41f46803bf6bc8e49d78b65a9"},
+		{9, "sha256:f0de2d1549dd1ba4c37054068e17a476f365d54ee01a2cca1519fb831e541474"},
 	} {
 		if got := configurations[test.index].Digest; got != test.want {
 			t.Fatalf("configuration %q digest = %q, want %q", configurations[test.index].ID, got, test.want)

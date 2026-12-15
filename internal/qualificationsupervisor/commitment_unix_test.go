@@ -212,7 +212,7 @@ func completeSyntheticInitial(t *testing.T, a *PhaseAdmission) {
 		"format_version": 1, "protocol_id": protocol.ProtocolID, "protocol_version": protocol.ProtocolVersion, "message_type": "startup_identity", "sequence": 0,
 		"protocol_schema_digest": protocol.ExpectedProtocolSchemaDigest, "protocol_semantics_digest": protocol.ExpectedProtocolSemanticsDigest,
 		"caller_release_identity": release, "adapter_release_identity": release,
-		"contract_revision": "9243ff9f1822d88364517511faca86b5a898c0a3", "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+		"contract_revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff", "contract_tree": "3b89227388128e1ef37206dcee7a583973588380",
 		"profile_id": qualificationprofile.ProfileID, "profile_version": qualificationprofile.ProfileVersion, "profile_digest": qualificationprofile.ExpectedProfileDigest,
 		"expected_values_injected_by_harness": false, "credential_channel_requirements": []any{channel},
 	}

@@ -235,11 +235,11 @@ func startupIdentity() map[string]any {
 	channel := map[string]any{"channel_id": "controller-a-provider", "role": "provider_credentials", "actor": "controller_a", "media_type": "application/vnd.example.credentials+json", "max_bytes": maxBytes}
 	return map[string]any{
 		"format_version": 1, "protocol_id": "sandbox-external-caller-adapter-v1", "protocol_version": "1.0.0", "message_type": "startup_identity", "sequence": 0,
-		"protocol_schema_digest":    "sha256:a141d1b168137c7a056a3a20b1e9579c55e59836f7702114600f132ac638a25b",
-		"protocol_semantics_digest": "sha256:a1338b3b7c3f7c394dc2e844f8855ae29d19292cd3da11fc609315d4173dce99",
+		"protocol_schema_digest":    "sha256:22c66b7a8153ef26a39dae730e6eb721bd21188a94a2832b05edf40687c4b15c",
+		"protocol_semantics_digest": "sha256:074596e36ce9a831975d93a82838e6eea722e0156981bcb81cdf8ea570b7e20c",
 		"caller_release_identity":   release, "adapter_release_identity": release,
-		"contract_revision": "9243ff9f1822d88364517511faca86b5a898c0a3", "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
-		"profile_id": "sandbox-external-caller-coding-shell-v1", "profile_version": "1.0.0", "profile_digest": "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283",
+		"contract_revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff", "contract_tree": "3b89227388128e1ef37206dcee7a583973588380",
+		"profile_id": "sandbox-external-caller-coding-shell-v1", "profile_version": "1.0.0", "profile_digest": "sha256:7f694cea34a2bb624d1b99931b5a9f5357d3d88706f7b69b88bb0e7347063a14",
 		"expected_values_injected_by_harness": false, "credential_channel_requirements": []any{channel},
 	}
 }

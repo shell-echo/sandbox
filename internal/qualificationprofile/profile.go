@@ -39,7 +39,7 @@ const (
 
 	// These repository trust anchors are updated only after the complete profile
 	// and schema pass review and validation.
-	ExpectedProfileDigest = "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283"
+	ExpectedProfileDigest = "sha256:7f694cea34a2bb624d1b99931b5a9f5357d3d88706f7b69b88bb0e7347063a14"
 	ExpectedSchemaDigest  = "sha256:11d793a91f7cc86b8c7cc6e8783addfda5d428b84b0d35631f9d52c18022f350"
 
 	maxProfileBytes = 2 << 20

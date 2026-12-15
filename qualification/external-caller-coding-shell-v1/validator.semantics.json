@@ -4,18 +4,18 @@
   "semantics_version": "1.0.0",
   "report_schema": {
     "path": "qualification/external-caller-coding-shell-v1/report.schema.json",
-    "digest": "sha256:1cbde1603d874dd84dcff42c01a0e3c1c526bb26dfb2017f3a18ae058e53045b"
+    "digest": "sha256:7e4aa1aad898d20f139ad8d7f690bf82d99201f0909d8a176c56460dae2dafe6"
   },
   "adapter_protocol": {
     "protocol_id": "sandbox-external-caller-adapter-v1",
     "protocol_version": "1.0.0",
     "schema": {
       "path": "qualification/external-caller-coding-shell-v1/adapter-protocol.schema.json",
-      "digest": "sha256:a141d1b168137c7a056a3a20b1e9579c55e59836f7702114600f132ac638a25b"
+      "digest": "sha256:22c66b7a8153ef26a39dae730e6eb721bd21188a94a2832b05edf40687c4b15c"
     },
     "semantics": {
       "path": "qualification/external-caller-coding-shell-v1/adapter-protocol.semantics.json",
-      "digest": "sha256:a1338b3b7c3f7c394dc2e844f8855ae29d19292cd3da11fc609315d4173dce99"
+      "digest": "sha256:074596e36ce9a831975d93a82838e6eea722e0156981bcb81cdf8ea570b7e20c"
     }
   },
   "transcript_projection_schema": {

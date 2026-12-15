@@ -10,8 +10,8 @@
   "contract": {
     "namespace": "urn:shell-echo:sandbox:provider-v1",
     "version": "1.0.0",
-    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
-    "tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+    "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",
+    "tree": "3b89227388128e1ef37206dcee7a583973588380",
     "manifest_digest": "sha256:def4542041e8651904979dfc73cf4a0b253dbeb4f799e302c3d818b2fb96986e",
     "openapi_digest": "sha256:ce2f29963ed7d9e8054302c35998b41e7c876c37b1720fd4a8059ddabd2611a2",
     "semantic_rules_digest": "sha256:c137b32cd68d1596eef21626412040b1cd5b0ec0c6da118ac35ab422625cc8b6",
@@ -2964,5 +2964,5 @@
     "deployment-qualification",
     "production-readiness"
   ],
-  "profile_digest": "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283"
+  "profile_digest": "sha256:7f694cea34a2bb624d1b99931b5a9f5357d3d88706f7b69b88bb0e7347063a14"
 }

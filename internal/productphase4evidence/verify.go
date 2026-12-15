@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	ProviderRevision = "9243ff9f1822d88364517511faca86b5a898c0a3"
-	ProviderTree     = "19737971bcc6ee7a717f9ad4898f535a9f9cc168"
+	ProviderRevision = "c836637dc6a923f06a0d5346d42c3f95af5208ff"
+	ProviderTree     = "3b89227388128e1ef37206dcee7a583973588380"
 	ProductTree      = "sha256:9490513228774da2e06cc3d01bc65192d37adea89d12d4ad83efdd6ce0f14560"
 	PostgresImage    = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
 	ValkeyImage      = "ghcr.io/valkey-io/valkey@sha256:ccfa19b0d743e48927e1c8c14e39e0acb97b5cea347fef0bfe340247fea920cd"
