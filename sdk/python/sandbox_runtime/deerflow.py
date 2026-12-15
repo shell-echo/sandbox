@@ -118,18 +118,21 @@ class SandboxRuntimeProvider:
             if thread_id and thread_id in self._thread_to_sandbox:
                 return self._thread_to_sandbox[thread_id]
 
+        sandbox_name = self._sandbox_name(thread_id)
         spec: dict[str, Any] = {
-            "name": self._sandbox_name(thread_id),
-            "labels": {"managed-by": "deerflow", "profile": self._profile},
+            "name": sandbox_name,
+            "workload": "shell",
+            "workspace_volume": f"ws-{sandbox_name}",
         }
-        if self._image:
-            spec["image"] = self._image
 
         resp = self._client.create_instance(spec)
         data = resp.get("data", resp) if isinstance(resp, dict) else {}
         sandbox_id = str(data.get("id") or data.get("sandbox_id") or "")
         if not sandbox_id:
             raise RuntimeError(f"sandbox-runtime returned no sandbox id: {resp!r}")
+
+        # Ensure the newly created instance is started before returning to DeerFlow.
+        self._client.start_instance(sandbox_id)
 
         instance = SandboxRuntimeInstance(sandbox_id, self._client)
         with self._lock:

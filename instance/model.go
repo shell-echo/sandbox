@@ -97,8 +97,9 @@ type Instance struct {
 
 // Spec contains the backend-independent inputs used to create an instance.
 type Spec struct {
-	Name     string       `json:"name"`
-	Workload WorkloadType `json:"workload"`
+	Name            string       `json:"name"`
+	Workload        WorkloadType `json:"workload"`
+	WorkspaceVolume string       `json:"workspace_volume,omitempty"`
 }
 
 // Validate checks the backend-independent instance creation rules.
@@ -115,6 +116,26 @@ func (s Spec) Validate() error {
 	}
 	if err := s.Workload.Validate(); err != nil {
 		return err
+	}
+	if s.WorkspaceVolume != "" {
+		if err := ValidateVolumeName(s.WorkspaceVolume); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidateVolumeName checks an optional named shared workspace volume mounted
+// at /mnt/user-data inside the sandbox.
+func ValidateVolumeName(name string) error {
+	if len(name) == 0 || len(name) > 64 || strings.Contains(name, "..") {
+		return fmt.Errorf("%w: workspace_volume must be 1-64 safe characters", ErrInvalidSpec)
+	}
+	for _, c := range name {
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' {
+			continue
+		}
+		return fmt.Errorf("%w: workspace_volume contains unsupported character", ErrInvalidSpec)
 	}
 	return nil
 }

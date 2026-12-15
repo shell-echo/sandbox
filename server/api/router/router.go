@@ -29,5 +29,6 @@ func Init(engine *gonic.Engine, instances instance.Service) {
 	engine.GET("/instances/:id", h.inspect)
 	engine.POST("/instances/:id/start", h.start)
 	engine.POST("/instances/:id/stop", h.stop)
+	engine.POST("/instances/:id/exec", h.exec)
 	engine.DELETE("/instances/:id", h.remove)
 }

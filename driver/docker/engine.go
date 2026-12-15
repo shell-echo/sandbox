@@ -7,6 +7,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 )
 
@@ -23,18 +24,19 @@ type engine interface {
 }
 
 type createRequest struct {
-	name        string
-	image       string
-	command     []string
-	labels      map[string]string
-	memoryBytes int64
-	nanoCPUs    int64
-	pidsLimit   int64
-	stopTimeout int
-	init        *bool
-	user        string
-	readonly    bool
-	tmpfs       map[string]string
+	name            string
+	image           string
+	command         []string
+	labels          map[string]string
+	memoryBytes     int64
+	nanoCPUs        int64
+	pidsLimit       int64
+	stopTimeout     int
+	init            *bool
+	user            string
+	readonly        bool
+	tmpfs           map[string]string
+	workspaceVolume string
 }
 
 type containerInfo struct {
@@ -115,6 +117,14 @@ func (e *mobyEngine) ensureImage(ctx context.Context, image string, policy PullP
 
 func (e *mobyEngine) create(ctx context.Context, request createRequest) (string, error) {
 	pidsLimit := request.pidsLimit
+	var mounts []mount.Mount
+	if request.workspaceVolume != "" {
+		mounts = append(mounts, mount.Mount{
+			Type:   mount.TypeVolume,
+			Source: request.workspaceVolume,
+			Target: "/mnt/user-data",
+		})
+	}
 	result, err := e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: request.name,
 		Config: &container.Config{
@@ -132,6 +142,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			AutoRemove:     false,
 			ReadonlyRootfs: request.readonly,
 			Tmpfs:          request.tmpfs,
+			Mounts:         mounts,
 			LogConfig: container.LogConfig{
 				Type:   "local",
 				Config: map[string]string{"max-size": "10m", "max-file": "3"},

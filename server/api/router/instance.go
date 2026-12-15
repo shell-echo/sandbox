@@ -16,8 +16,9 @@ type instanceHandler struct {
 }
 
 type createInstanceRequest struct {
-	Name     string                `json:"name"`
-	Workload instance.WorkloadType `json:"workload"`
+	Name            string                `json:"name"`
+	Workload        instance.WorkloadType `json:"workload"`
+	WorkspaceVolume string                `json:"workspace_volume,omitempty"`
 }
 
 func (h instanceHandler) create(c *gonic.Context) {
@@ -31,7 +32,11 @@ func (h instanceHandler) create(c *gonic.Context) {
 		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
 		return
 	}
-	spec := instance.Spec{Name: request.Name, Workload: request.Workload}
+	spec := instance.Spec{
+		Name:            request.Name,
+		Workload:        request.Workload,
+		WorkspaceVolume: request.WorkspaceVolume,
+	}
 	inst, err := h.service.Create(c.Request.Context(), spec)
 	c.Resp(instanceResult(inst, err))
 }
@@ -58,6 +63,30 @@ func (h instanceHandler) start(c *gonic.Context) {
 func (h instanceHandler) stop(c *gonic.Context) {
 	inst, err := h.service.Stop(c.Request.Context(), c.Param("id"))
 	c.Resp(instanceResult(inst, err))
+}
+
+func (h instanceHandler) exec(c *gonic.Context) {
+	execSvc, ok := h.service.(instance.ExecService)
+	if !ok {
+		c.Resp(internal.ErrSystem.Wrap(instance.ErrExecUnsupported))
+		return
+	}
+	var request instance.ExecRequest
+	if err := decodeJSON(c, &request); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
+			return
+		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	result, err := execSvc.Exec(c.Request.Context(), c.Param("id"), request)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(result)
 }
 
 func (h instanceHandler) remove(c *gonic.Context) {

@@ -120,6 +120,21 @@ func (s *server) tools() []toolDefinition {
 			},
 		},
 		{
+			Name:        "sandbox_exec",
+			Description: "Execute a bounded shell command inside a running sandbox instance.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "command"},
+				"properties": map[string]any{
+					"id":              map[string]any{"type": "string"},
+					"command":         map[string]any{"type": "string"},
+					"cwd":             map[string]any{"type": "string"},
+					"timeout_seconds": map[string]any{"type": "integer"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:        "sandbox_remove",
 			Description: "Remove a sandbox instance by ID.",
 			InputSchema: map[string]any{
@@ -247,6 +262,22 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			return idErr.Error(), true
 		}
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+id+"/stop", nil)
+	case "sandbox_exec":
+		var a struct {
+			ID             string `json:"id"`
+			Command        string `json:"command"`
+			Cwd            string `json:"cwd,omitempty"`
+			TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Command) == "" {
+			return "missing required arguments: id and command", true
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"command":         a.Command,
+			"cwd":             a.Cwd,
+			"timeout_seconds": a.TimeoutSeconds,
+		})
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+url.PathEscape(strings.TrimSpace(a.ID))+"/exec", payload)
 	case "sandbox_remove":
 		id, idErr := extractID()
 		if idErr != nil {
