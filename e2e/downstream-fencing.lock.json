@@ -2,8 +2,8 @@
   "schema_version": 2,
   "evidence_profile": "browser-downstream-fencing-e2e-v1",
   "sources": {
-    "provider_revision": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
-    "harness_baseline": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
+    "provider_revision": "e3f6e387aab97539222f0544d78ae9f89870534b",
+    "harness_baseline": "e3f6e387aab97539222f0544d78ae9f89870534b",
     "gateway_component": {
       "path": "gateway/composition/browser.go",
       "revision": "b4d41c9a32b4ccf39edaba3fb8bf5ad239c1f945"
@@ -38,7 +38,7 @@
     "contract_metadata_only": false
   },
   "browser_image": {
-    "repository": "ghcr.io/shell-echo/sandbox-browser",
+    "repository": "ghcr.io/shell-echo/sandbox-runtime-browser",
     "index_digest": "sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f",
     "immutable_tag": "sha-58ed0093816d3daa3000750013b8e5991ef4bcf7",
     "platform_digests": {
@@ -50,7 +50,7 @@
     "provenance": {
       "established": true,
       "source_commit": "58ed0093816d3daa3000750013b8e5991ef4bcf7",
-      "workflow": "github.com/shell-echo/sandbox/.github/workflows/browser-image.yml",
+      "workflow": "github.com/shell-echo/sandbox-runtime/.github/workflows/browser-image.yml",
       "run_id": 33724368530,
       "attestation_id": 44912296,
       "runner_policy": "deny-self-hosted-runners"

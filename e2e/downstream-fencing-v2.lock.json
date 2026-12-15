@@ -2,8 +2,8 @@
   "schema_version": 2,
   "evidence_profile": "browser-downstream-fencing-e2e-v2",
   "sources": {
-    "provider_revision": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
-    "harness_baseline": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
+    "provider_revision": "e3f6e387aab97539222f0544d78ae9f89870534b",
+    "harness_baseline": "e3f6e387aab97539222f0544d78ae9f89870534b",
     "gateway_component": {
       "path": "gateway/composition/browser.go",
       "revision": "b4d41c9a32b4ccf39edaba3fb8bf5ad239c1f945"
@@ -23,7 +23,7 @@
   },
   "base_lock": {
     "path": "e2e/downstream-fencing.lock.json",
-    "sha256": "sha256:82756ef6d10805ef8747efd705bb8415fa29e8d6700b9af107d09e2eb564426a",
+    "sha256": "sha256:3565b69643f1845f059bbc7a32caf7726f5b1b3317cfd2b24420d8b0967dfd6b",
     "evidence_profile": "browser-downstream-fencing-e2e-v1"
   },
   "contract": {
