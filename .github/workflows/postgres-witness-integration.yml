@@ -60,9 +60,11 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
             -f gateway/capacity/redis/migrations/0001_action_history_witness.sql
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
-            -c "REVOKE CREATE ON DATABASE witness FROM PUBLIC"
+            -c "REVOKE CREATE, TEMPORARY ON DATABASE witness FROM PUBLIC"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
             -c "REVOKE ALL ON SCHEMA public FROM PUBLIC"
+          psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE sandbox_witness_provisioner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE sandbox_runtime_witness LOGIN PASSWORD 'runtime-test-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
@@ -73,8 +75,6 @@ jobs:
             -c "GRANT USAGE ON SCHEMA sandbox_runtime TO sandbox_runtime_witness"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
             -c "GRANT SELECT ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness"
-          psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
-            -c "GRANT INSERT (namespace_fingerprint, policy_fingerprint, format_version, sequence, token) ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
             -c "GRANT UPDATE (sequence, token, updated_at) ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness"
 

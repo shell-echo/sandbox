@@ -205,7 +205,8 @@ func observeLocalRoleDescriptor(t *testing.T, ctx context.Context, image, platfo
 	reloaded, err := phase6rolecandidate.LoadCurrent(ctx, sourceRoot, manifestPath)
 	if err != nil || reloaded.ManifestDigest != candidate.ManifestDigest ||
 		reloaded.CandidateEvidence().ArchiveDigest != probe.ArchiveDigest ||
-		reloaded.CandidateEvidence().BuildTarget != "core" {
+		reloaded.CandidateEvidence().Role == nil ||
+		reloaded.CandidateEvidence().Role.BuildTarget != "core" {
 		t.Fatalf("reverify retained role candidate and evidence projection: %#v, %v", reloaded, err)
 	}
 	if err := os.Chmod(archive, 0o644); err != nil {

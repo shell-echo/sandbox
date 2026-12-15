@@ -206,7 +206,11 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ledgerDir, err := os.MkdirTemp(filepath.Join(userHome, ".codex"), "phase6-coding-control-")
+	ledgerParent := filepath.Join(userHome, ".sandbox-runtime-tmp")
+	if err := os.MkdirAll(ledgerParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ledgerDir, err := os.MkdirTemp(ledgerParent, "coding-control-")
 	if err != nil {
 		t.Fatal(err)
 	}

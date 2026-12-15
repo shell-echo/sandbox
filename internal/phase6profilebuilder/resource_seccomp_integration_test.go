@@ -35,7 +35,11 @@ func TestPhase6ControllerAgentSeccompDeltaRealDocker(t *testing.T) {
 	}
 	// Docker Desktop cannot bind its VM to Go's /var/folders test directory.
 	// Use one exact private, user-owned path under the already shared home.
-	probeDir, err := os.MkdirTemp(filepath.Join(home, ".codex"), "phase6-seccomp-probe-")
+	probeParent := filepath.Join(home, ".sandbox-runtime-tmp")
+	if err := os.MkdirAll(probeParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	probeDir, err := os.MkdirTemp(probeParent, "seccomp-probe-")
 	if err != nil {
 		t.Fatal(err)
 	}

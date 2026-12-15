@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-func TestValidateSlice8StorageAndCapabilities(t *testing.T) {
+func TestValidateStorageAndCapabilities(t *testing.T) {
 	validBase := func() *ProductProcessConfig {
 		return &ProductProcessConfig{
 			Enabled:         true,
@@ -23,12 +23,12 @@ func TestValidateSlice8StorageAndCapabilities(t *testing.T) {
 		}
 	}
 
-	if err := validBase().validateSlice8StorageAndCapabilities(); err != nil {
+	if err := validBase().validateStorageAndCapabilities(); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
 	}
 
 	// Default disabled config must pass.
-	if err := (&ProductProcessConfig{}).validateSlice8StorageAndCapabilities(); err != nil {
+	if err := (&ProductProcessConfig{}).validateStorageAndCapabilities(); err != nil {
 		t.Fatalf("disabled default rejected: %v", err)
 	}
 
@@ -99,7 +99,7 @@ func TestValidateSlice8StorageAndCapabilities(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := validBase()
 			tc.mutate(cfg)
-			if err := cfg.validateSlice8StorageAndCapabilities(); err == nil {
+			if err := cfg.validateStorageAndCapabilities(); err == nil {
 				t.Fatalf("expected error for %s, got nil", tc.name)
 			}
 		})

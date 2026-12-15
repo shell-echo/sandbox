@@ -44,8 +44,8 @@ func TestProductPhase5DesktopReleaseGate(t *testing.T) { //nolint:cyclop,maintid
 	defer cancel()
 	started := time.Now().UTC()
 	directory := t.TempDir()
-	postgresName := fmt.Sprintf("codex-product-phase5-postgres-%d", os.Getpid())
-	desktopName := fmt.Sprintf("codex-product-phase5-desktop-%d", os.Getpid())
+	postgresName := fmt.Sprintf("sandbox-runtime-phase5-postgres-%d", os.Getpid())
+	desktopName := fmt.Sprintf("sandbox-runtime-phase5-desktop-%d", os.Getpid())
 	dsn, removePostgres := startPostgres(t, ctx, postgresName)
 	containersRemoved := false
 	defer func() {

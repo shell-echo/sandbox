@@ -22,31 +22,11 @@ Use these files together:
 | [`contract/schemas/`](../contract/schemas/) | Closed request, response, operation, and evidence shapes |
 | [`contract/semantic-rules/provider-v1.json`](../contract/semantic-rules/provider-v1.json) | Cross-field, ownership, admission, and lifecycle semantics |
 | [`contract/fixtures/`](../contract/fixtures/) | Canonical examples and negative cases |
-| [`contract/conformance/provider-v1/suite.json`](../contract/conformance/provider-v1/suite.json) | Locked 53-case Provider Suite |
-| [`compatibility/sandbox-runtime/contract.lock.json`](../compatibility/sandbox-runtime/contract.lock.json) | Contract revision and resource lock |
-| [`docs/architecture.md`](architecture.md) | Ownership boundaries and delivery gates |
+| [`contract/conformance/provider-v1/suite.json`](../contract/conformance/provider-v1/suite.json) | Locked Provider Conformance Suite |
+| [`compatibility/sandbox-runtime/contract.lock.json`](../compatibility/sandbox-runtime/contract.lock.json) | Authoritative Contract revision, tree, manifest, and Suite digest lock |
+| [`docs/architecture.md`](architecture.md) | Ownership boundaries and system architecture |
 
-The current Contract identity is:
-
-| Field | Value |
-| --- | --- |
-| Namespace | `urn:shell-echo:sandbox-runtime:provider-v1` |
-| Version | `1.0.0` |
-| License | `MIT` |
-| Revision | `22ba6987ea5fbc37d53942720133c0acad199edd` |
-| Contract tree | `c9a7054d7c8e7f4b6e32f38175ceedddc48c2d38` |
-| Manifest digest | `sha256:1e17e0ef4f86e03be1dac22c48e7b556a8600a4baa6252f4514390d339b8ba3f` |
-| Local Suite | `sandbox-provider@1.0.0` / `sandbox-runtime-provider-v1`; `repository-go-test`; 53 cases; `sha256:b40c932643f4a1e5fd6681e3abf9b64a607609866a6254456970f8b8034cf2a8` |
-| Remote Suite | `sandbox-provider-remote@1.0.0` / `sandbox-runtime-provider-remote-discovery-v1`; `remote-http-black-box`; 6 cases; `sha256:167922d972229a97a64bf22bc6a36ee20d4de19a023395d9f004f00c54cc49d0` |
-
-An integration must pin this identity, the selected Provider revision, the
-runtime/profile identifiers, and the exact evidence or image digests it relies
-on. A repository commit or a passing local test does not replace the Contract
-lock. Both Suite digests use
-`rfc8785-full-document-excluding-suite-digest-v1`: the complete Suite object is
-RFC 8785 canonicalized after removing only its top-level `suite_digest`, then
-hashed with SHA-256. The Git revision and tree remain the broader Contract
-identity.
+Read the exact pinned Contract namespace, version, revision, and SHA-256 digests directly from [`compatibility/sandbox-runtime/contract.lock.json`](../compatibility/sandbox-runtime/contract.lock.json) and verify them with `go run ./cmd/verify-contract`. An integration must pin that lock identity, the selected Provider revision, and the runtime/profile identifiers it relies on. A repository commit or a passing local test does not replace the Contract lock.
 
 ### Listener-local caller trust
 

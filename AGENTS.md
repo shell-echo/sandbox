@@ -1,14 +1,11 @@
 # Repository Guidelines
 
-## Authority and scope
+## Authority and Scope
 
-Read `docs/PROJECT_CONTEXT.md` first when starting a new session, then read
-`README.md`, `docs/architecture.md`, the applicable ADRs, and
-`docs/development.md` before changing behavior. The project context is a
-handoff index, not an authority override. The architecture delivery plan
-defines order and release gates. For Provider compatibility, the locked
-repository-owned calling standard, OpenAPI, JSON Schemas, semantic rules,
-fixtures, and Conformance Suite outrank local narrative text.
+Read `README.md`, `docs/architecture.md`, the applicable ADRs in `docs/adr/`,
+and `docs/development.md` before changing behavior. For Provider compatibility,
+the locked repository-owned calling standard, OpenAPI, JSON Schemas, semantic
+rules, fixtures, and Conformance Suite under `contract/` outrank narrative text.
 
 Keep the Provider API separate from the local `/instances` management API.
 Provider wire DTOs must not reuse `instance` or Docker engine structs. A calling
@@ -18,7 +15,7 @@ ledger; this service owns provider-local execution and evidence only. Do not add
 consumer-specific wire behavior or an in-repository platform adapter to the
 Provider surface.
 
-## Engineering rules
+## Engineering Rules
 
 - Keep transport, application policy, repositories, and runtime drivers in
   separate packages with inward-pointing dependencies.
@@ -32,7 +29,7 @@ Provider surface.
 - Preserve unrelated worktree changes and avoid broad refactors in feature
   slices.
 
-## Required validation
+## Required Validation
 
 Format Go changes with `gofmt`, then run:
 
@@ -41,8 +38,11 @@ go test -race -shuffle=on -count=1 ./...
 go vet ./...
 ```
 
-Run the tagged Docker integration test for driver or lifecycle changes. Run the
-Provider Contract lock verifier for compatibility metadata, DTO, Provider API, or
-conformance changes. A green unit test is component evidence only; do not call a
-revision compatible, production-ready, or multi-tenant safe without its named
-release gate and reproducible evidence.
+Run the tagged Docker integration tests for driver or lifecycle changes. Run the
+Provider and Product contract lock verifiers for compatibility metadata, DTO,
+API, or conformance changes:
+
+```bash
+go run ./cmd/verify-contract
+go run ./cmd/verify-product-contract
+```

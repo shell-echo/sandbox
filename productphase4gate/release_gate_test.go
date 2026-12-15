@@ -42,8 +42,8 @@ func TestProductPhase4BrowserReleaseGate(t *testing.T) { //nolint:cyclop
 	defer cancel()
 	started := time.Now().UTC()
 	directory := t.TempDir()
-	postgresName := fmt.Sprintf("codex-product-phase4-postgres-%d", os.Getpid())
-	valkeyName := fmt.Sprintf("codex-product-phase4-valkey-%d", os.Getpid())
+	postgresName := fmt.Sprintf("sandbox-runtime-phase4-postgres-%d", os.Getpid())
+	valkeyName := fmt.Sprintf("sandbox-runtime-phase4-valkey-%d", os.Getpid())
 	dsn, removePostgres := startReleasePostgres(t, ctx, postgresName)
 	redisAddress, removeValkey := startReleaseValkey(t, ctx, valkeyName)
 	containersRemoved := false

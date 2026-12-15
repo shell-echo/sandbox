@@ -27,11 +27,11 @@ import (
 	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
 )
 
-type slice8TestAuth struct {
+type productCompositionTestAuth struct {
 	tokens map[string]string
 }
 
-func (a slice8TestAuth) Authenticate(_ context.Context, token string) (productapi.Principal, error) {
+func (a productCompositionTestAuth) Authenticate(_ context.Context, token string) (productapi.Principal, error) {
 	tenant, ok := a.tokens[token]
 	if !ok {
 		return productapi.Principal{}, product.ErrForbidden
@@ -131,17 +131,17 @@ func (m *memTransferStore) BeginRevisionDownload(context.Context, string, produc
 	return product.TransferRecord{}, product.ErrCapabilityUnsupported
 }
 
-func TestComposeProductSlice8WebBFFFailsClosedOnMissingPorts(t *testing.T) {
-	base := func() productSlice8CompositionInputs {
-		return productSlice8CompositionInputs{
+func TestComposeProductWebBFFFailsClosedOnMissingPorts(t *testing.T) {
+	base := func() productCompositionInputs {
+		return productCompositionInputs{
 			ProductAPI:           http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
-			Authenticator:        slice8TestAuth{tokens: map[string]string{"tok": "tenant-a"}},
+			Authenticator:        productCompositionTestAuth{tokens: map[string]string{"tok": "tenant-a"}},
 			SessionEncryptionKey: bytes.Repeat([]byte{0x11}, 32),
 			PublicOrigin:         "https://product.example.test",
 		}
 	}
 	// No requested capabilities succeeds cleanly with nil services.
-	if _, err := composeProductSlice8WebBFF(base()); err != nil {
+	if _, err := composeProductWebBFF(base()); err != nil {
 		t.Fatalf("empty capabilities rejected: %v", err)
 	}
 	for name, setCap := range map[string]func(*config.ProductCapabilitiesConfig){
@@ -153,18 +153,18 @@ func TestComposeProductSlice8WebBFFFailsClosedOnMissingPorts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			in := base()
 			setCap(&in.Capabilities)
-			if _, err := composeProductSlice8WebBFF(in); err == nil {
-				t.Fatalf("composeProductSlice8WebBFF admitted %s without required ports", name)
+			if _, err := composeProductWebBFF(in); err == nil {
+				t.Fatalf("composeProductWebBFF admitted %s without required ports", name)
 			}
 		})
 	}
 }
 
-func TestSlice8DynamicCapabilityClosureAndRecovery(t *testing.T) {
+func TestDynamicCapabilityClosureAndRecovery(t *testing.T) {
 	var depHealthy atomic.Bool
 	depHealthy.Store(true)
-	caps := dynamicSlice8Capabilities{
-		composed: &productSlice8Composed{Transfers: &product.TransferService{}},
+	caps := dynamicProductCapabilities{
+		composed: &productComposed{Transfers: &product.TransferService{}},
 		checkDeps: func(context.Context) error {
 			if !depHealthy.Load() {
 				return errors.New("dependency lost")
@@ -208,7 +208,7 @@ func TestSlice8DynamicCapabilityClosureAndRecovery(t *testing.T) {
 	}
 }
 
-func TestSlice8ProductWebTransferEndToEndWithRealS3BlobStore(t *testing.T) {
+func TestProductWebTransferEndToEndWithRealS3BlobStore(t *testing.T) {
 	// Spin up an in-process TLS 1.3 S3-compatible test server.
 	var s3Mu sync.Mutex
 	s3Objects := make(map[string][]byte)
@@ -261,7 +261,7 @@ func TestSlice8ProductWebTransferEndToEndWithRealS3BlobStore(t *testing.T) {
 		Endpoint:    s3Srv.URL,
 		Bucket:      "sandbox-e2e-blobs",
 		Region:      "ap-southeast-1",
-		KeyPrefix:   "slice8",
+		KeyPrefix:   "blobs",
 		AccessKeyID: "AKIA_E2E",
 		SecretKey:   "SECRET_E2E",
 		TLSConfig:   tlsCfg,
@@ -270,17 +270,17 @@ func TestSlice8ProductWebTransferEndToEndWithRealS3BlobStore(t *testing.T) {
 		t.Fatalf("blobs3.New: %v", err)
 	}
 
-	composed, err := composeProductSlice8WebBFF(productSlice8CompositionInputs{
+	composed, err := composeProductWebBFF(productCompositionInputs{
 		Capabilities:         config.ProductCapabilitiesConfig{Transfers: true},
 		ProductAPI:           http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
-		Authenticator:        slice8TestAuth{tokens: map[string]string{"good-token": "tenant-a"}},
+		Authenticator:        productCompositionTestAuth{tokens: map[string]string{"good-token": "tenant-a"}},
 		SessionEncryptionKey: bytes.Repeat([]byte{0x22}, 32),
 		PublicOrigin:         "https://product.example.test",
 		BlobStore:            blobStore,
 		TransferStore:        newMemTransferStore(),
 	})
 	if err != nil {
-		t.Fatalf("composeProductSlice8WebBFF: %v", err)
+		t.Fatalf("composeProductWebBFF: %v", err)
 	}
 
 	// 1. Authenticate Web BFF session.
@@ -307,7 +307,7 @@ func TestSlice8ProductWebTransferEndToEndWithRealS3BlobStore(t *testing.T) {
 	}
 
 	// 2. Upload payload through /web/transfers/uploads -> TransferService -> real TLS 1.3 S3 BlobStore.
-	payload := []byte("slice8-end-to-end-verified-object-payload")
+	payload := []byte("end-to-end-verified-object-payload")
 	sum := sha256.Sum256(payload)
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 
@@ -329,7 +329,7 @@ func TestSlice8ProductWebTransferEndToEndWithRealS3BlobStore(t *testing.T) {
 	// Verify object landed in S3 under content-addressed objects/<hex>.blob and staging was cleaned up.
 	s3Mu.Lock()
 	defer s3Mu.Unlock()
-	wantObjKey := "sandbox-e2e-blobs/slice8/objects/" + hex.EncodeToString(sum[:]) + ".blob"
+	wantObjKey := "sandbox-e2e-blobs/blobs/objects/" + hex.EncodeToString(sum[:]) + ".blob"
 	if got, ok := s3Objects[wantObjKey]; !ok || !bytes.Equal(got, payload) {
 		t.Fatalf("S3 object %q missing or mismatched (keys=%d)", wantObjKey, len(s3Objects))
 	}
@@ -351,7 +351,7 @@ func TestBuildProductProductionWebBFFLoadsPrivateKeyAndRejectsUnsafeFiles(t *tes
 		t.Fatal(err)
 	}
 	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	auth := slice8TestAuth{tokens: map[string]string{"tok": "tenant-a"}}
+	auth := productCompositionTestAuth{tokens: map[string]string{"tok": "tenant-a"}}
 
 	srv, err = buildProductProductionWebBFF(config.ProductWebConfig{
 		Enabled:        true,

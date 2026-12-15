@@ -5,9 +5,10 @@
 This guide deploys the `sandbox-runtime` application itself to Kubernetes. It
 does not implement Kubernetes as a sandbox execution backend.
 
-The repository assets under `deploy/kubernetes/development` intentionally form
-a development profile. They use the in-memory fake runtime and the local
-management API. They are not a production Provider deployment.
+The repository provides two Kustomize overlays under `deploy/kubernetes/`:
+
+- `deploy/kubernetes/development`: single-replica development profile using the in-memory fake runtime and local `/instances` API.
+- `deploy/kubernetes/production`: hardened multi-replica production overlay (`replicas: 2`, `PodDisruptionBudget`, zone spread, digest-pinned OCI image, read-only secret mount, and restrictive `NetworkPolicy`). See [`deploy/kubernetes/README.md`](../deploy/kubernetes/README.md).
 
 See [Application Deployment](deployment.md) for the cross-platform boundary.
 

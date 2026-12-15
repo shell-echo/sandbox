@@ -107,7 +107,7 @@ func TestStandalonePhase3ReleaseGate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	started := time.Now().UTC()
-	container := fmt.Sprintf("codex-product-phase3-gate-%d", os.Getpid())
+	container := fmt.Sprintf("sandbox-runtime-phase3-gate-%d", os.Getpid())
 	dsn, removeContainer := startPostgreSQL(t, ctx, container)
 	containerRemoved := false
 	defer func() {

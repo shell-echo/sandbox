@@ -63,7 +63,7 @@ func (c ProductCapabilitiesConfig) anyRequested() bool {
 	return c.Files || c.Transfers || c.Development || c.Recording
 }
 
-func (c *ProductProcessConfig) validateSlice8StorageAndCapabilities() error {
+func (c *ProductProcessConfig) validateStorageAndCapabilities() error {
 	if !c.ObjectStorage.Enabled {
 		if !c.ObjectStorage.isZero() {
 			return errors.New("product_process.object_storage fields require object_storage.enabled=true")

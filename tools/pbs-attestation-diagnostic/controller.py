@@ -16,17 +16,18 @@ import files
 import policy as p
 from der_metadata import certificate_metadata
 
-COSIGN = '/Users/echo/.local/share/mise/installs/aqua-sigstore-cosign/3.1.3/cosign'
+HOME = os.path.expanduser('~')
+COSIGN = os.environ.get('COSIGN_BIN', os.path.join(HOME, '.local/share/mise/installs/aqua-sigstore-cosign/3.1.3/cosign'))
 COSIGN_SHA = '5cf948c2f4dfe59687bdd0b8523709067383e03982cc543475c8a7dc70e92a76'
 SANDBOX_SHA = '58839ef01b4eef8aac0d2aa8f9d1c074ae45aafe3533965b030672450064acc8'
 PROFILE = b'(version 1)\n(allow default)\n(deny network*)\n'
 ALIASES = {
     '/usr/bin/uptime': '/usr/bin/uptime', '/usr/bin/top': '/usr/bin/top',
     '/usr/bin/vm_stat': '/usr/bin/vm_stat', '/usr/bin/memory_pressure': '/usr/bin/memory_pressure',
-    '/Users/echo/.docker/bin/docker': '/Applications/Docker.app/Contents/Resources/bin/docker',
+    os.path.join(HOME, '.docker/bin/docker'): '/Applications/Docker.app/Contents/Resources/bin/docker',
     '/usr/bin/curl': '/usr/bin/curl',
-    '/Users/echo/.local/share/mise/installs/python/3.13.16/bin/python3':
-        '/Users/echo/.local/share/mise/installs/python/3.13.16/bin/python3.13',
+    os.path.join(HOME, '.local/share/mise/installs/python/3.13.16/bin/python3'):
+        os.path.join(HOME, '.local/share/mise/installs/python/3.13.16/bin/python3.13'),
     '/usr/bin/git': '/usr/bin/git', '/bin/ps': '/bin/ps'}
 GUARD_KEYS = {'host_binding_sha256', 'boot_binding_sha256', 'network_binding_sha256',
               'supply_binding_sha256', 'tuf_acceptance_sha256', 'role_expiry_checked',

@@ -47,7 +47,7 @@ func buildProductProductionWebBFF(
 		}
 		key = decoded
 	}
-	composed, err := composeProductSlice8WebBFF(productSlice8CompositionInputs{
+	composed, err := composeProductWebBFF(productCompositionInputs{
 		ProductAPI:           apiHandler,
 		Authenticator:        authenticator,
 		SessionEncryptionKey: key,
@@ -59,9 +59,9 @@ func buildProductProductionWebBFF(
 	return composed.Web, nil
 }
 
-// productSlice8CompositionInputs collects the real domain ports required to
+// productCompositionInputs collects the real domain ports required to
 // compose the Slice 8 authenticated Product Web BFF and its capabilities.
-type productSlice8CompositionInputs struct {
+type productCompositionInputs struct {
 	Capabilities         config.ProductCapabilitiesConfig
 	ProductAPI           http.Handler
 	Authenticator        productapi.Authenticator
@@ -85,7 +85,7 @@ type productSlice8CompositionInputs struct {
 	Clock func() time.Time
 }
 
-type productSlice8Composed struct {
+type productComposed struct {
 	Web         *productweb.Server
 	Files       *product.FileService
 	Transfers   *product.TransferService
@@ -93,10 +93,10 @@ type productSlice8Composed struct {
 	Recordings  *product.RecordingService
 }
 
-// composeProductSlice8WebBFF wires explicitly requested Slice 8 capabilities
+// composeProductWebBFF wires explicitly requested capabilities
 // into a real productweb.Server and fails closed if any requested capability
 // lacks a required production port.
-func composeProductSlice8WebBFF(in productSlice8CompositionInputs) (*productSlice8Composed, error) {
+func composeProductWebBFF(in productCompositionInputs) (*productComposed, error) {
 	if in.ProductAPI == nil || in.Authenticator == nil {
 		return nil, errors.New("productweb composition requires ProductAPI and Authenticator")
 	}
@@ -104,7 +104,7 @@ func composeProductSlice8WebBFF(in productSlice8CompositionInputs) (*productSlic
 	if ids == nil {
 		ids = product.CryptoIDGenerator{}
 	}
-	composed := &productSlice8Composed{}
+	composed := &productComposed{}
 	webOpts := productweb.Options{
 		ProductAPI:           in.ProductAPI,
 		Authenticator:        in.Authenticator,
@@ -154,15 +154,15 @@ func composeProductSlice8WebBFF(in productSlice8CompositionInputs) (*productSlic
 	return composed, nil
 }
 
-// dynamicSlice8Capabilities reports capability readiness based on both static
+// dynamicProductCapabilities reports capability readiness based on both static
 // composition and live dependency health, closing immediately when any required
 // dependency becomes unhealthy and recovering when health returns.
-type dynamicSlice8Capabilities struct {
-	composed  *productSlice8Composed
+type dynamicProductCapabilities struct {
+	composed  *productComposed
 	checkDeps func(context.Context) error
 }
 
-func (d dynamicSlice8Capabilities) Snapshot(ctx context.Context, _ productapi.Principal) ([]productapiv1.ProductCapability, error) {
+func (d dynamicProductCapabilities) Snapshot(ctx context.Context, _ productapi.Principal) ([]productapiv1.ProductCapability, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

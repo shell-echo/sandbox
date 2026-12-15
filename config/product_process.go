@@ -297,7 +297,7 @@ func (c *ProductProcessConfig) validateProduction() error {
 	if c.Identity.MaxTokenLifetimeSeconds < 60 || c.Identity.MaxTokenLifetimeSeconds > 3600 {
 		return errors.New("product_process.identity.max_token_lifetime_seconds must be between 60 and 3600")
 	}
-	return c.validateSlice8StorageAndCapabilities()
+	return c.validateStorageAndCapabilities()
 }
 
 func validProductServerName(value string) bool {

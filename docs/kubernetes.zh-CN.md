@@ -5,8 +5,10 @@
 本文说明如何把 `sandbox-runtime` 应用本身部署到 Kubernetes。它不会把
 Kubernetes 实现成沙箱执行后端。
 
-`deploy/kubernetes/development` 中的资源刻意定义为开发配置：使用内存 Fake
-Runtime 和本地管理 API，不是生产 Provider 部署。
+仓库在 `deploy/kubernetes/` 下提供两套 Kustomize 配置：
+
+- `deploy/kubernetes/development`：单副本开发配置，使用内存 Fake Runtime 和本地 `/instances` 管理 API。
+- `deploy/kubernetes/production`：加固的多副本生产配置（`replicas: 2`、`PodDisruptionBudget`、可用区打散、固定摘要 OCI 镜像、只读密钥挂载与严格 `NetworkPolicy`），详见 [`deploy/kubernetes/README.md`](../deploy/kubernetes/README.md)。
 
 跨平台边界参见[应用部署](deployment.zh-CN.md)。
 

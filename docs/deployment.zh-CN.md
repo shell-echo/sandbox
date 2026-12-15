@@ -1,77 +1,28 @@
-# 应用部署
+# 部署概览
 
 [English](deployment.md)
 
-本文定义 `sandbox-runtime` 应用自身的部署边界，并明确区分“运行服务的环境”
-和“服务执行沙箱工作负载所使用的后端”。
+`sandbox-runtime` 支持三种部署形态：
 
-[ADR 0047](adr/0047-deployment-levels-slos-and-release-gates.md) 进一步定义了
-`development`、`standalone`、`production` 和未来
-`hostile-multitenant` 四个保障等级。本文现有的全部资源和结果都只属于
-`development` 应用打包证据。
+| 形态 | 适用场景 | 详细指南 |
+| :--- | :--- | :--- |
+| **Docker** | 本地开发、CI 烟测及单机加固容器运行 | [Docker 指南](docker.zh-CN.md) |
+| **Kubernetes** | 多副本集群部署，提供 `development/` 与 `production/` 两套 Kustomize 配置 | [Kubernetes 指南](kubernetes.zh-CN.md) |
+| **Apple Container** | macOS 本地单机开发（基于 Apple `container` CLI） | [Apple Container 指南](apple-container.zh-CN.md) |
 
-## 两个相互独立的问题
+---
 
-| 问题 | 含义 | 当前示例 |
-| --- | --- | --- |
-| 应用部署环境 | `sandbox-runtime` 服务进程运行在哪里？ | Docker、Apple Container 或 Kubernetes Pod |
-| 沙箱执行后端 | Provider 在哪里、以什么方式执行请求的沙箱？ | 内存 Fake Adapter 或当前 Docker 开发 Adapter |
+## 容器镜像构建
 
-使用 Apple Container 或 Kubernetes 运行服务镜像，不会让它们自动成为沙箱
-执行后端。反过来，只要服务可以访问经过明确配置和授权的 Docker Engine，选择
-Docker 沙箱后端也不要求服务进程本身必须由 Docker 启动。
+根目录 `Dockerfile` 基于固定摘要的基础镜像，构建静态可复现的多架构镜像（`linux/amd64`、`linux/arm64/v8`）：
 
-公开 Provider Contract 不得暴露部署平台身份或后端实现身份。
+- 非 root 运行（`1000:1000`）
+- 兼容只读根文件系统与 `--cap-drop ALL`
+- 通过 `.github/workflows/application-image.yml` 发布多架构不可变镜像至 `ghcr.io/shell-echo/sandbox-runtime`
 
-## 当前支持矩阵
+---
 
-| 部署环境 | 仓库资产 | 已验证范围 | 尚缺内容 |
-| --- | --- | --- | --- |
-| Docker 兼容 OCI Runtime | 根目录 `Dockerfile`、`.dockerignore`、中英文指南和 `scripts/docker-smoke.sh` | 本地 Linux `arm64` 镜像构建、数字化非 root 身份、受限容器启动，以及使用 Fake Runtime 的 health、create、list | 托管多架构 CI 和发布门槛 |
-| Apple Container | 根目录 `Dockerfile`、中英文指南和 `scripts/apple-container-smoke.sh` | Apple silicon 本地构建、非 root 启动、回环端口发布，以及使用 Fake Runtime 的 health、create、list | 托管 CI 和发布门槛 |
-| Kubernetes | 开发 Kustomize Base、中英文指南和 `scripts/kubernetes-smoke.sh` | 离线渲染/安全检查，以及本地集群中使用 Fake Runtime 的 health、create、list | 托管集群 CI、不可变 Registry 镜像、生产 Overlay 和发布门槛 |
+## 开发模式与生产模式区别
 
-目前没有发布通用的 `sandbox-runtime` 应用镜像。仓库中的编程/Shell 和 Browser
-运行时镜像是其他制品，不能作为本应用镜像使用。
-
-2026-09-17 的本地开发证据分别通过了 Docker Engine 29.7.2
-（Linux/arm64）、Apple Container 1.4.1（macOS/arm64），以及 kind 0.33.0 和
-Kubernetes 1.37.0 的实际集群 Smoke Test。这些只是当前工作区的应用打包检查，
-不是托管发布或生产部署证据。
-
-## 可移植应用容器约束
-
-所有受支持的部署环境都应保持以下属性：
-
-- 以数字化非 root 用户运行仓库构建的 `sandbox-runtime serve` 进程；
-- 使用与目标架构匹配的 Linux 镜像；
-- 只有需要通过发布端口或 Service 访问本地 API 时，才在容器内部设置
-  `SANDBOX_RUNTIME_SERVER_API_HOST=0.0.0.0`；
-- 未认证的本地 API 必须只暴露到宿主机回环地址，或放在受信任且经过认证的
-  边界之后；
-- 通过注入方式提供配置和凭据，不能把它们写入镜像；
-- 只挂载明确需要的可写状态，并把 Secret 与普通配置分开；
-- 保留进程信号和有界停止语义；
-- `/health` 只用于本地应用健康检查，不能据此声称受保护 Provider 能力或外部
-  依赖已经就绪。
-
-生产 Provider 部署还必须具备架构和 Provider Contract 规定的完整受保护
-Listener、身份、持久状态、能力、Gateway 和运维依赖。仅仅启动应用容器不代表
-通过该部署门槛。
-
-## 平台指南
-
-- [Docker](docker.zh-CN.md)：本地应用 Smoke Test。
-- [Apple Container](apple-container.zh-CN.md)：已完成本地应用 Smoke Test。
-- [Kubernetes](kubernetes.zh-CN.md)：包含离线和实际集群 Smoke Test 的开发
-  Kustomize Base。
-
-## 已知缺口
-
-- 根目录 Dockerfile 当前仍引用可变基础镜像标签。
-- 尚未发布不可变的多平台应用镜像。
-- Kubernetes 尚无生产 Overlay、Helm Chart、托管集群门槛或可用性证据。
-- 当前 Apple Container 证据使用内存 Fake Runtime。
-- Docker 和 Kubernetes 应用 Smoke Test 同样使用该 Fake Runtime。
-- 多控制器、高可用、敌对多租户隔离、部署资格和生产就绪仍是相互独立的开放
-  门槛。
+- **开发模式（`serve`）**：使用 `config.tpl.toml` 或 `deploy/kubernetes/development/`，仅运行本地 `/instances` 接口，无需外部 PostgreSQL、Valkey 或 PKI。
+- **生产模式（`product serve` / `provider serve` / `gateway serve`）**：强制执行启动期 fail-closed 校验，需要配置固定摘要镜像、只读密钥挂载（`0400`）、内部 mTLS/PKI、PostgreSQL/Valkey/S3 与严格的网络策略（详见 [运维指南](operations.md) 与 [`deploy/kubernetes/README.md`](../deploy/kubernetes/README.md)）。

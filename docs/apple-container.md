@@ -112,14 +112,11 @@ management API has no end-user authentication.
 
 ## Current limitations
 
-- The Dockerfile currently uses mutable base-image tags. A release workflow
-  must pin reviewed base-image digests and publish an immutable multi-platform
-  OCI image index.
 - The smoke test uses the in-memory fake runtime. Full coding/shell Provider
   composition currently requires Docker-specific runtime dependencies and is
   outside this Apple Container application smoke test.
-- No Apple Container CI runner or release gate is configured yet.
-- This workflow does not establish deployment or production readiness.
+- No Apple Container CI runner is configured; Apple Container remains scoped
+  to single-host macOS local development.
 
 The deployment target and sandbox execution backend are separate concerns:
 running the service under Apple Container does not make Apple Container a

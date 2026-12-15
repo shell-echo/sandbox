@@ -1,35 +1,18 @@
-# Sandbox Runtime Product Contract
+# Product Contract
 
-This directory contains the independent Product control-plane Contract. It is
-not part of the Sandbox Provider Contract under `contract/`.
+This directory holds the repository-owned Product Contract (`product-contract/`) covering workspace, sandbox, and operation semantics.
 
-Current identity:
+- **Lock file**: `product-contract/compatibility/contract.lock.json`
+- **Manifest**: `product-contract/compatibility/contract-manifest.json`
+- **Normative specification**: `product-contract/specification/product-contract-v1alpha1.md`
+- **OpenAPI, schema, semantic rules, fixtures, and conformance suite**: `product-contract/`
 
-- namespace: `urn:shell-echo:sandbox-runtime:product-v1alpha1`
-- design version: `0.1.0`
-- maturity: Phase 1 design-definition authority; Phase 3 implementation
-  evidence is recorded separately
-- manifest: `sha256:7f7c5264693f4f01c47fcda6e27f0add609b4bec9549bc2a10338517dcef7cba`
-- resource tree: `sha256:9490513228774da2e06cc3d01bc65192d37adea89d12d4ad83efdd6ce0f14560`
+## Verification
 
-Normative resources are listed by
-`compatibility/contract-manifest.json` and content-addressed by
-`compatibility/contract.lock.json`. A route or schema in this design does not
-by itself claim implementation, availability, compatibility, or readiness.
-Product Phase 3 is complete at 13/13 for its separately recorded bounded
-standalone scope: Product, Gateway, Guest, and a locked-wire Provider fixture
-ran as separate OS processes against fresh pinned PostgreSQL, and the exact
-nine-scenario matrix plus strict evidence validation passed. Capability
-advertisement in that gate is tenant-aware and dependency-derived; incomplete
-dependency graphs remain unavailable rather than being promoted by schema or
-configuration alone.
+Verify the Product Contract lock and all pinned resource digests:
 
-That result does not change this Contract's v1alpha1 version or Phase 1
-design-definition maturity. The locked fixtures and three-case conformance
-seed remain definition and initial transport evidence, not a complete Product
-compatibility suite. The Phase 3 gate supplies no deployable listener
-configuration, independently implemented caller, HA, hostile-multitenant,
-deployment, or production-readiness claim.
+```bash
+go run ./cmd/verify-product-contract
+```
 
-The Provider compatibility lock and Provider Conformance Suite remain wholly
-separate.
+All authoritative resource digests are stored in `product-contract/compatibility/contract.lock.json`.

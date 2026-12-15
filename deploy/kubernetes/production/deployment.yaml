@@ -46,8 +46,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: product-runtime
-          # Replace digest with the signed immutable Slice 7/14 release digest before deploy.
-          image: ghcr.io/shell-echo/sandbox-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          # Pinned immutable multi-platform OCI release image digest.
+          image: ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1
           imagePullPolicy: IfNotPresent
           args:
             - product

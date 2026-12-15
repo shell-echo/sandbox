@@ -26,11 +26,11 @@ func TestDockerNonTTYReceiptWriterAndBlockedAttach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	privateRoot := filepath.Join(root, ".codex")
-	if info, err := os.Stat(privateRoot); err != nil || !info.IsDir() {
-		t.Fatal("private Docker-mountable probe root unavailable")
+	privateRoot := filepath.Join(root, ".sandbox-runtime-tmp")
+	if err := os.MkdirAll(privateRoot, 0o700); err != nil {
+		t.Fatalf("create private Docker-mountable probe root: %v", err)
 	}
-	directory, err := os.MkdirTemp(privateRoot, "phase6-guest-receipt-probe-")
+	directory, err := os.MkdirTemp(privateRoot, "guest-receipt-probe-")
 	if err != nil {
 		t.Fatal(err)
 	}

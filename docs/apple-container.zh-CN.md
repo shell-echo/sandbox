@@ -103,12 +103,9 @@ container stop sandbox-runtime-apple
 
 ## 当前限制
 
-- Dockerfile 仍使用可变的基础镜像标签。正式发布流程必须固定经过审查的
-  基础镜像 digest，并发布不可变的多平台 OCI image index。
 - Smoke Test 使用内存 Fake Runtime。完整编程/Shell Provider 组合当前仍依赖
   Docker 特有的运行时组件，不属于本 Apple Container 应用 Smoke Test 范围。
-- 当前还没有 Apple Container CI Runner 或发布门槛。
-- 本流程不能证明部署或生产就绪能力。
+- Apple Container 当前仅定位于 macOS 本地单机开发，无集群级生产部署支持。
 
 应用部署目标和沙箱执行后端是两个不同问题：在 Apple Container 中运行本服务，
 不会让 Apple Container 自动成为 Provider Runtime Driver；本测试也不会尝试创建
