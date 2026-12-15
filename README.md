@@ -49,6 +49,13 @@ go build -o sandbox-runtime .
 ./sandbox-runtime serve --config ./local-dev/config.toml
 ```
 
+Or run the one-command end-to-end demo (starts a local server, runs the Python SDK lifecycle, and cleans up):
+
+```bash
+./examples/demo/run-demo.sh
+go run ./examples/demo/go_composable_demo.go
+```
+
 Or launch the full stack with Docker Compose:
 
 ```bash
