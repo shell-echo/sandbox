@@ -1,5 +1,7 @@
 # Full Composite Runtime Profile (`profiles/full`)
 
+English | [简体中文](README.zh-CN.md)
+
 Optional single-container profile combining **Coding (Python 3, Node.js, Git, Bash)**, **Browser (`chromedp/headless-shell` CDP)**, and **Desktop X11 (`Xvfb`, `Openbox`, `FFmpeg`)** with shared `/mnt/user-data/{workspace,uploads,outputs}` directories.
 
 ## Design Differences vs. All-in-One Sandbox Images

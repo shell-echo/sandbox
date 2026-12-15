@@ -5,7 +5,9 @@
 ## Core Documentation
 
 - [5-Minute Quickstart](quickstart.md) — Zero-dependency local start, Docker Compose, `init`/`doctor`, MCP, and SDKs.
+- [Interactive Workbench & Demos](../examples/demo/README.md) — 30fps live XFCE + full Chrome + PTY workbench, real 4-profile Docker demo, and Go composable slot demo.
 - [Architecture](architecture.md) — System boundaries, package layout, execution profiles, and lifecycle model.
+- [Full Composite Profile](../profiles/full/README.md) — Optional single-container Coding + Browser + Desktop X11 runtime image.
 - [Security](security.md) — Isolation baseline, mTLS/PKI, egress policy, secret management, and explicit non-claims.
 - [Roles & Processes](roles-and-processes.md) — CLI roles, operational controllers, and process responsibilities.
 - [Operations](operations.md) — Startup/drain order, backup & PITR, observability, rollout/DR, and supported scope.
@@ -13,8 +15,8 @@
 
 ## Integration & Contracts
 
-
-- [Provider Integration Profile](platform-integration-profile.md) — Non-normative guide for external services integrating with the Provider Contract.
+- [Provider Integration Profile](platform-integration-profile.md) ([中文](platform-integration-profile.zh-CN.md)) — Non-normative guide for external services integrating with the Provider Contract.
+- [End-to-End Verification Module](../e2e/README.md) ([中文](../e2e/README.zh-CN.md)) — E2E harness suites for Provider, Gateway, and Browser profiles.
 - [External Caller Qualification](qualification/external-caller-coding-shell-v1.md) — External caller qualification protocol for Coding/Shell.
 - [Provider Contract Compatibility](../compatibility/sandbox-runtime/README.md) — Contract lock and conformance runner usage.
 - [Product Contract](../product-contract/README.md) — Product API contract lock and specification reference.

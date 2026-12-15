@@ -1,5 +1,7 @@
 # Kubernetes Manifests
 
+English | [简体中文](README.zh-CN.md)
+
 This directory contains two Kustomize overlays:
 
 ## `development/`

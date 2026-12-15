@@ -61,3 +61,17 @@ SANDBOX_RUNTIME_URL=http://127.0.0.1:8080 go run ./cmd/mcp-server
 
 - **Python SDK**：`pip install -e ./sdk/python`（提供 `SandboxRuntimeClient`、`SandboxSession` 与 `SandboxManager`）
 - **TypeScript SDK**：位于 `sdk/typescript/`（`@shell-echo/sandbox-runtime-sdk`，零第三方运行时依赖）
+
+---
+
+## 6. 体验交互式实时工作台与真实四形态 Demo
+
+一键启动 30fps 云桌面 + 完整图形 Chrome + `xterm.js` 真 PTY 交互工作台，或运行真实 Docker 四形态命令行演示（`coding`、`browser`、`desktop`、`full`）：
+
+```bash
+./examples/demo/run-workbench.sh      # 交互式 Web 工作台 http://127.0.0.1:18888
+./examples/demo/run-real-demo.sh all  # 真实 Docker 四形态端到端演示与截图
+./examples/demo/run-demo.sh           # 5 秒零 Docker 快速演示
+```
+
+完整演示任务与操作说明请参阅 [`examples/demo/README.zh-CN.md`](../examples/demo/README.zh-CN.md)。

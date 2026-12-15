@@ -1,5 +1,7 @@
 # Provider Integration Guide
 
+English | [简体中文](platform-integration-profile.zh-CN.md)
+
 This document is the non-normative handoff guide for any service or integration
 adapter calling `sandbox-runtime`. Consumers adapt to the repository-owned
 Provider Contract; this repository does not implement consumer-specific wire
@@ -245,11 +247,7 @@ separate component/integration track rather than a ninth E2E profile.
 
 The generic reference caller in this repository remains reference evidence; it
 does not establish independently implemented external-caller interoperability.
-The historical P2.6 repository-owned 50-case local profile and six-case remote
-discovery profile passed locally at implementation `3fe314a` and E2E lock
-refresh `ae476fe`. The current 53-case local profile later passed as a clean
-VCS-built Runner in core CI `35204434771`. No fresh current remote run or
-relabeled historical E2E bundle is claimed. Those profiles do not convert the
+The local conformance suite and remote discovery profile do not convert the
 existing E2E tracks into aggregate evidence, and the remote profile does not
 cover protected or mutating routes.
 None of these results proves multi-issuer admission, aggregate conformance,
@@ -299,7 +297,5 @@ first decide whether it belongs to the caller or to the Provider Contract; do
 not add a caller-owned field to a Provider DTO merely to simplify mapping.
 
 This document should be updated when the Contract identity, ownership boundary,
-route family, caller checklist, or evidence boundary changes. Commit-level
-evidence belongs in [`docs/STATUS.md`](STATUS.md); stable architecture belongs
-in [`docs/PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md) and
-[`docs/architecture.md`](architecture.md).
+route family, caller checklist, or evidence boundary changes. Stable
+architecture belongs in [`docs/architecture.md`](architecture.md).

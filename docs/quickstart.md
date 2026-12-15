@@ -61,3 +61,17 @@ Drop [`examples/mcp-client/mcp-config.json`](../examples/mcp-client/mcp-config.j
 
 - **Python SDK**: `pip install -e ./sdk/python` (provides `SandboxRuntimeClient`, `SandboxSession`, and `SandboxManager`)
 - **TypeScript SDK**: `@shell-echo/sandbox-runtime-sdk` in `sdk/typescript/`
+
+---
+
+## 6. Try Interactive Workbench & Real 4-Profile Demos
+
+Launch the live 30fps cloud desktop + full GUI Chrome + real `xterm.js` PTY workbench, or run the CLI 4-profile Docker demo (`coding`, `browser`, `desktop`, `full`):
+
+```bash
+./examples/demo/run-workbench.sh      # Interactive Web UI at http://127.0.0.1:18888
+./examples/demo/run-real-demo.sh all  # Real Docker 4-profile demo with live screenshots
+./examples/demo/run-demo.sh           # 5-second zero-Docker demo
+```
+
+See the complete demo walkthrough in [`examples/demo/README.md`](../examples/demo/README.md).

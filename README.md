@@ -49,10 +49,10 @@ go build -o sandbox-runtime .
 ./sandbox-runtime serve --config ./local-dev/config.toml
 ```
 
-Or run the real end-to-end Docker demo covering all 4 profiles (`coding`, `browser`, `desktop`, `full`) and producing live screenshots in `demo-artifacts/`:
+Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (full guide in [`examples/demo/README.md`](examples/demo/README.md)):
 
 ```bash
-./examples/demo/run-workbench.sh            # Live interactive Web UI (Browser CDP + X11 Desktop + Terminal + Human Takeover)
+./examples/demo/run-workbench.sh            # Live interactive Web UI (30fps XFCE + full GUI Chrome + PTY + Human Takeover)
 ./examples/demo/run-real-demo.sh all        # or: coding | browser | desktop | full
 ./examples/demo/run-demo.sh                 # 5-second zero-Docker quick demo
 go run ./examples/demo/go_composable_demo.go
