@@ -14,29 +14,39 @@
 
 ```mermaid
 flowchart TB
-    subgraph ClientsLayer["🌐 接入层 · Clients & Ecosystem"]
+    subgraph L1["🌐 1. 接入层 · Clients & Ecosystem"]
         direction LR
-        C1["🖥️ Web UI\n(productweb)"]:::client
-        C2["🔗 外部平台调用方\n(Provider Client)"]:::client
-        C3["🤖 MCP Server\n(cmd/mcp-server)"]:::client
-        C4["📦 Python / TS SDK\n(sdk/)"]:::client
+        C1["🖥️ Web UI\nproductweb"]:::client
+        C2["🔗 外部平台调用方\nProvider Client"]:::client
+        C3["🤖 MCP Server\ncmd/mcp-server"]:::client
+        C4["📦 Python / TS SDK\nsdk/"]:::client
     end
 
-    subgraph SurfacesLayer["🧭 三套解耦控制面 · Control Surfaces"]
+    subgraph L2["🧭 2. 控制面 · Three Decoupled Surfaces"]
         direction LR
         Product["🏛️ Product API & Web BFF\n工作区 · 权限 · 文件 · 录制"]:::surface
         Provider["📜 契约锁定 Provider API\n受控执行 · 生命周期"]:::surface
         Local["🛠️ 本地管理 API\n/instances · /exec · /metrics"]:::surface
+        Product --> Provider
     end
 
-    subgraph CoreLayer["⚡ 动态编排与流式网关 · Orchestration & Gateway"]
+    subgraph L3["⚡ 3. 编排与流式网关 · Orchestration & Gateway"]
         direction LR
         Composable["🧩 Workspace 动态槽位编排\n按需热插拔 · 懒加载"]:::core
-        WarmPool["🔥 Warm Pool 预热池\n断网无租户 · 严格单次使用"]:::core
+        WarmPool["🔥 Warm Pool 预热池\n断网无租户 · 单次使用"]:::core
         Gateway["📡 Streaming Gateway\nPTY · CDP 围栏 · WebRTC GUI"]:::core
+        Composable --> WarmPool
     end
 
-    subgraph InfraLayer["🔐 存储与安全基础设施 · Security & Persistence"]
+    subgraph L4["📦 4. 加固容器运行层 · 非 Root / 只读根 / 定制 Seccomp · 共享卷 /mnt/user-data"]
+        direction LR
+        Coding["💻 Coding 槽位\nAlpine · Shell · Guest"]:::runtime
+        Browser["🌍 Browser 槽位\nChromium CDP · 出口代理"]:::runtime
+        Desktop["🖼️ Desktop 槽位\nXvfb · Openbox · FFmpeg"]:::runtime
+        Full["🧰 可选 Full 槽位\nprofiles/full"]:::runtime
+    end
+
+    subgraph L5["🔐 5. 存储、安全与可观测底座 · Security & Persistence"]
         direction LR
         PG[("🐘 PostgreSQL 16\n业务状态 + 最小权限见证")]:::infra
         Valkey[("⚡ Valkey 8\n容量控制 + 实时吊销")]:::infra
@@ -44,48 +54,22 @@ flowchart TB
         Sec["🛡️ 内部 mTLS / CRL\nW3C 追踪 · 指标"]:::infra
     end
 
-    subgraph RuntimeLayer["📦 加固容器运行层 · 非 Root / 只读根 / 定制 Seccomp"]
-        direction LR
-        Coding["💻 Coding 槽位\nAlpine · Shell · Guest"]:::runtime
-        Browser["🌍 Browser 槽位\nChromium CDP · 出口代理"]:::runtime
-        Desktop["🖼️ Desktop 槽位\nXvfb · Openbox · FFmpeg"]:::runtime
-        Full["🧰 可选 Full 槽位\nprofiles/full"]:::runtime
-        Vol[("💾 Workspace 共享数据卷\n/mnt/user-data")]:::volume
-    end
-
-    ClientsLayer --> SurfacesLayer
-    Product --> Provider
-    Product --> Gateway
-    Provider --> Composable
-    Composable --> WarmPool
-    Local --> WarmPool
-
-    SurfacesLayer --> InfraLayer
-    Gateway --> PG
-    Gateway --> Valkey
-
-    WarmPool --> RuntimeLayer
-    Gateway --> Coding
-    Gateway --> Browser
-    Gateway --> Desktop
-
-    Coding --- Vol
-    Browser --- Vol
-    Desktop --- Vol
-    Full --- Vol
+    L1 ==> L2
+    L2 ==> L3
+    L3 ==> L4
+    L4 -. 持久化 / 吊销 / mTLS / 观测 .-> L5
 
     classDef client fill:#EEF2FF,stroke:#4F46E5,stroke-width:1.5px,color:#1E1B4B
     classDef surface fill:#E0F2FE,stroke:#0284C7,stroke-width:1.5px,color:#0C4A6E
     classDef core fill:#F3E8FF,stroke:#7C3AED,stroke-width:1.5px,color:#3B0764
-    classDef infra fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F
     classDef runtime fill:#DCFCE7,stroke:#16A34A,stroke-width:1.5px,color:#14532D
-    classDef volume fill:#CCFBF1,stroke:#0D9488,stroke-width:2px,color:#134E4A
+    classDef infra fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F
 
-    style ClientsLayer fill:#F8FAFF,stroke:#818CF8,stroke-width:1.5px,color:#312E81
-    style SurfacesLayer fill:#F0F9FF,stroke:#38BDF8,stroke-width:1.5px,color:#075985
-    style CoreLayer fill:#FAF5FF,stroke:#A78BFA,stroke-width:1.5px,color:#5B21B6
-    style InfraLayer fill:#FFFBEB,stroke:#FBBF24,stroke-width:1.5px,color:#92400E
-    style RuntimeLayer fill:#F0FDF4,stroke:#4ADE80,stroke-width:1.5px,color:#166534
+    style L1 fill:#F8FAFF,stroke:#818CF8,stroke-width:1.5px,color:#312E81
+    style L2 fill:#F0F9FF,stroke:#38BDF8,stroke-width:1.5px,color:#075985
+    style L3 fill:#FAF5FF,stroke:#A78BFA,stroke-width:1.5px,color:#5B21B6
+    style L4 fill:#F0FDF4,stroke:#4ADE80,stroke-width:1.5px,color:#166534
+    style L5 fill:#FFFBEB,stroke:#FBBF24,stroke-width:1.5px,color:#92400E
 ```
 
 更完整的组件分层与动态热插拔时序图请参阅 [架构设计](docs/architecture.zh-CN.md)。

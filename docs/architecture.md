@@ -21,95 +21,62 @@
 
 ```mermaid
 flowchart TB
-    subgraph Clients["🌐 Clients & Agent Ecosystem"]
+    subgraph L1["🌐 1. Clients & Agent Ecosystem"]
         direction LR
-        WebUI["🖥️ Web Browser UI\n(productweb)"]:::client
-        ExtCaller["🔗 External Platform Caller\n(Provider Caller)"]:::client
-        MCP["🤖 MCP Server\n(cmd/mcp-server)"]:::client
-        SDK["📦 Python / TS SDK\n(sdk/)"]:::client
+        WebUI["🖥️ Web Browser UI\nproductweb"]:::client
+        ExtCaller["🔗 External Platform Caller\nProvider Caller"]:::client
+        MCP["🤖 MCP Server\ncmd/mcp-server"]:::client
+        SDK["📦 Python / TS SDK\nsdk/"]:::client
     end
 
-    subgraph ControlPlane["🧭 Three Decoupled Control Surfaces"]
+    subgraph L2["🧭 2. Three Decoupled Control Surfaces"]
         direction LR
         Product["🏛️ Product Surface\nproductapi / productweb / product\nWorkspaces · Grants · Files · Recordings"]:::surface
         Provider["📜 Provider Surface\nproviderapi / provider / contract\nContract-Locked Execution & Lifecycle"]:::surface
         LocalAPI["🛠️ Local Management API\nserver/api / instance\n/instances · /exec · /metrics · traceparent"]:::surface
+        Product --> Provider
     end
 
-    subgraph Orchestration["⚡ Composable Orchestration & Streaming Gateway"]
+    subgraph L3["⚡ 3. Orchestration & Streaming Gateway"]
         direction LR
         Composable["🧩 Composable Workspace Manager\ninternal/composable\nHot-Attach · Lazy-Attach"]:::core
         WarmPool["🔥 Warm Pool\ninternal/warmpool\nSingle-Use · Network-Isolated"]:::core
         Gateway["📡 Streaming Gateway\ngateway / cdpfence\nTerminal PTY · WebRTC BrowserLive & DesktopLive"]:::core
+        Composable --> WarmPool
     end
 
-    subgraph SecurityStorage["🔐 Security, Persistence & Observability"]
-        direction LR
-        Sec["🛡️ Internal Security\ninternaltls / workloadpki / secretref\negress / breakglass"]:::infra
-        PG[("🐘 PostgreSQL 16\nState + Least-Privilege Witness")]:::infra
-        Valkey[("⚡ Valkey / Redis 8\nCapacity · Real-Time Revocation")]:::infra
-        ObjStore[("☁️ S3 / MinIO\nVault / KMS")]:::infra
-        Obs["📊 Observability & Ops\ntelemetry / backup / rollout"]:::infra
-    end
-
-    subgraph Runtime["📦 Hardened Container Runtime · Docker / Apple Container"]
+    subgraph L4["📦 4. Hardened Containers · Docker / Apple Container · Shared /mnt/user-data"]
         direction LR
         Coding["💻 Coding Slot\nAlpine · Shell · Guest Agent"]:::runtime
         Browser["🌍 Browser Slot\nChromium CDP · Custom Seccomp · Egress Proxy"]:::runtime
         Desktop["🖼️ Desktop Slot\nXvfb · Openbox · FFmpeg · Broker"]:::runtime
         Full["🧰 Optional Full Slot\nprofiles/full"]:::runtime
-        Vol[("💾 Shared Workspace Volume\n/mnt/user-data")]:::volume
     end
 
-    WebUI --> Product
-    ExtCaller --> Provider
-    MCP --> LocalAPI
-    SDK --> LocalAPI
-    SDK --> Product
+    subgraph L5["🔐 5. Security, Persistence & Observability Foundation"]
+        direction LR
+        PG[("🐘 PostgreSQL 16\nState + Least-Privilege Witness")]:::infra
+        Valkey[("⚡ Valkey / Redis 8\nCapacity · Real-Time Revocation")]:::infra
+        ObjStore[("☁️ S3 / MinIO\nVault / KMS")]:::infra
+        Sec["🛡️ Security & Observability\nmTLS / CRL · W3C Trace · Metrics"]:::infra
+    end
 
-    Product --> Provider
-    Product --> Gateway
-    Product --> PG
-    Product --> ObjStore
-    Provider --> Composable
-    Provider --> WarmPool
-    Provider --> PG
-    LocalAPI --> WarmPool
-
-    Gateway --> Valkey
-    Gateway --> PG
-    Gateway --> Coding
-    Gateway --> Browser
-    Gateway --> Desktop
-
-    ControlPlane -. mTLS / CRL / Scoped Secrets .-> Sec
-    ControlPlane -. Metrics / W3C Trace .-> Obs
-
-    Composable --> Coding
-    Composable --> Browser
-    Composable --> Desktop
-    Composable --> Full
-    WarmPool --> Coding
-    WarmPool --> Browser
-    WarmPool --> Desktop
-
-    Coding --- Vol
-    Browser --- Vol
-    Desktop --- Vol
-    Full --- Vol
+    L1 ==> L2
+    L2 ==> L3
+    L3 ==> L4
+    L4 -. State / Revocation / mTLS / Telemetry .-> L5
 
     classDef client fill:#EEF2FF,stroke:#4F46E5,stroke-width:1.5px,color:#1E1B4B
     classDef surface fill:#E0F2FE,stroke:#0284C7,stroke-width:1.5px,color:#0C4A6E
     classDef core fill:#F3E8FF,stroke:#7C3AED,stroke-width:1.5px,color:#3B0764
-    classDef infra fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F
     classDef runtime fill:#DCFCE7,stroke:#16A34A,stroke-width:1.5px,color:#14532D
-    classDef volume fill:#CCFBF1,stroke:#0D9488,stroke-width:2px,color:#134E4A
+    classDef infra fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F
 
-    style Clients fill:#F8FAFF,stroke:#818CF8,stroke-width:1.5px,color:#312E81
-    style ControlPlane fill:#F0F9FF,stroke:#38BDF8,stroke-width:1.5px,color:#075985
-    style Orchestration fill:#FAF5FF,stroke:#A78BFA,stroke-width:1.5px,color:#5B21B6
-    style SecurityStorage fill:#FFFBEB,stroke:#FBBF24,stroke-width:1.5px,color:#92400E
-    style Runtime fill:#F0FDF4,stroke:#4ADE80,stroke-width:1.5px,color:#166534
+    style L1 fill:#F8FAFF,stroke:#818CF8,stroke-width:1.5px,color:#312E81
+    style L2 fill:#F0F9FF,stroke:#38BDF8,stroke-width:1.5px,color:#075985
+    style L3 fill:#FAF5FF,stroke:#A78BFA,stroke-width:1.5px,color:#5B21B6
+    style L4 fill:#F0FDF4,stroke:#4ADE80,stroke-width:1.5px,color:#166534
+    style L5 fill:#FFFBEB,stroke:#FBBF24,stroke-width:1.5px,color:#92400E
 ```
 
 ### Composable Workspace & Warm Pool Lifecycle

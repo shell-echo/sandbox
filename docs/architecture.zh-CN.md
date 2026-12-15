@@ -21,95 +21,62 @@
 
 ```mermaid
 flowchart TB
-    subgraph Clients["🌐 接入层 · Clients & Agent Ecosystem"]
+    subgraph L1["🌐 1. 接入层 · Clients & Agent Ecosystem"]
         direction LR
-        WebUI["🖥️ Web Browser UI\n(productweb)"]:::client
-        ExtCaller["🔗 外部平台调用方\n(Provider Caller)"]:::client
-        MCP["🤖 MCP Server\n(cmd/mcp-server)"]:::client
-        SDK["📦 Python / TS SDK\n(sdk/)"]:::client
+        WebUI["🖥️ Web Browser UI\nproductweb"]:::client
+        ExtCaller["🔗 外部平台调用方\nProvider Caller"]:::client
+        MCP["🤖 MCP Server\ncmd/mcp-server"]:::client
+        SDK["📦 Python / TS SDK\nsdk/"]:::client
     end
 
-    subgraph ControlPlane["🧭 三套解耦控制面 · Control Surfaces"]
+    subgraph L2["🧭 2. 控制面 · Three Decoupled Surfaces"]
         direction LR
         Product["🏛️ Product Surface\nproductapi / productweb / product\n工作区 · 权限 · 文件 · 传输 · 录制"]:::surface
         Provider["📜 Provider Surface\nproviderapi / provider / contract\n契约锁定执行与生命周期"]:::surface
         LocalAPI["🛠️ Local Management API\nserver/api / instance\n/instances · /exec · /metrics · traceparent"]:::surface
+        Product --> Provider
     end
 
-    subgraph Orchestration["⚡ 动态编排与流式网关 · Orchestration & Gateway"]
+    subgraph L3["⚡ 3. 编排与流式网关 · Orchestration & Gateway"]
         direction LR
         Composable["🧩 Workspace 槽位编排\ninternal/composable\n按需热插拔 · 懒加载"]:::core
-        WarmPool["🔥 Warm Pool 预热池\ninternal/warmpool\n无租户断网预热 · 严格单次使用"]:::core
+        WarmPool["🔥 Warm Pool 预热池\ninternal/warmpool\n无租户断网预热 · 单次使用"]:::core
         Gateway["📡 Streaming Gateway\ngateway / cdpfence\nTerminal PTY · WebRTC BrowserLive & DesktopLive"]:::core
+        Composable --> WarmPool
     end
 
-    subgraph SecurityStorage["🔐 安全、存储与可观测基础设施 · Security & Persistence"]
-        direction LR
-        Sec["🛡️ 内部安全\ninternaltls / workloadpki / secretref\negress / breakglass"]:::infra
-        PG[("🐘 PostgreSQL 16\n业务状态 + 最小权限见证")]:::infra
-        Valkey[("⚡ Valkey / Redis 8\n共享容量 · 会话实时吊销")]:::infra
-        ObjStore[("☁️ S3 / MinIO\nVault / KMS")]:::infra
-        Obs["📊 可观测与运维\ntelemetry / backup / rollout"]:::infra
-    end
-
-    subgraph Runtime["📦 加固容器运行层 · Docker / Apple Container"]
+    subgraph L4["📦 4. 加固容器运行层 · Docker / Apple Container · 共享卷 /mnt/user-data"]
         direction LR
         Coding["💻 Coding 槽位\nAlpine · Shell · Guest Agent"]:::runtime
         Browser["🌍 Browser 槽位\nChromium CDP · 定制 Seccomp · 出口代理"]:::runtime
         Desktop["🖼️ Desktop 槽位\nXvfb · Openbox · FFmpeg · Broker"]:::runtime
         Full["🧰 可选 Full 槽位\nprofiles/full"]:::runtime
-        Vol[("💾 Workspace 共享数据卷\n/mnt/user-data")]:::volume
     end
 
-    WebUI --> Product
-    ExtCaller --> Provider
-    MCP --> LocalAPI
-    SDK --> LocalAPI
-    SDK --> Product
+    subgraph L5["🔐 5. 安全、存储与可观测底座 · Security & Persistence"]
+        direction LR
+        PG[("🐘 PostgreSQL 16\n业务状态 + 最小权限见证")]:::infra
+        Valkey[("⚡ Valkey / Redis 8\n共享容量 · 会话实时吊销")]:::infra
+        ObjStore[("☁️ S3 / MinIO\nVault / KMS")]:::infra
+        Sec["🛡️ 内部安全与可观测\nmTLS / CRL · W3C 追踪 · 指标"]:::infra
+    end
 
-    Product --> Provider
-    Product --> Gateway
-    Product --> PG
-    Product --> ObjStore
-    Provider --> Composable
-    Provider --> WarmPool
-    Provider --> PG
-    LocalAPI --> WarmPool
-
-    Gateway --> Valkey
-    Gateway --> PG
-    Gateway --> Coding
-    Gateway --> Browser
-    Gateway --> Desktop
-
-    ControlPlane -. mTLS / CRL / 分域密钥 .-> Sec
-    ControlPlane -. 指标 / W3C 追踪 .-> Obs
-
-    Composable --> Coding
-    Composable --> Browser
-    Composable --> Desktop
-    Composable --> Full
-    WarmPool --> Coding
-    WarmPool --> Browser
-    WarmPool --> Desktop
-
-    Coding --- Vol
-    Browser --- Vol
-    Desktop --- Vol
-    Full --- Vol
+    L1 ==> L2
+    L2 ==> L3
+    L3 ==> L4
+    L4 -. 状态 / 吊销 / mTLS / 指标与追踪 .-> L5
 
     classDef client fill:#EEF2FF,stroke:#4F46E5,stroke-width:1.5px,color:#1E1B4B
     classDef surface fill:#E0F2FE,stroke:#0284C7,stroke-width:1.5px,color:#0C4A6E
     classDef core fill:#F3E8FF,stroke:#7C3AED,stroke-width:1.5px,color:#3B0764
-    classDef infra fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F
     classDef runtime fill:#DCFCE7,stroke:#16A34A,stroke-width:1.5px,color:#14532D
-    classDef volume fill:#CCFBF1,stroke:#0D9488,stroke-width:2px,color:#134E4A
+    classDef infra fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F
 
-    style Clients fill:#F8FAFF,stroke:#818CF8,stroke-width:1.5px,color:#312E81
-    style ControlPlane fill:#F0F9FF,stroke:#38BDF8,stroke-width:1.5px,color:#075985
-    style Orchestration fill:#FAF5FF,stroke:#A78BFA,stroke-width:1.5px,color:#5B21B6
-    style SecurityStorage fill:#FFFBEB,stroke:#FBBF24,stroke-width:1.5px,color:#92400E
-    style Runtime fill:#F0FDF4,stroke:#4ADE80,stroke-width:1.5px,color:#166534
+    style L1 fill:#F8FAFF,stroke:#818CF8,stroke-width:1.5px,color:#312E81
+    style L2 fill:#F0F9FF,stroke:#38BDF8,stroke-width:1.5px,color:#075985
+    style L3 fill:#FAF5FF,stroke:#A78BFA,stroke-width:1.5px,color:#5B21B6
+    style L4 fill:#F0FDF4,stroke:#4ADE80,stroke-width:1.5px,color:#166534
+    style L5 fill:#FFFBEB,stroke:#FBBF24,stroke-width:1.5px,color:#92400E
 ```
 
 ### Workspace 动态组合与 Warm Pool 热插拔时序
