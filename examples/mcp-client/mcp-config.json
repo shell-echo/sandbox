@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sandbox-runtime": {
+      "command": "go",
+      "args": ["run", "./cmd/mcp-server"],
+      "env": {
+        "SANDBOX_RUNTIME_URL": "http://127.0.0.1:8080",
+        "SANDBOX_RUNTIME_TOKEN": ""
+      }
+    }
+  }
+}

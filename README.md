@@ -32,27 +32,23 @@
 - Go 1.26+ (see `go.mod`)
 - Docker (for container runtime and integration tests) or Apple Container CLI (macOS single-host development)
 
-### Run Locally (Development Mode)
+### Run Locally (10-Second Quickstart)
 
 ```bash
 go build -o sandbox-runtime .
-cp config.tpl.toml config.toml
-./sandbox-runtime serve --config config.toml
+./sandbox-runtime init --profile dev --out ./local-dev
+./sandbox-runtime doctor --config ./local-dev/config.toml
+./sandbox-runtime serve --config ./local-dev/config.toml
 ```
 
-Verify liveness:
+Or launch the full stack with Docker Compose:
 
 ```bash
-curl http://127.0.0.1:8080/health
+docker compose -f deploy/docker-compose.yml up -d
+./examples/curl-quickstart.sh
 ```
 
-### Run with Docker
-
-```bash
-./scripts/docker-smoke.sh
-```
-
-See [Docker Guide](docs/docker.md), [Kubernetes Guide](docs/kubernetes.md), and [Apple Container Guide](docs/apple-container.md) for deployment details.
+See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server`, Python/TypeScript SDKs, and the [DeerFlow 2.0 Migration Guide](docs/integrations/deerflow.md)).
 
 ---
 

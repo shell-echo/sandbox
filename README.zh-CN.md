@@ -32,27 +32,23 @@
 - Go 1.26+（参见 `go.mod`）
 - Docker（容器运行时与集成测试）或 Apple Container CLI（macOS 单机开发）
 
-### 本地开发运行
+### 本地 10 秒快速体验
 
 ```bash
 go build -o sandbox-runtime .
-cp config.tpl.toml config.toml
-./sandbox-runtime serve --config config.toml
+./sandbox-runtime init --profile dev --out ./local-dev
+./sandbox-runtime doctor --config ./local-dev/config.toml
+./sandbox-runtime serve --config ./local-dev/config.toml
 ```
 
-检查健康状态：
+或一条命令启动全栈 Docker Compose：
 
 ```bash
-curl http://127.0.0.1:8080/health
+docker compose -f deploy/docker-compose.yml up -d
+./examples/curl-quickstart.sh
 ```
 
-### Docker 烟测
-
-```bash
-./scripts/docker-smoke.sh
-```
-
-更多部署方式请参考 [Docker 指南](docs/docker.zh-CN.md)、[Kubernetes 指南](docs/kubernetes.zh-CN.md) 与 [Apple Container 指南](docs/apple-container.zh-CN.md)。
+完整入门指南（含原生 MCP Server `cmd/mcp-server`、Python/TypeScript SDK 与 **[DeerFlow 2.0 平滑替换指南](docs/integrations/deerflow.md)**）请查看 [5 分钟快速上手](docs/quickstart.md)。
 
 ---
 

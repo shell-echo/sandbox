@@ -18,11 +18,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/telemetry"
 	"github.com/shell-echo/sandbox-runtime/internal/tlsmaterial"
 	"github.com/shell-echo/sandbox-runtime/product"
 	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
@@ -506,7 +507,19 @@ type gatewayCapabilityProjection struct {
 	Reason            string `json:"reason"`
 }
 
+// GatewayOptionalHandlers carries composed optional Browser/Desktop streaming
+// handlers for the public gateway mux. Any nil handler fails closed with 503.
+type GatewayOptionalHandlers struct {
+	BrowserAutomation http.Handler
+	BrowserLive       http.Handler
+	DesktopLive       http.Handler
+}
+
 func newGatewayPublicHandler(terminal http.Handler, policy GatewayPolicyAuthority) http.Handler {
+	return newGatewayPublicHandlerWithOptional(terminal, GatewayOptionalHandlers{}, policy)
+}
+
+func newGatewayPublicHandlerWithOptional(terminal http.Handler, optional GatewayOptionalHandlers, policy GatewayPolicyAuthority) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/terminal/connect", terminal)
 	unavailable := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -515,9 +528,16 @@ func newGatewayPublicHandler(terminal http.Handler, policy GatewayPolicyAuthorit
 		writer.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = writer.Write([]byte(`{"code":"PRODUCT_CAPABILITY_UNAVAILABLE","message":"capability authority is unavailable"}`))
 	})
-	for _, path := range []string{"/browser/automation", "/browser/live", "/desktop/connect"} {
+	mountOrUnavailable := func(path string, handler http.Handler) {
+		if handler != nil {
+			mux.Handle(path, handler)
+			return
+		}
 		mux.Handle(path, unavailable)
 	}
+	mountOrUnavailable("/browser/automation", optional.BrowserAutomation)
+	mountOrUnavailable("/browser/live", optional.BrowserLive)
+	mountOrUnavailable("/desktop/connect", optional.DesktopLive)
 	mux.HandleFunc("/capabilities", func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-store")
 		if request == nil || request.Method != http.MethodGet {
@@ -531,7 +551,19 @@ func newGatewayPublicHandler(terminal http.Handler, policy GatewayPolicyAuthorit
 			DesktopLive: policy.DesktopLive, Reason: policy.DeferredAuthorityReason,
 		})
 	})
-	return mux
+	metricsRegistry, err := telemetry.New([]telemetry.Metric{
+		{Name: "sandbox_runtime_gateway_requests_total"},
+		{Name: "sandbox_runtime_gateway_errors_total"},
+	})
+	if err != nil {
+		return mux
+	}
+	mux.Handle("/metrics", telemetry.MetricsHandler(metricsRegistry))
+	return telemetry.HTTPMiddleware(
+		metricsRegistry,
+		"sandbox_runtime_gateway_requests_total",
+		"sandbox_runtime_gateway_errors_total",
+	)(mux)
 }
 
 func gatewayProviderReachable(ctx context.Context, client *http.Client, origin string) error {

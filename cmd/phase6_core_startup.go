@@ -7,8 +7,8 @@ import (
 	"syscall"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/spf13/cobra"
 )
 

@@ -340,9 +340,9 @@ func TestProductWebTransferEndToEndWithRealS3BlobStore(t *testing.T) {
 
 func TestBuildProductProductionWebBFFLoadsPrivateKeyAndRejectsUnsafeFiles(t *testing.T) {
 	// Disabled returns (nil, nil).
-	srv, err := buildProductProductionWebBFF(config.ProductWebConfig{}, nil, nil)
-	if err != nil || srv != nil {
-		t.Fatalf("disabled web BFF = (%v, %v), want (nil, nil)", srv, err)
+	composed, err := buildProductProductionWebBFF(config.ProductWebConfig{}, productCompositionInputs{})
+	if err != nil || composed != nil {
+		t.Fatalf("disabled web BFF = (%v, %v), want (nil, nil)", composed, err)
 	}
 
 	dir := t.TempDir()
@@ -352,14 +352,15 @@ func TestBuildProductProductionWebBFFLoadsPrivateKeyAndRejectsUnsafeFiles(t *tes
 	}
 	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	auth := productCompositionTestAuth{tokens: map[string]string{"tok": "tenant-a"}}
+	inputs := productCompositionInputs{ProductAPI: api, Authenticator: auth}
 
-	srv, err = buildProductProductionWebBFF(config.ProductWebConfig{
+	composed, err = buildProductProductionWebBFF(config.ProductWebConfig{
 		Enabled:        true,
 		PublicOrigin:   "https://product.example.test",
 		SessionKeyFile: hexKeyPath,
-	}, api, auth)
-	if err != nil || srv == nil {
-		t.Fatalf("valid 64-hex key web BFF = (%v, %v)", srv, err)
+	}, inputs)
+	if err != nil || composed == nil || composed.Web == nil {
+		t.Fatalf("valid 64-hex key web BFF = (%v, %v)", composed, err)
 	}
 
 	// World-readable 0644 key file must fail closed.
@@ -371,7 +372,7 @@ func TestBuildProductProductionWebBFFLoadsPrivateKeyAndRejectsUnsafeFiles(t *tes
 		Enabled:        true,
 		PublicOrigin:   "https://product.example.test",
 		SessionKeyFile: worldPath,
-	}, api, auth); err == nil {
+	}, inputs); err == nil {
 		t.Fatal("expected error for 0644 session key file")
 	}
 
@@ -384,7 +385,7 @@ func TestBuildProductProductionWebBFFLoadsPrivateKeyAndRejectsUnsafeFiles(t *tes
 		Enabled:        true,
 		PublicOrigin:   "https://product.example.test",
 		SessionKeyFile: shortPath,
-	}, api, auth); err == nil {
+	}, inputs); err == nil {
 		t.Fatal("expected error for short session key file")
 	}
 }

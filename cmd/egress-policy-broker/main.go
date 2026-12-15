@@ -27,9 +27,9 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/egressbroker"
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
 )

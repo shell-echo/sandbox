@@ -14,11 +14,12 @@ import (
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/guestagent"
 	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/telemetry"
 	"github.com/shell-echo/sandbox-runtime/product"
 	productguest "github.com/shell-echo/sandbox-runtime/product/adapter/guest"
 	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
@@ -356,13 +357,41 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 	readiness := productprocess.ReadinessFunc(func(checkContext context.Context) error {
 		return productGuestReadiness(checkContext, monitor, guestHub)
 	})
+	var fileGuest product.FileGuest
+	if guestHub != nil && productConfig.Capabilities.Files {
+		client, fgErr := productguest.NewFileClient(guestHub, operationTimeout)
+		if fgErr != nil {
+			return fmt.Errorf("construct Product Guest file client: %w", fgErr)
+		}
+		fileGuest = client
+	}
 	var servedHandler http.Handler = apiHandler
 	if productConfig.Web.Enabled {
-		webServer, webErr := buildProductProductionWebBFF(productConfig.Web, apiHandler, authenticator)
+		composed, webErr := buildProductProductionWebBFF(productConfig.Web, productCompositionInputs{
+			Capabilities:  productConfig.Capabilities,
+			ProductAPI:    apiHandler,
+			Authenticator: authenticator,
+			BlobStore:     objectStore,
+			TransferStore: store,
+			FileStore:     store,
+			FileGuest:     fileGuest,
+			IDs:           ids,
+			Clock:         time.Now,
+		})
 		if webErr != nil {
 			return webErr
 		}
-		servedHandler = webServer
+		servedHandler = composed.Web
+	}
+	if productMetrics, mErr := telemetry.New([]telemetry.Metric{
+		{Name: "sandbox_runtime_product_requests_total"},
+		{Name: "sandbox_runtime_product_errors_total"},
+	}); mErr == nil {
+		servedHandler = telemetry.HTTPMiddleware(
+			productMetrics,
+			"sandbox_runtime_product_requests_total",
+			"sandbox_runtime_product_errors_total",
+		)(servedHandler)
 	}
 	productServer, err := productprocess.NewTLSServer(productConfig.API, servedHandler, readiness, tlsConfig)
 	if err != nil {

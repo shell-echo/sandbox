@@ -2,6 +2,7 @@
 
 ## Core Documentation
 
+- [5-Minute Quickstart](quickstart.md) — Zero-dependency local start, Docker Compose, `init`/`doctor`, MCP, and SDKs.
 - [Architecture](architecture.md) — System boundaries, package layout, execution profiles, and lifecycle model.
 - [Security](security.md) — Isolation baseline, mTLS/PKI, egress policy, secret management, and explicit non-claims.
 - [Roles & Processes](roles-and-processes.md) — CLI roles, operational controllers, and process responsibilities.
@@ -9,6 +10,8 @@
 - [Development](development.md) — Toolchain, testing, contract verification, and engineering conventions.
 
 ## Integration & Contracts
+
+- [DeerFlow 2.0 Migration Guide](integrations/deerflow.md) — Drop-in `SandboxRuntimeProvider` replacing `agent-infra/sandbox`.
 
 - [Provider Integration Profile](platform-integration-profile.md) — Non-normative guide for external services integrating with the Provider Contract.
 - [External Caller Qualification](qualification/external-caller-coding-shell-v1.md) — External caller qualification protocol for Coding/Shell.

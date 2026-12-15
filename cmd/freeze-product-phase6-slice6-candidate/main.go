@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const inputSchema = "sandbox-runtime.phase6-slice6-composition.v3"
@@ -25,16 +25,16 @@ const inputSchema = "sandbox-runtime.phase6-slice6-composition.v3"
 var errInvalidInput = errors.New("invalid Phase 6 Slice 6 candidate input")
 
 type compositionFile struct {
-	SchemaVersion            string                                   `json:"schema_version"`
+	SchemaVersion            string                             `json:"schema_version"`
 	Images                   profilebuilder.ImageDraftInputs    `json:"images"`
-	TrustAnchors             map[string]string                        `json:"trust_anchors"`
+	TrustAnchors             map[string]string                  `json:"trust_anchors"`
 	ExternalImages           profilebuilder.ExternalImageInputs `json:"external_images"`
 	DNSClientCA              profilebuilder.DNSClientCAInput    `json:"dns_client_ca"`
-	EgressKeys               map[string]string                        `json:"egress_keys"`
-	CertificateKeys          map[string]string                        `json:"certificate_keys"`
-	CredentialKeys           map[string]string                        `json:"credential_keys"`
-	BreakGlassKeys           map[string]string                        `json:"break_glass_keys"`
-	BreakGlassOperatorBinary string                                   `json:"break_glass_operator_binary"`
+	EgressKeys               map[string]string                  `json:"egress_keys"`
+	CertificateKeys          map[string]string                  `json:"certificate_keys"`
+	CredentialKeys           map[string]string                  `json:"credential_keys"`
+	BreakGlassKeys           map[string]string                  `json:"break_glass_keys"`
+	BreakGlassOperatorBinary string                             `json:"break_glass_operator_binary"`
 }
 
 func main() {

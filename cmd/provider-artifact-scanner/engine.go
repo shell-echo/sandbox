@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const engineExecutable = "/usr/sbin/clamd"

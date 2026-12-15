@@ -20,12 +20,12 @@ const maxProductWebSessionKeyFileBytes int64 = 128
 
 // buildProductProductionWebBFF loads the private 0600 32-byte (raw or 64-hex)
 // session encryption key and wraps apiHandler in an authenticated
-// productweb.Server. Returns (nil, nil) when cfg.Enabled is false.
+// productweb.Server with all composed domain capabilities.
+// Returns (nil, nil) when cfg.Enabled is false.
 func buildProductProductionWebBFF(
 	cfg config.ProductWebConfig,
-	apiHandler http.Handler,
-	authenticator productapi.Authenticator,
-) (*productweb.Server, error) {
+	inputs productCompositionInputs,
+) (*productComposed, error) {
 	if !cfg.Enabled {
 		return nil, nil
 	}
@@ -47,16 +47,9 @@ func buildProductProductionWebBFF(
 		}
 		key = decoded
 	}
-	composed, err := composeProductWebBFF(productCompositionInputs{
-		ProductAPI:           apiHandler,
-		Authenticator:        authenticator,
-		SessionEncryptionKey: key,
-		PublicOrigin:         cfg.PublicOrigin,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return composed.Web, nil
+	inputs.SessionEncryptionKey = key
+	inputs.PublicOrigin = cfg.PublicOrigin
+	return composeProductWebBFF(inputs)
 }
 
 // productCompositionInputs collects the real domain ports required to

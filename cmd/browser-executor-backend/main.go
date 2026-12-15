@@ -16,9 +16,9 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/executorbackend"
 	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type authority struct {

@@ -64,15 +64,27 @@ max_token_lifetime_seconds = 900
 schema_version = 'sandbox-runtime.product-migration.v1'
 enabled = false
 
-# Phase 6 Slice 3 independent Provider control plane. This command never starts
-# the local /instances API: `sandbox-runtime provider serve -c /absolute/config.toml`.
-# It is production-only, uses distinct migration/runtime PostgreSQL roles and
-# selects exactly one locked Provider v1 profile because the Contract forbids
-# mixed coding-shell/Desktop advertisements in a single snapshot.
+# Independent Provider control plane (`sandbox-runtime provider serve -c /absolute/config.toml`).
+# Production-only; selects one locked Provider profile per listener.
 [provider_process]
 enabled = false
 deployment_level = 'production'
-profile = '' # coding_shell | desktop
+profile = '' # coding_shell | browser | desktop
+
+# Deployment topology mode & pre-warmed container pool.
+# mode: 'compact' (consolidated 4-service 2-4 GiB control plane) | 'strict' (per-role sidecars)
+[deployment]
+mode = 'compact'
+
+[deployment.warm_pool]
+enabled = false
+coding_min_ready = 0
+coding_max_idle = 4
+browser_min_ready = 0
+browser_max_idle = 2
+desktop_min_ready = 0
+desktop_max_idle = 2
+idle_max_age_seconds = 600
 
 [provider_process.transport]
 enabled = false

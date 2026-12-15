@@ -27,21 +27,21 @@ const (
 )
 
 type input struct {
-	Protocol              string                                        `json:"protocol"`
-	RunID                 string                                        `json:"run_id"`
-	ProfileJSON           []byte                                        `json:"profile_json"`
-	PeerSourcesJSON       []byte                                        `json:"peer_sources_json"`
-	CertificateLedgerJSON []byte                                        `json:"certificate_ledger_json"`
-	CredentialLedgerJSON  []byte                                        `json:"credential_ledger_json"`
-	ManagementAccessor    string                                        `json:"management_accessor"`
+	Protocol              string                                  `json:"protocol"`
+	RunID                 string                                  `json:"run_id"`
+	ProfileJSON           []byte                                  `json:"profile_json"`
+	PeerSourcesJSON       []byte                                  `json:"peer_sources_json"`
+	CertificateLedgerJSON []byte                                  `json:"certificate_ledger_json"`
+	CredentialLedgerJSON  []byte                                  `json:"credential_ledger_json"`
+	ManagementAccessor    string                                  `json:"management_accessor"`
 	ExternalPostgres      *terminalcleanup.ExternalPostgresRecord `json:"external_postgres,omitempty"`
-	PlanDigest            string                                        `json:"plan_digest"`
-	VaultEndpoint         string                                        `json:"vault_endpoint"`
-	VaultServerCAPEM      []byte                                        `json:"vault_server_ca_pem"`
-	ClientCertificatePEM  []byte                                        `json:"client_certificate_pem"`
-	ClientPrivateKeyPEM   []byte                                        `json:"client_private_key_pem"`
-	OperatorToken         []byte                                        `json:"operator_token"`
-	TokenExpiresAt        time.Time                                     `json:"token_expires_at"`
+	PlanDigest            string                                  `json:"plan_digest"`
+	VaultEndpoint         string                                  `json:"vault_endpoint"`
+	VaultServerCAPEM      []byte                                  `json:"vault_server_ca_pem"`
+	ClientCertificatePEM  []byte                                  `json:"client_certificate_pem"`
+	ClientPrivateKeyPEM   []byte                                  `json:"client_private_key_pem"`
+	OperatorToken         []byte                                  `json:"operator_token"`
+	TokenExpiresAt        time.Time                               `json:"token_expires_at"`
 }
 
 type cleanupStage string

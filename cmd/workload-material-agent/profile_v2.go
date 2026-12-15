@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const configProtocolV3 = "sandbox-runtime.workload-material-agent-config.v3"

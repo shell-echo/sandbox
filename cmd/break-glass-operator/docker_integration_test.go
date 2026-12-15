@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const operatorCarrier = "docker.io/library/alpine@" + securityprofile.Slice6BreakGlassCarrierIndexDigest

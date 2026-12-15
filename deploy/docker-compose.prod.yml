@@ -1,0 +1,64 @@
+# Compact Production Profile for sandbox-runtime (2-4 GiB control-plane footprint).
+# Prerequisites:
+#   sandbox-runtime init --profile compact-prod --out ./prod-runtime
+#   # populate ./prod-runtime/secrets/{postgres.dsn,identity-bindings.json,...} (mode 0600)
+#   docker compose -f deploy/docker-compose.prod.yml --env-file ./prod-runtime/.env up -d
+
+services:
+  product:
+    image: ${SANDBOX_RUNTIME_IMAGE:-ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1}
+    command: ["product", "serve", "--config", "/etc/sandbox-runtime/config.toml"]
+    ports:
+      - "127.0.0.1:8443:8443"
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: "1.0"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    volumes:
+      - "${SANDBOX_RUNTIME_CONFIG_FILE:-./config.toml}:/etc/sandbox-runtime/config.toml:ro"
+      - "${SANDBOX_RUNTIME_SECRETS_DIR:-./secrets}:/run/sandbox-runtime/secrets:ro"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sandbox_runtime}
+      POSTGRES_USER: ${POSTGRES_USER:-sandbox_runtime}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    mem_limit: 1g
+    pids_limit: 256
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sandbox_runtime} -d ${POSTGRES_DB:-sandbox_runtime}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  valkey:
+    image: ghcr.io/valkey-io/valkey:8-alpine
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "256mb"]
+    mem_limit: 384m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  pgdata:

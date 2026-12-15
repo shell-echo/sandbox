@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/option"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
 	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"

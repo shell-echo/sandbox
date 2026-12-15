@@ -19,8 +19,8 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
 	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const scannerConfigProtocol = "sandbox-runtime.provider-artifact-scanner-config.v1"

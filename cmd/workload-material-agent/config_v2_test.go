@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
 )
@@ -185,9 +185,15 @@ func TestV2VaultSignerBindingRejectsSubstitution(t *testing.T) {
 		"signer name": func(_ *securityprofile.TLSAgentBinding, s, _ *securityprofile.Principal, _ *configDocumentV2) {
 			s.Name = "other-tls-agent"
 		},
-		"signer uid":  func(_ *securityprofile.TLSAgentBinding, s, _ *securityprofile.Principal, _ *configDocumentV2) { s.UID++ },
-		"signer gid":  func(_ *securityprofile.TLSAgentBinding, s, _ *securityprofile.Principal, _ *configDocumentV2) { s.GID++ },
-		"subject gid": func(_ *securityprofile.TLSAgentBinding, _, p *securityprofile.Principal, _ *configDocumentV2) { p.GID++ },
+		"signer uid": func(_ *securityprofile.TLSAgentBinding, s, _ *securityprofile.Principal, _ *configDocumentV2) {
+			s.UID++
+		},
+		"signer gid": func(_ *securityprofile.TLSAgentBinding, s, _ *securityprofile.Principal, _ *configDocumentV2) {
+			s.GID++
+		},
+		"subject gid": func(_ *securityprofile.TLSAgentBinding, _, p *securityprofile.Principal, _ *configDocumentV2) {
+			p.GID++
+		},
 		"signer socket": func(_ *securityprofile.TLSAgentBinding, _, _ *securityprofile.Principal, c *configDocumentV2) {
 			c.VaultTLSAgentSocket += "-other"
 		},

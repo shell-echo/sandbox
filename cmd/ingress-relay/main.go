@@ -15,8 +15,8 @@ import (
 	"syscall"
 
 	"github.com/shell-echo/sandbox-runtime/internal/ingressrelay"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

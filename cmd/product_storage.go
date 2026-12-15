@@ -84,20 +84,19 @@ func buildProductProductionObjectStorage(cfg config.ProductObjectStorageConfig) 
 	return store, nil
 }
 
-// validateProductProductionCapabilities enforces the Phase 6 Slice 8 rule that
-// explicitly requested production capabilities whose full business/runtime graph
-// is not yet composed must fail startup closed rather than advertising partial
-// or synthetic readiness.
+// validateProductProductionCapabilities verifies that every explicitly requested
+// production capability has its required backing runtime dependencies composed,
+// failing closed if a required dependency is absent.
 func validateProductProductionCapabilities(cfg *config.ProductProcessConfig, blobStore product.BlobStore) error {
 	if cfg == nil {
 		return errors.New("product configuration is required")
 	}
-	var uncomposed []string
-	if cfg.Capabilities.Files {
-		uncomposed = append(uncomposed, "files")
+	if (cfg.Capabilities.Files || cfg.Capabilities.Transfers || cfg.Capabilities.Recording) && blobStore == nil {
+		return errors.New("requested production storage-backed capabilities require a composed object storage adapter")
 	}
-	if cfg.Capabilities.Transfers {
-		uncomposed = append(uncomposed, "transfers")
+	var uncomposed []string
+	if cfg.Capabilities.Files && cfg.SchemaVersion != config.ProductProductionSchemaV3 {
+		uncomposed = append(uncomposed, "files(requires v3 guest hub)")
 	}
 	if cfg.Capabilities.Development {
 		uncomposed = append(uncomposed, "development")
@@ -107,9 +106,6 @@ func validateProductProductionCapabilities(cfg *config.ProductProcessConfig, blo
 	}
 	if len(uncomposed) == 0 {
 		return nil
-	}
-	if (cfg.Capabilities.Files || cfg.Capabilities.Transfers || cfg.Capabilities.Recording) && blobStore == nil {
-		return errors.New("requested production storage-backed capabilities require a composed object storage adapter")
 	}
 	return fmt.Errorf("requested production capabilities [%s] are not yet fully composed in product serve; refusing partial startup",
 		strings.Join(uncomposed, ", "))

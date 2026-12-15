@@ -19,9 +19,9 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/controlbootstrap"
 	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const controlConfigProtocol = "sandbox-runtime.provider-docker-control-status-config.v1"
