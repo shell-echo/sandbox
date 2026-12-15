@@ -1,5 +1,7 @@
 # Architecture
 
+[简体中文](architecture.zh-CN.md)
+
 ## System Boundaries
 
 `sandbox-runtime` strictly separates three surfaces with inward-pointing dependencies:

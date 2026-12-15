@@ -1,5 +1,7 @@
 # Operations & Supported Scope
 
+[简体中文](operations.zh-CN.md)
+
 ## Supported Scope
 
 This release is validated for:

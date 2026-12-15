@@ -1,5 +1,7 @@
 # Development Guide
 
+[简体中文](development.zh-CN.md)
+
 ## Toolchain
 
 - **Go**: Go 1.26+ (`go.mod` specifies the minimum version; CI runs Go `1.26.8`).

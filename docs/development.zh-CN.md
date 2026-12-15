@@ -1,0 +1,87 @@
+# 开发指南
+
+[English](development.md)
+
+## 工具链要求
+
+- **Go**：Go 1.26+（`go.mod` 指定最低版本，CI 统一使用 Go `1.26.8`）。
+- **Docker**：用于容器驱动、PostgreSQL、Valkey 与烟测集成测试。
+- **kubectl**：用于校验 Kubernetes Kustomize 配置。
+- **Python 3.10+**（可选）：用于运行 `sdk/python/` 单元测试。
+- **Apple Container CLI**（macOS 可选）：仅在测试 Apple Container 驱动时需要。
+
+---
+
+## 格式化与构建
+
+提交代码前请先格式化并确认全仓编译通过：
+
+```bash
+gofmt -w .
+go build ./...
+```
+
+---
+
+## 核心校验命令
+
+每次改动后必须执行：
+
+```bash
+go test -race -shuffle=on -count=1 ./...
+go vet ./...
+```
+
+### 契约锁与一致性测试
+
+涉及兼容性元数据、DTO、Provider/Product API 或一致性套件改动时执行：
+
+```bash
+go run ./cmd/verify-contract
+go run ./cmd/verify-product-contract
+go run ./cmd/run-conformance
+```
+
+> **契约不可变原则**：除非有意升级契约锁版本，否则不要修改、移动或重排 `contract/` 与 `product-contract/` 下被锁定的文件（未锁定的 README 除外）。
+
+---
+
+## 集成测试与基准脚本
+
+### Docker 驱动与生命周期集成测试
+
+```bash
+go test -tags integration -race -shuffle=on -count=1 ./driver/docker ./provider/lifecycle/driver/docker ./provider/network/restricted/docker
+```
+
+### PostgreSQL 与 Valkey/Redis 适配器集成测试
+
+```bash
+go test -tags integration -race -shuffle=on -count=1 ./product/adapter/postgres ./provider/adapter/postgres ./gateway/revocation/redis ./gateway/capacity/redis
+```
+
+### 烟测与冷启动基准
+
+```bash
+./scripts/docker-smoke.sh
+./scripts/kubernetes-smoke.sh
+./scripts/apple-container-smoke.sh
+./scripts/bench-startup.sh
+```
+
+### Python SDK 单测与 `e2e/` 模块
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -v
+(cd e2e && go vet ./...)
+```
+
+---
+
+## 工程规范
+
+- 保持传输层、领域策略、仓储与驱动分层清晰，依赖方向向内收敛。
+- API 输入强制启用 `json.Decoder.DisallowUnknownFields()` 与请求体上限校验。
+- 测试与脚本中禁止硬编码个人路径（统一使用 `t.TempDir()` 或显式环境变量）。
+- 禁止提交私钥、凭据、原始证据包或临时构建产物。
+- 文档保持面向人类可读：不在 Markdown 正文中堆砌原始 SHA-256 哈希、Commit SHA 或会话流水账（机器校验摘要统一保存在锁文件与清单中）。

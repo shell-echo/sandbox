@@ -1,5 +1,7 @@
 # Security Model
 
+[简体中文](security.zh-CN.md)
+
 ## Container & Runtime Isolation Baseline
 
 Every hardened runtime container follows least-privilege defaults:

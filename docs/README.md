@@ -1,5 +1,7 @@
 # Documentation Index
 
+[简体中文](README.zh-CN.md)
+
 ## Core Documentation
 
 - [5-Minute Quickstart](quickstart.md) — Zero-dependency local start, Docker Compose, `init`/`doctor`, MCP, and SDKs.

@@ -1,5 +1,7 @@
 # Roles & Processes
 
+[简体中文](roles-and-processes.zh-CN.md)
+
 ## Primary Application Roles (`sandbox-runtime`)
 
 | Command | Purpose |

@@ -1,4 +1,6 @@
-# 5-Minute Quickstart / 5 分钟快速上手
+# 5-Minute Quickstart
+
+[简体中文](quickstart.zh-CN.md)
 
 ## 1. Zero-Dependency Local Mode (10 Seconds)
 

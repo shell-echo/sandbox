@@ -1,6 +1,6 @@
 # Sandbox Runtime
 
-[English](README.md) · [文档目录](docs/README.md) · [架构设计](docs/architecture.md) · [部署指南](docs/deployment.zh-CN.md) · [开发指南](docs/development.md)
+[English](README.md) · [文档目录](docs/README.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [部署指南](docs/deployment.zh-CN.md) · [开发指南](docs/development.zh-CN.md)
 
 `sandbox-runtime` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个边界：
 
@@ -44,7 +44,7 @@ flowchart TB
     Slots --- Vol
 ```
 
-更完整的组件分层与动态热插拔时序图请参阅 [架构设计](docs/architecture.md)。
+更完整的组件分层与动态热插拔时序图请参阅 [架构设计](docs/architecture.zh-CN.md)。
 
 ---
 
@@ -59,7 +59,7 @@ flowchart TB
 - **生产运维与交付支持**：PostgreSQL 16 与 Redis/Valkey 8 适配器、S3 兼容对象存储、备份与 PITR 演练、低基数可观测性与 SLO 模型、升级/回滚/金丝雀与容灾规划、多架构可复现镜像构建（`linux/amd64`、`linux/arm64/v8`）以及 Kubernetes Kustomize 配置。
 
 > **支持范围与非声明边界**  
-> 本项目适用于经过认证的可信多租户 Linux 生产部署（Docker / Kubernetes）以及有界单机 macOS Apple Container 开发场景。共享内核的容器隔离**不声明**针对恶意内核攻击负载的 VM/microVM 级硬隔离（`hostile_workload_isolation`）。详见 [运维与支持范围](docs/operations.md) 与 [安全模型](docs/security.md)。
+> 本项目适用于经过认证的可信多租户 Linux 生产部署（Docker / Kubernetes）以及有界单机 macOS Apple Container 开发场景。共享内核的容器隔离**不声明**针对恶意内核攻击负载的 VM/microVM 级硬隔离（`hostile_workload_isolation`）。详见 [运维与支持范围](docs/operations.zh-CN.md) 与 [安全模型](docs/security.zh-CN.md)。
 
 ---
 
@@ -86,7 +86,7 @@ docker compose -f deploy/docker-compose.yml up -d
 ./examples/curl-quickstart.sh
 ```
 
-完整入门指南（含原生 MCP Server `cmd/mcp-server` 与 Python/TypeScript SDK）请查看 [5 分钟快速上手](docs/quickstart.md)。
+完整入门指南（含原生 MCP Server `cmd/mcp-server` 与 Python/TypeScript SDK）请查看 [5 分钟快速上手](docs/quickstart.zh-CN.md)。
 
 ---
 
@@ -101,7 +101,7 @@ docker compose -f deploy/docker-compose.yml up -d
 | `sandbox-runtime gateway serve` | 流式网关（终端、浏览器、桌面） |
 | `sandbox-runtime guest serve` | 沙箱内 Guest Agent（文件与开发环境） |
 
-更多基础设施控制角色（证书控制器、工作负载凭据控制器、出口策略权威、应急 Break-Glass 控制器等）请参阅 [角色与进程说明](docs/roles-and-processes.md)。
+更多基础设施控制角色（证书控制器、工作负载凭据控制器、出口策略权威、应急 Break-Glass 控制器等）请参阅 [角色与进程说明](docs/roles-and-processes.zh-CN.md)。
 
 ---
 
@@ -114,7 +114,7 @@ go run ./cmd/verify-contract
 go run ./cmd/verify-product-contract
 ```
 
-集成测试（Docker、PostgreSQL、Valkey 与 E2E）请查阅 [开发指南](docs/development.md)。
+集成测试（Docker、PostgreSQL、Valkey 与 E2E）请查阅 [开发指南](docs/development.zh-CN.md)。
 
 ---
 
@@ -126,7 +126,7 @@ go run ./cmd/verify-product-contract
 - **[Agent Infra Sandbox](https://github.com/agent-infra/sandbox)**：集成浏览器、Shell、文件与开发工具的统一沙箱环境与云部署实践。
 - **[Microsoft NVX](https://github.com/microsoft/nvx)**：基于 OpenVMM 的硬件隔离 microVM 执行层与沙箱生命周期服务（明确了容器加固与硬件虚拟化恶意负载隔离之间的边界）。
 
-详细分层对比请参见 [架构设计](docs/architecture.md#referenced-projects--positioning)。
+详细分层对比请参见 [架构设计](docs/architecture.zh-CN.md#参考项目与产品定位)。
 
 **上游派生与致谢**：
 
