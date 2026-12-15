@@ -253,6 +253,32 @@
   }
   .vnc-frame { flex: 1; width: 100%; height: 100%; border: none; background: var(--surface-muted); }
 
+  /* Docked Split Stage: Live Browser + Official 10-Panel Chrome DevTools together! */
+  .desktop-split { flex: 1; min-height: 0; display: grid; gap: 10px; grid-template-columns: 1fr; grid-template-rows: 1fr; }
+  .desktop-split.dock-right { grid-template-columns: 1.15fr 1fr; grid-template-rows: 1fr; }
+  .desktop-split.dock-bottom { grid-template-columns: 1fr; grid-template-rows: 1.15fr 1fr; }
+  .devtools-dock {
+    display: none; flex-direction: column; min-width: 0; min-height: 0;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-sm); overflow: hidden;
+  }
+  .desktop-split.dock-right .devtools-dock,
+  .desktop-split.dock-bottom .devtools-dock { display: flex; }
+  .dock-hdr {
+    height: 36px; padding: 0 10px; border-bottom: 1px solid var(--border);
+    background: var(--surface-muted); display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    flex-shrink: 0;
+  }
+  .dock-body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .dt-iframe { flex: 1; width: 100%; height: 100%; border: none; background: #fff; }
+  .dt-revoked-mask {
+    position: absolute; inset: 0; background: var(--surface); display: none;
+    align-items: center; justify-content: center; flex-direction: column; gap: 6px;
+    color: var(--red-fg); font-size: 13px; font-weight: 600; z-index: 10;
+  }
+  .dt-redacted-view { flex: 1; min-height: 0; display: none; flex-direction: column; padding: 8px; gap: 8px; overflow: hidden; }
+  .dt-redacted-view.active { display: flex; }
+
   /* Real PTY xterm.js container */
   .xterm-shell {
     flex: 1; min-height: 0; border-radius: var(--radius);
@@ -406,10 +432,6 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             PTY 终端
           </button>
-          <button class="tab-btn" data-tab="devtools" onclick="switchTab('devtools')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-            DevTools <span class="badge-mini" id="dt-tab-badge">0</span>
-          </button>
           <button class="tab-btn" data-tab="files" onclick="switchTab('files')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             文件与审计
@@ -417,8 +439,11 @@
         </div>
 
         <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn sm primary" id="dock-toggle-btn" onclick="toggleDevToolsDock()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            DevTools <span class="badge-mini" id="dt-tab-badge">0</span>
+          </button>
           <button class="btn sm" onclick="launchApp('chromium')">Chrome</button>
-          <button class="btn sm" onclick="toggleNativeDevTools()" title="在 30fps 桌面 Chrome 中一键展开/收起原生完整 DevTools (F12)">原生 F12</button>
           <button class="btn sm" onclick="launchApp('terminal')">桌面终端</button>
           <button class="btn sm" onclick="launchApp('editor')">编辑器</button>
           <button class="btn sm" onclick="launchApp('files')">文件管理</button>
@@ -426,16 +451,132 @@
         </div>
       </div>
 
-      <!-- Tab 1: 30fps Live Cloud Desktop + Full GUI Chromium -->
+      <!-- Tab 1: 30fps Live Cloud Desktop + Docked Full Official Chrome DevTools -->
       <div class="pane active" id="pane-desktop">
         <div class="toolbar">
-          <input class="input" id="chrome-url" style="flex:1;min-width:260px;" value="http://127.0.0.1:18090/portal" placeholder="输入任意 URL 在桌面 Chrome 中打开..." onkeydown="if(event.key==='Enter') navChrome()" />
-          <button class="btn primary" onclick="navChrome()">在 Chrome 中打开</button>
+          <input class="input" id="chrome-url" style="flex:1;min-width:240px;" value="http://127.0.0.1:18090/portal" placeholder="输入任意 URL 在桌面 Chrome 中打开..." onkeydown="if(event.key==='Enter') navChrome()" />
+          <button class="btn primary" onclick="navChrome()">前往</button>
           <button class="btn" onclick="quickChrome('http://127.0.0.1:18090/portal')">审批系统</button>
           <button class="btn" onclick="quickChrome('http://127.0.0.1:18090/files/outputs/analytics_dashboard.html')">数据看板</button>
         </div>
-        <div class="viewport-shell" id="viewport-shell">
-          <iframe id="vnc-frame" class="vnc-frame" allow="clipboard-read; clipboard-write" title="Live 30fps Desktop & Chrome"></iframe>
+
+        <div class="desktop-split dock-bottom" id="desktop-split">
+          <div class="viewport-shell" id="viewport-shell">
+            <iframe id="vnc-frame" class="vnc-frame" allow="clipboard-read; clipboard-write" title="Live 30fps Desktop & Chrome"></iframe>
+          </div>
+
+          <!-- Docked Official 10-Panel Chrome DevTools + Tier 1 Redacted Audit Mode -->
+          <div class="devtools-dock" id="devtools-dock">
+            <div class="dock-hdr">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <div class="dt-subtabs" style="padding:2px;">
+                  <button class="dt-btn active" id="mode-official-btn" onclick="setDockMode('official')">官方完整 DevTools（全 10 面板）</button>
+                  <button class="dt-btn" id="mode-redacted-btn" onclick="setDockMode('redacted')">安全脱敏审计 (Tier 1)</button>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:4px;">
+                <button class="btn sm" id="dock-pos-right" onclick="setDockPosition('dock-right')" title="右侧分屏">右分屏</button>
+                <button class="btn sm primary" id="dock-pos-bottom" onclick="setDockPosition('dock-bottom')" title="底部抽屉">下分屏</button>
+                <button class="btn sm" onclick="reloadOfficialDevTools()" title="重连 DevTools">↻</button>
+                <a class="btn sm" id="dt-popout" href="#" target="_blank" style="text-decoration:none;" title="新标签独立打开">↗</a>
+                <button class="btn sm" onclick="setDockPosition('none')" title="收起 DevTools">✕</button>
+              </div>
+            </div>
+
+            <div class="dock-body">
+              <div class="dt-revoked-mask" id="dt-revoked-mask">
+                <span id="dt-mask-title">403 SESSION_REVOKED · DevTools 已实时围栏断链</span>
+                <span id="dt-mask-sub" style="font-size:12px;font-weight:400;color:var(--muted);">点击右上角「重置会话」签发新租约后自动恢复检查器</span>
+              </div>
+
+              <!-- Full Official Chromium DevTools (Elements, Console, Sources, Network, Performance, Memory, Application, Security, Lighthouse, Recorder) -->
+              <iframe id="official-dt-frame" class="dt-iframe" title="Official Chrome DevTools"></iframe>
+
+              <!-- Tier 1 Redacted Security Audit View (embedded right in the same dock!) -->
+              <div class="dt-redacted-view" id="dt-redacted-view">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <div class="dt-subtabs">
+                    <button class="dt-btn active" data-dt="network" onclick="switchDtTab('network')">Network (<span id="dt-cnt-net">0</span>)</button>
+                    <button class="dt-btn" data-dt="console" onclick="switchDtTab('console')">Console (<span id="dt-cnt-con">0</span>)</button>
+                    <button class="dt-btn" data-dt="elements" onclick="switchDtTab('elements')">Elements</button>
+                    <button class="dt-btn" data-dt="sources" onclick="switchDtTab('sources')">Sources (<span id="dt-cnt-src">0</span>)</button>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <span class="pill" id="dt-tier-pill">Tier 1 · Read-Only + Redacted</span>
+                    <button class="btn sm" onclick="refreshInspect(true)">刷新</button>
+                    <button class="btn sm" onclick="clearInspect()">清空</button>
+                  </div>
+                </div>
+
+                <!-- Network -->
+                <div class="dt-pane active" id="dt-network" style="grid-template-columns:1.3fr 1fr;gap:8px;">
+                  <div class="card">
+                    <div class="card-hdr">
+                      <span>实时请求（Cookie / Authorization 自动脱敏）</span>
+                      <input class="input" id="net-filter" style="height:22px;width:150px;font-size:11px;" placeholder="过滤 URL..." oninput="renderNetwork()" />
+                    </div>
+                    <div class="card-body" style="padding:0;">
+                      <table class="net-table">
+                        <thead><tr><th>Method</th><th>Status</th><th>URL</th><th>Type</th><th>Time</th></tr></thead>
+                        <tbody id="net-rows"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div class="card">
+                    <div class="card-hdr"><span id="net-detail-hdr">脱敏 Header 详情</span></div>
+                    <div class="card-body" id="net-detail" style="font-family:ui-monospace,Menlo,monospace;font-size:11.5px;">
+                      <div style="padding:10px;color:var(--muted);font-family:inherit;">点击左侧任意请求查看脱敏后的 Request / Response Headers。</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Console -->
+                <div class="dt-pane" id="dt-console" style="grid-template-columns:1fr;">
+                  <div class="card">
+                    <div class="card-hdr">
+                      <span>实时 JS Console 日志与异常栈</span>
+                      <div style="display:flex;gap:4px;">
+                        <button class="btn sm" onclick="setConsoleFilter('')">All</button>
+                        <button class="btn sm destructive" onclick="setConsoleFilter('error')">Errors</button>
+                        <button class="btn sm amber" onclick="setConsoleFilter('warn')">Warn</button>
+                      </div>
+                    </div>
+                    <div class="card-body" id="con-rows" style="padding:0;"></div>
+                  </div>
+                </div>
+
+                <!-- Elements -->
+                <div class="dt-pane" id="dt-elements" style="grid-template-columns:1.05fr 1fr;gap:8px;">
+                  <div class="card">
+                    <div class="card-hdr">
+                      <span>只读 DOM 节点检查</span>
+                      <div style="display:flex;gap:5px;">
+                        <input class="input" id="dom-selector" style="height:22px;width:170px;font-size:11px;" placeholder="CSS 选择器..." onkeydown="if(event.key==='Enter') refreshDom()" />
+                        <button class="btn sm primary" onclick="refreshDom()">查询</button>
+                      </div>
+                    </div>
+                    <div class="card-body" id="dom-list" style="padding:0;"></div>
+                  </div>
+                  <div class="card">
+                    <div class="card-hdr"><span>outerHTML &amp; Computed Styles</span></div>
+                    <div class="card-body" id="dom-detail" style="font-family:ui-monospace,Menlo,monospace;font-size:11.5px;"></div>
+                  </div>
+                </div>
+
+                <!-- Sources -->
+                <div class="dt-pane" id="dt-sources" style="grid-template-columns:240px 1fr;gap:8px;">
+                  <div class="card">
+                    <div class="card-hdr"><span>页面脚本（只读）</span></div>
+                    <div class="card-body" id="src-list" style="padding:4px;"></div>
+                  </div>
+                  <div class="card">
+                    <div class="card-hdr"><span id="src-title">只读源码预览</span></div>
+                    <div class="card-body" id="src-viewer" style="padding:0;"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -452,99 +593,7 @@
         <div class="ro-result" id="ro-result"></div>
       </div>
 
-      <!-- Tab 3: Tiered Browser DevTools Inspector (Elements / Console / Network / Sources) -->
-      <div class="pane" id="pane-devtools">
-        <div class="toolbar" style="justify-content:space-between;">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div class="dt-subtabs">
-              <button class="dt-btn active" data-dt="network" onclick="switchDtTab('network')">Network (<span id="dt-cnt-net">0</span>)</button>
-              <button class="dt-btn" data-dt="console" onclick="switchDtTab('console')">Console (<span id="dt-cnt-con">0</span>)</button>
-              <button class="dt-btn" data-dt="elements" onclick="switchDtTab('elements')">Elements</button>
-              <button class="dt-btn" data-dt="sources" onclick="switchDtTab('sources')">Sources (<span id="dt-cnt-src">0</span>)</button>
-            </div>
-            <span class="pill" id="dt-tier-pill">Tier 1 · Read-Only + Redacted</span>
-          </div>
-          <div style="display:flex;gap:6px;align-items:center;">
-            <button class="btn sm" onclick="refreshInspect(true)">刷新</button>
-            <button class="btn sm" onclick="clearInspect()">清空日志</button>
-            <button class="btn sm primary" onclick="toggleNativeDevTools()">打开原生 Chrome F12 (Tier 2)</button>
-          </div>
-        </div>
-
-        <!-- Network -->
-        <div class="dt-pane active" id="dt-network" style="grid-template-columns:1.35fr 1fr;gap:12px;">
-          <div class="card">
-            <div class="card-hdr">
-              <span>实时 HTTP 请求瀑布流（Cookie / Authorization 自动脱敏）</span>
-              <input class="input" id="net-filter" style="height:24px;width:190px;font-size:11.5px;" placeholder="过滤 URL..." oninput="renderNetwork()" />
-            </div>
-            <div class="card-body" style="padding:0;">
-              <table class="net-table">
-                <thead><tr><th>Method</th><th>Status</th><th>URL</th><th>Type</th><th>Time</th></tr></thead>
-                <tbody id="net-rows"></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="card">
-            <div class="card-hdr"><span id="net-detail-hdr">请求详情与脱敏 Header</span></div>
-            <div class="card-body" id="net-detail" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;">
-              <div style="padding:12px;color:var(--muted);font-family:inherit;">点击左侧任意请求查看状态、耗时与网关自动脱敏后的 Request / Response Headers。</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Console -->
-        <div class="dt-pane" id="dt-console" style="grid-template-columns:1fr;">
-          <div class="card">
-            <div class="card-hdr">
-              <span>实时 JS Console 日志与异常栈</span>
-              <div style="display:flex;gap:4px;">
-                <button class="btn sm" onclick="setConsoleFilter('')">All</button>
-                <button class="btn sm destructive" onclick="setConsoleFilter('error')">Errors</button>
-                <button class="btn sm amber" onclick="setConsoleFilter('warn')">Warnings</button>
-                <button class="btn sm" onclick="setConsoleFilter('log')">Logs</button>
-              </div>
-            </div>
-            <div class="card-body" id="con-rows" style="padding:0;"></div>
-          </div>
-        </div>
-
-        <!-- Elements -->
-        <div class="dt-pane" id="dt-elements" style="grid-template-columns:1.1fr 1fr;gap:12px;">
-          <div class="card">
-            <div class="card-hdr">
-              <span>只读 DOM 节点检查（Elements）</span>
-              <div style="display:flex;gap:6px;">
-                <input class="input" id="dom-selector" style="height:25px;width:210px;font-size:11.5px;" placeholder="CSS 选择器，如 h1, .kpi, a" onkeydown="if(event.key==='Enter') refreshDom()" />
-                <button class="btn sm primary" onclick="refreshDom()">查询</button>
-              </div>
-            </div>
-            <div class="card-body" id="dom-list" style="padding:0;"></div>
-          </div>
-          <div class="card">
-            <div class="card-hdr"><span>节点 outerHTML 与 Computed Styles</span></div>
-            <div class="card-body" id="dom-detail" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;">
-              <div style="padding:12px;color:var(--muted);font-family:inherit;">点击左侧节点查看属性、outerHTML 与计算样式。</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Sources -->
-        <div class="dt-pane" id="dt-sources" style="grid-template-columns:310px 1fr;gap:12px;">
-          <div class="card">
-            <div class="card-hdr"><span>页面加载脚本（Sources 只读）</span></div>
-            <div class="card-body" id="src-list" style="padding:6px;"></div>
-          </div>
-          <div class="card">
-            <div class="card-hdr"><span id="src-title">只读源码预览</span></div>
-            <div class="card-body" id="src-viewer" style="padding:0;">
-              <div style="padding:14px;color:var(--muted);">点击左侧脚本通过 CDP <code>Debugger.getScriptSource</code> 只读查看源码。</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tab 4: Workspace Files & Audit -->
+      <!-- Tab 3: Workspace Files & Audit -->
       <div class="pane" id="pane-files">
         <div class="files-grid">
           <div class="card">
@@ -591,6 +640,10 @@ let fitAddon = null;
 let selectedFile = null;
 let lastRevoked = false;
 let currentDtTab = 'network';
+let dockPos = 'dock-bottom'; // 'dock-bottom' | 'dock-right' | 'none'
+let dockMode = 'official';   // 'official' | 'redacted'
+let officialDevToolsUrl = '';
+let officialDevToolsLoaded = false;
 let inspectCache = { console: [], network: [], sources: [], counts: {} };
 let selectedNetId = null;
 let consoleFilter = '';
@@ -717,8 +770,60 @@ function setConsoleFilter(lvl) {
   renderConsole();
 }
 
+function setDockPosition(pos) {
+  dockPos = pos;
+  const split = document.getElementById('desktop-split');
+  split.classList.remove('dock-right', 'dock-bottom');
+  if (pos === 'dock-right' || pos === 'dock-bottom') {
+    split.classList.add(pos);
+    switchTab('desktop');
+    ensureOfficialDevToolsLoaded();
+  }
+  document.getElementById('dock-pos-right').classList.toggle('primary', pos === 'dock-right');
+  document.getElementById('dock-pos-bottom').classList.toggle('primary', pos === 'dock-bottom');
+  document.getElementById('dock-toggle-btn').classList.toggle('primary', pos !== 'none');
+}
+
+function toggleDevToolsDock() {
+  if (dockPos === 'none') setDockPosition('dock-bottom');
+  else if (currentTab !== 'desktop') switchTab('desktop');
+  else setDockPosition('none');
+}
+
+function setDockMode(mode) {
+  dockMode = mode;
+  document.getElementById('mode-official-btn').classList.toggle('active', mode === 'official');
+  document.getElementById('mode-redacted-btn').classList.toggle('active', mode === 'redacted');
+  document.getElementById('official-dt-frame').style.display = mode === 'official' ? 'block' : 'none';
+  document.getElementById('dt-redacted-view').classList.toggle('active', mode === 'redacted');
+  if (mode === 'redacted') {
+    refreshInspect(true);
+    if (currentDtTab === 'elements') refreshDom();
+  } else {
+    ensureOfficialDevToolsLoaded();
+  }
+}
+
+function ensureOfficialDevToolsLoaded() {
+  if (!officialDevToolsUrl || lastRevoked) return;
+  const frame = document.getElementById('official-dt-frame');
+  if (!officialDevToolsLoaded || frame.dataset.loadedUrl !== officialDevToolsUrl) {
+    frame.src = officialDevToolsUrl;
+    frame.dataset.loadedUrl = officialDevToolsUrl;
+    officialDevToolsLoaded = true;
+  }
+}
+
+function reloadOfficialDevTools() {
+  if (!officialDevToolsUrl || lastRevoked) return;
+  const frame = document.getElementById('official-dt-frame');
+  frame.src = officialDevToolsUrl + '&t=' + Date.now();
+  frame.dataset.loadedUrl = officialDevToolsUrl;
+  officialDevToolsLoaded = true;
+}
+
 async function refreshInspect(force = false) {
-  if (!force && currentTab !== 'devtools') return;
+  if (!force && (dockPos === 'none' || dockMode !== 'redacted')) return;
   try {
     inspectCache = await api('/api/inspect/summary');
     const c = inspectCache.counts || {};
@@ -1057,6 +1162,16 @@ function syncVncFencing(isRevoked) {
   try {
     frame.contentWindow?.postMessage({ type: 'setViewOnly', value: isRevoked }, '*');
   } catch (_) {}
+  const mask = document.getElementById('dt-revoked-mask');
+  const dtFrame = document.getElementById('official-dt-frame');
+  if (isRevoked) {
+    mask.style.display = 'flex';
+    dtFrame.src = 'about:blank';
+    officialDevToolsLoaded = false;
+  } else {
+    mask.style.display = 'none';
+    if (dockPos !== 'none' && officialDevToolsUrl) ensureOfficialDevToolsLoaded();
+  }
 }
 
 function renderState(st) {
@@ -1066,6 +1181,27 @@ function renderState(st) {
   }
   if (!ptyWsUrl && st.pty_ws_url) {
     ptyWsUrl = st.pty_ws_url;
+  }
+  const dtMask = document.getElementById('dt-revoked-mask');
+  if (st.control_mode === 'REVOKED') {
+    document.getElementById('dt-mask-title').textContent = '403 SESSION_REVOKED · DevTools 已实时围栏断链';
+    document.getElementById('dt-mask-sub').textContent = '点击右上角「重置会话」签发新租约后自动恢复检查器';
+    dtMask.style.display = 'flex';
+  } else if (st.devtools_embed_url) {
+    officialDevToolsUrl = st.devtools_embed_url;
+    dtMask.style.display = 'none';
+    const pop = document.getElementById('dt-popout');
+    if (pop) pop.href = st.devtools_embed_url;
+    if (dockPos !== 'none') ensureOfficialDevToolsLoaded();
+  } else {
+    officialDevToolsUrl = '';
+    if (officialDevToolsLoaded) {
+      document.getElementById('official-dt-frame').src = 'about:blank';
+      officialDevToolsLoaded = false;
+    }
+    document.getElementById('dt-mask-title').textContent = '沙箱内 Chrome 当前未打开（云桌面正常运行中）';
+    document.getElementById('dt-mask-sub').textContent = '点击上方「Chrome」按钮即可一键重新启动浏览器并自动重连 DevTools';
+    dtMask.style.display = 'flex';
   }
 
   document.getElementById('chip-browser').textContent = st.browser_version;

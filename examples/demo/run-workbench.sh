@@ -190,8 +190,9 @@ docker run -d --name "${WB_CONTAINER}" \
 
     sleep 0.6
 
-    # 4. Real Full GUI Chromium 156 on DISPLAY=:99 with simultaneous CDP (9223 -> 9222)
-    exec chromium \
+    # 4. Launch Real Full GUI Chromium 156 in background (NOT PID 1!) so closing
+    #    the Chrome window NEVER kills Xvnc / XFCE / noVNC / PTY or causes reconnect flicker.
+    chromium \
       --user-data-dir=/tmp/chrome-profile \
       --no-first-run \
       --no-default-browser-check \
@@ -201,7 +202,14 @@ docker run -d --name "${WB_CONTAINER}" \
       --remote-debugging-port=9223 \
       --remote-allow-origins=* \
       --start-maximized \
-      http://127.0.0.1:18090/portal
+      http://127.0.0.1:18090/portal >/tmp/chromium.log 2>&1 &
+
+    # Keep container PID 1 alive cleanly until SIGTERM
+    trap "exit 0" TERM INT
+    while true; do
+      sleep 3600 &
+      wait $!
+    done
   ' >/dev/null
 
 echo "==> Launching shadcn/ui Interactive Workbench at http://127.0.0.1:${UI_PORT}"

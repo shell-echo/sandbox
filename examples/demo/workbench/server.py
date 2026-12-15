@@ -200,7 +200,8 @@ class WorkbenchController:
             self.exec_workbench(
                 "DISPLAY=:99 bash -c 'WIN=$(xdotool search --onlyvisible --class chromium | head -n 1); "
                 "if [ -n \"$WIN\" ]; then xdotool windowactivate \"$WIN\"; "
-                "else nohup chromium --no-first-run --disable-dev-shm-usage --remote-debugging-port=9223 "
+                "else nohup chromium --user-data-dir=/tmp/chrome-profile --no-first-run --no-default-browser-check "
+                "--disable-gpu --disable-software-rasterizer --disable-dev-shm-usage --remote-debugging-port=9223 "
                 "--remote-allow-origins=* --start-maximized http://127.0.0.1:18090/portal >/tmp/chromium.log 2>&1 & fi'"
             )
         elif app == "terminal":
@@ -421,6 +422,7 @@ PY"""
                 "shared_volume": self.shared_volume,
                 "vnc_embed_url": self.vnc_embed_url,
                 "pty_ws_url": self.pty_ws_url,
+                "devtools_embed_url": "" if self.control_mode == "REVOKED" else self.cdp.get_local_devtools_url(),
                 "browser_version": self.cdp.browser_version,
                 "browser_url": self.cdp.current_url,
                 "control_mode": self.control_mode,

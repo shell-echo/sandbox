@@ -208,6 +208,7 @@ class CDPSession:
         self.browser_version = "connecting..."
         self.current_url = "about:blank"
         self.current_title = ""
+        self.page_id = ""
 
         # Real-time bounded Inspector ring buffers (all headers redacted)
         self._console: list[dict[str, Any]] = []
@@ -240,6 +241,7 @@ class CDPSession:
         if page is None:
             raise RuntimeError(f"No CDP page target found: {targets}")
 
+        self.page_id = str(page.get("id", ""))
         parsed_base = urllib.parse.urlparse(self.base_url)
         parsed_ws = urllib.parse.urlparse(page["webSocketDebuggerUrl"])
         ws_url = parsed_ws._replace(netloc=parsed_base.netloc).geturl()
@@ -430,6 +432,21 @@ class CDPSession:
             )
             if len(self._console) > self.buffer_limit:
                 self._console.pop(0)
+
+    def get_local_devtools_url(self) -> str:
+        """Return Chromium's locally bundled official DevTools Frontend URL (all 10 panels, zero CDN)."""
+        try:
+            targets = _fetch_json(f"{self.base_url}/json/list", timeout=1.2)
+            page = next((t for t in targets if t.get("type") == "page" and t.get("id")), None)
+            if not page:
+                self.page_id = ""
+                return ""
+            self.page_id = str(page["id"])
+        except Exception:
+            self.page_id = ""
+            return ""
+        netloc = urllib.parse.urlparse(self.base_url).netloc
+        return f"{self.base_url}/devtools/devtools_app.html?ws={netloc}/devtools/page/{self.page_id}"
 
     def inspect_summary(self) -> dict[str, Any]:
         with self._inspect_lock:
