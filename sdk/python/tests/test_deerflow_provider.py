@@ -32,6 +32,9 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
         if self.path.endswith("/start"):
             self._send(200, {"success": True, "data": {"state": "running"}})
             return
+        if self.path.endswith("/stop"):
+            self._send(200, {"success": True, "data": {"state": "stopped"}})
+            return
         if self.path.endswith("/exec"):
             self.commands.append(body.get("command", ""))
             self._send(200, {"success": True, "data": {"stdout": "ok\n", "stderr": ""}})

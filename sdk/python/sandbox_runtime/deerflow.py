@@ -18,7 +18,7 @@ import shlex
 import threading
 from typing import Any
 
-from .client import SandboxRuntimeClient
+from .client import SandboxRuntimeClient, SandboxRuntimeError
 
 VIRTUAL_ROOTS = (
     "/mnt/user-data/workspace",
@@ -161,5 +161,14 @@ class SandboxRuntimeProvider:
             stale = [tid for tid, sid in self._thread_to_sandbox.items() if sid == sandbox_id]
             for tid in stale:
                 del self._thread_to_sandbox[tid]
-        # Strict single-use policy: destroy rather than recycle dirty containers.
-        self._client.remove_instance(sandbox_id)
+        # Strict single-use policy: stop then destroy rather than recycle dirty containers.
+        try:
+            self._client.stop_instance(sandbox_id)
+        except SandboxRuntimeError as exc:
+            if exc.status not in (404, 409):
+                raise
+        try:
+            self._client.remove_instance(sandbox_id)
+        except SandboxRuntimeError as exc:
+            if exc.status != 404:
+                raise
