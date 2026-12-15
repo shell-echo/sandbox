@@ -23,31 +23,7 @@
 
 ### Workspace 动态组合与 Warm Pool 热插拔时序
 
-```mermaid
-sequenceDiagram
-    participant Caller as Agent / 调用方
-    participant WS as Workspace 编排器
-    participant Pool as Warm Pool (断网预热态)
-    participant Vol as 共享数据卷 (/mnt/user-data)
-
-    Caller->>WS: CreateWorkspace (capabilities: [coding])
-    WS->>Pool: Claim(coding, tenantBinding)
-    Pool-->>WS: 领取预热 Coding 槽位 (~100-300ms)
-    WS->>Vol: 挂载 /mnt/user-data 到 Coding 槽位
-
-    Caller->>WS: 触发浏览器任务 (lazyAttach=true)
-    WS->>Pool: Claim(browser, tenantBinding)
-    Pool-->>WS: 领取预热 Browser 槽位
-    WS->>Vol: 挂载同一个 /mnt/user-data 到 Browser 槽位
-    Note over WS,Vol: Browser 下载的文件，Coding 槽位立即零拷贝可读
-
-    Caller->>WS: DetachSlot(browser)
-    WS->>Pool: Destroy(browserSlot)
-    Note over Pool: 严格单次使用不回池；释放浏览器内存，Coding 不断线
-
-    Caller->>WS: DestroyWorkspace
-    WS->>Pool: Destroy(codingSlot)
-```
+![Workspace 动态组合与 Warm Pool 热插拔时序](assets/workspace-lifecycle.zh-CN.svg)
 
 ---
 
@@ -60,12 +36,28 @@ sequenceDiagram
 
 ---
 
+## 包目录结构
+
+| 层级 | 包路径 | 职责 |
+| :--- | :--- | :--- |
+| 入口与装配 | `cmd/`、`roleprocess/`、`config/` | CLI 参数解析、配置加载、启动即拒绝（fail-closed）校验与进程装配 |
+| 契约与一致性 | `contract/`、`product-contract/`、`compatibility/`、`internal/contractlock/`、`internal/conformance/` | 锁定的 OpenAPI/JSON Schema、语义规则、测试夹具与一致性测试运行器 |
+| Provider 执行面 | `providerapi/`、`provider/` | 准入控制、能力发现、异步生命周期、受限网络与 Coding/Browser/Desktop 执行 |
+| Product 业务面 | `productapi/`、`productweb/`、`product/` | Workspace 领域模型、HTTP API、Web BFF 与 PostgreSQL/S3/Guest/录制适配器 |
+| 网关与 Guest | `gateway/`、`guestagent/` | 流式代理、CDP 动作围栏、共享容量/吊销与沙箱内文件/开发环境处理 |
+| 运行时驱动 | `driver/docker/`、`driver/applecontainer/` | 容器引擎驱动与细粒度可选能力接口 |
+| 安全与基础设施 | `internal/workloadpki/`、`internal/workloadtlsagent/`、`internal/secretref/`、`internal/breakglass/`、`internal/artifactverify/` | 内部 mTLS/PKI、CRL/见证护栏、分域密钥/KMS、应急 Break-Glass 与启动制品校验 |
+| 运维能力库 | `internal/backup/`、`internal/telemetry/`、`internal/rollout/` | 备份与 PITR 校验、低基数指标/SLO/W3C 链路追踪以及灰度/升级/容灾编排 |
+
+---
+
 ## 核心架构不变量
 
 - **启动即拒绝（Fail-Closed）**：未完整接线的生产能力、不安全默认值、缺失 TLS/凭据或制品校验失败一律拒绝启动，不静默降级。
 - **零敏感信息泄漏**：稳定 API 绝不暴露底层容器 ID、宿主机路径、内部原始地址、守护进程诊断文本或密钥材料。
 - **严格上下文传播**：所有外部 I/O（Docker、PostgreSQL、Valkey、S3、HTTP、Unix Socket）严格遵守 `context.Context` 超时与取消。
 - **聚焦可选能力接口**：驱动与服务通过细粒度可选接口（如 `instance.ExecDriver`）按需扩展，不强迫不支持的后端实现空桩。
+- **生产装配状态**：在 `product serve`、`provider serve` 与 `gateway serve` 中，任何在当前部署配置下未完成全链路依赖接线的能力都会显式 fail-closed，返回 `unavailable` / `503` 响应。
 
 ---
 

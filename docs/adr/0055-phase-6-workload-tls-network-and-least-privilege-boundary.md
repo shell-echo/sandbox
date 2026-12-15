@@ -875,7 +875,7 @@ fixture only. The operator selected ClamAV 1.4.7 on December 9. Bind the
 engine to its verified platform digest before use. Its whole rule set,
 config and engine binding require a successful operator-side check no
 older than 72 hours.
-[Engine selection](../plan/product-v1-phase-6-scanner-supply-candidates.md#fixed-authority)
+Engine selection (archived Phase 6 scanner supply candidates record, `#fixed-authority`)
 Runtime updater/network access and an unauthenticated raw TCP listener are
 forbidden. Skip, unsupported/encrypted content, oversize, stale/missing rules,
 error and cancellation fail closed; an unchanged old rule set cannot become

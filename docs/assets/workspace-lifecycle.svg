@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 684" width="1080" height="684" role="img" aria-label="Sandbox Composable Workspace and Warm Pool Lifecycle">
+  <defs>
+    <style>
+      .title { font: 700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #64748B; }
+      .phase-tag { font: 700 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; letter-spacing: 0.4px; }
+      .actor-title { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .actor-sub { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; opacity: 0.85; }
+      .msg { font: 500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #1E293B; }
+      .msg-ret { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #6D28D9; }
+      .note-text { font: 600 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    </style>
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arr-sky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect x="0" y="0" width="1080" height="684" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="title">Sandbox · Composable Workspace &amp; Warm Pool Lifecycle</text>
+  <text x="1052" y="34" text-anchor="end" class="subtitle">On-Demand Hot-Attach · Zero-Copy Shared Volume · Strictly Single-Use Isolation</text>
+
+  <!-- Phase Background Bands -->
+  <rect x="28" y="126" width="1024" height="136" rx="10" fill="#F8FAFF" stroke="#E0E7FF" stroke-width="1"/>
+  <rect x="28" y="272" width="1024" height="168" rx="10" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1"/>
+  <rect x="28" y="450" width="1024" height="100" rx="10" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1"/>
+  <rect x="28" y="560" width="1024" height="102" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Vertical Lifelines (rendered beneath phase badges and callouts) -->
+  <line x1="175" y1="114" x2="175" y2="658" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="425" y1="114" x2="425" y2="658" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="695" y1="114" x2="695" y2="658" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="945" y1="114" x2="945" y2="658" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+
+  <!-- Phase Badge Pills (cleanly mask lifelines) -->
+  <g>
+    <rect x="40" y="134" width="166" height="20" rx="5" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1"/>
+    <text x="50" y="148" class="phase-tag" fill="#3730A3">1 · PROVISION CODING</text>
+
+    <rect x="40" y="280" width="214" height="20" rx="5" fill="#E0F2FE" stroke="#7DD3FC" stroke-width="1"/>
+    <text x="50" y="294" class="phase-tag" fill="#0369A1">2 · LAZY HOT-ATTACH BROWSER</text>
+
+    <rect x="40" y="458" width="166" height="20" rx="5" fill="#FEF3C7" stroke="#FCD34D" stroke-width="1"/>
+    <text x="50" y="472" class="phase-tag" fill="#B45309">3 · SINGLE-USE DETACH</text>
+
+    <rect x="40" y="568" width="154" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="50" y="582" class="phase-tag" fill="#475569">4 · CLEAN TEARDOWN</text>
+  </g>
+
+  <!-- Actor Headers -->
+  <g>
+    <rect x="75" y="58" width="200" height="54" rx="10" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.5"/>
+    <text x="175" y="81" text-anchor="middle" class="actor-title" fill="#1E1B4B">Agent / Caller</text>
+    <text x="175" y="99" text-anchor="middle" class="actor-sub" fill="#3730A3">MCP · SDK · Web Console</text>
+
+    <rect x="325" y="58" width="200" height="54" rx="10" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5"/>
+    <text x="425" y="81" text-anchor="middle" class="actor-title" fill="#0C4A6E">Workspace Manager</text>
+    <text x="425" y="99" text-anchor="middle" class="actor-sub" fill="#0369A1">Orchestrator &amp; Slot Lease</text>
+
+    <rect x="585" y="58" width="220" height="54" rx="10" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.5"/>
+    <text x="695" y="81" text-anchor="middle" class="actor-title" fill="#4C1D95">Warm Pool</text>
+    <text x="695" y="99" text-anchor="middle" class="actor-sub" fill="#6D28D9">Pre-warmed · network=none</text>
+
+    <rect x="835" y="58" width="216" height="54" rx="10" fill="#DCFCE7" stroke="#059669" stroke-width="1.5"/>
+    <text x="943" y="81" text-anchor="middle" class="actor-title" fill="#064E3B">Shared Volume</text>
+    <text x="943" y="99" text-anchor="middle" class="actor-sub" fill="#047857">/mnt/user-data · Zero-Copy</text>
+  </g>
+
+  <!-- ==================== PHASE 1 MESSAGES ==================== -->
+  <line x1="175" y1="174" x2="417" y2="174" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+  <text x="300" y="166" text-anchor="middle" class="msg">CreateWorkspace (capabilities: [coding])</text>
+
+  <line x1="425" y1="201" x2="687" y2="201" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arr-sky)"/>
+  <text x="560" y="193" text-anchor="middle" class="msg">Claim(coding, tenantBinding)</text>
+
+  <line x1="695" y1="227" x2="433" y2="227" stroke="#7C3AED" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-purple)"/>
+  <text x="560" y="219" text-anchor="middle" class="msg-ret">Coding Slot (~39 ms warm / 169 ms cold)</text>
+
+  <line x1="425" y1="252" x2="937" y2="252" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-emerald)"/>
+  <rect x="570" y="234" width="230" height="15" rx="3" fill="#F8FAFF"/>
+  <text x="685" y="245" text-anchor="middle" class="msg">Mount /mnt/user-data on Coding Slot</text>
+
+  <!-- ==================== PHASE 2 MESSAGES ==================== -->
+  <line x1="175" y1="318" x2="417" y2="318" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+  <text x="300" y="310" text-anchor="middle" class="msg">Browser Action (lazyAttach = true)</text>
+
+  <line x1="425" y1="345" x2="687" y2="345" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arr-sky)"/>
+  <text x="560" y="337" text-anchor="middle" class="msg">Claim(browser, tenantBinding)</text>
+
+  <line x1="695" y1="371" x2="433" y2="371" stroke="#7C3AED" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-purple)"/>
+  <text x="560" y="363" text-anchor="middle" class="msg-ret">Pre-warmed Browser Slot (~244 ms ready)</text>
+
+  <line x1="425" y1="396" x2="937" y2="396" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-emerald)"/>
+  <rect x="552" y="378" width="266" height="15" rx="3" fill="#F0F9FF"/>
+  <text x="685" y="389" text-anchor="middle" class="msg">Mount same /mnt/user-data on Browser Slot</text>
+
+  <rect x="442" y="407" width="526" height="24" rx="6" fill="#DCFCE7" stroke="#10B981" stroke-width="1"/>
+  <text x="705" y="423" text-anchor="middle" class="note-text" fill="#065F46">Zero-Copy Sharing: Files downloaded in Browser are immediately readable by Coding</text>
+
+  <!-- ==================== PHASE 3 MESSAGES ==================== -->
+  <line x1="175" y1="490" x2="417" y2="490" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+  <text x="300" y="482" text-anchor="middle" class="msg">DetachSlot(browser)</text>
+
+  <line x1="425" y1="510" x2="687" y2="510" stroke="#DC2626" stroke-width="1.8" marker-end="url(#arr-rose)"/>
+  <text x="560" y="502" text-anchor="middle" class="msg">Destroy(browserSlot)</text>
+
+  <rect x="442" y="519" width="526" height="24" rx="6" fill="#FEF3C7" stroke="#F59E0B" stroke-width="1"/>
+  <text x="705" y="535" text-anchor="middle" class="note-text" fill="#92400E">Strictly Single-Use (Never Returned to Pool): Browser RAM reclaimed · Coding stays alive</text>
+
+  <!-- ==================== PHASE 4 MESSAGES ==================== -->
+  <line x1="175" y1="600" x2="417" y2="600" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+  <text x="300" y="592" text-anchor="middle" class="msg">DestroyWorkspace</text>
+
+  <line x1="425" y1="624" x2="687" y2="624" stroke="#DC2626" stroke-width="1.8" marker-end="url(#arr-rose)"/>
+  <text x="560" y="616" text-anchor="middle" class="msg">Destroy(codingSlot)</text>
+
+  <line x1="425" y1="650" x2="937" y2="650" stroke="#64748B" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+  <rect x="530" y="632" width="310" height="15" rx="3" fill="#F8FAFC"/>
+  <text x="685" y="643" text-anchor="middle" class="msg">Reclaim /mnt/user-data &amp; verify 0 leaked containers</text>
+</svg>

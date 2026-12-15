@@ -23,31 +23,7 @@
 
 ### Composable Workspace & Warm Pool Lifecycle
 
-```mermaid
-sequenceDiagram
-    participant Caller as Agent / Caller
-    participant WS as Workspace Manager
-    participant Pool as Warm Pool (network=none)
-    participant Vol as Shared Volume (/mnt/user-data)
-
-    Caller->>WS: CreateWorkspace (capabilities: [coding])
-    WS->>Pool: Claim(coding, tenantBinding)
-    Pool-->>WS: Pre-warmed Coding Slot (~100-300ms)
-    WS->>Vol: Mount /mnt/user-data on Coding Slot
-
-    Caller->>WS: Browser Action (lazyAttach=true)
-    WS->>Pool: Claim(browser, tenantBinding)
-    Pool-->>WS: Pre-warmed Browser Slot
-    WS->>Vol: Mount same /mnt/user-data on Browser Slot
-    Note over WS,Vol: Files downloaded in Browser are immediately readable by Coding
-
-    Caller->>WS: DetachSlot(browser)
-    WS->>Pool: Destroy(browserSlot)
-    Note over Pool: Strictly single-use; RAM reclaimed, Coding stays alive
-
-    Caller->>WS: DestroyWorkspace
-    WS->>Pool: Destroy(codingSlot)
-```
+![Composable Workspace & Warm Pool Lifecycle](assets/workspace-lifecycle.svg)
 
 ---
 
@@ -59,6 +35,8 @@ sequenceDiagram
   - Chromium runtime behind an egress gateway and CDP fencing proxy, backed by Redis/Valkey capacity & revocation stores and a least-privilege PostgreSQL action-history witness.
 - **Desktop Runtime (`profiles/desktop/`, `provider/desktop/`, `internal/desktopbroker/`)**
   - Isolated desktop sandbox with brokered session handoff and optional encrypted session recording.
+- **Optional Full Composite Image (`profiles/full/`)**
+  - Bundles Python 3, Node.js, Chromium, and Xvfb/Openbox (deliberately omitting heavy VS Code Server and Jupyter) while keeping non-root execution and custom seccomp for lightweight single-host deployment.
 
 ---
 

@@ -21,8 +21,8 @@ business authority.
 
 ## Decision
 
-Adopt the fixed 15-slice order in
-[`product-v1-phase-6-production-hardening.md`](../plan/product-v1-phase-6-production-hardening.md).
+Adopt the fixed 15-slice order in the archived Phase 6 production hardening plan
+(`product-v1-phase-6-production-hardening.md`).
 The order begins with independent process/configuration boundaries, then adds
 production identity and storage authority, deploys every runtime role, hardens
 network/secrets/supply chain, proves data recovery and observability, and only

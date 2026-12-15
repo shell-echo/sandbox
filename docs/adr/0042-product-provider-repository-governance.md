@@ -19,8 +19,7 @@ unauthenticated development and management surface with its own models and
 state machine. Provider packages own provider-local execution and evidence,
 not product truth.
 
-The Phase 1 step 1
-[baseline audit](../audits/phase-1-step-1-current-baseline-and-contradictions.md)
+The Phase 1 step 1 baseline audit (archived historical record)
 also records three important collision risks:
 
 - Provider fencing, Gateway capacity, Browser action fencing, and the future
