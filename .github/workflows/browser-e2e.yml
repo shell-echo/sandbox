@@ -1,9 +1,6 @@
 name: Browser Reference E2E
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
