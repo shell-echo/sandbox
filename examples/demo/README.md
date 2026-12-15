@@ -8,6 +8,9 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
 
 - **30–60fps Native Cloud Desktop & Full GUI Chromium (`TigerVNC` + `noVNC` RFB)**: Real XFCE4 desktop (top panel, dock, Mousepad editor, Thunar file manager, XFCE terminal) running **full GUI Chromium 156** with simultaneous CDP — AI Agents and humans share the **exact same live browser window** with native mouse hover/drag/right-click/scroll and direct keyboard input.
 - **Real Interactive Linux PTY Terminal (`xterm.js 5.5` + WebSocket PTY)**: Genuine `/bin/bash -i` TTY with ANSI colors, Tab completion, `vim`, `python3` REPL, `Ctrl+C`, and dynamic window fit (assets bundled locally, zero external CDN).
+- **Tiered Browser DevTools Inspector (`Elements` · `Console` · `Network` · `Sources` + Native `F12`)**:
+  - **Tier 1 (`browser.inspect.readonly`)**: Live embedded DevTools tab capturing real Console logs/exceptions, Network waterfall with automatic redaction (`Authorization`, `Cookie`, `X-API-Key` → `[REDACTED]`), read-only DOM/CSS inspection, and `Debugger.getScriptSource` script viewing (backed by the core Go policy & redactor in `gateway/cdpfence/inspect_policy.go`).
+  - **Tier 2 (`browser.devtools.full`)**: One-click **`原生 F12`** button opens full native Chrome DevTools directly inside the 30fps desktop Chrome window with audit logging and instant `403 SESSION_REVOKED` fencing on revoke.
 - **Zero-Copy Shared `/mnt/user-data` File Explorer**: Browse and preview HTML dashboards, PNG screenshots, JSON reports, and source code shared across Coding and Full/Desktop slots.
 - **Human Takeover & 403 Live Revocation Fencing**: Pause any running Agent step to take over the live Chrome/desktop directly, seamlessly switch/cancel tasks at any moment, or click **Revoke** to block Agent calls with `403 SESSION_REVOKED` and lock the live desktop to view-only mode.
 
@@ -21,6 +24,8 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
 ![Live 30fps Desktop & Chrome Execution](../../docs/assets/demos/workbench-demo.gif)
 
 ![Sandbox Runtime Interactive Workbench](../../docs/assets/demos/workbench-ui.png)
+
+![Tiered DevTools Inspector with Header Redaction](../../docs/assets/demos/workbench-devtools.png)
 
 | Live YouTube Collection (Real Chromium) | Auto-Generated YouTube + GitHub Briefing |
 | :---: | :---: |

@@ -85,6 +85,7 @@ class WorkbenchController:
         self.control_mode = "AGENT"  # AGENT | HUMAN | REVOKED
         self.control_banner = "实时 30fps 云桌面与图形 Chrome 已就绪 — 可直接点击操控，或一键触发左侧完整任务"
         self.lease_id = f"lease-{int(time.time())}"
+        self.inspect_tier = "browser.inspect.readonly"  # Tier 1 default | Tier 2: browser.devtools.full
         self.interactive_gate = True
 
         self.active_mission_id: str | None = None
@@ -225,6 +226,59 @@ class WorkbenchController:
         self.cdp.navigate(url)
         self.audit("browser.navigate", f"Live GUI Chromium navigated to {self.cdp.current_url}")
         return {"ok": True, "url": self.cdp.current_url, "title": self.cdp.current_title}
+
+    # ------------------------------------------------------------------
+    # Tiered Browser Inspection (Elements / Console / Sources / Network) + Native F12
+    # ------------------------------------------------------------------
+    def _ensure_not_revoked(self, action: str) -> None:
+        if self.control_mode == "REVOKED":
+            self.audit("fencing.blocked", f"Blocked {action}: 403 SESSION_REVOKED")
+            raise SessionRevokedError("会话已实时吊销（403 SESSION_REVOKED），请先点击「重置会话」")
+
+    def set_inspect_tier(self, tier: str) -> dict[str, Any]:
+        self._ensure_not_revoked("inspect.tier")
+        if tier not in ("browser.inspect.readonly", "browser.devtools.full"):
+            raise ValueError(f"Unsupported inspection tier: {tier}")
+        with self._lock:
+            self.inspect_tier = tier
+        self.audit("inspect.tier", f"Inspection tier set to {tier}")
+        return {"ok": True, "inspect_tier": tier}
+
+    def toggle_native_devtools(self) -> dict[str, Any]:
+        self._ensure_not_revoked("desktop.devtools")
+        with self._lock:
+            if self.inspect_tier != "browser.devtools.full":
+                self.inspect_tier = "browser.devtools.full"
+        self.launch_desktop_app("chromium")
+        self.exec_workbench(
+            "DISPLAY=:99 bash -c 'WIN=$(xdotool search --onlyvisible --class chromium | head -n 1); "
+            "if [ -n \"$WIN\" ]; then xdotool windowactivate --sync \"$WIN\" && sleep 0.15 && xdotool key --window \"$WIN\" F12; fi'"
+        )
+        self.audit("devtools.f12", "Toggled native Chrome DevTools (Tier 2: browser.devtools.full)")
+        return {"ok": True, "inspect_tier": self.inspect_tier}
+
+    def inspect_summary(self) -> dict[str, Any]:
+        self._ensure_not_revoked("inspect.summary")
+        data = self.cdp.inspect_summary()
+        data["inspect_tier"] = self.inspect_tier
+        return data
+
+    def inspect_dom(self, selector: str = "") -> dict[str, Any]:
+        self._ensure_not_revoked("inspect.dom")
+        data = self.cdp.inspect_dom(selector)
+        data["inspect_tier"] = self.inspect_tier
+        return data
+
+    def inspect_source(self, script_id: str) -> dict[str, Any]:
+        self._ensure_not_revoked("inspect.source")
+        data = self.cdp.get_script_source(script_id)
+        data["inspect_tier"] = self.inspect_tier
+        return data
+
+    def clear_inspect(self) -> dict[str, Any]:
+        self._ensure_not_revoked("inspect.clear")
+        self.cdp.clear_inspect()
+        return {"ok": True}
 
     # ------------------------------------------------------------------
     # Shared /mnt/user-data File Explorer
@@ -372,6 +426,8 @@ PY"""
                 "control_mode": self.control_mode,
                 "control_banner": self.control_banner,
                 "lease_id": self.lease_id,
+                "inspect_tier": self.inspect_tier,
+                "inspect_counts": self.cdp.inspect_summary()["counts"],
                 "missions": MISSIONS_META,
                 "active_mission_id": self.active_mission_id,
                 "mission_status": self.mission_status,
@@ -435,6 +491,25 @@ def make_handler(ctrl: WorkbenchController):
                     self._send_json(200, ctrl.state_snapshot())
                     return
 
+                if path == "/api/inspect/summary":
+                    self._send_json(200, ctrl.inspect_summary())
+                    return
+
+                if path == "/api/inspect/dom":
+                    qs = parse_qs(parsed.query)
+                    sel = (qs.get("selector") or [""])[0]
+                    self._send_json(200, ctrl.inspect_dom(sel))
+                    return
+
+                if path == "/api/inspect/source":
+                    qs = parse_qs(parsed.query)
+                    sid = (qs.get("script_id") or [""])[0]
+                    if not sid:
+                        self._send_json(400, {"ok": False, "error": "script_id required"})
+                        return
+                    self._send_json(200, ctrl.inspect_source(sid))
+                    return
+
                 if path == "/api/files":
                     self._send_json(200, {"files": ctrl.list_files()})
                     return
@@ -452,6 +527,8 @@ def make_handler(ctrl: WorkbenchController):
                     return
 
                 self.send_error(404, "Not found")
+            except SessionRevokedError as err:
+                self._send_json(403, {"ok": False, "code": "SESSION_REVOKED", "error": str(err)})
             except Exception as err:
                 self._send_json(500, {"ok": False, "error": str(err)})
 
@@ -498,6 +575,18 @@ def make_handler(ctrl: WorkbenchController):
 
                 if path == "/api/desktop/launch":
                     self._send_json(200, ctrl.launch_desktop_app(str(body.get("app", "chromium"))))
+                    return
+
+                if path == "/api/desktop/devtools":
+                    self._send_json(200, ctrl.toggle_native_devtools())
+                    return
+
+                if path == "/api/inspect/clear":
+                    self._send_json(200, ctrl.clear_inspect())
+                    return
+
+                if path == "/api/inspect/tier":
+                    self._send_json(200, ctrl.set_inspect_tier(str(body.get("tier", "browser.inspect.readonly"))))
                     return
 
                 if path == "/api/browser/navigate":

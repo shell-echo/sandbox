@@ -8,6 +8,9 @@
 
 - **30–60fps 原生云桌面 + 完整图形 Chromium（`TigerVNC` + `noVNC` RFB）**：运行真实 XFCE4 桌面（顶部任务栏、底部 Dock、Mousepad 代码编辑器、Thunar 文件管理器、XFCE 现代终端）以及**完整图形版 Chromium 156**（同步开启 CDP）——AI Agent 与人类**同屏共享同一个真实 Chrome 窗口**，支持原生鼠标悬停/拖拽/右键/滚轮与直接键盘快捷键输入。
 - **真实交互式 Linux PTY 终端（`xterm.js 5.5` + WebSocket PTY）**：直连容器内 `/bin/bash -i` 真 TTY，支持 ANSI 彩色、Tab 补全、`vim`、`python3` 交互 REPL、`Ctrl+C` 与窗口自适应缩放（静态资源本地打包，零外网 CDN 依赖）。
+- **三级受控浏览器检查能力（`Elements` · `Console` · `Network` · `Sources` + 一键原生 `F12`）**：
+  - **Tier 1（`browser.inspect.readonly`）**：内置实时 `DevTools` 标签页，自动捕获页面真实 Console 日志/报错、Network 瀑布流（`Authorization`、`Cookie`、`X-API-Key` 等敏感头自动脱敏为 `[REDACTED]`）、只读 Elements DOM/计算样式检查与 `Debugger.getScriptSource` 只读源码查看（核心 Go 策略与脱敏引擎位于 `gateway/cdpfence/inspect_policy.go`）。
+  - **Tier 2（`browser.devtools.full`）**：工具栏一键 **`原生 F12`** 按钮可在 30fps 桌面 Chrome 中直接展开/收起原生完整 Chrome DevTools，并同步记入审计日志且受 `403 SESSION_REVOKED` 实时吊销保护。
 - **零拷贝共享卷 `/mnt/user-data` 文件浏览与预览**：在线查看 Coding 与 Full/Desktop 槽位共享产出的 HTML 看板、PNG 截图、JSON 报告与源码。
 - **人工接管（Human Takeover）与 403 实时吊销围栏**：随时暂停 Agent 直接操控真实 Chrome/桌面，随时无缝切换或中止任务；点击 **实时吊销** 后控制面立即返回 `403 SESSION_REVOKED` 阻断 Agent，并同步将 30fps 桌面画面锁定为只读围栏。
 
@@ -21,6 +24,8 @@
 ![30fps 实时云桌面与图形 Chrome 自动执行动图](../../docs/assets/demos/workbench-demo.gif)
 
 ![Sandbox Runtime 交互式工作台全貌](../../docs/assets/demos/workbench-ui.png)
+
+![三级受控 DevTools 检查面板与敏感头自动脱敏](../../docs/assets/demos/workbench-devtools.png)
 
 | 真实 Chrome 公网采集 YouTube | 自动生成 YouTube + GitHub 图文简报 |
 | :---: | :---: |

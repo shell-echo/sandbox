@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Persistent thread-safe Chrome DevTools Protocol (CDP) session client (stdlib only).
+"""Persistent thread-safe Chrome DevTools Protocol (CDP) session + Live Inspector (stdlib only).
 
-Provides live JPEG screencast frames, real mouse/wheel/keyboard input dispatch,
-navigation, and JS DOM evaluation against a running Chromium headless-shell.
+Features a background WebSocket reader thread so live Chromium events
+(Console, Network with sensitive-header redaction, and Sources script discovery)
+are captured continuously in bounded ring buffers even while the user interacts
+freely inside the 30fps desktop Chrome window.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import base64
 import hashlib
 import json
 import os
+import queue
 import socket
 import struct
 import threading
@@ -18,6 +21,39 @@ import time
 import urllib.parse
 import urllib.request
 from typing import Any
+
+REDACTED = "[REDACTED]"
+SENSITIVE_HEADER_KEYS = {
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "set-cookie",
+    "x-api-key",
+    "x-auth-token",
+    "x-csrf-token",
+    "x-xsrf-token",
+    "x-session-token",
+    "x-access-token",
+    "api-key",
+    "apikey",
+}
+
+
+def is_sensitive_header(name: str) -> bool:
+    k = name.strip().lower()
+    if k in SENSITIVE_HEADER_KEYS:
+        return True
+    return ("token" in k) or ("secret" in k) or ("cookie" in k)
+
+
+def redact_headers(headers: dict[str, Any] | None) -> dict[str, str]:
+    if not isinstance(headers, dict):
+        return {}
+    out: dict[str, str] = {}
+    for k, v in headers.items():
+        ks = str(k)
+        out[ks] = REDACTED if is_sensitive_header(ks) else str(v)
+    return out
 
 
 class _WSClient:
@@ -33,6 +69,7 @@ class _WSClient:
 
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self.sock.settimeout(timeout)
+        self._send_lock = threading.Lock()
 
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         req = (
@@ -62,9 +99,15 @@ class _WSClient:
         if expected.encode("ascii") not in header:
             raise RuntimeError("WebSocket Sec-WebSocket-Accept mismatch")
 
+        # Switch to streaming mode with periodic timeout for clean shutdown
+        self.sock.settimeout(1.0)
+
     def _read_exact(self, n: int) -> bytes:
         while len(self._buf) < n:
-            chunk = self.sock.recv(65536)
+            try:
+                chunk = self.sock.recv(65536)
+            except socket.timeout:
+                continue
             if not chunk:
                 raise RuntimeError("WebSocket closed while reading frame")
             self._buf += chunk
@@ -86,7 +129,8 @@ class _WSClient:
             header.extend(struct.pack("!Q", length))
         header.extend(mask)
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-        self.sock.sendall(bytes(header) + masked)
+        with self._send_lock:
+            self.sock.sendall(bytes(header) + masked)
 
     def recv_text(self) -> str:
         fragments: list[bytes] = []
@@ -113,13 +157,14 @@ class _WSClient:
                 continue
             fragments.append(data)
             if fin:
-                return b"".join(fragments).decode("utf-8")
+                return b"".join(fragments).decode("utf-8", errors="replace")
 
     def _send_pong(self, payload: bytes) -> None:
         mask = os.urandom(4)
         header = bytearray([0x8A, 0x80 | len(payload)]) + mask
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-        self.sock.sendall(bytes(header) + masked)
+        with self._send_lock:
+            self.sock.sendall(bytes(header) + masked)
 
     def close(self) -> None:
         try:
@@ -134,7 +179,7 @@ def _fetch_json(url: str, timeout: float = 3.0) -> Any:
 
 
 class CDPSession:
-    """Thread-safe persistent CDP page controller with auto-reconnect."""
+    """Thread-safe persistent CDP controller + real-time redacted Inspector."""
 
     def __init__(
         self,
@@ -142,20 +187,37 @@ class CDPSession:
         width: int = 1280,
         height: int = 720,
         emulate_viewport: bool = False,
+        buffer_limit: int = 200,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.width = width
         self.height = height
         self.emulate_viewport = emulate_viewport
-        self._lock = threading.Lock()
+        self.buffer_limit = buffer_limit
+
+        self._conn_lock = threading.RLock()
+        self._pending_lock = threading.Lock()
+        self._inspect_lock = threading.RLock()
+
         self._ws: _WSClient | None = None
+        self._reader_thread: threading.Thread | None = None
+        self._stop_ev = threading.Event()
         self._req_id = 0
+        self._pending: dict[int, queue.Queue[dict[str, Any]]] = {}
+
         self.browser_version = "connecting..."
         self.current_url = "about:blank"
         self.current_title = ""
 
-    def connect(self, deadline: float = 20.0) -> dict[str, Any]:
-        with self._lock:
+        # Real-time bounded Inspector ring buffers (all headers redacted)
+        self._console: list[dict[str, Any]] = []
+        self._network: list[dict[str, Any]] = []
+        self._network_by_id: dict[str, dict[str, Any]] = {}
+        self._sources: list[dict[str, Any]] = []
+        self._source_ids: set[str] = set()
+
+    def connect(self, deadline: float = 25.0) -> dict[str, Any]:
+        with self._conn_lock:
             return self._connect_locked(deadline=deadline)
 
     def _connect_locked(self, deadline: float = 15.0) -> dict[str, Any]:
@@ -182,10 +244,19 @@ class CDPSession:
         parsed_ws = urllib.parse.urlparse(page["webSocketDebuggerUrl"])
         ws_url = parsed_ws._replace(netloc=parsed_base.netloc).geturl()
 
-        if self._ws is not None:
-            self._ws.close()
-        self._ws = _WSClient(ws_url, timeout=15.0)
-        self._call_locked("Page.enable")
+        self._close_ws_locked()
+        self._stop_ev.clear()
+        ws = _WSClient(ws_url, timeout=15.0)
+        self._ws = ws
+        self._reader_thread = threading.Thread(target=self._read_loop, args=(ws,), daemon=True)
+        self._reader_thread.start()
+
+        # Enable live read-only inspection domains alongside Page
+        for domain in ("Page.enable", "Runtime.enable", "Log.enable", "Network.enable", "Debugger.enable", "DOM.enable"):
+            try:
+                self._call_locked(domain)
+            except Exception:
+                pass
         if self.emulate_viewport:
             self._call_locked(
                 "Emulation.setDeviceMetricsOverride",
@@ -193,23 +264,265 @@ class CDPSession:
             )
         return version
 
-    def _call_locked(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _close_ws_locked(self) -> None:
+        self._stop_ev.set()
+        if self._ws is not None:
+            self._ws.close()
+            self._ws = None
+        with self._pending_lock:
+            for q in self._pending.values():
+                q.put({"error": {"message": "WebSocket reconnecting"}})
+            self._pending.clear()
+
+    def _read_loop(self, ws: _WSClient) -> None:
+        while not self._stop_ev.is_set():
+            try:
+                raw = ws.recv_text()
+            except Exception:
+                break
+            try:
+                msg = json.loads(raw)
+            except Exception:
+                continue
+            if "id" in msg:
+                req_id = msg["id"]
+                with self._pending_lock:
+                    q = self._pending.pop(req_id, None)
+                if q is not None:
+                    q.put(msg)
+            elif "method" in msg:
+                self._handle_event(msg["method"], msg.get("params") or {})
+
+    # ------------------------------------------------------------------
+    # Real-time CDP Inspector Event Handlers (always redacted & bounded)
+    # ------------------------------------------------------------------
+    def _handle_event(self, method: str, params: dict[str, Any]) -> None:
+        if method == "Runtime.consoleAPICalled":
+            level = str(params.get("type", "log")).lower()
+            if level == "warning":
+                level = "warn"
+            args = params.get("args") or []
+            parts: list[str] = []
+            for a in args:
+                if "value" in a:
+                    parts.append(str(a["value"]))
+                elif a.get("description"):
+                    parts.append(str(a["description"]))
+                else:
+                    parts.append(str(a.get("type", "")))
+            text = " ".join(parts).strip()
+            stack = params.get("stackTrace", {}).get("callFrames") or []
+            src = ""
+            if stack:
+                f0 = stack[0]
+                src = f"{f0.get('url', '')}:{int(f0.get('lineNumber', 0)) + 1}"
+            self._append_console(level, text or "(empty)", src)
+
+        elif method == "Runtime.exceptionThrown":
+            details = params.get("exceptionDetails") or {}
+            exc = details.get("exception") or {}
+            text = str(exc.get("description") or details.get("text") or "Uncaught exception")
+            src = f"{details.get('url', '')}:{int(details.get('lineNumber', 0)) + 1}"
+            self._append_console("error", text, src)
+
+        elif method == "Log.entryAdded":
+            entry = params.get("entry") or {}
+            level = str(entry.get("level", "info")).lower()
+            if level == "warning":
+                level = "warn"
+            self._append_console(level, str(entry.get("text", "")), str(entry.get("url", "")))
+
+        elif method == "Network.requestWillBeSent":
+            req_id = str(params.get("requestId", ""))
+            req = params.get("request") or {}
+            url = str(req.get("url", ""))
+            if not req_id or url.startswith("data:"):
+                return
+            rec = {
+                "request_id": req_id,
+                "ts": time.strftime("%H:%M:%S"),
+                "start_t": float(params.get("timestamp", time.time())),
+                "method": str(req.get("method", "GET")),
+                "url": url,
+                "type": str(params.get("type", "Other")),
+                "status": 0,
+                "mime": "",
+                "duration_ms": 0,
+                "size": 0,
+                "failed": False,
+                "error": "",
+                "request_headers": redact_headers(req.get("headers")),
+                "response_headers": {},
+            }
+            with self._inspect_lock:
+                self._network.append(rec)
+                self._network_by_id[req_id] = rec
+                if len(self._network) > self.buffer_limit:
+                    evicted = self._network.pop(0)
+                    self._network_by_id.pop(evicted["request_id"], None)
+
+        elif method == "Network.responseReceived":
+            req_id = str(params.get("requestId", ""))
+            resp = params.get("response") or {}
+            with self._inspect_lock:
+                rec = self._network_by_id.get(req_id)
+                if rec is not None:
+                    rec["status"] = int(resp.get("status", 0))
+                    rec["mime"] = str(resp.get("mimeType", ""))
+                    rec["response_headers"] = redact_headers(resp.get("headers"))
+                    t_now = float(params.get("timestamp", rec["start_t"]))
+                    rec["duration_ms"] = max(0, int((t_now - rec["start_t"]) * 1000))
+
+        elif method == "Network.loadingFinished":
+            req_id = str(params.get("requestId", ""))
+            with self._inspect_lock:
+                rec = self._network_by_id.get(req_id)
+                if rec is not None:
+                    rec["size"] = int(params.get("encodedDataLength", 0) or 0)
+                    t_now = float(params.get("timestamp", rec["start_t"]))
+                    rec["duration_ms"] = max(rec["duration_ms"], int((t_now - rec["start_t"]) * 1000))
+
+        elif method == "Network.loadingFailed":
+            req_id = str(params.get("requestId", ""))
+            with self._inspect_lock:
+                rec = self._network_by_id.get(req_id)
+                if rec is not None:
+                    rec["failed"] = True
+                    rec["error"] = str(params.get("errorText", "failed"))
+
+        elif method == "Debugger.scriptParsed":
+            sid = str(params.get("scriptId", ""))
+            url = str(params.get("url", "")).strip()
+            if not sid or not url or url.startswith(("extensions::", "chrome-extension://")):
+                return
+            with self._inspect_lock:
+                if sid in self._source_ids:
+                    return
+                self._source_ids.add(sid)
+                self._sources.insert(
+                    0,
+                    {
+                        "script_id": sid,
+                        "url": url,
+                        "length": int(params.get("length", 0) or 0),
+                    },
+                )
+                if len(self._sources) > 120:
+                    evicted = self._sources.pop()
+                    self._source_ids.discard(evicted["script_id"])
+
+        elif method == "Page.frameNavigated":
+            frame = params.get("frame") or {}
+            if not frame.get("parentId") and frame.get("url"):
+                self.current_url = str(frame["url"])
+
+    def _append_console(self, level: str, text: str, source: str) -> None:
+        if len(text) > 2000:
+            text = text[:2000] + "…[truncated]"
+        with self._inspect_lock:
+            self._console.append(
+                {
+                    "ts": time.strftime("%H:%M:%S"),
+                    "level": level,
+                    "text": text,
+                    "source": source,
+                }
+            )
+            if len(self._console) > self.buffer_limit:
+                self._console.pop(0)
+
+    def inspect_summary(self) -> dict[str, Any]:
+        with self._inspect_lock:
+            console_copy = list(reversed(self._console[-100:]))
+            network_copy = [
+                {k: v for k, v in n.items() if k != "start_t"}
+                for n in reversed(self._network[-120:])
+            ]
+            sources_copy = list(self._sources[:80])
+            err_count = sum(1 for c in self._console if c["level"] == "error")
+            net_err = sum(1 for n in self._network if n["failed"] or n["status"] >= 400)
+            return {
+                "console": console_copy,
+                "network": network_copy,
+                "sources": sources_copy,
+                "counts": {
+                    "console": len(self._console),
+                    "console_errors": err_count,
+                    "network": len(self._network),
+                    "network_errors": net_err,
+                    "sources": len(self._sources),
+                },
+            }
+
+    def clear_inspect(self) -> None:
+        with self._inspect_lock:
+            self._console.clear()
+            self._network.clear()
+            self._network_by_id.clear()
+
+    def get_script_source(self, script_id: str) -> dict[str, Any]:
+        res = self.call("Debugger.getScriptSource", {"scriptId": script_id})
+        src = str(res.get("scriptSource", ""))
+        truncated = len(src) > 120000
+        if truncated:
+            src = src[:120000] + "\n/* ... truncated at 120 KB ... */"
+        return {"script_id": script_id, "source": src, "truncated": truncated}
+
+    def inspect_dom(self, selector: str = "") -> dict[str, Any]:
+        """Read-only Elements / DOM + Computed Style snapshot."""
+        sel = selector.strip()
+        if not sel:
+            sel = "h1, h2, nav, header, button, a, input, table, .card, .kpi, .vid, .item"
+        js = (
+            "((sel) => {"
+            "  const nodes = [];"
+            "  let matched = [];"
+            "  try { matched = Array.from(document.querySelectorAll(sel)); } catch (e) { return {error: String(e), url: location.href, title: document.title, nodes: []}; }"
+            "  for (const el of matched.slice(0, 35)) {"
+            "    const cs = window.getComputedStyle(el);"
+            "    const attrs = {};"
+            "    for (const a of Array.from(el.attributes || []).slice(0, 8)) attrs[a.name] = a.value.slice(0, 120);"
+            "    nodes.push({"
+            "      tag: el.tagName.toLowerCase(),"
+            "      id: el.id || '',"
+            "      classes: typeof el.className === 'string' ? el.className.trim().slice(0, 80) : '',"
+            "      text: (el.innerText || el.value || '').trim().replace(/\\s+/g, ' ').slice(0, 120),"
+            "      attrs,"
+            "      outerHTML: (el.outerHTML || '').slice(0, 420),"
+            "      styles: { display: cs.display, color: cs.color, background: cs.backgroundColor, fontSize: cs.fontSize, width: cs.width, height: cs.height }"
+            "    });"
+            "  }"
+            "  return { url: location.href, title: document.title || '', total_elements: document.querySelectorAll('*').length, matched_count: matched.length, selector: sel, nodes };"
+            f"}})({json.dumps(sel)})"
+        )
+        data = self.evaluate(js)
+        return data if isinstance(data, dict) else {"url": self.current_url, "title": self.current_title, "nodes": []}
+
+    # ------------------------------------------------------------------
+    # Thread-safe RPC call mechanism
+    # ------------------------------------------------------------------
+    def _call_locked(self, method: str, params: dict[str, Any] | None = None, timeout: float = 15.0) -> dict[str, Any]:
         if self._ws is None:
             self._connect_locked()
         assert self._ws is not None
-        self._req_id += 1
-        req_id = self._req_id
-        self._ws.send_text(json.dumps({"id": req_id, "method": method, "params": params or {}}))
-        while True:
-            raw = self._ws.recv_text()
-            msg = json.loads(raw)
-            if msg.get("id") == req_id:
-                if "error" in msg:
-                    raise RuntimeError(f"CDP {method} failed: {msg['error']}")
-                return msg.get("result", {})
+        with self._pending_lock:
+            self._req_id += 1
+            req_id = self._req_id
+            q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=1)
+            self._pending[req_id] = q
+        try:
+            self._ws.send_text(json.dumps({"id": req_id, "method": method, "params": params or {}}))
+            msg = q.get(timeout=timeout)
+        except queue.Empty as err:
+            with self._pending_lock:
+                self._pending.pop(req_id, None)
+            raise TimeoutError(f"CDP {method} timed out") from err
+        if "error" in msg:
+            raise RuntimeError(f"CDP {method} failed: {msg['error']}")
+        return msg.get("result", {})
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        with self._lock:
+        with self._conn_lock:
             try:
                 return self._call_locked(method, params)
             except Exception:
@@ -317,7 +630,5 @@ class CDPSession:
         return base64.b64decode(res["data"])
 
     def close(self) -> None:
-        with self._lock:
-            if self._ws is not None:
-                self._ws.close()
-                self._ws = None
+        with self._conn_lock:
+            self._close_ws_locked()

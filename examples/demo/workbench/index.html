@@ -294,6 +294,35 @@
   .audit-ts { color: var(--muted); margin-right: 6px; }
   .audit-ev { font-weight: 600; color: var(--fg); margin-right: 6px; }
 
+  /* DevTools Inspector Panel */
+  .dt-subtabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 7px; }
+  .dt-btn {
+    height: 25px; padding: 0 10px; border: none; border-radius: 5px;
+    background: transparent; color: var(--muted); font-size: 12px; font-weight: 500;
+    cursor: pointer; white-space: nowrap; font-family: inherit;
+  }
+  .dt-btn.active { background: var(--surface); color: var(--fg); box-shadow: var(--shadow-xs); }
+  .dt-pane { flex: 1; display: none; min-height: 0; }
+  .dt-pane.active { display: grid; }
+  .net-table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: ui-monospace, Menlo, monospace; }
+  .net-table th { text-align: left; font-family: inherit; font-size: 11px; color: var(--muted); padding: 7px 8px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); }
+  .net-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); cursor: pointer; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .net-table tr:hover td { background: var(--surface-muted); }
+  .net-table tr.active td { background: var(--primary); color: var(--primary-fg); }
+  .st-pill { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .st-2xx { background: var(--emerald-bg); color: var(--emerald-fg); }
+  .st-3xx { background: var(--surface-muted); color: var(--fg-secondary); }
+  .st-err { background: var(--red-bg); color: var(--red-fg); }
+  .redacted-pill { background: var(--amber-bg); color: var(--amber-fg); border: 1px solid var(--amber-bd); padding: 0 5px; border-radius: 4px; font-weight: 600; font-size: 11px; }
+  .con-row { padding: 6px 8px; border-bottom: 1px solid var(--border); font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.45; }
+  .con-error { background: var(--red-bg); color: var(--red-fg); }
+  .con-warn { background: var(--amber-bg); color: var(--amber-fg); }
+  .dom-item { padding: 7px 9px; border-bottom: 1px solid var(--border); cursor: pointer; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .dom-item:hover { background: var(--surface-muted); }
+  .dom-item.active { background: var(--primary); color: var(--primary-fg); }
+  .badge-mini { font-size: 10.5px; padding: 0 5px; border-radius: 999px; background: var(--surface-muted); border: 1px solid var(--border); color: var(--fg-secondary); font-variant-numeric: tabular-nums; }
+  .badge-mini.err { background: var(--red-bg); color: var(--red-fg); border-color: var(--red-bd); }
+
   /* Toast */
   .toast {
     position: fixed; bottom: 18px; right: 18px; z-index: 999;
@@ -377,6 +406,10 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             PTY 终端
           </button>
+          <button class="tab-btn" data-tab="devtools" onclick="switchTab('devtools')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            DevTools <span class="badge-mini" id="dt-tab-badge">0</span>
+          </button>
           <button class="tab-btn" data-tab="files" onclick="switchTab('files')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             文件与审计
@@ -385,10 +418,11 @@
 
         <div style="display:flex;gap:6px;align-items:center;">
           <button class="btn sm" onclick="launchApp('chromium')">Chrome</button>
+          <button class="btn sm" onclick="toggleNativeDevTools()" title="在 30fps 桌面 Chrome 中一键展开/收起原生完整 DevTools (F12)">原生 F12</button>
           <button class="btn sm" onclick="launchApp('terminal')">桌面终端</button>
           <button class="btn sm" onclick="launchApp('editor')">编辑器</button>
           <button class="btn sm" onclick="launchApp('files')">文件管理</button>
-          <button class="btn sm" onclick="toggleFullscreen()">全屏画布</button>
+          <button class="btn sm" onclick="toggleFullscreen()">全屏</button>
         </div>
       </div>
 
@@ -418,7 +452,99 @@
         <div class="ro-result" id="ro-result"></div>
       </div>
 
-      <!-- Tab 3: Workspace Files & Audit -->
+      <!-- Tab 3: Tiered Browser DevTools Inspector (Elements / Console / Network / Sources) -->
+      <div class="pane" id="pane-devtools">
+        <div class="toolbar" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="dt-subtabs">
+              <button class="dt-btn active" data-dt="network" onclick="switchDtTab('network')">Network (<span id="dt-cnt-net">0</span>)</button>
+              <button class="dt-btn" data-dt="console" onclick="switchDtTab('console')">Console (<span id="dt-cnt-con">0</span>)</button>
+              <button class="dt-btn" data-dt="elements" onclick="switchDtTab('elements')">Elements</button>
+              <button class="dt-btn" data-dt="sources" onclick="switchDtTab('sources')">Sources (<span id="dt-cnt-src">0</span>)</button>
+            </div>
+            <span class="pill" id="dt-tier-pill">Tier 1 · Read-Only + Redacted</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn sm" onclick="refreshInspect(true)">刷新</button>
+            <button class="btn sm" onclick="clearInspect()">清空日志</button>
+            <button class="btn sm primary" onclick="toggleNativeDevTools()">打开原生 Chrome F12 (Tier 2)</button>
+          </div>
+        </div>
+
+        <!-- Network -->
+        <div class="dt-pane active" id="dt-network" style="grid-template-columns:1.35fr 1fr;gap:12px;">
+          <div class="card">
+            <div class="card-hdr">
+              <span>实时 HTTP 请求瀑布流（Cookie / Authorization 自动脱敏）</span>
+              <input class="input" id="net-filter" style="height:24px;width:190px;font-size:11.5px;" placeholder="过滤 URL..." oninput="renderNetwork()" />
+            </div>
+            <div class="card-body" style="padding:0;">
+              <table class="net-table">
+                <thead><tr><th>Method</th><th>Status</th><th>URL</th><th>Type</th><th>Time</th></tr></thead>
+                <tbody id="net-rows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-hdr"><span id="net-detail-hdr">请求详情与脱敏 Header</span></div>
+            <div class="card-body" id="net-detail" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;">
+              <div style="padding:12px;color:var(--muted);font-family:inherit;">点击左侧任意请求查看状态、耗时与网关自动脱敏后的 Request / Response Headers。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Console -->
+        <div class="dt-pane" id="dt-console" style="grid-template-columns:1fr;">
+          <div class="card">
+            <div class="card-hdr">
+              <span>实时 JS Console 日志与异常栈</span>
+              <div style="display:flex;gap:4px;">
+                <button class="btn sm" onclick="setConsoleFilter('')">All</button>
+                <button class="btn sm destructive" onclick="setConsoleFilter('error')">Errors</button>
+                <button class="btn sm amber" onclick="setConsoleFilter('warn')">Warnings</button>
+                <button class="btn sm" onclick="setConsoleFilter('log')">Logs</button>
+              </div>
+            </div>
+            <div class="card-body" id="con-rows" style="padding:0;"></div>
+          </div>
+        </div>
+
+        <!-- Elements -->
+        <div class="dt-pane" id="dt-elements" style="grid-template-columns:1.1fr 1fr;gap:12px;">
+          <div class="card">
+            <div class="card-hdr">
+              <span>只读 DOM 节点检查（Elements）</span>
+              <div style="display:flex;gap:6px;">
+                <input class="input" id="dom-selector" style="height:25px;width:210px;font-size:11.5px;" placeholder="CSS 选择器，如 h1, .kpi, a" onkeydown="if(event.key==='Enter') refreshDom()" />
+                <button class="btn sm primary" onclick="refreshDom()">查询</button>
+              </div>
+            </div>
+            <div class="card-body" id="dom-list" style="padding:0;"></div>
+          </div>
+          <div class="card">
+            <div class="card-hdr"><span>节点 outerHTML 与 Computed Styles</span></div>
+            <div class="card-body" id="dom-detail" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;">
+              <div style="padding:12px;color:var(--muted);font-family:inherit;">点击左侧节点查看属性、outerHTML 与计算样式。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sources -->
+        <div class="dt-pane" id="dt-sources" style="grid-template-columns:310px 1fr;gap:12px;">
+          <div class="card">
+            <div class="card-hdr"><span>页面加载脚本（Sources 只读）</span></div>
+            <div class="card-body" id="src-list" style="padding:6px;"></div>
+          </div>
+          <div class="card">
+            <div class="card-hdr"><span id="src-title">只读源码预览</span></div>
+            <div class="card-body" id="src-viewer" style="padding:0;">
+              <div style="padding:14px;color:var(--muted);">点击左侧脚本通过 CDP <code>Debugger.getScriptSource</code> 只读查看源码。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Workspace Files & Audit -->
       <div class="pane" id="pane-files">
         <div class="files-grid">
           <div class="card">
@@ -464,6 +590,12 @@ let term = null;
 let fitAddon = null;
 let selectedFile = null;
 let lastRevoked = false;
+let currentDtTab = 'network';
+let inspectCache = { console: [], network: [], sources: [], counts: {} };
+let selectedNetId = null;
+let consoleFilter = '';
+let domNodesCache = [];
+let selectedSrcId = null;
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -486,6 +618,9 @@ function switchTab(tab) {
   if (tab === 'terminal') {
     initTerminalIfNeeded();
     setTimeout(() => { if (fitAddon) fitAddon.fit(); if (term) term.focus(); }, 60);
+  } else if (tab === 'devtools') {
+    refreshInspect(true);
+    if (currentDtTab === 'elements') refreshDom();
   } else if (tab === 'files') {
     refreshFiles();
   }
@@ -556,6 +691,192 @@ async function launchApp(app) {
     await api('/api/desktop/launch', { method: 'POST', body: JSON.stringify({ app }) });
   } catch (err) {
     showToast(err.message);
+  }
+}
+
+async function toggleNativeDevTools() {
+  try {
+    switchTab('desktop');
+    await api('/api/desktop/devtools', { method: 'POST', body: '{}' });
+    showToast('已在 30fps 桌面 Chrome 中切换原生 DevTools (F12)');
+    pollState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function switchDtTab(sub) {
+  currentDtTab = sub;
+  document.querySelectorAll('.dt-btn').forEach(b => b.classList.toggle('active', b.dataset.dt === sub));
+  document.querySelectorAll('.dt-pane').forEach(p => p.classList.toggle('active', p.id === 'dt-' + sub));
+  if (sub === 'elements') refreshDom();
+}
+
+function setConsoleFilter(lvl) {
+  consoleFilter = lvl;
+  renderConsole();
+}
+
+async function refreshInspect(force = false) {
+  if (!force && currentTab !== 'devtools') return;
+  try {
+    inspectCache = await api('/api/inspect/summary');
+    const c = inspectCache.counts || {};
+    document.getElementById('dt-cnt-net').textContent = c.network || 0;
+    document.getElementById('dt-cnt-con').textContent = c.console || 0;
+    document.getElementById('dt-cnt-src').textContent = c.sources || 0;
+    document.getElementById('dt-tier-pill').textContent =
+      inspectCache.inspect_tier === 'browser.devtools.full'
+        ? 'Tier 2 · Full DevTools (Audited)'
+        : 'Tier 1 · Read-Only + Redacted';
+    renderNetwork();
+    renderConsole();
+    renderSources();
+  } catch (err) {
+    if (force) showToast(err.message);
+  }
+}
+
+async function clearInspect() {
+  try {
+    await api('/api/inspect/clear', { method: 'POST', body: '{}' });
+    selectedNetId = null;
+    refreshInspect(true);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderNetwork() {
+  const kw = (document.getElementById('net-filter')?.value || '').trim().toLowerCase();
+  const rows = (inspectCache.network || []).filter(n => !kw || n.url.toLowerCase().includes(kw));
+  const tbody = document.getElementById('net-rows');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted);padding:14px;">暂无捕获请求，在 Chrome 中打开网页或运行任意任务即可实时采集。</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(n => {
+    const stClass = n.failed || n.status >= 400 ? 'st-err' : (n.status >= 300 ? 'st-3xx' : 'st-2xx');
+    const stText = n.failed ? 'ERR' : (n.status || '…');
+    return `
+      <tr class="${selectedNetId === n.request_id ? 'active' : ''}" onclick="selectNet('${n.request_id}')">
+        <td><b>${escapeHtml(n.method)}</b></td>
+        <td><span class="st-pill ${stClass}">${stText}</span></td>
+        <td title="${escapeHtml(n.url)}">${escapeHtml(n.url)}</td>
+        <td>${escapeHtml(n.type || '')}</td>
+        <td>${n.duration_ms ? n.duration_ms + 'ms' : '-'}</td>
+      </tr>`;
+  }).join('');
+}
+
+function formatHeadersHtml(obj) {
+  const entries = Object.entries(obj || {});
+  if (!entries.length) return '<div style="color:var(--muted);">(none)</div>';
+  return entries.map(([k, v]) => {
+    const valHtml = v === '[REDACTED]' ? '<span class="redacted-pill">[REDACTED]</span>' : escapeHtml(v);
+    return `<div style="padding:2px 0;word-break:break-all;"><b>${escapeHtml(k)}:</b> ${valHtml}</div>`;
+  }).join('');
+}
+
+function selectNet(reqId) {
+  selectedNetId = reqId;
+  renderNetwork();
+  const n = (inspectCache.network || []).find(x => x.request_id === reqId);
+  if (!n) return;
+  document.getElementById('net-detail-hdr').textContent = `${n.method} · HTTP ${n.status || 'pending'}`;
+  document.getElementById('net-detail').innerHTML = `
+    <div style="margin-bottom:10px;word-break:break-all;"><b>URL:</b> ${escapeHtml(n.url)}</div>
+    <div style="margin-bottom:10px;color:var(--muted);">Type: ${escapeHtml(n.type)} · MIME: ${escapeHtml(n.mime || '-')} · Size: ${formatSize(n.size || 0)} · Time: ${n.duration_ms || 0}ms</div>
+    <div style="font-weight:700;margin:10px 0 4px;">Request Headers (Gateway Redacted)</div>
+    ${formatHeadersHtml(n.request_headers)}
+    <div style="font-weight:700;margin:12px 0 4px;">Response Headers (Gateway Redacted)</div>
+    ${formatHeadersHtml(n.response_headers)}
+  `;
+}
+
+function renderConsole() {
+  const rows = (inspectCache.console || []).filter(c => !consoleFilter || c.level === consoleFilter);
+  const el = document.getElementById('con-rows');
+  if (!rows.length) {
+    el.innerHTML = '<div style="padding:14px;color:var(--muted);">暂无匹配的 Console 日志。</div>';
+    return;
+  }
+  el.innerHTML = rows.map(c => `
+    <div class="con-row con-${escapeHtml(c.level)}">
+      <span style="opacity:0.65;margin-right:8px;">${c.ts}</span>
+      <span style="font-weight:700;text-transform:uppercase;margin-right:8px;">[${escapeHtml(c.level)}]</span>
+      <span>${escapeHtml(c.text)}</span>
+      ${c.source ? `<div style="font-size:11px;opacity:0.7;margin-top:2px;">${escapeHtml(c.source)}</div>` : ''}
+    </div>
+  `).join('');
+}
+
+async function refreshDom() {
+  try {
+    const sel = document.getElementById('dom-selector')?.value || '';
+    const res = await api('/api/inspect/dom?selector=' + encodeURIComponent(sel));
+    domNodesCache = res.nodes || [];
+    const list = document.getElementById('dom-list');
+    if (res.error) {
+      list.innerHTML = `<div style="padding:12px;color:var(--red-fg);">${escapeHtml(res.error)}</div>`;
+      return;
+    }
+    if (!domNodesCache.length) {
+      list.innerHTML = '<div style="padding:12px;color:var(--muted);">未匹配到 DOM 节点。</div>';
+      return;
+    }
+    list.innerHTML = domNodesCache.map((n, idx) => `
+      <div class="dom-item" onclick="selectDom(${idx}, this)">
+        <b>&lt;${escapeHtml(n.tag)}&gt;</b>${n.id ? '#' + escapeHtml(n.id) : ''}${n.classes ? '.' + escapeHtml(n.classes.split(' ')[0]) : ''}
+        <span style="opacity:0.72;margin-left:6px;">${escapeHtml(n.text.slice(0, 56))}</span>
+      </div>
+    `).join('');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function selectDom(idx, rowEl) {
+  document.querySelectorAll('.dom-item').forEach(e => e.classList.remove('active'));
+  rowEl?.classList.add('active');
+  const n = domNodesCache[idx];
+  if (!n) return;
+  document.getElementById('dom-detail').innerHTML = `
+    <div style="font-weight:700;margin-bottom:6px;">Computed Styles</div>
+    ${formatHeadersHtml(n.styles)}
+    <div style="font-weight:700;margin:12px 0 6px;">Attributes</div>
+    ${formatHeadersHtml(n.attrs)}
+    <div style="font-weight:700;margin:12px 0 6px;">outerHTML (Read-Only Snapshot)</div>
+    <pre style="margin:0;padding:10px;background:var(--surface-muted);border:1px solid var(--border);border-radius:6px;white-space:pre-wrap;word-break:break-all;">${escapeHtml(n.outerHTML)}</pre>
+  `;
+}
+
+function renderSources() {
+  const list = document.getElementById('src-list');
+  const rows = inspectCache.sources || [];
+  if (!rows.length) {
+    list.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px;">暂无已解析脚本。</div>';
+    return;
+  }
+  list.innerHTML = rows.map(s => `
+    <div class="file-row ${selectedSrcId === s.script_id ? 'active' : ''}" onclick="loadSource('${s.script_id}', '${escapeHtml(s.url)}')">
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(s.url)}">${escapeHtml(s.url.split('/').pop() || s.url)}</span>
+      <span style="font-family:ui-monospace,monospace;font-size:11px;opacity:0.7;">#${s.script_id}</span>
+    </div>
+  `).join('');
+}
+
+async function loadSource(scriptId, url) {
+  selectedSrcId = scriptId;
+  renderSources();
+  document.getElementById('src-title').textContent = url;
+  const viewer = document.getElementById('src-viewer');
+  viewer.innerHTML = '<div style="padding:12px;color:var(--muted);">正在通过 CDP Debugger.getScriptSource 读取只读源码…</div>';
+  try {
+    const res = await api('/api/inspect/source?script_id=' + encodeURIComponent(scriptId));
+    viewer.innerHTML = `<pre style="margin:0;padding:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;">${escapeHtml(res.source || '(empty)')}</pre>`;
+  } catch (err) {
+    viewer.innerHTML = `<div style="padding:12px;color:var(--red-fg);">${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -749,6 +1070,12 @@ function renderState(st) {
 
   document.getElementById('chip-browser').textContent = st.browser_version;
   document.getElementById('lease-label').textContent = `${st.lease_id} · ${st.coding_instance_id.slice(0, 16)}…`;
+  if (st.inspect_counts) {
+    const dtBadge = document.getElementById('dt-tab-badge');
+    const errs = (st.inspect_counts.console_errors || 0) + (st.inspect_counts.network_errors || 0);
+    dtBadge.textContent = errs > 0 ? `${errs} err` : String(st.inspect_counts.network || 0);
+    dtBadge.className = 'badge-mini' + (errs > 0 ? ' err' : '');
+  }
 
   const badge = document.getElementById('mode-badge');
   badge.className = 'status-badge status-' + st.control_mode;
@@ -829,6 +1156,7 @@ async function pollState() {
 
 pollState();
 setInterval(pollState, 900);
+setInterval(() => refreshInspect(false), 1500);
 </script>
 </body>
 </html>
