@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestProviderContractSelectionKeepsThreeInstancesDistinct(t *testing.T) {
@@ -13,9 +13,9 @@ func TestProviderContractSelectionKeepsThreeInstancesDistinct(t *testing.T) {
 		name    string
 		edge    string
 	}{
-		{config.ProviderProcessCodingShellProfile, "provider-runtime", phase6security.ProductProviderContractEdgeID},
-		{config.ProviderProcessDesktopProfile, "provider-desktop-runtime", phase6security.ProductProviderDesktopContractEdgeID},
-		{config.ProviderProcessBrowserProfile, "provider-browser-runtime", phase6security.ProductProviderBrowserContractEdgeID},
+		{config.ProviderProcessCodingShellProfile, "provider-runtime", securityprofile.ProductProviderContractEdgeID},
+		{config.ProviderProcessDesktopProfile, "provider-desktop-runtime", securityprofile.ProductProviderDesktopContractEdgeID},
+		{config.ProviderProcessBrowserProfile, "provider-browser-runtime", securityprofile.ProductProviderBrowserContractEdgeID},
 		{"unknown", "", ""},
 	} {
 		name, edge := providerContractSelection(item.profile)

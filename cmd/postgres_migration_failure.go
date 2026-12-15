@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 )
 
 // These classes are local to the one-shot migration command. No third-party
@@ -43,8 +43,8 @@ func (*migrationConnectionFailure) Error() string {
 }
 
 func (e *migrationConnectionFailure) Is(target error) bool {
-	return target == phase6egress.ErrUnavailable && e.unavailable ||
-		target == phase6tls.ErrPeerCRLUnavailable && e.peer ||
+	return target == egress.ErrUnavailable && e.unavailable ||
+		target == internaltls.ErrPeerCRLUnavailable && e.peer ||
 		target == context.Canceled && e.canceled ||
 		target == context.DeadlineExceeded && e.deadline
 }
@@ -64,15 +64,15 @@ func migrationCallerClass(caller context.Context) migrationConnectionClass {
 }
 
 func migrationPeerCRLClass(err error) migrationConnectionClass {
-	if !errors.Is(err, phase6tls.ErrPeerCRLUnavailable) {
+	if !errors.Is(err, internaltls.ErrPeerCRLUnavailable) {
 		return ""
 	}
-	switch class := phase6tls.PeerCRLFailureOf(err); class {
-	case phase6tls.PeerCRLLocalGuardFailure, phase6tls.PeerCRLParentCanceledFailure,
-		phase6tls.PeerCRLParentDeadlineFailure, phase6tls.PeerCRLInternalDeadlineFailure,
-		phase6tls.PeerCRLRequestBuildFailure, phase6tls.PeerCRLSocketPeerFailure,
-		phase6tls.PeerCRLTransportFailure, phase6tls.PeerCRLAgentResponseFailure,
-		phase6tls.PeerCRLBindingFailure, phase6tls.PeerCRLSemanticFailure:
+	switch class := internaltls.PeerCRLFailureOf(err); class {
+	case internaltls.PeerCRLLocalGuardFailure, internaltls.PeerCRLParentCanceledFailure,
+		internaltls.PeerCRLParentDeadlineFailure, internaltls.PeerCRLInternalDeadlineFailure,
+		internaltls.PeerCRLRequestBuildFailure, internaltls.PeerCRLSocketPeerFailure,
+		internaltls.PeerCRLTransportFailure, internaltls.PeerCRLAgentResponseFailure,
+		internaltls.PeerCRLBindingFailure, internaltls.PeerCRLSemanticFailure:
 		return migrationPeerCRLPrefix + migrationConnectionClass(class)
 	default:
 		return migrationUnknown
@@ -91,8 +91,8 @@ func newMigrationConnectionFailure(caller context.Context, class migrationConnec
 		canceled, deadline = callerClass == migrationCallerCanceled, callerClass == migrationCallerDeadline
 	}
 	return &migrationConnectionFailure{class: class,
-		unavailable: errors.Is(cause, phase6egress.ErrUnavailable),
-		peer:        errors.Is(cause, phase6tls.ErrPeerCRLUnavailable),
+		unavailable: errors.Is(cause, egress.ErrUnavailable),
+		peer:        errors.Is(cause, internaltls.ErrPeerCRLUnavailable),
 		canceled:    canceled, deadline: deadline}
 }
 
@@ -102,7 +102,7 @@ func newMigrationConnectionFailure(caller context.Context, class migrationConnec
 func bindMigrationConnectionDiagnostic(caller context.Context, config *pgxpool.Config) error {
 	if caller == nil || config == nil || config.ConnConfig == nil ||
 		config.BeforeConnect == nil || config.ConnConfig.DialFunc == nil || config.AfterConnect == nil {
-		return phase6egress.ErrUnavailable
+		return egress.ErrUnavailable
 	}
 	priorDial := config.ConnConfig.DialFunc
 	config.ConnConfig.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -118,7 +118,7 @@ func bindMigrationConnectionDiagnostic(caller context.Context, config *pgxpool.C
 			return newMigrationConnectionFailure(caller, migrationBeforeConnect, err)
 		}
 		if connectionConfig == nil || connectionConfig.AfterNetConnect == nil {
-			return newMigrationConnectionFailure(caller, migrationBeforeConnect, phase6egress.ErrUnavailable)
+			return newMigrationConnectionFailure(caller, migrationBeforeConnect, egress.ErrUnavailable)
 		}
 		priorAfterNet := connectionConfig.AfterNetConnect
 		connectionConfig.AfterNetConnect = func(afterCtx context.Context, pgConfig *pgconn.Config,

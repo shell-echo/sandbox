@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profile"
+	"github.com/shell-echo/sandbox-runtime/internal/deploymentprofile"
 )
 
 func d(s string) string {
@@ -26,7 +26,7 @@ func TestVerifySlice14RCCLIAndTamperRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := phase6profile.ReleaseCandidateManifest{
+	m := deploymentprofile.ReleaseCandidateManifest{
 		Version:        1,
 		RunID:          "slice14-rc-20261215",
 		ObservedAt:     time.Now().UTC().Format(time.RFC3339Nano),
@@ -34,7 +34,7 @@ func TestVerifySlice14RCCLIAndTamperRejection(t *testing.T) {
 		ConfigDigest:   d("config"),
 		IdentityDigest: d("identity"),
 		TopologyDigest: d("topology"),
-		Scenarios: []phase6profile.ReleaseCandidateScenario{
+		Scenarios: []deploymentprofile.ReleaseCandidateScenario{
 			{Name: "backup_restore_e2e", Outcome: "passed", ObservationDigest: d("s1")},
 			{Name: "dependency_loss_e2e", Outcome: "passed", ObservationDigest: d("s2")},
 			{Name: "development_e2e", Outcome: "passed", ObservationDigest: d("s3")},

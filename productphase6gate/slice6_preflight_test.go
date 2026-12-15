@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
 )
 
@@ -35,13 +35,13 @@ func TestPhase6Slice6ImageSupplyPreflight(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
-	supply, err := phase6profilebuilder.LoadImageSupply(ctx,
+	supply, err := profilebuilder.LoadImageSupply(ctx,
 		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT"),
 		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION"),
 		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_ROLE_CANDIDATES"),
 		os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"),
 		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_BROWSER_ARCHIVE"))
-	if err != nil || len(supply.LocalRoleTargets) != len(phase6security.Slice6DesiredLocalRoleTargets()) {
+	if err != nil || len(supply.LocalRoleTargets) != len(securityprofile.Slice6DesiredLocalRoleTargets()) {
 		t.Fatalf("complete source-bound image supply unavailable: %v", err)
 	}
 	t.Logf("verified %d local command targets, one Desktop candidate and locked Browser OCI chain; no profile or role launch",
@@ -56,11 +56,11 @@ func TestPhase6Slice6ResourceDraftPreflight(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
-	runID, err := phase6security.NewSlice6RunID()
+	runID, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs := phase6profilebuilder.ImageDraftInputs{RunID: runID,
+	inputs := profilebuilder.ImageDraftInputs{RunID: runID,
 		EnvironmentDigest:      "sha256:" + strings.Repeat("a", 64),
 		PrincipalProfileDigest: "sha256:" + strings.Repeat("b", 64),
 		SourceRoot:             os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT"),
@@ -68,14 +68,14 @@ func TestPhase6Slice6ResourceDraftPreflight(t *testing.T) {
 		RoleCandidateDirectory: os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_ROLE_CANDIDATES"),
 		DesktopCandidatePath:   os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"),
 		BrowserArchivePath:     os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_BROWSER_ARCHIVE")}
-	images, err := phase6profilebuilder.BuildSlice6ImageDraft(ctx, inputs)
+	images, err := profilebuilder.BuildSlice6ImageDraft(ctx, inputs)
 	if err != nil {
 		t.Fatalf("source-bound image draft: %v", err)
 	}
 	if len(images.Principals) != 78 {
 		t.Fatal("incomplete image draft")
 	}
-	policy, err := phase6profilebuilder.LoadResourceSeccompSupply(inputs.SourceRoot, images.Principals[0].ImagePlatform)
+	policy, err := profilebuilder.LoadResourceSeccompSupply(inputs.SourceRoot, images.Principals[0].ImagePlatform)
 	if err != nil {
 		t.Fatalf("resource policy source: %v", err)
 	}
@@ -90,10 +90,10 @@ type slice6GateInput struct {
 	sourceRoot            string
 	sourceRevision        string
 	desktopCandidatePath  string
-	profile               phase6security.Profile
+	profile               securityprofile.Profile
 	desktopCandidateImage string
-	roleCandidates        []phase6rolecandidate.Manifest
-	resourceSupply        phase6profilebuilder.ResourceSeccompSupply
+	roleCandidates        []rolecandidate.Manifest
+	resourceSupply        profilebuilder.ResourceSeccompSupply
 }
 
 // loadSlice6GateInput performs only admission checks. It does not observe a
@@ -110,8 +110,8 @@ func loadSlice6GateInput(ctx context.Context, profilePath, sourceRoot, sourceRev
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return slice6GateInput{}, errors.New("Slice 6 source checkout is unavailable")
 	}
-	profile, err := phase6security.VerifyFile(profilePath)
-	if err != nil || phase6security.VerifySlice6FinalGateProfile(profile) != nil ||
+	profile, err := securityprofile.VerifyFile(profilePath)
+	if err != nil || securityprofile.VerifySlice6FinalGateProfile(profile) != nil ||
 		validateSlice6ScenarioRoutes(profile, slice6ScenarioRoutes) != nil {
 		return slice6GateInput{}, errors.New("Slice 6 complete security profile is unavailable")
 	}
@@ -121,7 +121,7 @@ func loadSlice6GateInput(ctx context.Context, profilePath, sourceRoot, sourceRev
 	if len(profile.Principals) == 0 {
 		return slice6GateInput{}, errors.New("Slice 6 resource policy principals are unavailable")
 	}
-	resourceSupply, err := phase6profilebuilder.LoadResourceSeccompSupply(sourceRoot, profile.Principals[0].ImagePlatform)
+	resourceSupply, err := profilebuilder.LoadResourceSeccompSupply(sourceRoot, profile.Principals[0].ImagePlatform)
 	if err != nil || resourceSupply.VerifyProfilePolicies(profile) != nil {
 		return slice6GateInput{}, errors.New("Slice 6 source-bound resource/seccomp policy is unavailable")
 	}
@@ -142,7 +142,7 @@ func loadSlice6GateInput(ctx context.Context, profilePath, sourceRoot, sourceRev
 	if !matched {
 		return slice6GateInput{}, errors.New("Slice 6 Desktop candidate does not match profile")
 	}
-	roleCandidates, err := phase6rolecandidate.VerifyDirectory(ctx, sourceRoot, roleCandidateDir, profile, sourceRevision)
+	roleCandidates, err := rolecandidate.VerifyDirectory(ctx, sourceRoot, roleCandidateDir, profile, sourceRevision)
 	if err != nil {
 		return slice6GateInput{}, err
 	}
@@ -151,12 +151,12 @@ func loadSlice6GateInput(ctx context.Context, profilePath, sourceRoot, sourceRev
 		roleCandidates: roleCandidates, resourceSupply: resourceSupply}, nil
 }
 
-func verifyDesktopCandidateSlots(candidate desktopcandidate.Manifest, profile phase6security.Profile) error {
+func verifyDesktopCandidateSlots(candidate desktopcandidate.Manifest, profile securityprofile.Profile) error {
 	var accounts desktopcandidate.AccountAllowlist
 	if json.Unmarshal([]byte(candidate.WorkloadAccounts), &accounts) != nil {
 		return errors.New("Desktop candidate workload accounts are invalid")
 	}
-	slots := make([]phase6security.SandboxIdentitySlot, 0)
+	slots := make([]securityprofile.SandboxIdentitySlot, 0)
 	for _, slot := range profile.SandboxIdentitySlots {
 		if slot.Template == "desktop-sandbox-runtime" {
 			slots = append(slots, slot)
@@ -232,7 +232,7 @@ func verifySlice6LoadedImageStore(ctx context.Context, input slice6GateInput) (i
 		}
 		if verifyLoadedSlice6Image(principal, output) != nil ||
 			(principal.ImageLocation == "local" && principal.Name != "desktop-sandbox-runtime" &&
-				phase6security.VerifySlice6LocalRoleImageInspect(principal, input.sourceRevision, output) != nil) {
+				securityprofile.VerifySlice6LocalRoleImageInspect(principal, input.sourceRevision, output) != nil) {
 			return 0, fmt.Errorf("Slice 6 exact role image identity is unavailable for %s", principal.Name)
 		}
 	}
@@ -245,7 +245,7 @@ func verifySlice6LoadedImageStore(ctx context.Context, input slice6GateInput) (i
 // This checks only the loaded store object's exact identity, including the
 // named registry reference when used. A live gate must additionally bind the
 // signed provenance, container-selected manifest, raw OCI bytes and layers.
-func verifyLoadedSlice6Image(principal phase6security.Principal, document []byte) error {
+func verifyLoadedSlice6Image(principal securityprofile.Principal, document []byte) error {
 	if (principal.ImageLocation != "local" && principal.ImageLocation != "registry") ||
 		(principal.ImageLocation == "local" && principal.ImageReference != principal.ImageDigest) ||
 		len(document) == 0 || len(document) > 2<<20 {
@@ -285,7 +285,7 @@ func verifyLoadedSlice6Image(principal phase6security.Principal, document []byte
 		!(platform == "linux/arm64/v8" && principal.ImagePlatform == "linux/arm64") {
 		return errors.New("Slice 6 Docker image platform differs from profile")
 	}
-	if principal.ImageIdentityKind == phase6security.ImageIdentityLocalConfig {
+	if principal.ImageIdentityKind == securityprofile.ImageIdentityLocalConfig {
 		if principal.ImageLocation != "local" || images[0].Descriptor != nil {
 			return errors.New("Slice 6 local config has a store descriptor")
 		}
@@ -295,9 +295,9 @@ func verifyLoadedSlice6Image(principal phase6security.Principal, document []byte
 		return errors.New("Slice 6 Docker descriptor differs from profile")
 	}
 	mediaTypes := []string{"application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"}
-	if principal.ImageIdentityKind == phase6security.ImageIdentityOCIIndex {
+	if principal.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex {
 		mediaTypes = []string{"application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json"}
-	} else if principal.ImageIdentityKind != phase6security.ImageIdentityOCIManifest {
+	} else if principal.ImageIdentityKind != securityprofile.ImageIdentityOCIManifest {
 		return errors.New("Slice 6 local image kind is invalid")
 	}
 	if !slices.Contains(mediaTypes, images[0].Descriptor.MediaType) {
@@ -324,25 +324,25 @@ func TestSlice6DesktopCandidateSlotPreflightRejectsUnsupportedIdentity(t *testin
 		t.Fatal(err)
 	}
 	candidate := desktopcandidate.Manifest{WorkloadAccounts: string(encoded)}
-	profile := phase6security.Profile{SandboxIdentitySlots: []phase6security.SandboxIdentitySlot{
+	profile := securityprofile.Profile{SandboxIdentitySlots: []securityprofile.SandboxIdentitySlot{
 		{Template: "browser-sandbox-runtime", WorkloadUID: 21000, WorkloadGID: 31000},
 		{Template: "desktop-sandbox-runtime", WorkloadUID: 42000, WorkloadGID: 52000},
 	}}
 	if err := verifyDesktopCandidateSlots(candidate, profile); err != nil {
 		t.Fatalf("supported Desktop slot rejected: %v", err)
 	}
-	for _, slot := range []phase6security.SandboxIdentitySlot{
+	for _, slot := range []securityprofile.SandboxIdentitySlot{
 		{Template: "desktop-sandbox-runtime", WorkloadUID: 20000, WorkloadGID: 30000},
 		{Template: "desktop-sandbox-runtime", WorkloadUID: 42000, WorkloadGID: 30000},
 	} {
 		wrong := profile
-		wrong.SandboxIdentitySlots = append([]phase6security.SandboxIdentitySlot(nil), profile.SandboxIdentitySlots...)
+		wrong.SandboxIdentitySlots = append([]securityprofile.SandboxIdentitySlot(nil), profile.SandboxIdentitySlots...)
 		wrong.SandboxIdentitySlots[1] = slot
 		if verifyDesktopCandidateSlots(candidate, wrong) == nil {
 			t.Fatalf("unsupported Desktop slot admitted: %+v", slot)
 		}
 	}
-	if verifyDesktopCandidateSlots(candidate, phase6security.Profile{}) == nil {
+	if verifyDesktopCandidateSlots(candidate, securityprofile.Profile{}) == nil {
 		t.Fatal("missing Desktop slot admitted")
 	}
 	candidate.WorkloadAccounts = `{"schema":"invalid","accounts":[]}`
@@ -353,8 +353,8 @@ func TestSlice6DesktopCandidateSlotPreflightRejectsUnsupportedIdentity(t *testin
 
 func TestSlice6LoadedImagePreflightRejectsIdentityAndPlatformDrift(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
-	principal := phase6security.Principal{ImageLocation: "local", ImageReference: digest, ImageDigest: digest,
-		ImageIdentityKind: phase6security.ImageIdentityOCIManifest, ImagePlatform: "linux/arm64/v8"}
+	principal := securityprofile.Principal{ImageLocation: "local", ImageReference: digest, ImageDigest: digest,
+		ImageIdentityKind: securityprofile.ImageIdentityOCIManifest, ImagePlatform: "linux/arm64/v8"}
 	document := func(id, osName, architecture, variant, mediaType, descriptorDigest string) []byte {
 		value := map[string]any{"Id": id, "Os": osName, "Architecture": architecture, "Variant": variant,
 			"Descriptor": map[string]any{"mediaType": mediaType, "digest": descriptorDigest}}
@@ -385,12 +385,12 @@ func TestSlice6LoadedImagePreflightRejectsIdentityAndPlatformDrift(t *testing.T)
 		t.Fatal("invalid Docker inspection admitted")
 	}
 	index := principal
-	index.ImageIdentityKind = phase6security.ImageIdentityOCIIndex
+	index.ImageIdentityKind = securityprofile.ImageIdentityOCIIndex
 	if err := verifyLoadedSlice6Image(index, valid); err == nil {
 		t.Fatal("index profile admitted a manifest descriptor")
 	}
 	config := principal
-	config.ImageIdentityKind = phase6security.ImageIdentityLocalConfig
+	config.ImageIdentityKind = securityprofile.ImageIdentityLocalConfig
 	if err := verifyLoadedSlice6Image(config, valid); err == nil {
 		t.Fatal("local config profile admitted a descriptor")
 	}
@@ -401,10 +401,10 @@ func TestSlice6LoadedImagePreflightRejectsIdentityAndPlatformDrift(t *testing.T)
 
 func TestSlice6LoadedBrowserPublicationRejectsStoreSubstitution(t *testing.T) {
 	publication := browserimage.LockedPublication()
-	principal := phase6security.Principal{
+	principal := securityprofile.Principal{
 		Name: "browser-sandbox-runtime", ImageReference: publication.Image(),
 		ImageDigest: publication.Digest, ImageLocation: "registry",
-		ImageIdentityKind: phase6security.ImageIdentityOCIIndex,
+		ImageIdentityKind: securityprofile.ImageIdentityOCIIndex,
 		ImagePlatform:     "linux/arm64/v8", ImageSelectedManifestDigest: browserimage.PublishedARM64Manifest,
 	}
 	document := func(id, reference, architecture, mediaType string) []byte {
@@ -476,55 +476,55 @@ func TestSlice6RoleCandidateCoverageRejectsAliasAndTargetDrift(t *testing.T) {
 	backendID := "sha256:" + strings.Repeat("c", 64)
 	coreConfig := "sha256:" + strings.Repeat("d", 64)
 	backendConfig := "sha256:" + strings.Repeat("e", 64)
-	principal := func(name, image, config string) phase6security.Principal {
-		return phase6security.Principal{Name: name, ImageLocation: "local", ImageReference: image,
-			ImageDigest: image, ImageIdentityKind: phase6security.ImageIdentityOCIManifest,
+	principal := func(name, image, config string) securityprofile.Principal {
+		return securityprofile.Principal{Name: name, ImageLocation: "local", ImageReference: image,
+			ImageDigest: image, ImageIdentityKind: securityprofile.ImageIdentityOCIManifest,
 			ImagePlatform: "linux/arm64/v8", ImageConfigDigest: config}
 	}
-	profile := phase6security.Profile{Principals: []phase6security.Principal{
+	profile := securityprofile.Profile{Principals: []securityprofile.Principal{
 		principal("product-runtime", coreID, coreConfig), principal("gateway-runtime", coreID, coreConfig),
 		principal("browser-executor-backend", backendID, backendConfig),
 	}}
-	manifest := func(deployment, target, image, config string) phase6rolecandidate.Manifest {
-		return phase6rolecandidate.Manifest{
-			Source: phase6rolecandidate.SourceInputs{Deployment: deployment, BuildTarget: target,
+	manifest := func(deployment, target, image, config string) rolecandidate.Manifest {
+		return rolecandidate.Manifest{
+			Source: rolecandidate.SourceInputs{Deployment: deployment, BuildTarget: target,
 				Platform: "linux/arm64/v8", SourceRevision: revision},
-			ImageIdentityKind:   phase6security.ImageIdentityOCIManifest,
-			RuntimeStoreImageID: image, RuntimeStoreDescriptor: phase6security.ImageDescriptor{Digest: image},
-			SelectedManifestDescriptor: phase6security.ImageDescriptor{Digest: image}, OCIConfigDigest: config,
+			ImageIdentityKind:   securityprofile.ImageIdentityOCIManifest,
+			RuntimeStoreImageID: image, RuntimeStoreDescriptor: securityprofile.ImageDescriptor{Digest: image},
+			SelectedManifestDescriptor: securityprofile.ImageDescriptor{Digest: image}, OCIConfigDigest: config,
 		}
 	}
-	values := []phase6rolecandidate.Manifest{
+	values := []rolecandidate.Manifest{
 		manifest("product-runtime", "core", coreID, coreConfig),
 		manifest("browser-executor-backend", "browser-executor-backend", backendID, backendConfig),
 	}
-	if err := phase6rolecandidate.MatchProfile(profile, values, revision); err != nil {
+	if err := rolecandidate.MatchProfile(profile, values, revision); err != nil {
 		t.Fatalf("shared core candidate was rejected: %v", err)
 	}
-	for name, change := range map[string]func([]phase6rolecandidate.Manifest){
-		"wrong target":     func(v []phase6rolecandidate.Manifest) { v[1].Source.BuildTarget = "core" },
-		"wrong deployment": func(v []phase6rolecandidate.Manifest) { v[0].Source.Deployment = "guest-runtime" },
-		"wrong config":     func(v []phase6rolecandidate.Manifest) { v[0].OCIConfigDigest = backendConfig },
-		"duplicate image":  func(v []phase6rolecandidate.Manifest) { v[1] = v[0] },
-		"revision drift":   func(v []phase6rolecandidate.Manifest) { v[0].Source.SourceRevision = strings.Repeat("f", 40) },
+	for name, change := range map[string]func([]rolecandidate.Manifest){
+		"wrong target":     func(v []rolecandidate.Manifest) { v[1].Source.BuildTarget = "core" },
+		"wrong deployment": func(v []rolecandidate.Manifest) { v[0].Source.Deployment = "guest-runtime" },
+		"wrong config":     func(v []rolecandidate.Manifest) { v[0].OCIConfigDigest = backendConfig },
+		"duplicate image":  func(v []rolecandidate.Manifest) { v[1] = v[0] },
+		"revision drift":   func(v []rolecandidate.Manifest) { v[0].Source.SourceRevision = strings.Repeat("f", 40) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			candidate := append([]phase6rolecandidate.Manifest(nil), values...)
+			candidate := append([]rolecandidate.Manifest(nil), values...)
 			change(candidate)
-			if phase6rolecandidate.MatchProfile(profile, candidate, revision) == nil {
+			if rolecandidate.MatchProfile(profile, candidate, revision) == nil {
 				t.Fatal("drifted candidate inventory admitted")
 			}
 		})
 	}
-	if phase6rolecandidate.MatchProfile(profile, values[:1], revision) == nil {
+	if rolecandidate.MatchProfile(profile, values[:1], revision) == nil {
 		t.Fatal("missing image candidate admitted")
 	}
 	crossTarget := profile
-	crossTarget.Principals = append([]phase6security.Principal(nil), profile.Principals...)
+	crossTarget.Principals = append([]securityprofile.Principal(nil), profile.Principals...)
 	crossTarget.Principals[2].ImageDigest = coreID
 	crossTarget.Principals[2].ImageReference = coreID
 	crossTarget.Principals[2].ImageConfigDigest = coreConfig
-	if phase6rolecandidate.MatchProfile(crossTarget, values[:1], revision) == nil {
+	if rolecandidate.MatchProfile(crossTarget, values[:1], revision) == nil {
 		t.Fatal("same image reused for conflicting role targets")
 	}
 }

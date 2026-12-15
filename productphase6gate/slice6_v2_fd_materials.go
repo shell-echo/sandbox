@@ -12,13 +12,13 @@ import (
 	"encoding/pem"
 	"fmt"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // slice6V2FDTargetForPrincipal maps each of the 58 UsesFDLoader ProfileV2
 // principals to the exact closed target name accepted by
-// phase6fdloader.SpecificationFor.
+// fdloader.SpecificationFor.
 func slice6V2FDTargetForPrincipal(spec slice6V2RoleExecutionSpec) (string, bool) {
 	if !spec.UsesFDLoader {
 		return "", false
@@ -29,7 +29,7 @@ func slice6V2FDTargetForPrincipal(spec slice6V2RoleExecutionSpec) (string, bool)
 	case "composite_tls_agent":
 		return "workload-tls-agent", true
 	default:
-		if _, ok := phase6fdloader.SpecificationFor(spec.BuildTarget); ok {
+		if _, ok := fdloader.SpecificationFor(spec.BuildTarget); ok {
 			return spec.BuildTarget, true
 		}
 		return "", false
@@ -38,7 +38,7 @@ func slice6V2FDTargetForPrincipal(spec slice6V2RoleExecutionSpec) (string, bool)
 
 type slice6V2FDMaterialEntry struct {
 	Target string
-	Files  []phase6fdloader.PrivateFile
+	Files  []fdloader.PrivateFile
 }
 
 // slice6V2FDMaterialVault holds per-run in-memory private FD 3/4/5/6 startup
@@ -53,7 +53,7 @@ type slice6V2FDMaterialVault struct {
 	scannerEngineImageDigest string
 }
 
-func newSlice6V2FDMaterialVault(profile phase6security.ProfileV2, plan *slice6V2StartupPlan) (*slice6V2FDMaterialVault, error) {
+func newSlice6V2FDMaterialVault(profile securityprofile.ProfileV2, plan *slice6V2StartupPlan) (*slice6V2FDMaterialVault, error) {
 	if plan == nil {
 		return nil, fmt.Errorf("nil startup plan")
 	}
@@ -74,19 +74,19 @@ func newSlice6V2FDMaterialVault(profile phase6security.ProfileV2, plan *slice6V2
 			vault.Zeroize()
 			return nil, fmt.Errorf("principal %s has no closed phase6fdloader target", p.Name)
 		}
-		fdSpec, ok := phase6fdloader.SpecificationFor(fdTarget)
+		fdSpec, ok := fdloader.SpecificationFor(fdTarget)
 		if !ok {
 			vault.Zeroize()
-			return nil, fmt.Errorf("phase6fdloader.SpecificationFor(%q) rejected", fdTarget)
+			return nil, fmt.Errorf("fdloader.SpecificationFor(%q) rejected", fdTarget)
 		}
-		files := make([]phase6fdloader.PrivateFile, 0, len(fdSpec.Descriptors))
+		files := make([]fdloader.PrivateFile, 0, len(fdSpec.Descriptors))
 		for _, desc := range fdSpec.Descriptors {
 			data, err := generateFDDescriptorMaterial(desc)
 			if err != nil {
 				vault.Zeroize()
 				return nil, fmt.Errorf("generate FD %d (%s) for %s: %w", desc.FD, desc.Purpose, p.Name, err)
 			}
-			files = append(files, phase6fdloader.PrivateFile{
+			files = append(files, fdloader.PrivateFile{
 				FD:   desc.FD,
 				Data: data,
 			})
@@ -99,7 +99,7 @@ func newSlice6V2FDMaterialVault(profile phase6security.ProfileV2, plan *slice6V2
 	return vault, nil
 }
 
-func generateFDDescriptorMaterial(desc phase6fdloader.Descriptor) ([]byte, error) {
+func generateFDDescriptorMaterial(desc fdloader.Descriptor) ([]byte, error) {
 	switch {
 	case desc.Exact && desc.MaxBytes == 32:
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -134,7 +134,7 @@ func generateFDDescriptorMaterial(desc phase6fdloader.Descriptor) ([]byte, error
 	}
 }
 
-func (v *slice6V2FDMaterialVault) MaterialFor(deploymentName string) (target string, files []phase6fdloader.PrivateFile, ok bool) {
+func (v *slice6V2FDMaterialVault) MaterialFor(deploymentName string) (target string, files []fdloader.PrivateFile, ok bool) {
 	if v == nil {
 		return "", nil, false
 	}
@@ -142,9 +142,9 @@ func (v *slice6V2FDMaterialVault) MaterialFor(deploymentName string) (target str
 	if !ok {
 		return "", nil, false
 	}
-	cloned := make([]phase6fdloader.PrivateFile, len(entry.Files))
+	cloned := make([]fdloader.PrivateFile, len(entry.Files))
 	for i, f := range entry.Files {
-		cloned[i] = phase6fdloader.PrivateFile{
+		cloned[i] = fdloader.PrivateFile{
 			FD:   f.FD,
 			Data: append([]byte(nil), f.Data...),
 		}

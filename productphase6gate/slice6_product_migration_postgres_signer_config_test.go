@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
@@ -34,7 +34,7 @@ func slice6BuildProductPostgresSignerConfig(composed slice6VaultComposedInputs, 
 	default:
 		return nil, errors.New("Product PostgreSQL signer owner unavailable")
 	}
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		composed.PeerSources.Validate(profile) != nil {
 		return nil, errors.New("Product PostgreSQL signer Profile unavailable")
 	}
@@ -56,7 +56,7 @@ func slice6BuildProductPostgresSignerConfig(composed slice6VaultComposedInputs, 
 	requestPublic := slices.Clone(requestKey.Public().(ed25519.PublicKey))
 	clear(requestKey)
 	defer clear(requestPublic)
-	if phase6security.TLSAgentRequestPublicKeyDigest(requestPublic) != binding.AgentRequestKeyDigest {
+	if securityprofile.TLSAgentRequestPublicKeyDigest(requestPublic) != binding.AgentRequestKeyDigest {
 		return nil, errors.New("Product migration PostgreSQL signer key digest drift")
 	}
 	responseKey, err := slice6ReadPrivateSigningKey(composed.CertificateKeys[profile.CertificateController.ResponseKeyID])
@@ -66,7 +66,7 @@ func slice6BuildProductPostgresSignerConfig(composed slice6VaultComposedInputs, 
 	responsePublic := slices.Clone(responseKey.Public().(ed25519.PublicKey))
 	clear(responseKey)
 	defer clear(responsePublic)
-	if phase6security.CertificateControllerPublicKeyDigest(responsePublic) !=
+	if securityprofile.CertificateControllerPublicKeyDigest(responsePublic) !=
 		profile.CertificateController.ResponsePublicKeyDigest {
 		return nil, errors.New("Product migration PostgreSQL controller response key digest drift")
 	}
@@ -88,7 +88,7 @@ func slice6BuildProductPostgresSignerConfig(composed slice6VaultComposedInputs, 
 	if policy.Validate() != nil {
 		return nil, errors.New("Product migration PostgreSQL signer policy invalid")
 	}
-	requestTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds,
+	requestTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds,
 		subject.TLS.RotateAfterSeconds)
 	if err != nil {
 		return nil, errors.New("Product migration PostgreSQL signer lifetime invalid")

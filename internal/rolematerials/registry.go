@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
 )
@@ -28,13 +28,13 @@ func NewForDeployment(materials config.RoleMaterialsConfig, deployment string, r
 // NewSlice6ForDeployment requires a fully admitted Profile before an owner
 // can connect to its one v2 material agent. The ordinary v1 constructors do
 // not silently gain cross-UID authority.
-func NewSlice6ForDeployment(materials config.RoleMaterialsConfig, deployment string, profile phase6security.Profile,
+func NewSlice6ForDeployment(materials config.RoleMaterialsConfig, deployment string, profile securityprofile.Profile,
 	role secretref.Role, allowedPurposes []secretref.Purpose, cache bool, now func() time.Time) (*secretref.Registry, error) {
 	binding, err := profile.Slice6MaterialSocketForOwner(deployment)
 	if err != nil {
 		return nil, errors.New("Slice 6 material owner boundary is invalid")
 	}
-	plan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	plan, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil {
 		return nil, errors.New("Slice 6 material access plan is invalid")
 	}
@@ -42,21 +42,21 @@ func NewSlice6ForDeployment(materials config.RoleMaterialsConfig, deployment str
 }
 
 // NewSlice6ForDeploymentV2 never projects a v2 profile into the v1 authority.
-func NewSlice6ForDeploymentV2(materials config.RoleMaterialsConfig, deployment string, profile phase6security.ProfileV2,
+func NewSlice6ForDeploymentV2(materials config.RoleMaterialsConfig, deployment string, profile securityprofile.ProfileV2,
 	role secretref.Role, allowedPurposes []secretref.Purpose, cache bool, now func() time.Time) (*secretref.Registry, error) {
 	binding, err := profile.Slice6MaterialSocketForOwner(deployment)
 	if err != nil {
 		return nil, errors.New("Slice 6 v2 material owner boundary is invalid")
 	}
-	plan, err := phase6security.BuildSlice6DesiredMaterialAccessV2(profile)
+	plan, err := securityprofile.BuildSlice6DesiredMaterialAccessV2(profile)
 	if err != nil {
 		return nil, errors.New("Slice 6 v2 material access plan is invalid")
 	}
 	return newSlice6Bound(materials, deployment, binding, plan, role, allowedPurposes, cache, now)
 }
 
-func newSlice6Bound(materials config.RoleMaterialsConfig, deployment string, binding phase6security.Slice6MaterialSocketBinding,
-	plan []phase6security.Slice6MaterialAccess, role secretref.Role, allowedPurposes []secretref.Purpose, cache bool, now func() time.Time) (*secretref.Registry, error) {
+func newSlice6Bound(materials config.RoleMaterialsConfig, deployment string, binding securityprofile.Slice6MaterialSocketBinding,
+	plan []securityprofile.Slice6MaterialAccess, role secretref.Role, allowedPurposes []secretref.Purpose, cache bool, now func() time.Time) (*secretref.Registry, error) {
 	if materials.Provider.Type != config.UnixWorkloadMaterialProviderV2 ||
 		materials.Provider.SocketPath != binding.SocketPath || materials.Provider.ExpectedUID != int64(binding.AgentUID) ||
 		materials.Provider.ExpectedGID != int64(binding.AgentGID) || materials.Provider.DirectoryGID != int64(binding.OwnerGID) ||
@@ -64,7 +64,7 @@ func newSlice6Bound(materials config.RoleMaterialsConfig, deployment string, bin
 		materials.Provider.OperationTimeoutSeconds > binding.MaxOperationSeconds {
 		return nil, errors.New("Slice 6 material owner boundary is invalid")
 	}
-	var expected *phase6security.Slice6MaterialAccess
+	var expected *securityprofile.Slice6MaterialAccess
 	for index := range plan {
 		if plan[index].Owner == deployment && plan[index].Agent == binding.AgentDeployment {
 			expected = &plan[index]

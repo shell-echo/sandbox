@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6PrivateConfigPrepEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRIVATE_CONFIG_PREP"
@@ -52,11 +52,11 @@ func TestPhase6Slice6PrivateConfigPrepRestrictedDocker(t *testing.T) {
 	const uid, gid = "62001", "62002"
 	// Exercise the same exact archive builder that the final per-principal
 	// runner must use. This synthetic Profile is only a mechanism fixture.
-	profile := phase6security.Profile{}
-	for _, name := range phase6security.Slice6DesiredDeploymentNames() {
-		principal := phase6security.Principal{Name: name}
-		if mount, needed := phase6security.Slice6PrivateConfigMount(name); needed {
-			principal.Mounts = []phase6security.Mount{mount}
+	profile := securityprofile.Profile{}
+	for _, name := range securityprofile.Slice6DesiredDeploymentNames() {
+		principal := securityprofile.Principal{Name: name}
+		if mount, needed := securityprofile.Slice6PrivateConfigMount(name); needed {
+			principal.Mounts = []securityprofile.Mount{mount}
 		}
 		profile.Principals = append(profile.Principals, principal)
 	}
@@ -64,8 +64,8 @@ func TestPhase6Slice6PrivateConfigPrepRestrictedDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := phase6security.BuildSlice6PrivateConfigArchive(profile, "workload-credential-controller",
-		map[string][]byte{phase6security.Slice6ProfileConfigFile: profileBytes})
+	prepared, err := securityprofile.BuildSlice6PrivateConfigArchive(profile, "workload-credential-controller",
+		map[string][]byte{securityprofile.Slice6ProfileConfigFile: profileBytes})
 	if err != nil {
 		t.Fatal("build exact private-config preparation archive")
 	}
@@ -166,7 +166,7 @@ func TestPhase6Slice6PrivateConfigPrepRestrictedDocker(t *testing.T) {
 	if _, err := run.docker(ctx, "rm", retryID); err != nil {
 		t.Fatal("remove exact nonempty-volume rejection probe")
 	}
-	expected := strings.TrimPrefix(prepared.Digests[phase6security.Slice6ProfileConfigFile], "sha256:") +
+	expected := strings.TrimPrefix(prepared.Digests[securityprofile.Slice6ProfileConfigFile], "sha256:") +
 		"  /config/profile.json"
 	readerScript := "set -eu; test \"$(stat -c '%u:%g:%a' /config)\" = '" + uid + ":" + gid + ":700'; " +
 		"test \"$(stat -c '%u:%g:%a' /config/profile.json)\" = '" + uid + ":" + gid + ":600'; " +

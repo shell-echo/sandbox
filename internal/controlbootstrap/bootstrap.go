@@ -13,7 +13,7 @@ import (
 	"os"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 var ErrUnavailable = errors.New("Control operator bootstrap unavailable")
@@ -30,11 +30,11 @@ type Credential struct {
 	document []byte
 }
 
-func (c *Credential) Review() (phase6security.ControlBootstrapReview, error) {
+func (c *Credential) Review() (securityprofile.ControlBootstrapReview, error) {
 	if c == nil || len(c.key) != ed25519.PublicKeySize {
-		return phase6security.ControlBootstrapReview{}, ErrUnavailable
+		return securityprofile.ControlBootstrapReview{}, ErrUnavailable
 	}
-	return phase6security.ReviewControlBootstrap(c.document)
+	return securityprofile.ReviewControlBootstrap(c.document)
 }
 
 // Document returns an owned snapshot of the already pin-authenticated Profile.
@@ -48,10 +48,10 @@ func (c *Credential) Document() ([]byte, error) {
 func (c *Credential) VerifySignature(message, signature []byte) bool {
 	return c != nil && len(c.key) == ed25519.PublicKeySize && ed25519.Verify(c.key, message, signature)
 }
-func Verify(ctx context.Context, document []byte, fd *os.File) (phase6security.ControlBootstrapReview, error) {
+func Verify(ctx context.Context, document []byte, fd *os.File) (securityprofile.ControlBootstrapReview, error) {
 	c, e := Open(ctx, document, fd)
 	if e != nil {
-		return phase6security.ControlBootstrapReview{}, e
+		return securityprofile.ControlBootstrapReview{}, e
 	}
 	return c.Review()
 }
@@ -63,11 +63,11 @@ func Open(ctx context.Context, document []byte, fd *os.File) (*Credential, error
 	if ctx == nil || ctx.Err() != nil || fd.Fd() != 3 || len(publicKeyPin) != 71 {
 		return nil, ErrUnavailable
 	}
-	r, e := phase6security.ReviewControlBootstrap(document)
+	r, e := securityprofile.ReviewControlBootstrap(document)
 	if e != nil || r.Bootstrap.KeyDigest != publicKeyPin {
 		return nil, ErrUnavailable
 	}
-	if (r.Bootstrap.Target == phase6security.ControlDeliveryTarget || phase6security.ControlObservesSource(r.Bootstrap.Target)) && os.Getpid() != 1 {
+	if (r.Bootstrap.Target == securityprofile.ControlDeliveryTarget || securityprofile.ControlObservesSource(r.Bootstrap.Target)) && os.Getpid() != 1 {
 		return nil, ErrUnavailable
 	}
 	matched := false

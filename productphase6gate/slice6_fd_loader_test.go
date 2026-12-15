@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6FDLoaderEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_FD_LOADER"
@@ -58,8 +58,8 @@ func TestPhase6Slice6FDLoaderRestrictedDocker(t *testing.T) {
 		}
 	})
 	for _, build := range []struct{ packagePath, name string }{
-		{"./cmd/phase6-fd-loader", "loader"},
-		{"./internal/phase6fdloader/testdata/role", "role"},
+		{"./cmd/fd-loader", "loader"},
+		{"./internal/fdloader/testdata/role", "role"},
 	} {
 		command := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
 			"-ldflags=-buildid=", "-o", filepath.Join(directory, build.name), build.packagePath)
@@ -69,7 +69,7 @@ func TestPhase6Slice6FDLoaderRestrictedDocker(t *testing.T) {
 			t.Fatal("cross-build fixed FD-loader test binary failed")
 		}
 	}
-	nonce, err := phase6security.NewSlice6RunID()
+	nonce, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,9 +103,9 @@ func TestPhase6Slice6FDLoaderRestrictedDocker(t *testing.T) {
 	}
 	envelope := func(id, suppliedNonce string) []byte {
 		t.Helper()
-		value := phase6fdloader.Envelope{Protocol: phase6fdloader.ProtocolID, RunID: run.id,
+		value := fdloader.Envelope{Protocol: fdloader.ProtocolID, RunID: run.id,
 			Target: "certificate-controller", ContainerID: id, Nonce: suppliedNonce,
-			Config: []byte(`{"protocol":"test"}`), Files: []phase6fdloader.PrivateFile{
+			Config: []byte(`{"protocol":"test"}`), Files: []fdloader.PrivateFile{
 				{FD: 3, Data: bytes.Repeat([]byte{1}, 64)},
 				{FD: 4, Data: bytes.Repeat([]byte{2}, 64)},
 				{FD: 5, Data: []byte("private-test-key")},
@@ -175,7 +175,7 @@ func TestPhase6Slice6FDLoaderRestrictedDocker(t *testing.T) {
 	}{
 		{"missing-reservation", "/usr/local/bin/phase6-fd-loader", nil, ""},
 		{"forged-reservation", "/bin/sh", []string{"-ec", "exec 3</etc/passwd 4</dev/null 5</dev/null 6</dev/null; exec /usr/local/bin/phase6-fd-loader"}, ""},
-		{"unsafe-env", "/bin/sh", []string{"-ec", phase6fdloader.FixedEntrypointCommand}, "ENV=/tmp/unreviewed"},
+		{"unsafe-env", "/bin/sh", []string{"-ec", fdloader.FixedEntrypointCommand}, "ENV=/tmp/unreviewed"},
 	} {
 		id := createFault(negative.name, negative.entrypoint, negative.command, negative.extraEnv)
 		output, err := start(id, envelope(id, nonce))

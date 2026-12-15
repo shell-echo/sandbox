@@ -18,8 +18,10 @@ case "$target" in
     provider-docker-control-bootstrap-v1|provider-docker-control-delivery-v2|provider-docker-control-source-v3|provider-docker-control-trust-v4) package=./cmd/provider-docker-control ;;
     browser-action-ingress|browser-executor-backend|desktop-executor-backend|certificate-controller|\
     workload-tls-agent|workload-material-agent|workload-credential-controller-v2|\
-    break-glass-controller|egress-policy-broker|egress-policy-state-authority|phase6-ingress-relay)
+    break-glass-controller|egress-policy-broker|egress-policy-state-authority)
         package=./cmd/$target ;;
+    phase6-ingress-relay)
+        package=./cmd/ingress-relay ;;
     *) echo "unsupported Phase 6 role target" >&2; exit 2 ;;
 esac
 if [ "$target" = provider-docker-control-delivery-v2 ] || [ "$target" = provider-docker-control-source-v3 ] || [ "$target" = provider-docker-control-trust-v4 ]; then
@@ -117,7 +119,7 @@ if [ "$stage" = fd-loader ] || [ "$stage" = control-delivery ]; then
     (
         cd "$repository_root"
         role_go build -p=2 -mod=readonly -trimpath -buildvcs=false -ldflags=-buildid= \
-            -o "$build_context/loader" ./cmd/phase6-fd-loader
+            -o "$build_context/loader" ./cmd/fd-loader
     )
     chmod 0555 "$build_context/loader"
     touch -t 197001010000 "$build_context/loader"

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
@@ -48,23 +48,23 @@ func TestCredentialControllerManagedBindingRejectsPolicyKeyAndPeerDrift(t *testi
 	controllerPublic := ed25519.PublicKey(bytes.Repeat([]byte{2}, ed25519.PublicKeySize))
 	credentialIdentity := securityprincipal.Principal{Name: "credential_controller", PrincipalDigest: "credential-digest"}
 	certificateIdentity := securityprincipal.Principal{Name: "certificate_controller", PrincipalDigest: "certificate-digest"}
-	credential := phase6security.Principal{Name: "workload-credential-controller", UID: uint32(os.Getuid()), GID: uint32(os.Getgid()),
-		AuthorizationPrincipal: &credentialIdentity, TLS: &phase6security.TLSIdentity{TrustDomain: "sandbox.test",
+	credential := securityprofile.Principal{Name: "workload-credential-controller", UID: uint32(os.Getuid()), GID: uint32(os.Getgid()),
+		AuthorizationPrincipal: &credentialIdentity, TLS: &securityprofile.TLSIdentity{TrustDomain: "sandbox.test",
 			URI: "spiffe://sandbox.test/workload-credential-controller", Usages: []string{"client_auth"},
 			TTLSeconds: 600, RotateAfterSeconds: 300, OverlapSeconds: 30, RevocationMaxStalenessSeconds: 10}}
-	certificate := phase6security.Principal{Name: "certificate-controller", UID: credential.UID + 1, GID: credential.GID + 1,
+	certificate := securityprofile.Principal{Name: "certificate-controller", UID: credential.UID + 1, GID: credential.GID + 1,
 		AuthorizationPrincipal: &certificateIdentity}
-	profile := phase6security.Profile{Principals: []phase6security.Principal{credential, certificate},
-		CredentialIssuerSockets: []phase6security.CredentialIssuerSocketBinding{{ClientDeployment: certificate.Name,
+	profile := securityprofile.Profile{Principals: []securityprofile.Principal{credential, certificate},
+		CredentialIssuerSockets: []securityprofile.CredentialIssuerSocketBinding{{ClientDeployment: certificate.Name,
 			SocketDirectory: "/run/workload-credential-controller/certificate-controller",
 			SocketStorageID: "credential-issuer-certificate-controller-socket",
 			SocketPath:      "/run/workload-credential-controller/certificate-controller/issuer.sock",
 			UnixEdgeID:      "credential-issuer-certificate-controller"}},
-		CertificateController: phase6security.CertificateControllerAuthority{DeploymentName: certificate.Name,
+		CertificateController: securityprofile.CertificateControllerAuthority{DeploymentName: certificate.Name,
 			UID: certificate.UID, GID: certificate.GID, ResponseKeyID: "controller-key",
-			ResponsePublicKeyDigest: phase6security.CertificateControllerPublicKeyDigest(controllerPublic),
-			CredentialController: phase6security.CredentialControllerManagedAuthority{PolicyID: "managed-policy",
-				RequestKeyDigest: phase6security.TLSAgentRequestPublicKeyDigest(requestPublic),
+			ResponsePublicKeyDigest: securityprofile.CertificateControllerPublicKeyDigest(controllerPublic),
+			CredentialController: securityprofile.CredentialControllerManagedAuthority{PolicyID: "managed-policy",
+				RequestKeyDigest: securityprofile.TLSAgentRequestPublicKeyDigest(requestPublic),
 				SocketPath:       "/run/certificate-controller/workload-credential-controller/request.sock"}}}
 	valid := func() configDocument {
 		return configDocument{ControllerKeyID: "controller-key", ManagedVaultTLS: managedTLSConfig{
@@ -111,16 +111,16 @@ func TestCredentialControllerManagedBindingRejectsPolicyKeyAndPeerDrift(t *testi
 }
 
 func TestCredentialControllerBindsAllMaterialPoliciesToPlan(t *testing.T) {
-	profile := phase6security.Profile{ProfileDigest: "sha256:" + strings.Repeat("a", 64)}
-	plan := make([]phase6security.Slice6MaterialAccess, 0, 11)
+	profile := securityprofile.Profile{ProfileDigest: "sha256:" + strings.Repeat("a", 64)}
+	plan := make([]securityprofile.Slice6MaterialAccess, 0, 11)
 	policies := []policyDocument{{ID: "credential-certificate-controller", BackendPolicy: "certificate-controller-pki"}}
 	for index := range 11 {
 		name := fmt.Sprintf("agent-%d", index)
 		principal := securityprincipal.Principal{Name: name}
-		profile.Principals = append(profile.Principals, phase6security.Principal{Name: name,
+		profile.Principals = append(profile.Principals, securityprofile.Principal{Name: name,
 			UID: uint32(20000 + index), GID: uint32(30000 + index), AuthorizationPrincipal: &principal})
 		migration := index == 10
-		entry := phase6security.Slice6MaterialAccess{SecurityProfileDigest: profile.ProfileDigest,
+		entry := securityprofile.Slice6MaterialAccess{SecurityProfileDigest: profile.ProfileDigest,
 			Agent: name, AgentUID: uint32(20000 + index), AgentGID: uint32(30000 + index),
 			Migration: migration, CredentialPolicyID: "credential-" + name, BackendPolicy: name + "-kv"}
 		plan = append(plan, entry)
@@ -223,9 +223,9 @@ func TestBootstrapTransportReleasesOnEOFAndRequestFailure(t *testing.T) {
 }
 
 func TestCredentialVaultEndpointRequiresExactReviewedEdge(t *testing.T) {
-	profile := phase6security.Profile{External: []phase6security.ExternalService{{Name: "vault",
+	profile := securityprofile.Profile{External: []securityprofile.ExternalService{{Name: "vault",
 		URI: "spiffe://sandbox.test/external/vault", DNSNames: []string{"vault.sandbox.test"}}},
-		TrustEdges: []phase6security.TrustEdge{{ID: "credential-controller-vault", From: "workload-credential-controller",
+		TrustEdges: []securityprofile.TrustEdge{{ID: "credential-controller-vault", From: "workload-credential-controller",
 			To: "vault", Protocol: "https", Port: 8200, Authentication: "mtls",
 			ToURI: "spiffe://sandbox.test/external/vault"}}}
 	if !vaultTrustEdgeMatches(profile, "https://vault.sandbox.test:8200", "vault.sandbox.test") {

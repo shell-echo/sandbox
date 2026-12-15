@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/remotetls"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
@@ -67,8 +67,8 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 	if err != nil {
 		return nil, err
 	}
-	var subject phase6security.Principal
-	var vault phase6security.ExternalService
+	var subject securityprofile.Principal
+	var vault securityprofile.ExternalService
 	for _, principal := range profile.Principals {
 		if principal.Name == config.CredentialAgentID {
 			subject = principal
@@ -85,9 +85,9 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 		config.VaultServerName != vault.DNSNames[0] {
 		return nil, vaultMTLSUnavailable("identity")
 	}
-	var dependency phase6security.Slice6DirectExternalDependency
-	allDirectDeps := append(phase6security.Slice6RequiredDirectExternalDependencies(),
-		phase6security.Slice6ProviderMigrationExternalDependencies()...)
+	var dependency securityprofile.Slice6DirectExternalDependency
+	allDirectDeps := append(securityprofile.Slice6RequiredDirectExternalDependencies(),
+		securityprofile.Slice6ProviderMigrationExternalDependencies()...)
 	for _, candidate := range allDirectDeps {
 		if candidate.Dialer == subject.Name && candidate.Service == "vault" {
 			dependency = candidate
@@ -97,7 +97,7 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 	if dependency.Network == "" || dependency.EdgeID == "" {
 		return nil, vaultMTLSUnavailable("dependency")
 	}
-	address, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(dependency.Network, "vault")
+	address, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(dependency.Network, "vault")
 	endpoint, parseErr := url.Parse(config.VaultEndpoint)
 	if err != nil || parseErr != nil || endpoint.Scheme != "https" ||
 		endpoint.Host != net.JoinHostPort(address, "8200") || endpoint.Path != "" ||
@@ -106,8 +106,8 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 		return nil, vaultMTLSUnavailable("endpoint")
 	}
 	bridgeOK := false
-	var plannedBridge phase6security.Network
-	for _, candidate := range phase6security.Slice6DesiredFinalServiceBridges() {
+	var plannedBridge securityprofile.Network
+	for _, candidate := range securityprofile.Slice6DesiredFinalServiceBridges() {
 		if candidate.Name == dependency.Network {
 			plannedBridge = candidate
 			break
@@ -191,8 +191,8 @@ func newV2VaultHTTPClient(config configDocument, v2 configDocumentV2) (*http.Cli
 	return &http.Client{Transport: transport, Timeout: time.Duration(config.OperationTimeoutSeconds) * time.Second}, nil
 }
 
-func validV2VaultSignerBinding(binding phase6security.TLSAgentBinding, signer, material,
-	subject phase6security.Principal, v2 configDocumentV2) bool {
+func validV2VaultSignerBinding(binding securityprofile.TLSAgentBinding, signer, material,
+	subject securityprofile.Principal, v2 configDocumentV2) bool {
 	return signer.Name == subject.Name+"-tls-agent" && binding.AgentDeployment == signer.Name &&
 		binding.SubjectDeployment == subject.Name && material.Name == subject.Name &&
 		material.PrincipalDigest == subject.PrincipalDigest &&

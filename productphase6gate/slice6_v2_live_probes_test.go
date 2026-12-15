@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6V2LiveProbesEndToEndWithVerifyV2Admission(t *testing.T) {
@@ -22,7 +22,7 @@ func TestSlice6V2LiveProbesEndToEndWithVerifyV2Admission(t *testing.T) {
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test live scenario probes + VerifyV2 sealing")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestSlice6V2LiveProbesEndToEndWithVerifyV2Admission(t *testing.T) {
 		}
 	}
 
-	principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		principalBy[p.Name] = p
 	}

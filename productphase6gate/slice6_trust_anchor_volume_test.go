@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // Docker Desktop keeps named-volume contents in the daemon's Linux VM. A
@@ -27,7 +27,7 @@ import (
 func slice6PrepareTrustAnchorVolumes(t *testing.T, ctx context.Context, run slice6DockerRun,
 	composed slice6VaultComposedInputs) map[string]string {
 	t.Helper()
-	if phase6security.VerifySlice6DesiredFinalTrustAnchors(composed.Profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalTrustAnchors(composed.Profile) != nil ||
 		len(composed.AnchorPaths) != len(composed.Profile.TrustAnchors) {
 		t.Fatal("same-run trust-anchor inventory drift")
 	}
@@ -43,7 +43,7 @@ func slice6PrepareTrustAnchorVolumes(t *testing.T, ctx context.Context, run slic
 }
 
 func slice6PrepareOneTrustAnchorVolume(t *testing.T, ctx context.Context, run slice6DockerRun,
-	anchor phase6security.TrustAnchor, sourcePath string) string {
+	anchor securityprofile.TrustAnchor, sourcePath string) string {
 	t.Helper()
 	if anchor.OwnerUID != 0 || anchor.OwnerGID != 0 || anchor.WriterAuthority != "operator" ||
 		!filepath.IsAbs(sourcePath) || strings.ContainsAny(anchor.StorageID, "/\\\x00\n\r ") ||
@@ -175,9 +175,9 @@ func slice6PrepareOneTrustAnchorVolume(t *testing.T, ctx context.Context, run sl
 	return fileSource
 }
 
-func slice6AnchorMountArguments(profile phase6security.Profile, deployment string,
+func slice6AnchorMountArguments(profile securityprofile.Profile, deployment string,
 	files map[string]string) ([]string, error) {
-	var principal phase6security.Principal
+	var principal securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == deployment {
 			principal = candidate
@@ -187,7 +187,7 @@ func slice6AnchorMountArguments(profile phase6security.Profile, deployment strin
 	if principal.Name == "" || len(files) != len(profile.TrustAnchors) {
 		return nil, fmt.Errorf("unavailable trust-anchor mount inventory")
 	}
-	byStorage := make(map[string]phase6security.TrustAnchor, len(profile.TrustAnchors))
+	byStorage := make(map[string]securityprofile.TrustAnchor, len(profile.TrustAnchors))
 	for _, anchor := range profile.TrustAnchors {
 		byStorage[anchor.StorageID] = anchor
 	}

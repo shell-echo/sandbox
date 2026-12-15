@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6VaultPKIRole struct {
@@ -22,15 +22,15 @@ type slice6VaultPKIRole struct {
 	MaxTTLSeconds                          int64
 }
 
-func slice6VaultDesiredPKIRoles(t *testing.T, profile phase6security.Profile,
+func slice6VaultDesiredPKIRoles(t *testing.T, profile securityprofile.Profile,
 	generalIssuer, brokerIssuer string) []slice6VaultPKIRole {
 	t.Helper()
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
-		!phase6security.ValidSlice6IssuerID(generalIssuer) || !phase6security.ValidSlice6IssuerID(brokerIssuer) ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+		!securityprofile.ValidSlice6IssuerID(generalIssuer) || !securityprofile.ValidSlice6IssuerID(brokerIssuer) ||
 		generalIssuer == brokerIssuer {
 		t.Fatal("unverified desired PKI role input")
 	}
-	byName := make(map[string]phase6security.Principal, len(profile.Principals))
+	byName := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, principal := range profile.Principals {
 		byName[principal.Name] = principal
 	}
@@ -102,7 +102,7 @@ func slice6VaultInstallPKIRoles(t *testing.T, ctx context.Context, run slice6Doc
 		bareDomain := role.CommonName != "" || len(role.DNSNames) != 0
 		arguments := []string{"write", "pki/roles/" + role.Name,
 			"issuer_ref=" + role.Issuer, "allowed_uri_sans=" + role.URI,
-			"not_before_duration=" + strconv.FormatInt(phase6security.Slice6VaultRoleBackdateSeconds, 10) + "s",
+			"not_before_duration=" + strconv.FormatInt(securityprofile.Slice6VaultRoleBackdateSeconds, 10) + "s",
 			"basic_constraints_valid_for_non_ca=true",
 			"allow_bare_domains=" + strconv.FormatBool(bareDomain), "allow_subdomains=false", "allow_ip_sans=false",
 			"allow_any_name=false", "allow_localhost=false", "allow_glob_domains=false",
@@ -179,7 +179,7 @@ func slice6VaultInstallPKIRoles(t *testing.T, ctx context.Context, run slice6Doc
 			observed.Data.AllowWildcards || observed.Data.URITemplate || len(observed.Data.AllowedOtherSANs) != 0 ||
 			observed.Data.ClientFlag != role.Client || observed.Data.ServerFlag != role.Server ||
 			observed.Data.MaxTTL != role.MaxTTLSeconds ||
-			observed.Data.NotBeforeDuration != phase6security.Slice6VaultRoleBackdateSeconds ||
+			observed.Data.NotBeforeDuration != securityprofile.Slice6VaultRoleBackdateSeconds ||
 			!observed.Data.BasicConstraintsValidForNonCA ||
 			observed.Data.EnforceHostnames != (role.CommonName == "") ||
 			observed.Data.KeyType != "ec" || observed.Data.KeyBits != 256 ||

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6V2FormalCleanup12ClassesAndFailClosed(t *testing.T) {
@@ -47,7 +47,7 @@ func TestSlice6V2FormalRestartSubjectsPresentInRealProfile(t *testing.T) {
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to verify formal restart subjects against real frozen ProfileV2")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}

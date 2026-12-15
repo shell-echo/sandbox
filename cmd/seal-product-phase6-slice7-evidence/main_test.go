@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6supplychain"
+	"github.com/shell-echo/sandbox-runtime/internal/supplychain"
 )
 
 func testDigest(label string) string {
@@ -46,7 +46,7 @@ func TestSealSlice7EvidenceEndToEnd(t *testing.T) {
 	if !strings.Contains(buf.String(), "sealed Slice 7 supply-chain bundle") {
 		t.Fatalf("unexpected output: %s", buf.String())
 	}
-	if _, err := phase6supplychain.VerifyFiles(
+	if _, err := supplychain.VerifyFiles(
 		filepath.Join(outDir, "bundle.json"),
 		filepath.Join(outDir, "bundle.sig"),
 		filepath.Join(outDir, "bundle.pub"),

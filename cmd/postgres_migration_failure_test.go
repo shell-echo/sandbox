@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 )
 
 type migrationProbeFixture struct {
@@ -141,7 +141,7 @@ func TestMigrationProbeClosedClassesAndExactRelease(t *testing.T) {
 	}{
 		{"server-rejected", errors.Join(errors.New("wrapper"), &pgconn.PgError{Code: "28P01", Message: private}), migrationServerRejected},
 		{"untyped", errors.New(private), migrationPoolAcquire},
-		{"typed-dial", newMigrationConnectionFailure(context.Background(), migrationExactDial, phase6egress.ErrUnavailable), migrationExactDial},
+		{"typed-dial", newMigrationConnectionFailure(context.Background(), migrationExactDial, egress.ErrUnavailable), migrationExactDial},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
 			calls := 0
@@ -211,8 +211,8 @@ func TestMigrationProbeCallerDeadlineAndCancellationPriority(t *testing.T) {
 		!errors.Is(priority, context.DeadlineExceeded) || errors.Is(priority, context.Canceled) {
 		t.Fatal("caller deadline did not win over an inner cancellation")
 	}
-	unavailable := newMigrationConnectionFailure(context.Background(), migrationExactDial, phase6egress.ErrUnavailable)
-	if !errors.Is(unavailable, phase6egress.ErrUnavailable) || errors.Is(unavailable, phase6tls.ErrPeerCRLUnavailable) {
+	unavailable := newMigrationConnectionFailure(context.Background(), migrationExactDial, egress.ErrUnavailable)
+	if !errors.Is(unavailable, egress.ErrUnavailable) || errors.Is(unavailable, internaltls.ErrPeerCRLUnavailable) {
 		t.Fatal("closed typed failure lost or broadened availability sentinel")
 	}
 }
@@ -272,7 +272,7 @@ func TestMigrationProbeRealPoolPreservesExactDialClass(t *testing.T) {
 			t.Error("pool did not use the exact fixture dial target")
 			return nil, errors.New("unexpected migration fixture target")
 		}
-		return nil, phase6egress.ErrUnavailable
+		return nil, egress.ErrUnavailable
 	}
 	if err := bindMigrationConnectionDiagnostic(t.Context(), config); err != nil {
 		t.Fatal(err)
@@ -291,12 +291,12 @@ func TestMigrationProbeRealPoolPreservesExactDialClass(t *testing.T) {
 }
 
 func TestMigrationPeerCRLClassAndSentinelsRemainClosed(t *testing.T) {
-	var guard *phase6tls.PeerCRLGuard
+	var guard *internaltls.PeerCRLGuard
 	peerErr := guard.CheckHandshake(t.Context(), tls.ConnectionState{})
 	marked := newMigrationConnectionFailure(t.Context(), migrationTLSOrGuard, peerErr)
 	if migrationConnectionFailureOf(t.Context(), marked, migrationUnknown) != "peer-crl-local-guard" ||
-		!errors.Is(marked, phase6tls.ErrPeerCRLUnavailable) ||
-		errors.Is(marked, phase6egress.ErrUnavailable) || strings.Contains(marked.Error(), "local-guard") {
+		!errors.Is(marked, internaltls.ErrPeerCRLUnavailable) ||
+		errors.Is(marked, egress.ErrUnavailable) || strings.Contains(marked.Error(), "local-guard") {
 		t.Fatal("existing peer-CRL class or sentinel was not retained without raw cause")
 	}
 }

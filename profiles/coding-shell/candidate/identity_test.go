@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
 )
 
@@ -20,7 +20,7 @@ func TestCandidateOriginalDescriptorIdentityBothPlatforms(t *testing.T) {
 			if err != nil || i.ManifestSize != int64(len(m)) {
 				t.Fatal("missing original descriptor")
 			}
-			proof, err := phase6security.VerifyImageDescriptorDocuments("local", phase6security.ImageIdentityOCIManifest, i.ManifestDigest, i.ManifestDigest, platform, "", i.ConfigDigest, phase6security.ImageDescriptorDocuments{Manifest: m, Config: c})
+			proof, err := securityprofile.VerifyImageDescriptorDocuments("local", securityprofile.ImageIdentityOCIManifest, i.ManifestDigest, i.ManifestDigest, platform, "", i.ConfigDigest, securityprofile.ImageDescriptorDocuments{Manifest: m, Config: c})
 			if err != nil || proof.ConfigDigest != i.ConfigDigest || proof.ProofDigest == "" {
 				t.Fatal("original descriptor chain rejected", err)
 			}

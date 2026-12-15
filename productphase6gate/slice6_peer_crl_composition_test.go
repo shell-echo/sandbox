@@ -11,14 +11,14 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This is run-owned controller input derived from two Vault-observed issuer
 // certificates and the complete Profile. It is not an observed CRL read by a
 // running controller or a released per-role material receipt.
 func slice6VaultComposePeerCRLSources(t *testing.T, directory string,
-	profile phase6security.Profile, general, broker slice6VaultRoot) (string, phase6security.PeerCRLSources) {
+	profile securityprofile.Profile, general, broker slice6VaultRoot) (string, securityprofile.PeerCRLSources) {
 	t.Helper()
 	if profile.Validate() != nil || general.Certificate == nil || broker.Certificate == nil ||
 		general.ID == broker.ID || general.Certificate.Equal(broker.Certificate) {
@@ -28,9 +28,9 @@ func slice6VaultComposePeerCRLSources(t *testing.T, directory string,
 		sum := sha256.Sum256(root.Certificate.Raw)
 		return "sha256:" + hex.EncodeToString(sum[:])
 	}
-	value := phase6security.PeerCRLSources{Protocol: phase6security.PeerCRLSourcesProtocolID,
+	value := securityprofile.PeerCRLSources{Protocol: securityprofile.PeerCRLSourcesProtocolID,
 		SecurityProfileDigest: profile.ProfileDigest,
-		Sources: []phase6security.PeerCRLSource{
+		Sources: []securityprofile.PeerCRLSource{
 			{ID: "broker-only", Mount: "pki", IssuerID: broker.ID, IssuerDigest: issuerDigest(broker)},
 			{ID: "general", Mount: "pki", IssuerID: general.ID, IssuerDigest: issuerDigest(general)},
 		}}
@@ -65,17 +65,17 @@ func slice6VaultComposePeerCRLSources(t *testing.T, directory string,
 			continue
 		}
 		if subjects[edge.From] == edge.FromPrincipalDigest || postgresPeer {
-			value.Edges = append(value.Edges, phase6security.PeerCRLEdgeBinding{EdgeID: edge.ID,
+			value.Edges = append(value.Edges, securityprofile.PeerCRLEdgeBinding{EdgeID: edge.ID,
 				LocalPrincipalDigest: edge.FromPrincipalDigest, Direction: "outbound",
 				PeerAnchorID: edge.ServerAnchorID, SourceID: sourceFor(edge.To)})
 		}
 		if edge.ClientAnchorID != "" && subjects[edge.To] == edge.ToPrincipalDigest {
-			value.Edges = append(value.Edges, phase6security.PeerCRLEdgeBinding{EdgeID: edge.ID,
+			value.Edges = append(value.Edges, securityprofile.PeerCRLEdgeBinding{EdgeID: edge.ID,
 				LocalPrincipalDigest: edge.ToPrincipalDigest, Direction: "inbound",
 				PeerAnchorID: edge.ClientAnchorID, SourceID: sourceFor(edge.From)})
 		}
 	}
-	slices.SortFunc(value.Edges, func(a, b phase6security.PeerCRLEdgeBinding) int {
+	slices.SortFunc(value.Edges, func(a, b securityprofile.PeerCRLEdgeBinding) int {
 		left := a.EdgeID + "/" + a.LocalPrincipalDigest + "/" + a.Direction
 		right := b.EdgeID + "/" + b.LocalPrincipalDigest + "/" + b.Direction
 		switch {
@@ -95,13 +95,13 @@ func slice6VaultComposePeerCRLSources(t *testing.T, directory string,
 		if !slice6SubjectHasPeerCRLEdge(profile, agent.SubjectDeployment, agent.SubjectPrincipalDigest) {
 			continue
 		}
-		if _, err := phase6security.DerivePeerCRLRoleDocument(profile, value, agent.SubjectPrincipalDigest); err != nil {
+		if _, err := securityprofile.DerivePeerCRLRoleDocument(profile, value, agent.SubjectPrincipalDigest); err != nil {
 			t.Fatalf("ordinary TLS peer source missing for %s: %v", agent.SubjectDeployment, err)
 		}
 		ordinaryRoles++
 	}
-	for _, target := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
-		if _, err := phase6security.DerivePostgresPeerCRLRoleDocument(profile, value, target.SubjectDeployment); err != nil {
+	for _, target := range securityprofile.Slice6DesiredFinalPostgresSignerTargets() {
+		if _, err := securityprofile.DerivePostgresPeerCRLRoleDocument(profile, value, target.SubjectDeployment); err != nil {
 			t.Fatalf("PostgreSQL-purpose peer source missing for %s: %v", target.SubjectDeployment, err)
 		}
 	}
@@ -113,16 +113,16 @@ func slice6VaultComposePeerCRLSources(t *testing.T, directory string,
 	if err := os.WriteFile(path, document, 0o600); err != nil {
 		t.Fatal("write run-owned peer-CRL source mapping")
 	}
-	reopened, err := phase6security.VerifyPeerCRLSourcesFile(path, profile)
+	reopened, err := securityprofile.VerifyPeerCRLSourcesFile(path, profile)
 	if err != nil || reopened.Digest() != value.Digest() {
 		t.Fatal("reopen run-owned canonical peer-CRL source mapping")
 	}
 	t.Logf("same-run controller peer-CRL sources=%d edge_bindings=%d ordinary_peer_roles=%d postgres_purpose_roles=%d; no live controller read",
-		len(reopened.Sources), len(reopened.Edges), ordinaryRoles, len(phase6security.Slice6DesiredFinalPostgresSignerTargets()))
+		len(reopened.Sources), len(reopened.Edges), ordinaryRoles, len(securityprofile.Slice6DesiredFinalPostgresSignerTargets()))
 	return path, reopened
 }
 
-func slice6SubjectHasPeerCRLEdge(profile phase6security.Profile, name, digest string) bool {
+func slice6SubjectHasPeerCRLEdge(profile securityprofile.Profile, name, digest string) bool {
 	for _, edge := range profile.TrustEdges {
 		if edge.Authentication != "mtls" ||
 			(edge.ClientAnchorID == "" && !profile.IsSlice6DNSPeerEdge(edge.ID, digest, "outbound")) {
@@ -137,7 +137,7 @@ func slice6SubjectHasPeerCRLEdge(profile phase6security.Profile, name, digest st
 }
 
 func TestSlice6SubjectHasPeerCRLEdge(t *testing.T) {
-	profile := phase6security.Profile{TrustEdges: []phase6security.TrustEdge{{ID: "role-server",
+	profile := securityprofile.Profile{TrustEdges: []securityprofile.TrustEdge{{ID: "role-server",
 		From: "role", FromPrincipalDigest: "role-digest", To: "server", ToPrincipalDigest: "server-digest",
 		Authentication: "mtls", ServerAnchorID: "internal-server-ca", ClientAnchorID: "internal-client-ca"},
 		{ID: "material-unix", From: "material-agent", FromPrincipalDigest: "material-digest",

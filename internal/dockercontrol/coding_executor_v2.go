@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // CodingExecutorV2 owns only create and Completed-only cleanup. It has no
@@ -23,13 +23,13 @@ type CodingExecutorV2 struct {
 	ledger    *CodingReceiptLedger
 	endpoint  codingBoundUnixEndpoint
 	binding   CodingReceiptBinding
-	template  phase6security.CodingRuntimeTemplateV2
-	documents phase6security.ImageDescriptorDocuments
+	template  securityprofile.CodingRuntimeTemplateV2
+	documents securityprofile.ImageDescriptorDocuments
 	policy    []byte
 }
 
-func NewCodingExecutorV2(p phase6security.ProfileV2, address string, binding CodingReceiptBinding,
-	ledger *CodingReceiptLedger, documents phase6security.ImageDescriptorDocuments, policy []byte) (*CodingExecutorV2, error) {
+func NewCodingExecutorV2(p securityprofile.ProfileV2, address string, binding CodingReceiptBinding,
+	ledger *CodingReceiptLedger, documents securityprofile.ImageDescriptorDocuments, policy []byte) (*CodingExecutorV2, error) {
 	// Keep the public Profile-v2 admission hold ahead of all filesystem,
 	// network, ledger or Docker work. No field-only or v1 fallback exists.
 	if p.Validate() != nil || ledger == nil {

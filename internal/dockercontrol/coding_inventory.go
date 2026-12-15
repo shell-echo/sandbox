@@ -7,7 +7,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 var ErrInvalidCodingInventory = errors.New("invalid private Coding Docker resource inventory")
@@ -49,8 +49,8 @@ type codingInventoryReader interface {
 // the complete runtime policy or issue any Docker mutation.
 func readCodingResourceInventory(ctx context.Context, api codingInventoryReader,
 	binding CodingReceiptBinding, authority CodingCreateAuthority,
-	template phase6security.CodingRuntimeTemplateV2,
-	documents phase6security.ImageDescriptorDocuments) (CodingResourceInventory, error) {
+	template securityprofile.CodingRuntimeTemplateV2,
+	documents securityprofile.ImageDescriptorDocuments) (CodingResourceInventory, error) {
 	if ctx == nil || ctx.Err() != nil || api == nil || template.BindPlan(binding.Plan) != nil ||
 		template.Image.Platform != binding.RuntimePlatform {
 		return CodingResourceInventory{}, ErrInvalidCodingInventory

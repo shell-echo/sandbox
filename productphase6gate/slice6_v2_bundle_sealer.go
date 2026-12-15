@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6V2ScenarioRawProtocol = "sandbox-runtime.phase6-slice6-scenario-raw.v2"
@@ -111,8 +111,8 @@ func encodeSlice6V2ScenarioReceipt(payload slice6V2ScenarioRawPayload) ([]byte, 
 	return json.Marshal(payload)
 }
 
-func checkSlice6V2ReceiptCompleteness(evidence phase6security.Slice6EvidenceV2, rawReceipts map[string][]byte) error {
-	expected := phase6security.ExpectedSlice6RunReceiptsV2(evidence)
+func checkSlice6V2ReceiptCompleteness(evidence securityprofile.Slice6EvidenceV2, rawReceipts map[string][]byte) error {
+	expected := securityprofile.ExpectedSlice6RunReceiptsV2(evidence)
 	if len(expected) == 0 {
 		return errors.New("expected v2 receipt map is empty")
 	}
@@ -121,7 +121,7 @@ func checkSlice6V2ReceiptCompleteness(evidence phase6security.Slice6EvidenceV2, 
 		if !ok || len(raw) == 0 {
 			return fmt.Errorf("missing required v2 receipt %q", key)
 		}
-		if got := phase6security.Slice6ReceiptDigest(raw); got != wantDigest {
+		if got := securityprofile.Slice6ReceiptDigest(raw); got != wantDigest {
 			return fmt.Errorf("v2 receipt %q digest mismatch: got %s, want %s", key, got, wantDigest)
 		}
 	}
@@ -139,19 +139,19 @@ func checkSlice6V2ReceiptCompleteness(evidence phase6security.Slice6EvidenceV2, 
 // VerifySlice6EvidenceBundleV2.
 func sealSlice6V2EvidenceBundle(
 	bundleRoot string,
-	evidence *phase6security.Slice6EvidenceV2,
+	evidence *securityprofile.Slice6EvidenceV2,
 	rawReceipts map[string][]byte,
 	observedAt time.Time,
-) (phase6security.Slice6EvidenceV2, error) {
+) (securityprofile.Slice6EvidenceV2, error) {
 	if evidence == nil {
-		return phase6security.Slice6EvidenceV2{}, errors.New("nil Slice6EvidenceV2")
+		return securityprofile.Slice6EvidenceV2{}, errors.New("nil Slice6EvidenceV2")
 	}
 	if err := checkSlice6V2ReceiptCompleteness(*evidence, rawReceipts); err != nil {
-		return phase6security.Slice6EvidenceV2{}, err
+		return securityprofile.Slice6EvidenceV2{}, err
 	}
-	recorder, err := phase6security.NewSlice6ReceiptRecorderV2(bundleRoot, *evidence)
+	recorder, err := securityprofile.NewSlice6ReceiptRecorderV2(bundleRoot, *evidence)
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, fmt.Errorf("NewSlice6ReceiptRecorderV2: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, fmt.Errorf("NewSlice6ReceiptRecorderV2: %w", err)
 	}
 	keys := make([]string, 0, len(rawReceipts))
 	for key := range rawReceipts {
@@ -160,7 +160,7 @@ func sealSlice6V2EvidenceBundle(
 	sort.Strings(keys)
 	for _, key := range keys {
 		if _, err := recorder.Record(*evidence, key, rawReceipts[key], observedAt.UTC()); err != nil {
-			return phase6security.Slice6EvidenceV2{}, fmt.Errorf("Record(%s): %w", key, err)
+			return securityprofile.Slice6EvidenceV2{}, fmt.Errorf("Record(%s): %w", key, err)
 		}
 	}
 	if err := recorder.Finalize(evidence); err != nil {
@@ -169,21 +169,21 @@ func sealSlice6V2EvidenceBundle(
 			extIDs[s.Name] = s.ContainerID
 		}
 		profErr := evidence.Profile.Validate()
-		obsErr := phase6security.ValidateObservationsV2(evidence.Profile, evidence.Observations, extIDs)
-		expCount := len(phase6security.ExpectedSlice6RunReceiptsV2(*evidence))
+		obsErr := securityprofile.ValidateObservationsV2(evidence.Profile, evidence.Observations, extIDs)
+		expCount := len(securityprofile.ExpectedSlice6RunReceiptsV2(*evidence))
 		var badExits []string
 		for _, pr := range evidence.Processes {
 			if pr.Final && pr.ExitCode != 0 {
 				badExits = append(badExits, fmt.Sprintf("%s=%d", pr.DeploymentName, pr.ExitCode))
 			}
 		}
-		return phase6security.Slice6EvidenceV2{}, fmt.Errorf("Finalize: %w (profErr=%v obsErr=%v raw=%d exp=%d badExits=%v)",
+		return securityprofile.Slice6EvidenceV2{}, fmt.Errorf("Finalize: %w (profErr=%v obsErr=%v raw=%d exp=%d badExits=%v)",
 			err, profErr, obsErr, len(rawReceipts), expCount, badExits)
 	}
 	manifestPath := filepath.Join(bundleRoot, "manifest.json")
-	verified, err := phase6security.VerifySlice6EvidenceBundleV2(manifestPath, bundleRoot)
+	verified, err := securityprofile.VerifySlice6EvidenceBundleV2(manifestPath, bundleRoot)
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, fmt.Errorf("VerifySlice6EvidenceBundleV2: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, fmt.Errorf("VerifySlice6EvidenceBundleV2: %w", err)
 	}
 	return verified, nil
 }

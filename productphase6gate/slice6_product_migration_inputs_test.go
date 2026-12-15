@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6ProductMigrationInputsEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_MIGRATION_INPUTS"
@@ -21,7 +21,7 @@ func slice6PrepareProductMigrationInputs(t *testing.T, ctx context.Context, run 
 	composed slice6VaultComposedInputs, existing map[string]string) map[string]string {
 	t.Helper()
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		composed.PeerSources.Validate(profile) != nil || len(existing) != 70 {
 		t.Fatal("Product migration input preparation needs complete source-bound socket supply")
 	}
@@ -61,7 +61,7 @@ func slice6PrepareProductMigrationInputs(t *testing.T, ctx context.Context, run 
 		clear(profileBytes)
 		t.Fatal(err)
 	}
-	role, err := phase6security.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, job.Name)
+	role, err := securityprofile.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, job.Name)
 	if err != nil || len(role.Edges) != 1 {
 		clear(profileBytes)
 		clear(peerBytes)
@@ -86,21 +86,21 @@ func slice6PrepareProductMigrationInputs(t *testing.T, ctx context.Context, run 
 		files      map[string][]byte
 	}{
 		{materialSigner.Name, map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:  profileBytes,
-			phase6security.Slice6PeerCRLSourcesFile: peerBytes,
+			securityprofile.Slice6ProfileConfigFile:  profileBytes,
+			securityprofile.Slice6PeerCRLSourcesFile: peerBytes,
 		}},
-		{materialAgent.Name, map[string][]byte{phase6security.Slice6ProfileConfigFile: profileBytes}},
+		{materialAgent.Name, map[string][]byte{securityprofile.Slice6ProfileConfigFile: profileBytes}},
 		{postgresAgent.Name, map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:  profileBytes,
-			phase6security.Slice6PeerCRLSourcesFile: peerBytes,
+			securityprofile.Slice6ProfileConfigFile:  profileBytes,
+			securityprofile.Slice6PeerCRLSourcesFile: peerBytes,
 		}},
 		{job.Name, map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:       profileBytes,
-			phase6security.Slice6PostgresPeerCRLRoleFile: roleBytes,
-			phase6security.Slice6StartupConfigFile:       startupConfig,
+			securityprofile.Slice6ProfileConfigFile:       profileBytes,
+			securityprofile.Slice6PostgresPeerCRLRoleFile: roleBytes,
+			securityprofile.Slice6StartupConfigFile:       startupConfig,
 		}},
 	} {
-		archive, buildErr := phase6security.BuildSlice6PrivateConfigArchive(profile, target.deployment, target.files)
+		archive, buildErr := securityprofile.BuildSlice6PrivateConfigArchive(profile, target.deployment, target.files)
 		if buildErr != nil {
 			t.Fatalf("Product migration %s private config unavailable: %v", target.deployment, buildErr)
 		}

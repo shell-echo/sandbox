@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
@@ -89,14 +89,14 @@ func slice6RunOrdinaryTLSAgentStartup(t *testing.T, ctx context.Context, run sli
 	socketVolumes, anchorFiles map[string]string, onSignerReady func(), outcome *slice6OrdinaryTLSOutcome) {
 	t.Helper()
 	profile := composed.Profile
-	var binding phase6security.TLSAgentBinding
-	var principal, subject phase6security.Principal
+	var binding securityprofile.TLSAgentBinding
+	var principal, subject securityprofile.Principal
 	var err error
 	postgresPurpose := agentDeployment == "product-migration-postgres-tls-agent" ||
 		agentDeployment == "product-postgres-tls-agent"
 	if postgresPurpose {
-		var postgres phase6security.PostgresClientAgentBinding
-		var target phase6security.Slice6PostgresSignerTarget
+		var postgres securityprofile.PostgresClientAgentBinding
+		var target securityprofile.Slice6PostgresSignerTarget
 		postgres, target, principal, subject, _, err = profile.PostgresClientSignerForOwner(subjectDeployment)
 		expectedRole := "product_runtime"
 		if subjectDeployment == "product-migration-job" {
@@ -105,7 +105,7 @@ func slice6RunOrdinaryTLSAgentStartup(t *testing.T, ctx context.Context, run sli
 		if err == nil && (target.AgentDeployment != agentDeployment ||
 			target.Migration != (subjectDeployment == "product-migration-job") ||
 			target.DatabaseName != "product" || target.SQLRole != expectedRole) {
-			err = phase6security.ErrInvalidProfile
+			err = securityprofile.ErrInvalidProfile
 		}
 		binding = postgres.TLSAgentBinding
 	} else {
@@ -123,17 +123,17 @@ func slice6RunOrdinaryTLSAgentStartup(t *testing.T, ctx context.Context, run sli
 	if cpuContrast && (principal.Resources.CPUMillis != 50 || os.Getenv(slice6GuestTLSStackEnv) == "1") {
 		t.Fatal("non-release Guest TLS-agent CPU contrast requires the frozen 50m Profile and no QUIT diagnostic")
 	}
-	var controller phase6security.Principal
+	var controller securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == "certificate-controller" {
 			controller = candidate
 		}
 	}
-	_, ledgerPath, ledgerErr := phase6security.Slice6ControllerLedgerMount(controller.Name)
+	_, ledgerPath, ledgerErr := securityprofile.Slice6ControllerLedgerMount(controller.Name)
 	if ledgerErr != nil || controller.UID != binding.ControllerUID || controller.GID != binding.ControllerGID {
 		t.Fatal("ordinary TLS-agent certificate controller witness unavailable")
 	}
-	var network phase6security.Network
+	var network securityprofile.Network
 	for _, candidate := range profile.Networks {
 		if candidate.Name == principal.Networks[0] {
 			network = candidate
@@ -168,7 +168,7 @@ func slice6RunOrdinaryTLSAgentStartup(t *testing.T, ctx context.Context, run sli
 		t.Fatal("ordinary TLS-agent source-bound request key unavailable")
 	}
 	defer clear(key)
-	privateMount, needed := phase6security.Slice6PrivateConfigMount(principal.Name)
+	privateMount, needed := securityprofile.Slice6PrivateConfigMount(principal.Name)
 	if !needed || privateMount.Target != "/run/phase6/config" ||
 		socketVolumes[binding.SocketStorageID] == "" ||
 		socketVolumes[binding.ControllerSocketStorageID] == "" {
@@ -184,7 +184,7 @@ func slice6RunOrdinaryTLSAgentStartup(t *testing.T, ctx context.Context, run sli
 	if err != nil || principal.SeccompDigest != "sha256:"+hex.EncodeToString(digest[:]) {
 		t.Fatal("ordinary TLS-agent seccomp source drift")
 	}
-	nonce, err := phase6security.NewSlice6RunID()
+	nonce, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func slice6RunOrdinaryTLSAgentStartup(t *testing.T, ctx context.Context, run sli
 	if err != nil || json.Unmarshal(inspectDocument, &containers) != nil || len(containers) != 1 ||
 		containers[0].Image != principal.ImageDigest || containers[0].Config.Image != principal.ImageReference ||
 		containers[0].Config.User != fmt.Sprintf("%d:%d", principal.UID, principal.GID) ||
-		!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", phase6fdloader.FixedEntrypointCommand}) ||
+		!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", fdloader.FixedEntrypointCommand}) ||
 		!containers[0].HostConfig.ReadonlyRootfs || containers[0].HostConfig.Privileged ||
 		containers[0].HostConfig.NetworkMode != createdNetwork.NetworkID ||
 		containers[0].HostConfig.NanoCpus != slice6GuestTLSCPUMillis(principal.Resources.CPUMillis, cpuContrast)*1_000_000 ||
@@ -341,12 +341,12 @@ func slice6RunOrdinaryTLSAgentStartup(t *testing.T, ctx context.Context, run sli
 		t.Logf("NON-RELEASE Guest TLS-agent CPU-only contrast: Profile=%dm Docker request=250m; all other Profile inputs unchanged",
 			principal.Resources.CPUMillis)
 	}
-	envelope := phase6fdloader.Envelope{Protocol: phase6fdloader.ProtocolID, RunID: run.id,
+	envelope := fdloader.Envelope{Protocol: fdloader.ProtocolID, RunID: run.id,
 		Target: imageTarget, ContainerID: id, Nonce: nonce, Config: bytes.Clone(config),
-		Files: []phase6fdloader.PrivateFile{{FD: 3, Data: bytes.Clone(key)}}}
+		Files: []fdloader.PrivateFile{{FD: 3, Data: bytes.Clone(key)}}}
 	defer envelope.Destroy()
 	input, err := json.Marshal(envelope)
-	if err != nil || envelope.Validate(phase6fdloader.Expected{RunID: run.id, Target: imageTarget,
+	if err != nil || envelope.Validate(fdloader.Expected{RunID: run.id, Target: imageTarget,
 		Nonce: nonce, ContainerHostname: id[:12]}) != nil {
 		t.Fatal("ordinary TLS-agent private FD envelope invalid")
 	}
@@ -545,11 +545,11 @@ func slice6SafeStackSymbol(line string) (string, bool) {
 func TestSlice6MainGoStackFunctionsRedactsArguments(t *testing.T) {
 	dump := []byte("SIGQUIT: quit\ngoroutine 99 gp=0x0 [runnable]:\n" +
 		"prefix goroutine 1 gp=0x0 [runnable]:\n" +
-		"github.com/shell-echo/sandbox-runtime/internal/phase6security.(*Profile).Validate({secret-token})\n" +
+		"github.com/shell-echo/sandbox-runtime/internal/securityprofile.(*Profile).Validate({secret-token})\n" +
 		"\t/private/source.go:99 +0x123\n" +
 		"main.run({private-key})\n" +
 		"goroutine 2 [sleep]:\nmain.other({secret})\n")
-	want := []string{"github.com/shell-echo/sandbox-runtime/internal/phase6security.(*Profile).Validate", "main.run"}
+	want := []string{"github.com/shell-echo/sandbox-runtime/internal/securityprofile.(*Profile).Validate", "main.run"}
 	if actual := slice6MainGoStackFunctions(dump); !slices.Equal(actual, want) {
 		t.Fatalf("stack symbol redaction drift: %q", actual)
 	}

@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // slice6V2PrincipalConfigAttachment describes the optional read-only private
@@ -33,7 +33,7 @@ type slice6V2PrincipalConfigAttachment struct {
 	ReadySocketHostPath string
 	FDLoaderTarget      string
 	FDLoaderConfig      []byte
-	FDLoaderFiles       []phase6fdloader.PrivateFile
+	FDLoaderFiles       []fdloader.PrivateFile
 	StdinConfig         []byte
 }
 
@@ -49,8 +49,8 @@ type slice6V2DockerExecStdinFn func(ctx context.Context, stdin []byte, args ...s
 // `docker inspect`, `docker stop`, `docker rm`) with sealed stdin delivery for
 // the 58 `phase6-fd-loader` principals.
 type slice6V2DockerLauncher struct {
-	profile                 phase6security.ProfileV2
-	principalBy             map[string]phase6security.Principal
+	profile                 securityprofile.ProfileV2
+	principalBy             map[string]securityprofile.Principal
 	runID                   string
 	netName                 func(string) string
 	configFor               func(deploymentName string) (slice6V2PrincipalConfigAttachment, bool, error)
@@ -115,14 +115,14 @@ func withSlice6V2ImageRefs(refs map[string]string) slice6V2DockerLauncherOption 
 }
 
 func newSlice6V2DockerLauncher(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	netName func(string) string,
 	opts ...slice6V2DockerLauncherOption,
 ) (*slice6V2DockerLauncher, error) {
 	if err := profile.Validate(); err != nil {
 		return nil, fmt.Errorf("profile validate: %w", err)
 	}
-	byName := make(map[string]phase6security.Principal, len(profile.Principals))
+	byName := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		byName[p.Name] = p
 	}
@@ -394,7 +394,7 @@ func (l *slice6V2DockerLauncher) plannedStaticIP(principalName, rawNet string) s
 			}
 		}
 	}
-	if ip, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(rawNet, principalName); err == nil && ip != "" {
+	if ip, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(rawNet, principalName); err == nil && ip != "" {
 		if addr, err := netip.ParseAddr(ip); err == nil && subnet.Contains(addr) {
 			return addr.String()
 		}
@@ -433,7 +433,7 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 	fdNonce := ""
 	if spec.UsesFDLoader {
 		var err error
-		fdNonce, err = phase6security.NewSlice6RunID()
+		fdNonce, err = securityprofile.NewSlice6RunID()
 		if err != nil {
 			return "", nil, "", fmt.Errorf("generate fd nonce for %s: %w", spec.DeploymentName, err)
 		}
@@ -476,7 +476,7 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 		}
 		envCfg := []byte(`{}`)
 		fdTarget := spec.BuildTarget
-		var envFiles []phase6fdloader.PrivateFile
+		var envFiles []fdloader.PrivateFile
 		if cfgPtr != nil {
 			if cfgPtr.FDLoaderTarget != "" {
 				fdTarget = cfgPtr.FDLoaderTarget
@@ -486,11 +486,11 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 			}
 			envFiles = cfgPtr.FDLoaderFiles
 		}
-		envProto := phase6fdloader.ProtocolID
-		if ctrlProto := phase6fdloader.ControlStartupProtocol(fdTarget); ctrlProto != "" {
+		envProto := fdloader.ProtocolID
+		if ctrlProto := fdloader.ControlStartupProtocol(fdTarget); ctrlProto != "" {
 			envProto = ctrlProto
 		}
-		envelope := phase6fdloader.Envelope{
+		envelope := fdloader.Envelope{
 			Protocol:    envProto,
 			RunID:       runID,
 			Target:      fdTarget,
@@ -506,9 +506,9 @@ func (l *slice6V2DockerLauncher) StartPrincipal(
 		}
 		defer clear(payload)
 		wirePayload := payload
-		if phase6fdloader.ControlStartupProtocol(fdTarget) != "" {
+		if fdloader.ControlStartupProtocol(fdTarget) != "" {
 			var framed bytes.Buffer
-			if err := phase6fdloader.WriteFrame(&framed, payload, phase6fdloader.MaxEnvelopeBytes); err != nil {
+			if err := fdloader.WriteFrame(&framed, payload, fdloader.MaxEnvelopeBytes); err != nil {
 				_, _ = l.execDocker(context.WithoutCancel(ctx), "rm", "-f", "-v", containerID)
 				return "", nil, "", fmt.Errorf("frame fd-loader envelope %s: %w", spec.DeploymentName, err)
 			}

@@ -8,11 +8,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // slice6V2FormalCleanupClasses is the exact 12-class sorted cleanup inventory
-// enforced by VerifySlice6EvidenceBundleV2 (matching phase6security.slice6CleanupNames).
+// enforced by VerifySlice6EvidenceBundleV2 (matching securityprofile.slice6CleanupNames).
 var slice6V2FormalCleanupClasses = []string{
 	"agent_containers",
 	"broker_containers",
@@ -29,7 +29,7 @@ var slice6V2FormalCleanupClasses = []string{
 }
 
 // slice6V2FormalRestartSubjects is the exact 3-deployment restart list enforced
-// by VerifySlice6EvidenceBundleV2 (matching phase6security.slice6RestartSubjects).
+// by VerifySlice6EvidenceBundleV2 (matching securityprofile.slice6RestartSubjects).
 var slice6V2FormalRestartSubjects = []string{
 	"browser-executor-backend",
 	"desktop-executor-backend",
@@ -43,11 +43,11 @@ var slice6V2FormalRestartSubjects = []string{
 func buildSlice6V2FormalCleanupReceipts(
 	runID string,
 	remainingByClass map[string]int,
-) ([]phase6security.Slice6ResourceEvidence, map[string][]byte, error) {
+) ([]securityprofile.Slice6ResourceEvidence, map[string][]byte, error) {
 	if len(runID) != 32 {
 		return nil, nil, errors.New("32-char runID required")
 	}
-	ev := make([]phase6security.Slice6ResourceEvidence, 0, len(slice6V2FormalCleanupClasses))
+	ev := make([]securityprofile.Slice6ResourceEvidence, 0, len(slice6V2FormalCleanupClasses))
 	rawMap := make(map[string][]byte, len(slice6V2FormalCleanupClasses))
 	for _, cls := range slice6V2FormalCleanupClasses {
 		rem, ok := remainingByClass[cls]
@@ -63,10 +63,10 @@ func buildSlice6V2FormalCleanupReceipts(
 		}
 		key := "cleanup/" + cls + "/inventory"
 		rawMap[key] = raw
-		ev = append(ev, phase6security.Slice6ResourceEvidence{
+		ev = append(ev, securityprofile.Slice6ResourceEvidence{
 			Name:            cls,
 			Remaining:       0,
-			InspectorDigest: phase6security.Slice6ReceiptDigest(raw),
+			InspectorDigest: securityprofile.Slice6ReceiptDigest(raw),
 		})
 	}
 	return ev, rawMap, nil
@@ -104,24 +104,24 @@ func expandDockerCleanupCountsToFormal12(coarse map[string]int) map[string]int {
 //   - the remaining 79 principals each have exactly 1 record (sequence=1, Final=true);
 //   - every command & inspect digest matches its raw receipt byte-for-byte.
 func verifySlice6V2FormalProcessLedger(
-	profile phase6security.ProfileV2,
-	procs []phase6security.Slice6ProcessEvidence,
+	profile securityprofile.ProfileV2,
+	procs []securityprofile.Slice6ProcessEvidence,
 	rawReceipts map[string][]byte,
 ) error {
 	wantTotal := len(profile.Principals) + len(slice6V2FormalRestartSubjects)
 	if len(procs) != wantTotal {
 		return fmt.Errorf("process ledger count=%d, want %d", len(procs), wantTotal)
 	}
-	byName := make(map[string][]phase6security.Slice6ProcessEvidence, len(profile.Principals))
+	byName := make(map[string][]securityprofile.Slice6ProcessEvidence, len(profile.Principals))
 	for _, p := range procs {
 		byName[p.DeploymentName] = append(byName[p.DeploymentName], p)
 		prefix := fmt.Sprintf("process/%s/%d", p.DeploymentName, p.Sequence)
 		cmdRaw, ok := rawReceipts[prefix+"/command"]
-		if !ok || phase6security.Slice6ReceiptDigest(cmdRaw) != p.CommandDigest {
+		if !ok || securityprofile.Slice6ReceiptDigest(cmdRaw) != p.CommandDigest {
 			return fmt.Errorf("missing or mismatched command raw receipt for %s", prefix)
 		}
 		inspRaw, ok := rawReceipts[prefix+"/inspect"]
-		if !ok || phase6security.Slice6ReceiptDigest(inspRaw) != p.InspectDigest {
+		if !ok || securityprofile.Slice6ReceiptDigest(inspRaw) != p.InspectDigest {
 			return fmt.Errorf("missing or mismatched inspect raw receipt for %s", prefix)
 		}
 	}

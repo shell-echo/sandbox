@@ -16,7 +16,7 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/executorbackend"
 	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 )
 
@@ -65,12 +65,12 @@ func run(arguments []string) error {
 	}
 	var tlsEndpoint executorbackend.ProductionTLSEndpoint
 	if value.Version == 3 {
-		profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(value.SecurityProfilePath, "desktop-executor-backend")
+		profile, err := securityprofile.VerifySlice6ProfileV2ForDeployment(value.SecurityProfilePath, "desktop-executor-backend")
 		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
-			phase6security.VerifySlice6PrivateConfigPathV2(profile, "desktop-executor-backend",
-				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
-			phase6security.VerifySlice6PrivateConfigPathV2(profile, "desktop-executor-backend",
-				phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
+			securityprofile.VerifySlice6PrivateConfigPathV2(profile, "desktop-executor-backend",
+				securityprofile.Slice6StartupAuthorityFile, arguments[1]) != nil ||
+			securityprofile.VerifySlice6PrivateConfigPathV2(profile, "desktop-executor-backend",
+				securityprofile.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
 			return errors.New("Desktop executor security profile mismatch")
 		}
 		var backendDigest string
@@ -80,7 +80,7 @@ func run(arguments []string) error {
 				break
 			}
 		}
-		roleDocument, err := phase6security.VerifyPeerCRLRoleFileV2(value.PeerCRLRoleFile, profile,
+		roleDocument, err := securityprofile.VerifyPeerCRLRoleFileV2(value.PeerCRLRoleFile, profile,
 			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest, backendDigest)
 		if err != nil {
 			return errors.New("Desktop executor peer CRL role binding mismatch")
@@ -95,15 +95,15 @@ func run(arguments []string) error {
 			return err
 		}
 	} else {
-		profile, err := phase6security.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "desktop-executor-backend")
+		profile, err := securityprofile.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "desktop-executor-backend")
 		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
-			phase6security.VerifySlice6PrivateConfigPath(profile, "desktop-executor-backend",
-				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
-			phase6security.VerifySlice6PrivateConfigPath(profile, "desktop-executor-backend",
-				phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
+			securityprofile.VerifySlice6PrivateConfigPath(profile, "desktop-executor-backend",
+				securityprofile.Slice6StartupAuthorityFile, arguments[1]) != nil ||
+			securityprofile.VerifySlice6PrivateConfigPath(profile, "desktop-executor-backend",
+				securityprofile.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
 			return errors.New("Desktop executor security profile mismatch")
 		}
-		roleDocument, err := phase6security.VerifyPeerCRLRoleFile(value.PeerCRLRoleFile, profile,
+		roleDocument, err := securityprofile.VerifyPeerCRLRoleFile(value.PeerCRLRoleFile, profile,
 			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
 		if err != nil {
 			return errors.New("Desktop executor peer CRL role binding mismatch")

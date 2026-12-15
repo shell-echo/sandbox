@@ -12,7 +12,7 @@ import (
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const controlStorageTarget = "/var/lib/sandbox-runtime/control-receipts"
@@ -22,9 +22,9 @@ const maxControlStorageVolumes = 256
 // Held source requirement, deliberately private. There is no production
 // constructor while complete Profile admission and provisioning remain closed.
 type controlStorageBinding struct {
-	boundary                               *phase6security.ControlConsumerBoundary  // held diagnostic projection; not production admission
-	profileSource                          *phase6security.ControlSourceReview      // held read-only source session or explicit test fixture
-	sourceService                          *phase6security.ControlServiceIdentityV1 // canonical v3 service, never external admission
+	boundary                               *securityprofile.ControlConsumerBoundary  // held diagnostic projection; not production admission
+	profileSource                          *securityprofile.ControlSourceReview      // held read-only source session or explicit test fixture
+	sourceService                          *securityprofile.ControlServiceIdentityV1 // canonical v3 service, never external admission
 	sourceVolumes                          string                                   // derived by the closed constructor, never input authority
 	Storage                                controlstorage.Binding
 	SourceSealDigest                       string
@@ -39,13 +39,13 @@ func (b controlStorageBinding) backingVolume() string {
 	return "control-backing-" + b.Storage.Namespace
 }
 func (b controlStorageBinding) validate() error {
-	if b.sourceService != nil && (b.profileSource == nil || !phase6security.ControlObservesSource(b.sourceService.Launch.Target) || len(b.sourceService.Launch.SourceRevision) != 40 || executionDigest("principal", b.sourceService.Principal) != executionDigest("principal", b.profileSource.Control)) {
+	if b.sourceService != nil && (b.profileSource == nil || !securityprofile.ControlObservesSource(b.sourceService.Launch.Target) || len(b.sourceService.Launch.SourceRevision) != 40 || executionDigest("principal", b.sourceService.Principal) != executionDigest("principal", b.profileSource.Control)) {
 		return ErrInvalidCodingInventory
 	}
 	if (b.SourceSealDigest == "") != (b.SourceSocket == "") || (b.SourceSealDigest != "" && (!controlDigest.MatchString(b.SourceSealDigest) || (b.SourceSocket != "/var/run/docker.sock" && b.SourceSocket != "/run/host-services/docker.proxy.sock") || b.Backend.Device != "/dev/loop7" || b.Storage.UID != 57010 || b.Storage.GID != 57011)) {
 		return ErrInvalidCodingInventory
 	}
-	if b.boundary != nil && (b.profileSource == nil || b.boundary.Protocol != phase6security.ControlConsumerBoundaryProtocol || !controlDigest.MatchString(b.boundary.ProfileBytesDigest) || executionDigest("review", b.boundary.Review) != executionDigest("review", b.profileSource)) {
+	if b.boundary != nil && (b.profileSource == nil || b.boundary.Protocol != securityprofile.ControlConsumerBoundaryProtocol || !controlDigest.MatchString(b.boundary.ProfileBytesDigest) || executionDigest("review", b.boundary.Review) != executionDigest("review", b.profileSource)) {
 		return ErrInvalidCodingInventory
 	}
 	if !b.profileSourceMatches() || b.Storage.Validate() != nil || b.Backend.Validate() != nil || b.Storage.StorageID != "control-execution-"+b.Storage.Namespace ||
@@ -67,17 +67,17 @@ func (b controlStorageBinding) labels(role string) map[string]string {
 		labels["sandbox-runtime.control-storage.source"] = b.SourceSealDigest
 	}
 	if b.profileSource != nil {
-		labels["sandbox-runtime.control-storage.mode"] = phase6security.ControlSourceAccessProtocol
+		labels["sandbox-runtime.control-storage.mode"] = securityprofile.ControlSourceAccessProtocol
 		labels["sandbox-runtime.control-storage.intent"] = b.profileSource.Source.IntentDigest
 		if role == "backing" {
 			delete(labels, "sandbox-runtime.control-storage.profile")
 		}
 	}
 	if b.boundary != nil && role != "backing" {
-		labels["sandbox-runtime.control-storage.boundary"] = phase6security.ControlConsumerBoundaryProtocol
+		labels["sandbox-runtime.control-storage.boundary"] = securityprofile.ControlConsumerBoundaryProtocol
 	}
 	if role == "control" && b.sourceService != nil {
-		maps.Copy(labels, phase6security.ControlSourceImageLabels(*b.sourceService))
+		maps.Copy(labels, securityprofile.ControlSourceImageLabels(*b.sourceService))
 	}
 	return labels
 }

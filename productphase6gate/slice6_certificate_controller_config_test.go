@@ -12,7 +12,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
@@ -111,17 +111,17 @@ type slice6CertificatePostgres struct {
 func slice6BuildCertificateControllerConfig(composed slice6VaultComposedInputs,
 	vaultClientCertificate []byte) ([]byte, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		composed.PeerSources.Validate(profile) != nil || len(vaultClientCertificate) == 0 ||
-		len(composed.CertificateKeys) != len(phase6security.Slice6DesiredCertificateKeyIDs()) ||
+		len(composed.CertificateKeys) != len(securityprofile.Slice6DesiredCertificateKeyIDs()) ||
 		len(composed.CredentialKeys) != 12 {
 		return nil, errors.New("incomplete same-run certificate controller input")
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("certificate-controller")
-	if err != nil || phase6security.VerifySlice6ControllerLedgerMounts(profile) != nil {
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("certificate-controller")
+	if err != nil || securityprofile.VerifySlice6ControllerLedgerMounts(profile) != nil {
 		return nil, errors.New("certificate ledger binding drift")
 	}
-	byName := make(map[string]phase6security.Principal, len(profile.Principals))
+	byName := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, principal := range profile.Principals {
 		byName[principal.Name] = principal
 	}
@@ -136,7 +136,7 @@ func slice6BuildCertificateControllerConfig(composed slice6VaultComposedInputs,
 	if err != nil {
 		return nil, errors.New("certificate principal registry drift")
 	}
-	requestTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(controller.TLS.TTLSeconds,
+	requestTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(controller.TLS.TTLSeconds,
 		controller.TLS.RotateAfterSeconds)
 	if err != nil {
 		return nil, errors.New("certificate controller lifetime budget invalid")
@@ -196,7 +196,7 @@ func slice6BuildCertificateControllerConfig(composed slice6VaultComposedInputs,
 			return fmt.Errorf("certificate signing key for %s: %w", id, keyErr)
 		}
 		public := bytes.Clone(private.Public().(ed25519.PublicKey))
-		digest := phase6security.TLSAgentRequestPublicKeyDigest(public)
+		digest := securityprofile.TLSAgentRequestPublicKeyDigest(public)
 		clear(private)
 		if digest == "" || digest != keyDigest || seenPublic[string(public)] {
 			return errors.New("certificate signing key aliased")
@@ -262,8 +262,8 @@ func slice6BuildCertificateControllerConfig(composed slice6VaultComposedInputs,
 		}
 	}
 	for _, binding := range profile.PostgresClientAgents {
-		var target phase6security.Slice6PostgresSignerTarget
-		for _, candidate := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+		var target securityprofile.Slice6PostgresSignerTarget
+		for _, candidate := range securityprofile.Slice6DesiredFinalPostgresSignerTargets() {
 			if candidate.AgentDeployment == binding.AgentDeployment {
 				target = candidate
 			}

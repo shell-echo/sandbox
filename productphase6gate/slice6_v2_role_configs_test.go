@@ -11,8 +11,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealProfile(t *testing.T) {
@@ -20,7 +20,7 @@ func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealPro
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test production role configs against real frozen ProfileV2")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealPro
 	}
 	defer vault.Zeroize()
 
-	runID, err := phase6security.NewSlice6RunID()
+	runID, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatalf("NewSlice6RunID: %v", err)
 	}
@@ -66,21 +66,21 @@ func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealPro
 		}
 		protoCounts[header.Protocol]++
 
-		// Prove the real production config + FD 3 private key pass phase6fdloader.Decode.
+		// Prove the real production config + FD 3 private key pass fdloader.Decode.
 		target, files, matOK := vault.MaterialFor(p.Name)
 		if !matOK {
 			t.Fatalf("principal %s missing FD material", p.Name)
 		}
-		nonce, err := phase6security.NewSlice6RunID()
+		nonce, err := securityprofile.NewSlice6RunID()
 		if err != nil {
 			t.Fatalf("NewSlice6RunID nonce: %v", err)
 		}
 		cid := deterministicHex64("rolecfg:" + runID + ":" + p.Name)
-		envProto := phase6fdloader.ProtocolID
-		if ctrlProto := phase6fdloader.ControlStartupProtocol(target); ctrlProto != "" {
+		envProto := fdloader.ProtocolID
+		if ctrlProto := fdloader.ControlStartupProtocol(target); ctrlProto != "" {
 			envProto = ctrlProto
 		}
-		env := phase6fdloader.Envelope{
+		env := fdloader.Envelope{
 			Protocol:    envProto,
 			RunID:       runID,
 			Target:      target,
@@ -93,14 +93,14 @@ func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealPro
 		if err != nil {
 			t.Fatalf("marshal envelope %s: %v", p.Name, err)
 		}
-		decoded, err := phase6fdloader.Decode(bytes.NewReader(envRaw), phase6fdloader.Expected{
+		decoded, err := fdloader.Decode(bytes.NewReader(envRaw), fdloader.Expected{
 			RunID:             runID,
 			Target:            target,
 			ContainerHostname: cid[:12],
 			Nonce:             nonce,
 		})
 		if err != nil {
-			t.Fatalf("phase6fdloader.Decode(%s, target=%s): %v", p.Name, target, err)
+			t.Fatalf("fdloader.Decode(%s, target=%s): %v", p.Name, target, err)
 		}
 		decoded.Destroy()
 	}
@@ -108,7 +108,7 @@ func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealPro
 	if matchedTotal != 58 {
 		t.Fatalf("matched %d production FD-loader configs, want all 58/58", matchedTotal)
 	}
-	t.Logf("verified all %d/58 production FD-loader role configs via phase6fdloader.Decode: protocols=%v", matchedTotal, protoCounts)
+	t.Logf("verified all %d/58 production FD-loader role configs via fdloader.Decode: protocols=%v", matchedTotal, protoCounts)
 
 	// Now verify all remaining 24 non-FD-loader principals (22 direct + 2 sandboxes) -> 82/82 total.
 	directCounts := make(map[string]int)

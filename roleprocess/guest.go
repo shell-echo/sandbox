@@ -26,8 +26,8 @@ import (
 	"github.com/shell-echo/sandbox-runtime/guestagent"
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
 	guestfiles "github.com/shell-echo/sandbox-runtime/guestagent/files"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -84,7 +84,7 @@ type GuestAuthority struct {
 	PrivateKey ed25519.PrivateKey
 	HTTPClient *http.Client
 	Registry   *secretref.Registry
-	Peer       *phase6tls.PeerCRLGuard
+	Peer       *internaltls.PeerCRLGuard
 }
 
 // LoadGuestAuthority reads and validates the three role-owned authority files
@@ -147,51 +147,51 @@ func loadGuestAuthority(ctx context.Context, cfg *config.DataPlaneProcessConfig)
 	var registry *secretref.Registry
 	var privateKey []byte
 	var client *http.Client
-	var peer *phase6tls.PeerCRLGuard
+	var peer *internaltls.PeerCRLGuard
 	var err error
-	var slice6Profile phase6security.Profile
-	var slice6ProfileV2 *phase6security.ProfileV2
+	var slice6Profile securityprofile.Profile
+	var slice6ProfileV2 *securityprofile.ProfileV2
 	if productionV3 {
 		if isRoleProfileV2File(cfg.TLS.SecurityProfilePath) {
-			p2, p2Err := phase6security.VerifySlice6ProfileV2ForDeployment(cfg.TLS.SecurityProfilePath, "guest-runtime")
+			p2, p2Err := securityprofile.VerifySlice6ProfileV2ForDeployment(cfg.TLS.SecurityProfilePath, "guest-runtime")
 			if p2Err != nil || p2.ProfileDigest != cfg.TLS.SecurityProfileDigest {
 				return GuestAuthority{}, errors.New("Guest security profile mismatch")
 			}
-			if phase6security.VerifySlice6GuestStorageMountsV2(p2) != nil ||
+			if securityprofile.VerifySlice6GuestStorageMountsV2(p2) != nil ||
 				verifyGuestV3DependencyShape(dependency) != nil || verifyGuestV3Toolchain(dependency.Toolchains[0]) != nil ||
 				verifyGuestV3Directories() != nil || verifyGuestV3StorageReceipts(dependency.StorageIdentity) != nil ||
 				guestdevelopment.VerifyClosedState(dependency.StateRoot) != nil {
 				return GuestAuthority{}, errors.New("Guest storage or toolchain authority mismatch")
 			}
 			for _, input := range []struct{ filename, path string }{
-				{phase6security.Slice6CredentialAuthorityFile, cfg.Authority.CredentialFile},
-				{phase6security.Slice6DependencyAuthorityFile, cfg.Authority.DependencyFile},
-				{phase6security.Slice6PolicyAuthorityFile, cfg.Authority.PolicyFile},
-				{phase6security.Slice6PeerCRLRoleFile, cfg.TLS.PeerCRLRoleFile},
+				{securityprofile.Slice6CredentialAuthorityFile, cfg.Authority.CredentialFile},
+				{securityprofile.Slice6DependencyAuthorityFile, cfg.Authority.DependencyFile},
+				{securityprofile.Slice6PolicyAuthorityFile, cfg.Authority.PolicyFile},
+				{securityprofile.Slice6PeerCRLRoleFile, cfg.TLS.PeerCRLRoleFile},
 			} {
-				if phase6security.VerifySlice6PrivateConfigPathV2(p2, "guest-runtime", input.filename, input.path) != nil {
+				if securityprofile.VerifySlice6PrivateConfigPathV2(p2, "guest-runtime", input.filename, input.path) != nil {
 					return GuestAuthority{}, errors.New("Guest private config path mismatch")
 				}
 			}
 			slice6ProfileV2 = &p2
 		} else {
-			slice6Profile, err = phase6security.VerifySlice6ProfileForDeployment(cfg.TLS.SecurityProfilePath, "guest-runtime")
+			slice6Profile, err = securityprofile.VerifySlice6ProfileForDeployment(cfg.TLS.SecurityProfilePath, "guest-runtime")
 			if err != nil || slice6Profile.ProfileDigest != cfg.TLS.SecurityProfileDigest {
 				return GuestAuthority{}, errors.New("Guest security profile mismatch")
 			}
-			if phase6security.VerifySlice6GuestStorageMounts(slice6Profile) != nil ||
+			if securityprofile.VerifySlice6GuestStorageMounts(slice6Profile) != nil ||
 				verifyGuestV3DependencyShape(dependency) != nil || verifyGuestV3Toolchain(dependency.Toolchains[0]) != nil ||
 				verifyGuestV3Directories() != nil || verifyGuestV3StorageReceipts(dependency.StorageIdentity) != nil ||
 				guestdevelopment.VerifyClosedState(dependency.StateRoot) != nil {
 				return GuestAuthority{}, errors.New("Guest storage or toolchain authority mismatch")
 			}
 			for _, input := range []struct{ filename, path string }{
-				{phase6security.Slice6CredentialAuthorityFile, cfg.Authority.CredentialFile},
-				{phase6security.Slice6DependencyAuthorityFile, cfg.Authority.DependencyFile},
-				{phase6security.Slice6PolicyAuthorityFile, cfg.Authority.PolicyFile},
-				{phase6security.Slice6PeerCRLRoleFile, cfg.TLS.PeerCRLRoleFile},
+				{securityprofile.Slice6CredentialAuthorityFile, cfg.Authority.CredentialFile},
+				{securityprofile.Slice6DependencyAuthorityFile, cfg.Authority.DependencyFile},
+				{securityprofile.Slice6PolicyAuthorityFile, cfg.Authority.PolicyFile},
+				{securityprofile.Slice6PeerCRLRoleFile, cfg.TLS.PeerCRLRoleFile},
 			} {
-				if phase6security.VerifySlice6PrivateConfigPath(slice6Profile, "guest-runtime", input.filename, input.path) != nil {
+				if securityprofile.VerifySlice6PrivateConfigPath(slice6Profile, "guest-runtime", input.filename, input.path) != nil {
 					return GuestAuthority{}, errors.New("Guest private config path mismatch")
 				}
 			}
@@ -244,30 +244,30 @@ func loadGuestAuthority(ctx context.Context, cfg *config.DataPlaneProcessConfig)
 		}
 		if productionV3 {
 			var transport *http.Transport
-			var guard *phase6tls.PeerCRLGuard
+			var guard *internaltls.PeerCRLGuard
 			var tlsErr error
 			if slice6ProfileV2 != nil {
-				peerRole, roleErr := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile, "guest-runtime",
-					phase6security.Slice6PeerCRLRoleFile, *slice6ProfileV2,
+				peerRole, roleErr := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile, "guest-runtime",
+					securityprofile.Slice6PeerCRLRoleFile, *slice6ProfileV2,
 					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 				if roleErr != nil {
 					clear(privateKey)
 					return GuestAuthority{}, errors.New("Guest peer CRL role binding mismatch")
 				}
-				transport, guard, tlsErr = phase6tls.GuestProductClientV2(*slice6ProfileV2,
-					phase6tls.GuestProductClientAuthority{Origin: cfg.OutboundURL, PeerCRLRole: peerRole,
+				transport, guard, tlsErr = internaltls.GuestProductClientV2(*slice6ProfileV2,
+					internaltls.GuestProductClientAuthority{Origin: cfg.OutboundURL, PeerCRLRole: peerRole,
 						AgentSocket: cfg.TLS.AgentSocket, AgentUID: cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
 						OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond},
 					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 			} else {
-				peerRole, roleErr := phase6security.VerifyPeerCRLRoleFile(cfg.TLS.PeerCRLRoleFile, slice6Profile,
+				peerRole, roleErr := securityprofile.VerifyPeerCRLRoleFile(cfg.TLS.PeerCRLRoleFile, slice6Profile,
 					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 				if roleErr != nil {
 					clear(privateKey)
 					return GuestAuthority{}, errors.New("Guest peer CRL role binding mismatch")
 				}
-				transport, guard, tlsErr = phase6tls.GuestProductClient(slice6Profile,
-					phase6tls.GuestProductClientAuthority{Origin: cfg.OutboundURL, PeerCRLRole: peerRole,
+				transport, guard, tlsErr = internaltls.GuestProductClient(slice6Profile,
+					internaltls.GuestProductClientAuthority{Origin: cfg.OutboundURL, PeerCRLRole: peerRole,
 						AgentSocket: cfg.TLS.AgentSocket, AgentUID: cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
 						OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond})
 			}
@@ -313,13 +313,13 @@ func loadGuestAuthority(ctx context.Context, cfg *config.DataPlaneProcessConfig)
 // the selected image's existing BusyBox executable, not a fixture digest.
 func verifyGuestV3DependencyShape(dependency GuestDependencyAuthority) error {
 	wantMounts := []guestdevelopment.Mount{
-		{Path: phase6security.Slice6GuestInputsRoot, Mode: "ro"},
-		{Path: phase6security.Slice6GuestWorkspaceRoot, Mode: "rw"},
-		{Path: phase6security.Slice6GuestOutputsRoot, Mode: "rw"},
-		{Path: phase6security.Slice6GuestTempRoot, Mode: "rw"},
+		{Path: securityprofile.Slice6GuestInputsRoot, Mode: "ro"},
+		{Path: securityprofile.Slice6GuestWorkspaceRoot, Mode: "rw"},
+		{Path: securityprofile.Slice6GuestOutputsRoot, Mode: "rw"},
+		{Path: securityprofile.Slice6GuestTempRoot, Mode: "rw"},
 	}
-	if dependency.WorkspaceRoot != phase6security.Slice6GuestWorkspaceRoot ||
-		dependency.StateRoot != phase6security.Slice6GuestStateRoot ||
+	if dependency.WorkspaceRoot != securityprofile.Slice6GuestWorkspaceRoot ||
+		dependency.StateRoot != securityprofile.Slice6GuestStateRoot ||
 		!slices.Equal(dependency.Mounts, wantMounts) || len(dependency.Toolchains) != 1 ||
 		len(dependency.StorageIdentity) != 32 {
 		return errors.New("Guest dependency paths do not match the security profile")
@@ -368,11 +368,11 @@ func verifyGuestV3Directories() error {
 		path string
 		mode os.FileMode
 	}{
-		{phase6security.Slice6GuestWorkspaceRoot, 0o700},
-		{phase6security.Slice6GuestStateRoot, 0o700},
-		{phase6security.Slice6GuestInputsRoot, 0o500},
-		{phase6security.Slice6GuestOutputsRoot, 0o700},
-		{phase6security.Slice6GuestTempRoot, 0o700},
+		{securityprofile.Slice6GuestWorkspaceRoot, 0o700},
+		{securityprofile.Slice6GuestStateRoot, 0o700},
+		{securityprofile.Slice6GuestInputsRoot, 0o500},
+		{securityprofile.Slice6GuestOutputsRoot, 0o700},
+		{securityprofile.Slice6GuestTempRoot, 0o700},
 	} {
 		resolved, err := filepath.EvalSymlinks(entry.path)
 		if err != nil || resolved != entry.path {
@@ -392,13 +392,13 @@ func verifyGuestV3Directories() error {
 
 func verifyGuestV3StorageReceipts(identity string) error {
 	for _, entry := range []struct{ root, storageID string }{
-		{phase6security.Slice6GuestWorkspaceRoot, "guest-workspace"},
-		{phase6security.Slice6GuestStateRoot, "guest-state"},
-		{phase6security.Slice6GuestInputsRoot, "guest-inputs"},
+		{securityprofile.Slice6GuestWorkspaceRoot, "guest-workspace"},
+		{securityprofile.Slice6GuestStateRoot, "guest-state"},
+		{securityprofile.Slice6GuestInputsRoot, "guest-inputs"},
 	} {
 		name := filepath.Join(entry.root, guestdevelopment.StorageIdentityFileName)
 		document, err := secretfile.Read(name, 256)
-		if err != nil || phase6security.DecodeSlice6GuestStorageReceipt(document, identity, entry.storageID) != nil {
+		if err != nil || securityprofile.DecodeSlice6GuestStorageReceipt(document, identity, entry.storageID) != nil {
 			clear(document)
 			return errors.New("Guest persistent storage identity mismatch")
 		}
@@ -412,14 +412,14 @@ func verifyGuestV3StorageReceipts(identity string) error {
 			return errors.New("Guest persistent storage receipt owner mismatch")
 		}
 	}
-	entries, err := os.ReadDir(phase6security.Slice6GuestInputsRoot)
+	entries, err := os.ReadDir(securityprofile.Slice6GuestInputsRoot)
 	if err != nil || len(entries) != 2 || entries[0].Name() != guestdevelopment.StorageIdentityFileName ||
-		entries[1].Name() != phase6security.Slice6GuestInputsManifestFileName {
+		entries[1].Name() != securityprofile.Slice6GuestInputsManifestFileName {
 		return errors.New("Guest read-only input inventory mismatch")
 	}
-	manifest := filepath.Join(phase6security.Slice6GuestInputsRoot, phase6security.Slice6GuestInputsManifestFileName)
+	manifest := filepath.Join(securityprofile.Slice6GuestInputsRoot, securityprofile.Slice6GuestInputsManifestFileName)
 	document, err := secretfile.Read(manifest, 1<<20)
-	if err != nil || string(document) != phase6security.Slice6GuestInputsManifest {
+	if err != nil || string(document) != securityprofile.Slice6GuestInputsManifest {
 		clear(document)
 		return errors.New("Guest read-only input manifest mismatch")
 	}

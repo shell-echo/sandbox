@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func main() {
@@ -23,7 +23,7 @@ func main() {
 	}
 	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
 	publicKey := key.Public().(ed25519.PublicKey)
-	policy := phase6security.EgressPolicy{ID: "product-egress", Revision: "policy-1",
+	policy := securityprofile.EgressPolicy{ID: "product-egress", Revision: "policy-1",
 		PrincipalDigest: "sha256:" + string(bytes.Repeat([]byte{'a'}, 64)),
 		BrokerDigest:    "sha256:" + string(bytes.Repeat([]byte{'b'}, 64))}
 	binding, err := egresspolicystate.NewBinding(egresspolicystate.BindingConfig{

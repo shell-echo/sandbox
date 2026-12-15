@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6slice6admission"
+	"github.com/shell-echo/sandbox-runtime/internal/runtimeadmission"
 )
 
 func main() {
@@ -34,7 +34,7 @@ func run(arguments []string, output io.Writer) error {
 	}
 	ctx := context.Background()
 	if *v2 {
-		evidence, err := phase6slice6admission.VerifyV2(ctx, phase6slice6admission.CandidateInputsV2{
+		evidence, err := runtimeadmission.VerifyV2(ctx, runtimeadmission.CandidateInputsV2{
 			RuntimeSourceRoot:  *runtimeSourceRoot,
 			EvidenceSourceRoot: *evidenceSourceRoot,
 			ManifestPath:       *manifestPath,
@@ -43,7 +43,7 @@ func run(arguments []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := phase6slice6admission.VerifyExecutable(ctx, *evidenceSourceRoot,
+		if err := runtimeadmission.VerifyExecutable(ctx, *evidenceSourceRoot,
 			evidence.EvidenceRevision, evidence.EvidenceTreeDigest); err != nil {
 			return err
 		}
@@ -54,7 +54,7 @@ func run(arguments []string, output io.Writer) error {
 	if *roleCandidateDir == "" || *desktopCandidate == "" {
 		return errors.New("Slice 6 admission requires manifest, bundle-root, runtime-source-root, evidence-source-root, role-candidate-dir and desktop-candidate")
 	}
-	evidence, err := phase6slice6admission.Verify(ctx, phase6slice6admission.CandidateInputs{
+	evidence, err := runtimeadmission.Verify(ctx, runtimeadmission.CandidateInputs{
 		RuntimeSourceRoot: *runtimeSourceRoot, EvidenceSourceRoot: *evidenceSourceRoot,
 		RoleCandidateDir:     *roleCandidateDir,
 		DesktopCandidatePath: *desktopCandidate, ManifestPath: *manifestPath, BundleRoot: *bundleRoot,
@@ -62,7 +62,7 @@ func run(arguments []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := phase6slice6admission.VerifyExecutable(ctx, *evidenceSourceRoot,
+	if err := runtimeadmission.VerifyExecutable(ctx, *evidenceSourceRoot,
 		evidence.EvidenceRevision, evidence.EvidenceTreeDigest); err != nil {
 		return err
 	}

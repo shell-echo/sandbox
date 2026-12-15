@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 var slice6GuestRecoveryActionRawNames = [8]string{
@@ -68,7 +68,7 @@ func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryActionRaw(
 		!slice6CheckPGActionProjection(ledger.PGUp, false) ||
 		!slice6CheckGuestActionProjection(ledger.GuestOff, true) ||
 		!slice6CheckGuestActionProjection(ledger.GuestOn, false) {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	projections := slice6GuestRecoveryActionProjections(ledger)
 	snapshots := slice6GuestRecoveryActionDockerSnapshots(ledger)
@@ -90,7 +90,7 @@ func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryActionRaw(
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryActionRaw(ledger slice6GuestRecoveryActionLedger) error {
 	if run == nil || run.check() != nil || !guestRevokeFixtureDigestGate(ledger.RawProofDigest) ||
 		ledger.PGDown.RunID != run.id || ledger.GuestOff.RunID != run.id {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	projections := slice6GuestRecoveryActionProjections(ledger)
 	snapshots := slice6GuestRecoveryActionDockerSnapshots(ledger)

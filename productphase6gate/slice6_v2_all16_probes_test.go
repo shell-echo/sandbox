@@ -26,7 +26,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6V2ProbeRecord struct {
@@ -59,7 +59,7 @@ func TestSlice6V2All16ScenariosLiveSingleRun(t *testing.T) {
 	if profilePath == "" {
 		t.Fatal(slice6V2ProfilePathEnv + " is required")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestSlice6V2All16ScenariosLiveSingleRun(t *testing.T) {
 	runRealRestartAndDrainProbes(t, ctx, env, record)
 
 	// Verify exact 16 scenarios × 3 assertions = 48 probes recorded!
-	required := phase6security.RequiredSlice6Scenarios()
+	required := securityprofile.RequiredSlice6Scenarios()
 	seen := make(map[string]map[string]bool)
 	for _, pr := range probes {
 		if seen[pr.Scenario] == nil {
@@ -747,7 +747,7 @@ func runRealRestartAndDrainProbes(t *testing.T, ctx context.Context, env *slice6
 		if _, err := env.docker(ctx, "rm", "-f", beforeID); err != nil {
 			t.Fatalf("rm %s: %v", name, err)
 		}
-		var p phase6security.Principal
+		var p securityprofile.Principal
 		for _, cand := range env.profile.Principals {
 			if cand.Name == name {
 				p = cand

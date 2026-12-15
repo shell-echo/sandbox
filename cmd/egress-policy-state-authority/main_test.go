@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func testConfig() configDocument {
@@ -71,13 +71,13 @@ func TestAuthorityConfigStrictAndBounded(t *testing.T) {
 func TestAuthorityConfigBoundToExactProfilePolicyAndIdentity(t *testing.T) {
 	config := testConfig()
 	config.OperatorPublicKey = bytes.Repeat([]byte{7}, ed25519.PublicKeySize)
-	authority := phase6security.Principal{Name: "egress-policy-authority-product", Kind: "controller",
+	authority := securityprofile.Principal{Name: "egress-policy-authority-product", Kind: "controller",
 		PrincipalDigest: "authority-digest", UID: uint32(os.Getuid()), GID: uint32(os.Getgid())}
-	broker := phase6security.Principal{Name: "egress-broker-product", Kind: "egress_broker", UID: 20000, GID: 30000}
-	profile := phase6security.Profile{Principals: []phase6security.Principal{authority, broker}}
-	policy := phase6security.EgressPolicy{Broker: broker.Name, Authority: phase6security.PolicyAuthority{
+	broker := securityprofile.Principal{Name: "egress-broker-product", Kind: "egress_broker", UID: 20000, GID: 30000}
+	profile := securityprofile.Profile{Principals: []securityprofile.Principal{authority, broker}}
+	policy := securityprofile.EgressPolicy{Broker: broker.Name, Authority: securityprofile.PolicyAuthority{
 		DeploymentName: authority.Name, PrincipalDigest: authority.PrincipalDigest, KeyID: config.OperatorKeyID,
-		PublicKeyDigest:   phase6security.OperatorPublicKeyDigest(config.OperatorPublicKey),
+		PublicKeyDigest:   securityprofile.OperatorPublicKeyDigest(config.OperatorPublicKey),
 		LedgerMountTarget: "/var/lib/egress-authority", StateMaxAgeSeconds: config.PolicyStateMaxAgeSeconds,
 		SocketDirectory: "/run/egress-authority"}}
 	if !validateProfileBinding(profile, policy, config) {

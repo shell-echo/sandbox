@@ -12,8 +12,8 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
@@ -29,9 +29,9 @@ const (
 	slice6V2BreakGlassControllerProto  = "sandbox-runtime.break-glass-controller-config.v3"
 	slice6V2DockerControlTrustProto    = "sandbox-runtime.provider-docker-control-status-config.v1"
 
-	slice6V2PrivateProfilePath        = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6ProfileConfigFile
-	slice6V2PrivatePeerCRLSourcesPath = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6PeerCRLSourcesFile
-	slice6V2PrivatePeerCRLRolePath    = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6PeerCRLRoleFile
+	slice6V2PrivateProfilePath        = securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6ProfileConfigFile
+	slice6V2PrivatePeerCRLSourcesPath = securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6PeerCRLSourcesFile
+	slice6V2PrivatePeerCRLRolePath    = securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6PeerCRLRoleFile
 )
 
 type slice6V2TLSAgentConfigDoc struct {
@@ -152,7 +152,7 @@ type slice6V2EgressAuthorityConfigDoc struct {
 // (38 workload-tls-agent + 11 workload-material-agent + 5 egress-policy-state-authority)
 // directly from the frozen ProfileV2 and in-memory FD material vault.
 func buildSlice6V2ProductionRoleConfig(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	vault *slice6V2FDMaterialVault,
 	deploymentName string,
 	runID string,
@@ -160,7 +160,7 @@ func buildSlice6V2ProductionRoleConfig(
 	certControllerPubKeyB64 string,
 	peerCRLSourcesDigest string,
 ) (raw []byte, matched bool, err error) {
-	principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		principalBy[p.Name] = p
 	}
@@ -190,11 +190,11 @@ func buildSlice6V2ProductionRoleConfig(
 		}
 		owner := principalBy[ms.OwnerDeployment]
 		credCtrl := principalBy["workload-credential-controller"]
-		materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccessV2(profile)
+		materialPlan, err := securityprofile.BuildSlice6DesiredMaterialAccessV2(profile)
 		if err != nil {
 			return nil, false, fmt.Errorf("build material plan for %s: %w", deploymentName, err)
 		}
-		var access phase6security.Slice6MaterialAccess
+		var access securityprofile.Slice6MaterialAccess
 		for _, entry := range materialPlan {
 			if entry.Agent == deploymentName {
 				access = entry
@@ -237,11 +237,11 @@ func buildSlice6V2ProductionRoleConfig(
 			}
 		}
 		vaultURL := vaultEndpoint
-		allDirectDeps := append(phase6security.Slice6RequiredDirectExternalDependencies(),
-			phase6security.Slice6ProviderMigrationExternalDependencies()...)
+		allDirectDeps := append(securityprofile.Slice6RequiredDirectExternalDependencies(),
+			securityprofile.Slice6ProviderMigrationExternalDependencies()...)
 		for _, dep := range allDirectDeps {
 			if dep.Dialer == deploymentName && dep.Service == "vault" {
-				if addr, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(dep.Network, "vault"); err == nil && addr != "" {
+				if addr, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(dep.Network, "vault"); err == nil && addr != "" {
 					vaultURL = "https://" + addr + ":8200"
 				}
 				break
@@ -321,7 +321,7 @@ func buildSlice6V2ProductionRoleConfig(
 		if err != nil {
 			return nil, false, err
 		}
-		if spec, ok := phase6fdloader.SpecificationFor("workload-material-agent"); ok && len(raw) > spec.MaxConfigBytes {
+		if spec, ok := fdloader.SpecificationFor("workload-material-agent"); ok && len(raw) > spec.MaxConfigBytes {
 			return nil, false, fmt.Errorf("material agent %s config %d bytes exceeds max %d", deploymentName, len(raw), spec.MaxConfigBytes)
 		}
 		return raw, true, nil
@@ -370,7 +370,7 @@ func buildSlice6V2ProductionRoleConfig(
 		if err != nil {
 			return nil, false, err
 		}
-		if spec, ok := phase6fdloader.SpecificationFor("egress-policy-state-authority"); ok && len(raw) > spec.MaxConfigBytes {
+		if spec, ok := fdloader.SpecificationFor("egress-policy-state-authority"); ok && len(raw) > spec.MaxConfigBytes {
 			return nil, false, fmt.Errorf("egress authority %s config %d bytes exceeds max %d", deploymentName, len(raw), spec.MaxConfigBytes)
 		}
 		return raw, true, nil
@@ -379,18 +379,18 @@ func buildSlice6V2ProductionRoleConfig(
 	// 4. Core FD-loader controllers (4 principals -> completes all 58/58 FD-loader principals).
 	switch deploymentName {
 	case "workload-credential-controller":
-		_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("workload-credential-controller")
+		_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("workload-credential-controller")
 		if err != nil {
 			return nil, false, err
 		}
 		if agent.TLS == nil {
 			return nil, false, fmt.Errorf("workload-credential-controller missing TLS spec")
 		}
-		managedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(agent.TLS.TTLSeconds, agent.TLS.RotateAfterSeconds)
+		managedTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(agent.TLS.TTLSeconds, agent.TLS.RotateAfterSeconds)
 		if err != nil {
 			return nil, false, fmt.Errorf("credential-controller managed TTL: %w", err)
 		}
-		materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccessV2(profile)
+		materialPlan, err := securityprofile.BuildSlice6DesiredMaterialAccessV2(profile)
 		if err != nil {
 			return nil, false, fmt.Errorf("build material plan: %w", err)
 		}
@@ -538,21 +538,21 @@ func buildSlice6V2ProductionRoleConfig(
 		if err != nil {
 			return nil, false, err
 		}
-		if spec, ok := phase6fdloader.SpecificationFor("workload-credential-controller-v2"); ok && len(raw) > spec.MaxConfigBytes {
+		if spec, ok := fdloader.SpecificationFor("workload-credential-controller-v2"); ok && len(raw) > spec.MaxConfigBytes {
 			return nil, false, fmt.Errorf("credential controller config %d exceeds max %d", len(raw), spec.MaxConfigBytes)
 		}
 		return raw, true, nil
 
 	case "certificate-controller":
 		cc := profile.CertificateController
-		_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("certificate-controller")
+		_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("certificate-controller")
 		if err != nil {
 			return nil, false, err
 		}
 		if agent.TLS == nil || agent.AuthorizationPrincipal == nil {
 			return nil, false, fmt.Errorf("certificate-controller missing TLS or authorization_principal")
 		}
-		managedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(agent.TLS.TTLSeconds, agent.TLS.RotateAfterSeconds)
+		managedTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(agent.TLS.TTLSeconds, agent.TLS.RotateAfterSeconds)
 		if err != nil {
 			return nil, false, fmt.Errorf("certificate-controller managed TTL: %w", err)
 		}
@@ -731,8 +731,8 @@ func buildSlice6V2ProductionRoleConfig(
 			})
 		}
 
-		pgTargets := make(map[string]phase6security.Slice6PostgresSignerTarget, 9)
-		for _, tgt := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+		pgTargets := make(map[string]securityprofile.Slice6PostgresSignerTarget, 9)
+		for _, tgt := range securityprofile.Slice6DesiredFinalPostgresSignerTargets() {
 			pgTargets[tgt.SubjectDeployment] = tgt
 		}
 		for _, pg := range profile.PostgresClientAgents {
@@ -860,17 +860,17 @@ func buildSlice6V2ProductionRoleConfig(
 		if err != nil {
 			return nil, false, err
 		}
-		if spec, ok := phase6fdloader.SpecificationFor("certificate-controller"); ok && len(raw) > spec.MaxConfigBytes {
+		if spec, ok := fdloader.SpecificationFor("certificate-controller"); ok && len(raw) > spec.MaxConfigBytes {
 			return nil, false, fmt.Errorf("certificate controller config %d exceeds max %d", len(raw), spec.MaxConfigBytes)
 		}
 		return raw, true, nil
 
 	case "break-glass-controller":
-		_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("break-glass-controller")
+		_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("break-glass-controller")
 		if err != nil {
 			return nil, false, err
 		}
-		auditPath, err := phase6security.Slice6BreakGlassAuditPath()
+		auditPath, err := securityprofile.Slice6BreakGlassAuditPath()
 		if err != nil {
 			return nil, false, err
 		}
@@ -895,7 +895,7 @@ func buildSlice6V2ProductionRoleConfig(
 		if err != nil {
 			return nil, false, err
 		}
-		if spec, ok := phase6fdloader.SpecificationFor("break-glass-controller"); ok && len(raw) > spec.MaxConfigBytes {
+		if spec, ok := fdloader.SpecificationFor("break-glass-controller"); ok && len(raw) > spec.MaxConfigBytes {
 			return nil, false, fmt.Errorf("break-glass controller config %d exceeds max %d", len(raw), spec.MaxConfigBytes)
 		}
 		return raw, true, nil
@@ -967,7 +967,7 @@ func buildSlice6V2ProductionRoleConfig(
 		if err != nil {
 			return nil, false, err
 		}
-		if spec, ok := phase6fdloader.SpecificationFor(phase6fdloader.ControlTrustTarget); ok && len(raw) > spec.MaxConfigBytes {
+		if spec, ok := fdloader.SpecificationFor(fdloader.ControlTrustTarget); ok && len(raw) > spec.MaxConfigBytes {
 			return nil, false, fmt.Errorf("docker control config %d exceeds max %d", len(raw), spec.MaxConfigBytes)
 		}
 		return raw, true, nil
@@ -976,8 +976,8 @@ func buildSlice6V2ProductionRoleConfig(
 	return nil, false, nil
 }
 
-func buildSlice6V2CodingReceiptBinding(profile phase6security.ProfileV2) (dockercontrol.CodingReceiptBinding, error) {
-	var providerRuntime phase6security.Principal
+func buildSlice6V2CodingReceiptBinding(profile securityprofile.ProfileV2) (dockercontrol.CodingReceiptBinding, error) {
+	var providerRuntime securityprofile.Principal
 	for _, p := range profile.Principals {
 		if p.Name == "provider-runtime" {
 			providerRuntime = p
@@ -1095,12 +1095,12 @@ func buildSlice6V2CodingReceiptBinding(profile phase6security.ProfileV2) (docker
 }
 
 func marshalTLSAgentCfg(
-	profile phase6security.ProfileV2,
-	principalBy map[string]phase6security.Principal,
+	profile securityprofile.ProfileV2,
+	principalBy map[string]securityprofile.Principal,
 	vault *slice6V2FDMaterialVault,
-	agent phase6security.Principal,
-	binding phase6security.TLSAgentBinding,
-	pg *phase6security.PostgresClientAgentBinding,
+	agent securityprofile.Principal,
+	binding securityprofile.TLSAgentBinding,
+	pg *securityprofile.PostgresClientAgentBinding,
 	certControllerPubKeyB64 string,
 	peerCRLSourcesDigest string,
 ) ([]byte, bool, error) {
@@ -1160,7 +1160,7 @@ func marshalTLSAgentCfg(
 		dnsNames = append([]string(nil), subject.TLS.DNSNames...)
 		usages = append([]string(nil), subject.TLS.Usages...)
 		maxTTL = subject.TLS.TTLSeconds
-		if expectedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds, subject.TLS.RotateAfterSeconds); err == nil {
+		if expectedTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds, subject.TLS.RotateAfterSeconds); err == nil {
 			certTTL = int(expectedTTL)
 		} else {
 			certTTL = int(subject.TLS.TTLSeconds)
@@ -1222,7 +1222,7 @@ func marshalTLSAgentCfg(
 	if err != nil {
 		return nil, false, err
 	}
-	if spec, ok := phase6fdloader.SpecificationFor("workload-tls-agent"); ok && len(raw) > spec.MaxConfigBytes {
+	if spec, ok := fdloader.SpecificationFor("workload-tls-agent"); ok && len(raw) > spec.MaxConfigBytes {
 		return nil, false, fmt.Errorf("tls agent %s config %d bytes exceeds max %d", agent.Name, len(raw), spec.MaxConfigBytes)
 	}
 	return raw, true, nil

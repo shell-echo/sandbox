@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 )
 
@@ -26,10 +26,10 @@ var errInvalidInput = errors.New("invalid Phase 6 Slice 6 candidate input")
 
 type compositionFile struct {
 	SchemaVersion            string                                   `json:"schema_version"`
-	Images                   phase6profilebuilder.ImageDraftInputs    `json:"images"`
+	Images                   profilebuilder.ImageDraftInputs    `json:"images"`
 	TrustAnchors             map[string]string                        `json:"trust_anchors"`
-	ExternalImages           phase6profilebuilder.ExternalImageInputs `json:"external_images"`
-	DNSClientCA              phase6profilebuilder.DNSClientCAInput    `json:"dns_client_ca"`
+	ExternalImages           profilebuilder.ExternalImageInputs `json:"external_images"`
+	DNSClientCA              profilebuilder.DNSClientCAInput    `json:"dns_client_ca"`
 	EgressKeys               map[string]string                        `json:"egress_keys"`
 	CertificateKeys          map[string]string                        `json:"certificate_keys"`
 	CredentialKeys           map[string]string                        `json:"credential_keys"`
@@ -67,8 +67,8 @@ func run(ctx context.Context, inputPath, outputPath string, now time.Time) error
 	if err != nil || !bytes.Equal(canonical, document) {
 		return errInvalidInput
 	}
-	candidate, err := phase6profilebuilder.ComposeSlice6CandidateProfile(ctx,
-		phase6profilebuilder.CompositionInputs{Images: input.Images, TrustAnchors: input.TrustAnchors,
+	candidate, err := profilebuilder.ComposeSlice6CandidateProfile(ctx,
+		profilebuilder.CompositionInputs{Images: input.Images, TrustAnchors: input.TrustAnchors,
 			ExternalImages: input.ExternalImages, DNSClientCA: input.DNSClientCA, EgressKeys: input.EgressKeys,
 			CertificateKeys: input.CertificateKeys, CredentialKeys: input.CredentialKeys,
 			BreakGlassKeys: input.BreakGlassKeys, BreakGlassOperatorBinary: input.BreakGlassOperatorBinary}, now)
@@ -76,7 +76,7 @@ func run(ctx context.Context, inputPath, outputPath string, now time.Time) error
 		return err
 	}
 	if candidate.VerifySources(ctx, now) != nil {
-		return phase6profilebuilder.ErrInvalidComposition
+		return profilebuilder.ErrInvalidComposition
 	}
 	current, err := secretfile.Read(inputPath, 256<<10)
 	if err != nil || !bytes.Equal(document, current) {
@@ -88,7 +88,7 @@ func run(ctx context.Context, inputPath, outputPath string, now time.Time) error
 	if err != nil || len(profileBytes) > 2<<20 {
 		return errInvalidInput
 	}
-	if _, err := phase6security.Decode(profileBytes); err != nil {
+	if _, err := securityprofile.Decode(profileBytes); err != nil {
 		return errInvalidInput
 	}
 	if err := writeExclusive(outputPath, profileBytes); err != nil {
@@ -137,7 +137,7 @@ func writeExclusive(path string, document []byte) error {
 	if err := file.Close(); err != nil {
 		return errInvalidInput
 	}
-	if _, err := phase6security.VerifyFile(path); err != nil {
+	if _, err := securityprofile.VerifyFile(path); err != nil {
 		return errInvalidInput
 	}
 	complete = true

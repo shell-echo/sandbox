@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 )
 
@@ -37,7 +37,7 @@ type PolicyIssuerAuthority interface {
 // PeerIssuerAuthority is an optional, read-only capability. It must never
 // accept a caller-supplied Vault path, issuer reference, or token.
 type PeerIssuerAuthority interface {
-	ValidatePeerSources([]phase6security.PeerCRLSource) error
+	ValidatePeerSources([]securityprofile.PeerCRLSource) error
 	PeerIssuerCertificate(context.Context, string) ([]byte, error)
 	PeerRevocations(context.Context, string, []byte) (RevocationSnapshot, error)
 }
@@ -51,8 +51,8 @@ type ControllerConfig struct {
 	Now              func() time.Time
 	MaximumActive    int
 	MaximumLedgerAge time.Duration
-	PeerCRLProfile   *phase6security.Profile
-	PeerCRLSources   *phase6security.PeerCRLSources
+	PeerCRLProfile   *securityprofile.Profile
+	PeerCRLSources   *securityprofile.PeerCRLSources
 }
 
 type Controller struct {
@@ -75,7 +75,7 @@ type Controller struct {
 // binding. Request handling never infers admission from a v1 Profile pointer.
 type controllerPeerCRLBinding struct {
 	profileDigest string
-	sources       []phase6security.PeerCRLSource
+	sources       []securityprofile.PeerCRLSource
 	identity      peerCRLSourceAuthorizer
 }
 
@@ -100,7 +100,7 @@ func NewController(config ControllerConfig) (*Controller, error) {
 	}
 	var binding *controllerPeerCRLBinding
 	if config.PeerCRLProfile != nil {
-		profile, sources, identity, err := phase6security.CompilePrivatePeerCRLAuthorizer(
+		profile, sources, identity, err := securityprofile.CompilePrivatePeerCRLAuthorizer(
 			*config.PeerCRLProfile, *config.PeerCRLSources)
 		if err != nil {
 			return nil, ErrUnavailable

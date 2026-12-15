@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // Bind facts available in the independently saved A′ source to E actions.
@@ -80,8 +80,8 @@ func slice6VerifyGuestRecoveryActionSourceIdentity(source slice6GuestOperatorFor
 		guestBefore[7] != productNetworks["guest-product"].NetworkID {
 		return errors.New("Guest recovery Product/Guest endpoint projection drift")
 	}
-	guestIP, guestErr := phase6security.Slice6DesiredEndpointAddress("guest-product", "guest-runtime")
-	runtimeIP, runtimeErr := phase6security.Slice6DesiredEndpointAddress("network-guest-runtime", "guest-runtime")
+	guestIP, guestErr := securityprofile.Slice6DesiredEndpointAddress("guest-product", "guest-runtime")
+	runtimeIP, runtimeErr := securityprofile.Slice6DesiredEndpointAddress("network-guest-runtime", "guest-runtime")
 	if guestErr != nil || runtimeErr != nil || ledger.GuestOff.GuestIP != guestIP ||
 		ledger.GuestOff.RuntimeIP != runtimeIP {
 		return errors.New("Guest recovery frozen Guest endpoint drift")

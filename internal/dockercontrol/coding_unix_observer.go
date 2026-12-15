@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 var ErrInvalidCodingUnixObserver = errors.New("invalid private Coding Unix Docker observer")
@@ -42,8 +42,8 @@ type codingUnixObserver struct {
 	bounded   *codingObservationTransport
 	binding   CodingReceiptBinding
 	authority CodingCreateAuthority
-	template  phase6security.CodingRuntimeTemplateV2
-	documents phase6security.ImageDescriptorDocuments
+	template  securityprofile.CodingRuntimeTemplateV2
+	documents securityprofile.ImageDescriptorDocuments
 	policy    []byte
 	// stage is a private, gate-protected diagnostic enum for one observation.
 	// It must never contain Docker paths, response bodies, or policy text.
@@ -51,8 +51,8 @@ type codingUnixObserver struct {
 }
 
 func newCodingUnixObserver(endpoint codingBoundUnixEndpoint, binding CodingReceiptBinding,
-	authority CodingCreateAuthority, template phase6security.CodingRuntimeTemplateV2,
-	documents phase6security.ImageDescriptorDocuments, policy []byte) (*codingUnixObserver, error) {
+	authority CodingCreateAuthority, template securityprofile.CodingRuntimeTemplateV2,
+	documents securityprofile.ImageDescriptorDocuments, policy []byte) (*codingUnixObserver, error) {
 	policySum := sha256.Sum256(policy)
 	if binding.Validate() != nil || endpoint.scopeDigest != binding.EndpointScopeDigest ||
 		verifyCodingUnixSocket(endpoint.path) != nil || template.BindPlan(binding.Plan) != nil ||

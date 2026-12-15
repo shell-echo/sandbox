@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
@@ -56,7 +56,7 @@ func TestControllerConfigRequiresCRLSourcesAndPolicyPurposes(t *testing.T) {
 func TestControllerRequiresCRLStateBeforePolicyAndConstruction(t *testing.T) {
 	for _, c := range []configDocument{{Protocol: peerCRLConfigProtocol},
 		{Protocol: "sandbox-runtime.certificate-controller-config.v3"}} {
-		startup := controllerStartupProfile{v1: &phase6security.Profile{}}
+		startup := controllerStartupProfile{v1: &securityprofile.Profile{}}
 		if err := startup.validatePolicies(c, nil); !errors.Is(err, workloadpki.ErrUnavailable) {
 			t.Fatalf("absent CRL authority accepted for policies: %v", err)
 		}
@@ -78,7 +78,7 @@ func TestControllerRejectsUnsafeStartupBeforeReadingInheritedKeys(t *testing.T) 
 		return
 	}
 	directory := t.TempDir()
-	profile := phase6security.ProfileV2{Protocol: phase6security.ProtocolIDV2, Version: phase6security.VersionV2, Revision: "command-hold-test"}
+	profile := securityprofile.ProfileV2{Protocol: securityprofile.ProtocolIDV2, Version: securityprofile.VersionV2, Revision: "command-hold-test"}
 	profile.ProfileDigest = profile.Digest()
 	document, err := json.Marshal(profile)
 	if err != nil {
@@ -88,7 +88,7 @@ func TestControllerRejectsUnsafeStartupBeforeReadingInheritedKeys(t *testing.T) 
 	if err := os.WriteFile(profilePath, document, 0600); err != nil {
 		t.Fatal(err)
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("certificate-controller")
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("certificate-controller")
 	if err != nil {
 		t.Fatal(err)
 	}

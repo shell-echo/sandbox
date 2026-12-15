@@ -22,12 +22,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 )
 
 type slice6PostgresEndpoint struct {
-	Network phase6security.Network
+	Network securityprofile.Network
 	ID      string
 	IP      string
 }
@@ -48,16 +48,16 @@ var slice6PostgresPrivateFiles = []string{
 // cleanup. This is component evidence, not the Slice 6 release gate.
 func slice6RunPostgresServer(t *testing.T, parent context.Context, run slice6DockerRun,
 	composed slice6VaultComposedInputs, leaf slice6PostgresServerLeaf, clientCRL []byte,
-	work func(phase6terminalcleanup.ExternalPostgresRecord, string, func() error)) {
+	work func(terminalcleanup.ExternalPostgresRecord, string, func() error)) {
 	t.Helper()
-	if work == nil || phase6security.VerifySlice6DesiredFinalExternalProfile(composed.Profile) != nil ||
+	if work == nil || securityprofile.VerifySlice6DesiredFinalExternalProfile(composed.Profile) != nil ||
 		leaf.Record.RunID != run.id || leaf.Record.ProfileDigest != composed.Profile.ProfileDigest ||
 		leaf.Record.Digest != "" || leaf.Record.MountedLeafDigest != "" {
 		t.Fatal("unreviewed PostgreSQL service startup input")
 	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
-	var service phase6security.ExternalService
+	var service securityprofile.ExternalService
 	for _, candidate := range composed.Profile.External {
 		if candidate.Name == "postgres" {
 			service = candidate
@@ -71,7 +71,7 @@ func slice6RunPostgresServer(t *testing.T, parent context.Context, run slice6Doc
 	if err != nil {
 		t.Fatal("exact final PostgreSQL HBA unavailable")
 	}
-	var clientCA phase6security.TrustAnchor
+	var clientCA securityprofile.TrustAnchor
 	for _, anchor := range composed.Profile.TrustAnchors {
 		if anchor.ID == composed.Profile.PostgresServerAuth.ClientCAAnchorID {
 			clientCA = anchor
@@ -195,7 +195,7 @@ func slice6RunPostgresServer(t *testing.T, parent context.Context, run slice6Doc
 		network := endpoint.Network
 		network.Principals = nil
 		raw, err := run.docker(ctx, "network", "inspect", endpoint.ID)
-		observed, observeErr := phase6security.ObserveDockerNetworkWithExternal(raw, network,
+		observed, observeErr := securityprofile.ObserveDockerNetworkWithExternal(raw, network,
 			nil, map[string]string{"postgres": serverID})
 		if err != nil || observeErr != nil || observed.NetworkID != endpoint.ID ||
 			len(observed.Endpoints) != 1 || observed.Endpoints[0].IPv4Address != endpoint.IP {
@@ -244,7 +244,7 @@ func slice6RunPostgresServer(t *testing.T, parent context.Context, run slice6Doc
 	clear(mountedCertificate)
 	record := leaf.Record
 	record.MountedLeafDigest = "sha256:" + hex.EncodeToString(mountedDigest[:])
-	record, err = phase6terminalcleanup.SealExternalPostgresRecord(record)
+	record, err = terminalcleanup.SealExternalPostgresRecord(record)
 	if err != nil {
 		t.Fatal("actual PostgreSQL mount cannot seal v2 terminal cleanup target")
 	}
@@ -539,19 +539,19 @@ func slice6PostgresImageIdentity(t *testing.T, ctx context.Context, run slice6Do
 }
 
 func slice6PostgresDesiredEndpoints(t *testing.T, ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile) []slice6PostgresEndpoint {
+	profile securityprofile.Profile) []slice6PostgresEndpoint {
 	t.Helper()
-	byName := make(map[string]phase6security.Network, len(profile.Networks))
+	byName := make(map[string]securityprofile.Network, len(profile.Networks))
 	for _, network := range profile.Networks {
 		byName[network.Name] = network
 	}
 	endpoints := make([]slice6PostgresEndpoint, 0, 9)
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service != "postgres" {
 			continue
 		}
 		network := byName[path.Network]
-		ip, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
+		ip, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
 		if err != nil || network.Name != path.Network || !network.Internal ||
 			network.GatewayModeIPv4 != "isolated" ||
 			!slices.Equal(network.Principals, []string{path.Dialer}) ||

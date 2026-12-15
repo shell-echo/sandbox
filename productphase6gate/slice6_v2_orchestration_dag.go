@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // slice6V2StartupWave represents one barrier-synchronized startup tier of the
@@ -31,7 +31,7 @@ type slice6V2StartupPlan struct {
 // plan for all 82 ProfileV2 principals and verifies that every TLS-agent,
 // material-agent, credential-issuer, and certificate-controller dependency
 // starts in a strictly earlier wave than its consumers.
-func buildSlice6V2StartupPlan(profile phase6security.ProfileV2) (*slice6V2StartupPlan, error) {
+func buildSlice6V2StartupPlan(profile securityprofile.ProfileV2) (*slice6V2StartupPlan, error) {
 	catalog, err := resolveSlice6V2RoleCatalog(profile)
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ type slice6V2ProductionLaunchSpec struct {
 
 func buildSlice6V2ProductionLaunchSpec(
 	plan *slice6V2StartupPlan,
-	principal phase6security.Principal,
+	principal securityprofile.Principal,
 	runID string,
 	networkName func(string) string,
 ) (slice6V2ProductionLaunchSpec, error) {
@@ -235,7 +235,7 @@ func productionArgsForPrincipal(name string, spec slice6V2RoleExecutionSpec) []s
 		default:
 			return []string{"serve"}
 		}
-	case phase6security.Slice6BrowserPublishedImage:
+	case securityprofile.Slice6BrowserPublishedImage:
 		return []string{"--headless=new", "--no-first-run", "--disable-gpu", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9222"}
 	default:
 		return []string{"serve"}

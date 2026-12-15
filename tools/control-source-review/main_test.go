@@ -14,15 +14,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
 )
 
 func TestSourceReviewV2ControlImagesRejectsAliasedOrProjectedInputs(t *testing.T) {
 	const digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	raw, err := json.Marshal(phase6profilebuilder.Slice6V2ControlImageInputs{
-		Control:      phase6rolecandidate.ControlArtifactInput{IndexDigest: digest},
-		DedicatedTLS: phase6rolecandidate.DedicatedTLSArtifactInput{IndexDigest: digest},
+	raw, err := json.Marshal(profilebuilder.Slice6V2ControlImageInputs{
+		Control:      rolecandidate.ControlArtifactInput{IndexDigest: digest},
+		DedicatedTLS: rolecandidate.DedicatedTLSArtifactInput{IndexDigest: digest},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestSourceReviewV2ControlImagesRejectsAliasedOrProjectedInputs(t *testing.T
 	if err == nil || err.Error() != "held v2 Control image correspondence unavailable" || output.Len() != 0 {
 		t.Fatalf("aliased Control and TLS images produced output: %v", err)
 	}
-	raw, err = json.Marshal(phase6profilebuilder.Slice6V2ControlImageReview{Admission: "held-not-a-permit"})
+	raw, err = json.Marshal(profilebuilder.Slice6V2ControlImageReview{Admission: "held-not-a-permit"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,18 +47,18 @@ func TestSourceReviewV2RoleImagesRequiresScannerOriginal(t *testing.T) {
 		input any
 		want  string
 	}{
-		{phase6profilebuilder.Slice6V2ControlImageInputs{}, "invalid held v2 role images input"},
-		{phase6profilebuilder.Slice6V2RoleImageReview{Scanner: phase6rolecandidate.ScannerArtifactReview{
+		{profilebuilder.Slice6V2ControlImageInputs{}, "invalid held v2 role images input"},
+		{profilebuilder.Slice6V2RoleImageReview{Scanner: rolecandidate.ScannerArtifactReview{
 			Admission: "held-not-a-permit"}}, "invalid held v2 role images input"},
-		{phase6profilebuilder.Slice6V2RoleImageInputs{}, "held v2 role image correspondence unavailable"},
-		{phase6profilebuilder.Slice6V2RoleImageInputs{
-			ScannerRules: &phase6profilebuilder.Slice6V2ScannerRuleInputs{},
+		{profilebuilder.Slice6V2RoleImageInputs{}, "held v2 role image correspondence unavailable"},
+		{profilebuilder.Slice6V2RoleImageInputs{
+			ScannerRules: &profilebuilder.Slice6V2ScannerRuleInputs{},
 		}, "held v2 Scanner rule correspondence unavailable"},
-		{phase6profilebuilder.Slice6V2RoleImageInputs{
+		{profilebuilder.Slice6V2RoleImageInputs{
 			Profile: "/unavailable/profile.json",
 		}, "held v2 Profile role correspondence unavailable"},
-		{phase6profilebuilder.Slice6V2RoleImageInputs{
-			ControlStorage: &phase6profilebuilder.Slice6V2ControlStorageInputs{},
+		{profilebuilder.Slice6V2RoleImageInputs{
+			ControlStorage: &profilebuilder.Slice6V2ControlStorageInputs{},
 		}, "held v2 Control storage correspondence unavailable"},
 	} {
 		raw, err := json.Marshal(test.input)
@@ -75,7 +75,7 @@ func TestSourceReviewV2RoleImagesRequiresScannerOriginal(t *testing.T) {
 
 func TestSourceReviewV2FreezeRequiresOriginals(t *testing.T) {
 	var output bytes.Buffer
-	raw, err := json.Marshal(phase6profilebuilder.Slice6V2RoleImageInputs{})
+	raw, err := json.Marshal(profilebuilder.Slice6V2RoleImageInputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,13 +87,13 @@ func TestSourceReviewV2FreezeRequiresOriginals(t *testing.T) {
 		err.Error() != "invalid held v2 freeze input" || output.Len() != 0 {
 		t.Fatal("freeze admitted a projected result as input", err)
 	}
-	storageRaw, err := json.Marshal(phase6profilebuilder.Slice6V2RoleImageInputs{
-		Slice6V2ControlImageInputs: phase6profilebuilder.Slice6V2ControlImageInputs{
-			Control: phase6rolecandidate.ControlArtifactInput{SourceRoot: "/source"},
+	storageRaw, err := json.Marshal(profilebuilder.Slice6V2RoleImageInputs{
+		Slice6V2ControlImageInputs: profilebuilder.Slice6V2ControlImageInputs{
+			Control: rolecandidate.ControlArtifactInput{SourceRoot: "/source"},
 		},
 		Profile:        "/private/profile.json",
-		ScannerRules:   &phase6profilebuilder.Slice6V2ScannerRuleInputs{},
-		ControlStorage: &phase6profilebuilder.Slice6V2ControlStorageInputs{SourceIntent: "/private/same", Seal: "/private/same"},
+		ScannerRules:   &profilebuilder.Slice6V2ScannerRuleInputs{},
+		ControlStorage: &profilebuilder.Slice6V2ControlStorageInputs{SourceIntent: "/private/same", Seal: "/private/same"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -105,11 +105,11 @@ func TestSourceReviewV2FreezeRequiresOriginals(t *testing.T) {
 }
 
 func TestSourceReviewArtifactDoesNotAcceptCandidateInput(t *testing.T) {
-	artifact, err := json.Marshal(phase6rolecandidate.ControlArtifactInput{})
+	artifact, err := json.Marshal(rolecandidate.ControlArtifactInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := json.Marshal(phase6rolecandidate.ControlCandidateInput{})
+	candidate, err := json.Marshal(rolecandidate.ControlCandidateInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestSourceReviewCandidateRejectsInvalidInputWithoutOutput(t *testing.T) {
 
 func TestSourceReviewBaseRunsHeldCorrespondence(t *testing.T) {
 	f := writeInheritedFixture(t)
-	request := phase6rolecandidate.InheritedBaseInput{
+	request := rolecandidate.InheritedBaseInput{
 		BaseManifestPath: f.baseManifestPath, BaseConfigPath: f.baseConfigPath,
 		BaseManifestDigest: f.baseManifestDigest, BaseConfigDigest: f.baseConfigDigest,
 		CandidateArchivePath: f.candidatePath, CandidateKind: "oci_manifest",
@@ -180,7 +180,7 @@ func TestSourceReviewBaseRunsHeldCorrespondence(t *testing.T) {
 	if err := run(t.Context(), []string{"-base"}, bytes.NewReader(raw), &output); err != nil {
 		t.Fatalf("base mode: %v", err)
 	}
-	var result phase6rolecandidate.InheritedBaseCorrespondence
+	var result rolecandidate.InheritedBaseCorrespondence
 	if json.Unmarshal(output.Bytes(), &result) != nil {
 		t.Fatal("invalid output")
 	}
@@ -242,7 +242,7 @@ func TestSourceReviewCandidateCanonicalBaseRejections(t *testing.T) {
 		"base inside source": {"/source/manifest", "/private/config"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			request := phase6rolecandidate.ControlCandidateInput{SourceRoot: "/source", Profile: "/private/profile", PublicKey: "/private/key", Archive: "/private/archive", BaseManifest: paths[0], BaseConfig: paths[1]}
+			request := rolecandidate.ControlCandidateInput{SourceRoot: "/source", Profile: "/private/profile", PublicKey: "/private/key", Archive: "/private/archive", BaseManifest: paths[0], BaseConfig: paths[1]}
 			raw, err := json.Marshal(request)
 			if err != nil {
 				t.Fatal(err)
@@ -254,7 +254,7 @@ func TestSourceReviewCandidateCanonicalBaseRejections(t *testing.T) {
 			}
 		})
 	}
-	request := phase6rolecandidate.ControlCandidateInput{SourceRoot: "/source", Profile: "/private/profile", PublicKey: "/private/key", Archive: "/private/archive", BaseManifest: "/private/manifest", BaseConfig: "/private/config"}
+	request := rolecandidate.ControlCandidateInput{SourceRoot: "/source", Profile: "/private/profile", PublicKey: "/private/key", Archive: "/private/archive", BaseManifest: "/private/manifest", BaseConfig: "/private/config"}
 	raw, err := json.Marshal(request)
 	if err != nil {
 		t.Fatal(err)

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This is the frozen routing/assertion plan for a distinct Slice 6 harness,
@@ -83,8 +83,8 @@ var slice6ScenarioRoutes = []slice6ScenarioRoute{
 		[]string{"fresh_issue_and_overlap", "live_rotation", "loss_closes_admission"}},
 }
 
-func validateSlice6ScenarioRoutes(profile phase6security.Profile, routes []slice6ScenarioRoute) error {
-	required := phase6security.RequiredSlice6Scenarios()
+func validateSlice6ScenarioRoutes(profile securityprofile.Profile, routes []slice6ScenarioRoute) error {
+	required := securityprofile.RequiredSlice6Scenarios()
 	if len(routes) != len(required) {
 		return errors.New("Slice 6 scenario plan is incomplete")
 	}
@@ -98,7 +98,7 @@ func validateSlice6ScenarioRoutes(profile phase6security.Profile, routes []slice
 	for _, external := range profile.External {
 		participants[external.Name] = true
 	}
-	edges := make(map[string]phase6security.TrustEdge)
+	edges := make(map[string]securityprofile.TrustEdge)
 	for _, edge := range profile.TrustEdges {
 		if _, duplicate := edges[edge.ID]; duplicate {
 			return errors.New("Slice 6 profile has duplicate route edge")
@@ -140,22 +140,22 @@ func validateSlice6ScenarioRoutes(profile phase6security.Profile, routes []slice
 }
 
 func TestSlice6FrozenScenarioRoutingPlan(t *testing.T) {
-	var profile phase6security.Profile
-	for _, requirement := range phase6security.RequiredSlice6Scenarios() {
+	var profile securityprofile.Profile
+	for _, requirement := range securityprofile.RequiredSlice6Scenarios() {
 		for _, name := range requirement.Participants {
 			switch name {
 			case "desktop-broker":
-				profile.Components = append(profile.Components, phase6security.Component{Name: name})
+				profile.Components = append(profile.Components, securityprofile.Component{Name: name})
 			case "dns", "vault", "action-history-postgres", "capacity-valkey":
-				profile.External = append(profile.External, phase6security.ExternalService{Name: name})
+				profile.External = append(profile.External, securityprofile.ExternalService{Name: name})
 			default:
-				profile.Principals = append(profile.Principals, phase6security.Principal{Name: name})
+				profile.Principals = append(profile.Principals, securityprofile.Principal{Name: name})
 			}
 		}
 	}
 	for _, route := range slice6ScenarioRoutes {
 		for _, edge := range route.edges {
-			profile.TrustEdges = append(profile.TrustEdges, phase6security.TrustEdge{ID: edge.id, From: edge.from, To: edge.to})
+			profile.TrustEdges = append(profile.TrustEdges, securityprofile.TrustEdge{ID: edge.id, From: edge.from, To: edge.to})
 		}
 	}
 	// A real gate verifies its complete signed profile before this mapping.
@@ -165,12 +165,12 @@ func TestSlice6FrozenScenarioRoutingPlan(t *testing.T) {
 		t.Fatalf("frozen Slice 6 route plan: %v", err)
 	}
 	missing := profile
-	missing.TrustEdges = append([]phase6security.TrustEdge(nil), profile.TrustEdges[1:]...)
+	missing.TrustEdges = append([]securityprofile.TrustEdge(nil), profile.TrustEdges[1:]...)
 	if validateSlice6ScenarioRoutes(missing, slice6ScenarioRoutes) == nil {
 		t.Fatal("missing trust edge admitted")
 	}
 	wrong := profile
-	wrong.TrustEdges = append([]phase6security.TrustEdge(nil), profile.TrustEdges...)
+	wrong.TrustEdges = append([]securityprofile.TrustEdge(nil), profile.TrustEdges...)
 	wrong.TrustEdges[0].To = "wrong-provider"
 	if validateSlice6ScenarioRoutes(wrong, slice6ScenarioRoutes) == nil {
 		t.Fatal("wrong trust edge target admitted")
@@ -186,9 +186,9 @@ func TestSlice6FrozenScenarioRoutingPlan(t *testing.T) {
 	}
 }
 
-func uniqueSlice6TestEdges(values []phase6security.TrustEdge) []phase6security.TrustEdge {
+func uniqueSlice6TestEdges(values []securityprofile.TrustEdge) []securityprofile.TrustEdge {
 	seen := make(map[string]bool)
-	result := make([]phase6security.TrustEdge, 0, len(values))
+	result := make([]securityprofile.TrustEdge, 0, len(values))
 	for _, edge := range values {
 		if !seen[edge.ID] {
 			seen[edge.ID] = true

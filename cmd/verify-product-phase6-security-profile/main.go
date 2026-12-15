@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func main() {
@@ -15,7 +15,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "-profile is required")
 		os.Exit(2)
 	}
-	profile, err := phase6security.VerifyFile(*profilePath)
+	profile, err := securityprofile.VerifyFile(*profilePath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Phase 6 security profile rejected")
 		os.Exit(1)

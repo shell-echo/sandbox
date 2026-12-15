@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
@@ -100,8 +100,8 @@ func TestDecodeAuthorityClosedCanonical(t *testing.T) {
 
 func TestValidateMaterialBoundaryDeniesSameRoleSwaps(t *testing.T) {
 	base := authorityFixture(t)
-	profile := phase6security.Profile{Principals: []phase6security.Principal{{Name: "browser-action-ingress-agent", UID: 3001, GID: 3002}},
-		MaterialSockets: []phase6security.Slice6MaterialSocketBinding{{AgentDeployment: "browser-action-ingress-agent",
+	profile := securityprofile.Profile{Principals: []securityprofile.Principal{{Name: "browser-action-ingress-agent", UID: 3001, GID: 3002}},
+		MaterialSockets: []securityprofile.Slice6MaterialSocketBinding{{AgentDeployment: "browser-action-ingress-agent",
 			OwnerDeployment: "browser-action-ingress-runtime", AgentUID: 3001, AgentGID: 3002,
 			OwnerUID: 3003, OwnerGID: 3004, SocketPath: base.MaterialProvider.SocketPath,
 			MaxOperationSeconds: 30}}}

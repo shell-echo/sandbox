@@ -3,7 +3,7 @@ package main
 import (
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
@@ -13,8 +13,8 @@ var errInvalidIssuerGroups = errors.New("invalid finite certificate issuer group
 // profile: only five named egress brokers may obtain a broker-issuer leaf.
 // The existing signed policy and peer-edge mapping remain the authorization
 // boundary; this helper neither creates an issuer nor grants a Vault role.
-func validateFiniteIssuerPolicyGroups(profile phase6security.Profile,
-	sources phase6security.PeerCRLSources, policies []workloadpki.Policy) error {
+func validateFiniteIssuerPolicyGroups(profile securityprofile.Profile,
+	sources securityprofile.PeerCRLSources, policies []workloadpki.Policy) error {
 	if sources.Validate(profile) != nil {
 		return errInvalidIssuerGroups
 	}
@@ -23,16 +23,16 @@ func validateFiniteIssuerPolicyGroups(profile phase6security.Profile,
 
 // The bound core is split from source-document validation so the exact finite
 // policy/edge partition can be tested without a fabricated complete Profile.
-func validateFiniteIssuerPolicyGroupsBound(profile phase6security.Profile,
-	sources phase6security.PeerCRLSources, policies []workloadpki.Policy) error {
+func validateFiniteIssuerPolicyGroupsBound(profile securityprofile.Profile,
+	sources securityprofile.PeerCRLSources, policies []workloadpki.Policy) error {
 	return validateFiniteIssuerPolicyGroupsFields(profile.TLSAgentBindings,
 		profile.TrustEdges, profile.External, sources, policies)
 }
 
 // This v2 entry is deliberately uncallable until the whole Profile-v2 gate
 // opens. It does not project a v2 document through Profile.Validate(v1).
-func validateFiniteIssuerPolicyGroupsV2(profile phase6security.ProfileV2,
-	sources phase6security.PeerCRLSources, expectedMappingDigest string,
+func validateFiniteIssuerPolicyGroupsV2(profile securityprofile.ProfileV2,
+	sources securityprofile.PeerCRLSources, expectedMappingDigest string,
 	policies []workloadpki.Policy) error {
 	if profile.Validate() != nil || sources.Digest() != expectedMappingDigest ||
 		sources.ValidateV2(profile) != nil {
@@ -42,9 +42,9 @@ func validateFiniteIssuerPolicyGroupsV2(profile phase6security.ProfileV2,
 		profile.TrustEdges, profile.External, sources, policies)
 }
 
-func validateFiniteIssuerPolicyGroupsFields(bindings []phase6security.TLSAgentBinding,
-	edges []phase6security.TrustEdge, external []phase6security.ExternalService,
-	sources phase6security.PeerCRLSources, policies []workloadpki.Policy) error {
+func validateFiniteIssuerPolicyGroupsFields(bindings []securityprofile.TLSAgentBinding,
+	edges []securityprofile.TrustEdge, external []securityprofile.ExternalService,
+	sources securityprofile.PeerCRLSources, policies []workloadpki.Policy) error {
 	if len(sources.Sources) != 2 || len(policies) == 0 {
 		return errInvalidIssuerGroups
 	}
@@ -65,7 +65,7 @@ func validateFiniteIssuerPolicyGroupsFields(bindings []phase6security.TLSAgentBi
 	if len(brokerPolicies) != len(brokerNames) {
 		return errInvalidIssuerGroups
 	}
-	sourceByID := make(map[string]phase6security.PeerCRLSource, 2)
+	sourceByID := make(map[string]securityprofile.PeerCRLSource, 2)
 	for _, source := range sources.Sources {
 		sourceByID[source.ID] = source
 	}
@@ -104,7 +104,7 @@ func validateFiniteIssuerPolicyGroupsFields(bindings []phase6security.TLSAgentBi
 			}
 		}
 	}
-	edgeByID := make(map[string]phase6security.TrustEdge, len(edges))
+	edgeByID := make(map[string]securityprofile.TrustEdge, len(edges))
 	for _, edge := range edges {
 		edgeByID[edge.ID] = edge
 	}

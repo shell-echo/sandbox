@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6GuestRuntimePrepared struct {
@@ -47,8 +47,8 @@ func slice6PrepareGuestRuntimeResources(t *testing.T, ctx context.Context,
 	if err != nil {
 		return slice6GuestRuntimePrepared{}, err
 	}
-	startupDigest := slice6ReceiptConfigDigest(files[phase6security.Slice6StartupConfigFile])
-	archive, err := phase6security.BuildSlice6PrivateConfigArchive(composed.Profile, "guest-runtime", files)
+	startupDigest := slice6ReceiptConfigDigest(files[securityprofile.Slice6StartupConfigFile])
+	archive, err := securityprofile.BuildSlice6PrivateConfigArchive(composed.Profile, "guest-runtime", files)
 	for _, value := range files {
 		clear(value)
 	}

@@ -8,9 +8,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
 	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
@@ -19,68 +19,68 @@ import (
 // preflightProductV3Postgres runs before the material registry or any DB
 // connection. A former direct-DSN v3 snapshot cannot silently enter the
 // final nine-role shared-service profile.
-func preflightProductV3Postgres(cfg *config.ProductProcessConfig) (phase6security.Profile, error) {
+func preflightProductV3Postgres(cfg *config.ProductProcessConfig) (securityprofile.Profile, error) {
 	if cfg == nil || cfg.SchemaVersion != config.ProductProductionSchemaV3 || cfg.Validate() != nil {
-		return phase6security.Profile{}, errors.New("Product v3 PostgreSQL configuration is unavailable")
+		return securityprofile.Profile{}, errors.New("Product v3 PostgreSQL configuration is unavailable")
 	}
-	profile, err := phase6security.VerifySlice6ProfileForDeployment(cfg.TLS.SecurityProfilePath, "product-runtime")
+	profile, err := securityprofile.VerifySlice6ProfileForDeployment(cfg.TLS.SecurityProfilePath, "product-runtime")
 	if err != nil || profile.ProfileDigest != cfg.TLS.SecurityProfileDigest {
-		return phase6security.Profile{}, errors.New("Product v3 security profile mismatch")
+		return securityprofile.Profile{}, errors.New("Product v3 security profile mismatch")
 	}
 	authority, err := profile.ResolveSlice6FinalPostgresAuthority("product-runtime")
 	if err != nil || authority.BrokerOnly || authority.Dialer != "product-runtime" ||
 		authority.SQLRole != cfg.Postgres.RuntimeRole || authority.Signer.SocketPath != cfg.Postgres.ClientAgentSocket ||
 		authority.Signer.AgentUID != cfg.Postgres.ClientAgentUID ||
 		authority.Signer.AgentGID != cfg.Postgres.ClientAgentGID {
-		return phase6security.Profile{}, errors.New("Product v3 PostgreSQL target does not match profile")
+		return securityprofile.Profile{}, errors.New("Product v3 PostgreSQL target does not match profile")
 	}
-	role, err := phase6security.VerifySlice6PeerCRLRoleForDeployment(cfg.Postgres.PeerCRLRoleFile,
-		"product-runtime", phase6security.Slice6PostgresPeerCRLRoleFile, profile,
+	role, err := securityprofile.VerifySlice6PeerCRLRoleForDeployment(cfg.Postgres.PeerCRLRoleFile,
+		"product-runtime", securityprofile.Slice6PostgresPeerCRLRoleFile, profile,
 		cfg.Postgres.PeerCRLSourceMappingDigest, cfg.Postgres.PeerCRLRoleDigest)
 	if err != nil || len(role.Edges) != 1 || role.Edges[0].EdgeID != authority.PeerEdgeID ||
 		role.Edges[0].Direction != "outbound" || role.Edges[0].PeerAnchorID != authority.ServerAnchor.ID {
-		return phase6security.Profile{}, errors.New("Product v3 PostgreSQL peer CRL role does not match profile")
+		return securityprofile.Profile{}, errors.New("Product v3 PostgreSQL peer CRL role does not match profile")
 	}
-	if _, err := phase6security.VerifySlice6PeerCRLRoleForDeployment(cfg.TLS.PeerCRLRoleFile,
-		"product-runtime", phase6security.Slice6PeerCRLRoleFile, profile,
+	if _, err := securityprofile.VerifySlice6PeerCRLRoleForDeployment(cfg.TLS.PeerCRLRoleFile,
+		"product-runtime", securityprofile.Slice6PeerCRLRoleFile, profile,
 		cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest); err != nil {
-		return phase6security.Profile{}, errors.New("Product v3 private peer CRL role does not match profile")
+		return securityprofile.Profile{}, errors.New("Product v3 private peer CRL role does not match profile")
 	}
 	return profile, nil
 }
 
-func preflightProductV3PostgresV2(cfg *config.ProductProcessConfig) (phase6security.ProfileV2, error) {
+func preflightProductV3PostgresV2(cfg *config.ProductProcessConfig) (securityprofile.ProfileV2, error) {
 	if cfg == nil || cfg.SchemaVersion != config.ProductProductionSchemaV3 || cfg.Validate() != nil {
-		return phase6security.ProfileV2{}, errors.New("Product v3 PostgreSQL configuration is unavailable")
+		return securityprofile.ProfileV2{}, errors.New("Product v3 PostgreSQL configuration is unavailable")
 	}
-	profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(cfg.TLS.SecurityProfilePath, "product-runtime")
+	profile, err := securityprofile.VerifySlice6ProfileV2ForDeployment(cfg.TLS.SecurityProfilePath, "product-runtime")
 	if err != nil || profile.ProfileDigest != cfg.TLS.SecurityProfileDigest {
-		return phase6security.ProfileV2{}, errors.New("Product v3 security profile mismatch")
+		return securityprofile.ProfileV2{}, errors.New("Product v3 security profile mismatch")
 	}
 	authority, err := profile.ResolveSlice6FinalPostgresAuthority("product-runtime")
 	if err != nil || authority.BrokerOnly || authority.Dialer != "product-runtime" ||
 		authority.SQLRole != cfg.Postgres.RuntimeRole || authority.Signer.SocketPath != cfg.Postgres.ClientAgentSocket ||
 		authority.Signer.AgentUID != cfg.Postgres.ClientAgentUID ||
 		authority.Signer.AgentGID != cfg.Postgres.ClientAgentGID {
-		return phase6security.ProfileV2{}, errors.New("Product v3 PostgreSQL target does not match profile")
+		return securityprofile.ProfileV2{}, errors.New("Product v3 PostgreSQL target does not match profile")
 	}
-	role, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Postgres.PeerCRLRoleFile,
-		"product-runtime", phase6security.Slice6PostgresPeerCRLRoleFile, profile,
+	role, err := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Postgres.PeerCRLRoleFile,
+		"product-runtime", securityprofile.Slice6PostgresPeerCRLRoleFile, profile,
 		cfg.Postgres.PeerCRLSourceMappingDigest, cfg.Postgres.PeerCRLRoleDigest)
 	if err != nil || len(role.Edges) != 1 || role.Edges[0].EdgeID != authority.PeerEdgeID ||
 		role.Edges[0].Direction != "outbound" || role.Edges[0].PeerAnchorID != authority.ServerAnchor.ID {
-		return phase6security.ProfileV2{}, errors.New("Product v3 PostgreSQL peer CRL role does not match profile")
+		return securityprofile.ProfileV2{}, errors.New("Product v3 PostgreSQL peer CRL role does not match profile")
 	}
-	if _, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile,
-		"product-runtime", phase6security.Slice6PeerCRLRoleFile, profile,
+	if _, err := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile,
+		"product-runtime", securityprofile.Slice6PeerCRLRoleFile, profile,
 		cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest); err != nil {
-		return phase6security.ProfileV2{}, errors.New("Product v3 private peer CRL role does not match profile")
+		return securityprofile.ProfileV2{}, errors.New("Product v3 private peer CRL role does not match profile")
 	}
 	return profile, nil
 }
 
 func openProductV3Postgres(ctx, lifetime context.Context, cfg *config.ProductProcessConfig,
-	profile phase6security.Profile, registry *secretref.Registry) (*pgxpool.Pool, func(), error) {
+	profile securityprofile.Profile, registry *secretref.Registry) (*pgxpool.Pool, func(), error) {
 	return openDirectV3Postgres(ctx, lifetime, profile, registry, directV3PostgresSettings{
 		Owner: "product-runtime", RuntimeRole: cfg.Postgres.RuntimeRole,
 		DSNBindingID:      cfg.Postgres.RuntimeDSNBindingID,
@@ -99,7 +99,7 @@ func openProductV3Postgres(ctx, lifetime context.Context, cfg *config.ProductPro
 }
 
 func openProductV3PostgresV2(ctx, lifetime context.Context, cfg *config.ProductProcessConfig,
-	profile phase6security.ProfileV2, registry *secretref.Registry) (*pgxpool.Pool, func(), error) {
+	profile securityprofile.ProfileV2, registry *secretref.Registry) (*pgxpool.Pool, func(), error) {
 	return openDirectV3Postgres(ctx, lifetime, profile, registry, directV3PostgresSettings{
 		Owner: "product-runtime", RuntimeRole: cfg.Postgres.RuntimeRole,
 		DSNBindingID:      cfg.Postgres.RuntimeDSNBindingID,
@@ -152,7 +152,7 @@ const (
 type directPostgresStartupError struct {
 	stage     directPostgresStage
 	message   string
-	peerClass phase6tls.PeerCRLFailureClass
+	peerClass internaltls.PeerCRLFailureClass
 }
 
 func (e *directPostgresStartupError) Error() string { return e.message }
@@ -163,19 +163,19 @@ func postgresStartupError(stage directPostgresStage, message string) error {
 
 func postgresPeerStartupError(message string, err error) error {
 	return &directPostgresStartupError{stage: postgresStagePeerBootstrap, message: message,
-		peerClass: phase6tls.PeerCRLFailureOf(err)}
+		peerClass: internaltls.PeerCRLFailureOf(err)}
 }
 
-func closedMigrationPeerClass(class phase6tls.PeerCRLFailureClass) string {
+func closedMigrationPeerClass(class internaltls.PeerCRLFailureClass) string {
 	switch class {
-	case phase6tls.PeerCRLLocalGuardFailure, phase6tls.PeerCRLParentCanceledFailure,
-		phase6tls.PeerCRLParentDeadlineFailure, phase6tls.PeerCRLInternalDeadlineFailure,
-		phase6tls.PeerCRLRequestBuildFailure, phase6tls.PeerCRLSocketPeerFailure,
-		phase6tls.PeerCRLTransportFailure, phase6tls.PeerCRLAgentResponseFailure,
-		phase6tls.PeerCRLBindingFailure, phase6tls.PeerCRLSemanticFailure:
+	case internaltls.PeerCRLLocalGuardFailure, internaltls.PeerCRLParentCanceledFailure,
+		internaltls.PeerCRLParentDeadlineFailure, internaltls.PeerCRLInternalDeadlineFailure,
+		internaltls.PeerCRLRequestBuildFailure, internaltls.PeerCRLSocketPeerFailure,
+		internaltls.PeerCRLTransportFailure, internaltls.PeerCRLAgentResponseFailure,
+		internaltls.PeerCRLBindingFailure, internaltls.PeerCRLSemanticFailure:
 		return string(class)
 	default:
-		return string(phase6tls.PeerCRLUnknownFailure)
+		return string(internaltls.PeerCRLUnknownFailure)
 	}
 }
 
@@ -241,9 +241,9 @@ func refreshPostgresOwn(ctx context.Context, guard postgresOwnStartupGuard, cons
 // openDirectV3Postgres is shared by Product and the coding Provider; neither
 // may select the Browser/Desktop broker-only database path.
 type directPostgresProfile interface {
-	phase6security.Profile | phase6security.ProfileV2
-	ResolveSlice6FinalPostgresAuthority(string) (phase6security.Slice6PostgresAuthority, error)
-	PostgresClientSignerForOwner(string) (phase6security.PostgresClientAgentBinding, phase6security.Slice6PostgresSignerTarget, phase6security.Principal, phase6security.Principal, phase6security.TrustAnchor, error)
+	securityprofile.Profile | securityprofile.ProfileV2
+	ResolveSlice6FinalPostgresAuthority(string) (securityprofile.Slice6PostgresAuthority, error)
+	PostgresClientSignerForOwner(string) (securityprofile.PostgresClientAgentBinding, securityprofile.Slice6PostgresSignerTarget, securityprofile.Principal, securityprofile.Principal, securityprofile.TrustAnchor, error)
 }
 
 func openDirectV3Postgres[P directPostgresProfile](ctx, lifetime context.Context, profile P,
@@ -269,24 +269,24 @@ func openDirectV3Postgres[P directPostgresProfile](ctx, lifetime context.Context
 	if err != nil {
 		return nil, nil, postgresStartupError(postgresStageSignerClient, "direct v3 PostgreSQL signer is unavailable")
 	}
-	var role phase6security.PeerCRLRoleDocument
+	var role securityprofile.PeerCRLRoleDocument
 	switch p := any(profile).(type) {
-	case phase6security.Profile:
-		role, err = phase6security.VerifyPeerCRLRoleFile(settings.PeerCRLRoleFile, p, settings.PeerCRLSourceMappingDigest, settings.PeerCRLRoleDigest)
-	case phase6security.ProfileV2:
-		role, err = phase6security.VerifyPostgresPeerCRLRoleFileV2(settings.PeerCRLRoleFile, p, settings.PeerCRLSourceMappingDigest, settings.PeerCRLRoleDigest, settings.Owner, subject.PrincipalDigest)
+	case securityprofile.Profile:
+		role, err = securityprofile.VerifyPeerCRLRoleFile(settings.PeerCRLRoleFile, p, settings.PeerCRLSourceMappingDigest, settings.PeerCRLRoleDigest)
+	case securityprofile.ProfileV2:
+		role, err = securityprofile.VerifyPostgresPeerCRLRoleFileV2(settings.PeerCRLRoleFile, p, settings.PeerCRLSourceMappingDigest, settings.PeerCRLRoleDigest, settings.Owner, subject.PrincipalDigest)
 	}
 	if err != nil {
 		return nil, nil, postgresStartupError(postgresStagePeerRole, "direct v3 PostgreSQL peer role is unavailable")
 	}
-	peerAuthority := phase6tls.PostgresPeerAuthority{Owner: authority.Owner, PeerCRLRole: role, AgentSocket: settings.ClientAgentSocket,
+	peerAuthority := internaltls.PostgresPeerAuthority{Owner: authority.Owner, PeerCRLRole: role, AgentSocket: settings.ClientAgentSocket,
 		AgentUID: settings.ClientAgentUID, AgentGID: settings.ClientAgentGID, OperationTimeout: operationTimeout}
-	var guard *phase6tls.PeerCRLGuard
+	var guard *internaltls.PeerCRLGuard
 	switch p := any(profile).(type) {
-	case phase6security.Profile:
-		guard, err = phase6tls.PostgresPeerGuard(p, peerAuthority)
-	case phase6security.ProfileV2:
-		guard, err = phase6tls.PostgresPeerGuardV2(p, phase6tls.PostgresPeerAuthorityV2{PostgresPeerAuthority: peerAuthority, SourceMappingDigest: settings.PeerCRLSourceMappingDigest, RoleDigest: settings.PeerCRLRoleDigest})
+	case securityprofile.Profile:
+		guard, err = internaltls.PostgresPeerGuard(p, peerAuthority)
+	case securityprofile.ProfileV2:
+		guard, err = internaltls.PostgresPeerGuardV2(p, internaltls.PostgresPeerAuthorityV2{PostgresPeerAuthority: peerAuthority, SourceMappingDigest: settings.PeerCRLSourceMappingDigest, RoleDigest: settings.PeerCRLRoleDigest})
 	}
 	var peerStartup postgresPeerStartupGuard
 	if guard != nil {
@@ -295,12 +295,12 @@ func openDirectV3Postgres[P directPostgresProfile](ctx, lifetime context.Context
 	if startupErr := bootstrapPostgresPeer(ctx, peerStartup, err); startupErr != nil {
 		return nil, nil, startupErr
 	}
-	var direct *phase6egress.DirectPostgres
+	var direct *egress.DirectPostgres
 	switch p := any(profile).(type) {
-	case phase6security.Profile:
-		direct, err = phase6egress.NewDirectPostgres(ctx, p, authority.Owner, signer.CertificateForHandshake)
-	case phase6security.ProfileV2:
-		direct, err = phase6egress.NewDirectPostgresV2(ctx, p, authority.Owner, signer.CertificateForHandshake)
+	case securityprofile.Profile:
+		direct, err = egress.NewDirectPostgres(ctx, p, authority.Owner, signer.CertificateForHandshake)
+	case securityprofile.ProfileV2:
+		direct, err = egress.NewDirectPostgresV2(ctx, p, authority.Owner, signer.CertificateForHandshake)
 	}
 	if err != nil || direct == nil {
 		guard.Close()
@@ -318,7 +318,7 @@ func openDirectV3Postgres[P directPostgresProfile](ctx, lifetime context.Context
 		guard.Close()
 		return nil, nil, postgresStartupError(postgresStageMaterialResolve, "direct v3 PostgreSQL material is unavailable")
 	}
-	poolConfig, parseErr := phase6egress.ParseBoundPostgresDSN(material.Bytes, phase6egress.BoundPostgresTarget{
+	poolConfig, parseErr := egress.ParseBoundPostgresDSN(material.Bytes, egress.BoundPostgresTarget{
 		Host: authority.ServerHost, Port: authority.ServerPort, Database: authority.Database, User: authority.SQLRole})
 	material.Destroy()
 	if parseErr != nil {
@@ -332,12 +332,12 @@ func openDirectV3Postgres[P directPostgresProfile](ctx, lifetime context.Context
 		guard.Close()
 		return nil, nil, postgresStartupError(postgresStagePoolBinding, "direct v3 PostgreSQL connection is unavailable")
 	}
-	var ownGuard *phase6egress.PostgresOwnGuard
+	var ownGuard *egress.PostgresOwnGuard
 	switch p := any(profile).(type) {
-	case phase6security.Profile:
-		ownGuard, err = phase6egress.NewPostgresOwnGuard(p, settings.Owner, signer, operationTimeout, time.Now)
-	case phase6security.ProfileV2:
-		ownGuard, err = phase6egress.NewPostgresOwnGuardV2(p, settings.Owner, signer, operationTimeout, time.Now)
+	case securityprofile.Profile:
+		ownGuard, err = egress.NewPostgresOwnGuard(p, settings.Owner, signer, operationTimeout, time.Now)
+	case securityprofile.ProfileV2:
+		ownGuard, err = egress.NewPostgresOwnGuardV2(p, settings.Owner, signer, operationTimeout, time.Now)
 	}
 	var ownStartup postgresOwnStartupGuard
 	if ownGuard != nil {
@@ -347,7 +347,7 @@ func openDirectV3Postgres[P directPostgresProfile](ctx, lifetime context.Context
 		guard.Close()
 		return nil, nil, startupErr
 	}
-	if err := phase6egress.BindPostgresOwnGuard(poolConfig, ownGuard); err != nil {
+	if err := egress.BindPostgresOwnGuard(poolConfig, ownGuard); err != nil {
 		ownGuard.Close()
 		guard.Close()
 		return nil, nil, postgresStartupError(postgresStagePoolBinding, "direct v3 PostgreSQL client connection guard is unavailable")

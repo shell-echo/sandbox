@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -29,11 +29,11 @@ const (
 	slice6V2RunLabelKey     = "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"
 )
 
-func validateSlice6V2ScenarioRoutes(profile phase6security.ProfileV2, routes []slice6ScenarioRoute) error {
+func validateSlice6V2ScenarioRoutes(profile securityprofile.ProfileV2, routes []slice6ScenarioRoute) error {
 	if err := profile.Validate(); err != nil {
 		return fmt.Errorf("ProfileV2 validation failed: %w", err)
 	}
-	view := phase6security.Profile{
+	view := securityprofile.Profile{
 		Principals: profile.Principals,
 		Components: profile.Components,
 		External:   profile.External,
@@ -47,7 +47,7 @@ func TestSlice6V2FrozenScenarioRoutingPlan(t *testing.T) {
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to verify frozen ProfileV2 against all 16 scenario routes")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2(%s): %v", profilePath, err)
 	}
@@ -61,7 +61,7 @@ func TestSlice6V2FrozenScenarioRoutingPlan(t *testing.T) {
 type slice6V2TopologyEnv struct {
 	runID         string
 	label         string
-	profile       phase6security.ProfileV2
+	profile       securityprofile.ProfileV2
 	evidenceRoot  string
 	workRoot      string
 	networkIDs    map[string]string
@@ -190,7 +190,7 @@ func (e *slice6V2TopologyEnv) cleanupAll(ctx context.Context) (map[string]int, e
 	return remaining, errors.Join(errs...)
 }
 
-func (e *slice6V2TopologyEnv) subnetHostIP(netSpec phase6security.Network, hostOffset byte) (string, error) {
+func (e *slice6V2TopologyEnv) subnetHostIP(netSpec securityprofile.Network, hostOffset byte) (string, error) {
 	prefix, err := netip.ParsePrefix(netSpec.IPv4Subnet)
 	if err != nil || !prefix.Addr().Is4() {
 		return "", fmt.Errorf("invalid ipv4 subnet %q", netSpec.IPv4Subnet)
@@ -212,7 +212,7 @@ func TestSlice6V2NetworksAndCleanupLiveDocker(t *testing.T) {
 	if profilePath == "" {
 		t.Fatal(slice6V2ProfilePathEnv + " is required")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}

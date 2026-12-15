@@ -14,18 +14,18 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 )
 
 const engineExecutable = "/usr/sbin/clamd"
-const engineSocket = phase6security.ScannerRuntimeDirectoryV2 + "/clamd.sock"
-const engineConfigPath = phase6security.ScannerRuntimeDirectoryV2 + "/clamd.conf"
+const engineSocket = securityprofile.ScannerRuntimeDirectoryV2 + "/clamd.sock"
+const engineConfigPath = securityprofile.ScannerRuntimeDirectoryV2 + "/clamd.conf"
 
 func engineConfiguration() []byte {
 	return []byte(strings.Join([]string{
-		"Foreground yes", "DatabaseDirectory /var/lib/clamav", "TemporaryDirectory " + phase6security.ScannerRuntimeDirectoryV2, "OfficialDatabaseOnly yes", "LocalSocket " + engineSocket, "LocalSocketMode 600", "FixStaleSocket no",
+		"Foreground yes", "DatabaseDirectory /var/lib/clamav", "TemporaryDirectory " + securityprofile.ScannerRuntimeDirectoryV2, "OfficialDatabaseOnly yes", "LocalSocket " + engineSocket, "LocalSocketMode 600", "FixStaleSocket no",
 		"MaxThreads 1", "MaxQueue 2", "MaxFileSize 64M", "MaxScanSize 64M", "StreamMaxLength 64M",
 		"ReadTimeout 30", "CommandReadTimeout 5", "MaxScanTime 30000", "SelfCheck 0", "ConcurrentDatabaseReload no", "DisableCache yes", "AlertExceedsMax yes", "AlertEncrypted yes", ""}, "\n"))
 }

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6V2VaultBootstrapConfiguresAllPKIAndMaterialRolesFromRealProfile(t *testing.T) {
@@ -20,7 +20,7 @@ func TestSlice6V2VaultBootstrapConfiguresAllPKIAndMaterialRolesFromRealProfile(t
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test Vault PKI/KV/Role bootstrap against real ProfileV2")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}

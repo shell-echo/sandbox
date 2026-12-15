@@ -10,7 +10,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profile"
+	"github.com/shell-echo/sandbox-runtime/internal/deploymentprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 )
 
@@ -33,21 +33,21 @@ func run(arguments []string, output io.Writer) error {
 	}
 	raw, err := secretfile.Read(*manifestPath, maxRCManifestBytes)
 	if err != nil {
-		return phase6profile.ErrInvalidRCManifest
+		return deploymentprofile.ErrInvalidRCManifest
 	}
-	var manifest phase6profile.ReleaseCandidateManifest
+	var manifest deploymentprofile.ReleaseCandidateManifest
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&manifest); err != nil {
-		return phase6profile.ErrInvalidRCManifest
+		return deploymentprofile.ErrInvalidRCManifest
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return phase6profile.ErrInvalidRCManifest
+		return deploymentprofile.ErrInvalidRCManifest
 	}
 	pub, err := secretfile.Read(*publicKeyPath, ed25519.PublicKeySize)
 	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return phase6profile.ErrInvalidRCManifest
+		return deploymentprofile.ErrInvalidRCManifest
 	}
 	if err := manifest.ValidateAndVerify(ed25519.PublicKey(pub)); err != nil {
 		return err

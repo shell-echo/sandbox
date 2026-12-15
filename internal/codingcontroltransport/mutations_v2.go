@@ -7,8 +7,8 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
 )
 
@@ -20,8 +20,8 @@ var ErrMutationUncertain = errors.New("Coding Control mutation result is uncerta
 // a distinct authenticated status observation before a typed PG commit.
 type ControlClientV2 struct{ observer *StatusObserverV2 }
 
-func NewControlClientV2(lifetime context.Context, p phase6security.ProfileV2,
-	a phase6tls.PrivateServiceAuthorityV2, policyDigest string) (*ControlClientV2, error) {
+func NewControlClientV2(lifetime context.Context, p securityprofile.ProfileV2,
+	a internaltls.PrivateServiceAuthorityV2, policyDigest string) (*ControlClientV2, error) {
 	observer, err := NewStatusObserverV2(lifetime, p, a, policyDigest)
 	if err != nil {
 		return nil, err

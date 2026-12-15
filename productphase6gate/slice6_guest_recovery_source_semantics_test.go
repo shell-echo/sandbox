@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // Closed, same-run metadata is necessary to interpret the bounded raw files.
@@ -30,7 +30,7 @@ type slice6GuestOperatorSourceMetadata struct {
 }
 
 type slice6GuestOperatorSourceNetwork struct {
-	Network                    phase6security.Network
+	Network                    securityprofile.Network
 	NetworkID, PostgresIP      string
 	Dialer, DialerState        string
 	DialerID, DialerIP         string
@@ -50,7 +50,7 @@ type slice6GuestOperatorSourceMigration struct {
 }
 
 func (source slice6GuestOperatorFormalSource) verifySourceSemantics(expectedLedger []string) error {
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(source.profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(source.profile) != nil ||
 		source.profile.ProfileDigest != source.profileDigest {
 		return errors.New("formal Guest source profile/raw unavailable")
 	}
@@ -149,11 +149,11 @@ func (source slice6GuestOperatorFormalSource) verifySourceSemanticsCore(expected
 	if len(pgParts) != 13 || json.Unmarshal([]byte(pgParts[12]), &pgNetworks) != nil || len(pgNetworks) != 9 {
 		return errors.New("formal Guest PostgreSQL nine-network raw map drift")
 	}
-	principalByName := make(map[string]phase6security.Principal)
+	principalByName := make(map[string]securityprofile.Principal)
 	for _, principal := range source.profile.Principals {
 		principalByName[principal.Name] = principal
 	}
-	profileNetworks := make(map[string]phase6security.Network)
+	profileNetworks := make(map[string]securityprofile.Network)
 	for _, network := range source.profile.Networks {
 		profileNetworks[network.Name] = network
 	}
@@ -174,9 +174,9 @@ func (source slice6GuestOperatorFormalSource) verifySourceSemanticsCore(expected
 		if !slices.Contains(profileNetworks[name].Principals, "product-runtime") {
 			return errors.New("formal Guest Product network outside frozen Profile")
 		}
-		expectedIP, addressErr := phase6security.Slice6DesiredEndpointAddress(name, "product-runtime")
+		expectedIP, addressErr := securityprofile.Slice6DesiredEndpointAddress(name, "product-runtime")
 		if addressErr != nil {
-			expectedIP, addressErr = phase6security.Slice6DesiredFinalServiceEndpointAddress(name, "product-runtime")
+			expectedIP, addressErr = securityprofile.Slice6DesiredFinalServiceEndpointAddress(name, "product-runtime")
 		}
 		if addressErr != nil || endpoint.IPAddress != expectedIP {
 			return errors.New("formal Guest Product network endpoint/profile drift")
@@ -186,7 +186,7 @@ func (source slice6GuestOperatorFormalSource) verifySourceSemanticsCore(expected
 	seen := make(map[string]bool)
 	var migrationSeen bool
 	index := 0
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service != "postgres" {
 			continue
 		}
@@ -194,8 +194,8 @@ func (source slice6GuestOperatorFormalSource) verifySourceSemanticsCore(expected
 		index++
 		principal := principalByName[path.Dialer]
 		wantedNetwork := profileNetworks[path.Network]
-		pgIP, pgErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
-		peerIP, peerErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(path.Network, path.Dialer)
+		pgIP, pgErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
+		peerIP, peerErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(path.Network, path.Dialer)
 		if pgErr != nil || peerErr != nil || seen[path.Network] ||
 			entry.Network.Name != path.Network || !reflect.DeepEqual(entry.Network, wantedNetwork) ||
 			entry.Dialer != path.Dialer || entry.DialerState != slice6GuestOperatorAStageState(path.Dialer) ||
@@ -277,7 +277,7 @@ func (source slice6GuestOperatorFormalSource) verifySourceSemanticsCore(expected
 }
 
 func (source slice6GuestOperatorFormalSource) verifyMigrationRaw(meta slice6GuestOperatorSourceMetadata,
-	principal phase6security.Principal, inventoryRaw []byte, expectedLedger []string) (string, error) {
+	principal securityprofile.Principal, inventoryRaw []byte, expectedLedger []string) (string, error) {
 	read := func(name string) ([]byte, error) {
 		return source.evidence.readFile(name, slice6GuestOperatorSourceRawLimit(name))
 	}

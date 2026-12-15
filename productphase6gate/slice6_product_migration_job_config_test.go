@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/spf13/viper"
 )
@@ -19,14 +19,14 @@ import (
 // password remains solely inside the purpose-scoped Vault KVv2 value.
 func slice6BuildProductMigrationJobConfig(composed slice6VaultComposedInputs) ([]byte, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		composed.PeerSources.Validate(profile) != nil {
 		return nil, errors.New("Product migration job Profile unavailable")
 	}
 	authority, err := profile.ResolveSlice6FinalPostgresAuthority("product-migration-job")
 	material, materialErr := profile.Slice6MaterialSocketForOwner("product-migration-job")
-	role, roleErr := phase6security.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, "product-migration-job")
-	plan, planErr := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	role, roleErr := securityprofile.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, "product-migration-job")
+	plan, planErr := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil || materialErr != nil || roleErr != nil || planErr != nil ||
 		authority.Database != "product" || authority.SQLRole != "product_migrator" || !authority.Migration ||
 		authority.BrokerOnly || authority.Dialer != "product-migration-job" ||

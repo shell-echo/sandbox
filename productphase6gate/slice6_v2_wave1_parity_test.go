@@ -12,7 +12,7 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
@@ -29,7 +29,7 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test Wave 1 canonical config parity against real frozen ProfileV2")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -484,7 +484,7 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 			for _, m := range p.Mounts {
 				if m.Kind == "private_config" {
 					if vol, ok := layout.BindingsByStorage[m.StorageID]; ok {
-						tomlPath = filepath.Join(vol.HostPath, phase6security.Slice6StartupConfigFile)
+						tomlPath = filepath.Join(vol.HostPath, securityprofile.Slice6StartupConfigFile)
 					}
 				}
 			}

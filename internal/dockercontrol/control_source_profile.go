@@ -14,7 +14,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // The complete-shape branch remains held. The source session uses it only
@@ -30,12 +30,12 @@ func (b controlStorageBinding) profileSourceMatches() bool {
 	return e == nil && d == r.Source.IntentDigest && r.Admission == "held-not-a-permit" && r.ProfileDigest == b.Storage.ProfileDigest && r.TemplateDigest == b.Storage.TemplateDigest &&
 		r.Control.PrincipalDigest == b.Storage.ControlPrincipalDigest && r.Control.UID == b.Storage.UID && r.Control.GID == b.Storage.GID && s.Namespace == b.Storage.Namespace && r.Source.SealDigest == b.SourceSealDigest && s.SocketSource == b.SourceSocket && s.SelectedDevice == b.Backend.Device && s.SealedImageBytes == b.Backend.Bytes && r.Control.ImagePlatform == b.Daemon.Platform && sourceControlImageID(r.Control) == b.ControlImageID
 }
-func sourceControlImageID(p phase6security.Principal) string { return p.ImageDigest }
-func sourceControlImageMatches(c container.InspectResponse, p phase6security.Principal) bool {
+func sourceControlImageID(p securityprofile.Principal) string { return p.ImageDigest }
+func sourceControlImageMatches(c container.InspectResponse, p securityprofile.Principal) bool {
 	if c.Config.Image != p.ImageReference || c.Image != p.ImageDigest {
 		return false
 	}
-	if p.ImageIdentityKind == phase6security.ImageIdentityLocalConfig {
+	if p.ImageIdentityKind == securityprofile.ImageIdentityLocalConfig {
 		return c.ImageManifestDescriptor == nil
 	}
 	d := c.ImageManifestDescriptor
@@ -43,7 +43,7 @@ func sourceControlImageMatches(c container.InspectResponse, p phase6security.Pri
 		return false
 	}
 	manifest := p.ImageDigest
-	if p.ImageIdentityKind == phase6security.ImageIdentityOCIIndex {
+	if p.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex {
 		manifest = p.ImageSelectedManifestDigest
 	}
 	platform := d.Platform.OS + "/" + d.Platform.Architecture
@@ -60,7 +60,7 @@ func sourceObjectName(kind, ns, logical string) string {
 	s := sha256.Sum256([]byte(logical))
 	return "control-" + kind + "-" + ns + "-" + hex.EncodeToString(s[:8])
 }
-func (b controlStorageBinding) profileVolume(m phase6security.Mount) string {
+func (b controlStorageBinding) profileVolume(m securityprofile.Mount) string {
 	switch m.Kind {
 	case "control_source":
 		return b.backingVolume()

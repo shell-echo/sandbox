@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingcandidate "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
 )
 
@@ -26,11 +26,11 @@ type executionUnixObserver struct {
 	bounded   *executionObservationTransport
 	binding   executionBinding
 	create    executionCreate
-	documents phase6security.ImageDescriptorDocuments
+	documents securityprofile.ImageDescriptorDocuments
 	policy    []byte
 }
 
-func newExecutionUnixObserver(endpoint codingBoundUnixEndpoint, b executionBinding, a executionCreate, d phase6security.ImageDescriptorDocuments, policy []byte) (*executionUnixObserver, error) {
+func newExecutionUnixObserver(endpoint codingBoundUnixEndpoint, b executionBinding, a executionCreate, d securityprofile.ImageDescriptorDocuments, policy []byte) (*executionUnixObserver, error) {
 	if b.validate() != nil || a.validate(b, a.IssuedAt) != nil || endpoint.scopeDigest != b.EndpointScopeDigest ||
 		verifyCodingUnixSocket(endpoint.path) != nil || len(policy) == 0 || len(policy) > 64<<10 || digest(policy) != b.Template.SeccompPolicyDigest {
 		return nil, ErrInvalidCodingUnixObserver
@@ -96,8 +96,8 @@ func (t executionSocketTransport) RoundTrip(r *http.Request) (*http.Response, er
 	}
 	return response, err
 }
-func cloneExecutionDocuments(d phase6security.ImageDescriptorDocuments) phase6security.ImageDescriptorDocuments {
-	return phase6security.ImageDescriptorDocuments{Index: slices.Clone(d.Index), Manifest: slices.Clone(d.Manifest), Config: slices.Clone(d.Config)}
+func cloneExecutionDocuments(d securityprofile.ImageDescriptorDocuments) securityprofile.ImageDescriptorDocuments {
+	return securityprofile.ImageDescriptorDocuments{Index: slices.Clone(d.Index), Manifest: slices.Clone(d.Manifest), Config: slices.Clone(d.Config)}
 }
 func (o *executionUnixObserver) acquire(ctx context.Context) bool {
 	if o == nil || o.gate == nil || ctx == nil || ctx.Err() != nil {
@@ -187,7 +187,7 @@ func (o *executionUnixObserver) observeExecutionCreate(ctx context.Context, b ex
 		return fail()
 	}
 	p.SelectedImageDigest = executionDigest("selected-image-raw", selectedRaw.Bytes())
-	p.Image, err = phase6security.ObserveDockerRuntimeImage(codingInspectArray(initial.Raw), codingInspectArray(indexRaw.Bytes()), i.Location, i.IdentityKind, i.Reference, i.Descriptor.Digest, i.Platform, i.SelectedManifestDigest, i.ConfigDigest, p.Documents)
+	p.Image, err = securityprofile.ObserveDockerRuntimeImage(codingInspectArray(initial.Raw), codingInspectArray(indexRaw.Bytes()), i.Location, i.IdentityKind, i.Reference, i.Descriptor.Digest, i.Platform, i.SelectedManifestDigest, i.ConfigDigest, p.Documents)
 	if err != nil || p.Image.ContainerID != id {
 		return fail()
 	}
@@ -231,7 +231,7 @@ func (o *executionUnixObserver) observeExecutionCreate(ctx context.Context, b ex
 	}
 	result := executionCompletionObservation{Protocol: executionReceiptProtocol, BindingDigest: b.digest(), CreateDigest: a.digest(), Resources: r, ResidentID: id, ObservedAt: time.Now().UTC(), SourceRevision: revision, SourceStateDigest: stateDigest,
 		ImageEvidenceDigest: executionDigest("image-evidence", struct {
-			Image    phase6security.DockerImageObservation
+			Image    securityprofile.DockerImageObservation
 			Selected string
 		}{p.Image, p.SelectedImageDigest}), InventoryEvidenceDigest: executionDigest("inventory", p.InitialInventory), RootEvidenceDigests: rootDigests, Physical: p}
 	if result.validate(b, a, time.Now().UTC()) != nil {

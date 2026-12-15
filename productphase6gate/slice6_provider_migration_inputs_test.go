@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/spf13/viper"
 )
@@ -21,22 +21,22 @@ import (
 // proves its server-side HBA, SQL role, signer or exact process exit.
 func slice6BuildProviderMigrationInputs(composed slice6VaultComposedInputs, job string) (map[string][]byte, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil || composed.PeerSources.Validate(profile) != nil {
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil || composed.PeerSources.Validate(profile) != nil {
 		return nil, errors.New("Provider migration final Profile unavailable")
 	}
 	authority, authorityErr := profile.ResolveSlice6FinalPostgresAuthority(job)
 	material, materialErr := profile.Slice6MaterialSocketForOwner(job)
-	peerRole, roleErr := phase6security.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, job)
-	access, accessErr := phase6security.BuildSlice6DesiredMaterialAccess(profile)
-	private, privateOK := phase6security.Slice6PrivateConfigMount(job)
+	peerRole, roleErr := securityprofile.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, job)
+	access, accessErr := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
+	private, privateOK := securityprofile.Slice6PrivateConfigMount(job)
 	if authorityErr != nil || materialErr != nil || roleErr != nil || accessErr != nil || !privateOK ||
 		!authority.Migration || authority.BrokerOnly || authority.Owner != job || authority.Dialer != job ||
 		material.OwnerDeployment != job || material.AgentDeployment == "" || material.MaxOperationSeconds < 15 ||
 		len(peerRole.Edges) != 1 || peerRole.Edges[0].EdgeID != authority.PeerEdgeID ||
 		!slices.Equal(strings.Split(private.PrivateFiles, ","), []string{
-			phase6security.Slice6PostgresPeerCRLRoleFile,
-			phase6security.Slice6ProfileConfigFile,
-			phase6security.Slice6StartupConfigFile,
+			securityprofile.Slice6PostgresPeerCRLRoleFile,
+			securityprofile.Slice6ProfileConfigFile,
+			securityprofile.Slice6StartupConfigFile,
 		}) {
 		return nil, errors.New("Provider migration Profile-bound authority drift")
 	}
@@ -116,9 +116,9 @@ document = %q
 		return nil, err
 	}
 	files := map[string][]byte{
-		phase6security.Slice6ProfileConfigFile:       profileBytes,
-		phase6security.Slice6PostgresPeerCRLRoleFile: peerBytes,
-		phase6security.Slice6StartupConfigFile:       startup,
+		securityprofile.Slice6ProfileConfigFile:       profileBytes,
+		securityprofile.Slice6PostgresPeerCRLRoleFile: peerBytes,
+		securityprofile.Slice6StartupConfigFile:       startup,
 	}
 	if err := slice6VerifyProviderMigrationInputs(composed, job, files); err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ document = %q
 // still independently checks owned files, UID/GID, HBA and SQL privileges.
 func slice6VerifyProviderMigrationInputs(composed slice6VaultComposedInputs, job string, files map[string][]byte) error {
 	profile := composed.Profile
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil || composed.PeerSources.Validate(profile) != nil ||
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil || composed.PeerSources.Validate(profile) != nil ||
 		len(files) != 3 {
 		return errors.New("Provider migration input inventory unavailable")
 	}
@@ -144,18 +144,18 @@ func slice6VerifyProviderMigrationInputs(composed slice6VaultComposedInputs, job
 		return errors.New("Provider migration material owner unavailable")
 	}
 	canonicalProfile, err := json.Marshal(profile)
-	if err != nil || !bytes.Equal(files[phase6security.Slice6ProfileConfigFile], canonicalProfile) {
+	if err != nil || !bytes.Equal(files[securityprofile.Slice6ProfileConfigFile], canonicalProfile) {
 		return errors.New("Provider migration Profile bytes differ")
 	}
-	if phase6security.VerifySlice6PrivateConfigPath(profile, job, phase6security.Slice6StartupConfigFile,
-		path.Join(phase6security.Slice6PrivateConfigDirectory, phase6security.Slice6StartupConfigFile)) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, job, phase6security.Slice6PostgresPeerCRLRoleFile,
-			path.Join(phase6security.Slice6PrivateConfigDirectory, phase6security.Slice6PostgresPeerCRLRoleFile)) != nil {
+	if securityprofile.VerifySlice6PrivateConfigPath(profile, job, securityprofile.Slice6StartupConfigFile,
+		path.Join(securityprofile.Slice6PrivateConfigDirectory, securityprofile.Slice6StartupConfigFile)) != nil ||
+		securityprofile.VerifySlice6PrivateConfigPath(profile, job, securityprofile.Slice6PostgresPeerCRLRoleFile,
+			path.Join(securityprofile.Slice6PrivateConfigDirectory, securityprofile.Slice6PostgresPeerCRLRoleFile)) != nil {
 		return errors.New("Provider migration private file purpose differs")
 	}
 	parser := viper.New()
 	parser.SetConfigType("toml")
-	startup := files[phase6security.Slice6StartupConfigFile]
+	startup := files[securityprofile.Slice6StartupConfigFile]
 	if len(startup) == 0 || len(startup) > 64<<10 || parser.ReadConfig(bytes.NewReader(startup)) != nil {
 		return errors.New("Provider migration startup TOML invalid")
 	}
@@ -172,12 +172,12 @@ func slice6VerifyProviderMigrationInputs(composed slice6VaultComposedInputs, job
 		decoded.SchemaVersion != config.ProviderMigrationSchemaV2 || !decoded.Enabled ||
 		decoded.Postgres.Job != job || decoded.Postgres.Role != authority.SQLRole ||
 		decoded.Postgres.DSNBindingID != job+"-dsn" ||
-		decoded.Postgres.SecurityProfilePath != path.Join(phase6security.Slice6PrivateConfigDirectory, phase6security.Slice6ProfileConfigFile) ||
+		decoded.Postgres.SecurityProfilePath != path.Join(securityprofile.Slice6PrivateConfigDirectory, securityprofile.Slice6ProfileConfigFile) ||
 		decoded.Postgres.SecurityProfileDigest != profile.ProfileDigest ||
 		decoded.Postgres.ClientAgentSocket != authority.Signer.SocketPath ||
 		decoded.Postgres.ClientAgentUID != authority.Signer.AgentUID ||
 		decoded.Postgres.ClientAgentGID != authority.Signer.AgentGID ||
-		decoded.Postgres.PeerCRLRoleFile != path.Join(phase6security.Slice6PrivateConfigDirectory, phase6security.Slice6PostgresPeerCRLRoleFile) ||
+		decoded.Postgres.PeerCRLRoleFile != path.Join(securityprofile.Slice6PrivateConfigDirectory, securityprofile.Slice6PostgresPeerCRLRoleFile) ||
 		decoded.Postgres.PeerCRLSourceMappingDigest != composed.PeerSources.Digest() ||
 		decoded.Materials.Provider.Type != config.UnixWorkloadMaterialProviderV2 ||
 		decoded.Materials.Provider.Alias != material.AgentDeployment ||
@@ -188,20 +188,20 @@ func slice6VerifyProviderMigrationInputs(composed slice6VaultComposedInputs, job
 		decoded.Materials.Provider.OperationTimeoutSeconds > material.MaxOperationSeconds {
 		return errors.New("Provider migration startup authority differs")
 	}
-	var owner phase6security.Principal
+	var owner securityprofile.Principal
 	for _, principal := range profile.Principals {
 		if principal.Name == job {
 			owner = principal
 		}
 	}
-	role, err := phase6security.DecodePeerCRLRoleDocument(files[phase6security.Slice6PostgresPeerCRLRoleFile],
+	role, err := securityprofile.DecodePeerCRLRoleDocument(files[securityprofile.Slice6PostgresPeerCRLRoleFile],
 		profile, composed.PeerSources.Digest(), decoded.Postgres.PeerCRLRoleDigest)
 	if err != nil || role.ValidateForPrincipal(profile, composed.PeerSources.Digest(), owner.PrincipalDigest) != nil ||
 		len(role.Edges) != 1 || role.Edges[0].EdgeID != authority.PeerEdgeID ||
 		role.Edges[0].Direction != "outbound" || role.Edges[0].PeerAnchorID != authority.ServerAnchor.ID {
 		return errors.New("Provider migration peer role differs")
 	}
-	access, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	access, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil {
 		return errors.New("Provider migration material access unavailable")
 	}

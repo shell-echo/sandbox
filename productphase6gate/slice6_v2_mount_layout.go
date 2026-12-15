@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // slice6V2VolumeBinding maps one ProfileV2 storage_id to a deterministic
@@ -35,7 +35,7 @@ type slice6V2MountLayout struct {
 // buildSlice6V2MountLayout derives the complete, collision-free volume and
 // Unix socket mount table for all 82 ProfileV2 principals directly from the
 // frozen profile declarations.
-func buildSlice6V2MountLayout(profile phase6security.ProfileV2, runID, workRoot string) (*slice6V2MountLayout, error) {
+func buildSlice6V2MountLayout(profile securityprofile.ProfileV2, runID, workRoot string) (*slice6V2MountLayout, error) {
 	if err := profile.Validate(); err != nil {
 		return nil, fmt.Errorf("profile validate: %w", err)
 	}

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 	"golang.org/x/sys/unix"
 )
 
@@ -79,7 +79,7 @@ func slice6GuestRecoveryEFileLimits() map[string]int {
 	for _, name := range slice6GuestRecoveryExactOriginZeroRawNames {
 		add(name, 512)
 	}
-	add(slice6TerminalV3EvidenceFile, phase6terminalcleanup.MaxEvidenceV3Bytes)
+	add(slice6TerminalV3EvidenceFile, terminalcleanup.MaxEvidenceV3Bytes)
 	return limits
 }
 

@@ -16,7 +16,7 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
 	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
 )
 
@@ -29,7 +29,7 @@ func executionTestBinding(t *testing.T) executionBinding {
 		slots = append(slots, codingidentity.Slot{ID: id, WorkloadUID: 57000 + uint32(i), WorkloadGID: 58000 + uint32(i),
 			InputsVolume: id + "-inputs", WorkspaceVolume: id + "-workspace", OutputsVolume: id + "-outputs"})
 	}
-	template, err := phase6security.NewCodingCandidateExecutionTemplate("linux/arm64/v8",
+	template, err := securityprofile.NewCodingCandidateExecutionTemplate("linux/arm64/v8",
 		executionTestDigest("b"), digest([]byte(executionFixturePolicy)), slots)
 	if err != nil {
 		t.Fatal(err)

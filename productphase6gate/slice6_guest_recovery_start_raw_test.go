@@ -8,14 +8,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryStartRaw(binding slice6GuestRecoveryRawBinding) error {
 	name := slice6GuestRecoveryStartInspectName(binding.Process)
 	if run == nil || run.check() != nil || binding.RunID != run.id || name == "" ||
 		!guestRevokeFixtureDigestGate(binding.StartInspectSHA256) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	raw, err := run.readFile(name, 768)
 	if err != nil {

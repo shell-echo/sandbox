@@ -19,7 +19,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/guestagent"
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/product"
 	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
@@ -66,7 +66,7 @@ func loadGuestBindingFixtureConfig(*cobra.Command, []string) error {
 	if configPath != phase6CoreStartupPath {
 		return errors.New("Guest binding fixture requires the exact Product private startup file")
 	}
-	profile, err := phase6security.VerifySlice6ProfileForDeployment(phase6CoreProfilePath, "product-runtime")
+	profile, err := securityprofile.VerifySlice6ProfileForDeployment(phase6CoreProfilePath, "product-runtime")
 	if err != nil || profile.ProfileDigest == "" {
 		return errors.New("Guest binding fixture Product Profile unavailable")
 	}

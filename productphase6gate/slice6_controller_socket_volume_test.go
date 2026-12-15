@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // These volumes are fresh socket-directory allocations, not a socket server.
@@ -21,14 +21,14 @@ import (
 // reverse managed-CSR edge is a different volume owned by the certificate
 // controller and mounted read-only by the credential controller.
 func slice6PrepareCredentialControllerSocketVolumes(t *testing.T, ctx context.Context,
-	run slice6DockerRun, profile phase6security.Profile) map[string]string {
+	run slice6DockerRun, profile securityprofile.Profile) map[string]string {
 	t.Helper()
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		len(profile.CredentialIssuerSockets) != 12 {
 		t.Fatal("incomplete same-run credential socket inventory")
 	}
 	result := make(map[string]string, 13)
-	var credential, certificate phase6security.Principal
+	var credential, certificate securityprofile.Principal
 	for _, principal := range profile.Principals {
 		switch principal.Name {
 		case "workload-credential-controller":
@@ -66,9 +66,9 @@ func slice6PrepareCredentialControllerSocketVolumes(t *testing.T, ctx context.Co
 // reverse credential-managed CSR directory was allocated above because the
 // credential process needs to mount it before the certificate process starts.
 func slice6PrepareCertificateControllerSocketVolumes(t *testing.T, ctx context.Context,
-	run slice6DockerRun, profile phase6security.Profile, credentialVolumes map[string]string) map[string]string {
+	run slice6DockerRun, profile securityprofile.Profile, credentialVolumes map[string]string) map[string]string {
 	t.Helper()
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		len(credentialVolumes) != 13 || len(profile.TLSAgentBindings)+len(profile.PostgresClientAgents) != 36 {
 		t.Fatal("incomplete same-run certificate socket inventory")
 	}
@@ -87,7 +87,7 @@ func slice6PrepareCertificateControllerSocketVolumes(t *testing.T, ctx context.C
 	result[authority.SelfSocketStorageID] = slice6PrepareOneControllerSocketVolume(t, ctx, run,
 		authority.SelfSocketStorageID, authority.SelfSocketDirectory, authority.UID, authority.GID,
 		authority.SelfDirectoryMode)
-	addAgent := func(binding phase6security.TLSAgentBinding) {
+	addAgent := func(binding securityprofile.TLSAgentBinding) {
 		t.Helper()
 		if binding.ControllerSocketStorageID == "" || result[binding.ControllerSocketStorageID] != "" ||
 			binding.ControllerUID != authority.UID || binding.ControllerGID != authority.GID ||
@@ -114,9 +114,9 @@ func slice6PrepareCertificateControllerSocketVolumes(t *testing.T, ctx context.C
 // allocations. The eight finite operator tasks do not own these directories;
 // each server owns its directory and the Profile names one client mount.
 func slice6PrepareBreakGlassSocketVolumes(t *testing.T, ctx context.Context,
-	run slice6DockerRun, profile phase6security.Profile, existing map[string]string) map[string]string {
+	run slice6DockerRun, profile securityprofile.Profile, existing map[string]string) map[string]string {
 	t.Helper()
-	if phase6security.VerifySlice6BreakGlassBoundaries(profile) != nil || len(profile.BreakGlassSockets) != 15 {
+	if securityprofile.VerifySlice6BreakGlassBoundaries(profile) != nil || len(profile.BreakGlassSockets) != 15 {
 		t.Fatal("incomplete same-run break-glass socket inventory")
 	}
 	result := make(map[string]string, len(existing)+len(profile.BreakGlassSockets))

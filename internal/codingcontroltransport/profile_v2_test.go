@@ -6,13 +6,13 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 )
 
 func TestStatusCompositionRetainsV2Hold(t *testing.T) {
-	p := phase6security.ProfileV2{}
-	a := phase6tls.PrivateServiceAuthorityV2{Scope: "coding", Address: "127.0.0.1:8444"}
+	p := securityprofile.ProfileV2{}
+	a := internaltls.PrivateServiceAuthorityV2{Scope: "coding", Address: "127.0.0.1:8444"}
 	if RunStatusV2(context.Background(), p, a, dockercontrol.CodingReceiptBinding{}) == nil {
 		t.Fatal("invalid profile admitted")
 	}

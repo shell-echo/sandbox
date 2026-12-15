@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -36,7 +36,7 @@ type slice6DockerRun struct {
 }
 
 func newSlice6DockerRun() (slice6DockerRun, error) {
-	id, err := phase6security.NewSlice6RunID()
+	id, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		return slice6DockerRun{}, err
 	}
@@ -511,7 +511,7 @@ func TestPhase6Slice6DockerResourceLedger(t *testing.T) {
 	if err := verifyCleanSlice6Source(ctx, sourceRoot, sourceRevision); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := phase6rolecandidate.LoadCurrent(ctx, sourceRoot, manifestPath)
+	manifest, err := rolecandidate.LoadCurrent(ctx, sourceRoot, manifestPath)
 	if err != nil || manifest.RuntimeStoreImageID != image || manifest.Source.Deployment != "provider-runtime" ||
 		manifest.Source.BuildTarget != "core" || manifest.Source.SourceRevision != sourceRevision {
 		t.Fatal("Provider resource-ledger image is not bound to the current core-role candidate")
@@ -540,8 +540,8 @@ func TestPhase6Slice6DockerResourceLedger(t *testing.T) {
 		images[0].Config.Labels["io.github.shell-echo.sandbox-runtime.role-target"] != "core" {
 		t.Fatal("local-only role image is not loaded by exact digest")
 	}
-	var network phase6security.Network
-	for _, candidate := range phase6security.Slice6DesiredNetworks() {
+	var network securityprofile.Network
+	for _, candidate := range securityprofile.Slice6DesiredNetworks() {
 		if candidate.Name == "network-provider-runtime" {
 			network = candidate
 		}
@@ -554,11 +554,11 @@ func TestPhase6Slice6DockerResourceLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	networkID := observedNetwork.NetworkID
-	address, err := phase6security.Slice6DesiredEndpointAddress(network.Name, "provider-runtime")
+	address, err := securityprofile.Slice6DesiredEndpointAddress(network.Name, "provider-runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
-	account := phase6security.Slice6DesiredUIDGID()["provider-runtime"]
+	account := securityprofile.Slice6DesiredUIDGID()["provider-runtime"]
 	containerName := "sr-p6-s6-role-" + run.id
 	output, err := run.docker(ctx, "create", "--pull=never", "--network", networkID, "--ip", address,
 		"--label", run.label(), "--name", containerName, "--read-only",

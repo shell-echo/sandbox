@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6TerminalOperatorPolicy = "phase6-terminal-cleanup"
@@ -47,10 +47,10 @@ func (c *slice6TerminalOperatorCredential) clear() {
 // The only persistent Vault objects are its exact ACL, URI-pinned signing
 // role and short-lived orphan token; the CSR file contains no secret.
 func slice6VaultPrepareTerminalOperator(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID, configDir string, profile phase6security.Profile, general slice6VaultRoot) slice6TerminalOperatorCredential {
+	serverID, configDir string, profile securityprofile.Profile, general slice6VaultRoot) slice6TerminalOperatorCredential {
 	t.Helper()
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
-		!phase6security.ValidSlice6IssuerID(general.ID) || general.Certificate == nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+		!securityprofile.ValidSlice6IssuerID(general.ID) || general.Certificate == nil ||
 		profile.ProfileDigest == "" {
 		t.Fatal("unverified terminal operator bootstrap source")
 	}

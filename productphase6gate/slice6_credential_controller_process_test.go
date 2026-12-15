@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6CredentialProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CREDENTIAL_PROCESS"
@@ -47,11 +47,11 @@ func slice6RunCredentialControllerBootstrap(t *testing.T, ctx context.Context, r
 	outcome *slice6CredentialControllerOutcome) {
 	t.Helper()
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		len(socketVolumes) != 13 || len(config) == 0 || len(managementToken) == 0 || len(bootstrapKey) == 0 {
 		t.Fatal("incomplete real credential controller startup input")
 	}
-	var principal phase6security.Principal
+	var principal securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == "workload-credential-controller" {
 			principal = candidate
@@ -76,12 +76,12 @@ func slice6RunCredentialControllerBootstrap(t *testing.T, ctx context.Context, r
 	if err != nil || principal.SeccompDigest != "sha256:"+hex.EncodeToString(seccompDigest[:]) {
 		t.Fatal("credential controller seccomp source drifted")
 	}
-	nonce, err := phase6security.NewSlice6RunID()
+	nonce, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount(principal.Name)
-	privateMount, privateNeeded := phase6security.Slice6PrivateConfigMount(principal.Name)
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount(principal.Name)
+	privateMount, privateNeeded := securityprofile.Slice6PrivateConfigMount(principal.Name)
 	if err != nil || !privateNeeded || privateMount.Target != "/run/phase6/config" ||
 		ledgerPath != "/var/lib/phase6-credential-controller/ledger.json" {
 		t.Fatal("credential controller private mount drift")
@@ -174,24 +174,24 @@ func slice6RunCredentialControllerBootstrap(t *testing.T, ctx context.Context, r
 		containers[0].Config.User != fmt.Sprintf("%d:%d", principal.UID, principal.GID) ||
 		containers[0].Config.Hostname != id[:12] || !containers[0].HostConfig.ReadonlyRootfs ||
 		containers[0].HostConfig.Privileged || containers[0].HostConfig.NetworkMode != networkID ||
-		!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", phase6fdloader.FixedEntrypointCommand}) {
+		!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", fdloader.FixedEntrypointCommand}) {
 		t.Fatal("real credential controller image, identity, entrypoint or isolation drifted")
 	}
 	requestKey, err := slice6ReadPrivateSigningKey(composed.CertificateKeys[reverse.RequestKeyID])
-	if err != nil || phase6security.TLSAgentRequestPublicKeyDigest(requestKey.Public().(ed25519.PublicKey)) != reverse.RequestKeyDigest {
+	if err != nil || securityprofile.TLSAgentRequestPublicKeyDigest(requestKey.Public().(ed25519.PublicKey)) != reverse.RequestKeyDigest {
 		clear(requestKey)
 		t.Fatal("credential managed CSR private key drifted")
 	}
-	envelope := phase6fdloader.Envelope{Protocol: phase6fdloader.ProtocolID, RunID: run.id,
+	envelope := fdloader.Envelope{Protocol: fdloader.ProtocolID, RunID: run.id,
 		Target: "workload-credential-controller-v2", ContainerID: id, Nonce: nonce,
-		Config: bytes.Clone(config), Files: []phase6fdloader.PrivateFile{
+		Config: bytes.Clone(config), Files: []fdloader.PrivateFile{
 			{FD: 3, Data: bytes.Clone(managementToken)},
 			{FD: 4, Data: bytes.Clone(bootstrapKey)},
 			{FD: 5, Data: requestKey},
 		}}
 	defer envelope.Destroy()
 	encoded, err := json.Marshal(envelope)
-	if err != nil || envelope.Validate(phase6fdloader.Expected{RunID: run.id,
+	if err != nil || envelope.Validate(fdloader.Expected{RunID: run.id,
 		Target: envelope.Target, Nonce: nonce, ContainerHostname: id[:12]}) != nil {
 		clear(encoded)
 		t.Fatal("real controller private FD envelope invalid")

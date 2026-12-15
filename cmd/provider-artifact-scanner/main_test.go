@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestScannerConfigStrictFraming(t *testing.T) {
@@ -33,7 +33,7 @@ func TestScannerConfigStrictFraming(t *testing.T) {
 func TestScannerCommandRetainsV2HoldBeforeSideEffects(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "profile.json")
-	profile, err := json.Marshal(phase6security.ProfileV2{})
+	profile, err := json.Marshal(securityprofile.ProfileV2{})
 	if err != nil {
 		t.Fatal(err)
 	}

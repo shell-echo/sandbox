@@ -27,7 +27,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
@@ -589,7 +589,7 @@ func controllerShutdownError(normalShutdown, managerDrained bool, serveErr, cert
 	return result
 }
 
-func validateControllerProfileConfig(profile phase6security.Profile, config configDocument,
+func validateControllerProfileConfig(profile securityprofile.Profile, config configDocument,
 	responsePublic, managedRequestPublic ed25519.PublicKey) bool {
 	fields, err := controllerFieldsV1(profile)
 	return err == nil && validateControllerConfigFields(fields, config) &&
@@ -606,7 +606,7 @@ func validateControllerConfigFields(profile controllerProfileFields, config conf
 		config.Credential.ControllerUID != profile.credentialClient.UID || config.Credential.ControllerGID != profile.credentialClient.GID {
 		return false
 	}
-	var controller phase6security.Principal
+	var controller securityprofile.Principal
 	for _, principal := range profile.Principals {
 		if principal.Name == authority.DeploymentName {
 			controller = principal
@@ -616,7 +616,7 @@ func validateControllerConfigFields(profile controllerProfileFields, config conf
 	if controller.TLS == nil {
 		return false
 	}
-	expectedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(controller.TLS.TTLSeconds,
+	expectedTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(controller.TLS.TTLSeconds,
 		controller.TLS.RotateAfterSeconds)
 	if err != nil {
 		return false
@@ -652,7 +652,7 @@ func validateControllerConfigFields(profile controllerProfileFields, config conf
 			authority.UID, authority.GID) {
 		return false
 	}
-	var credentialController phase6security.Principal
+	var credentialController securityprofile.Principal
 	for _, principal := range profile.Principals {
 		if principal.Name == "workload-credential-controller" {
 			credentialController = principal
@@ -670,7 +670,7 @@ func validateControllerConfigFields(profile controllerProfileFields, config conf
 		return false
 	}
 	for _, binding := range profile.TLSAgentBindings {
-		var agent, subject phase6security.Principal
+		var agent, subject securityprofile.Principal
 		for _, principal := range profile.Principals {
 			if principal.Name == binding.AgentDeployment {
 				agent = principal
@@ -688,8 +688,8 @@ func validateControllerConfigFields(profile controllerProfileFields, config conf
 		}
 	}
 	for _, binding := range profile.PostgresClientAgents {
-		var agent, subject phase6security.Principal
-		var target phase6security.Slice6PostgresSignerTarget
+		var agent, subject securityprofile.Principal
+		var target securityprofile.Slice6PostgresSignerTarget
 		for _, principal := range profile.Principals {
 			if principal.Name == binding.AgentDeployment {
 				agent = principal
@@ -698,7 +698,7 @@ func validateControllerConfigFields(profile controllerProfileFields, config conf
 				subject = principal
 			}
 		}
-		for _, candidate := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+		for _, candidate := range securityprofile.Slice6DesiredFinalPostgresSignerTargets() {
 			if candidate.SubjectDeployment == binding.SubjectDeployment {
 				target = candidate
 			}
@@ -758,12 +758,12 @@ func validateControllerConfigFields(profile controllerProfileFields, config conf
 	return true
 }
 
-func vaultTrustEdgeMatches(profile phase6security.Profile, endpoint, serverName string) bool {
+func vaultTrustEdgeMatches(profile securityprofile.Profile, endpoint, serverName string) bool {
 	return vaultTrustEdgeMatchesFields(profile.External, profile.TrustEdges, endpoint, serverName)
 }
 
-func vaultTrustEdgeMatchesFields(externalServices []phase6security.ExternalService, edges []phase6security.TrustEdge, endpoint, serverName string) bool {
-	var service phase6security.ExternalService
+func vaultTrustEdgeMatchesFields(externalServices []securityprofile.ExternalService, edges []securityprofile.TrustEdge, endpoint, serverName string) bool {
+	var service securityprofile.ExternalService
 	for _, external := range externalServices {
 		if external.Name == "vault" {
 			service = external
@@ -789,11 +789,11 @@ func vaultTrustEdgeMatchesFields(externalServices []phase6security.ExternalServi
 }
 
 func matchesControllerPolicy(policy certificatePolicy, requester, subject securityprincipal.Principal,
-	identity phase6security.TLSIdentity, requestKeyID, requestKeyDigest, vaultRole string, uid, gid uint32) bool {
+	identity securityprofile.TLSIdentity, requestKeyID, requestKeyDigest, vaultRole string, uid, gid uint32) bool {
 	publicKey, err := base64.RawURLEncoding.DecodeString(policy.AgentPublicKey)
 	defer clear(publicKey)
 	return err == nil && policy.ID != "" && policy.Requester == requester && policy.Subject == subject &&
-		policy.AgentRequestKeyID == requestKeyID && phase6security.TLSAgentRequestPublicKeyDigest(publicKey) == requestKeyDigest &&
+		policy.AgentRequestKeyID == requestKeyID && securityprofile.TLSAgentRequestPublicKeyDigest(publicKey) == requestKeyDigest &&
 		policy.TrustDomain == identity.TrustDomain && policy.URI == identity.URI &&
 		slices.Equal(policy.DNSNames, identity.DNSNames) && slices.Equal(policy.Usages, identity.Usages) &&
 		policy.VaultRole == vaultRole && policy.MaxTTLSeconds == identity.TTLSeconds &&

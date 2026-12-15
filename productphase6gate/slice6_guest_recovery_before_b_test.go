@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 const slice6GuestRecoveryBeforeBEventCount = 25
@@ -23,7 +23,7 @@ func (run *slice6ReceiptEvidenceRun) admitGuestRecoveryBeforeB(ctx context.Conte
 	recorder *slice6GuestRecoveryERecorder) (string, error) {
 	if ctx == nil || ctx.Err() != nil || run == nil || run.check() != nil ||
 		recorder == nil || recorder.runID != run.id {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	frozen, err := slice6FrozenProductMigrationLedger(ctx)
 	if err != nil || input.Source.verifySourceSemantics(frozen) != nil {
@@ -50,7 +50,7 @@ func (run *slice6ReceiptEvidenceRun) admitGuestRecoveryBeforeB(ctx context.Conte
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryBeforeBAdmission(
 	input slice6GuestRecoveryPrecleanupInput) error {
 	if run == nil || run.check() != nil || !guestRevokeFixtureDigestGate(input.BeforeBAdmissionDigest) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	journalRaw, err := run.readFile(slice6GuestRecoveryEventJournalFile, 8192)
 	if err != nil {
@@ -60,7 +60,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryBeforeBAdmission(
 	var journal slice6GuestRecoveryEJournal
 	if json.Unmarshal(journalRaw, &journal) != nil ||
 		len(journal.Events) != slice6GuestRecoveryEventCount {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	beforeB := input
 	beforeB.Process[2], beforeB.Process[3] = slice6GuestRecoveryRawBinding{}, slice6GuestRecoveryRawBinding{}
@@ -133,7 +133,7 @@ func (run *slice6ReceiptEvidenceRun) checkGuestRecoveryBeforeBCore(
 			(binding.ConfigDigest != input.GuestConfigDigest && index == 1) {
 			return "", errors.New("Guest E pre-B predecessor seal identity drift")
 		}
-		document, err := run.readFile(binding.File, phase6guestreceipt.MaxTotalBytes)
+		document, err := run.readFile(binding.File, guestreceipt.MaxTotalBytes)
 		if err != nil || len(document) != binding.Bytes ||
 			slice6ReceiptSHA256(document) != binding.SHA256 {
 			clear(document)
@@ -146,7 +146,7 @@ func (run *slice6ReceiptEvidenceRun) checkGuestRecoveryBeforeBCore(
 		run.verifyGuestRecoveryRecoveredClose(input) != nil ||
 		slice6VerifyGuestRecoveryTriggerSealed(input.Trigger, input.Process[0], input.Process[1],
 			raw[0], raw[1], input.InitialAttemptDigest, input.Generation) != nil ||
-		phase6guestreceipt.VerifyV2RecoveryPair(raw[0], raw[1], input.Source.profileDigest,
+		guestreceipt.VerifyV2RecoveryPair(raw[0], raw[1], input.Source.profileDigest,
 			input.ProductConfigDigest, input.GuestConfigDigest,
 			input.InitialAttemptDigest, input.RecoveredAttemptDigest, input.Generation) != nil {
 		return "", errors.New("Guest E pre-B recovered close/release not sealed")

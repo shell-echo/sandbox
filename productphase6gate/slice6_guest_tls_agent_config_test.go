@@ -9,7 +9,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
@@ -78,7 +78,7 @@ func slice6BuildGuestTLSAgentConfig(composed slice6VaultComposedInputs) ([]byte,
 func slice6BuildOrdinaryTLSAgentConfig(composed slice6VaultComposedInputs,
 	subjectDeployment, agentDeployment string) ([]byte, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		composed.PeerSources.Validate(profile) != nil {
 		return nil, errors.New("incomplete TLS-agent Profile or peer sources")
 	}
@@ -97,7 +97,7 @@ func slice6BuildOrdinaryTLSAgentConfig(composed slice6VaultComposedInputs,
 	requestPublic := slices.Clone(requestPrivate.Public().(ed25519.PublicKey))
 	clear(requestPrivate)
 	defer clear(requestPublic)
-	if phase6security.TLSAgentRequestPublicKeyDigest(requestPublic) != binding.AgentRequestKeyDigest {
+	if securityprofile.TLSAgentRequestPublicKeyDigest(requestPublic) != binding.AgentRequestKeyDigest {
 		return nil, errors.New("TLS-agent request key does not match frozen Profile")
 	}
 	responsePrivate, err := slice6ReadPrivateSigningKey(composed.CertificateKeys[profile.CertificateController.ResponseKeyID])
@@ -107,7 +107,7 @@ func slice6BuildOrdinaryTLSAgentConfig(composed slice6VaultComposedInputs,
 	responsePublic := slices.Clone(responsePrivate.Public().(ed25519.PublicKey))
 	clear(responsePrivate)
 	defer clear(responsePublic)
-	if phase6security.CertificateControllerPublicKeyDigest(responsePublic) != profile.CertificateController.ResponsePublicKeyDigest {
+	if securityprofile.CertificateControllerPublicKeyDigest(responsePublic) != profile.CertificateController.ResponsePublicKeyDigest {
 		return nil, errors.New("certificate controller response key does not match frozen Profile")
 	}
 	registry, err := profile.PrincipalRegistry()
@@ -124,7 +124,7 @@ func slice6BuildOrdinaryTLSAgentConfig(composed slice6VaultComposedInputs,
 	if policy.Validate() != nil {
 		return nil, errors.New("TLS-agent certificate policy invalid")
 	}
-	requestTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds,
+	requestTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds,
 		subject.TLS.RotateAfterSeconds)
 	if err != nil {
 		return nil, errors.New("TLS-agent certificate lifetime budget invalid")

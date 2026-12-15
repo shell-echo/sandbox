@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 type slice6GuestRecoveryActionLedger struct {
@@ -144,7 +144,7 @@ func slice6VerifyGuestRecoveryActionLedger(runID, sourceDigest string,
 	parse := func(value string) (time.Time, error) {
 		observed, err := time.Parse(time.RFC3339Nano, value)
 		if err != nil || observed.IsZero() {
-			return time.Time{}, phase6guestreceipt.ErrUnavailable
+			return time.Time{}, guestreceipt.ErrUnavailable
 		}
 		return observed, nil
 	}

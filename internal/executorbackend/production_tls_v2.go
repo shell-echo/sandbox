@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/remotetls"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
@@ -19,7 +19,7 @@ import (
 
 // ProductionServerTLSV2 resolves signer and client admission from one verified
 // Phase 6 ProfileV2 without falling back to v1 Profile.
-func ProductionServerTLSV2(profile phase6security.ProfileV2, authority ProductionTLSAuthority,
+func ProductionServerTLSV2(profile securityprofile.ProfileV2, authority ProductionTLSAuthority,
 	expectedMappingDigest, expectedRoleDigest string) (ProductionTLSEndpoint, error) {
 	_, portText, err := net.SplitHostPort(authority.ListenAddress)
 	if err != nil {
@@ -84,7 +84,7 @@ func ProductionServerTLSV2(profile phase6security.ProfileV2, authority Productio
 	if err != nil || config.VerifyConnection == nil {
 		return ProductionTLSEndpoint{}, errors.New("executor live signer is unavailable")
 	}
-	guard, err := phase6tls.NewPeerCRLGuardV2(profile, authority.PeerCRLRole,
+	guard, err := internaltls.NewPeerCRLGuardV2(profile, authority.PeerCRLRole,
 		expectedMappingDigest, expectedRoleDigest, edgeID,
 		subject.PrincipalDigest, "inbound", agentClient, authority.OperationTimeout, time.Now)
 	if err != nil {

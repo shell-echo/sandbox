@@ -7,11 +7,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
 )
 
 func main() {
-	var input phase6rolecandidate.RecordInput
+	var input rolecandidate.RecordInput
 	flag.StringVar(&input.SourceRoot, "source-root", "", "absolute clean repository checkout")
 	flag.StringVar(&input.Deployment, "deployment", "", "reviewed Slice 6 deployment name")
 	flag.StringVar(&input.Platform, "platform", "", "linux/amd64 or linux/arm64/v8")
@@ -24,7 +24,7 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	manifest, err := phase6rolecandidate.Record(ctx, input)
+	manifest, err := rolecandidate.Record(ctx, input)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Phase 6 local role candidate not recorded: %v\n", err)
 		os.Exit(1)

@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // The shared Vault/Controller/PG/agent bootstrap hands these exact observed
@@ -31,13 +31,13 @@ type slice6GuestRecoveryEBootstrap struct {
 }
 
 func slice6GuestRecoveryPostgresEndpoints(ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile,
+	profile securityprofile.Profile,
 	manifest slice6GuestRecoveryNetworkManifest) ([]slice6PostgresEndpoint, error) {
 	if ctx == nil || ctx.Err() != nil || manifest.runID != run.id ||
-		len(manifest.byName) != len(phase6security.Slice6DesiredFinalNetworks()) {
+		len(manifest.byName) != len(securityprofile.Slice6DesiredFinalNetworks()) {
 		return nil, errors.New("Guest E PostgreSQL original network manifest unavailable")
 	}
-	byName := make(map[string]phase6security.Network, len(profile.Networks))
+	byName := make(map[string]securityprofile.Network, len(profile.Networks))
 	for _, network := range profile.Networks {
 		if byName[network.Name].Name != "" {
 			return nil, errors.New("Guest E PostgreSQL duplicate profile network")
@@ -45,13 +45,13 @@ func slice6GuestRecoveryPostgresEndpoints(ctx context.Context, run slice6DockerR
 		byName[network.Name] = network
 	}
 	endpoints := make([]slice6PostgresEndpoint, 0, 9)
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service != "postgres" {
 			continue
 		}
 		network := byName[path.Network]
 		original := manifest.byName[path.Network]
-		ip, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
+		ip, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
 		if err != nil || network.Name != path.Network || original.NetworkID == "" ||
 			slice6VerifyGuestRecoveryOriginalNetworkStatic(ctx, run,
 				network, original.NetworkID) != nil {
@@ -75,7 +75,7 @@ func slice6GuestRecoveryAStageMembers(run slice6DockerRun, postgresID, productID
 		return nil, errors.New("Guest E original Product/migration identity unavailable")
 	}
 	members := make(map[string]slice6GuestPGMember, 9)
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service != "postgres" {
 			continue
 		}
@@ -158,7 +158,7 @@ func slice6RunGuestRecoveryEAfterBootstrap(t *testing.T, ctx context.Context,
 	if startErr != nil {
 		return slice6GuestRecoveryPrecleanupInput{}, "", startErr
 	}
-	var postgres phase6security.ExternalService
+	var postgres securityprofile.ExternalService
 	for _, service := range composed.Profile.External {
 		if service.Name == "postgres" {
 			postgres = service
@@ -191,10 +191,10 @@ func slice6RunGuestRecoveryEAfterBootstrap(t *testing.T, ctx context.Context,
 			productBridge = endpoint
 		}
 	}
-	productIP, productIPErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(
+	productIP, productIPErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(
 		"guest-product", "product-runtime")
 	if productIPErr != nil {
-		productIP, productIPErr = phase6security.Slice6DesiredEndpointAddress(
+		productIP, productIPErr = securityprofile.Slice6DesiredEndpointAddress(
 			"guest-product", "product-runtime")
 	}
 	if productBridge.ID == "" || productIPErr != nil {

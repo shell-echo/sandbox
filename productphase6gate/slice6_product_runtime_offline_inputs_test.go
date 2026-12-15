@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/spf13/viper"
 )
 
@@ -85,7 +85,7 @@ func TestSlice6ProductRuntimeOfflineInputs(t *testing.T) {
 		if buildErr != nil || len(files) != 3 {
 			t.Fatalf("offline %s source-bound inputs unavailable: %v", job, buildErr)
 		}
-		archive, archiveErr := phase6security.BuildSlice6PrivateConfigArchive(composed.Profile, job, files)
+		archive, archiveErr := securityprofile.BuildSlice6PrivateConfigArchive(composed.Profile, job, files)
 		if archiveErr != nil || len(archive.Digests) != 3 {
 			t.Fatalf("offline %s exact private config archive unavailable: %v", job, archiveErr)
 		}
@@ -100,12 +100,12 @@ func TestSlice6ProductRuntimeOfflineInputs(t *testing.T) {
 			if otherJob == job {
 				continue
 			}
-			if bytes.Equal(files[phase6security.Slice6StartupConfigFile],
-				otherFiles[phase6security.Slice6StartupConfigFile]) {
+			if bytes.Equal(files[securityprofile.Slice6StartupConfigFile],
+				otherFiles[securityprofile.Slice6StartupConfigFile]) {
 				t.Fatal("distinct Provider migration jobs share startup authority")
 			}
-			for _, file := range []string{phase6security.Slice6StartupConfigFile,
-				phase6security.Slice6PostgresPeerCRLRoleFile} {
+			for _, file := range []string{securityprofile.Slice6StartupConfigFile,
+				securityprofile.Slice6PostgresPeerCRLRoleFile} {
 				crossed := make(map[string][]byte, len(files))
 				for name, content := range files {
 					crossed[name] = content
@@ -129,7 +129,7 @@ func TestSlice6ProductRuntimeOfflineInputs(t *testing.T) {
 				{"material socket", "socket_path = " + strconv.Quote(material.SocketPath),
 					"socket_path = " + strconv.Quote(otherMaterial.SocketPath)},
 			} {
-				original := files[phase6security.Slice6StartupConfigFile]
+				original := files[securityprofile.Slice6StartupConfigFile]
 				changed := bytes.Replace(original, []byte(swapped.before), []byte(swapped.after), 1)
 				if bytes.Equal(changed, original) {
 					t.Fatalf("%s cross-use mutation did not change startup bytes", swapped.name)
@@ -138,7 +138,7 @@ func TestSlice6ProductRuntimeOfflineInputs(t *testing.T) {
 				for name, content := range files {
 					crossed[name] = content
 				}
-				crossed[phase6security.Slice6StartupConfigFile] = changed
+				crossed[securityprofile.Slice6StartupConfigFile] = changed
 				if slice6VerifyProviderMigrationInputs(composed, job, crossed) == nil {
 					t.Fatalf("%s admitted %s from %s", job, swapped.name, otherJob)
 				}
@@ -166,7 +166,7 @@ func TestSlice6ProductRuntimeOfflineInputs(t *testing.T) {
 	// Exercise the actual gate generator's startup bytes through the runtime
 	// configuration decoder and the same recording-authority entrypoint used
 	// by both startup validation and roleprocess.checkReadiness.
-	startup := guestInputs[phase6security.Slice6StartupConfigFile]
+	startup := guestInputs[securityprofile.Slice6StartupConfigFile]
 	parser := viper.New()
 	parser.SetConfigType("toml")
 	if err := parser.ReadConfig(bytes.NewReader(startup)); err != nil {
@@ -190,7 +190,7 @@ func TestSlice6ProductRuntimeOfflineInputs(t *testing.T) {
 		guestShellDigest); err == nil {
 		t.Fatal("Guest input construction accepted a missing Product binding generation")
 	}
-	guestArchive, err := phase6security.BuildSlice6PrivateConfigArchive(composed.Profile,
+	guestArchive, err := securityprofile.BuildSlice6PrivateConfigArchive(composed.Profile,
 		"guest-runtime", guestInputs)
 	if err != nil {
 		t.Fatal("Guest private config archive unavailable")
@@ -209,7 +209,7 @@ func TestSlice6ProductRuntimeOfflineInputs(t *testing.T) {
 	if err != nil || len(plan.Networks) != 7 || len(plan.SocketStorageID) != 3 {
 		t.Fatalf("Product runtime source-bound launch plan unavailable: %v", err)
 	}
-	var ingress phase6security.Network
+	var ingress securityprofile.Network
 	for _, network := range plan.Networks {
 		if network.Name == "ingress-product" {
 			ingress = network
@@ -374,7 +374,7 @@ func TestSlice6ProductRuntimeOfflineInputs(t *testing.T) {
 	}
 }
 
-func slice6OfflinePriorGuestSocketVolumes(t *testing.T, profile phase6security.Profile, runID string) map[string]string {
+func slice6OfflinePriorGuestSocketVolumes(t *testing.T, profile securityprofile.Profile, runID string) map[string]string {
 	t.Helper()
 	result := make(map[string]string, 67)
 	add := func(id string) {
@@ -417,7 +417,7 @@ func slice6OfflinePriorGuestSocketVolumes(t *testing.T, profile phase6security.P
 	return result
 }
 
-func slice6OfflinePriorProductRuntimeSockets(t *testing.T, profile phase6security.Profile, runID string) map[string]string {
+func slice6OfflinePriorProductRuntimeSockets(t *testing.T, profile securityprofile.Profile, runID string) map[string]string {
 	t.Helper()
 	result := slice6OfflinePriorGuestSocketVolumes(t, profile, runID)
 	add := func(id string) {

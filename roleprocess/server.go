@@ -14,7 +14,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/gateway/edge"
 	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profile"
+	"github.com/shell-echo/sandbox-runtime/internal/deploymentprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/providerapi"
 	providerprocess "github.com/shell-echo/sandbox-runtime/providerapi/process"
@@ -206,7 +206,7 @@ func checkReadiness(ctx context.Context, cfg *config.DataPlaneProcessConfig, gra
 		return errors.New("role recording authority is unavailable")
 	}
 	if cfg.Authority.ReleaseProfile != "" {
-		profile, err := phase6profile.VerifyFile(cfg.Authority.ReleaseProfile)
+		profile, err := deploymentprofile.VerifyFile(cfg.Authority.ReleaseProfile)
 		if err != nil {
 			return errors.New("role release profile is unavailable")
 		}

@@ -13,7 +13,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // codingRuntimeSecurityProjection retains only fields needed to independently
@@ -154,7 +154,7 @@ func codingProjectionPlatformMatches(observed, expected string) bool {
 }
 
 func (p codingRuntimeSecurityProjection) recheck(id, name string,
-	labels map[string]string, template phase6security.CodingRuntimeTemplateV2,
+	labels map[string]string, template securityprofile.CodingRuntimeTemplateV2,
 	slot codingidentity.Slot, mounts []codingidentity.VolumeMount, policy []byte) error {
 	startedAt, err := time.Parse(time.RFC3339Nano, p.StartedAt)
 	if err != nil || startedAt.IsZero() || p.ID != id || p.Name != "/"+name ||
@@ -245,8 +245,8 @@ func (p codingRuntimeSecurityProjection) recheck(id, name string,
 // receipt: the durable state transition needs a separate current-revision CAS
 // and late-effect fencing gate that do not exist in this component.
 func (p codingCompletionObservation) recheck(binding CodingReceiptBinding,
-	authority CodingCreateAuthority, template phase6security.CodingRuntimeTemplateV2,
-	documents phase6security.ImageDescriptorDocuments, policy []byte) error {
+	authority CodingCreateAuthority, template securityprofile.CodingRuntimeTemplateV2,
+	documents securityprofile.ImageDescriptorDocuments, policy []byte) error {
 	if binding.Validate() != nil || template.BindPlan(binding.Plan) != nil ||
 		p.ReceiptRevision == 0 || p.AuthorityDigest != authority.Digest() ||
 		p.EffectID != authority.EffectID || p.ProfileDigest != binding.ProfileDigest ||
@@ -323,7 +323,7 @@ func (p codingCompletionObservation) recheck(binding CodingReceiptBinding,
 		!reflect.DeepEqual(p.InitialRuntime, p.FinalRuntime) {
 		return ErrInvalidCodingCompletionObservation
 	}
-	descriptorProof, err := phase6security.VerifyImageDescriptorDocuments(
+	descriptorProof, err := securityprofile.VerifyImageDescriptorDocuments(
 		template.Image.Location, template.Image.IdentityKind, template.Image.Reference,
 		template.Image.Descriptor.Digest, template.Image.Platform,
 		template.Image.SelectedManifestDigest, template.Image.ConfigDigest, documents)

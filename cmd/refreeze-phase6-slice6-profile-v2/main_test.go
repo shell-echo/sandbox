@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func testDigest(label string) string {
@@ -21,7 +21,7 @@ func TestRefreezeProfileV2ReplacesAll15RolesAndDesktopPlaceholder(t *testing.T) 
 	if basePath == "" {
 		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH to test ProfileV2 refreeze against real frozen profile")
 	}
-	base, err := phase6security.VerifyFileV2(basePath)
+	base, err := securityprofile.VerifyFileV2(basePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2(base): %v", err)
 	}
@@ -92,7 +92,7 @@ func TestRefreezeProfileV2ReplacesAll15RolesAndDesktopPlaceholder(t *testing.T) 
 		t.Fatalf("expected new ProfileDigest after replacing 15 role images + desktop placeholder")
 	}
 	// Re-verify from disk with VerifyFileV2 (enforces 0600, canonical JSON, full Validate).
-	fromDisk, err := phase6security.VerifyFileV2(outPath)
+	fromDisk, err := securityprofile.VerifyFileV2(outPath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2(refrozen): %v", err)
 	}
@@ -110,7 +110,7 @@ func TestRefreezeProfileV2ReplacesAll15RolesAndDesktopPlaceholder(t *testing.T) 
 		if p.Name == "browser-sandbox-runtime" {
 			continue
 		}
-		target, err := phase6security.Slice6V2ImageTarget(p.Name)
+		target, err := securityprofile.Slice6V2ImageTarget(p.Name)
 		if err != nil {
 			t.Fatalf("Slice6V2ImageTarget(%s): %v", p.Name, err)
 		}

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestOnlinePolicyAuthorityRevocationDrainsLiveBrokerSession(t *testing.T) {
@@ -24,7 +24,7 @@ func TestOnlinePolicyAuthorityRevocationDrainsLiveBrokerSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := func(char string) string { return "sha256:" + strings.Repeat(char, 64) }
-	profilePolicy := phase6security.EgressPolicy{ID: fixture.policy.ID, Revision: fixture.policy.Revision,
+	profilePolicy := securityprofile.EgressPolicy{ID: fixture.policy.ID, Revision: fixture.policy.Revision,
 		PrincipalDigest: fixture.policy.Principal.Digest(), BrokerDigest: fixture.policy.Broker.Digest()}
 	binding, err := egresspolicystate.NewBinding(egresspolicystate.BindingConfig{
 		EnvironmentDigest: digest("a"), ProfileDigest: digest("b"), Policy: profilePolicy,

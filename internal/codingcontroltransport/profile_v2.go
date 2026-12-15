@@ -10,8 +10,8 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
 	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
 )
 
@@ -19,7 +19,7 @@ import (
 // ledger. It never initializes missing state or exposes Docker mutations. A
 // future full Control command must own that same ledger, not start a second
 // process that competes for its lifetime lock.
-func RunStatusV2(ctx context.Context, p phase6security.ProfileV2, a phase6tls.PrivateServiceAuthorityV2, binding dockercontrol.CodingReceiptBinding) error {
+func RunStatusV2(ctx context.Context, p securityprofile.ProfileV2, a internaltls.PrivateServiceAuthorityV2, binding dockercontrol.CodingReceiptBinding) error {
 	return runCodingV2(ctx, p, a, binding, nil)
 }
 
@@ -27,18 +27,18 @@ func RunStatusV2(ctx context.Context, p phase6security.ProfileV2, a phase6tls.Pr
 // paths or Docker options. Descriptor presence is not image availability or
 // a substitute for the Profile's image supply/security admission gate.
 type CodingMutationInputs struct {
-	Documents     phase6security.ImageDescriptorDocuments `json:"documents"`
+	Documents     securityprofile.ImageDescriptorDocuments `json:"documents"`
 	SeccompPolicy []byte                                  `json:"seccomp_policy"`
 }
 
 // RunCodingV2 serves the existing canonical create/cleanup/status protocol.
 // It opens the same existing ledger exclusively; it never initializes state,
 // changes its daemon binding, pulls images, or removes historical Unknowns.
-func RunCodingV2(ctx context.Context, p phase6security.ProfileV2, a phase6tls.PrivateServiceAuthorityV2, binding dockercontrol.CodingReceiptBinding, inputs CodingMutationInputs) error {
+func RunCodingV2(ctx context.Context, p securityprofile.ProfileV2, a internaltls.PrivateServiceAuthorityV2, binding dockercontrol.CodingReceiptBinding, inputs CodingMutationInputs) error {
 	return runCodingV2(ctx, p, a, binding, &inputs)
 }
 
-func runCodingV2(ctx context.Context, p phase6security.ProfileV2, a phase6tls.PrivateServiceAuthorityV2, binding dockercontrol.CodingReceiptBinding, inputs *CodingMutationInputs) error {
+func runCodingV2(ctx context.Context, p securityprofile.ProfileV2, a internaltls.PrivateServiceAuthorityV2, binding dockercontrol.CodingReceiptBinding, inputs *CodingMutationInputs) error {
 	if ctx == nil || ctx.Err() != nil || a.Scope != "coding" {
 		return ErrInvalidStatusServer
 	}
@@ -46,7 +46,7 @@ func runCodingV2(ctx context.Context, p phase6security.ProfileV2, a phase6tls.Pr
 	if err != nil || binding.Validate() != nil || binding.ProfileDigest != p.ProfileDigest || binding.PeerPrincipalDigest != b.Provider.PrincipalDigest || p.BindCodingPlan(binding.Plan) != nil {
 		return ErrInvalidStatusServer
 	}
-	transport, probe, peer, err := phase6tls.PrivateServiceServerV2(p, a)
+	transport, probe, peer, err := internaltls.PrivateServiceServerV2(p, a)
 	if err != nil {
 		return ErrInvalidStatusServer
 	}
@@ -97,14 +97,14 @@ func runCodingV2(ctx context.Context, p phase6security.ProfileV2, a phase6tls.Pr
 // transport, peer substitute, redirect or arbitrary target is admitted.
 type StatusObserverV2 struct {
 	client   *statusClient
-	peer     *phase6tls.PeerCRLGuard
+	peer     *internaltls.PeerCRLGuard
 	lifetime context.Context
 	timeout  time.Duration
 	cleanup  func()
 	once     sync.Once
 }
 
-func NewStatusObserverV2(lifetime context.Context, p phase6security.ProfileV2, a phase6tls.PrivateServiceAuthorityV2, controlPolicyDigest string) (*StatusObserverV2, error) {
+func NewStatusObserverV2(lifetime context.Context, p securityprofile.ProfileV2, a internaltls.PrivateServiceAuthorityV2, controlPolicyDigest string) (*StatusObserverV2, error) {
 	if lifetime == nil || lifetime.Err() != nil || a.Scope != "coding" || !statusDigestPattern.MatchString(controlPolicyDigest) {
 		return nil, ErrInvalidStatusClient
 	}
@@ -112,7 +112,7 @@ func NewStatusObserverV2(lifetime context.Context, p phase6security.ProfileV2, a
 	if err != nil {
 		return nil, ErrInvalidStatusClient
 	}
-	transport, peer, err := phase6tls.PrivateServiceClientV2(p, a)
+	transport, peer, err := internaltls.PrivateServiceClientV2(p, a)
 	if err != nil {
 		return nil, ErrInvalidStatusClient
 	}

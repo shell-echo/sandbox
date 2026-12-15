@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6supplychain"
+	"github.com/shell-echo/sandbox-runtime/internal/supplychain"
 )
 
 func digestBytes(b []byte) string {
@@ -49,22 +49,22 @@ func TestVerifySlice7CLIAndTamperRejection(t *testing.T) {
 		}
 	}
 
-	bundle := phase6supplychain.Bundle{
-		Protocol:               phase6supplychain.BundleProtocol,
-		Version:                phase6supplychain.BundleVersion,
+	bundle := supplychain.Bundle{
+		Protocol:               supplychain.BundleProtocol,
+		Version:                supplychain.BundleVersion,
 		Revision:               commit,
 		SourceTreeDigest:       digestBytes([]byte("tree")),
 		BuilderBaseDigest:      "sha256:51a7c389a5ddaf82f527191a1e9bff9928655130a44e4975dd1d7e0acf59f1ae",
 		RuntimeBaseDigest:      "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
 		SourceDateEpoch:        0,
 		ReproducibleBuildFlags: []string{"-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid="},
-		Images: []phase6supplychain.ReleaseImage{
+		Images: []supplychain.ReleaseImage{
 			{
 				Role:           "product",
 				ImageLocation:  "registry",
 				ImageReference: "ghcr.io/shell-echo/sandbox-runtime@" + indexDigest,
 				IndexDigest:    indexDigest,
-				Platforms: []phase6supplychain.PlatformArtifact{
+				Platforms: []supplychain.PlatformArtifact{
 					{
 						Platform:           "linux/amd64",
 						ManifestDigest:     digestBytes([]byte("m-amd64")),
@@ -88,9 +88,9 @@ func TestVerifySlice7CLIAndTamperRejection(t *testing.T) {
 				},
 			},
 		},
-		LicenseCompliance: phase6supplychain.LicenseComplianceRecord{
+		LicenseCompliance: supplychain.LicenseComplianceRecord{
 			DistributionReady: true,
-			Entries: []phase6supplychain.LicenseEntry{
+			Entries: []supplychain.LicenseEntry{
 				{
 					Component:        "alpine:3",
 					Category:         "base",
@@ -105,7 +105,7 @@ func TestVerifySlice7CLIAndTamperRejection(t *testing.T) {
 	if err := bundle.Freeze(); err != nil {
 		t.Fatal(err)
 	}
-	sig, err := phase6supplychain.SignBundle(bundle, priv)
+	sig, err := supplychain.SignBundle(bundle, priv)
 	if err != nil {
 		t.Fatal(err)
 	}

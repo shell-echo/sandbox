@@ -7,14 +7,14 @@ import (
 	"io"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 )
 
-func testVolumeTemplate(t *testing.T) phase6security.CodingRuntimeTemplateV2 {
+func testVolumeTemplate(t *testing.T) securityprofile.CodingRuntimeTemplateV2 {
 	t.Helper()
 	_, _, _, plan, _ := testCodingCreate(t)
-	template, err := phase6security.NewCodingRuntimeTemplateV2("linux/arm64/v8", codingimage.PublishedARM64ConfigDigest,
+	template, err := securityprofile.NewCodingRuntimeTemplateV2("linux/arm64/v8", codingimage.PublishedARM64ConfigDigest,
 		codingimage.PublishedDescriptorSize,
 		plan.OwnerPrincipalDigest, testControlDigest("5"), plan.Slots, plan.Limits)
 	if err != nil {

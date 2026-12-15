@@ -23,7 +23,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
 )
@@ -59,14 +59,14 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 	}
 	publication := codingimage.LockedPublication()
 	documents := testCodingRawDocuments(t)
-	archiveDocuments, archiveProof, err := phase6security.ReadOCIArchiveDescriptorChain(archivePath,
-		"registry", phase6security.ImageIdentityOCIIndex, publication.Image(), publication.Digest,
+	archiveDocuments, archiveProof, err := securityprofile.ReadOCIArchiveDescriptorChain(archivePath,
+		"registry", securityprofile.ImageIdentityOCIIndex, publication.Image(), publication.Digest,
 		"linux/arm64/v8", codingimage.PublishedARM64V8Digest)
 	if err != nil || !bytes.Equal(archiveDocuments.Index, documents.Index) ||
 		!bytes.Equal(archiveDocuments.Manifest, documents.Manifest) ||
 		!bytes.Equal(archiveDocuments.Config, documents.Config) ||
 		archiveProof.ConfigDigest != codingimage.PublishedARM64ConfigDigest ||
-		phase6security.VerifyOCIArchiveLayers(archivePath, documents.Manifest, documents.Config) != nil {
+		securityprofile.VerifyOCIArchiveLayers(archivePath, documents.Manifest, documents.Config) != nil {
 		t.Fatal("cached OCI archive differs from retained raw descriptor/layer chain")
 	}
 	policy, err := os.ReadFile(filepath.Join("..", "..", "profiles", "phase6", "security", "originals",
@@ -135,7 +135,7 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 			OutputsVolume: "coding-" + runID + "-b-outputs"},
 	}
 	limits := codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64}
-	template, err := phase6security.NewCodingRuntimeTemplateV2("linux/arm64/v8",
+	template, err := securityprofile.NewCodingRuntimeTemplateV2("linux/arm64/v8",
 		codingimage.PublishedARM64ConfigDigest, codingimage.PublishedDescriptorSize,
 		testControlDigest("f"), "sha256:"+hex.EncodeToString(policySum[:]), slots, limits)
 	if err != nil {
@@ -359,7 +359,7 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 
 func cleanupCodingObservedEffect(ctx context.Context, api *client.Client,
 	observer *codingUnixObserver, set CodingResourceSet, proof codingCompletionObservation,
-	template phase6security.CodingRuntimeTemplateV2, documents phase6security.ImageDescriptorDocuments,
+	template securityprofile.CodingRuntimeTemplateV2, documents securityprofile.ImageDescriptorDocuments,
 	policy []byte) ([2]CodingResourceInventory, error) {
 	var absent [2]CodingResourceInventory
 	if ctx.Err() != nil || proof.recheck(observer.binding, observer.authority, template, documents, policy) != nil {

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6NetworkGraphEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_NETWORK_GRAPH"
@@ -45,8 +45,8 @@ func TestSlice6CertificateControllerIsolatedRouteDiagnostic(t *testing.T) {
 			t.Errorf("exact isolated route diagnostic cleanup: %v", err)
 		}
 	})
-	var controllerNetwork phase6security.Network
-	for _, desired := range phase6security.Slice6DesiredNetworks() {
+	var controllerNetwork securityprofile.Network
+	for _, desired := range securityprofile.Slice6DesiredNetworks() {
 		if len(desired.Principals) == 1 && desired.Principals[0] == "certificate-controller" {
 			controllerNetwork = desired
 			break
@@ -81,29 +81,29 @@ func TestSlice6CertificateControllerIsolatedRouteDiagnostic(t *testing.T) {
 // aliasing with any pre-existing Docker network. The run label lets the caller
 // clean up a create whose response was lost; a later observation must re-read
 // the populated network after all actual role containers join it.
-func createSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, expected phase6security.Network) (phase6security.NetworkObservation, error) {
+func createSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, expected securityprofile.Network) (securityprofile.NetworkObservation, error) {
 	if ctx == nil || ctx.Err() != nil || expected.Name == "" || len(expected.Name) > 64 ||
 		expected.Name[0] < 'a' || expected.Name[0] > 'z' ||
 		(expected.GatewayModeIPv4 != "isolated" && expected.GatewayModeIPv4 != "nat") ||
 		(expected.Internal != (expected.GatewayModeIPv4 == "isolated")) {
-		return phase6security.NetworkObservation{}, errors.New("invalid Slice 6 profile network")
+		return securityprofile.NetworkObservation{}, errors.New("invalid Slice 6 profile network")
 	}
 	for _, character := range expected.Name {
 		if !((character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-') {
-			return phase6security.NetworkObservation{}, errors.New("invalid Slice 6 network name")
+			return securityprofile.NetworkObservation{}, errors.New("invalid Slice 6 network name")
 		}
 	}
 	prefix, err := netip.ParsePrefix(expected.IPv4Subnet)
 	if err != nil || !prefix.Addr().Is4() || prefix.Masked() != prefix || prefix.Bits() < 16 || prefix.Bits() > 28 {
-		return phase6security.NetworkObservation{}, errors.New("invalid Slice 6 network subnet")
+		return securityprofile.NetworkObservation{}, errors.New("invalid Slice 6 network subnet")
 	}
 	listed, err := run.docker(ctx, "network", "ls", "--format", "{{.Name}}")
 	if err != nil || len(listed) > 2<<20 {
-		return phase6security.NetworkObservation{}, errors.New("Docker network inventory is unavailable")
+		return securityprofile.NetworkObservation{}, errors.New("Docker network inventory is unavailable")
 	}
 	for _, existing := range strings.Fields(string(listed)) {
 		if existing == expected.Name {
-			return phase6security.NetworkObservation{}, errors.New("Slice 6 profile network name already exists")
+			return securityprofile.NetworkObservation{}, errors.New("Slice 6 profile network name already exists")
 		}
 	}
 	arguments := []string{"network", "create", "--driver", "bridge", "--label", run.label(),
@@ -116,14 +116,14 @@ func createSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, expect
 	created, err := run.docker(ctx, arguments...)
 	id := strings.TrimSpace(string(created))
 	if err != nil || len(id) != 64 || !lowerHexSlice6(id) {
-		return phase6security.NetworkObservation{}, errors.New("create exact Slice 6 profile network")
+		return securityprofile.NetworkObservation{}, errors.New("create exact Slice 6 profile network")
 	}
 	empty := expected
 	empty.Principals = nil
 	empty.ExternalServices = nil
 	observed, err := observeSlice6ProfileNetwork(ctx, run, id, empty, map[string]string{})
 	if err != nil || observed.NetworkID != id {
-		return phase6security.NetworkObservation{}, errors.New("Docker network differs from Slice 6 profile")
+		return securityprofile.NetworkObservation{}, errors.New("Docker network differs from Slice 6 profile")
 	}
 	return observed, nil
 }
@@ -131,7 +131,7 @@ func createSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, expect
 // observeSlice6ProfileNetwork reads Docker again after the declared members
 // join. It rejects an omitted or extra member instead of trusting create-time
 // topology or the in-memory list of successful connect calls.
-func observeSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, id string, expected phase6security.Network, containerIDs map[string]string) (phase6security.NetworkObservation, error) {
+func observeSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, id string, expected securityprofile.Network, containerIDs map[string]string) (securityprofile.NetworkObservation, error) {
 	captured, err := captureSlice6ProfileNetwork(ctx, run, id, expected, containerIDs)
 	return captured.observation, err
 }
@@ -139,11 +139,11 @@ func observeSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, id st
 // The final gate must retain these original inspect bytes under the digest
 // in the observation. Re-encoding the projection is not a raw receipt.
 type slice6NetworkCapture struct {
-	observation phase6security.NetworkObservation
+	observation securityprofile.NetworkObservation
 	raw         []byte
 }
 
-func captureSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, id string, expected phase6security.Network, containerIDs map[string]string) (slice6NetworkCapture, error) {
+func captureSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, id string, expected securityprofile.Network, containerIDs map[string]string) (slice6NetworkCapture, error) {
 	if ctx == nil || ctx.Err() != nil || len(id) != 64 || !lowerHexSlice6(id) {
 		return slice6NetworkCapture{}, errors.New("invalid Slice 6 network observation identity")
 	}
@@ -151,7 +151,7 @@ func captureSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, id st
 	if err != nil {
 		return slice6NetworkCapture{}, errors.New("inspect exact Slice 6 profile network")
 	}
-	observed, err := phase6security.ObserveDockerNetwork(raw, expected, containerIDs)
+	observed, err := securityprofile.ObserveDockerNetwork(raw, expected, containerIDs)
 	if err != nil || observed.NetworkID != id {
 		return slice6NetworkCapture{}, errors.New("Docker network differs from Slice 6 profile")
 	}
@@ -162,12 +162,12 @@ func captureSlice6ProfileNetwork(ctx context.Context, run slice6DockerRun, id st
 // eventual full run. All bridges are created before any role is admitted;
 // partial creation and lost create replies are recovered by the run label.
 // These empty-network observations are bootstrap checks, not final receipts.
-func createSlice6FinalNetworkInventory(ctx context.Context, run slice6DockerRun) ([]phase6security.NetworkObservation, error) {
-	desired := phase6security.Slice6DesiredFinalNetworks()
-	if ctx == nil || ctx.Err() != nil || phase6security.VerifySlice6DesiredFinalNetworks(desired) != nil {
+func createSlice6FinalNetworkInventory(ctx context.Context, run slice6DockerRun) ([]securityprofile.NetworkObservation, error) {
+	desired := securityprofile.Slice6DesiredFinalNetworks()
+	if ctx == nil || ctx.Err() != nil || securityprofile.VerifySlice6DesiredFinalNetworks(desired) != nil {
 		return nil, errors.New("final Slice 6 network plan is unavailable")
 	}
-	observed := make([]phase6security.NetworkObservation, 0, len(desired))
+	observed := make([]securityprofile.NetworkObservation, 0, len(desired))
 	for _, network := range desired {
 		entry, err := createSlice6ProfileNetwork(ctx, run, network)
 		if err != nil {
@@ -208,7 +208,7 @@ func TestPhase6Slice6ProfileNetworkCreation(t *testing.T) {
 		}
 	})
 	selected := map[string]bool{}
-	for _, profileNetwork := range phase6security.Slice6DesiredNetworks() {
+	for _, profileNetwork := range securityprofile.Slice6DesiredNetworks() {
 		if (profileNetwork.Kind != "role_internal" && profileNetwork.Kind != "external_uplink") || selected[profileNetwork.Kind] {
 			continue
 		}
@@ -252,7 +252,7 @@ func TestPhase6Slice6DesiredNetworkInventoryCreation(t *testing.T) {
 			t.Errorf("exact reviewed Slice 6 network inventory cleanup: %v", err)
 		}
 	})
-	desired := phase6security.Slice6DesiredFinalNetworks()
+	desired := securityprofile.Slice6DesiredFinalNetworks()
 	observations, err := createSlice6FinalNetworkInventory(ctx, run)
 	if err != nil || len(observations) != len(desired) {
 		t.Fatalf("final Docker networks could not coexist: %d/%d: %v", len(observations), len(desired), err)
@@ -284,7 +284,7 @@ func TestPhase6Slice6NetworkBootstrapConflictCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	desired := phase6security.Slice6DesiredFinalNetworks()
+	desired := securityprofile.Slice6DesiredFinalNetworks()
 	if len(desired) < 2 {
 		t.Fatal("final Slice 6 network inventory is incomplete")
 	}
@@ -364,7 +364,7 @@ func TestPhase6Slice6ProfileNetworkMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profileNetwork := phase6security.Network{Name: "sr-p6-s6-members-" + run.id[:12], Kind: "role_internal",
+	profileNetwork := securityprofile.Network{Name: "sr-p6-s6-members-" + run.id[:12], Kind: "role_internal",
 		Internal: true, GatewayModeIPv4: "isolated", IPv4Subnet: "172.31." + strconv.Itoa(30+int(seed)%150) + ".0/24",
 		Principals: []string{"declared-role"}}
 	created, err := createSlice6ProfileNetwork(ctx, run, profileNetwork)

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -116,7 +116,7 @@ type VaultClient struct {
 // ValidatePeerSources prevents the controller's authorized edge map from
 // pointing at a different Vault mount or immutable issuer UUID than the
 // authority it will actually read. It grants no new source at runtime.
-func (c *VaultClient) ValidatePeerSources(sources []phase6security.PeerCRLSource) error {
+func (c *VaultClient) ValidatePeerSources(sources []securityprofile.PeerCRLSource) error {
 	if c == nil || !c.requireImmediateCompleteCRL || len(sources) == 0 || len(sources) != len(c.peerIssuerSources) {
 		return ErrUnavailable
 	}

@@ -9,8 +9,8 @@ import (
 	"encoding/json"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"io"
 	"os"
@@ -37,20 +37,20 @@ type Input struct {
 type inputs struct {
 	input     Input
 	document  []byte
-	envelope  phase6fdloader.Envelope
-	review    phase6security.ControlBootstrapReview
-	service   phase6security.ControlServiceIdentityV1
+	envelope  fdloader.Envelope
+	review    securityprofile.ControlBootstrapReview
+	service   securityprofile.ControlServiceIdentityV1
 	key       ed25519.PrivateKey
 	selected  ocispec.Descriptor
 	config    ocispec.Image
-	documents phase6security.ImageDescriptorDocuments
+	documents securityprofile.ImageDescriptorDocuments
 }
 
 func load(ctx context.Context, path string) (*inputs, error) {
 	fail := controldelivery.ErrUnavailable
 	raw, e := secretfile.Read(path, 64<<10)
 	var in Input
-	if e != nil || phase6fdloader.DecodeCanonical(raw, &in) != nil || !strings.HasPrefix(in.Host, "unix:///") || !filepath.IsAbs(strings.TrimPrefix(in.Host, "unix://")) || strings.ContainsAny(in.Host, "?\x00#") || in.DaemonID == "" || in.ConfigVolume == "" || len(in.ContainerID) != 64 {
+	if e != nil || fdloader.DecodeCanonical(raw, &in) != nil || !strings.HasPrefix(in.Host, "unix:///") || !filepath.IsAbs(strings.TrimPrefix(in.Host, "unix://")) || strings.ContainsAny(in.Host, "?\x00#") || in.DaemonID == "" || in.ConfigVolume == "" || len(in.ContainerID) != 64 {
 		return nil, fail
 	}
 	a := &inputs{input: in}
@@ -58,8 +58,8 @@ func load(ctx context.Context, path string) (*inputs, error) {
 	if e != nil {
 		return nil, fail
 	}
-	a.review, e = phase6security.ReviewControlBootstrap(a.document)
-	if e != nil || phase6fdloader.ControlStartupProtocol(a.review.Bootstrap.Target) == "" {
+	a.review, e = securityprofile.ReviewControlBootstrap(a.document)
+	if e != nil || fdloader.ControlStartupProtocol(a.review.Bootstrap.Target) == "" {
 		return nil, fail
 	}
 	for _, s := range a.review.Services {
@@ -77,17 +77,17 @@ func load(ctx context.Context, path string) (*inputs, error) {
 	if string(derived) != string(key) || controldelivery.Digest(key[32:]) != a.review.Bootstrap.KeyDigest {
 		return nil, fail
 	}
-	raw, e = secretfile.Read(in.Envelope, phase6fdloader.MaxEnvelopeBytes)
+	raw, e = secretfile.Read(in.Envelope, fdloader.MaxEnvelopeBytes)
 	if e != nil || json.Unmarshal(raw, &a.envelope) != nil {
 		return nil, fail
 	}
 	defer clear(raw)
 	ev := a.envelope
-	if ev.ContainerID != in.ContainerID || ev.Target != a.review.Bootstrap.Target || phase6fdloader.DecodeCanonical(raw, &a.envelope) != nil || ev.Validate(phase6fdloader.Expected{RunID: ev.RunID, Target: ev.Target, Nonce: ev.Nonce, ContainerHostname: in.ContainerID[:12]}) != nil || string(ev.Files[0].Data) != string(key[32:]) {
+	if ev.ContainerID != in.ContainerID || ev.Target != a.review.Bootstrap.Target || fdloader.DecodeCanonical(raw, &a.envelope) != nil || ev.Validate(fdloader.Expected{RunID: ev.RunID, Target: ev.Target, Nonce: ev.Nonce, ContainerHostname: in.ContainerID[:12]}) != nil || string(ev.Files[0].Data) != string(key[32:]) {
 		a.envelope.Destroy()
 		return nil, fail
 	}
-	var docs phase6security.ImageDescriptorDocuments
+	var docs securityprofile.ImageDescriptorDocuments
 	for _, v := range []struct {
 		path string
 		dst  *[]byte
@@ -97,7 +97,7 @@ func load(ctx context.Context, path string) (*inputs, error) {
 			return nil, fail
 		}
 	}
-	if _, e := phase6security.ReviewControlServiceImage(a.document, a.service.Principal.Name, in.Archive, docs); e != nil {
+	if _, e := securityprofile.ReviewControlServiceImage(a.document, a.service.Principal.Name, in.Archive, docs); e != nil {
 		return nil, fail
 	}
 	a.documents = docs

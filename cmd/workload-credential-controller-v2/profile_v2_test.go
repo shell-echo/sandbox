@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestCredentialControllerV3RejectsNonV2ProfileWithoutFallback(t *testing.T) {
@@ -14,7 +14,7 @@ func TestCredentialControllerV3RejectsNonV2ProfileWithoutFallback(t *testing.T) 
 	if err := os.WriteFile(badProfile, []byte(`{"protocol":"v1"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("workload-credential-controller")
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("workload-credential-controller")
 	if err != nil {
 		t.Fatal(err)
 	}

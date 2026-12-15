@@ -10,7 +10,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // All write parameters are derived here from the original authority and the
@@ -25,7 +25,7 @@ type codingCreationPlan struct {
 }
 
 func newCodingCreationPlan(binding CodingReceiptBinding, authority CodingCreateAuthority,
-	template phase6security.CodingRuntimeTemplateV2, documents phase6security.ImageDescriptorDocuments,
+	template securityprofile.CodingRuntimeTemplateV2, documents securityprofile.ImageDescriptorDocuments,
 	policy []byte) (codingCreationPlan, error) {
 	var plan codingCreationPlan
 	if verifyCodingCreationSource(binding, template, documents, policy) != nil {
@@ -38,8 +38,8 @@ func newCodingCreationPlan(binding CodingReceiptBinding, authority CodingCreateA
 	return codingCreationPlanForSet(set, authority, template, documents, policy)
 }
 
-func verifyCodingCreationSource(binding CodingReceiptBinding, template phase6security.CodingRuntimeTemplateV2,
-	documents phase6security.ImageDescriptorDocuments, policy []byte) error {
+func verifyCodingCreationSource(binding CodingReceiptBinding, template securityprofile.CodingRuntimeTemplateV2,
+	documents securityprofile.ImageDescriptorDocuments, policy []byte) error {
 	sum := sha256.Sum256(policy)
 	if binding.Validate() != nil || template.BindPlan(binding.Plan) != nil ||
 		template.Image.Platform != binding.RuntimePlatform || len(policy) == 0 || len(policy) > 64<<10 ||
@@ -50,14 +50,14 @@ func verifyCodingCreationSource(binding CodingReceiptBinding, template phase6sec
 		return ErrInvalidCodingCreation
 	}
 	i := template.Image
-	if _, err := phase6security.VerifyImageDescriptorDocuments(i.Location, i.IdentityKind, i.Reference, i.Descriptor.Digest, i.Platform, i.SelectedManifestDigest, i.ConfigDigest, documents); err != nil {
+	if _, err := securityprofile.VerifyImageDescriptorDocuments(i.Location, i.IdentityKind, i.Reference, i.Descriptor.Digest, i.Platform, i.SelectedManifestDigest, i.ConfigDigest, documents); err != nil {
 		return ErrInvalidCodingCreation
 	}
 	return nil
 }
 
-func codingCreationPlanForSet(set CodingResourceSet, authority CodingCreateAuthority, template phase6security.CodingRuntimeTemplateV2,
-	documents phase6security.ImageDescriptorDocuments, policy []byte) (codingCreationPlan, error) {
+func codingCreationPlanForSet(set CodingResourceSet, authority CodingCreateAuthority, template securityprofile.CodingRuntimeTemplateV2,
+	documents securityprofile.ImageDescriptorDocuments, policy []byte) (codingCreationPlan, error) {
 	var plan codingCreationPlan
 	plan.set = set
 	for _, slot := range template.Slots {

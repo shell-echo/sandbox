@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"golang.org/x/sys/unix"
 )
 
@@ -27,13 +27,13 @@ func TestSlice6ReceiptFrozenCoreArtifactNoIssuer(t *testing.T) {
 	static := slice6VaultStaticInputsFromEnvironment()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
-	images, err := phase6profilebuilder.LoadImageSupply(ctx, static.sourceRoot, static.sourceRevision,
+	images, err := profilebuilder.LoadImageSupply(ctx, static.sourceRoot, static.sourceRevision,
 		static.roleCandidates, static.desktopCandidate, static.browserArchive)
 	if err != nil {
 		t.Fatal("frozen source-bound image supply unavailable")
 	}
 	core, ok := images.LocalRoleTargets["core"]
-	if !ok || core.Kind != phase6security.ImageIdentityOCIManifest ||
+	if !ok || core.Kind != securityprofile.ImageIdentityOCIManifest ||
 		core.SelectedManifestDigest != "" {
 		t.Fatal("frozen core is not the reviewed single-manifest candidate")
 	}
@@ -48,34 +48,34 @@ func TestSlice6ReceiptRoleArtifactKindAndIdentityMapping(t *testing.T) {
 	digest := func(letter string) string { return "sha256:" + strings.Repeat(letter, 64) }
 	root, child, config := digest("1"), digest("2"), digest("3")
 	revision, tree := strings.Repeat("a", 40), digest("b")
-	base := func(kind string) phase6profilebuilder.ImageSupply {
+	base := func(kind string) profilebuilder.ImageSupply {
 		selected := ""
 		manifest := root
-		if kind == phase6security.ImageIdentityOCIIndex {
+		if kind == securityprofile.ImageIdentityOCIIndex {
 			selected, manifest = child, child
 		}
-		return phase6profilebuilder.ImageSupply{RuntimeRevision: revision,
+		return profilebuilder.ImageSupply{RuntimeRevision: revision,
 			RuntimeTreeDigest: tree, Platform: "linux/arm64/v8",
-			LocalRoleTargets: map[string]phase6profilebuilder.ImageBinding{"core": {
+			LocalRoleTargets: map[string]profilebuilder.ImageBinding{"core": {
 				Reference: root, Digest: root, Location: "local", Kind: kind,
 				Platform: "linux/arm64/v8", SelectedManifestDigest: selected, ConfigDigest: config,
 			}},
-			RoleArtifacts: []phase6rolecandidate.VerifiedArtifact{{Manifest: phase6rolecandidate.Manifest{
-				Source: phase6rolecandidate.SourceInputs{BuildTarget: "core", Platform: "linux/arm64/v8",
+			RoleArtifacts: []rolecandidate.VerifiedArtifact{{Manifest: rolecandidate.Manifest{
+				Source: rolecandidate.SourceInputs{BuildTarget: "core", Platform: "linux/arm64/v8",
 					SourceRevision: revision, SourceTreeDigest: tree},
 				ImageIdentityKind: kind, RuntimeStoreImageID: root,
-				RuntimeStoreDescriptor:     phase6security.ImageDescriptor{Digest: root},
-				SelectedManifestDescriptor: phase6security.ImageDescriptor{Digest: manifest},
+				RuntimeStoreDescriptor:     securityprofile.ImageDescriptor{Digest: root},
+				SelectedManifestDescriptor: securityprofile.ImageDescriptor{Digest: manifest},
 				OCIConfigDigest:            config, ManifestDigest: digest("4"), ArchiveDigest: digest("5"),
 			}}},
 		}
 	}
-	for _, kind := range []string{phase6security.ImageIdentityOCIManifest, phase6security.ImageIdentityOCIIndex} {
+	for _, kind := range []string{securityprofile.ImageIdentityOCIManifest, securityprofile.ImageIdentityOCIIndex} {
 		t.Run(kind, func(t *testing.T) {
 			images := base(kind)
 			artifact, err := slice6ReceiptRoleArtifact(images, root)
 			wantSelected := root
-			if kind == phase6security.ImageIdentityOCIIndex {
+			if kind == securityprofile.ImageIdentityOCIIndex {
 				wantSelected = child
 			}
 			if err != nil || artifact.ImageID != root || artifact.SelectedManifestDigest != wantSelected ||
@@ -88,56 +88,56 @@ func TestSlice6ReceiptRoleArtifactKindAndIdentityMapping(t *testing.T) {
 		name  string
 		kind  string
 		image string
-		alter func(*phase6profilebuilder.ImageSupply)
+		alter func(*profilebuilder.ImageSupply)
 	}{
-		{"wrong actual image", phase6security.ImageIdentityOCIManifest, child, func(*phase6profilebuilder.ImageSupply) {}},
-		{"manifest with index child", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"wrong actual image", securityprofile.ImageIdentityOCIManifest, child, func(*profilebuilder.ImageSupply) {}},
+		{"manifest with index child", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			binding := s.LocalRoleTargets["core"]
 			binding.SelectedManifestDigest = child
 			s.LocalRoleTargets["core"] = binding
 		}},
-		{"index missing child", phase6security.ImageIdentityOCIIndex, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"index missing child", securityprofile.ImageIdentityOCIIndex, root, func(s *profilebuilder.ImageSupply) {
 			binding := s.LocalRoleTargets["core"]
 			binding.SelectedManifestDigest = ""
 			s.LocalRoleTargets["core"] = binding
 		}},
-		{"index child is root", phase6security.ImageIdentityOCIIndex, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"index child is root", securityprofile.ImageIdentityOCIIndex, root, func(s *profilebuilder.ImageSupply) {
 			binding := s.LocalRoleTargets["core"]
 			binding.SelectedManifestDigest = root
 			s.LocalRoleTargets["core"] = binding
 		}},
-		{"index child mismatch", phase6security.ImageIdentityOCIIndex, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"index child mismatch", securityprofile.ImageIdentityOCIIndex, root, func(s *profilebuilder.ImageSupply) {
 			binding := s.LocalRoleTargets["core"]
 			binding.SelectedManifestDigest = digest("6")
 			s.LocalRoleTargets["core"] = binding
 		}},
-		{"candidate kind mismatch", phase6security.ImageIdentityOCIIndex, root, func(s *phase6profilebuilder.ImageSupply) {
-			s.RoleArtifacts[0].Manifest.ImageIdentityKind = phase6security.ImageIdentityOCIManifest
+		{"candidate kind mismatch", securityprofile.ImageIdentityOCIIndex, root, func(s *profilebuilder.ImageSupply) {
+			s.RoleArtifacts[0].Manifest.ImageIdentityKind = securityprofile.ImageIdentityOCIManifest
 		}},
-		{"unknown binding kind", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"unknown binding kind", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			binding := s.LocalRoleTargets["core"]
 			binding.Kind = "unknown"
 			s.LocalRoleTargets["core"] = binding
 		}},
-		{"candidate root mismatch", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"candidate root mismatch", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			s.RoleArtifacts[0].Manifest.RuntimeStoreImageID = child
 		}},
-		{"root descriptor mismatch", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"root descriptor mismatch", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			s.RoleArtifacts[0].Manifest.RuntimeStoreDescriptor.Digest = child
 		}},
-		{"config mismatch", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"config mismatch", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			s.RoleArtifacts[0].Manifest.OCIConfigDigest = child
 		}},
-		{"source revision mismatch", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"source revision mismatch", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			s.RoleArtifacts[0].Manifest.Source.SourceRevision = strings.Repeat("c", 40)
 		}},
-		{"source tree mismatch", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"source tree mismatch", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			s.RoleArtifacts[0].Manifest.Source.SourceTreeDigest = digest("d")
 		}},
-		{"candidate selected mismatch", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"candidate selected mismatch", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			s.RoleArtifacts[0].Manifest.SelectedManifestDescriptor.Digest = child
 		}},
-		{"binding reference mismatch", phase6security.ImageIdentityOCIManifest, root, func(s *phase6profilebuilder.ImageSupply) {
+		{"binding reference mismatch", securityprofile.ImageIdentityOCIManifest, root, func(s *profilebuilder.ImageSupply) {
 			binding := s.LocalRoleTargets["core"]
 			binding.Reference = child
 			s.LocalRoleTargets["core"] = binding
@@ -172,13 +172,13 @@ func TestSlice6GuestReceiptFinishFixtureNoIssuer(t *testing.T) {
 		fixtureRoot, fixtureRevision) != nil {
 		t.Fatal("reviewed R/F source pair unavailable for synthetic finish fixture")
 	}
-	images, err := phase6profilebuilder.LoadImageSupply(ctx, static.sourceRoot, static.sourceRevision,
+	images, err := profilebuilder.LoadImageSupply(ctx, static.sourceRoot, static.sourceRevision,
 		static.roleCandidates, static.desktopCandidate, static.browserArchive)
 	if err != nil {
 		t.Fatal("reviewed candidate identity supply unavailable for synthetic finish fixture")
 	}
 	core, ok := images.LocalRoleTargets["core"]
-	if !ok || core.Kind != phase6security.ImageIdentityOCIManifest {
+	if !ok || core.Kind != securityprofile.ImageIdentityOCIManifest {
 		t.Fatal("reviewed core candidate kind unavailable")
 	}
 	rootPath := slice6ReceiptTestRoot(t)
@@ -215,7 +215,7 @@ func TestSlice6GuestReceiptFinishFixtureNoIssuer(t *testing.T) {
 		if writeErr != nil || n != len(document) || bounded.overflow || syncErr != nil || closeErr != nil {
 			t.Fatal("synthetic PID1 fixture did not pass bounded collector storage")
 		}
-		if _, err := phase6guestreceipt.Verify(document, item.role, profile, item.config); err != nil {
+		if _, err := guestreceipt.Verify(document, item.role, profile, item.config); err != nil {
 			t.Fatal("synthetic PID1 fixture raw stream rejected")
 		}
 		if err := run.recordRaw(slice6ReceiptRawBinding{Role: item.role,
@@ -307,7 +307,7 @@ func TestSlice6GuestEvidenceOverflowAndDurabilityFailureRemainIncomplete(t *test
 				t.Fatal(err)
 			}
 			output := &slice6ReceiptBoundedFile{file: file}
-			if _, err := output.Write(make([]byte, phase6guestreceipt.MaxTotalBytes+1)); err == nil || !output.overflow {
+			if _, err := output.Write(make([]byte, guestreceipt.MaxTotalBytes+1)); err == nil || !output.overflow {
 				t.Fatal("raw stdout overflow accepted")
 			}
 			if err := file.Close(); err != nil {
@@ -367,14 +367,14 @@ func slice6ReceiptTestStream(t *testing.T, role, profile, config string) []byte 
 			{"guest_read_terminated", first, ""}, {"guest_hello_written", second, ""},
 		}
 	}
-	records := []phase6guestreceipt.Record{{Protocol: phase6guestreceipt.Protocol, Role: role,
+	records := []guestreceipt.Record{{Protocol: guestreceipt.Protocol, Role: role,
 		Event: "begin", ProfileDigest: profile, ConfigDigest: config}}
 	for _, value := range events {
-		records = append(records, phase6guestreceipt.Record{Protocol: phase6guestreceipt.Protocol,
+		records = append(records, guestreceipt.Record{Protocol: guestreceipt.Protocol,
 			Role: role, Event: value.event, AttemptDigest: value.digest,
 			BindingGeneration: 1, Reason: value.reason})
 	}
-	records = append(records, phase6guestreceipt.Record{Protocol: phase6guestreceipt.Protocol,
+	records = append(records, guestreceipt.Record{Protocol: guestreceipt.Protocol,
 		Role: role, Event: "seal", EventCount: uint64(len(events))})
 	var document []byte
 	for i := range records {
@@ -387,7 +387,7 @@ func slice6ReceiptTestStream(t *testing.T, role, profile, config string) []byte 
 		}
 		document = append(append(document, line...), '\n')
 	}
-	if _, err := phase6guestreceipt.Verify(document, role, profile, config); err != nil {
+	if _, err := guestreceipt.Verify(document, role, profile, config); err != nil {
 		t.Fatal(err)
 	}
 	return document

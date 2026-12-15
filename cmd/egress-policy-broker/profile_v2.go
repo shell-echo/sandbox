@@ -3,8 +3,8 @@ package main
 import (
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
 )
 
@@ -13,18 +13,18 @@ const configProtocolV4 = "sandbox-runtime.egress-policy-broker-config.v4"
 // brokerProfileView holds the validated Profile (v3 protocol) or ProfileV2
 // (v4 protocol) fields without allowing silent fallback from v2 to v1.
 type brokerProfileView struct {
-	v1                     *phase6security.Profile
-	v2                     *phase6security.ProfileV2
+	v1                     *securityprofile.Profile
+	v2                     *securityprofile.ProfileV2
 	ProfileDigest          string
 	EnvironmentDigest      string
 	PrincipalProfileDigest string
-	Principals             []phase6security.Principal
-	External               []phase6security.ExternalService
-	TrustEdges             []phase6security.TrustEdge
-	EgressPolicies         []phase6security.EgressPolicy
+	Principals             []securityprofile.Principal
+	External               []securityprofile.ExternalService
+	TrustEdges             []securityprofile.TrustEdge
+	EgressPolicies         []securityprofile.EgressPolicy
 }
 
-func brokerViewV1(p phase6security.Profile) brokerProfileView {
+func brokerViewV1(p securityprofile.Profile) brokerProfileView {
 	return brokerProfileView{
 		v1:                     &p,
 		ProfileDigest:          p.ProfileDigest,
@@ -37,7 +37,7 @@ func brokerViewV1(p phase6security.Profile) brokerProfileView {
 	}
 }
 
-func brokerViewV2(p phase6security.ProfileV2) brokerProfileView {
+func brokerViewV2(p securityprofile.ProfileV2) brokerProfileView {
 	return brokerProfileView{
 		v2:                     &p,
 		ProfileDigest:          p.ProfileDigest,
@@ -50,12 +50,12 @@ func brokerViewV2(p phase6security.ProfileV2) brokerProfileView {
 	}
 }
 
-func loadBrokerProfile(config configDocument) (brokerProfileView, phase6security.EgressPolicy, error) {
-	var profilePolicy phase6security.EgressPolicy
+func loadBrokerProfile(config configDocument) (brokerProfileView, securityprofile.EgressPolicy, error) {
+	var profilePolicy securityprofile.EgressPolicy
 	if config.Protocol == configProtocolV4 {
-		p, err := phase6security.VerifyFileV2(config.SecurityProfilePath)
+		p, err := securityprofile.VerifyFileV2(config.SecurityProfilePath)
 		if err != nil {
-			return brokerProfileView{}, phase6security.EgressPolicy{}, stageError("security-profile")
+			return brokerProfileView{}, securityprofile.EgressPolicy{}, stageError("security-profile")
 		}
 		for _, policy := range p.EgressPolicies {
 			if policy.ID == config.PolicyID {
@@ -63,20 +63,20 @@ func loadBrokerProfile(config configDocument) (brokerProfileView, phase6security
 			}
 		}
 		if profilePolicy.ID == "" {
-			return brokerProfileView{}, phase6security.EgressPolicy{}, stageError("policy")
+			return brokerProfileView{}, securityprofile.EgressPolicy{}, stageError("policy")
 		}
-		if phase6security.VerifySlice6PrivateConfigPathV2(p, profilePolicy.Broker,
-			phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil ||
-			phase6security.VerifySlice6PrivateConfigPathV2(p, profilePolicy.Broker,
-				phase6security.Slice6PeerCRLRoleFile, config.PeerCRLRoleFile) != nil {
-			return brokerProfileView{}, phase6security.EgressPolicy{}, stageError("private-config")
+		if securityprofile.VerifySlice6PrivateConfigPathV2(p, profilePolicy.Broker,
+			securityprofile.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil ||
+			securityprofile.VerifySlice6PrivateConfigPathV2(p, profilePolicy.Broker,
+				securityprofile.Slice6PeerCRLRoleFile, config.PeerCRLRoleFile) != nil {
+			return brokerProfileView{}, securityprofile.EgressPolicy{}, stageError("private-config")
 		}
 		return brokerViewV2(p), profilePolicy, nil
 	}
 
-	p, err := phase6security.VerifyFile(config.SecurityProfilePath)
+	p, err := securityprofile.VerifyFile(config.SecurityProfilePath)
 	if err != nil {
-		return brokerProfileView{}, phase6security.EgressPolicy{}, stageError("security-profile")
+		return brokerProfileView{}, securityprofile.EgressPolicy{}, stageError("security-profile")
 	}
 	for _, policy := range p.EgressPolicies {
 		if policy.ID == config.PolicyID {
@@ -84,53 +84,53 @@ func loadBrokerProfile(config configDocument) (brokerProfileView, phase6security
 		}
 	}
 	if profilePolicy.ID == "" {
-		return brokerProfileView{}, phase6security.EgressPolicy{}, stageError("policy")
+		return brokerProfileView{}, securityprofile.EgressPolicy{}, stageError("policy")
 	}
-	if phase6security.VerifySlice6PrivateConfigPath(p, profilePolicy.Broker,
-		phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(p, profilePolicy.Broker,
-			phase6security.Slice6PeerCRLRoleFile, config.PeerCRLRoleFile) != nil {
-		return brokerProfileView{}, phase6security.EgressPolicy{}, stageError("private-config")
+	if securityprofile.VerifySlice6PrivateConfigPath(p, profilePolicy.Broker,
+		securityprofile.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil ||
+		securityprofile.VerifySlice6PrivateConfigPath(p, profilePolicy.Broker,
+			securityprofile.Slice6PeerCRLRoleFile, config.PeerCRLRoleFile) != nil {
+		return brokerProfileView{}, securityprofile.EgressPolicy{}, stageError("private-config")
 	}
 	return brokerViewV1(p), profilePolicy, nil
 }
 
-func (v brokerProfileView) tlsAgentForSubject(name string) (phase6security.TLSAgentBinding, phase6security.Principal, phase6security.Principal, error) {
+func (v brokerProfileView) tlsAgentForSubject(name string) (securityprofile.TLSAgentBinding, securityprofile.Principal, securityprofile.Principal, error) {
 	if v.v2 != nil {
 		return v.v2.TLSAgentForSubject(name)
 	}
 	return v.v1.TLSAgentForSubject(name)
 }
 
-func (v brokerProfileView) verifyPeerCRLRoleFile(path, mappingDigest, roleDigest, principalDigest string) (phase6security.PeerCRLRoleDocument, error) {
+func (v brokerProfileView) verifyPeerCRLRoleFile(path, mappingDigest, roleDigest, principalDigest string) (securityprofile.PeerCRLRoleDocument, error) {
 	if v.v2 != nil {
-		return phase6security.VerifyPeerCRLRoleFileV2(path, *v.v2, mappingDigest, roleDigest, principalDigest)
+		return securityprofile.VerifyPeerCRLRoleFileV2(path, *v.v2, mappingDigest, roleDigest, principalDigest)
 	}
-	doc, err := phase6security.VerifyPeerCRLRoleFile(path, *v.v1, mappingDigest, roleDigest)
+	doc, err := securityprofile.VerifyPeerCRLRoleFile(path, *v.v1, mappingDigest, roleDigest)
 	if err != nil || doc.LocalPrincipalDigest != principalDigest {
-		return phase6security.PeerCRLRoleDocument{}, phase6security.ErrInvalidProfile
+		return securityprofile.PeerCRLRoleDocument{}, securityprofile.ErrInvalidProfile
 	}
 	return doc, nil
 }
 
-func (v brokerProfileView) brokerBoundaryForPolicy(policyID string) (phase6security.TrustEdge, phase6security.Principal, phase6security.Principal, phase6security.Network, error) {
+func (v brokerProfileView) brokerBoundaryForPolicy(policyID string) (securityprofile.TrustEdge, securityprofile.Principal, securityprofile.Principal, securityprofile.Network, error) {
 	if v.v2 != nil {
 		return v.v2.BrokerBoundaryForPolicy(policyID)
 	}
 	return v.v1.BrokerBoundaryForPolicy(policyID)
 }
 
-func (v brokerProfileView) edgeTrustAnchors(edgeID string) (phase6security.TrustAnchor, phase6security.TrustAnchor, error) {
+func (v brokerProfileView) edgeTrustAnchors(edgeID string) (securityprofile.TrustAnchor, securityprofile.TrustAnchor, error) {
 	if v.v2 != nil {
 		return v.v2.EdgeTrustAnchors(edgeID)
 	}
 	return v.v1.EdgeTrustAnchors(edgeID)
 }
 
-func (v brokerProfileView) newPeerCRLGuard(role phase6security.PeerCRLRoleDocument, mappingDigest, roleDigest, edgeID, principalDigest, direction string,
-	client *workloadtlsagent.Client, timeout time.Duration, now func() time.Time) (*phase6tls.PeerCRLGuard, error) {
+func (v brokerProfileView) newPeerCRLGuard(role securityprofile.PeerCRLRoleDocument, mappingDigest, roleDigest, edgeID, principalDigest, direction string,
+	client *workloadtlsagent.Client, timeout time.Duration, now func() time.Time) (*internaltls.PeerCRLGuard, error) {
 	if v.v2 != nil {
-		return phase6tls.NewPeerCRLGuardV2(*v.v2, role, mappingDigest, roleDigest, edgeID, principalDigest, direction, client, timeout, now)
+		return internaltls.NewPeerCRLGuardV2(*v.v2, role, mappingDigest, roleDigest, edgeID, principalDigest, direction, client, timeout, now)
 	}
-	return phase6tls.NewPeerCRLGuard(*v.v1, role, edgeID, principalDigest, direction, client, timeout, now)
+	return internaltls.NewPeerCRLGuard(*v.v1, role, edgeID, principalDigest, direction, client, timeout, now)
 }

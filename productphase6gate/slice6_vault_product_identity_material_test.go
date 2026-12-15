@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/productapi/tokenidentity"
 )
@@ -54,13 +54,13 @@ type slice6VaultKVMaterial struct {
 // DSN must come from a separately proven live PostgreSQL role; no placeholder
 // DSN is written by this component gate.
 func slice6VaultInstallProductIdentityMaterial(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID, configDir string, profile phase6security.Profile) string {
+	serverID, configDir string, profile securityprofile.Profile) string {
 	t.Helper()
-	plan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	plan, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil {
 		t.Fatal("Product material access plan unavailable")
 	}
-	var access phase6security.Slice6MaterialAccess
+	var access securityprofile.Slice6MaterialAccess
 	for _, candidate := range plan {
 		if candidate.Agent == "product-runtime-agent" {
 			access = candidate

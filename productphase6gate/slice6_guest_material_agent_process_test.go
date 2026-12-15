@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
@@ -55,10 +55,10 @@ func (outcome slice6EMaterialOutcome) validForRun(runID, profileDigest, agent st
 func slice6RunGuestMaterialAgentStartup(t *testing.T, ctx context.Context, run slice6DockerRun,
 	composed slice6VaultComposedInputs, serverID, publicKeyDigest string,
 	socketVolumes, anchorFiles map[string]string,
-	onReady func(phase6security.Slice6BreakGlassSocketBinding), outcome ...*slice6EMaterialOutcome) error {
+	onReady func(securityprofile.Slice6BreakGlassSocketBinding), outcome ...*slice6EMaterialOutcome) error {
 	return slice6RunRuntimeMaterialAgentStartup(t, ctx, run, composed, serverID, publicKeyDigest,
 		"", "guest-agent", "guest-runtime", "guest", 67, socketVolumes, anchorFiles,
-		func(binding phase6security.Slice6BreakGlassSocketBinding) error {
+		func(binding securityprofile.Slice6BreakGlassSocketBinding) error {
 			if onReady != nil {
 				onReady(binding)
 			}
@@ -70,7 +70,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 	composed slice6VaultComposedInputs, serverID, expectedDigest, expectedDSNDigest,
 	agentDeployment, ownerDeployment, label string, expectedSockets int,
 	socketVolumes, anchorFiles map[string]string,
-	onReady func(phase6security.Slice6BreakGlassSocketBinding) error,
+	onReady func(securityprofile.Slice6BreakGlassSocketBinding) error,
 	outcome ...*slice6EMaterialOutcome) (resultErr error) {
 	t.Helper()
 	if len(outcome) > 1 {
@@ -78,7 +78,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 	}
 	profile := composed.Profile
 	migration := agentDeployment == "product-migration-agent"
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil ||
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil ||
 		len(socketVolumes) != expectedSockets ||
 		(agentDeployment != "guest-agent" && agentDeployment != "product-runtime-agent" && !migration) ||
 		(agentDeployment == "guest-agent" && (len(expectedDigest) != len("sha256:")+64 ||
@@ -89,7 +89,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 			ownerDeployment != "product-migration-job" || label != "product-migration-material" || expectedSockets != 73)) {
 		t.Fatal("runtime material-agent final source authority unavailable")
 	}
-	var agent, owner phase6security.Principal
+	var agent, owner securityprofile.Principal
 	for _, principal := range profile.Principals {
 		switch principal.Name {
 		case agentDeployment:
@@ -108,7 +108,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 	material, err := profile.Slice6MaterialSocketForOwner(owner.Name)
 	issuer, _, _, issuerErr := profile.CredentialIssuerSocketForClient(agent.Name)
 	tls, _, _, tlsErr := profile.TLSAgentForSubject(agent.Name)
-	var delivery, consume phase6security.Slice6BreakGlassSocketBinding
+	var delivery, consume securityprofile.Slice6BreakGlassSocketBinding
 	for _, binding := range profile.BreakGlassSockets {
 		if binding.TargetAgent == agent.Name {
 			if binding.Kind == "delivery" {
@@ -130,7 +130,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 		(!migration && (delivery.ID == "" || consume.ID == "")) {
 		t.Fatal("Guest material-agent socket authority drift")
 	}
-	var dedicated, service phase6security.Network
+	var dedicated, service securityprofile.Network
 	for _, network := range profile.Networks {
 		switch network.Name {
 		case "network-" + agentDeployment:
@@ -153,8 +153,8 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 	if err != nil {
 		t.Fatal("create Guest material-agent Vault service bridge")
 	}
-	vaultIP, err := phase6security.Slice6DesiredServiceEndpointAddress(service.Name, "vault")
-	agentIP, agentIPErr := phase6security.Slice6DesiredServiceEndpointAddress(service.Name, agent.Name)
+	vaultIP, err := securityprofile.Slice6DesiredServiceEndpointAddress(service.Name, "vault")
+	agentIP, agentIPErr := securityprofile.Slice6DesiredServiceEndpointAddress(service.Name, agent.Name)
 	if err != nil || agentIPErr != nil {
 		t.Fatal("Guest material-agent fixed service addresses unavailable")
 	}
@@ -194,7 +194,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 	if agentDeployment == "guest-agent" {
 		slice6ProbeGuestSignerAsMaterialAgent(t, ctx, run, agent, tls, socketVolumes[tls.SocketStorageID], rootForSlice6GuestProbe(t))
 	}
-	privateMount, needed := phase6security.Slice6PrivateConfigMount(agent.Name)
+	privateMount, needed := securityprofile.Slice6PrivateConfigMount(agent.Name)
 	if !needed || privateMount.Target != "/run/phase6/config" {
 		t.Fatal("Guest material-agent private Profile mount unavailable")
 	}
@@ -208,7 +208,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 	if err != nil || agent.SeccompDigest != "sha256:"+hex.EncodeToString(seccompDigest[:]) {
 		t.Fatal("Guest material-agent seccomp source drift")
 	}
-	nonce, err := phase6security.NewSlice6RunID()
+	nonce, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 	if err != nil || json.Unmarshal(inspectDocument, &containers) != nil || len(containers) != 1 ||
 		containers[0].Image != agent.ImageDigest || containers[0].Config.Image != agent.ImageReference ||
 		containers[0].Config.User != fmt.Sprintf("%d:%d", agent.UID, agent.GID) ||
-		!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", phase6fdloader.FixedEntrypointCommand}) ||
+		!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", fdloader.FixedEntrypointCommand}) ||
 		!containers[0].HostConfig.ReadonlyRootfs || containers[0].HostConfig.Privileged ||
 		containers[0].HostConfig.NetworkMode != createdService.NetworkID ||
 		containers[0].HostConfig.NanoCpus != agent.Resources.CPUMillis*1_000_000 ||
@@ -279,12 +279,12 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 		containers[0].HostConfig.PidsLimit != agent.Resources.PIDs {
 		t.Fatal("Guest material-agent created-container authority or isolation drift")
 	}
-	envelope := phase6fdloader.Envelope{Protocol: phase6fdloader.ProtocolID, RunID: run.id,
+	envelope := fdloader.Envelope{Protocol: fdloader.ProtocolID, RunID: run.id,
 		Target: imageTarget, ContainerID: id, Nonce: nonce, Config: bytes.Clone(config),
-		Files: []phase6fdloader.PrivateFile{{FD: 3, Data: bytes.Clone(key)}}}
+		Files: []fdloader.PrivateFile{{FD: 3, Data: bytes.Clone(key)}}}
 	defer envelope.Destroy()
 	input, err := json.Marshal(envelope)
-	if err != nil || envelope.Validate(phase6fdloader.Expected{RunID: run.id, Target: imageTarget,
+	if err != nil || envelope.Validate(fdloader.Expected{RunID: run.id, Target: imageTarget,
 		Nonce: nonce, ContainerHostname: id[:12]}) != nil {
 		t.Fatal("Guest material-agent FD envelope invalid")
 	}
@@ -354,7 +354,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 	if inspectErr != nil {
 		t.Fatal("Guest material-agent/Vault bridge inspect unavailable")
 	}
-	if _, err := phase6security.ObserveDockerNetworkWithExternal(serviceInspect, service,
+	if _, err := securityprofile.ObserveDockerNetworkWithExternal(serviceInspect, service,
 		map[string]string{agent.Name: id}, map[string]string{"vault": serverID}); err != nil {
 		t.Fatal("Guest material-agent/Vault bridge membership drift")
 	}
@@ -412,7 +412,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 		if output, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build fixed owner-side Guest material observer: %v: %.256s", err, output)
 		}
-		access, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+		access, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -775,7 +775,7 @@ func rootForSlice6GuestProbe(t *testing.T) string {
 }
 
 func slice6ProbeGuestSignerAsMaterialAgent(t *testing.T, ctx context.Context, run slice6DockerRun,
-	agent phase6security.Principal, binding phase6security.TLSAgentBinding, volume, root string) {
+	agent securityprofile.Principal, binding securityprofile.TLSAgentBinding, volume, root string) {
 	t.Helper()
 	if volume == "" || agent.TLS == nil || binding.SubjectUID != agent.UID || binding.SubjectGID != agent.GID {
 		t.Fatal("Guest signer diagnostic has no source-bound socket identity")

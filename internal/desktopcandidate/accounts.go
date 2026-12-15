@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -85,7 +85,7 @@ func (a AccountAllowlist) Supports(uid, gid uint32) bool {
 
 // SupportsSlots checks image capability against every authorized Desktop
 // workload identity. Extra image-supported accounts do not become slot grants.
-func (a AccountAllowlist) SupportsSlots(slots []phase6security.SandboxIdentitySlot) bool {
+func (a AccountAllowlist) SupportsSlots(slots []securityprofile.SandboxIdentitySlot) bool {
 	if a.Validate() != nil || len(slots) == 0 {
 		return false
 	}

@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6MigrationPostgresBridgeMemberIsExact(t *testing.T) {
 	const networkID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const postgresID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	const wrongID = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-	expected := phase6security.Network{Name: "service-product-migration-job-postgres", Kind: "service_bridge",
+	expected := securityprofile.Network{Name: "service-product-migration-job-postgres", Kind: "service_bridge",
 		Internal: true, GatewayModeIPv4: "isolated", IPv4Subnet: "10.77.0.0/24",
 		ExternalServices: []string{"postgres"}}
 	base := map[string]any{
@@ -40,20 +40,20 @@ func TestSlice6MigrationPostgresBridgeMemberIsExact(t *testing.T) {
 	}
 	for _, candidate := range []struct {
 		name    string
-		mutate  func(map[string]any, *phase6security.Network)
+		mutate  func(map[string]any, *securityprofile.Network)
 		checkID string
 	}{
-		{"vault member", func(_ map[string]any, network *phase6security.Network) {
+		{"vault member", func(_ map[string]any, network *securityprofile.Network) {
 			network.ExternalServices = []string{"vault"}
 		}, postgresID},
-		{"wrong container", func(value map[string]any, _ *phase6security.Network) {
+		{"wrong container", func(value map[string]any, _ *securityprofile.Network) {
 			value["Containers"] = map[string]any{wrongID: map[string]string{"IPv4Address": "10.77.0.3/24"}}
 		}, postgresID},
-		{"extra member", func(value map[string]any, _ *phase6security.Network) {
+		{"extra member", func(value map[string]any, _ *securityprofile.Network) {
 			value["Containers"] = map[string]any{postgresID: map[string]string{"IPv4Address": "10.77.0.3/24"},
 				wrongID: map[string]string{"IPv4Address": "10.77.0.4/24"}}
 		}, postgresID},
-		{"wrong IP", func(value map[string]any, _ *phase6security.Network) {
+		{"wrong IP", func(value map[string]any, _ *securityprofile.Network) {
 			value["Containers"] = map[string]any{postgresID: map[string]string{"IPv4Address": "10.77.0.4/24"}}
 		}, postgresID},
 	} {

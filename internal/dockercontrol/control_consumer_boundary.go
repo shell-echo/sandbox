@@ -12,10 +12,10 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
-func (b controlStorageBinding) boundaryPeer(c container.InspectResponse) *phase6security.Principal {
+func (b controlStorageBinding) boundaryPeer(c container.InspectResponse) *securityprofile.Principal {
 	if b.boundary == nil || c.Config == nil {
 		return nil
 	}
@@ -29,7 +29,7 @@ func (b controlStorageBinding) boundaryPeer(c container.InspectResponse) *phase6
 
 // Every actual diagnostic mount and network must equal this projection. Merely
 // appearing elsewhere in the complete Profile never authorizes an extra grant.
-func safeControlBoundaryPeer(c container.InspectResponse, b controlStorageBinding, p phase6security.Principal, back volume.Volume) bool {
+func safeControlBoundaryPeer(c container.InspectResponse, b controlStorageBinding, p securityprofile.Principal, back volume.Volume) bool {
 	h := c.HostConfig
 	if h == nil || c.State == nil || c.NetworkSettings == nil || !sourceControlImageMatches(c, p) || c.Config.User != fmt.Sprintf("%d:%d", p.UID, p.GID) || !c.State.Running || c.State.Paused || c.State.Restarting || c.State.Dead || !h.ReadonlyRootfs || len(h.CapAdd) != 0 || !slices.Equal(h.CapDrop, []string{"ALL"}) || len(h.GroupAdd) != 0 || len(h.Devices) != 0 || len(h.Binds) != 0 || len(h.Tmpfs) != 0 || len(h.SecurityOpt) != 2 || h.Memory != p.Resources.MemoryBytes || h.MemorySwap != p.Resources.MemoryBytes || h.NanoCPUs != p.Resources.CPUMillis*1000000 || h.PidsLimit == nil || *h.PidsLimit != p.Resources.PIDs || len(h.PortBindings) != 0 || h.PublishAllPorts || len(c.NetworkSettings.Ports) != 0 || len(h.ExtraHosts) != 0 || len(h.DNS) != 0 || len(h.DNSOptions) != 0 || len(h.DNSSearch) != 0 || len(h.Links) != 0 || len(h.Sysctls) != 0 || h.UTSMode != "" || h.CgroupParent != "" || h.CgroupnsMode != "private" || h.UsernsMode != "" || (h.IpcMode != "private" && h.IpcMode != "") {
 		return false

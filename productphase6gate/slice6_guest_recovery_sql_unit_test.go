@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6GuestOperatorSQLIsFixedReadOnlyAndOutputClosed(t *testing.T) {
@@ -86,7 +86,7 @@ func TestSlice6GuestOperatorFormalSourceCannotFallBackToComponent(t *testing.T) 
 		t.Fatal("formal readback admitted a component-only target")
 	}
 	if _, err := slice6ProveGuestOperatorFormalSource(context.Background(), target,
-		phase6security.Profile{}, nil, nil, nil); err == nil {
+		securityprofile.Profile{}, nil, nil, nil); err == nil {
 		t.Fatal("formal source proof admitted an empty Profile/topology")
 	}
 	good := []byte(`[{"Labels":{"` + slice6RunLabel + `":"` + runID + `"}}]`)
@@ -95,7 +95,7 @@ func TestSlice6GuestOperatorFormalSourceCannotFallBackToComponent(t *testing.T) 
 		slice6GuestOperatorNetworkRunLabel([]byte(`[{"Labels":{}},{"Labels":{}}]`), runID) {
 		t.Fatal("formal network run label binding drifted")
 	}
-	observed := phase6security.NetworkObservation{Endpoints: []phase6security.NetworkEndpointObservation{
+	observed := securityprofile.NetworkObservation{Endpoints: []securityprofile.NetworkEndpointObservation{
 		{ContainerID: target.PostgresID, IPv4Address: "10.77.0.3"}}}
 	if !slice6GuestOperatorEndpointPresent(observed, target.PostgresID, "10.77.0.3") ||
 		slice6GuestOperatorEndpointPresent(observed, target.PostgresID, "10.77.0.4") {
@@ -105,7 +105,7 @@ func TestSlice6GuestOperatorFormalSourceCannotFallBackToComponent(t *testing.T) 
 
 func TestSlice6GuestOperatorAStageNineRawNetworks(t *testing.T) {
 	members := make(map[string]slice6GuestPGMember, 9)
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service != "postgres" {
 			continue
 		}
@@ -127,18 +127,18 @@ func TestSlice6GuestOperatorAStageNineRawNetworks(t *testing.T) {
 	}
 	pgID := strings.Repeat("a", 64)
 	checked := 0
-	for _, network := range phase6security.Slice6DesiredFinalServiceBridges() {
+	for _, network := range securityprofile.Slice6DesiredFinalServiceBridges() {
 		if len(network.ExternalServices) != 1 || network.ExternalServices[0] != "postgres" {
 			continue
 		}
 		member := members[network.Principals[0]]
-		pgIP, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(network.Name, "postgres")
+		pgIP, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(network.Name, "postgres")
 		if err != nil {
 			t.Fatal(err)
 		}
 		containers := map[string]map[string]string{pgID: {"IPv4Address": pgIP + "/24"}}
 		if member.State == "started" {
-			peerIP, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(network.Name, network.Principals[0])
+			peerIP, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(network.Name, network.Principals[0])
 			if err != nil {
 				t.Fatal(err)
 			}

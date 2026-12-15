@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6FiniteCarrierAdmissionEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_FINITE_CARRIER_ADMISSION"
@@ -37,7 +37,7 @@ func TestPhase6Slice6FiniteCarrierAdmission(t *testing.T) {
 	}
 	items := slice6RequiredAuxiliaryImages()
 	if len(items) != 3 || items[2].name != "break-glass-operator-task" ||
-		items[2].digest != phase6security.Slice6BreakGlassCarrierIndexDigest {
+		items[2].digest != securityprofile.Slice6BreakGlassCarrierIndexDigest {
 		t.Fatal("finite task carrier missing from preissuer inventory")
 	}
 	if err := slice6PreflightAuxiliaryImages(ctx); err != nil {
@@ -51,11 +51,11 @@ func TestPhase6Slice6FiniteCarrierAdmission(t *testing.T) {
 	if err := os.Chmod(archive, 0o600); err != nil {
 		t.Fatal("restrict finite-task OCI archive")
 	}
-	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(archive, "registry",
-		phase6security.ImageIdentityOCIIndex, carrier.reference, carrier.digest, "linux/arm64/v8",
-		phase6security.Slice6BreakGlassCarrierManifestDigest)
-	if err != nil || proof.ConfigDigest != phase6security.Slice6BreakGlassCarrierConfigDigest ||
-		phase6security.VerifyOCIArchiveLayers(archive, documents.Manifest, documents.Config) != nil {
+	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(archive, "registry",
+		securityprofile.ImageIdentityOCIIndex, carrier.reference, carrier.digest, "linux/arm64/v8",
+		securityprofile.Slice6BreakGlassCarrierManifestDigest)
+	if err != nil || proof.ConfigDigest != securityprofile.Slice6BreakGlassCarrierConfigDigest ||
+		securityprofile.VerifyOCIArchiveLayers(archive, documents.Manifest, documents.Config) != nil {
 		t.Fatal("finite-task index, selected arm64 manifest, config or layers differ from locked authority")
 	}
 	operatorDirectory, err := os.MkdirTemp(filepath.Dir(sourceRoot), ".sr-p6-finite-carrier-")
@@ -69,7 +69,7 @@ func TestPhase6Slice6FiniteCarrierAdmission(t *testing.T) {
 	})
 	binary := filepath.Join(operatorDirectory, "phase6-break-glass-operator")
 	build := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-		"-ldflags=-buildid=", "-o", binary, "./cmd/phase6-break-glass-operator")
+		"-ldflags=-buildid=", "-o", binary, "./cmd/break-glass-operator")
 	build.Dir = sourceRoot
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64", "GOTOOLCHAIN=local",
 		"GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOWORK=off")
@@ -108,13 +108,13 @@ func TestPhase6Slice6FiniteCarrierAdmission(t *testing.T) {
 	if containerErr != nil || imageErr != nil {
 		t.Fatal("inspect exact finite-task container and pinned image")
 	}
-	observed, err := phase6security.ObserveDockerRuntimeImage(containerDocument, imageDocument,
-		"registry", phase6security.ImageIdentityOCIIndex, carrier.reference, carrier.digest, "linux/arm64/v8",
-		phase6security.Slice6BreakGlassCarrierManifestDigest,
-		phase6security.Slice6BreakGlassCarrierConfigDigest, documents)
+	observed, err := securityprofile.ObserveDockerRuntimeImage(containerDocument, imageDocument,
+		"registry", securityprofile.ImageIdentityOCIIndex, carrier.reference, carrier.digest, "linux/arm64/v8",
+		securityprofile.Slice6BreakGlassCarrierManifestDigest,
+		securityprofile.Slice6BreakGlassCarrierConfigDigest, documents)
 	if err != nil || observed.ContainerID != id || observed.RuntimeStoreImageID != carrier.digest ||
-		observed.SelectedManifestDescriptor.Digest != phase6security.Slice6BreakGlassCarrierManifestDigest ||
-		observed.OCIConfigDigest != phase6security.Slice6BreakGlassCarrierConfigDigest {
+		observed.SelectedManifestDescriptor.Digest != securityprofile.Slice6BreakGlassCarrierManifestDigest ||
+		observed.OCIConfigDigest != securityprofile.Slice6BreakGlassCarrierConfigDigest {
 		t.Fatal("finite-task Docker index/selected manifest/config differs from complete OCI archive")
 	}
 	var containers []struct {

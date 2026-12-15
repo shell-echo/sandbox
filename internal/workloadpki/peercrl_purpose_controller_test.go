@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 )
 
@@ -57,7 +57,7 @@ func (p *purposePeerAuthority) PeerRevocations(context.Context, string, []byte) 
 		ThisUpdate: p.material.snapshot.ThisUpdate, NextUpdate: p.material.snapshot.NextUpdate}, nil
 }
 
-func (p *purposePeerAuthority) ValidatePeerSources([]phase6security.PeerCRLSource) error { return nil }
+func (p *purposePeerAuthority) ValidatePeerSources([]securityprofile.PeerCRLSource) error { return nil }
 
 func TestControllerPeerCRLIndependentlyRejectsCrossPurposeAndOwner(t *testing.T) {
 	fixture := newProtocolFixture(t)

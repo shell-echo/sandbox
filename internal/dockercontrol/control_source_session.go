@@ -14,9 +14,9 @@ import (
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6process"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/processobs"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
 )
 
@@ -27,22 +27,22 @@ type ControlSourceSession struct {
 	mu           sync.Mutex
 	observer     *controlStorageUnixObserver
 	probe        *controlstorage.SourceProbe
-	startup      phase6fdloader.StartupBinding
-	service      phase6security.ControlServiceIdentityV1
+	startup      fdloader.StartupBinding
+	service      securityprofile.ControlServiceIdentityV1
 	profileBytes string
-	initial      phase6process.SourceObservation
+	initial      processobs.SourceObservation
 	closed       bool
 	anchors      []*trustanchor.DirectorySession
 }
 
-func sourceSessionBinding(document []byte, startup phase6fdloader.StartupBinding) (controlStorageBinding, phase6security.ControlServiceIdentityV1, string, error) {
+func sourceSessionBinding(document []byte, startup fdloader.StartupBinding) (controlStorageBinding, securityprofile.ControlServiceIdentityV1, string, error) {
 	var zero controlStorageBinding
-	var service phase6security.ControlServiceIdentityV1
-	if len(startup.ContainerID) != 64 || !phase6security.ControlObservesSource(startup.Target) || startup.Validate(startup.ContainerID[:12]) != nil {
+	var service securityprofile.ControlServiceIdentityV1
+	if len(startup.ContainerID) != 64 || !securityprofile.ControlObservesSource(startup.Target) || startup.Validate(startup.ContainerID[:12]) != nil {
 		return zero, service, "", ErrInvalidCodingInventory
 	}
-	review, e := phase6security.ReviewControlBootstrap(document)
-	r, re := phase6security.ReviewControlSourceProfile(document)
+	review, e := securityprofile.ReviewControlBootstrap(document)
+	r, re := securityprofile.ReviewControlSourceProfile(document)
 	if e != nil || re != nil || review.Bootstrap.Target != startup.Target {
 		return zero, service, "", ErrInvalidCodingInventory
 	}
@@ -60,7 +60,7 @@ func sourceSessionBinding(document []byte, startup phase6fdloader.StartupBinding
 
 // CheckSourceControlContainer is a host-side read-only projection. It grants
 // nothing and does not accept a caller-built review as canonical authority.
-func CheckSourceControlContainer(document []byte, startup phase6fdloader.StartupBinding, c container.InspectResponse, back volume.Volume, running bool) error {
+func CheckSourceControlContainer(document []byte, startup fdloader.StartupBinding, c container.InspectResponse, back volume.Volume, running bool) error {
 	b, service, _, e := sourceSessionBinding(document, startup)
 	if e != nil || back.Name != b.backingVolume() || !safeStoragePath(back.Mountpoint) {
 		return ErrInvalidCodingInventory
@@ -73,7 +73,7 @@ func CheckSourceControlContainer(document []byte, startup phase6fdloader.Startup
 	return nil
 }
 
-func sourceSessionContainer(c container.InspectResponse, b controlStorageBinding, service phase6security.ControlServiceIdentityV1, startup phase6fdloader.StartupBinding, running bool) bool {
+func sourceSessionContainer(c container.InspectResponse, b controlStorageBinding, service securityprofile.ControlServiceIdentityV1, startup fdloader.StartupBinding, running bool) bool {
 	if c.Config == nil || c.HostConfig == nil || !sourceSessionHostPolicy(c.HostConfig) || c.State == nil || c.ID != startup.ContainerID || len(c.ID) != 64 {
 		return false
 	}
@@ -105,7 +105,7 @@ func sourceSessionContainer(c container.InspectResponse, b controlStorageBinding
 
 // PrepareControlSource observes physical inputs without writing a namespace
 // marker. The caller must retain and close it across its signature ceremony.
-func PrepareControlSource(ctx context.Context, document []byte, startup phase6fdloader.StartupBinding) (out *ControlSourceSession, err error) {
+func PrepareControlSource(ctx context.Context, document []byte, startup fdloader.StartupBinding) (out *ControlSourceSession, err error) {
 	if ctx == nil || ctx.Err() != nil {
 		return nil, ErrInvalidCodingInventory
 	}
@@ -153,7 +153,7 @@ func PrepareControlSource(ctx context.Context, document []byte, startup phase6fd
 	if e != nil {
 		return nil, e
 	}
-	if startup.Target == phase6security.ControlTrustTarget {
+	if startup.Target == securityprofile.ControlTrustTarget {
 		if len(b.profileSource.TrustAnchors) != 2 {
 			return nil, ErrInvalidCodingInventory
 		}
@@ -181,19 +181,19 @@ func (s *ControlSourceSession) process(ctx context.Context) (string, error) {
 	if e != nil || !sourceSessionContainer(v.Container, s.observer.binding, s.service, s.startup, true) {
 		return "", ErrInvalidCodingInventory
 	}
-	p, e := phase6process.ObservePID1(ctx)
-	if e != nil || phase6process.Verify(p, s.service, "role") != nil {
+	p, e := processobs.ObservePID1(ctx)
+	if e != nil || processobs.Verify(p, s.service, "role") != nil {
 		return "", ErrInvalidCodingInventory
 	}
 	c := v.Container
 	return executionDigest("control-source-process-session-v1", struct {
 		ID, Created, Started string
 		PID                  int
-		Process              phase6process.Observation
+		Process              processobs.Observation
 	}{c.ID, c.Created, c.State.StartedAt, c.State.Pid, p}), nil
 }
-func (s *ControlSourceSession) read(ctx context.Context) (phase6process.SourceObservation, error) {
-	zero := phase6process.SourceObservation{}
+func (s *ControlSourceSession) read(ctx context.Context) (processobs.SourceObservation, error) {
+	zero := processobs.SourceObservation{}
 	b, o := s.observer.binding, s.observer
 	a, e := s.process(ctx)
 	if e != nil {
@@ -235,15 +235,15 @@ func (s *ControlSourceSession) read(ctx context.Context) (phase6process.SourceOb
 	if e != nil || !reflect.DeepEqual(trust, endTrust) {
 		return zero, ErrInvalidCodingInventory
 	}
-	protocol := phase6security.ControlSourceObservationProtocol
-	if s.startup.Target == phase6security.ControlTrustTarget {
-		protocol = phase6security.ControlTrustObservationProtocol
+	protocol := securityprofile.ControlSourceObservationProtocol
+	if s.startup.Target == securityprofile.ControlTrustTarget {
+		protocol = securityprofile.ControlTrustObservationProtocol
 	}
-	return phase6process.SourceObservation{Protocol: protocol, ProfileBytesDigest: s.profileBytes, Namespace: b.Storage.Namespace, Intent: b.profileSource.Source.IntentDigest, Seal: b.SourceSealDigest, Root: root, Volumes: vol, Inventory: inv, ProcessSession: proc, Trust: trust}, nil
+	return processobs.SourceObservation{Protocol: protocol, ProfileBytesDigest: s.profileBytes, Namespace: b.Storage.Namespace, Intent: b.profileSource.Source.IntentDigest, Seal: b.SourceSealDigest, Root: root, Volumes: vol, Inventory: inv, ProcessSession: proc, Trust: trust}, nil
 }
 
-func (s *ControlSourceSession) observeTrust(ctx context.Context) (*phase6process.TrustObservation, error) {
-	if s.startup.Target != phase6security.ControlTrustTarget {
+func (s *ControlSourceSession) observeTrust(ctx context.Context) (*processobs.TrustObservation, error) {
+	if s.startup.Target != securityprofile.ControlTrustTarget {
 		if len(s.anchors) != 0 {
 			return nil, ErrInvalidCodingInventory
 		}
@@ -253,35 +253,35 @@ func (s *ControlSourceSession) observeTrust(ctx context.Context) (*phase6process
 	if len(s.anchors) != 2 || len(b.profileSource.TrustAnchors) != 2 {
 		return nil, ErrInvalidCodingInventory
 	}
-	out := &phase6process.TrustObservation{}
+	out := &processobs.TrustObservation{}
 	for i, anchor := range b.profileSource.TrustAnchors {
 		artifact, e := s.anchors[i].Observe(ctx, time.Now())
 		if e != nil {
 			return nil, ErrInvalidCodingInventory
 		}
-		v, e := s.observer.api.VolumeInspect(ctx, b.profileVolume(phase6security.Mount{StorageID: anchor.StorageID}), client.VolumeInspectOptions{})
+		v, e := s.observer.api.VolumeInspect(ctx, b.profileVolume(securityprofile.Mount{StorageID: anchor.StorageID}), client.VolumeInspectOptions{})
 		if e != nil {
 			return nil, ErrInvalidCodingInventory
 		}
-		out.Anchors = append(out.Anchors, phase6process.AnchorObservation{ID: anchor.ID, StorageID: anchor.StorageID, VolumeDigest: executionDigest("control-trust-volume-v1", v.Volume), Artifact: artifact})
+		out.Anchors = append(out.Anchors, processobs.AnchorObservation{ID: anchor.ID, StorageID: anchor.StorageID, VolumeDigest: executionDigest("control-trust-volume-v1", v.Volume), Artifact: artifact})
 	}
 	return out, nil
 }
-func (s *ControlSourceSession) Observe(ctx context.Context) (phase6process.SourceObservation, error) {
+func (s *ControlSourceSession) Observe(ctx context.Context) (processobs.SourceObservation, error) {
 	if s == nil || ctx == nil || ctx.Err() != nil {
-		return phase6process.SourceObservation{}, ErrInvalidCodingInventory
+		return processobs.SourceObservation{}, ErrInvalidCodingInventory
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.observer == nil || s.probe == nil {
-		return phase6process.SourceObservation{}, ErrInvalidCodingInventory
+		return processobs.SourceObservation{}, ErrInvalidCodingInventory
 	}
 	ctx, cancel := context.WithTimeout(ctx, maxCodingInventoryDuration)
 	defer cancel()
 	v, e := s.read(ctx)
 	if e != nil || !reflect.DeepEqual(v, s.initial) {
 		s.closeLocked()
-		return phase6process.SourceObservation{}, ErrInvalidCodingInventory
+		return processobs.SourceObservation{}, ErrInvalidCodingInventory
 	}
 	return v, nil
 }

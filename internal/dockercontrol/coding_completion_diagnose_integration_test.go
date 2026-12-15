@@ -18,7 +18,7 @@ import (
 
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 )
 
@@ -76,7 +76,7 @@ func TestCodingExistingUnknownReadOnlyDiagnosis(t *testing.T) {
 			OutputsVolume: "coding-" + runID + "-b-outputs"},
 	}
 	limits := codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64}
-	template, err := phase6security.NewCodingRuntimeTemplateV2("linux/arm64/v8",
+	template, err := securityprofile.NewCodingRuntimeTemplateV2("linux/arm64/v8",
 		codingimage.PublishedARM64ConfigDigest, codingimage.PublishedDescriptorSize,
 		testControlDigest("f"), "sha256:"+hex.EncodeToString(policySum[:]), slots, limits)
 	if err != nil {

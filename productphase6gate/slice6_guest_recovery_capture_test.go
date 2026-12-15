@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 	"golang.org/x/sys/unix"
 )
 
@@ -22,7 +22,7 @@ import (
 // marker or any accepted evidence binding.
 func (run *slice6ReceiptEvidenceRun) closeV2Incomplete() error {
 	if run == nil || run.check() != nil || run.complete {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	err := run.writeDocument("incomplete.json", struct {
 		Protocol    string `json:"protocol"`
@@ -37,7 +37,7 @@ func (run *slice6ReceiptEvidenceRun) closeV2Incomplete() error {
 	closeErr := unix.Close(run.fd)
 	run.fd = -1
 	if err != nil || closeErr != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }
@@ -117,7 +117,7 @@ func slice6VerifyGuestRecoveryProcessOrder(runID, profile, image, imageRef strin
 	bindings [4]slice6GuestRecoveryRawBinding, exits [4]int) error {
 	if len(runID) != 32 || !lowerHexSlice6(runID) ||
 		!guestRevokeFixtureDigestGate(profile) || !guestRevokeFixtureDigestGate(image) || imageRef == "" {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	wantProcess := [4]string{"product-a", "guest-a", "product-b", "guest-b"}
 	ids := make(map[string]bool, 4)
@@ -138,9 +138,9 @@ func slice6VerifyGuestRecoveryProcessOrder(runID, profile, image, imageRef strin
 			captureStartErr != nil || captureFinishErr != nil || !captureFinish.After(captureStart) ||
 			binding.ImageID != image || binding.ImageRef != imageRef || binding.ProfileDigest != profile ||
 			!guestRevokeFixtureDigestGate(binding.ConfigDigest) || !guestRevokeFixtureDigestGate(binding.SHA256) ||
-			rawDigests[binding.SHA256] || binding.Bytes < 1 || binding.Bytes > phase6guestreceipt.MaxTotalBytes ||
+			rawDigests[binding.SHA256] || binding.Bytes < 1 || binding.Bytes > guestreceipt.MaxTotalBytes ||
 			binding.ExitCode != exits[index] {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		ids[binding.ContainerID], pids[binding.PID] = true, true
 		starts[binding.StartedAt], rawDigests[binding.SHA256] = true, true
@@ -150,12 +150,12 @@ func slice6VerifyGuestRecoveryProcessOrder(runID, profile, image, imageRef strin
 		bindings[1].ConfigDigest != bindings[3].ConfigDigest ||
 		!startedAt[0].Before(startedAt[1]) || !startedAt[1].Before(finishedAt[0]) ||
 		!startedAt[2].Before(startedAt[3]) || !startedAt[3].Before(finishedAt[2]) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	for _, old := range finishedAt[:2] {
 		for _, replacement := range startedAt[2:] {
 			if !replacement.After(old) {
-				return phase6guestreceipt.ErrUnavailable
+				return guestreceipt.ErrUnavailable
 			}
 		}
 	}
@@ -179,7 +179,7 @@ func slice6StartGuestRecoveryCaptureWithPreflight(parent, startup context.Contex
 	name := slice6GuestRecoveryRawName(process)
 	var recorder *slice6GuestRecoveryERecorder
 	if len(recorders) > 1 {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	if len(recorders) == 1 {
 		recorder = recorders[0]
@@ -190,7 +190,7 @@ func slice6StartGuestRecoveryCaptureWithPreflight(parent, startup context.Contex
 		(recorder != nil && recorder.runID != run.id) ||
 		len(id) != 64 || !lowerHexSlice6(id) || !guestRevokeFixtureDigestGate(image) ||
 		imageRef == "" || !guestRevokeFixtureDigestGate(profile) || !guestRevokeFixtureDigestGate(config) {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	// Inspect before start or file creation: an arbitrary old ID, another run,
 	// already-running process, stale image or log-driver cannot be attached.
@@ -202,11 +202,11 @@ func slice6StartGuestRecoveryCaptureWithPreflight(parent, startup context.Contex
 		fields[1] != image || fields[2] != imageRef || fields[3] != dockerRun.id ||
 		fields[4] != "none" || fields[5] != "false" || fields[6] != "created" ||
 		fields[7] != "false" || fields[8] != "0" || fields[9] != "false" {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	file, err := run.createV2RawFile(name)
 	if err != nil {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	ctx, cancel := context.WithCancel(parent)
 	output := &slice6ReceiptBoundedFile{file: file}
@@ -221,18 +221,18 @@ func slice6StartGuestRecoveryCaptureWithPreflight(parent, startup context.Contex
 		if recorder.record(strings.ReplaceAll(process, "-", "_")+"_start_call", slice6GuestRecoveryStartCallRef(startCall)) != nil {
 			cancel()
 			_ = file.Close()
-			return nil, phase6guestreceipt.ErrUnavailable
+			return nil, guestreceipt.ErrUnavailable
 		}
 	}
 	if startup.Err() != nil {
 		cancel()
 		_ = file.Close()
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	if err := cmd.Start(); err != nil {
 		cancel()
 		_ = file.Close()
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	role := strings.TrimSuffix(process, "-a")
 	role = strings.TrimSuffix(role, "-b")
@@ -247,7 +247,7 @@ func slice6StartGuestRecoveryCaptureWithPreflight(parent, startup context.Contex
 	}()
 	if startup.Err() != nil {
 		capture.abort()
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	return capture, nil
 }
@@ -270,7 +270,7 @@ func slice6StartGuestRecoveryReplacementCaptureWithPreflight(parent, startup con
 	if parent == nil || parent.Err() != nil || run == nil || dockerRun.id != run.id ||
 		startup == nil || startup.Err() != nil ||
 		run.checkGuestRecoveryReplacementStart(process, beforeBDigest, recorder) != nil {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	return slice6StartGuestRecoveryCaptureWithPreflight(parent, startup, dockerRun, run, process, id,
 		image, imageRef, profile, config, recorder)
@@ -280,7 +280,7 @@ func (run *slice6ReceiptEvidenceRun) checkGuestRecoveryReplacementStart(
 	process, beforeBDigest string, recorder *slice6GuestRecoveryERecorder) error {
 	if run == nil || run.check() != nil || recorder == nil || recorder.runID != run.id ||
 		!guestRevokeFixtureDigestGate(beforeBDigest) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	raw, err := run.readFile(slice6GuestRecoveryBeforeBFile, 96)
 	if err != nil || string(raw) != beforeBDigest+"\n" {
@@ -326,7 +326,7 @@ func (capture *slice6GuestRecoveryCapture) abort() {
 func (capture *slice6GuestRecoveryCapture) observeRunning(ctx context.Context, run slice6DockerRun) error {
 	pending, err := capture.observeRunningOrPending(ctx, run)
 	if pending {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return err
 }
@@ -334,36 +334,36 @@ func (capture *slice6GuestRecoveryCapture) observeRunning(ctx context.Context, r
 func (capture *slice6GuestRecoveryCapture) observeRunningOrPending(ctx context.Context,
 	run slice6DockerRun) (bool, error) {
 	if capture == nil || ctx == nil || ctx.Err() != nil || run.id != capture.run.id || capture.pid != 0 {
-		return false, phase6guestreceipt.ErrUnavailable
+		return false, guestreceipt.ErrUnavailable
 	}
 	output, err, overflow := slice6DockerBounded(ctx, 768, nil, "inspect", "--format",
 		"{{.Id}} {{.Image}} {{.Config.Image}} {{index .Config.Labels \""+slice6RunLabel+"\"}} {{.HostConfig.LogConfig.Type}} {{.Config.Tty}} {{.State.Status}} {{.State.Running}} {{.State.Pid}} {{.State.StartedAt}} {{.State.OOMKilled}} {{.State.ExitCode}} {{if .State.Error}}true{{else}}false{{end}}", capture.id)
 	defer clear(output)
 	if err != nil || overflow {
-		return false, phase6guestreceipt.ErrUnavailable
+		return false, guestreceipt.ErrUnavailable
 	}
 	fields := strings.Fields(string(output))
 	pending, pid, startedAt, err := slice6ClassifyGuestRecoveryStartInspect(fields, capture, run)
 	if err != nil || ctx.Err() != nil {
-		return false, phase6guestreceipt.ErrUnavailable
+		return false, guestreceipt.ErrUnavailable
 	}
 	if pending {
 		select {
 		case <-capture.done:
-			return false, phase6guestreceipt.ErrUnavailable
+			return false, guestreceipt.ErrUnavailable
 		default:
 			return true, nil
 		}
 	}
 	select {
 	case <-capture.done:
-		return false, phase6guestreceipt.ErrUnavailable
+		return false, guestreceipt.ErrUnavailable
 	default:
 	}
 	if capture.recorder != nil && slice6GuestRecoveryStartInspectName(capture.process) != "" {
 		name := slice6GuestRecoveryStartInspectName(capture.process)
 		if name == "" || capture.run.writeV2BoundedPrivateFile(name, output, 768, false) != nil {
-			return false, phase6guestreceipt.ErrUnavailable
+			return false, guestreceipt.ErrUnavailable
 		}
 		capture.startInspectSHA256 = slice6ReceiptSHA256(output)
 		observed := slice6GuestRecoveryRawBinding{Process: capture.process, RunID: run.id,
@@ -371,7 +371,7 @@ func (capture *slice6GuestRecoveryCapture) observeRunningOrPending(ctx context.C
 			StartInspectSHA256: capture.startInspectSHA256}
 		if capture.recorder.record(strings.ReplaceAll(capture.process, "-", "_")+"_start_observed",
 			slice6GuestRecoveryStartObservedRef(observed)) != nil {
-			return false, phase6guestreceipt.ErrUnavailable
+			return false, guestreceipt.ErrUnavailable
 		}
 	}
 	capture.pid, capture.startedAt = pid, startedAt
@@ -384,18 +384,18 @@ func slice6ClassifyGuestRecoveryStartInspect(fields []string, capture *slice6Gue
 		fields[1] != capture.image || fields[2] != capture.imageRef || fields[3] != run.id ||
 		fields[4] != "none" || fields[5] != "false" || fields[10] != "false" ||
 		fields[11] != "0" || fields[12] != "false" {
-		return false, 0, "", phase6guestreceipt.ErrUnavailable
+		return false, 0, "", guestreceipt.ErrUnavailable
 	}
 	pid, pidErr := strconv.Atoi(fields[8])
 	started, timeErr := time.Parse(time.RFC3339Nano, fields[9])
 	if pidErr != nil || timeErr != nil {
-		return false, 0, "", phase6guestreceipt.ErrUnavailable
+		return false, 0, "", guestreceipt.ErrUnavailable
 	}
 	if fields[6] == "created" && fields[7] == "false" && pid == 0 && started.IsZero() {
 		return true, 0, "", nil
 	}
 	if fields[6] != "running" || fields[7] != "true" || pid < 1 || pid > 1<<22 || started.IsZero() {
-		return false, 0, "", phase6guestreceipt.ErrUnavailable
+		return false, 0, "", guestreceipt.ErrUnavailable
 	}
 	return false, pid, fields[9], nil
 }
@@ -461,27 +461,27 @@ func slice6AwaitGuestRecoveryRunningProbe(ctx context.Context, done <-chan struc
 func (capture *slice6GuestRecoveryCapture) readLivePrefix(ctx context.Context) ([]byte, bool, error) {
 	if capture == nil || ctx == nil || ctx.Err() != nil || capture.pid < 1 ||
 		capture.run == nil || capture.run.check() != nil || capture.output == nil {
-		return nil, false, phase6guestreceipt.ErrUnavailable
+		return nil, false, guestreceipt.ErrUnavailable
 	}
 	select {
 	case <-capture.done:
-		return nil, false, phase6guestreceipt.ErrUnavailable
+		return nil, false, guestreceipt.ErrUnavailable
 	default:
 	}
 	capture.output.mu.Lock()
 	document, err := capture.run.readFile(slice6GuestRecoveryRawName(capture.process),
-		phase6guestreceipt.MaxTotalBytes)
+		guestreceipt.MaxTotalBytes)
 	written, overflow := capture.output.written, capture.output.overflow
 	capture.output.mu.Unlock()
-	if err != nil || overflow || len(document) != written || len(document) > phase6guestreceipt.MaxTotalBytes {
+	if err != nil || overflow || len(document) != written || len(document) > guestreceipt.MaxTotalBytes {
 		clear(document)
-		return nil, false, phase6guestreceipt.ErrUnavailable
+		return nil, false, guestreceipt.ErrUnavailable
 	}
 	if len(document) == 0 || document[len(document)-1] != '\n' {
 		clear(document)
 		return nil, false, nil
 	}
-	if _, err := phase6guestreceipt.VerifyV2OpenPrefix(document, capture.role,
+	if _, err := guestreceipt.VerifyV2OpenPrefix(document, capture.role,
 		capture.profile, capture.config); err != nil {
 		clear(document)
 		return nil, false, err
@@ -493,7 +493,7 @@ func (capture *slice6GuestRecoveryCapture) confirmStillRunning(ctx context.Conte
 	run slice6DockerRun) error {
 	if capture == nil || ctx == nil || ctx.Err() != nil || capture.pid < 1 ||
 		capture.startedAt == "" || run.id != capture.run.id {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	output, err, overflow := slice6DockerBounded(ctx, 640, nil, "inspect", "--format",
 		"{{.Id}} {{.Image}} {{.Config.Image}} {{index .Config.Labels \""+slice6RunLabel+"\"}} {{.State.Running}} {{.State.Pid}} {{.State.StartedAt}} {{.State.OOMKilled}}", capture.id)
@@ -503,11 +503,11 @@ func (capture *slice6GuestRecoveryCapture) confirmStillRunning(ctx context.Conte
 		fields[1] != capture.image || fields[2] != capture.imageRef || fields[3] != run.id ||
 		fields[4] != "true" || fields[5] != strconv.Itoa(capture.pid) ||
 		fields[6] != capture.startedAt || fields[7] != "false" {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	select {
 	case <-capture.done:
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	default:
 		return nil
 	}
@@ -531,7 +531,7 @@ func slice6ObserveGuestRecoveryInitialClose(ctx context.Context, run slice6Docke
 		product.process != "product-a" || guest.process != "guest-a" ||
 		product.run.id != run.id || guest.run.id != run.id ||
 		product.profile != guest.profile || !guestRevokeFixtureDigestGate(initialDigest) || generation < 1 {
-		return slice6GuestRecoveryCloseTrigger{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryCloseTrigger{}, guestreceipt.ErrUnavailable
 	}
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -541,9 +541,9 @@ func slice6ObserveGuestRecoveryInitialClose(ctx context.Context, run slice6Docke
 		if productErr != nil || guestErr != nil {
 			clear(productRaw)
 			clear(guestRaw)
-			return slice6GuestRecoveryCloseTrigger{}, phase6guestreceipt.ErrUnavailable
+			return slice6GuestRecoveryCloseTrigger{}, guestreceipt.ErrUnavailable
 		}
-		if productReady && guestReady && phase6guestreceipt.VerifyV2InitialClosedPrefix(productRaw,
+		if productReady && guestReady && guestreceipt.VerifyV2InitialClosedPrefix(productRaw,
 			guestRaw, product.profile, product.config, guest.config, initialDigest, generation) == nil {
 			result := slice6GuestRecoveryCloseTrigger{RunID: run.id,
 				ProductID: product.id, GuestID: guest.id,
@@ -556,7 +556,7 @@ func slice6ObserveGuestRecoveryInitialClose(ctx context.Context, run slice6Docke
 			clear(productRaw)
 			clear(guestRaw)
 			if product.confirmStillRunning(ctx, run) != nil || guest.confirmStillRunning(ctx, run) != nil {
-				return slice6GuestRecoveryCloseTrigger{}, phase6guestreceipt.ErrUnavailable
+				return slice6GuestRecoveryCloseTrigger{}, guestreceipt.ErrUnavailable
 			}
 			return result, nil
 		}
@@ -567,25 +567,25 @@ func slice6ObserveGuestRecoveryInitialClose(ctx context.Context, run slice6Docke
 		case <-ticker.C:
 		}
 	}
-	return slice6GuestRecoveryCloseTrigger{}, phase6guestreceipt.ErrUnavailable
+	return slice6GuestRecoveryCloseTrigger{}, guestreceipt.ErrUnavailable
 }
 
 // Stop the old PID1 through one exact run-owned Docker command. Only a
 // confirmed stop response may proceed to exit inspection and zero-drop seal.
 func slice6StopGuestRecoveryCaptureRecorded(ctx context.Context, run slice6DockerRun,
-	capture *slice6GuestRecoveryCapture) (slice6GuestRecoveryRawBinding, []phase6guestreceipt.Record, error) {
+	capture *slice6GuestRecoveryCapture) (slice6GuestRecoveryRawBinding, []guestreceipt.Record, error) {
 	if ctx == nil || ctx.Err() != nil || capture == nil || capture.recorder == nil ||
 		capture.run == nil || run.id != capture.run.id || capture.stopAdmitted ||
 		(capture.process != "guest-a" && capture.process != "product-a") ||
 		(capture.process == "product-a" && capture.checkRecoveredCloseBeforeStop(ctx) != nil) ||
 		capture.confirmStillRunning(ctx, run) != nil {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	partial := slice6GuestRecoveryRawBinding{Process: capture.process, RunID: run.id,
 		ContainerID: capture.id, PID: capture.pid, StartedAt: capture.startedAt}
 	if capture.recorder.record(strings.ReplaceAll(capture.process, "-", "_")+"_stop_call",
 		slice6GuestRecoveryStopCallRef(partial)) != nil {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	output, commandErr, overflow := slice6DockerBounded(ctx, 128, nil,
 		"stop", "--timeout", "10", capture.id)
@@ -601,12 +601,12 @@ func slice6StopGuestRecoveryCaptureRecorded(ctx context.Context, run slice6Docke
 // B has no stop event in the 29-event E journal, but its final v2 stream must
 // still prove a normal ordered shutdown and zero-drop seal before cleanup.
 func slice6StopGuestRecoveryReplacementCapture(ctx context.Context, run slice6DockerRun,
-	capture *slice6GuestRecoveryCapture) (slice6GuestRecoveryRawBinding, []phase6guestreceipt.Record, error) {
+	capture *slice6GuestRecoveryCapture) (slice6GuestRecoveryRawBinding, []guestreceipt.Record, error) {
 	if ctx == nil || ctx.Err() != nil || capture == nil || capture.recorder == nil ||
 		capture.run == nil || run.id != capture.run.id || capture.stopAdmitted ||
 		(capture.process != "product-b" && capture.process != "guest-b") ||
 		capture.confirmStillRunning(ctx, run) != nil {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	output, commandErr, overflow := slice6DockerBounded(ctx, 128, nil,
 		"stop", "--timeout", "10", capture.id)
@@ -638,12 +638,12 @@ func slice6RemoveGuestRecoverySealedProcess(ctx context.Context, run slice6Docke
 		!capture.stopAdmitted || capture.fileErr != nil || capture.output == nil ||
 		capture.output.overflow || binding.Bytes != capture.output.written ||
 		!guestRevokeFixtureDigestGate(binding.SHA256) || binding.Bytes < 1 {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
-	raw, err := capture.run.readFile(binding.File, phase6guestreceipt.MaxTotalBytes)
+	raw, err := capture.run.readFile(binding.File, guestreceipt.MaxTotalBytes)
 	if err != nil || len(raw) != binding.Bytes || slice6ReceiptSHA256(raw) != binding.SHA256 {
 		clear(raw)
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	clear(raw)
 	output, commandErr, overflow := slice6DockerBounded(ctx, 128, nil, "rm", "-v", capture.id)
@@ -657,33 +657,33 @@ func slice6RemoveGuestRecoverySealedProcess(ctx context.Context, run slice6Docke
 }
 
 func (capture *slice6GuestRecoveryCapture) verifyStopped(ctx context.Context, run slice6DockerRun,
-	expectedExit int) (slice6GuestRecoveryRawBinding, []phase6guestreceipt.Record, error) {
+	expectedExit int) (slice6GuestRecoveryRawBinding, []guestreceipt.Record, error) {
 	if capture == nil || ctx == nil || ctx.Err() != nil || run.id != capture.run.id ||
 		capture.pid < 1 || capture.startedAt == "" || expectedExit < 0 || expectedExit > 255 ||
 		(capture.recorder != nil && (capture.process == "guest-a" || capture.process == "product-a") && !capture.stopAdmitted) {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	select {
 	case <-capture.done:
 	case <-ctx.Done():
 		capture.abort()
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	capture.finish.Do(func() {
 		capture.fileErr = errors.Join(capture.file.Sync(), capture.file.Close())
 	})
 	defer capture.cancel()
 	if capture.fileErr != nil || capture.run.check() != nil || capture.output.overflow ||
-		capture.output.written < 1 || capture.output.written > phase6guestreceipt.MaxTotalBytes {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		capture.output.written < 1 || capture.output.written > guestreceipt.MaxTotalBytes {
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	if expectedExit == 0 && capture.waitErr != nil {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	if expectedExit != 0 {
 		var exit *exec.ExitError
 		if !errors.As(capture.waitErr, &exit) || exit.ExitCode() != expectedExit {
-			return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+			return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 		}
 	}
 	output, err, overflow := slice6DockerBounded(ctx, 640, nil, "inspect", "--format",
@@ -695,12 +695,12 @@ func (capture *slice6GuestRecoveryCapture) verifyStopped(ctx context.Context, ru
 		fields[4] != "none" || fields[5] != "false" || fields[6] != "false" ||
 		fields[7] != strconv.Itoa(expectedExit) || fields[8] != "false" ||
 		fields[9] != capture.startedAt {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	started, startErr := time.Parse(time.RFC3339Nano, capture.startedAt)
 	finished, finishErr := time.Parse(time.RFC3339Nano, fields[10])
 	if startErr != nil || finishErr != nil || !finished.After(started) {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	partial := slice6GuestRecoveryRawBinding{Process: capture.process, RunID: run.id,
 		ContainerID: capture.id, PID: capture.pid, StartedAt: capture.startedAt,
@@ -708,15 +708,15 @@ func (capture *slice6GuestRecoveryCapture) verifyStopped(ctx context.Context, ru
 	if capture.recorder != nil && capture.stopAdmitted &&
 		capture.recorder.record(strings.ReplaceAll(capture.process, "-", "_")+"_exit_observed",
 			slice6GuestRecoveryExitObservedRef(partial)) != nil {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	name := slice6GuestRecoveryRawName(capture.process)
-	document, err := capture.run.readFile(name, phase6guestreceipt.MaxTotalBytes)
+	document, err := capture.run.readFile(name, guestreceipt.MaxTotalBytes)
 	if err != nil || len(document) != capture.output.written {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	defer clear(document)
-	records, err := phase6guestreceipt.VerifyV2(document, capture.role, capture.profile, capture.config)
+	records, err := guestreceipt.VerifyV2(document, capture.role, capture.profile, capture.config)
 	if err != nil {
 		return slice6GuestRecoveryRawBinding{}, nil, err
 	}
@@ -731,7 +731,7 @@ func (capture *slice6GuestRecoveryCapture) verifyStopped(ctx context.Context, ru
 	if capture.recorder != nil && capture.stopAdmitted &&
 		capture.recorder.record(strings.ReplaceAll(capture.process, "-", "_")+"_sealed",
 			slice6GuestRecoverySealRef(binding)) != nil {
-		return slice6GuestRecoveryRawBinding{}, nil, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryRawBinding{}, nil, guestreceipt.ErrUnavailable
 	}
 	return binding, records, nil
 }

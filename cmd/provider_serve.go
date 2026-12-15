@@ -16,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -77,8 +77,8 @@ func runProviderServe(cmd *cobra.Command, _ []string) (result error) {
 	if providerConfig.SchemaVersion == config.ProviderProductionSchemaV3 && providerConfig.Profile == config.ProviderProcessCodingShellProfile {
 		return runProviderCodingV3(cmd.Context(), providerConfig)
 	}
-	var securityProfile phase6security.Profile
-	var securityProfileV2 *phase6security.ProfileV2
+	var securityProfile securityprofile.Profile
+	var securityProfileV2 *securityprofile.ProfileV2
 	if providerConfig.SchemaVersion == config.ProviderProductionSchemaV3 &&
 		(providerConfig.Profile == config.ProviderProcessBrowserProfile || providerConfig.Profile == config.ProviderProcessDesktopProfile) {
 		if isPhase6ProfileV2File(providerConfig.Transport.SecurityProfilePath) {
@@ -449,14 +449,14 @@ func newProductionProviderPrivateTerminalServer(ctx context.Context, cfg *config
 	private := cfg.Transport.Private
 	var tlsConfig *tls.Config
 	var tlsProbe func(context.Context) error
-	var peerMonitor *phase6tls.PeerCRLGuard
+	var peerMonitor *internaltls.PeerCRLGuard
 	var connectionMaxAge time.Duration
 	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
 		profile, profileErr := loadProviderSecurityProfile(cfg)
 		if profileErr != nil {
 			return nil, nil, profileErr
 		}
-		roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
+		roleDocument, roleErr := securityprofile.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
 			cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
 		if roleErr != nil {
 			return nil, nil, errors.New("Provider peer CRL role binding mismatch")
@@ -467,8 +467,8 @@ func newProductionProviderPrivateTerminalServer(ctx context.Context, cfg *config
 		}
 		connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
 		var peerURI string
-		tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServer(profile, phase6tls.ProviderServerAuthority{
-			EdgeID: phase6security.GatewayProviderPrivateEdgeID, ListenAddress: private.Address.Addr(),
+		tlsConfig, tlsProbe, peerURI, peerMonitor, err = internaltls.ProviderServer(profile, internaltls.ProviderServerAuthority{
+			EdgeID: securityprofile.GatewayProviderPrivateEdgeID, ListenAddress: private.Address.Addr(),
 			PeerCRLRole: roleDocument,
 			AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
 			OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond})
@@ -639,7 +639,7 @@ func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderPro
 	transport := cfg.Transport
 	var tlsConfig *tls.Config
 	var tlsProbe func(context.Context) error
-	var peerMonitor *phase6tls.PeerCRLGuard
+	var peerMonitor *internaltls.PeerCRLGuard
 	var connectionMaxAge time.Duration
 	var err error
 	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
@@ -649,8 +649,8 @@ func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderPro
 				return nil, nil, profileErr
 			}
 			providerName, edgeID := providerContractSelection(cfg.Profile)
-			roleDocument, roleErr := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(transport.PeerCRLRoleFile, providerName,
-				phase6security.Slice6PeerCRLRoleFile, profile,
+			roleDocument, roleErr := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(transport.PeerCRLRoleFile, providerName,
+				securityprofile.Slice6PeerCRLRoleFile, profile,
 				transport.PeerCRLSourceMappingDigest, transport.PeerCRLRoleDigest)
 			if roleErr != nil {
 				return nil, nil, errors.New("Provider peer CRL role binding mismatch")
@@ -661,7 +661,7 @@ func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderPro
 			}
 			connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
 			var peerURI string
-			tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServerV2(profile, phase6tls.ProviderServerAuthority{
+			tlsConfig, tlsProbe, peerURI, peerMonitor, err = internaltls.ProviderServerV2(profile, internaltls.ProviderServerAuthority{
 				EdgeID: edgeID, ListenAddress: transport.Address.Addr(),
 				PeerCRLRole: roleDocument,
 				AgentSocket: transport.AgentSocket, AgentUID: transport.AgentUID, AgentGID: transport.AgentGID,
@@ -675,7 +675,7 @@ func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderPro
 			if profileErr != nil {
 				return nil, nil, profileErr
 			}
-			roleDocument, roleErr := phase6security.VerifyPeerCRLRoleFile(transport.PeerCRLRoleFile, profile,
+			roleDocument, roleErr := securityprofile.VerifyPeerCRLRoleFile(transport.PeerCRLRoleFile, profile,
 				transport.PeerCRLSourceMappingDigest, transport.PeerCRLRoleDigest)
 			if roleErr != nil {
 				return nil, nil, errors.New("Provider peer CRL role binding mismatch")
@@ -687,7 +687,7 @@ func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderPro
 			}
 			connectionMaxAge = time.Duration(edge.MaxConnectionSeconds) * time.Second
 			var peerURI string
-			tlsConfig, tlsProbe, peerURI, peerMonitor, err = phase6tls.ProviderServer(profile, phase6tls.ProviderServerAuthority{
+			tlsConfig, tlsProbe, peerURI, peerMonitor, err = internaltls.ProviderServer(profile, internaltls.ProviderServerAuthority{
 				EdgeID: edgeID, ListenAddress: transport.Address.Addr(),
 				PeerCRLRole: roleDocument,
 				AgentSocket: transport.AgentSocket, AgentUID: transport.AgentUID, AgentGID: transport.AgentGID,
@@ -722,35 +722,35 @@ func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderPro
 func providerContractSelection(profile config.ProviderProcessProfile) (string, string) {
 	switch profile {
 	case config.ProviderProcessBrowserProfile:
-		return "provider-browser-runtime", phase6security.ProductProviderBrowserContractEdgeID
+		return "provider-browser-runtime", securityprofile.ProductProviderBrowserContractEdgeID
 	case config.ProviderProcessDesktopProfile:
-		return "provider-desktop-runtime", phase6security.ProductProviderDesktopContractEdgeID
+		return "provider-desktop-runtime", securityprofile.ProductProviderDesktopContractEdgeID
 	case config.ProviderProcessCodingShellProfile:
-		return "provider-runtime", phase6security.ProductProviderContractEdgeID
+		return "provider-runtime", securityprofile.ProductProviderContractEdgeID
 	default:
 		return "", ""
 	}
 }
 
-func loadProviderSecurityProfile(cfg *config.ProviderProcessConfig) (phase6security.Profile, error) {
-	var profile phase6security.Profile
+func loadProviderSecurityProfile(cfg *config.ProviderProcessConfig) (securityprofile.Profile, error) {
+	var profile securityprofile.Profile
 	var err error
 	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
 		deployment, _ := providerContractSelection(cfg.Profile)
-		profile, err = phase6security.VerifySlice6ProfileForDeployment(cfg.Transport.SecurityProfilePath, deployment)
+		profile, err = securityprofile.VerifySlice6ProfileForDeployment(cfg.Transport.SecurityProfilePath, deployment)
 	} else {
-		profile, err = phase6security.VerifyFile(cfg.Transport.SecurityProfilePath)
+		profile, err = securityprofile.VerifyFile(cfg.Transport.SecurityProfilePath)
 	}
 	if err != nil || profile.ProfileDigest != cfg.Transport.SecurityProfileDigest {
-		return phase6security.Profile{}, errors.New("Provider security profile mismatch")
+		return securityprofile.Profile{}, errors.New("Provider security profile mismatch")
 	}
 	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
 		deployment, _ := providerContractSelection(cfg.Profile)
-		if phase6security.VerifySlice6PrivateConfigPath(profile, deployment,
-			phase6security.Slice6PeerCRLRoleFile, cfg.Transport.PeerCRLRoleFile) != nil ||
-			phase6security.VerifySlice6PrivateConfigPath(profile, deployment,
-				phase6security.Slice6PostgresPeerCRLRoleFile, cfg.Postgres.PeerCRLRoleFile) != nil {
-			return phase6security.Profile{}, errors.New("Provider private peer role paths mismatch")
+		if securityprofile.VerifySlice6PrivateConfigPath(profile, deployment,
+			securityprofile.Slice6PeerCRLRoleFile, cfg.Transport.PeerCRLRoleFile) != nil ||
+			securityprofile.VerifySlice6PrivateConfigPath(profile, deployment,
+				securityprofile.Slice6PostgresPeerCRLRoleFile, cfg.Postgres.PeerCRLRoleFile) != nil {
+			return securityprofile.Profile{}, errors.New("Provider private peer role paths mismatch")
 		}
 	}
 	return profile, nil
@@ -934,7 +934,7 @@ func openProviderPostgresMaterial(ctx context.Context, raw []byte, maxConnection
 }
 
 func newProviderRuntimeMaterialRegistry(cfg *config.ProviderProcessConfig,
-	profile phase6security.Profile) (*secretref.Registry, error) {
+	profile securityprofile.Profile) (*secretref.Registry, error) {
 	if cfg == nil {
 		return nil, errors.New("Provider runtime material schema is unavailable")
 	}

@@ -7,21 +7,21 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // A launch plan contains only source-bound placement authority. It does not
 // attest that a socket, PostgreSQL server or Product PID1 is running.
 type slice6ProductRuntimeLaunchPlan struct {
-	Principal       phase6security.Principal
-	ServiceNetwork  phase6security.Network
-	Networks        []phase6security.Network
+	Principal       securityprofile.Principal
+	ServiceNetwork  securityprofile.Network
+	Networks        []securityprofile.Network
 	SocketStorageID []string
 	SourceAddress   string
 }
 
-func slice6BuildProductRuntimeLaunchPlan(profile phase6security.Profile) (slice6ProductRuntimeLaunchPlan, error) {
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
+func slice6BuildProductRuntimeLaunchPlan(profile securityprofile.Profile) (slice6ProductRuntimeLaunchPlan, error) {
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
 		return slice6ProductRuntimeLaunchPlan{}, errors.New("Product runtime final Profile unavailable")
 	}
 	authority, err := profile.ResolveSlice6FinalPostgresAuthority("product-runtime")
@@ -49,13 +49,13 @@ func slice6BuildProductRuntimeLaunchPlan(profile phase6security.Profile) (slice6
 		owner.Resources.MemoryBytes <= 0 || owner.Resources.CPUMillis <= 0 || owner.Resources.PIDs <= 0 {
 		return slice6ProductRuntimeLaunchPlan{}, errors.New("Product runtime image or least-privilege identity drift")
 	}
-	private, ok := phase6security.Slice6PrivateConfigMount(owner.Name)
-	if !ok || private.Target != phase6security.Slice6PrivateConfigDirectory ||
+	private, ok := securityprofile.Slice6PrivateConfigMount(owner.Name)
+	if !ok || private.Target != securityprofile.Slice6PrivateConfigDirectory ||
 		!slices.Equal(strings.Split(private.PrivateFiles, ","), []string{
-			phase6security.Slice6PeerCRLRoleFile,
-			phase6security.Slice6PostgresPeerCRLRoleFile,
-			phase6security.Slice6ProfileConfigFile,
-			phase6security.Slice6StartupConfigFile,
+			securityprofile.Slice6PeerCRLRoleFile,
+			securityprofile.Slice6PostgresPeerCRLRoleFile,
+			securityprofile.Slice6ProfileConfigFile,
+			securityprofile.Slice6StartupConfigFile,
 		}) {
 		return slice6ProductRuntimeLaunchPlan{}, errors.New("Product runtime private startup file manifest drift")
 	}

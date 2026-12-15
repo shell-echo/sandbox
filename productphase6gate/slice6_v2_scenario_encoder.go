@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6V2AssertionSpec struct {
@@ -19,7 +19,7 @@ type slice6V2AssertionSpec struct {
 }
 
 // slice6V2AuthoritativeAssertionSpecs mirrors the closed 48-assertion matrix
-// enforced by phase6security.VerifySlice6EvidenceBundleV2.
+// enforced by securityprofile.VerifySlice6EvidenceBundleV2.
 var slice6V2AuthoritativeAssertionSpecs = map[string]slice6V2AssertionSpec{
 	"finite_capacity":                 {"browser-runtime-role", "browser-executor-backend", "executor_capacity", "deny"},
 	"real_cdp_version":                {"browser-runtime-role", "browser-executor-backend", "cdp_version", "nonzero"},
@@ -71,7 +71,7 @@ var slice6V2AuthoritativeAssertionSpecs = map[string]slice6V2AssertionSpec{
 	"loss_closes_admission":           {"certificate-controller", "vault", "vault_loss", "deny"},
 }
 
-func resolveSlice6V2SubjectRef(ev phase6security.Slice6EvidenceV2, subject string) (key, digest, instance string, ok bool) {
+func resolveSlice6V2SubjectRef(ev securityprofile.Slice6EvidenceV2, subject string) (key, digest, instance string, ok bool) {
 	for _, c := range ev.Observations.Containers {
 		if c.DeploymentName == subject {
 			return "container/" + subject + "/inspect", c.ContainerInspectDigest, c.ContainerID, true
@@ -90,7 +90,7 @@ func resolveSlice6V2SubjectRef(ev phase6security.Slice6EvidenceV2, subject strin
 	return "", "", "", false
 }
 
-func slice6V2ProcessRefFromEvidence(p phase6security.Slice6ProcessEvidence) slice6V2ProcessRef {
+func slice6V2ProcessRefFromEvidence(p securityprofile.Slice6ProcessEvidence) slice6V2ProcessRef {
 	prefix := fmt.Sprintf("process/%s/%d", p.DeploymentName, p.Sequence)
 	return slice6V2ProcessRef{
 		Sequence:      p.Sequence,
@@ -110,7 +110,7 @@ func slice6V2ProcessRefFromEvidence(p phase6security.Slice6ProcessEvidence) slic
 // component, and restart process receipts recorded in `ev`, and updates
 // `ev.Scenarios[*].EvidenceDigest` + `ev.ManifestDigest` in place.
 func encodeSlice6V2FormalScenarioReceipts(
-	ev *phase6security.Slice6EvidenceV2,
+	ev *securityprofile.Slice6EvidenceV2,
 	windowStart time.Time,
 	windowFinish time.Time,
 ) (map[string][]byte, error) {
@@ -118,7 +118,7 @@ func encodeSlice6V2FormalScenarioReceipts(
 }
 
 func encodeSlice6V2FormalScenarioReceiptsWithProbes(
-	ev *phase6security.Slice6EvidenceV2,
+	ev *securityprofile.Slice6EvidenceV2,
 	windowStart time.Time,
 	windowFinish time.Time,
 	liveProbes map[string]slice6V2LiveProbeObservation,
@@ -137,7 +137,7 @@ func encodeSlice6V2FormalScenarioReceiptsWithProbes(
 	// Precompute the 3 authoritative restart pairs from ev.Processes.
 	restartPairs := make([]slice6V2RestartPair, 0, len(slice6V2FormalRestartSubjects))
 	for _, dep := range slice6V2FormalRestartSubjects {
-		var before, after phase6security.Slice6ProcessEvidence
+		var before, after securityprofile.Slice6ProcessEvidence
 		for _, proc := range ev.Processes {
 			if proc.DeploymentName != dep {
 				continue
@@ -159,14 +159,14 @@ func encodeSlice6V2FormalScenarioReceiptsWithProbes(
 		})
 	}
 
-	principalBy := make(map[string]phase6security.Principal, len(ev.Profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(ev.Profile.Principals))
 	for _, p := range ev.Profile.Principals {
 		principalBy[p.Name] = p
 	}
 
-	reqs := phase6security.RequiredSlice6Scenarios()
+	reqs := securityprofile.RequiredSlice6Scenarios()
 	out := make(map[string][]byte, len(reqs))
-	ev.Scenarios = make([]phase6security.Slice6ScenarioEvidence, 0, len(reqs))
+	ev.Scenarios = make([]securityprofile.Slice6ScenarioEvidence, 0, len(reqs))
 
 	for _, req := range reqs {
 		participants := slices.Clone(req.Participants)
@@ -300,14 +300,14 @@ func encodeSlice6V2FormalScenarioReceiptsWithProbes(
 		}
 		key := "scenario/" + req.Name + "/observation"
 		out[key] = raw
-		ev.Scenarios = append(ev.Scenarios, phase6security.Slice6ScenarioEvidence{
+		ev.Scenarios = append(ev.Scenarios, securityprofile.Slice6ScenarioEvidence{
 			Name:           req.Name,
 			Outcome:        "passed",
 			Participants:   participants,
-			EvidenceDigest: phase6security.Slice6ReceiptDigest(raw),
+			EvidenceDigest: securityprofile.Slice6ReceiptDigest(raw),
 		})
 	}
 	ev.ObservedAt = windowFinish.UTC().Format(time.RFC3339Nano)
-	ev.ManifestDigest = phase6security.Slice6EvidenceV2Digest(*ev)
+	ev.ManifestDigest = securityprofile.Slice6EvidenceV2Digest(*ev)
 	return out, nil
 }

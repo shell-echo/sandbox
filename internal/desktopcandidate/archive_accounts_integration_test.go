@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This is component evidence for the exact local image supplied by the
@@ -89,12 +89,12 @@ func TestDesktopCandidateArchiveNSSIntegration(t *testing.T) {
 	if err := os.Chmod(archive, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	kind := phase6security.ImageIdentityOCIManifest
+	kind := securityprofile.ImageIdentityOCIManifest
 	if strings.Contains(images[0].Descriptor.MediaType, "index") || strings.Contains(images[0].Descriptor.MediaType, "manifest.list") {
-		kind = phase6security.ImageIdentityOCIIndex
+		kind = securityprofile.ImageIdentityOCIIndex
 	}
 	selected := containers[0].ImageManifestDescriptor.Digest
-	documents, err := phase6security.ReadOCIArchiveDocuments(archive, kind, images[0].ID, selected, "")
+	documents, err := securityprofile.ReadOCIArchiveDocuments(archive, kind, images[0].ID, selected, "")
 	if err != nil {
 		t.Fatal(err)
 	}

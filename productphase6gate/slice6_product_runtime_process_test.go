@@ -23,13 +23,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6ProductRuntimeProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_RUNTIME_PROCESS"
 
 type slice6ProductRuntimeEndpoint struct {
-	Network phase6security.Network
+	Network securityprofile.Network
 	ID      string
 	IP      string
 }
@@ -79,7 +79,7 @@ func slice6RunProductRuntimePID1(t *testing.T, parent context.Context, run slice
 		ID     string            `json:"Id"`
 		Labels map[string]string `json:"Labels"`
 	}
-	postgresIP, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(plan.ServiceNetwork.Name, "postgres")
+	postgresIP, ipErr := securityprofile.Slice6DesiredServiceEndpointAddress(plan.ServiceNetwork.Name, "postgres")
 	serviceWithoutProduct := plan.ServiceNetwork
 	serviceWithoutProduct.Principals = nil
 	if json.Unmarshal(serviceRaw, &service) != nil || len(service) != 1 ||
@@ -96,7 +96,7 @@ func slice6RunProductRuntimePID1(t *testing.T, parent context.Context, run slice
 			continue
 		}
 		created, createErr := createSlice6ProfileNetwork(parent, run, network)
-		ip, addressErr := phase6security.Slice6DesiredEndpointAddress(network.Name, plan.Principal.Name)
+		ip, addressErr := securityprofile.Slice6DesiredEndpointAddress(network.Name, plan.Principal.Name)
 		if createErr != nil || addressErr != nil {
 			return errors.New("Product runtime Profile network creation failed")
 		}
@@ -249,13 +249,13 @@ func slice6RunProductRuntimePID1(t *testing.T, parent context.Context, run slice
 func slice6ProductRuntimeCreateArguments(run slice6DockerRun,
 	plan slice6ProductRuntimeLaunchPlan, endpoints []slice6ProductRuntimeEndpoint,
 	seccomp string, socketVolumes, anchorFiles map[string]string,
-	profile phase6security.Profile, name string) ([]string, error) {
+	profile securityprofile.Profile, name string) ([]string, error) {
 	if len(endpoints) != 7 || len(run.id) != 32 || !lowerHexSlice6(run.id) ||
 		(name != "sr-p6-product-runtime-"+run.id &&
 			name != "sr-p6-product-runtime-b-"+run.id) {
 		return nil, errors.New("Product runtime slot name is not the original A/B identity")
 	}
-	privateMount, present := phase6security.Slice6PrivateConfigMount(plan.Principal.Name)
+	privateMount, present := securityprofile.Slice6PrivateConfigMount(plan.Principal.Name)
 	if !present {
 		return nil, errors.New("Product runtime private config mount unavailable")
 	}
@@ -291,13 +291,13 @@ func slice6ProductRuntimeCreateArguments(run slice6DockerRun,
 		return nil, errors.New("Product runtime private socket set incomplete")
 	}
 	args = append(args, plan.Principal.ImageReference, "--config", privateMount.Target+"/"+
-		phase6security.Slice6StartupConfigFile, "product", "serve")
+		securityprofile.Slice6StartupConfigFile, "product", "serve")
 	return args, nil
 }
 
 func slice6VerifyProductRuntimeContainer(ctx context.Context, run slice6DockerRun, id string,
 	plan slice6ProductRuntimeLaunchPlan, endpoints []slice6ProductRuntimeEndpoint, seccomp string,
-	socketVolumes, anchorFiles map[string]string, profile phase6security.Profile) error {
+	socketVolumes, anchorFiles map[string]string, profile securityprofile.Profile) error {
 	raw, err := run.docker(ctx, "inspect", id)
 	var observed []struct {
 		Image  string `json:"Image"`
@@ -324,7 +324,7 @@ func slice6VerifyProductRuntimeContainer(ctx context.Context, run slice6DockerRu
 			Networks map[string]slice6MigrationNetworkEndpoint
 		}
 	}
-	private, _ := phase6security.Slice6PrivateConfigMount(plan.Principal.Name)
+	private, _ := securityprofile.Slice6PrivateConfigMount(plan.Principal.Name)
 	seccompSource, seccompErr := os.ReadFile(seccomp)
 	var canonicalSeccomp bytes.Buffer
 	if seccompErr == nil {
@@ -337,7 +337,7 @@ func slice6VerifyProductRuntimeContainer(ctx context.Context, run slice6DockerRu
 		observed[0].Config.User != fmt.Sprintf("%d:%d", plan.Principal.UID, plan.Principal.GID) ||
 		!slices.Equal(observed[0].Config.Entrypoint, []string{"/usr/local/bin/phase6-role"}) ||
 		!slices.Equal(observed[0].Config.Cmd, []string{"--config", private.Target + "/" +
-			phase6security.Slice6StartupConfigFile, "product", "serve"}) ||
+			securityprofile.Slice6StartupConfigFile, "product", "serve"}) ||
 		!observed[0].HostConfig.ReadonlyRootfs || observed[0].HostConfig.Privileged ||
 		observed[0].HostConfig.Memory != plan.Principal.Resources.MemoryBytes ||
 		observed[0].HostConfig.NanoCpus != plan.Principal.Resources.CPUMillis*1_000_000 ||
@@ -496,7 +496,7 @@ func slice6ObserveProductRuntimeFaultState(ctx context.Context, run slice6Docker
 				want.Principals = nil
 				members = nil
 			}
-			networkObservation, observeErr := phase6security.ObserveDockerNetworkWithExternal(raw, want, members,
+			networkObservation, observeErr := securityprofile.ObserveDockerNetworkWithExternal(raw, want, members,
 				map[string]string{"postgres": postgresID})
 			if observeErr != nil || networkObservation.NetworkID != endpoint.ID {
 				return slice6ProductRuntimeFaultState{}, errors.New("Product SQL bridge endpoint observation drift")
@@ -504,7 +504,7 @@ func slice6ObserveProductRuntimeFaultState(ctx context.Context, run slice6Docker
 			continue
 		}
 		want.Principals = []string{"product-runtime"}
-		networkObservation, observeErr := phase6security.ObserveDockerNetwork(raw, want, members)
+		networkObservation, observeErr := securityprofile.ObserveDockerNetwork(raw, want, members)
 		if observeErr != nil || networkObservation.NetworkID != endpoint.ID || len(networkObservation.Endpoints) != 1 ||
 			networkObservation.Endpoints[0].IPv4Address != endpoint.IP {
 			return slice6ProductRuntimeFaultState{}, errors.New("Product non-SQL endpoint observation drift")
@@ -721,7 +721,7 @@ func slice6ProbeProductRuntimeObserverMount(ctx context.Context, observer slice6
 var slice6ProductReadinessObservationPattern = regexp.MustCompile(`^product-runtime-readiness=observed elapsed_ms=(0|[1-9][0-9]{0,5})\n$`)
 
 func slice6ObserveProductReady(parent context.Context, run slice6DockerRun,
-	profile phase6security.Profile, plan slice6ProductRuntimeLaunchPlan,
+	profile securityprofile.Profile, plan slice6ProductRuntimeLaunchPlan,
 	endpoints []slice6ProductRuntimeEndpoint, anchorFiles map[string]string,
 	observer slice6ProductRuntimeObserver, status, waitSeconds int) (elapsed time.Duration, resultErr error) {
 	if err := slice6VerifyApprovedProductRuntimeObserver(observer); err != nil {
@@ -826,7 +826,7 @@ func slice6EnsureProductRuntimeObserverRemoved(ctx context.Context, run slice6Do
 // .250 is outside the Profile's stable endpoint allocator, including the
 // reserved public-ingress-relay address. It exists only while one observer
 // request container is alive and is never added to the formal 78 principals.
-func slice6ProductRuntimeObserverIP(network phase6security.Network) (string, error) {
+func slice6ProductRuntimeObserverIP(network securityprofile.Network) (string, error) {
 	if network.Name != "ingress-product" || network.GatewayModeIPv4 != "isolated" ||
 		!network.Internal || len(network.Principals) != 2 ||
 		!slices.Contains(network.Principals, "product-runtime") ||
@@ -841,7 +841,7 @@ func slice6ProductRuntimeObserverIP(network phase6security.Network) (string, err
 	address[3] = 250
 	observerIP := netip.AddrFrom4(address).String()
 	for _, principal := range network.Principals {
-		reserved, err := phase6security.Slice6DesiredEndpointAddress(network.Name, principal)
+		reserved, err := securityprofile.Slice6DesiredEndpointAddress(network.Name, principal)
 		if err != nil || reserved == observerIP {
 			return "", errors.New("Product observer aliases a Profile principal endpoint")
 		}
@@ -850,8 +850,8 @@ func slice6ProductRuntimeObserverIP(network phase6security.Network) (string, err
 }
 
 func TestSlice6ProductRuntimeObserverPlacement(t *testing.T) {
-	var ingress phase6security.Network
-	for _, network := range phase6security.Slice6DesiredFinalNetworks() {
+	var ingress securityprofile.Network
+	for _, network := range securityprofile.Slice6DesiredFinalNetworks() {
 		if network.Name == "ingress-product" {
 			ingress = network
 		}
@@ -861,7 +861,7 @@ func TestSlice6ProductRuntimeObserverPlacement(t *testing.T) {
 		t.Fatalf("reviewed Product observer endpoint unavailable: %v", err)
 	}
 	for _, principal := range ingress.Principals {
-		reserved, err := phase6security.Slice6DesiredEndpointAddress(ingress.Name, principal)
+		reserved, err := securityprofile.Slice6DesiredEndpointAddress(ingress.Name, principal)
 		if err != nil || reserved == observerIP {
 			t.Fatal("observer aliases a Product or relay Profile address")
 		}

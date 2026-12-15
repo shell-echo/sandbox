@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6GuestRecoveryCreatedNetworkFormat = `{{.Id}}|{{.Name}}|{{.Driver}}|{{.Internal}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}|{{index .Labels "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"}}|{{json .Containers}}`
@@ -51,15 +51,15 @@ func slice6CheckGuestRecoveryCreatedNetworkRaw(raw []byte, runID, networkID, nam
 // Product/Guest container joins; a later same-named, same-labeled bridge has
 // a different ID and cannot satisfy the durable receipt.
 func (run *slice6ReceiptEvidenceRun) createGuestRecoveryFinalNetworks(ctx context.Context,
-	dockerRun slice6DockerRun) ([]phase6security.NetworkObservation, string, error) {
+	dockerRun slice6DockerRun) ([]securityprofile.NetworkObservation, string, error) {
 	if run == nil || run.check() != nil || ctx == nil || ctx.Err() != nil || dockerRun.id != run.id {
-		return nil, "", phase6guestreceipt.ErrUnavailable
+		return nil, "", guestreceipt.ErrUnavailable
 	}
 	inventory, err := createSlice6FinalNetworkInventory(ctx, dockerRun)
 	if err != nil {
 		return nil, "", err
 	}
-	fail := func(cause error) ([]phase6security.NetworkObservation, string, error) {
+	fail := func(cause error) ([]securityprofile.NetworkObservation, string, error) {
 		return nil, "", cleanupFailedSlice6NetworkBootstrap(dockerRun, cause)
 	}
 	created := slice6GuestRecoveryCreatedNetworks{Protocol: "sandbox-runtime.phase6-guest-created-networks.v1",
@@ -111,13 +111,13 @@ func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryCreatedNetworks(
 		created.GuestProductID == created.GuestRuntimeID ||
 		slice6CheckGuestRecoveryCreatedNetworkRaw(productRaw, run.id, created.GuestProductID, "guest-product") != nil ||
 		slice6CheckGuestRecoveryCreatedNetworkRaw(runtimeRaw, run.id, created.GuestRuntimeID, "network-guest-runtime") != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	created.GuestProductSHA = slice6ReceiptSHA256(productRaw)
 	created.GuestRuntimeSHA = slice6ReceiptSHA256(runtimeRaw)
 	encoded, err := json.Marshal(created)
 	if err != nil || len(encoded) > 512 {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	if run.writeV2BoundedPrivateFile(slice6GuestRecoveryCreatedProductRaw, productRaw, 256, false) != nil ||
 		run.writeV2BoundedPrivateFile(slice6GuestRecoveryCreatedRuntimeRaw, runtimeRaw, 256, false) != nil ||
@@ -130,7 +130,7 @@ func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryCreatedNetworks(
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryCreatedNetworks(
 	input slice6GuestRecoveryPrecleanupInput) error {
 	if run == nil || run.check() != nil || !guestRevokeFixtureDigestGate(input.CreatedNetworksDigest) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	encoded, err := run.readFile(slice6GuestRecoveryCreatedReceiptRaw, 512)
 	if err != nil || slice6ReceiptSHA256(encoded) != input.CreatedNetworksDigest {
@@ -140,12 +140,12 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryCreatedNetworks(
 	defer clear(encoded)
 	var created slice6GuestRecoveryCreatedNetworks
 	if json.Unmarshal(encoded, &created) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	canonical, err := json.Marshal(created)
 	if err != nil || !bytes.Equal(canonical, encoded) || created.RunID != run.id ||
 		created.Protocol != "sandbox-runtime.phase6-guest-created-networks.v1" {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	for _, item := range [2]struct{ name, id, digest, file string }{
 		{"guest-product", created.GuestProductID, created.GuestProductSHA, slice6GuestRecoveryCreatedProductRaw},
@@ -213,7 +213,7 @@ func TestSlice6GuestRecoveryOriginalNetworkCreationNoIssuerDocker(t *testing.T) 
 	defer cancel()
 	inventory, digest, err := run.createGuestRecoveryFinalNetworks(ctx, dockerRun)
 	if err != nil || !guestRevokeFixtureDigestGate(digest) ||
-		len(inventory) != len(phase6security.Slice6DesiredFinalNetworks()) {
+		len(inventory) != len(securityprofile.Slice6DesiredFinalNetworks()) {
 		t.Fatalf("same-run original network creation unavailable: %v", err)
 	}
 	encoded, err := run.readFile(slice6GuestRecoveryCreatedReceiptRaw, 512)
@@ -237,7 +237,7 @@ func TestSlice6GuestRecoveryOriginalNetworkCreationNoIssuerDocker(t *testing.T) 
 	if err != nil || len(beforeIDs) != len(inventory) {
 		t.Fatal("E original run-labeled network inventory unavailable")
 	}
-	for _, network := range phase6security.Slice6DesiredFinalNetworks() {
+	for _, network := range securityprofile.Slice6DesiredFinalNetworks() {
 		resolved, resolveErr := eRun.resolveProfileNetwork(ctx, network)
 		if resolveErr != nil || resolved.NetworkID != manifest.byName[network.Name].NetworkID {
 			t.Fatalf("E bootstrap could not reuse original %s ID: %v", network.Name, resolveErr)
@@ -251,25 +251,25 @@ func TestSlice6GuestRecoveryOriginalNetworkCreationNoIssuerDocker(t *testing.T) 
 	}
 	wrongRun := eRun
 	wrongRun.id = strings.Repeat("f", 32)
-	if _, err := wrongRun.resolveProfileNetwork(ctx, phase6security.Slice6DesiredFinalNetworks()[0]); err == nil {
+	if _, err := wrongRun.resolveProfileNetwork(ctx, securityprofile.Slice6DesiredFinalNetworks()[0]); err == nil {
 		t.Fatal("E network source accepted another run")
 	}
-	wrongSpec := phase6security.Slice6DesiredFinalNetworks()[0]
+	wrongSpec := securityprofile.Slice6DesiredFinalNetworks()[0]
 	wrongSpec.IPv4Subnet = "10.255.0.0/24"
 	if _, err := eRun.resolveProfileNetwork(ctx, wrongSpec); err == nil {
 		t.Fatal("E network source accepted a same-name changed subnet")
 	}
-	if _, err := dockerRun.resolveProfileNetwork(ctx, phase6security.Slice6DesiredFinalNetworks()[0]); err == nil {
+	if _, err := dockerRun.resolveProfileNetwork(ctx, securityprofile.Slice6DesiredFinalNetworks()[0]); err == nil {
 		t.Fatal("legacy allocator silently accepted a pre-existing same-name E network")
 	}
 	productPlan := slice6ProductRuntimeLaunchPlan{
-		Principal: phase6security.Principal{Name: "product-runtime"}}
-	productPlan.SourceAddress, err = phase6security.Slice6DesiredFinalServiceEndpointAddress(
+		Principal: securityprofile.Principal{Name: "product-runtime"}}
+	productPlan.SourceAddress, err = securityprofile.Slice6DesiredFinalServiceEndpointAddress(
 		"service-product-postgres", "product-runtime")
 	if err != nil {
 		t.Fatal("Product original SQL source address unavailable")
 	}
-	for _, network := range phase6security.Slice6DesiredFinalNetworks() {
+	for _, network := range securityprofile.Slice6DesiredFinalNetworks() {
 		if slices.Contains(network.Principals, "product-runtime") {
 			productPlan.Networks = append(productPlan.Networks, network)
 			if network.Name == "service-product-postgres" {
@@ -287,14 +287,14 @@ func TestSlice6GuestRecoveryOriginalNetworkCreationNoIssuerDocker(t *testing.T) 
 		}
 	}
 	guestPlan := slice6GuestRuntimeLaunchPlan{}
-	for _, network := range phase6security.Slice6DesiredFinalNetworks() {
+	for _, network := range securityprofile.Slice6DesiredFinalNetworks() {
 		switch network.Name {
 		case "guest-product":
 			guestPlan.ProductNetwork = network
-			guestPlan.ProductIP, err = phase6security.Slice6DesiredEndpointAddress(network.Name, "guest-runtime")
+			guestPlan.ProductIP, err = securityprofile.Slice6DesiredEndpointAddress(network.Name, "guest-runtime")
 		case "network-guest-runtime":
 			guestPlan.InternalNetwork = network
-			guestPlan.InternalIP, err = phase6security.Slice6DesiredEndpointAddress(network.Name, "guest-runtime")
+			guestPlan.InternalIP, err = securityprofile.Slice6DesiredEndpointAddress(network.Name, "guest-runtime")
 		}
 		if err != nil {
 			t.Fatal("Guest original endpoint address unavailable")
@@ -323,7 +323,7 @@ func TestSlice6GuestRecoveryOriginalNetworkCreationNoIssuerDocker(t *testing.T) 
 	}
 	// A later same-named and same-labeled bridge must never replace the
 	// allocator's original ID, even when its frozen spec is identical.
-	replacedSpec := phase6security.Slice6DesiredFinalNetworks()[0]
+	replacedSpec := securityprofile.Slice6DesiredFinalNetworks()[0]
 	originalID := manifest.byName[replacedSpec.Name].NetworkID
 	removed, err := dockerRun.docker(ctx, "network", "rm", originalID)
 	if err != nil || strings.TrimSpace(string(removed)) != originalID {

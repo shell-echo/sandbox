@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/option"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
@@ -501,7 +501,7 @@ func (c *ProviderProcessConfig) validateBrowser() error {
 		!filepath.IsAbs(b.Docker.ManifestPath) || filepath.Clean(b.Docker.ManifestPath) != b.Docker.ManifestPath ||
 		!filepath.IsAbs(b.Docker.SeccompPath) || filepath.Clean(b.Docker.SeccompPath) != b.Docker.SeccompPath ||
 		!filepath.IsAbs(b.MuxSocketPath) || filepath.Clean(b.MuxSocketPath) != b.MuxSocketPath ||
-		filepath.Dir(b.MuxSocketPath) != phase6security.BrowserMuxSocketDirectory ||
+		filepath.Dir(b.MuxSocketPath) != securityprofile.BrowserMuxSocketDirectory ||
 		!browserMuxSocketPattern.MatchString(filepath.Base(b.MuxSocketPath)) ||
 		!filepath.IsAbs(b.Provenance.ExecutablePath) || filepath.Clean(b.Provenance.ExecutablePath) != b.Provenance.ExecutablePath ||
 		!providerSHA256Pattern.MatchString(b.Provenance.ExecutableDigest) {

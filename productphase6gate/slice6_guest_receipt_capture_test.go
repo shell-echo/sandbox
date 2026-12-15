@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 // This collector is an E-only attached Docker stdout consumer. The container
@@ -45,8 +45,8 @@ type slice6GuestReceiptCapture struct {
 }
 
 type slice6GuestReceiptPair struct {
-	Product []phase6guestreceipt.Record
-	Guest   []phase6guestreceipt.Record
+	Product []guestreceipt.Record
+	Guest   []guestreceipt.Record
 }
 
 // The joined PG mutation fixture independently proves the row was revoked.
@@ -54,25 +54,25 @@ type slice6GuestReceiptPair struct {
 // connection was closed and a fresh signed retry was rejected as revoked.
 func (pair slice6GuestReceiptPair) verifyRevoke(generation int64) error {
 	if generation < 1 || len(pair.Product) < 2 || len(pair.Guest) < 2 {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
-	product := make(map[string]map[string]phase6guestreceipt.Record)
-	guest := make(map[string]map[string]phase6guestreceipt.Record)
+	product := make(map[string]map[string]guestreceipt.Record)
+	guest := make(map[string]map[string]guestreceipt.Record)
 	for _, item := range pair.Product[1 : len(pair.Product)-1] {
 		if item.BindingGeneration != generation {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		if product[item.AttemptDigest] == nil {
-			product[item.AttemptDigest] = make(map[string]phase6guestreceipt.Record)
+			product[item.AttemptDigest] = make(map[string]guestreceipt.Record)
 		}
 		product[item.AttemptDigest][item.Event] = item
 	}
 	for _, item := range pair.Guest[1 : len(pair.Guest)-1] {
 		if item.BindingGeneration != generation {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		if guest[item.AttemptDigest] == nil {
-			guest[item.AttemptDigest] = make(map[string]phase6guestreceipt.Record)
+			guest[item.AttemptDigest] = make(map[string]guestreceipt.Record)
 		}
 		guest[item.AttemptDigest][item.Event] = item
 	}
@@ -110,12 +110,12 @@ func (pair slice6GuestReceiptPair) verifyRevoke(generation int64) error {
 			continue
 		}
 		if acceptedDigest != "" {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		acceptedDigest = digest
 	}
 	if acceptedDigest == "" || len(product) != 2 || len(guest) != 2 {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	rejected := false
 	for digest, events := range product {
@@ -126,20 +126,20 @@ func (pair slice6GuestReceiptPair) verifyRevoke(generation int64) error {
 			continue
 		}
 		if len(events) != 1 || len(guest[digest]) != 1 {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		if hello, ok := guest[digest]["guest_hello_written"]; !ok ||
 			hello.Sequence <= guest[acceptedDigest]["guest_read_terminated"].Sequence ||
 			events["product_validated_revoked"].Sequence <= product[acceptedDigest]["product_close_completed"].Sequence {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		if rejected {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		rejected = true
 	}
 	if !rejected {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }
@@ -154,9 +154,9 @@ type slice6ReceiptBoundedFile struct {
 func (output *slice6ReceiptBoundedFile) Write(value []byte) (int, error) {
 	output.mu.Lock()
 	defer output.mu.Unlock()
-	if output.overflow || output.written+len(value) > phase6guestreceipt.MaxTotalBytes {
+	if output.overflow || output.written+len(value) > guestreceipt.MaxTotalBytes {
 		output.overflow = true
-		return 0, phase6guestreceipt.ErrUnavailable
+		return 0, guestreceipt.ErrUnavailable
 	}
 	n, err := output.file.Write(value)
 	output.written += n
@@ -175,12 +175,12 @@ func slice6StartGuestReceiptCapture(t *testing.T, parent context.Context, eviden
 		len(id) != 64 || !lowerHexSlice6(id) || !guestRevokeFixtureDigestGate(image) || imageRef == "" ||
 		(role != "product" && role != "guest") ||
 		!guestRevokeFixtureDigestGate(profileDigest) || !guestRevokeFixtureDigestGate(configDigest) {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	name := slice6ReceiptRawName(role)
 	file, err := evidence.createFile(name)
 	if err != nil {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	ctx, cancel := context.WithCancel(parent)
 	output := &slice6ReceiptBoundedFile{file: file}
@@ -191,7 +191,7 @@ func slice6StartGuestReceiptCapture(t *testing.T, parent context.Context, eviden
 	if err := command.Start(); err != nil {
 		cancel()
 		file.Close()
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	capture := &slice6GuestReceiptCapture{cmd: command, cancel: cancel, file: file,
 		output: output, done: make(chan struct{}), path: evidence.root.path + "/" + evidence.id + "/" + name,
@@ -216,16 +216,16 @@ func (capture *slice6GuestReceiptCapture) abort() {
 }
 
 func (capture *slice6GuestReceiptCapture) verifyStopped(ctx context.Context, run slice6DockerRun,
-	id string, expectedExit int) ([]phase6guestreceipt.Record, error) {
+	id string, expectedExit int) ([]guestreceipt.Record, error) {
 	if capture == nil || ctx == nil || ctx.Err() != nil || run.id != capture.evidence.id ||
 		id != capture.id || expectedExit < 0 || expectedExit > 255 {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	select {
 	case <-capture.done:
 	case <-ctx.Done():
 		capture.abort()
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	capture.finalize.Do(func() {
 		capture.closeErr = errors.Join(capture.file.Sync(), capture.file.Close())
@@ -233,16 +233,16 @@ func (capture *slice6GuestReceiptCapture) verifyStopped(ctx context.Context, run
 	defer capture.cancel()
 	if capture.closeErr != nil || capture.evidence.check() != nil ||
 		capture.output.overflow || capture.output.written == 0 ||
-		capture.output.written > phase6guestreceipt.MaxTotalBytes {
-		return nil, phase6guestreceipt.ErrUnavailable
+		capture.output.written > guestreceipt.MaxTotalBytes {
+		return nil, guestreceipt.ErrUnavailable
 	}
 	if expectedExit == 0 && capture.waitErr != nil {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	if expectedExit != 0 {
 		var exit *exec.ExitError
 		if !errors.As(capture.waitErr, &exit) || exit.ExitCode() != expectedExit {
-			return nil, phase6guestreceipt.ErrUnavailable
+			return nil, guestreceipt.ErrUnavailable
 		}
 	}
 	state, err, overflow := slice6DockerBounded(ctx, 512, nil, "inspect", "--format",
@@ -253,15 +253,15 @@ func (capture *slice6GuestReceiptCapture) verifyStopped(ctx context.Context, run
 		fields[1] != capture.image || fields[2] != capture.imageRef ||
 		fields[3] != "none" || fields[4] != "false" || fields[5] != "false" ||
 		fields[6] != strconv.Itoa(expectedExit) || fields[7] != "false" {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
-	document, err := capture.evidence.readFile(slice6ReceiptRawName(capture.role), phase6guestreceipt.MaxTotalBytes)
+	document, err := capture.evidence.readFile(slice6ReceiptRawName(capture.role), guestreceipt.MaxTotalBytes)
 	if err != nil || len(document) != capture.output.written {
 		clear(document)
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	defer clear(document)
-	records, err := phase6guestreceipt.Verify(document, capture.role, capture.profile, capture.config)
+	records, err := guestreceipt.Verify(document, capture.role, capture.profile, capture.config)
 	if err != nil {
 		return nil, err
 	}
@@ -271,19 +271,19 @@ func (capture *slice6GuestReceiptCapture) verifyStopped(ctx context.Context, run
 		SelectedImage: capture.image, ActualImage: fields[1], ContainerID: capture.id,
 		DockerExitCode: expectedExit, CaptureStartUTC: capture.started.Format(time.RFC3339Nano),
 		CaptureFinishUTC: time.Now().UTC().Format(time.RFC3339Nano)}); err != nil {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	return records, nil
 }
 
 func slice6StopReceiptContainer(ctx context.Context, run slice6DockerRun, id string) error {
 	if ctx == nil || ctx.Err() != nil || len(id) != 64 || !lowerHexSlice6(id) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	output, err, overflow := slice6DockerBounded(ctx, 128, nil, "stop", "--timeout", "10", id)
 	defer clear(output)
 	if err != nil || overflow || strings.TrimSpace(string(output)) != id {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }

@@ -13,8 +13,8 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
 	"github.com/shell-echo/sandbox-runtime/internal/codingcontroltransport"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
@@ -30,9 +30,9 @@ var errCodingV3 = errors.New("Coding v3 dependency composition unavailable")
 var errCodingV3Execution = errors.New("Coding v3 remaining daemon-free runtime ports remain unavailable")
 
 type codingV3Inputs struct {
-	profile          phase6security.ProfileV2
+	profile          securityprofile.ProfileV2
 	binding          dockercontrol.CodingReceiptBinding
-	control, scanner phase6tls.PrivateServiceAuthorityV2
+	control, scanner internaltls.PrivateServiceAuthorityV2
 }
 
 func decodeCodingReceiptBinding(document string) (dockercontrol.CodingReceiptBinding, error) {
@@ -59,15 +59,15 @@ func preflightProviderCodingV3(cfg *config.ProviderProcessConfig) (codingV3Input
 	if cfg == nil || !cfg.Enabled || cfg.SchemaVersion != config.ProviderProductionSchemaV3 || cfg.Profile != config.ProviderProcessCodingShellProfile || cfg.Validate() != nil {
 		return empty, errCodingV3
 	}
-	p, err := phase6security.VerifyFileV2(cfg.Transport.SecurityProfilePath)
+	p, err := securityprofile.VerifyFileV2(cfg.Transport.SecurityProfilePath)
 	if err != nil || p.ProfileDigest != cfg.Transport.SecurityProfileDigest {
 		return empty, errCodingV3
 	}
 	for file, path := range map[string]string{
-		phase6security.Slice6ProfileConfigFile:       cfg.Transport.SecurityProfilePath,
-		phase6security.Slice6PeerCRLRoleFile:         cfg.Transport.PeerCRLRoleFile,
-		phase6security.Slice6PostgresPeerCRLRoleFile: cfg.Postgres.PeerCRLRoleFile} {
-		if phase6security.VerifySlice6PrivateConfigPathV2(p, "provider-runtime", file, path) != nil {
+		securityprofile.Slice6ProfileConfigFile:       cfg.Transport.SecurityProfilePath,
+		securityprofile.Slice6PeerCRLRoleFile:         cfg.Transport.PeerCRLRoleFile,
+		securityprofile.Slice6PostgresPeerCRLRoleFile: cfg.Postgres.PeerCRLRoleFile} {
+		if securityprofile.VerifySlice6PrivateConfigPathV2(p, "provider-runtime", file, path) != nil {
 			return empty, errCodingV3
 		}
 	}
@@ -84,10 +84,10 @@ func preflightProviderCodingV3(cfg *config.ProviderProcessConfig) (codingV3Input
 		pg.Signer.SocketPath != cfg.Postgres.ClientAgentSocket || pg.Signer.AgentUID != cfg.Postgres.ClientAgentUID || pg.Signer.AgentGID != cfg.Postgres.ClientAgentGID {
 		return empty, errCodingV3
 	}
-	if _, err := phase6security.VerifyPostgresPeerCRLRoleFileV2(cfg.Postgres.PeerCRLRoleFile, p, cfg.Postgres.PeerCRLSourceMappingDigest, cfg.Postgres.PeerCRLRoleDigest, owner.Name, owner.PrincipalDigest); err != nil {
+	if _, err := securityprofile.VerifyPostgresPeerCRLRoleFileV2(cfg.Postgres.PeerCRLRoleFile, p, cfg.Postgres.PeerCRLSourceMappingDigest, cfg.Postgres.PeerCRLRoleDigest, owner.Name, owner.PrincipalDigest); err != nil {
 		return empty, errCodingV3
 	}
-	role, err := phase6security.VerifyPeerCRLRoleFileV2(cfg.Transport.PeerCRLRoleFile, p, cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest, owner.PrincipalDigest)
+	role, err := securityprofile.VerifyPeerCRLRoleFileV2(cfg.Transport.PeerCRLRoleFile, p, cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest, owner.PrincipalDigest)
 	if err != nil {
 		return empty, errCodingV3
 	}
@@ -96,12 +96,12 @@ func preflightProviderCodingV3(cfg *config.ProviderProcessConfig) (codingV3Input
 		binding.RuntimePlatform != p.CodingRuntimePlatform() || p.BindCodingPlan(binding.Plan) != nil {
 		return empty, errCodingV3
 	}
-	makeAuthority := func(scope, address string) (phase6tls.PrivateServiceAuthorityV2, error) {
+	makeAuthority := func(scope, address string) (internaltls.PrivateServiceAuthorityV2, error) {
 		b, err := p.PrivateServiceBoundary(scope, address)
 		if err != nil || b.Provider.PrincipalDigest != owner.PrincipalDigest {
-			return phase6tls.PrivateServiceAuthorityV2{}, errCodingV3
+			return internaltls.PrivateServiceAuthorityV2{}, errCodingV3
 		}
-		return phase6tls.PrivateServiceAuthorityV2{Scope: scope, Address: address, PeerCRLRole: role,
+		return internaltls.PrivateServiceAuthorityV2{Scope: scope, Address: address, PeerCRLRole: role,
 			SourceMappingDigest: cfg.Transport.PeerCRLSourceMappingDigest, RoleDigest: cfg.Transport.PeerCRLRoleDigest,
 			AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
 			OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond}, nil

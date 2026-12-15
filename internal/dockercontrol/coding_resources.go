@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -145,8 +145,8 @@ func (s CodingResourceSet) MatchLabels(role CodingResourceRole, observed map[str
 // caller from dropping inherited provenance labels or accepting extras by
 // filtering on a prefix.
 func (s CodingResourceSet) ContainerLabels(role CodingResourceRole,
-	template phase6security.CodingRuntimeTemplateV2,
-	documents phase6security.ImageDescriptorDocuments) (map[string]string, error) {
+	template securityprofile.CodingRuntimeTemplateV2,
+	documents securityprofile.ImageDescriptorDocuments) (map[string]string, error) {
 	if role != CodingPreparationRole && role != CodingRuntimeRole {
 		return nil, ErrInvalidAuthority
 	}
@@ -154,7 +154,7 @@ func (s CodingResourceSet) ContainerLabels(role CodingResourceRole,
 	if err != nil || templateDigest != s.templateDigest {
 		return nil, ErrInvalidAuthority
 	}
-	if _, err := phase6security.VerifyImageDescriptorDocuments(template.Image.Location,
+	if _, err := securityprofile.VerifyImageDescriptorDocuments(template.Image.Location,
 		template.Image.IdentityKind, template.Image.Reference, template.Image.Descriptor.Digest,
 		template.Image.Platform, template.Image.SelectedManifestDigest,
 		template.Image.ConfigDigest, documents); err != nil {
@@ -177,8 +177,8 @@ func (s CodingResourceSet) ContainerLabels(role CodingResourceRole,
 }
 
 func (s CodingResourceSet) MatchContainerLabels(role CodingResourceRole,
-	template phase6security.CodingRuntimeTemplateV2,
-	documents phase6security.ImageDescriptorDocuments, observed map[string]string) error {
+	template securityprofile.CodingRuntimeTemplateV2,
+	documents securityprofile.ImageDescriptorDocuments, observed map[string]string) error {
 	want, err := s.ContainerLabels(role, template, documents)
 	if err != nil {
 		return ErrInvalidAuthority

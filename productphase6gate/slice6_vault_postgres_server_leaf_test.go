@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
 )
 
@@ -45,15 +45,15 @@ type slice6PostgresServerLeaf struct {
 	Serial          string
 	IssuerID        string
 	LeafDigest      string
-	Record          phase6terminalcleanup.ExternalPostgresRecord
+	Record          terminalcleanup.ExternalPostgresRecord
 }
 
 func slice6VaultPreparePostgresServerLeaf(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID, root, vaultConfig string, profile phase6security.Profile, general slice6VaultRoot,
+	serverID, root, vaultConfig string, profile securityprofile.Profile, general slice6VaultRoot,
 	managementToken []byte) slice6PostgresServerLeaf {
 	t.Helper()
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
-		!phase6security.ValidSlice6IssuerID(general.ID) ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+		!securityprofile.ValidSlice6IssuerID(general.ID) ||
 		len(profile.External) != 5 {
 		t.Fatal("unverified external PostgreSQL certificate input")
 	}
@@ -225,8 +225,8 @@ func slice6VaultPreparePostgresServerLeaf(t *testing.T, ctx context.Context, run
 	if len(serialBytes) < 8 || len(serialBytes) > 32 || signed.Data.Serial != serial {
 		t.Fatal("Vault PostgreSQL signing response serial disagreed with leaf DER")
 	}
-	record := phase6terminalcleanup.ExternalPostgresRecord{
-		Protocol: phase6terminalcleanup.ExternalPostgresRecordProtocol,
+	record := terminalcleanup.ExternalPostgresRecord{
+		Protocol: terminalcleanup.ExternalPostgresRecordProtocol,
 		RunID:    run.id, ProfileDigest: profile.ProfileDigest,
 		IssuerID: general.ID, IssuerDigest: "sha256:" + hex.EncodeToString(issuerDigest[:]),
 		URI: slice6PostgresServerURI, DNSName: slice6PostgresServerDNS,

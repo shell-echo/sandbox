@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/logger"
 	"github.com/spf13/cobra"
 )
@@ -65,13 +65,13 @@ func TestMigrationPostgresConnectErrorRejectsUnknownAndMaliciousCause(t *testing
 }
 
 func TestMigrationPeerBootstrapClosedClassProjection(t *testing.T) {
-	classes := []phase6tls.PeerCRLFailureClass{
-		phase6tls.PeerCRLLocalGuardFailure, phase6tls.PeerCRLParentCanceledFailure,
-		phase6tls.PeerCRLParentDeadlineFailure, phase6tls.PeerCRLInternalDeadlineFailure,
-		phase6tls.PeerCRLRequestBuildFailure, phase6tls.PeerCRLSocketPeerFailure,
-		phase6tls.PeerCRLTransportFailure, phase6tls.PeerCRLAgentResponseFailure,
-		phase6tls.PeerCRLBindingFailure, phase6tls.PeerCRLSemanticFailure,
-		phase6tls.PeerCRLUnknownFailure,
+	classes := []internaltls.PeerCRLFailureClass{
+		internaltls.PeerCRLLocalGuardFailure, internaltls.PeerCRLParentCanceledFailure,
+		internaltls.PeerCRLParentDeadlineFailure, internaltls.PeerCRLInternalDeadlineFailure,
+		internaltls.PeerCRLRequestBuildFailure, internaltls.PeerCRLSocketPeerFailure,
+		internaltls.PeerCRLTransportFailure, internaltls.PeerCRLAgentResponseFailure,
+		internaltls.PeerCRLBindingFailure, internaltls.PeerCRLSemanticFailure,
+		internaltls.PeerCRLUnknownFailure,
 	}
 	for _, class := range classes {
 		startup := &directPostgresStartupError{stage: postgresStagePeerBootstrap,
@@ -81,7 +81,7 @@ func TestMigrationPeerBootstrapClosedClassProjection(t *testing.T) {
 			t.Fatalf("class %q: %q", class, got)
 		}
 	}
-	malicious := phase6tls.PeerCRLFailureClass("private:" + strings.Repeat("x", 32768))
+	malicious := internaltls.PeerCRLFailureClass("private:" + strings.Repeat("x", 32768))
 	startup := &directPostgresStartupError{stage: postgresStagePeerBootstrap,
 		message: "private", peerClass: malicious}
 	if got := migrationPostgresConnectError(startup).Error(); got !=
@@ -92,7 +92,7 @@ func TestMigrationPeerBootstrapClosedClassProjection(t *testing.T) {
 
 func TestDirectPostgresPreflightFailureDoesNotOpenLaterBoundary(t *testing.T) {
 	_, closePool, err := openDirectV3Postgres(context.Background(), context.Background(),
-		phase6security.Profile{}, nil, directV3PostgresSettings{})
+		securityprofile.Profile{}, nil, directV3PostgresSettings{})
 	if closePool != nil || err == nil ||
 		migrationPostgresConnectError(err).Error() != "migration v2 PostgreSQL connection is unavailable: stage=authority" {
 		t.Fatal("invalid local startup crossed the authority boundary")

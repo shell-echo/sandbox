@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // slice6V2LiveProbeObservation captures a real per-assertion live measurement
@@ -31,7 +31,7 @@ type slice6V2LiveProbeObservation struct {
 }
 
 type slice6V2LiveProbeEnv struct {
-	Profile        phase6security.ProfileV2
+	Profile        securityprofile.ProfileV2
 	RunID          string
 	Runner         *slice6V2WaveRunner
 	LiveCapture    *slice6V2LiveCaptureBundle
@@ -80,7 +80,7 @@ func runSlice6V2LiveScenarioProbes(
 		return nil, fmt.Errorf("runner and live capture required for live scenario probes")
 	}
 
-	principalBy := make(map[string]phase6security.Principal, len(env.Profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(env.Profile.Principals))
 	for _, p := range env.Profile.Principals {
 		principalBy[p.Name] = p
 	}
@@ -95,8 +95,8 @@ func runSlice6V2LiveScenarioProbes(
 
 	// Pre-index restart process pairs from Runner.Processes().
 	procs := env.Runner.Processes()
-	restartSeq1 := make(map[string]phase6security.Slice6ProcessEvidence, len(slice6V2FormalRestartSubjects))
-	restartSeq2 := make(map[string]phase6security.Slice6ProcessEvidence, len(slice6V2FormalRestartSubjects))
+	restartSeq1 := make(map[string]securityprofile.Slice6ProcessEvidence, len(slice6V2FormalRestartSubjects))
+	restartSeq2 := make(map[string]securityprofile.Slice6ProcessEvidence, len(slice6V2FormalRestartSubjects))
 	for _, proc := range procs {
 		if proc.Sequence == 1 {
 			restartSeq1[proc.DeploymentName] = proc
@@ -120,7 +120,7 @@ func runSlice6V2LiveScenarioProbes(
 		return nil, fmt.Errorf("live container security posture check failed: %d violations", securityViolations)
 	}
 
-	reqs := phase6security.RequiredSlice6Scenarios()
+	reqs := securityprofile.RequiredSlice6Scenarios()
 	results := make(map[string]slice6V2LiveProbeObservation, 48)
 
 	for _, req := range reqs {

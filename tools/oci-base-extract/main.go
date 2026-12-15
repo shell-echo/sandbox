@@ -17,7 +17,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const maxInputBytes = 64 << 10
@@ -76,16 +76,16 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 	if _, err := os.Lstat(request.OutputDirectory); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("output directory must be new")
 	}
-	wrapper, err := phase6security.ReadOCIArchiveWrapper(request.Archive, request.ArchiveSHA256,
-		request.ArchiveSize, request.Platform, phase6security.OCIArchiveLayout)
+	wrapper, err := securityprofile.ReadOCIArchiveWrapper(request.Archive, request.ArchiveSHA256,
+		request.ArchiveSize, request.Platform, securityprofile.OCIArchiveLayout)
 	if err != nil || ctx.Err() != nil {
 		return errors.New("archive wrapper verification failed")
 	}
 	selected := ""
-	if wrapper.TargetKind == phase6security.ImageIdentityOCIIndex {
+	if wrapper.TargetKind == securityprofile.ImageIdentityOCIIndex {
 		selected = wrapper.SelectedManifestDigest
 	}
-	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(request.Archive, "local",
+	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(request.Archive, "local",
 		wrapper.TargetKind, wrapper.Target.Digest, wrapper.Target.Digest, request.Platform, selected)
 	if err != nil || ctx.Err() != nil {
 		return errors.New("descriptor chain failed")

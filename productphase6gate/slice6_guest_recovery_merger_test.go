@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 type slice6GuestRecoveryPrecleanupInput struct {
@@ -96,7 +96,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryPrecleanupCore(
 		}
 	}()
 	for index, binding := range input.Process {
-		document, err := run.readFile(binding.File, phase6guestreceipt.MaxTotalBytes)
+		document, err := run.readFile(binding.File, guestreceipt.MaxTotalBytes)
 		if err != nil || len(document) != binding.Bytes ||
 			slice6ReceiptSHA256(document) != binding.SHA256 {
 			clear(document)
@@ -111,10 +111,10 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryPrecleanupCore(
 	if slice6VerifyGuestRecoveryTriggerSealed(input.Trigger, input.Process[0], input.Process[1],
 		raw[0], raw[1], input.InitialAttemptDigest, input.Generation) != nil ||
 		run.verifyGuestRecoveryRecoveredClose(input) != nil ||
-		phase6guestreceipt.VerifyV2RecoveryPair(raw[0], raw[1], input.Source.profileDigest,
+		guestreceipt.VerifyV2RecoveryPair(raw[0], raw[1], input.Source.profileDigest,
 			input.ProductConfigDigest, input.GuestConfigDigest,
 			input.InitialAttemptDigest, input.RecoveredAttemptDigest, input.Generation) != nil ||
-		phase6guestreceipt.VerifyV2ReplacementPair(raw[2], raw[3], input.Source.profileDigest,
+		guestreceipt.VerifyV2ReplacementPair(raw[2], raw[3], input.Source.profileDigest,
 			input.ProductConfigDigest, input.GuestConfigDigest,
 			input.ReplacementAttemptDigest, input.Generation) != nil {
 		return "", errors.New("Guest recovery sealed causal pair unavailable")

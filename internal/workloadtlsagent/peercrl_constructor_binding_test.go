@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestPostgresPeerCRLConstructorsRejectEmptyOwnerBeforeDependencies(t *testing.T) {
@@ -24,11 +24,11 @@ func TestPostgresPeerCRLConstructorsRejectEmptyOwnerBeforeDependencies(t *testin
 			var provider *ControllerPeerCRLProvider
 			var err error
 			if typed {
-				provider, err = NewPostgresControllerPeerCRLProviderV2(phase6security.ProfileV2{},
-					phase6security.PeerCRLSources{}, "", "", "ordinary-subject", client, now)
+				provider, err = NewPostgresControllerPeerCRLProviderV2(securityprofile.ProfileV2{},
+					securityprofile.PeerCRLSources{}, "", "", "ordinary-subject", client, now)
 			} else {
-				provider, err = NewPostgresControllerPeerCRLProvider(phase6security.Profile{},
-					phase6security.PeerCRLSources{}, "", "ordinary-subject", client, now)
+				provider, err = NewPostgresControllerPeerCRLProvider(securityprofile.Profile{},
+					securityprofile.PeerCRLSources{}, "", "ordinary-subject", client, now)
 			}
 			if provider != nil || !errors.Is(err, ErrUnavailable) || clockCalls != 0 || client.called != 0 {
 				t.Fatalf("empty owner reached dependencies: provider=%v err=%v clock=%d controller=%d",
@@ -41,16 +41,16 @@ func TestPostgresPeerCRLConstructorsRejectEmptyOwnerBeforeDependencies(t *testin
 func TestPeerCRLConstructorsRejectInvalidDependencies(t *testing.T) {
 	entries := map[string]func(PeerCRLControllerClient, func() time.Time) (*ControllerPeerCRLProvider, error){
 		"ordinary": func(c PeerCRLControllerClient, now func() time.Time) (*ControllerPeerCRLProvider, error) {
-			return NewControllerPeerCRLProvider(phase6security.Profile{}, phase6security.PeerCRLSources{}, "subject", c, now)
+			return NewControllerPeerCRLProvider(securityprofile.Profile{}, securityprofile.PeerCRLSources{}, "subject", c, now)
 		},
 		"postgres": func(c PeerCRLControllerClient, now func() time.Time) (*ControllerPeerCRLProvider, error) {
-			return NewPostgresControllerPeerCRLProvider(phase6security.Profile{}, phase6security.PeerCRLSources{}, "product-migration-job", "subject", c, now)
+			return NewPostgresControllerPeerCRLProvider(securityprofile.Profile{}, securityprofile.PeerCRLSources{}, "product-migration-job", "subject", c, now)
 		},
 		"current-ordinary": func(c PeerCRLControllerClient, now func() time.Time) (*ControllerPeerCRLProvider, error) {
-			return NewControllerPeerCRLProviderV2(phase6security.ProfileV2{}, phase6security.PeerCRLSources{}, "", "subject", c, now)
+			return NewControllerPeerCRLProviderV2(securityprofile.ProfileV2{}, securityprofile.PeerCRLSources{}, "", "subject", c, now)
 		},
 		"current-postgres": func(c PeerCRLControllerClient, now func() time.Time) (*ControllerPeerCRLProvider, error) {
-			return NewPostgresControllerPeerCRLProviderV2(phase6security.ProfileV2{}, phase6security.PeerCRLSources{}, "", "product-migration-job", "subject", c, now)
+			return NewPostgresControllerPeerCRLProviderV2(securityprofile.ProfileV2{}, securityprofile.PeerCRLSources{}, "", "product-migration-job", "subject", c, now)
 		},
 	}
 	for name, entry := range entries {
@@ -83,7 +83,7 @@ func TestPeerCRLConstructorsRejectInvalidDependencies(t *testing.T) {
 	}
 }
 
-func syntheticOrdinaryPeerSubject(t testing.TB, profile phase6security.Profile) (string, int) {
+func syntheticOrdinaryPeerSubject(t testing.TB, profile securityprofile.Profile) (string, int) {
 	t.Helper()
 	index := -1
 	for i, binding := range profile.TLSAgentBindings {
@@ -102,7 +102,7 @@ func syntheticOrdinaryPeerSubject(t testing.TB, profile phase6security.Profile) 
 
 func TestControllerPeerCRLProviderSnapshotConstruction(t *testing.T) {
 	profile, sources, postgresSubject := loadSyntheticPeerCRLConstructorFixture(t)
-	privateProfile, _, identity, err := phase6security.CompilePrivatePeerCRLAuthorizer(profile, sources)
+	privateProfile, _, identity, err := securityprofile.CompilePrivatePeerCRLAuthorizer(profile, sources)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestControllerPeerCRLProviderSnapshotConstruction(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name, owner, subject string
-		bindings             []phase6security.TLSAgentBinding
+		bindings             []securityprofile.TLSAgentBinding
 		accept               bool
 	}{
 		{"ordinary", "", ordinarySubject, privateProfile.TLSAgentBindings, true},
@@ -148,7 +148,7 @@ func TestControllerPeerCRLProviderSnapshotConstruction(t *testing.T) {
 
 func TestControllerPeerCRLProviderConstructorsFreezeCallerInputs(t *testing.T) {
 	profile, sources, postgresSubject := loadSyntheticPeerCRLConstructorFixture(t)
-	privateProfile, privateSources, identity, err := phase6security.CompilePrivatePeerCRLAuthorizer(profile, sources)
+	privateProfile, privateSources, identity, err := securityprofile.CompilePrivatePeerCRLAuthorizer(profile, sources)
 	if err != nil {
 		t.Fatal(err)
 	}

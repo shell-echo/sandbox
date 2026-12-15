@@ -17,7 +17,7 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
@@ -35,7 +35,7 @@ const (
 // all 24 non-FD-loader ProfileV2 principals (22 direct roles + 2 sandboxes),
 // completing 82/82 production protocol coverage alongside the 58 FD-loader roles.
 func buildSlice6V2DirectRoleConfig(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	plan *slice6V2StartupPlan,
 	vault *slice6V2FDMaterialVault,
 	deploymentName string,
@@ -50,7 +50,7 @@ func buildSlice6V2DirectRoleConfig(
 	if spec.UsesFDLoader {
 		return nil, "", nil, false, nil
 	}
-	principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		principalBy[p.Name] = p
 	}
@@ -107,9 +107,9 @@ func buildSlice6V2DirectRoleConfig(
 			}
 		}
 		dnsAddr := "dns.sandbox-runtime.test:853"
-		for _, path := range phase6security.Slice6DesiredExternalTransports() {
+		for _, path := range securityprofile.Slice6DesiredExternalTransports() {
 			if path.Dialer == deploymentName && path.Service == "dns" {
-				if ip, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(path.Network, "dns"); ipErr == nil && ip != "" {
+				if ip, ipErr := securityprofile.Slice6DesiredServiceEndpointAddress(path.Network, "dns"); ipErr == nil && ip != "" {
 					dnsAddr = ip + ":853"
 				}
 				break
@@ -243,7 +243,7 @@ func buildSlice6V2DirectRoleConfig(
 			RelayPrincipalDigest:  principal.PrincipalDigest,
 		}
 		raw, err = json.Marshal(doc)
-		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
+		authPath := securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6StartupAuthorityFile
 		return raw, slice6V2IngressRelaySchemaTag, []string{authPath}, true, err
 	}
 
@@ -290,7 +290,7 @@ func buildSlice6V2DirectRoleConfig(
 			}
 		}
 		var capDoc, witDoc string
-		if matPlan, mpErr := phase6security.BuildSlice6DesiredMaterialAccessV2(profile); mpErr == nil {
+		if matPlan, mpErr := securityprofile.BuildSlice6DesiredMaterialAccessV2(profile); mpErr == nil {
 			for _, entry := range matPlan {
 				if entry.Owner != deploymentName {
 					continue
@@ -382,7 +382,7 @@ func buildSlice6V2DirectRoleConfig(
 			MaxActionBytes:         65536,
 		}
 		raw, err = json.Marshal(doc)
-		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
+		authPath := securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6StartupAuthorityFile
 		return raw, slice6V2BrowserActionIngressProto, []string{authPath}, true, err
 	}
 
@@ -426,7 +426,7 @@ func buildSlice6V2DirectRoleConfig(
 			Role:                       "browser",
 			ListenAddress:              listenAddr,
 			UpstreamURL:                "",
-			MuxSocketPath:              filepath.Join(phase6security.BrowserMuxSocketDirectory, "browser-mux-"+runID+".sock"),
+			MuxSocketPath:              filepath.Join(securityprofile.BrowserMuxSocketDirectory, "browser-mux-"+runID+".sock"),
 			MuxDirectoryMode:           0o710,
 			MuxSocketMode:              0o666,
 			MuxOwnerUID:                provBrowser.UID,
@@ -443,7 +443,7 @@ func buildSlice6V2DirectRoleConfig(
 			OperationTimeoutMillis:     10000,
 		}
 		raw, err = json.Marshal(doc)
-		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
+		authPath := securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6StartupAuthorityFile
 		return raw, slice6V2ExecutorBackendSchemaTag, []string{authPath}, true, err
 	}
 	if deploymentName == "desktop-executor-backend" {
@@ -493,7 +493,7 @@ func buildSlice6V2DirectRoleConfig(
 			OperationTimeoutMillis:     10000,
 		}
 		raw, err = json.Marshal(doc)
-		authPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupAuthorityFile
+		authPath := securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6StartupAuthorityFile
 		return raw, slice6V2ExecutorBackendSchemaTag, []string{authPath}, true, err
 	}
 
@@ -553,7 +553,7 @@ func buildSlice6V2DirectRoleConfig(
 		ExternalEndpoints:     external,
 	}
 	raw, err = json.Marshal(doc)
-	cfgPath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupConfigFile
+	cfgPath := securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6StartupConfigFile
 	var coreArgs []string
 	switch deploymentName {
 	case "product-runtime":
@@ -583,7 +583,7 @@ const slice6V2PinnedClamAVEngineDigest = "sha256:6d0680780fd29855cb7018f68272cb5
 // to the real CVD versions/digests, updates profile.ArtifactScanner.RuleManifestDigest
 // and ProfileDigest, and stores the manifest in vault for buildSlice6V2DirectRoleConfig.
 func prepareSlice6V2ScannerRules(
-	profile *phase6security.ProfileV2,
+	profile *securityprofile.ProfileV2,
 	layout *slice6V2MountLayout,
 	vault *slice6V2FDMaterialVault,
 	sourceRulesDir string,

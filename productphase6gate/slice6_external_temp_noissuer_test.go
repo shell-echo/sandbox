@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6ExternalTempNoIssuerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_EXTERNAL_TEMP_NO_ISSUER"
@@ -82,7 +82,7 @@ func TestSlice6ActualExternalTempsAndMountsNoIssuer(t *testing.T) {
 	if err := slice6ProbeProductRuntimeObserverMount(ctx, observer); err != nil {
 		t.Fatal("E observer non-root mount unavailable", err)
 	}
-	identity := phase6security.Slice6DesiredUIDGID()["product-runtime"]
+	identity := securityprofile.Slice6DesiredUIDGID()["product-runtime"]
 	if err := slice6ProbeGuestBindingFixtureMount(ctx, fixture, identity[0], identity[1]); err != nil {
 		t.Fatal("F fixture non-root mount unavailable", err)
 	}

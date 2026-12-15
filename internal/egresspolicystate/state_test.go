@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func stateFixture(t *testing.T) (Binding, ed25519.PrivateKey, time.Time) {
@@ -20,7 +20,7 @@ func stateFixture(t *testing.T) (Binding, ed25519.PrivateKey, time.Time) {
 		t.Fatal(err)
 	}
 	digest := func(char string) string { return "sha256:" + strings.Repeat(char, 64) }
-	policy := phase6security.EgressPolicy{ID: "product-egress", Revision: "policy-1",
+	policy := securityprofile.EgressPolicy{ID: "product-egress", Revision: "policy-1",
 		PrincipalDigest: digest("c"), BrokerDigest: digest("d")}
 	binding, err := NewBinding(BindingConfig{EnvironmentDigest: digest("a"), ProfileDigest: digest("b"),
 		Policy: policy, OperatorKeyID: "operator-1", OperatorPublicKey: publicKey, MaxAge: 5 * time.Second})

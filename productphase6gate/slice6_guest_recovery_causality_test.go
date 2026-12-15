@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 // A live close trigger is only admissible if the same exact bytes occur at
@@ -32,18 +32,18 @@ func slice6VerifyGuestRecoveryTriggerSealed(trigger slice6GuestRecoveryCloseTrig
 		trigger.GuestPrefixSHA256 != slice6ReceiptSHA256(guestRaw[:trigger.GuestPrefixBytes]) ||
 		!bytes.HasSuffix(productRaw[:trigger.ProductPrefixBytes], []byte{'\n'}) ||
 		!bytes.HasSuffix(guestRaw[:trigger.GuestPrefixBytes], []byte{'\n'}) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
-	if phase6guestreceipt.VerifyV2InitialClosedPrefix(
+	if guestreceipt.VerifyV2InitialClosedPrefix(
 		productRaw[:trigger.ProductPrefixBytes], guestRaw[:trigger.GuestPrefixBytes],
 		product.ProfileDigest, product.ConfigDigest, guest.ConfigDigest,
 		initialDigest, generation) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
-	if _, err := phase6guestreceipt.VerifyV2(productRaw, "product", product.ProfileDigest, product.ConfigDigest); err != nil {
+	if _, err := guestreceipt.VerifyV2(productRaw, "product", product.ProfileDigest, product.ConfigDigest); err != nil {
 		return err
 	}
-	if _, err := phase6guestreceipt.VerifyV2(guestRaw, "guest", guest.ProfileDigest, guest.ConfigDigest); err != nil {
+	if _, err := guestreceipt.VerifyV2(guestRaw, "guest", guest.ProfileDigest, guest.ConfigDigest); err != nil {
 		return err
 	}
 	return nil

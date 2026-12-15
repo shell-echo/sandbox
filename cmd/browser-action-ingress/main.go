@@ -23,9 +23,9 @@ import (
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/gateway/cdpfence"
 	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -175,7 +175,7 @@ func validNumericAddressFromOrigin(origin string) bool {
 	return validNumericAddress(origin[6 : len(origin)-len(suffix)])
 }
 
-func (a authority) materials(profile phase6security.Profile) (config.RoleMaterialsConfig, error) {
+func (a authority) materials(profile securityprofile.Profile) (config.RoleMaterialsConfig, error) {
 	bound, err := ingressMaterialBinding(profile)
 	if err != nil {
 		return config.RoleMaterialsConfig{}, errors.New("Browser action ingress material socket is unavailable")
@@ -197,15 +197,15 @@ func serve(ctx context.Context, a authority, authorityPath string) error { //nol
 	if a.Protocol == authorityProtocolV2 {
 		return serveV2(ctx, a, authorityPath)
 	}
-	profile, err := phase6security.VerifySlice6ProfileForDeployment(a.SecurityProfilePath, "browser-action-ingress-runtime")
+	profile, err := securityprofile.VerifySlice6ProfileForDeployment(a.SecurityProfilePath, "browser-action-ingress-runtime")
 	if err != nil || profile.ProfileDigest != a.SecurityProfileDigest ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "browser-action-ingress-runtime",
-			phase6security.Slice6StartupAuthorityFile, authorityPath) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, "browser-action-ingress-runtime",
-			phase6security.Slice6PeerCRLRoleFile, a.PeerCRLRoleFile) != nil {
+		securityprofile.VerifySlice6PrivateConfigPath(profile, "browser-action-ingress-runtime",
+			securityprofile.Slice6StartupAuthorityFile, authorityPath) != nil ||
+		securityprofile.VerifySlice6PrivateConfigPath(profile, "browser-action-ingress-runtime",
+			securityprofile.Slice6PeerCRLRoleFile, a.PeerCRLRoleFile) != nil {
 		return errors.New("Browser action ingress security profile mismatch")
 	}
-	role, err := phase6security.VerifyPeerCRLRoleFile(a.PeerCRLRoleFile, profile,
+	role, err := securityprofile.VerifyPeerCRLRoleFile(a.PeerCRLRoleFile, profile,
 		a.PeerCRLSourceMappingDigest, a.PeerCRLRoleDigest)
 	if err != nil {
 		return errors.New("Browser action ingress peer revocation role mismatch")
@@ -224,23 +224,23 @@ func serve(ctx context.Context, a authority, authorityPath string) error { //nol
 	}
 	defer registry.Close()
 	timeout := time.Duration(a.OperationTimeoutMillis) * time.Millisecond
-	serverTLS, serverProbe, gatewayURI, inboundGuard, err := phase6tls.BrowserActionIngressServer(profile,
-		phase6tls.ProviderServerAuthority{EdgeID: phase6security.GatewayBrowserActionIngressEdgeID,
+	serverTLS, serverProbe, gatewayURI, inboundGuard, err := internaltls.BrowserActionIngressServer(profile,
+		internaltls.ProviderServerAuthority{EdgeID: securityprofile.GatewayBrowserActionIngressEdgeID,
 			ListenAddress: a.ListenAddress, PeerCRLRole: role, AgentSocket: a.TLSAgentSocket,
 			AgentUID: a.TLSAgentUID, AgentGID: a.TLSAgentGID, OperationTimeout: timeout})
 	if err != nil {
 		return errors.New("Browser action ingress server TLS unavailable")
 	}
 	defer inboundGuard.Close()
-	providerTransport, providerGuard, err := phase6tls.BrowserActionIngressProviderClient(profile,
-		phase6tls.GatewayProviderClientAuthority{Origin: a.ProviderOrigin, PeerCRLRole: role,
+	providerTransport, providerGuard, err := internaltls.BrowserActionIngressProviderClient(profile,
+		internaltls.GatewayProviderClientAuthority{Origin: a.ProviderOrigin, PeerCRLRole: role,
 			AgentSocket: a.TLSAgentSocket, AgentUID: a.TLSAgentUID, AgentGID: a.TLSAgentGID, OperationTimeout: timeout})
 	if err != nil {
 		return errors.New("Browser action ingress Provider TLS unavailable")
 	}
 	defer providerGuard.Close()
 	defer providerTransport.CloseIdleConnections()
-	broker, brokerGuard, err := phase6egress.NewBrokerClient(profile, phase6egress.BrokerClientAuthority{
+	broker, brokerGuard, err := egress.NewBrokerClient(profile, egress.BrokerClientAuthority{
 		PolicyID: "browser-action-ingress-egress", PeerCRLRole: role,
 		AgentSocket: a.TLSAgentSocket, AgentUID: a.TLSAgentUID,
 		AgentGID: a.TLSAgentGID, OperationTimeout: timeout})
@@ -263,12 +263,12 @@ func serve(ctx context.Context, a authority, authorityPath string) error { //nol
 	}
 	certificate := func(request *tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		if request == nil {
-			return nil, phase6egress.ErrUnavailable
+			return nil, egress.ErrUnavailable
 		}
 		value, certErr := certificateSource.CertificateForHandshake(request.Context())
 		return &value, certErr
 	}
-	clients, err := phase6egress.NewBrowserExternalClients(ctx, phase6egress.BrowserExternalOptions{
+	clients, err := egress.NewBrowserExternalClients(ctx, egress.BrowserExternalOptions{
 		Profile: profile, Broker: broker, BrokerGuard: brokerGuard, Certificate: certificate,
 		Resolver: registry, CapacityBindingID: a.CapacityBindingID, WitnessBindingID: a.WitnessBindingID,
 		ExpectedCapacityUser: a.ExpectedCapacityUser, WitnessDatabase: a.WitnessDatabase,
@@ -282,8 +282,8 @@ func serve(ctx context.Context, a authority, authorityPath string) error { //nol
 		return errors.New("Browser action ingress external authority unavailable")
 	}
 	defer clients.Close()
-	ingress, err := cdpfence.New(cdpfence.Options{Authority: phase6egress.WitnessRoleGatedAuthority{
-		Role: clients.Role, Next: phase6egress.CredentialGatedAuthority{Guard: clients.Guard, Next: clients.Fencer}},
+	ingress, err := cdpfence.New(cdpfence.Options{Authority: egress.WitnessRoleGatedAuthority{
+		Role: clients.Role, Next: egress.CredentialGatedAuthority{Guard: clients.Guard, Next: clients.Fencer}},
 		ActionTimeout: time.Duration(a.ActionTimeoutMillis) * time.Millisecond,
 		CloseTimeout:  timeout, MaxSessions: a.MaxSessions, MaxActionBytes: a.MaxActionBytes})
 	if err != nil {
@@ -303,7 +303,7 @@ func serve(ctx context.Context, a authority, authorityPath string) error { //nol
 			if !inboundGuard.Ready() || !state.HandshakeComplete || len(state.PeerCertificates) == 0 ||
 				len(state.VerifiedChains) != 1 || state.PeerCertificates[0] == nil ||
 				len(state.PeerCertificates[0].URIs) != 1 || state.PeerCertificates[0].URIs[0].String() != gatewayURI {
-				return phase6tls.ErrPeerCRLUnavailable
+				return internaltls.ErrPeerCRLUnavailable
 			}
 			return inboundGuard.CheckHandshake(peerCtx, state)
 		})})
@@ -356,9 +356,9 @@ func serve(ctx context.Context, a authority, authorityPath string) error { //nol
 	return nil
 }
 
-func validateMaterialBoundary(profile phase6security.Profile, a authority) error {
+func validateMaterialBoundary(profile securityprofile.Profile, a authority) error {
 	bound, boundErr := ingressMaterialBinding(profile)
-	var agent phase6security.Principal
+	var agent securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == "browser-action-ingress-agent" {
 			agent = candidate
@@ -391,26 +391,26 @@ func validateMaterialBoundary(profile phase6security.Profile, a authority) error
 
 // This local projection is used only after serve has verified the complete
 // Profile; the production registry independently repeats full validation.
-func ingressMaterialBinding(profile phase6security.Profile) (phase6security.Slice6MaterialSocketBinding, error) {
-	var found phase6security.Slice6MaterialSocketBinding
+func ingressMaterialBinding(profile securityprofile.Profile) (securityprofile.Slice6MaterialSocketBinding, error) {
+	var found securityprofile.Slice6MaterialSocketBinding
 	for _, binding := range profile.MaterialSockets {
 		if binding.OwnerDeployment != "browser-action-ingress-runtime" {
 			continue
 		}
 		if found.OwnerDeployment != "" || binding.AgentDeployment != "browser-action-ingress-agent" ||
 			binding.SocketPath == "" || binding.OwnerGID == binding.AgentGID {
-			return phase6security.Slice6MaterialSocketBinding{}, errors.New("Browser action ingress material socket is invalid")
+			return securityprofile.Slice6MaterialSocketBinding{}, errors.New("Browser action ingress material socket is invalid")
 		}
 		found = binding
 	}
 	if found.OwnerDeployment == "" {
-		return phase6security.Slice6MaterialSocketBinding{}, errors.New("Browser action ingress material socket is missing")
+		return securityprofile.Slice6MaterialSocketBinding{}, errors.New("Browser action ingress material socket is missing")
 	}
 	return found, nil
 }
 
-func ingressTLSPrincipals(profile phase6security.Profile) (phase6security.Principal, phase6security.Principal, error) {
-	var runtime, agent phase6security.Principal
+func ingressTLSPrincipals(profile securityprofile.Profile) (securityprofile.Principal, securityprofile.Principal, error) {
+	var runtime, agent securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		switch candidate.Name {
 		case "browser-action-ingress-runtime":
@@ -420,13 +420,13 @@ func ingressTLSPrincipals(profile phase6security.Profile) (phase6security.Princi
 		}
 	}
 	if runtime.Name == "" || agent.Name == "" {
-		return phase6security.Principal{}, phase6security.Principal{}, errors.New("Browser ingress TLS principals are missing")
+		return securityprofile.Principal{}, securityprofile.Principal{}, errors.New("Browser ingress TLS principals are missing")
 	}
 	return runtime, agent, nil
 }
 
-func newPrivateServer(ctx context.Context, profile phase6security.Profile, a authority, serverTLS *tls.Config,
-	guard *phase6tls.PeerCRLGuard, gatewayURI string, handler http.Handler) (*providerapi.PrivateServer, error) {
+func newPrivateServer(ctx context.Context, profile securityprofile.Profile, a authority, serverTLS *tls.Config,
+	guard *internaltls.PeerCRLGuard, gatewayURI string, handler http.Handler) (*providerapi.PrivateServer, error) {
 	edge, _, _, _, _, err := profile.GatewayBrowserActionIngressBoundary("wss://" + a.ListenAddress + cdpfence.BrowserActionV2Path)
 	host, portText, splitErr := net.SplitHostPort(a.ListenAddress)
 	port, portErr := strconv.Atoi(portText)
@@ -448,7 +448,7 @@ func newPrivateServer(ctx context.Context, profile phase6security.Profile, a aut
 	return server, nil
 }
 
-func monitorTrust(ctx context.Context, fail func(), guards ...*phase6tls.PeerCRLGuard) {
+func monitorTrust(ctx context.Context, fail func(), guards ...*internaltls.PeerCRLGuard) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {

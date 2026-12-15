@@ -12,18 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 func TestSlice6GuestReceiptPairRejectsCausalDrift(t *testing.T) {
 	first := "sha256:" + strings.Repeat("a", 64)
 	second := "sha256:" + strings.Repeat("b", 64)
-	item := func(event, digest, reason string) phase6guestreceipt.Record {
-		return phase6guestreceipt.Record{Event: event, AttemptDigest: digest,
+	item := func(event, digest, reason string) guestreceipt.Record {
+		return guestreceipt.Record{Event: event, AttemptDigest: digest,
 			BindingGeneration: 1, Reason: reason}
 	}
 	base := slice6GuestReceiptPair{
-		Product: []phase6guestreceipt.Record{{Event: "begin"},
+		Product: []guestreceipt.Record{{Event: "begin"},
 			item("product_auth_accepted", first, ""),
 			item("product_welcome_written", first, ""),
 			item("product_peer_installed", first, ""),
@@ -31,7 +31,7 @@ func TestSlice6GuestReceiptPairRejectsCausalDrift(t *testing.T) {
 			item("product_close_completed", first, "authority_stale"),
 			item("product_validated_revoked", second, ""),
 			{Event: "seal"}},
-		Guest: []phase6guestreceipt.Record{{Event: "begin"},
+		Guest: []guestreceipt.Record{{Event: "begin"},
 			item("guest_hello_written", first, ""),
 			item("guest_welcome_accepted", first, ""),
 			item("guest_read_terminated", first, ""),
@@ -61,13 +61,13 @@ func TestSlice6GuestReceiptPairRejectsCausalDrift(t *testing.T) {
 		{"retry before read termination", func(p *slice6GuestReceiptPair) { p.Guest[4].Sequence = 4 }},
 		{"extra unjoined attempt", func(p *slice6GuestReceiptPair) {
 			p.Guest = append(p.Guest[:len(p.Guest)-1],
-				phase6guestreceipt.Record{Event: "guest_hello_written", AttemptDigest: "sha256:" + strings.Repeat("c", 64), BindingGeneration: 1},
+				guestreceipt.Record{Event: "guest_hello_written", AttemptDigest: "sha256:" + strings.Repeat("c", 64), BindingGeneration: 1},
 				p.Guest[len(p.Guest)-1])
 		}},
 	} {
 		t.Run(change.name, func(t *testing.T) {
-			mutated := slice6GuestReceiptPair{Product: append([]phase6guestreceipt.Record(nil), base.Product...),
-				Guest: append([]phase6guestreceipt.Record(nil), base.Guest...)}
+			mutated := slice6GuestReceiptPair{Product: append([]guestreceipt.Record(nil), base.Product...),
+				Guest: append([]guestreceipt.Record(nil), base.Guest...)}
 			change.apply(&mutated)
 			if mutated.verifyRevoke(1) == nil {
 				t.Fatal("causal drift was accepted")
@@ -131,7 +131,7 @@ esac
 			if test.allowed && err != nil {
 				t.Fatal("exact stop ID was rejected")
 			}
-			if !test.allowed && !errors.Is(err, phase6guestreceipt.ErrUnavailable) {
+			if !test.allowed && !errors.Is(err, guestreceipt.ErrUnavailable) {
 				t.Fatal("noncanonical stop response was accepted")
 			}
 			_, markerErr := os.Stat(marker)
@@ -183,10 +183,10 @@ func TestSlice6GuestReceiptAttachedDockerNoIssuer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer evidence.close()
-	begin := phase6guestreceipt.Record{Protocol: phase6guestreceipt.Protocol, Role: "guest",
+	begin := guestreceipt.Record{Protocol: guestreceipt.Protocol, Role: "guest",
 		Event: "begin", Sequence: 1, ElapsedNanos: 1, UnixMillis: 1_700_000_000_000,
 		ProfileDigest: profile, ConfigDigest: config}
-	seal := phase6guestreceipt.Record{Protocol: phase6guestreceipt.Protocol, Role: "guest",
+	seal := guestreceipt.Record{Protocol: guestreceipt.Protocol, Role: "guest",
 		Event: "seal", Sequence: 2, ElapsedNanos: 2, UnixMillis: 1_700_000_000_001}
 	beginJSON, err := json.Marshal(begin)
 	if err != nil {
@@ -304,13 +304,13 @@ func TestSlice6GuestReceiptGracefulStopDockerNoIssuer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer evidence.close()
-	begin, err := json.Marshal(phase6guestreceipt.Record{Protocol: phase6guestreceipt.Protocol,
+	begin, err := json.Marshal(guestreceipt.Record{Protocol: guestreceipt.Protocol,
 		Role: "guest", Event: "begin", Sequence: 1, ElapsedNanos: 1,
 		UnixMillis: 1_700_000_000_000, ProfileDigest: profile, ConfigDigest: config})
 	if err != nil {
 		t.Fatal(err)
 	}
-	seal, err := json.Marshal(phase6guestreceipt.Record{Protocol: phase6guestreceipt.Protocol,
+	seal, err := json.Marshal(guestreceipt.Record{Protocol: guestreceipt.Protocol,
 		Role: "guest", Event: "seal", Sequence: 2, ElapsedNanos: 2,
 		UnixMillis: 1_700_000_000_001})
 	if err != nil {

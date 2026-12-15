@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6ProductMigrationJobEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_MIGRATION_JOB"
@@ -37,7 +37,7 @@ func slice6RunProductMigrationJob(t *testing.T, parent context.Context, run slic
 	proofOut *slice6ProductMigrationExitProof) (resultErr error) {
 	t.Helper()
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		len(socketVolumes) != 73 || len(postgresID) != 64 || !lowerHexSlice6(postgresID) {
 		return errors.New("Product migration job has no same-run PostgreSQL or private inputs")
 	}
@@ -48,8 +48,8 @@ func slice6RunProductMigrationJob(t *testing.T, parent context.Context, run slic
 		material.OwnerDeployment != "product-migration-job" {
 		return errors.New("Product migration job network or socket authority drift")
 	}
-	var job phase6security.Principal
-	var dedicated, service phase6security.Network
+	var job securityprofile.Principal
+	var dedicated, service securityprofile.Network
 	for _, principal := range profile.Principals {
 		if principal.Name == "product-migration-job" {
 			job = principal
@@ -89,7 +89,7 @@ func slice6RunProductMigrationJob(t *testing.T, parent context.Context, run slic
 	}
 	serviceWithPostgres := service
 	serviceWithPostgres.Principals = nil
-	postgresIP, addressErr := phase6security.Slice6DesiredServiceEndpointAddress(service.Name, "postgres")
+	postgresIP, addressErr := securityprofile.Slice6DesiredServiceEndpointAddress(service.Name, "postgres")
 	if addressErr != nil || slice6VerifyMigrationPostgresBridge(serviceDocument, serviceWithPostgres,
 		serviceMeta[0].ID, postgresID, postgresIP) != nil {
 		return errors.New("Product migration bridge does not contain the same-run PostgreSQL process")
@@ -101,15 +101,15 @@ func slice6RunProductMigrationJob(t *testing.T, parent context.Context, run slic
 	if err != nil {
 		return errors.New("create Product migration dedicated network")
 	}
-	dedicatedIP, err := phase6security.Slice6DesiredEndpointAddress(dedicated.Name, job.Name)
+	dedicatedIP, err := securityprofile.Slice6DesiredEndpointAddress(dedicated.Name, job.Name)
 	if err != nil {
 		return errors.New("Product migration dedicated endpoint unavailable")
 	}
-	privateMount, needed := phase6security.Slice6PrivateConfigMount(job.Name)
-	if !needed || privateMount.Target != phase6security.Slice6PrivateConfigDirectory ||
+	privateMount, needed := securityprofile.Slice6PrivateConfigMount(job.Name)
+	if !needed || privateMount.Target != securityprofile.Slice6PrivateConfigDirectory ||
 		!slices.Equal(strings.Split(privateMount.PrivateFiles, ","),
-			[]string{phase6security.Slice6PostgresPeerCRLRoleFile, phase6security.Slice6ProfileConfigFile,
-				phase6security.Slice6StartupConfigFile}) {
+			[]string{securityprofile.Slice6PostgresPeerCRLRoleFile, securityprofile.Slice6ProfileConfigFile,
+				securityprofile.Slice6StartupConfigFile}) {
 		return errors.New("Product migration job private startup file purpose unavailable")
 	}
 	root, err := filepath.Abs("..")
@@ -153,8 +153,8 @@ func slice6RunProductMigrationJob(t *testing.T, parent context.Context, run slic
 	if privateSocketCount != 2 || len(allowedSockets) != 2 {
 		return errors.New("Product migration job private socket count drift")
 	}
-	args = append(args, job.ImageReference, "--config", phase6security.Slice6PrivateConfigDirectory+"/"+
-		phase6security.Slice6StartupConfigFile, "product", "migrate")
+	args = append(args, job.ImageReference, "--config", securityprofile.Slice6PrivateConfigDirectory+"/"+
+		securityprofile.Slice6StartupConfigFile, "product", "migrate")
 	created, err := run.docker(parent, args...)
 	id := strings.TrimSpace(string(created))
 	if err != nil || len(id) != 64 || !lowerHexSlice6(id) {
@@ -225,8 +225,8 @@ func slice6RunProductMigrationJob(t *testing.T, parent context.Context, run slic
 		observed[0].Image != job.ImageDigest || observed[0].Config.Image != job.ImageReference ||
 		observed[0].Config.User != fmt.Sprintf("%d:%d", job.UID, job.GID) ||
 		!slices.Equal(observed[0].Config.Entrypoint, []string{"/usr/local/bin/phase6-role"}) ||
-		!slices.Equal(observed[0].Config.Cmd, []string{"--config", phase6security.Slice6PrivateConfigDirectory + "/" +
-			phase6security.Slice6StartupConfigFile, "product", "migrate"}) ||
+		!slices.Equal(observed[0].Config.Cmd, []string{"--config", securityprofile.Slice6PrivateConfigDirectory + "/" +
+			securityprofile.Slice6StartupConfigFile, "product", "migrate"}) ||
 		!observed[0].HostConfig.ReadonlyRootfs || observed[0].HostConfig.Privileged ||
 		observed[0].HostConfig.Memory != job.Resources.MemoryBytes ||
 		observed[0].HostConfig.NanoCpus != job.Resources.CPUMillis*1_000_000 ||
@@ -424,13 +424,13 @@ func slice6MigrationFailureCategory(output []byte) string {
 	return "unknown"
 }
 
-func slice6VerifyMigrationPostgresBridge(raw []byte, expected phase6security.Network,
+func slice6VerifyMigrationPostgresBridge(raw []byte, expected securityprofile.Network,
 	networkID, postgresID, postgresIP string) error {
 	if !slices.Equal(expected.ExternalServices, []string{"postgres"}) || len(postgresID) != 64 ||
 		!lowerHexSlice6(postgresID) || len(networkID) != 64 || !lowerHexSlice6(networkID) {
 		return errors.New("Product migration PostgreSQL bridge authority invalid")
 	}
-	observed, err := phase6security.ObserveDockerNetworkWithExternal(raw, expected,
+	observed, err := securityprofile.ObserveDockerNetworkWithExternal(raw, expected,
 		nil, map[string]string{"postgres": postgresID})
 	if err != nil || observed.NetworkID != networkID || len(observed.Endpoints) != 1 ||
 		observed.Endpoints[0].ContainerID != postgresID || observed.Endpoints[0].IPv4Address != postgresIP {

@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 const slice6GuestRecoveryRecoveredCloseFile = "guest-e-recovered-close-observed.json"
@@ -33,12 +33,12 @@ func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryRecoveredClose(
 	observation slice6GuestRecoveryRecoveredClose) (string, error) {
 	if run == nil || run.check() != nil || observation.RunID != run.id ||
 		observation.Protocol != "sandbox-runtime.phase6-guest-e-recovered-close.v1" {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	raw, err := json.Marshal(observation)
 	if err != nil || len(raw) > 2048 ||
 		run.writeV2BoundedPrivateFile(slice6GuestRecoveryRecoveredCloseFile, raw, 2048, false) != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	return slice6ReceiptSHA256(raw), nil
 }
@@ -48,7 +48,7 @@ func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryRecoveredClose(
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryRecoveredClose(
 	input slice6GuestRecoveryPrecleanupInput) error {
 	if run == nil || run.check() != nil || !guestRevokeFixtureDigestGate(input.RecoveredCloseDigest) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	raw, err := run.readFile(slice6GuestRecoveryRecoveredCloseFile, 2048)
 	if err != nil {
@@ -56,11 +56,11 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryRecoveredClose(
 	}
 	defer clear(raw)
 	if slice6ReceiptSHA256(raw) != input.RecoveredCloseDigest {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	var observed slice6GuestRecoveryRecoveredClose
 	if json.Unmarshal(raw, &observed) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	canonical, err := json.Marshal(observed)
 	if err != nil || !bytes.Equal(raw, canonical) ||
@@ -89,14 +89,14 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryRecoveredClose(
 	}
 	when, err := time.Parse(time.RFC3339Nano, observed.ObservedUTC)
 	if err != nil || observed.ObservedUTC != when.UTC().Format(time.RFC3339Nano) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
-	product, err := run.readFile(input.Process[0].File, phase6guestreceipt.MaxTotalBytes)
+	product, err := run.readFile(input.Process[0].File, guestreceipt.MaxTotalBytes)
 	if err != nil {
 		return err
 	}
 	defer clear(product)
-	guest, err := run.readFile(input.Process[1].File, phase6guestreceipt.MaxTotalBytes)
+	guest, err := run.readFile(input.Process[1].File, guestreceipt.MaxTotalBytes)
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryRecoveredClose(
 	if len(product) != input.Process[0].Bytes || slice6ReceiptSHA256(product) != input.Process[0].SHA256 ||
 		len(guest) != observed.GuestSealedBytes || slice6ReceiptSHA256(guest) != observed.GuestSealedSHA256 ||
 		slice6ReceiptSHA256(product[:observed.ProductPrefixBytes]) != observed.ProductPrefixSHA256 ||
-		phase6guestreceipt.VerifyV2RecoveredClosedPrefix(product[:observed.ProductPrefixBytes], guest,
+		guestreceipt.VerifyV2RecoveredClosedPrefix(product[:observed.ProductPrefixBytes], guest,
 			observed.ProfileDigest, observed.ProductConfigDigest, observed.GuestConfigDigest,
 			observed.InitialAttemptDigest, observed.RecoveredAttemptDigest, observed.Generation) != nil {
 		return errors.New("Guest E recovered-close observed prefix not in final sealed originals")
@@ -117,7 +117,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryRecoveredClose(
 func (capture *slice6GuestRecoveryCapture) checkRecoveredCloseBeforeStop(ctx context.Context) error {
 	if capture == nil || capture.process != "product-a" || capture.recorder == nil ||
 		capture.recoveredCloseDigest == "" || capture.run == nil || ctx == nil || ctx.Err() != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	raw, err := capture.run.readFile(slice6GuestRecoveryRecoveredCloseFile, 2048)
 	if err != nil {
@@ -133,7 +133,7 @@ func (capture *slice6GuestRecoveryCapture) checkRecoveredCloseBeforeStop(ctx con
 		capture.recorder.events[19].Kind != "recovered_close_observed" ||
 		capture.recorder.events[19].ReferenceDigest != capture.recoveredCloseDigest ||
 		slice6ReceiptSHA256(raw) != capture.recoveredCloseDigest {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	var observed slice6GuestRecoveryRecoveredClose
 	if json.Unmarshal(raw, &observed) != nil || observed.RunID != capture.run.id ||
@@ -147,19 +147,19 @@ func (capture *slice6GuestRecoveryCapture) checkRecoveredCloseBeforeStop(ctx con
 		observed.ProductPrefixBytes < 1 ||
 		!guestRevokeFixtureDigestGate(observed.ProductPrefixSHA256) ||
 		!guestRevokeFixtureDigestGate(observed.GuestSealedSHA256) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	canonical, err := json.Marshal(observed)
 	if err != nil || !bytes.Equal(raw, canonical) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	prefix, complete, err := capture.readLivePrefix(ctx)
 	if err != nil || !complete {
 		clear(prefix)
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	defer clear(prefix)
-	guest, err := capture.run.readFile(slice6GuestRecoveryRawName("guest-a"), phase6guestreceipt.MaxTotalBytes)
+	guest, err := capture.run.readFile(slice6GuestRecoveryRawName("guest-a"), guestreceipt.MaxTotalBytes)
 	if err != nil {
 		return err
 	}
@@ -168,10 +168,10 @@ func (capture *slice6GuestRecoveryCapture) checkRecoveredCloseBeforeStop(ctx con
 		slice6ReceiptSHA256(prefix[:observed.ProductPrefixBytes]) != observed.ProductPrefixSHA256 ||
 		len(guest) != observed.GuestSealedBytes ||
 		slice6ReceiptSHA256(guest) != observed.GuestSealedSHA256 ||
-		phase6guestreceipt.VerifyV2RecoveredClosedPrefix(prefix[:observed.ProductPrefixBytes], guest,
+		guestreceipt.VerifyV2RecoveredClosedPrefix(prefix[:observed.ProductPrefixBytes], guest,
 			observed.ProfileDigest, observed.ProductConfigDigest, observed.GuestConfigDigest,
 			observed.InitialAttemptDigest, observed.RecoveredAttemptDigest, observed.Generation) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }
@@ -185,7 +185,7 @@ func slice6ObserveGuestRecoveryRecoveredClose(ctx context.Context, dockerRun sli
 		guestSealed.RunID != dockerRun.id || guestSealed.ProfileDigest != product.profile ||
 		guestSealed.ExitCode != 0 || guestSealed.PID < 1 ||
 		!guestRevokeFixtureDigestGate(guestSealed.SHA256) {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	product.recorder.mu.Lock()
 	ready := !product.recorder.sealed && len(product.recorder.events) == 19 &&
@@ -197,15 +197,15 @@ func slice6ObserveGuestRecoveryRecoveredClose(ctx context.Context, dockerRun sli
 		product.recorder.events[18].ReferenceDigest == slice6GuestRecoverySealRef(guestSealed)
 	product.recorder.mu.Unlock()
 	if !ready {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
-	guest, err := product.run.readFile(guestSealed.File, phase6guestreceipt.MaxTotalBytes)
+	guest, err := product.run.readFile(guestSealed.File, guestreceipt.MaxTotalBytes)
 	if err != nil {
 		return "", err
 	}
 	defer clear(guest)
 	if len(guest) != guestSealed.Bytes || slice6ReceiptSHA256(guest) != guestSealed.SHA256 {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -214,12 +214,12 @@ func slice6ObserveGuestRecoveryRecoveredClose(ctx context.Context, dockerRun sli
 		if err != nil {
 			return "", err
 		}
-		if complete && phase6guestreceipt.VerifyV2RecoveredClosedPrefix(prefix, guest,
+		if complete && guestreceipt.VerifyV2RecoveredClosedPrefix(prefix, guest,
 			product.profile, product.config, guestSealed.ConfigDigest,
 			initialDigest, recoveredDigest, generation) == nil {
 			if product.confirmStillRunning(ctx, dockerRun) != nil {
 				clear(prefix)
-				return "", phase6guestreceipt.ErrUnavailable
+				return "", guestreceipt.ErrUnavailable
 			}
 			observed := slice6GuestRecoveryRecoveredClose{
 				Protocol: "sandbox-runtime.phase6-guest-e-recovered-close.v1",
@@ -239,7 +239,7 @@ func slice6ObserveGuestRecoveryRecoveredClose(ctx context.Context, dockerRun sli
 			clear(prefix)
 			digest, err := product.run.writeGuestRecoveryRecoveredClose(observed)
 			if err != nil || product.recorder.record("recovered_close_observed", digest) != nil {
-				return "", phase6guestreceipt.ErrUnavailable
+				return "", guestreceipt.ErrUnavailable
 			}
 			product.recoveredCloseDigest = digest
 			return digest, nil
@@ -250,5 +250,5 @@ func slice6ObserveGuestRecoveryRecoveredClose(ctx context.Context, dockerRun sli
 		case <-ticker.C:
 		}
 	}
-	return "", phase6guestreceipt.ErrUnavailable
+	return "", guestreceipt.ErrUnavailable
 }

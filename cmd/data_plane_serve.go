@@ -5,8 +5,8 @@ import (
 	"errors"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/roleprocess"
 	"github.com/spf13/cobra"
 )
@@ -57,9 +57,9 @@ func runDataPlaneServe(ctx context.Context, role config.DataPlaneRole, section s
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	var guestReceipt *phase6guestreceipt.Recorder
+	var guestReceipt *guestreceipt.Recorder
 	if role == config.DataPlaneGuest && cfg.PrivateGuestReceipt {
-		profile, profileErr := phase6security.VerifySlice6ProfileForDeployment(cfg.TLS.SecurityProfilePath, "guest-runtime")
+		profile, profileErr := securityprofile.VerifySlice6ProfileForDeployment(cfg.TLS.SecurityProfilePath, "guest-runtime")
 		if profileErr != nil || profile.ProfileDigest != cfg.TLS.SecurityProfileDigest {
 			return errors.New("private Guest receipt profile is unavailable")
 		}

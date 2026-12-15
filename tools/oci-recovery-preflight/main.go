@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const maxInputBytes = 64 << 10
@@ -31,7 +31,7 @@ type input struct {
 	ArchiveSHA256                  string                          `json:"archive_sha256"`
 	ArchiveSize                    int64                           `json:"archive_size"`
 	Platform                       string                          `json:"platform"`
-	ArchiveFormat                  phase6security.OCIArchiveFormat `json:"archive_format,omitempty"`
+	ArchiveFormat                  securityprofile.OCIArchiveFormat `json:"archive_format,omitempty"`
 	ExpectedTargetKind             string                          `json:"expected_target_kind,omitempty"`
 	ExpectedTargetDigest           string                          `json:"expected_target_digest,omitempty"`
 	ExpectedSelectedManifestDigest string                          `json:"expected_selected_manifest_digest,omitempty"`
@@ -65,7 +65,7 @@ type result struct {
 	ConfigDigest           string                          `json:"config_digest"`
 	DescriptorProofDigest  string                          `json:"descriptor_proof_digest"`
 	Platform               string                          `json:"platform"`
-	ArchiveFormat          phase6security.OCIArchiveFormat `json:"archive_format,omitempty"`
+	ArchiveFormat          securityprofile.OCIArchiveFormat `json:"archive_format,omitempty"`
 	BlobCount              int                             `json:"blob_count"`
 	BlobDigests            []string                        `json:"blob_digests"`
 	BlobClosurePinned      bool                            `json:"blob_closure_pinned"`
@@ -92,16 +92,16 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&request) != nil || !decoderAtEOF(decoder) ||
 		request.ExpectedBlobCount < 0 || request.ExpectedLayerCount < 0 ||
-		(request.ExpectedTargetKind != "" && request.ExpectedTargetKind != phase6security.ImageIdentityOCIManifest &&
-			request.ExpectedTargetKind != phase6security.ImageIdentityOCIIndex) {
+		(request.ExpectedTargetKind != "" && request.ExpectedTargetKind != securityprofile.ImageIdentityOCIManifest &&
+			request.ExpectedTargetKind != securityprofile.ImageIdentityOCIIndex) {
 		return errors.New("invalid input")
 	}
 	var requiredTargetKind string
 	switch request.ArchiveFormat {
-	case phase6security.OCIArchiveContainerdExport:
-		requiredTargetKind = phase6security.ImageIdentityOCIManifest
-	case phase6security.OCIArchiveBuildKitExport:
-		requiredTargetKind = phase6security.ImageIdentityOCIIndex
+	case securityprofile.OCIArchiveContainerdExport:
+		requiredTargetKind = securityprofile.ImageIdentityOCIManifest
+	case securityprofile.OCIArchiveBuildKitExport:
+		requiredTargetKind = securityprofile.ImageIdentityOCIIndex
 	}
 	if requiredTargetKind != "" &&
 		(request.ExpectedTargetKind != requiredTargetKind ||
@@ -125,7 +125,7 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 			seen[digest] = true
 		}
 	}
-	wrapper, err := phase6security.ReadOCIArchiveWrapper(request.Archive, request.ArchiveSHA256,
+	wrapper, err := securityprofile.ReadOCIArchiveWrapper(request.Archive, request.ArchiveSHA256,
 		request.ArchiveSize, request.Platform, request.ArchiveFormat)
 	if err != nil || ctx.Err() != nil {
 		return errors.New("archive wrapper verification failed")
@@ -153,10 +153,10 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 		blobClosurePinned = true
 	}
 	selected := ""
-	if wrapper.TargetKind == phase6security.ImageIdentityOCIIndex {
+	if wrapper.TargetKind == securityprofile.ImageIdentityOCIIndex {
 		selected = wrapper.SelectedManifestDigest
 	}
-	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(request.Archive, "local",
+	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(request.Archive, "local",
 		wrapper.TargetKind, wrapper.Target.Digest, wrapper.Target.Digest, request.Platform, selected)
 	if err != nil || ctx.Err() != nil {
 		return errors.New("descriptor chain failed")
@@ -177,7 +177,7 @@ func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) er
 	if request.ExpectedLayerCount > 0 && request.ExpectedLayerCount != len(manifest.Layers) {
 		return errors.New("layer count mismatch")
 	}
-	if phase6security.VerifyOCIArchiveLayers(request.Archive, documents.Manifest, documents.Config) != nil || ctx.Err() != nil {
+	if securityprofile.VerifyOCIArchiveLayers(request.Archive, documents.Manifest, documents.Config) != nil || ctx.Err() != nil {
 		return errors.New("layer verification failed")
 	}
 	layers := make([]layerResult, 0, len(manifest.Layers))

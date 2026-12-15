@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -41,8 +41,8 @@ func TestPhase6Slice6VaultBridgeTLSPathDiagnostic(t *testing.T) {
 			t.Errorf("exact Vault diagnostic cleanup: %v", err)
 		}
 	})
-	var expected phase6security.Network
-	for _, network := range phase6security.Slice6DesiredFinalNetworks() {
+	var expected securityprofile.Network
+	for _, network := range securityprofile.Slice6DesiredFinalNetworks() {
 		if network.Name == "network-certificate-controller" {
 			expected = network
 			break
@@ -57,11 +57,11 @@ func TestPhase6Slice6VaultBridgeTLSPathDiagnostic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vaultAddress, err := phase6security.Slice6DesiredServiceEndpointAddress(expected.Name, "vault")
+	vaultAddress, err := securityprofile.Slice6DesiredServiceEndpointAddress(expected.Name, "vault")
 	if err != nil {
 		t.Fatal(err)
 	}
-	controllerAddress, err := phase6security.Slice6DesiredServiceEndpointAddress(expected.Name, "certificate-controller")
+	controllerAddress, err := securityprofile.Slice6DesiredServiceEndpointAddress(expected.Name, "certificate-controller")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestPhase6Slice6VaultBridgeTLSPathDiagnostic(t *testing.T) {
 	if err != nil {
 		t.Fatal("inspect run-owned Vault bridge")
 	}
-	observed, err := phase6security.ObserveDockerNetworkWithExternal(inspect, partial, nil, map[string]string{"vault": vaultID})
+	observed, err := securityprofile.ObserveDockerNetworkWithExternal(inspect, partial, nil, map[string]string{"vault": vaultID})
 	if err != nil || len(observed.Endpoints) != 1 || observed.Endpoints[0].IPv4Address != vaultAddress {
 		t.Fatal("Vault is not the only remaining member at the reviewed address")
 	}

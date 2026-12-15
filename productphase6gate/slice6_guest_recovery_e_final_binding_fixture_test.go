@@ -16,22 +16,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 	"golang.org/x/sys/unix"
 )
 
 type slice6FinalFixtureRemote struct {
-	observed  map[string]phase6terminalcleanup.TokenObservation
+	observed  map[string]terminalcleanup.TokenObservation
 	absent    map[string]bool
 	issuerDER []byte
 	crlDER    []byte
 }
 
-func (remote *slice6FinalFixtureRemote) LookupAccessor(_ context.Context, accessor string) (phase6terminalcleanup.TokenObservation, error) {
+func (remote *slice6FinalFixtureRemote) LookupAccessor(_ context.Context, accessor string) (terminalcleanup.TokenObservation, error) {
 	if remote.absent[accessor] {
-		return phase6terminalcleanup.TokenObservation{}, phase6terminalcleanup.ErrAccessorAbsent
+		return terminalcleanup.TokenObservation{}, terminalcleanup.ErrAccessorAbsent
 	}
 	return remote.observed[accessor], nil
 }
@@ -50,7 +50,7 @@ func slice6FinalTargetDigest(kind, value string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func slice6FinalV3Fixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []byte) {
+func slice6FinalV3Fixture(t *testing.T) (terminalcleanup.Plan, []byte, []byte) {
 	t.Helper()
 	plan, certificateRaw, credentialRaw, issuerKey, issuerDER := slice6TerminalProjectionFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -73,10 +73,10 @@ func slice6FinalV3Fixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []b
 	if err != nil {
 		t.Fatal(err)
 	}
-	remote := &slice6FinalFixtureRemote{observed: make(map[string]phase6terminalcleanup.TokenObservation),
+	remote := &slice6FinalFixtureRemote{observed: make(map[string]terminalcleanup.TokenObservation),
 		absent: make(map[string]bool), issuerDER: issuerDER, crlDER: crlDER}
 	for _, token := range plan.Tokens {
-		observation := phase6terminalcleanup.TokenObservation{Accessor: token.Accessor,
+		observation := terminalcleanup.TokenObservation{Accessor: token.Accessor,
 			Policies: []string{token.BackendPolicy}, Type: "service", TTLSeconds: 300}
 		if token.Kind == "certificate-controller" {
 			observation.Role = workloadcredential.Phase6TokenRole(token.BackendPolicy)
@@ -91,15 +91,15 @@ func slice6FinalV3Fixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []b
 		}
 		remote.observed[token.Accessor] = observation
 	}
-	receipt, err := phase6terminalcleanup.Execute(context.Background(), plan, remote, func() time.Time { return now })
+	receipt, err := terminalcleanup.Execute(context.Background(), plan, remote, func() time.Time { return now })
 	if err != nil {
 		t.Fatalf("synthetic terminal execution: %v", err)
 	}
-	evidence := phase6terminalcleanup.EvidenceV3{Protocol: phase6terminalcleanup.EvidenceV3Protocol,
+	evidence := terminalcleanup.EvidenceV3{Protocol: terminalcleanup.EvidenceV3Protocol,
 		RunID: plan.RunID, ProfileDigest: plan.ProfileDigest, PlanDigest: plan.Digest,
 		CRLVerifiedUTC: now.Format(time.RFC3339Nano), IssuerDER: issuerDER, CRLDER: crlDER, Receipt: receipt}
-	add := func(kind, target string, status int, media string) *phase6terminalcleanup.EvidenceV3Event {
-		evidence.Events = append(evidence.Events, phase6terminalcleanup.EvidenceV3Event{
+	add := func(kind, target string, status int, media string) *terminalcleanup.EvidenceV3Event {
+		evidence.Events = append(evidence.Events, terminalcleanup.EvidenceV3Event{
 			Kind: kind, TargetDigest: target, Status: status, MediaType: media})
 		return &evidence.Events[len(evidence.Events)-1]
 	}
@@ -108,7 +108,7 @@ func slice6FinalV3Fixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []b
 		digest := slice6FinalTargetDigest("token", target.Accessor)
 		event := add("lookup-preflight", digest, 200, "application/json")
 		event.ObservedDigest = digest
-		event.Token = &phase6terminalcleanup.EvidenceV3Token{Policies: observed.Policies,
+		event.Token = &terminalcleanup.EvidenceV3Token{Policies: observed.Policies,
 			Metadata: observed.Metadata, Role: observed.Role, Type: observed.Type,
 			Orphan: observed.Orphan, Renewable: observed.Renewable, TTLSeconds: observed.TTLSeconds}
 	}
@@ -124,7 +124,7 @@ func slice6FinalV3Fixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []b
 	}
 	issuerSum, crlSum := sha256.Sum256(issuerDER), sha256.Sum256(crlDER)
 	add("issuer-read", plan.GeneralIssuerDigest, 200, "application/pkix-cert").ObservedDigest = "sha256:" + hex.EncodeToString(issuerSum[:])
-	add("crl-config", plan.GeneralIssuerDigest, 200, "application/json").CRLConfig = &phase6terminalcleanup.EvidenceV3CRLConfig{}
+	add("crl-config", plan.GeneralIssuerDigest, 200, "application/json").CRLConfig = &terminalcleanup.EvidenceV3CRLConfig{}
 	add("issuer-reread", plan.GeneralIssuerDigest, 200, "application/pkix-cert").ObservedDigest = "sha256:" + hex.EncodeToString(issuerSum[:])
 	add("crl-read", plan.GeneralIssuerDigest, 200, "application/pkix-crl").ObservedDigest = "sha256:" + hex.EncodeToString(crlSum[:])
 	for _, target := range plan.Tokens {
@@ -133,7 +133,7 @@ func slice6FinalV3Fixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []b
 		add("lookup-post-revoke", digest, 400, "application/json").InvalidAccessorError = "invalid accessor"
 	}
 	add("self-revoke", plan.Digest, 204, "")
-	if err := phase6terminalcleanup.VerifyEvidenceV3(plan, evidence); err != nil {
+	if err := terminalcleanup.VerifyEvidenceV3(plan, evidence); err != nil {
 		list, parseErr := x509.ParseRevocationList(crlDER)
 		var crlErr error
 		if parseErr == nil {
@@ -141,7 +141,7 @@ func slice6FinalV3Fixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []b
 				DER: crlDER, ThisUpdate: list.ThisUpdate, NextUpdate: list.NextUpdate}, issuerDER, now)
 		}
 		t.Fatalf("synthetic private v3 evidence invalid: %v (plan=%v receipt=%v crlparse=%v crl=%v derlen=%d derprefix=%x)",
-			err, plan.ValidateAt(now), phase6terminalcleanup.VerifyReceipt(plan, receipt), parseErr, crlErr, len(crlDER), crlDER[:min(16, len(crlDER))])
+			err, plan.ValidateAt(now), terminalcleanup.VerifyReceipt(plan, receipt), parseErr, crlErr, len(crlDER), crlDER[:min(16, len(crlDER))])
 	}
 	encoded, err := json.Marshal(evidence)
 	if err != nil {
@@ -150,7 +150,7 @@ func slice6FinalV3Fixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []b
 	return plan, append(encoded, '\n'), mustSlice6FinalProjection(t, plan, certificateRaw, credentialRaw)
 }
 
-func mustSlice6FinalProjection(t *testing.T, plan phase6terminalcleanup.Plan, certRaw, credRaw []byte) []byte {
+func mustSlice6FinalProjection(t *testing.T, plan terminalcleanup.Plan, certRaw, credRaw []byte) []byte {
 	t.Helper()
 	projection, err := slice6ProjectTerminalLedgers(plan, certRaw, credRaw)
 	if err != nil {
@@ -161,8 +161,8 @@ func mustSlice6FinalProjection(t *testing.T, plan phase6terminalcleanup.Plan, ce
 
 func TestSlice6FinalV3FixtureOfflineReplayNoIssuer(t *testing.T) {
 	plan, evidenceRaw, projection := slice6FinalV3Fixture(t)
-	evidence, err := phase6terminalcleanup.DecodeEvidenceV3(evidenceRaw)
-	if err != nil || phase6terminalcleanup.VerifyEvidenceV3(plan, evidence) != nil ||
+	evidence, err := terminalcleanup.DecodeEvidenceV3(evidenceRaw)
+	if err != nil || terminalcleanup.VerifyEvidenceV3(plan, evidence) != nil ||
 		slice6VerifyTerminalLedgerProjection(plan, projection) != nil {
 		t.Fatalf("synthetic no-issuer v3 replay failed: %v", err)
 	}

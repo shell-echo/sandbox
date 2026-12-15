@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"golang.org/x/sys/unix"
 )
 
-func testDirectoryAnchor() phase6security.TrustAnchor {
-	return phase6security.TrustAnchor{ID: "internal-server-ca", MountDirectory: "/run/trust/internal-server-ca",
+func testDirectoryAnchor() securityprofile.TrustAnchor {
+	return securityprofile.TrustAnchor{ID: "internal-server-ca", MountDirectory: "/run/trust/internal-server-ca",
 		TargetPath: "/run/trust/internal-server-ca/bundle.pem", WriterAuthority: "operator",
 		BundleDigest: "sha256:" + strings.Repeat("a", 64)}
 }
@@ -24,13 +24,13 @@ func TestRetainedDirectoryBindingShape(t *testing.T) {
 	if !validDirectoryAnchor(a) {
 		t.Fatal("fixed binding rejected")
 	}
-	for name, mutate := range map[string]func(*phase6security.TrustAnchor){
-		"directory": func(a *phase6security.TrustAnchor) { a.MountDirectory += "-other" },
-		"file":      func(a *phase6security.TrustAnchor) { a.TargetPath += "-other" },
-		"owner":     func(a *phase6security.TrustAnchor) { a.OwnerUID = 1 },
-		"writer":    func(a *phase6security.TrustAnchor) { a.WriterAuthority = "controller" },
-		"digest":    func(a *phase6security.TrustAnchor) { a.BundleDigest = "sha256:" + strings.Repeat("A", 64) },
-		"id":        func(a *phase6security.TrustAnchor) { a.ID = "../wrong" },
+	for name, mutate := range map[string]func(*securityprofile.TrustAnchor){
+		"directory": func(a *securityprofile.TrustAnchor) { a.MountDirectory += "-other" },
+		"file":      func(a *securityprofile.TrustAnchor) { a.TargetPath += "-other" },
+		"owner":     func(a *securityprofile.TrustAnchor) { a.OwnerUID = 1 },
+		"writer":    func(a *securityprofile.TrustAnchor) { a.WriterAuthority = "controller" },
+		"digest":    func(a *securityprofile.TrustAnchor) { a.BundleDigest = "sha256:" + strings.Repeat("A", 64) },
+		"id":        func(a *securityprofile.TrustAnchor) { a.ID = "../wrong" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := a

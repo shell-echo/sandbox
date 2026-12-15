@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 )
 
@@ -28,13 +28,13 @@ func TestRecoverCodingRawOCIFixtureFromCachedArchive(t *testing.T) {
 		t.Fatal("archive is not a bounded private regular file")
 	}
 	publication := codingimage.LockedPublication()
-	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(archive,
-		"registry", phase6security.ImageIdentityOCIIndex, publication.Image(), publication.Digest,
+	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(archive,
+		"registry", securityprofile.ImageIdentityOCIIndex, publication.Image(), publication.Digest,
 		"linux/arm64/v8", codingimage.PublishedARM64V8Digest)
 	if err != nil || proof.ConfigDigest != codingimage.PublishedARM64ConfigDigest {
 		t.Fatalf("cached OCI descriptor chain drift: %v", err)
 	}
-	if err := phase6security.VerifyOCIArchiveLayers(archive, documents.Manifest, documents.Config); err != nil {
+	if err := securityprofile.VerifyOCIArchiveLayers(archive, documents.Manifest, documents.Config); err != nil {
 		t.Fatalf("cached OCI layer chain drift: %v", err)
 	}
 	root := filepath.Join("testdata", "coding-oci-arm64-v8")

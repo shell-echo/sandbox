@@ -7,12 +7,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6GuestRuntimeLaunchPlan struct {
-	Principal                       phase6security.Principal
-	ProductNetwork, InternalNetwork phase6security.Network
+	Principal                       securityprofile.Principal
+	ProductNetwork, InternalNetwork securityprofile.Network
 	ProductIP, InternalIP           string
 	MaterialSocketID, TLSSocketID   string
 	PrivateConfigStorageID          string
@@ -20,27 +20,27 @@ type slice6GuestRuntimeLaunchPlan struct {
 
 // This freezes only placement and mount authority. A constructed plan is not
 // an observation that Guest PID1, its Product peer, or any signer is running.
-func slice6BuildGuestRuntimeLaunchPlan(profile phase6security.Profile) (slice6GuestRuntimeLaunchPlan, error) {
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
-		phase6security.VerifySlice6GuestStorageMounts(profile) != nil {
+func slice6BuildGuestRuntimeLaunchPlan(profile securityprofile.Profile) (slice6GuestRuntimeLaunchPlan, error) {
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+		securityprofile.VerifySlice6GuestStorageMounts(profile) != nil {
 		return slice6GuestRuntimeLaunchPlan{}, errors.New("Guest final Profile or storage authority unavailable")
 	}
 	material, materialErr := profile.Slice6MaterialSocketForOwner("guest-runtime")
 	tls, tlsAgent, subject, tlsErr := profile.TLSAgentForSubject("guest-runtime")
-	private, privateOK := phase6security.Slice6PrivateConfigMount("guest-runtime")
+	private, privateOK := securityprofile.Slice6PrivateConfigMount("guest-runtime")
 	wantFiles := []string{
-		phase6security.Slice6CredentialAuthorityFile,
-		phase6security.Slice6DependencyAuthorityFile,
-		phase6security.Slice6PeerCRLRoleFile,
-		phase6security.Slice6PolicyAuthorityFile,
-		phase6security.Slice6ProfileConfigFile,
-		phase6security.Slice6StartupConfigFile,
+		securityprofile.Slice6CredentialAuthorityFile,
+		securityprofile.Slice6DependencyAuthorityFile,
+		securityprofile.Slice6PeerCRLRoleFile,
+		securityprofile.Slice6PolicyAuthorityFile,
+		securityprofile.Slice6ProfileConfigFile,
+		securityprofile.Slice6StartupConfigFile,
 	}
 	if materialErr != nil || tlsErr != nil || !privateOK ||
 		material.OwnerDeployment != "guest-runtime" || material.AgentDeployment != "guest-agent" ||
 		tlsAgent.Name != "guest-tls-agent" || subject.Name != "guest-runtime" ||
 		material.SocketStorageID == tls.SocketStorageID ||
-		private.Target != phase6security.Slice6PrivateConfigDirectory ||
+		private.Target != securityprofile.Slice6PrivateConfigDirectory ||
 		!slices.Equal(strings.Split(private.PrivateFiles, ","), wantFiles) {
 		return slice6GuestRuntimeLaunchPlan{}, errors.New("Guest private configuration or signer boundary drift")
 	}
@@ -57,7 +57,7 @@ func slice6BuildGuestRuntimeLaunchPlan(profile phase6security.Profile) (slice6Gu
 	}
 	allowedSockets := map[string]bool{material.SocketStorageID: false, tls.SocketStorageID: false}
 	allowedStorage := map[string]bool{}
-	for _, mount := range phase6security.Slice6GuestStorageMounts() {
+	for _, mount := range securityprofile.Slice6GuestStorageMounts() {
 		allowedStorage[mount.Target] = false
 	}
 	privateCount, trustCount := 0, 0
@@ -75,7 +75,7 @@ func slice6BuildGuestRuntimeLaunchPlan(profile phase6security.Profile) (slice6Gu
 			allowedSockets[mount.StorageID] = true
 		case "guest_storage", "tmpfs":
 			if _, ok := allowedStorage[mount.Target]; !ok || allowedStorage[mount.Target] ||
-				!slices.Contains(phase6security.Slice6GuestStorageMounts(), mount) {
+				!slices.Contains(securityprofile.Slice6GuestStorageMounts(), mount) {
 				return slice6GuestRuntimeLaunchPlan{}, errors.New("Guest business-storage mount drift")
 			}
 			allowedStorage[mount.Target] = true
@@ -117,11 +117,11 @@ func slice6BuildGuestRuntimeLaunchPlan(profile phase6security.Profile) (slice6Gu
 		return slice6GuestRuntimeLaunchPlan{}, errors.New("Guest Product or internal isolated network drift")
 	}
 	var err error
-	plan.ProductIP, err = phase6security.Slice6DesiredEndpointAddress(plan.ProductNetwork.Name, principal.Name)
+	plan.ProductIP, err = securityprofile.Slice6DesiredEndpointAddress(plan.ProductNetwork.Name, principal.Name)
 	if err != nil {
 		return slice6GuestRuntimeLaunchPlan{}, errors.New("Guest Product edge IP unavailable")
 	}
-	plan.InternalIP, err = phase6security.Slice6DesiredEndpointAddress(plan.InternalNetwork.Name, principal.Name)
+	plan.InternalIP, err = securityprofile.Slice6DesiredEndpointAddress(plan.InternalNetwork.Name, principal.Name)
 	if err != nil || plan.ProductIP == plan.InternalIP {
 		return slice6GuestRuntimeLaunchPlan{}, errors.New("Guest internal IP unavailable")
 	}

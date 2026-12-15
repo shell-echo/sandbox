@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This operator-only bootstrap runs on a fresh isolated PostgreSQL process.
@@ -34,7 +34,7 @@ func (d *slice6ProductPostgresDSNs) clear() {
 }
 
 func slice6BootstrapProductPostgres(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID string, profile phase6security.Profile) slice6ProductPostgresDSNs {
+	serverID string, profile securityprofile.Profile) slice6ProductPostgresDSNs {
 	t.Helper()
 	migration, migrationErr := profile.ResolveSlice6FinalPostgresAuthority("product-migration-job")
 	runtime, runtimeErr := profile.ResolveSlice6FinalPostgresAuthority("product-runtime")
@@ -104,14 +104,14 @@ func slice6BootstrapProductPostgres(t *testing.T, ctx context.Context, run slice
 	}
 	for _, item := range []struct {
 		bytes  []byte
-		target phase6egress.BoundPostgresTarget
+		target egress.BoundPostgresTarget
 	}{
-		{dsns.Migration, phase6egress.BoundPostgresTarget{Host: migration.ServerHost,
+		{dsns.Migration, egress.BoundPostgresTarget{Host: migration.ServerHost,
 			Port: migration.ServerPort, Database: migration.Database, User: migration.SQLRole}},
-		{dsns.Runtime, phase6egress.BoundPostgresTarget{Host: runtime.ServerHost,
+		{dsns.Runtime, egress.BoundPostgresTarget{Host: runtime.ServerHost,
 			Port: runtime.ServerPort, Database: runtime.Database, User: runtime.SQLRole}},
 	} {
-		config, err := phase6egress.ParseBoundPostgresDSN(item.bytes, item.target)
+		config, err := egress.ParseBoundPostgresDSN(item.bytes, item.target)
 		if err != nil || config == nil || config.ConnConfig == nil {
 			dsns.clear()
 			t.Fatal("Product SQL login did not produce a canonical Profile-bound DSN")

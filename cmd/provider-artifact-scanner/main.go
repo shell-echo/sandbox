@@ -19,8 +19,8 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
 	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 )
 
 const scannerConfigProtocol = "sandbox-runtime.provider-artifact-scanner-config.v1"
@@ -46,9 +46,9 @@ type configDocument struct {
 }
 
 type scannerStartup struct {
-	profile   phase6security.ProfileV2
-	boundary  phase6security.PrivateServiceBoundaryV2
-	authority phase6tls.PrivateServiceAuthorityV2
+	profile   securityprofile.ProfileV2
+	boundary  securityprofile.PrivateServiceBoundaryV2
+	authority internaltls.PrivateServiceAuthorityV2
 	rules     *artifactscanner.RuleVerifier
 }
 
@@ -74,16 +74,16 @@ func preflight(c configDocument) (scannerStartup, error) {
 	if c.Protocol != scannerConfigProtocol || c.OperationTimeoutSeconds < 1 || c.OperationTimeoutSeconds > 30 {
 		return s, errScanner
 	}
-	p, err := phase6security.VerifyFileV2(c.SecurityProfilePath)
+	p, err := securityprofile.VerifyFileV2(c.SecurityProfilePath)
 	if err != nil || p.ProfileDigest != c.SecurityProfileDigest || p.EnvironmentDigest != c.EnvironmentDigest || p.PrincipalProfileDigest != c.PrincipalProfileDigest {
 		return s, errScanner
 	}
 	b, err := p.PrivateServiceBoundary("scanner", c.ListenAddress)
-	if err != nil || phase6security.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, phase6security.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil ||
-		phase6security.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, phase6security.Slice6PeerCRLRoleFile, c.PeerCRLRolePath) != nil {
+	if err != nil || securityprofile.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, securityprofile.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil ||
+		securityprofile.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, securityprofile.Slice6PeerCRLRoleFile, c.PeerCRLRolePath) != nil {
 		return s, errScanner
 	}
-	role, err := phase6security.VerifyPeerCRLRoleFileV2(c.PeerCRLRolePath, p, c.SourceMappingDigest, c.PeerCRLRoleDigest, b.Service.PrincipalDigest)
+	role, err := securityprofile.VerifyPeerCRLRoleFileV2(c.PeerCRLRolePath, p, c.SourceMappingDigest, c.PeerCRLRoleDigest, b.Service.PrincipalDigest)
 	if err != nil {
 		return s, errScanner
 	}
@@ -91,7 +91,7 @@ func preflight(c configDocument) (scannerStartup, error) {
 	if err != nil {
 		return s, errScanner
 	}
-	return scannerStartup{profile: p, boundary: b, rules: rules, authority: phase6tls.PrivateServiceAuthorityV2{Scope: "scanner", Address: c.ListenAddress, PeerCRLRole: role,
+	return scannerStartup{profile: p, boundary: b, rules: rules, authority: internaltls.PrivateServiceAuthorityV2{Scope: "scanner", Address: c.ListenAddress, PeerCRLRole: role,
 		SourceMappingDigest: c.SourceMappingDigest, RoleDigest: c.PeerCRLRoleDigest, AgentSocket: c.AgentSocket, AgentUID: c.AgentUID, AgentGID: c.AgentGID, OperationTimeout: time.Duration(c.OperationTimeoutSeconds) * time.Second}}, nil
 }
 
@@ -121,7 +121,7 @@ func run(ctx context.Context, input io.Reader) error {
 	if err != nil {
 		return err
 	}
-	transport, probe, peer, err := phase6tls.PrivateServiceServerV2(s.profile, s.authority)
+	transport, probe, peer, err := internaltls.PrivateServiceServerV2(s.profile, s.authority)
 	if err != nil {
 		return errScanner
 	}

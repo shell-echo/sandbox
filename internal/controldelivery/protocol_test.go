@@ -5,14 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"github.com/shell-echo/sandbox-runtime/internal/controlbootstrap"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6process"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/processobs"
 	"testing"
 )
 
 func TestSignatureDomainChallengeAndHostObservation(t *testing.T) {
 	pub, key, _ := ed25519.GenerateKey(rand.Reader)
-	c := Challenge{Protocol: Protocol, Scope: Scope, Challenge: "fresh", Startup: phase6fdloader.StartupBinding{Target: phase6fdloader.ControlDeliveryTarget}}
+	c := Challenge{Protocol: Protocol, Scope: Scope, Challenge: "fresh", Startup: fdloader.StartupBinding{Target: fdloader.ControlDeliveryTarget}}
 	raw, _ := json.Marshal(c)
 	r := Reply{Protocol: Protocol, Scope: Scope, ChallengeDigest: Digest(raw), OperatorObservationDigest: Digest([]byte("independent"))}
 	b, e := SigningBytes(c, r)
@@ -48,7 +48,7 @@ func TestSignatureDomainChallengeAndHostObservation(t *testing.T) {
 func TestSourceSignatureBindsEveryPhysicalObservationAndSeparatesScopes(t *testing.T) {
 	pub, key, _ := ed25519.GenerateKey(rand.Reader)
 	d := Digest([]byte("source"))
-	c := Challenge{Protocol: SourceProtocol, Scope: SourceScope, ProfileBytesDigest: d, Startup: phase6fdloader.StartupBinding{Target: phase6fdloader.ControlSourceTarget}, Source: &phase6process.SourceObservation{Protocol: SourceProtocol, ProfileBytesDigest: d, Namespace: "local", Intent: d, Seal: d, Root: d, Volumes: d, Inventory: d, ProcessSession: d}}
+	c := Challenge{Protocol: SourceProtocol, Scope: SourceScope, ProfileBytesDigest: d, Startup: fdloader.StartupBinding{Target: fdloader.ControlSourceTarget}, Source: &processobs.SourceObservation{Protocol: SourceProtocol, ProfileBytesDigest: d, Namespace: "local", Intent: d, Seal: d, Root: d, Volumes: d, Inventory: d, ProcessSession: d}}
 	reply := func(c Challenge) Reply {
 		raw, _ := json.Marshal(c)
 		return Reply{Protocol: c.Protocol, Scope: c.Scope, ChallengeDigest: Digest(raw), OperatorObservationDigest: Digest([]byte("host"))}
@@ -87,7 +87,7 @@ func TestSourceSignatureBindsEveryPhysicalObservationAndSeparatesScopes(t *testi
 	q = c
 	q.Protocol = Protocol
 	q.Scope = Scope
-	q.Startup.Target = phase6fdloader.ControlDeliveryTarget
+	q.Startup.Target = fdloader.ControlDeliveryTarget
 	if _, e := SigningBytes(q, reply(q)); e == nil {
 		t.Fatal("source in old domain")
 	}

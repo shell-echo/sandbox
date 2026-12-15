@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6SyntheticEvent struct{ event, digest, reason string }
@@ -77,7 +77,7 @@ func slice6SyntheticGuestRecoveryPrecleanup(t *testing.T, run *slice6ReceiptEvid
 		all = append(all, events...)
 		all = append(all, slice6SyntheticEvent{event: "seal"})
 		for index, item := range all {
-			record := phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+			record := guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 				Role: role, Event: item.event, Sequence: uint64(index + 1),
 				ElapsedNanos: int64(index), UnixMillis: base.UnixMilli()}
 			switch item.event {
@@ -205,19 +205,19 @@ func slice6SyntheticGuestRecoveryPrecleanup(t *testing.T, run *slice6ReceiptEvid
 	if len(pgParts) != 13 || json.Unmarshal([]byte(pgParts[12]), &pgNetworks) != nil {
 		t.Fatal("source PG network raw invalid")
 	}
-	guestIP, err := phase6security.Slice6DesiredEndpointAddress("guest-product", "guest-runtime")
+	guestIP, err := securityprofile.Slice6DesiredEndpointAddress("guest-product", "guest-runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtimeIP, err := phase6security.Slice6DesiredEndpointAddress("network-guest-runtime", "guest-runtime")
+	runtimeIP, err := securityprofile.Slice6DesiredEndpointAddress("network-guest-runtime", "guest-runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
-	productPGIP, err := phase6security.Slice6DesiredFinalServiceEndpointAddress("service-product-postgres", "product-runtime")
+	productPGIP, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress("service-product-postgres", "product-runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
-	productGuestIP, err := phase6security.Slice6DesiredEndpointAddress("guest-product", "product-runtime")
+	productGuestIP, err := securityprofile.Slice6DesiredEndpointAddress("guest-product", "product-runtime")
 	if err != nil {
 		t.Fatal(err)
 	}

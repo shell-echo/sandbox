@@ -7,18 +7,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6process"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/processobs"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
 )
 
 func trustChallenge() Challenge {
 	d := "sha256:" + strings.Repeat("a", 64)
-	v := &phase6process.TrustObservation{}
+	v := &processobs.TrustObservation{}
 	for i, id := range []string{"internal-client-ca", "internal-server-ca"} {
-		v.Anchors = append(v.Anchors, phase6process.AnchorObservation{ID: id, StorageID: id + "-storage", VolumeDigest: d, Artifact: trustanchor.DirectoryObservation{BundleDigest: d, Directory: trustanchor.FileIdentity{Device: 1, Inode: uint64(i + 1), Mode: 0555, Size: 4096}, File: trustanchor.FileIdentity{Device: 1, Inode: uint64(i + 11), Mode: 0444, Size: 512}, MountID: uint64(i + 101)}})
+		v.Anchors = append(v.Anchors, processobs.AnchorObservation{ID: id, StorageID: id + "-storage", VolumeDigest: d, Artifact: trustanchor.DirectoryObservation{BundleDigest: d, Directory: trustanchor.FileIdentity{Device: 1, Inode: uint64(i + 1), Mode: 0555, Size: 4096}, File: trustanchor.FileIdentity{Device: 1, Inode: uint64(i + 11), Mode: 0444, Size: 512}, MountID: uint64(i + 101)}})
 	}
-	return Challenge{Protocol: TrustProtocol, Scope: TrustScope, ProfileBytesDigest: d, Startup: phase6fdloader.StartupBinding{Target: phase6fdloader.ControlTrustTarget}, Source: &phase6process.SourceObservation{Protocol: TrustProtocol, ProfileBytesDigest: d, Namespace: "local", Intent: d, Seal: d, Root: d, Volumes: d, Inventory: d, ProcessSession: d, Trust: v}}
+	return Challenge{Protocol: TrustProtocol, Scope: TrustScope, ProfileBytesDigest: d, Startup: fdloader.StartupBinding{Target: fdloader.ControlTrustTarget}, Source: &processobs.SourceObservation{Protocol: TrustProtocol, ProfileBytesDigest: d, Namespace: "local", Intent: d, Seal: d, Root: d, Volumes: d, Inventory: d, ProcessSession: d, Trust: v}}
 }
 
 func TestTrustSigningBindsBothArtifactsAndRejectsOlderScope(t *testing.T) {
@@ -46,7 +46,7 @@ func TestTrustSigningBindsBothArtifactsAndRejectsOlderScope(t *testing.T) {
 		"old source domain": func(c *Challenge) {
 			c.Protocol = SourceProtocol
 			c.Scope = SourceScope
-			c.Startup.Target = phase6fdloader.ControlSourceTarget
+			c.Startup.Target = fdloader.ControlSourceTarget
 			c.Source.Protocol = SourceProtocol
 		},
 	} {
@@ -68,7 +68,7 @@ func TestTrustSigningBindsBothArtifactsAndRejectsOlderScope(t *testing.T) {
 	old := c
 	old.Protocol = SourceProtocol
 	old.Scope = SourceScope
-	old.Startup.Target = phase6fdloader.ControlSourceTarget
+	old.Startup.Target = fdloader.ControlSourceTarget
 	old.Source.Protocol = SourceProtocol
 	if sourceShape(old) {
 		t.Fatal("source-only accepted trust proof")

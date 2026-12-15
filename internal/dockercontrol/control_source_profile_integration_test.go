@@ -12,7 +12,7 @@ import (
 
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // The only composer of the held complete-profile branch is test-only. The
@@ -23,13 +23,13 @@ func profileSourceFixture(t *testing.T, api *client.Client, file string) control
 	if e != nil {
 		t.Fatal(e)
 	}
-	r, e := phase6security.ReviewControlSourceProfile(data)
+	r, e := securityprofile.ReviewControlSourceProfile(data)
 	if e != nil {
 		t.Fatal("complete canonical Profile", e)
 	}
 	ns := r.Source.Intent.Namespace
 	b := controlStorageBinding{profileSource: &r, Storage: controlstorage.Binding{Layout: controlstorage.NewLayout(), Namespace: ns, StorageID: "control-execution-" + ns, ProfileDigest: r.ProfileDigest, TemplateDigest: r.TemplateDigest, ControlPrincipalDigest: r.Control.PrincipalDigest, UID: r.Control.UID, GID: r.Control.GID}, SourceSealDigest: r.Source.SealDigest, SourceSocket: r.Source.Intent.SocketSource, EndpointScopeDigest: executionTestDigest("e"), ControlID: strings.Repeat("f", 64), ControlName: "control-execution-" + ns, ControlImageID: sourceControlImageID(r.Control)}
-	if r, err := phase6security.ReviewControlBootstrap(data); err == nil && phase6security.ControlObservesSource(r.Bootstrap.Target) {
+	if r, err := securityprofile.ReviewControlBootstrap(data); err == nil && securityprofile.ControlObservesSource(r.Bootstrap.Target) {
 		for _, service := range r.Services {
 			if service.Launch.Target == r.Bootstrap.Target {
 				copy := service
@@ -58,7 +58,7 @@ func TestProfileSourceFixtureInput(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		var intent phase6security.ControlSourceIntentV1
+		var intent securityprofile.ControlSourceIntentV1
 		if json.Unmarshal(data, &intent) != nil {
 			t.Fatal("intent")
 		}
@@ -67,7 +67,7 @@ func TestProfileSourceFixtureInput(t *testing.T) {
 			t.Fatal(e)
 		}
 		ns := intent.Namespace
-		b := controlStorageBinding{Storage: controlstorage.Binding{Namespace: ns, ControlPrincipalDigest: intent.PrincipalDigest}, profileSource: &phase6security.ControlSourceReview{Source: phase6security.ControlSourceAccessV1{Intent: intent, IntentDigest: digest}}, Backend: controlstorage.DedicatedBackend{Protocol: controlstorage.DedicatedBackendProtocol, Device: intent.SelectedDevice, Bytes: intent.SealedImageBytes, BackingFile: "/var/lib/docker/volumes/control-backing-" + ns + "/_data/receipt.ext4"}}
+		b := controlStorageBinding{Storage: controlstorage.Binding{Namespace: ns, ControlPrincipalDigest: intent.PrincipalDigest}, profileSource: &securityprofile.ControlSourceReview{Source: securityprofile.ControlSourceAccessV1{Intent: intent, IntentDigest: digest}}, Backend: controlstorage.DedicatedBackend{Protocol: controlstorage.DedicatedBackendProtocol, Device: intent.SelectedDevice, Bytes: intent.SealedImageBytes, BackingFile: "/var/lib/docker/volumes/control-backing-" + ns + "/_data/receipt.ext4"}}
 		out, _ := json.Marshal(struct{ Backing map[string]string }{b.labels("backing")})
 		fmt.Println("PROFILE_SOURCE_INPUT=" + string(out))
 		return
@@ -75,12 +75,12 @@ func TestProfileSourceFixtureInput(t *testing.T) {
 	b := profileSourceFixture(t, api, os.Getenv("CONTROL_PROFILE_OUTPUT"))
 	type input struct {
 		Name   string
-		Mount  phase6security.Mount
+		Mount  securityprofile.Mount
 		Labels map[string]string
 	}
 	type net struct {
 		Name    string
-		Network phase6security.ControlSourceNetwork
+		Network securityprofile.ControlSourceNetwork
 		Labels  map[string]string
 	}
 	inputs := []input{}
@@ -95,7 +95,7 @@ func TestProfileSourceFixtureInput(t *testing.T) {
 	}
 	data, _ := json.Marshal(struct {
 		Binding                      controlStorageBinding
-		Review                       phase6security.ControlSourceReview
+		Review                       securityprofile.ControlSourceReview
 		Backing, Filesystem, Control map[string]string
 		Inputs                       []input
 		Networks                     []net
@@ -116,7 +116,7 @@ func TestProfileSourceReal(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer api.Close()
-	b := profileSourceFixture(t, api, phase6security.Slice6PrivateConfigDirectory+"/profile.json")
+	b := profileSourceFixture(t, api, securityprofile.Slice6PrivateConfigDirectory+"/profile.json")
 	b.ControlID = os.Getenv("CONTROL_SOURCE_CONTAINER")
 	endpoint := codingBoundUnixEndpoint{path: controlStorageSocketTarget, scopeDigest: b.EndpointScopeDigest}
 	action := os.Getenv("CONTROL_SOURCE_ACTION")

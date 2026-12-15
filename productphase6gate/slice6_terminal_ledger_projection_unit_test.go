@@ -19,13 +19,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
-func slice6TerminalProjectionFixture(t *testing.T) (phase6terminalcleanup.Plan, []byte, []byte, *ecdsa.PrivateKey, []byte) {
+func slice6TerminalProjectionFixture(t *testing.T) (terminalcleanup.Plan, []byte, []byte, *ecdsa.PrivateKey, []byte) {
 	t.Helper()
 	now := time.Now().UTC()
 	runID := strings.Repeat("a", 32)
@@ -67,8 +67,8 @@ func slice6TerminalProjectionFixture(t *testing.T) (phase6terminalcleanup.Plan, 
 	issuerSHA, leafSHA := sha256.Sum256(issuerDER), sha256.Sum256(leafDER)
 	issuerDigest := "sha256:" + hex.EncodeToString(issuerSHA[:])
 	leafDigest := "sha256:" + hex.EncodeToString(leafSHA[:])
-	record, err := phase6terminalcleanup.SealExternalPostgresRecord(phase6terminalcleanup.ExternalPostgresRecord{
-		Protocol: phase6terminalcleanup.ExternalPostgresRecordProtocol,
+	record, err := terminalcleanup.SealExternalPostgresRecord(terminalcleanup.ExternalPostgresRecord{
+		Protocol: terminalcleanup.ExternalPostgresRecordProtocol,
 		RunID:    runID, ProfileDigest: profileDigest,
 		IssuerID: "00000000-0000-0000-0000-000000000001", IssuerDigest: issuerDigest,
 		URI: uri.String(), DNSName: "postgres.sandbox-runtime.test",
@@ -127,12 +127,12 @@ func slice6TerminalProjectionFixture(t *testing.T) (phase6terminalcleanup.Plan, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := phase6terminalcleanup.Plan{Protocol: phase6terminalcleanup.ProtocolV2ID,
+	plan := terminalcleanup.Plan{Protocol: terminalcleanup.ProtocolV2ID,
 		RunID: runID, ProfileDigest: profileDigest,
 		CertificateLedgerSHA: slice6ReceiptSHA256(certificateRaw),
 		CredentialLedgerSHA:  slice6ReceiptSHA256(credentialRaw),
 		GeneralIssuerID:      record.IssuerID, GeneralIssuerDigest: record.IssuerDigest,
-		Certificates: []phase6terminalcleanup.CertificateTarget{
+		Certificates: []terminalcleanup.CertificateTarget{
 			{PolicyID: "certificate-controller-vault", Serial: serial("a"),
 				SubjectDigest: "sha256:" + strings.Repeat("c", 64), State: "active"},
 			{PolicyID: "credential-controller-vault", Serial: serial("b"),
@@ -140,7 +140,7 @@ func slice6TerminalProjectionFixture(t *testing.T) (phase6terminalcleanup.Plan, 
 			{Kind: "external-postgres-server", PolicyID: "external-postgres-server",
 				Serial: record.Serial, SubjectDigest: record.LeafDigest, State: "active"},
 		},
-		Tokens: []phase6terminalcleanup.TokenTarget{
+		Tokens: []terminalcleanup.TokenTarget{
 			{Kind: "certificate-controller", Accessor: "accessor-certificate",
 				PrincipalDigest: "sha256:" + strings.Repeat("c", 64),
 				LeaseID:         credential.Leases[0].LeaseID, PolicyDigest: credential.Leases[0].PolicyDigest,
@@ -165,16 +165,16 @@ func slice6TerminalProjectionFixture(t *testing.T) (phase6terminalcleanup.Plan, 
 // The projection fields use workloadpki.Policy Requester/Subject identities,
 // not the deployment labels used to locate those identities in the Profile.
 func TestSlice6TerminalEIssuedSetAuthorizationNamespaceNoIssuer(t *testing.T) {
-	identities, err := phase6security.Slice6DesiredAuthorizationPrincipals(
+	identities, err := securityprofile.Slice6DesiredAuthorizationPrincipals(
 		strings.Repeat("a", 32), "sha256:"+strings.Repeat("b", 64),
 		"sha256:"+strings.Repeat("c", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
-	principals := make(map[string]phase6security.Principal, len(identities))
+	principals := make(map[string]securityprofile.Principal, len(identities))
 	for deployment, identity := range identities {
 		identity := identity
-		principals[deployment] = phase6security.Principal{Name: deployment, AuthorizationPrincipal: &identity}
+		principals[deployment] = securityprofile.Principal{Name: deployment, AuthorizationPrincipal: &identity}
 	}
 	bindings := []struct {
 		policy, agent, subject string

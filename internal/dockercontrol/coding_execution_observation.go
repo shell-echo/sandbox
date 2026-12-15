@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const executionScopeLabel = "io.github.shell-echo.sandbox-runtime.execution-scope"
@@ -30,16 +30,16 @@ func executionLabels(b executionBinding, a executionCreate, role string) map[str
 		codingProfileLabel: b.Storage.ProfileDigest, codingTemplateLabel: b.Storage.TemplateDigest,
 		codingSlotLabel: a.SlotID, codingRoleLabel: role}
 }
-func executionImageProof(b executionBinding, d phase6security.ImageDescriptorDocuments) (phase6security.ImageDescriptorProof, error) {
+func executionImageProof(b executionBinding, d securityprofile.ImageDescriptorDocuments) (securityprofile.ImageDescriptorProof, error) {
 	// Both original candidate descriptor documents fit below this limit and
 	// the allocation record's reserved envelope; oversized sources fail.
 	if len(d.Index)+len(d.Manifest)+len(d.Config) > 24<<10 {
-		return phase6security.ImageDescriptorProof{}, ErrInvalidCodingCompletionObservation
+		return securityprofile.ImageDescriptorProof{}, ErrInvalidCodingCompletionObservation
 	}
 	i := b.Template.Image
-	return phase6security.VerifyImageDescriptorDocuments(i.Location, i.IdentityKind, i.Reference, i.Descriptor.Digest, i.Platform, i.SelectedManifestDigest, i.ConfigDigest, d)
+	return securityprofile.VerifyImageDescriptorDocuments(i.Location, i.IdentityKind, i.Reference, i.Descriptor.Digest, i.Platform, i.SelectedManifestDigest, i.ConfigDigest, d)
 }
-func executionContainerLabels(b executionBinding, a executionCreate, role string, d phase6security.ImageDescriptorDocuments) (map[string]string, error) {
+func executionContainerLabels(b executionBinding, a executionCreate, role string, d securityprofile.ImageDescriptorDocuments) (map[string]string, error) {
 	if role != "resident" && role != "preparation" {
 		return nil, ErrInvalidAuthority
 	}
@@ -83,7 +83,7 @@ type executionInventory struct {
 	Volumes    [4]executionInventoryObject
 }
 
-func (s executionInventory) recheck(b executionBinding, a executionCreate, id string, d phase6security.ImageDescriptorDocuments) error {
+func (s executionInventory) recheck(b executionBinding, a executionCreate, id string, d securityprofile.ImageDescriptorDocuments) error {
 	r := a.resources(b)
 	labels, err := executionContainerLabels(b, a, "resident", d)
 	if err != nil || s.Containers[0] != (executionInventoryObject{Role: "preparation", Name: r.Preparation}) ||
@@ -105,12 +105,12 @@ func (s executionInventory) recheck(b executionBinding, a executionCreate, id st
 // so reopen can independently recheck their chain and inherited labels. It is
 // a checked projection, not a replay of the historical Docker reads.
 type executionPhysicalProof struct {
-	Documents                                                     phase6security.ImageDescriptorDocuments
+	Documents                                                     securityprofile.ImageDescriptorDocuments
 	DaemonBefore, DaemonAfter                                     CodingDaemonObservation
 	InitialInventory, FinalInventory                              executionInventory
 	InitialRuntime, FinalRuntime                                  executionRuntimeProjection
 	InitialRuntimeDigest, FinalRuntimeDigest, SelectedImageDigest string
-	Image                                                         phase6security.DockerImageObservation
+	Image                                                         securityprofile.DockerImageObservation
 	Roots                                                         [4]codingEmptyRootObservation
 }
 
@@ -140,7 +140,7 @@ func (p executionPhysicalProof) recheck(b executionBinding, a executionCreate, o
 		image.SelectedManifestDescriptor.MediaType != "application/vnd.oci.image.manifest.v1+json" ||
 		image.OCIConfigDigest != i.ConfigDigest || image.RuntimePlatform != i.Platform ||
 		o.ImageEvidenceDigest != executionDigest("image-evidence", struct {
-			Image    phase6security.DockerImageObservation
+			Image    securityprofile.DockerImageObservation
 			Selected string
 		}{image, p.SelectedImageDigest}) ||
 		o.InventoryEvidenceDigest != executionDigest("inventory", p.InitialInventory) {

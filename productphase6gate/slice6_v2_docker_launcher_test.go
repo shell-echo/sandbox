@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromRealProfile(t *testing.T) {
@@ -24,7 +24,7 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test Docker launcher against real frozen ProfileV2")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -66,18 +66,18 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 		}
 		rawEnv := stdin
 		if len(rawEnv) > 0 && rawEnv[0] != '{' {
-			frame, err := phase6fdloader.ReadFrame(bytes.NewReader(rawEnv), phase6fdloader.MaxEnvelopeBytes)
+			frame, err := fdloader.ReadFrame(bytes.NewReader(rawEnv), fdloader.MaxEnvelopeBytes)
 			if err != nil {
 				return nil, fmt.Errorf("read framed fd-loader envelope: %w", err)
 			}
 			rawEnv = frame
 		}
-		var env phase6fdloader.Envelope
+		var env fdloader.Envelope
 		if err := json.Unmarshal(rawEnv, &env); err != nil {
 			return nil, fmt.Errorf("unmarshal fd-loader envelope: %w", err)
 		}
-		wantProto := phase6fdloader.ProtocolID
-		if ctrlProto := phase6fdloader.ControlStartupProtocol(env.Target); ctrlProto != "" {
+		wantProto := fdloader.ProtocolID
+		if ctrlProto := fdloader.ControlStartupProtocol(env.Target); ctrlProto != "" {
 			wantProto = ctrlProto
 		}
 		if env.Protocol != wantProto || env.RunID != runID || env.ContainerID != args[2] || len(env.Nonce) != 32 || env.Target == "" {

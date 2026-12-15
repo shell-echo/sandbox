@@ -15,21 +15,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
 func slice6ObserveProductIdentityMaterial(t *testing.T, ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile, agent, owner phase6security.Principal,
-	material phase6security.Slice6MaterialSocketBinding, config []byte,
+	profile securityprofile.Profile, agent, owner securityprofile.Principal,
+	material securityprofile.Slice6MaterialSocketBinding, config []byte,
 	expectedDigest, expectedDSNDigest, volume, root string) {
 	t.Helper()
 	if agent.Name != "product-runtime-agent" || owner.Name != "product-runtime" ||
 		volume == "" || len(expectedDigest) != len("sha256:")+64 {
 		t.Fatal("Product identity observer authority unavailable")
 	}
-	access, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	access, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func slice6ObserveProductIdentityMaterial(t *testing.T, ctx context.Context, run
 		if len(expectedDSNDigest) != len("sha256:")+64 {
 			t.Fatal("Product runtime DSN digest unavailable")
 		}
-		target := phase6egress.BoundPostgresTarget{Host: "postgres.sandbox-runtime.test",
+		target := egress.BoundPostgresTarget{Host: "postgres.sandbox-runtime.test",
 			Port: 5432, Database: "product", User: "product_runtime"}
 		dsnRequest, err := json.Marshal(struct {
 			SocketPath     string                            `json:"socket_path"`
@@ -103,7 +103,7 @@ func slice6ObserveProductIdentityMaterial(t *testing.T, ctx context.Context, run
 			OwnerGID       uint32                            `json:"owner_gid"`
 			Binding        secretref.Binding                 `json:"binding"`
 			ExpectedDigest string                            `json:"expected_digest"`
-			Target         *phase6egress.BoundPostgresTarget `json:"target,omitempty"`
+			Target         *egress.BoundPostgresTarget `json:"target,omitempty"`
 		}{SocketPath: material.SocketPath, AgentUID: agent.UID, AgentGID: agent.GID,
 			OwnerUID: owner.UID, OwnerGID: owner.GID, Binding: runtimeBinding,
 			ExpectedDigest: expectedDSNDigest, Target: &target})

@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
@@ -116,10 +116,10 @@ func TestReadBoundedAcceptsOnlyPrivateRegularDescriptorAtStart(t *testing.T) {
 }
 
 func TestVaultEndpointMustMatchDeclaredTrustEdge(t *testing.T) {
-	profile := phase6security.Profile{
-		External: []phase6security.ExternalService{{Name: "vault", URI: "spiffe://sandbox-runtime.test/external/vault",
+	profile := securityprofile.Profile{
+		External: []securityprofile.ExternalService{{Name: "vault", URI: "spiffe://sandbox-runtime.test/external/vault",
 			DNSNames: []string{"vault.sandbox-runtime.test"}}},
-		TrustEdges: []phase6security.TrustEdge{{ID: "certificate-vault", From: "certificate-controller", To: "vault",
+		TrustEdges: []securityprofile.TrustEdge{{ID: "certificate-vault", From: "certificate-controller", To: "vault",
 			Protocol: "https", Authentication: "mtls", Port: 8200, ToURI: "spiffe://sandbox-runtime.test/external/vault"}},
 	}
 	if !vaultTrustEdgeMatches(profile, "https://vault.sandbox-runtime.test:8200", "vault.sandbox-runtime.test") {
@@ -146,59 +146,59 @@ func TestControllerRequiresCompleteProfileBoundBrokerAgentInventory(t *testing.T
 	providerIdentity := securityprincipal.Principal{Name: "provider", PrincipalDigest: "provider-digest"}
 	postgresPublic := bytes.Repeat([]byte{6}, 32)
 	credentialPublic := bytes.Repeat([]byte{7}, 32)
-	controllerTLS := phase6security.TLSIdentity{TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/certificate-controller",
+	controllerTLS := securityprofile.TLSIdentity{TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/certificate-controller",
 		Usages: []string{"client_auth"}, TTLSeconds: 600, RotateAfterSeconds: 300, OverlapSeconds: 30,
 		RevocationMaxStalenessSeconds: 10}
-	brokerTLS := phase6security.TLSIdentity{TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/egress-broker",
+	brokerTLS := securityprofile.TLSIdentity{TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/egress-broker",
 		Usages: []string{"client_auth", "server_auth"}, TTLSeconds: 600, RotateAfterSeconds: 300, OverlapSeconds: 30,
 		RevocationMaxStalenessSeconds: 10}
-	controller := phase6security.Principal{Name: "certificate-controller", UID: uint32(os.Getuid()), GID: uint32(os.Getgid()),
+	controller := securityprofile.Principal{Name: "certificate-controller", UID: uint32(os.Getuid()), GID: uint32(os.Getgid()),
 		AuthorizationPrincipal: &controllerIdentity, TLS: &controllerTLS}
-	agent := phase6security.Principal{Name: "egress-broker-product-tls-agent", UID: 20001, GID: 30001,
+	agent := securityprofile.Principal{Name: "egress-broker-product-tls-agent", UID: 20001, GID: 30001,
 		AuthorizationPrincipal: &agentIdentity}
-	broker := phase6security.Principal{Name: "egress-broker-product", AuthorizationPrincipal: &brokerIdentity, TLS: &brokerTLS}
-	providerTLS := phase6security.TLSIdentity{TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/provider-browser-runtime",
+	broker := securityprofile.Principal{Name: "egress-broker-product", AuthorizationPrincipal: &brokerIdentity, TLS: &brokerTLS}
+	providerTLS := securityprofile.TLSIdentity{TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/provider-browser-runtime",
 		DNSNames: []string{"provider-browser.sandbox.test"}, Usages: []string{"client_auth", "server_auth"},
 		TTLSeconds: 600, RotateAfterSeconds: 300, OverlapSeconds: 30, RevocationMaxStalenessSeconds: 10}
-	provider := phase6security.Principal{Name: "provider-browser-runtime", AuthorizationPrincipal: &providerIdentity, TLS: &providerTLS}
-	postgresAgent := phase6security.Principal{Name: "provider-browser-postgres-tls-agent", UID: 20011, GID: 30011,
+	provider := securityprofile.Principal{Name: "provider-browser-runtime", AuthorizationPrincipal: &providerIdentity, TLS: &providerTLS}
+	postgresAgent := securityprofile.Principal{Name: "provider-browser-postgres-tls-agent", UID: 20011, GID: 30011,
 		AuthorizationPrincipal: &postgresAgentIdentity}
-	credentialTLS := phase6security.TLSIdentity{TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/workload-credential-controller",
+	credentialTLS := securityprofile.TLSIdentity{TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/workload-credential-controller",
 		Usages: []string{"client_auth"}, TTLSeconds: 600, RotateAfterSeconds: 300, OverlapSeconds: 30,
 		RevocationMaxStalenessSeconds: 10}
-	credential := phase6security.Principal{Name: "workload-credential-controller", UID: 20021, GID: 30021,
+	credential := securityprofile.Principal{Name: "workload-credential-controller", UID: 20021, GID: 30021,
 		AuthorizationPrincipal: &credentialIdentity, TLS: &credentialTLS}
-	authority := phase6security.CertificateControllerAuthority{DeploymentName: controller.Name, UID: controller.UID, GID: controller.GID,
-		ResponseKeyID: "controller-response", ResponsePublicKeyDigest: phase6security.CertificateControllerPublicKeyDigest(responsePublic),
+	authority := securityprofile.CertificateControllerAuthority{DeploymentName: controller.Name, UID: controller.UID, GID: controller.GID,
+		ResponseKeyID: "controller-response", ResponsePublicKeyDigest: securityprofile.CertificateControllerPublicKeyDigest(responsePublic),
 		ManagedPolicyID: "managed-policy", ManagedVaultRole: "managed-vault",
-		ManagedRequestKeyID: "managed-request", ManagedRequestKeyDigest: phase6security.TLSAgentRequestPublicKeyDigest(managedPublic),
+		ManagedRequestKeyID: "managed-request", ManagedRequestKeyDigest: securityprofile.TLSAgentRequestPublicKeyDigest(managedPublic),
 		SelfSocketPath: "/run/certificate-controller/self/managed.sock",
-		CredentialController: phase6security.CredentialControllerManagedAuthority{PolicyID: "credential-managed-policy",
+		CredentialController: securityprofile.CredentialControllerManagedAuthority{PolicyID: "credential-managed-policy",
 			VaultRole: "credential-managed-vault", RequestKeyID: "credential-managed-request",
-			RequestKeyDigest: phase6security.TLSAgentRequestPublicKeyDigest(credentialPublic),
+			RequestKeyDigest: securityprofile.TLSAgentRequestPublicKeyDigest(credentialPublic),
 			SocketPath:       "/run/certificate-controller/workload-credential-controller/request.sock"}}
-	binding := phase6security.TLSAgentBinding{AgentDeployment: agent.Name, SubjectDeployment: broker.Name,
+	binding := securityprofile.TLSAgentBinding{AgentDeployment: agent.Name, SubjectDeployment: broker.Name,
 		AgentUID: agent.UID, AgentGID: agent.GID, ControllerSocketPath: "/run/certificate-controller/egress-broker-product-tls-agent/request.sock",
 		IssuerPolicyID: "broker-policy", IssuerVaultRole: "broker-vault", AgentRequestKeyID: "broker-request",
-		AgentRequestKeyDigest: phase6security.TLSAgentRequestPublicKeyDigest(agentPublic)}
-	postgresBinding := phase6security.PostgresClientAgentBinding{TLSAgentBinding: phase6security.TLSAgentBinding{
+		AgentRequestKeyDigest: securityprofile.TLSAgentRequestPublicKeyDigest(agentPublic)}
+	postgresBinding := securityprofile.PostgresClientAgentBinding{TLSAgentBinding: securityprofile.TLSAgentBinding{
 		AgentDeployment: postgresAgent.Name, SubjectDeployment: provider.Name,
 		AgentUID: postgresAgent.UID, AgentGID: postgresAgent.GID,
 		ControllerSocketPath: "/run/certificate-controller/provider-browser-postgres-tls-agent/request.sock",
 		IssuerPolicyID:       "postgres-policy", IssuerVaultRole: "postgres-vault", AgentRequestKeyID: "postgres-request",
-		AgentRequestKeyDigest: phase6security.TLSAgentRequestPublicKeyDigest(postgresPublic)},
+		AgentRequestKeyDigest: securityprofile.TLSAgentRequestPublicKeyDigest(postgresPublic)},
 		CommonName: "browser_provider_runtime", IssuerAnchorID: "postgres-client-ca"}
-	profile := phase6security.Profile{CertificateController: authority, TLSAgentBindings: []phase6security.TLSAgentBinding{binding},
-		CredentialIssuerSockets: []phase6security.CredentialIssuerSocketBinding{{ClientDeployment: controller.Name,
+	profile := securityprofile.Profile{CertificateController: authority, TLSAgentBindings: []securityprofile.TLSAgentBinding{binding},
+		CredentialIssuerSockets: []securityprofile.CredentialIssuerSocketBinding{{ClientDeployment: controller.Name,
 			SocketDirectory: "/run/workload-credential-controller/certificate-controller",
 			SocketStorageID: "credential-issuer-certificate-controller-socket",
 			SocketPath:      "/run/workload-credential-controller/certificate-controller/issuer.sock",
 			UnixEdgeID:      "credential-issuer-certificate-controller"}},
-		PostgresClientAgents: []phase6security.PostgresClientAgentBinding{postgresBinding},
-		ProviderDatabases: []phase6security.ProviderDatabaseBinding{{OwnerDeployment: provider.Name,
+		PostgresClientAgents: []securityprofile.PostgresClientAgentBinding{postgresBinding},
+		ProviderDatabases: []securityprofile.ProviderDatabaseBinding{{OwnerDeployment: provider.Name,
 			DatabaseName: "provider_browser", RuntimeRole: "browser_provider_runtime"}},
-		Principals: []phase6security.Principal{controller, agent, broker, postgresAgent, provider, credential}}
-	policy := func(id, keyID, vaultRole string, requester, subject securityprincipal.Principal, identity phase6security.TLSIdentity,
+		Principals: []securityprofile.Principal{controller, agent, broker, postgresAgent, provider, credential}}
+	policy := func(id, keyID, vaultRole string, requester, subject securityprincipal.Principal, identity securityprofile.TLSIdentity,
 		uid, gid uint32, public []byte) certificatePolicy {
 		return certificatePolicy{ID: id, AgentRequestKeyID: keyID, Requester: requester, Subject: subject,
 			TrustDomain: identity.TrustDomain, URI: identity.URI, DNSNames: identity.DNSNames, Usages: identity.Usages,

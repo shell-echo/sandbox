@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6V2MaxWaveConcurrency = 8
@@ -29,7 +29,7 @@ type slice6V2PrincipalLauncher interface {
 }
 
 type slice6V2ProcessLedgerEntry struct {
-	Evidence   phase6security.Slice6ProcessEvidence
+	Evidence   securityprofile.Slice6ProcessEvidence
 	CommandRaw []byte
 	InspectRaw []byte
 }
@@ -38,7 +38,7 @@ type slice6V2ProcessLedgerEntry struct {
 // restarts (producing sequence=1 historical + sequence=2 final records), and
 // strict reverse-wave shutdown while recording bounded non-secret receipts.
 type slice6V2WaveRunner struct {
-	profile    phase6security.ProfileV2
+	profile    securityprofile.ProfileV2
 	plan       *slice6V2StartupPlan
 	layout     *slice6V2MountLayout
 	launcher   slice6V2PrincipalLauncher
@@ -47,13 +47,13 @@ type slice6V2WaveRunner struct {
 	onWaveDone func(ctx context.Context, wave int) error
 
 	mu            sync.Mutex
-	principalBy   map[string]phase6security.Principal
+	principalBy   map[string]securityprofile.Principal
 	activeIDBy    map[string]string
 	entriesByName map[string][]slice6V2ProcessLedgerEntry
 }
 
 func newSlice6V2WaveRunner(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	plan *slice6V2StartupPlan,
 	layout *slice6V2MountLayout,
 	launcher slice6V2PrincipalLauncher,
@@ -63,7 +63,7 @@ func newSlice6V2WaveRunner(
 	if plan == nil || layout == nil || launcher == nil || len(runID) != 32 {
 		return nil, errors.New("valid plan, layout, launcher, and 32-char runID required")
 	}
-	byName := make(map[string]phase6security.Principal, len(profile.Principals))
+	byName := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		byName[p.Name] = p
 	}
@@ -180,13 +180,13 @@ func (r *slice6V2WaveRunner) startOne(ctx context.Context, name string, sequence
 	defer r.mu.Unlock()
 	r.activeIDBy[name] = cid
 	entry := slice6V2ProcessLedgerEntry{
-		Evidence: phase6security.Slice6ProcessEvidence{
+		Evidence: securityprofile.Slice6ProcessEvidence{
 			DeploymentName: name,
 			Sequence:       sequence,
 			ContainerID:    cid,
-			CommandDigest:  phase6security.Slice6ReceiptDigest(cmdRaw),
+			CommandDigest:  securityprofile.Slice6ReceiptDigest(cmdRaw),
 			ConfigDigest:   cfgDigest,
-			InspectDigest:  phase6security.Slice6ReceiptDigest(inspectRaw),
+			InspectDigest:  securityprofile.Slice6ReceiptDigest(inspectRaw),
 			StartedAt:      startedAtStr,
 			FinishedAt:     finishedAtStr,
 			Final:          true,
@@ -232,7 +232,7 @@ func (r *slice6V2WaveRunner) RestartPrincipal(ctx context.Context, name string, 
 	last := &r.entriesByName[name][len(r.entriesByName[name])-1]
 	last.Evidence.FinishedAt = finishedAt
 	last.Evidence.ExitCode = exitCode
-	last.Evidence.InspectDigest = phase6security.Slice6ReceiptDigest(histInspect)
+	last.Evidence.InspectDigest = securityprofile.Slice6ReceiptDigest(histInspect)
 	last.Evidence.Final = false
 	last.InspectRaw = histInspect
 	delete(r.activeIDBy, name)
@@ -320,10 +320,10 @@ func (r *slice6V2WaveRunner) ShutdownReverse(ctx context.Context, drainTimeout t
 
 // Processes returns the ordered []Slice6ProcessEvidence matching
 // profile.Principals order (with sequence 1..k per principal).
-func (r *slice6V2WaveRunner) Processes() []phase6security.Slice6ProcessEvidence {
+func (r *slice6V2WaveRunner) Processes() []securityprofile.Slice6ProcessEvidence {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]phase6security.Slice6ProcessEvidence, 0, len(r.profile.Principals)+4)
+	out := make([]securityprofile.Slice6ProcessEvidence, 0, len(r.profile.Principals)+4)
 	for _, p := range r.profile.Principals {
 		for _, e := range r.entriesByName[p.Name] {
 			out = append(out, e.Evidence)

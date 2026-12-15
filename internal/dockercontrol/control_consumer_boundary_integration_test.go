@@ -20,7 +20,7 @@ import (
 
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func boundaryFixture(t *testing.T, api *client.Client, file string) (controlStorageBinding, []byte) {
@@ -30,7 +30,7 @@ func boundaryFixture(t *testing.T, api *client.Client, file string) (controlStor
 	if e != nil {
 		t.Fatal(e)
 	}
-	v, e := phase6security.ReviewControlConsumerBoundary(data)
+	v, e := securityprofile.ReviewControlConsumerBoundary(data)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -53,17 +53,17 @@ func TestControlBoundaryFixtureInput(t *testing.T) {
 	b, _ := boundaryFixture(t, api, os.Getenv("CONTROL_PROFILE_OUTPUT"))
 	type input struct {
 		Name   string
-		Mount  phase6security.Mount
+		Mount  securityprofile.Mount
 		Labels map[string]string
 	}
 	type net struct {
 		Name    string
-		Network phase6security.ControlSourceNetwork
+		Network securityprofile.ControlSourceNetwork
 		Labels  map[string]string
 	}
 	type peer struct {
 		Name             string
-		Principal        phase6security.Principal
+		Principal        securityprofile.Principal
 		Mounts           []input
 		Network, Address string
 		Labels           map[string]string
@@ -101,8 +101,8 @@ func TestControlBoundaryFixtureInput(t *testing.T) {
 	}
 	out, _ := json.Marshal(struct {
 		Binding                      controlStorageBinding
-		Review                       phase6security.ControlSourceReview
-		Boundary                     phase6security.ControlConsumerBoundary
+		Review                       securityprofile.ControlSourceReview
+		Boundary                     securityprofile.ControlConsumerBoundary
 		Backing, Filesystem, Control map[string]string
 		Inputs                       []input
 		Networks                     []net

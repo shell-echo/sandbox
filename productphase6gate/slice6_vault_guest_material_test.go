@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
@@ -41,13 +41,13 @@ func (material slice6GuestPublicMaterial) valid() bool {
 // path and exercises an actual scoped token. A live material agent and Guest
 // consumer are separate, still-missing release observations.
 func slice6VaultInstallGuestMaterial(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID, configDir string, profile phase6security.Profile) slice6GuestPublicMaterial {
+	serverID, configDir string, profile securityprofile.Profile) slice6GuestPublicMaterial {
 	t.Helper()
-	plan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	plan, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil {
 		t.Fatal("same-run material access plan unavailable")
 	}
-	var guest phase6security.Slice6MaterialAccess
+	var guest securityprofile.Slice6MaterialAccess
 	for _, entry := range plan {
 		if entry.Agent == "guest-agent" {
 			guest = entry

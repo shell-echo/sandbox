@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 func TestSlice6LiveClosePrefixBindsToFinalSealedPID1Bytes(t *testing.T) {
@@ -24,7 +24,7 @@ func TestSlice6LiveClosePrefixBindsToFinalSealedPID1Bytes(t *testing.T) {
 		var raw []byte
 		prefixBytes := 0
 		for index, event := range events {
-			record := phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+			record := guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 				Role: role, Event: event, Sequence: uint64(index + 1),
 				ElapsedNanos: int64(index), UnixMillis: stamp.UnixMilli()}
 			switch event {

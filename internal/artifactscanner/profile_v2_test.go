@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/provider/artifact"
 )
 
 func TestRemoteScannerV2RetainsHold(t *testing.T) {
-	if c, err := NewRemoteMalwareCheckerV2(context.Background(), phase6security.ProfileV2{}, phase6tls.PrivateServiceAuthorityV2{Scope: "scanner"}); err == nil || c != nil {
+	if c, err := NewRemoteMalwareCheckerV2(context.Background(), securityprofile.ProfileV2{}, internaltls.PrivateServiceAuthorityV2{Scope: "scanner"}); err == nil || c != nil {
 		t.Fatal("held profile admitted")
 	}
 }

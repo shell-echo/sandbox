@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // Read immutable-source locations once, before starting the issuer. The
@@ -20,7 +20,7 @@ import (
 type slice6VaultStaticInputs struct {
 	sourceRoot, sourceRevision, terminalSourceRoot   string
 	roleCandidates, desktopCandidate, browserArchive string
-	external                                         phase6profilebuilder.ExternalImageInputs
+	external                                         profilebuilder.ExternalImageInputs
 }
 
 func slice6VaultStaticInputsFromEnvironment() slice6VaultStaticInputs {
@@ -31,14 +31,14 @@ func slice6VaultStaticInputsFromEnvironment() slice6VaultStaticInputs {
 		roleCandidates:     os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_ROLE_CANDIDATES"),
 		desktopCandidate:   os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"),
 		browserArchive:     os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_BROWSER_ARCHIVE"),
-		external: phase6profilebuilder.ExternalImageInputs{SourceRoot: sourceRoot, Platform: "linux/arm64/v8",
-			Vault: phase6profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_ARCHIVE"),
+		external: profilebuilder.ExternalImageInputs{SourceRoot: sourceRoot, Platform: "linux/arm64/v8",
+			Vault: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_ARCHIVE"),
 				SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_SELECTED")},
-			Postgres: phase6profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_POSTGRES_ARCHIVE"),
+			Postgres: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_POSTGRES_ARCHIVE"),
 				SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_POSTGRES_SELECTED")},
-			Valkey: phase6profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_VALKEY_ARCHIVE"),
+			Valkey: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_VALKEY_ARCHIVE"),
 				SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_VALKEY_SELECTED")},
-			DNS: phase6profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_DNS_ARCHIVE"),
+			DNS: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_DNS_ARCHIVE"),
 				SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_DNS_SELECTED")},
 		},
 	}
@@ -49,28 +49,28 @@ func slice6VaultPreflightStaticInputs(ctx context.Context, input slice6VaultStat
 	return err
 }
 
-func slice6VaultLoadStaticInputs(ctx context.Context, input slice6VaultStaticInputs) (phase6profilebuilder.ExternalImageSupply, phase6profilebuilder.ImageSupply, error) {
+func slice6VaultLoadStaticInputs(ctx context.Context, input slice6VaultStaticInputs) (profilebuilder.ExternalImageSupply, profilebuilder.ImageSupply, error) {
 	if ctx == nil || ctx.Err() != nil || !absoluteCleanSlice6Path(input.sourceRoot) ||
 		!absoluteCleanSlice6Path(input.terminalSourceRoot) ||
 		len(input.sourceRevision) != 40 || !lowerHexSlice6(input.sourceRevision) {
-		return phase6profilebuilder.ExternalImageSupply{}, phase6profilebuilder.ImageSupply{}, errors.New("Vault source-bound static inputs unavailable")
+		return profilebuilder.ExternalImageSupply{}, profilebuilder.ImageSupply{}, errors.New("Vault source-bound static inputs unavailable")
 	}
 	source, sourceErr := filepath.EvalSymlinks(input.sourceRoot)
 	terminal, terminalErr := filepath.EvalSymlinks(input.terminalSourceRoot)
 	if sourceErr != nil || terminalErr != nil || source != terminal ||
 		verifyCleanSlice6Source(ctx, source, input.sourceRevision) != nil {
-		return phase6profilebuilder.ExternalImageSupply{}, phase6profilebuilder.ImageSupply{}, errors.New("Vault and terminal operator must use the same clean source revision")
+		return profilebuilder.ExternalImageSupply{}, profilebuilder.ImageSupply{}, errors.New("Vault and terminal operator must use the same clean source revision")
 	}
-	external, err := phase6profilebuilder.LoadExternalImageSupply(ctx, input.external)
-	if err != nil || len(external.Bindings()) != len(phase6security.Slice6DesiredExternalServiceNames()) ||
+	external, err := profilebuilder.LoadExternalImageSupply(ctx, input.external)
+	if err != nil || len(external.Bindings()) != len(securityprofile.Slice6DesiredExternalServiceNames()) ||
 		external.VerifySources(ctx) != nil {
-		return phase6profilebuilder.ExternalImageSupply{}, phase6profilebuilder.ImageSupply{}, errors.New("Vault complete external image archives unavailable")
+		return profilebuilder.ExternalImageSupply{}, profilebuilder.ImageSupply{}, errors.New("Vault complete external image archives unavailable")
 	}
-	images, err := phase6profilebuilder.LoadImageSupply(ctx, input.sourceRoot, input.sourceRevision,
+	images, err := profilebuilder.LoadImageSupply(ctx, input.sourceRoot, input.sourceRevision,
 		input.roleCandidates, input.desktopCandidate, input.browserArchive)
-	if err != nil || len(images.LocalRoleTargets) != len(phase6security.Slice6DesiredLocalRoleTargets()) ||
+	if err != nil || len(images.LocalRoleTargets) != len(securityprofile.Slice6DesiredLocalRoleTargets()) ||
 		images.Platform != input.external.Platform || images.VerifySources(ctx) != nil {
-		return phase6profilebuilder.ExternalImageSupply{}, phase6profilebuilder.ImageSupply{}, errors.New("Vault source-bound role, Desktop or Browser image supply unavailable")
+		return profilebuilder.ExternalImageSupply{}, profilebuilder.ImageSupply{}, errors.New("Vault source-bound role, Desktop or Browser image supply unavailable")
 	}
 	return external, images, nil
 }

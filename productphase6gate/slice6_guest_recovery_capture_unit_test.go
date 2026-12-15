@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 func TestSlice6V2RawFilenamesRemainSeparateFromHistoricalV1(t *testing.T) {
@@ -94,7 +94,7 @@ func TestSlice6LiveV2PrefixSnapshotDoesNotAcceptPartialWrite(t *testing.T) {
 	defer file.Close()
 	profile := "sha256:" + strings.Repeat("b", 64)
 	config := "sha256:" + strings.Repeat("c", 64)
-	begin := phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+	begin := guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 		Role: "product", Event: "begin", Sequence: 1, ElapsedNanos: 1,
 		UnixMillis: time.Now().UnixMilli(), ProfileDigest: profile, ConfigDigest: config}
 	line, err := json.Marshal(begin)
@@ -237,10 +237,10 @@ func TestSlice6FourPID1V2CaptureNoIssuerDocker(t *testing.T) {
 	for index, process := range []string{"product-a", "guest-a", "product-b", "guest-b"} {
 		role := strings.TrimSuffix(strings.TrimSuffix(process, "-a"), "-b")
 		config := "sha256:" + strings.Repeat(string(rune('b'+index)), 64)
-		begin := phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+		begin := guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 			Role: role, Event: "begin", Sequence: 1, ElapsedNanos: 1,
 			UnixMillis: 1_700_000_000_000, ProfileDigest: profile, ConfigDigest: config}
-		seal := phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+		seal := guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 			Role: role, Event: "seal", Sequence: 2, ElapsedNanos: 2,
 			UnixMillis: 1_700_000_000_001}
 		beginJSON, err := json.Marshal(begin)
@@ -368,10 +368,10 @@ func TestSlice6OldAStopRecorderNoIssuerDocker(t *testing.T) {
 	for index, process := range []string{"product-a", "guest-a"} {
 		role := strings.TrimSuffix(process, "-a")
 		config := "sha256:" + strings.Repeat(string(rune('b'+index)), 64)
-		begin := phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+		begin := guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 			Role: role, Event: "begin", Sequence: 1, ElapsedNanos: 1,
 			UnixMillis: 1_700_000_000_000, ProfileDigest: profile, ConfigDigest: config}
-		seal := phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+		seal := guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 			Role: role, Event: "seal", Sequence: 2, ElapsedNanos: 2,
 			UnixMillis: 1_700_000_000_001}
 		beginJSON, err := json.Marshal(begin)
@@ -473,10 +473,10 @@ func TestSlice6LiveV2ClosePrefixNoIssuerDocker(t *testing.T) {
 	stamp := time.Now().UnixMilli()
 	build := func(role, config string, events [][2]string) (string, string) {
 		t.Helper()
-		records := []phase6guestreceipt.Record{{Protocol: phase6guestreceipt.ProtocolV2,
+		records := []guestreceipt.Record{{Protocol: guestreceipt.ProtocolV2,
 			Role: role, Event: "begin", ProfileDigest: profile, ConfigDigest: config}}
 		for _, event := range events {
-			records = append(records, phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+			records = append(records, guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 				Role: role, Event: event[0], Reason: event[1],
 				AttemptDigest: initial, BindingGeneration: 1})
 		}

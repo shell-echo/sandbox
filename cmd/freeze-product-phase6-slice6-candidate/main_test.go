@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
 )
 
 func TestCompositionFileRejectsUnknownDuplicateAndNoncanonicalInput(t *testing.T) {
@@ -41,7 +41,7 @@ func TestCompositionFileRejectsUnknownDuplicateAndNoncanonicalInput(t *testing.T
 	if err := os.WriteFile(inputPath, canonical, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(context.Background(), inputPath, outputPath, time.Now().UTC()); !errors.Is(err, errInvalidInput) && !errors.Is(err, phase6profilebuilder.ErrInvalidComposition) {
+	if err := run(context.Background(), inputPath, outputPath, time.Now().UTC()); !errors.Is(err, errInvalidInput) && !errors.Is(err, profilebuilder.ErrInvalidComposition) {
 		t.Fatalf("incomplete canonical source admitted: %v", err)
 	}
 }

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // A formal E readback requires a source/PG proof constructed from the actual
@@ -30,7 +30,7 @@ type slice6GuestOperatorFormalSource struct {
 	rawProofDigest                                      string
 	rawFiles                                            map[string]string
 	evidence                                            *slice6ReceiptEvidenceRun
-	profile                                             phase6security.Profile
+	profile                                             securityprofile.Profile
 	endpoints                                           map[string]slice6PostgresEndpoint
 	dialerIDs                                           map[string]string
 }
@@ -62,7 +62,7 @@ func slice6ValidateGuestOperatorAStageMembers(members map[string]slice6GuestPGMe
 	if len(members) != 9 {
 		return errors.New("formal Guest operator A-prime stage membership incomplete")
 	}
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service != "postgres" {
 			continue
 		}
@@ -104,11 +104,11 @@ const slice6GuestOperatorFinalSettingsSQL = "BEGIN READ ONLY;\n" +
 	"||'|'||(floor(extract(epoch FROM pg_postmaster_start_time())*1000000)::bigint)::text;\nCOMMIT;\n"
 
 func slice6ProveGuestOperatorFormalSource(ctx context.Context, target slice6GuestOperatorTarget,
-	profile phase6security.Profile, endpoints []slice6PostgresEndpoint,
+	profile securityprofile.Profile, endpoints []slice6PostgresEndpoint,
 	members map[string]slice6GuestPGMember,
 	evidence *slice6ReceiptEvidenceRun) (slice6GuestOperatorFormalSource, error) {
 	if ctx == nil || ctx.Err() != nil || !target.valid() ||
-		phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+		securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		len(endpoints) != 9 || slice6ValidateGuestOperatorAStageMembers(members) != nil ||
 		evidence == nil || evidence.check() != nil || evidence.id != target.Run.id {
 		return slice6GuestOperatorFormalSource{}, errors.New("formal Guest operator source invalid")
@@ -188,24 +188,24 @@ func slice6ProveGuestOperatorFormalSource(ctx context.Context, target slice6Gues
 		}
 		byName[endpoint.Network.Name] = endpoint
 	}
-	profileNetwork := make(map[string]phase6security.Network, len(profile.Networks))
+	profileNetwork := make(map[string]securityprofile.Network, len(profile.Networks))
 	for _, network := range profile.Networks {
 		profileNetwork[network.Name] = network
 	}
 	seenDialers := make(map[string]bool)
 	dialerIDs := make(map[string]string, len(endpoints))
 	proofLines := make([]string, 0, len(endpoints))
-	principalByName := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalByName := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, principal := range profile.Principals {
 		principalByName[principal.Name] = principal
 	}
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service != "postgres" {
 			continue
 		}
 		endpoint, exists := byName[path.Network]
 		network, profileExists := profileNetwork[path.Network]
-		ip, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
+		ip, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
 		member := members[path.Dialer]
 		peerID := member.ID
 		if !exists || !profileExists || ipErr != nil || endpoint.IP != ip ||
@@ -234,7 +234,7 @@ func slice6ProveGuestOperatorFormalSource(ctx context.Context, target slice6Gues
 		}
 		clear(raw)
 		principal := principalByName[path.Dialer]
-		peerIP, peerIPErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(path.Network, path.Dialer)
+		peerIP, peerIPErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(path.Network, path.Dialer)
 		memberProof := "not-started"
 		var memberErr error
 		if member.State == "started" {
@@ -346,15 +346,15 @@ func slice6ProveGuestOperatorFormalSource(ctx context.Context, target slice6Gues
 	return source, nil
 }
 
-func slice6ObserveGuestOperatorPGStageNetwork(raw []byte, network phase6security.Network,
-	member slice6GuestPGMember, postgresID string) (phase6security.NetworkObservation, error) {
+func slice6ObserveGuestOperatorPGStageNetwork(raw []byte, network securityprofile.Network,
+	member slice6GuestPGMember, postgresID string) (securityprofile.NetworkObservation, error) {
 	if len(network.Principals) != 1 || len(network.ExternalServices) != 1 ||
 		network.ExternalServices[0] != "postgres" ||
 		slice6GuestOperatorAStageState(network.Principals[0]) != member.State ||
 		(member.State == "not_started" && member.ID != "") ||
 		(member.State != "not_started" && (len(member.ID) != 64 || !lowerHexSlice6(member.ID))) ||
 		len(postgresID) != 64 || !lowerHexSlice6(postgresID) {
-		return phase6security.NetworkObservation{}, errors.New("formal Guest stage network declaration invalid")
+		return securityprofile.NetworkObservation{}, errors.New("formal Guest stage network declaration invalid")
 	}
 	declared := network
 	activeIDs := map[string]string{}
@@ -363,12 +363,12 @@ func slice6ObserveGuestOperatorPGStageNetwork(raw []byte, network phase6security
 	} else {
 		declared.Principals = nil
 	}
-	return phase6security.ObserveDockerNetworkWithExternal(raw, declared, activeIDs,
+	return securityprofile.ObserveDockerNetworkWithExternal(raw, declared, activeIDs,
 		map[string]string{"postgres": postgresID})
 }
 
 func slice6InspectGuestOperatorDialer(ctx context.Context, target slice6GuestOperatorTarget,
-	principal phase6security.Principal, member slice6GuestPGMember) (string, []byte, error) {
+	principal securityprofile.Principal, member slice6GuestPGMember) (string, []byte, error) {
 	if ctx == nil || ctx.Err() != nil || principal.Name == "" || member.State != "started" ||
 		len(member.ID) != 64 || !lowerHexSlice6(member.ID) ||
 		!guestRevokeFixtureDigestGate(principal.ImageConfigDigest) {
@@ -390,7 +390,7 @@ func slice6InspectGuestOperatorDialer(ctx context.Context, target slice6GuestOpe
 }
 
 func slice6CheckGuestOperatorDialerRaw(raw []byte, runID string,
-	principal phase6security.Principal, member slice6GuestPGMember) (string, error) {
+	principal securityprofile.Principal, member slice6GuestPGMember) (string, error) {
 	if len(raw) < 10 || len(raw) > 1024 || raw[len(raw)-1] != '\n' ||
 		len(runID) != 32 || !lowerHexSlice6(runID) ||
 		principal.Name != "product-runtime" || principal.Kind != "runtime" ||
@@ -518,7 +518,7 @@ func slice6GuestOperatorNetworkRunLabel(raw []byte, runID string) bool {
 		values[0].Labels[slice6RunLabel] == runID
 }
 
-func slice6GuestOperatorEndpointPresent(observed phase6security.NetworkObservation, id, ip string) bool {
+func slice6GuestOperatorEndpointPresent(observed securityprofile.NetworkObservation, id, ip string) bool {
 	for _, endpoint := range observed.Endpoints {
 		if endpoint.ContainerID == id && endpoint.IPv4Address == ip {
 			return true

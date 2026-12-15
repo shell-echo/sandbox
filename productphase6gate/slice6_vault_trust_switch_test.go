@@ -28,9 +28,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
@@ -487,7 +487,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		externalOwner = newSlice6PrivateSiblingOwner(t)
 	}
 	var guestCandidateImage string
-	var verifiedImages phase6profilebuilder.ImageSupply
+	var verifiedImages profilebuilder.ImageSupply
 	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
 		external, images, err := slice6VaultLoadStaticInputs(ctx, static)
 		if err != nil {
@@ -541,7 +541,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 			os.Getenv(slice6GuestBindingFixtureExpectedDigestEnv)) != nil {
 			t.Fatal("Guest binding fixture source or externally approved binary unavailable before issuer allocation")
 		}
-		identity := phase6security.Slice6DesiredUIDGID()["product-runtime"]
+		identity := securityprofile.Slice6DesiredUIDGID()["product-runtime"]
 		if err := slice6ProbeGuestBindingFixtureMount(ctx, guestBindingFixture,
 			identity[0], identity[1]); err != nil {
 			t.Fatal("Guest binding fixture non-root executable probe failed before issuer allocation")
@@ -659,8 +659,8 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 	})
 	var preIssuerGuestShellDigest string
 	if os.Getenv(slice6GuestRuntimeProcessEnv) == "1" {
-		identity := phase6security.Slice6DesiredUIDGID()["guest-runtime"]
-		selected := phase6security.Principal{Name: "guest-runtime", ImageReference: guestCandidateImage,
+		identity := securityprofile.Slice6DesiredUIDGID()["guest-runtime"]
+		selected := securityprofile.Principal{Name: "guest-runtime", ImageReference: guestCandidateImage,
 			ImageDigest: guestCandidateImage, UID: identity[0], GID: identity[1]}
 		preIssuerGuestShellDigest, err = slice6MeasureGuestShell(ctx, run, selected)
 		if err != nil || preIssuerGuestShellDigest == "" || slice6ProbeGuestUtilities(ctx, run, selected) != nil {
@@ -739,8 +739,8 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 	} else if os.Getenv(slice6PostgresServerLeafEnv) == "1" {
 		slice6RequireTerminalOperatorV2Capability(t, ctx, run, terminalBinaryPath, terminalBinaryDigest)
 	}
-	var network phase6security.Network
-	for _, candidate := range phase6security.Slice6DesiredFinalNetworks() {
+	var network securityprofile.Network
+	for _, candidate := range securityprofile.Slice6DesiredFinalNetworks() {
 		if candidate.Name == "network-certificate-controller" {
 			network = candidate
 		}
@@ -750,8 +750,8 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		len(network.ExternalServices) != 1 || network.ExternalServices[0] != "vault" {
 		t.Fatal("reviewed Vault/controller isolated bridge changed")
 	}
-	var credentialNetwork phase6security.Network
-	for _, candidate := range phase6security.Slice6DesiredFinalNetworks() {
+	var credentialNetwork securityprofile.Network
+	for _, candidate := range securityprofile.Slice6DesiredFinalNetworks() {
 		if candidate.Name == "service-workload-credential-controller-vault" {
 			credentialNetwork = candidate
 		}
@@ -762,19 +762,19 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		len(credentialNetwork.ExternalServices) != 1 || credentialNetwork.ExternalServices[0] != "vault" {
 		t.Fatal("reviewed credential-controller/Vault isolated bridge changed")
 	}
-	vaultIP, err := phase6security.Slice6DesiredServiceEndpointAddress(network.Name, "vault")
+	vaultIP, err := securityprofile.Slice6DesiredServiceEndpointAddress(network.Name, "vault")
 	if err != nil {
 		t.Fatal(err)
 	}
-	controllerIP, err := phase6security.Slice6DesiredServiceEndpointAddress(network.Name, "certificate-controller")
+	controllerIP, err := securityprofile.Slice6DesiredServiceEndpointAddress(network.Name, "certificate-controller")
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentialVaultIP, err := phase6security.Slice6DesiredServiceEndpointAddress(credentialNetwork.Name, "vault")
+	credentialVaultIP, err := securityprofile.Slice6DesiredServiceEndpointAddress(credentialNetwork.Name, "vault")
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentialControllerIP, err := phase6security.Slice6DesiredServiceEndpointAddress(credentialNetwork.Name, "workload-credential-controller")
+	credentialControllerIP, err := securityprofile.Slice6DesiredServiceEndpointAddress(credentialNetwork.Name, "workload-credential-controller")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 	writeSlice6VaultPrivateFile(t, configDir, "vault.hcl", slice6VaultFileConfig())
 	observerPath := filepath.Join(root, "vault-issuer-observer")
 	observerBuild := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-		"-ldflags=-buildid=", "-o", observerPath, "./internal/phase6vaultbootstrap/testdata/observer")
+		"-ldflags=-buildid=", "-o", observerPath, "./internal/vaultbootstrap/testdata/observer")
 	observerBuild.Dir, err = filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
@@ -897,7 +897,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 	}
 	general := slice6VaultGenerateRoot(t, ctx, run, serverID, false)
 	broker := slice6VaultGenerateRoot(t, ctx, run, serverID, true)
-	if general.ID == broker.ID || !phase6security.ValidSlice6IssuerID(general.ID) || !phase6security.ValidSlice6IssuerID(broker.ID) ||
+	if general.ID == broker.ID || !securityprofile.ValidSlice6IssuerID(general.ID) || !securityprofile.ValidSlice6IssuerID(broker.ID) ||
 		bytes.Equal(general.Certificate.Raw, broker.Certificate.Raw) {
 		t.Fatal("persistent Vault issuer identities are invalid or aliased")
 	}
@@ -1065,7 +1065,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		var productRuntimeDSNDigest string
 		var postgresLeaf slice6PostgresServerLeaf
 		var postgresClientCRL []byte
-		var postgresRecord *phase6terminalcleanup.ExternalPostgresRecord
+		var postgresRecord *terminalcleanup.ExternalPostgresRecord
 		var postgresServerID string
 		var postgresStop func() error
 		postgresTerminalConfirmed = false
@@ -1250,7 +1250,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 													slice6RunGuestTLSAgentStartup(t, ctx, run, composed, guestSocketVolumes, anchorFiles, func() {
 														materialFailure := slice6RunGuestMaterialAgentStartup(t, ctx, run, composed, serverID,
 															guestPublicMaterial.Digest, guestSocketVolumes, anchorFiles,
-															func(delivery phase6security.Slice6BreakGlassSocketBinding) {
+															func(delivery securityprofile.Slice6BreakGlassSocketBinding) {
 																slice6ExerciseGuestBreakGlassDelivery(t, ctx, run, composed,
 																	delivery, breakGlassSocketVolumes, restartController)
 																if os.Getenv(slice6GuestRuntimeProcessEnv) == "1" {
@@ -1314,7 +1314,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 																		serverID, productIdentityDigest, productRuntimeDSNDigest,
 																		"product-runtime-agent", "product-runtime",
 																		"product-material", 70, productMaterialSocketVolumes, anchorFiles,
-																		func(phase6security.Slice6BreakGlassSocketBinding) error {
+																		func(securityprofile.Slice6BreakGlassSocketBinding) error {
 																			if os.Getenv(slice6ProductRuntimeProcessEnv) == "1" {
 																				if postgresServerID == "" {
 																					runtimeFailure = errors.New("Product serve has no same-run PostgreSQL PID1")
@@ -1402,7 +1402,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 																migrationFailure = slice6RunRuntimeMaterialAgentStartup(t, ctx, run, composed,
 																	serverID, "", "", "product-migration-agent", "product-migration-job",
 																	"product-migration-material", 73, productMigrationSocketVolumes, anchorFiles,
-																	func(phase6security.Slice6BreakGlassSocketBinding) error {
+																	func(securityprofile.Slice6BreakGlassSocketBinding) error {
 																		return slice6RunProductMigrationJob(t, ctx, run, composed,
 																			postgresServerID, productMigrationSocketVolumes, anchorFiles, &migrationExitProof)
 																	}, materialOutcome("product-migration-agent"))
@@ -1445,7 +1445,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 											runWork()
 										} else if os.Getenv(slice6PostgresServerLeafEnv) == "1" {
 											slice6RunPostgresServer(t, ctx, run, composed, postgresLeaf, postgresClientCRL,
-												func(record phase6terminalcleanup.ExternalPostgresRecord, postgresID string, _ func() error) {
+												func(record terminalcleanup.ExternalPostgresRecord, postgresID string, _ func() error) {
 													postgresRecord = &record
 													postgresServerID = postgresID
 													runWork()
@@ -1548,7 +1548,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 					}
 					if os.Getenv(slice6ProductPostgresDSNEnv) == "1" {
 						slice6RunPostgresServer(t, ctx, run, composed, postgresLeaf, postgresClientCRL,
-							func(record phase6terminalcleanup.ExternalPostgresRecord, postgresID string, stop func() error) {
+							func(record terminalcleanup.ExternalPostgresRecord, postgresID string, stop func() error) {
 								postgresRecord = &record
 								postgresServerID = postgresID
 								postgresStop = stop
@@ -1822,7 +1822,7 @@ func slice6VaultSignFinalLeaf(t *testing.T, ctx context.Context, run slice6Docke
 		"use_csr_common_name=false", "use_csr_sans=true", "allow_subdomains=false", "allow_ip_sans=false",
 		"enforce_hostnames=true", "max_ttl=20m", "key_type=ec", "key_bits=256",
 		"key_usage=DigitalSignature", "code_signing_flag=false", "email_protection_flag=false",
-		"not_before_duration=" + strconv.FormatInt(phase6security.Slice6VaultRoleBackdateSeconds, 10) + "s",
+		"not_before_duration=" + strconv.FormatInt(securityprofile.Slice6VaultRoleBackdateSeconds, 10) + "s",
 		"basic_constraints_valid_for_non_ca=true"}, flags...)
 	if _, err := run.docker(ctx, slice6VaultExec(serverID, true, roleArguments...)...); err != nil {
 		t.Fatal("final Vault leaf signing role creation failed")
@@ -1923,7 +1923,7 @@ func slice6VaultAssertRoleIssuer(t *testing.T, ctx context.Context, run slice6Do
 		} `json:"data"`
 	}
 	if err != nil || json.Unmarshal(response, &document) != nil || document.Data.IssuerRef != issuerID ||
-		document.Data.NotBeforeDuration != phase6security.Slice6VaultRoleBackdateSeconds ||
+		document.Data.NotBeforeDuration != securityprofile.Slice6VaultRoleBackdateSeconds ||
 		!document.Data.BasicConstraintsValidForNonCA {
 		t.Fatal("Vault final role issuer or strict leaf parameters changed")
 	}

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 const slice6GuestRecoveryEventJournalFile = "guest-e-events.json"
@@ -38,7 +38,7 @@ type slice6GuestRecoveryERecorder struct {
 
 func newSlice6GuestRecoveryERecorder(runID string) (*slice6GuestRecoveryERecorder, error) {
 	if len(runID) != 32 || !lowerHexSlice6(runID) {
-		return nil, phase6guestreceipt.ErrUnavailable
+		return nil, guestreceipt.ErrUnavailable
 	}
 	return &slice6GuestRecoveryERecorder{base: time.Now(), runID: runID}, nil
 }
@@ -48,18 +48,18 @@ func newSlice6GuestRecoveryERecorder(runID string) (*slice6GuestRecoveryERecorde
 func (recorder *slice6GuestRecoveryERecorder) record(kind, reference string) error {
 	if recorder == nil || !guestRevokeFixtureDigestGate(reference) ||
 		!slice6GuestRecoveryEventKind(kind) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	recorder.mu.Lock()
 	defer recorder.mu.Unlock()
 	if recorder.sealed || len(recorder.events) >= slice6GuestRecoveryEventCount {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	observed := time.Now()
 	elapsed := observed.Sub(recorder.base).Nanoseconds()
 	if elapsed < 1 || (len(recorder.events) != 0 &&
 		elapsed <= recorder.events[len(recorder.events)-1].ElapsedNanos) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	recorder.events = append(recorder.events, slice6GuestRecoveryEEvent{Kind: kind,
 		UTC: observed.UTC().Format(time.RFC3339Nano), ReferenceDigest: reference,
@@ -69,12 +69,12 @@ func (recorder *slice6GuestRecoveryERecorder) record(kind, reference string) err
 
 func (recorder *slice6GuestRecoveryERecorder) seal(run *slice6ReceiptEvidenceRun) (string, error) {
 	if recorder == nil || run == nil || run.id != recorder.runID {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	recorder.mu.Lock()
 	if recorder.sealed || len(recorder.events) != slice6GuestRecoveryEventCount {
 		recorder.mu.Unlock()
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	recorder.sealed = true
 	events := append([]slice6GuestRecoveryEEvent(nil), recorder.events...)
@@ -214,11 +214,11 @@ func slice6GuestRecoveryExpectedEvents(input slice6GuestRecoveryPrecleanupInput)
 func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryEventJournal(journal slice6GuestRecoveryEJournal) (string, error) {
 	if run == nil || run.check() != nil || journal.RunID != run.id ||
 		journal.Protocol != "sandbox-runtime.phase6-guest-e-events.v1" || len(journal.Events) != slice6GuestRecoveryEventCount {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	encoded, err := json.Marshal(journal)
 	if err != nil || len(encoded) > 8192 {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	if err := run.writeV2BoundedPrivateFile(slice6GuestRecoveryEventJournalFile, encoded, 8192, false); err != nil {
 		return "", err
@@ -228,7 +228,7 @@ func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryEventJournal(journal slic
 
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryEventJournal(input slice6GuestRecoveryPrecleanupInput) error {
 	if run == nil || run.check() != nil || !guestRevokeFixtureDigestGate(input.EventJournalDigest) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	raw, err := run.readFile(slice6GuestRecoveryEventJournalFile, 8192)
 	if err != nil {
@@ -236,16 +236,16 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryEventJournal(input slice
 	}
 	defer clear(raw)
 	if slice6ReceiptSHA256(raw) != input.EventJournalDigest {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	var journal slice6GuestRecoveryEJournal
 	if json.Unmarshal(raw, &journal) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	canonical, err := json.Marshal(journal)
 	if err != nil || !bytes.Equal(raw, canonical) || journal.Protocol != "sandbox-runtime.phase6-guest-e-events.v1" ||
 		journal.RunID != run.id || len(journal.Events) != slice6GuestRecoveryEventCount {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return slice6CheckGuestRecoveryEJournal(journal, input, run.id)
 }
@@ -254,7 +254,7 @@ func slice6CheckGuestRecoveryEJournal(journal slice6GuestRecoveryEJournal,
 	input slice6GuestRecoveryPrecleanupInput, runID string) error {
 	if journal.Protocol != "sandbox-runtime.phase6-guest-e-events.v1" || journal.RunID != runID ||
 		len(journal.Events) != slice6GuestRecoveryEventCount {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	expected := slice6GuestRecoveryExpectedEvents(input)
 	var previous int64
@@ -267,7 +267,7 @@ func slice6CheckGuestRecoveryEJournal(journal slice6GuestRecoveryEJournal,
 		}
 		utc, err := time.Parse(time.RFC3339Nano, event.UTC)
 		if err != nil || event.UTC != utc.UTC().Format(time.RFC3339Nano) {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		previous = event.ElapsedNanos
 	}

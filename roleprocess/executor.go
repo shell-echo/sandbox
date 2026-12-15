@@ -18,8 +18,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -62,8 +62,8 @@ type ExecutorAuthority struct {
 	TLS              *tls.Config
 	Registry         *secretref.Registry
 	SignerProbe      func(context.Context) error
-	InboundPeer      *phase6tls.PeerCRLGuard
-	BackendPeer      *phase6tls.PeerCRLGuard
+	InboundPeer      *internaltls.PeerCRLGuard
+	BackendPeer      *internaltls.PeerCRLGuard
 	ConnectionMaxAge time.Duration
 }
 
@@ -112,26 +112,26 @@ func LoadExecutorAuthority(ctx context.Context, cfg *config.DataPlaneProcessConf
 		}
 		var transportTLS *tls.Config
 		var signerProbe func(context.Context) error
-		var inboundPeer, backendPeer *phase6tls.PeerCRLGuard
+		var inboundPeer, backendPeer *internaltls.PeerCRLGuard
 		var maxAge time.Duration
 		var backendTransport *http.Transport
 		if isRoleProfileV2File(cfg.TLS.SecurityProfilePath) {
-			profile, profileErr := phase6security.VerifySlice6ProfileV2ForDeployment(cfg.TLS.SecurityProfilePath, deployment)
+			profile, profileErr := securityprofile.VerifySlice6ProfileV2ForDeployment(cfg.TLS.SecurityProfilePath, deployment)
 			if profileErr != nil || profile.ProfileDigest != cfg.TLS.SecurityProfileDigest {
 				return ExecutorAuthority{}, errors.New("executor security profile mismatch")
 			}
 			for _, input := range []struct{ filename, path string }{
-				{phase6security.Slice6CredentialAuthorityFile, cfg.Authority.CredentialFile},
-				{phase6security.Slice6DependencyAuthorityFile, cfg.Authority.DependencyFile},
-				{phase6security.Slice6PolicyAuthorityFile, cfg.Authority.PolicyFile},
-				{phase6security.Slice6PeerCRLRoleFile, cfg.TLS.PeerCRLRoleFile},
+				{securityprofile.Slice6CredentialAuthorityFile, cfg.Authority.CredentialFile},
+				{securityprofile.Slice6DependencyAuthorityFile, cfg.Authority.DependencyFile},
+				{securityprofile.Slice6PolicyAuthorityFile, cfg.Authority.PolicyFile},
+				{securityprofile.Slice6PeerCRLRoleFile, cfg.TLS.PeerCRLRoleFile},
 			} {
-				if phase6security.VerifySlice6PrivateConfigPathV2(profile, deployment, input.filename, input.path) != nil {
+				if securityprofile.VerifySlice6PrivateConfigPathV2(profile, deployment, input.filename, input.path) != nil {
 					return ExecutorAuthority{}, errors.New("executor private config path mismatch")
 				}
 			}
-			peerRole, roleErr := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile, deployment,
-				phase6security.Slice6PeerCRLRoleFile, profile,
+			peerRole, roleErr := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile, deployment,
+				securityprofile.Slice6PeerCRLRoleFile, profile,
 				cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 			if roleErr != nil {
 				return ExecutorAuthority{}, errors.New("executor peer CRL role binding mismatch")
@@ -141,16 +141,16 @@ func LoadExecutorAuthority(ctx context.Context, cfg *config.DataPlaneProcessConf
 				return ExecutorAuthority{}, errors.New("executor Provider instance binding mismatch")
 			}
 			var serverErr, backendErr error
-			transportTLS, signerProbe, inboundPeer, maxAge, serverErr = phase6tls.PrivateRoleServerV2(profile,
-				phase6tls.PrivateRoleServerAuthority{Role: role, ListenAddress: cfg.Private.Addr(), PeerCRLRole: peerRole,
+			transportTLS, signerProbe, inboundPeer, maxAge, serverErr = internaltls.PrivateRoleServerV2(profile,
+				internaltls.PrivateRoleServerAuthority{Role: role, ListenAddress: cfg.Private.Addr(), PeerCRLRole: peerRole,
 					AgentSocket: cfg.TLS.AgentSocket, AgentUID: cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
 					OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond},
 				cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 			if serverErr != nil {
 				return ExecutorAuthority{}, errors.New("executor live private TLS unavailable")
 			}
-			backendTransport, backendPeer, backendErr = phase6tls.PrivateRoleBackendClientV2(profile,
-				phase6tls.PrivateRoleBackendClientAuthority{Role: role, Origin: dependency.BackendURL, PeerCRLRole: peerRole,
+			backendTransport, backendPeer, backendErr = internaltls.PrivateRoleBackendClientV2(profile,
+				internaltls.PrivateRoleBackendClientAuthority{Role: role, Origin: dependency.BackendURL, PeerCRLRole: peerRole,
 					AgentSocket: cfg.TLS.AgentSocket, AgentUID: cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
 					OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond},
 				cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
@@ -159,21 +159,21 @@ func LoadExecutorAuthority(ctx context.Context, cfg *config.DataPlaneProcessConf
 				return ExecutorAuthority{}, errors.New("executor live backend TLS unavailable")
 			}
 		} else {
-			profile, profileErr := phase6security.VerifySlice6ProfileForDeployment(cfg.TLS.SecurityProfilePath, deployment)
+			profile, profileErr := securityprofile.VerifySlice6ProfileForDeployment(cfg.TLS.SecurityProfilePath, deployment)
 			if profileErr != nil || profile.ProfileDigest != cfg.TLS.SecurityProfileDigest {
 				return ExecutorAuthority{}, errors.New("executor security profile mismatch")
 			}
 			for _, input := range []struct{ filename, path string }{
-				{phase6security.Slice6CredentialAuthorityFile, cfg.Authority.CredentialFile},
-				{phase6security.Slice6DependencyAuthorityFile, cfg.Authority.DependencyFile},
-				{phase6security.Slice6PolicyAuthorityFile, cfg.Authority.PolicyFile},
-				{phase6security.Slice6PeerCRLRoleFile, cfg.TLS.PeerCRLRoleFile},
+				{securityprofile.Slice6CredentialAuthorityFile, cfg.Authority.CredentialFile},
+				{securityprofile.Slice6DependencyAuthorityFile, cfg.Authority.DependencyFile},
+				{securityprofile.Slice6PolicyAuthorityFile, cfg.Authority.PolicyFile},
+				{securityprofile.Slice6PeerCRLRoleFile, cfg.TLS.PeerCRLRoleFile},
 			} {
-				if phase6security.VerifySlice6PrivateConfigPath(profile, deployment, input.filename, input.path) != nil {
+				if securityprofile.VerifySlice6PrivateConfigPath(profile, deployment, input.filename, input.path) != nil {
 					return ExecutorAuthority{}, errors.New("executor private config path mismatch")
 				}
 			}
-			peerRole, roleErr := phase6security.VerifyPeerCRLRoleFile(cfg.TLS.PeerCRLRoleFile, profile,
+			peerRole, roleErr := securityprofile.VerifyPeerCRLRoleFile(cfg.TLS.PeerCRLRoleFile, profile,
 				cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 			if roleErr != nil {
 				return ExecutorAuthority{}, errors.New("executor peer CRL role binding mismatch")
@@ -183,15 +183,15 @@ func LoadExecutorAuthority(ctx context.Context, cfg *config.DataPlaneProcessConf
 				return ExecutorAuthority{}, errors.New("executor Provider instance binding mismatch")
 			}
 			var serverErr, backendErr error
-			transportTLS, signerProbe, inboundPeer, maxAge, serverErr = phase6tls.PrivateRoleServer(profile,
-				phase6tls.PrivateRoleServerAuthority{Role: role, ListenAddress: cfg.Private.Addr(), PeerCRLRole: peerRole,
+			transportTLS, signerProbe, inboundPeer, maxAge, serverErr = internaltls.PrivateRoleServer(profile,
+				internaltls.PrivateRoleServerAuthority{Role: role, ListenAddress: cfg.Private.Addr(), PeerCRLRole: peerRole,
 					AgentSocket: cfg.TLS.AgentSocket, AgentUID: cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
 					OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond})
 			if serverErr != nil {
 				return ExecutorAuthority{}, errors.New("executor live private TLS unavailable")
 			}
-			backendTransport, backendPeer, backendErr = phase6tls.PrivateRoleBackendClient(profile,
-				phase6tls.PrivateRoleBackendClientAuthority{Role: role, Origin: dependency.BackendURL, PeerCRLRole: peerRole,
+			backendTransport, backendPeer, backendErr = internaltls.PrivateRoleBackendClient(profile,
+				internaltls.PrivateRoleBackendClientAuthority{Role: role, Origin: dependency.BackendURL, PeerCRLRole: peerRole,
 					AgentSocket: cfg.TLS.AgentSocket, AgentUID: cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
 					OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond})
 			if backendErr != nil {

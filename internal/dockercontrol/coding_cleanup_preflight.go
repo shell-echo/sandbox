@@ -8,7 +8,7 @@ import (
 
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // codingRuntimeConfigurationDigest excludes only mutable process state. The
@@ -85,7 +85,7 @@ func canonicalCodingRealizedMounts(projection codingRuntimeSecurityProjection) (
 // Reuse the full runtime projection checker after normalizing only its
 // mutable process state; never normalize config, privilege, mounts or image.
 func (projection codingRuntimeSecurityProjection) recheckDeletionConfiguration(id, name string,
-	labels map[string]string, template phase6security.CodingRuntimeTemplateV2,
+	labels map[string]string, template securityprofile.CodingRuntimeTemplateV2,
 	slot codingidentity.Slot, mounts []codingidentity.VolumeMount, policy []byte) error {
 	switch projection.StateStatus {
 	case "running":

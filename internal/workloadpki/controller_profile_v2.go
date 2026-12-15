@@ -5,25 +5,25 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // NewControllerV2 has an explicit, externally pinned v2 admission path. It
 // cannot be combined with the legacy Profile fields, nor bypass the public
 // Profile-v2 hold. All profile/policy checks precede authority or ledger work.
-func NewControllerV2(config ControllerConfig, profile phase6security.ProfileV2,
-	sources phase6security.PeerCRLSources, expectedMappingDigest string) (*Controller, error) {
+func NewControllerV2(config ControllerConfig, profile securityprofile.ProfileV2,
+	sources securityprofile.PeerCRLSources, expectedMappingDigest string) (*Controller, error) {
 	if config.PeerCRLProfile != nil || config.PeerCRLSources != nil || len(config.ControllerKey) != ed25519.PrivateKeySize {
 		return nil, ErrUnavailable
 	}
-	privateProfile, privateSources, identity, err := phase6security.CompilePrivatePeerCRLAuthorizerV2(profile, sources, expectedMappingDigest)
+	privateProfile, privateSources, identity, err := securityprofile.CompilePrivatePeerCRLAuthorizerV2(profile, sources, expectedMappingDigest)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
 	config.Policies = freezeControllerPolicies(config.Policies)
 	if validateControllerPoliciesV2Fields(privateProfile, privateSources, config.Policies) != nil ||
 		config.ControllerKeyID != privateProfile.CertificateController.ResponseKeyID ||
-		phase6security.CertificateControllerPublicKeyDigest(config.ControllerKey.Public().(ed25519.PublicKey)) != privateProfile.CertificateController.ResponsePublicKeyDigest {
+		securityprofile.CertificateControllerPublicKeyDigest(config.ControllerKey.Public().(ed25519.PublicKey)) != privateProfile.CertificateController.ResponsePublicKeyDigest {
 		return nil, ErrUnavailable
 	}
 	return newController(config, &controllerPeerCRLBinding{profileDigest: privateProfile.ProfileDigest,
@@ -33,9 +33,9 @@ func NewControllerV2(config ControllerConfig, profile phase6security.ProfileV2,
 // ValidateControllerPoliciesV2 is the pure startup preflight. Commands must
 // call it before reading private keys or contacting credential/Vault services;
 // their socket, FD, process UID/GID and request-key-ID checks remain required.
-func ValidateControllerPoliciesV2(profile phase6security.ProfileV2, sources phase6security.PeerCRLSources,
+func ValidateControllerPoliciesV2(profile securityprofile.ProfileV2, sources securityprofile.PeerCRLSources,
 	expectedMappingDigest string, policies []Policy) error {
-	privateProfile, privateSources, _, err := phase6security.CompilePrivatePeerCRLAuthorizerV2(profile, sources, expectedMappingDigest)
+	privateProfile, privateSources, _, err := securityprofile.CompilePrivatePeerCRLAuthorizerV2(profile, sources, expectedMappingDigest)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -44,12 +44,12 @@ func ValidateControllerPoliciesV2(profile phase6security.ProfileV2, sources phas
 
 // Only called after public v2 admission in production. Field tests can prove
 // exact policy binding without making a synthetic Profile admissible.
-func validateControllerPoliciesV2Fields(profile phase6security.ProfileV2, sources phase6security.PeerCRLSources, policies []Policy) error {
+func validateControllerPoliciesV2Fields(profile securityprofile.ProfileV2, sources securityprofile.PeerCRLSources, policies []Policy) error {
 	if len(policies) != len(profile.TLSAgentBindings)+len(profile.PostgresClientAgents)+2 ||
 		len(policies) > maxControllerPolicies || len(sources.Sources) != 2 {
 		return ErrUnavailable
 	}
-	principals := make(map[string]phase6security.Principal, len(profile.Principals))
+	principals := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, principal := range profile.Principals {
 		if _, duplicate := principals[principal.Name]; duplicate {
 			return ErrUnavailable
@@ -104,7 +104,7 @@ func validateControllerPoliciesV2Fields(profile phase6security.ProfileV2, source
 			identity.DNSNames, identity.Usages = nil, []string{"client_auth"}
 		}
 		if policy.Requester != *requester.AuthorizationPrincipal || policy.Subject != *subject.AuthorizationPrincipal ||
-			phase6security.TLSAgentRequestPublicKeyDigest(policy.PublicKey) != keyDigest ||
+			securityprofile.TLSAgentRequestPublicKeyDigest(policy.PublicKey) != keyDigest ||
 			policy.TrustDomain != identity.TrustDomain || policy.URI != identity.URI ||
 			!slices.Equal(policy.DNSNames, identity.DNSNames) || !slices.Equal(policy.Usages, identity.Usages) ||
 			policy.VaultRole != vaultRole || policy.IssuerSourceID != sourceID || policy.MaxTTLSeconds != identity.TTLSeconds ||
@@ -126,8 +126,8 @@ func validateControllerPoliciesV2Fields(profile phase6security.ProfileV2, source
 		}
 	}
 	for _, binding := range profile.PostgresClientAgents {
-		var target phase6security.Slice6PostgresSignerTarget
-		for _, candidate := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+		var target securityprofile.Slice6PostgresSignerTarget
+		for _, candidate := range securityprofile.Slice6DesiredFinalPostgresSignerTargets() {
 			if candidate.SubjectDeployment == binding.SubjectDeployment {
 				target = candidate
 			}

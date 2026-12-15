@@ -3,8 +3,8 @@ package controldelivery
 import (
 	"crypto/ed25519"
 	"encoding/json"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"os"
 	"testing"
@@ -22,14 +22,14 @@ func TestSourceNegativeFixtureSignature(t *testing.T) {
 		t.Fatal(e)
 	}
 	var c Challenge
-	if phase6fdloader.DecodeCanonical(raw, &c) != nil || (c.Protocol != SourceProtocol && c.Protocol != TrustProtocol) {
+	if fdloader.DecodeCanonical(raw, &c) != nil || (c.Protocol != SourceProtocol && c.Protocol != TrustProtocol) {
 		t.Fatal("source challenge")
 	}
 	doc, e := secretfile.Read(os.Getenv("CONTROL_SOURCE_PROFILE"), 4<<20)
 	if e != nil {
 		t.Fatal(e)
 	}
-	review, e := phase6security.ReviewControlBootstrap(doc)
+	review, e := securityprofile.ReviewControlBootstrap(doc)
 	if e != nil {
 		t.Fatal(e)
 	}

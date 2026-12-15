@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 var ErrInvalidVolumePrep = errors.New("invalid private Coding volume preparation")
@@ -19,7 +19,7 @@ var ErrInvalidVolumePrep = errors.New("invalid private Coding volume preparation
 // The daemon archive API still carries host-equivalent authority. This
 // builder alone does not grant the reviewed Control authority or make the
 // preparation carrier suitable for running a workload.
-func CodingVolumePrepArchive(template phase6security.CodingRuntimeTemplateV2,
+func CodingVolumePrepArchive(template securityprofile.CodingRuntimeTemplateV2,
 	slotID string) ([]byte, error) {
 	if template.Validate() != nil {
 		return nil, ErrInvalidVolumePrep

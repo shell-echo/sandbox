@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"golang.org/x/sys/unix"
 )
 
@@ -39,7 +39,7 @@ type DirectorySession struct {
 
 // RetainDirectory accepts only the new fixed, root-owned trust-v4 directory
 // shape. It does not change the legacy Load byte-returning path.
-func RetainDirectory(ctx context.Context, anchor phase6security.TrustAnchor, now time.Time) (*DirectorySession, error) {
+func RetainDirectory(ctx context.Context, anchor securityprofile.TrustAnchor, now time.Time) (*DirectorySession, error) {
 	if ctx == nil || ctx.Err() != nil || now.IsZero() || !validDirectoryAnchor(anchor) {
 		return nil, errRetainedDirectory
 	}
@@ -98,7 +98,7 @@ func (s *DirectorySession) Roots(ctx context.Context, now time.Time) (*x509.Cert
 	return pool, nil
 }
 
-func validDirectoryAnchor(a phase6security.TrustAnchor) bool {
+func validDirectoryAnchor(a securityprofile.TrustAnchor) bool {
 	if (a.ID != "internal-client-ca" && a.ID != "internal-server-ca") ||
 		a.WriterAuthority != "operator" || a.OwnerUID != 0 || a.OwnerGID != 0 ||
 		a.MountDirectory != "/run/trust/"+a.ID || a.TargetPath != a.MountDirectory+"/bundle.pem" ||

@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 )
 
 // Real loopback mTLS, test certificates and a fake peer monitor: this does
@@ -179,7 +179,7 @@ func TestTypedMutationBoundaryAndLostResponses(t *testing.T) {
 }
 
 func TestControlMutationFactoryAndReadPortRemainClosed(t *testing.T) {
-	if c, err := NewControlClientV2(t.Context(), phase6security.ProfileV2{}, phase6tls.PrivateServiceAuthorityV2{}, statusTestDigest("a")); err == nil || c != nil {
+	if c, err := NewControlClientV2(t.Context(), securityprofile.ProfileV2{}, internaltls.PrivateServiceAuthorityV2{}, statusTestDigest("a")); err == nil || c != nil {
 		t.Fatal("public Profile-v2 hold bypassed")
 	}
 	var c *ControlClientV2

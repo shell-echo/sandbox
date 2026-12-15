@@ -10,13 +10,13 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
-func validateProfileConfig(profile phase6security.Profile, config configDocument, requestPublic, controllerPublic ed25519.PublicKey) bool {
+func validateProfileConfig(profile securityprofile.Profile, config configDocument, requestPublic, controllerPublic ed25519.PublicKey) bool {
 	return validateProfileConfigView(credentialViewV1(profile), config, requestPublic, controllerPublic)
 }
 
@@ -24,8 +24,8 @@ func validateProfileConfigView(profile credentialProfileView, config configDocum
 	if uint32(os.Getuid()) == 0 || uint32(os.Getgid()) == 0 || len(requestPublic) != ed25519.PublicKeySize ||
 		len(controllerPublic) != ed25519.PublicKeySize ||
 		config.ControllerKeyID != profile.CertificateController.ResponseKeyID ||
-		phase6security.CertificateControllerPublicKeyDigest(controllerPublic) != profile.CertificateController.ResponsePublicKeyDigest ||
-		phase6security.TLSAgentRequestPublicKeyDigest(requestPublic) != profile.CertificateController.CredentialController.RequestKeyDigest ||
+		securityprofile.CertificateControllerPublicKeyDigest(controllerPublic) != profile.CertificateController.ResponsePublicKeyDigest ||
+		securityprofile.TLSAgentRequestPublicKeyDigest(requestPublic) != profile.CertificateController.CredentialController.RequestKeyDigest ||
 		config.ManagedVaultTLS.PolicyID != profile.CertificateController.CredentialController.PolicyID ||
 		config.ManagedVaultTLS.ControllerSocket != profile.CertificateController.CredentialController.SocketPath ||
 		len(config.Policies) != len(profile.CredentialIssuerSockets) ||
@@ -33,7 +33,7 @@ func validateProfileConfigView(profile credentialProfileView, config configDocum
 		!validateCredentialListenerBindingsView(profile, config.Listeners) {
 		return false
 	}
-	var credential, certificate phase6security.Principal
+	var credential, certificate securityprofile.Principal
 	for _, principal := range profile.Principals {
 		switch principal.Name {
 		case "workload-credential-controller":
@@ -45,7 +45,7 @@ func validateProfileConfigView(profile credentialProfileView, config configDocum
 	if credential.TLS == nil {
 		return false
 	}
-	expectedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(credential.TLS.TTLSeconds,
+	expectedTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(credential.TLS.TTLSeconds,
 		credential.TLS.RotateAfterSeconds)
 	if err != nil {
 		return false
@@ -87,18 +87,18 @@ func validateProfileConfigView(profile credentialProfileView, config configDocum
 // validateMaterialPolicyBindings prevents the operator controller JSON from
 // selecting a different Vault policy than the closed v3 material inventory.
 // The certificate-controller policy is intentionally a separate PKI domain.
-func validateMaterialPolicyBindings(profile phase6security.Profile, policies []policyDocument,
-	plan []phase6security.Slice6MaterialAccess) bool {
+func validateMaterialPolicyBindings(profile securityprofile.Profile, policies []policyDocument,
+	plan []securityprofile.Slice6MaterialAccess) bool {
 	return validateMaterialPolicyBindingsView(credentialViewV1(profile), policies, plan)
 }
 
 func validateMaterialPolicyBindingsView(profile credentialProfileView, policies []policyDocument,
-	plan []phase6security.Slice6MaterialAccess) bool {
+	plan []securityprofile.Slice6MaterialAccess) bool {
 	if len(plan) != 11 || len(policies) != len(plan)+1 {
 		return false
 	}
-	byAgent := make(map[string]phase6security.Slice6MaterialAccess, len(plan))
-	principals := make(map[string]phase6security.Principal, len(profile.Principals))
+	byAgent := make(map[string]securityprofile.Slice6MaterialAccess, len(plan))
+	principals := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, principal := range profile.Principals {
 		principals[principal.Name] = principal
 	}
@@ -139,7 +139,7 @@ func validateMaterialPolicyBindingsView(profile credentialProfileView, policies 
 	return certificateCount == 1 && len(seen) == len(plan)
 }
 
-func validateCredentialListenerBindings(profile phase6security.Profile, listeners []listenerDocument) bool {
+func validateCredentialListenerBindings(profile securityprofile.Profile, listeners []listenerDocument) bool {
 	return validateCredentialListenerBindingsView(credentialViewV1(profile), listeners)
 }
 
@@ -172,7 +172,7 @@ func validateCredentialListenerBindingsView(profile credentialProfileView, liste
 	return len(seen) == len(listeners)
 }
 
-func managedPolicyForProfile(profile phase6security.Profile, registry *securityprincipal.Registry,
+func managedPolicyForProfile(profile securityprofile.Profile, registry *securityprincipal.Registry,
 	config configDocument, requestPrivate []byte, controllerPublic []byte) (workloadpki.Policy, error) {
 	return managedPolicyForProfileView(credentialViewV1(profile), registry, config, requestPrivate, controllerPublic)
 }
@@ -183,7 +183,7 @@ func managedPolicyForProfileView(profile credentialProfileView, registry *securi
 		!validateProfileConfigView(profile, config, ed25519.PrivateKey(requestPrivate).Public().(ed25519.PublicKey), controllerPublic) {
 		return workloadpki.Policy{}, workloadpki.ErrUnavailable
 	}
-	var principal phase6security.Principal
+	var principal securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == "workload-credential-controller" {
 			principal = candidate
@@ -202,7 +202,7 @@ func managedPolicyForProfileView(profile credentialProfileView, registry *securi
 	return policy, nil
 }
 
-func vaultTrustEdgeMatches(profile phase6security.Profile, endpoint, serverName string) bool {
+func vaultTrustEdgeMatches(profile securityprofile.Profile, endpoint, serverName string) bool {
 	return vaultTrustEdgeMatchesView(credentialViewV1(profile), endpoint, serverName)
 }
 

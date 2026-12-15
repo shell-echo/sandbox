@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 // This no-issuer drill proves B shutdown and exact removal without claiming
@@ -57,13 +57,13 @@ func TestSlice6GuestRecoveryBStopAndRemovalNoIssuerDocker(t *testing.T) {
 	}
 	profile := "sha256:" + strings.Repeat("a", 64)
 	config := "sha256:" + strings.Repeat("b", 64)
-	begin, err := json.Marshal(phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+	begin, err := json.Marshal(guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 		Role: "product", Event: "begin", Sequence: 1, ElapsedNanos: 1,
 		UnixMillis: 1_700_000_000_000, ProfileDigest: profile, ConfigDigest: config})
 	if err != nil {
 		t.Fatal(err)
 	}
-	seal, err := json.Marshal(phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+	seal, err := json.Marshal(guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 		Role: "product", Event: "seal", Sequence: 2, ElapsedNanos: 2,
 		UnixMillis: 1_700_000_000_001})
 	if err != nil {

@@ -17,7 +17,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 )
 
@@ -47,7 +47,7 @@ type codingCompletionObservation struct {
 	ExactInventoryDigest string
 	InitialInventory     CodingResourceInventory
 	FinalInventory       CodingResourceInventory
-	Image                phase6security.DockerImageObservation
+	Image                securityprofile.DockerImageObservation
 	ArchiveRoots         [3]codingEmptyRootObservation
 	InitialRuntime       codingRuntimeSecurityProjection
 	FinalRuntime         codingRuntimeSecurityProjection
@@ -170,7 +170,7 @@ func (o *codingUnixObserver) observeCompleted(ctx context.Context, receipt Codin
 		return codingCompletionObservation{}, ErrInvalidCodingCompletionObservation
 	}
 	o.stage = "image-chain"
-	imageProof, err := phase6security.ObserveDockerRuntimeImage(
+	imageProof, err := securityprofile.ObserveDockerRuntimeImage(
 		codingInspectArray(inspect.Raw), codingInspectArray(rawImage.Bytes()),
 		o.template.Image.Location, o.template.Image.IdentityKind, o.template.Image.Reference,
 		o.template.Image.Descriptor.Digest, o.template.Image.Platform,
@@ -265,7 +265,7 @@ func codingInspectArray(raw []byte) []byte {
 }
 
 func validCodingSelectedImage(selected client.ImageInspectResult,
-	template phase6security.CodingRuntimeTemplateV2) bool {
+	template securityprofile.CodingRuntimeTemplateV2) bool {
 	manifest, err := codingimage.LockedManifest()
 	if err != nil || selected.Descriptor == nil || selected.Descriptor.Platform == nil ||
 		selected.Descriptor.Digest.String() != template.Image.SelectedManifestDigest ||
@@ -284,7 +284,7 @@ func validCodingSelectedImage(selected client.ImageInspectResult,
 }
 
 func validateCodingRuntimeInspect(observed container.InspectResponse, id, name string,
-	labels map[string]string, template phase6security.CodingRuntimeTemplateV2,
+	labels map[string]string, template securityprofile.CodingRuntimeTemplateV2,
 	slot codingidentity.Slot, mounts []codingidentity.VolumeMount, policy string) error {
 	startedAt := time.Time{}
 	if observed.State != nil {

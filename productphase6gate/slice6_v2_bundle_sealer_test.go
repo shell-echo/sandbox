@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6V2CleanupAndScenarioReceiptEncodersFailClosed(t *testing.T) {
@@ -55,12 +55,12 @@ func TestSlice6V2CleanupAndScenarioReceiptEncodersFailClosed(t *testing.T) {
 }
 
 func TestSealSlice6V2EvidenceBundleRejectsMissingAndExtraReceipts(t *testing.T) {
-	ev := phase6security.Slice6EvidenceV2{
-		ID:      phase6security.Slice6EvidenceID,
-		Version: phase6security.Slice6EvidenceVersionV2,
+	ev := securityprofile.Slice6EvidenceV2{
+		ID:      securityprofile.Slice6EvidenceID,
+		Version: securityprofile.Slice6EvidenceVersionV2,
 		RunID:   strings.Repeat("b", 32),
-		Cleanup: []phase6security.Slice6ResourceEvidence{
-			{Name: "container", InspectorDigest: phase6security.Slice6ReceiptDigest([]byte("clean"))},
+		Cleanup: []securityprofile.Slice6ResourceEvidence{
+			{Name: "container", InspectorDigest: securityprofile.Slice6ReceiptDigest([]byte("clean"))},
 		},
 	}
 	// Missing key rejected.

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6ControllerPrivateConfigEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CONTROLLER_PRIVATE_CONFIG"
@@ -39,17 +39,17 @@ func slice6PrepareControllerPrivateConfigs(t *testing.T, ctx context.Context, ru
 		files      map[string][]byte
 	}{
 		{"certificate-controller", map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:  profileBytes,
-			phase6security.Slice6PeerCRLSourcesFile: peerBytes,
+			securityprofile.Slice6ProfileConfigFile:  profileBytes,
+			securityprofile.Slice6PeerCRLSourcesFile: peerBytes,
 		}},
 		{"workload-credential-controller", map[string][]byte{
-			phase6security.Slice6ProfileConfigFile: profileBytes,
+			securityprofile.Slice6ProfileConfigFile: profileBytes,
 		}},
 		{"break-glass-controller", map[string][]byte{
-			phase6security.Slice6ProfileConfigFile: profileBytes,
+			securityprofile.Slice6ProfileConfigFile: profileBytes,
 		}},
 	} {
-		prepared, err := phase6security.BuildSlice6PrivateConfigArchive(composed.Profile, target.deployment, target.files)
+		prepared, err := securityprofile.BuildSlice6PrivateConfigArchive(composed.Profile, target.deployment, target.files)
 		if err != nil {
 			t.Fatalf("prepare real %s private files: %v", target.deployment, err)
 		}
@@ -58,17 +58,17 @@ func slice6PrepareControllerPrivateConfigs(t *testing.T, ctx context.Context, ru
 }
 
 func slice6PrepareOneControllerPrivateConfig(t *testing.T, ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile, deployment string, prepared phase6security.Slice6PrivateConfigArchive) {
+	profile securityprofile.Profile, deployment string, prepared securityprofile.Slice6PrivateConfigArchive) {
 	t.Helper()
 	defer clear(prepared.Archive)
-	var principal phase6security.Principal
+	var principal securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == deployment {
 			principal = candidate
 			break
 		}
 	}
-	mount, needed := phase6security.Slice6PrivateConfigMount(deployment)
+	mount, needed := securityprofile.Slice6PrivateConfigMount(deployment)
 	if !needed || principal.Name == "" || principal.UID == 0 || principal.GID == 0 || len(prepared.Digests) == 0 {
 		t.Fatal("controller private-config owner or purpose unavailable")
 	}

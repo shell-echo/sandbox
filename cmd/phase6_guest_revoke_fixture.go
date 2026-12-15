@@ -21,7 +21,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/guestagent"
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/product"
 	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
@@ -106,7 +106,7 @@ func (tracker *guestRevokeBackendTracker) snapshot() []int32 {
 }
 
 func guestRevokeFixtureOpenPostgres(startup, lifetime context.Context, cfg *config.ProductProcessConfig,
-	profile phase6security.Profile, registry *secretref.Registry, tracker *guestRevokeBackendTracker) (*pgxpool.Pool, func(), error) {
+	profile securityprofile.Profile, registry *secretref.Registry, tracker *guestRevokeBackendTracker) (*pgxpool.Pool, func(), error) {
 	return openDirectV3Postgres(startup, lifetime, profile, registry, directV3PostgresSettings{
 		Owner: "product-runtime", RuntimeRole: cfg.Postgres.RuntimeRole,
 		DSNBindingID: cfg.Postgres.RuntimeDSNBindingID, Purpose: secretref.PurposePostgresRuntimeDSN,

@@ -5,14 +5,14 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 )
 
 // NewRemoteMalwareCheckerV2 is the dedicated Provider composition. Callers
 // cannot substitute a second dialer or fake peer monitor. The lifetime owns
 // polling and Close must be called before releasing its signer resources.
-func NewRemoteMalwareCheckerV2(lifetime context.Context, p phase6security.ProfileV2, a phase6tls.PrivateServiceAuthorityV2) (*RemoteMalwareChecker, error) {
+func NewRemoteMalwareCheckerV2(lifetime context.Context, p securityprofile.ProfileV2, a internaltls.PrivateServiceAuthorityV2) (*RemoteMalwareChecker, error) {
 	if lifetime == nil || lifetime.Err() != nil || a.Scope != "scanner" {
 		return nil, ErrInvalidScanProtocol
 	}
@@ -20,7 +20,7 @@ func NewRemoteMalwareCheckerV2(lifetime context.Context, p phase6security.Profil
 	if err != nil {
 		return nil, ErrInvalidScanProtocol
 	}
-	transport, peer, err := phase6tls.PrivateServiceClientV2(p, a)
+	transport, peer, err := internaltls.PrivateServiceClientV2(p, a)
 	if err != nil {
 		return nil, err
 	}

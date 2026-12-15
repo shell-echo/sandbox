@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func slice6GuestOperatorSourceRawLimit(name string) int {
@@ -43,7 +43,7 @@ func slice6GuestOperatorSourceRawLimit(name string) int {
 	case "product-migration-current-ledger-exit.receipt":
 		return 256
 	}
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service == "postgres" && name == "guest-source-network-"+path.Network+".json" {
 			return 64 << 10
 		}
@@ -58,7 +58,7 @@ func slice6GuestOperatorSourceRawNames() []string {
 		"guest-source-postgres.inspect",
 		"guest-source-metadata.json"}
 	names = append(names, slice6ProductMigrationProofRawNames()...)
-	for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 		if path.Service == "postgres" {
 			names = append(names, "guest-source-network-"+path.Network+".json")
 		}
@@ -70,29 +70,29 @@ func slice6GuestOperatorSourceRawNames() []string {
 func (run *slice6ReceiptEvidenceRun) writeV2GuestSourceRaw(name string, raw []byte) (string, error) {
 	limit := slice6GuestOperatorSourceRawLimit(name)
 	if run == nil || run.check() != nil || limit == 0 || len(raw) < 1 || len(raw) > limit {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	run.mu.Lock()
 	if run.check() != nil || run.closed {
 		run.mu.Unlock()
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	file, err := run.createPrivateFileLocked(name)
 	run.mu.Unlock()
 	if err != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	written, writeErr := file.Write(raw)
 	syncErr := run.syncFile(file)
 	closeErr := file.Close()
 	if written != len(raw) || writeErr != nil || syncErr != nil || closeErr != nil ||
 		run.syncDir(run.fd) != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	observed, err := run.readFile(name, limit)
 	defer clear(observed)
 	if err != nil || !bytes.Equal(observed, raw) {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	return slice6ReceiptSHA256(raw), nil
 }

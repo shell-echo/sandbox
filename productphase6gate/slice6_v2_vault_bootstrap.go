@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
 )
@@ -84,7 +84,7 @@ func bootstrapSlice6V2Vault(
 	client *http.Client,
 	vaultAddr string,
 	rootToken string,
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	runID string,
 ) (*slice6V2VaultBootstrapResult, error) {
 	return bootstrapSlice6V2VaultWithBundles(ctx, client, vaultAddr, rootToken, profile, runID, "", "")
@@ -95,7 +95,7 @@ func bootstrapSlice6V2VaultWithBundles(
 	client *http.Client,
 	vaultAddr string,
 	rootToken string,
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	runID string,
 	generalBundlePEM string,
 	brokerBundlePEM string,
@@ -260,7 +260,7 @@ func bootstrapSlice6V2VaultWithBundles(
 	}
 
 	// 4. Create all unique PKI roles referenced by ProfileV2 with exact EKU/KeyUsage/issuer bindings.
-	principalsByName := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalsByName := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		principalsByName[p.Name] = p
 	}
@@ -366,7 +366,7 @@ func bootstrapSlice6V2VaultWithBundles(
 	}
 
 	// 6. Write ACL policies and scoped token roles for certificate-controller-pki + 11 material agents.
-	materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccessV2(profile)
+	materialPlan, err := securityprofile.BuildSlice6DesiredMaterialAccessV2(profile)
 	if err != nil {
 		return nil, fmt.Errorf("BuildSlice6DesiredMaterialAccessV2: %w", err)
 	}
@@ -419,8 +419,8 @@ func bootstrapSlice6V2VaultWithBundles(
 
 	// 7. Seed run-scoped KV v2 secrets in canonical sandbox-runtime.vault-kv-material.v1 format
 	// at every exact entry.KVDataPaths[i] for all 11 material agents.
-	pgTargetByOwner := make(map[string]phase6security.Slice6PostgresSignerTarget, 10)
-	for _, tgt := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+	pgTargetByOwner := make(map[string]securityprofile.Slice6PostgresSignerTarget, 10)
+	for _, tgt := range securityprofile.Slice6DesiredFinalPostgresSignerTargets() {
 		pgTargetByOwner[tgt.SubjectDeployment] = tgt
 	}
 	pgPass := "pg-" + runID[:12]

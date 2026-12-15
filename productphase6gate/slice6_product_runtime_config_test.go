@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/spf13/viper"
 )
@@ -21,16 +21,16 @@ import (
 // This is static input admission, not evidence that a Product PID1 started.
 func slice6BuildProductRuntimeConfig(composed slice6VaultComposedInputs) ([]byte, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		composed.PeerSources.Validate(profile) != nil {
 		return nil, errors.New("Product runtime Profile unavailable")
 	}
 	postgres, err := profile.ResolveSlice6FinalPostgresAuthority("product-runtime")
 	material, materialErr := profile.Slice6MaterialSocketForOwner("product-runtime")
 	tlsBinding, tlsAgent, subject, tlsErr := profile.TLSAgentForSubject("product-runtime")
-	peerRole, peerErr := phase6security.DerivePeerCRLRoleDocument(profile, composed.PeerSources, subject.PrincipalDigest)
-	postgresRole, postgresErr := phase6security.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, "product-runtime")
-	plan, planErr := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	peerRole, peerErr := securityprofile.DerivePeerCRLRoleDocument(profile, composed.PeerSources, subject.PrincipalDigest)
+	postgresRole, postgresErr := securityprofile.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, "product-runtime")
+	plan, planErr := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	var bindings []secretref.Binding
 	for _, access := range plan {
 		if access.Owner == "product-runtime" && access.Agent == "product-runtime-agent" && !access.Migration {

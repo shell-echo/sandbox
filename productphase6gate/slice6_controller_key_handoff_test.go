@@ -12,13 +12,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // verifySlice6ControllerKeyHandoff reopens the private keys that will be
 // delivered through sealed startup FDs. A Profile source check alone does not
 // prove that the later FD payload still matches the frozen public digests.
-func verifySlice6ControllerKeyHandoff(profile phase6security.Profile, paths map[string]string) error {
+func verifySlice6ControllerKeyHandoff(profile securityprofile.Profile, paths map[string]string) error {
 	expected := map[string]string{
 		profile.CertificateController.ResponseKeyID:                     profile.CertificateController.ResponsePublicKeyDigest,
 		profile.CertificateController.ManagedRequestKeyID:               profile.CertificateController.ManagedRequestKeyDigest,
@@ -36,11 +36,11 @@ func verifySlice6ControllerKeyHandoff(profile phase6security.Profile, paths map[
 		}
 		expected[binding.AgentRequestKeyID] = binding.AgentRequestKeyDigest
 	}
-	if len(expected) != len(phase6security.Slice6DesiredCertificateKeyIDs()) || len(paths) != len(expected) {
+	if len(expected) != len(securityprofile.Slice6DesiredCertificateKeyIDs()) || len(paths) != len(expected) {
 		return errors.New("incomplete controller key inventory")
 	}
 	seenPaths := make(map[string]bool, len(paths))
-	for _, id := range phase6security.Slice6DesiredCertificateKeyIDs() {
+	for _, id := range securityprofile.Slice6DesiredCertificateKeyIDs() {
 		path, ok := paths[id]
 		if !ok || !filepath.IsAbs(path) || seenPaths[path] {
 			return fmt.Errorf("missing or aliased controller key %q", id)
@@ -66,9 +66,9 @@ func verifySlice6ControllerKeyHandoff(profile phase6security.Profile, paths map[
 		}
 		clear(derived)
 		public := ed25519.PrivateKey(private).Public().(ed25519.PublicKey)
-		got := phase6security.TLSAgentRequestPublicKeyDigest(public)
+		got := securityprofile.TLSAgentRequestPublicKeyDigest(public)
 		if id == profile.CertificateController.ResponseKeyID {
-			got = phase6security.CertificateControllerPublicKeyDigest(public)
+			got = securityprofile.CertificateControllerPublicKeyDigest(public)
 		}
 		clear(private)
 		if got != expected[id] {
@@ -83,12 +83,12 @@ func TestSlice6ControllerKeyHandoffRejectsDrift(t *testing.T) {
 	const managedID = "request-certificate-controller-self"
 	const credentialID = "request-credential-controller-managed"
 	directory := t.TempDir()
-	profile := phase6security.Profile{CertificateController: phase6security.CertificateControllerAuthority{
+	profile := securityprofile.Profile{CertificateController: securityprofile.CertificateControllerAuthority{
 		ResponseKeyID: responseID, ManagedRequestKeyID: managedID,
-		CredentialController: phase6security.CredentialControllerManagedAuthority{RequestKeyID: credentialID},
+		CredentialController: securityprofile.CredentialControllerManagedAuthority{RequestKeyID: credentialID},
 	}}
 	paths := make(map[string]string)
-	for _, id := range phase6security.Slice6DesiredCertificateKeyIDs() {
+	for _, id := range securityprofile.Slice6DesiredCertificateKeyIDs() {
 		public, private, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			t.Fatal(err)
@@ -101,14 +101,14 @@ func TestSlice6ControllerKeyHandoffRejectsDrift(t *testing.T) {
 		paths[id] = path
 		switch id {
 		case responseID:
-			profile.CertificateController.ResponsePublicKeyDigest = phase6security.CertificateControllerPublicKeyDigest(public)
+			profile.CertificateController.ResponsePublicKeyDigest = securityprofile.CertificateControllerPublicKeyDigest(public)
 		case managedID:
-			profile.CertificateController.ManagedRequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(public)
+			profile.CertificateController.ManagedRequestKeyDigest = securityprofile.TLSAgentRequestPublicKeyDigest(public)
 		case credentialID:
-			profile.CertificateController.CredentialController.RequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(public)
+			profile.CertificateController.CredentialController.RequestKeyDigest = securityprofile.TLSAgentRequestPublicKeyDigest(public)
 		default:
-			profile.TLSAgentBindings = append(profile.TLSAgentBindings, phase6security.TLSAgentBinding{
-				AgentRequestKeyID: id, AgentRequestKeyDigest: phase6security.TLSAgentRequestPublicKeyDigest(public),
+			profile.TLSAgentBindings = append(profile.TLSAgentBindings, securityprofile.TLSAgentBinding{
+				AgentRequestKeyID: id, AgentRequestKeyDigest: securityprofile.TLSAgentRequestPublicKeyDigest(public),
 			})
 		}
 	}

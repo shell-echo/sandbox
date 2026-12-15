@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 type slice6GuestOperatorRawBinding struct {
@@ -96,41 +96,41 @@ func (run *slice6ReceiptEvidenceRun) writeV2GuestOperatorRaw(stage string,
 		slice6ReceiptSHA256(readback.RawRow) != readback.OutputSHA256 ||
 		readback.BackendSQLDigest != slice6ReceiptSHA256([]byte(slice6GuestOperatorBackendSelect)) ||
 		readback.SQLDigest != slice6ReceiptSHA256([]byte(slice6GuestOperatorSelect)) {
-		return slice6GuestOperatorRawBinding{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestOperatorRawBinding{}, guestreceipt.ErrUnavailable
 	}
 	settingsMicros, settingsErr := slice6ParseGuestOperatorSettingsOutput(readback.SettingsRecheckRaw)
 	if settingsErr != nil || settingsMicros != readback.PostmasterStartMicros {
-		return slice6GuestOperatorRawBinding{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestOperatorRawBinding{}, guestreceipt.ErrUnavailable
 	}
 	state, nonceNull, unexpired, expiry, err := slice6CheckGuestOperatorRow(readback.RawRow, nil, false)
 	if err != nil || state != readback.State || nonceNull != readback.NonceNull ||
 		unexpired != readback.DBTimeUnexpired || expiry != readback.ExpiresUnixMicros ||
 		((stage == "released" || stage == "final_released") && (state != "disconnected" || !nonceNull)) ||
 		((stage == "initial" || stage == "reconnected") && (state != "connected" || nonceNull)) {
-		return slice6GuestOperatorRawBinding{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestOperatorRawBinding{}, guestreceipt.ErrUnavailable
 	}
 	write := func(name string, raw []byte) error {
 		run.mu.Lock()
 		if run.check() != nil || run.closed {
 			run.mu.Unlock()
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		file, err := run.createPrivateFileLocked(name)
 		run.mu.Unlock()
 		if err != nil {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		written, writeErr := file.Write(raw)
 		syncErr := run.syncFile(file)
 		closeErr := file.Close()
 		if written != len(raw) || writeErr != nil || syncErr != nil || closeErr != nil ||
 			run.syncDir(run.fd) != nil {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		observed, err := run.readFile(name, 256)
 		defer clear(observed)
 		if err != nil || !bytes.Equal(observed, raw) {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		return nil
 	}
@@ -197,11 +197,11 @@ func (run *slice6ReceiptEvidenceRun) verifyV2GuestOperatorRaw(binding slice6Gues
 		len(binding.ReadExecID) != 64 || !lowerHexSlice6(binding.ReadExecID) ||
 		len(binding.CheckExecID) != 64 || !lowerHexSlice6(binding.CheckExecID) ||
 		binding.ReadExecID == binding.CheckExecID {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	if binding.SettingsRecheckExecID == binding.ReadExecID ||
 		binding.SettingsRecheckExecID == binding.CheckExecID {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	row, rowErr := run.readFile(rowName, 128)
 	backend, backendErr := run.readFile(backendName, 128)
@@ -233,18 +233,18 @@ func (run *slice6ReceiptEvidenceRun) verifyV2GuestOperatorRaw(binding slice6Gues
 		slice6CheckGuestOperatorExecExitReceipt(slice6GuestOperatorExec{ID: binding.SettingsRecheckExecID,
 			ContainerID: binding.PostgresID, StartedUTC: binding.SettingsStartedUTC,
 			FinishedUTC: binding.SettingsFinishedUTC, ExitReceipt: settingsExit}) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	settingsMicros, settingsParseErr := slice6ParseGuestOperatorSettingsOutput(settings)
 	if settingsParseErr != nil || settingsMicros != binding.PostmasterStartMicros {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	state, nonceNull, unexpired, expiry, err := slice6CheckGuestOperatorRow(row, nil, false)
 	if err != nil || state != binding.State || nonceNull != binding.NonceNull ||
 		unexpired != binding.DBTimeUnexpired || expiry != binding.ExpiresUnixMicros ||
 		((binding.Stage == "released" || binding.Stage == "final_released") && (state != "disconnected" || !nonceNull)) ||
 		((binding.Stage == "initial" || binding.Stage == "reconnected") && (state != "connected" || nonceNull)) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }
@@ -282,7 +282,7 @@ func (run *slice6ReceiptEvidenceRun) verifyV2GuestOperatorStages(
 			(index > 0 && !readStart.After(previousFinish)) ||
 			ids[binding.ReadExecID] || ids[binding.CheckExecID] ||
 			ids[binding.SettingsRecheckExecID] || operations[binding.OperationDigest] {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		ids[binding.ReadExecID], ids[binding.CheckExecID], ids[binding.SettingsRecheckExecID] = true, true, true
 		operations[binding.OperationDigest] = true

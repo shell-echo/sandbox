@@ -8,15 +8,15 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/roleprocess"
 	"github.com/shell-echo/sandbox-runtime/server"
 )
 
-func newLocalGuestReceipt(deployment string, profile phase6security.Profile, origin string) (*phase6guestreceipt.Recorder, error) {
+func newLocalGuestReceipt(deployment string, profile securityprofile.Profile, origin string) (*guestreceipt.Recorder, error) {
 	configDigest, ok := config.Phase6CoreStartupDigest(deployment)
-	if !ok || phase6security.VerifySlice6GuestReceiptLocalProfile(profile, origin) != nil {
+	if !ok || securityprofile.VerifySlice6GuestReceiptLocalProfile(profile, origin) != nil {
 		return nil, errors.New("private Guest receipt local candidate is unavailable")
 	}
 	role := ""
@@ -28,7 +28,7 @@ func newLocalGuestReceipt(deployment string, profile phase6security.Profile, ori
 	default:
 		return nil, errors.New("private Guest receipt role is unavailable")
 	}
-	return phase6guestreceipt.NewV2(os.Stdout, role, profile.ProfileDigest, configDigest)
+	return guestreceipt.NewV2(os.Stdout, role, profile.ProfileDigest, configDigest)
 }
 
 type guestReceiptFinalizer interface {
@@ -38,11 +38,11 @@ type guestReceiptFinalizer interface {
 
 func sealLocalGuestReceipt(ctx context.Context, recorder guestReceiptFinalizer) error {
 	if recorder == nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	if ctx == nil || ctx.Err() != nil {
 		recorder.Abort()
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -83,7 +83,7 @@ func (s productGuestReceiptServer) Shutdown(ctx context.Context) error {
 // shutdown context; ordinary Guest graphs retain their original semantics.
 func bindGuestReceiptGraph(graph *roleprocess.ApplicationGraph, recorder guestReceiptFinalizer) error {
 	if graph == nil || graph.Start == nil || graph.Shutdown == nil || recorder == nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	start, shutdown := graph.Start, graph.Shutdown
 	done := make(chan struct{})
@@ -99,20 +99,20 @@ func bindGuestReceiptGraph(graph *roleprocess.ApplicationGraph, recorder guestRe
 		}
 		if ctx == nil {
 			recorder.Abort()
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		select {
 		case <-done:
 		case <-ctx.Done():
 			recorder.Abort()
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		return sealLocalGuestReceipt(ctx, recorder)
 	}
 	return nil
 }
 
-func productGuestReceiptOrigin(profile phase6security.Profile) string {
+func productGuestReceiptOrigin(profile securityprofile.Profile) string {
 	for _, edge := range profile.TrustEdges {
 		if edge.ID == "guest-product" {
 			return "wss://" + edge.TargetAddress + edge.RoutePath

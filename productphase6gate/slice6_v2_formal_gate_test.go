@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6V2FormalGateEnvFlag = "SANDBOX_RUNTIME_PHASE6_SLICE6_FORMAL_V2"
@@ -32,7 +32,7 @@ func TestSlice6V2FormalOrchestratorEndToEndSealingDryRun(t *testing.T) {
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to run the offline end-to-end 82-principal formal orchestrator dry run")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -198,21 +198,21 @@ func TestSlice6V2FormalOrchestratorEndToEndSealingDryRun(t *testing.T) {
 	for k, v := range cleanupRaw {
 		allRaw[k] = v
 	}
-	scenarios := make([]phase6security.Slice6ScenarioEvidence, 0, len(slice6ScenarioRoutes))
+	scenarios := make([]securityprofile.Slice6ScenarioEvidence, 0, len(slice6ScenarioRoutes))
 	for _, route := range slice6ScenarioRoutes {
 		key := "scenario/" + route.name + "/observation"
 		raw := scenarioRaw[key]
 		allRaw[key] = raw
-		scenarios = append(scenarios, phase6security.Slice6ScenarioEvidence{
+		scenarios = append(scenarios, securityprofile.Slice6ScenarioEvidence{
 			Name:           route.name,
 			Outcome:        "passed",
-			EvidenceDigest: phase6security.Slice6ReceiptDigest(raw),
+			EvidenceDigest: securityprofile.Slice6ReceiptDigest(raw),
 		})
 	}
 
-	ev := phase6security.Slice6EvidenceV2{
-		ID:        phase6security.Slice6EvidenceID,
-		Version:   phase6security.Slice6EvidenceVersionV2,
+	ev := securityprofile.Slice6EvidenceV2{
+		ID:        securityprofile.Slice6EvidenceID,
+		Version:   securityprofile.Slice6EvidenceVersionV2,
 		RunID:     runID,
 		Processes: procs,
 		Scenarios: scenarios,
@@ -244,7 +244,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	if evidenceRoot == "" {
 		t.Fatalf("required env %s is empty", slice6V2EvidenceRootEnv)
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2(%s): %v", profilePath, err)
 	}

@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"github.com/shell-echo/sandbox-runtime/internal/controlbootstrap"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6process"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/processobs"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"reflect"
 	"sync/atomic"
 	"time"
@@ -35,34 +35,34 @@ func Run(ctx context.Context, credential *controlbootstrap.Credential) (err erro
 	defer cancel()
 	stage = "credential"
 	review, e := credential.Review()
-	if e != nil || phase6fdloader.ControlStartupProtocol(review.Bootstrap.Target) == "" {
+	if e != nil || fdloader.ControlStartupProtocol(review.Bootstrap.Target) == "" {
 		return ErrUnavailable
 	}
 	stage = "startup-binding"
-	channel, binding, e := phase6fdloader.OpenDeliveryChannel(ctx)
+	channel, binding, e := fdloader.OpenDeliveryChannel(ctx)
 	if e != nil {
 		return ErrUnavailable
 	}
 	defer channel.Close()
-	var selected phase6security.ControlServiceIdentityV1
+	var selected securityprofile.ControlServiceIdentityV1
 	for _, s := range review.Services {
 		if s.Launch.Target == review.Bootstrap.Target {
 			selected = s
 		}
 	}
 	stage = "process"
-	process, e := phase6process.ObservePID1(ctx)
-	if e != nil || phase6process.Verify(process, selected, "role") != nil {
+	process, e := processobs.ObservePID1(ctx)
+	if e != nil || processobs.Verify(process, selected, "role") != nil {
 		return ErrUnavailable
 	}
 	stage = "probe"
-	probe, e := phase6process.ObserveProbe(ctx, selected.Launch.ProbeDigest, false)
+	probe, e := processobs.ObserveProbe(ctx, selected.Launch.ProbeDigest, false)
 	if e != nil {
 		return ErrUnavailable
 	}
-	var source *phase6process.SourceObservation
+	var source *processobs.SourceObservation
 	var session *dockercontrol.ControlSourceSession
-	if phase6security.ControlObservesSource(review.Bootstrap.Target) {
+	if securityprofile.ControlObservesSource(review.Bootstrap.Target) {
 		stage = "source"
 		doc, err := credential.Document()
 		if err != nil {
@@ -91,7 +91,7 @@ func Run(ctx context.Context, credential *controlbootstrap.Credential) (err erro
 	}
 	stage = "challenge"
 	raw, e := json.Marshal(challenge)
-	if e != nil || phase6fdloader.WriteOutput(ctx, raw, MaxFrame) != nil {
+	if e != nil || fdloader.WriteOutput(ctx, raw, MaxFrame) != nil {
 		return ErrUnavailable
 	}
 	stage = "reply"
@@ -100,7 +100,7 @@ func Run(ctx context.Context, credential *controlbootstrap.Credential) (err erro
 		return ErrUnavailable
 	}
 	var reply Reply
-	if phase6fdloader.DecodeCanonical(raw, &reply) != nil {
+	if fdloader.DecodeCanonical(raw, &reply) != nil {
 		return ErrUnavailable
 	}
 	stage = "signature"
@@ -109,11 +109,11 @@ func Run(ctx context.Context, credential *controlbootstrap.Credential) (err erro
 		return ErrUnavailable
 	}
 	stage = "reobserve"
-	after, e := phase6process.ObservePID1(ctx)
+	after, e := processobs.ObservePID1(ctx)
 	if e != nil || !reflect.DeepEqual(process, after) {
 		return ErrUnavailable
 	}
-	afterProbe, e := phase6process.ObserveProbe(ctx, selected.Launch.ProbeDigest, false)
+	afterProbe, e := processobs.ObserveProbe(ctx, selected.Launch.ProbeDigest, false)
 	if e != nil || probe != afterProbe || ctx.Err() != nil || time.Since(start) >= 120*time.Second {
 		return ErrUnavailable
 	}
@@ -129,7 +129,7 @@ func Run(ctx context.Context, credential *controlbootstrap.Credential) (err erro
 	}
 	stage = "receipt"
 	raw, e = json.Marshal(Receipt{protocol, scope, "held-not-a-permit", reply.ChallengeDigest, reply.OperatorObservationDigest})
-	if e != nil || phase6fdloader.WriteOutput(ctx, raw, MaxFrame) != nil {
+	if e != nil || fdloader.WriteOutput(ctx, raw, MaxFrame) != nil {
 		return ErrUnavailable
 	}
 	return nil // Caller must still exit held; this is never service admission.

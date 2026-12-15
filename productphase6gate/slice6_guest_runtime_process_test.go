@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6GuestRuntimeProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_RUNTIME_PROCESS"
@@ -25,7 +25,7 @@ const slice6GuestImageUtilityPreflightEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST
 
 // The shell digest is measured from the exact selected Guest image before it
 // is used as a v3 toolchain. This is a finite, networkless operator probe.
-func slice6MeasureGuestShell(ctx context.Context, run slice6DockerRun, principal phase6security.Principal) (string, error) {
+func slice6MeasureGuestShell(ctx context.Context, run slice6DockerRun, principal securityprofile.Principal) (string, error) {
 	if principal.Name != "guest-runtime" || principal.ImageReference != principal.ImageDigest ||
 		principal.UID == 0 || principal.GID == 0 {
 		return "", errors.New("Guest shell image identity unavailable")
@@ -44,7 +44,7 @@ func slice6MeasureGuestShell(ctx context.Context, run slice6DockerRun, principal
 	return "sha256:" + fields[0], nil
 }
 
-func slice6ProbeGuestUtilities(ctx context.Context, run slice6DockerRun, principal phase6security.Principal) error {
+func slice6ProbeGuestUtilities(ctx context.Context, run slice6DockerRun, principal securityprofile.Principal) error {
 	if principal.Name != "guest-runtime" || principal.ImageReference == "" ||
 		principal.ImageReference != principal.ImageDigest || principal.UID == 0 || principal.GID == 0 {
 		return errors.New("selected Guest utility image identity unavailable")
@@ -74,7 +74,7 @@ func TestSlice6SelectedGuestImageUtilitiesNoIssuer(t *testing.T) {
 		t.Fatal("selected Guest image static source or Docker store unavailable")
 	}
 	binding, ok := images.LocalRoleTargets["core"]
-	identity := phase6security.Slice6DesiredUIDGID()["guest-runtime"]
+	identity := securityprofile.Slice6DesiredUIDGID()["guest-runtime"]
 	if !ok || binding.Reference == "" || binding.Reference != binding.Digest || identity[0] == 0 || identity[1] == 0 {
 		t.Fatal("selected Guest image or non-root identity unavailable")
 	}
@@ -89,7 +89,7 @@ func TestSlice6SelectedGuestImageUtilitiesNoIssuer(t *testing.T) {
 			t.Errorf("selected Guest utility preflight exact cleanup: %v", err)
 		}
 	})
-	principal := phase6security.Principal{Name: "guest-runtime", ImageReference: binding.Reference,
+	principal := securityprofile.Principal{Name: "guest-runtime", ImageReference: binding.Reference,
 		ImageDigest: binding.Digest, UID: identity[0], GID: identity[1]}
 	shell, err := slice6MeasureGuestShell(ctx, run, principal)
 	if err != nil || shell == "" || slice6ProbeGuestUtilities(ctx, run, principal) != nil {
@@ -512,14 +512,14 @@ func TestSlice6GuestConnectedReadinessRequires204WithinTotalBudget(t *testing.T)
 // Both the real PID1 gate and the no-issuer created-container diagnostic use
 // this one closed Docker request. The latter never starts Guest or its peers.
 func slice6GuestRuntimeCreateArguments(ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile, plan slice6GuestRuntimeLaunchPlan, productNetworkID,
+	profile securityprofile.Profile, plan slice6GuestRuntimeLaunchPlan, productNetworkID,
 	configVolume string, storage, sockets, anchorFiles map[string]string, seccomp string) ([]string, error) {
 	return slice6GuestRuntimeCreateArgumentsForSlot(ctx, run, profile, plan,
 		productNetworkID, configVolume, storage, sockets, anchorFiles, seccomp, "guest-a")
 }
 
 func slice6GuestRuntimeCreateArgumentsForSlot(ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile, plan slice6GuestRuntimeLaunchPlan, productNetworkID,
+	profile securityprofile.Profile, plan slice6GuestRuntimeLaunchPlan, productNetworkID,
 	configVolume string, storage, sockets, anchorFiles map[string]string, seccomp, slot string) ([]string, error) {
 	name, nameErr := slice6GuestRuntimeNameForSlot(run.id, slot)
 	if nameErr != nil {
@@ -536,7 +536,7 @@ func slice6GuestRuntimeCreateArgumentsForSlot(ctx context.Context, run slice6Doc
 	if err != nil || plan.Principal.SeccompDigest != "sha256:"+hex.EncodeToString(seccompDigest[:]) {
 		return nil, errors.New("Guest PID1 seccomp source drift")
 	}
-	private, ok := phase6security.Slice6PrivateConfigMount("guest-runtime")
+	private, ok := securityprofile.Slice6PrivateConfigMount("guest-runtime")
 	if !ok {
 		return nil, errors.New("Guest PID1 private mount unavailable")
 	}
@@ -558,8 +558,8 @@ func slice6GuestRuntimeCreateArgumentsForSlot(ctx context.Context, run slice6Doc
 		"--cpus", strconv.FormatFloat(float64(plan.Principal.Resources.CPUMillis)/1000, 'f', 3, 64),
 		"--pids-limit", strconv.FormatInt(plan.Principal.Resources.PIDs, 10),
 		"--mount", "type=volume,src=" + configVolume + ",dst=" + private.Target + ",readonly",
-		"--tmpfs", tmpfs(phase6security.Slice6GuestOutputsRoot),
-		"--tmpfs", tmpfs(phase6security.Slice6GuestTempRoot)}
+		"--tmpfs", tmpfs(securityprofile.Slice6GuestOutputsRoot),
+		"--tmpfs", tmpfs(securityprofile.Slice6GuestTempRoot)}
 	for _, mount := range plan.Principal.Mounts {
 		switch mount.Kind {
 		case "private_socket":
@@ -582,7 +582,7 @@ func slice6GuestRuntimeCreateArgumentsForSlot(ctx context.Context, run slice6Doc
 	}
 	args = append(args, anchors...)
 	args = append(args, plan.Principal.ImageReference, "--config",
-		private.Target+"/"+phase6security.Slice6StartupConfigFile, "guest", "serve")
+		private.Target+"/"+securityprofile.Slice6StartupConfigFile, "guest", "serve")
 	return args, nil
 }
 
@@ -621,13 +621,13 @@ func slice6VerifyGuestRuntimeContainer(ctx context.Context, run slice6DockerRun,
 		seccompErr = json.Compact(&canonical, seccompDocument)
 	}
 	clear(seccompDocument)
-	private, _ := phase6security.Slice6PrivateConfigMount("guest-runtime")
+	private, _ := securityprofile.Slice6PrivateConfigMount("guest-runtime")
 	if err != nil || seccompErr != nil || json.Unmarshal(raw, &found) != nil || len(found) != 1 ||
 		found[0].Image != plan.Principal.ImageDigest || found[0].Config.Image != plan.Principal.ImageReference ||
 		found[0].Config.User != fmt.Sprintf("%d:%d", plan.Principal.UID, plan.Principal.GID) ||
 		found[0].Config.Labels[slice6RunLabel] != run.id ||
 		!slices.Equal(found[0].Config.Entrypoint, []string{"/usr/local/bin/phase6-role"}) ||
-		!slices.Equal(found[0].Config.Cmd, []string{"--config", private.Target + "/" + phase6security.Slice6StartupConfigFile, "guest", "serve"}) ||
+		!slices.Equal(found[0].Config.Cmd, []string{"--config", private.Target + "/" + securityprofile.Slice6StartupConfigFile, "guest", "serve"}) ||
 		!found[0].HostConfig.ReadonlyRootfs || found[0].HostConfig.Privileged ||
 		!slices.Equal(found[0].HostConfig.CapDrop, []string{"ALL"}) ||
 		!slices.Contains(found[0].HostConfig.SecurityOpt, "no-new-privileges:true") ||
@@ -645,7 +645,7 @@ func slice6VerifyGuestRuntimeContainer(ctx context.Context, run slice6DockerRun,
 		plan, productNetworkID, internalNetworkID); err != nil {
 		return err
 	}
-	for _, target := range []string{phase6security.Slice6GuestOutputsRoot, phase6security.Slice6GuestTempRoot} {
+	for _, target := range []string{securityprofile.Slice6GuestOutputsRoot, securityprofile.Slice6GuestTempRoot} {
 		if !slice6GuestRuntimeTmpfsMatches(found[0].HostConfig.Tmpfs[target],
 			plan.Principal.UID, plan.Principal.GID) {
 			return errors.New("Guest bounded tmpfs drift")

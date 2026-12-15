@@ -11,7 +11,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
@@ -20,7 +20,7 @@ func TestSlice6V2LocalPreflightParity(t *testing.T) {
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to run local preflight parity")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -101,8 +101,8 @@ func TestSlice6V2LocalPreflightParity(t *testing.T) {
 		if err := profile.BindCodingPlan(ctrlDoc.ReceiptBinding.Plan); err != nil {
 			t.Errorf("provider-docker-control BindCodingPlan: %v", err)
 		}
-		rolePath := filepath.Join(layout.BindingsByStorage["provider-docker-control-private-config"].HostPath, phase6security.Slice6PeerCRLRoleFile)
-		if _, err := phase6security.VerifyPeerCRLRoleFileV2(rolePath, profile, ctrlDoc.SourceMappingDigest, ctrlDoc.PeerCRLRoleDigest, b.Service.PrincipalDigest); err != nil {
+		rolePath := filepath.Join(layout.BindingsByStorage["provider-docker-control-private-config"].HostPath, securityprofile.Slice6PeerCRLRoleFile)
+		if _, err := securityprofile.VerifyPeerCRLRoleFileV2(rolePath, profile, ctrlDoc.SourceMappingDigest, ctrlDoc.PeerCRLRoleDigest, b.Service.PrincipalDigest); err != nil {
 			t.Errorf("provider-docker-control VerifyPeerCRLRoleFileV2: %v", err)
 		}
 		if binding, agent, subject, err := profile.TLSAgentForSubject(b.Service.Name); err != nil {
@@ -131,14 +131,14 @@ func TestSlice6V2LocalPreflightParity(t *testing.T) {
 	if b, bErr := profile.PrivateServiceBoundary("scanner", scanDoc.ListenAddress); bErr != nil {
 		t.Errorf("provider-artifact-scanner PrivateServiceBoundary(%q): %v", scanDoc.ListenAddress, bErr)
 	} else {
-		rolePath := filepath.Join(layout.BindingsByStorage["provider-artifact-scanner-private-config"].HostPath, phase6security.Slice6PeerCRLRoleFile)
-		if _, err := phase6security.VerifyPeerCRLRoleFileV2(rolePath, profile, scanDoc.SourceMappingDigest, scanDoc.PeerCRLRoleDigest, b.Service.PrincipalDigest); err != nil {
+		rolePath := filepath.Join(layout.BindingsByStorage["provider-artifact-scanner-private-config"].HostPath, securityprofile.Slice6PeerCRLRoleFile)
+		if _, err := securityprofile.VerifyPeerCRLRoleFileV2(rolePath, profile, scanDoc.SourceMappingDigest, scanDoc.PeerCRLRoleDigest, b.Service.PrincipalDigest); err != nil {
 			t.Errorf("provider-artifact-scanner VerifyPeerCRLRoleFileV2: %v", err)
 		}
 	}
 
 	// 3. provider-runtime TOML + Coding v3 preflight parity
-	provTOMLPath := filepath.Join(layout.BindingsByStorage["provider-runtime-private-config"].HostPath, phase6security.Slice6StartupConfigFile)
+	provTOMLPath := filepath.Join(layout.BindingsByStorage["provider-runtime-private-config"].HostPath, securityprofile.Slice6StartupConfigFile)
 	if err := config.Load(provTOMLPath); err != nil {
 		t.Fatalf("config.Load(provider-runtime): %v", err)
 	}
@@ -171,7 +171,7 @@ func TestSlice6V2LocalPreflightParity(t *testing.T) {
 	}
 
 	// 4. browser-action-ingress-runtime authority parity
-	baiPath := filepath.Join(layout.BindingsByStorage["browser-action-ingress-runtime-private-config"].HostPath, phase6security.Slice6StartupAuthorityFile)
+	baiPath := filepath.Join(layout.BindingsByStorage["browser-action-ingress-runtime-private-config"].HostPath, securityprofile.Slice6StartupAuthorityFile)
 	baiRaw, err := os.ReadFile(baiPath)
 	if err != nil {
 		t.Fatalf("read browser-action-ingress startup-authority.json: %v", err)

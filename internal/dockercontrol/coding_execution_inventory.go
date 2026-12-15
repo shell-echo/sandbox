@@ -6,10 +6,10 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
-func readExecutionInventory(ctx context.Context, api *client.Client, b executionBinding, a executionCreate, docs phase6security.ImageDescriptorDocuments) (executionInventory, error) {
+func readExecutionInventory(ctx context.Context, api *client.Client, b executionBinding, a executionCreate, docs securityprofile.ImageDescriptorDocuments) (executionInventory, error) {
 	var result executionInventory
 	r := a.resources(b)
 	if ctx == nil || ctx.Err() != nil || api == nil {

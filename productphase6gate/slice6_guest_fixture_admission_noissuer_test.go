@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6GuestFixtureAdmissionNoIssuerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_FIXTURE_ADMISSION_NO_ISSUER"
@@ -46,11 +46,11 @@ func slice6GuestFixtureAdmissionNoIssuer(t *testing.T, ctx context.Context, run 
 		os.Getenv(slice6GuestBindingFixtureExpectedDigestEnv)) != nil {
 		t.Fatal("no-issuer Guest fixture artifact is not externally approved")
 	}
-	identity := phase6security.Slice6DesiredUIDGID()["product-runtime"]
+	identity := securityprofile.Slice6DesiredUIDGID()["product-runtime"]
 	if err := slice6ProbeGuestBindingFixtureMount(ctx, artifact, identity[0], identity[1]); err != nil {
 		t.Fatal("no-issuer Guest fixture non-root networkless probe failed")
 	}
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(composed.Profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(composed.Profile) != nil ||
 		len(socketVolumes) != 74 || plan.ServiceNetwork.Name != "service-product-postgres" {
 		t.Fatal("no-issuer Guest fixture Profile authority unavailable")
 	}
@@ -77,7 +77,7 @@ func slice6GuestFixtureAdmissionNoIssuer(t *testing.T, ctx context.Context, run 
 	if err != nil {
 		t.Fatal("no-issuer Guest fixture PostgreSQL bridge create failed")
 	}
-	postgresIP, err := phase6security.Slice6DesiredServiceEndpointAddress(plan.ServiceNetwork.Name, "postgres")
+	postgresIP, err := securityprofile.Slice6DesiredServiceEndpointAddress(plan.ServiceNetwork.Name, "postgres")
 	if err != nil {
 		t.Fatal("no-issuer Guest fixture external peer address unavailable")
 	}
@@ -112,8 +112,8 @@ func slice6GuestFixtureAdmissionNoIssuer(t *testing.T, ctx context.Context, run 
 	if err != nil || plan.Principal.SeccompDigest != "sha256:"+hex.EncodeToString(seccompDigest[:]) {
 		t.Fatal("no-issuer Guest fixture seccomp source drift")
 	}
-	private, ok := phase6security.Slice6PrivateConfigMount("product-runtime")
-	if !ok || private.Target != phase6security.Slice6PrivateConfigDirectory {
+	private, ok := securityprofile.Slice6PrivateConfigMount("product-runtime")
+	if !ok || private.Target != securityprofile.Slice6PrivateConfigDirectory {
 		t.Fatal("no-issuer Guest fixture private Product mount unavailable")
 	}
 	anchorArgs, err := slice6AnchorMountArguments(composed.Profile, "product-runtime", anchors)
@@ -134,7 +134,7 @@ func slice6GuestFixtureAdmissionNoIssuer(t *testing.T, ctx context.Context, run 
 		"--mount", "type=volume,src=" + socketVolumes[signer.SocketStorageID] + ",dst=" + signer.SocketDirectory + ",readonly"}
 	args = append(args, anchorArgs...)
 	args = append(args, "--entrypoint=/phase6-guest-binding-fixture", slice6PinnedAlpineImage,
-		"--config", private.Target+"/"+phase6security.Slice6StartupConfigFile,
+		"--config", private.Target+"/"+securityprofile.Slice6StartupConfigFile,
 		"phase6-guest-binding-fixture")
 	fixture, err := run.docker(ctx, args...)
 	fixtureID := strings.TrimSpace(string(fixture))

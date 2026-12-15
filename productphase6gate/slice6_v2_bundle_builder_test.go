@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6slice6admission"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/runtimeadmission"
 )
 
 func deterministicHex64(seed string) string {
@@ -32,7 +32,7 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to run complete ~560-receipt bundle builder & verifier test")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 	if err != nil {
 		t.Fatalf("buildSlice6V2StartupPlan: %v", err)
 	}
-	runID, err := phase6security.NewSlice6RunID()
+	runID, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatalf("NewSlice6RunID: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 		compRaw[prefix+"session"] = []byte(fmt.Sprintf(`{"component":%q,"kind":"session"}`, c.Name))
 	}
 
-	// Prepare a clean local clone of HEAD so phase6slice6admission.VerifyV2
+	// Prepare a clean local clone of HEAD so runtimeadmission.VerifyV2
 	// verifies real Git revision + desktopcandidate.SourceTreeDigest binding.
 	repoRoot, err := filepath.Abs("..")
 	if err != nil {
@@ -296,10 +296,10 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 	if err != nil {
 		t.Fatalf("buildSlice6V2CompleteEvidence: %v", err)
 	}
-	if err := phase6security.ValidateObservationsV2(profile, ev.Observations, extIDs); err != nil {
+	if err := securityprofile.ValidateObservationsV2(profile, ev.Observations, extIDs); err != nil {
 		t.Fatalf("ValidateObservationsV2: %v", err)
 	}
-	expected := phase6security.ExpectedSlice6RunReceiptsV2(ev)
+	expected := securityprofile.ExpectedSlice6RunReceiptsV2(ev)
 	if len(allRaw) != len(expected) || len(allRaw) < 550 {
 		t.Fatalf("receipt count mismatch: allRaw=%d expected=%d (want >= 550)", len(allRaw), len(expected))
 	}
@@ -310,7 +310,7 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 
 	// Verify all 3 mandatory restart subjects rotated cleanly.
 	for _, subj := range slice6V2FormalRestartSubjects {
-		var found []phase6security.Slice6ProcessEvidence
+		var found []securityprofile.Slice6ProcessEvidence
 		for _, p := range ev.Processes {
 			if p.DeploymentName == subj {
 				found = append(found, p)
@@ -346,7 +346,7 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 	}
 	if rawEv, mErr := json.Marshal(ev); mErr == nil {
 		t.Logf("manifest size=%d bytes, observedAt=%s", len(rawEv), ev.ObservedAt)
-		if _, vErr := phase6security.VerifySlice6EvidenceV2(rawEv); vErr != nil {
+		if _, vErr := securityprofile.VerifySlice6EvidenceV2(rawEv); vErr != nil {
 			t.Fatalf("VerifySlice6EvidenceV2(rawEv) failed: %v", vErr)
 		}
 	}
@@ -372,7 +372,7 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 		"scenario/" + verified.Scenarios[0].Name + "/observation",
 		"cleanup/volumes/inventory",
 	}
-	readBack, err := phase6security.ReadSlice6RunReceiptsV2(bundleRoot, verified, sampleKeys)
+	readBack, err := securityprofile.ReadSlice6RunReceiptsV2(bundleRoot, verified, sampleKeys)
 	if err != nil {
 		t.Fatalf("ReadSlice6RunReceiptsV2: %v", err)
 	}
@@ -382,16 +382,16 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 		}
 	}
 
-	// Verify full admission via phase6slice6admission.VerifyV2 (the exact
+	// Verify full admission via runtimeadmission.VerifyV2 (the exact
 	// verifier backing `cmd/verify-product-phase6-slice6-evidence -v2`).
-	admitted, err := phase6slice6admission.VerifyV2(ctx, phase6slice6admission.CandidateInputsV2{
+	admitted, err := runtimeadmission.VerifyV2(ctx, runtimeadmission.CandidateInputsV2{
 		RuntimeSourceRoot:  cleanRepo,
 		EvidenceSourceRoot: cleanRepo,
 		ManifestPath:       filepath.Join(bundleRoot, "manifest.json"),
 		BundleRoot:         bundleRoot,
 	})
 	if err != nil {
-		t.Fatalf("phase6slice6admission.VerifyV2: %v", err)
+		t.Fatalf("runtimeadmission.VerifyV2: %v", err)
 	}
 	if admitted.ManifestDigest != verified.ManifestDigest || admitted.RunID != runID {
 		t.Fatalf("VerifyV2 mismatch: got (%s,%s) want (%s,%s)", admitted.RunID, admitted.ManifestDigest, runID, verified.ManifestDigest)
@@ -409,7 +409,7 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 	if err := os.WriteFile(tamperTarget, tampered, 0o600); err != nil {
 		t.Fatalf("write tamper target: %v", err)
 	}
-	if _, err := phase6security.VerifySlice6EvidenceBundleV2(filepath.Join(bundleRoot, "manifest.json"), bundleRoot); err == nil {
+	if _, err := securityprofile.VerifySlice6EvidenceBundleV2(filepath.Join(bundleRoot, "manifest.json"), bundleRoot); err == nil {
 		t.Fatal("VerifySlice6EvidenceBundleV2 admitted 1-byte tampered raw receipt")
 	}
 

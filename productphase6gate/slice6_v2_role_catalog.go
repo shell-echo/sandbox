@@ -5,7 +5,7 @@ package productphase6gate
 import (
 	"fmt"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -26,7 +26,7 @@ type slice6V2RoleExecutionSpec struct {
 	BinaryPath     string
 }
 
-func resolveSlice6V2RoleCatalog(profile phase6security.ProfileV2) ([]slice6V2RoleExecutionSpec, error) {
+func resolveSlice6V2RoleCatalog(profile securityprofile.ProfileV2) ([]slice6V2RoleExecutionSpec, error) {
 	if err := profile.Validate(); err != nil {
 		return nil, fmt.Errorf("profile validate: %w", err)
 	}
@@ -37,7 +37,7 @@ func resolveSlice6V2RoleCatalog(profile phase6security.ProfileV2) ([]slice6V2Rol
 			return nil, fmt.Errorf("duplicate principal %s", p.Name)
 		}
 		seen[p.Name] = struct{}{}
-		target, err := phase6security.Slice6V2ImageTarget(p.Name)
+		target, err := securityprofile.Slice6V2ImageTarget(p.Name)
 		if err != nil || target == "" {
 			return nil, fmt.Errorf("principal %s has no v2 image target: %w", p.Name, err)
 		}
@@ -61,10 +61,10 @@ func resolveSlice6V2RoleCatalog(profile phase6security.ProfileV2) ([]slice6V2Rol
 			spec.BinaryPath = slice6V2FDLoaderBinaryPath
 		default:
 			switch target {
-			case phase6security.Slice6BrowserPublishedImage:
+			case securityprofile.Slice6BrowserPublishedImage:
 				spec.ExecutionClass = "browser_published"
 				spec.BinaryPath = "/usr/bin/chromium"
-			case phase6security.Slice6DesktopCandidateImage:
+			case securityprofile.Slice6DesktopCandidateImage:
 				spec.ExecutionClass = "desktop_candidate"
 				spec.BinaryPath = slice6V2RoleBinaryPath
 			case "break-glass-controller",

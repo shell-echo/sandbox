@@ -18,18 +18,18 @@ import (
 	"time"
 
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"golang.org/x/sys/unix"
 )
 
 const slice6GuestStorageDockerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_STORAGE_DOCKER"
 
-func slice6GuestStorageVolumeName(run slice6DockerRun, mount phase6security.Mount) string {
+func slice6GuestStorageVolumeName(run slice6DockerRun, mount securityprofile.Mount) string {
 	return "sr-p6-" + mount.StorageID + "-" + run.id
 }
 
-func slice6GuestStorageArchive(run slice6DockerRun, mount phase6security.Mount) ([]byte, error) {
-	receipt := phase6security.Slice6GuestStorageReceipt{
+func slice6GuestStorageArchive(run slice6DockerRun, mount securityprofile.Mount) ([]byte, error) {
+	receipt := securityprofile.Slice6GuestStorageReceipt{
 		Protocol: "sandbox-runtime.guest-storage.v1", Identity: run.id, StorageID: mount.StorageID,
 	}
 	if receipt.Validate(run.id, mount.StorageID) != nil {
@@ -41,11 +41,11 @@ func slice6GuestStorageArchive(run slice6DockerRun, mount phase6security.Mount) 
 	}
 	files := map[string][]byte{guestdevelopment.StorageIdentityFileName: encoded}
 	if mount.StorageID == "guest-inputs" {
-		files[phase6security.Slice6GuestInputsManifestFileName] = []byte(phase6security.Slice6GuestInputsManifest)
+		files[securityprofile.Slice6GuestInputsManifestFileName] = []byte(securityprofile.Slice6GuestInputsManifest)
 	}
 	var buffer bytes.Buffer
 	writer := tar.NewWriter(&buffer)
-	for _, name := range []string{guestdevelopment.StorageIdentityFileName, phase6security.Slice6GuestInputsManifestFileName} {
+	for _, name := range []string{guestdevelopment.StorageIdentityFileName, securityprofile.Slice6GuestInputsManifestFileName} {
 		contents, present := files[name]
 		if !present {
 			continue
@@ -77,7 +77,7 @@ func slice6PrepareGuestStorageVolumes(t *testing.T, ctx context.Context, run sli
 	}
 	seccomp := filepath.Join(root, "profiles", "phase6", "security", "go-controller-agent-seccomp-arm64.json")
 	volumes := make(map[string]string, 3)
-	for _, mount := range phase6security.Slice6GuestStorageMounts() {
+	for _, mount := range securityprofile.Slice6GuestStorageMounts() {
 		if mount.Kind != "guest_storage" {
 			continue
 		}
@@ -151,7 +151,7 @@ func slice6ValidateGuestStorageVolumes(ctx context.Context, run slice6DockerRun,
 	if len(volumes) != 3 {
 		return fmt.Errorf("Guest storage volume inventory incomplete")
 	}
-	for _, mount := range phase6security.Slice6GuestStorageMounts() {
+	for _, mount := range securityprofile.Slice6GuestStorageMounts() {
 		if mount.Kind != "guest_storage" {
 			continue
 		}
@@ -216,7 +216,7 @@ func slice6RunGuestStorageProbe(t *testing.T, ctx context.Context, run slice6Doc
 		"test \"$(stat -f -c %T /tmp)\" = tmpfs; " +
 		"test \"$(df -B1 /outputs | awk 'NR==2 {print $2}')\" = 8388608; " +
 		"test \"$(df -B1 /tmp | awk 'NR==2 {print $2}')\" = 8388608; " +
-		"test \"$(cat /inputs/input-manifest.json)\" = '" + phase6security.Slice6GuestInputsManifest + "'; " +
+		"test \"$(cat /inputs/input-manifest.json)\" = '" + securityprofile.Slice6GuestInputsManifest + "'; " +
 		"test -f /workspace/" + guestdevelopment.StorageIdentityFileName + "; " +
 		"test -f /var/lib/sandbox-runtime/guest-state/" + guestdevelopment.StorageIdentityFileName + "; " +
 		"if touch /inputs/denied 2>/dev/null; then exit 1; fi; " +
@@ -231,11 +231,11 @@ func slice6RunGuestStorageProbe(t *testing.T, ctx context.Context, run slice6Doc
 		"--log-driver=none", "--network=none", "--restart=no", "--user="+owner,
 		"--cap-drop=ALL", "--security-opt=no-new-privileges:true", "--security-opt=seccomp="+seccomp,
 		"--read-only", "--memory=134217728", "--cpus=0.200", "--pids-limit=32",
-		"--mount", "type=volume,src="+volumes["guest-workspace"]+",dst="+phase6security.Slice6GuestWorkspaceRoot,
-		"--mount", "type=volume,src="+volumes["guest-state"]+",dst="+phase6security.Slice6GuestStateRoot,
-		"--mount", "type=volume,src="+volumes["guest-inputs"]+",dst="+phase6security.Slice6GuestInputsRoot+",readonly",
-		"--tmpfs", tmpfs(phase6security.Slice6GuestOutputsRoot),
-		"--tmpfs", tmpfs(phase6security.Slice6GuestTempRoot),
+		"--mount", "type=volume,src="+volumes["guest-workspace"]+",dst="+securityprofile.Slice6GuestWorkspaceRoot,
+		"--mount", "type=volume,src="+volumes["guest-state"]+",dst="+securityprofile.Slice6GuestStateRoot,
+		"--mount", "type=volume,src="+volumes["guest-inputs"]+",dst="+securityprofile.Slice6GuestInputsRoot+",readonly",
+		"--tmpfs", tmpfs(securityprofile.Slice6GuestOutputsRoot),
+		"--tmpfs", tmpfs(securityprofile.Slice6GuestTempRoot),
 		"--entrypoint=/bin/sh", image, "-ec", script)
 	id := slice6CanonicalCreatedID(output, createErr)
 	if id == "" {
@@ -268,13 +268,13 @@ func slice6RunGuestStorageProbe(t *testing.T, ctx context.Context, run slice6Doc
 	}
 	for _, mount := range containers[0].Mounts {
 		if mount.Type != "volume" ||
-			!(mount.Name == volumes["guest-workspace"] && mount.Destination == phase6security.Slice6GuestWorkspaceRoot && mount.RW ||
-				mount.Name == volumes["guest-state"] && mount.Destination == phase6security.Slice6GuestStateRoot && mount.RW ||
-				mount.Name == volumes["guest-inputs"] && mount.Destination == phase6security.Slice6GuestInputsRoot && !mount.RW) {
+			!(mount.Name == volumes["guest-workspace"] && mount.Destination == securityprofile.Slice6GuestWorkspaceRoot && mount.RW ||
+				mount.Name == volumes["guest-state"] && mount.Destination == securityprofile.Slice6GuestStateRoot && mount.RW ||
+				mount.Name == volumes["guest-inputs"] && mount.Destination == securityprofile.Slice6GuestInputsRoot && !mount.RW) {
 			t.Fatal("Guest storage probe gained wrong volume or write direction")
 		}
 	}
-	for _, target := range []string{phase6security.Slice6GuestOutputsRoot, phase6security.Slice6GuestTempRoot} {
+	for _, target := range []string{securityprofile.Slice6GuestOutputsRoot, securityprofile.Slice6GuestTempRoot} {
 		options := containers[0].HostConfig.Tmpfs[target]
 		if !strings.Contains(options, "size=8388608") || !strings.Contains(options, "noexec") ||
 			!strings.Contains(options, "nosuid") || !strings.Contains(options, "nodev") {
@@ -307,7 +307,7 @@ func TestSlice6GuestStorageDockerMounts(t *testing.T) {
 		t.Fatal("source-bound core candidate unavailable before Guest storage allocation")
 	}
 	image := images.LocalRoleTargets["core"]
-	if image.Location != "local" || image.Kind != phase6security.ImageIdentityOCIManifest ||
+	if image.Location != "local" || image.Kind != securityprofile.ImageIdentityOCIManifest ||
 		image.Reference != image.Digest {
 		t.Fatal("Guest core candidate image identity drift")
 	}
@@ -325,7 +325,7 @@ func TestSlice6GuestStorageDockerMounts(t *testing.T) {
 	if err := slice6PreflightGuestStorageCapacity(ctx, run); err != nil {
 		t.Fatal("host and Docker capacity do not admit incremental Guest storage candidate budget")
 	}
-	owner := phase6security.Slice6DesiredUIDGID()["guest-runtime"]
+	owner := securityprofile.Slice6DesiredUIDGID()["guest-runtime"]
 	volumes := slice6PrepareGuestStorageVolumes(t, ctx, run, owner[0], owner[1])
 	if err := slice6ValidateGuestStorageVolumes(ctx, run, map[string]string{
 		"guest-workspace": volumes["guest-state"],

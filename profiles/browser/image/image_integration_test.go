@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6capacity"
+	"github.com/shell-echo/sandbox-runtime/internal/cgroup"
 )
 
 const browserImageIntegrationEnv = "SANDBOX_RUNTIME_BROWSER_IMAGE_INTEGRATION"
@@ -93,7 +93,7 @@ func logBrowserCgroupV2Sample(t *testing.T, ctx context.Context, containerName s
 		raw[index] = []byte(output)
 		t.Logf("Browser cgroup v2 %s %s:\n%s", containerName, file, output)
 	}
-	sample, err := phase6capacity.ParseCgroupV2Sample(raw[0], raw[1], raw[2], raw[3])
+	sample, err := cgroup.ParseCgroupV2Sample(raw[0], raw[1], raw[2], raw[3])
 	if err != nil || sample.MemoryOOMEvents != 0 || sample.MemoryOOMKillEvents != 0 {
 		t.Fatalf("Browser cgroup v2 sample is unsafe: %+v, %v", sample, err)
 	}

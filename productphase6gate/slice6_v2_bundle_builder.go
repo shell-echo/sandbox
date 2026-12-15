@@ -10,22 +10,22 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // slice6V2BundleBuildInput collects all live observations and raw receipts
 // captured during a single-run 82-principal Slice 6 V2 gate execution so
 // buildSlice6V2CompleteEvidence can assemble a closed, verifiable
-// phase6security.Slice6EvidenceV2 bundle.
+// securityprofile.Slice6EvidenceV2 bundle.
 type slice6V2BundleBuildInput struct {
-	Profile              phase6security.ProfileV2
+	Profile              securityprofile.ProfileV2
 	RunID                string
 	RuntimeRevision      string
 	RuntimeTreeDigest    string
 	EvidenceRevision     string
 	EvidenceTreeDigest   string
 	ObservedAt           time.Time
-	Processes            []phase6security.Slice6ProcessEvidence
+	Processes            []securityprofile.Slice6ProcessEvidence
 	ProcessRawReceipts   map[string][]byte
 	ContainerInspects    map[string][]byte
 	ContainerImageRaw    map[string][]byte
@@ -43,15 +43,15 @@ type slice6V2BundleBuildInput struct {
 // Slice6EvidenceV2 manifest and its exact ~560-entry raw receipt map,
 // validates all invariants via Slice6EvidenceV2.Validate(), and enforces
 // 100% receipt completeness via checkSlice6V2ReceiptCompleteness.
-func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.Slice6EvidenceV2, map[string][]byte, error) {
+func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (securityprofile.Slice6EvidenceV2, map[string][]byte, error) {
 	if err := in.Profile.Validate(); err != nil {
-		return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("profile validate: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("profile validate: %w", err)
 	}
 	if len(in.RunID) != 32 {
-		return phase6security.Slice6EvidenceV2{}, nil, errors.New("32-char runID required")
+		return securityprofile.Slice6EvidenceV2{}, nil, errors.New("32-char runID required")
 	}
 	if err := verifySlice6V2FormalProcessLedger(in.Profile, in.Processes, in.ProcessRawReceipts); err != nil {
-		return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("process ledger: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("process ledger: %w", err)
 	}
 
 	allRaw := make(map[string][]byte, 640)
@@ -60,7 +60,7 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 	}
 
 	// Index final process record per principal for ContainerID & inspect digest.
-	finalProcBy := make(map[string]phase6security.Slice6ProcessEvidence, len(in.Profile.Principals))
+	finalProcBy := make(map[string]securityprofile.Slice6ProcessEvidence, len(in.Profile.Principals))
 	for _, p := range in.Processes {
 		if p.Final {
 			finalProcBy[p.DeploymentName] = p
@@ -68,11 +68,11 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 	}
 
 	// 1. Build 82 ContainerObservations + raw receipts.
-	containers := make([]phase6security.ContainerObservation, 0, len(in.Profile.Principals))
+	containers := make([]securityprofile.ContainerObservation, 0, len(in.Profile.Principals))
 	for _, principal := range in.Profile.Principals {
 		fp, ok := finalProcBy[principal.Name]
 		if !ok {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("missing final process for %s", principal.Name)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("missing final process for %s", principal.Name)
 		}
 		inspRaw := in.ContainerInspects[principal.Name]
 		if len(inspRaw) == 0 {
@@ -80,36 +80,36 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 		}
 		imgRaw := in.ContainerImageRaw[principal.Name]
 		if len(inspRaw) == 0 || len(imgRaw) == 0 {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("missing container/image inspect raw for %s", principal.Name)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("missing container/image inspect raw for %s", principal.Name)
 		}
-		inspDigest := phase6security.Slice6ReceiptDigest(inspRaw)
-		imgDigest := phase6security.Slice6ReceiptDigest(imgRaw)
+		inspDigest := securityprofile.Slice6ReceiptDigest(inspRaw)
+		imgDigest := securityprofile.Slice6ReceiptDigest(imgRaw)
 		allRaw["container/"+principal.Name+"/inspect"] = inspRaw
 		allRaw["container/"+principal.Name+"/image_inspect"] = imgRaw
 
 		descKey := "container/" + principal.Name + "/descriptor"
 		descRaw := in.DescriptorRaw[descKey]
 		if len(descRaw) == 0 {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("missing descriptor raw %s", descKey)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("missing descriptor raw %s", descKey)
 		}
 		allRaw[descKey] = descRaw
 
-		var runtimeStoreDesc, selectedDesc phase6security.ImageDescriptor
+		var runtimeStoreDesc, selectedDesc securityprofile.ImageDescriptor
 		descProofDigest := ""
-		if principal.ImageIdentityKind != phase6security.ImageIdentityLocalConfig {
+		if principal.ImageIdentityKind != securityprofile.ImageIdentityLocalConfig {
 			selected := principal.ImageDigest
 			storeMediaType := "application/vnd.oci.image.manifest.v1+json"
-			if principal.ImageIdentityKind == phase6security.ImageIdentityOCIIndex {
+			if principal.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex {
 				selected = principal.ImageSelectedManifestDigest
 				storeMediaType = "application/vnd.oci.image.index.v1+json"
 			}
-			runtimeStoreDesc = phase6security.ImageDescriptor{MediaType: storeMediaType, Digest: principal.ImageDigest, Size: 1234}
-			selectedDesc = phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: selected, Size: 1234}
+			runtimeStoreDesc = securityprofile.ImageDescriptor{MediaType: storeMediaType, Digest: principal.ImageDigest, Size: 1234}
+			selectedDesc = securityprofile.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: selected, Size: 1234}
 			descProofDigest = sha256HexPrefixed([]byte("descriptor-proof/" + principal.ImageDigest + "/" + principal.ImagePlatform))
 		}
-		mounts := make([]phase6security.ObservedMount, 0, len(principal.Mounts))
+		mounts := make([]securityprofile.ObservedMount, 0, len(principal.Mounts))
 		for _, m := range principal.Mounts {
-			mounts = append(mounts, phase6security.ObservedMount{
+			mounts = append(mounts, securityprofile.ObservedMount{
 				StorageID:    m.StorageID,
 				Target:       m.Target,
 				Kind:         m.Kind,
@@ -118,15 +118,15 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 				PrivateFiles: m.PrivateFiles,
 			})
 		}
-		published := []phase6security.PublishedPortObservation{}
+		published := []securityprofile.PublishedPortObservation{}
 		if principal.Name == "public-ingress-relay" {
 			for _, binding := range in.Profile.IngressBindings {
 				frontend, ferr := netip.ParseAddrPort(binding.FrontendAddress)
 				host, herr := netip.ParseAddrPort(binding.HostBindAddress)
 				if ferr != nil || herr != nil {
-					return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("invalid ingress binding %s", binding.ID)
+					return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("invalid ingress binding %s", binding.ID)
 				}
-				published = append(published, phase6security.PublishedPortObservation{
+				published = append(published, securityprofile.PublishedPortObservation{
 					Protocol:      "tcp",
 					ContainerPort: int(frontend.Port()),
 					HostAddress:   host.Addr().String(),
@@ -135,7 +135,7 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			}
 		}
 
-		containers = append(containers, phase6security.ContainerObservation{
+		containers = append(containers, securityprofile.ContainerObservation{
 			DeploymentName:             principal.Name,
 			PrincipalDigest:            principal.PrincipalDigest,
 			ControllingPrincipalDigest: principal.ControllingPrincipalDigest,
@@ -205,18 +205,18 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 		}
 	}
 
-	networks := make([]phase6security.NetworkObservation, 0, len(in.Profile.Networks))
+	networks := make([]securityprofile.NetworkObservation, 0, len(in.Profile.Networks))
 	for _, netSpec := range in.Profile.Networks {
 		netRaw := in.NetworkInspects[netSpec.Name]
 		netID := in.NetworkIDs[netSpec.Name]
 		if len(netRaw) == 0 || netID == "" {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("missing network inspect/id for %s", netSpec.Name)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("missing network inspect/id for %s", netSpec.Name)
 		}
 		allRaw["network/"+netSpec.Name+"/inspect"] = netRaw
 
 		prefix, err := netip.ParsePrefix(netSpec.IPv4Subnet)
 		if err != nil {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("parse subnet %s: %w", netSpec.IPv4Subnet, err)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("parse subnet %s: %w", netSpec.IPv4Subnet, err)
 		}
 		hostGW := ""
 		if netSpec.GatewayModeIPv4 == "nat" {
@@ -239,11 +239,11 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			var cand string
 			var err error
 			if isExternal {
-				cand, err = phase6security.Slice6DesiredFinalServiceEndpointAddress(netSpec.Name, dep)
+				cand, err = securityprofile.Slice6DesiredFinalServiceEndpointAddress(netSpec.Name, dep)
 			} else {
-				cand, err = phase6security.Slice6DesiredEndpointAddress(netSpec.Name, dep)
+				cand, err = securityprofile.Slice6DesiredEndpointAddress(netSpec.Name, dep)
 				if err != nil {
-					cand, err = phase6security.Slice6DesiredFinalServiceEndpointAddress(netSpec.Name, dep)
+					cand, err = securityprofile.Slice6DesiredFinalServiceEndpointAddress(netSpec.Name, dep)
 				}
 			}
 			if err == nil && cand != "" && !usedIP[cand] {
@@ -260,14 +260,14 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 		}
 
 		var cids []string
-		var endpoints []phase6security.NetworkEndpointObservation
+		var endpoints []securityprofile.NetworkEndpointObservation
 		for _, dep := range netSpec.Principals {
 			fp, ok := finalProcBy[dep]
 			if !ok {
-				return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("network %s principal %s missing", netSpec.Name, dep)
+				return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("network %s principal %s missing", netSpec.Name, dep)
 			}
 			cids = append(cids, fp.ContainerID)
-			endpoints = append(endpoints, phase6security.NetworkEndpointObservation{
+			endpoints = append(endpoints, securityprofile.NetworkEndpointObservation{
 				ContainerID: fp.ContainerID,
 				IPv4Address: allocIP(dep, false),
 			})
@@ -275,10 +275,10 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 		for _, extName := range netSpec.ExternalServices {
 			extID := in.ExternalContainerIDs[extName]
 			if extID == "" {
-				return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("network %s external %s missing container ID", netSpec.Name, extName)
+				return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("network %s external %s missing container ID", netSpec.Name, extName)
 			}
 			cids = append(cids, extID)
-			endpoints = append(endpoints, phase6security.NetworkEndpointObservation{
+			endpoints = append(endpoints, securityprofile.NetworkEndpointObservation{
 				ContainerID: extID,
 				IPv4Address: allocIP(extName, true),
 			})
@@ -287,10 +287,10 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 		sort.Slice(endpoints, func(i, j int) bool {
 			return endpoints[i].ContainerID < endpoints[j].ContainerID
 		})
-		networks = append(networks, phase6security.NetworkObservation{
+		networks = append(networks, securityprofile.NetworkObservation{
 			Name:            netSpec.Name,
 			NetworkID:       netID,
-			InspectDigest:   phase6security.Slice6ReceiptDigest(netRaw),
+			InspectDigest:   securityprofile.Slice6ReceiptDigest(netRaw),
 			Driver:          "bridge",
 			Internal:        netSpec.Internal,
 			IPv6Enabled:     false,
@@ -303,62 +303,62 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 	}
 
 	// 3. Build 5 ExternalService evidences + raw receipts.
-	externals := make([]phase6security.Slice6ExternalEvidence, 0, len(in.Profile.External))
+	externals := make([]securityprofile.Slice6ExternalEvidence, 0, len(in.Profile.External))
 	requireExtRaw := func(key string) (string, error) {
 		raw := in.ExternalRaw[key]
 		if len(raw) == 0 {
 			return "", fmt.Errorf("missing external raw receipt %s", key)
 		}
 		allRaw[key] = raw
-		return phase6security.Slice6ReceiptDigest(raw), nil
+		return securityprofile.Slice6ReceiptDigest(raw), nil
 	}
 	for _, ext := range in.Profile.External {
 		cid := in.ExternalContainerIDs[ext.Name]
 		if cid == "" {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("missing container ID for external %s", ext.Name)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("missing container ID for external %s", ext.Name)
 		}
 		prefix := "external/" + ext.Name + "/"
 		inspDigest, err := requireExtRaw(prefix + "inspect")
 		if err != nil {
-			return phase6security.Slice6EvidenceV2{}, nil, err
+			return securityprofile.Slice6EvidenceV2{}, nil, err
 		}
 		imgDigest, err := requireExtRaw(prefix + "image_inspect")
 		if err != nil {
-			return phase6security.Slice6EvidenceV2{}, nil, err
+			return securityprofile.Slice6EvidenceV2{}, nil, err
 		}
 		tlsDigest, err := requireExtRaw(prefix + "tls")
 		if err != nil {
-			return phase6security.Slice6EvidenceV2{}, nil, err
+			return securityprofile.Slice6EvidenceV2{}, nil, err
 		}
 		reachDigest, err := requireExtRaw(prefix + "reachability")
 		if err != nil {
-			return phase6security.Slice6EvidenceV2{}, nil, err
+			return securityprofile.Slice6EvidenceV2{}, nil, err
 		}
 		descKey := prefix + "descriptor"
 		descRaw := in.DescriptorRaw[descKey]
 		if len(descRaw) == 0 {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("missing descriptor raw %s", descKey)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("missing descriptor raw %s", descKey)
 		}
 		allRaw[descKey] = descRaw
 
 		selected := ext.ImageDigest
 		storeMediaType := "application/vnd.oci.image.manifest.v1+json"
-		if ext.ImageIdentityKind == phase6security.ImageIdentityOCIIndex {
+		if ext.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex {
 			selected = ext.ImageSelectedManifestDigest
 			storeMediaType = "application/vnd.oci.image.index.v1+json"
 		}
-		item := phase6security.Slice6ExternalEvidence{
+		item := securityprofile.Slice6ExternalEvidence{
 			Name:                       ext.Name,
 			IdentityDigest:             ext.IdentityDigest,
 			ContainerID:                cid,
 			ImageReference:             ext.ImageReference,
 			RuntimeStoreImageID:        ext.ImageDigest,
 			SelectedManifestDigest:     selected,
-			RuntimeStoreDescriptor:     phase6security.ImageDescriptor{MediaType: storeMediaType, Digest: ext.ImageDigest, Size: 1234},
-			SelectedManifestDescriptor: phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: selected, Size: 1234},
+			RuntimeStoreDescriptor:     securityprofile.ImageDescriptor{MediaType: storeMediaType, Digest: ext.ImageDigest, Size: 1234},
+			SelectedManifestDescriptor: securityprofile.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: selected, Size: 1234},
 			OCIConfigDigest:            ext.ImageConfigDigest,
 			RuntimePlatform:            ext.ImagePlatform,
-			DescriptorProofDigest:      phase6security.Slice6ReceiptDigest(descRaw),
+			DescriptorProofDigest:      securityprofile.Slice6ReceiptDigest(descRaw),
 			ContainerInspectDigest:     inspDigest,
 			ImageInspectDigest:         imgDigest,
 			TLSProbeDigest:             tlsDigest,
@@ -366,7 +366,7 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			RestoreDomainSeparated:     ext.Name == "action-history-postgres" || ext.Name == "capacity-valkey",
 		}
 		if ext.Name == in.Profile.PostgresServerAuth.ServiceName {
-			var clientCA phase6security.TrustAnchor
+			var clientCA securityprofile.TrustAnchor
 			for _, a := range in.Profile.TrustAnchors {
 				if a.ID == in.Profile.PostgresServerAuth.ClientCAAnchorID {
 					clientCA = a
@@ -374,37 +374,37 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			}
 			pgMount, err := requireExtRaw(prefix + "postgres_mount")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			pgSettings, err := requireExtRaw(prefix + "postgres_settings")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			pgRules, err := requireExtRaw(prefix + "postgres_rules")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			pgReload, err := requireExtRaw(prefix + "postgres_reload")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			pgConn, err := requireExtRaw(prefix + "postgres_connections")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			pgRestart, err := requireExtRaw(prefix + "postgres_restart")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
-			rules, err := phase6security.Slice6DesiredFinalSharedPostgresHBARules()
+			rules, err := securityprofile.Slice6DesiredFinalSharedPostgresHBARules()
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			srcCIDRs := make([]string, 0, len(rules))
 			for _, r := range rules {
 				srcCIDRs = append(srcCIDRs, r.SourceCIDR)
 			}
-			item.PostgresServerAuth = &phase6security.Slice6PostgresServerAuthEvidence{
+			item.PostgresServerAuth = &securityprofile.Slice6PostgresServerAuthEvidence{
 				ProfileDigest:                in.Profile.ProfileDigest,
 				HBAArtifactID:                in.Profile.PostgresServerAuth.HBAArtifactID,
 				HBADigest:                    in.Profile.PostgresServerAuth.HBADigest,
@@ -424,21 +424,21 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			ca := ext.DNSClientCA
 			caMount, err := requireExtRaw(prefix + "dns_client_ca_mount")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			caIssuer, err := requireExtRaw(prefix + "dns_vault_issuer")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			caBroker, err := requireExtRaw(prefix + "dns_broker_handshake")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			caReject, err := requireExtRaw(prefix + "dns_general_rejection")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
-			item.DNSClientCA = &phase6security.Slice6DNSClientCAEvidence{
+			item.DNSClientCA = &securityprofile.Slice6DNSClientCAEvidence{
 				ProfileDigest:               in.Profile.ProfileDigest,
 				ArtifactID:                  ca.ArtifactID,
 				BundleDigest:                ca.BundleDigest,
@@ -454,21 +454,21 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			rt := ext.DNSRuntime
 			insBuild, err := requireExtRaw(prefix + "dns_inspector_build")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			insMount, err := requireExtRaw(prefix + "dns_inspector_mount")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			insExec, err := requireExtRaw(prefix + "dns_inspector_exec")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
 			procStatus, err := requireExtRaw(prefix + "dns_process_status")
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, nil, err
+				return securityprofile.Slice6EvidenceV2{}, nil, err
 			}
-			item.DNSRuntime = &phase6security.Slice6DNSRuntimeEvidence{
+			item.DNSRuntime = &securityprofile.Slice6DNSRuntimeEvidence{
 				ProfileDigest:               in.Profile.ProfileDigest,
 				UID:                         rt.UID,
 				GID:                         rt.GID,
@@ -496,21 +496,21 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 	}
 
 	// 4. Build 87 DescriptorReceipts (82 principals + 5 externals).
-	descriptors := make([]phase6security.Slice6DescriptorReceipt, 0, len(in.Profile.Principals)+len(in.Profile.External))
+	descriptors := make([]securityprofile.Slice6DescriptorReceipt, 0, len(in.Profile.Principals)+len(in.Profile.External))
 	for _, p := range in.Profile.Principals {
 		key := "container/" + p.Name + "/descriptor"
-		descriptors = append(descriptors, phase6security.Slice6DescriptorReceipt{
+		descriptors = append(descriptors, securityprofile.Slice6DescriptorReceipt{
 			Kind:          "container",
 			Subject:       p.Name,
-			ReceiptDigest: phase6security.Slice6ReceiptDigest(allRaw[key]),
+			ReceiptDigest: securityprofile.Slice6ReceiptDigest(allRaw[key]),
 		})
 	}
 	for _, ext := range in.Profile.External {
 		key := "external/" + ext.Name + "/descriptor"
-		descriptors = append(descriptors, phase6security.Slice6DescriptorReceipt{
+		descriptors = append(descriptors, securityprofile.Slice6DescriptorReceipt{
 			Kind:          "external",
 			Subject:       ext.Name,
-			ReceiptDigest: phase6security.Slice6ReceiptDigest(allRaw[key]),
+			ReceiptDigest: securityprofile.Slice6ReceiptDigest(allRaw[key]),
 		})
 	}
 	sort.Slice(descriptors, func(i, j int) bool {
@@ -519,7 +519,7 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 
 	// 5. Build deduplicated local Candidates.
 	seenCand := make(map[string]bool, 20)
-	var candidates []phase6security.Slice6CandidateImage
+	var candidates []securityprofile.Slice6CandidateImage
 	for idx, p := range in.Profile.Principals {
 		if p.ImageLocation != "local" {
 			continue
@@ -529,17 +529,17 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			continue
 		}
 		seenCand[key] = true
-		target, err := phase6security.Slice6V2ImageTarget(p.Name)
+		target, err := securityprofile.Slice6V2ImageTarget(p.Name)
 		if err != nil {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("Slice6V2ImageTarget(%s): %w", p.Name, err)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("Slice6V2ImageTarget(%s): %w", p.Name, err)
 		}
 		selected := p.ImageDigest
-		if p.ImageIdentityKind == phase6security.ImageIdentityOCIIndex {
+		if p.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex {
 			selected = p.ImageSelectedManifestDigest
 		}
-		cand := phase6security.Slice6CandidateImage{
-			Kind:                   phase6security.Slice6CandidateRepositoryRole,
-			ManifestSchema:         phase6security.Slice6RoleManifestSchema,
+		cand := securityprofile.Slice6CandidateImage{
+			Kind:                   securityprofile.Slice6CandidateRepositoryRole,
+			ManifestSchema:         securityprofile.Slice6RoleManifestSchema,
 			ManifestDigest:         sha256HexPrefixed([]byte("manifest/" + target)),
 			RuntimeStoreImageID:    p.ImageDigest,
 			ImageIdentityKind:      p.ImageIdentityKind,
@@ -551,13 +551,13 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			SourceTreeDigest:       in.RuntimeTreeDigest,
 			ArchiveDigest:          sha256HexPrefixed([]byte("archive/" + target)),
 			ArchiveSize:            1234,
-			Role:                   &phase6security.Slice6RoleCandidateRef{SourceDeployment: p.Name, BuildTarget: target},
+			Role:                   &securityprofile.Slice6RoleCandidateRef{SourceDeployment: p.Name, BuildTarget: target},
 		}
-		if target == phase6security.Slice6DesktopCandidateImage {
-			cand.Kind = phase6security.Slice6CandidateDesktop
-			cand.ManifestSchema = phase6security.Slice6DesktopManifestSchema
+		if target == securityprofile.Slice6DesktopCandidateImage {
+			cand.Kind = securityprofile.Slice6CandidateDesktop
+			cand.ManifestSchema = securityprofile.Slice6DesktopManifestSchema
 			cand.Role = nil
-			cand.Desktop = &phase6security.Slice6DesktopCandidateRef{ProfileID: "desktop-phase6-local"}
+			cand.Desktop = &securityprofile.Slice6DesktopCandidateRef{ProfileID: "desktop-phase6-local"}
 		}
 		candidates = append(candidates, cand)
 	}
@@ -567,57 +567,57 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 	})
 
 	// 6. Build 16 Scenarios strictly matching RequiredSlice6Scenarios().
-	reqs := phase6security.RequiredSlice6Scenarios()
-	scenarios := make([]phase6security.Slice6ScenarioEvidence, 0, len(reqs))
+	reqs := securityprofile.RequiredSlice6Scenarios()
+	scenarios := make([]securityprofile.Slice6ScenarioEvidence, 0, len(reqs))
 	for _, req := range reqs {
 		key := "scenario/" + req.Name + "/observation"
 		raw := in.ScenarioRaw[key]
 		if len(raw) == 0 {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("missing scenario raw %s", key)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("missing scenario raw %s", key)
 		}
 		allRaw[key] = raw
 		participants := slices.Clone(req.Participants)
 		sort.Strings(participants)
-		scenarios = append(scenarios, phase6security.Slice6ScenarioEvidence{
+		scenarios = append(scenarios, securityprofile.Slice6ScenarioEvidence{
 			Name:           req.Name,
 			Outcome:        "passed",
 			Participants:   participants,
-			EvidenceDigest: phase6security.Slice6ReceiptDigest(raw),
+			EvidenceDigest: securityprofile.Slice6ReceiptDigest(raw),
 		})
 	}
 
 	// 7. Build Components from Profile.Components + ComponentRaw.
-	principalBy := make(map[string]phase6security.Principal, len(in.Profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(in.Profile.Principals))
 	for _, p := range in.Profile.Principals {
 		principalBy[p.Name] = p
 	}
-	compObs := make([]phase6security.ComponentObservation, 0, len(in.Profile.Components))
-	compEv := make([]phase6security.Slice6ComponentEvidence, 0, len(in.Profile.Components))
+	compObs := make([]securityprofile.ComponentObservation, 0, len(in.Profile.Components))
+	compEv := make([]securityprofile.Slice6ComponentEvidence, 0, len(in.Profile.Components))
 	for idx, c := range in.Profile.Components {
 		parent, ok := principalBy[c.ParentDeployment]
 		if !ok {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("component %s parent %s missing", c.Name, c.ParentDeployment)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("component %s parent %s missing", c.Name, c.ParentDeployment)
 		}
 		parentProc, ok := finalProcBy[c.ParentDeployment]
 		if !ok {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("component %s parent process %s missing", c.Name, c.ParentDeployment)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("component %s parent process %s missing", c.Name, c.ParentDeployment)
 		}
 		prefix := "component/" + c.Name + "/"
 		pRaw := in.ComponentRaw[prefix+"process"]
 		sRaw := in.ComponentRaw[prefix+"socket"]
 		aRaw := in.ComponentRaw[prefix+"session"]
 		if len(pRaw) == 0 || len(sRaw) == 0 || len(aRaw) == 0 {
-			return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("missing component raw receipts for %s", c.Name)
+			return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("missing component raw receipts for %s", c.Name)
 		}
 		allRaw[prefix+"process"] = pRaw
 		allRaw[prefix+"socket"] = sRaw
 		allRaw[prefix+"session"] = aRaw
-		pDig := phase6security.Slice6ReceiptDigest(pRaw)
-		sDig := phase6security.Slice6ReceiptDigest(sRaw)
-		aDig := phase6security.Slice6ReceiptDigest(aRaw)
+		pDig := securityprofile.Slice6ReceiptDigest(pRaw)
+		sDig := securityprofile.Slice6ReceiptDigest(sRaw)
+		aDig := securityprofile.Slice6ReceiptDigest(aRaw)
 		pid := 100 + idx
 		ticks := uint64(1000 + idx)
-		compObs = append(compObs, phase6security.ComponentObservation{
+		compObs = append(compObs, securityprofile.ComponentObservation{
 			Name:                      c.Name,
 			ParentDeployment:          c.ParentDeployment,
 			ParentContainerID:         parentProc.ContainerID,
@@ -637,7 +637,7 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			SocketInspectDigest:       sDig,
 			SessionAssociationDigest:  aDig,
 		})
-		compEv = append(compEv, phase6security.Slice6ComponentEvidence{
+		compEv = append(compEv, securityprofile.Slice6ComponentEvidence{
 			Name:                     c.Name,
 			ParentContainerID:        parentProc.ContainerID,
 			PID:                      pid,
@@ -651,15 +651,15 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 	// 8. Build 12 authoritative Cleanup classes.
 	cleanups, cleanRaw, err := buildSlice6V2FormalCleanupReceipts(in.RunID, in.CleanupRemaining12)
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, nil, err
+		return securityprofile.Slice6EvidenceV2{}, nil, err
 	}
 	for k, v := range cleanRaw {
 		allRaw[k] = v
 	}
 
-	ev := phase6security.Slice6EvidenceV2{
-		ID:                 phase6security.Slice6EvidenceID,
-		Version:            phase6security.Slice6EvidenceVersionV2,
+	ev := securityprofile.Slice6EvidenceV2{
+		ID:                 securityprofile.Slice6EvidenceID,
+		Version:            securityprofile.Slice6EvidenceVersionV2,
 		RunID:              in.RunID,
 		ReceiptIndexDigest: sha256HexPrefixed([]byte("pending-receipt-index:" + in.RunID)),
 		Scope:              "same_host_local_candidate_non_release",
@@ -669,7 +669,7 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 		EvidenceTreeDigest: in.EvidenceTreeDigest,
 		ObservedAt:         in.ObservedAt.UTC().Format(time.RFC3339Nano),
 		Profile:            in.Profile,
-		Observations: phase6security.ObservationSet{
+		Observations: securityprofile.ObservationSet{
 			ProfileDigest:                          in.Profile.ProfileDigest,
 			DistinctContainerUIDGIDEstablished:     true,
 			ContainerNamespaceIsolationEstablished: true,
@@ -691,9 +691,9 @@ func buildSlice6V2CompleteEvidence(in slice6V2BundleBuildInput) (phase6security.
 			"production_readiness",
 		},
 	}
-	ev.ManifestDigest = phase6security.Slice6EvidenceV2Digest(ev)
+	ev.ManifestDigest = securityprofile.Slice6EvidenceV2Digest(ev)
 	if err := checkSlice6V2ReceiptCompleteness(ev, allRaw); err != nil {
-		return phase6security.Slice6EvidenceV2{}, nil, fmt.Errorf("receipt completeness: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, nil, fmt.Errorf("receipt completeness: %w", err)
 	}
 	return ev, allRaw, nil
 }

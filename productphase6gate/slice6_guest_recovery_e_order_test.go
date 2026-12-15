@@ -5,7 +5,7 @@ package productphase6gate
 import (
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 var slice6GuestRecoveryEOrder = [slice6GuestRecoveryEventCount]string{
@@ -29,7 +29,7 @@ var slice6GuestRecoveryEOrder = [slice6GuestRecoveryEventCount]string{
 func slice6RequireGuestRecoveryEOrder(recorder *slice6GuestRecoveryERecorder,
 	count int) error {
 	if recorder == nil || count < 0 || count > len(slice6GuestRecoveryEOrder) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	recorder.mu.Lock()
 	defer recorder.mu.Unlock()

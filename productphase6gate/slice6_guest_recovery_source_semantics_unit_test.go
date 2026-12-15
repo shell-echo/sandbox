@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
@@ -46,7 +46,7 @@ func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
 			settingsID, migrationExecID, currentExecID := strings.Repeat("3", 64), strings.Repeat("4", 64), strings.Repeat("5", 64)
 			base := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 			stamp := func(s int) string { return base.Add(time.Duration(s) * time.Second).Format(time.RFC3339Nano) }
-			hba, err := phase6security.RenderSlice6DesiredFinalSharedPostgresHBA()
+			hba, err := securityprofile.RenderSlice6DesiredFinalSharedPostgresHBA()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
 				LedgerExecExitRaw: slice6GuestOperatorExecExitReceipt(migrationExecID, pgID, stamp(3))}
 			productRaw := []byte(productID + "|/sr-p6-product-runtime-" + runID + "|" + coreImage + "|" +
 				coreImage + "|" + runID + "|true|0|0|123|" + stamp(4) + "\n")
-			profile := phase6security.Profile{ProfileDigest: profileDigest}
+			profile := securityprofile.Profile{ProfileDigest: profileDigest}
 			meta := slice6GuestOperatorSourceMetadata{Protocol: "sandbox-runtime.phase6-guest-source.v1",
 				RunID: runID, PostgresID: pgID, ProfileDigest: profileDigest,
 				ImageRef: pgRef, ImageID: pgImage,
@@ -109,12 +109,12 @@ func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
 			dialerIDs := make(map[string]string)
 			var proofLines []string
 			pathIndex := 0
-			for _, path := range phase6security.Slice6DesiredFinalExternalTransports() {
+			for _, path := range securityprofile.Slice6DesiredFinalExternalTransports() {
 				if path.Service != "postgres" {
 					continue
 				}
-				var network phase6security.Network
-				for _, candidate := range phase6security.Slice6DesiredFinalServiceBridges() {
+				var network securityprofile.Network
+				for _, candidate := range securityprofile.Slice6DesiredFinalServiceBridges() {
 					if candidate.Name == path.Network {
 						network = candidate
 					}
@@ -122,11 +122,11 @@ func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
 				if network.Name == "" {
 					t.Fatal("missing desired PG network")
 				}
-				pgIP, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
+				pgIP, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(path.Network, "postgres")
 				if err != nil {
 					t.Fatal(err)
 				}
-				peerIP, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(path.Network, path.Dialer)
+				peerIP, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(path.Network, path.Dialer)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -139,7 +139,7 @@ func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
 				}
 				networkID := fmt.Sprintf("%064x", pathIndex+1)
 				pathIndex++
-				principal := phase6security.Principal{Name: path.Dialer, Kind: "runtime",
+				principal := securityprofile.Principal{Name: path.Dialer, Kind: "runtime",
 					ImageReference: coreImage, ImageDigest: coreImage,
 					ImageConfigDigest: "sha256:" + strings.Repeat("1", 64)}
 				if state == "migrated_exited_removed" || strings.Contains(path.Dialer, "migration-job") {
@@ -199,15 +199,15 @@ func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			productPGIP, err := phase6security.Slice6DesiredFinalServiceEndpointAddress("service-product-postgres", "product-runtime")
+			productPGIP, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress("service-product-postgres", "product-runtime")
 			if err != nil {
 				t.Fatal(err)
 			}
-			productGuestIP, err := phase6security.Slice6DesiredEndpointAddress("guest-product", "product-runtime")
+			productGuestIP, err := securityprofile.Slice6DesiredEndpointAddress("guest-product", "product-runtime")
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, candidate := range phase6security.Slice6DesiredNetworks() {
+			for _, candidate := range securityprofile.Slice6DesiredNetworks() {
 				if candidate.Name == "guest-product" {
 					profile.Networks = append(profile.Networks, candidate)
 				}
@@ -226,7 +226,7 @@ func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
 				t.Fatal(err)
 			}
 			write("guest-source-postgres.inspect", pgRaw)
-			profile.Principals = append(profile.Principals, phase6security.Principal{
+			profile.Principals = append(profile.Principals, securityprofile.Principal{
 				Name: "guest-runtime", Kind: "runtime", ImageReference: coreImage,
 				ImageDigest: coreImage, ImageConfigDigest: "sha256:" + strings.Repeat("1", 64)})
 			slices.Sort(proofLines)

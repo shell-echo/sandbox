@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6V2ContainerConfigPath = "/run/sandbox-runtime/slice6-v2-config.json"
@@ -66,7 +66,7 @@ type slice6V2ScannerCfg struct {
 // slice6V2ConfigRenderer renders and caches per-principal 0600 runtime config
 // files derived strictly from the frozen ProfileV2 and mount layout.
 type slice6V2ConfigRenderer struct {
-	profile                     phase6security.ProfileV2
+	profile                     securityprofile.ProfileV2
 	plan                        *slice6V2StartupPlan
 	layout                      *slice6V2MountLayout
 	runID                       string
@@ -82,7 +82,7 @@ type slice6V2ConfigRenderer struct {
 }
 
 func newSlice6V2ConfigRenderer(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	plan *slice6V2StartupPlan,
 	layout *slice6V2MountLayout,
 	runID string,
@@ -142,15 +142,15 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 	}
 
 	// Pre-index bindings by agent/consumer for O(1) lookup.
-	tlsByAgent := make(map[string]phase6security.TLSAgentBinding, len(r.profile.TLSAgentBindings))
-	tlsBySubject := make(map[string][]phase6security.TLSAgentBinding)
+	tlsByAgent := make(map[string]securityprofile.TLSAgentBinding, len(r.profile.TLSAgentBindings))
+	tlsBySubject := make(map[string][]securityprofile.TLSAgentBinding)
 	for _, b := range r.profile.TLSAgentBindings {
 		tlsByAgent[b.AgentDeployment] = b
 		tlsBySubject[b.SubjectDeployment] = append(tlsBySubject[b.SubjectDeployment], b)
 	}
 
-	matByAgent := make(map[string]phase6security.Slice6MaterialSocketBinding, len(r.profile.MaterialSockets))
-	matByOwner := make(map[string][]phase6security.Slice6MaterialSocketBinding)
+	matByAgent := make(map[string]securityprofile.Slice6MaterialSocketBinding, len(r.profile.MaterialSockets))
+	matByOwner := make(map[string][]securityprofile.Slice6MaterialSocketBinding)
 	for _, ms := range r.profile.MaterialSockets {
 		matByAgent[ms.AgentDeployment] = ms
 		matByOwner[ms.OwnerDeployment] = append(matByOwner[ms.OwnerDeployment], ms)
@@ -369,10 +369,10 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			if !ok || vol.HostPath == "" {
 				continue
 			}
-			if strings.Contains(m.PrivateFiles, phase6security.Slice6StartupAuthorityFile) {
-				targetFile := filepath.Join(vol.HostPath, phase6security.Slice6StartupAuthorityFile)
+			if strings.Contains(m.PrivateFiles, securityprofile.Slice6StartupAuthorityFile) {
+				targetFile := filepath.Join(vol.HostPath, securityprofile.Slice6StartupAuthorityFile)
 				if err := os.WriteFile(targetFile, raw, 0o600); err != nil {
-					return fmt.Errorf("write %s for %s: %w", phase6security.Slice6StartupAuthorityFile, p.Name, err)
+					return fmt.Errorf("write %s for %s: %w", securityprofile.Slice6StartupAuthorityFile, p.Name, err)
 				}
 				_ = os.Chmod(targetFile, 0o600)
 				if os.Geteuid() == 0 {
@@ -393,14 +393,14 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 					}
 				}
 			}
-			if strings.Contains(m.PrivateFiles, phase6security.Slice6StartupConfigFile) && isSlice6V2CoreRole(p.Name) {
+			if strings.Contains(m.PrivateFiles, securityprofile.Slice6StartupConfigFile) && isSlice6V2CoreRole(p.Name) {
 				tomlBytes, tomlErr := buildSlice6V2CoreStartupTOML(r.profile, r.privateConfigs, p.Name, r.runID)
 				if tomlErr != nil {
 					return fmt.Errorf("build core TOML %s: %w", p.Name, tomlErr)
 				}
-				targetFile := filepath.Join(vol.HostPath, phase6security.Slice6StartupConfigFile)
+				targetFile := filepath.Join(vol.HostPath, securityprofile.Slice6StartupConfigFile)
 				if err := os.WriteFile(targetFile, tomlBytes, 0o600); err != nil {
-					return fmt.Errorf("write %s for %s: %w", phase6security.Slice6StartupConfigFile, p.Name, err)
+					return fmt.Errorf("write %s for %s: %w", securityprofile.Slice6StartupConfigFile, p.Name, err)
 				}
 				_ = os.Chmod(targetFile, 0o600)
 				if os.Geteuid() == 0 {

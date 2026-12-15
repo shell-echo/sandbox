@@ -8,8 +8,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6V2FDMaterialVaultValidatesAll58EnvelopesAndZeroizesFromRealProfile(t *testing.T) {
@@ -17,7 +17,7 @@ func TestSlice6V2FDMaterialVaultValidatesAll58EnvelopesAndZeroizesFromRealProfil
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test all 58 phase6-fd-loader envelopes against real frozen ProfileV2")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestSlice6V2FDMaterialVaultValidatesAll58EnvelopesAndZeroizesFromRealProfil
 		t.Fatalf("vault.Count()=%d want 58", vault.Count())
 	}
 
-	runID, err := phase6security.NewSlice6RunID()
+	runID, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatalf("NewSlice6RunID: %v", err)
 	}
@@ -50,16 +50,16 @@ func TestSlice6V2FDMaterialVaultValidatesAll58EnvelopesAndZeroizesFromRealProfil
 		if !ok {
 			t.Fatalf("fd-loader principal %s missing FD materials", p.Name)
 		}
-		nonce, err := phase6security.NewSlice6RunID()
+		nonce, err := securityprofile.NewSlice6RunID()
 		if err != nil {
 			t.Fatalf("NewSlice6RunID nonce: %v", err)
 		}
 		cid := deterministicHex64("fd-test:" + runID + ":" + p.Name)
-		proto := phase6fdloader.ProtocolID
-		if ctrlProto := phase6fdloader.ControlStartupProtocol(target); ctrlProto != "" {
+		proto := fdloader.ProtocolID
+		if ctrlProto := fdloader.ControlStartupProtocol(target); ctrlProto != "" {
 			proto = ctrlProto
 		}
-		env := phase6fdloader.Envelope{
+		env := fdloader.Envelope{
 			Protocol:    proto,
 			RunID:       runID,
 			Target:      target,
@@ -72,14 +72,14 @@ func TestSlice6V2FDMaterialVaultValidatesAll58EnvelopesAndZeroizesFromRealProfil
 		if err != nil {
 			t.Fatalf("marshal envelope %s: %v", p.Name, err)
 		}
-		decoded, err := phase6fdloader.Decode(bytes.NewReader(raw), phase6fdloader.Expected{
+		decoded, err := fdloader.Decode(bytes.NewReader(raw), fdloader.Expected{
 			RunID:             runID,
 			Target:            target,
 			ContainerHostname: cid[:12],
 			Nonce:             nonce,
 		})
 		if err != nil {
-			t.Fatalf("phase6fdloader.Decode(%s, target=%s): %v", p.Name, target, err)
+			t.Fatalf("fdloader.Decode(%s, target=%s): %v", p.Name, target, err)
 		}
 		if len(decoded.Files) != len(files) {
 			t.Fatalf("decoded files for %s = %d, want %d", p.Name, len(decoded.Files), len(files))
@@ -95,5 +95,5 @@ func TestSlice6V2FDMaterialVaultValidatesAll58EnvelopesAndZeroizesFromRealProfil
 	if vault.Count() != 0 {
 		t.Fatalf("vault.Count()=%d after Zeroize, want 0", vault.Count())
 	}
-	t.Logf("verified all 58 phase6-fd-loader principals (%d private FDs) via phase6fdloader.DecodeEnvelope and confirmed Zeroize()", totalFDs)
+	t.Logf("verified all 58 phase6-fd-loader principals (%d private FDs) via fdloader.DecodeEnvelope and confirmed Zeroize()", totalFDs)
 }

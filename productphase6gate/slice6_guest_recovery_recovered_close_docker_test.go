@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 // This uses synthetic v2 PID1 emitters to exercise the real Docker capture,
@@ -201,7 +201,7 @@ func TestSlice6RecoveredCloseStopOrderNoIssuerDocker(t *testing.T) {
 	if run.verifyGuestRecoveryRecoveredClose(wrong) == nil {
 		t.Fatal("observation replay accepted initial attempt as recovery")
 	}
-	original, err := run.readFile(productBinding.File, phase6guestreceipt.MaxTotalBytes)
+	original, err := run.readFile(productBinding.File, guestreceipt.MaxTotalBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func slice6RecoveredCloseSyntheticLines(t *testing.T, role, profile, config stri
 	lines := make([]string, 0, len(events)+2)
 	base := time.Now().UnixMilli()
 	for index := 0; index < len(events)+2; index++ {
-		record := phase6guestreceipt.Record{Protocol: phase6guestreceipt.ProtocolV2,
+		record := guestreceipt.Record{Protocol: guestreceipt.ProtocolV2,
 			Role: role, Sequence: uint64(index + 1), ElapsedNanos: int64(index), UnixMillis: base}
 		switch index {
 		case 0:

@@ -15,7 +15,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -35,7 +35,7 @@ var (
 type BindingConfig struct {
 	EnvironmentDigest string
 	ProfileDigest     string
-	Policy            phase6security.EgressPolicy
+	Policy            securityprofile.EgressPolicy
 	OperatorKeyID     string
 	OperatorPublicKey ed25519.PublicKey
 	MaxAge            time.Duration

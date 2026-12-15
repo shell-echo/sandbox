@@ -13,7 +13,7 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/config"
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
 	"github.com/shell-echo/sandbox-runtime/roleprocess"
@@ -35,7 +35,7 @@ func isSlice6V2CoreRole(name string) bool {
 // for each of the 12 Phase 6 core roles (8 runtimes + 4 migration jobs) so
 // config.LoadPhase6CoreBytes(doc, deploymentName) admits it fail-closed.
 func buildSlice6V2CoreStartupTOML(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	priv *slice6V2PrivateConfigArtifacts,
 	deploymentName string,
 	runID string,
@@ -46,7 +46,7 @@ func buildSlice6V2CoreStartupTOML(
 	if priv == nil {
 		return nil, fmt.Errorf("nil private config artifacts")
 	}
-	principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		principalBy[p.Name] = p
 	}
@@ -54,11 +54,11 @@ func buildSlice6V2CoreStartupTOML(
 	if !ok {
 		return nil, fmt.Errorf("unknown core principal %s", deploymentName)
 	}
-	materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccessV2(profile)
+	materialPlan, err := securityprofile.BuildSlice6DesiredMaterialAccessV2(profile)
 	if err != nil {
 		return nil, fmt.Errorf("build material plan: %w", err)
 	}
-	var matAccess *phase6security.Slice6MaterialAccess
+	var matAccess *securityprofile.Slice6MaterialAccess
 	for i := range materialPlan {
 		if materialPlan[i].Owner == deploymentName {
 			matAccess = &materialPlan[i]
@@ -96,7 +96,7 @@ func buildSlice6V2CoreStartupTOML(
 	pgRoleDigest := priv.PostgresRoleDigests[deploymentName]
 	profilePath := slice6V2PrivateProfilePath
 	peerRolePath := slice6V2PrivatePeerCRLRolePath
-	pgPeerRolePath := phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6PostgresPeerCRLRoleFile
+	pgPeerRolePath := securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6PostgresPeerCRLRoleFile
 
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "[application]\nmode = %q\n\n", string(config.ApplicationProductionMode))
@@ -326,9 +326,9 @@ func buildSlice6V2CoreStartupTOML(
 			recRef = config.GuestV3NoRecordingReference
 		}
 		fmt.Fprintf(&buf, "[%s.authority]\n", meta.section)
-		fmt.Fprintf(&buf, "credential_file = %q\n", phase6security.Slice6PrivateConfigDirectory+"/"+phase6security.Slice6CredentialAuthorityFile)
-		fmt.Fprintf(&buf, "dependency_file = %q\n", phase6security.Slice6PrivateConfigDirectory+"/"+phase6security.Slice6DependencyAuthorityFile)
-		fmt.Fprintf(&buf, "policy_file = %q\n", phase6security.Slice6PrivateConfigDirectory+"/"+phase6security.Slice6PolicyAuthorityFile)
+		fmt.Fprintf(&buf, "credential_file = %q\n", securityprofile.Slice6PrivateConfigDirectory+"/"+securityprofile.Slice6CredentialAuthorityFile)
+		fmt.Fprintf(&buf, "dependency_file = %q\n", securityprofile.Slice6PrivateConfigDirectory+"/"+securityprofile.Slice6DependencyAuthorityFile)
+		fmt.Fprintf(&buf, "policy_file = %q\n", securityprofile.Slice6PrivateConfigDirectory+"/"+securityprofile.Slice6PolicyAuthorityFile)
 		fmt.Fprintf(&buf, "recording_key_reference = %q\n\n", recRef)
 		fmt.Fprintf(&buf, "[%s.tls]\n", meta.section)
 		fmt.Fprintf(&buf, "security_profile_path = %q\n", profilePath)
@@ -511,7 +511,7 @@ func buildSlice6V2CoreStartupTOML(
 			}
 			fmt.Fprintf(&buf, "[provider_process.browser]\n")
 			fmt.Fprintf(&buf, "executor_url = %q\n", "wss://"+execTarget+"/executor")
-			fmt.Fprintf(&buf, "mux_socket_path = %q\n", filepath.Join(phase6security.BrowserMuxSocketDirectory, "browser-mux-"+runID+".sock"))
+			fmt.Fprintf(&buf, "mux_socket_path = %q\n", filepath.Join(securityprofile.BrowserMuxSocketDirectory, "browser-mux-"+runID+".sock"))
 			fmt.Fprintf(&buf, "usage_retention_seconds = 3600\nshutdown_cleanup_seconds = 10\n\n")
 			fmt.Fprintf(&buf, "[provider_process.browser.docker]\n")
 			fmt.Fprintf(&buf, "image = %q\npull_policy = \"never\"\nmemory_bytes = 1073741824\nnano_cpus = 1000000000\npids_limit = 256\n", browserimage.LockedPublication().Image())
@@ -595,7 +595,7 @@ func buildSlice6V2CoreStartupTOML(
 }
 
 func buildSlice6V2DataPlaneAuthorityFiles(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	priv *slice6V2PrivateConfigArtifacts,
 	deploymentName string,
 	runID string,
@@ -629,14 +629,14 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 		depObj = roleprocess.GuestDependencyAuthority{
 			Version:         3,
 			Role:            string(config.DataPlaneGuest),
-			WorkspaceRoot:   phase6security.Slice6GuestWorkspaceRoot,
-			StateRoot:       phase6security.Slice6GuestStateRoot,
+			WorkspaceRoot:   securityprofile.Slice6GuestWorkspaceRoot,
+			StateRoot:       securityprofile.Slice6GuestStateRoot,
 			StorageIdentity: runID,
 			Mounts: []guestdevelopment.Mount{
-				{Path: phase6security.Slice6GuestInputsRoot, Mode: "ro"},
-				{Path: phase6security.Slice6GuestWorkspaceRoot, Mode: "rw"},
-				{Path: phase6security.Slice6GuestOutputsRoot, Mode: "rw"},
-				{Path: phase6security.Slice6GuestTempRoot, Mode: "rw"},
+				{Path: securityprofile.Slice6GuestInputsRoot, Mode: "ro"},
+				{Path: securityprofile.Slice6GuestWorkspaceRoot, Mode: "rw"},
+				{Path: securityprofile.Slice6GuestOutputsRoot, Mode: "rw"},
+				{Path: securityprofile.Slice6GuestTempRoot, Mode: "rw"},
 			},
 			Toolchains: []guestdevelopment.Toolchain{{
 				ID:         "posix-shell",
@@ -672,7 +672,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			PostgresClientAgentSocket:          pgSock,
 			PostgresClientAgentUID:             pgUID,
 			PostgresClientAgentGID:             pgGID,
-			PostgresPeerCRLRoleFile:            phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6PostgresPeerCRLRoleFile,
+			PostgresPeerCRLRoleFile:            securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6PostgresPeerCRLRoleFile,
 			PostgresPeerCRLRoleDigest:          priv.PostgresRoleDigests[deploymentName],
 			PostgresPeerCRLSourceMappingDigest: priv.SourcesDigest,
 			GrantKeyBindingID:                  "gateway-grant",
@@ -768,8 +768,8 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 		return nil, err
 	}
 	return map[string][]byte{
-		phase6security.Slice6CredentialAuthorityFile: credBytes,
-		phase6security.Slice6DependencyAuthorityFile: depBytes,
-		phase6security.Slice6PolicyAuthorityFile:     polBytes,
+		securityprofile.Slice6CredentialAuthorityFile: credBytes,
+		securityprofile.Slice6DependencyAuthorityFile: depBytes,
+		securityprofile.Slice6PolicyAuthorityFile:     polBytes,
 	}, nil
 }

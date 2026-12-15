@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
 	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
@@ -73,7 +73,7 @@ func TestProviderProcessV3BrowserProductionClosedMatrix(t *testing.T) {
 		candidate.Materials.Bindings = append(candidate.Materials.Bindings, RoleMaterialBindingConfig{ID: item.id, Provider: "browser-provider-agent", Document: string(document)})
 	}
 	candidate.Browser = ProviderProcessBrowserConfig{
-		ExecutorURL: "wss://127.0.0.1:9444/executor", MuxSocketPath: filepath.Join(phase6security.BrowserMuxSocketDirectory, "browser-mux-11111111111111111111111111111111.sock"),
+		ExecutorURL: "wss://127.0.0.1:9444/executor", MuxSocketPath: filepath.Join(securityprofile.BrowserMuxSocketDirectory, "browser-mux-11111111111111111111111111111111.sock"),
 		UsageRetentionSeconds: 3600, ShutdownCleanupSeconds: 10,
 		Docker: ProviderBrowserDockerConfig{
 			Image: browserimage.LockedPublication().Image(), PullPolicy: "never", MemoryBytes: 1 << 30,

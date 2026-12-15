@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6StoredImageAdmissionUnit(t *testing.T) {
@@ -25,7 +25,7 @@ func TestSlice6StoredImageAdmissionUnit(t *testing.T) {
 	}
 	const digest = "sha256:" + "a"
 	imageDigest := digest + strings.Repeat("a", 63)
-	binding := phase6profilebuilder.ImageBinding{Reference: "registry.example.test/role@" + imageDigest,
+	binding := profilebuilder.ImageBinding{Reference: "registry.example.test/role@" + imageDigest,
 		Digest: imageDigest, Location: "registry", Kind: "oci-index", Platform: "linux/arm64/v8"}
 	items := []slice6StoredImage{{"vault", binding}, {"shared-reference", binding}}
 	called := 0
@@ -109,26 +109,26 @@ func TestSlice6AuxiliaryImageAdmissionIncludesFiniteOperator(t *testing.T) {
 	}
 	revision := strings.Repeat("a", 40)
 	digest := "sha256:" + strings.Repeat("b", 64)
-	artifact := phase6security.Slice6BreakGlassExecutableArtifact{
+	artifact := securityprofile.Slice6BreakGlassExecutableArtifact{
 		ID: "break-glass-operator", SourceRevision: revision, SourceTreeDigest: digest,
 		Toolchain: "go1.26.8", ToolchainDigest: digest,
-		BuildTarget:     "./cmd/phase6-break-glass-operator",
-		BuildParameters: phase6security.Slice6BreakGlassBuildParameters,
+		BuildTarget:     "./cmd/break-glass-operator",
+		BuildParameters: securityprofile.Slice6BreakGlassBuildParameters,
 		Platform:        "linux/arm64/v8", BinaryDigest: digest, BinaryBytes: 1,
 		ContainerPath: "/phase6-break-glass-operator", CarrierReference: items[2].reference,
-		CarrierIndexDigest:            phase6security.Slice6BreakGlassCarrierIndexDigest,
-		CarrierSelectedManifestDigest: phase6security.Slice6BreakGlassCarrierManifestDigest,
-		CarrierConfigDigest:           phase6security.Slice6BreakGlassCarrierConfigDigest,
+		CarrierIndexDigest:            securityprofile.Slice6BreakGlassCarrierIndexDigest,
+		CarrierSelectedManifestDigest: securityprofile.Slice6BreakGlassCarrierManifestDigest,
+		CarrierConfigDigest:           securityprofile.Slice6BreakGlassCarrierConfigDigest,
 		CarrierPlatform:               "linux/arm64/v8",
 	}
-	task := phase6security.Slice6BreakGlassOperatorTask{ImageReference: items[2].reference,
+	task := securityprofile.Slice6BreakGlassOperatorTask{ImageReference: items[2].reference,
 		ExecutableArtifactID: artifact.ID, Executable: artifact.ContainerPath,
-		ExecutableMount: phase6security.Mount{Target: artifact.ContainerPath,
+		ExecutableMount: securityprofile.Mount{Target: artifact.ContainerPath,
 			Kind: "read_only_executable", ReadOnly: true,
 			StorageID: "break-glass-operator-source-binary"}}
-	profile := phase6security.Profile{Revision: "slice6-" + revision,
+	profile := securityprofile.Profile{Revision: "slice6-" + revision,
 		BreakGlassExecutableArtifact: artifact,
-		BreakGlassOperatorTasks:      make([]phase6security.Slice6BreakGlassOperatorTask, 8)}
+		BreakGlassOperatorTasks:      make([]securityprofile.Slice6BreakGlassOperatorTask, 8)}
 	for index := range profile.BreakGlassOperatorTasks {
 		profile.BreakGlassOperatorTasks[index] = task
 	}

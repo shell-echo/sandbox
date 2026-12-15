@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
@@ -52,7 +52,7 @@ func TestV2MaterialAccessConfigRequiresExactProfilePlan(t *testing.T) {
 	binding := secretref.Binding{Schema: secretref.BindingSchema, Kind: secretref.KindSecret,
 		Reference: "secret://phase6/kv/gateway-agent/gateway-grant-key", Version: "v1",
 		Purpose: secretref.PurposeGatewayGrantKey, TenantID: secretref.SystemTenant, Role: secretref.RoleGateway}
-	entry := phase6security.Slice6MaterialAccess{Agent: "gateway-agent", Role: secretref.RoleGateway,
+	entry := securityprofile.Slice6MaterialAccess{Agent: "gateway-agent", Role: secretref.RoleGateway,
 		CredentialSocket:   "/run/workload-credential-controller/gateway-agent/issuer.sock",
 		CredentialPolicyID: "credential-gateway-agent", BackendPolicy: "gateway-agent-kv",
 		Bindings: []secretref.Binding{binding}}
@@ -87,7 +87,7 @@ func TestV2MaterialAccessConfigRequiresExactProfilePlan(t *testing.T) {
 }
 
 func TestV2MaterialSocketConfigRequiresDistinctOwnerAndAgent(t *testing.T) {
-	binding := phase6security.Slice6MaterialSocketBinding{AgentDeployment: "guest-agent", OwnerDeployment: "guest-runtime",
+	binding := securityprofile.Slice6MaterialSocketBinding{AgentDeployment: "guest-agent", OwnerDeployment: "guest-runtime",
 		AgentUID: 20010, AgentGID: 30010, OwnerUID: 20011, OwnerGID: 30011,
 		SocketPath: "/run/phase6/material/guest-agent/agent.sock", MaxConnections: 4, MaxOperationSeconds: 30}
 	config := configDocument{CredentialAgentID: binding.AgentDeployment, SocketPath: binding.SocketPath,
@@ -113,7 +113,7 @@ func TestV2MaterialSocketConfigRequiresDistinctOwnerAndAgent(t *testing.T) {
 			}
 		})
 	}
-	profile := phase6security.Profile{MaterialSockets: []phase6security.Slice6MaterialSocketBinding{binding}}
+	profile := securityprofile.Profile{MaterialSockets: []securityprofile.Slice6MaterialSocketBinding{binding}}
 	if !validV2MaterialSocketInProfile(profile, config) {
 		t.Fatal("unique material socket binding rejected")
 	}
@@ -124,7 +124,7 @@ func TestV2MaterialSocketConfigRequiresDistinctOwnerAndAgent(t *testing.T) {
 }
 
 func TestV2MaterialProcessIdentityUsesAgentGIDBeforeCredentialIssue(t *testing.T) {
-	subject := phase6security.Principal{Name: "guest-agent", Kind: "material_agent", UID: 20021, GID: 30021}
+	subject := securityprofile.Principal{Name: "guest-agent", Kind: "material_agent", UID: 20021, GID: 30021}
 	config := configDocument{CredentialAgentID: subject.Name, SocketUID: subject.UID, SocketGID: 30022}
 	valid := &v2MaterialProcessIdentity{uid: subject.UID, gid: subject.GID}
 	if !validV2MaterialProcessIdentity(valid, subject, config) ||
@@ -132,26 +132,26 @@ func TestV2MaterialProcessIdentityUsesAgentGIDBeforeCredentialIssue(t *testing.T
 			supplementary: []uint32{subject.GID}}, subject, config) {
 		t.Fatal("agent identity with distinct consumer directory group rejected")
 	}
-	for name, mutate := range map[string]func(**v2MaterialProcessIdentity, *phase6security.Principal, *configDocument){
-		"getgroups failed": func(i **v2MaterialProcessIdentity, _ *phase6security.Principal, _ *configDocument) { *i = nil },
-		"primary uid":      func(i **v2MaterialProcessIdentity, _ *phase6security.Principal, _ *configDocument) { (*i).uid++ },
-		"primary gid":      func(i **v2MaterialProcessIdentity, _ *phase6security.Principal, _ *configDocument) { (*i).gid++ },
-		"consumer supplementary group": func(i **v2MaterialProcessIdentity, _ *phase6security.Principal, _ *configDocument) {
+	for name, mutate := range map[string]func(**v2MaterialProcessIdentity, *securityprofile.Principal, *configDocument){
+		"getgroups failed": func(i **v2MaterialProcessIdentity, _ *securityprofile.Principal, _ *configDocument) { *i = nil },
+		"primary uid":      func(i **v2MaterialProcessIdentity, _ *securityprofile.Principal, _ *configDocument) { (*i).uid++ },
+		"primary gid":      func(i **v2MaterialProcessIdentity, _ *securityprofile.Principal, _ *configDocument) { (*i).gid++ },
+		"consumer supplementary group": func(i **v2MaterialProcessIdentity, _ *securityprofile.Principal, _ *configDocument) {
 			(*i).supplementary = []uint32{30022}
 		},
-		"operator supplementary group": func(i **v2MaterialProcessIdentity, _ *phase6security.Principal, _ *configDocument) {
+		"operator supplementary group": func(i **v2MaterialProcessIdentity, _ *securityprofile.Principal, _ *configDocument) {
 			(*i).supplementary = []uint32{subject.GID, 30091}
 		},
-		"root supplementary group": func(i **v2MaterialProcessIdentity, _ *phase6security.Principal, _ *configDocument) {
+		"root supplementary group": func(i **v2MaterialProcessIdentity, _ *securityprofile.Principal, _ *configDocument) {
 			(*i).supplementary = []uint32{0}
 		},
-		"directory group substituted": func(_ **v2MaterialProcessIdentity, _ *phase6security.Principal, c *configDocument) {
+		"directory group substituted": func(_ **v2MaterialProcessIdentity, _ *securityprofile.Principal, c *configDocument) {
 			c.SocketGID = subject.GID
 		},
-		"socket uid substituted": func(_ **v2MaterialProcessIdentity, _ *phase6security.Principal, c *configDocument) {
+		"socket uid substituted": func(_ **v2MaterialProcessIdentity, _ *securityprofile.Principal, c *configDocument) {
 			c.SocketUID++
 		},
-		"subject substituted": func(_ **v2MaterialProcessIdentity, p *phase6security.Principal, _ *configDocument) {
+		"subject substituted": func(_ **v2MaterialProcessIdentity, p *securityprofile.Principal, _ *configDocument) {
 			p.Name = "gateway-agent"
 		},
 	} {
@@ -167,11 +167,11 @@ func TestV2MaterialProcessIdentityUsesAgentGIDBeforeCredentialIssue(t *testing.T
 }
 
 func TestV2VaultSignerBindingRejectsSubstitution(t *testing.T) {
-	subject := phase6security.Principal{Name: "guest-agent", UID: 20021, GID: 30021,
+	subject := securityprofile.Principal{Name: "guest-agent", UID: 20021, GID: 30021,
 		PrincipalDigest: "sha256:subject"}
-	signer := phase6security.Principal{Name: "guest-agent-tls-agent", UID: 20022, GID: 30022,
+	signer := securityprofile.Principal{Name: "guest-agent-tls-agent", UID: 20022, GID: 30022,
 		PrincipalDigest: "sha256:signer"}
-	binding := phase6security.TLSAgentBinding{AgentDeployment: signer.Name,
+	binding := securityprofile.TLSAgentBinding{AgentDeployment: signer.Name,
 		AgentPrincipalDigest: signer.PrincipalDigest, SubjectDeployment: subject.Name,
 		SubjectPrincipalDigest: subject.PrincipalDigest, AgentUID: signer.UID, AgentGID: signer.GID,
 		SubjectUID: subject.UID, SubjectGID: subject.GID,
@@ -181,20 +181,20 @@ func TestV2VaultSignerBindingRejectsSubstitution(t *testing.T) {
 	if !validV2VaultSignerBinding(binding, signer, subject, subject, v2) {
 		t.Fatal("exact Vault signer and subject binding rejected")
 	}
-	for name, mutate := range map[string]func(*phase6security.TLSAgentBinding, *phase6security.Principal, *phase6security.Principal, *configDocumentV2){
-		"signer name": func(_ *phase6security.TLSAgentBinding, s, _ *phase6security.Principal, _ *configDocumentV2) {
+	for name, mutate := range map[string]func(*securityprofile.TLSAgentBinding, *securityprofile.Principal, *securityprofile.Principal, *configDocumentV2){
+		"signer name": func(_ *securityprofile.TLSAgentBinding, s, _ *securityprofile.Principal, _ *configDocumentV2) {
 			s.Name = "other-tls-agent"
 		},
-		"signer uid":  func(_ *phase6security.TLSAgentBinding, s, _ *phase6security.Principal, _ *configDocumentV2) { s.UID++ },
-		"signer gid":  func(_ *phase6security.TLSAgentBinding, s, _ *phase6security.Principal, _ *configDocumentV2) { s.GID++ },
-		"subject gid": func(_ *phase6security.TLSAgentBinding, _, p *phase6security.Principal, _ *configDocumentV2) { p.GID++ },
-		"signer socket": func(_ *phase6security.TLSAgentBinding, _, _ *phase6security.Principal, c *configDocumentV2) {
+		"signer uid":  func(_ *securityprofile.TLSAgentBinding, s, _ *securityprofile.Principal, _ *configDocumentV2) { s.UID++ },
+		"signer gid":  func(_ *securityprofile.TLSAgentBinding, s, _ *securityprofile.Principal, _ *configDocumentV2) { s.GID++ },
+		"subject gid": func(_ *securityprofile.TLSAgentBinding, _, p *securityprofile.Principal, _ *configDocumentV2) { p.GID++ },
+		"signer socket": func(_ *securityprofile.TLSAgentBinding, _, _ *securityprofile.Principal, c *configDocumentV2) {
 			c.VaultTLSAgentSocket += "-other"
 		},
-		"signer config gid": func(_ *phase6security.TLSAgentBinding, _, _ *phase6security.Principal, c *configDocumentV2) {
+		"signer config gid": func(_ *securityprofile.TLSAgentBinding, _, _ *securityprofile.Principal, c *configDocumentV2) {
 			c.VaultTLSAgentGID++
 		},
-		"subject digest": func(b *phase6security.TLSAgentBinding, _, _ *phase6security.Principal, _ *configDocumentV2) {
+		"subject digest": func(b *securityprofile.TLSAgentBinding, _, _ *securityprofile.Principal, _ *configDocumentV2) {
 			b.SubjectPrincipalDigest = "other"
 		},
 	} {
@@ -210,7 +210,7 @@ func TestV2VaultSignerBindingRejectsSubstitution(t *testing.T) {
 
 func TestV2BreakGlassConfigBindsBothAgentDirections(t *testing.T) {
 	const agent = "guest-agent"
-	profile := phase6security.Profile{BreakGlassSockets: []phase6security.Slice6BreakGlassSocketBinding{
+	profile := securityprofile.Profile{BreakGlassSockets: []securityprofile.Slice6BreakGlassSocketBinding{
 		{ID: "consume", Kind: "consume", TargetAgent: agent, SocketPath: "/run/phase6/break-glass/controller/guest-agent/break-glass.sock",
 			ServerUID: 20020, ServerGID: 30020, ClientUID: 20021, ClientGID: uint32(os.Getgid())},
 		{ID: "delivery", Kind: "delivery", TargetAgent: agent, SocketPath: "/run/phase6/break-glass/agents/guest-agent/break-glass.sock",
@@ -256,10 +256,10 @@ func TestV2BreakGlassTargetUsesExistingIdentityFDKey(t *testing.T) {
 	}
 	defer clear(private)
 	const agent = "guest-agent"
-	actor := phase6security.Slice6BreakGlassActorKey{ID: agent, Kind: "target", Owner: agent,
-		KeyID: "credential-" + agent, PublicKeyDigest: phase6security.Slice6BreakGlassPublicKeyDigest(public)}
-	profile := phase6security.Profile{BreakGlassKeyAuthority: phase6security.Slice6BreakGlassKeyAuthority{
-		Actors: []phase6security.Slice6BreakGlassActorKey{actor}}}
+	actor := securityprofile.Slice6BreakGlassActorKey{ID: agent, Kind: "target", Owner: agent,
+		KeyID: "credential-" + agent, PublicKeyDigest: securityprofile.Slice6BreakGlassPublicKeyDigest(public)}
+	profile := securityprofile.Profile{BreakGlassKeyAuthority: securityprofile.Slice6BreakGlassKeyAuthority{
+		Actors: []securityprofile.Slice6BreakGlassActorKey{actor}}}
 	config := configDocument{CredentialAgentID: agent}
 	if !validV2BreakGlassIdentity(profile, config, private.Public().(ed25519.PublicKey)) {
 		t.Fatal("existing credential identity did not bind break-glass target")

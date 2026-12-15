@@ -11,8 +11,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
@@ -65,20 +65,20 @@ func slice6TerminalPrivateDigest(domain, value string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func slice6ProjectTerminalLedgers(plan phase6terminalcleanup.Plan,
+func slice6ProjectTerminalLedgers(plan terminalcleanup.Plan,
 	certificateRaw, credentialRaw []byte) ([]byte, error) {
-	if plan.Protocol != phase6terminalcleanup.ProtocolV2ID || plan.Validate() != nil ||
+	if plan.Protocol != terminalcleanup.ProtocolV2ID || plan.Validate() != nil ||
 		len(certificateRaw) < 1 || len(certificateRaw) > 8<<20 ||
 		len(credentialRaw) < 1 || len(credentialRaw) > 8<<20 ||
 		plan.CertificateLedgerSHA != slice6ReceiptSHA256(certificateRaw) ||
 		plan.CredentialLedgerSHA != slice6ReceiptSHA256(credentialRaw) {
-		return nil, phase6terminalcleanup.ErrInvalid
+		return nil, terminalcleanup.ErrInvalid
 	}
 	var certificates workloadpki.Ledger
 	var credentials workloadcredentialv2.Ledger
 	if json.Unmarshal(certificateRaw, &certificates) != nil ||
 		json.Unmarshal(credentialRaw, &credentials) != nil {
-		return nil, phase6terminalcleanup.ErrInvalid
+		return nil, terminalcleanup.ErrInvalid
 	}
 	projection := slice6TerminalLedgerProjection{
 		Protocol: slice6TerminalLedgerProjectionProtocol, RunID: plan.RunID,
@@ -123,27 +123,27 @@ func slice6ProjectTerminalLedgers(plan phase6terminalcleanup.Plan,
 	if err != nil || len(document) < 2 || len(document) > slice6TerminalLedgerProjectionLimit ||
 		slice6VerifyTerminalLedgerProjection(plan, document) != nil {
 		clear(document)
-		return nil, phase6terminalcleanup.ErrInvalid
+		return nil, terminalcleanup.ErrInvalid
 	}
 	return document, nil
 }
 
 // Replays only the retained, closed projection against the already verified
 // plan. It cannot independently recompute the original ledger-byte hashes.
-func slice6VerifyTerminalLedgerProjection(plan phase6terminalcleanup.Plan, document []byte) error {
-	if plan.Protocol != phase6terminalcleanup.ProtocolV2ID ||
+func slice6VerifyTerminalLedgerProjection(plan terminalcleanup.Plan, document []byte) error {
+	if plan.Protocol != terminalcleanup.ProtocolV2ID ||
 		len(document) < 2 || len(document) > slice6TerminalLedgerProjectionLimit {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	decoder := json.NewDecoder(bytes.NewReader(document))
 	decoder.DisallowUnknownFields()
 	var projection slice6TerminalLedgerProjection
 	if decoder.Decode(&projection) != nil {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	canonical, err := json.Marshal(projection)
 	if err != nil || !bytes.Equal(canonical, document) ||
@@ -159,9 +159,9 @@ func slice6VerifyTerminalLedgerProjection(plan phase6terminalcleanup.Plan, docum
 		projection.Certificate.QuiescedAt.IsZero() || projection.Credential.QuiescedAt.IsZero() ||
 		projection.Certificate.RawBytes < 1 || projection.Certificate.RawBytes > 8<<20 ||
 		projection.Credential.RawBytes < 1 || projection.Credential.RawBytes > 8<<20 {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
-	terminalCertificates := make(map[string]phase6terminalcleanup.CertificateTarget, 2)
+	terminalCertificates := make(map[string]terminalcleanup.CertificateTarget, 2)
 	for _, target := range plan.Certificates {
 		if target.Kind == "" {
 			terminalCertificates[target.PolicyID] = target
@@ -177,30 +177,30 @@ func slice6VerifyTerminalLedgerProjection(plan phase6terminalcleanup.Plan, docum
 			record.IssuedAt.IsZero() || !record.NotAfter.After(record.IssuedAt) ||
 			record.IssuedAt.After(projection.Certificate.QuiescedAt) ||
 			(record.State == "revoked") != !record.RevokedAt.IsZero() {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 		seenSerials[record.Serial] = true
 		if target, terminal := terminalCertificates[record.PolicyID]; terminal {
 			if seenTerminal[record.PolicyID] || target.Serial != record.Serial ||
 				target.SubjectDigest != record.SubjectDigest || target.State != record.State {
-				return phase6terminalcleanup.ErrInvalid
+				return terminalcleanup.ErrInvalid
 			}
 			seenTerminal[record.PolicyID] = true
 		} else if record.State != "revoked" {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 	}
 	if len(seenTerminal) != len(terminalCertificates) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
-	var terminalToken phase6terminalcleanup.TokenTarget
+	var terminalToken terminalcleanup.TokenTarget
 	for _, target := range plan.Tokens {
 		if target.Kind == "certificate-controller" {
 			terminalToken = target
 		}
 	}
 	if terminalToken.Kind == "" {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	seenLeases, seenToken := make(map[string]bool), false
 	for _, record := range projection.Credential.Records {
@@ -215,7 +215,7 @@ func slice6VerifyTerminalLedgerProjection(plan phase6terminalcleanup.Plan, docum
 			record.IssuedAt.IsZero() || !record.ExpiresAt.After(record.IssuedAt) ||
 			record.IssuedAt.After(projection.Credential.QuiescedAt) ||
 			(record.State == "revoked") != !record.RevokedAt.IsZero() {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 		seenLeases[record.LeaseIDDigest] = true
 		if record.PolicyID == "credential-certificate-controller" {
@@ -225,15 +225,15 @@ func slice6VerifyTerminalLedgerProjection(plan phase6terminalcleanup.Plan, docum
 				record.LeaseIDDigest != slice6TerminalPrivateDigest("lease-id", terminalToken.LeaseID) ||
 				record.BackendAccessorDigest != slice6TerminalPrivateDigest("backend-accessor", terminalToken.Accessor) ||
 				record.State != terminalToken.State {
-				return phase6terminalcleanup.ErrInvalid
+				return terminalcleanup.ErrInvalid
 			}
 			seenToken = true
 		} else if record.State != "revoked" {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 	}
 	if !seenToken {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	return nil
 }
@@ -248,7 +248,7 @@ type slice6ExpectedEIssuedSet struct {
 	credentials  map[string]string
 }
 
-func slice6ExpectedECertificateFromDeployments(principals map[string]phase6security.Principal,
+func slice6ExpectedECertificateFromDeployments(principals map[string]securityprofile.Principal,
 	agent, subject string, terminal bool) (slice6ExpectedECertificate, bool) {
 	requester, okRequester := principals[agent]
 	principal, okSubject := principals[subject]
@@ -267,11 +267,11 @@ func slice6ExpectedECertificateFromDeployments(principals map[string]phase6secur
 
 // The E inventory is derived from the seven fixed signer launch slots and
 // three material-agent launch slots, not every optional Profile binding.
-func slice6ExpectedEIssuedSetFromProfile(profile phase6security.Profile) (slice6ExpectedEIssuedSet, error) {
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
-		return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+func slice6ExpectedEIssuedSetFromProfile(profile securityprofile.Profile) (slice6ExpectedEIssuedSet, error) {
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
+		return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 	}
-	principals := make(map[string]phase6security.Principal, len(profile.Principals))
+	principals := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, principal := range profile.Principals {
 		principals[principal.Name] = principal
 	}
@@ -291,14 +291,14 @@ func slice6ExpectedEIssuedSetFromProfile(profile phase6security.Profile) (slice6
 	if !addCertificate(profile.CertificateController.ManagedPolicyID, "certificate-controller", "certificate-controller", true) ||
 		!addCertificate(profile.CertificateController.CredentialController.PolicyID,
 			"workload-credential-controller", "workload-credential-controller", true) {
-		return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+		return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 	}
 	for _, role := range slice6FormalETLSRoles() {
 		found := false
 		for _, binding := range profile.TLSAgentBindings {
 			if binding.AgentDeployment == role {
 				if found || !addCertificate(binding.IssuerPolicyID, role, binding.SubjectDeployment, false) {
-					return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+					return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 				}
 				found = true
 			}
@@ -306,23 +306,23 @@ func slice6ExpectedEIssuedSetFromProfile(profile phase6security.Profile) (slice6
 		for _, binding := range profile.PostgresClientAgents {
 			if binding.AgentDeployment == role {
 				if found || !addCertificate(binding.IssuerPolicyID, role, binding.SubjectDeployment, false) {
-					return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+					return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 				}
 				found = true
 			}
 		}
 		if !found {
-			return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+			return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 		}
 	}
 	controller := principals["certificate-controller"]
 	if controller.AuthorizationPrincipal == nil {
-		return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+		return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 	}
 	expected.credentials["credential-certificate-controller"] = controller.AuthorizationPrincipal.Digest()
-	access, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	access, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil {
-		return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+		return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 	}
 	for _, agent := range [...]string{"guest-agent", "product-runtime-agent", "product-migration-agent"} {
 		found := false
@@ -331,30 +331,30 @@ func slice6ExpectedEIssuedSetFromProfile(profile phase6security.Profile) (slice6
 				principal := principals[agent]
 				if found || entry.CredentialPolicyID == "" || principal.AuthorizationPrincipal == nil ||
 					expected.credentials[entry.CredentialPolicyID] != "" {
-					return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+					return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 				}
 				expected.credentials[entry.CredentialPolicyID] = principal.AuthorizationPrincipal.Digest()
 				found = true
 			}
 		}
 		if !found {
-			return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+			return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 		}
 	}
 	if len(expected.certificates) != 9 || len(expected.credentials) != 4 {
-		return slice6ExpectedEIssuedSet{}, phase6terminalcleanup.ErrInvalid
+		return slice6ExpectedEIssuedSet{}, terminalcleanup.ErrInvalid
 	}
 	return expected, nil
 }
 
-func slice6VerifyTerminalEIssuedSet(projectionRaw []byte, profile phase6security.Profile) error {
+func slice6VerifyTerminalEIssuedSet(projectionRaw []byte, profile securityprofile.Profile) error {
 	expected, err := slice6ExpectedEIssuedSetFromProfile(profile)
 	if err != nil {
 		return err
 	}
 	var projection slice6TerminalLedgerProjection
 	if json.Unmarshal(projectionRaw, &projection) != nil {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	return slice6VerifyTerminalEIssuedSetCore(projection, expected)
 }
@@ -363,7 +363,7 @@ func slice6VerifyTerminalEIssuedSetCore(projection slice6TerminalLedgerProjectio
 	expected slice6ExpectedEIssuedSet) error {
 	if len(projection.Certificate.Records) != len(expected.certificates) ||
 		len(projection.Credential.Records) != len(expected.credentials) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	seenCertificates := make(map[string]bool, len(expected.certificates))
 	for _, record := range projection.Certificate.Records {
@@ -373,7 +373,7 @@ func slice6VerifyTerminalEIssuedSetCore(projection slice6TerminalLedgerProjectio
 			record.SubjectDigest != want.subjectDigest ||
 			(want.terminal && record.State != "active" && record.State != "revoked") ||
 			(!want.terminal && record.State != "revoked") {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 		seenCertificates[record.PolicyID] = true
 	}
@@ -382,7 +382,7 @@ func slice6VerifyTerminalEIssuedSetCore(projection slice6TerminalLedgerProjectio
 		want, found := expected.credentials[record.PolicyID]
 		if !found || seenCredentials[record.PolicyID] || record.PrincipalDigest != want ||
 			(record.PolicyID != "credential-certificate-controller" && record.State != "revoked") {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 		seenCredentials[record.PolicyID] = true
 	}

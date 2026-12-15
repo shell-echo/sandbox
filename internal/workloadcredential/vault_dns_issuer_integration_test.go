@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6vaultbootstrap"
+	"github.com/shell-echo/sandbox-runtime/internal/vaultbootstrap"
 )
 
 const vaultDNSComponentImage = "docker.io/coredns/coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
@@ -41,7 +41,7 @@ type vaultDNSLeaf struct {
 // loopback Docker publication is controlled test ingress, not the final
 // isolated 82-principal network graph or a Slice 6 evidence receipt.
 func runVaultDNSIssuerSeparationComponent(t *testing.T, ctx context.Context, client *http.Client,
-	endpoint, rootToken string, general, broker phase6vaultbootstrap.Issuer, parent string) {
+	endpoint, rootToken string, general, broker vaultbootstrap.Issuer, parent string) {
 	t.Helper()
 	type roleSpec struct {
 		name, commonName, uri, issuerID string

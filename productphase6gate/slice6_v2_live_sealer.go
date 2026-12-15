@@ -12,15 +12,15 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6slice6admission"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/runtimeadmission"
 )
 
 type slice6V2LiveSealParams struct {
 	SealRoot        string
 	RuntimeRepoRoot string
 	EvidenceRepo    string
-	Profile         phase6security.ProfileV2
+	Profile         securityprofile.ProfileV2
 	RunID           string
 	WindowStart     time.Time
 	WindowFinish    time.Time
@@ -37,10 +37,10 @@ type slice6V2LiveSealParams struct {
 // sealLiveSlice6V2FormalRun collects all 611 raw receipts from a completed
 // 82-principal single-run execution, seals the private bundle via
 // Slice6ReceiptRecorderV2, and immediately re-verifies admission through
-// phase6slice6admission.VerifyV2.
-func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParams) (phase6security.Slice6EvidenceV2, string, error) {
+// runtimeadmission.VerifyV2.
+func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParams) (securityprofile.Slice6EvidenceV2, string, error) {
 	if params.Runner == nil || params.LiveCapture == nil || params.ExecDocker == nil {
-		return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("runner, live capture, and docker executor required")
+		return securityprofile.Slice6EvidenceV2{}, "", fmt.Errorf("runner, live capture, and docker executor required")
 	}
 
 	readGitRevAndTree := func(root string) (string, string, error) {
@@ -57,11 +57,11 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 
 	rtRev, rtTree, err := readGitRevAndTree(params.RuntimeRepoRoot)
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, "", err
+		return securityprofile.Slice6EvidenceV2{}, "", err
 	}
 	evRev, evTree, err := readGitRevAndTree(params.EvidenceRepo)
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, "", err
+		return securityprofile.Slice6EvidenceV2{}, "", err
 	}
 
 	containerImageRaw := make(map[string][]byte, len(params.Profile.Principals))
@@ -80,7 +80,7 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 		prefix := "external/" + ext.Name + "/"
 		insp := params.LiveCapture.ExternalInspects[ext.Name]
 		if len(insp) == 0 {
-			return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("missing live inspect for external %s", ext.Name)
+			return securityprofile.Slice6EvidenceV2{}, "", fmt.Errorf("missing live inspect for external %s", ext.Name)
 		}
 		extRaw[prefix+"inspect"] = insp
 		imgRaw, err := params.ExecDocker(ctx, "image", "inspect", ext.ImageDigest)
@@ -129,7 +129,7 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 				Status      string `json:"status"`
 			}{ContainerID: params.ExternalIDs[ext.Name], Status: statusText})
 			if err != nil {
-				return phase6security.Slice6EvidenceV2{}, "", err
+				return securityprofile.Slice6EvidenceV2{}, "", err
 			}
 			extRaw[prefix+"dns_process_status"] = dnsStatusJSON
 		}
@@ -145,7 +145,7 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 
 	// Placeholder scenario receipts replaced immediately by authoritative 48-assertion receipts.
 	placeholderScen := make(map[string][]byte, 16)
-	for _, req := range phase6security.RequiredSlice6Scenarios() {
+	for _, req := range securityprofile.RequiredSlice6Scenarios() {
 		placeholderScen["scenario/"+req.Name+"/observation"] = []byte(`{"pending":true}`)
 	}
 
@@ -187,12 +187,12 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 		CleanupRemaining12:   params.FormalCleanup12,
 	})
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("buildSlice6V2CompleteEvidence: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, "", fmt.Errorf("buildSlice6V2CompleteEvidence: %w", err)
 	}
 
 	formalScenRaw, err := encodeSlice6V2FormalScenarioReceiptsWithProbes(&ev, params.WindowStart, params.WindowFinish, params.LiveProbes)
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("encodeSlice6V2FormalScenarioReceipts: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, "", fmt.Errorf("encodeSlice6V2FormalScenarioReceipts: %w", err)
 	}
 	for k, v := range formalScenRaw {
 		allRaw[k] = v
@@ -200,21 +200,21 @@ func sealLiveSlice6V2FormalRun(ctx context.Context, params slice6V2LiveSealParam
 
 	verified, err := sealSlice6V2EvidenceBundle(params.SealRoot, &ev, allRaw, params.WindowFinish)
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("sealSlice6V2EvidenceBundle: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, "", fmt.Errorf("sealSlice6V2EvidenceBundle: %w", err)
 	}
 
 	manifestPath := filepath.Join(params.SealRoot, "manifest.json")
-	admitted, err := phase6slice6admission.VerifyV2(ctx, phase6slice6admission.CandidateInputsV2{
+	admitted, err := runtimeadmission.VerifyV2(ctx, runtimeadmission.CandidateInputsV2{
 		RuntimeSourceRoot:  params.RuntimeRepoRoot,
 		EvidenceSourceRoot: params.EvidenceRepo,
 		ManifestPath:       manifestPath,
 		BundleRoot:         params.SealRoot,
 	})
 	if err != nil {
-		return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("phase6slice6admission.VerifyV2: %w", err)
+		return securityprofile.Slice6EvidenceV2{}, "", fmt.Errorf("runtimeadmission.VerifyV2: %w", err)
 	}
 	if admitted.ManifestDigest != verified.ManifestDigest {
-		return phase6security.Slice6EvidenceV2{}, "", fmt.Errorf("VerifyV2 manifest digest mismatch")
+		return securityprofile.Slice6EvidenceV2{}, "", fmt.Errorf("VerifyV2 manifest digest mismatch")
 	}
 	return admitted, manifestPath, nil
 }

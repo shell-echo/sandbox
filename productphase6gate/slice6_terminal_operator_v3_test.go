@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 )
 
 const slice6TerminalV3PlanFile = "guest-e-terminal-v3-plan.json"
@@ -37,7 +37,7 @@ func (stage slice6TerminalV3StageError) Error() string {
 	return "terminal v3 original stdout or independent replay unavailable: stage=" + string(stage)
 }
 
-func (slice6TerminalV3StageError) Unwrap() error { return phase6terminalcleanup.ErrInvalid }
+func (slice6TerminalV3StageError) Unwrap() error { return terminalcleanup.ErrInvalid }
 
 type slice6TerminalV3Check struct {
 	stage string
@@ -174,7 +174,7 @@ func TestSlice6TerminalV3PersistStagesNoIssuer(t *testing.T) {
 		limit            int
 	}{
 		{"plan", slice6TerminalV3PlanFile, "persist_plan_write", 64 << 10},
-		{"evidence", slice6TerminalV3EvidenceFile, "persist_evidence_write", phase6terminalcleanup.MaxEvidenceV3Bytes},
+		{"evidence", slice6TerminalV3EvidenceFile, "persist_evidence_write", terminalcleanup.MaxEvidenceV3Bytes},
 		{"projection", slice6TerminalLedgerProjectionFile, "persist_projection_write", slice6TerminalLedgerProjectionLimit},
 		{"binding", slice6TerminalV3BindingFile, "persist_binding_write", 2048},
 	} {
@@ -216,14 +216,14 @@ func (run *slice6ReceiptEvidenceRun) recordTerminalV3CleanupOnly(
 	disposition, evidenceDigest, binaryDigest, operatorID string) error {
 	if run == nil || run.check() != nil ||
 		(disposition != "observed_v3_cleanup_only" && disposition != "unknown_incomplete") {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	if disposition == "observed_v3_cleanup_only" {
 		if run.verifyTerminalV3DiagnosticBinding(evidenceDigest, binaryDigest, operatorID) != nil {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 	} else if evidenceDigest != "" || operatorID != "" {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	receipt := slice6TerminalV3CleanupOnly{
 		Protocol: "sandbox-runtime.phase6-guest-e-terminal-cleanup-only.v1",
@@ -234,11 +234,11 @@ func (run *slice6ReceiptEvidenceRun) recordTerminalV3CleanupOnly(
 	raw, err := json.Marshal(receipt)
 	if err != nil || len(raw) > 768 ||
 		run.writeV2BoundedPrivateFile(slice6TerminalV3CleanupOnlyFile, raw, 768, false) != nil {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	retained, err := run.readFile(slice6TerminalV3CleanupOnlyFile, 768)
 	if err != nil || !bytes.Equal(raw, retained) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	return nil
 }
@@ -275,7 +275,7 @@ type slice6GuestRecoveryFormalTerminalRequest struct {
 	ManagementAccessor string
 	General            slice6VaultRoot
 	Credential         *slice6TerminalOperatorCredential
-	ExternalPostgres   *phase6terminalcleanup.ExternalPostgresRecord
+	ExternalPostgres   *terminalcleanup.ExternalPostgresRecord
 }
 
 // The formal E call has no optional v2 branch. It obtains the durable sink
@@ -284,7 +284,7 @@ func slice6RunGuestRecoveryFormalTerminalOperator(t *testing.T, ctx context.Cont
 	request slice6GuestRecoveryFormalTerminalRequest) (string, string, error) {
 	if t == nil || ctx == nil || ctx.Err() != nil || request.Evidence == nil ||
 		request.Evidence.id != request.Run.id || request.ExternalPostgres == nil {
-		return "", "", phase6terminalcleanup.ErrInvalid
+		return "", "", terminalcleanup.ErrInvalid
 	}
 	sink, err := request.Evidence.newGuestRecoveryFormalTerminalV3Sink(ctx, request.Precleanup)
 	if err != nil {
@@ -340,11 +340,11 @@ func slice6NewTerminalV3DiagnosticSink(t *testing.T, runID string) *slice6Termin
 func (run *slice6ReceiptEvidenceRun) newGuestRecoveryFormalTerminalV3Sink(
 	ctx context.Context, input slice6GuestRecoveryPrecleanupInput) (*slice6TerminalV3Sink, error) {
 	if run == nil || run.check() != nil || input.Source.evidence != run || input.Source.runID != run.id {
-		return nil, phase6terminalcleanup.ErrInvalid
+		return nil, terminalcleanup.ErrInvalid
 	}
 	digest, err := run.verifyGuestRecoveryPrecleanup(ctx, input)
 	if err != nil || !guestRevokeFixtureDigestGate(digest) {
-		return nil, phase6terminalcleanup.ErrInvalid
+		return nil, terminalcleanup.ErrInvalid
 	}
 	return &slice6TerminalV3Sink{Run: run, PrecleanupDigest: digest, verifiedPrecleanup: true}, nil
 }
@@ -371,11 +371,11 @@ func (output *slice6BoundedPrivateOutput) Write(document []byte) (int, error) {
 	return len(document), nil
 }
 
-func (sink *slice6TerminalV3Sink) persist(plan phase6terminalcleanup.Plan,
+func (sink *slice6TerminalV3Sink) persist(plan terminalcleanup.Plan,
 	evidenceRaw []byte, operatorID, binaryDigest string, started, finished time.Time,
 	ledgerProjection []byte) error {
 	if sink == nil || sink.Run == nil || sink.Run.check() != nil ||
-		plan.RunID != sink.Run.id || plan.Protocol != phase6terminalcleanup.ProtocolV2ID ||
+		plan.RunID != sink.Run.id || plan.Protocol != terminalcleanup.ProtocolV2ID ||
 		len(operatorID) != 64 || !lowerHexSlice6(operatorID) ||
 		!guestRevokeFixtureDigestGate(binaryDigest) ||
 		(sink.PrecleanupDigest != "" && (!sink.verifiedPrecleanup ||
@@ -383,8 +383,8 @@ func (sink *slice6TerminalV3Sink) persist(plan phase6terminalcleanup.Plan,
 		!slice6TerminalV3TimesBound(started, finished) {
 		return slice6TerminalV3StageError("persist_input")
 	}
-	evidence, err := phase6terminalcleanup.DecodeEvidenceV3(evidenceRaw)
-	if err != nil || phase6terminalcleanup.VerifyEvidenceV3(plan, evidence) != nil {
+	evidence, err := terminalcleanup.DecodeEvidenceV3(evidenceRaw)
+	if err != nil || terminalcleanup.VerifyEvidenceV3(plan, evidence) != nil {
 		return slice6TerminalV3StageError("persist_replay")
 	}
 	verifiedAt, err := time.Parse(time.RFC3339Nano, evidence.CRLVerifiedUTC)
@@ -414,7 +414,7 @@ func (sink *slice6TerminalV3Sink) persist(plan phase6terminalcleanup.Plan,
 		return slice6TerminalV3StageError("persist_plan_write")
 	}
 	if sink.Run.writeV2BoundedPrivateFile(slice6TerminalV3EvidenceFile,
-		evidenceRaw, phase6terminalcleanup.MaxEvidenceV3Bytes, false) != nil {
+		evidenceRaw, terminalcleanup.MaxEvidenceV3Bytes, false) != nil {
 		return slice6TerminalV3StageError("persist_evidence_write")
 	}
 	if sink.PrecleanupDigest != "" &&
@@ -454,7 +454,7 @@ func (sink *slice6TerminalV3Sink) persist(plan phase6terminalcleanup.Plan,
 func (run *slice6ReceiptEvidenceRun) verifyTerminalV3Binding(bindingDigest,
 	precleanupDigest, binaryDigest, operatorID string) error {
 	if !guestRevokeFixtureDigestGate(precleanupDigest) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	return run.verifyTerminalV3BindingCore(bindingDigest, precleanupDigest, binaryDigest, operatorID)
 }
@@ -470,7 +470,7 @@ func (run *slice6ReceiptEvidenceRun) verifyTerminalV3BindingCore(bindingDigest,
 	precleanupDigest, binaryDigest, operatorID string) error {
 	if run == nil || run.check() != nil || !guestRevokeFixtureDigestGate(bindingDigest) ||
 		!guestRevokeFixtureDigestGate(binaryDigest) || len(operatorID) != 64 || !lowerHexSlice6(operatorID) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	bindingRaw, err := run.readFile(slice6TerminalV3BindingFile, 2048)
 	if err != nil {
@@ -483,59 +483,59 @@ func (run *slice6ReceiptEvidenceRun) verifyTerminalV3BindingCore(bindingDigest,
 		binding.RunID != run.id || binding.PrecleanupDigest != precleanupDigest ||
 		binding.OperatorBinaryDigest != binaryDigest || binding.OperatorContainerID != operatorID ||
 		slice6ReceiptSHA256(bindingRaw) != bindingDigest {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	canonical, err := json.Marshal(binding)
 	if err != nil || !bytes.Equal(canonical, bindingRaw) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	planRaw, err := run.readFile(slice6TerminalV3PlanFile, 64<<10)
 	if err != nil {
 		return err
 	}
 	defer clear(planRaw)
-	var plan phase6terminalcleanup.Plan
-	if json.Unmarshal(planRaw, &plan) != nil || plan.Protocol != phase6terminalcleanup.ProtocolV2ID ||
+	var plan terminalcleanup.Plan
+	if json.Unmarshal(planRaw, &plan) != nil || plan.Protocol != terminalcleanup.ProtocolV2ID ||
 		plan.RunID != run.id || plan.ProfileDigest != binding.ProfileDigest ||
 		plan.Digest != binding.PlanDigest || slice6ReceiptSHA256(planRaw) != binding.PlanSHA256 {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	canonicalPlan, err := json.Marshal(plan)
 	if err != nil || !bytes.Equal(canonicalPlan, planRaw) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
-	evidenceRaw, err := run.readFile(slice6TerminalV3EvidenceFile, phase6terminalcleanup.MaxEvidenceV3Bytes)
+	evidenceRaw, err := run.readFile(slice6TerminalV3EvidenceFile, terminalcleanup.MaxEvidenceV3Bytes)
 	if err != nil {
 		return err
 	}
 	defer clear(evidenceRaw)
 	if len(evidenceRaw) != binding.EvidenceBytes ||
 		slice6ReceiptSHA256(evidenceRaw) != binding.EvidenceSHA256 {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
-	evidence, err := phase6terminalcleanup.DecodeEvidenceV3(evidenceRaw)
-	if err != nil || phase6terminalcleanup.VerifyEvidenceV3(plan, evidence) != nil {
-		return phase6terminalcleanup.ErrInvalid
+	evidence, err := terminalcleanup.DecodeEvidenceV3(evidenceRaw)
+	if err != nil || terminalcleanup.VerifyEvidenceV3(plan, evidence) != nil {
+		return terminalcleanup.ErrInvalid
 	}
 	started, err := time.Parse(time.RFC3339Nano, binding.OperatorStartUTC)
 	if err != nil || binding.OperatorStartUTC != started.UTC().Format(time.RFC3339Nano) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	finished, err := time.Parse(time.RFC3339Nano, binding.OperatorFinishUTC)
 	if err != nil || binding.OperatorFinishUTC != finished.UTC().Format(time.RFC3339Nano) ||
 		!slice6TerminalV3TimesBound(started, finished) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	if precleanupDigest != "" {
 		if !guestRevokeFixtureDigestGate(binding.LedgerProjectionSHA256) ||
 			binding.LedgerProjectionBytes < 2 ||
 			binding.LedgerProjectionBytes > slice6TerminalLedgerProjectionLimit {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 		projectionRaw, readErr := run.readFile(slice6TerminalLedgerProjectionFile,
 			slice6TerminalLedgerProjectionLimit)
 		if readErr != nil {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 		defer clear(projectionRaw)
 		var projection slice6TerminalLedgerProjection
@@ -545,20 +545,20 @@ func (run *slice6ReceiptEvidenceRun) verifyTerminalV3BindingCore(bindingDigest,
 			json.Unmarshal(projectionRaw, &projection) != nil ||
 			projection.ProjectedAt.After(started) ||
 			projection.ProjectedAt.Before(started.Add(-2*time.Minute)) {
-			return phase6terminalcleanup.ErrInvalid
+			return terminalcleanup.ErrInvalid
 		}
 	} else if binding.LedgerProjectionSHA256 != "" || binding.LedgerProjectionBytes != 0 {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	verifiedAt, err := time.Parse(time.RFC3339Nano, evidence.CRLVerifiedUTC)
 	if err != nil || verifiedAt.Before(started.Add(-5*time.Second)) ||
 		verifiedAt.After(finished.Add(5*time.Second)) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	when, err := time.Parse(time.RFC3339Nano, binding.RecordedUTC)
 	if err != nil || binding.RecordedUTC != when.UTC().Format(time.RFC3339Nano) ||
 		when.Before(finished) || when.After(finished.Add(2*time.Minute)) {
-		return phase6terminalcleanup.ErrInvalid
+		return terminalcleanup.ErrInvalid
 	}
 	return nil
 }
@@ -594,7 +594,7 @@ func TestSlice6TerminalV3FormalRunnerRefusesMissingPrecleanupBeforeDocker(t *tes
 	sink := slice6NewTerminalV3DiagnosticSink(t, runID)
 	_, _, err := slice6RunGuestRecoveryFormalTerminalOperator(t, t.Context(),
 		slice6GuestRecoveryFormalTerminalRequest{Run: slice6DockerRun{id: runID},
-			Evidence: sink.Run, ExternalPostgres: &phase6terminalcleanup.ExternalPostgresRecord{}})
+			Evidence: sink.Run, ExternalPostgres: &terminalcleanup.ExternalPostgresRecord{}})
 	if err == nil {
 		t.Fatal("formal terminal runner reached Docker without sealed E precleanup")
 	}

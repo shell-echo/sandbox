@@ -27,7 +27,7 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -118,10 +118,10 @@ func TestCodingExecContainmentRealDaemon(t *testing.T) {
 	if err := os.Chmod(archivePath, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(archivePath,
-		"registry", phase6security.ImageIdentityOCIIndex, containmentImage, containmentIndex,
+	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(archivePath,
+		"registry", securityprofile.ImageIdentityOCIIndex, containmentImage, containmentIndex,
 		"linux/arm64/v8", containmentManifest)
-	if err != nil || phase6security.VerifyOCIArchiveLayers(archivePath, documents.Manifest, documents.Config) != nil {
+	if err != nil || securityprofile.VerifyOCIArchiveLayers(archivePath, documents.Manifest, documents.Config) != nil {
 		t.Fatal("cached fixture OCI descriptor/config/layer chain failed")
 	}
 	binary := containmentBuild(t, ctx)
@@ -254,7 +254,7 @@ type containmentProbe struct {
 	ctx                         context.Context
 	api                         *client.Client
 	run, volume, policy, config string
-	documents                   phase6security.ImageDescriptorDocuments
+	documents                   securityprofile.ImageDescriptorDocuments
 	rawImage                    []byte
 	ids                         []string
 	volumeCreated, uncertain    bool
@@ -365,8 +365,8 @@ func (p *containmentProbe) create(role string, command []string, readonly bool) 
 	if volumes != 1 {
 		p.t.Fatal("missing exact fixture volume")
 	}
-	image, err := phase6security.ObserveDockerRuntimeImage(codingProbeInspectArray(observed.Raw), codingProbeInspectArray(p.rawImage),
-		"registry", phase6security.ImageIdentityOCIIndex, containmentImage, containmentIndex, "linux/arm64/v8", containmentManifest, p.config, p.documents)
+	image, err := securityprofile.ObserveDockerRuntimeImage(codingProbeInspectArray(observed.Raw), codingProbeInspectArray(p.rawImage),
+		"registry", securityprofile.ImageIdentityOCIIndex, containmentImage, containmentIndex, "linux/arm64/v8", containmentManifest, p.config, p.documents)
 	if err != nil || image.DescriptorProofDigest == "" {
 		p.t.Fatal("actual container image differs from original cached OCI chain")
 	}

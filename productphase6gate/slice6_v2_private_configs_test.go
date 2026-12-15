@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // TestSlice6V2PrivateConfigMountsAndRoleConfigsParityFromRealProfile verifies
 // offline against the real frozen ProfileV2 that:
 //  1. All 80 non-sandbox principals have their `/run/phase6/config` private_config
 //     bind directories populated with the exact closed PrivateFiles manifest.
-//  2. Every `profile.json` passes `phase6security.VerifyFileV2` and
+//  2. Every `profile.json` passes `securityprofile.VerifyFileV2` and
 //     `VerifySlice6PrivateConfigPathV2`.
 //  3. Every `peer-crl-sources.json` passes `VerifyPeerCRLSourcesFileV2`.
 //  4. Every `peer-crl-role.json` passes `VerifyPeerCRLRoleFileV2` and every
@@ -30,7 +30,7 @@ func TestSlice6V2PrivateConfigMountsAndRoleConfigsParityFromRealProfile(t *testi
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test ProfileV2 private_config mount & role config parity")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestSlice6V2PrivateConfigMountsAndRoleConfigsParityFromRealProfile(t *testi
 
 	var profileChecked, sourcesChecked, roleChecked, pgRoleChecked int
 	for _, p := range profile.Principals {
-		var privMount *phase6security.Mount
+		var privMount *securityprofile.Mount
 		for i := range p.Mounts {
 			if p.Mounts[i].Kind == "private_config" {
 				privMount = &p.Mounts[i]
@@ -85,32 +85,32 @@ func TestSlice6V2PrivateConfigMountsAndRoleConfigsParityFromRealProfile(t *testi
 			if fname == "" {
 				continue
 			}
-			containerPath := phase6security.Slice6PrivateConfigDirectory + "/" + fname
-			if err := phase6security.VerifySlice6PrivateConfigPathV2(profile, p.Name, fname, containerPath); err != nil {
+			containerPath := securityprofile.Slice6PrivateConfigDirectory + "/" + fname
+			if err := securityprofile.VerifySlice6PrivateConfigPathV2(profile, p.Name, fname, containerPath); err != nil {
 				t.Fatalf("VerifySlice6PrivateConfigPathV2(%s, %s): %v", p.Name, fname, err)
 			}
 			hostFile := filepath.Join(binding.HostPath, fname)
 			switch fname {
-			case phase6security.Slice6ProfileConfigFile:
-				verified, verr := phase6security.VerifyFileV2(hostFile)
+			case securityprofile.Slice6ProfileConfigFile:
+				verified, verr := securityprofile.VerifyFileV2(hostFile)
 				if verr != nil || verified.ProfileDigest != profile.ProfileDigest {
 					t.Fatalf("VerifyFileV2(%s/%s): err=%v", p.Name, fname, verr)
 				}
 				profileChecked++
-			case phase6security.Slice6PeerCRLSourcesFile:
-				if _, verr := phase6security.VerifyPeerCRLSourcesFileV2(hostFile, profile, priv.SourcesDigest); verr != nil {
+			case securityprofile.Slice6PeerCRLSourcesFile:
+				if _, verr := securityprofile.VerifyPeerCRLSourcesFileV2(hostFile, profile, priv.SourcesDigest); verr != nil {
 					t.Fatalf("VerifyPeerCRLSourcesFileV2(%s): %v", p.Name, verr)
 				}
 				sourcesChecked++
-			case phase6security.Slice6PeerCRLRoleFile:
+			case securityprofile.Slice6PeerCRLRoleFile:
 				wantDigest := priv.RoleDigests[p.Name]
-				if _, verr := phase6security.VerifyPeerCRLRoleFileV2(hostFile, profile, priv.SourcesDigest, wantDigest, p.PrincipalDigest); verr != nil {
+				if _, verr := securityprofile.VerifyPeerCRLRoleFileV2(hostFile, profile, priv.SourcesDigest, wantDigest, p.PrincipalDigest); verr != nil {
 					t.Fatalf("VerifyPeerCRLRoleFileV2(%s): %v", p.Name, verr)
 				}
 				roleChecked++
-			case phase6security.Slice6PostgresPeerCRLRoleFile:
+			case securityprofile.Slice6PostgresPeerCRLRoleFile:
 				wantDigest := priv.PostgresRoleDigests[p.Name]
-				if _, verr := phase6security.VerifyPostgresPeerCRLRoleFileV2(hostFile, profile, priv.SourcesDigest, wantDigest, p.Name, p.PrincipalDigest); verr != nil {
+				if _, verr := securityprofile.VerifyPostgresPeerCRLRoleFileV2(hostFile, profile, priv.SourcesDigest, wantDigest, p.Name, p.PrincipalDigest); verr != nil {
 					t.Fatalf("VerifyPostgresPeerCRLRoleFileV2(%s): %v", p.Name, verr)
 				}
 				pgRoleChecked++

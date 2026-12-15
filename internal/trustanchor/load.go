@@ -15,14 +15,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const maxBundleBytes = 256 << 10
 
 // Load returns exactly the original bytes whose digest and CA records were
 // checked. Callers pass these bytes onward; they must never reopen the path.
-func Load(anchor phase6security.TrustAnchor, now time.Time) ([]byte, error) {
+func Load(anchor securityprofile.TrustAnchor, now time.Time) ([]byte, error) {
 	if anchor.ID == "" || anchor.WriterAuthority != "operator" || anchor.BundleDigest == "" ||
 		anchor.TargetPath == "" || !filepath.IsAbs(anchor.TargetPath) || filepath.Clean(anchor.TargetPath) != anchor.TargetPath || now.IsZero() {
 		return nil, errors.New("invalid trust anchor binding")

@@ -16,7 +16,7 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/executorbackend"
 	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 )
@@ -75,12 +75,12 @@ func run(arguments []string) error {
 		tlsEndpoint executorbackend.ProductionTLSEndpoint
 	)
 	if value.Version == 4 {
-		profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(value.SecurityProfilePath, "browser-executor-backend")
+		profile, err := securityprofile.VerifySlice6ProfileV2ForDeployment(value.SecurityProfilePath, "browser-executor-backend")
 		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
-			phase6security.VerifySlice6PrivateConfigPathV2(profile, "browser-executor-backend",
-				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
-			phase6security.VerifySlice6PrivateConfigPathV2(profile, "browser-executor-backend",
-				phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
+			securityprofile.VerifySlice6PrivateConfigPathV2(profile, "browser-executor-backend",
+				securityprofile.Slice6StartupAuthorityFile, arguments[1]) != nil ||
+			securityprofile.VerifySlice6PrivateConfigPathV2(profile, "browser-executor-backend",
+				securityprofile.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
 			return errors.New("Browser executor security profile mismatch")
 		}
 		if err := validateMuxProfilePrincipals(profile.Principals, value); err != nil {
@@ -93,7 +93,7 @@ func run(arguments []string) error {
 				break
 			}
 		}
-		roleDocument, err := phase6security.VerifyPeerCRLRoleFileV2(value.PeerCRLRoleFile, profile,
+		roleDocument, err := securityprofile.VerifyPeerCRLRoleFileV2(value.PeerCRLRoleFile, profile,
 			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest, backendDigest)
 		if err != nil {
 			return errors.New("Browser executor peer CRL role binding mismatch")
@@ -108,18 +108,18 @@ func run(arguments []string) error {
 			return err
 		}
 	} else {
-		profile, err := phase6security.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "browser-executor-backend")
+		profile, err := securityprofile.VerifySlice6ProfileForDeployment(value.SecurityProfilePath, "browser-executor-backend")
 		if err != nil || profile.ProfileDigest != value.SecurityProfileDigest ||
-			phase6security.VerifySlice6PrivateConfigPath(profile, "browser-executor-backend",
-				phase6security.Slice6StartupAuthorityFile, arguments[1]) != nil ||
-			phase6security.VerifySlice6PrivateConfigPath(profile, "browser-executor-backend",
-				phase6security.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
+			securityprofile.VerifySlice6PrivateConfigPath(profile, "browser-executor-backend",
+				securityprofile.Slice6StartupAuthorityFile, arguments[1]) != nil ||
+			securityprofile.VerifySlice6PrivateConfigPath(profile, "browser-executor-backend",
+				securityprofile.Slice6PeerCRLRoleFile, value.PeerCRLRoleFile) != nil {
 			return errors.New("Browser executor security profile mismatch")
 		}
 		if err := validateMuxProfile(profile, value); err != nil {
 			return err
 		}
-		roleDocument, err := phase6security.VerifyPeerCRLRoleFile(value.PeerCRLRoleFile, profile,
+		roleDocument, err := securityprofile.VerifyPeerCRLRoleFile(value.PeerCRLRoleFile, profile,
 			value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
 		if err != nil {
 			return errors.New("Browser executor peer CRL role binding mismatch")
@@ -166,7 +166,7 @@ func validateAuthority(value authority) error {
 		return errors.New("Browser executor backend listen address must use an explicit IP")
 	}
 	if value.UpstreamURL != "" || !filepath.IsAbs(value.MuxSocketPath) || filepath.Clean(value.MuxSocketPath) != value.MuxSocketPath ||
-		filepath.Dir(value.MuxSocketPath) != phase6security.BrowserMuxSocketDirectory ||
+		filepath.Dir(value.MuxSocketPath) != securityprofile.BrowserMuxSocketDirectory ||
 		!muxSocketPattern.MatchString(filepath.Base(value.MuxSocketPath)) ||
 		value.MuxOwnerUID == 0 || value.MuxDirectoryGID == 0 ||
 		!((value.MuxDirectoryMode == 0o700 && value.MuxSocketMode == 0o600) ||
@@ -187,12 +187,12 @@ func validateAuthority(value authority) error {
 	return nil
 }
 
-func validateMuxProfile(profile phase6security.Profile, value authority) error {
+func validateMuxProfile(profile securityprofile.Profile, value authority) error {
 	return validateMuxProfilePrincipals(profile.Principals, value)
 }
 
-func validateMuxProfilePrincipals(principals []phase6security.Principal, value authority) error {
-	var provider, backend phase6security.Principal
+func validateMuxProfilePrincipals(principals []securityprofile.Principal, value authority) error {
+	var provider, backend securityprofile.Principal
 	for _, principal := range principals {
 		switch principal.Name {
 		case "provider-browser-runtime":
@@ -202,7 +202,7 @@ func validateMuxProfilePrincipals(principals []phase6security.Principal, value a
 		}
 	}
 	if provider.UID == 0 || backend.UID == 0 ||
-		filepath.Dir(value.MuxSocketPath) != phase6security.BrowserMuxSocketDirectory ||
+		filepath.Dir(value.MuxSocketPath) != securityprofile.BrowserMuxSocketDirectory ||
 		value.MuxDirectoryMode != 0o710 || value.MuxSocketMode != 0o666 ||
 		value.MuxOwnerUID != provider.UID || value.MuxDirectoryGID != backend.GID {
 		return errors.New("Browser executor mux ownership does not match profile")

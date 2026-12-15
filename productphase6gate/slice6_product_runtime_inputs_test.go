@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6ProductRuntimeInputsEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_RUNTIME_INPUTS"
@@ -21,7 +21,7 @@ func slice6PrepareProductRuntimeInputs(t *testing.T, ctx context.Context, run sl
 	composed slice6VaultComposedInputs, existing map[string]string) map[string]string {
 	t.Helper()
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil || len(existing) != 73 {
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil || len(existing) != 73 {
 		t.Fatal("Product runtime input preparation requires the complete migration socket supply")
 	}
 	binding, target, agent, owner, _, err := profile.PostgresClientSignerForOwner("product-runtime")
@@ -40,13 +40,13 @@ func slice6PrepareProductRuntimeInputs(t *testing.T, ctx context.Context, run sl
 		!slices.Equal(agent.Networks, []string{"network-product-postgres-tls-agent"}) {
 		t.Fatal("Product runtime PostgreSQL signer or existing socket authority drift")
 	}
-	privateMount, present := phase6security.Slice6PrivateConfigMount(owner.Name)
-	if !present || privateMount.Target != phase6security.Slice6PrivateConfigDirectory ||
+	privateMount, present := securityprofile.Slice6PrivateConfigMount(owner.Name)
+	if !present || privateMount.Target != securityprofile.Slice6PrivateConfigDirectory ||
 		!slices.Equal(strings.Split(privateMount.PrivateFiles, ","), []string{
-			phase6security.Slice6PeerCRLRoleFile,
-			phase6security.Slice6PostgresPeerCRLRoleFile,
-			phase6security.Slice6ProfileConfigFile,
-			phase6security.Slice6StartupConfigFile,
+			securityprofile.Slice6PeerCRLRoleFile,
+			securityprofile.Slice6PostgresPeerCRLRoleFile,
+			securityprofile.Slice6ProfileConfigFile,
+			securityprofile.Slice6StartupConfigFile,
 		}) {
 		t.Fatal("Product runtime private startup file purposes drift")
 	}
@@ -76,7 +76,7 @@ func slice6PrepareProductRuntimeInputs(t *testing.T, ctx context.Context, run sl
 		clear(profileBytes)
 		t.Fatal(err)
 	}
-	peerRole, err := phase6security.DerivePeerCRLRoleDocument(profile, composed.PeerSources, owner.PrincipalDigest)
+	peerRole, err := securityprofile.DerivePeerCRLRoleDocument(profile, composed.PeerSources, owner.PrincipalDigest)
 	if err != nil || len(peerRole.Edges) == 0 {
 		clear(profileBytes)
 		clear(peerBytes)
@@ -88,7 +88,7 @@ func slice6PrepareProductRuntimeInputs(t *testing.T, ctx context.Context, run sl
 		clear(peerBytes)
 		t.Fatal(err)
 	}
-	postgresRole, err := phase6security.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, owner.Name)
+	postgresRole, err := securityprofile.DerivePostgresPeerCRLRoleDocument(profile, composed.PeerSources, owner.Name)
 	if err != nil || len(postgresRole.Edges) != 1 {
 		clear(profileBytes)
 		clear(peerBytes)
@@ -120,17 +120,17 @@ func slice6PrepareProductRuntimeInputs(t *testing.T, ctx context.Context, run sl
 		files      map[string][]byte
 	}{
 		{agent.Name, map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:  profileBytes,
-			phase6security.Slice6PeerCRLSourcesFile: peerBytes,
+			securityprofile.Slice6ProfileConfigFile:  profileBytes,
+			securityprofile.Slice6PeerCRLSourcesFile: peerBytes,
 		}},
 		{owner.Name, map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:       profileBytes,
-			phase6security.Slice6PeerCRLRoleFile:         peerRoleBytes,
-			phase6security.Slice6PostgresPeerCRLRoleFile: postgresRoleBytes,
-			phase6security.Slice6StartupConfigFile:       config,
+			securityprofile.Slice6ProfileConfigFile:       profileBytes,
+			securityprofile.Slice6PeerCRLRoleFile:         peerRoleBytes,
+			securityprofile.Slice6PostgresPeerCRLRoleFile: postgresRoleBytes,
+			securityprofile.Slice6StartupConfigFile:       config,
 		}},
 	} {
-		archive, archiveErr := phase6security.BuildSlice6PrivateConfigArchive(profile, item.deployment, item.files)
+		archive, archiveErr := securityprofile.BuildSlice6PrivateConfigArchive(profile, item.deployment, item.files)
 		if archiveErr != nil {
 			t.Fatal("Product runtime private config archive unavailable")
 		}

@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6V2RequiredImage struct {
@@ -22,7 +22,7 @@ type slice6V2RequiredImage struct {
 
 // collectSlice6V2RequiredImages extracts the deduplicated set of principal and
 // external Docker images required by a frozen ProfileV2.
-func collectSlice6V2RequiredImages(profile phase6security.ProfileV2) []slice6V2RequiredImage {
+func collectSlice6V2RequiredImages(profile securityprofile.ProfileV2) []slice6V2RequiredImage {
 	byDigest := make(map[string]*slice6V2RequiredImage, 24)
 	add := func(digest, selectedManifest, cfgDigest, ref, subject string, isExt bool) {
 		key := digest
@@ -72,7 +72,7 @@ func collectSlice6V2RequiredImages(profile phase6security.ProfileV2) []slice6V2R
 // inventory instead of failing mid-run.
 func preflightSlice6V2LocalDockerImages(
 	ctx context.Context,
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	execDocker slice6V2DockerExecFn,
 ) (resolved map[string]string, err error) {
 	if execDocker == nil {

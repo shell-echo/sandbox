@@ -10,9 +10,9 @@ import (
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6process"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/processobs"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"io"
 	"maps"
 	"reflect"
@@ -44,7 +44,7 @@ func inspect(ctx context.Context, cli *client.Client, a *inputs, running bool) (
 	}
 	c := got.Container
 	var backing []volume.Volume
-	if phase6security.ControlObservesSource(a.review.Bootstrap.Target) {
+	if securityprofile.ControlObservesSource(a.review.Bootstrap.Target) {
 		if a.review.Source == nil {
 			return daemonObservation{}, fail
 		}
@@ -76,13 +76,13 @@ func inspect(ctx context.Context, cli *client.Client, a *inputs, running bool) (
 	}
 	principal := a.service.Principal
 	array := func(b []byte) []byte { return append(append([]byte{'['}, b...), ']') }
-	if _, e := phase6security.ObserveDockerRuntimeImage(array(got.Raw), array(baseRaw.Bytes()), principal.ImageLocation, principal.ImageIdentityKind, principal.ImageReference, principal.ImageDigest, principal.ImagePlatform, principal.ImageSelectedManifestDigest, principal.ImageConfigDigest, a.documents); e != nil {
+	if _, e := securityprofile.ObserveDockerRuntimeImage(array(got.Raw), array(baseRaw.Bytes()), principal.ImageLocation, principal.ImageIdentityKind, principal.ImageReference, principal.ImageDigest, principal.ImagePlatform, principal.ImageSelectedManifestDigest, principal.ImageConfigDigest, a.documents); e != nil {
 		return daemonObservation{}, fail
 	}
 	if !slices.Equal(image.Config.Entrypoint, a.service.Entrypoint) || len(image.Config.Cmd) != 0 || image.Config.User != "65532:65532" || image.Config.WorkingDir != "/" || !slices.Equal(image.Config.Env, []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}) || len(image.Config.Volumes) != 0 || image.Config.Healthcheck != nil || len(image.Config.OnBuild) != 0 {
 		return daemonObservation{}, fail
 	}
-	if phase6security.ControlObservesSource(a.service.Launch.Target) && !maps.Equal(image.Config.Labels, phase6security.ControlSourceImageLabels(a.service)) {
+	if securityprofile.ControlObservesSource(a.service.Launch.Target) && !maps.Equal(image.Config.Labels, securityprofile.ControlSourceImageLabels(a.service)) {
 		return daemonObservation{}, fail
 	}
 	// Docker normalizes explicit OomKillDisable=false to null at start. Both
@@ -127,16 +127,16 @@ func check(c container.InspectResponse, a *inputs, running bool, backing ...volu
 	if h.Runtime != "runc" {
 		return fail
 	}
-	if phase6security.ControlObservesSource(a.review.Bootstrap.Target) {
+	if securityprofile.ControlObservesSource(a.review.Bootstrap.Target) {
 		if len(backing) != 1 {
 			return fail
 		}
-		binding := phase6fdloader.StartupBinding{Protocol: phase6fdloader.ControlStartupProtocol(a.envelope.Target), RunID: a.envelope.RunID, Nonce: a.envelope.Nonce, ContainerID: a.input.ContainerID, Target: a.envelope.Target}
+		binding := fdloader.StartupBinding{Protocol: fdloader.ControlStartupProtocol(a.envelope.Target), RunID: a.envelope.RunID, Nonce: a.envelope.Nonce, ContainerID: a.input.ContainerID, Target: a.envelope.Target}
 		if dockercontrol.CheckSourceControlContainer(a.document, binding, c, backing[0], running) != nil {
 			return fail
 		}
 		for _, m := range c.Mounts {
-			if m.Destination == phase6security.Slice6PrivateConfigDirectory && m.Type == "volume" && m.Name == a.input.ConfigVolume {
+			if m.Destination == securityprofile.Slice6PrivateConfigDirectory && m.Type == "volume" && m.Name == a.input.ConfigVolume {
 				return nil
 			}
 		}
@@ -170,7 +170,7 @@ func observe(ctx context.Context, cli *client.Client, a *inputs, c controldelive
 	}
 	return observation, nil
 }
-func probe(ctx context.Context, cli *client.Client, a *inputs, stage string) (observation daemonObservation, report phase6process.ProbeReport, err error) {
+func probe(ctx context.Context, cli *client.Client, a *inputs, stage string) (observation daemonObservation, report processobs.ProbeReport, err error) {
 	fail := controldelivery.ErrUnavailable
 	before, e := inspect(ctx, cli, a, true)
 	if e != nil {
@@ -178,8 +178,8 @@ func probe(ctx context.Context, cli *client.Client, a *inputs, stage string) (ob
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	command := []string{phase6process.ProbePath, a.service.Principal.Name, stage}
-	if phase6security.ControlObservesSource(a.service.Launch.Target) {
+	command := []string{processobs.ProbePath, a.service.Principal.Name, stage}
+	if securityprofile.ControlObservesSource(a.service.Launch.Target) {
 		command = append(command, a.envelope.RunID, a.envelope.Nonce, a.input.ContainerID)
 	}
 	exec, e := cli.ExecCreate(probeCtx, a.input.ContainerID, client.ExecCreateOptions{AttachStdin: true, AttachStdout: true, AttachStderr: true, User: fmt.Sprintf("%d:%d", a.service.Principal.UID, a.service.Principal.GID), WorkingDir: "/", Cmd: command})
@@ -211,10 +211,10 @@ func probe(ctx context.Context, cli *client.Client, a *inputs, stage string) (ob
 		return before, report, fail
 	}
 
-	if phase6fdloader.DecodeCanonical(b[:len(b)-1], &report) != nil || report.Admission != "held-not-a-permit" || report.ProfileBytesDigest != a.review.ProfileBytesDigest || report.Deployment != a.service.Principal.Name || report.Stage != stage || phase6process.Verify(report.Observation, a.service, stage) != nil || report.Probe == nil || report.Probe.Digest != a.service.Launch.ProbeDigest || report.Probe.Inode == 0 || report.Probe.Size <= 0 {
+	if fdloader.DecodeCanonical(b[:len(b)-1], &report) != nil || report.Admission != "held-not-a-permit" || report.ProfileBytesDigest != a.review.ProfileBytesDigest || report.Deployment != a.service.Principal.Name || report.Stage != stage || processobs.Verify(report.Observation, a.service, stage) != nil || report.Probe == nil || report.Probe.Digest != a.service.Launch.ProbeDigest || report.Probe.Inode == 0 || report.Probe.Size <= 0 {
 		return before, report, fail
 	}
-	if (!phase6security.ControlObservesSource(a.service.Launch.Target) || stage != "role") && report.Source != nil || phase6security.ControlObservesSource(a.service.Launch.Target) && stage == "role" && report.Source == nil {
+	if (!securityprofile.ControlObservesSource(a.service.Launch.Target) || stage != "role") && report.Source != nil || securityprofile.ControlObservesSource(a.service.Launch.Target) && stage == "role" && report.Source == nil {
 		return before, report, fail
 	}
 	// Exit is checked explicitly; a partial valid-looking stdout is insufficient.

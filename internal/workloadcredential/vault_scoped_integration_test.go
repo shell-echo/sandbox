@@ -29,7 +29,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/credentialbackend"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6vaultbootstrap"
+	"github.com/shell-echo/sandbox-runtime/internal/vaultbootstrap"
 )
 
 const scopedVaultIntegrationEnv = "SANDBOX_RUNTIME_WORKLOAD_CREDENTIAL_SCOPED_INTEGRATION"
@@ -143,7 +143,7 @@ storage "inmem" {}
 		map[string]any{"type": "pki", "config": map[string]string{"default_lease_ttl": "1h", "max_lease_ttl": "1h"}}, nil)
 	scopedVaultMust(t, ctx, httpClient, http.MethodPost, endpoint+"/v1/pki/root/generate/internal", initialized.RootToken,
 		map[string]any{"common_name": "sandbox-runtime.test", "ttl": "1h", "key_type": "ec", "key_bits": 256}, nil)
-	observedIssuer, err := phase6vaultbootstrap.ObserveIssuer(ctx, httpClient, endpoint, "127.0.0.1",
+	observedIssuer, err := vaultbootstrap.ObserveIssuer(ctx, httpClient, endpoint, "127.0.0.1",
 		"spiffe://sandbox-runtime.test/external/vault",
 		[]byte(initialized.RootToken), time.Now().UTC())
 	if err != nil || observedIssuer.ID == "" || len(observedIssuer.DER) == 0 ||
@@ -161,14 +161,14 @@ storage "inmem" {}
 	if brokerRoot.Data.IssuerID == "" || brokerRoot.Data.IssuerID == observedIssuer.ID {
 		t.Fatal("second Vault issuer was missing or reused the first UUID")
 	}
-	brokerIssuer, err := phase6vaultbootstrap.ObserveFixedIssuer(ctx, httpClient, endpoint, "127.0.0.1",
+	brokerIssuer, err := vaultbootstrap.ObserveFixedIssuer(ctx, httpClient, endpoint, "127.0.0.1",
 		"spiffe://sandbox-runtime.test/external/vault", []byte(initialized.RootToken),
 		brokerRoot.Data.IssuerID, time.Now().UTC())
 	if err != nil || brokerIssuer.ID != brokerRoot.Data.IssuerID || brokerIssuer.Digest == observedIssuer.Digest ||
 		brokerIssuer.Digest != scopedVaultDigestDER(brokerIssuer.DER) || brokerIssuer.CRLNextUpdate.IsZero() {
 		t.Fatalf("real Vault second fixed issuer bootstrap: %v", err)
 	}
-	stillDefault, err := phase6vaultbootstrap.ObserveIssuer(ctx, httpClient, endpoint, "127.0.0.1",
+	stillDefault, err := vaultbootstrap.ObserveIssuer(ctx, httpClient, endpoint, "127.0.0.1",
 		"spiffe://sandbox-runtime.test/external/vault", []byte(initialized.RootToken), time.Now().UTC())
 	if err != nil || stillDefault.ID != observedIssuer.ID {
 		t.Fatalf("second issuer unexpectedly changed the mount default: %v", err)

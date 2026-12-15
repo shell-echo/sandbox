@@ -11,24 +11,24 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6GuestRecoveryNetworkManifest struct {
 	runID         string
 	createdDigest string
-	byName        map[string]phase6security.NetworkObservation
+	byName        map[string]securityprofile.NetworkObservation
 }
 
 // A and B both use this immutable map returned by the one original allocator.
 // A same-named replacement network cannot be substituted by a later lookup.
 func slice6GuestRecoveryOriginalNetworkManifest(run slice6DockerRun,
-	inventory []phase6security.NetworkObservation, createdDigest string,
+	inventory []securityprofile.NetworkObservation, createdDigest string,
 	evidence *slice6ReceiptEvidenceRun) (slice6GuestRecoveryNetworkManifest, error) {
-	desired := phase6security.Slice6DesiredFinalNetworks()
+	desired := securityprofile.Slice6DesiredFinalNetworks()
 	if evidence == nil || evidence.check() != nil || evidence.id != run.id ||
 		len(inventory) != len(desired) || !guestRevokeFixtureDigestGate(createdDigest) ||
-		phase6security.VerifySlice6DesiredFinalNetworks(desired) != nil {
+		securityprofile.VerifySlice6DesiredFinalNetworks(desired) != nil {
 		return slice6GuestRecoveryNetworkManifest{}, errors.New("Guest E original network inventory unavailable")
 	}
 	raw, err := evidence.readFile(slice6GuestRecoveryCreatedReceiptRaw, 512)
@@ -47,7 +47,7 @@ func slice6GuestRecoveryOriginalNetworkManifest(run slice6DockerRun,
 	}
 	clear(raw)
 	clear(canonical)
-	byName := make(map[string]phase6security.NetworkObservation, len(inventory))
+	byName := make(map[string]securityprofile.NetworkObservation, len(inventory))
 	ids := make(map[string]bool, len(inventory))
 	for index, expected := range desired {
 		entry := inventory[index]
@@ -76,11 +76,11 @@ func (manifest slice6GuestRecoveryNetworkManifest) productEndpoints(
 	ctx context.Context, run slice6DockerRun,
 	plan slice6ProductRuntimeLaunchPlan) ([]slice6ProductRuntimeEndpoint, error) {
 	if ctx == nil || ctx.Err() != nil || manifest.runID != run.id ||
-		len(manifest.byName) != len(phase6security.Slice6DesiredFinalNetworks()) ||
+		len(manifest.byName) != len(securityprofile.Slice6DesiredFinalNetworks()) ||
 		!guestRevokeFixtureDigestGate(manifest.createdDigest) || len(plan.Networks) != 7 {
 		return nil, errors.New("Guest E Product original network authority unavailable")
 	}
-	ordered := make([]phase6security.Network, 0, len(plan.Networks))
+	ordered := make([]securityprofile.Network, 0, len(plan.Networks))
 	ordered = append(ordered, plan.ServiceNetwork)
 	for _, network := range plan.Networks {
 		if network.Name != plan.ServiceNetwork.Name {
@@ -93,9 +93,9 @@ func (manifest slice6GuestRecoveryNetworkManifest) productEndpoints(
 	endpoints := make([]slice6ProductRuntimeEndpoint, 0, 7)
 	for _, network := range ordered {
 		original, ok := manifest.byName[network.Name]
-		ip, err := phase6security.Slice6DesiredEndpointAddress(network.Name, plan.Principal.Name)
+		ip, err := securityprofile.Slice6DesiredEndpointAddress(network.Name, plan.Principal.Name)
 		if err != nil {
-			ip, err = phase6security.Slice6DesiredFinalServiceEndpointAddress(network.Name, plan.Principal.Name)
+			ip, err = securityprofile.Slice6DesiredFinalServiceEndpointAddress(network.Name, plan.Principal.Name)
 		}
 		if !ok || err != nil || ip == "" || original.NetworkID == "" {
 			return nil, fmt.Errorf("Guest E Product original network %s endpoint unavailable", network.Name)
@@ -137,7 +137,7 @@ func (manifest slice6GuestRecoveryNetworkManifest) guestNetworks(ctx context.Con
 }
 
 func slice6VerifyGuestRecoveryOriginalNetworkStatic(ctx context.Context,
-	run slice6DockerRun, expected phase6security.Network, id string) error {
+	run slice6DockerRun, expected securityprofile.Network, id string) error {
 	if ctx == nil || ctx.Err() != nil || len(id) != 64 || !lowerHexSlice6(id) {
 		return errors.New("Guest E original network ID unavailable")
 	}

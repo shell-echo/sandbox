@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6NonDevVaultBridgeEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_NONDEV_VAULT_BRIDGE"
@@ -45,8 +45,8 @@ func TestPhase6Slice6NonDevVaultIsolatedBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var network phase6security.Network
-	for _, candidate := range phase6security.Slice6DesiredFinalNetworks() {
+	var network securityprofile.Network
+	for _, candidate := range securityprofile.Slice6DesiredFinalNetworks() {
 		if candidate.Name == "network-certificate-controller" {
 			network = candidate
 		}
@@ -56,11 +56,11 @@ func TestPhase6Slice6NonDevVaultIsolatedBridge(t *testing.T) {
 		len(network.ExternalServices) != 1 || network.ExternalServices[0] != "vault" {
 		t.Fatal("reviewed isolated certificate-controller/Vault bridge changed")
 	}
-	vaultAddress, err := phase6security.Slice6DesiredServiceEndpointAddress(network.Name, "vault")
+	vaultAddress, err := securityprofile.Slice6DesiredServiceEndpointAddress(network.Name, "vault")
 	if err != nil {
 		t.Fatal(err)
 	}
-	controllerAddress, err := phase6security.Slice6DesiredServiceEndpointAddress(network.Name, "certificate-controller")
+	controllerAddress, err := securityprofile.Slice6DesiredServiceEndpointAddress(network.Name, "certificate-controller")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestPhase6Slice6NonDevVaultIsolatedBridge(t *testing.T) {
 		t.Fatal("non-dev Vault broker issuer generation failed")
 	}
 	brokerID := slice6VaultIssuerID(broker)
-	if !phase6security.ValidSlice6IssuerID(generalID) || !phase6security.ValidSlice6IssuerID(brokerID) || generalID == brokerID {
+	if !securityprofile.ValidSlice6IssuerID(generalID) || !securityprofile.ValidSlice6IssuerID(brokerID) || generalID == brokerID {
 		t.Fatal("non-dev Vault issuer UUIDs are missing, equal or invalid")
 	}
 	probeName := "sr-p6-vault-controller-probe-" + run.id
@@ -330,12 +330,12 @@ func slice6VaultIssuerID(document []byte) string {
 }
 
 func observeSlice6ProfileNetworkWithExternal(ctx context.Context, run slice6DockerRun, networkID string,
-	expected phase6security.Network, containerID string) (phase6security.NetworkObservation, error) {
+	expected securityprofile.Network, containerID string) (securityprofile.NetworkObservation, error) {
 	raw, err := run.docker(ctx, "network", "inspect", networkID)
 	if err != nil {
-		return phase6security.NetworkObservation{}, err
+		return securityprofile.NetworkObservation{}, err
 	}
-	return phase6security.ObserveDockerNetworkWithExternal(raw, expected, nil, map[string]string{"vault": containerID})
+	return securityprofile.ObserveDockerNetworkWithExternal(raw, expected, nil, map[string]string{"vault": containerID})
 }
 
 func writeSlice6VaultBridgeTLS(t *testing.T, directory, vaultIP string) {

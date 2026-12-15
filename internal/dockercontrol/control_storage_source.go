@@ -8,7 +8,7 @@ import (
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const controlStorageSocketTarget = "/run/control-storage-docker.sock"
@@ -127,7 +127,7 @@ func openSourceBoundControlStorage(ctx context.Context, endpoint codingBoundUnix
 }
 
 func controlTrustStorageHeld(b controlStorageBinding) bool {
-	return b.profileSource != nil && len(b.profileSource.TrustAnchors) != 0 || b.boundary != nil && len(b.boundary.Review.TrustAnchors) != 0 || b.sourceService != nil && b.sourceService.Launch.Target == phase6security.ControlTrustTarget
+	return b.profileSource != nil && len(b.profileSource.TrustAnchors) != 0 || b.boundary != nil && len(b.boundary.Review.TrustAnchors) != 0 || b.sourceService != nil && b.sourceService.Launch.Target == securityprofile.ControlTrustTarget
 }
 
 func (s *sourceBoundControlStorage) operation(ctx context.Context, write bool, fn func(context.Context, *controlstorage.Store) error) error {

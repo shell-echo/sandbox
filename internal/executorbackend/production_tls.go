@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/remotetls"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
@@ -20,7 +20,7 @@ import (
 type ProductionTLSAuthority struct {
 	DeploymentName   string
 	ListenAddress    string
-	PeerCRLRole      phase6security.PeerCRLRoleDocument
+	PeerCRLRole      securityprofile.PeerCRLRoleDocument
 	AgentSocket      string
 	AgentUID         uint32
 	AgentGID         uint32
@@ -29,14 +29,14 @@ type ProductionTLSAuthority struct {
 
 type ProductionTLSEndpoint struct {
 	Config           *tls.Config
-	Guard            *phase6tls.PeerCRLGuard
+	Guard            *internaltls.PeerCRLGuard
 	SignerProbe      func(context.Context) error
 	ConnectionMaxAge time.Duration
 }
 
 // ProductionServerTLS resolves signer and client admission from one verified
 // Phase 6 profile. Neither backend command is allowed to hold a local key.
-func ProductionServerTLS(profile phase6security.Profile, authority ProductionTLSAuthority) (ProductionTLSEndpoint, error) {
+func ProductionServerTLS(profile securityprofile.Profile, authority ProductionTLSAuthority) (ProductionTLSEndpoint, error) {
 	_, portText, err := net.SplitHostPort(authority.ListenAddress)
 	if err != nil {
 		return ProductionTLSEndpoint{}, errors.New("executor listener is invalid")
@@ -100,7 +100,7 @@ func ProductionServerTLS(profile phase6security.Profile, authority ProductionTLS
 	if err != nil || config.VerifyConnection == nil {
 		return ProductionTLSEndpoint{}, errors.New("executor live signer is unavailable")
 	}
-	guard, err := phase6tls.NewPeerCRLGuard(profile, authority.PeerCRLRole, edgeID,
+	guard, err := internaltls.NewPeerCRLGuard(profile, authority.PeerCRLRole, edgeID,
 		subject.PrincipalDigest, "inbound", agentClient, authority.OperationTimeout, time.Now)
 	if err != nil {
 		return ProductionTLSEndpoint{}, errors.New("executor peer revocation boundary is unavailable")

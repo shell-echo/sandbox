@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type fakeWaveLauncher struct {
@@ -75,7 +75,7 @@ func TestSlice6V2WaveRunnerFull82LifecycleRestartAndRollbackFromRealProfile(t *t
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test 6-wave 82-principal runner against real frozen ProfileV2")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}

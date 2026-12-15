@@ -4,12 +4,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestV2ControllerPeerProviderRejectsBeforeControllerIO(t *testing.T) {
 	client := &hotPeerController{}
-	profile, sources := phase6security.ProfileV2{}, phase6security.PeerCRLSources{}
+	profile, sources := securityprofile.ProfileV2{}, securityprofile.PeerCRLSources{}
 	provider, err := NewControllerPeerCRLProviderV2(profile, sources, sources.Digest(), "unbound", client, time.Now)
 	if err == nil || provider != nil {
 		t.Fatal("invalid v2 profile produced provider")

@@ -11,9 +11,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
@@ -23,42 +23,42 @@ import (
 	browsergateway "github.com/shell-echo/sandbox-runtime/provider/browser/gateway"
 )
 
-func loadProviderSecurityProfileV2(cfg *config.ProviderProcessConfig) (phase6security.ProfileV2, error) {
+func loadProviderSecurityProfileV2(cfg *config.ProviderProcessConfig) (securityprofile.ProfileV2, error) {
 	deployment, _ := providerContractSelection(cfg.Profile)
-	profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(cfg.Transport.SecurityProfilePath, deployment)
+	profile, err := securityprofile.VerifySlice6ProfileV2ForDeployment(cfg.Transport.SecurityProfilePath, deployment)
 	if err != nil || profile.ProfileDigest != cfg.Transport.SecurityProfileDigest {
-		return phase6security.ProfileV2{}, errors.New("Provider security profile mismatch")
+		return securityprofile.ProfileV2{}, errors.New("Provider security profile mismatch")
 	}
-	if phase6security.VerifySlice6PrivateConfigPathV2(profile, deployment,
-		phase6security.Slice6PeerCRLRoleFile, cfg.Transport.PeerCRLRoleFile) != nil ||
-		phase6security.VerifySlice6PrivateConfigPathV2(profile, deployment,
-			phase6security.Slice6PostgresPeerCRLRoleFile, cfg.Postgres.PeerCRLRoleFile) != nil {
-		return phase6security.ProfileV2{}, errors.New("Provider private peer role paths mismatch")
+	if securityprofile.VerifySlice6PrivateConfigPathV2(profile, deployment,
+		securityprofile.Slice6PeerCRLRoleFile, cfg.Transport.PeerCRLRoleFile) != nil ||
+		securityprofile.VerifySlice6PrivateConfigPathV2(profile, deployment,
+			securityprofile.Slice6PostgresPeerCRLRoleFile, cfg.Postgres.PeerCRLRoleFile) != nil {
+		return securityprofile.ProfileV2{}, errors.New("Provider private peer role paths mismatch")
 	}
 	return profile, nil
 }
 
-func preflightProviderV3ServeV2(cfg *config.ProviderProcessConfig) (phase6security.ProfileV2, error) {
+func preflightProviderV3ServeV2(cfg *config.ProviderProcessConfig) (securityprofile.ProfileV2, error) {
 	if cfg == nil || cfg.Validate() != nil || cfg.SchemaVersion != config.ProviderProductionSchemaV3 {
-		return phase6security.ProfileV2{}, errors.New("Provider v3 configuration is unavailable")
+		return securityprofile.ProfileV2{}, errors.New("Provider v3 configuration is unavailable")
 	}
 	profile, err := loadProviderSecurityProfileV2(cfg)
 	if err != nil {
-		return phase6security.ProfileV2{}, err
+		return securityprofile.ProfileV2{}, err
 	}
 	deployment, _ := providerContractSelection(cfg.Profile)
-	if _, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile, deployment,
-		phase6security.Slice6PeerCRLRoleFile, profile,
+	if _, err := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile, deployment,
+		securityprofile.Slice6PeerCRLRoleFile, profile,
 		cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest); err != nil {
-		return phase6security.ProfileV2{}, errors.New("Provider v3 peer revocation authority is unavailable")
+		return securityprofile.ProfileV2{}, errors.New("Provider v3 peer revocation authority is unavailable")
 	}
 	authority, err := providerV3DatabaseBindingV2(cfg, profile)
 	if err != nil {
-		return phase6security.ProfileV2{}, err
+		return securityprofile.ProfileV2{}, err
 	}
 	contract, _, _, _, _, err := profile.ProductProviderInstanceBoundary(authority.owner)
 	if err != nil || contract.TargetAddress != cfg.Transport.Address.Addr() {
-		return phase6security.ProfileV2{}, errors.New("Provider v3 Contract boundary does not match profile")
+		return securityprofile.ProfileV2{}, errors.New("Provider v3 Contract boundary does not match profile")
 	}
 	switch cfg.Profile {
 	case config.ProviderProcessBrowserProfile:
@@ -67,28 +67,28 @@ func preflightProviderV3ServeV2(cfg *config.ProviderProcessConfig) (phase6securi
 			browserimage.VerifySeccompProfile(cfg.Browser.Docker.SeccompPath, manifest.Security.SeccompProfile.Digest) != nil ||
 			browserimage.LockedPublication().Validate() != nil ||
 			cfg.Browser.Docker.Image != browserimage.LockedPublication().Image() {
-			return phase6security.ProfileV2{}, errors.New("Provider Browser pinned image source is unavailable")
+			return securityprofile.ProfileV2{}, errors.New("Provider Browser pinned image source is unavailable")
 		}
 		private := "wss://" + cfg.Transport.Private.Address.Addr() + browsergateway.PrivateV2Path
 		if _, _, _, _, _, err := profile.BrowserActionIngressProviderBoundary(private); err != nil {
-			return phase6security.ProfileV2{}, errors.New("Provider Browser private boundary does not match profile")
+			return securityprofile.ProfileV2{}, errors.New("Provider Browser private boundary does not match profile")
 		}
 		parsed, _ := url.Parse(cfg.Browser.ExecutorURL)
 		if _, _, _, _, _, err := profile.PrivateRoleAttachBoundary("browser", parsed.Host); err != nil {
-			return phase6security.ProfileV2{}, errors.New("Provider Browser attach boundary does not match profile")
+			return securityprofile.ProfileV2{}, errors.New("Provider Browser attach boundary does not match profile")
 		}
 	case config.ProviderProcessDesktopProfile:
 		manifest, manifestErr := desktopimage.Load(cfg.Desktop.Docker.CandidateManifestPath)
 		if manifestErr != nil || manifest.ProfileID != desktopimage.ProfileID {
-			return phase6security.ProfileV2{}, errors.New("Provider Desktop pinned image source is unavailable")
+			return securityprofile.ProfileV2{}, errors.New("Provider Desktop pinned image source is unavailable")
 		}
 		private := "wss://" + cfg.Transport.Private.Address.Addr() + "/desktop"
 		if _, _, _, _, _, err := profile.GatewayProviderInstanceBoundary(authority.owner, private); err != nil {
-			return phase6security.ProfileV2{}, errors.New("Provider Desktop private boundary does not match profile")
+			return securityprofile.ProfileV2{}, errors.New("Provider Desktop private boundary does not match profile")
 		}
 		parsed, _ := url.Parse(cfg.Desktop.ExecutorURL)
 		if _, _, _, _, _, err := profile.PrivateRoleAttachBoundary("desktop", parsed.Host); err != nil {
-			return phase6security.ProfileV2{}, errors.New("Provider Desktop attach boundary does not match profile")
+			return securityprofile.ProfileV2{}, errors.New("Provider Desktop attach boundary does not match profile")
 		}
 		candidate, err := desktopcandidate.LoadCurrent(cfg.Desktop.LocalCandidateManifestFile)
 		if err != nil || candidate.ImageDigest != cfg.Desktop.Docker.Image ||
@@ -96,28 +96,28 @@ func preflightProviderV3ServeV2(cfg *config.ProviderProcessConfig) (phase6securi
 			manifest.Source.Manifests[candidate.Platform].Digest != candidate.BaseImageDigest ||
 			(candidate.Platform != "linux/"+cfg.Desktop.Architecture &&
 				!(cfg.Desktop.Architecture == "arm64" && candidate.Platform == "linux/arm64/v8")) {
-			return phase6security.ProfileV2{}, errors.New("Provider Desktop current local candidate is unavailable")
+			return securityprofile.ProfileV2{}, errors.New("Provider Desktop current local candidate is unavailable")
 		}
 		plan, err := profile.ProjectSandboxIdentityPlan(authority.template, authority.owner, authority.capacity)
 		if err != nil {
-			return phase6security.ProfileV2{}, errors.New("Provider Desktop candidate slot plan is unavailable")
+			return securityprofile.ProfileV2{}, errors.New("Provider Desktop candidate slot plan is unavailable")
 		}
 		var accounts desktopcandidate.AccountAllowlist
 		if json.Unmarshal([]byte(candidate.WorkloadAccounts), &accounts) != nil || accounts.Validate() != nil {
-			return phase6security.ProfileV2{}, errors.New("Provider Desktop candidate accounts are unavailable")
+			return securityprofile.ProfileV2{}, errors.New("Provider Desktop candidate accounts are unavailable")
 		}
 		for _, slot := range plan.Slots {
 			if !accounts.Supports(slot.WorkloadUID, slot.WorkloadGID) {
-				return phase6security.ProfileV2{}, errors.New("Provider Desktop candidate does not cover the slot plan")
+				return securityprofile.ProfileV2{}, errors.New("Provider Desktop candidate does not cover the slot plan")
 			}
 		}
 	default:
-		return phase6security.ProfileV2{}, errors.New("Provider v3 sandbox profile is unavailable")
+		return securityprofile.ProfileV2{}, errors.New("Provider v3 sandbox profile is unavailable")
 	}
 	return profile, nil
 }
 
-func providerV3DatabaseBindingV2(cfg *config.ProviderProcessConfig, profile phase6security.ProfileV2) (providerV3DatabaseAuthority, error) {
+func providerV3DatabaseBindingV2(cfg *config.ProviderProcessConfig, profile securityprofile.ProfileV2) (providerV3DatabaseAuthority, error) {
 	if cfg == nil || cfg.SchemaVersion != config.ProviderProductionSchemaV3 || profile.Validate() != nil {
 		return providerV3DatabaseAuthority{}, errors.New("Provider v3 database authority is unavailable")
 	}
@@ -150,8 +150,8 @@ func providerV3DatabaseBindingV2(cfg *config.ProviderProcessConfig, profile phas
 		postgresAuthority.Signer.SocketPath != cfg.Postgres.ClientAgentSocket {
 		return providerV3DatabaseAuthority{}, errors.New("Provider v3 final PostgreSQL boundary does not match profile")
 	}
-	postgresRole, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Postgres.PeerCRLRoleFile,
-		owner, phase6security.Slice6PostgresPeerCRLRoleFile, profile,
+	postgresRole, err := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Postgres.PeerCRLRoleFile,
+		owner, securityprofile.Slice6PostgresPeerCRLRoleFile, profile,
 		cfg.Postgres.PeerCRLSourceMappingDigest, cfg.Postgres.PeerCRLRoleDigest)
 	if err != nil || len(postgresRole.Edges) != 1 || postgresRole.Edges[0].EdgeID != postgresAuthority.PeerEdgeID ||
 		postgresRole.Edges[0].Direction != "outbound" || postgresRole.Edges[0].PeerAnchorID != postgresAuthority.ServerAnchor.ID {
@@ -165,7 +165,7 @@ func providerV3DatabaseBindingV2(cfg *config.ProviderProcessConfig, profile phas
 }
 
 func newProviderRuntimeMaterialRegistryV2(cfg *config.ProviderProcessConfig,
-	profile phase6security.ProfileV2) (*secretref.Registry, error) {
+	profile securityprofile.ProfileV2) (*secretref.Registry, error) {
 	allowed := []secretref.Purpose{secretref.PurposePostgresRuntimeDSN, secretref.PurposeAdmissionVerification}
 	owner := ""
 	switch cfg.Profile {
@@ -182,7 +182,7 @@ func newProviderRuntimeMaterialRegistryV2(cfg *config.ProviderProcessConfig,
 }
 
 func openProviderV3PostgresV2(ctx context.Context, lifetime context.Context, cfg *config.ProviderProcessConfig,
-	profile phase6security.ProfileV2, registry *secretref.Registry) (*pgxpool.Pool, func(), providerV3DatabaseAuthority, error) {
+	profile securityprofile.ProfileV2, registry *secretref.Registry) (*pgxpool.Pool, func(), providerV3DatabaseAuthority, error) {
 	if ctx == nil || lifetime == nil || registry == nil || ctx.Err() != nil || lifetime.Err() != nil {
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 database startup is unavailable")
 	}
@@ -200,14 +200,14 @@ func openProviderV3PostgresV2(ctx context.Context, lifetime context.Context, cfg
 		postgresAuthority.ServerPort != edge.Port {
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 final database target is unavailable")
 	}
-	role, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile, authority.owner,
-		phase6security.Slice6PeerCRLRoleFile, profile,
+	role, err := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile, authority.owner,
+		securityprofile.Slice6PeerCRLRoleFile, profile,
 		cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
 	if err != nil {
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 peer revocation authority is unavailable")
 	}
 	operationTimeout := time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond
-	broker, guard, err := phase6egress.NewBrokerClientV2(profile, phase6egress.BrokerClientAuthority{
+	broker, guard, err := egress.NewBrokerClientV2(profile, egress.BrokerClientAuthority{
 		PolicyID: binding.EgressPolicyID, PeerCRLRole: role,
 		AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID,
 		AgentGID: cfg.Transport.AgentGID, OperationTimeout: operationTimeout},
@@ -215,8 +215,8 @@ func openProviderV3PostgresV2(ctx context.Context, lifetime context.Context, cfg
 	if err != nil {
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 database broker is unavailable")
 	}
-	var postgresGuard *phase6tls.PeerCRLGuard
-	var ownGuard *phase6egress.PostgresOwnGuard
+	var postgresGuard *internaltls.PeerCRLGuard
+	var ownGuard *egress.PostgresOwnGuard
 	cleanupGuard := func() {
 		if ownGuard != nil {
 			ownGuard.Close()
@@ -251,15 +251,15 @@ func openProviderV3PostgresV2(ctx context.Context, lifetime context.Context, cfg
 		cleanupGuard()
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 database signer is unavailable")
 	}
-	postgresRole, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Postgres.PeerCRLRoleFile, authority.owner,
-		phase6security.Slice6PostgresPeerCRLRoleFile, profile,
+	postgresRole, err := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Postgres.PeerCRLRoleFile, authority.owner,
+		securityprofile.Slice6PostgresPeerCRLRoleFile, profile,
 		cfg.Postgres.PeerCRLSourceMappingDigest, cfg.Postgres.PeerCRLRoleDigest)
 	if err != nil {
 		cleanupGuard()
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 PostgreSQL peer CRL role is unavailable")
 	}
-	postgresGuard, err = phase6tls.PostgresPeerGuardV2(profile, phase6tls.PostgresPeerAuthorityV2{
-		PostgresPeerAuthority: phase6tls.PostgresPeerAuthority{
+	postgresGuard, err = internaltls.PostgresPeerGuardV2(profile, internaltls.PostgresPeerAuthorityV2{
+		PostgresPeerAuthority: internaltls.PostgresPeerAuthority{
 			Owner: authority.owner, PeerCRLRole: postgresRole,
 			AgentSocket: cfg.Postgres.ClientAgentSocket, AgentUID: cfg.Postgres.ClientAgentUID,
 			AgentGID: cfg.Postgres.ClientAgentGID, OperationTimeout: operationTimeout,
@@ -271,7 +271,7 @@ func openProviderV3PostgresV2(ctx context.Context, lifetime context.Context, cfg
 		cleanupGuard()
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 PostgreSQL peer revocation evidence is unavailable")
 	}
-	alias, err := phase6egress.NewProviderPostgresAliasV2(ctx, profile, authority.owner, broker, guard,
+	alias, err := egress.NewProviderPostgresAliasV2(ctx, profile, authority.owner, broker, guard,
 		signer.CertificateForHandshake)
 	if err != nil {
 		cleanupGuard()
@@ -284,7 +284,7 @@ func openProviderV3PostgresV2(ctx context.Context, lifetime context.Context, cfg
 		cleanupGuard()
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 database material is unavailable")
 	}
-	poolConfig, parseErr := phase6egress.ParseBoundPostgresDSN(material.Bytes, phase6egress.BoundPostgresTarget{
+	poolConfig, parseErr := egress.ParseBoundPostgresDSN(material.Bytes, egress.BoundPostgresTarget{
 		Host: service.DNSNames[0], Port: edge.Port, Database: binding.DatabaseName, User: binding.RuntimeRole})
 	material.Destroy()
 	if parseErr != nil {
@@ -298,13 +298,13 @@ func openProviderV3PostgresV2(ctx context.Context, lifetime context.Context, cfg
 		cleanupGuard()
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 database tunnel is unavailable")
 	}
-	if err := phase6egress.BindPostgresPeerGuard(poolConfig, postgresAuthority, postgresGuard); err != nil {
+	if err := egress.BindPostgresPeerGuard(poolConfig, postgresAuthority, postgresGuard); err != nil {
 		cleanupGuard()
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 PostgreSQL peer revocation tunnel is unavailable")
 	}
-	ownGuard, err = phase6egress.NewPostgresOwnGuardV2(profile, authority.owner, signer, operationTimeout, time.Now)
+	ownGuard, err = egress.NewPostgresOwnGuardV2(profile, authority.owner, signer, operationTimeout, time.Now)
 	if err != nil || ownGuard.Refresh(ctx) != nil ||
-		phase6egress.BindPostgresOwnGuard(poolConfig, ownGuard) != nil {
+		egress.BindPostgresOwnGuard(poolConfig, ownGuard) != nil {
 		cleanupGuard()
 		return nil, nil, providerV3DatabaseAuthority{}, errors.New("Provider v3 PostgreSQL client revocation guard is unavailable")
 	}

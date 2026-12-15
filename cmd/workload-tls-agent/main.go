@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
@@ -225,7 +225,7 @@ func run() error { //nolint:gocyclo
 	return stageError("serve")
 }
 
-func validateProfileBinding(profile phase6security.Profile, config configDocument) bool {
+func validateProfileBinding(profile securityprofile.Profile, config configDocument) bool {
 	if config.Protocol == postgresConfigProtocol {
 		binding, target, agent, subject, _, err := profile.PostgresClientSignerForOwner(config.SubjectDeployment)
 		return err == nil && matchesPostgresProfileBinding(profile, binding, target, agent, subject, config)
@@ -237,13 +237,13 @@ func validateProfileBinding(profile phase6security.Profile, config configDocumen
 	return err == nil && matchesProfileBinding(profile, binding, agent, subject, config)
 }
 
-func matchesPostgresProfileBinding(profile phase6security.Profile, binding phase6security.PostgresClientAgentBinding,
-	target phase6security.Slice6PostgresSignerTarget, agent, subject phase6security.Principal, config configDocument) bool {
+func matchesPostgresProfileBinding(profile securityprofile.Profile, binding securityprofile.PostgresClientAgentBinding,
+	target securityprofile.Slice6PostgresSignerTarget, agent, subject securityprofile.Principal, config configDocument) bool {
 	return matchesPostgresBindingFields(agentProfileFieldsV1(profile), binding, target, agent, subject, config)
 }
 
-func matchesPostgresBindingFields(profile agentProfileFields, binding phase6security.PostgresClientAgentBinding,
-	target phase6security.Slice6PostgresSignerTarget, agent, subject phase6security.Principal, config configDocument) bool {
+func matchesPostgresBindingFields(profile agentProfileFields, binding securityprofile.PostgresClientAgentBinding,
+	target securityprofile.Slice6PostgresSignerTarget, agent, subject securityprofile.Principal, config configDocument) bool {
 	if config.Purpose != workloadpki.PostgresClientPurpose || config.Postgres == nil || subject.TLS == nil ||
 		config.Postgres.OwnerDeployment != target.SubjectDeployment ||
 		config.Postgres.DatabaseName != target.DatabaseName || config.Postgres.RuntimeRole != target.SQLRole ||
@@ -257,19 +257,19 @@ func matchesPostgresBindingFields(profile agentProfileFields, binding phase6secu
 	return matchesBindingFields(profile, binding.TLSAgentBinding, agent, subject, config)
 }
 
-func matchesProfileBinding(profile phase6security.Profile, binding phase6security.TLSAgentBinding,
-	agent, subject phase6security.Principal, config configDocument) bool {
+func matchesProfileBinding(profile securityprofile.Profile, binding securityprofile.TLSAgentBinding,
+	agent, subject securityprofile.Principal, config configDocument) bool {
 	return matchesBindingFields(agentProfileFieldsV1(profile), binding, agent, subject, config)
 }
 
-func matchesBindingFields(profile agentProfileFields, binding phase6security.TLSAgentBinding,
-	agent, subject phase6security.Principal, config configDocument) bool {
+func matchesBindingFields(profile agentProfileFields, binding securityprofile.TLSAgentBinding,
+	agent, subject securityprofile.Principal, config configDocument) bool {
 	if !validAgentConfig(config) || config.SecurityProfileDigest != profile.ProfileDigest || config.EnvironmentDigest != profile.EnvironmentDigest ||
 		config.ProfileDigest != profile.PrincipalProfileDigest || config.AgentDeployment == "" || config.SubjectDeployment == "" ||
 		subject.TLS == nil {
 		return false
 	}
-	expectedTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds,
+	expectedTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(subject.TLS.TTLSeconds,
 		subject.TLS.RotateAfterSeconds)
 	if err != nil {
 		return false
@@ -285,9 +285,9 @@ func matchesBindingFields(profile agentProfileFields, binding phase6security.TLS
 		config.CertificateControllerSocket != binding.ControllerSocketPath ||
 		config.CertificateControllerUID != binding.ControllerUID || config.CertificateControllerGID != binding.ControllerGID ||
 		config.CertificateControllerKeyID != profile.CertificateController.ResponseKeyID ||
-		phase6security.CertificateControllerPublicKeyDigest(controllerPublic) != profile.CertificateController.ResponsePublicKeyDigest ||
+		securityprofile.CertificateControllerPublicKeyDigest(controllerPublic) != profile.CertificateController.ResponsePublicKeyDigest ||
 		config.AgentRequestKeyID != binding.AgentRequestKeyID ||
-		phase6security.TLSAgentRequestPublicKeyDigest(requestPublic) != binding.AgentRequestKeyDigest ||
+		securityprofile.TLSAgentRequestPublicKeyDigest(requestPublic) != binding.AgentRequestKeyDigest ||
 		agent.AuthorizationPrincipal == nil ||
 		subject.AuthorizationPrincipal == nil || subject.TLS == nil ||
 		config.Requester != *agent.AuthorizationPrincipal || config.Subject != *subject.AuthorizationPrincipal ||

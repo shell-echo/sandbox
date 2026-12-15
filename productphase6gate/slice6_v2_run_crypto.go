@@ -31,7 +31,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6V2BreakGlassActorDoc struct {
@@ -215,7 +215,7 @@ func setFDBytes(vault *slice6V2FDMaterialVault, deploymentName string, fd int, d
 // token into workload-credential-controller FD3, recomputes ProfileDigest, and
 // verifies the resulting ProfileV2 with Validate().
 func rebindSlice6V2ProfileCrypto(
-	profile *phase6security.ProfileV2,
+	profile *securityprofile.ProfileV2,
 	vault *slice6V2FDMaterialVault,
 	vaultRootToken string,
 ) (*slice6V2RunPKI, error) {
@@ -353,7 +353,7 @@ func rebindSlice6V2ProfileCrypto(
 		}
 		pki.AdminClientCert, pki.AdminClientKey = adminCert, adminKey
 
-		principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+		principalBy := make(map[string]securityprofile.Principal, len(profile.Principals))
 		for _, p := range profile.Principals {
 			principalBy[p.Name] = p
 		}
@@ -405,7 +405,7 @@ func rebindSlice6V2ProfileCrypto(
 	if err != nil {
 		return nil, fmt.Errorf("break-glass controller key: %w", err)
 	}
-	profile.BreakGlassKeyAuthority.ControllerPublicKeyDigest = phase6security.Slice6BreakGlassPublicKeyDigest(bgPub)
+	profile.BreakGlassKeyAuthority.ControllerPublicKeyDigest = securityprofile.Slice6BreakGlassPublicKeyDigest(bgPub)
 	actors := make([]slice6V2BreakGlassActorDoc, 0, len(profile.BreakGlassKeyAuthority.Actors))
 	for i := range profile.BreakGlassKeyAuthority.Actors {
 		a := &profile.BreakGlassKeyAuthority.Actors[i]
@@ -423,7 +423,7 @@ func rebindSlice6V2ProfileCrypto(
 			}
 			clear(priv)
 		}
-		a.PublicKeyDigest = phase6security.Slice6BreakGlassPublicKeyDigest(pub)
+		a.PublicKeyDigest = securityprofile.Slice6BreakGlassPublicKeyDigest(pub)
 		kind := a.Kind
 		if kind == "target" {
 			kind = "target-agent"
@@ -449,9 +449,9 @@ func rebindSlice6V2ProfileCrypto(
 	if err != nil {
 		return nil, fmt.Errorf("workload-credential-controller FD5: %w", err)
 	}
-	profile.CertificateController.ResponsePublicKeyDigest = phase6security.CertificateControllerPublicKeyDigest(ccRespPub)
-	profile.CertificateController.ManagedRequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(ccReqPub)
-	profile.CertificateController.CredentialController.RequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(credReqPub)
+	profile.CertificateController.ResponsePublicKeyDigest = securityprofile.CertificateControllerPublicKeyDigest(ccRespPub)
+	profile.CertificateController.ManagedRequestKeyDigest = securityprofile.TLSAgentRequestPublicKeyDigest(ccReqPub)
+	profile.CertificateController.CredentialController.RequestKeyDigest = securityprofile.TLSAgentRequestPublicKeyDigest(credReqPub)
 
 	// 3. Inject real live Vault token into workload-credential-controller FD3.
 	if vaultRootToken != "" {
@@ -467,7 +467,7 @@ func rebindSlice6V2ProfileCrypto(
 		if err != nil {
 			return nil, fmt.Errorf("tls agent %s FD3: %w", b.AgentDeployment, err)
 		}
-		b.AgentRequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(pub)
+		b.AgentRequestKeyDigest = securityprofile.TLSAgentRequestPublicKeyDigest(pub)
 	}
 	for i := range profile.PostgresClientAgents {
 		b := &profile.PostgresClientAgents[i]
@@ -475,7 +475,7 @@ func rebindSlice6V2ProfileCrypto(
 		if err != nil {
 			return nil, fmt.Errorf("postgres tls agent %s FD3: %w", b.AgentDeployment, err)
 		}
-		b.AgentRequestKeyDigest = phase6security.TLSAgentRequestPublicKeyDigest(pub)
+		b.AgentRequestKeyDigest = securityprofile.TLSAgentRequestPublicKeyDigest(pub)
 	}
 
 	// 5. EgressPolicies authority keys (FD3 of each distinct egress-policy-authority-* principal).
@@ -485,7 +485,7 @@ func rebindSlice6V2ProfileCrypto(
 		if err != nil {
 			return nil, fmt.Errorf("egress authority %s FD3: %w", dep, err)
 		}
-		profile.EgressPolicies[i].Authority.PublicKeyDigest = phase6security.OperatorPublicKeyDigest(egressPub)
+		profile.EgressPolicies[i].Authority.PublicKeyDigest = securityprofile.OperatorPublicKeyDigest(egressPub)
 	}
 
 	// 6. Recompute canonical ProfileDigest and verify fail-closed.
@@ -501,7 +501,7 @@ func rebindSlice6V2ProfileCrypto(
 // exact host path bound to ta.StorageID so containers read verified bundles at
 // ta.TargetPath.
 func materializeSlice6V2TrustAnchors(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	layout *slice6V2MountLayout,
 	pki *slice6V2RunPKI,
 ) error {
@@ -545,14 +545,14 @@ func materializeSlice6V2TrustAnchors(
 // of all 5 egress-policy-authority-* principals to status="active" using each
 // authority's live FD3 Ed25519 key so Wave 1 `serve` mode opens cleanly.
 func initializeSlice6V2EgressAuthorityLedgers(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	layout *slice6V2MountLayout,
 	vault *slice6V2FDMaterialVault,
 ) error {
 	if layout == nil || vault == nil {
 		return fmt.Errorf("layout and vault are required")
 	}
-	principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		principalBy[p.Name] = p
 	}
@@ -623,11 +623,11 @@ func initializeSlice6V2EgressAuthorityLedgers(
 // directory in layout with the exact restrictedunix (0710 ServerUID:ClientGID)
 // or private ledger/self-socket (0700 OwnerUID:OwnerGID) ownership and mode
 // required by the frozen ProfileV2.
-func prepareSlice6V2HostMountDirectories(profile phase6security.ProfileV2, layout *slice6V2MountLayout) error {
+func prepareSlice6V2HostMountDirectories(profile securityprofile.ProfileV2, layout *slice6V2MountLayout) error {
 	if layout == nil {
 		return fmt.Errorf("nil mount layout")
 	}
-	principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		principalBy[p.Name] = p
 	}
@@ -687,7 +687,7 @@ func prepareSlice6V2HostMountDirectories(profile phase6security.ProfileV2, layou
 	}
 
 	// TLSAgentBindings + PostgresClientAgents pairwise sockets (0710).
-	applyTLS := func(b phase6security.TLSAgentBinding) error {
+	applyTLS := func(b securityprofile.TLSAgentBinding) error {
 		agent := principalBy[b.AgentDeployment]
 		subject := principalBy[b.SubjectDeployment]
 		if b.ControllerSocketStorageID != "" {
@@ -780,11 +780,11 @@ func prepareSlice6V2HostMountDirectories(profile phase6security.ProfileV2, layou
 // volumes (guest-workspace, guest-state, guest-inputs) with canonical
 // Slice6GuestStorageReceipt files, input-manifest.json, and strict ownership/modes
 // required by roleprocess.verifyGuestV3Directories and verifyGuestV3StorageReceipts.
-func prepareSlice6V2GuestStorage(profile phase6security.ProfileV2, layout *slice6V2MountLayout, runID string) error {
+func prepareSlice6V2GuestStorage(profile securityprofile.ProfileV2, layout *slice6V2MountLayout, runID string) error {
 	if layout == nil || len(runID) != 32 {
 		return fmt.Errorf("valid layout and 32-char runID required")
 	}
-	var guest phase6security.Principal
+	var guest securityprofile.Principal
 	found := false
 	for _, p := range profile.Principals {
 		if p.Name == "guest-runtime" {
@@ -813,7 +813,7 @@ func prepareSlice6V2GuestStorage(profile phase6security.ProfileV2, layout *slice
 			return fmt.Errorf("mkdir guest storage %s: %w", entry.storageID, err)
 		}
 		_ = os.Chmod(vol.HostPath, 0o700)
-		receipt := phase6security.Slice6GuestStorageReceipt{
+		receipt := securityprofile.Slice6GuestStorageReceipt{
 			Protocol:  "sandbox-runtime.guest-storage.v1",
 			Identity:  runID,
 			StorageID: entry.storageID,
@@ -832,8 +832,8 @@ func prepareSlice6V2GuestStorage(profile phase6security.ProfileV2, layout *slice
 			_ = os.Chown(receiptPath, int(guest.UID), int(guest.GID))
 		}
 		if entry.isInputs {
-			manifestPath := filepath.Join(vol.HostPath, phase6security.Slice6GuestInputsManifestFileName)
-			if err := os.WriteFile(manifestPath, []byte(phase6security.Slice6GuestInputsManifest), 0o600); err != nil {
+			manifestPath := filepath.Join(vol.HostPath, securityprofile.Slice6GuestInputsManifestFileName)
+			if err := os.WriteFile(manifestPath, []byte(securityprofile.Slice6GuestInputsManifest), 0o600); err != nil {
 				return fmt.Errorf("write guest inputs manifest: %w", err)
 			}
 			_ = os.Chmod(manifestPath, 0o600)
@@ -856,11 +856,11 @@ func prepareSlice6V2GuestStorage(profile phase6security.ProfileV2, layout *slice
 // prepareSlice6V2DesktopBrokerSocket prepares a restricted 0700 host directory
 // and Unix domain listener matching desktop-executor-backend's BrokerSocketPath
 // ownership requirements (validateDesktopBrokerSocket).
-func prepareSlice6V2DesktopBrokerSocket(profile phase6security.ProfileV2, workRoot, runID string) (string, func(), error) {
+func prepareSlice6V2DesktopBrokerSocket(profile securityprofile.ProfileV2, workRoot, runID string) (string, func(), error) {
 	if workRoot == "" || len(runID) != 32 {
 		return "", func() {}, fmt.Errorf("valid workRoot and 32-char runID required")
 	}
-	var deskBackend phase6security.Principal
+	var deskBackend securityprofile.Principal
 	found := false
 	for _, p := range profile.Principals {
 		if p.Name == "desktop-executor-backend" {
@@ -898,7 +898,7 @@ func prepareSlice6V2DesktopBrokerSocket(profile phase6security.ProfileV2, workRo
 // initializeSlice6V2CodingReceiptLedger pre-initializes provider-docker-control's
 // persistent coding-receipts.json ledger bound to the exact CodingReceiptBinding
 // before provider-docker-control opens it exclusively via OpenCodingReceiptLedger.
-func initializeSlice6V2CodingReceiptLedger(ctx context.Context, profile phase6security.ProfileV2, layout *slice6V2MountLayout) error {
+func initializeSlice6V2CodingReceiptLedger(ctx context.Context, profile securityprofile.ProfileV2, layout *slice6V2MountLayout) error {
 	if layout == nil || profile.DockerControl.Deployment == "" || profile.DockerControl.ReceiptStorageID == "" {
 		return nil
 	}
@@ -906,7 +906,7 @@ func initializeSlice6V2CodingReceiptLedger(ctx context.Context, profile phase6se
 	if !ok || vol.HostPath == "" {
 		return nil
 	}
-	var ctrlP phase6security.Principal
+	var ctrlP securityprofile.Principal
 	found := false
 	for _, p := range profile.Principals {
 		if p.Name == profile.DockerControl.Deployment {
@@ -950,11 +950,11 @@ func initializeSlice6V2CodingReceiptLedger(ctx context.Context, profile phase6se
 // prepareSlice6V2DesktopCandidate builds a verified desktopcandidate.Manifest
 // and sidecar .oci.tar covering the profile's Desktop sandbox identity slots,
 // bound to the current repository source tree for linux/arm64/v8.
-func prepareSlice6V2DesktopCandidate(profile phase6security.ProfileV2, repoRoot, workRoot string) (dir string, imageDigest string, err error) {
+func prepareSlice6V2DesktopCandidate(profile securityprofile.ProfileV2, repoRoot, workRoot string) (dir string, imageDigest string, err error) {
 	if repoRoot == "" || workRoot == "" {
 		return "", "", fmt.Errorf("repoRoot and workRoot required")
 	}
-	var provDesktop phase6security.Principal
+	var provDesktop securityprofile.Principal
 	found := false
 	for _, p := range profile.Principals {
 		if p.Name == "provider-desktop-runtime" {
@@ -1068,19 +1068,19 @@ func prepareSlice6V2DesktopCandidate(profile phase6security.ProfileV2, repoRoot,
 		return "", "", err
 	}
 	arcBytes := arcBuf.Bytes()
-	proof, err := phase6security.VerifyImageDescriptorDocuments(
-		"local", phase6security.ImageIdentityOCIManifest,
+	proof, err := securityprofile.VerifyImageDescriptorDocuments(
+		"local", securityprofile.ImageIdentityOCIManifest,
 		manifestDigest, manifestDigest, "linux/arm64/v8", "", cfgDigest,
-		phase6security.ImageDescriptorDocuments{Manifest: manifestBytes, Config: cfgBytes},
+		securityprofile.ImageDescriptorDocuments{Manifest: manifestBytes, Config: cfgBytes},
 	)
 	if err != nil {
 		return "", "", fmt.Errorf("verify desktop candidate descriptors: %w", err)
 	}
 	cand, err := desktopcandidate.NewCurrent(repoRoot, "linux/arm64/v8", desktopcandidate.CurrentIdentity{
 		Accounts:              accounts,
-		Kind:                  phase6security.ImageIdentityOCIManifest,
-		Store:                 phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifestBytes))},
-		Selected:              phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifestBytes))},
+		Kind:                  securityprofile.ImageIdentityOCIManifest,
+		Store:                 securityprofile.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifestBytes))},
+		Selected:              securityprofile.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifestBytes))},
 		ConfigDigest:          cfgDigest,
 		DescriptorProofDigest: proof.ProofDigest,
 		ArchiveDigest:         sha256HexPrefixed(arcBytes),

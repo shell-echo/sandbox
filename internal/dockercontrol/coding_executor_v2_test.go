@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/api/types/container"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This daemon models physical effects independently of response success. A
@@ -312,7 +312,7 @@ func TestCodingCreationStopsBeforeUnsafeNextWrite(t *testing.T) {
 }
 
 func TestCodingExecutorV2RetainsAdmissionHoldAndUnknownCleanup(t *testing.T) {
-	if _, err := NewCodingExecutorV2(phase6security.ProfileV2{}, "", CodingReceiptBinding{}, nil, phase6security.ImageDescriptorDocuments{}, nil); err == nil {
+	if _, err := NewCodingExecutorV2(securityprofile.ProfileV2{}, "", CodingReceiptBinding{}, nil, securityprofile.ImageDescriptorDocuments{}, nil); err == nil {
 		t.Fatal("Profile hold bypassed")
 	}
 	d, w := testCodingCreationDaemon(t)

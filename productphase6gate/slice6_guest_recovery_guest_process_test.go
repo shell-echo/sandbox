@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 type slice6GuestRecoveryGuestProcess struct {
@@ -121,12 +121,12 @@ func (process *slice6GuestRecoveryGuestProcess) start(ctx context.Context,
 		process.Run.id != process.Evidence.id || recorder == nil ||
 		recorder.runID != process.Run.id || process.Product == nil ||
 		process.Product.Capture == nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	startContext, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	if process.Product.Capture.confirmStillRunning(startContext, process.Run) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	var capture *slice6GuestRecoveryCapture
 	var err error
@@ -139,7 +139,7 @@ func (process *slice6GuestRecoveryGuestProcess) start(ctx context.Context,
 			process.Evidence, process.Slot, process.ID, process.ImageID,
 			process.ImageRef, process.ProfileDigest, process.ConfigDigest, recorder)
 	} else {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	if err != nil {
 		return errors.Join(errors.New("Guest E Guest PID1 attached capture start unavailable"), err)

@@ -31,7 +31,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 
 	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 )
 
@@ -245,7 +245,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 				"--alias", "vault.sandbox-runtime.test",
 				"--alias", "vault",
 			}
-			if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(rawNet, "vault"); ipErr == nil && staticIP != "" {
+			if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(rawNet, "vault"); ipErr == nil && staticIP != "" {
 				connArgs = append(connArgs, "--ip", staticIP)
 			}
 			connArgs = append(connArgs, dn, res.VaultID)
@@ -350,7 +350,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		"--network-alias", "postgres.sandbox-runtime.test",
 		"--network-alias", "postgres",
 	}
-	if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(pgPrimaryRawNet, "postgres"); ipErr == nil && staticIP != "" {
+	if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(pgPrimaryRawNet, "postgres"); ipErr == nil && staticIP != "" {
 		pgRunArgs = append(pgRunArgs, "--ip", staticIP)
 	}
 	pgRunArgs = append(pgRunArgs,
@@ -387,7 +387,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 				"--alias", "postgres.sandbox-runtime.test",
 				"--alias", "postgres",
 			}
-			if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(rawNet, "postgres"); ipErr == nil && staticIP != "" {
+			if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(rawNet, "postgres"); ipErr == nil && staticIP != "" {
 				connArgs = append(connArgs, "--ip", staticIP)
 			}
 			connArgs = append(connArgs, e.dockerNetName(rawNet), res.PostgresID)
@@ -443,7 +443,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		"--network", ahNet,
 		"--network-alias", "action-history-postgres.sandbox-runtime.test",
 	}
-	if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(ahRawNet, "action-history-postgres"); ipErr == nil && staticIP != "" {
+	if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(ahRawNet, "action-history-postgres"); ipErr == nil && staticIP != "" {
 		ahRunArgs = append(ahRunArgs, "--ip", staticIP)
 	}
 	ahRunArgs = append(ahRunArgs,
@@ -522,7 +522,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		"--network", vkNet,
 		"--network-alias", "capacity-valkey.sandbox-runtime.test",
 	}
-	if staticIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(vkRawNet, "capacity-valkey"); ipErr == nil && staticIP != "" {
+	if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(vkRawNet, "capacity-valkey"); ipErr == nil && staticIP != "" {
 		vkRunArgs = append(vkRunArgs, "--ip", staticIP)
 	}
 	vkRunArgs = append(vkRunArgs,
@@ -594,9 +594,9 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		hosts []string
 	}
 	brokerDNS := make(map[string]*brokerDNSEntry)
-	for _, tp := range phase6security.Slice6DesiredExternalTransports() {
+	for _, tp := range securityprofile.Slice6DesiredExternalTransports() {
 		if tp.Service == "dns" {
-			if ip, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(tp.Network, "dns"); ipErr == nil && ip != "" {
+			if ip, ipErr := securityprofile.Slice6DesiredServiceEndpointAddress(tp.Network, "dns"); ipErr == nil && ip != "" {
 				ent := brokerDNS[tp.Dialer]
 				if ent == nil {
 					ent = &brokerDNSEntry{}
@@ -606,7 +606,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 			}
 		}
 	}
-	for _, tp := range phase6security.Slice6DesiredExternalTransports() {
+	for _, tp := range securityprofile.Slice6DesiredExternalTransports() {
 		if tp.Service == "dns" {
 			continue
 		}
@@ -614,9 +614,9 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		if ent == nil {
 			continue
 		}
-		ip, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(tp.Network, tp.Service)
+		ip, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(tp.Network, tp.Service)
 		if ipErr != nil || ip == "" {
-			ip, _ = phase6security.Slice6DesiredServiceEndpointAddress(tp.Network, tp.Service)
+			ip, _ = securityprofile.Slice6DesiredServiceEndpointAddress(tp.Network, tp.Service)
 		}
 		if ip == "" {
 			continue
@@ -659,7 +659,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		"--name", "p6v2-" + e.runID[:8] + "-dns",
 		"--network", dnsNet,
 	}
-	if staticIP, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(dnsPrimaryRawNet, "dns"); ipErr == nil && staticIP != "" {
+	if staticIP, ipErr := securityprofile.Slice6DesiredServiceEndpointAddress(dnsPrimaryRawNet, "dns"); ipErr == nil && staticIP != "" {
 		dnsCreateArgs = append(dnsCreateArgs, "--ip", staticIP)
 	}
 	dnsCreateArgs = append(dnsCreateArgs,
@@ -693,7 +693,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 				continue
 			}
 			connArgs := []string{"network", "connect"}
-			if staticIP, ipErr := phase6security.Slice6DesiredServiceEndpointAddress(rawNet, "dns"); ipErr == nil && staticIP != "" {
+			if staticIP, ipErr := securityprofile.Slice6DesiredServiceEndpointAddress(rawNet, "dns"); ipErr == nil && staticIP != "" {
 				connArgs = append(connArgs, "--ip", staticIP)
 			}
 			connArgs = append(connArgs, e.dockerNetName(rawNet), res.DNSID)
@@ -838,7 +838,7 @@ func TestSlice6V2AllFiveExternalsLiveDocker(t *testing.T) {
 	if profilePath == "" {
 		t.Fatal(slice6V2ProfilePathEnv + " is required")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
 )
@@ -67,7 +67,7 @@ func TestAgentConfigRequiresPurposeAndSourcePins(t *testing.T) {
 }
 
 func TestAgentRequiresCRLProvider(t *testing.T) {
-	startup := agentStartupProfile{v1: &phase6security.Profile{}}
+	startup := agentStartupProfile{v1: &securityprofile.Profile{}}
 	for _, protocol := range []string{peerCRLConfigProtocol, postgresConfigProtocol, "sandbox-runtime.workload-tls-agent-config.v2"} {
 		provider, err := startup.peerProvider(configDocument{Protocol: protocol}, nil)
 		if provider != nil || !errors.Is(err, workloadtlsagent.ErrUnavailable) {
@@ -100,7 +100,7 @@ func TestAgentRejectsUnsafeStartupBeforeReadingInheritedKey(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			directory := t.TempDir()
-			profile := phase6security.ProfileV2{Protocol: phase6security.ProtocolIDV2, Version: phase6security.VersionV2, Revision: "command-hold-test"}
+			profile := securityprofile.ProfileV2{Protocol: securityprofile.ProtocolIDV2, Version: securityprofile.VersionV2, Revision: "command-hold-test"}
 			profile.ProfileDigest = profile.Digest()
 			data, err := json.Marshal(profile)
 			if err != nil {
@@ -160,11 +160,11 @@ func TestAgentControlBootstrapCommandFixture(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	var p phase6security.ProfileV2
+	var p securityprofile.ProfileV2
 	if json.Unmarshal(b, &p) != nil {
 		t.Fatal("fixture")
 	}
-	var a phase6security.TLSAgentBinding
+	var a securityprofile.TLSAgentBinding
 	for _, v := range p.TLSAgentBindings {
 		if v.SubjectDeployment == "provider-docker-control" {
 			a = v

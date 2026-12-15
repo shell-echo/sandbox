@@ -8,7 +8,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // The stopped-carrier and runtime projections are shared by the original
@@ -23,7 +23,7 @@ const (
 // Report only closed field names: never include the seccomp body, volume
 // source, raw daemon response, or host-local paths in a mismatch.
 func codingProbeContainerMismatch(observed container.InspectResponse,
-	template phase6security.CodingRuntimeTemplateV2, slot codingidentity.Slot,
+	template securityprofile.CodingRuntimeTemplateV2, slot codingidentity.Slot,
 	mounts []codingidentity.VolumeMount, user, policy string, phase codingProbePhase) string {
 	if observed.Config == nil || observed.HostConfig == nil {
 		return "Config/HostConfig absent"

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestCandidateBindsCurrentSourceAndRoundTripsCanonically(t *testing.T) {
@@ -93,17 +93,17 @@ func TestCurrentCandidateSeparatesStoreManifestAndConfigAndRejectsLegacy(t *test
 	archivePath := filepath.Join(t.TempDir(), "candidate.json.oci.tar")
 	config, manifest, archive := currentCandidateArchive(t, archivePath)
 	configDigest, manifestDigest, archiveDigest := testHash(config), testHash(manifest), testHash(archive)
-	proof, err := phase6security.VerifyImageDescriptorDocuments("local", phase6security.ImageIdentityOCIManifest,
+	proof, err := securityprofile.VerifyImageDescriptorDocuments("local", securityprofile.ImageIdentityOCIManifest,
 		manifestDigest, manifestDigest, "linux/amd64", "", configDigest,
-		phase6security.ImageDescriptorDocuments{Manifest: manifest, Config: config})
+		securityprofile.ImageDescriptorDocuments{Manifest: manifest, Config: config})
 	if err != nil {
 		t.Fatal(err)
 	}
 	candidate, err := NewCurrent(root, "linux/amd64", CurrentIdentity{
 		Accounts:     validAccounts(),
-		Kind:         phase6security.ImageIdentityOCIManifest,
-		Store:        phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifest))},
-		Selected:     phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifest))},
+		Kind:         securityprofile.ImageIdentityOCIManifest,
+		Store:        securityprofile.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifest))},
+		Selected:     securityprofile.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifest))},
 		ConfigDigest: configDigest, DescriptorProofDigest: proof.ProofDigest,
 		ArchiveDigest: archiveDigest, ArchiveSize: int64(len(archive)),
 	})
@@ -193,16 +193,16 @@ func TestCurrentCandidateRejectsNSSMismatchDespiteMatchingLabelAndOCIHashes(t *t
 			passwd, group := mutate()
 			config, manifest, archive := currentCandidateArchiveWithNSS(t, archivePath, passwd, group)
 			configDigest, manifestDigest := testHash(config), testHash(manifest)
-			proof, err := phase6security.VerifyImageDescriptorDocuments("local", phase6security.ImageIdentityOCIManifest,
+			proof, err := securityprofile.VerifyImageDescriptorDocuments("local", securityprofile.ImageIdentityOCIManifest,
 				manifestDigest, manifestDigest, "linux/amd64", "", configDigest,
-				phase6security.ImageDescriptorDocuments{Manifest: manifest, Config: config})
+				securityprofile.ImageDescriptorDocuments{Manifest: manifest, Config: config})
 			if err != nil {
 				t.Fatal(err)
 			}
 			candidate, err := NewCurrent(root, "linux/amd64", CurrentIdentity{
-				Accounts: validAccounts(), Kind: phase6security.ImageIdentityOCIManifest,
-				Store:        phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifest))},
-				Selected:     phase6security.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifest))},
+				Accounts: validAccounts(), Kind: securityprofile.ImageIdentityOCIManifest,
+				Store:        securityprofile.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifest))},
+				Selected:     securityprofile.ImageDescriptor{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: manifestDigest, Size: int64(len(manifest))},
 				ConfigDigest: configDigest, DescriptorProofDigest: proof.ProofDigest,
 				ArchiveDigest: testHash(archive), ArchiveSize: int64(len(archive)),
 			})

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"github.com/moby/moby/client"
 	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
 	"io"
 	"reflect"
 	"strings"
@@ -86,15 +86,15 @@ func Run(ctx context.Context, path string) (out Result, err error) {
 	}
 	stage = "envelope"
 	raw, e := json.Marshal(a.envelope)
-	if e != nil || phase6fdloader.WriteFrame(stream.Conn, raw, phase6fdloader.MaxEnvelopeBytes) != nil {
+	if e != nil || fdloader.WriteFrame(stream.Conn, raw, fdloader.MaxEnvelopeBytes) != nil {
 		clear(raw)
 		return out, fail
 	}
 	clear(raw)
 	stage = "challenge"
 	stdout := &dockerStdout{r: stream.Reader}
-	raw, e = phase6fdloader.ReadFrame(stdout, controldelivery.MaxFrame)
-	if e != nil || len(stdout.stderr) != 0 || phase6fdloader.DecodeCanonical(raw, &out.Challenge) != nil {
+	raw, e = fdloader.ReadFrame(stdout, controldelivery.MaxFrame)
+	if e != nil || len(stdout.stderr) != 0 || fdloader.DecodeCanonical(raw, &out.Challenge) != nil {
 		return out, fail
 	}
 	c := out.Challenge
@@ -125,7 +125,7 @@ func Run(ctx context.Context, path string) (out Result, err error) {
 	}
 	out.Reply.Signature = ed25519.Sign(a.key, signed)
 	raw, e = json.Marshal(out.Reply)
-	if e != nil || phase6fdloader.WriteFrame(stream.Conn, raw, controldelivery.MaxFrame) != nil {
+	if e != nil || fdloader.WriteFrame(stream.Conn, raw, controldelivery.MaxFrame) != nil {
 		return out, fail
 	}
 	cw, ok := stream.Conn.(client.CloseWriter)
@@ -133,8 +133,8 @@ func Run(ctx context.Context, path string) (out Result, err error) {
 		return out, fail
 	}
 	stage = "receipt"
-	raw, e = phase6fdloader.ReadFrame(stdout, controldelivery.MaxFrame)
-	if e != nil || phase6fdloader.DecodeCanonical(raw, &out.Receipt) != nil {
+	raw, e = fdloader.ReadFrame(stdout, controldelivery.MaxFrame)
+	if e != nil || fdloader.DecodeCanonical(raw, &out.Receipt) != nil {
 		return out, fail
 	}
 	want := controldelivery.Receipt{Protocol: c.Protocol, Scope: c.Scope, Admission: "held-not-a-permit", ChallengeDigest: out.Reply.ChallengeDigest, OperatorObservationDigest: out.Reply.OperatorObservationDigest}

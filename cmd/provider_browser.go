@@ -12,8 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
 	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -55,9 +55,9 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 	}
 	stack := &providerCloseStack{}
 	fail := func(err error) (*productionProviderComposition, error) { return nil, errors.Join(err, stack.close()) }
-	var profile phase6security.Profile
-	var profileV2 *phase6security.ProfileV2
-	var roleDocument phase6security.PeerCRLRoleDocument
+	var profile securityprofile.Profile
+	var profileV2 *securityprofile.ProfileV2
+	var roleDocument securityprofile.PeerCRLRoleDocument
 	var err error
 	if isPhase6ProfileV2File(cfg.Transport.SecurityProfilePath) {
 		p2, p2Err := loadProviderSecurityProfileV2(cfg)
@@ -65,15 +65,15 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 			return fail(p2Err)
 		}
 		profileV2 = &p2
-		roleDocument, err = phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile,
-			"provider-browser-runtime", phase6security.Slice6PeerCRLRoleFile, p2,
+		roleDocument, err = securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.Transport.PeerCRLRoleFile,
+			"provider-browser-runtime", securityprofile.Slice6PeerCRLRoleFile, p2,
 			cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
 	} else {
 		profile, err = loadProviderSecurityProfile(cfg)
 		if err != nil {
 			return fail(err)
 		}
-		roleDocument, err = phase6security.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
+		roleDocument, err = securityprofile.VerifyPeerCRLRoleFile(cfg.Transport.PeerCRLRoleFile, profile,
 			cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
 	}
 	if err != nil {
@@ -225,16 +225,16 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 	}
 	stack.add(closeComposedProviderServer(contractServer))
 	var executorTransport *http.Transport
-	var executorGuard *phase6tls.PeerCRLGuard
-	execAuth := phase6tls.ProviderPrivateRoleClientAuthority{
+	var executorGuard *internaltls.PeerCRLGuard
+	execAuth := internaltls.ProviderPrivateRoleClientAuthority{
 		Role: "browser", Origin: browserConfig.ExecutorURL, PeerCRLRole: roleDocument,
 		AgentSocket: cfg.Transport.AgentSocket, AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
 		OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond}
 	if profileV2 != nil {
-		executorTransport, executorGuard, err = phase6tls.ProviderPrivateRoleClientV2(*profileV2, execAuth,
+		executorTransport, executorGuard, err = internaltls.ProviderPrivateRoleClientV2(*profileV2, execAuth,
 			cfg.Transport.PeerCRLSourceMappingDigest, cfg.Transport.PeerCRLRoleDigest)
 	} else {
-		executorTransport, executorGuard, err = phase6tls.ProviderPrivateRoleClient(profile, execAuth)
+		executorTransport, executorGuard, err = internaltls.ProviderPrivateRoleClient(profile, execAuth)
 	}
 	if err != nil {
 		return fail(errors.New("Browser executor TLS authority is unavailable"))
@@ -297,7 +297,7 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 	}
 	executorProbe := func(probeCtx context.Context) error {
 		if err := executorGuard.Bootstrap(probeCtx); err != nil || !executorGuard.Ready() {
-			return phase6tls.ErrPeerCRLUnavailable
+			return internaltls.ErrPeerCRLUnavailable
 		}
 		return nil
 	}
@@ -319,11 +319,11 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 		probe: probe, reconciler: reconciler, close: stack.close}, nil
 }
 
-func browserMuxPrincipals(profile phase6security.Profile) (phase6security.Principal, phase6security.Principal, error) {
+func browserMuxPrincipals(profile securityprofile.Profile) (securityprofile.Principal, securityprofile.Principal, error) {
 	if profile.Validate() != nil {
-		return phase6security.Principal{}, phase6security.Principal{}, errors.New("Browser mux profile is invalid")
+		return securityprofile.Principal{}, securityprofile.Principal{}, errors.New("Browser mux profile is invalid")
 	}
-	var providerPrincipal, backendPrincipal phase6security.Principal
+	var providerPrincipal, backendPrincipal securityprofile.Principal
 	for _, principal := range profile.Principals {
 		switch principal.Name {
 		case "provider-browser-runtime":
@@ -334,7 +334,7 @@ func browserMuxPrincipals(profile phase6security.Profile) (phase6security.Princi
 	}
 	if providerPrincipal.UID == 0 || backendPrincipal.UID == 0 || providerPrincipal.UID == backendPrincipal.UID ||
 		uint32(os.Getuid()) != providerPrincipal.UID || uint32(os.Getgid()) != providerPrincipal.GID {
-		return phase6security.Principal{}, phase6security.Principal{}, errors.New("Browser mux principals do not match the process")
+		return securityprofile.Principal{}, securityprofile.Principal{}, errors.New("Browser mux principals do not match the process")
 	}
 	return providerPrincipal, backendPrincipal, nil
 }
@@ -377,8 +377,8 @@ func (a *productionBrowserApplication) Close() error {
 	return a.closeErr
 }
 
-func newProductionProviderPrivateBrowserServer(ctx context.Context, cfg *config.ProviderProcessConfig, profile phase6security.Profile,
-	roleDocument phase6security.PeerCRLRoleDocument, resolver *browserreference.Resolver,
+func newProductionProviderPrivateBrowserServer(ctx context.Context, cfg *config.ProviderProcessConfig, profile securityprofile.Profile,
+	roleDocument securityprofile.PeerCRLRoleDocument, resolver *browserreference.Resolver,
 	references *providerpostgres.BrowserReferenceStore) (server.Server, func(context.Context) error, error) {
 	private := cfg.Transport.Private
 	edge, ingress, _, _, _, err := profile.BrowserActionIngressProviderBoundary("wss://" + private.Address.Addr() + browsergateway.PrivateV2Path)
@@ -393,8 +393,8 @@ func newProductionProviderPrivateBrowserServer(ctx context.Context, cfg *config.
 	if err != nil {
 		return nil, nil, err
 	}
-	tlsConfig, tlsProbe, peerURI, peerMonitor, err := phase6tls.ProviderServer(profile, phase6tls.ProviderServerAuthority{
-		EdgeID: phase6security.BrowserActionIngressProviderPrivateEdgeID, ListenAddress: private.Address.Addr(),
+	tlsConfig, tlsProbe, peerURI, peerMonitor, err := internaltls.ProviderServer(profile, internaltls.ProviderServerAuthority{
+		EdgeID: securityprofile.BrowserActionIngressProviderPrivateEdgeID, ListenAddress: private.Address.Addr(),
 		PeerCRLRole: roleDocument, AgentSocket: cfg.Transport.AgentSocket,
 		AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
 		OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond})
@@ -419,8 +419,8 @@ func newProductionProviderPrivateBrowserServer(ctx context.Context, cfg *config.
 	return result, tlsProbe, err
 }
 
-func newProductionProviderPrivateBrowserServerV2(ctx context.Context, cfg *config.ProviderProcessConfig, profile phase6security.ProfileV2,
-	roleDocument phase6security.PeerCRLRoleDocument, resolver *browserreference.Resolver,
+func newProductionProviderPrivateBrowserServerV2(ctx context.Context, cfg *config.ProviderProcessConfig, profile securityprofile.ProfileV2,
+	roleDocument securityprofile.PeerCRLRoleDocument, resolver *browserreference.Resolver,
 	references *providerpostgres.BrowserReferenceStore) (server.Server, func(context.Context) error, error) {
 	private := cfg.Transport.Private
 	edge, ingress, _, _, _, err := profile.BrowserActionIngressProviderBoundary("wss://" + private.Address.Addr() + browsergateway.PrivateV2Path)
@@ -435,8 +435,8 @@ func newProductionProviderPrivateBrowserServerV2(ctx context.Context, cfg *confi
 	if err != nil {
 		return nil, nil, err
 	}
-	tlsConfig, tlsProbe, peerURI, peerMonitor, err := phase6tls.ProviderServerV2(profile, phase6tls.ProviderServerAuthority{
-		EdgeID: phase6security.BrowserActionIngressProviderPrivateEdgeID, ListenAddress: private.Address.Addr(),
+	tlsConfig, tlsProbe, peerURI, peerMonitor, err := internaltls.ProviderServerV2(profile, internaltls.ProviderServerAuthority{
+		EdgeID: securityprofile.BrowserActionIngressProviderPrivateEdgeID, ListenAddress: private.Address.Addr(),
 		PeerCRLRole: roleDocument, AgentSocket: cfg.Transport.AgentSocket,
 		AgentUID: cfg.Transport.AgentUID, AgentGID: cfg.Transport.AgentGID,
 		OperationTimeout: time.Duration(cfg.Transport.OperationTimeoutMillis) * time.Millisecond},

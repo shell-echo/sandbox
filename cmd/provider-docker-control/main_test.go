@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingcontroltransport"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestControlStatusConfigRejectsMutationAndNoncanonicalInput(t *testing.T) {
@@ -29,7 +29,7 @@ func TestControlStatusConfigRejectsMutationAndNoncanonicalInput(t *testing.T) {
 }
 
 func TestControlMutationConfigRequiresExplicitBoundedSourceInputs(t *testing.T) {
-	i := &codingcontroltransport.CodingMutationInputs{Documents: phase6security.ImageDescriptorDocuments{Index: []byte("index"), Manifest: []byte("manifest"), Config: []byte("config")}, SeccompPolicy: []byte("policy")}
+	i := &codingcontroltransport.CodingMutationInputs{Documents: securityprofile.ImageDescriptorDocuments{Index: []byte("index"), Manifest: []byte("manifest"), Config: []byte("config")}, SeccompPolicy: []byte("policy")}
 	c := configDocument{Protocol: controlMutationConfigProtocol, OperationTimeoutSeconds: 5, MutationInputs: i}
 	data, _ := json.Marshal(c)
 	if _, err := decodeConfig(data); err != nil {
@@ -55,7 +55,7 @@ func TestControlMutationConfigRequiresExplicitBoundedSourceInputs(t *testing.T) 
 func TestControlStatusRetainsV2HoldBeforeLedgerOrSocket(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "profile.json")
-	profile, err := json.Marshal(phase6security.ProfileV2{})
+	profile, err := json.Marshal(securityprofile.ProfileV2{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,18 +101,18 @@ func TestControlBootstrapCommandFixture(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	var p phase6security.ProfileV2
+	var p securityprofile.ProfileV2
 	if json.Unmarshal(b, &p) != nil {
 		t.Fatal("fixture")
 	}
-	c := configDocument{Protocol: controlBootstrapConfigProtocol, SecurityProfilePath: phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6ProfileConfigFile, SecurityProfileDigest: p.ProfileDigest, EnvironmentDigest: p.EnvironmentDigest, PrincipalProfileDigest: p.PrincipalProfileDigest, OperationTimeoutSeconds: 5}
-	if p.DockerControl.OperatorBootstrap != nil && phase6security.ControlObservesSource(p.DockerControl.OperatorBootstrap.Target) {
+	c := configDocument{Protocol: controlBootstrapConfigProtocol, SecurityProfilePath: securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6ProfileConfigFile, SecurityProfileDigest: p.ProfileDigest, EnvironmentDigest: p.EnvironmentDigest, PrincipalProfileDigest: p.PrincipalProfileDigest, OperationTimeoutSeconds: 5}
+	if p.DockerControl.OperatorBootstrap != nil && securityprofile.ControlObservesSource(p.DockerControl.OperatorBootstrap.Target) {
 		c.Protocol = controlSourceConfigProtocol
 	}
-	if p.DockerControl.OperatorBootstrap != nil && p.DockerControl.OperatorBootstrap.Target == phase6security.ControlTrustTarget {
+	if p.DockerControl.OperatorBootstrap != nil && p.DockerControl.OperatorBootstrap.Target == securityprofile.ControlTrustTarget {
 		c.Protocol = controlTrustConfigProtocol
 	}
-	if p.DockerControl.OperatorBootstrap != nil && p.DockerControl.OperatorBootstrap.Target == phase6security.ControlDeliveryTarget {
+	if p.DockerControl.OperatorBootstrap != nil && p.DockerControl.OperatorBootstrap.Target == securityprofile.ControlDeliveryTarget {
 		c.Protocol = controlDeliveryConfigProtocol
 	}
 	b, e = json.Marshal(c)

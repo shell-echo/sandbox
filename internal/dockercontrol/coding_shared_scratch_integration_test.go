@@ -27,7 +27,7 @@ import (
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This prospectively consumes the resource partition in real Docker create
@@ -97,9 +97,9 @@ func TestCodingSharedScratchResourcesRealDaemon(t *testing.T) {
 	if err := os.Chmod(archive, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(archive, "registry", phase6security.ImageIdentityOCIIndex,
+	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(archive, "registry", securityprofile.ImageIdentityOCIIndex,
 		containmentImage, containmentIndex, "linux/arm64/v8", containmentManifest)
-	if err != nil || phase6security.VerifyOCIArchiveLayers(archive, documents.Manifest, documents.Config) != nil {
+	if err != nil || securityprofile.VerifyOCIArchiveLayers(archive, documents.Manifest, documents.Config) != nil {
 		t.Fatal("cached OCI chain/layers failed")
 	}
 	policy, err := os.ReadFile(filepath.Join("..", "..", "profiles", "phase6", "security", "originals", "moby-default-seccomp-836ae4d3.json"))
@@ -226,8 +226,8 @@ func scratchCreate(p *containmentProbe, role string, limit codingidentity.Limits
 	if volumes != 1 {
 		p.t.Fatal("missing scratch volume")
 	}
-	if _, err := phase6security.ObserveDockerRuntimeImage(codingProbeInspectArray(observed.Raw), codingProbeInspectArray(p.rawImage),
-		"registry", phase6security.ImageIdentityOCIIndex, containmentImage, containmentIndex, "linux/arm64/v8", containmentManifest, p.config, p.documents); err != nil {
+	if _, err := securityprofile.ObserveDockerRuntimeImage(codingProbeInspectArray(observed.Raw), codingProbeInspectArray(p.rawImage),
+		"registry", securityprofile.ImageIdentityOCIIndex, containmentImage, containmentIndex, "linux/arm64/v8", containmentManifest, p.config, p.documents); err != nil {
 		p.t.Fatal("actual fixture image differs from verified OCI chain")
 	}
 	return r.ID

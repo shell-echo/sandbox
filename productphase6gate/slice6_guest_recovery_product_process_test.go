@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // E owns the whole PID1 lifecycle. This handle does not inject the old
@@ -30,7 +30,7 @@ type slice6GuestRecoveryProductProcess struct {
 	ConfigDigest  string
 	PostgresID    string
 	SourceAddress string
-	Profile       phase6security.Profile
+	Profile       securityprofile.Profile
 	Plan          slice6ProductRuntimeLaunchPlan
 	Endpoints     []slice6ProductRuntimeEndpoint
 	AnchorFiles   map[string]string
@@ -142,7 +142,7 @@ func (process *slice6GuestRecoveryProductProcess) start(ctx context.Context,
 		process.Evidence == nil || process.Evidence.check() != nil ||
 		process.Run.id != process.Evidence.id || recorder == nil ||
 		recorder.runID != process.Run.id {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	// Product readiness already has a 20s observer plus 8s command budget.
 	// Start that same absolute budget before collector preflight/inspection,
@@ -160,7 +160,7 @@ func (process *slice6GuestRecoveryProductProcess) start(ctx context.Context,
 			process.Evidence, process.Slot, process.ID, process.ImageID,
 			process.ImageRef, process.ProfileDigest, process.ConfigDigest, recorder)
 	} else {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	if err != nil {
 		return errors.Join(errors.New("Guest E Product PID1 attached capture start unavailable"), err)

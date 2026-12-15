@@ -7,17 +7,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6process"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/processobs"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"time"
 )
 
-const Protocol = phase6security.ControlDeliveryObservationProtocol
+const Protocol = securityprofile.ControlDeliveryObservationProtocol
 const Scope = "held-control-process-delivery"
-const SourceProtocol = phase6security.ControlSourceObservationProtocol
+const SourceProtocol = securityprofile.ControlSourceObservationProtocol
 const SourceScope = "held-control-source-observation"
-const TrustProtocol = phase6security.ControlTrustObservationProtocol
+const TrustProtocol = securityprofile.ControlTrustObservationProtocol
 const TrustScope = "held-control-trust-observation"
 const MaxFrame = 64 << 10
 
@@ -26,7 +26,7 @@ var ErrUnavailable = errors.New("held Control delivery unavailable")
 type Challenge struct {
 	Protocol           string                           `json:"protocol"`
 	Scope              string                           `json:"scope"`
-	Startup            phase6fdloader.StartupBinding    `json:"startup"`
+	Startup            fdloader.StartupBinding    `json:"startup"`
 	KeyID              string                           `json:"key_id"`
 	ProfileBytesDigest string                           `json:"profile_bytes_digest"`
 	ProfileDigest      string                           `json:"profile_digest"`
@@ -34,9 +34,9 @@ type Challenge struct {
 	Challenge          string                           `json:"challenge"`
 	IssuedAt           int64                            `json:"issued_at"`
 	ExpiresAt          int64                            `json:"expires_at"`
-	Process            phase6process.Observation        `json:"process"`
-	Probe              phase6process.ProbeObservation   `json:"probe"`
-	Source             *phase6process.SourceObservation `json:"source,omitempty"`
+	Process            processobs.Observation        `json:"process"`
+	Probe              processobs.ProbeObservation   `json:"probe"`
+	Source             *processobs.SourceObservation `json:"source,omitempty"`
 }
 type Reply struct {
 	Protocol                  string `json:"protocol"`
@@ -63,25 +63,25 @@ func isDigest(s string) bool {
 }
 func Domain(target string) (protocol, scope string) {
 	switch target {
-	case phase6security.ControlDeliveryTarget:
+	case securityprofile.ControlDeliveryTarget:
 		return Protocol, Scope
-	case phase6security.ControlSourceTarget:
+	case securityprofile.ControlSourceTarget:
 		return SourceProtocol, SourceScope
-	case phase6security.ControlTrustTarget:
+	case securityprofile.ControlTrustTarget:
 		return TrustProtocol, TrustScope
 	}
 	return "", ""
 }
 func sourceShape(c Challenge) bool {
-	if c.Startup.Target == phase6security.ControlDeliveryTarget {
+	if c.Startup.Target == securityprofile.ControlDeliveryTarget {
 		return c.Source == nil
 	}
 	s := c.Source
 	protocol, _ := Domain(c.Startup.Target)
-	if !phase6security.ControlObservesSource(c.Startup.Target) || s == nil || s.Protocol != protocol || s.ProfileBytesDigest != c.ProfileBytesDigest || s.Namespace == "" || !isDigest(s.Intent) || !isDigest(s.Seal) || !isDigest(s.Root) || !isDigest(s.Volumes) || !isDigest(s.Inventory) || !isDigest(s.ProcessSession) {
+	if !securityprofile.ControlObservesSource(c.Startup.Target) || s == nil || s.Protocol != protocol || s.ProfileBytesDigest != c.ProfileBytesDigest || s.Namespace == "" || !isDigest(s.Intent) || !isDigest(s.Seal) || !isDigest(s.Root) || !isDigest(s.Volumes) || !isDigest(s.Inventory) || !isDigest(s.ProcessSession) {
 		return false
 	}
-	if c.Startup.Target == phase6security.ControlSourceTarget {
+	if c.Startup.Target == securityprofile.ControlSourceTarget {
 		return s.Trust == nil
 	}
 	if s.Trust == nil || len(s.Trust.Anchors) != 2 {
@@ -109,12 +109,12 @@ func SigningBytes(c Challenge, r Reply) ([]byte, error) {
 		OperatorObservationDigest string    `json:"operator_observation_digest"`
 	}{protocol + "/" + scope, c, r.OperatorObservationDigest})
 }
-func ValidateChallenge(c Challenge, review phase6security.ControlBootstrapReview, now time.Time) (phase6security.ControlServiceIdentityV1, error) {
-	var zero phase6security.ControlServiceIdentityV1
+func ValidateChallenge(c Challenge, review securityprofile.ControlBootstrapReview, now time.Time) (securityprofile.ControlServiceIdentityV1, error) {
+	var zero securityprofile.ControlServiceIdentityV1
 	b := review.Bootstrap
 	protocol, scope := Domain(b.Target)
-	versionOK := b.Protocol == phase6security.ControlDeliveryBootstrapProtocol && b.Target == phase6security.ControlDeliveryTarget || b.Protocol == phase6security.ControlSourceBootstrapProtocol && b.Target == phase6security.ControlSourceTarget
-	versionOK = versionOK || b.Protocol == phase6security.ControlTrustBootstrapProtocol && b.Target == phase6security.ControlTrustTarget
+	versionOK := b.Protocol == securityprofile.ControlDeliveryBootstrapProtocol && b.Target == securityprofile.ControlDeliveryTarget || b.Protocol == securityprofile.ControlSourceBootstrapProtocol && b.Target == securityprofile.ControlSourceTarget
+	versionOK = versionOK || b.Protocol == securityprofile.ControlTrustBootstrapProtocol && b.Target == securityprofile.ControlTrustTarget
 	if c.Source != nil {
 		s, r := c.Source, review.Source
 		if r == nil || s.Namespace != r.Source.Intent.Namespace || s.Intent != r.Source.IntentDigest || s.Seal != r.Source.SealDigest {
@@ -137,7 +137,7 @@ func ValidateChallenge(c Challenge, review phase6security.ControlBootstrapReview
 	}
 	for _, s := range review.Services {
 		if s.Launch.Target == b.Target && s.Principal.Name == c.Deployment {
-			if phase6process.Verify(c.Process, s, "role") != nil || c.Probe.Digest != s.Launch.ProbeDigest || c.Probe.Inode == 0 || c.Probe.Size <= 0 || c.Probe.Size > 128<<20 {
+			if processobs.Verify(c.Process, s, "role") != nil || c.Probe.Digest != s.Launch.ProbeDigest || c.Probe.Inode == 0 || c.Probe.Size <= 0 || c.Probe.Size > 128<<20 {
 				return zero, ErrUnavailable
 			}
 			return s, nil

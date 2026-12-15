@@ -8,16 +8,16 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 // An attempt digest is learned from both live canonical PID1 streams, not
 // supplied by the E operator or guessed from a future sealed receipt.
-func slice6GuestRecoverySharedAttemptFromRecords(product, guest []phase6guestreceipt.Record,
+func slice6GuestRecoverySharedAttemptFromRecords(product, guest []guestreceipt.Record,
 	generation int64, excluded map[string]bool) (string, error) {
 	if generation < 1 || len(product) < 1 || len(guest) < 1 ||
 		product[0].Event != "begin" || guest[0].Event != "begin" {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	accepted := make(map[string]bool)
 	installed := make(map[string]bool)
@@ -58,7 +58,7 @@ func slice6AwaitGuestRecoverySharedAttempt(ctx context.Context, run slice6Docker
 	if ctx == nil || ctx.Err() != nil || product == nil || guest == nil ||
 		product.run == nil || guest.run == nil || product.run.id != run.id ||
 		guest.run.id != run.id || product.profile != guest.profile || generation < 1 {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -68,17 +68,17 @@ func slice6AwaitGuestRecoverySharedAttempt(ctx context.Context, run slice6Docker
 		if productErr != nil || guestErr != nil {
 			clear(productRaw)
 			clear(guestRaw)
-			return "", phase6guestreceipt.ErrUnavailable
+			return "", guestreceipt.ErrUnavailable
 		}
 		if productReady && guestReady {
-			productRecords, productErr := phase6guestreceipt.VerifyV2OpenPrefix(productRaw,
+			productRecords, productErr := guestreceipt.VerifyV2OpenPrefix(productRaw,
 				"product", product.profile, product.config)
-			guestRecords, guestErr := phase6guestreceipt.VerifyV2OpenPrefix(guestRaw,
+			guestRecords, guestErr := guestreceipt.VerifyV2OpenPrefix(guestRaw,
 				"guest", guest.profile, guest.config)
 			clear(productRaw)
 			clear(guestRaw)
 			if productErr != nil || guestErr != nil {
-				return "", phase6guestreceipt.ErrUnavailable
+				return "", guestreceipt.ErrUnavailable
 			}
 			digest, err := slice6GuestRecoverySharedAttemptFromRecords(productRecords,
 				guestRecords, generation, excluded)
@@ -88,7 +88,7 @@ func slice6AwaitGuestRecoverySharedAttempt(ctx context.Context, run slice6Docker
 			if digest != "" {
 				if product.confirmStillRunning(ctx, run) != nil ||
 					guest.confirmStillRunning(ctx, run) != nil {
-					return "", phase6guestreceipt.ErrUnavailable
+					return "", guestreceipt.ErrUnavailable
 				}
 				return digest, nil
 			}
@@ -101,7 +101,7 @@ func slice6AwaitGuestRecoverySharedAttempt(ctx context.Context, run slice6Docker
 		case <-ticker.C:
 		}
 	}
-	return "", phase6guestreceipt.ErrUnavailable
+	return "", guestreceipt.ErrUnavailable
 }
 
 func slice6AwaitGuestRecoveryProductEvent(ctx context.Context, run slice6DockerRun,
@@ -110,7 +110,7 @@ func slice6AwaitGuestRecoveryProductEvent(ctx context.Context, run slice6DockerR
 	if ctx == nil || ctx.Err() != nil || product == nil || product.run == nil ||
 		product.run.id != run.id || product.role != "product" ||
 		!guestRevokeFixtureDigestGate(attemptDigest) || event == "" || generation < 1 {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -121,7 +121,7 @@ func slice6AwaitGuestRecoveryProductEvent(ctx context.Context, run slice6DockerR
 			return err
 		}
 		if ready {
-			records, verifyErr := phase6guestreceipt.VerifyV2OpenPrefix(raw,
+			records, verifyErr := guestreceipt.VerifyV2OpenPrefix(raw,
 				"product", product.profile, product.config)
 			clear(raw)
 			if verifyErr != nil {
@@ -141,5 +141,5 @@ func slice6AwaitGuestRecoveryProductEvent(ctx context.Context, run slice6DockerR
 		case <-ticker.C:
 		}
 	}
-	return phase6guestreceipt.ErrUnavailable
+	return guestreceipt.ErrUnavailable
 }

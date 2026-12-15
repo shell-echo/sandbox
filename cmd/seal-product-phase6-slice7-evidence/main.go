@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6supplychain"
+	"github.com/shell-echo/sandbox-runtime/internal/supplychain"
 )
 
 var licenseFilePattern = regexp.MustCompile(`(?i)^(LICENSE|LICENCE|COPYING|NOTICE)(\.|$)`)
@@ -77,7 +77,7 @@ type cdxBOM struct {
 	Components  []cdxComponent `json:"components"`
 }
 
-func collectCompiledModules(sourceRoot string) ([]cdxComponent, []phase6supplychain.LicenseEntry, error) {
+func collectCompiledModules(sourceRoot string) ([]cdxComponent, []supplychain.LicenseEntry, error) {
 	cmd := exec.Command("go", "list", "-deps", "-f",
 		`{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}`, ".")
 	cmd.Dir = sourceRoot
@@ -89,7 +89,7 @@ func collectCompiledModules(sourceRoot string) ([]cdxComponent, []phase6supplych
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	sort.Strings(lines)
 	components := make([]cdxComponent, 0, len(lines))
-	licenses := []phase6supplychain.LicenseEntry{
+	licenses := []supplychain.LicenseEntry{
 		{
 			Component:        "alpine:3",
 			Category:         "base",
@@ -145,7 +145,7 @@ func collectCompiledModules(sourceRoot string) ([]cdxComponent, []phase6supplych
 				}
 			}
 		}
-		entry := phase6supplychain.LicenseEntry{
+		entry := supplychain.LicenseEntry{
 			Component:        modPath,
 			Category:         "go_module",
 			Version:          modVer,
@@ -268,22 +268,22 @@ func run(arguments []string, output io.Writer) error {
 		}
 	}
 
-	bundle := phase6supplychain.Bundle{
-		Protocol:               phase6supplychain.BundleProtocol,
-		Version:                phase6supplychain.BundleVersion,
+	bundle := supplychain.Bundle{
+		Protocol:               supplychain.BundleProtocol,
+		Version:                supplychain.BundleVersion,
 		Revision:               *revision,
 		SourceTreeDigest:       treeDigest,
 		BuilderBaseDigest:      *builderBase,
 		RuntimeBaseDigest:      *runtimeBase,
 		SourceDateEpoch:        0,
 		ReproducibleBuildFlags: []string{"-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid="},
-		Images: []phase6supplychain.ReleaseImage{
+		Images: []supplychain.ReleaseImage{
 			{
 				Role:           "product",
 				ImageLocation:  "registry",
 				ImageReference: *imageName + "@" + *indexDigest,
 				IndexDigest:    *indexDigest,
-				Platforms: []phase6supplychain.PlatformArtifact{
+				Platforms: []supplychain.PlatformArtifact{
 					{
 						Platform:           "linux/amd64",
 						ManifestDigest:     *amd64Manifest,
@@ -307,7 +307,7 @@ func run(arguments []string, output io.Writer) error {
 				},
 			},
 		},
-		LicenseCompliance: phase6supplychain.LicenseComplianceRecord{
+		LicenseCompliance: supplychain.LicenseComplianceRecord{
 			DistributionReady: true,
 			Entries:           licenses,
 		},
@@ -322,7 +322,7 @@ func run(arguments []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	sig, err := phase6supplychain.SignBundle(bundle, priv)
+	sig, err := supplychain.SignBundle(bundle, priv)
 	if err != nil {
 		return err
 	}
@@ -345,7 +345,7 @@ func run(arguments []string, output io.Writer) error {
 			return err
 		}
 	}
-	if _, err := phase6supplychain.VerifyFiles(bundlePath, sigPath, pubPath, true); err != nil {
+	if _, err := supplychain.VerifyFiles(bundlePath, sigPath, pubPath, true); err != nil {
 		return fmt.Errorf("self-verify sealed bundle: %w", err)
 	}
 	_, err = fmt.Fprintf(output,

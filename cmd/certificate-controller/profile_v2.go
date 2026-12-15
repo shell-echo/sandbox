@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
@@ -21,33 +21,33 @@ func validCertificatePolicyPurpose(p certificatePolicy) bool {
 }
 
 type controllerProfileFields struct {
-	CertificateController              phase6security.CertificateControllerAuthority
-	Principals                         []phase6security.Principal
-	TLSAgentBindings                   []phase6security.TLSAgentBinding
-	PostgresClientAgents               []phase6security.PostgresClientAgentBinding
-	External                           []phase6security.ExternalService
-	TrustEdges                         []phase6security.TrustEdge
-	issuerSocket                       phase6security.CredentialIssuerSocketBinding
-	credentialServer, credentialClient phase6security.Principal
+	CertificateController              securityprofile.CertificateControllerAuthority
+	Principals                         []securityprofile.Principal
+	TLSAgentBindings                   []securityprofile.TLSAgentBinding
+	PostgresClientAgents               []securityprofile.PostgresClientAgentBinding
+	External                           []securityprofile.ExternalService
+	TrustEdges                         []securityprofile.TrustEdge
+	issuerSocket                       securityprofile.CredentialIssuerSocketBinding
+	credentialServer, credentialClient securityprofile.Principal
 }
 
-func controllerFieldsV1(p phase6security.Profile) (controllerProfileFields, error) {
+func controllerFieldsV1(p securityprofile.Profile) (controllerProfileFields, error) {
 	b, server, client, err := p.CredentialIssuerSocketForClient("certificate-controller")
 	return controllerProfileFields{p.CertificateController, p.Principals, p.TLSAgentBindings, p.PostgresClientAgents, p.External, p.TrustEdges, b, server, client}, err
 }
 
-func controllerFieldsV2(p phase6security.ProfileV2) (controllerProfileFields, error) {
+func controllerFieldsV2(p securityprofile.ProfileV2) (controllerProfileFields, error) {
 	b, server, client, err := p.CredentialIssuerSocketForClient("certificate-controller")
 	return controllerProfileFields{p.CertificateController, p.Principals, p.TLSAgentBindings, p.PostgresClientAgents, p.External, p.TrustEdges, b, server, client}, err
 }
 
 type controllerStartupProfile struct {
-	v1                           *phase6security.Profile
-	v2                           *phase6security.ProfileV2
-	sources                      *phase6security.PeerCRLSources
+	v1                           *securityprofile.Profile
+	v2                           *securityprofile.ProfileV2
+	sources                      *securityprofile.PeerCRLSources
 	registry                     *securityprincipal.Registry
 	fields                       controllerProfileFields
-	vaultAnchor, bootstrapAnchor phase6security.TrustAnchor
+	vaultAnchor, bootstrapAnchor securityprofile.TrustAnchor
 }
 
 // Admission happens before reading inherited key FDs, contacting an authority,
@@ -57,23 +57,23 @@ func loadControllerProfile(c configDocument) (controllerStartupProfile, error) {
 	if !validControllerConfig(c) {
 		return result, stageError("config-version")
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("certificate-controller")
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("certificate-controller")
 	if err != nil || c.LedgerPath != ledgerPath {
 		return result, stageError("ledger-binding")
 	}
 	if c.Protocol == profileV2ConfigProtocol {
-		p, err := phase6security.VerifyFileV2(c.SecurityProfilePath)
+		p, err := securityprofile.VerifyFileV2(c.SecurityProfilePath)
 		if err != nil || p.ProfileDigest != c.SecurityProfileDigest || p.EnvironmentDigest != c.EnvironmentDigest || p.PrincipalProfileDigest != c.ProfileDigest ||
-			phase6security.VerifySlice6PrivateConfigPathV2(p, "certificate-controller", phase6security.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil {
+			securityprofile.VerifySlice6PrivateConfigPathV2(p, "certificate-controller", securityprofile.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil {
 			return result, stageError("security-profile")
 		}
-		if phase6security.VerifySlice6ControllerLedgerMountsV2(p) != nil {
+		if securityprofile.VerifySlice6ControllerLedgerMountsV2(p) != nil {
 			return result, stageError("ledger-binding")
 		}
-		if phase6security.VerifySlice6PrivateConfigPathV2(p, "certificate-controller", phase6security.Slice6PeerCRLSourcesFile, c.PeerCRLSourcesPath) != nil {
+		if securityprofile.VerifySlice6PrivateConfigPathV2(p, "certificate-controller", securityprofile.Slice6PeerCRLSourcesFile, c.PeerCRLSourcesPath) != nil {
 			return result, stageError("peer-crl-sources-path")
 		}
-		sources, err := phase6security.VerifyPeerCRLSourcesFileV2(c.PeerCRLSourcesPath, p, c.PeerCRLSourcesDigest)
+		sources, err := securityprofile.VerifyPeerCRLSourcesFileV2(c.PeerCRLSourcesPath, p, c.PeerCRLSourcesDigest)
 		if err != nil {
 			return result, stageError("peer-crl-sources")
 		}
@@ -95,18 +95,18 @@ func loadControllerProfile(c configDocument) (controllerStartupProfile, error) {
 			return controllerStartupProfile{}, stageError("vault-bootstrap-anchor")
 		}
 	} else {
-		p, err := phase6security.VerifyFile(c.SecurityProfilePath)
+		p, err := securityprofile.VerifyFile(c.SecurityProfilePath)
 		if err != nil || p.ProfileDigest != c.SecurityProfileDigest || p.EnvironmentDigest != c.EnvironmentDigest || p.PrincipalProfileDigest != c.ProfileDigest ||
-			phase6security.VerifySlice6PrivateConfigPath(p, "certificate-controller", phase6security.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil {
+			securityprofile.VerifySlice6PrivateConfigPath(p, "certificate-controller", securityprofile.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil {
 			return result, stageError("security-profile")
 		}
-		if phase6security.VerifySlice6ControllerLedgerMounts(p) != nil {
+		if securityprofile.VerifySlice6ControllerLedgerMounts(p) != nil {
 			return result, stageError("ledger-binding")
 		}
-		if phase6security.VerifySlice6PrivateConfigPath(p, "certificate-controller", phase6security.Slice6PeerCRLSourcesFile, c.PeerCRLSourcesPath) != nil {
+		if securityprofile.VerifySlice6PrivateConfigPath(p, "certificate-controller", securityprofile.Slice6PeerCRLSourcesFile, c.PeerCRLSourcesPath) != nil {
 			return result, stageError("peer-crl-sources-path")
 		}
-		sources, err := phase6security.VerifyPeerCRLSourcesFile(c.PeerCRLSourcesPath, p)
+		sources, err := securityprofile.VerifyPeerCRLSourcesFile(c.PeerCRLSourcesPath, p)
 		if err != nil || sources.Digest() != c.PeerCRLSourcesDigest {
 			return result, stageError("peer-crl-sources")
 		}
@@ -145,9 +145,9 @@ func controllerProcessGroupsMatch(gid uint32) bool {
 	return true
 }
 
-func controllerKeyBindingMatches(authority phase6security.CertificateControllerAuthority, response, request ed25519.PublicKey) bool {
-	return phase6security.CertificateControllerPublicKeyDigest(response) == authority.ResponsePublicKeyDigest &&
-		phase6security.TLSAgentRequestPublicKeyDigest(request) == authority.ManagedRequestKeyDigest
+func controllerKeyBindingMatches(authority securityprofile.CertificateControllerAuthority, response, request ed25519.PublicKey) bool {
+	return securityprofile.CertificateControllerPublicKeyDigest(response) == authority.ResponsePublicKeyDigest &&
+		securityprofile.TLSAgentRequestPublicKeyDigest(request) == authority.ManagedRequestKeyDigest
 }
 
 func (p controllerStartupProfile) validatePolicies(c configDocument, policies []workloadpki.Policy) error {

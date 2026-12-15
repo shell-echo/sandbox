@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This is a VaultClient component, not Profile admission, a Controller/agent
@@ -35,10 +35,10 @@ func TestVaultTwoIssuerSourceBindingIntegration(t *testing.T) { //nolint:gocyclo
 	}
 	archive := os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_ARCHIVE")
 	const selected = "sha256:3aae140ea5b73deaf10d70607194ab52ff80f4ebfc4ef4796ad1a7be5f4db682"
-	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(archive, "registry",
-		phase6security.ImageIdentityOCIIndex, vaultPKIIntegrationImage,
+	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(archive, "registry",
+		securityprofile.ImageIdentityOCIIndex, vaultPKIIntegrationImage,
 		strings.Split(vaultPKIIntegrationImage, "@")[1], "linux/arm64/v8", selected)
-	if err != nil || phase6security.VerifyOCIArchiveLayers(archive, documents.Manifest, documents.Config) != nil {
+	if err != nil || securityprofile.VerifyOCIArchiveLayers(archive, documents.Manifest, documents.Config) != nil {
 		t.Fatal("complete pinned Vault archive unavailable")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
@@ -133,8 +133,8 @@ func TestVaultTwoIssuerSourceBindingIntegration(t *testing.T) { //nolint:gocyclo
 	if err != nil {
 		t.Fatal("runtime image observation unavailable")
 	}
-	image, err := phase6security.ObserveDockerRuntimeImage(containerDocument, imageDocument,
-		"registry", phase6security.ImageIdentityOCIIndex, vaultPKIIntegrationImage,
+	image, err := securityprofile.ObserveDockerRuntimeImage(containerDocument, imageDocument,
+		"registry", securityprofile.ImageIdentityOCIIndex, vaultPKIIntegrationImage,
 		strings.Split(vaultPKIIntegrationImage, "@")[1], "linux/arm64/v8", selected, proof.ConfigDigest, documents)
 	clear(containerDocument)
 	if err != nil || image.OCIConfigDigest != proof.ConfigDigest || image.DescriptorProofDigest != proof.ProofDigest {
@@ -280,11 +280,11 @@ func TestVaultTwoIssuerSourceBindingIntegration(t *testing.T) { //nolint:gocyclo
 	if err != nil || client.ValidatePolicyIssuers(policies) != nil {
 		t.Fatal("policy/source client unavailable", err)
 	}
-	var declared []phase6security.PeerCRLSource
+	var declared []securityprofile.PeerCRLSource
 	for _, source := range sources {
-		declared = append(declared, phase6security.PeerCRLSource{ID: source.SourceID, Mount: source.Mount, IssuerID: source.IssuerID, IssuerDigest: source.IssuerDigest})
+		declared = append(declared, securityprofile.PeerCRLSource{ID: source.SourceID, Mount: source.Mount, IssuerID: source.IssuerID, IssuerDigest: source.IssuerDigest})
 	}
-	if client.ValidatePeerSources(declared) != nil || client.ValidatePeerSources([]phase6security.PeerCRLSource{declared[0], declared[0]}) == nil {
+	if client.ValidatePeerSources(declared) != nil || client.ValidatePeerSources([]securityprofile.PeerCRLSource{declared[0], declared[0]}) == nil {
 		t.Fatal("source set not exact")
 	}
 	for _, policy := range policies {

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type configDocumentV2 struct {
@@ -57,43 +57,43 @@ func prepareV2(document []byte) (preparedV2, error) {
 		return preparedV2{}, breakglass.ErrUnavailable
 	}
 	var (
-		principals []phase6security.Principal
-		keyAuth    phase6security.Slice6BreakGlassKeyAuthority
-		bgSockets  []phase6security.Slice6BreakGlassSocketBinding
+		principals []securityprofile.Principal
+		keyAuth    securityprofile.Slice6BreakGlassKeyAuthority
+		bgSockets  []securityprofile.Slice6BreakGlassSocketBinding
 	)
 	if config.Protocol == configProtocolV3 {
-		profile, err := phase6security.VerifyFileV2(config.SecurityProfilePath)
+		profile, err := securityprofile.VerifyFileV2(config.SecurityProfilePath)
 		if err != nil || profile.ProfileDigest != config.SecurityProfileDigest ||
-			phase6security.VerifySlice6PrivateConfigPathV2(profile, "break-glass-controller",
-				phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil ||
-			phase6security.VerifySlice6ControllerLedgerMountsV2(profile) != nil {
+			securityprofile.VerifySlice6PrivateConfigPathV2(profile, "break-glass-controller",
+				securityprofile.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil ||
+			securityprofile.VerifySlice6ControllerLedgerMountsV2(profile) != nil {
 			return preparedV2{}, breakglass.ErrUnavailable
 		}
 		principals = profile.Principals
 		keyAuth = profile.BreakGlassKeyAuthority
 		bgSockets = profile.BreakGlassSockets
 	} else {
-		profile, err := phase6security.VerifyFile(config.SecurityProfilePath)
+		profile, err := securityprofile.VerifyFile(config.SecurityProfilePath)
 		if err != nil || profile.ProfileDigest != config.SecurityProfileDigest ||
-			phase6security.VerifySlice6FinalGateProfile(profile) != nil ||
-			phase6security.VerifySlice6PrivateConfigPath(profile, "break-glass-controller",
-				phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
+			securityprofile.VerifySlice6FinalGateProfile(profile) != nil ||
+			securityprofile.VerifySlice6PrivateConfigPath(profile, "break-glass-controller",
+				securityprofile.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
 			return preparedV2{}, breakglass.ErrUnavailable
 		}
 		principals = profile.Principals
 		keyAuth = profile.BreakGlassKeyAuthority
 		bgSockets = profile.BreakGlassSockets
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("break-glass-controller")
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("break-glass-controller")
 	if err != nil {
 		return preparedV2{}, breakglass.ErrUnavailable
 	}
-	auditPath, err := phase6security.Slice6BreakGlassAuditPath()
+	auditPath, err := securityprofile.Slice6BreakGlassAuditPath()
 	if err != nil || config.LedgerPath != ledgerPath || config.AuditPath != auditPath ||
 		len(config.Actors) != len(keyAuth.Actors) {
 		return preparedV2{}, breakglass.ErrUnavailable
 	}
-	var controller *phase6security.Principal
+	var controller *securityprofile.Principal
 	for i := range principals {
 		if principals[i].Name == "break-glass-controller" {
 			controller = &principals[i]
@@ -113,7 +113,7 @@ func prepareV2(document []byte) (preparedV2, error) {
 		public, err := base64.RawURLEncoding.DecodeString(actor.PublicKey)
 		if err != nil || len(public) != ed25519.PublicKeySize || actor.ID != binding.ID ||
 			actor.Kind != v2BusinessKind(binding.Kind) ||
-			phase6security.Slice6BreakGlassPublicKeyDigest(public) != binding.PublicKeyDigest {
+			securityprofile.Slice6BreakGlassPublicKeyDigest(public) != binding.PublicKeyDigest {
 			return preparedV2{}, breakglass.ErrUnavailable
 		}
 		result.actors = append(result.actors, breakglass.Actor{ID: actor.ID, Kind: actor.Kind, PublicKey: public})
@@ -157,7 +157,7 @@ func runV2(document []byte) error {
 	_ = keyFile.Close()
 	if err != nil || len(private) != ed25519.PrivateKeySize ||
 		!bytes.Equal(ed25519.NewKeyFromSeed(private[:ed25519.SeedSize]), private) ||
-		phase6security.Slice6BreakGlassPublicKeyDigest(ed25519.PrivateKey(private).Public().(ed25519.PublicKey)) != prepared.controllerDigest {
+		securityprofile.Slice6BreakGlassPublicKeyDigest(ed25519.PrivateKey(private).Public().(ed25519.PublicKey)) != prepared.controllerDigest {
 		clear(private)
 		return breakglass.ErrUnavailable
 	}

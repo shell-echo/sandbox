@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const (
@@ -63,11 +63,11 @@ func run() error {
 	var (
 		envDigest     string
 		profileDigest string
-		principals    []phase6security.Principal
-		policy        phase6security.EgressPolicy
+		principals    []securityprofile.Principal
+		policy        securityprofile.EgressPolicy
 	)
 	if config.Protocol == configProtocolV2 {
-		profile, err := phase6security.VerifyFileV2(config.SecurityProfilePath)
+		profile, err := securityprofile.VerifyFileV2(config.SecurityProfilePath)
 		if err != nil {
 			return stageError("security-profile")
 		}
@@ -79,15 +79,15 @@ func run() error {
 		if policy.ID == "" {
 			return stageError("policy")
 		}
-		if phase6security.VerifySlice6PrivateConfigPathV2(profile, policy.Authority.DeploymentName,
-			phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
+		if securityprofile.VerifySlice6PrivateConfigPathV2(profile, policy.Authority.DeploymentName,
+			securityprofile.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
 			return stageError("private-config")
 		}
 		envDigest = profile.EnvironmentDigest
 		profileDigest = profile.ProfileDigest
 		principals = profile.Principals
 	} else {
-		profile, err := phase6security.VerifyFile(config.SecurityProfilePath)
+		profile, err := securityprofile.VerifyFile(config.SecurityProfilePath)
 		if err != nil {
 			return stageError("security-profile")
 		}
@@ -99,8 +99,8 @@ func run() error {
 		if policy.ID == "" {
 			return stageError("policy")
 		}
-		if phase6security.VerifySlice6PrivateConfigPath(profile, policy.Authority.DeploymentName,
-			phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
+		if securityprofile.VerifySlice6PrivateConfigPath(profile, policy.Authority.DeploymentName,
+			securityprofile.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
 			return stageError("private-config")
 		}
 		envDigest = profile.EnvironmentDigest
@@ -252,12 +252,12 @@ func validPath(path string) bool {
 	return filepath.IsAbs(path) && filepath.Clean(path) == path
 }
 
-func validateProfileBinding(profile phase6security.Profile, policy phase6security.EgressPolicy, config configDocument) bool {
+func validateProfileBinding(profile securityprofile.Profile, policy securityprofile.EgressPolicy, config configDocument) bool {
 	return validateProfileBindingFields(profile.Principals, policy, config)
 }
 
-func validateProfileBindingFields(principals []phase6security.Principal, policy phase6security.EgressPolicy, config configDocument) bool {
-	var authority, broker phase6security.Principal
+func validateProfileBindingFields(principals []securityprofile.Principal, policy securityprofile.EgressPolicy, config configDocument) bool {
+	var authority, broker securityprofile.Principal
 	for _, principal := range principals {
 		if principal.Name == policy.Authority.DeploymentName {
 			authority = principal
@@ -271,7 +271,7 @@ func validateProfileBindingFields(principals []phase6security.Principal, policy 
 		uint32(os.Getuid()) == authority.UID && uint32(os.Getgid()) == authority.GID &&
 		config.ExpectedBrokerUID == broker.UID && config.ExpectedBrokerGID == broker.GID &&
 		config.OperatorKeyID == policy.Authority.KeyID &&
-		phase6security.OperatorPublicKeyDigest(config.OperatorPublicKey) == policy.Authority.PublicKeyDigest &&
+		securityprofile.OperatorPublicKeyDigest(config.OperatorPublicKey) == policy.Authority.PublicKeyDigest &&
 		config.PolicyStateMaxAgeSeconds == policy.Authority.StateMaxAgeSeconds &&
 		config.LedgerPath == filepath.Join(policy.Authority.LedgerMountTarget, "ledger.json") &&
 		config.SocketPath == filepath.Join(policy.Authority.SocketDirectory, "current.sock")

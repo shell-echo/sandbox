@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6GuestLiveRevokeEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_LIVE_REVOKE"
@@ -296,14 +296,14 @@ func slice6GuestStoppedAfterRevoke(ctx context.Context, run slice6DockerRun, id 
 // The finite task shares only the running Product network namespace. It is
 // not a production revoke entrypoint or audit, and it cannot be run before
 // the actual Guest PID1 has reached connected readiness.
-func slice6RunGuestLiveRevoke(parent context.Context, run slice6DockerRun, profile phase6security.Profile,
+func slice6RunGuestLiveRevoke(parent context.Context, run slice6DockerRun, profile securityprofile.Profile,
 	productID, guestContainerID, postgresID string, artifact slice6GuestBindingFixtureArtifact,
 	initial slice6GuestBindingFixtureReceipt, sockets, anchors map[string]string,
 	observer slice6ProductRuntimeObserver) (receipt slice6GuestRevokeFixtureReceipt, resultErr error) {
 	ctx, cancel := context.WithTimeout(parent, 150*time.Second)
 	defer cancel()
 	if slice6VerifyApprovedGuestBindingFixture(artifact) != nil ||
-		phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+		securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		len(productID) != 64 || !lowerHexSlice6(productID) ||
 		len(guestContainerID) != 64 || !lowerHexSlice6(guestContainerID) ||
 		len(postgresID) != 64 || !lowerHexSlice6(postgresID) ||
@@ -348,10 +348,10 @@ func slice6RunGuestLiveRevoke(parent context.Context, run slice6DockerRun, profi
 	}
 	material, materialErr := profile.Slice6MaterialSocketForOwner("product-runtime")
 	signer, _, _, _, _, signerErr := profile.PostgresClientSignerForOwner("product-runtime")
-	private, privateOK := phase6security.Slice6PrivateConfigMount("product-runtime")
+	private, privateOK := securityprofile.Slice6PrivateConfigMount("product-runtime")
 	if materialErr != nil || signerErr != nil || !privateOK ||
 		material.SocketStorageID == signer.SocketStorageID ||
-		private.Target != phase6security.Slice6PrivateConfigDirectory {
+		private.Target != securityprofile.Slice6PrivateConfigDirectory {
 		return receipt, errors.New("live revoke Product SQL/material boundary unavailable")
 	}
 	configVolume := "sr-p6-config-product-runtime-" + run.id
@@ -406,7 +406,7 @@ func slice6RunGuestLiveRevoke(parent context.Context, run slice6DockerRun, profi
 		"--mount", "type=volume,src=" + sockets[signer.SocketStorageID] + ",dst=" + signer.SocketDirectory + ",readonly"}
 	args = append(args, anchorArgs...)
 	args = append(args, "--entrypoint=/phase6-guest-binding-fixture", slice6PinnedAlpineImage,
-		"--config", private.Target+"/"+phase6security.Slice6StartupConfigFile,
+		"--config", private.Target+"/"+securityprofile.Slice6StartupConfigFile,
 		"phase6-guest-revoke-fixture")
 	created, err := run.docker(ctx, args...)
 	id := strings.TrimSpace(string(created))
@@ -770,9 +770,9 @@ func slice6VerifyGuestRevokeProductBackendPresent(ctx context.Context, postgresI
 }
 
 func slice6VerifyGuestRevokeContainer(ctx context.Context, run slice6DockerRun, id, productID string,
-	principal phase6security.Principal, artifact slice6GuestBindingFixtureArtifact,
+	principal securityprofile.Principal, artifact slice6GuestBindingFixtureArtifact,
 	configVolume, materialVolume, materialDirectory, signerVolume, signerDirectory, configDirectory string,
-	anchors map[string]string, profile phase6security.Profile, seccomp string) error {
+	anchors map[string]string, profile securityprofile.Profile, seccomp string) error {
 	raw, err := run.docker(ctx, "inspect", id)
 	var observed []struct {
 		Image  string
@@ -808,7 +808,7 @@ func slice6VerifyGuestRevokeContainer(ctx context.Context, run slice6DockerRun, 
 		observed[0].Config.User != fmt.Sprintf("%d:%d", principal.UID, principal.GID) ||
 		observed[0].Config.Labels[slice6RunLabel] != run.id ||
 		!slices.Equal(observed[0].Config.Entrypoint, []string{"/phase6-guest-binding-fixture"}) ||
-		!slices.Equal(observed[0].Config.Cmd, []string{"--config", configDirectory + "/" + phase6security.Slice6StartupConfigFile, "phase6-guest-revoke-fixture"}) ||
+		!slices.Equal(observed[0].Config.Cmd, []string{"--config", configDirectory + "/" + securityprofile.Slice6StartupConfigFile, "phase6-guest-revoke-fixture"}) ||
 		observed[0].State.Running || !observed[0].HostConfig.ReadonlyRootfs ||
 		observed[0].HostConfig.Privileged ||
 		!slices.Equal(observed[0].HostConfig.CapDrop, []string{"ALL"}) ||

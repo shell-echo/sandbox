@@ -30,7 +30,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
 	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
 	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6capacity"
+	"github.com/shell-echo/sandbox-runtime/internal/cgroup"
 )
 
 const desktopImageIntegrationEnv = "SANDBOX_RUNTIME_DESKTOP_IMAGE_INTEGRATION"
@@ -183,7 +183,7 @@ func logDesktopCgroupV2Sample(t *testing.T, ctx context.Context, containerName s
 		raw[index] = []byte(output)
 		t.Logf("Desktop cgroup v2 %s %s:\n%s", containerName, file, output)
 	}
-	sample, err := phase6capacity.ParseCgroupV2Sample(raw[0], raw[1], raw[2], raw[3])
+	sample, err := cgroup.ParseCgroupV2Sample(raw[0], raw[1], raw[2], raw[3])
 	if err != nil || sample.MemoryOOMEvents != 0 || sample.MemoryOOMKillEvents != 0 {
 		t.Fatalf("Desktop cgroup v2 sample is unsafe: %+v, %v", sample, err)
 	}

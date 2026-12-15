@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
@@ -31,7 +31,7 @@ type peerCRLSourceAuthorizer interface {
 		direction, peerAnchorID, issuerDigest, postgresOwner string) (string, error)
 }
 
-func NewControllerPeerCRLProvider(profile phase6security.Profile, sources phase6security.PeerCRLSources,
+func NewControllerPeerCRLProvider(profile securityprofile.Profile, sources securityprofile.PeerCRLSources,
 	subjectDigest string, client PeerCRLControllerClient, now func() time.Time) (*ControllerPeerCRLProvider, error) {
 	return newControllerPeerCRLProvider(profile, sources, subjectDigest, "", client, now)
 }
@@ -39,7 +39,7 @@ func NewControllerPeerCRLProvider(profile phase6security.Profile, sources phase6
 // NewPostgresControllerPeerCRLProvider confines the PostgreSQL-purpose agent
 // to the owner's one external server edge. Ordinary role agents cannot read
 // that source even when the operator mapping contains it.
-func NewPostgresControllerPeerCRLProvider(profile phase6security.Profile, sources phase6security.PeerCRLSources,
+func NewPostgresControllerPeerCRLProvider(profile securityprofile.Profile, sources securityprofile.PeerCRLSources,
 	owner, subjectDigest string, client PeerCRLControllerClient, now func() time.Time) (*ControllerPeerCRLProvider, error) {
 	if owner == "" {
 		return nil, ErrUnavailable
@@ -47,12 +47,12 @@ func NewPostgresControllerPeerCRLProvider(profile phase6security.Profile, source
 	return newControllerPeerCRLProvider(profile, sources, subjectDigest, owner, client, now)
 }
 
-func newControllerPeerCRLProvider(profile phase6security.Profile, sources phase6security.PeerCRLSources,
+func newControllerPeerCRLProvider(profile securityprofile.Profile, sources securityprofile.PeerCRLSources,
 	subjectDigest, postgresOwner string, client PeerCRLControllerClient, now func() time.Time) (*ControllerPeerCRLProvider, error) {
 	if client == nil || now == nil || now().IsZero() {
 		return nil, ErrUnavailable
 	}
-	copyProfile, _, identity, err := phase6security.CompilePrivatePeerCRLAuthorizer(profile, sources)
+	copyProfile, _, identity, err := securityprofile.CompilePrivatePeerCRLAuthorizer(profile, sources)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -63,8 +63,8 @@ func newControllerPeerCRLProvider(profile phase6security.Profile, sources phase6
 // Both typed entry points fully admit and copy their inputs before calling
 // this core. Bindings come only from that same private snapshot; the compiled
 // authorizer retains immutable scalar authority rather than caller slices.
-func newControllerPeerCRLProviderFromSnapshot(profileDigest string, bindings []phase6security.TLSAgentBinding,
-	identity phase6security.PeerCRLAuthorizer, subjectDigest, postgresOwner string,
+func newControllerPeerCRLProviderFromSnapshot(profileDigest string, bindings []securityprofile.TLSAgentBinding,
+	identity securityprofile.PeerCRLAuthorizer, subjectDigest, postgresOwner string,
 	client PeerCRLControllerClient, now func() time.Time) (*ControllerPeerCRLProvider, error) {
 	found := false
 	if postgresOwner == "" {

@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestProductionAuthorityRequiresV3ProviderMuxAndRemoteSigner(t *testing.T) {
 	valid := authority{Version: 3, Role: executorprotocol.RoleBrowser, ListenAddress: "127.0.0.1:9443",
-		MuxSocketPath:    phase6security.BrowserMuxSocketDirectory + "/browser-mux-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sock",
+		MuxSocketPath:    securityprofile.BrowserMuxSocketDirectory + "/browser-mux-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sock",
 		MuxDirectoryMode: 0o710, MuxSocketMode: 0o666, MuxOwnerUID: 20002, MuxDirectoryGID: 30002,
 		SecurityProfilePath: "/private/profile.json", SecurityProfileDigest: "sha256:" + strings.Repeat("a", 64),
 		PeerCRLRoleFile: "/private/browser-peer-crl-role.json", PeerCRLRoleDigest: "sha256:" + strings.Repeat("b", 64),
@@ -70,11 +70,11 @@ func TestProductionAuthorityRequiresV3ProviderMuxAndRemoteSigner(t *testing.T) {
 }
 
 func TestBrowserMuxProfileBindsExactProviderAndBackendOwners(t *testing.T) {
-	profile := phase6security.Profile{Principals: []phase6security.Principal{
+	profile := securityprofile.Profile{Principals: []securityprofile.Principal{
 		{Name: "provider-browser-runtime", UID: 20002, GID: 30002},
 		{Name: "browser-executor-backend", UID: 20003, GID: 30003},
 	}}
-	value := authority{MuxSocketPath: phase6security.BrowserMuxSocketDirectory + "/browser-mux-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sock",
+	value := authority{MuxSocketPath: securityprofile.BrowserMuxSocketDirectory + "/browser-mux-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sock",
 		MuxDirectoryMode: 0o710, MuxSocketMode: 0o666, MuxOwnerUID: 20002, MuxDirectoryGID: 30003}
 	if err := validateMuxProfile(profile, value); err != nil {
 		t.Fatal(err)

@@ -6,7 +6,7 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
 	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
 )
 
@@ -19,7 +19,7 @@ const executionReceiptProtocol = "sandbox-runtime.coding-isolated-receipts.v3"
 // A new source-bound physical observer and PG/mTLS producer remain required.
 type executionBinding struct {
 	Storage                 controlstorage.Binding                          `json:"storage"`
-	Template                phase6security.CodingCandidateExecutionTemplate `json:"template"`
+	Template                securityprofile.CodingCandidateExecutionTemplate `json:"template"`
 	DaemonDigest            string                                          `json:"daemon_digest"`
 	DaemonEnvironmentDigest string                                          `json:"daemon_environment_digest"`
 	EndpointScopeDigest     string                                          `json:"endpoint_scope_digest"`

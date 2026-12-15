@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
 	"golang.org/x/sys/unix"
 )
 
@@ -43,14 +43,14 @@ type slice6GuestEFinalBinding struct {
 // independent fixture source. The terminal binary is built from R and cannot
 // reuse an older R after phase6terminalcleanup production code changes.
 func slice6FreezeGuestESources(ctx context.Context, static slice6VaultStaticInputs,
-	images phase6profilebuilder.ImageSupply, fixture slice6GuestBindingFixtureArtifact) (slice6GuestESourceIdentity, error) {
+	images profilebuilder.ImageSupply, fixture slice6GuestBindingFixtureArtifact) (slice6GuestESourceIdentity, error) {
 	if ctx == nil || ctx.Err() != nil || images.RuntimeRevision != static.sourceRevision ||
 		!guestRevokeFixtureDigestGate(images.RuntimeTreeDigest) || images.VerifySources(ctx) != nil {
-		return slice6GuestESourceIdentity{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestESourceIdentity{}, guestreceipt.ErrUnavailable
 	}
 	eRoot, err := filepath.Abs("..")
 	if err != nil {
-		return slice6GuestESourceIdentity{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestESourceIdentity{}, guestreceipt.ErrUnavailable
 	}
 	eRevision := os.Getenv(slice6ProductObserverRevisionEnv)
 	fRoot, fRevision := os.Getenv(slice6GuestFixtureSourceRootEnv), fixture.SourceRevision
@@ -60,14 +60,14 @@ func slice6FreezeGuestESources(ctx context.Context, static slice6VaultStaticInpu
 		verifyCleanSlice6Source(ctx, eRoot, eRevision) != nil ||
 		verifyCleanSlice6Source(ctx, static.sourceRoot, static.sourceRevision) != nil ||
 		verifyCleanSlice6Source(ctx, fRoot, fRevision) != nil {
-		return slice6GuestESourceIdentity{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestESourceIdentity{}, guestreceipt.ErrUnavailable
 	}
 	eTree, eErr := desktopcandidate.SourceTreeDigestAtRevision(eRoot, eRevision)
 	rTree, rErr := desktopcandidate.SourceTreeDigestAtRevision(static.sourceRoot, static.sourceRevision)
 	fTree, fErr := desktopcandidate.SourceTreeDigestAtRevision(fRoot, fRevision)
 	if eErr != nil || rErr != nil || fErr != nil || rTree != images.RuntimeTreeDigest ||
 		!guestRevokeFixtureDigestGate(eTree) || !guestRevokeFixtureDigestGate(fTree) {
-		return slice6GuestESourceIdentity{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestESourceIdentity{}, guestreceipt.ErrUnavailable
 	}
 	return slice6GuestESourceIdentity{ERevision: eRevision, ETree: eTree,
 		RRevision: static.sourceRevision, RTree: rTree,
@@ -96,25 +96,25 @@ func slice6VerifyGuestEFinalBindingDocument(raw []byte, expected slice6GuestEFin
 		(expected.ControllerDrainClass != "clean_exit" &&
 			expected.ControllerDrainClass != "sticky_credential_revoke") ||
 		expected.ControllerDrainOpen != (expected.ControllerDrainClass == "sticky_credential_revoke") {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var actual slice6GuestEFinalBinding
 	if decoder.Decode(&actual) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	canonical, err := json.Marshal(actual)
 	if err != nil || !bytes.Equal(canonical, raw) || actual != expected {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	when, err := time.Parse(time.RFC3339Nano, actual.RecordedUTC)
 	if err != nil || when.IsZero() || actual.RecordedUTC != when.UTC().Format(time.RFC3339Nano) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }
@@ -137,7 +137,7 @@ func slice6VerifyGuestEFinalBinding(rootPath, runID, expectedDigest string,
 		slice6GuestRecoveryTerminalZeroDigest(runID, convergence.PrecleanupDigest,
 			convergence.TerminalBindingDigest, convergence.DockerZeroDigest,
 			convergence.ExactOriginZeroDigest, convergence.PrivateSiblingZeroDigest) != expected.TerminalZeroDigest {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	root, err := slice6OpenReceiptEvidenceRoot(rootPath)
 	if err != nil {
@@ -145,7 +145,7 @@ func slice6VerifyGuestEFinalBinding(rootPath, runID, expectedDigest string,
 	}
 	defer func() {
 		if root.close() != nil {
-			result = phase6guestreceipt.ErrUnavailable
+			result = guestreceipt.ErrUnavailable
 		}
 	}()
 	run, err := root.openRun(runID)
@@ -154,7 +154,7 @@ func slice6VerifyGuestEFinalBinding(rootPath, runID, expectedDigest string,
 	}
 	defer func() {
 		if unix.Close(run.fd) != nil {
-			result = phase6guestreceipt.ErrUnavailable
+			result = guestreceipt.ErrUnavailable
 		}
 	}()
 	var stat unix.Stat_t
@@ -162,7 +162,7 @@ func slice6VerifyGuestEFinalBinding(rootPath, runID, expectedDigest string,
 		stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o7777 != 0o600 ||
 		stat.Uid != uint32(os.Getuid()) || stat.Ino == 0 ||
 		!slice6SameInode(stat, finalIdentity) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	run.files[slice6GuestEFinalBindingFile] = stat
 	for _, name := range []string{slice6TerminalV3BindingFile, slice6TerminalV3PlanFile,
@@ -171,20 +171,20 @@ func slice6VerifyGuestEFinalBinding(rootPath, runID, expectedDigest string,
 		if unix.Fstatat(run.fd, name, &entry, unix.AT_SYMLINK_NOFOLLOW) != nil ||
 			entry.Mode&unix.S_IFMT != unix.S_IFREG || entry.Mode&0o7777 != 0o600 ||
 			entry.Uid != uint32(os.Getuid()) || entry.Ino == 0 {
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		run.files[name] = entry
 	}
 	if run.verifyTerminalV3Binding(expected.TerminalV3BindingDigest,
 		expected.PrecleanupDigest, expected.TerminalBinaryDigest,
 		expected.TerminalOperatorID) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	raw, err := run.readFile(slice6GuestEFinalBindingFile, slice6GuestEFinalBindingLimit)
 	defer clear(raw)
 	if err != nil || slice6ReceiptSHA256(raw) != expectedDigest ||
 		slice6VerifyGuestEFinalBindingDocument(raw, expected) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }
@@ -237,12 +237,12 @@ func (run *slice6ReceiptEvidenceRun) publishGuestEFinalBinding(expected slice6Gu
 	if run == nil || run.check() != nil || run.complete || expected.RunID != run.id ||
 		slice6VerifyGuestRecoveryEFileInventory(run.root.path, run.id,
 			expected.FileInventoryDigest) != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	raw, err := json.Marshal(expected)
 	if err != nil || slice6VerifyGuestEFinalBindingDocument(raw, expected) != nil {
 		clear(raw)
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	defer clear(raw)
 	defer func() {
@@ -252,7 +252,7 @@ func (run *slice6ReceiptEvidenceRun) publishGuestEFinalBinding(expected slice6Gu
 	}()
 	if run.writeV2BoundedPrivateFile(slice6GuestEFinalBindingPendingFile,
 		raw, slice6GuestEFinalBindingLimit, false) != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	pending, known := run.files[slice6GuestEFinalBindingPendingFile]
 	var observed unix.Stat_t
@@ -262,24 +262,24 @@ func (run *slice6ReceiptEvidenceRun) publishGuestEFinalBinding(expected slice6Gu
 		observed.Uid != uint32(os.Getuid()) ||
 		!errors.Is(unix.Fstatat(run.fd, slice6GuestEFinalBindingFile,
 			&observed, unix.AT_SYMLINK_NOFOLLOW), unix.ENOENT) {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	if run.linkFile(run.fd, slice6GuestEFinalBindingPendingFile,
 		run.fd, slice6GuestEFinalBindingFile, 0) != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	run.files[slice6GuestEFinalBindingFile] = pending
 	if run.syncDir(run.fd) != nil ||
 		run.unlinkFile(run.fd, slice6GuestEFinalBindingPendingFile, 0) != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	delete(run.files, slice6GuestEFinalBindingPendingFile)
 	if run.syncDir(run.fd) != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	digest = slice6ReceiptSHA256(raw)
 	if slice6VerifyGuestEFinalBinding(run.root.path, run.id, digest, pending, expected, convergence) != nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	return digest, nil
 }
@@ -326,10 +326,10 @@ func (run *slice6ReceiptEvidenceRun) finishGuestEFinalBinding(expected slice6Gue
 func (run *slice6ReceiptEvidenceRun) finishGuestEFinalBindingWith(expected slice6GuestEFinalBinding,
 	convergence slice6EConvergenceReceipt, ops slice6GuestEFinishOps) (string, error) {
 	if run == nil || run.check() != nil || run.complete {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	if ops.closeRun == nil || ops.closeRoot == nil || ops.verify == nil {
-		return "", phase6guestreceipt.ErrUnavailable
+		return "", guestreceipt.ErrUnavailable
 	}
 	digest, err := run.publishGuestEFinalBinding(expected, convergence)
 	if err != nil {
@@ -347,12 +347,12 @@ func (run *slice6ReceiptEvidenceRun) finishGuestEFinalBindingWith(expected slice
 	if closeRunErr != nil || closeRootErr != nil {
 		rollbackErr := slice6RollbackGuestEFinalAfterClose(rootPath, runID,
 			rootIdentity, runIdentity, finalIdentity)
-		return "", errors.Join(phase6guestreceipt.ErrUnavailable, closeRunErr, closeRootErr, rollbackErr)
+		return "", errors.Join(guestreceipt.ErrUnavailable, closeRunErr, closeRootErr, rollbackErr)
 	}
 	if ops.verify(rootPath, runID, digest, finalIdentity, expected, convergence) != nil {
 		rollbackErr := slice6RollbackGuestEFinalAfterClose(rootPath, runID,
 			rootIdentity, runIdentity, finalIdentity)
-		return "", errors.Join(phase6guestreceipt.ErrUnavailable, rollbackErr)
+		return "", errors.Join(guestreceipt.ErrUnavailable, rollbackErr)
 	}
 	run.complete = true
 	return digest, nil

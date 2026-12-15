@@ -21,7 +21,7 @@ import (
 	"syscall"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
 )
 
@@ -85,8 +85,8 @@ type Manifest struct {
 type CurrentIdentity struct {
 	Accounts              AccountAllowlist
 	Kind                  string
-	Store                 phase6security.ImageDescriptor
-	Selected              phase6security.ImageDescriptor
+	Store                 securityprofile.ImageDescriptor
+	Selected              securityprofile.ImageDescriptor
 	ConfigDigest          string
 	DescriptorProofDigest string
 	ArchiveDigest         string
@@ -241,10 +241,10 @@ func (m Manifest) Validate() error {
 	if !digestPattern.MatchString(m.SelectedManifestDigest) || !digestPattern.MatchString(m.DescriptorProofDigest) ||
 		!digestPattern.MatchString(m.ArchiveDigest) || m.ArchiveSize < 1 || m.ArchiveSize > 8<<30 ||
 		m.StoreDescriptorSize < 1 || m.SelectedManifestSize < 1 || m.ConfigDigest == m.ImageDigest ||
-		m.ImageIdentityKind != phase6security.ImageIdentityOCIIndex && m.ImageIdentityKind != phase6security.ImageIdentityOCIManifest {
+		m.ImageIdentityKind != securityprofile.ImageIdentityOCIIndex && m.ImageIdentityKind != securityprofile.ImageIdentityOCIManifest {
 		return ErrInvalidCandidate
 	}
-	if m.ImageIdentityKind == phase6security.ImageIdentityOCIIndex {
+	if m.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex {
 		if m.StoreDescriptorMediaType != "application/vnd.oci.image.index.v1+json" && m.StoreDescriptorMediaType != "application/vnd.docker.distribution.manifest.list.v2+json" ||
 			m.SelectedManifestDigest == m.ImageDigest {
 			return ErrInvalidCandidate
@@ -287,17 +287,17 @@ func (m Manifest) VerifyArchive(archivePath string) error {
 	if copyErr != nil || closeErr != nil || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != m.ArchiveDigest {
 		return ErrInvalidCandidate
 	}
-	documents, err := phase6security.ReadOCIArchiveDocuments(archivePath, m.ImageIdentityKind,
+	documents, err := securityprofile.ReadOCIArchiveDocuments(archivePath, m.ImageIdentityKind,
 		m.ImageDigest, m.SelectedManifestDigest, m.ConfigDigest)
 	if err != nil {
 		return ErrInvalidCandidate
 	}
-	proof, err := phase6security.VerifyImageDescriptorDocuments("local", m.ImageIdentityKind,
+	proof, err := securityprofile.VerifyImageDescriptorDocuments("local", m.ImageIdentityKind,
 		m.ImageDigest, m.ImageDigest, m.Platform, selectedDigestArgument(m), m.ConfigDigest, documents)
 	if err != nil || proof.ProofDigest != m.DescriptorProofDigest ||
 		int64(len(documents.Manifest)) != m.SelectedManifestSize ||
 		int64(len(documents.Config)) < 1 ||
-		phase6security.VerifyOCIArchiveLayers(archivePath, documents.Manifest, documents.Config) != nil {
+		securityprofile.VerifyOCIArchiveLayers(archivePath, documents.Manifest, documents.Config) != nil {
 		return ErrInvalidCandidate
 	}
 	var config struct {
@@ -320,10 +320,10 @@ func (m Manifest) VerifyArchive(archivePath string) error {
 	if json.Unmarshal(documents.Manifest, &selected) != nil || selected.MediaType != m.SelectedManifestMediaType {
 		return ErrInvalidCandidate
 	}
-	if m.ImageIdentityKind == phase6security.ImageIdentityOCIIndex && int64(len(documents.Index)) != m.StoreDescriptorSize {
+	if m.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex && int64(len(documents.Index)) != m.StoreDescriptorSize {
 		return ErrInvalidCandidate
 	}
-	if m.ImageIdentityKind == phase6security.ImageIdentityOCIIndex {
+	if m.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex {
 		var store struct {
 			MediaType string `json:"mediaType"`
 		}
@@ -335,7 +335,7 @@ func (m Manifest) VerifyArchive(archivePath string) error {
 }
 
 func selectedDigestArgument(m Manifest) string {
-	if m.ImageIdentityKind == phase6security.ImageIdentityOCIIndex {
+	if m.ImageIdentityKind == securityprofile.ImageIdentityOCIIndex {
 		return m.SelectedManifestDigest
 	}
 	return ""
@@ -352,16 +352,16 @@ func LoadCurrent(path string) (Manifest, error) {
 // CandidateEvidence is the common artifact-identity projection for the
 // unaccepted Slice 6 v3 bundle. Callers must first verify source and archive;
 // this projection alone cannot establish a running deployment.
-func (m Manifest) CandidateEvidence() phase6security.Slice6CandidateImage {
-	return phase6security.Slice6CandidateImage{
-		Kind: phase6security.Slice6CandidateDesktop, ManifestSchema: m.SchemaVersion,
+func (m Manifest) CandidateEvidence() securityprofile.Slice6CandidateImage {
+	return securityprofile.Slice6CandidateImage{
+		Kind: securityprofile.Slice6CandidateDesktop, ManifestSchema: m.SchemaVersion,
 		ManifestDigest: m.ManifestDigest, RuntimeStoreImageID: m.ImageDigest,
 		ImageIdentityKind: m.ImageIdentityKind, SelectedManifestDigest: m.SelectedManifestDigest,
 		OCIConfigDigest: m.ConfigDigest, DescriptorProofDigest: m.DescriptorProofDigest,
 		Platform: m.Platform, SourceRevision: m.SourceRevision,
 		SourceTreeDigest: m.SourceTreeDigest, ArchiveDigest: m.ArchiveDigest,
 		ArchiveSize: m.ArchiveSize,
-		Desktop:     &phase6security.Slice6DesktopCandidateRef{ProfileID: m.ProfileID},
+		Desktop:     &securityprofile.Slice6DesktopCandidateRef{ProfileID: m.ProfileID},
 	}
 }
 

@@ -14,21 +14,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
 // Store only DSNs made from the two live, independently verified SQL logins.
 // This is an operator bootstrap step before the Vault root is revoked.
 func slice6VaultInstallProductPostgresMaterial(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID, configDir string, profile phase6security.Profile, dsns slice6ProductPostgresDSNs) {
+	serverID, configDir string, profile securityprofile.Profile, dsns slice6ProductPostgresDSNs) {
 	t.Helper()
-	plan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	plan, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil {
 		t.Fatal("Product PostgreSQL material access plan unavailable")
 	}
 	type item struct {
-		access       phase6security.Slice6MaterialAccess
+		access       securityprofile.Slice6MaterialAccess
 		binding      secretref.Binding
 		path, file   string
 		tokenFile    string
@@ -73,7 +73,7 @@ func slice6VaultInstallProductPostgresMaterial(t *testing.T, ctx context.Context
 }
 
 func slice6VaultInstallOneProductPostgresMaterial(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID, configDir string, access phase6security.Slice6MaterialAccess, binding secretref.Binding,
+	serverID, configDir string, access securityprofile.Slice6MaterialAccess, binding secretref.Binding,
 	path, filename, tokenFile, accessorFile string, material []byte) {
 	t.Helper()
 	now := time.Now().UTC()

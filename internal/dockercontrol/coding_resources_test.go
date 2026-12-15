@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestCodingResourceSetBindsOneEffectAndExactFiveObjects(t *testing.T) {
@@ -141,8 +141,8 @@ func TestCodingContainerLabelsMergeVerifiedImageInheritance(t *testing.T) {
 	if _, err := mergeCodingContainerLabels(image, wrongBinding); !errors.Is(err, ErrInvalidAuthority) {
 		t.Fatalf("missing binding label admitted: %v", err)
 	}
-	if _, err := set.ContainerLabels(CodingInputsRole, phase6security.CodingRuntimeTemplateV2{},
-		phase6security.ImageDescriptorDocuments{}); !errors.Is(err, ErrInvalidAuthority) {
+	if _, err := set.ContainerLabels(CodingInputsRole, securityprofile.CodingRuntimeTemplateV2{},
+		securityprofile.ImageDescriptorDocuments{}); !errors.Is(err, ErrInvalidAuthority) {
 		t.Fatalf("volume interpreted as container: %v", err)
 	}
 }

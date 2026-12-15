@@ -11,7 +11,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
 )
@@ -83,12 +83,12 @@ func TestCodingV3SelectedCommandAndAllConstructorsRemainHeld(t *testing.T) {
 	if err := runProviderCodingV3(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "Security Profile v2") {
 		t.Fatalf("command reached dependencies before hold: %v", err)
 	}
-	if registry, err := newProviderRuntimeMaterialRegistry(cfg, phase6security.Profile{}); err == nil || registry != nil {
+	if registry, err := newProviderRuntimeMaterialRegistry(cfg, securityprofile.Profile{}); err == nil || registry != nil {
 		t.Fatal("v3 reused v1 material registry")
 	}
 	// This intentionally uninitialized registry would fail if reached. The
 	// typed v2 PG path must reject its profile before resolving any material.
-	pool, closePool, err := openDirectV3Postgres(t.Context(), t.Context(), phase6security.ProfileV2{}, &secretref.Registry{}, directV3PostgresSettings{Owner: "provider-runtime"})
+	pool, closePool, err := openDirectV3Postgres(t.Context(), t.Context(), securityprofile.ProfileV2{}, &secretref.Registry{}, directV3PostgresSettings{Owner: "provider-runtime"})
 	if err == nil || pool != nil || closePool != nil || err.Error() != "direct v3 PostgreSQL authority is unavailable" {
 		t.Fatalf("v2 PG reached material/pool startup: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestCodingV3SelectedCommandAndAllConstructorsRemainHeld(t *testing.T) {
 
 func TestRejectUncomposedCodingV3FailClosedAndCompleteAdmission(t *testing.T) {
 	profilePath := filepath.Join(t.TempDir(), "profile.json")
-	if err := os.WriteFile(profilePath, []byte(`{"protocol":"`+phase6security.ProtocolIDV2+`"}`), 0o600); err != nil {
+	if err := os.WriteFile(profilePath, []byte(`{"protocol":"`+securityprofile.ProtocolIDV2+`"}`), 0o600); err != nil {
 		t.Fatalf("write profile fixture: %v", err)
 	}
 	complete := config.ProviderProcessConfig{

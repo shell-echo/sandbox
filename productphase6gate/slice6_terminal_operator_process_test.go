@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 )
 
 const slice6TerminalOperatorEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_TERMINAL_OPERATOR"
@@ -97,7 +97,7 @@ type slice6TerminalOperatorInput struct {
 	CertificateLedgerJSON []byte                                        `json:"certificate_ledger_json"`
 	CredentialLedgerJSON  []byte                                        `json:"credential_ledger_json"`
 	ManagementAccessor    string                                        `json:"management_accessor"`
-	ExternalPostgres      *phase6terminalcleanup.ExternalPostgresRecord `json:"external_postgres,omitempty"`
+	ExternalPostgres      *terminalcleanup.ExternalPostgresRecord `json:"external_postgres,omitempty"`
 	PlanDigest            string                                        `json:"plan_digest"`
 	VaultEndpoint         string                                        `json:"vault_endpoint"`
 	VaultServerCAPEM      []byte                                        `json:"vault_server_ca_pem"`
@@ -132,7 +132,7 @@ func slice6BuildTerminalOperator(t *testing.T, ctx context.Context, privateRoot,
 	}
 	binaryPath := filepath.Join(privateRoot, "phase6-terminal-cleanup")
 	build := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-		"-ldflags=-buildid=", "-o", binaryPath, "./cmd/phase6-terminal-cleanup")
+		"-ldflags=-buildid=", "-o", binaryPath, "./cmd/terminal-cleanup")
 	build.Dir = sourceRoot
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64", "GOTOOLCHAIN=local", "GOFLAGS=")
 	if _, err := build.CombinedOutput(); err != nil {
@@ -181,7 +181,7 @@ func TestSlice6TerminalBinaryExternalDigestApprovalNoIssuer(t *testing.T) {
 func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6DockerRun,
 	composed slice6VaultComposedInputs, vaultID, binaryPath, binaryDigest, managementAccessor string,
 	general slice6VaultRoot, credential *slice6TerminalOperatorCredential,
-	externalPostgres *phase6terminalcleanup.ExternalPostgresRecord,
+	externalPostgres *terminalcleanup.ExternalPostgresRecord,
 	v3 ...*slice6TerminalV3Sink) (resultErr error) {
 	t.Helper()
 	if len(v3) > 1 {
@@ -197,7 +197,7 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 	}
 	if os.Getenv(slice6TerminalOperatorEnv) != "1" || credential == nil ||
 		!credential.ExpiresAt.After(time.Now().Add(90*time.Second)) ||
-		phase6security.VerifySlice6DesiredFinalExternalProfile(composed.Profile) != nil ||
+		securityprofile.VerifySlice6DesiredFinalExternalProfile(composed.Profile) != nil ||
 		len(vaultID) != 64 || !lowerHexSlice6(vaultID) ||
 		!strings.HasPrefix(binaryDigest, "sha256:") {
 		return errors.New("terminal operator requires prefrozen live run authority")
@@ -216,13 +216,13 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 	if certificateErr != nil || credentialErr != nil {
 		return errors.Join(certificateErr, credentialErr)
 	}
-	var plan phase6terminalcleanup.Plan
+	var plan terminalcleanup.Plan
 	var err error
 	if externalPostgres != nil {
-		plan, err = phase6terminalcleanup.BuildV2(run.id, composed.Profile, composed.PeerSources,
+		plan, err = terminalcleanup.BuildV2(run.id, composed.Profile, composed.PeerSources,
 			certificateLedger, credentialLedger, managementAccessor, *externalPostgres, time.Now().UTC())
 	} else {
-		plan, err = phase6terminalcleanup.Build(run.id, composed.Profile, composed.PeerSources,
+		plan, err = terminalcleanup.Build(run.id, composed.Profile, composed.PeerSources,
 			certificateLedger, credentialLedger, managementAccessor, time.Now().UTC())
 	}
 	if err != nil || plan.Validate() != nil {
@@ -383,7 +383,7 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 	if evidenceSink == nil {
 		output, startErr = attached.CombinedOutput()
 	} else {
-		stdoutCapture := &slice6BoundedPrivateOutput{maximum: phase6terminalcleanup.MaxEvidenceV3Bytes}
+		stdoutCapture := &slice6BoundedPrivateOutput{maximum: terminalcleanup.MaxEvidenceV3Bytes}
 		stderrCapture := &slice6BoundedPrivateOutput{maximum: 1024}
 		attached.Stdout, attached.Stderr = stdoutCapture, stderrCapture
 		startErr = attached.Run()
@@ -405,20 +405,20 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 		if startErr != nil || stdoutOverflow || stderrOverflow || len(stderr) != 0 {
 			return fmt.Errorf("terminal v3 private operator incomplete: stage=%s", stage)
 		}
-		var evidence phase6terminalcleanup.EvidenceV3
+		var evidence terminalcleanup.EvidenceV3
 		if err := slice6TerminalV3FirstFailure(
 			slice6TerminalV3Check{"stdout_decode", func() error {
 				var err error
-				evidence, err = phase6terminalcleanup.DecodeEvidenceV3(output)
+				evidence, err = terminalcleanup.DecodeEvidenceV3(output)
 				return err
 			}},
 			slice6TerminalV3Check{"evidence_verify", func() error {
-				return phase6terminalcleanup.VerifyEvidenceV3(plan, evidence)
+				return terminalcleanup.VerifyEvidenceV3(plan, evidence)
 			}},
 			slice6TerminalV3Check{"identity", func() error {
 				if evidence.Receipt.RunID != run.id ||
 					evidence.Receipt.ProfileDigest != composed.Profile.ProfileDigest {
-					return phase6terminalcleanup.ErrInvalid
+					return terminalcleanup.ErrInvalid
 				}
 				return nil
 			}},
@@ -433,16 +433,16 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 		receiptConfirmed = true
 		return nil
 	}
-	receipt, decodeErr := phase6terminalcleanup.DecodeReceipt(output)
+	receipt, decodeErr := terminalcleanup.DecodeReceipt(output)
 	if startErr != nil || decodeErr != nil ||
 		!receipt.Complete || !receipt.SelfRevoked || receipt.PlanDigest != plan.Digest ||
 		receipt.RunID != run.id || receipt.ProfileDigest != composed.Profile.ProfileDigest ||
-		phase6terminalcleanup.VerifyReceipt(plan, receipt) != nil {
+		terminalcleanup.VerifyReceipt(plan, receipt) != nil {
 		stage := "unknown"
 		if matched := slice6TerminalStagePattern.FindSubmatch(output); len(matched) == 2 {
 			stage = slice6ClosedTerminalOperatorStage(string(matched[1]))
 		}
-		var partial phase6terminalcleanup.Receipt
+		var partial terminalcleanup.Receipt
 		firstLine := bytes.SplitN(output, []byte{'\n'}, 2)[0]
 		if len(firstLine) < 16<<10 && json.Unmarshal(firstLine, &partial) == nil &&
 			partial.PlanDigest == plan.Digest && partial.RunID == run.id &&
@@ -456,7 +456,7 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 }
 
 func slice6ReadTerminalLedger(t *testing.T, ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile, owner string) []byte {
+	profile securityprofile.Profile, owner string) []byte {
 	t.Helper()
 	document, err := slice6ReadTerminalLedgerResult(ctx, run, profile, owner)
 	if err != nil {
@@ -466,14 +466,14 @@ func slice6ReadTerminalLedger(t *testing.T, ctx context.Context, run slice6Docke
 }
 
 func slice6ReadTerminalLedgerResult(ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile, owner string) ([]byte, error) {
-	var principal phase6security.Principal
+	profile securityprofile.Profile, owner string) ([]byte, error) {
+	var principal securityprofile.Principal
 	for _, value := range profile.Principals {
 		if value.Name == owner {
 			principal = value
 		}
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount(owner)
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount(owner)
 	if err != nil || principal.UID == 0 || principal.GID == 0 {
 		return nil, errors.New("unknown exclusive terminal ledger owner")
 	}

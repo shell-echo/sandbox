@@ -7,17 +7,17 @@ import (
 	"testing"
 
 	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 func TestSlice6GuestRecoverySharedAttemptRequiresBothLiveSides(t *testing.T) {
 	first := "sha256:" + strings.Repeat("a", 64)
 	second := "sha256:" + strings.Repeat("b", 64)
-	begin := phase6guestreceipt.Record{Event: "begin"}
-	product := []phase6guestreceipt.Record{begin,
+	begin := guestreceipt.Record{Event: "begin"}
+	product := []guestreceipt.Record{begin,
 		{Event: guestagent.ObservationProductAuthAccepted, AttemptDigest: first, BindingGeneration: 1},
 		{Event: guestagent.ObservationProductPeerInstalled, AttemptDigest: first, BindingGeneration: 1}}
-	guest := []phase6guestreceipt.Record{begin,
+	guest := []guestreceipt.Record{begin,
 		{Event: guestagent.ObservationGuestWelcomeAccepted, AttemptDigest: first, BindingGeneration: 1}}
 	if got, err := slice6GuestRecoverySharedAttemptFromRecords(product, guest, 1, nil); err != nil || got != first {
 		t.Fatalf("initial two-sided accepted attempt unavailable: %v", err)
@@ -35,11 +35,11 @@ func TestSlice6GuestRecoverySharedAttemptRequiresBothLiveSides(t *testing.T) {
 	}
 	guest[1].AttemptDigest = first
 	product = append(product,
-		phase6guestreceipt.Record{Event: guestagent.ObservationProductAuthAccepted,
+		guestreceipt.Record{Event: guestagent.ObservationProductAuthAccepted,
 			AttemptDigest: second, BindingGeneration: 1},
-		phase6guestreceipt.Record{Event: guestagent.ObservationProductPeerInstalled,
+		guestreceipt.Record{Event: guestagent.ObservationProductPeerInstalled,
 			AttemptDigest: second, BindingGeneration: 1})
-	guest = append(guest, phase6guestreceipt.Record{Event: guestagent.ObservationGuestWelcomeAccepted,
+	guest = append(guest, guestreceipt.Record{Event: guestagent.ObservationGuestWelcomeAccepted,
 		AttemptDigest: second, BindingGeneration: 1})
 	if _, err := slice6GuestRecoverySharedAttemptFromRecords(product, guest, 1, nil); err == nil {
 		t.Fatal("multiple fresh accepted attempts did not fail closed")

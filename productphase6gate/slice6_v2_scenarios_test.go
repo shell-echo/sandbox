@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic exercises the full
@@ -34,7 +34,7 @@ func TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic(t *testing.T) {
 	if profilePath == "" {
 		t.Fatal(slice6V2ProfilePathEnv + " is required")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic(t *testing.T) {
 		if _, err := env.docker(ctx, "rm", "-f", beforeID); err != nil {
 			t.Fatalf("remove old %s: %v", name, err)
 		}
-		var p phase6security.Principal
+		var p securityprofile.Principal
 		for _, cand := range profile.Principals {
 			if cand.Name == name {
 				p = cand

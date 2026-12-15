@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6ProductTLSSignerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_TLS_SIGNER"
@@ -20,7 +20,7 @@ func slice6PrepareProductTLSAgentInputs(t *testing.T, ctx context.Context, run s
 	composed slice6VaultComposedInputs, existing map[string]string) map[string]string {
 	t.Helper()
 	profile := composed.Profile
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil || len(existing) != 67 {
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil || len(existing) != 67 {
 		t.Fatal("Product signer input preparation needs complete source-bound Guest socket supply")
 	}
 	binding, agent, subject, err := profile.TLSAgentForSubject("product-runtime")
@@ -43,10 +43,10 @@ func slice6PrepareProductTLSAgentInputs(t *testing.T, ctx context.Context, run s
 	}
 	defer clear(profileBytes)
 	defer clear(peerBytes)
-	archive, err := phase6security.BuildSlice6PrivateConfigArchive(profile, agent.Name,
+	archive, err := securityprofile.BuildSlice6PrivateConfigArchive(profile, agent.Name,
 		map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:  profileBytes,
-			phase6security.Slice6PeerCRLSourcesFile: peerBytes,
+			securityprofile.Slice6ProfileConfigFile:  profileBytes,
+			securityprofile.Slice6PeerCRLSourcesFile: peerBytes,
 		})
 	if err != nil {
 		t.Fatal("Product signer private config unavailable")
@@ -72,7 +72,7 @@ func slice6PrepareProductMaterialAgentInputs(t *testing.T, ctx context.Context, 
 	composed slice6VaultComposedInputs, existing map[string]string) map[string]string {
 	t.Helper()
 	profile := composed.Profile
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil || len(existing) != 68 {
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil || len(existing) != 68 {
 		t.Fatal("Product material-agent input preparation needs complete source-bound socket supply")
 	}
 	tlsBinding, signer, agent, tlsErr := profile.TLSAgentForSubject("product-runtime-agent")
@@ -104,12 +104,12 @@ func slice6PrepareProductMaterialAgentInputs(t *testing.T, ctx context.Context, 
 		files      map[string][]byte
 	}{
 		{signer.Name, map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:  profileBytes,
-			phase6security.Slice6PeerCRLSourcesFile: peerBytes,
+			securityprofile.Slice6ProfileConfigFile:  profileBytes,
+			securityprofile.Slice6PeerCRLSourcesFile: peerBytes,
 		}},
-		{agent.Name, map[string][]byte{phase6security.Slice6ProfileConfigFile: profileBytes}},
+		{agent.Name, map[string][]byte{securityprofile.Slice6ProfileConfigFile: profileBytes}},
 	} {
-		archive, buildErr := phase6security.BuildSlice6PrivateConfigArchive(profile, target.deployment, target.files)
+		archive, buildErr := securityprofile.BuildSlice6PrivateConfigArchive(profile, target.deployment, target.files)
 		if buildErr != nil {
 			t.Fatal("Product material-agent private config unavailable")
 		}

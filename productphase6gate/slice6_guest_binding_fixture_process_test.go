@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6GuestBindingFixtureEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_BINDING_FIXTURE"
@@ -66,7 +66,7 @@ func TestSlice6GuestFixtureSourceDeltaClosedAllowlist(t *testing.T) {
 	}
 	for _, path := range []string{
 		"go.mod", "go.sum", "cmd/product_postgres_v3.go", "guestagent/agent.go",
-		"productphase6gate/runtime.go", "internal/phase6security/profile.go", ".github/workflows/gate.yml",
+		"productphase6gate/runtime.go", "internal/securityprofile/profile.go", ".github/workflows/gate.yml",
 	} {
 		if slice6AllowedGuestFixtureSourceDifference(path) {
 			t.Fatalf("ordinary runtime/build drift admitted: %s", path)
@@ -368,7 +368,7 @@ func slice6ProbeGuestBindingFixtureMount(ctx context.Context, artifact slice6Gue
 // source endpoint, after migration and before Product creation. A real Guest
 // public key is supplied by the same-run Vault material installation.
 func slice6RunGuestBindingFixture(parent context.Context, run slice6DockerRun,
-	profile phase6security.Profile, postgresID string,
+	profile securityprofile.Profile, postgresID string,
 	socketVolumes, anchorFiles map[string]string, artifact slice6GuestBindingFixtureArtifact,
 	guestPublic slice6GuestPublicMaterial) (receipt slice6GuestBindingFixtureReceipt, resultErr error) {
 	stage := "admission"
@@ -385,7 +385,7 @@ func slice6RunGuestBindingFixture(parent context.Context, run slice6DockerRun,
 	if slice6VerifyApprovedGuestBindingFixture(artifact) != nil ||
 		len(run.id) != 32 || !lowerHexSlice6(run.id) || !guestPublic.valid() ||
 		len(postgresID) != 64 || !lowerHexSlice6(postgresID) ||
-		len(socketVolumes) != 74 || phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
+		len(socketVolumes) != 74 || securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
 		return receipt, errors.New("Guest fixture same-run source authority unavailable")
 	}
 	stage = "profile-plan"
@@ -430,7 +430,7 @@ func slice6RunGuestBindingFixture(parent context.Context, run slice6DockerRun,
 	serviceNetworkID := networkMeta[0].ID
 	serviceWithoutProduct := plan.ServiceNetwork
 	serviceWithoutProduct.Principals = nil
-	postgresIP, addressErr := phase6security.Slice6DesiredServiceEndpointAddress(plan.ServiceNetwork.Name, "postgres")
+	postgresIP, addressErr := securityprofile.Slice6DesiredServiceEndpointAddress(plan.ServiceNetwork.Name, "postgres")
 	if addressErr != nil || slice6VerifyMigrationPostgresBridge(network, serviceWithoutProduct,
 		serviceNetworkID, postgresID, postgresIP) != nil {
 		return receipt, errors.New("Guest fixture source endpoint is not free before Product")
@@ -451,8 +451,8 @@ func slice6RunGuestBindingFixture(parent context.Context, run slice6DockerRun,
 	if err != nil {
 		return receipt, errors.New("Guest fixture exact Product trust anchors unavailable")
 	}
-	private, ok := phase6security.Slice6PrivateConfigMount("product-runtime")
-	if !ok || private.Target != phase6security.Slice6PrivateConfigDirectory {
+	private, ok := securityprofile.Slice6PrivateConfigMount("product-runtime")
+	if !ok || private.Target != securityprofile.Slice6PrivateConfigDirectory {
 		return receipt, errors.New("Guest fixture Product private configuration unavailable")
 	}
 	input := slice6GuestBindingFixtureInput{
@@ -482,7 +482,7 @@ func slice6RunGuestBindingFixture(parent context.Context, run slice6DockerRun,
 		"--mount", "type=volume,src=" + socketVolumes[signer.SocketStorageID] + ",dst=" + signer.SocketDirectory + ",readonly"}
 	args = append(args, anchors...)
 	args = append(args, "--entrypoint=/phase6-guest-binding-fixture", slice6PinnedAlpineImage,
-		"--config", private.Target+"/"+phase6security.Slice6StartupConfigFile,
+		"--config", private.Target+"/"+securityprofile.Slice6StartupConfigFile,
 		"phase6-guest-binding-fixture")
 	created, err := run.docker(ctx, args...)
 	id := strings.TrimSpace(string(created))
@@ -550,7 +550,7 @@ func slice6RunGuestBindingFixture(parent context.Context, run slice6DockerRun,
 // verifies local private files. No SQL pool or business write is possible
 // before the single canonical payload is sent after this admission check.
 func slice6RunGuestFixtureAfterAdmission(ctx context.Context, run slice6DockerRun, id, networkID string,
-	service phase6security.Network, sourceIP, postgresID, postgresIP string,
+	service securityprofile.Network, sourceIP, postgresID, postgresIP string,
 	payload []byte, stage *string) ([]byte, error, bool) {
 	if ctx == nil || stage == nil || len(payload) < 1 || len(payload) > 4096 {
 		return nil, errors.New("Guest fixture stdin barrier input unavailable"), false
@@ -676,7 +676,7 @@ func slice6DeliverGuestFixtureInput(ctx context.Context, admit func() error, std
 }
 
 func slice6WaitGuestFixtureRunning(ctx context.Context, run slice6DockerRun, id, networkID string,
-	service phase6security.Network, sourceIP, postgresID, postgresIP string,
+	service securityprofile.Network, sourceIP, postgresID, postgresIP string,
 	completed <-chan error, finished *bool) error {
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) && ctx.Err() == nil {
@@ -720,7 +720,7 @@ func slice6WaitGuestFixtureRunning(ctx context.Context, run slice6DockerRun, id,
 		if err != nil {
 			return errors.New("Guest fixture effective PostgreSQL bridge unavailable")
 		}
-		membership, err := phase6security.ObserveDockerNetworkWithExternal(bridge, service,
+		membership, err := securityprofile.ObserveDockerNetworkWithExternal(bridge, service,
 			map[string]string{"product-runtime": id}, map[string]string{"postgres": postgresID})
 		if err != nil || membership.NetworkID != networkID || len(membership.Endpoints) != 2 {
 			return errors.New("Guest fixture effective PostgreSQL bridge membership drift")
@@ -757,7 +757,7 @@ func slice6VerifyGuestFixtureVolume(ctx context.Context, run slice6DockerRun, na
 }
 
 func slice6VerifyGuestFixtureContainer(ctx context.Context, run slice6DockerRun, id, networkID, networkName, sourceIP string,
-	profile phase6security.Profile, principal phase6security.Principal, artifact slice6GuestBindingFixtureArtifact,
+	profile securityprofile.Profile, principal securityprofile.Principal, artifact slice6GuestBindingFixtureArtifact,
 	socketVolumes, anchorFiles map[string]string, seccomp string,
 	materialDirectory, signerDirectory, configDirectory string) error {
 	raw, err := run.docker(ctx, "inspect", id)
@@ -810,7 +810,7 @@ func slice6VerifyGuestFixtureContainer(ctx context.Context, run slice6DockerRun,
 		observed[0].Config.User != fmt.Sprintf("%d:%d", principal.UID, principal.GID) ||
 		observed[0].Config.Image != slice6PinnedAlpineImage ||
 		!slices.Equal(observed[0].Config.Entrypoint, []string{"/phase6-guest-binding-fixture"}) ||
-		!slices.Equal(observed[0].Config.Cmd, []string{"--config", configDirectory + "/" + phase6security.Slice6StartupConfigFile,
+		!slices.Equal(observed[0].Config.Cmd, []string{"--config", configDirectory + "/" + securityprofile.Slice6StartupConfigFile,
 			"phase6-guest-binding-fixture"}) || observed[0].State.Running ||
 		observed[0].State.Status != "created" || observed[0].State.Pid != 0 || observed[0].RestartCount != 0 ||
 		!observed[0].HostConfig.ReadonlyRootfs || observed[0].HostConfig.Privileged ||
@@ -1122,7 +1122,7 @@ func TestSlice6GuestRevokeNamespaceNoIssuerDocker(t *testing.T) {
 			t.Errorf("Guest revoke namespace no-issuer exact cleanup: %v", err)
 		}
 	})
-	identity := phase6security.Slice6DesiredUIDGID()["product-runtime"]
+	identity := securityprofile.Slice6DesiredUIDGID()["product-runtime"]
 	owner := fmt.Sprintf("%d:%d", identity[0], identity[1])
 	targetCreated, err := run.docker(ctx, "create", "--pull=never",
 		"--name", "sr-p6-revoke-netns-target-"+run.id, "--label", run.label(),

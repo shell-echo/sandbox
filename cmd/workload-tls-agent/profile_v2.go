@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
@@ -28,21 +28,21 @@ func validAgentConfig(c configDocument) bool {
 // the v1 admission type, and each loader has a single explicit version path.
 type agentProfileFields struct {
 	ProfileDigest, EnvironmentDigest, PrincipalProfileDigest string
-	CertificateController                                    phase6security.CertificateControllerAuthority
+	CertificateController                                    securityprofile.CertificateControllerAuthority
 }
 
-func agentProfileFieldsV1(p phase6security.Profile) agentProfileFields {
+func agentProfileFieldsV1(p securityprofile.Profile) agentProfileFields {
 	return agentProfileFields{p.ProfileDigest, p.EnvironmentDigest, p.PrincipalProfileDigest, p.CertificateController}
 }
 
-func agentProfileFieldsV2(p phase6security.ProfileV2) agentProfileFields {
+func agentProfileFieldsV2(p securityprofile.ProfileV2) agentProfileFields {
 	return agentProfileFields{p.ProfileDigest, p.EnvironmentDigest, p.PrincipalProfileDigest, p.CertificateController}
 }
 
 type agentStartupProfile struct {
-	v1       *phase6security.Profile
-	v2       *phase6security.ProfileV2
-	sources  *phase6security.PeerCRLSources
+	v1       *securityprofile.Profile
+	v2       *securityprofile.ProfileV2
+	sources  *securityprofile.PeerCRLSources
 	registry *securityprincipal.Registry
 }
 
@@ -52,15 +52,15 @@ func loadAgentProfile(c configDocument) (agentStartupProfile, error) {
 		return result, stageError("config-version")
 	}
 	if c.Protocol == profileV2ConfigProtocol || c.Protocol == postgresV2ConfigProtocol {
-		p, err := phase6security.VerifyFileV2(c.SecurityProfilePath)
+		p, err := securityprofile.VerifyFileV2(c.SecurityProfilePath)
 		if err != nil || !validateProfileBindingV2(p, c) ||
-			phase6security.VerifySlice6PrivateConfigPathV2(p, c.AgentDeployment, phase6security.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil {
+			securityprofile.VerifySlice6PrivateConfigPathV2(p, c.AgentDeployment, securityprofile.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil {
 			return result, stageError("security-profile-binding")
 		}
-		if phase6security.VerifySlice6PrivateConfigPathV2(p, c.AgentDeployment, phase6security.Slice6PeerCRLSourcesFile, c.PeerCRLSourcesPath) != nil {
+		if securityprofile.VerifySlice6PrivateConfigPathV2(p, c.AgentDeployment, securityprofile.Slice6PeerCRLSourcesFile, c.PeerCRLSourcesPath) != nil {
 			return result, stageError("peer-crl-sources-path")
 		}
-		sources, err := phase6security.VerifyPeerCRLSourcesFileV2(c.PeerCRLSourcesPath, p, c.PeerCRLSourcesDigest)
+		sources, err := securityprofile.VerifyPeerCRLSourcesFileV2(c.PeerCRLSourcesPath, p, c.PeerCRLSourcesDigest)
 		if err != nil {
 			return result, stageError("peer-crl-sources")
 		}
@@ -70,15 +70,15 @@ func loadAgentProfile(c configDocument) (agentStartupProfile, error) {
 			return agentStartupProfile{}, stageError("principal-registry")
 		}
 	} else {
-		p, err := phase6security.VerifyFile(c.SecurityProfilePath)
+		p, err := securityprofile.VerifyFile(c.SecurityProfilePath)
 		if err != nil || !validateProfileBinding(p, c) ||
-			phase6security.VerifySlice6PrivateConfigPath(p, c.AgentDeployment, phase6security.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil {
+			securityprofile.VerifySlice6PrivateConfigPath(p, c.AgentDeployment, securityprofile.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil {
 			return result, stageError("security-profile-binding")
 		}
-		if phase6security.VerifySlice6PrivateConfigPath(p, c.AgentDeployment, phase6security.Slice6PeerCRLSourcesFile, c.PeerCRLSourcesPath) != nil {
+		if securityprofile.VerifySlice6PrivateConfigPath(p, c.AgentDeployment, securityprofile.Slice6PeerCRLSourcesFile, c.PeerCRLSourcesPath) != nil {
 			return result, stageError("peer-crl-sources-path")
 		}
-		sources, err := phase6security.VerifyPeerCRLSourcesFile(c.PeerCRLSourcesPath, p)
+		sources, err := securityprofile.VerifyPeerCRLSourcesFile(c.PeerCRLSourcesPath, p)
 		if err != nil || sources.Digest() != c.PeerCRLSourcesDigest {
 			return result, stageError("peer-crl-sources")
 		}
@@ -95,7 +95,7 @@ func loadAgentProfile(c configDocument) (agentStartupProfile, error) {
 	return result, nil
 }
 
-func validateProfileBindingV2(p phase6security.ProfileV2, c configDocument) bool {
+func validateProfileBindingV2(p securityprofile.ProfileV2, c configDocument) bool {
 	if !validAgentConfig(c) {
 		return false
 	}

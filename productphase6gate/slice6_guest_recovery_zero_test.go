@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 type slice6GuestRecoveryDockerZeroReceipt struct {
@@ -57,37 +57,37 @@ func slice6ParseGuestRecoveryVaultMounts(raw []byte, runID, vaultID string) ([2]
 	var ids [2]string
 	if len(raw) < 1 || len(raw) > 512 || !bytes.HasSuffix(raw, []byte("\n")) ||
 		bytes.ContainsRune(raw, '\r') || bytes.ContainsRune(raw, '\x00') {
-		return ids, fmt.Errorf("Vault mount projection framing: %w", phase6guestreceipt.ErrUnavailable)
+		return ids, fmt.Errorf("Vault mount projection framing: %w", guestreceipt.ErrUnavailable)
 	}
 	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 	if len(lines) != 3 {
-		return ids, fmt.Errorf("Vault mount projection line count %d: %w", len(lines), phase6guestreceipt.ErrUnavailable)
+		return ids, fmt.Errorf("Vault mount projection line count %d: %w", len(lines), guestreceipt.ErrUnavailable)
 	}
 	if lines[0] != vaultID+"|"+runID {
-		return ids, fmt.Errorf("Vault mount projection identity: %w", phase6guestreceipt.ErrUnavailable)
+		return ids, fmt.Errorf("Vault mount projection identity: %w", guestreceipt.ErrUnavailable)
 	}
 	for _, line := range lines[1:] {
 		parts := strings.Split(line, "|")
 		if len(parts) != 2 || len(parts[0]) != 64 || !lowerHexSlice6(parts[0]) {
-			return [2]string{}, phase6guestreceipt.ErrUnavailable
+			return [2]string{}, guestreceipt.ErrUnavailable
 		}
 		switch parts[1] {
 		case "/vault/file":
 			if ids[0] != "" {
-				return [2]string{}, phase6guestreceipt.ErrUnavailable
+				return [2]string{}, guestreceipt.ErrUnavailable
 			}
 			ids[0] = parts[0]
 		case "/vault/logs":
 			if ids[1] != "" {
-				return [2]string{}, phase6guestreceipt.ErrUnavailable
+				return [2]string{}, guestreceipt.ErrUnavailable
 			}
 			ids[1] = parts[0]
 		default:
-			return [2]string{}, phase6guestreceipt.ErrUnavailable
+			return [2]string{}, guestreceipt.ErrUnavailable
 		}
 	}
 	if ids[0] == "" || ids[1] == "" || ids[0] == ids[1] {
-		return [2]string{}, phase6guestreceipt.ErrUnavailable
+		return [2]string{}, guestreceipt.ErrUnavailable
 	}
 	return ids, nil
 }
@@ -101,13 +101,13 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryImplicitOriginWithProbe
 	vaultID string, probe slice6GuestRecoveryDockerProbe) (slice6GuestRecoveryImplicitOrigin, error) {
 	if ctx == nil || ctx.Err() != nil || run == nil || run.check() != nil ||
 		len(vaultID) != 64 || !lowerHexSlice6(vaultID) || probe == nil {
-		return slice6GuestRecoveryImplicitOrigin{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryImplicitOrigin{}, guestreceipt.ErrUnavailable
 	}
 	raw, commandErr, overflow := probe(ctx, 512, nil,
 		"inspect", "--format", slice6GuestRecoveryVaultMountFormat, vaultID)
 	defer clear(raw)
 	if commandErr != nil || overflow || ctx.Err() != nil {
-		return slice6GuestRecoveryImplicitOrigin{}, fmt.Errorf("Vault mount projection unavailable: %w", phase6guestreceipt.ErrUnavailable)
+		return slice6GuestRecoveryImplicitOrigin{}, fmt.Errorf("Vault mount projection unavailable: %w", guestreceipt.ErrUnavailable)
 	}
 	ids, err := slice6ParseGuestRecoveryVaultMounts(raw, run.id, vaultID)
 	if err != nil {
@@ -133,7 +133,7 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryImplicitOriginWithProbe
 				category = "context"
 			}
 			clear(labelRaw)
-			return slice6GuestRecoveryImplicitOrigin{}, fmt.Errorf("Vault anonymous volume %d projection %s (length %d): %w", index, category, len(labelRaw), phase6guestreceipt.ErrUnavailable)
+			return slice6GuestRecoveryImplicitOrigin{}, fmt.Errorf("Vault anonymous volume %d projection %s (length %d): %w", index, category, len(labelRaw), guestreceipt.ErrUnavailable)
 		}
 		name := []string{"guest-zero-origin-file-volume.label", "guest-zero-origin-logs-volume.label"}[index]
 		if err := run.writeV2BoundedPrivateFile(name, labelRaw, 256, false); err != nil {
@@ -147,7 +147,7 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryImplicitOriginWithProbe
 	if err != nil || len(encoded) > 1024 ||
 		run.writeV2BoundedPrivateFile("guest-zero-origin-receipt.json", encoded, 1024, false) != nil ||
 		run.verifyGuestRecoveryImplicitOrigin(origin) != nil {
-		return slice6GuestRecoveryImplicitOrigin{}, fmt.Errorf("Vault origin readback unavailable: %w", phase6guestreceipt.ErrUnavailable)
+		return slice6GuestRecoveryImplicitOrigin{}, fmt.Errorf("Vault origin readback unavailable: %w", guestreceipt.ErrUnavailable)
 	}
 	return origin, nil
 }
@@ -155,35 +155,35 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryImplicitOriginWithProbe
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryImplicitOrigin(origin slice6GuestRecoveryImplicitOrigin) error {
 	if run == nil || run.check() != nil || origin.Protocol != "sandbox-runtime.phase6-guest-vault-origin.v1" ||
 		origin.RunID != run.id || len(origin.VaultID) != 64 || !lowerHexSlice6(origin.VaultID) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	raw, err := run.readFile("guest-zero-origin.inspect", 512)
 	if err != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	defer clear(raw)
 	ids, err := slice6ParseGuestRecoveryVaultMounts(raw, run.id, origin.VaultID)
 	if err != nil || ids[0] != origin.FileVolumeID || ids[1] != origin.LogsVolumeID ||
 		slice6ReceiptSHA256(raw) != origin.RawSHA256 {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	for index, name := range []string{"guest-zero-origin-file-volume.label", "guest-zero-origin-logs-volume.label"} {
 		labelRaw, labelErr := run.readFile(name, 256)
 		if labelErr != nil || !slice6GuestRecoveryAnonymousVolumeLabels(labelRaw) ||
 			slice6ReceiptSHA256(labelRaw) != origin.VolumeLabelsSHA256[index] {
 			clear(labelRaw)
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		clear(labelRaw)
 	}
 	encoded, err := run.readFile("guest-zero-origin-receipt.json", 1024)
 	if err != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	defer clear(encoded)
 	canonical, err := json.Marshal(origin)
 	if err != nil || !bytes.Equal(encoded, canonical) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }
@@ -199,7 +199,7 @@ func (run *slice6ReceiptEvidenceRun) writeV2GuestZeroRaw(name string, raw []byte
 		allowed = allowed || name == candidate
 	}
 	if !allowed {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return run.writeV2BoundedPrivateFile(name, raw, 512, true)
 }
@@ -255,7 +255,7 @@ func (run *slice6ReceiptEvidenceRun) proveGuestRecoveryDockerZeroWithProbe(ctx c
 		OriginDigest: slice6GuestRecoveryOriginDigest(origin), ImplicitVolumeIDs: implicit, RawSHA256: digests}
 	encoded, err := json.Marshal(receipt)
 	if err != nil || len(encoded) > 2048 {
-		return slice6GuestRecoveryDockerZeroReceipt{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryDockerZeroReceipt{}, guestreceipt.ErrUnavailable
 	}
 	if err := run.writeV2GuestZeroReceiptFile("guest-zero-receipt.json", encoded); err != nil {
 		return slice6GuestRecoveryDockerZeroReceipt{}, err
@@ -276,11 +276,11 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryDockerZeroRaw(
 		len(receipt.ImplicitVolumeIDs[0]) != 64 || !lowerHexSlice6(receipt.ImplicitVolumeIDs[0]) ||
 		len(receipt.ImplicitVolumeIDs[1]) != 64 || !lowerHexSlice6(receipt.ImplicitVolumeIDs[1]) ||
 		receipt.ImplicitVolumeIDs[0] == receipt.ImplicitVolumeIDs[1] {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	originRaw, err := run.readFile("guest-zero-origin-receipt.json", 1024)
 	if err != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	var origin slice6GuestRecoveryImplicitOrigin
 	decodeErr := json.Unmarshal(originRaw, &origin)
@@ -288,12 +288,12 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryDockerZeroRaw(
 	if decodeErr != nil || run.verifyGuestRecoveryImplicitOrigin(origin) != nil ||
 		receipt.OriginDigest != slice6GuestRecoveryOriginDigest(origin) ||
 		receipt.ImplicitVolumeIDs != [2]string{origin.FileVolumeID, origin.LogsVolumeID} {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	started, startErr := time.Parse(time.RFC3339Nano, receipt.StartedUTC)
 	finished, finishErr := time.Parse(time.RFC3339Nano, receipt.FinishedUTC)
 	if startErr != nil || finishErr != nil || !finished.After(started) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	for index, name := range slice6GuestRecoveryDockerZeroRawNames {
 		raw, err := run.readFile(name, 512)
@@ -302,54 +302,54 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryDockerZeroRaw(
 			(index >= 3 && (!bytes.Contains(bytes.ToLower(raw), []byte(": no such volume")) ||
 				!bytes.Contains(raw, []byte(receipt.ImplicitVolumeIDs[index-3])))) {
 			clear(raw)
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		clear(raw)
 	}
 	encoded, err := run.readFile("guest-zero-receipt.json", 2048)
 	if err != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	defer clear(encoded)
 	canonical, err := json.Marshal(receipt)
 	if err != nil || !bytes.Equal(encoded, canonical) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }
 
 func (run *slice6ReceiptEvidenceRun) writeV2GuestZeroReceiptFile(name string, raw []byte) error {
 	if name != "guest-zero-receipt.json" {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return run.writeV2BoundedPrivateFile(name, raw, 2048, false)
 }
 
 func (run *slice6ReceiptEvidenceRun) writeV2BoundedPrivateFile(name string, raw []byte, limit int, allowEmpty bool) error {
 	if run == nil || run.check() != nil || len(raw) > limit || (!allowEmpty && len(raw) == 0) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	run.mu.Lock()
 	if run.check() != nil || run.closed {
 		run.mu.Unlock()
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	file, err := run.createPrivateFileLocked(name)
 	run.mu.Unlock()
 	if err != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	written, writeErr := file.Write(raw)
 	syncErr := run.syncFile(file)
 	closeErr := file.Close()
 	if written != len(raw) || writeErr != nil || syncErr != nil || closeErr != nil ||
 		run.syncDir(run.fd) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	observed, err := run.readFile(name, limit)
 	defer clear(observed)
 	if err != nil || !bytes.Equal(observed, raw) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }

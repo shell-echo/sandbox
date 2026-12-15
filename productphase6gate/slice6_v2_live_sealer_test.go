@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6V2LiveSealerProducesVerifyV2AdmittedBundleFromRealProfile(t *testing.T) {
@@ -22,7 +22,7 @@ func TestSlice6V2LiveSealerProducesVerifyV2AdmittedBundleFromRealProfile(t *test
 	if profilePath == "" {
 		t.Skip("set " + slice6V2ProfilePathEnv + " to test live sealer end-to-end against real frozen ProfileV2")
 	}
-	profile, err := phase6security.VerifyFileV2(profilePath)
+	profile, err := securityprofile.VerifyFileV2(profilePath)
 	if err != nil {
 		t.Fatalf("VerifyFileV2: %v", err)
 	}
@@ -30,7 +30,7 @@ func TestSlice6V2LiveSealerProducesVerifyV2AdmittedBundleFromRealProfile(t *test
 	if err != nil {
 		t.Fatalf("buildSlice6V2StartupPlan: %v", err)
 	}
-	runID, err := phase6security.NewSlice6RunID()
+	runID, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatalf("NewSlice6RunID: %v", err)
 	}

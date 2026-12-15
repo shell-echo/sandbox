@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/shell-echo/sandbox-runtime/instance"
+	"github.com/shell-echo/sandbox-runtime/internal/telemetry"
 	"github.com/shell-echo/sandbox-runtime/option"
 	"github.com/shell-echo/sandbox-runtime/server/api/gonic"
 	"github.com/shell-echo/sandbox-runtime/server/api/middleware"
@@ -65,12 +66,30 @@ func NewServer(debug bool, opts option.HTTP, instances instance.Service) (*Serve
 		return nil, fmt.Errorf("set trusted proxies: %w", err)
 	}
 
+	metricsRegistry, err := telemetry.New([]telemetry.Metric{
+		{Name: "sandbox_runtime_api_requests_total"},
+		{Name: "sandbox_runtime_api_errors_total"},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init telemetry registry: %w", err)
+	}
+
 	router.Init(engine, instances)
+	metricsHandler := telemetry.MetricsHandler(metricsRegistry)
+	engine.GET("/metrics", func(c *gonic.Context) {
+		metricsHandler.ServeHTTP(c.Writer, c.Request)
+	})
+
+	handler := telemetry.HTTPMiddleware(
+		metricsRegistry,
+		"sandbox_runtime_api_requests_total",
+		"sandbox_runtime_api_errors_total",
+	)(engine.Handler())
 
 	return &Server{
 		http: &http.Server{
 			Addr:              opts.Addr(),
-			Handler:           engine.Handler(),
+			Handler:           handler,
 			ReadHeaderTimeout: readHeaderTimeout,
 			ReadTimeout:       readTimeout,
 			WriteTimeout:      writeTimeout,

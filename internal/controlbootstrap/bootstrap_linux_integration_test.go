@@ -5,7 +5,7 @@ package controlbootstrap
 import (
 	"context"
 	"encoding/json"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"golang.org/x/sys/unix"
 	"os"
 	"os/exec"
@@ -47,7 +47,7 @@ func TestControlBootstrapSealedFDProcess(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	var p phase6security.ProfileV2
+	var p securityprofile.ProfileV2
 	if json.Unmarshal(data, &p) != nil {
 		t.Fatal("fixture")
 	}

@@ -11,13 +11,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6StoredImage struct {
 	name    string
-	binding phase6profilebuilder.ImageBinding
+	binding profilebuilder.ImageBinding
 }
 
 // Docker canonicalizes Docker Hub names and drops a tag when storing a
@@ -53,8 +53,8 @@ func slice6SameCanonicalRepoDigest(expected, observed string) bool {
 // The source/OCI preflight proves bytes on disk, not that --pull=never can
 // resolve the exact references used by the live Docker run. Keep this check
 // before creating any network, container or issuer material.
-func slice6VaultRequiredStoredImages(external phase6profilebuilder.ExternalImageSupply,
-	images phase6profilebuilder.ImageSupply) ([]slice6StoredImage, error) {
+func slice6VaultRequiredStoredImages(external profilebuilder.ExternalImageSupply,
+	images profilebuilder.ImageSupply) ([]slice6StoredImage, error) {
 	bindings := external.Bindings()
 	result := make([]slice6StoredImage, 0, len(images.LocalRoleTargets)+7)
 	for _, name := range []string{"vault", "postgres", "capacity-valkey", "dns"} {
@@ -76,8 +76,8 @@ func slice6VaultRequiredStoredImages(external phase6profilebuilder.ExternalImage
 	return result, nil
 }
 
-func slice6VaultPreflightStoredImages(ctx context.Context, external phase6profilebuilder.ExternalImageSupply,
-	images phase6profilebuilder.ImageSupply) error {
+func slice6VaultPreflightStoredImages(ctx context.Context, external profilebuilder.ExternalImageSupply,
+	images profilebuilder.ImageSupply) error {
 	if ctx == nil || ctx.Err() != nil {
 		return errors.New("Docker image preflight context unavailable")
 	}
@@ -99,8 +99,8 @@ func slice6VaultPreflightStoredImages(ctx context.Context, external phase6profil
 	return err
 }
 
-func slice6VaultPreflightAllStoredImages(ctx context.Context, external phase6profilebuilder.ExternalImageSupply,
-	images phase6profilebuilder.ImageSupply) error {
+func slice6VaultPreflightAllStoredImages(ctx context.Context, external profilebuilder.ExternalImageSupply,
+	images profilebuilder.ImageSupply) error {
 	// Collect both inventories before rejecting; a missing external reference
 	// must not conceal a missing auxiliary image until the next issuer run.
 	storedErr := slice6VaultPreflightStoredImages(ctx, external, images)
@@ -140,7 +140,7 @@ func slice6CheckStoredImages(ctx context.Context, items []slice6StoredImage, sou
 			missing = append(missing, item.name)
 			continue
 		}
-		principal := phase6security.Principal{Name: item.name, ImageReference: item.binding.Reference,
+		principal := securityprofile.Principal{Name: item.name, ImageReference: item.binding.Reference,
 			ImageDigest: item.binding.Digest, ImageLocation: item.binding.Location,
 			ImageIdentityKind: item.binding.Kind, ImagePlatform: item.binding.Platform,
 			ImageSelectedManifestDigest: item.binding.SelectedManifestDigest,
@@ -152,7 +152,7 @@ func slice6CheckStoredImages(ctx context.Context, items []slice6StoredImage, sou
 				roleMismatch = true
 			} else {
 				principal.Name = deployment
-				roleMismatch = phase6security.VerifySlice6LocalRoleImageInspect(principal, sourceRevision, document) != nil
+				roleMismatch = securityprofile.VerifySlice6LocalRoleImageInspect(principal, sourceRevision, document) != nil
 			}
 		}
 		if verifyLoadedSlice6Image(principal, document) != nil || roleMismatch {
@@ -166,8 +166,8 @@ func slice6CheckStoredImages(ctx context.Context, items []slice6StoredImage, sou
 }
 
 func slice6DeploymentForImageTarget(target string) string {
-	for _, deployment := range phase6security.Slice6DesiredDeploymentNames() {
-		name, err := phase6security.Slice6DesiredImageTarget(deployment)
+	for _, deployment := range securityprofile.Slice6DesiredDeploymentNames() {
+		name, err := securityprofile.Slice6DesiredImageTarget(deployment)
 		if err == nil && name == target {
 			return deployment
 		}
@@ -189,18 +189,18 @@ func slice6RequiredAuxiliaryImages() []slice6AuxiliaryImage {
 		{"alpine-prep-terminal-observer", slice6PinnedAlpineImage,
 			"sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c", true},
 		{"network-probe", slice6NetworkProbeImageID, slice6NetworkProbeImageID, false},
-		{"break-glass-operator-task", "docker.io/library/alpine@" + phase6security.Slice6BreakGlassCarrierIndexDigest,
-			phase6security.Slice6BreakGlassCarrierIndexDigest, true},
+		{"break-glass-operator-task", "docker.io/library/alpine@" + securityprofile.Slice6BreakGlassCarrierIndexDigest,
+			securityprofile.Slice6BreakGlassCarrierIndexDigest, true},
 	}
 }
 
-func slice6VerifyComposedTaskCarrier(profile phase6security.Profile) error {
+func slice6VerifyComposedTaskCarrier(profile securityprofile.Profile) error {
 	carrier := slice6RequiredAuxiliaryImages()[2]
 	artifact := profile.BreakGlassExecutableArtifact
-	if phase6security.VerifySlice6BreakGlassExecutableArtifact(profile) != nil ||
+	if securityprofile.VerifySlice6BreakGlassExecutableArtifact(profile) != nil ||
 		artifact.CarrierReference != carrier.reference || artifact.CarrierIndexDigest != carrier.digest ||
-		artifact.CarrierSelectedManifestDigest != phase6security.Slice6BreakGlassCarrierManifestDigest ||
-		artifact.CarrierConfigDigest != phase6security.Slice6BreakGlassCarrierConfigDigest ||
+		artifact.CarrierSelectedManifestDigest != securityprofile.Slice6BreakGlassCarrierManifestDigest ||
+		artifact.CarrierConfigDigest != securityprofile.Slice6BreakGlassCarrierConfigDigest ||
 		len(profile.BreakGlassOperatorTasks) != 8 {
 		return errors.New("composed break-glass carrier differs from preissuer Docker admission")
 	}

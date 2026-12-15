@@ -11,7 +11,7 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/config"
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/roleprocess"
 	"github.com/spf13/viper"
@@ -24,14 +24,14 @@ import (
 func slice6BuildGuestRuntimeInputs(composed slice6VaultComposedInputs, runID, guestID string,
 	bindingGeneration int64, toolchainDigest string) (map[string][]byte, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil ||
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil ||
 		composed.PeerSources.Validate(profile) != nil ||
 		len(runID) != 32 || !lowerHexSlice6(runID) || guestID == "" ||
 		bindingGeneration < 1 || len(toolchainDigest) != len("sha256:")+64 ||
 		!strings.HasPrefix(toolchainDigest, "sha256:") || !lowerHexSlice6(strings.TrimPrefix(toolchainDigest, "sha256:")) {
 		return nil, errors.New("Guest runtime source or binding unavailable")
 	}
-	var guest phase6security.Principal
+	var guest securityprofile.Principal
 	for _, principal := range profile.Principals {
 		if principal.Name == "guest-runtime" {
 			guest = principal
@@ -45,13 +45,13 @@ func slice6BuildGuestRuntimeInputs(composed slice6VaultComposedInputs, runID, gu
 	}
 	if _, _, _, _, _, err := profile.GuestProductBoundary(origin); err != nil ||
 		guest.Name != "guest-runtime" ||
-		phase6security.VerifySlice6GuestStorageMounts(profile) != nil {
+		securityprofile.VerifySlice6GuestStorageMounts(profile) != nil {
 		return nil, errors.New("Guest Product edge or storage unavailable")
 	}
-	peerRole, err := phase6security.DerivePeerCRLRoleDocument(profile, composed.PeerSources, guest.PrincipalDigest)
+	peerRole, err := securityprofile.DerivePeerCRLRoleDocument(profile, composed.PeerSources, guest.PrincipalDigest)
 	material, materialErr := profile.Slice6MaterialSocketForOwner(guest.Name)
 	tlsBinding, tlsAgent, tlsSubject, tlsErr := profile.TLSAgentForSubject(guest.Name)
-	access, accessErr := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	access, accessErr := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	var signing secretref.Binding
 	for _, entry := range access {
 		if entry.Agent == "guest-agent" && entry.Owner == guest.Name && len(entry.Bindings) == 1 {
@@ -70,13 +70,13 @@ func slice6BuildGuestRuntimeInputs(composed slice6VaultComposedInputs, runID, gu
 	credential := roleprocess.GuestCredentialAuthority{Version: 3, Role: string(config.DataPlaneGuest),
 		GuestID: guestID, BindingGeneration: bindingGeneration, PrivateKeyBindingID: signingID}
 	dependency := roleprocess.GuestDependencyAuthority{Version: 3, Role: string(config.DataPlaneGuest),
-		WorkspaceRoot: phase6security.Slice6GuestWorkspaceRoot,
-		StateRoot:     phase6security.Slice6GuestStateRoot, StorageIdentity: runID,
+		WorkspaceRoot: securityprofile.Slice6GuestWorkspaceRoot,
+		StateRoot:     securityprofile.Slice6GuestStateRoot, StorageIdentity: runID,
 		Mounts: []guestdevelopment.Mount{
-			{Path: phase6security.Slice6GuestInputsRoot, Mode: "ro"},
-			{Path: phase6security.Slice6GuestWorkspaceRoot, Mode: "rw"},
-			{Path: phase6security.Slice6GuestOutputsRoot, Mode: "rw"},
-			{Path: phase6security.Slice6GuestTempRoot, Mode: "rw"},
+			{Path: securityprofile.Slice6GuestInputsRoot, Mode: "ro"},
+			{Path: securityprofile.Slice6GuestWorkspaceRoot, Mode: "rw"},
+			{Path: securityprofile.Slice6GuestOutputsRoot, Mode: "rw"},
+			{Path: securityprofile.Slice6GuestTempRoot, Mode: "rw"},
 		},
 		Toolchains: []guestdevelopment.Toolchain{{ID: "posix-shell", Version: "1.37.0",
 			Executable: "/bin/sh", Digest: toolchainDigest}},
@@ -189,14 +189,14 @@ document = %q
 		return nil, errors.New("Guest startup TOML authority mismatch")
 	}
 	files := map[string][]byte{
-		phase6security.Slice6ProfileConfigFile:       profileBytes,
-		phase6security.Slice6PeerCRLRoleFile:         peerBytes,
-		phase6security.Slice6StartupConfigFile:       startup,
-		phase6security.Slice6CredentialAuthorityFile: credentialBytes,
-		phase6security.Slice6DependencyAuthorityFile: dependencyBytes,
-		phase6security.Slice6PolicyAuthorityFile:     policyBytes,
+		securityprofile.Slice6ProfileConfigFile:       profileBytes,
+		securityprofile.Slice6PeerCRLRoleFile:         peerBytes,
+		securityprofile.Slice6StartupConfigFile:       startup,
+		securityprofile.Slice6CredentialAuthorityFile: credentialBytes,
+		securityprofile.Slice6DependencyAuthorityFile: dependencyBytes,
+		securityprofile.Slice6PolicyAuthorityFile:     policyBytes,
 	}
-	if _, err := phase6security.BuildSlice6PrivateConfigArchive(profile, guest.Name, files); err != nil {
+	if _, err := securityprofile.BuildSlice6PrivateConfigArchive(profile, guest.Name, files); err != nil {
 		return nil, errors.New("Guest private startup file inventory mismatch")
 	}
 	return files, nil

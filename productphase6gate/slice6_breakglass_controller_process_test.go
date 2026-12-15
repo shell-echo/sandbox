@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
@@ -47,19 +47,19 @@ type slice6BreakGlassConfigDocument struct {
 
 func slice6BuildBreakGlassControllerInput(composed slice6VaultComposedInputs) ([]byte, ed25519.PrivateKey, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil || len(profile.BreakGlassKeyAuthority.Actors) != 11 {
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil || len(profile.BreakGlassKeyAuthority.Actors) != 11 {
 		return nil, nil, fmt.Errorf("break-glass Profile authority unavailable")
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("break-glass-controller")
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("break-glass-controller")
 	if err != nil {
 		return nil, nil, err
 	}
-	auditPath, err := phase6security.Slice6BreakGlassAuditPath()
+	auditPath, err := securityprofile.Slice6BreakGlassAuditPath()
 	if err != nil {
 		return nil, nil, err
 	}
 	config := slice6BreakGlassConfigDocument{Protocol: "sandbox-runtime.break-glass-controller-config.v2",
-		SecurityProfilePath:   "/run/phase6/config/" + phase6security.Slice6ProfileConfigFile,
+		SecurityProfilePath:   "/run/phase6/config/" + securityprofile.Slice6ProfileConfigFile,
 		SecurityProfileDigest: profile.ProfileDigest, LedgerPath: ledgerPath, AuditPath: auditPath,
 		MaxTTLSeconds: 900}
 	for _, binding := range profile.BreakGlassKeyAuthority.Actors {
@@ -82,7 +82,7 @@ func slice6BuildBreakGlassControllerInput(composed slice6VaultComposedInputs) ([
 				return nil, nil, err
 			}
 		}
-		if phase6security.Slice6BreakGlassPublicKeyDigest(public) != binding.PublicKeyDigest {
+		if securityprofile.Slice6BreakGlassPublicKeyDigest(public) != binding.PublicKeyDigest {
 			clear(public)
 			return nil, nil, fmt.Errorf("break-glass actor source digest drift")
 		}
@@ -98,7 +98,7 @@ func slice6BuildBreakGlassControllerInput(composed slice6VaultComposedInputs) ([
 	if err != nil {
 		return nil, nil, err
 	}
-	if phase6security.Slice6BreakGlassPublicKeyDigest(private.Public().(ed25519.PublicKey)) !=
+	if securityprofile.Slice6BreakGlassPublicKeyDigest(private.Public().(ed25519.PublicKey)) !=
 		profile.BreakGlassKeyAuthority.ControllerPublicKeyDigest {
 		clear(private)
 		return nil, nil, fmt.Errorf("break-glass controller signing source drift")
@@ -139,10 +139,10 @@ func slice6RunBreakGlassControllerStartup(t *testing.T, ctx context.Context, run
 	outcome *slice6BreakGlassRunOutcome) {
 	t.Helper()
 	profile := composed.Profile
-	if len(socketVolumes) != 65 || phase6security.VerifySlice6BreakGlassBoundaries(profile) != nil {
+	if len(socketVolumes) != 65 || securityprofile.VerifySlice6BreakGlassBoundaries(profile) != nil {
 		t.Fatal("complete break-glass socket supply unavailable")
 	}
-	var principal phase6security.Principal
+	var principal securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == "break-glass-controller" {
 			principal = candidate
@@ -155,7 +155,7 @@ func slice6RunBreakGlassControllerStartup(t *testing.T, ctx context.Context, run
 		!slices.Equal(principal.DroppedCapabilities, []string{"ALL"}) {
 		t.Fatal("break-glass controller principal drift")
 	}
-	var network phase6security.Network
+	var network securityprofile.Network
 	for _, candidate := range profile.Networks {
 		if candidate.Name == "network-break-glass-controller" {
 			network = candidate
@@ -188,12 +188,12 @@ func slice6RunBreakGlassControllerStartup(t *testing.T, ctx context.Context, run
 	if principal.SeccompDigest != "sha256:"+hex.EncodeToString(seccompDigest[:]) {
 		t.Fatal("break-glass controller seccomp digest drift")
 	}
-	_, ledgerPath, _ := phase6security.Slice6ControllerLedgerMount(principal.Name)
-	privateMount, needed := phase6security.Slice6PrivateConfigMount(principal.Name)
+	_, ledgerPath, _ := securityprofile.Slice6ControllerLedgerMount(principal.Name)
+	privateMount, needed := securityprofile.Slice6PrivateConfigMount(principal.Name)
 	if !needed || privateMount.Target != "/run/phase6/config" {
 		t.Fatal("break-glass controller private-config mount drift")
 	}
-	nonce, err := phase6security.NewSlice6RunID()
+	nonce, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func slice6RunBreakGlassControllerStartup(t *testing.T, ctx context.Context, run
 		"--pids-limit", strconv.FormatInt(principal.Resources.PIDs, 10),
 		"--mount", "type=volume,src=sr-p6-config-" + principal.Name + "-" + run.id + ",dst=" + privateMount.Target + ",readonly",
 		"--mount", "type=volume,src=sr-p6-ledger-" + principal.Name + "-" + run.id + ",dst=" + filepath.Dir(ledgerPath)}
-	control := phase6security.Slice6BreakGlassSocketBinding{}
+	control := securityprofile.Slice6BreakGlassSocketBinding{}
 	serverSockets := 0
 	for _, binding := range profile.BreakGlassSockets {
 		if binding.ServerDeployment != principal.Name {
@@ -299,7 +299,7 @@ func slice6RunBreakGlassControllerStartup(t *testing.T, ctx context.Context, run
 		if err != nil || json.Unmarshal(inspect, &containers) != nil || len(containers) != 1 ||
 			containers[0].Image != principal.ImageDigest || containers[0].Config.Image != principal.ImageReference ||
 			containers[0].Config.User != fmt.Sprintf("%d:%d", principal.UID, principal.GID) ||
-			!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", phase6fdloader.FixedEntrypointCommand}) ||
+			!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", fdloader.FixedEntrypointCommand}) ||
 			!containers[0].HostConfig.ReadonlyRootfs || containers[0].HostConfig.Privileged ||
 			containers[0].HostConfig.NetworkMode != createdNetwork.NetworkID || len(containers[0].Mounts) != 10 {
 			t.Fatal("break-glass controller created-container identity or mount count drift")
@@ -334,12 +334,12 @@ func slice6RunBreakGlassControllerStartup(t *testing.T, ctx context.Context, run
 		}
 	}
 	verifyCreated(id)
-	envelope := phase6fdloader.Envelope{Protocol: phase6fdloader.ProtocolID, RunID: run.id,
+	envelope := fdloader.Envelope{Protocol: fdloader.ProtocolID, RunID: run.id,
 		Target: "break-glass-controller", ContainerID: id, Nonce: nonce,
-		Config: bytes.Clone(config), Files: []phase6fdloader.PrivateFile{{FD: 3, Data: bytes.Clone(key)}}}
+		Config: bytes.Clone(config), Files: []fdloader.PrivateFile{{FD: 3, Data: bytes.Clone(key)}}}
 	defer envelope.Destroy()
 	encoded, err := json.Marshal(envelope)
-	if err != nil || envelope.Validate(phase6fdloader.Expected{RunID: run.id, Target: envelope.Target,
+	if err != nil || envelope.Validate(fdloader.Expected{RunID: run.id, Target: envelope.Target,
 		Nonce: nonce, ContainerHostname: id[:12]}) != nil {
 		t.Fatal("break-glass controller sealed FD envelope invalid")
 	}
@@ -443,12 +443,12 @@ func slice6RunBreakGlassControllerStartup(t *testing.T, ctx context.Context, run
 		}
 		entry := newInstance(containerID)
 		verifyCreated(containerID)
-		envelope := phase6fdloader.Envelope{Protocol: phase6fdloader.ProtocolID, RunID: run.id,
+		envelope := fdloader.Envelope{Protocol: fdloader.ProtocolID, RunID: run.id,
 			Target: "break-glass-controller", ContainerID: containerID, Nonce: newNonce,
-			Config: bytes.Clone(config), Files: []phase6fdloader.PrivateFile{{FD: 3, Data: bytes.Clone(key)}}}
+			Config: bytes.Clone(config), Files: []fdloader.PrivateFile{{FD: 3, Data: bytes.Clone(key)}}}
 		defer envelope.Destroy()
 		input, marshalErr := json.Marshal(envelope)
-		if marshalErr != nil || envelope.Validate(phase6fdloader.Expected{RunID: run.id,
+		if marshalErr != nil || envelope.Validate(fdloader.Expected{RunID: run.id,
 			Target: envelope.Target, Nonce: newNonce, ContainerHostname: containerID[:12]}) != nil {
 			t.Fatal("replacement controller FD envelope invalid")
 		}
@@ -502,10 +502,10 @@ func slice6RunBreakGlassControllerStartup(t *testing.T, ctx context.Context, run
 }
 
 func slice6InspectStoppedBreakGlassController(t *testing.T, ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile, principal phase6security.Principal, ledgerPath string,
+	profile securityprofile.Profile, principal securityprofile.Principal, ledgerPath string,
 	socketVolumes map[string]string) {
 	t.Helper()
-	auditPath, err := phase6security.Slice6BreakGlassAuditPath()
+	auditPath, err := securityprofile.Slice6BreakGlassAuditPath()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +545,7 @@ type slice6BreakGlassRestartSeed struct {
 }
 
 func slice6ExerciseBreakGlassControlChain(t *testing.T, ctx context.Context, run slice6DockerRun,
-	composed slice6VaultComposedInputs, control phase6security.Slice6BreakGlassSocketBinding, volume string) slice6BreakGlassRestartSeed {
+	composed slice6VaultComposedInputs, control securityprofile.Slice6BreakGlassSocketBinding, volume string) slice6BreakGlassRestartSeed {
 	t.Helper()
 	requesterKey, err := slice6ReadPrivateSigningKey(filepath.Join(composed.BreakGlassSignerDirectory, "break-glass-requester-a.key"))
 	if err != nil {
@@ -559,7 +559,7 @@ func slice6ExerciseBreakGlassControlChain(t *testing.T, ctx context.Context, run
 		sum := sha256.Sum256([]byte(value))
 		return "sha256:" + hex.EncodeToString(sum[:])
 	}
-	materialAccess, err := phase6security.BuildSlice6DesiredMaterialAccess(composed.Profile)
+	materialAccess, err := securityprofile.BuildSlice6DesiredMaterialAccess(composed.Profile)
 	if err != nil {
 		t.Fatal("break-glass target material binding unavailable")
 	}
@@ -650,7 +650,7 @@ func slice6ExerciseBreakGlassControlChain(t *testing.T, ctx context.Context, run
 }
 
 func slice6ExerciseBreakGlassRestart(t *testing.T, ctx context.Context, run slice6DockerRun,
-	composed slice6VaultComposedInputs, control phase6security.Slice6BreakGlassSocketBinding, volume string,
+	composed slice6VaultComposedInputs, control securityprofile.Slice6BreakGlassSocketBinding, volume string,
 	seed slice6BreakGlassRestartSeed) {
 	t.Helper()
 	if seed.request.RequestID == "" || seed.replayJTI == "" || seed.replayJTI == seed.request.JTI || seed.acceptedAt.IsZero() {
@@ -713,13 +713,13 @@ func slice6FreshBreakGlassJTI(t *testing.T) string {
 // Component evidence only: the actual Guest material-agent accepts delivery,
 // signs the online consume, and uses its live Vault-backed material resolver.
 func slice6ExerciseGuestBreakGlassDelivery(t *testing.T, ctx context.Context, run slice6DockerRun,
-	composed slice6VaultComposedInputs, delivery phase6security.Slice6BreakGlassSocketBinding,
+	composed slice6VaultComposedInputs, delivery securityprofile.Slice6BreakGlassSocketBinding,
 	socketVolumes map[string]string, restartController func()) {
 	t.Helper()
 	if restartController == nil {
 		t.Fatal("live Guest break-glass controller restart unavailable")
 	}
-	var control phase6security.Slice6BreakGlassSocketBinding
+	var control securityprofile.Slice6BreakGlassSocketBinding
 	for _, candidate := range composed.Profile.BreakGlassSockets {
 		if candidate.Kind == "control" {
 			control = candidate
@@ -729,7 +729,7 @@ func slice6ExerciseGuestBreakGlassDelivery(t *testing.T, ctx context.Context, ru
 		socketVolumes[control.SocketStorageID] == "" || socketVolumes[delivery.SocketStorageID] == "" {
 		t.Fatal("Guest break-glass control/delivery socket binding unavailable")
 	}
-	access, err := phase6security.BuildSlice6DesiredMaterialAccess(composed.Profile)
+	access, err := securityprofile.BuildSlice6DesiredMaterialAccess(composed.Profile)
 	if err != nil {
 		t.Fatal("Guest break-glass material binding unavailable")
 	}
@@ -860,9 +860,9 @@ func slice6ExerciseGuestBreakGlassDelivery(t *testing.T, ctx context.Context, ru
 }
 
 func slice6ReadLiveBreakGlassLedger(t *testing.T, ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile) breakglass.Ledger {
+	profile securityprofile.Profile) breakglass.Ledger {
 	t.Helper()
-	var controller phase6security.Principal
+	var controller securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == "break-glass-controller" {
 			controller = candidate
@@ -871,7 +871,7 @@ func slice6ReadLiveBreakGlassLedger(t *testing.T, ctx context.Context, run slice
 	if controller.UID == 0 || controller.GID == 0 {
 		t.Fatal("live break-glass controller principal unavailable")
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("break-glass-controller")
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("break-glass-controller")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -920,7 +920,7 @@ type slice6FiniteBreakGlassResult struct {
 }
 
 func slice6FiniteBreakGlassControlTask(t *testing.T, ctx context.Context, run slice6DockerRun,
-	composed slice6VaultComposedInputs, control phase6security.Slice6BreakGlassSocketBinding,
+	composed slice6VaultComposedInputs, control securityprofile.Slice6BreakGlassSocketBinding,
 	volume, label string, wire breakglass.WireRequest, wantOK bool) slice6FiniteBreakGlassResult {
 	t.Helper()
 	if control.Kind != "control" {
@@ -930,7 +930,7 @@ func slice6FiniteBreakGlassControlTask(t *testing.T, ctx context.Context, run sl
 }
 
 func slice6FiniteBreakGlassDeliveryTask(t *testing.T, ctx context.Context, run slice6DockerRun,
-	composed slice6VaultComposedInputs, delivery phase6security.Slice6BreakGlassSocketBinding,
+	composed slice6VaultComposedInputs, delivery securityprofile.Slice6BreakGlassSocketBinding,
 	volume, label string, capability breakglass.Capability, wantOK bool) slice6FiniteBreakGlassResult {
 	t.Helper()
 	if delivery.Kind != "delivery" || delivery.TargetAgent != capability.TargetAgentID {
@@ -940,7 +940,7 @@ func slice6FiniteBreakGlassDeliveryTask(t *testing.T, ctx context.Context, run s
 }
 
 func slice6FiniteBreakGlassTask(t *testing.T, ctx context.Context, run slice6DockerRun,
-	composed slice6VaultComposedInputs, binding phase6security.Slice6BreakGlassSocketBinding,
+	composed slice6VaultComposedInputs, binding securityprofile.Slice6BreakGlassSocketBinding,
 	volume, label string, wire *breakglass.WireRequest, capability *breakglass.Capability,
 	wantOK bool) slice6FiniteBreakGlassResult {
 	t.Helper()
@@ -969,7 +969,7 @@ func slice6FiniteBreakGlassTask(t *testing.T, ctx context.Context, run slice6Doc
 		t.Fatal(err)
 	}
 	defer clear(document)
-	var task phase6security.Slice6BreakGlassOperatorTask
+	var task securityprofile.Slice6BreakGlassOperatorTask
 	for _, candidate := range composed.Profile.BreakGlassOperatorTasks {
 		if candidate.ID == binding.ClientTaskID {
 			task = candidate
@@ -1013,7 +1013,7 @@ func slice6FiniteBreakGlassTask(t *testing.T, ctx context.Context, run slice6Doc
 		} `json:"Mounts"`
 	}
 	if err != nil || json.Unmarshal(inspect, &observed) != nil || len(observed) != 1 ||
-		observed[0].Image != phase6security.Slice6BreakGlassCarrierIndexDigest ||
+		observed[0].Image != securityprofile.Slice6BreakGlassCarrierIndexDigest ||
 		observed[0].Config.User != fmt.Sprintf("%d:%d", task.UID, task.GID) ||
 		!slices.Equal(observed[0].Config.Entrypoint, []string{task.Executable}) ||
 		observed[0].HostConfig.NetworkMode != "none" || !observed[0].HostConfig.ReadonlyRootfs ||

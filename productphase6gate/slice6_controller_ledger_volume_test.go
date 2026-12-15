@@ -13,21 +13,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // The operator owns only empty, per-controller named-volume creation. A
 // controller must create ledger.json itself; this diagnostic never seeds it.
 func slice6PrepareControllerLedgerVolumes(t *testing.T, ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile) {
+	profile securityprofile.Profile) {
 	t.Helper()
-	if phase6security.VerifySlice6ControllerLedgerMounts(profile) != nil {
+	if securityprofile.VerifySlice6ControllerLedgerMounts(profile) != nil {
 		t.Fatal("controller ledger allocations are not closed")
 	}
 	storage := make(map[string]bool)
 	for _, deployment := range []string{"certificate-controller", "workload-credential-controller", "break-glass-controller"} {
-		mount, ledgerPath, err := phase6security.Slice6ControllerLedgerMount(deployment)
-		maxBytes := phase6security.Slice6ControllerLedgerMaxBytes
+		mount, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount(deployment)
+		maxBytes := securityprofile.Slice6ControllerLedgerMaxBytes
 		if deployment == "break-glass-controller" {
 			maxBytes = 128 << 20
 		}
@@ -41,9 +41,9 @@ func slice6PrepareControllerLedgerVolumes(t *testing.T, ctx context.Context, run
 }
 
 func slice6PrepareOneControllerLedgerVolume(t *testing.T, ctx context.Context, run slice6DockerRun,
-	profile phase6security.Profile, deployment string, mount phase6security.Mount) {
+	profile securityprofile.Profile, deployment string, mount securityprofile.Mount) {
 	t.Helper()
-	var principal phase6security.Principal
+	var principal securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == deployment {
 			principal = candidate

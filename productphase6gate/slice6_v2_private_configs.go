@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // slice6V2PrivateConfigArtifacts holds the validated ProfileV2 PeerCRL
@@ -18,7 +18,7 @@ import (
 // each principal's read-only `/run/phase6/config` bind mount.
 type slice6V2PrivateConfigArtifacts struct {
 	ProfileBytes                []byte
-	Sources                     phase6security.PeerCRLSources
+	Sources                     securityprofile.PeerCRLSources
 	SourcesBytes                []byte
 	SourcesDigest               string
 	RoleDigests                 map[string]string
@@ -31,12 +31,12 @@ type slice6V2PrivateConfigArtifacts struct {
 // buildSlice6V2PeerCRLSources constructs and validates the canonical
 // ProfileV2 PeerCRLSources mapping against the frozen ProfileV2.
 func buildSlice6V2PeerCRLSources(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	generalIssuerID string,
 	generalIssuerDigest string,
-) (phase6security.PeerCRLSources, []byte, error) {
+) (securityprofile.PeerCRLSources, []byte, error) {
 	if err := profile.Validate(); err != nil {
-		return phase6security.PeerCRLSources{}, nil, fmt.Errorf("profile validate: %w", err)
+		return securityprofile.PeerCRLSources{}, nil, fmt.Errorf("profile validate: %w", err)
 	}
 	if generalIssuerID == "" {
 		generalIssuerID = "3d24b01e-81e2-42ac-a6d6-6203166d15ad"
@@ -46,7 +46,7 @@ func buildSlice6V2PeerCRLSources(
 	}
 
 	var vaultDigest string
-	var brokerCA phase6security.DNSClientCA
+	var brokerCA securityprofile.DNSClientCA
 	for _, svc := range profile.External {
 		if svc.Name == "vault" {
 			vaultDigest = svc.IdentityDigest
@@ -56,10 +56,10 @@ func buildSlice6V2PeerCRLSources(
 		}
 	}
 	if vaultDigest == "" || brokerCA.IssuerID == "" || brokerCA.IssuerDigest == "" {
-		return phase6security.PeerCRLSources{}, nil, fmt.Errorf("profile missing vault identity digest or dns broker CA")
+		return securityprofile.PeerCRLSources{}, nil, fmt.Errorf("profile missing vault identity digest or dns broker CA")
 	}
 
-	principalBy := make(map[string]phase6security.Principal, len(profile.Principals))
+	principalBy := make(map[string]securityprofile.Principal, len(profile.Principals))
 	for _, p := range profile.Principals {
 		principalBy[p.Name] = p
 	}
@@ -80,14 +80,14 @@ func buildSlice6V2PeerCRLSources(
 	}
 
 	seen := make(map[string]bool)
-	var edges []phase6security.PeerCRLEdgeBinding
+	var edges []securityprofile.PeerCRLEdgeBinding
 	addEdge := func(edgeID, localDigest, direction, anchorID, peerName string) {
 		key := edgeID + "/" + localDigest + "/" + direction
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		edges = append(edges, phase6security.PeerCRLEdgeBinding{
+		edges = append(edges, securityprofile.PeerCRLEdgeBinding{
 			EdgeID:               edgeID,
 			LocalPrincipalDigest: localDigest,
 			Direction:            direction,
@@ -118,17 +118,17 @@ func buildSlice6V2PeerCRLSources(
 		}
 	}
 
-	slices.SortFunc(edges, func(a, b phase6security.PeerCRLEdgeBinding) int {
+	slices.SortFunc(edges, func(a, b securityprofile.PeerCRLEdgeBinding) int {
 		ka := a.EdgeID + "/" + a.LocalPrincipalDigest + "/" + a.Direction
 		kb := b.EdgeID + "/" + b.LocalPrincipalDigest + "/" + b.Direction
 		return strings.Compare(ka, kb)
 	})
 
-	sources := phase6security.PeerCRLSources{
-		Protocol:                    phase6security.PeerCRLSourcesProtocolID,
+	sources := securityprofile.PeerCRLSources{
+		Protocol:                    securityprofile.PeerCRLSourcesProtocolID,
 		SecurityProfileDigest:       profile.ProfileDigest,
 		VaultExternalIdentityDigest: vaultDigest,
-		Sources: []phase6security.PeerCRLSource{
+		Sources: []securityprofile.PeerCRLSource{
 			{
 				ID:           "broker-peer",
 				Mount:        "pki",
@@ -145,11 +145,11 @@ func buildSlice6V2PeerCRLSources(
 		Edges: edges,
 	}
 	if err := sources.ValidateV2(profile); err != nil {
-		return phase6security.PeerCRLSources{}, nil, fmt.Errorf("PeerCRLSources.ValidateV2: %w", err)
+		return securityprofile.PeerCRLSources{}, nil, fmt.Errorf("PeerCRLSources.ValidateV2: %w", err)
 	}
 	raw, err := json.Marshal(sources)
 	if err != nil {
-		return phase6security.PeerCRLSources{}, nil, fmt.Errorf("marshal PeerCRLSources: %w", err)
+		return securityprofile.PeerCRLSources{}, nil, fmt.Errorf("marshal PeerCRLSources: %w", err)
 	}
 	return sources, raw, nil
 }
@@ -159,7 +159,7 @@ func buildSlice6V2PeerCRLSources(
 // its per-principal host bind directory (`<deployment>-private-config`, mounted
 // read-only at `/run/phase6/config`).
 func materializeSlice6V2PrivateConfigMounts(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	layout *slice6V2MountLayout,
 	runID string,
 ) (*slice6V2PrivateConfigArtifacts, error) {
@@ -167,7 +167,7 @@ func materializeSlice6V2PrivateConfigMounts(
 }
 
 func materializeSlice6V2PrivateConfigMountsWithIssuer(
-	profile phase6security.ProfileV2,
+	profile securityprofile.ProfileV2,
 	layout *slice6V2MountLayout,
 	runID string,
 	generalIssuerID string,
@@ -177,7 +177,7 @@ func materializeSlice6V2PrivateConfigMountsWithIssuer(
 	if err != nil {
 		return nil, fmt.Errorf("marshal canonical ProfileV2: %w", err)
 	}
-	if _, err := phase6security.DecodeV2(profileBytes); err != nil {
+	if _, err := securityprofile.DecodeV2(profileBytes); err != nil {
 		return nil, fmt.Errorf("DecodeV2 self-check: %w", err)
 	}
 	sources, sourcesBytes, err := buildSlice6V2PeerCRLSources(profile, generalIssuerID, generalIssuerDigest)
@@ -185,7 +185,7 @@ func materializeSlice6V2PrivateConfigMountsWithIssuer(
 		return nil, err
 	}
 	sourcesDigest := sources.Digest()
-	if _, err := phase6security.DecodePeerCRLSourcesV2(sourcesBytes, profile, sourcesDigest); err != nil {
+	if _, err := securityprofile.DecodePeerCRLSourcesV2(sourcesBytes, profile, sourcesDigest); err != nil {
 		return nil, fmt.Errorf("DecodePeerCRLSourcesV2 self-check: %w", err)
 	}
 
@@ -200,7 +200,7 @@ func materializeSlice6V2PrivateConfigMountsWithIssuer(
 	}
 
 	for _, p := range profile.Principals {
-		var privMount *phase6security.Mount
+		var privMount *securityprofile.Mount
 		for i := range p.Mounts {
 			if p.Mounts[i].Kind == "private_config" {
 				privMount = &p.Mounts[i]
@@ -235,12 +235,12 @@ func materializeSlice6V2PrivateConfigMountsWithIssuer(
 			}
 			var payload []byte
 			switch fname {
-			case phase6security.Slice6ProfileConfigFile:
+			case securityprofile.Slice6ProfileConfigFile:
 				payload = profileBytes
-			case phase6security.Slice6PeerCRLSourcesFile:
+			case securityprofile.Slice6PeerCRLSourcesFile:
 				payload = sourcesBytes
-			case phase6security.Slice6PeerCRLRoleFile:
-				roleDoc, derr := phase6security.DerivePeerCRLRoleDocumentV2(profile, sources, sourcesDigest, p.PrincipalDigest)
+			case securityprofile.Slice6PeerCRLRoleFile:
+				roleDoc, derr := securityprofile.DerivePeerCRLRoleDocumentV2(profile, sources, sourcesDigest, p.PrincipalDigest)
 				if derr != nil {
 					return nil, fmt.Errorf("DerivePeerCRLRoleDocumentV2(%s): %w", p.Name, derr)
 				}
@@ -249,8 +249,8 @@ func materializeSlice6V2PrivateConfigMountsWithIssuer(
 					return nil, fmt.Errorf("marshal peer-crl-role(%s): %w", p.Name, err)
 				}
 				artifacts.RoleDigests[p.Name] = roleDoc.Digest()
-			case phase6security.Slice6PostgresPeerCRLRoleFile:
-				pgDoc, derr := phase6security.DerivePostgresPeerCRLRoleDocumentV2(profile, sources, sourcesDigest, p.Name)
+			case securityprofile.Slice6PostgresPeerCRLRoleFile:
+				pgDoc, derr := securityprofile.DerivePostgresPeerCRLRoleDocumentV2(profile, sources, sourcesDigest, p.Name)
 				if derr != nil {
 					return nil, fmt.Errorf("DerivePostgresPeerCRLRoleDocumentV2(%s): %w", p.Name, derr)
 				}
@@ -259,7 +259,7 @@ func materializeSlice6V2PrivateConfigMountsWithIssuer(
 					return nil, fmt.Errorf("marshal postgres-peer-crl-role(%s): %w", p.Name, err)
 				}
 				artifacts.PostgresRoleDigests[p.Name] = pgDoc.Digest()
-			case phase6security.Slice6StartupConfigFile:
+			case securityprofile.Slice6StartupConfigFile:
 				payload = []byte(fmt.Sprintf("# sandbox-runtime phase6 slice6 v2 startup config\nrun_id = %q\ndeployment = %q\nprofile_digest = %q\n",
 					runID, p.Name, profile.ProfileDigest))
 			default:
@@ -270,7 +270,7 @@ func materializeSlice6V2PrivateConfigMountsWithIssuer(
 					"deployment":              p.Name,
 					"file":                    fname,
 					"run_id":                  runID,
-					"security_profile_path":   filepath.Join(phase6security.Slice6PrivateConfigDirectory, phase6security.Slice6ProfileConfigFile),
+					"security_profile_path":   filepath.Join(securityprofile.Slice6PrivateConfigDirectory, securityprofile.Slice6ProfileConfigFile),
 					"security_profile_digest": profile.ProfileDigest,
 					"principal_digest":        p.PrincipalDigest,
 				}

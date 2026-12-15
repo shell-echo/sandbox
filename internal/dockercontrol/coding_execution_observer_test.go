@@ -29,7 +29,7 @@ import (
 	"github.com/moby/moby/client"
 	ocidigest "github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingcandidate "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
 )
 
@@ -52,7 +52,7 @@ func newExecutionObserverFixture(b executionBinding, a executionCreate) (*execut
 	if err != nil {
 		return nil, err
 	}
-	docs := phase6security.ImageDescriptorDocuments{Manifest: manifest, Config: configBytes}
+	docs := securityprofile.ImageDescriptorDocuments{Manifest: manifest, Config: configBytes}
 	labels, err := executionContainerLabels(b, a, "resident", docs)
 	if err != nil {
 		return nil, err
@@ -315,7 +315,7 @@ func TestExecutionObserverRetainedProofRecheckedNotJustResealed(t *testing.T) {
 		"image": func(o *executionCompletionObservation) {
 			o.Physical.Image.OCIConfigDigest = executionTestDigest("f")
 			o.ImageEvidenceDigest = executionDigest("image-evidence", struct {
-				Image    phase6security.DockerImageObservation
+				Image    securityprofile.DockerImageObservation
 				Selected string
 			}{o.Physical.Image, o.Physical.SelectedImageDigest})
 		},

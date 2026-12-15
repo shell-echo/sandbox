@@ -27,8 +27,8 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/internal/egressbroker"
 	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
@@ -375,7 +375,7 @@ func validDigest(value string) bool {
 // underlying TLS connection so a CRL failure can close it immediately.
 type guardedDNSConn struct {
 	net.Conn
-	guard     *phase6tls.PeerCRLGuard
+	guard     *internaltls.PeerCRLGuard
 	expiresAt time.Time
 	once      sync.Once
 }
@@ -407,35 +407,35 @@ func (c *guardedDNSConn) SetWriteDeadline(deadline time.Time) error {
 	return c.Conn.SetWriteDeadline(deadline)
 }
 
-func validatePolicyAuthorityConfig(profile phase6security.Profile, policy phase6security.EgressPolicy,
-	broker phase6security.Principal, config configDocument) bool {
+func validatePolicyAuthorityConfig(profile securityprofile.Profile, policy securityprofile.EgressPolicy,
+	broker securityprofile.Principal, config configDocument) bool {
 	return validatePolicyAuthorityConfigView(brokerViewV1(profile), policy, broker, config)
 }
 
-func validatePolicyAuthorityConfigView(profile brokerProfileView, policy phase6security.EgressPolicy,
-	broker phase6security.Principal, config configDocument) bool {
+func validatePolicyAuthorityConfigView(profile brokerProfileView, policy securityprofile.EgressPolicy,
+	broker securityprofile.Principal, config configDocument) bool {
 	authority, found := deploymentPrincipalView(profile, policy.Authority.DeploymentName)
 	return found && authority.Kind == "controller" && authority.PrincipalDigest == policy.Authority.PrincipalDigest &&
 		config.PolicyAuthoritySocket == filepath.Join(policy.Authority.SocketDirectory, "current.sock") &&
 		config.PolicyStateKeyID == policy.Authority.KeyID &&
-		phase6security.OperatorPublicKeyDigest(config.PolicyStatePublicKey) == policy.Authority.PublicKeyDigest &&
+		securityprofile.OperatorPublicKeyDigest(config.PolicyStatePublicKey) == policy.Authority.PublicKeyDigest &&
 		config.PolicyAuthorityUID == authority.UID && config.PolicyAuthorityGID == authority.GID &&
 		config.PolicyBrokerGID == broker.GID &&
 		config.PolicyCurrentPollMillis == policy.Authority.PollMillis &&
 		config.PolicyAuthorityTimeoutMS == policy.Authority.CurrentTimeoutMS
 }
 
-func validateTLSAgentConfig(profile phase6security.Profile, broker phase6security.Principal, config configDocument) bool {
+func validateTLSAgentConfig(profile securityprofile.Profile, broker securityprofile.Principal, config configDocument) bool {
 	return validateTLSAgentConfigView(brokerViewV1(profile), broker, config)
 }
 
-func validateTLSAgentConfigView(profile brokerProfileView, broker phase6security.Principal, config configDocument) bool {
+func validateTLSAgentConfigView(profile brokerProfileView, broker securityprofile.Principal, config configDocument) bool {
 	binding, agent, subject, err := profile.tlsAgentForSubject(broker.Name)
 	return err == nil && matchesTLSAgentConfig(binding, agent, subject, broker, config)
 }
 
-func matchesTLSAgentConfig(binding phase6security.TLSAgentBinding, agent, subject,
-	broker phase6security.Principal, config configDocument) bool {
+func matchesTLSAgentConfig(binding securityprofile.TLSAgentBinding, agent, subject,
+	broker securityprofile.Principal, config configDocument) bool {
 	return subject.PrincipalDigest == broker.PrincipalDigest && subject.Name == broker.Name && subject.GID == binding.SubjectGID &&
 		agent.Name == binding.AgentDeployment && agent.PrincipalDigest == binding.AgentPrincipalDigest &&
 		agent.UID == binding.AgentUID && agent.GID == binding.AgentGID &&
@@ -444,7 +444,7 @@ func matchesTLSAgentConfig(binding phase6security.TLSAgentBinding, agent, subjec
 		config.TLSAgentExpectedGID == binding.AgentGID && broker.GID == binding.SubjectGID
 }
 
-func validateBrokerListenConfig(broker phase6security.Principal, address string) bool {
+func validateBrokerListenConfig(broker securityprofile.Principal, address string) bool {
 	target, err := netip.ParseAddrPort(address)
 	if err != nil || !target.Addr().Is4() || !target.Addr().IsPrivate() || target.String() != address ||
 		len(broker.Listeners) != 1 {
@@ -455,20 +455,20 @@ func validateBrokerListenConfig(broker phase6security.Principal, address string)
 		listener.Exposure == "trust_edge" && listener.Port == int(target.Port())
 }
 
-func deploymentPrincipal(profile phase6security.Profile, name string) (phase6security.Principal, bool) {
+func deploymentPrincipal(profile securityprofile.Profile, name string) (securityprofile.Principal, bool) {
 	return deploymentPrincipalView(brokerViewV1(profile), name)
 }
 
-func deploymentPrincipalView(profile brokerProfileView, name string) (phase6security.Principal, bool) {
+func deploymentPrincipalView(profile brokerProfileView, name string) (securityprofile.Principal, bool) {
 	for _, principal := range profile.Principals {
 		if principal.Name == name {
 			return principal, true
 		}
 	}
-	return phase6security.Principal{}, false
+	return securityprofile.Principal{}, false
 }
 
-func principalRegistry(profile phase6security.Profile) (*securityprincipal.Registry, error) {
+func principalRegistry(profile securityprofile.Profile) (*securityprincipal.Registry, error) {
 	return principalRegistryView(brokerViewV1(profile))
 }
 
@@ -482,12 +482,12 @@ func principalRegistryView(profile brokerProfileView) (*securityprincipal.Regist
 	return securityprincipal.NewRegistry(profile.EnvironmentDigest, profile.PrincipalProfileDigest, egress)
 }
 
-func dnsBinding(profile phase6security.Profile, broker string) (phase6security.ExternalService, phase6security.TrustEdge, bool) {
+func dnsBinding(profile securityprofile.Profile, broker string) (securityprofile.ExternalService, securityprofile.TrustEdge, bool) {
 	return dnsBindingView(brokerViewV1(profile), broker)
 }
 
-func dnsBindingView(profile brokerProfileView, broker string) (phase6security.ExternalService, phase6security.TrustEdge, bool) {
-	var service phase6security.ExternalService
+func dnsBindingView(profile brokerProfileView, broker string) (securityprofile.ExternalService, securityprofile.TrustEdge, bool) {
+	var service securityprofile.ExternalService
 	for _, external := range profile.External {
 		if external.Name == "dns" {
 			service = external
@@ -499,35 +499,35 @@ func dnsBindingView(profile brokerProfileView, broker string) (phase6security.Ex
 			return service, edge, true
 		}
 	}
-	return phase6security.ExternalService{}, phase6security.TrustEdge{}, false
+	return securityprofile.ExternalService{}, securityprofile.TrustEdge{}, false
 }
 
-func validateDNSConfig(profile phase6security.Profile, broker, serverName, address string) (phase6security.ExternalService, bool) {
+func validateDNSConfig(profile securityprofile.Profile, broker, serverName, address string) (securityprofile.ExternalService, bool) {
 	return validateDNSConfigView(brokerViewV1(profile), broker, serverName, address)
 }
 
-func validateDNSConfigView(profile brokerProfileView, broker, serverName, address string) (phase6security.ExternalService, bool) {
+func validateDNSConfigView(profile brokerProfileView, broker, serverName, address string) (securityprofile.ExternalService, bool) {
 	service, edge, ok := dnsBindingView(profile, broker)
 	if !ok || len(service.DNSNames) != 1 || service.DNSNames[0] != serverName {
-		return phase6security.ExternalService{}, false
+		return securityprofile.ExternalService{}, false
 	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || net.ParseIP(host) == nil || port != fmt.Sprint(edge.Port) {
-		return phase6security.ExternalService{}, false
+		return securityprofile.ExternalService{}, false
 	}
 	matched := false
-	for _, path := range phase6security.Slice6DesiredExternalTransports() {
+	for _, path := range securityprofile.Slice6DesiredExternalTransports() {
 		if path.Dialer != broker || path.Service != "dns" || len(path.EdgeIDs) != 1 || path.EdgeIDs[0] != edge.ID {
 			continue
 		}
-		expected, endpointErr := phase6security.Slice6DesiredServiceEndpointAddress(path.Network, "dns")
+		expected, endpointErr := securityprofile.Slice6DesiredServiceEndpointAddress(path.Network, "dns")
 		if endpointErr != nil || host != expected || matched {
-			return phase6security.ExternalService{}, false
+			return securityprofile.ExternalService{}, false
 		}
 		matched = true
 	}
 	if !matched {
-		return phase6security.ExternalService{}, false
+		return securityprofile.ExternalService{}, false
 	}
 	return service, true
 }
@@ -561,7 +561,7 @@ func stageError(stage string) error {
 	return fmt.Errorf("stage %s: %w", stage, egressbroker.ErrUnavailable)
 }
 
-func profileBrokerServiceIPs(profile brokerProfileView, brokerName string, targets []phase6security.EgressTarget) map[string]netip.Addr {
+func profileBrokerServiceIPs(profile brokerProfileView, brokerName string, targets []securityprofile.EgressTarget) map[string]netip.Addr {
 	extDNSByName := make(map[string][]string, len(profile.External))
 	for _, ext := range profile.External {
 		extDNSByName[ext.Name] = ext.DNSNames
@@ -571,13 +571,13 @@ func profileBrokerServiceIPs(profile brokerProfileView, brokerName string, targe
 		targetHosts[t.Host] = struct{}{}
 	}
 	out := make(map[string]netip.Addr)
-	for _, tp := range phase6security.Slice6DesiredExternalTransports() {
+	for _, tp := range securityprofile.Slice6DesiredExternalTransports() {
 		if tp.Dialer != brokerName || tp.Service == "dns" {
 			continue
 		}
-		ipStr, err := phase6security.Slice6DesiredFinalServiceEndpointAddress(tp.Network, tp.Service)
+		ipStr, err := securityprofile.Slice6DesiredFinalServiceEndpointAddress(tp.Network, tp.Service)
 		if err != nil || ipStr == "" {
-			ipStr, err = phase6security.Slice6DesiredServiceEndpointAddress(tp.Network, tp.Service)
+			ipStr, err = securityprofile.Slice6DesiredServiceEndpointAddress(tp.Network, tp.Service)
 		}
 		if err != nil || ipStr == "" {
 			continue

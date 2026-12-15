@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
@@ -41,7 +41,7 @@ func observeV2MaterialProcessIdentity() *v2MaterialProcessIdentity {
 // The material socket directory group belongs to the consumer, while the
 // process and its permitted supplementary groups belong only to the agent.
 func validV2MaterialProcessIdentity(identity *v2MaterialProcessIdentity,
-	subject phase6security.Principal, config configDocument) bool {
+	subject securityprofile.Principal, config configDocument) bool {
 	if identity == nil || subject.Name != config.CredentialAgentID || subject.Kind != "material_agent" ||
 		subject.UID == 0 || subject.GID == 0 || config.SocketUID != subject.UID ||
 		config.SocketGID == subject.GID || identity.uid != subject.UID || identity.gid != subject.GID {
@@ -98,7 +98,7 @@ func newCredentialIssuer(config configDocument, v2 *configDocumentV2, privateKey
 		return nil, secretref.ErrUnavailable
 	}
 	registry := profile.registry
-	var agent, controller *phase6security.Principal
+	var agent, controller *securityprofile.Principal
 	for index := range profile.Principals {
 		candidate := &profile.Principals[index]
 		switch candidate.Name {
@@ -166,7 +166,7 @@ func newCredentialIssuer(config configDocument, v2 *configDocumentV2, privateKey
 	return principalCredentialIssuer{client}, nil
 }
 
-func validV2MaterialSocketConfig(binding phase6security.Slice6MaterialSocketBinding, config configDocument) bool {
+func validV2MaterialSocketConfig(binding securityprofile.Slice6MaterialSocketBinding, config configDocument) bool {
 	return config.CredentialAgentID == binding.AgentDeployment && config.SocketPath == binding.SocketPath &&
 		config.SocketUID == binding.AgentUID && config.SocketGID == binding.OwnerGID &&
 		config.ExpectedClientUID == binding.OwnerUID && config.ExpectedClientGID == binding.OwnerGID &&
@@ -174,7 +174,7 @@ func validV2MaterialSocketConfig(binding phase6security.Slice6MaterialSocketBind
 		config.OperationTimeoutSeconds >= 1 && config.OperationTimeoutSeconds <= binding.MaxOperationSeconds
 }
 
-func validV2MaterialSocketInProfile(profile phase6security.Profile, config configDocument) bool {
+func validV2MaterialSocketInProfile(profile securityprofile.Profile, config configDocument) bool {
 	return validV2MaterialSocketInProfileView(materialViewV1(profile), config)
 }
 
@@ -192,7 +192,7 @@ func validV2MaterialSocketInProfileView(profile materialProfileView, config conf
 	return found
 }
 
-func validV2BreakGlassConfig(profile phase6security.Profile, config configDocument, v2 configDocumentV2) bool {
+func validV2BreakGlassConfig(profile securityprofile.Profile, config configDocument, v2 configDocumentV2) bool {
 	return validV2BreakGlassConfigView(materialViewV1(profile), config, v2)
 }
 
@@ -201,7 +201,7 @@ func validV2BreakGlassConfigView(profile materialProfileView, config configDocum
 		return config.BreakGlassSocket == "" && config.BreakGlassControllerSocket == "" &&
 			v2.BreakGlassSocketGID == 0 && v2.BreakGlassControllerDirectoryGID == 0
 	}
-	var delivery, consume phase6security.Slice6BreakGlassSocketBinding
+	var delivery, consume securityprofile.Slice6BreakGlassSocketBinding
 	for _, binding := range profile.BreakGlassSockets {
 		if binding.TargetAgent != config.CredentialAgentID {
 			continue
@@ -231,7 +231,7 @@ func validV2BreakGlassConfigView(profile materialProfileView, config configDocum
 		config.SocketUID == delivery.ServerUID && uint32(os.Getgid()) == consume.ClientGID
 }
 
-func validV2BreakGlassIdentity(profile phase6security.Profile, config configDocument, public ed25519.PublicKey) bool {
+func validV2BreakGlassIdentity(profile securityprofile.Profile, config configDocument, public ed25519.PublicKey) bool {
 	return validV2BreakGlassIdentityView(materialViewV1(profile), config, public)
 }
 
@@ -243,13 +243,13 @@ func validV2BreakGlassIdentityView(profile materialProfileView, config configDoc
 		if actor.ID == config.CredentialAgentID {
 			return actor.Kind == "target" && actor.Owner == config.CredentialAgentID &&
 				actor.KeyID == "credential-"+config.CredentialAgentID &&
-				actor.PublicKeyDigest == phase6security.Slice6BreakGlassPublicKeyDigest(public)
+				actor.PublicKeyDigest == securityprofile.Slice6BreakGlassPublicKeyDigest(public)
 		}
 	}
 	return false
 }
 
-func validV2MaterialAccessConfig(entry phase6security.Slice6MaterialAccess, config configDocument, v2 configDocumentV2) bool {
+func validV2MaterialAccessConfig(entry securityprofile.Slice6MaterialAccess, config configDocument, v2 configDocumentV2) bool {
 	return entry.Agent != "" && entry.Agent == config.CredentialAgentID &&
 		entry.Role == config.Role && entry.Migration == config.Migration &&
 		entry.CredentialSocket == config.CredentialControllerSocket &&

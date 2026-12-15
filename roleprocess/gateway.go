@@ -18,8 +18,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
@@ -196,8 +196,8 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 	if err != nil {
 		return ApplicationGraph{}, err
 	}
-	var securityProfile phase6security.Profile
-	var securityProfileV2 *phase6security.ProfileV2
+	var securityProfile securityprofile.Profile
+	var securityProfileV2 *securityprofile.ProfileV2
 	if cfg.SchemaVersion == config.DataPlaneProductionSchemaV3 {
 		if isRoleProfileV2File(cfg.TLS.SecurityProfilePath) {
 			p2, p2Err := preflightGatewayV3PostgresV2(cfg, authority.Credential)
@@ -215,7 +215,7 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 	var registry *secretref.Registry
 	var transportTLS *tls.Config
 	var tlsProbe func(context.Context) error
-	var peerCRLGuard *phase6tls.PeerCRLGuard
+	var peerCRLGuard *internaltls.PeerCRLGuard
 	var dsn string
 	var grantKey []byte
 	var providerClient *http.Client
@@ -258,27 +258,27 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 		if decodeErr != nil || len(bindings) != expectedBindings {
 			return ApplicationGraph{}, errors.New("Gateway material registry has an unexpected authority set")
 		}
-		var peerCRLRole phase6security.PeerCRLRoleDocument
+		var peerCRLRole securityprofile.PeerCRLRoleDocument
 		if v3 {
-			pubAuth := phase6tls.PublicServerAuthority{
+			pubAuth := internaltls.PublicServerAuthority{
 				ListenerID: "gateway-public", ListenAddress: cfg.Public.Addr(), Port: cfg.Public.Port,
 				AgentSocket: cfg.TLS.AgentSocket, AgentUID: cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
 				OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond}
 			if securityProfileV2 != nil {
-				peerCRLRole, err = phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile, "gateway-runtime",
-					phase6security.Slice6PeerCRLRoleFile, *securityProfileV2,
+				peerCRLRole, err = securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(cfg.TLS.PeerCRLRoleFile, "gateway-runtime",
+					securityprofile.Slice6PeerCRLRoleFile, *securityProfileV2,
 					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 				if err != nil {
 					return ApplicationGraph{}, errors.New("Gateway peer CRL role binding mismatch")
 				}
-				transportTLS, tlsProbe, err = phase6tls.PublicServerV2(*securityProfileV2, pubAuth)
+				transportTLS, tlsProbe, err = internaltls.PublicServerV2(*securityProfileV2, pubAuth)
 			} else {
-				peerCRLRole, err = phase6security.VerifyPeerCRLRoleFile(cfg.TLS.PeerCRLRoleFile, securityProfile,
+				peerCRLRole, err = securityprofile.VerifyPeerCRLRoleFile(cfg.TLS.PeerCRLRoleFile, securityProfile,
 					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 				if err != nil {
 					return ApplicationGraph{}, errors.New("Gateway peer CRL role binding mismatch")
 				}
-				transportTLS, tlsProbe, err = phase6tls.PublicServer(securityProfile, pubAuth)
+				transportTLS, tlsProbe, err = internaltls.PublicServer(securityProfile, pubAuth)
 			}
 		} else {
 			transportTLS, err = tlsmaterial.ResolveServer(ctx, registry, cfg.TLS.CertificateBindingID,
@@ -309,16 +309,16 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 		var clientTransport *http.Transport
 		var tlsErr error
 		if v3 {
-			gwAuth := phase6tls.GatewayProviderClientAuthority{
+			gwAuth := internaltls.GatewayProviderClientAuthority{
 				Origin: authority.Credential.ProviderOrigin, AgentSocket: cfg.TLS.AgentSocket,
 				PeerCRLRole: peerCRLRole,
 				AgentUID:    cfg.TLS.AgentUID, AgentGID: cfg.TLS.AgentGID,
 				OperationTimeout: time.Duration(cfg.TLS.OperationTimeoutMillis) * time.Millisecond}
 			if securityProfileV2 != nil {
-				clientTransport, peerCRLGuard, tlsErr = phase6tls.GatewayProviderClientV2(*securityProfileV2, gwAuth,
+				clientTransport, peerCRLGuard, tlsErr = internaltls.GatewayProviderClientV2(*securityProfileV2, gwAuth,
 					cfg.TLS.PeerCRLSourceMappingDigest, cfg.TLS.PeerCRLRoleDigest)
 			} else {
-				clientTransport, peerCRLGuard, tlsErr = phase6tls.GatewayProviderClient(securityProfile, gwAuth)
+				clientTransport, peerCRLGuard, tlsErr = internaltls.GatewayProviderClient(securityProfile, gwAuth)
 			}
 		} else {
 			parsed, _ := url.Parse(authority.Credential.ProviderOrigin)
@@ -445,7 +445,7 @@ func NewGatewayApplicationGraph(ctx context.Context, cfg *config.DataPlaneProces
 			}
 			if cfg.SchemaVersion == config.DataPlaneProductionSchemaV3 {
 				if peerCRLGuard == nil || peerCRLGuard.Bootstrap(checkContext) != nil || !peerCRLGuard.Ready() {
-					return phase6tls.ErrPeerCRLUnavailable
+					return internaltls.ErrPeerCRLUnavailable
 				}
 			}
 			return gatewayProviderReachable(checkContext, providerClient, authority.Credential.ProviderOrigin)

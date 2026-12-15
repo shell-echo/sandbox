@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This is a source-bound local-image/real-command smoke, not a complete
@@ -54,7 +54,7 @@ func TestLocalCoreCandidateRunsAsHighUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := phase6rolecandidate.CollectSourceInputs(ctx, sourceRoot, "product-runtime", platform)
+	inputs, err := rolecandidate.CollectSourceInputs(ctx, sourceRoot, "product-runtime", platform)
 	if err != nil || inputs.SourceRevision != source || inputs.BuildTarget != "core" ||
 		!strings.HasPrefix(inputs.SourceTreeDigest, "sha256:") ||
 		!strings.HasPrefix(inputs.ToolchainDigest, "sha256:") ||
@@ -117,7 +117,7 @@ func TestLocalCoreCandidateRunsAsHighUID(t *testing.T) {
 }
 
 func observeLocalRoleDescriptor(t *testing.T, ctx context.Context, image, platform, sourceRoot string,
-	inputs phase6rolecandidate.SourceInputs, name string, imageInspect []byte) {
+	inputs rolecandidate.SourceInputs, name string, imageInspect []byte) {
 	t.Helper()
 	created, err := exec.CommandContext(ctx, "docker", "create", "--pull=never", "--network", "none", "--name", name, image).Output()
 	containerID := strings.TrimSpace(string(created))
@@ -141,10 +141,10 @@ func observeLocalRoleDescriptor(t *testing.T, ctx context.Context, image, platfo
 	if json.Unmarshal(imageInspect, &images) != nil || len(images) != 1 || images[0].Descriptor == nil {
 		t.Fatal("Docker did not report a candidate store descriptor")
 	}
-	kind := phase6security.ImageIdentityOCIManifest
+	kind := securityprofile.ImageIdentityOCIManifest
 	if images[0].Descriptor.MediaType == "application/vnd.oci.image.index.v1+json" ||
 		images[0].Descriptor.MediaType == "application/vnd.docker.distribution.manifest.list.v2+json" {
-		kind = phase6security.ImageIdentityOCIIndex
+		kind = securityprofile.ImageIdentityOCIIndex
 	}
 	manifestDir := t.TempDir()
 	if err := os.Chmod(manifestDir, 0o700); err != nil {
@@ -159,7 +159,7 @@ func observeLocalRoleDescriptor(t *testing.T, ctx context.Context, image, platfo
 		t.Fatalf("secure role candidate archive: %v", err)
 	}
 	selected := containers[0].Selected.Digest
-	documents, err := phase6security.ReadOCIArchiveDocuments(archive, kind, image, selected, "")
+	documents, err := securityprofile.ReadOCIArchiveDocuments(archive, kind, image, selected, "")
 	if err != nil {
 		t.Fatalf("read raw role candidate descriptor chain: %v", err)
 	}
@@ -171,13 +171,13 @@ func observeLocalRoleDescriptor(t *testing.T, ctx context.Context, image, platfo
 	if json.Unmarshal(documents.Manifest, &manifest) != nil {
 		t.Fatal("selected role candidate manifest is invalid")
 	}
-	principal := phase6security.Principal{Name: "product-runtime", ImageLocation: "local",
+	principal := securityprofile.Principal{Name: "product-runtime", ImageLocation: "local",
 		ImageReference: image, ImageDigest: image, ImageIdentityKind: kind,
 		ImagePlatform: platform, ImageConfigDigest: manifest.Config.Digest}
-	if kind == phase6security.ImageIdentityOCIIndex {
+	if kind == securityprofile.ImageIdentityOCIIndex {
 		principal.ImageSelectedManifestDigest = selected
 	}
-	probe, err := phase6security.VerifySlice6LocalRoleCandidateProbe(principal, inputs.SourceRevision,
+	probe, err := securityprofile.VerifySlice6LocalRoleCandidateProbe(principal, inputs.SourceRevision,
 		containerInspect, imageInspect, archive)
 	if err != nil || probe.Image.OCIConfigDigest != manifest.Config.Digest ||
 		probe.Image.SelectedManifestDescriptor.Digest != selected ||
@@ -185,24 +185,24 @@ func observeLocalRoleDescriptor(t *testing.T, ctx context.Context, image, platfo
 		!strings.HasPrefix(probe.RootFSChainDigest, "sha256:") {
 		t.Fatalf("source-bound role archive probe: %#v, %v", probe, err)
 	}
-	documents, err = phase6security.ReadOCIArchiveDocuments(archive, kind, image, selected, manifest.Config.Digest)
+	documents, err = securityprofile.ReadOCIArchiveDocuments(archive, kind, image, selected, manifest.Config.Digest)
 	if err != nil {
 		t.Fatalf("retain exact candidate manifest and config: %v", err)
 	}
-	buildProof, err := phase6rolecandidate.VerifyBuildContext(ctx, sourceRoot, inputs,
+	buildProof, err := rolecandidate.VerifyBuildContext(ctx, sourceRoot, inputs,
 		archive, documents.Manifest, documents.Config)
 	if err != nil || !strings.HasPrefix(buildProof.BinaryDigest, "sha256:") ||
 		!strings.HasPrefix(buildProof.BuildContextDigest, "sha256:") {
 		t.Fatalf("rebuilt executable differs from verified OCI layer: %#v, %v", buildProof, err)
 	}
-	candidate, err := phase6rolecandidate.NewManifest(ctx, sourceRoot, archive, inputs, principal, probe, buildProof)
+	candidate, err := rolecandidate.NewManifest(ctx, sourceRoot, archive, inputs, principal, probe, buildProof)
 	if err != nil {
 		t.Fatalf("construct independently reverified candidate manifest: %v", err)
 	}
 	if err := candidate.WritePrivate(manifestPath); err != nil {
 		t.Fatalf("retain private candidate manifest: %v", err)
 	}
-	reloaded, err := phase6rolecandidate.LoadCurrent(ctx, sourceRoot, manifestPath)
+	reloaded, err := rolecandidate.LoadCurrent(ctx, sourceRoot, manifestPath)
 	if err != nil || reloaded.ManifestDigest != candidate.ManifestDigest ||
 		reloaded.CandidateEvidence().ArchiveDigest != probe.ArchiveDigest ||
 		reloaded.CandidateEvidence().Role == nil ||
@@ -212,7 +212,7 @@ func observeLocalRoleDescriptor(t *testing.T, ctx context.Context, image, platfo
 	if err := os.Chmod(archive, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := phase6rolecandidate.LoadCurrent(ctx, sourceRoot, manifestPath); err == nil {
+	if _, err := rolecandidate.LoadCurrent(ctx, sourceRoot, manifestPath); err == nil {
 		t.Fatal("public candidate archive admitted after manifest retention")
 	}
 	operatorDir := t.TempDir()
@@ -220,14 +220,14 @@ func observeLocalRoleDescriptor(t *testing.T, ctx context.Context, image, platfo
 		t.Fatal(err)
 	}
 	operatorPath := filepath.Join(operatorDir, "recorded.json")
-	recorded, err := phase6rolecandidate.Record(ctx, phase6rolecandidate.RecordInput{
+	recorded, err := rolecandidate.Record(ctx, rolecandidate.RecordInput{
 		SourceRoot: sourceRoot, Deployment: "product-runtime", Platform: platform,
 		ImageID: image, OutputPath: operatorPath,
 	})
 	if err != nil {
 		t.Fatalf("operator recorder failed on exact built candidate: %v", err)
 	}
-	reopened, err := phase6rolecandidate.LoadCurrent(ctx, sourceRoot, operatorPath)
+	reopened, err := rolecandidate.LoadCurrent(ctx, sourceRoot, operatorPath)
 	if err != nil || reopened.ManifestDigest != recorded.ManifestDigest {
 		t.Fatalf("operator candidate archive/manifest did not reopen: %v", err)
 	}

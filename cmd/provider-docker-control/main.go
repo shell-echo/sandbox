@@ -19,8 +19,8 @@ import (
 	"github.com/shell-echo/sandbox-runtime/internal/controlbootstrap"
 	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
 	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 )
 
@@ -86,13 +86,13 @@ func decodeConfig(data []byte) (configDocument, error) {
 	}
 	return c, nil
 }
-func preflight(c configDocument) (phase6security.ProfileV2, phase6tls.PrivateServiceAuthorityV2, error) {
-	var p phase6security.ProfileV2
-	var a phase6tls.PrivateServiceAuthorityV2
+func preflight(c configDocument) (securityprofile.ProfileV2, internaltls.PrivateServiceAuthorityV2, error) {
+	var p securityprofile.ProfileV2
+	var a internaltls.PrivateServiceAuthorityV2
 	if !validConfigMode(c) || c.OperationTimeoutSeconds < 1 || c.OperationTimeoutSeconds > 30 {
 		return p, a, errControl
 	}
-	p, err := phase6security.VerifyFileV2(c.SecurityProfilePath)
+	p, err := securityprofile.VerifyFileV2(c.SecurityProfilePath)
 	if err != nil || p.ProfileDigest != c.SecurityProfileDigest || p.EnvironmentDigest != c.EnvironmentDigest || p.PrincipalProfileDigest != c.PrincipalProfileDigest {
 		return p, a, errControl
 	}
@@ -100,14 +100,14 @@ func preflight(c configDocument) (phase6security.ProfileV2, phase6tls.PrivateSer
 	if err != nil || c.ReceiptBinding.Validate() != nil || c.ReceiptBinding.ProfileDigest != p.ProfileDigest || c.ReceiptBinding.PeerPrincipalDigest != b.Provider.PrincipalDigest || p.BindCodingPlan(c.ReceiptBinding.Plan) != nil {
 		return p, a, errControl
 	}
-	if phase6security.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, phase6security.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil || phase6security.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, phase6security.Slice6PeerCRLRoleFile, c.PeerCRLRolePath) != nil {
+	if securityprofile.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, securityprofile.Slice6ProfileConfigFile, c.SecurityProfilePath) != nil || securityprofile.VerifySlice6PrivateConfigPathV2(p, b.Service.Name, securityprofile.Slice6PeerCRLRoleFile, c.PeerCRLRolePath) != nil {
 		return p, a, errControl
 	}
-	role, err := phase6security.VerifyPeerCRLRoleFileV2(c.PeerCRLRolePath, p, c.SourceMappingDigest, c.PeerCRLRoleDigest, b.Service.PrincipalDigest)
+	role, err := securityprofile.VerifyPeerCRLRoleFileV2(c.PeerCRLRolePath, p, c.SourceMappingDigest, c.PeerCRLRoleDigest, b.Service.PrincipalDigest)
 	if err != nil {
 		return p, a, errControl
 	}
-	return p, phase6tls.PrivateServiceAuthorityV2{Scope: "coding", Address: c.ListenAddress, PeerCRLRole: role, SourceMappingDigest: c.SourceMappingDigest, RoleDigest: c.PeerCRLRoleDigest,
+	return p, internaltls.PrivateServiceAuthorityV2{Scope: "coding", Address: c.ListenAddress, PeerCRLRole: role, SourceMappingDigest: c.SourceMappingDigest, RoleDigest: c.PeerCRLRoleDigest,
 		AgentSocket: c.AgentSocket, AgentUID: c.AgentUID, AgentGID: c.AgentGID, OperationTimeout: time.Duration(c.OperationTimeoutSeconds) * time.Second}, nil
 }
 func run(ctx context.Context, input io.Reader) error {
@@ -124,7 +124,7 @@ func run(ctx context.Context, input io.Reader) error {
 		return err
 	}
 	if c.Protocol == controlBootstrapConfigProtocol || c.Protocol == controlDeliveryConfigProtocol || c.Protocol == controlSourceConfigProtocol || c.Protocol == controlTrustConfigProtocol {
-		if c.SecurityProfilePath != phase6security.Slice6PrivateConfigDirectory+"/"+phase6security.Slice6ProfileConfigFile {
+		if c.SecurityProfilePath != securityprofile.Slice6PrivateConfigDirectory+"/"+securityprofile.Slice6ProfileConfigFile {
 			return errControl
 		}
 		document, e := secretfile.Read(c.SecurityProfilePath, 4<<20)
@@ -144,12 +144,12 @@ func run(ctx context.Context, input io.Reader) error {
 			return errControl
 		}
 		if c.Protocol == controlDeliveryConfigProtocol || c.Protocol == controlSourceConfigProtocol || c.Protocol == controlTrustConfigProtocol {
-			want := phase6security.ControlDeliveryTarget
+			want := securityprofile.ControlDeliveryTarget
 			if c.Protocol == controlSourceConfigProtocol || c.Protocol == controlTrustConfigProtocol {
-				want = phase6security.ControlSourceTarget
+				want = securityprofile.ControlSourceTarget
 			}
 			if c.Protocol == controlTrustConfigProtocol {
-				want = phase6security.ControlTrustTarget
+				want = securityprofile.ControlTrustTarget
 			}
 			if r.Bootstrap.Target != want {
 				return errControl
@@ -157,7 +157,7 @@ func run(ctx context.Context, input io.Reader) error {
 			if e := controldelivery.Run(ctx, credential); e != nil {
 				return e
 			}
-		} else if r.Bootstrap.Target != phase6security.ControlBootstrapTarget {
+		} else if r.Bootstrap.Target != securityprofile.ControlBootstrapTarget {
 			return errControl
 		}
 		// A delivery receipt never opens Store or removes the public startup hold.

@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type imageInspection struct {
@@ -149,10 +149,10 @@ func run() error {
 		return errors.New("candidate runtime selected manifest is absent")
 	}
 	selected := containers[0].ImageManifestDescriptor
-	kind := phase6security.ImageIdentityOCIManifest
+	kind := securityprofile.ImageIdentityOCIManifest
 	if inspection.Descriptor.MediaType == "application/vnd.oci.image.index.v1+json" ||
 		inspection.Descriptor.MediaType == "application/vnd.docker.distribution.manifest.list.v2+json" {
-		kind = phase6security.ImageIdentityOCIIndex
+		kind = securityprofile.ImageIdentityOCIIndex
 	}
 	directory := filepath.Dir(output)
 	temporary, err := os.CreateTemp(directory, ".desktop-phase6-archive-*.tar")
@@ -172,7 +172,7 @@ func run() error {
 		return err
 	}
 	selectedDigest := selected.Digest
-	documents, err := phase6security.ReadOCIArchiveDocuments(temporaryPath, kind, inspection.ID, selectedDigest, "")
+	documents, err := securityprofile.ReadOCIArchiveDocuments(temporaryPath, kind, inspection.ID, selectedDigest, "")
 	if err != nil {
 		return err
 	}
@@ -185,19 +185,19 @@ func run() error {
 		return errors.New("invalid selected candidate manifest")
 	}
 	configDigest := selectedManifest.Config.Digest
-	documents, err = phase6security.ReadOCIArchiveDocuments(temporaryPath, kind, inspection.ID, selectedDigest, configDigest)
-	if err != nil || phase6security.VerifyOCIArchiveLayers(temporaryPath, documents.Manifest, documents.Config) != nil {
+	documents, err = securityprofile.ReadOCIArchiveDocuments(temporaryPath, kind, inspection.ID, selectedDigest, configDigest)
+	if err != nil || securityprofile.VerifyOCIArchiveLayers(temporaryPath, documents.Manifest, documents.Config) != nil {
 		return errors.New("candidate archive blob/layer chain invalid")
 	}
 	selectedArgument := ""
-	if kind == phase6security.ImageIdentityOCIIndex {
+	if kind == securityprofile.ImageIdentityOCIIndex {
 		selectedArgument = selectedDigest
 	}
-	proof, err := phase6security.VerifyImageDescriptorDocuments("local", kind, inspection.ID, inspection.ID, platform, selectedArgument, configDigest, documents)
+	proof, err := securityprofile.VerifyImageDescriptorDocuments("local", kind, inspection.ID, inspection.ID, platform, selectedArgument, configDigest, documents)
 	if err != nil {
 		return errors.New("candidate descriptor chain invalid")
 	}
-	if _, err := phase6security.ObserveDockerRuntimeImage(containerDocument, storeDocument, "local", kind,
+	if _, err := securityprofile.ObserveDockerRuntimeImage(containerDocument, storeDocument, "local", kind,
 		inspection.ID, inspection.ID, platform, selectedArgument, configDigest, documents); err != nil {
 		return errors.New("candidate Docker runtime selection differs from archive")
 	}
@@ -214,8 +214,8 @@ func run() error {
 	candidate, err := desktopcandidate.NewCurrent(root, platform, desktopcandidate.CurrentIdentity{
 		Accounts:     accounts,
 		Kind:         kind,
-		Store:        phase6security.ImageDescriptor{MediaType: inspection.Descriptor.MediaType, Digest: inspection.ID, Size: inspection.Descriptor.Size},
-		Selected:     phase6security.ImageDescriptor{MediaType: selected.MediaType, Digest: selected.Digest, Size: selected.Size},
+		Store:        securityprofile.ImageDescriptor{MediaType: inspection.Descriptor.MediaType, Digest: inspection.ID, Size: inspection.Descriptor.Size},
+		Selected:     securityprofile.ImageDescriptor{MediaType: selected.MediaType, Digest: selected.Digest, Size: selected.Size},
 		ConfigDigest: configDigest, DescriptorProofDigest: proof.ProofDigest,
 		ArchiveDigest: "sha256:" + hex.EncodeToString(archiveHash.Sum(nil)), ArchiveSize: archiveSize,
 	})

@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
@@ -24,44 +24,44 @@ type migrationV2Authority struct {
 	MaxConnections                                                 int32
 }
 
-func preflightMigrationV2(value migrationV2Authority) (phase6security.Profile, phase6security.Slice6PostgresAuthority, error) {
-	profile, err := phase6security.VerifySlice6ProfileForDeployment(value.ProfilePath, value.Owner)
+func preflightMigrationV2(value migrationV2Authority) (securityprofile.Profile, securityprofile.Slice6PostgresAuthority, error) {
+	profile, err := securityprofile.VerifySlice6ProfileForDeployment(value.ProfilePath, value.Owner)
 	if err != nil || profile.ProfileDigest != value.ProfileDigest {
-		return phase6security.Profile{}, phase6security.Slice6PostgresAuthority{}, errors.New("migration v2 security profile mismatch")
+		return securityprofile.Profile{}, securityprofile.Slice6PostgresAuthority{}, errors.New("migration v2 security profile mismatch")
 	}
 	authority, err := profile.ResolveSlice6FinalPostgresAuthority(value.Owner)
 	if err != nil || !authority.Migration || authority.BrokerOnly || authority.Dialer != value.Owner ||
 		authority.SQLRole != value.Role || authority.Signer.SocketPath != value.ClientAgentSocket ||
 		authority.Signer.AgentUID != value.ClientAgentUID || authority.Signer.AgentGID != value.ClientAgentGID {
-		return phase6security.Profile{}, phase6security.Slice6PostgresAuthority{}, errors.New("migration v2 PostgreSQL target does not match profile")
+		return securityprofile.Profile{}, securityprofile.Slice6PostgresAuthority{}, errors.New("migration v2 PostgreSQL target does not match profile")
 	}
-	role, err := phase6security.VerifySlice6PeerCRLRoleForDeployment(value.PeerCRLRoleFile,
-		value.Owner, phase6security.Slice6PostgresPeerCRLRoleFile, profile,
+	role, err := securityprofile.VerifySlice6PeerCRLRoleForDeployment(value.PeerCRLRoleFile,
+		value.Owner, securityprofile.Slice6PostgresPeerCRLRoleFile, profile,
 		value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
 	if err != nil || len(role.Edges) != 1 || role.Edges[0].EdgeID != authority.PeerEdgeID ||
 		role.Edges[0].Direction != "outbound" || role.Edges[0].PeerAnchorID != authority.ServerAnchor.ID {
-		return phase6security.Profile{}, phase6security.Slice6PostgresAuthority{}, errors.New("migration v2 PostgreSQL peer CRL role does not match profile")
+		return securityprofile.Profile{}, securityprofile.Slice6PostgresAuthority{}, errors.New("migration v2 PostgreSQL peer CRL role does not match profile")
 	}
 	return profile, authority, nil
 }
 
-func preflightMigrationV2ProfileV2(value migrationV2Authority) (phase6security.ProfileV2, phase6security.Slice6PostgresAuthority, error) {
-	profile, err := phase6security.VerifySlice6ProfileV2ForDeployment(value.ProfilePath, value.Owner)
+func preflightMigrationV2ProfileV2(value migrationV2Authority) (securityprofile.ProfileV2, securityprofile.Slice6PostgresAuthority, error) {
+	profile, err := securityprofile.VerifySlice6ProfileV2ForDeployment(value.ProfilePath, value.Owner)
 	if err != nil || profile.ProfileDigest != value.ProfileDigest {
-		return phase6security.ProfileV2{}, phase6security.Slice6PostgresAuthority{}, errors.New("migration v2 security profile mismatch")
+		return securityprofile.ProfileV2{}, securityprofile.Slice6PostgresAuthority{}, errors.New("migration v2 security profile mismatch")
 	}
 	authority, err := profile.ResolveSlice6FinalPostgresAuthority(value.Owner)
 	if err != nil || !authority.Migration || authority.BrokerOnly || authority.Dialer != value.Owner ||
 		authority.SQLRole != value.Role || authority.Signer.SocketPath != value.ClientAgentSocket ||
 		authority.Signer.AgentUID != value.ClientAgentUID || authority.Signer.AgentGID != value.ClientAgentGID {
-		return phase6security.ProfileV2{}, phase6security.Slice6PostgresAuthority{}, errors.New("migration v2 PostgreSQL target does not match profile")
+		return securityprofile.ProfileV2{}, securityprofile.Slice6PostgresAuthority{}, errors.New("migration v2 PostgreSQL target does not match profile")
 	}
-	role, err := phase6security.VerifySlice6PeerCRLRoleForDeploymentV2(value.PeerCRLRoleFile,
-		value.Owner, phase6security.Slice6PostgresPeerCRLRoleFile, profile,
+	role, err := securityprofile.VerifySlice6PeerCRLRoleForDeploymentV2(value.PeerCRLRoleFile,
+		value.Owner, securityprofile.Slice6PostgresPeerCRLRoleFile, profile,
 		value.PeerCRLSourceMappingDigest, value.PeerCRLRoleDigest)
 	if err != nil || len(role.Edges) != 1 || role.Edges[0].EdgeID != authority.PeerEdgeID ||
 		role.Edges[0].Direction != "outbound" || role.Edges[0].PeerAnchorID != authority.ServerAnchor.ID {
-		return phase6security.ProfileV2{}, phase6security.Slice6PostgresAuthority{}, errors.New("migration v2 PostgreSQL peer CRL role does not match profile")
+		return securityprofile.ProfileV2{}, securityprofile.Slice6PostgresAuthority{}, errors.New("migration v2 PostgreSQL peer CRL role does not match profile")
 	}
 	return profile, authority, nil
 }
@@ -76,14 +76,14 @@ func runProductMigrationV2(cmdContext context.Context, cfg *config.ProductMigrat
 		MaxConnections:             cfg.Postgres.MaxConnections}
 	if isPhase6ProfileV2File(value.ProfilePath) {
 		return runMigrationV2ProfileV2(cmdContext, time.Duration(cfg.Postgres.StartupTimeoutSeconds)*time.Second,
-			value, func(profile phase6security.ProfileV2) (*secretref.Registry, error) {
+			value, func(profile securityprofile.ProfileV2) (*secretref.Registry, error) {
 				return rolematerials.NewSlice6ForDeploymentV2(cfg.Materials, value.Owner, profile,
 					secretref.RoleProduct, []secretref.Purpose{secretref.PurposePostgresMigrationDSN}, false, time.Now)
 			},
 			productpostgres.ApplyMigrationsPrecreatedSchema, productpostgres.VerifyMigrationRole)
 	}
 	return runMigrationV2(cmdContext, time.Duration(cfg.Postgres.StartupTimeoutSeconds)*time.Second,
-		value, func(profile phase6security.Profile) (*secretref.Registry, error) {
+		value, func(profile securityprofile.Profile) (*secretref.Registry, error) {
 			return rolematerials.NewSlice6ForDeployment(cfg.Materials, value.Owner, profile,
 				secretref.RoleProduct, []secretref.Purpose{secretref.PurposePostgresMigrationDSN}, false, time.Now)
 		},
@@ -100,14 +100,14 @@ func runProviderMigrationV2(cmdContext context.Context, cfg *config.ProviderMigr
 		MaxConnections:             cfg.Postgres.MaxConnections}
 	if isPhase6ProfileV2File(value.ProfilePath) {
 		return runMigrationV2ProfileV2(cmdContext, time.Duration(cfg.Postgres.StartupTimeoutSeconds)*time.Second,
-			value, func(profile phase6security.ProfileV2) (*secretref.Registry, error) {
+			value, func(profile securityprofile.ProfileV2) (*secretref.Registry, error) {
 				return rolematerials.NewSlice6ForDeploymentV2(cfg.Materials, value.Owner, profile,
 					secretref.RoleProvider, []secretref.Purpose{secretref.PurposePostgresMigrationDSN}, false, time.Now)
 			},
 			providerpostgres.ApplyMigrationsPrecreatedSchema, providerpostgres.VerifyMigrationRole)
 	}
 	return runMigrationV2(cmdContext, time.Duration(cfg.Postgres.StartupTimeoutSeconds)*time.Second,
-		value, func(profile phase6security.Profile) (*secretref.Registry, error) {
+		value, func(profile securityprofile.Profile) (*secretref.Registry, error) {
 			return rolematerials.NewSlice6ForDeployment(cfg.Materials, value.Owner, profile,
 				secretref.RoleProvider, []secretref.Purpose{secretref.PurposePostgresMigrationDSN}, false, time.Now)
 		},
@@ -115,7 +115,7 @@ func runProviderMigrationV2(cmdContext context.Context, cfg *config.ProviderMigr
 }
 
 func runMigrationV2ProfileV2(parent context.Context, timeout time.Duration, value migrationV2Authority,
-	newRegistry func(phase6security.ProfileV2) (*secretref.Registry, error), apply func(context.Context, *pgxpool.Pool) error,
+	newRegistry func(securityprofile.ProfileV2) (*secretref.Registry, error), apply func(context.Context, *pgxpool.Pool) error,
 	verify func(context.Context, *pgxpool.Pool, string) error) error {
 	if parent == nil || parent.Err() != nil || timeout < time.Second || timeout > time.Minute ||
 		newRegistry == nil || apply == nil || verify == nil {
@@ -141,7 +141,7 @@ func runMigrationV2ProfileV2(parent context.Context, timeout time.Duration, valu
 		OperationTimeout: min(timeout, 30*time.Second), MaxConnections: value.MaxConnections,
 		MigrationDiagnostic: true,
 		AfterConnect: func(connectionCtx context.Context, connection *pgx.Conn) error {
-			return phase6egress.VerifyBoundMigrationDDLConnection(connectionCtx, connection,
+			return egress.VerifyBoundMigrationDDLConnection(connectionCtx, connection,
 				authority.Database, authority.SQLRole)
 		},
 	})
@@ -159,7 +159,7 @@ func runMigrationV2ProfileV2(parent context.Context, timeout time.Duration, valu
 }
 
 func runMigrationV2(parent context.Context, timeout time.Duration, value migrationV2Authority,
-	newRegistry func(phase6security.Profile) (*secretref.Registry, error), apply func(context.Context, *pgxpool.Pool) error,
+	newRegistry func(securityprofile.Profile) (*secretref.Registry, error), apply func(context.Context, *pgxpool.Pool) error,
 	verify func(context.Context, *pgxpool.Pool, string) error) error {
 	if parent == nil || parent.Err() != nil || timeout < time.Second || timeout > time.Minute ||
 		newRegistry == nil || apply == nil || verify == nil {
@@ -185,7 +185,7 @@ func runMigrationV2(parent context.Context, timeout time.Duration, value migrati
 		OperationTimeout: min(timeout, 30*time.Second), MaxConnections: value.MaxConnections,
 		MigrationDiagnostic: true,
 		AfterConnect: func(connectionCtx context.Context, connection *pgx.Conn) error {
-			return phase6egress.VerifyBoundMigrationDDLConnection(connectionCtx, connection,
+			return egress.VerifyBoundMigrationDDLConnection(connectionCtx, connection,
 				authority.Database, authority.SQLRole)
 		},
 	})

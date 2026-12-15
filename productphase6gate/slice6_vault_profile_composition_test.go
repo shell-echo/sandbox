@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // This optional diagnostic freezes a complete source-bound desired Profile
@@ -25,11 +25,11 @@ import (
 // controller or prove that all five external services use these trust roots.
 type slice6VaultComposedInputs struct {
 	ProfilePath               string
-	Profile                   phase6security.Profile
+	Profile                   securityprofile.Profile
 	PrivateGuestReceipt       bool
 	GuestReceiptEvidence      *slice6ReceiptEvidenceRun
 	PeerSourcesPath           string
-	PeerSources               phase6security.PeerCRLSources
+	PeerSources               securityprofile.PeerCRLSources
 	CertificateKeys           map[string]string
 	CredentialKeys            map[string]string
 	BreakGlassKeys            map[string]string
@@ -46,7 +46,7 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 		t.Fatal("create private composition inputs")
 	}
 	anchors := make(map[string]string)
-	for _, anchor := range phase6security.Slice6DesiredFinalTrustAnchorTemplates() {
+	for _, anchor := range securityprofile.Slice6DesiredFinalTrustAnchorTemplates() {
 		bundle, err := slice6VaultCompositionAnchorBundle(anchor.ID, general.PEM, broker.PEM)
 		if err != nil {
 			t.Fatal("unreviewed composition trust-anchor purpose")
@@ -79,13 +79,13 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 		}
 		return paths
 	}
-	credentialKeys := writeKeys(phase6security.Slice6DesiredCredentialKeyIDs())
+	credentialKeys := writeKeys(securityprofile.Slice6DesiredCredentialKeyIDs())
 	breakGlassKeys := make(map[string]string)
 	signingDirectory := filepath.Join(root, "break-glass-external-signers")
 	if err := os.Mkdir(signingDirectory, 0o700); err != nil {
 		t.Fatal("create separate actor signing boundary")
 	}
-	for _, id := range phase6security.Slice6DesiredBreakGlassIndependentKeyIDs() {
+	for _, id := range securityprofile.Slice6DesiredBreakGlassIndependentKeyIDs() {
 		public, private, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			t.Fatal("generate break-glass actor identity")
@@ -116,7 +116,7 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 	sourceRoot := static.sourceRoot
 	operatorBinary := filepath.Join(directory, "phase6-break-glass-operator")
 	build := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-		"-ldflags=-buildid=", "-o", operatorBinary, "./cmd/phase6-break-glass-operator")
+		"-ldflags=-buildid=", "-o", operatorBinary, "./cmd/break-glass-operator")
 	build.Dir = sourceRoot
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64",
 		"GOTOOLCHAIN=local", "GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOWORK=off")
@@ -126,8 +126,8 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 	if err := os.Chmod(operatorBinary, 0o555); err != nil {
 		t.Fatal("set immutable-mode operator source artifact")
 	}
-	input := phase6profilebuilder.CompositionInputs{
-		Images: phase6profilebuilder.ImageDraftInputs{
+	input := profilebuilder.CompositionInputs{
+		Images: profilebuilder.ImageDraftInputs{
 			RunID: runID, EnvironmentDigest: identityDigest("slice6-diagnostic-environment"),
 			PrincipalProfileDigest: identityDigest("slice6-diagnostic-principal-profile"),
 			SourceRoot:             sourceRoot, SourceRevision: static.sourceRevision,
@@ -137,16 +137,16 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 		},
 		TrustAnchors:             anchors,
 		ExternalImages:           static.external,
-		DNSClientCA:              phase6profilebuilder.DNSClientCAInput{BundlePath: brokerPath, IssuerID: broker.ID},
-		EgressKeys:               writeKeys(phase6security.Slice6DesiredEgressAuthorityNames()),
-		CertificateKeys:          writeKeys(phase6security.Slice6DesiredCertificateKeyIDs()),
+		DNSClientCA:              profilebuilder.DNSClientCAInput{BundlePath: brokerPath, IssuerID: broker.ID},
+		EgressKeys:               writeKeys(securityprofile.Slice6DesiredEgressAuthorityNames()),
+		CertificateKeys:          writeKeys(securityprofile.Slice6DesiredCertificateKeyIDs()),
 		CredentialKeys:           credentialKeys,
 		BreakGlassKeys:           breakGlassKeys,
 		BreakGlassOperatorBinary: operatorBinary,
 	}
-	candidate, err := phase6profilebuilder.ComposeSlice6CandidateProfile(ctx, input, time.Now().UTC())
+	candidate, err := profilebuilder.ComposeSlice6CandidateProfile(ctx, input, time.Now().UTC())
 	if err != nil || candidate.Profile.Validate() != nil ||
-		phase6security.VerifySlice6FinalGateProfile(candidate.Profile) != nil {
+		securityprofile.VerifySlice6FinalGateProfile(candidate.Profile) != nil {
 		t.Fatalf("supplied-issuer source-bound profile composition failed: %v", err)
 	}
 	diagnostics := candidate.Diagnostics()
@@ -166,7 +166,7 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 	if err := os.WriteFile(profilePath, document, 0o600); err != nil {
 		t.Fatal("write run-owned candidate profile")
 	}
-	verified, err := phase6security.VerifyFile(profilePath)
+	verified, err := securityprofile.VerifyFile(profilePath)
 	if err != nil || verified.ProfileDigest != candidate.Profile.ProfileDigest || len(verified.Principals) != 78 {
 		t.Fatal("reopen supplied-issuer source-bound profile")
 	}
@@ -175,12 +175,12 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 	}
 	gateInput, err := loadSlice6GateInput(ctx, profilePath, sourceRoot, input.Images.SourceRevision,
 		input.Images.DesktopCandidatePath, input.Images.RoleCandidateDirectory)
-	if err != nil || len(gateInput.roleCandidates) != len(phase6security.Slice6DesiredLocalRoleTargets()) ||
+	if err != nil || len(gateInput.roleCandidates) != len(securityprofile.Slice6DesiredLocalRoleTargets()) ||
 		gateInput.profile.ProfileDigest != verified.ProfileDigest {
 		t.Fatalf("same-run candidate failed strict Slice 6 gate input preflight: %v", err)
 	}
 	peerSourcesPath, peerSources := slice6VaultComposePeerCRLSources(t, directory, verified, general, broker)
-	materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccess(verified)
+	materialPlan, err := securityprofile.BuildSlice6DesiredMaterialAccess(verified)
 	if err != nil || len(materialPlan) != 11 {
 		t.Fatal("same-run Profile cannot derive exact credential signing clients")
 	}
@@ -191,7 +191,7 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 	if err != nil {
 		t.Fatalf("same-run candidate image store preflight failed: %v", err)
 	}
-	anchorPath := anchors[phase6security.Slice6DesiredFinalTrustAnchorTemplates()[0].ID]
+	anchorPath := anchors[securityprofile.Slice6DesiredFinalTrustAnchorTemplates()[0].ID]
 	originalAnchor, err := os.ReadFile(anchorPath)
 	if err != nil {
 		t.Fatal("read run-owned anchor before mutation")
@@ -235,7 +235,7 @@ func slice6VaultComposeCandidateProfile(t *testing.T, ctx context.Context, root,
 func slice6VaultCompositionAnchorBundle(id string, general, broker []byte) ([]byte, error) {
 	general, broker = bytes.TrimSpace(general), bytes.TrimSpace(broker)
 	if len(general) == 0 || len(broker) == 0 || bytes.Equal(general, broker) {
-		return nil, phase6profilebuilder.ErrInvalidTrustAnchorSupply
+		return nil, profilebuilder.ErrInvalidTrustAnchorSupply
 	}
 	general = append(bytes.Clone(general), '\n')
 	broker = append(bytes.Clone(broker), '\n')
@@ -245,13 +245,13 @@ func slice6VaultCompositionAnchorBundle(id string, general, broker []byte) ([]by
 	case "internal-server-ca":
 		return append(bytes.Clone(general), broker...), nil
 	default:
-		return nil, phase6profilebuilder.ErrInvalidTrustAnchorSupply
+		return nil, profilebuilder.ErrInvalidTrustAnchorSupply
 	}
 }
 
 func TestSlice6VaultCompositionAnchorBundleMapping(t *testing.T) {
 	general, broker := []byte("general\n"), []byte("broker\n")
-	for _, anchor := range phase6security.Slice6DesiredFinalTrustAnchorTemplates() {
+	for _, anchor := range securityprofile.Slice6DesiredFinalTrustAnchorTemplates() {
 		got, err := slice6VaultCompositionAnchorBundle(anchor.ID, general, broker)
 		want := general
 		if anchor.ID == "internal-server-ca" {

@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
 )
 
@@ -44,7 +44,7 @@ func TestCandidateRetainedArchives(t *testing.T) {
 				}
 			}
 			checkBytes()
-			d, proof, err := phase6security.ReadOCIArchiveDescriptorChain(path, "local", phase6security.ImageIdentityOCIManifest, i.ManifestDigest, i.ManifestDigest, platform, "")
+			d, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(path, "local", securityprofile.ImageIdentityOCIManifest, i.ManifestDigest, i.ManifestDigest, platform, "")
 			if err != nil || proof.ConfigDigest != i.ConfigDigest {
 				t.Fatal("archive descriptor chain", err)
 			}
@@ -52,7 +52,7 @@ func TestCandidateRetainedArchives(t *testing.T) {
 			if err != nil || !bytes.Equal(m, d.Manifest) || !bytes.Equal(c, d.Config) || len(d.Index) != 0 {
 				t.Fatal("embedded records differ from original archive")
 			}
-			if err := phase6security.VerifyOCIArchiveLayers(path, d.Manifest, d.Config); err != nil {
+			if err := securityprofile.VerifyOCIArchiveLayers(path, d.Manifest, d.Config); err != nil {
 				t.Fatal("actual layer/diffID chain", err)
 			}
 			checkBytes()

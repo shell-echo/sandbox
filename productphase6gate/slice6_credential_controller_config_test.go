@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
@@ -90,16 +90,16 @@ type slice6CredentialIssuancePolicy struct {
 
 func slice6BuildCredentialControllerConfig(composed slice6VaultComposedInputs, vaultClientCertificate []byte) ([]byte, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		len(vaultClientCertificate) == 0 || len(composed.CredentialKeys) != 12 ||
 		composed.ProfilePath == "" {
 		return nil, errors.New("incomplete same-run credential controller input")
 	}
-	_, ledgerPath, err := phase6security.Slice6ControllerLedgerMount("workload-credential-controller")
-	if err != nil || phase6security.VerifySlice6ControllerLedgerMounts(profile) != nil {
+	_, ledgerPath, err := securityprofile.Slice6ControllerLedgerMount("workload-credential-controller")
+	if err != nil || securityprofile.VerifySlice6ControllerLedgerMounts(profile) != nil {
 		return nil, errors.New("credential ledger binding drift")
 	}
-	var controller, certificate phase6security.Principal
+	var controller, certificate securityprofile.Principal
 	for _, principal := range profile.Principals {
 		switch principal.Name {
 		case "workload-credential-controller":
@@ -112,23 +112,23 @@ func slice6BuildCredentialControllerConfig(composed slice6VaultComposedInputs, v
 		len(profile.CredentialIssuerSockets) != 12 || controller.UID == 0 || controller.GID == 0 {
 		return nil, errors.New("credential controller principal drift")
 	}
-	requestTTL, err := phase6security.Slice6ManagedCertificateRequestTTL(controller.TLS.TTLSeconds,
+	requestTTL, err := securityprofile.Slice6ManagedCertificateRequestTTL(controller.TLS.TTLSeconds,
 		controller.TLS.RotateAfterSeconds)
 	if err != nil {
 		return nil, errors.New("credential controller lifetime budget invalid")
 	}
 	responseKey, err := slice6ReadPrivateSigningKey(composed.CertificateKeys[profile.CertificateController.ResponseKeyID])
-	if err != nil || phase6security.CertificateControllerPublicKeyDigest(responseKey.Public().(ed25519.PublicKey)) !=
+	if err != nil || securityprofile.CertificateControllerPublicKeyDigest(responseKey.Public().(ed25519.PublicKey)) !=
 		profile.CertificateController.ResponsePublicKeyDigest {
 		clear(responseKey)
 		return nil, errors.New("certificate response key drift")
 	}
 	defer clear(responseKey)
-	plan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	plan, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil || len(plan) != 11 {
 		return nil, errors.New("credential material policy drift")
 	}
-	byClient := make(map[string]phase6security.Slice6MaterialAccess, len(plan))
+	byClient := make(map[string]securityprofile.Slice6MaterialAccess, len(plan))
 	for _, entry := range plan {
 		byClient[entry.Agent] = entry
 	}
@@ -230,7 +230,7 @@ func slice6ReadPrivateSigningKey(path string) (ed25519.PrivateKey, error) {
 // role. Its P-256 private key stays in operator memory until FD handoff; it is
 // never copied into the Profile, JSON configuration, argv, environment or log.
 func slice6VaultSignControllerBootstrap(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID, configDir string, profile phase6security.Profile, general slice6VaultRoot,
+	serverID, configDir string, profile securityprofile.Profile, general slice6VaultRoot,
 	deployment, role, policyID, requestKeyPath string) ([]byte, []byte) {
 	t.Helper()
 	csrName := deployment + "-bootstrap.csr"
@@ -244,7 +244,7 @@ func slice6VaultSignControllerBootstrap(t *testing.T, ctx context.Context, run s
 				policyID != profile.CertificateController.CredentialController.PolicyID) {
 		t.Fatal("controller bootstrap role or policy drift")
 	}
-	var principal phase6security.Principal
+	var principal securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == deployment {
 			principal = candidate
@@ -282,7 +282,7 @@ func slice6VaultSignControllerBootstrap(t *testing.T, ctx context.Context, run s
 	})
 	// The bootstrap leaf obeys the same audited backdate budget as a managed
 	// certificate, while its complete X.509 interval remains Profile-bound.
-	bootstrapTTL, budgetErr := phase6security.Slice6ManagedCertificateRequestTTL(principal.TLS.TTLSeconds,
+	bootstrapTTL, budgetErr := securityprofile.Slice6ManagedCertificateRequestTTL(principal.TLS.TTLSeconds,
 		principal.TLS.RotateAfterSeconds)
 	if budgetErr != nil {
 		clear(keyPEM)

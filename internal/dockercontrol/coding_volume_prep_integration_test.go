@@ -26,7 +26,7 @@ import (
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 )
 
@@ -106,7 +106,7 @@ func TestCodingVolumePrepArchiveRealDaemon(t *testing.T) {
 			InputsVolume: secondSlotID + "-inputs", WorkspaceVolume: secondSlotID + "-workspace", OutputsVolume: secondSlotID + "-outputs"},
 	}
 	limits := codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64}
-	template, err := phase6security.NewCodingRuntimeTemplateV2("linux/arm64/v8",
+	template, err := securityprofile.NewCodingRuntimeTemplateV2("linux/arm64/v8",
 		codingimage.PublishedARM64ConfigDigest,
 		imageResult.Descriptor.Size, testControlDigest("f"), policyDigest, slots, limits)
 	if err != nil {
@@ -123,11 +123,11 @@ func TestCodingVolumePrepArchiveRealDaemon(t *testing.T) {
 	if err := os.Chmod(archivePath, 0o600); err != nil {
 		t.Fatal("restrict private Coding image archive:", err)
 	}
-	documents, proof, err := phase6security.ReadOCIArchiveDescriptorChain(archivePath,
-		"registry", phase6security.ImageIdentityOCIIndex, publication.Image(), publication.Digest,
+	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(archivePath,
+		"registry", securityprofile.ImageIdentityOCIIndex, publication.Image(), publication.Digest,
 		"linux/arm64/v8", codingimage.PublishedARM64V8Digest)
 	if err != nil || proof.ConfigDigest != template.Image.ConfigDigest ||
-		phase6security.VerifyOCIArchiveLayers(archivePath, documents.Manifest, documents.Config) != nil {
+		securityprofile.VerifyOCIArchiveLayers(archivePath, documents.Manifest, documents.Config) != nil {
 		t.Fatalf("cached Coding OCI descriptor/config/layer chain differs from template: %v", err)
 	}
 	templateDigest, err := template.Digest()
@@ -328,9 +328,9 @@ func TestCodingVolumePrepArchiveRealDaemon(t *testing.T) {
 }
 
 func codingProbeInspectStopped(ctx context.Context, api *client.Client, id, name, runID, probeLabel string,
-	template phase6security.CodingRuntimeTemplateV2, slot codingidentity.Slot,
+	template securityprofile.CodingRuntimeTemplateV2, slot codingidentity.Slot,
 	mounts []codingidentity.VolumeMount, user string, policy []byte,
-	phase codingProbePhase, rawImage []byte, documents phase6security.ImageDescriptorDocuments,
+	phase codingProbePhase, rawImage []byte, documents securityprofile.ImageDescriptorDocuments,
 	expectedProofDigest string) error {
 	inspected, err := api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
@@ -349,9 +349,9 @@ func codingProbeInspectStopped(ctx context.Context, api *client.Client, id, name
 		user, string(policy), phase); mismatch != "" {
 		return fmt.Errorf("%s inspect fields: %s", phase, mismatch)
 	}
-	observedImage, err := phase6security.ObserveDockerRuntimeImage(
+	observedImage, err := securityprofile.ObserveDockerRuntimeImage(
 		codingProbeInspectArray(inspected.Raw), codingProbeInspectArray(rawImage),
-		"registry", phase6security.ImageIdentityOCIIndex, template.Image.Reference,
+		"registry", securityprofile.ImageIdentityOCIIndex, template.Image.Reference,
 		template.Image.Descriptor.Digest, template.Image.Platform,
 		template.Image.SelectedManifestDigest, template.Image.ConfigDigest, documents)
 	if err != nil || observedImage.DescriptorProofDigest != expectedProofDigest {
@@ -372,7 +372,7 @@ func codingProbeZeroStartedAt(value string) bool {
 // closed projections of the same v2 template. Only the preparation carrier
 // has a writable rootfs, an inert command, and no permission to start/exec.
 // The runtime always has a read-only rootfs and NoCopy on all three volumes.
-func codingProbeCreateOptions(template phase6security.CodingRuntimeTemplateV2,
+func codingProbeCreateOptions(template securityprofile.CodingRuntimeTemplateV2,
 	plan codingidentity.Plan, claim codingidentity.Claim, slotID string,
 	phase codingProbePhase, name string, labels map[string]string, policy []byte,
 ) (client.ContainerCreateOptions, []codingidentity.VolumeMount, error) {

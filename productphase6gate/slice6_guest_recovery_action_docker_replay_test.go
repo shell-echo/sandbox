@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type slice6GuestRecoveryReplayNetwork struct {
@@ -140,7 +140,7 @@ func slice6ReplayPGActionSnapshot(source slice6GuestOperatorFormalSource,
 		return "", errors.New("Guest E PostgreSQL edge network raw drift")
 	}
 	pgIP := source.endpoints[network.Name].IP
-	productIP, ipErr := phase6security.Slice6DesiredFinalServiceEndpointAddress(network.Name, "product-runtime")
+	productIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(network.Name, "product-runtime")
 	if ipErr != nil || postgres.Networks[network.Name].NetworkID != action.NetworkID ||
 		postgres.Networks[network.Name].IPAddress != pgIP ||
 		network.Containers[action.PostgresID].IPv4Address != pgIP+"/24" {
@@ -210,8 +210,8 @@ func slice6ReplayGuestActionSnapshot(source slice6GuestOperatorFormalSource,
 		runtimeNetwork.Containers[action.GuestID].IPv4Address != action.RuntimeIP+"/24" {
 		return "", errors.New("Guest E retained runtime edge raw drift")
 	}
-	guestIP, guestIPErr := phase6security.Slice6DesiredEndpointAddress("guest-product", "guest-runtime")
-	runtimeIP, runtimeIPErr := phase6security.Slice6DesiredEndpointAddress("network-guest-runtime", "guest-runtime")
+	guestIP, guestIPErr := securityprofile.Slice6DesiredEndpointAddress("guest-product", "guest-runtime")
+	runtimeIP, runtimeIPErr := securityprofile.Slice6DesiredEndpointAddress("network-guest-runtime", "guest-runtime")
 	productEndpoint := product.Networks["guest-product"]
 	guestRuntime := guest.Networks["network-guest-runtime"]
 	guestProduct, guestPresent := guest.Networks["guest-product"]

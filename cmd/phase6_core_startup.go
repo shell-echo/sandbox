@@ -7,13 +7,13 @@ import (
 	"syscall"
 
 	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 	"github.com/spf13/cobra"
 )
 
-const phase6CoreStartupPath = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6StartupConfigFile
-const phase6CoreProfilePath = phase6security.Slice6PrivateConfigDirectory + "/" + phase6security.Slice6ProfileConfigFile
+const phase6CoreStartupPath = securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6StartupConfigFile
+const phase6CoreProfilePath = securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6ProfileConfigFile
 
 // The Phase 6 core entrypoint admits only a role-owned, bounded startup file
 // from its existing Profile-declared private mount. The role is inferred from
@@ -64,7 +64,7 @@ func isPhase6ProfileV2File(profilePath string) bool {
 	}
 	protoErr := json.Unmarshal(raw, &header)
 	clear(raw)
-	return protoErr == nil && header.Protocol == phase6security.ProtocolIDV2
+	return protoErr == nil && header.Protocol == securityprofile.ProtocolIDV2
 }
 
 func resolvePhase6CoreOwnerFromProfile(profilePath, startupPath string) (string, error) {
@@ -80,8 +80,8 @@ func resolvePhase6CoreOwnerFromProfile(profilePath, startupPath string) (string,
 	if protoErr != nil {
 		return "", errors.New("Phase 6 core startup Profile is unavailable")
 	}
-	if header.Protocol == phase6security.ProtocolIDV2 {
-		profile, err := phase6security.VerifyFileV2(profilePath)
+	if header.Protocol == securityprofile.ProtocolIDV2 {
+		profile, err := securityprofile.VerifyFileV2(profilePath)
 		if err != nil {
 			return "", errors.New("Phase 6 core startup Profile is unavailable")
 		}
@@ -89,35 +89,35 @@ func resolvePhase6CoreOwnerFromProfile(profilePath, startupPath string) (string,
 		if err != nil {
 			return "", err
 		}
-		if phase6security.VerifySlice6PrivateConfigPathV2(profile, owner,
-			phase6security.Slice6StartupConfigFile, startupPath) != nil ||
-			phase6security.VerifySlice6PrivateConfigPathV2(profile, owner,
-				phase6security.Slice6ProfileConfigFile, profilePath) != nil {
+		if securityprofile.VerifySlice6PrivateConfigPathV2(profile, owner,
+			securityprofile.Slice6StartupConfigFile, startupPath) != nil ||
+			securityprofile.VerifySlice6PrivateConfigPathV2(profile, owner,
+				securityprofile.Slice6ProfileConfigFile, profilePath) != nil {
 			return "", errors.New("Phase 6 core startup file is not owned by this process")
 		}
 		return owner, nil
 	}
-	profile, err := phase6security.VerifyFile(profilePath)
-	if err != nil || phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
+	profile, err := securityprofile.VerifyFile(profilePath)
+	if err != nil || securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil {
 		return "", errors.New("Phase 6 core startup Profile is unavailable")
 	}
 	owner, err := matchPhase6CoreOwner(profile.Principals)
 	if err != nil {
 		return "", err
 	}
-	if phase6security.VerifySlice6PrivateConfigPath(profile, owner,
-		phase6security.Slice6StartupConfigFile, startupPath) != nil ||
-		phase6security.VerifySlice6PrivateConfigPath(profile, owner,
-			phase6security.Slice6ProfileConfigFile, profilePath) != nil {
+	if securityprofile.VerifySlice6PrivateConfigPath(profile, owner,
+		securityprofile.Slice6StartupConfigFile, startupPath) != nil ||
+		securityprofile.VerifySlice6PrivateConfigPath(profile, owner,
+			securityprofile.Slice6ProfileConfigFile, profilePath) != nil {
 		return "", errors.New("Phase 6 core startup file is not owned by this process")
 	}
 	return owner, nil
 }
 
-func matchPhase6CoreOwner(principals []phase6security.Principal) (string, error) {
+func matchPhase6CoreOwner(principals []securityprofile.Principal) (string, error) {
 	owner := ""
 	for _, principal := range principals {
-		target, targetErr := phase6security.Slice6DesiredImageTarget(principal.Name)
+		target, targetErr := securityprofile.Slice6DesiredImageTarget(principal.Name)
 		if targetErr == nil && target == "core" && principal.UID == uint32(os.Getuid()) &&
 			principal.GID == uint32(os.Getgid()) {
 			if owner != "" {

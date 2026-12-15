@@ -18,10 +18,10 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6terminalcleanup"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
 	"golang.org/x/sys/unix"
 )
 
@@ -281,7 +281,7 @@ func (run *slice6ReceiptEvidenceRun) readFile(name string, limit int) ([]byte, e
 	defer run.mu.Unlock()
 	maximum := 128 << 10
 	if name == slice6TerminalV3EvidenceFile {
-		maximum = phase6terminalcleanup.MaxEvidenceV3Bytes
+		maximum = terminalcleanup.MaxEvidenceV3Bytes
 	}
 	if run.check() != nil || limit < 1 || limit > maximum {
 		return nil, errSlice6ReceiptEvidence
@@ -466,11 +466,11 @@ func (run *slice6ReceiptEvidenceRun) finish(binding slice6ReceiptEvidenceBinding
 	}
 	run.mu.Unlock()
 	for _, raw := range []slice6ReceiptRawBinding{binding.Product, binding.Guest} {
-		document, err := run.readFile(raw.File, phase6guestreceipt.MaxTotalBytes)
+		document, err := run.readFile(raw.File, guestreceipt.MaxTotalBytes)
 		if err != nil || len(document) != raw.Bytes || slice6ReceiptSHA256(document) != raw.SHA256 {
 			return slice6ReceiptStageError(slice6ReceiptRawBindingStage)
 		}
-		if _, err := phase6guestreceipt.Verify(document, raw.Role, raw.ProfileDigest, raw.ConfigDigest); err != nil {
+		if _, err := guestreceipt.Verify(document, raw.Role, raw.ProfileDigest, raw.ConfigDigest); err != nil {
 			return slice6ReceiptStageError(slice6ReceiptRawBindingStage)
 		}
 	}
@@ -636,17 +636,17 @@ func slice6VerifyPersistentGuestEvidence(rootPath, id string, expected slice6Rec
 		started, startErr := time.Parse(time.RFC3339Nano, raw.CaptureStartUTC)
 		finished, finishErr := time.Parse(time.RFC3339Nano, raw.CaptureFinishUTC)
 		if raw.File != slice6ReceiptRawName(raw.Role) || raw.ProfileDigest != expected.ProfileDigest ||
-			raw.Bytes < 1 || raw.Bytes > phase6guestreceipt.MaxTotalBytes ||
+			raw.Bytes < 1 || raw.Bytes > guestreceipt.MaxTotalBytes ||
 			!guestRevokeFixtureDigestGate(raw.SHA256) || raw.ActualImage != raw.SelectedImage ||
 			len(raw.ContainerID) != 64 || !lowerHexSlice6(raw.ContainerID) ||
 			startErr != nil || finishErr != nil || started.After(mutationAt) || finished.Before(mutationAt) {
 			return errSlice6ReceiptEvidence
 		}
-		document, err := run.readFile(raw.File, phase6guestreceipt.MaxTotalBytes)
+		document, err := run.readFile(raw.File, guestreceipt.MaxTotalBytes)
 		if err != nil || len(document) != raw.Bytes || slice6ReceiptSHA256(document) != raw.SHA256 {
 			return errSlice6ReceiptEvidence
 		}
-		records, err := phase6guestreceipt.Verify(document, raw.Role, raw.ProfileDigest, raw.ConfigDigest)
+		records, err := guestreceipt.Verify(document, raw.Role, raw.ProfileDigest, raw.ConfigDigest)
 		if err != nil {
 			return errSlice6ReceiptEvidence
 		}
@@ -681,7 +681,7 @@ func slice6VerifyPersistentGuestEvidence(rootPath, id string, expected slice6Rec
 	return nil
 }
 
-func slice6ReceiptRoleArtifact(images phase6profilebuilder.ImageSupply, image string) (slice6ReceiptArtifact, error) {
+func slice6ReceiptRoleArtifact(images profilebuilder.ImageSupply, image string) (slice6ReceiptArtifact, error) {
 	selected, ok := images.LocalRoleTargets["core"]
 	if !ok || selected.Digest != image || selected.Reference != image || selected.Location != "local" ||
 		selected.Platform != images.Platform || !guestRevokeFixtureDigestGate(selected.ConfigDigest) {
@@ -689,11 +689,11 @@ func slice6ReceiptRoleArtifact(images phase6profilebuilder.ImageSupply, image st
 	}
 	selectedManifest := image
 	switch selected.Kind {
-	case phase6security.ImageIdentityOCIManifest:
+	case securityprofile.ImageIdentityOCIManifest:
 		if selected.SelectedManifestDigest != "" {
 			return slice6ReceiptArtifact{}, errSlice6ReceiptEvidence
 		}
-	case phase6security.ImageIdentityOCIIndex:
+	case securityprofile.ImageIdentityOCIIndex:
 		if !guestRevokeFixtureDigestGate(selected.SelectedManifestDigest) ||
 			selected.SelectedManifestDigest == image {
 			return slice6ReceiptArtifact{}, errSlice6ReceiptEvidence
@@ -725,7 +725,7 @@ func slice6ReceiptRoleArtifact(images phase6profilebuilder.ImageSupply, image st
 }
 
 func slice6FinishGuestReceiptEvidence(ctx context.Context, run *slice6ReceiptEvidenceRun,
-	static slice6VaultStaticInputs, images phase6profilebuilder.ImageSupply,
+	static slice6VaultStaticInputs, images profilebuilder.ImageSupply,
 	fixture slice6GuestBindingFixtureArtifact, profileDigest string,
 	mutation slice6GuestRevokeFixtureReceipt, verifiedAt time.Time,
 	productContainerID, guestContainerID string) error {

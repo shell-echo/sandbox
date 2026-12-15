@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
 )
 
 type recordingDNSDeadlineConn struct {
@@ -36,7 +36,7 @@ func TestGuardedDNSConnectionNeverExtendsProfileLifetime(t *testing.T) {
 	defer right.Close()
 	recording := &recordingDNSDeadlineConn{Conn: left}
 	expires := time.Now().Add(time.Minute)
-	connection := &guardedDNSConn{Conn: recording, guard: new(phase6tls.PeerCRLGuard), expiresAt: expires}
+	connection := &guardedDNSConn{Conn: recording, guard: new(internaltls.PeerCRLGuard), expiresAt: expires}
 	later := expires.Add(time.Hour)
 	if connection.SetDeadline(later) != nil || connection.SetReadDeadline(later) != nil ||
 		connection.SetWriteDeadline(later) != nil || recording.deadline != expires ||
@@ -49,33 +49,33 @@ func TestGuardedDNSConnectionNeverExtendsProfileLifetime(t *testing.T) {
 }
 
 func TestDNSConfigMustMatchExternalIdentityAndNumericEndpoint(t *testing.T) {
-	address, err := phase6security.Slice6DesiredServiceEndpointAddress("service-product-dns", "dns")
+	address, err := securityprofile.Slice6DesiredServiceEndpointAddress("service-product-dns", "dns")
 	if err != nil {
 		t.Fatal(err)
 	}
 	address += ":853"
-	profile := phase6security.Profile{
-		External: []phase6security.ExternalService{{Name: "dns", URI: "spiffe://example.test/dns", DNSNames: []string{"dns.example.test"}, IdentityDigest: "identity-digest"}},
-		TrustEdges: []phase6security.TrustEdge{{ID: "egress-dns", From: "egress-broker-product", To: "dns", CrossDomain: true,
+	profile := securityprofile.Profile{
+		External: []securityprofile.ExternalService{{Name: "dns", URI: "spiffe://example.test/dns", DNSNames: []string{"dns.example.test"}, IdentityDigest: "identity-digest"}},
+		TrustEdges: []securityprofile.TrustEdge{{ID: "egress-dns", From: "egress-broker-product", To: "dns", CrossDomain: true,
 			ExternalIdentityDigest: "identity-digest", Protocol: "dns_tcp", Authentication: "mtls", Port: 853}},
 	}
 	if _, ok := validateDNSConfig(profile, "egress-broker-product", "dns.example.test", address); !ok {
 		t.Fatal("exact DNS identity and numeric endpoint rejected")
 	}
-	for name, change := range map[string]func(*phase6security.Profile, *string, *string){
-		"wrong SAN":            func(_ *phase6security.Profile, serverName, _ *string) { *serverName = "attacker.example.test" },
-		"DNS bootstrap bypass": func(_ *phase6security.Profile, _, address *string) { *address = "dns.example.test:853" },
-		"wrong port":           func(_ *phase6security.Profile, _, address *string) { *address = "192.0.2.53:53" },
-		"other numeric IP":     func(_ *phase6security.Profile, _, address *string) { *address = "192.0.2.53:853" },
-		"edge identity drift":  func(p *phase6security.Profile, _, _ *string) { p.TrustEdges[0].ExternalIdentityDigest = "other" },
-		"extra SAN": func(p *phase6security.Profile, _, _ *string) {
+	for name, change := range map[string]func(*securityprofile.Profile, *string, *string){
+		"wrong SAN":            func(_ *securityprofile.Profile, serverName, _ *string) { *serverName = "attacker.example.test" },
+		"DNS bootstrap bypass": func(_ *securityprofile.Profile, _, address *string) { *address = "dns.example.test:853" },
+		"wrong port":           func(_ *securityprofile.Profile, _, address *string) { *address = "192.0.2.53:53" },
+		"other numeric IP":     func(_ *securityprofile.Profile, _, address *string) { *address = "192.0.2.53:853" },
+		"edge identity drift":  func(p *securityprofile.Profile, _, _ *string) { p.TrustEdges[0].ExternalIdentityDigest = "other" },
+		"extra SAN": func(p *securityprofile.Profile, _, _ *string) {
 			p.External[0].DNSNames = append(p.External[0].DNSNames, "extra.example.test")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := profile
-			candidate.External = append([]phase6security.ExternalService(nil), profile.External...)
-			candidate.TrustEdges = append([]phase6security.TrustEdge(nil), profile.TrustEdges...)
+			candidate.External = append([]securityprofile.ExternalService(nil), profile.External...)
+			candidate.TrustEdges = append([]securityprofile.TrustEdge(nil), profile.TrustEdges...)
 			serverName, candidateAddress := "dns.example.test", address
 			change(&candidate, &serverName, &candidateAddress)
 			if _, ok := validateDNSConfig(candidate, "egress-broker-product", serverName, candidateAddress); ok {
@@ -145,13 +145,13 @@ func TestBrokerPolicyAuthorityConfigMustMatchProfile(t *testing.T) {
 	config := configDocument{PolicyAuthoritySocket: "/run/egress-authority/current.sock", PolicyStateKeyID: "operator-product-1",
 		PolicyStatePublicKey: key, PolicyAuthorityUID: 20001, PolicyAuthorityGID: 30001, PolicyBrokerGID: 30000,
 		PolicyCurrentPollMillis: 500, PolicyAuthorityTimeoutMS: 1000}
-	broker := phase6security.Principal{Name: "egress-broker-product", GID: 30000}
-	authority := phase6security.Principal{Name: "egress-policy-authority-product", Kind: "controller", UID: 20001,
+	broker := securityprofile.Principal{Name: "egress-broker-product", GID: 30000}
+	authority := securityprofile.Principal{Name: "egress-policy-authority-product", Kind: "controller", UID: 20001,
 		GID: 30001, PrincipalDigest: "authority-digest"}
-	profile := phase6security.Profile{Principals: []phase6security.Principal{broker, authority}}
-	policy := phase6security.EgressPolicy{Authority: phase6security.PolicyAuthority{DeploymentName: authority.Name,
+	profile := securityprofile.Profile{Principals: []securityprofile.Principal{broker, authority}}
+	policy := securityprofile.EgressPolicy{Authority: securityprofile.PolicyAuthority{DeploymentName: authority.Name,
 		PrincipalDigest: authority.PrincipalDigest, KeyID: config.PolicyStateKeyID,
-		PublicKeyDigest: phase6security.OperatorPublicKeyDigest(key),
+		PublicKeyDigest: securityprofile.OperatorPublicKeyDigest(key),
 		SocketDirectory: "/run/egress-authority", PollMillis: 500, CurrentTimeoutMS: 1000}}
 	if !validatePolicyAuthorityConfig(profile, policy, broker, config) {
 		t.Fatal("exact broker authority config rejected")
@@ -174,11 +174,11 @@ func TestBrokerPolicyAuthorityConfigMustMatchProfile(t *testing.T) {
 }
 
 func TestBrokerTLSAgentConfigMustMatchProfile(t *testing.T) {
-	broker := phase6security.Principal{Name: "egress-broker-product", PrincipalDigest: "broker-digest", GID: 30001}
+	broker := securityprofile.Principal{Name: "egress-broker-product", PrincipalDigest: "broker-digest", GID: 30001}
 	subject := broker
-	agent := phase6security.Principal{Name: "egress-broker-product-tls-agent", Kind: "tls_agent", PrincipalDigest: "agent-digest",
+	agent := securityprofile.Principal{Name: "egress-broker-product-tls-agent", Kind: "tls_agent", PrincipalDigest: "agent-digest",
 		UID: 20001, GID: 30002}
-	binding := phase6security.TLSAgentBinding{AgentDeployment: agent.Name, AgentPrincipalDigest: agent.PrincipalDigest,
+	binding := securityprofile.TLSAgentBinding{AgentDeployment: agent.Name, AgentPrincipalDigest: agent.PrincipalDigest,
 		SubjectDeployment: broker.Name, SubjectPrincipalDigest: broker.PrincipalDigest,
 		AgentUID: 20001, AgentGID: 30002, SubjectGID: broker.GID, SocketPath: "/run/tls/egress-broker-product-tls-agent/signer.sock"}
 	config := configDocument{TLSAgentSocket: binding.SocketPath, TLSAgentExpectedUID: binding.AgentUID, TLSAgentExpectedGID: binding.AgentGID}
@@ -205,7 +205,7 @@ func TestBrokerTLSAgentConfigMustMatchProfile(t *testing.T) {
 }
 
 func TestBrokerListenerMustMatchClosedProfile(t *testing.T) {
-	broker := phase6security.Principal{Listeners: []phase6security.Listener{
+	broker := securityprofile.Principal{Listeners: []securityprofile.Listener{
 		{Name: "egress", Protocol: "tcp", Port: 8443, Exposure: "trust_edge"}}}
 	if !validateBrokerListenConfig(broker, "10.28.0.3:8443") {
 		t.Fatal("bound egress listener rejected")
@@ -215,7 +215,7 @@ func TestBrokerListenerMustMatchClosedProfile(t *testing.T) {
 			t.Fatalf("listener drift %q accepted", address)
 		}
 	}
-	broker.Listeners = append(broker.Listeners, phase6security.Listener{Name: "extra", Protocol: "tcp", Port: 9443, Exposure: "public"})
+	broker.Listeners = append(broker.Listeners, securityprofile.Listener{Name: "extra", Protocol: "tcp", Port: 9443, Exposure: "public"})
 	if validateBrokerListenConfig(broker, "10.28.0.3:8443") {
 		t.Fatal("extra listener accepted")
 	}

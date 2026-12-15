@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 )
 
 // Deliberately a policy-field fixture, not a complete or admitted Profile.
-func controllerV2PolicyFields(t *testing.T) (phase6security.ProfileV2, phase6security.PeerCRLSources, []Policy) {
+func controllerV2PolicyFields(t *testing.T) (securityprofile.ProfileV2, securityprofile.PeerCRLSources, []Policy) {
 	t.Helper()
 	digest := func(value string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(value))) }
 	brokers := map[string]securityprincipal.Role{"product_egress_broker": securityprincipal.RoleProduct,
@@ -26,30 +26,30 @@ func controllerV2PolicyFields(t *testing.T) (phase6security.ProfileV2, phase6sec
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile := phase6security.ProfileV2{}
-	sources := phase6security.PeerCRLSources{Sources: []phase6security.PeerCRLSource{
+	profile := securityprofile.ProfileV2{}
+	sources := securityprofile.PeerCRLSources{Sources: []securityprofile.PeerCRLSource{
 		{ID: "broker", Mount: "pki", IssuerID: "11111111-1111-4111-8111-111111111111", IssuerDigest: digest("broker")},
 		{ID: "general", Mount: "pki", IssuerID: "22222222-2222-4222-8222-222222222222", IssuerDigest: digest("general")}}}
-	profile.External = []phase6security.ExternalService{{Name: "dns", DNSClientCA: &phase6security.DNSClientCA{
+	profile.External = []securityprofile.ExternalService{{Name: "dns", DNSClientCA: &securityprofile.DNSClientCA{
 		IssuerID: sources.Sources[0].IssuerID, IssuerDigest: sources.Sources[0].IssuerDigest}}}
 	var policies []Policy
-	newPrincipal := func(deployment, name string, kind securityprincipal.Kind, role securityprincipal.Role) phase6security.Principal {
+	newPrincipal := func(deployment, name string, kind securityprincipal.Kind, role securityprincipal.Role) securityprofile.Principal {
 		p, err := registry.New(kind, name, role, digest(deployment))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return phase6security.Principal{Name: deployment, UID: 20001, GID: 30001, AuthorizationPrincipal: &p,
-			PrincipalDigest: p.Digest(), TLS: &phase6security.TLSIdentity{TrustDomain: "sandbox-runtime.test",
+		return securityprofile.Principal{Name: deployment, UID: 20001, GID: 30001, AuthorizationPrincipal: &p,
+			PrincipalDigest: p.Digest(), TLS: &securityprofile.TLSIdentity{TrustDomain: "sandbox-runtime.test",
 				URI: "spiffe://sandbox-runtime.test/" + deployment, DNSNames: []string{deployment + ".test"},
 				Usages: []string{"client_auth", "server_auth"}, TTLSeconds: 900}}
 	}
-	addPolicy := func(id string, requester, subject phase6security.Principal, source string) (Policy, string) {
+	addPolicy := func(id string, requester, subject securityprofile.Principal, source string) (Policy, string) {
 		key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
 		p := Policy{ID: id, Registry: registry, Requester: *requester.AuthorizationPrincipal, Subject: *subject.AuthorizationPrincipal,
 			TrustDomain: subject.TLS.TrustDomain, URI: subject.TLS.URI, DNSNames: subject.TLS.DNSNames, Usages: subject.TLS.Usages,
 			VaultRole: id, IssuerSourceID: source, MaxTTLSeconds: subject.TLS.TTLSeconds, ExpectedUID: requester.UID,
 			ExpectedGID: requester.GID, PublicKey: key}
-		return p, phase6security.TLSAgentRequestPublicKeyDigest(key)
+		return p, securityprofile.TLSAgentRequestPublicKeyDigest(key)
 	}
 	for _, spec := range []struct {
 		deployment, subject, agent string
@@ -71,7 +71,7 @@ func controllerV2PolicyFields(t *testing.T) (phase6security.ProfileV2, phase6sec
 		profile.Principals = append(profile.Principals, subject, agent)
 		policy, keyDigest := addPolicy(spec.deployment+"-tls", agent, subject, spec.source)
 		policies = append(policies, policy)
-		profile.TLSAgentBindings = append(profile.TLSAgentBindings, phase6security.TLSAgentBinding{
+		profile.TLSAgentBindings = append(profile.TLSAgentBindings, securityprofile.TLSAgentBinding{
 			AgentDeployment: agent.Name, SubjectDeployment: subject.Name, IssuerPolicyID: policy.ID,
 			IssuerVaultRole: policy.VaultRole, AgentRequestKeyDigest: keyDigest, AgentUID: agent.UID, AgentGID: agent.GID})
 	}
@@ -81,10 +81,10 @@ func controllerV2PolicyFields(t *testing.T) (phase6security.ProfileV2, phase6sec
 		policy, keyDigest := addPolicy(spec.deployment+"-tls", principal, principal, "general")
 		policies = append(policies, policy)
 		if spec.name == "certificate_controller" {
-			profile.CertificateController = phase6security.CertificateControllerAuthority{DeploymentName: principal.Name,
+			profile.CertificateController = securityprofile.CertificateControllerAuthority{DeploymentName: principal.Name,
 				UID: principal.UID, GID: principal.GID, ManagedPolicyID: policy.ID, ManagedVaultRole: policy.VaultRole, ManagedRequestKeyDigest: keyDigest}
 		} else {
-			profile.CertificateController.CredentialController = phase6security.CredentialControllerManagedAuthority{
+			profile.CertificateController.CredentialController = securityprofile.CredentialControllerManagedAuthority{
 				PolicyID: policy.ID, VaultRole: policy.VaultRole, RequestKeyDigest: keyDigest}
 		}
 	}
@@ -92,8 +92,8 @@ func controllerV2PolicyFields(t *testing.T) (phase6security.ProfileV2, phase6sec
 	agent := newPrincipal("product-postgres-tls-agent", "product_postgres_tls_agent", securityprincipal.KindTLSAgent, securityprincipal.RoleProduct)
 	profile.Principals = append(profile.Principals, agent)
 	policy, keyDigest := addPolicy("product-postgres-client", agent, subject, "general")
-	var target phase6security.Slice6PostgresSignerTarget
-	for _, candidate := range phase6security.Slice6DesiredFinalPostgresSignerTargets() {
+	var target securityprofile.Slice6PostgresSignerTarget
+	for _, candidate := range securityprofile.Slice6DesiredFinalPostgresSignerTargets() {
 		if candidate.SubjectDeployment == subject.Name {
 			target = candidate
 		}
@@ -103,7 +103,7 @@ func controllerV2PolicyFields(t *testing.T) (phase6security.ProfileV2, phase6sec
 	policy.Postgres = PostgresClientIdentity{OwnerDeployment: subject.Name, DatabaseName: target.DatabaseName,
 		RuntimeRole: target.SQLRole, ServiceName: "postgres", URI: subject.TLS.URI, CommonName: target.SQLRole, MaxTTL: 900 * time.Second}
 	policies = append(policies, policy)
-	profile.PostgresClientAgents = []phase6security.PostgresClientAgentBinding{{TLSAgentBinding: phase6security.TLSAgentBinding{
+	profile.PostgresClientAgents = []securityprofile.PostgresClientAgentBinding{{TLSAgentBinding: securityprofile.TLSAgentBinding{
 		AgentDeployment: agent.Name, SubjectDeployment: subject.Name, IssuerPolicyID: policy.ID, IssuerVaultRole: policy.VaultRole,
 		AgentUID: agent.UID, AgentGID: agent.GID, AgentRequestKeyDigest: keyDigest}, CommonName: target.SQLRole}}
 	return profile, sources, policies
@@ -195,7 +195,7 @@ func (a *preflightOnlyAuthority) PolicyRevocations(context.Context, Policy) (Rev
 	a.calls++
 	return RevocationSnapshot{}, ErrUnavailable
 }
-func (a *preflightOnlyAuthority) ValidatePeerSources([]phase6security.PeerCRLSource) error {
+func (a *preflightOnlyAuthority) ValidatePeerSources([]securityprofile.PeerCRLSource) error {
 	a.calls++
 	return nil
 }
@@ -217,7 +217,7 @@ func TestControllerV2HeldBeforeAuthorityAndLedger(t *testing.T) {
 		Now: time.Now, MaximumActive: 2, MaximumLedgerAge: time.Hour}
 	for _, legacy := range []bool{false, true} {
 		if legacy {
-			config.PeerCRLProfile, config.PeerCRLSources = &phase6security.Profile{}, &sources
+			config.PeerCRLProfile, config.PeerCRLSources = &securityprofile.Profile{}, &sources
 		}
 		controller, err := NewControllerV2(config, profile, sources, sources.Digest())
 		if controller != nil || err == nil || authority.calls != 0 {

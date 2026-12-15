@@ -14,7 +14,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6egress"
+	"github.com/shell-echo/sandbox-runtime/internal/egress"
 	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
@@ -29,7 +29,7 @@ type input struct {
 	OwnerGID       uint32                            `json:"owner_gid"`
 	Binding        secretref.Binding                 `json:"binding"`
 	ExpectedDigest string                            `json:"expected_digest"`
-	Target         *phase6egress.BoundPostgresTarget `json:"target,omitempty"`
+	Target         *egress.BoundPostgresTarget `json:"target,omitempty"`
 }
 
 func main() {
@@ -113,7 +113,7 @@ func run() (string, int64) {
 		return "material-digest", resolveMillis
 	}
 	if value.Binding.Purpose == secretref.PurposePostgresRuntimeDSN {
-		config, err := phase6egress.ParseBoundPostgresDSN(material.Bytes, *value.Target)
+		config, err := egress.ParseBoundPostgresDSN(material.Bytes, *value.Target)
 		if err != nil || config == nil || config.ConnConfig == nil {
 			return "dsn", resolveMillis
 		}

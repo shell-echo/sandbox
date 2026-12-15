@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 var benchmarkPeerCRLProvider *ControllerPeerCRLProvider
 
-func loadSyntheticPeerCRLConstructorFixture(t testing.TB) (phase6security.Profile, phase6security.PeerCRLSources, string) {
+func loadSyntheticPeerCRLConstructorFixture(t testing.TB) (securityprofile.Profile, securityprofile.PeerCRLSources, string) {
 	t.Helper()
 	directory := os.Getenv("SANDBOX_RUNTIME_PEERCRL_CONSTRUCTOR_FIXTURE_DIR")
 	if directory == "" {
@@ -22,7 +22,7 @@ func loadSyntheticPeerCRLConstructorFixture(t testing.TB) (phase6security.Profil
 	if err != nil || len(profileDocument) > 2<<20 {
 		t.Fatal("synthetic profile unavailable")
 	}
-	profile, err := phase6security.Decode(profileDocument)
+	profile, err := securityprofile.Decode(profileDocument)
 	clear(profileDocument)
 	if err != nil {
 		t.Fatal("synthetic profile invalid")
@@ -31,7 +31,7 @@ func loadSyntheticPeerCRLConstructorFixture(t testing.TB) (phase6security.Profil
 	if err != nil || len(sourcesDocument) > 128<<10 {
 		t.Fatal("synthetic source mapping unavailable")
 	}
-	sources, err := phase6security.DecodePeerCRLSources(sourcesDocument, profile)
+	sources, err := securityprofile.DecodePeerCRLSources(sourcesDocument, profile)
 	clear(sourcesDocument)
 	if err != nil {
 		t.Fatal("synthetic source mapping invalid")
@@ -76,15 +76,15 @@ func TestPostgresControllerPeerCRLProviderConstructorRejectsDrift(t *testing.T) 
 	}
 	for _, candidate := range []struct {
 		name    string
-		profile phase6security.Profile
-		sources phase6security.PeerCRLSources
+		profile securityprofile.Profile
+		sources securityprofile.PeerCRLSources
 		owner   string
 		subject string
 	}{
 		{"empty owner ordinary subject", profile, sources, "", profile.TLSAgentBindings[0].SubjectPrincipalDigest},
 		{"wrong owner", profile, sources, "provider-runtime", subjectDigest},
 		{"wrong subject", profile, sources, "product-migration-job", peerCRLTestDigest("other")},
-		{"changed source", profile, func() phase6security.PeerCRLSources {
+		{"changed source", profile, func() securityprofile.PeerCRLSources {
 			copySources := sources
 			copySources.Edges = slices.Clone(sources.Edges)
 			copySources.Edges[0].PeerAnchorID = "wrong"

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profile"
+	"github.com/shell-echo/sandbox-runtime/internal/deploymentprofile"
 )
 
 func main() {
@@ -15,7 +15,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "-profile is required")
 		os.Exit(2)
 	}
-	profile, err := phase6profile.VerifyFile(*path)
+	profile, err := deploymentprofile.VerifyFile(*path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Phase 6 release profile rejected: %v\n", err)
 		os.Exit(1)

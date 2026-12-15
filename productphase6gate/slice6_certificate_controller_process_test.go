@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
 )
 
@@ -80,12 +80,12 @@ func slice6RunCertificateControllerStartup(t *testing.T, ctx context.Context, ru
 	outcome *slice6CertificateControllerOutcome) {
 	t.Helper()
 	profile := composed.Profile
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
 		len(socketVolumes) != 50 || len(config) == 0 || len(bootstrapKey) == 0 ||
 		networkID == "" || ip == "" {
 		t.Fatal("incomplete real certificate controller startup input")
 	}
-	var principal phase6security.Principal
+	var principal securityprofile.Principal
 	for _, candidate := range profile.Principals {
 		if candidate.Name == "certificate-controller" {
 			principal = candidate
@@ -109,13 +109,13 @@ func slice6RunCertificateControllerStartup(t *testing.T, ctx context.Context, ru
 	if err != nil || principal.SeccompDigest != "sha256:"+hex.EncodeToString(seccompDigest[:]) {
 		t.Fatal("certificate controller seccomp source drifted")
 	}
-	privateMount, privateNeeded := phase6security.Slice6PrivateConfigMount(principal.Name)
-	_, ledgerPath, ledgerErr := phase6security.Slice6ControllerLedgerMount(principal.Name)
+	privateMount, privateNeeded := securityprofile.Slice6PrivateConfigMount(principal.Name)
+	_, ledgerPath, ledgerErr := securityprofile.Slice6ControllerLedgerMount(principal.Name)
 	if !privateNeeded || privateMount.Target != "/run/phase6/config" || ledgerErr != nil ||
 		ledgerPath != "/var/lib/phase6-certificate-controller/ledger.json" {
 		t.Fatal("certificate controller private or ledger mount drift")
 	}
-	nonce, err := phase6security.NewSlice6RunID()
+	nonce, err := securityprofile.NewSlice6RunID()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func slice6RunCertificateControllerStartup(t *testing.T, ctx context.Context, ru
 		containers[0].Config.User != fmt.Sprintf("%d:%d", principal.UID, principal.GID) ||
 		containers[0].Config.Hostname != id[:12] || !containers[0].HostConfig.ReadonlyRootfs ||
 		containers[0].HostConfig.Privileged || containers[0].HostConfig.NetworkMode != networkID ||
-		!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", phase6fdloader.FixedEntrypointCommand}) {
+		!slices.Equal(containers[0].Config.Entrypoint, []string{"/bin/sh", "-ec", fdloader.FixedEntrypointCommand}) {
 		t.Fatal("real certificate controller image, identity, entrypoint or isolation drifted")
 	}
 	credentialKey, err := slice6ReadPrivateSigningKey(composed.CredentialKeys["credential-"+principal.Name])
@@ -225,29 +225,29 @@ func slice6RunCertificateControllerStartup(t *testing.T, ctx context.Context, ru
 		t.Fatal("certificate controller credential signing key unavailable")
 	}
 	responseKey, err := slice6ReadPrivateSigningKey(composed.CertificateKeys[profile.CertificateController.ResponseKeyID])
-	if err != nil || phase6security.CertificateControllerPublicKeyDigest(responseKey.Public().(ed25519.PublicKey)) !=
+	if err != nil || securityprofile.CertificateControllerPublicKeyDigest(responseKey.Public().(ed25519.PublicKey)) !=
 		profile.CertificateController.ResponsePublicKeyDigest {
 		clear(credentialKey)
 		clear(responseKey)
 		t.Fatal("certificate controller response signing key drifted")
 	}
 	requestKey, err := slice6ReadPrivateSigningKey(composed.CertificateKeys[profile.CertificateController.ManagedRequestKeyID])
-	if err != nil || phase6security.TLSAgentRequestPublicKeyDigest(requestKey.Public().(ed25519.PublicKey)) !=
+	if err != nil || securityprofile.TLSAgentRequestPublicKeyDigest(requestKey.Public().(ed25519.PublicKey)) !=
 		profile.CertificateController.ManagedRequestKeyDigest {
 		clear(credentialKey)
 		clear(responseKey)
 		clear(requestKey)
 		t.Fatal("certificate controller managed CSR signing key drifted")
 	}
-	envelope := phase6fdloader.Envelope{Protocol: phase6fdloader.ProtocolID, RunID: run.id,
+	envelope := fdloader.Envelope{Protocol: fdloader.ProtocolID, RunID: run.id,
 		Target: "certificate-controller", ContainerID: id, Nonce: nonce,
-		Config: bytes.Clone(config), Files: []phase6fdloader.PrivateFile{
+		Config: bytes.Clone(config), Files: []fdloader.PrivateFile{
 			{FD: 3, Data: credentialKey}, {FD: 4, Data: responseKey},
 			{FD: 5, Data: bytes.Clone(bootstrapKey)}, {FD: 6, Data: requestKey},
 		}}
 	defer envelope.Destroy()
 	encoded, err := json.Marshal(envelope)
-	if err != nil || envelope.Validate(phase6fdloader.Expected{RunID: run.id,
+	if err != nil || envelope.Validate(fdloader.Expected{RunID: run.id,
 		Target: envelope.Target, Nonce: nonce, ContainerHostname: id[:12]}) != nil {
 		clear(encoded)
 		t.Fatal("real certificate controller private FD envelope invalid")
@@ -267,7 +267,7 @@ func slice6RunCertificateControllerStartup(t *testing.T, ctx context.Context, ru
 		completed <- startResult{output: output, err: startErr}
 	}()
 	var secondaryCredentialSocket string
-	credentialPrincipal := phase6security.Principal{}
+	credentialPrincipal := securityprofile.Principal{}
 	for _, candidate := range profile.Principals {
 		if candidate.Name == "workload-credential-controller" {
 			credentialPrincipal = candidate
@@ -319,7 +319,7 @@ func slice6RunCertificateControllerStartup(t *testing.T, ctx context.Context, ru
 		t.Fatal("two-controller managed issuance and credential listener were not observed in time")
 	}
 	t.Log("real certificate controller PID1 issued self and credential managed leaves; credential controller opened post-switch listeners; final shutdown ordering not yet proven")
-	credentialLedgerMount, credentialLedgerPath, ledgerErr := phase6security.Slice6ControllerLedgerMount("workload-credential-controller")
+	credentialLedgerMount, credentialLedgerPath, ledgerErr := securityprofile.Slice6ControllerLedgerMount("workload-credential-controller")
 	if ledgerErr != nil || credentialLedgerMount.Target == "" {
 		t.Fatal("credential controller ledger mount unavailable")
 	}

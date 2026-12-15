@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
 )
 
@@ -14,19 +14,19 @@ type credentialProfileView struct {
 	ProfileDigest           string
 	EnvironmentDigest       string
 	PrincipalProfileDigest  string
-	Principals              []phase6security.Principal
-	External                []phase6security.ExternalService
-	TrustEdges              []phase6security.TrustEdge
-	CertificateController   phase6security.CertificateControllerAuthority
-	CredentialIssuerSockets []phase6security.CredentialIssuerSocketBinding
+	Principals              []securityprofile.Principal
+	External                []securityprofile.ExternalService
+	TrustEdges              []securityprofile.TrustEdge
+	CertificateController   securityprofile.CertificateControllerAuthority
+	CredentialIssuerSockets []securityprofile.CredentialIssuerSocketBinding
 	registry                *securityprincipal.Registry
-	materialPlan            []phase6security.Slice6MaterialAccess
-	issuerSocketForClient   func(string) (phase6security.CredentialIssuerSocketBinding, phase6security.Principal, phase6security.Principal, error)
-	edgeTrustAnchors        func(string) (phase6security.TrustAnchor, phase6security.TrustAnchor, error)
-	consumerTrustAnchor     func(string, string, string) (phase6security.TrustAnchor, error)
+	materialPlan            []securityprofile.Slice6MaterialAccess
+	issuerSocketForClient   func(string) (securityprofile.CredentialIssuerSocketBinding, securityprofile.Principal, securityprofile.Principal, error)
+	edgeTrustAnchors        func(string) (securityprofile.TrustAnchor, securityprofile.TrustAnchor, error)
+	consumerTrustAnchor     func(string, string, string) (securityprofile.TrustAnchor, error)
 }
 
-func credentialViewV1(p phase6security.Profile) credentialProfileView {
+func credentialViewV1(p securityprofile.Profile) credentialProfileView {
 	return credentialProfileView{
 		ProfileDigest:           p.ProfileDigest,
 		EnvironmentDigest:       p.EnvironmentDigest,
@@ -42,7 +42,7 @@ func credentialViewV1(p phase6security.Profile) credentialProfileView {
 	}
 }
 
-func credentialViewV2(p phase6security.ProfileV2) credentialProfileView {
+func credentialViewV2(p securityprofile.ProfileV2) credentialProfileView {
 	return credentialProfileView{
 		ProfileDigest:           p.ProfileDigest,
 		EnvironmentDigest:       p.EnvironmentDigest,
@@ -59,24 +59,24 @@ func credentialViewV2(p phase6security.ProfileV2) credentialProfileView {
 }
 
 func loadCredentialProfile(config configDocument) (credentialProfileView, error) {
-	_, ledgerPath, ledgerErr := phase6security.Slice6ControllerLedgerMount("workload-credential-controller")
+	_, ledgerPath, ledgerErr := securityprofile.Slice6ControllerLedgerMount("workload-credential-controller")
 	if ledgerErr != nil || config.LedgerPath != ledgerPath {
 		return credentialProfileView{}, stageError("ledger-binding")
 	}
 	if config.Protocol == configProtocolV3 {
-		p, err := phase6security.VerifyFileV2(config.SecurityProfilePath)
+		p, err := securityprofile.VerifyFileV2(config.SecurityProfilePath)
 		if err != nil || p.ProfileDigest != config.SecurityProfileDigest ||
 			p.EnvironmentDigest != config.EnvironmentDigest || p.PrincipalProfileDigest != config.ProfileDigest ||
 			!vaultTrustEdgeMatchesView(credentialViewV2(p), config.VaultEndpoint, config.VaultServerName) ||
-			phase6security.VerifySlice6PrivateConfigPathV2(p, "workload-credential-controller",
-				phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
+			securityprofile.VerifySlice6PrivateConfigPathV2(p, "workload-credential-controller",
+				securityprofile.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
 			return credentialProfileView{}, stageError("security-profile")
 		}
-		if phase6security.VerifySlice6ControllerLedgerMountsV2(p) != nil {
+		if securityprofile.VerifySlice6ControllerLedgerMountsV2(p) != nil {
 			return credentialProfileView{}, stageError("ledger-binding")
 		}
 		view := credentialViewV2(p)
-		materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccessV2(p)
+		materialPlan, err := securityprofile.BuildSlice6DesiredMaterialAccessV2(p)
 		if err != nil || !validateMaterialPolicyBindingsView(view, config.Policies, materialPlan) {
 			return credentialProfileView{}, stageError("material-policy-binding")
 		}
@@ -89,19 +89,19 @@ func loadCredentialProfile(config configDocument) (credentialProfileView, error)
 		return view, nil
 	}
 
-	p, err := phase6security.VerifyFile(config.SecurityProfilePath)
+	p, err := securityprofile.VerifyFile(config.SecurityProfilePath)
 	if err != nil || p.ProfileDigest != config.SecurityProfileDigest ||
 		p.EnvironmentDigest != config.EnvironmentDigest || p.PrincipalProfileDigest != config.ProfileDigest ||
 		!vaultTrustEdgeMatches(p, config.VaultEndpoint, config.VaultServerName) ||
-		phase6security.VerifySlice6PrivateConfigPath(p, "workload-credential-controller",
-			phase6security.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
+		securityprofile.VerifySlice6PrivateConfigPath(p, "workload-credential-controller",
+			securityprofile.Slice6ProfileConfigFile, config.SecurityProfilePath) != nil {
 		return credentialProfileView{}, stageError("security-profile")
 	}
-	if phase6security.VerifySlice6ControllerLedgerMounts(p) != nil {
+	if securityprofile.VerifySlice6ControllerLedgerMounts(p) != nil {
 		return credentialProfileView{}, stageError("ledger-binding")
 	}
 	view := credentialViewV1(p)
-	materialPlan, err := phase6security.BuildSlice6DesiredMaterialAccess(p)
+	materialPlan, err := securityprofile.BuildSlice6DesiredMaterialAccess(p)
 	if err != nil || !validateMaterialPolicyBindingsView(view, config.Policies, materialPlan) {
 		return credentialProfileView{}, stageError("material-policy-binding")
 	}

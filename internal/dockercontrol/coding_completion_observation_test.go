@@ -12,7 +12,7 @@ import (
 	"github.com/moby/moby/client"
 	ocidigest "github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 )
 
@@ -65,7 +65,7 @@ func TestCodingCompletionObserverCannotAcceptCallerDigestOrWrongReceipt(t *testi
 		t.Fatal(err)
 	}
 	observer := &codingUnixObserver{binding: binding, authority: authority,
-		template: phase6security.CodingRuntimeTemplateV2{}, bounded: &codingObservationTransport{}}
+		template: securityprofile.CodingRuntimeTemplateV2{}, bounded: &codingObservationTransport{}}
 	for name, value := range map[string]CodingReceipt{
 		"wrong effect": func() CodingReceipt {
 			copy := receipt

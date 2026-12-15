@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
 )
 
@@ -47,9 +47,9 @@ type slice6ManagementCredential struct {
 }
 
 func slice6VaultInstallScopedAccess(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID, configDir string, profile phase6security.Profile, general, broker slice6VaultRoot) slice6ManagementCredential {
+	serverID, configDir string, profile securityprofile.Profile, general, broker slice6VaultRoot) slice6ManagementCredential {
 	t.Helper()
-	plan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	plan, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil || len(plan) != 11 {
 		t.Fatal("same-run Profile has no exact material access plan")
 	}
@@ -68,7 +68,7 @@ func slice6VaultInstallScopedAccess(t *testing.T, ctx context.Context, run slice
 	for _, entry := range plan {
 		slice6VaultWriteAndReadACL(t, ctx, run, serverID, configDir, entry.BackendPolicy, entry.ACL)
 		readback, err := run.docker(ctx, slice6VaultExec(serverID, true, "policy", "read", entry.BackendPolicy)...)
-		if err != nil || phase6security.VerifySlice6MaterialACLReadback(profile, entry, readback) != nil {
+		if err != nil || securityprofile.VerifySlice6MaterialACLReadback(profile, entry, readback) != nil {
 			t.Fatalf("installed material policy did not match %s exact Profile paths", entry.Agent)
 		}
 		slice6VaultWriteAndReadTokenRole(t, ctx, run, serverID, entry.TokenRole, entry.BackendPolicy)
@@ -141,7 +141,7 @@ func slice6VaultInstallScopedAccess(t *testing.T, ctx context.Context, run slice
 }
 
 func slice6VaultMintManagementToken(t *testing.T, ctx context.Context, run slice6DockerRun,
-	serverID string, profile phase6security.Profile) slice6ManagementCredential {
+	serverID string, profile securityprofile.Profile) slice6ManagementCredential {
 	t.Helper()
 	var ownerDigest string
 	for _, principal := range profile.Principals {
@@ -299,10 +299,10 @@ func slice6VaultRequireCapability(t *testing.T, ctx context.Context, run slice6D
 	}
 }
 
-func slice6VaultCertificatePKIACL(t *testing.T, profile phase6security.Profile, generalIssuer, brokerIssuer string) string {
+func slice6VaultCertificatePKIACL(t *testing.T, profile securityprofile.Profile, generalIssuer, brokerIssuer string) string {
 	t.Helper()
-	if phase6security.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
-		!phase6security.ValidSlice6IssuerID(generalIssuer) || !phase6security.ValidSlice6IssuerID(brokerIssuer) ||
+	if securityprofile.VerifySlice6DesiredFinalExternalProfile(profile) != nil ||
+		!securityprofile.ValidSlice6IssuerID(generalIssuer) || !securityprofile.ValidSlice6IssuerID(brokerIssuer) ||
 		generalIssuer == brokerIssuer {
 		t.Fatal("unreviewed PKI ACL source")
 	}
@@ -339,7 +339,7 @@ func slice6VaultCertificatePKIACL(t *testing.T, profile phase6security.Profile, 
 	return acl.String()
 }
 
-func slice6VaultCredentialManagementACL(plan []phase6security.Slice6MaterialAccess, certificateRole string) string {
+func slice6VaultCredentialManagementACL(plan []securityprofile.Slice6MaterialAccess, certificateRole string) string {
 	roles := make([]string, 0, len(plan)+1)
 	for _, entry := range plan {
 		roles = append(roles, entry.TokenRole)

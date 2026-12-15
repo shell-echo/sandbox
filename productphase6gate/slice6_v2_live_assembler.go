@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6V2SealBundleDirEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR"
@@ -241,11 +241,11 @@ func writeSlice6V2LiveCaptureSummary(destDir string, bundle *slice6V2LiveCapture
 	}
 	scenDigests := make(map[string]string, len(bundle.ScenarioRawReceipts))
 	for k, v := range bundle.ScenarioRawReceipts {
-		scenDigests[k] = phase6security.Slice6ReceiptDigest(v)
+		scenDigests[k] = securityprofile.Slice6ReceiptDigest(v)
 	}
 	cleanDigests := make(map[string]string, len(bundle.CleanupRawReceipts))
 	for k, v := range bundle.CleanupRawReceipts {
-		cleanDigests[k] = phase6security.Slice6ReceiptDigest(v)
+		cleanDigests[k] = securityprofile.Slice6ReceiptDigest(v)
 	}
 	restarts := make([]string, 0, len(bundle.HistoricalRestarts))
 	for name := range bundle.HistoricalRestarts {

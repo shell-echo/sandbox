@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 // Captured before the one-shot container is removed, then completed by the
@@ -108,7 +108,7 @@ func slice6CaptureProductMigrationExitProof(ctx context.Context, run slice6Docke
 }
 
 func slice6CheckProductMigrationExitProof(proof slice6ProductMigrationExitProof,
-	principal phase6security.Principal, expectedLedger []string) (string, error) {
+	principal securityprofile.Principal, expectedLedger []string) (string, error) {
 	if principal.Name != "product-migration-job" || principal.Kind != "migration_job" ||
 		len(proof.RunID) != 32 || !lowerHexSlice6(proof.RunID) ||
 		len(proof.ContainerID) != 64 || !lowerHexSlice6(proof.ContainerID) ||
@@ -154,7 +154,7 @@ func slice6CheckProductMigrationExitProof(proof slice6ProductMigrationExitProof,
 }
 
 func slice6VerifyProductMigrationRemovedProof(ctx context.Context, target slice6GuestOperatorTarget,
-	principal phase6security.Principal, member slice6GuestPGMember,
+	principal securityprofile.Principal, member slice6GuestPGMember,
 	inventory []byte) (string, slice6ProductMigrationRemovedWitness, error) {
 	if ctx == nil || ctx.Err() != nil || member.Migration == nil ||
 		member.ID != member.Migration.ContainerID || target.Run.id != member.Migration.RunID ||

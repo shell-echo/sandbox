@@ -25,12 +25,12 @@ import (
 	ocidigest "github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
 )
 
-func testCodingRawDocuments(t *testing.T) phase6security.ImageDescriptorDocuments {
+func testCodingRawDocuments(t *testing.T) securityprofile.ImageDescriptorDocuments {
 	t.Helper()
 	root := filepath.Join("testdata", "coding-oci-arm64-v8")
 	read := func(name string) []byte {
@@ -40,11 +40,11 @@ func testCodingRawDocuments(t *testing.T) phase6security.ImageDescriptorDocument
 		}
 		return value
 	}
-	documents := phase6security.ImageDescriptorDocuments{Index: read("index.json"),
+	documents := securityprofile.ImageDescriptorDocuments{Index: read("index.json"),
 		Manifest: read("manifest.json"), Config: read("config.json")}
 	publication := codingimage.LockedPublication()
-	proof, err := phase6security.VerifyImageDescriptorDocuments("registry",
-		phase6security.ImageIdentityOCIIndex, publication.Image(), publication.Digest,
+	proof, err := securityprofile.VerifyImageDescriptorDocuments("registry",
+		securityprofile.ImageIdentityOCIIndex, publication.Image(), publication.Digest,
 		"linux/arm64/v8", codingimage.PublishedARM64V8Digest,
 		codingimage.PublishedARM64ConfigDigest, documents)
 	if err != nil || proof.ConfigDigest != codingimage.PublishedARM64ConfigDigest {
@@ -70,7 +70,7 @@ func testCodingCompletionFixture(t *testing.T) codingCompletionFixture {
 	ticket, operation, sandbox, plan, now := testCodingCreate(t)
 	policy := []byte("fixed-test-policy")
 	policySum := sha256.Sum256(policy)
-	template, err := phase6security.NewCodingRuntimeTemplateV2("linux/arm64/v8",
+	template, err := securityprofile.NewCodingRuntimeTemplateV2("linux/arm64/v8",
 		codingimage.PublishedARM64ConfigDigest, codingimage.PublishedDescriptorSize,
 		plan.OwnerPrincipalDigest, "sha256:"+hex.EncodeToString(policySum[:]), plan.Slots, plan.Limits)
 	if err != nil {

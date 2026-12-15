@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6guestreceipt"
+	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
 )
 
 var slice6GuestRecoveryExactOriginZeroRawNames = [3]string{
@@ -40,7 +40,7 @@ func (run *slice6ReceiptEvidenceRun) guestRecoveryOriginalIDs(
 	input slice6GuestRecoveryPrecleanupInput) ([3]string, error) {
 	if run == nil || run.verifyGuestRecoveryCreatedNetworks(input) != nil ||
 		run.verifyGuestRecoveryImplicitOrigin(input.VaultOrigin) != nil {
-		return [3]string{}, phase6guestreceipt.ErrUnavailable
+		return [3]string{}, guestreceipt.ErrUnavailable
 	}
 	raw, err := run.readFile(slice6GuestRecoveryCreatedReceiptRaw, 512)
 	if err != nil {
@@ -49,7 +49,7 @@ func (run *slice6ReceiptEvidenceRun) guestRecoveryOriginalIDs(
 	defer clear(raw)
 	var created slice6GuestRecoveryCreatedNetworks
 	if json.Unmarshal(raw, &created) != nil {
-		return [3]string{}, phase6guestreceipt.ErrUnavailable
+		return [3]string{}, guestreceipt.ErrUnavailable
 	}
 	return [3]string{created.GuestProductID, created.GuestRuntimeID, input.VaultOrigin.VaultID}, nil
 }
@@ -61,7 +61,7 @@ func (run *slice6ReceiptEvidenceRun) proveGuestRecoveryExactOriginZero(ctx conte
 	probe slice6GuestRecoveryDockerProbe) (slice6GuestRecoveryExactOriginZeroReceipt, error) {
 	if ctx == nil || ctx.Err() != nil || run == nil || run.check() != nil || probe == nil ||
 		run.verifyGuestRecoveryDockerZeroRaw(dockerZero) != nil {
-		return slice6GuestRecoveryExactOriginZeroReceipt{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryExactOriginZeroReceipt{}, guestreceipt.ErrUnavailable
 	}
 	precleanupDigest, err := run.verifyGuestRecoveryPrecleanupCore(input)
 	if err != nil || precleanupDigest != dockerZero.PrecleanupDigest ||
@@ -109,7 +109,7 @@ func (run *slice6ReceiptEvidenceRun) proveGuestRecoveryExactOriginZero(ctx conte
 	if err != nil || len(encoded) > 2048 ||
 		run.writeV2BoundedPrivateFile("guest-zero-exact-origins.json", encoded, 2048, false) != nil ||
 		run.verifyGuestRecoveryExactOriginZeroRaw(input, dockerZero, receipt) != nil {
-		return slice6GuestRecoveryExactOriginZeroReceipt{}, phase6guestreceipt.ErrUnavailable
+		return slice6GuestRecoveryExactOriginZeroReceipt{}, guestreceipt.ErrUnavailable
 	}
 	return receipt, nil
 }
@@ -123,31 +123,31 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryExactOriginZeroRaw(
 		receipt.CreatedNetworksDigest != input.CreatedNetworksDigest ||
 		receipt.VaultOriginDigest != slice6GuestRecoveryOriginDigest(input.VaultOrigin) ||
 		run.verifyGuestRecoveryDockerZeroRaw(dockerZero) != nil {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	ids, err := run.guestRecoveryOriginalIDs(input)
 	if err != nil || ids != receipt.OriginalIDs {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	precleanupDigest, err := run.verifyGuestRecoveryPrecleanupCore(input)
 	if err != nil || precleanupDigest != receipt.PrecleanupDigest {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	encodedDockerZero, err := json.Marshal(dockerZero)
 	if err != nil || slice6ReceiptSHA256(encodedDockerZero) != receipt.DockerZeroDigest {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	started, startErr := time.Parse(time.RFC3339Nano, receipt.StartedUTC)
 	finished, finishErr := time.Parse(time.RFC3339Nano, receipt.FinishedUTC)
 	if startErr != nil || finishErr != nil || !finished.After(started) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	for index, name := range slice6GuestRecoveryExactOriginZeroRawNames {
 		raw, err := run.readFile(name, 512)
 		if err != nil || slice6ReceiptSHA256(raw) != receipt.RawSHA256[index] ||
 			!slice6GuestRecoveryExactOriginMissing(raw, ids[index], index < 2) {
 			clear(raw)
-			return phase6guestreceipt.ErrUnavailable
+			return guestreceipt.ErrUnavailable
 		}
 		clear(raw)
 	}
@@ -158,7 +158,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryExactOriginZeroRaw(
 	defer clear(encoded)
 	canonical, err := json.Marshal(receipt)
 	if err != nil || !bytes.Equal(encoded, canonical) {
-		return phase6guestreceipt.ErrUnavailable
+		return guestreceipt.ErrUnavailable
 	}
 	return nil
 }

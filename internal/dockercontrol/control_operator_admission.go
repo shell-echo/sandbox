@@ -8,7 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"golang.org/x/sys/unix"
 	"os"
 	"sync"
@@ -134,7 +134,7 @@ func prepareControlAdmission(ctx context.Context, endpoint codingBoundUnixEndpoi
 	defer cancel()
 	// Re-derive the complete authority inside the constructor. Exported review
 	// structs (including their claimed byte hash) never substitute for source.
-	derived, e := phase6security.ReviewControlConsumerBoundary(document)
+	derived, e := securityprofile.ReviewControlConsumerBoundary(document)
 	if e != nil || executionDigest("boundary", derived) != executionDigest("boundary", b.boundary) {
 		return nil, ErrInvalidCodingInventory
 	}

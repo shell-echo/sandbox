@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
 )
 
@@ -56,8 +56,8 @@ func newCodingPrivateProofRecord(proof codingCompletionObservation,
 }
 
 func (r codingPrivateProofRecord) recheck(binding CodingReceiptBinding,
-	authority CodingCreateAuthority, template phase6security.CodingRuntimeTemplateV2,
-	documents phase6security.ImageDescriptorDocuments, policy []byte,
+	authority CodingCreateAuthority, template securityprofile.CodingRuntimeTemplateV2,
+	documents securityprofile.ImageDescriptorDocuments, policy []byte,
 	current CodingReceiptState) error {
 	if r.Schema != codingPrivateProofSchema ||
 		r.Source != "TestCodingExistingUnknownReadOnlyDiagnosis/test-only-fixed-Unix-effect" ||

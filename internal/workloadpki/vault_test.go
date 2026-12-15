@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 type staticVaultTokenSource struct {
@@ -260,11 +260,11 @@ func TestVaultPeerIssuerSourceIsFixedAndNeverFallsBackToDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.ValidatePeerSources([]phase6security.PeerCRLSource{{ID: "peer-source", Mount: "pki",
+	if err := client.ValidatePeerSources([]securityprofile.PeerCRLSource{{ID: "peer-source", Mount: "pki",
 		IssuerID: issuerID, IssuerDigest: issuerDigest}}); err != nil {
 		t.Fatalf("fixed source mapping rejected: %v", err)
 	}
-	if err := client.ValidatePeerSources([]phase6security.PeerCRLSource{{ID: "peer-source", Mount: "other",
+	if err := client.ValidatePeerSources([]securityprofile.PeerCRLSource{{ID: "peer-source", Mount: "other",
 		IssuerID: issuerID, IssuerDigest: issuerDigest}}); err == nil {
 		t.Fatal("controller/Vault mount drift accepted")
 	}

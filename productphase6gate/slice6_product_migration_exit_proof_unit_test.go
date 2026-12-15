@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestSlice6ProductMigrationOriginalIDExitedAndRemovedProof(t *testing.T) {
@@ -19,7 +19,7 @@ func TestSlice6ProductMigrationOriginalIDExitedAndRemovedProof(t *testing.T) {
 	id := strings.Repeat("b", 64)
 	pgID := strings.Repeat("c", 64)
 	image := "sha256:" + strings.Repeat("d", 64)
-	principal := phase6security.Principal{Name: "product-migration-job", Kind: "migration_job",
+	principal := securityprofile.Principal{Name: "product-migration-job", Kind: "migration_job",
 		ImageDigest: image, ImageReference: image}
 	started := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	finished := started.Add(time.Second)

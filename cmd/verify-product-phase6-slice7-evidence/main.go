@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6supplychain"
+	"github.com/shell-echo/sandbox-runtime/internal/supplychain"
 	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
 )
 
@@ -37,7 +37,7 @@ func run(arguments []string, output io.Writer) error {
 		*bundlePath == "" || *signaturePath == "" || *publicKeyPath == "" {
 		return errors.New("Slice 7 verifier requires -bundle, -signature, and -public-key")
 	}
-	bundle, err := phase6supplychain.VerifyFiles(*bundlePath, *signaturePath, *publicKeyPath, *requireDist)
+	bundle, err := supplychain.VerifyFiles(*bundlePath, *signaturePath, *publicKeyPath, *requireDist)
 	if err != nil {
 		return err
 	}
@@ -47,21 +47,21 @@ func run(arguments []string, output io.Writer) error {
 		for _, p := range img.Platforms {
 			slug := img.Role + "-" + platformSlug(p.Platform)
 			if *sbomDir != "" {
-				raw, err := secretfile.Read(filepath.Join(*sbomDir, slug+".cdx.json"), phase6supplychain.MaxSBOMBytes)
+				raw, err := secretfile.Read(filepath.Join(*sbomDir, slug+".cdx.json"), supplychain.MaxSBOMBytes)
 				if err != nil {
-					return phase6supplychain.ErrInvalidSBOM
+					return supplychain.ErrInvalidSBOM
 				}
-				if err := phase6supplychain.VerifySBOMDocument(raw, p.SBOMDigest); err != nil {
+				if err := supplychain.VerifySBOMDocument(raw, p.SBOMDigest); err != nil {
 					return err
 				}
 				sbomVerified++
 			}
 			if *provenanceDir != "" {
-				raw, err := secretfile.Read(filepath.Join(*provenanceDir, slug+".slsa.json"), phase6supplychain.MaxProvenanceMax)
+				raw, err := secretfile.Read(filepath.Join(*provenanceDir, slug+".slsa.json"), supplychain.MaxProvenanceMax)
 				if err != nil {
-					return phase6supplychain.ErrInvalidProvenance
+					return supplychain.ErrInvalidProvenance
 				}
-				if err := phase6supplychain.VerifyProvenanceDocument(raw, p.ProvenanceDigest, bundle.Revision, img.IndexDigest); err != nil {
+				if err := supplychain.VerifyProvenanceDocument(raw, p.ProvenanceDigest, bundle.Revision, img.IndexDigest); err != nil {
 					return err
 				}
 				provVerified++

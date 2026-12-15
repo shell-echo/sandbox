@@ -8,14 +8,14 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 var errRetainedDirectory = errors.New("retained trust anchor requires Linux")
 
 type DirectorySession struct{}
 
-func RetainDirectory(context.Context, phase6security.TrustAnchor, time.Time) (*DirectorySession, error) {
+func RetainDirectory(context.Context, securityprofile.TrustAnchor, time.Time) (*DirectorySession, error) {
 	return nil, errRetainedDirectory
 }
 

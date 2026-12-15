@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 const slice6RestartPathEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_RESTART_PATH_DIAGNOSTIC"
@@ -51,8 +51,8 @@ func TestPhase6Slice6ReplacementRestartPathDiagnostic(t *testing.T) {
 			t.Errorf("exact replacement-restart diagnostic cleanup: %v", err)
 		}
 	})
-	var network phase6security.Network
-	for _, expected := range phase6security.Slice6DesiredFinalNetworks() {
+	var network securityprofile.Network
+	for _, expected := range securityprofile.Slice6DesiredFinalNetworks() {
 		if expected.Name == "network-provider-runtime" {
 			network = expected
 			break
@@ -66,7 +66,7 @@ func TestPhase6Slice6ReplacementRestartPathDiagnostic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	address, err := phase6security.Slice6DesiredEndpointAddress(network.Name, "provider-runtime")
+	address, err := securityprofile.Slice6DesiredEndpointAddress(network.Name, "provider-runtime")
 	if err != nil {
 		t.Fatal(err)
 	}

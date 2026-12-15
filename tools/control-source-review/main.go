@@ -15,10 +15,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact, -v2-control-images, -v2-role-images, -v2-freeze or -candidate input from stdin")
@@ -40,62 +40,62 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 		return errors.New("invalid input")
 	}
 	if len(args) == 1 && args[0] == "-base" {
-		var request phase6rolecandidate.InheritedBaseInput
-		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+		var request rolecandidate.InheritedBaseInput
+		if fdloader.DecodeCanonical(data, &request) != nil {
 			return errors.New("invalid held inherited base input")
 		}
-		review, err := phase6rolecandidate.ReviewInheritedBaseCorrespondence(ctx, request)
+		review, err := rolecandidate.ReviewInheritedBaseCorrespondence(ctx, request)
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held inherited base correspondence unavailable")
 		}
 		return json.NewEncoder(output).Encode(review)
 	}
 	if len(args) == 1 && args[0] == "-candidate" {
-		var request phase6rolecandidate.ControlCandidateInput
-		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+		var request rolecandidate.ControlCandidateInput
+		if fdloader.DecodeCanonical(data, &request) != nil {
 			return errors.New("invalid held source candidate input")
 		}
-		review, err := phase6rolecandidate.ReviewControlSourceCandidate(ctx, request)
+		review, err := rolecandidate.ReviewControlSourceCandidate(ctx, request)
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held source candidate unavailable")
 		}
 		return json.NewEncoder(output).Encode(review)
 	}
 	if len(args) == 1 && args[0] == "-artifact" {
-		var request phase6rolecandidate.ControlArtifactInput
-		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+		var request rolecandidate.ControlArtifactInput
+		if fdloader.DecodeCanonical(data, &request) != nil {
 			return errors.New("invalid held Control artifact input")
 		}
-		review, err := phase6rolecandidate.ReviewControlArtifact(ctx, request)
+		review, err := rolecandidate.ReviewControlArtifact(ctx, request)
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held Control artifact correspondence unavailable")
 		}
 		return json.NewEncoder(output).Encode(review)
 	}
 	if len(args) == 1 && args[0] == "-v2-control-images" {
-		var request phase6profilebuilder.Slice6V2ControlImageInputs
-		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+		var request profilebuilder.Slice6V2ControlImageInputs
+		if fdloader.DecodeCanonical(data, &request) != nil {
 			return errors.New("invalid held v2 Control images input")
 		}
-		review, err := phase6profilebuilder.ReviewSlice6V2ControlImages(ctx, request)
+		review, err := profilebuilder.ReviewSlice6V2ControlImages(ctx, request)
 		if err != nil || ctx.Err() != nil {
 			return errors.New("held v2 Control image correspondence unavailable")
 		}
 		return json.NewEncoder(output).Encode(review)
 	}
 	if len(args) == 1 && args[0] == "-v2-role-images" {
-		var request phase6profilebuilder.Slice6V2RoleImageInputs
-		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+		var request profilebuilder.Slice6V2RoleImageInputs
+		if fdloader.DecodeCanonical(data, &request) != nil {
 			return errors.New("invalid held v2 role images input")
 		}
-		review, err := phase6profilebuilder.ReviewSlice6V2RoleImages(ctx, request)
-		if errors.Is(err, phase6profilebuilder.ErrInvalidControlStorageSupply) {
+		review, err := profilebuilder.ReviewSlice6V2RoleImages(ctx, request)
+		if errors.Is(err, profilebuilder.ErrInvalidControlStorageSupply) {
 			return errors.New("held v2 Control storage correspondence unavailable")
 		}
-		if errors.Is(err, phase6profilebuilder.ErrInvalidRoleProfile) {
+		if errors.Is(err, profilebuilder.ErrInvalidRoleProfile) {
 			return errors.New("held v2 Profile role correspondence unavailable")
 		}
-		if errors.Is(err, phase6profilebuilder.ErrInvalidScannerRuleSupply) {
+		if errors.Is(err, profilebuilder.ErrInvalidScannerRuleSupply) {
 			return errors.New("held v2 Scanner rule correspondence unavailable")
 		}
 		if err != nil || ctx.Err() != nil {
@@ -104,21 +104,21 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 		return json.NewEncoder(output).Encode(review)
 	}
 	if len(args) == 1 && args[0] == "-v2-freeze" {
-		var request phase6profilebuilder.Slice6V2RoleImageInputs
-		if phase6fdloader.DecodeCanonical(data, &request) != nil {
+		var request profilebuilder.Slice6V2RoleImageInputs
+		if fdloader.DecodeCanonical(data, &request) != nil {
 			return errors.New("invalid held v2 freeze input")
 		}
-		document, err := phase6profilebuilder.FreezeSlice6V2RoleProfile(ctx, request)
-		if errors.Is(err, phase6profilebuilder.ErrInvalidControlStorageSupply) {
+		document, err := profilebuilder.FreezeSlice6V2RoleProfile(ctx, request)
+		if errors.Is(err, profilebuilder.ErrInvalidControlStorageSupply) {
 			return errors.New("held v2 Control storage correspondence unavailable")
 		}
-		if errors.Is(err, phase6profilebuilder.ErrInvalidScannerRuleSupply) {
+		if errors.Is(err, profilebuilder.ErrInvalidScannerRuleSupply) {
 			return errors.New("held v2 Scanner rule correspondence unavailable")
 		}
-		if errors.Is(err, phase6profilebuilder.ErrInvalidImageSupply) {
+		if errors.Is(err, profilebuilder.ErrInvalidImageSupply) {
 			return errors.New("held v2 role image correspondence unavailable")
 		}
-		if errors.Is(err, phase6profilebuilder.ErrInvalidRoleProfile) {
+		if errors.Is(err, profilebuilder.ErrInvalidRoleProfile) {
 			return errors.New("held v2 Profile freeze unavailable")
 		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
@@ -134,17 +134,17 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 		return err
 	}
 	if len(args) == 1 {
-		intent, d, e := phase6security.ReviewControlSourceIntent(data)
+		intent, d, e := securityprofile.ReviewControlSourceIntent(data)
 		if e != nil {
 			return errors.New("invalid standalone source intent")
 		}
 		return json.NewEncoder(output).Encode(struct {
 			Admission string                               `json:"admission"`
 			Digest    string                               `json:"intent_digest"`
-			Intent    phase6security.ControlSourceIntentV1 `json:"intent"`
+			Intent    securityprofile.ControlSourceIntentV1 `json:"intent"`
 		}{"held-not-a-permit", d, intent})
 	}
-	review, e := phase6security.ReviewControlSourceProfile(data)
+	review, e := securityprofile.ReviewControlSourceProfile(data)
 	if e != nil {
 		return errors.New("invalid complete source Profile")
 	}

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 	"github.com/shell-echo/sandbox-runtime/internal/secretref"
 )
 
@@ -67,7 +67,7 @@ func slice6PrepareGuestAgentInputs(t *testing.T, ctx context.Context, run slice6
 	composed slice6VaultComposedInputs, existing map[string]string) map[string]string {
 	t.Helper()
 	profile := composed.Profile
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil || len(existing) != 65 {
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil || len(existing) != 65 {
 		t.Fatal("Guest agent input preparation needs complete source-bound socket supply")
 	}
 	profileBytes, err := json.Marshal(profile)
@@ -86,12 +86,12 @@ func slice6PrepareGuestAgentInputs(t *testing.T, ctx context.Context, run slice6
 		files      map[string][]byte
 	}{
 		{"guest-agent-tls-agent", map[string][]byte{
-			phase6security.Slice6ProfileConfigFile:  profileBytes,
-			phase6security.Slice6PeerCRLSourcesFile: peerBytes,
+			securityprofile.Slice6ProfileConfigFile:  profileBytes,
+			securityprofile.Slice6PeerCRLSourcesFile: peerBytes,
 		}},
-		{"guest-agent", map[string][]byte{phase6security.Slice6ProfileConfigFile: profileBytes}},
+		{"guest-agent", map[string][]byte{securityprofile.Slice6ProfileConfigFile: profileBytes}},
 	} {
-		archive, buildErr := phase6security.BuildSlice6PrivateConfigArchive(profile, target.deployment, target.files)
+		archive, buildErr := securityprofile.BuildSlice6PrivateConfigArchive(profile, target.deployment, target.files)
 		if buildErr != nil {
 			t.Fatalf("prepare %s private config: %v", target.deployment, buildErr)
 		}
@@ -127,11 +127,11 @@ func slice6PrepareGuestAgentInputs(t *testing.T, ctx context.Context, run slice6
 // The Guest runtime owns a different signer from its material agent. This
 // closed projection checks the complete prior 67-directory supply, then
 // reserves only the existing Profile's guest-tls-agent subject socket.
-func slice6GuestRuntimeTLSInputPlan(profile phase6security.Profile, runID string,
-	existing map[string]string) (phase6security.TLSAgentBinding, error) {
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil ||
+func slice6GuestRuntimeTLSInputPlan(profile securityprofile.Profile, runID string,
+	existing map[string]string) (securityprofile.TLSAgentBinding, error) {
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil ||
 		len(runID) != 32 || !lowerHexSlice6(runID) {
-		return phase6security.TLSAgentBinding{}, errors.New("Guest runtime TLS Profile unavailable")
+		return securityprofile.TLSAgentBinding{}, errors.New("Guest runtime TLS Profile unavailable")
 	}
 	plan, err := slice6BuildGuestRuntimeLaunchPlan(profile)
 	binding, signer, subject, signerErr := profile.TLSAgentForSubject("guest-runtime")
@@ -150,7 +150,7 @@ func slice6GuestRuntimeTLSInputPlan(profile phase6security.Profile, runID string
 		binding.DirectoryMode != 0o710 || binding.ControllerDirectoryMode != 0o710 ||
 		guestAgent.SocketStorageID == material.SocketStorageID ||
 		len(existing) != 67 || existing[binding.SocketStorageID] != "" {
-		return phase6security.TLSAgentBinding{}, errors.New("Guest runtime TLS signer boundary drift")
+		return securityprofile.TLSAgentBinding{}, errors.New("Guest runtime TLS signer boundary drift")
 	}
 	expected := make(map[string]bool, 67)
 	add := func(id string) bool {
@@ -162,36 +162,36 @@ func slice6GuestRuntimeTLSInputPlan(profile phase6security.Profile, runID string
 	}
 	for _, issuer := range profile.CredentialIssuerSockets {
 		if !add(issuer.SocketStorageID) {
-			return phase6security.TLSAgentBinding{}, errors.New("Guest prior credential socket inventory drift")
+			return securityprofile.TLSAgentBinding{}, errors.New("Guest prior credential socket inventory drift")
 		}
 	}
 	if !add(profile.CertificateController.CredentialController.SocketStorageID) ||
 		!add(profile.CertificateController.SelfSocketStorageID) {
-		return phase6security.TLSAgentBinding{}, errors.New("Guest prior controller socket inventory drift")
+		return securityprofile.TLSAgentBinding{}, errors.New("Guest prior controller socket inventory drift")
 	}
 	for _, agent := range profile.TLSAgentBindings {
 		if !add(agent.ControllerSocketStorageID) {
-			return phase6security.TLSAgentBinding{}, errors.New("Guest prior certificate socket inventory drift")
+			return securityprofile.TLSAgentBinding{}, errors.New("Guest prior certificate socket inventory drift")
 		}
 	}
 	for _, agent := range profile.PostgresClientAgents {
 		if !add(agent.ControllerSocketStorageID) {
-			return phase6security.TLSAgentBinding{}, errors.New("Guest prior PostgreSQL certificate socket inventory drift")
+			return securityprofile.TLSAgentBinding{}, errors.New("Guest prior PostgreSQL certificate socket inventory drift")
 		}
 	}
 	for _, socket := range profile.BreakGlassSockets {
 		if !add(socket.SocketStorageID) {
-			return phase6security.TLSAgentBinding{}, errors.New("Guest prior break-glass socket inventory drift")
+			return securityprofile.TLSAgentBinding{}, errors.New("Guest prior break-glass socket inventory drift")
 		}
 	}
 	if !add(guestAgent.SocketStorageID) || !add(material.SocketStorageID) ||
 		len(expected) != 67 || !expected[binding.ControllerSocketStorageID] {
-		return phase6security.TLSAgentBinding{}, errors.New("Guest prior agent socket inventory drift")
+		return securityprofile.TLSAgentBinding{}, errors.New("Guest prior agent socket inventory drift")
 	}
 	values := make(map[string]bool, 67)
 	for id, volume := range existing {
 		if !expected[id] || volume != "sr-p6-socket-"+id+"-"+runID || values[volume] {
-			return phase6security.TLSAgentBinding{}, errors.New("Guest prior socket missing or aliased")
+			return securityprofile.TLSAgentBinding{}, errors.New("Guest prior socket missing or aliased")
 		}
 		values[volume] = true
 	}
@@ -228,9 +228,9 @@ func slice6PrepareGuestRuntimeTLSAgentInputs(t *testing.T, ctx context.Context, 
 	}
 	defer clear(profileBytes)
 	defer clear(peerBytes)
-	archive, err := phase6security.BuildSlice6PrivateConfigArchive(composed.Profile, "guest-tls-agent",
-		map[string][]byte{phase6security.Slice6ProfileConfigFile: profileBytes,
-			phase6security.Slice6PeerCRLSourcesFile: peerBytes})
+	archive, err := securityprofile.BuildSlice6PrivateConfigArchive(composed.Profile, "guest-tls-agent",
+		map[string][]byte{securityprofile.Slice6ProfileConfigFile: profileBytes,
+			securityprofile.Slice6PeerCRLSourcesFile: peerBytes})
 	if err != nil {
 		t.Fatal("Guest runtime TLS signer private config unavailable")
 	}
@@ -257,7 +257,7 @@ func slice6BuildGuestMaterialAgentConfig(composed slice6VaultComposedInputs) ([]
 func slice6BuildRuntimeMaterialAgentConfig(composed slice6VaultComposedInputs,
 	agentDeployment, ownerDeployment string, role secretref.Role, purposes []secretref.Purpose) ([]byte, error) {
 	profile := composed.Profile
-	if phase6security.VerifySlice6FinalGateProfile(profile) != nil {
+	if securityprofile.VerifySlice6FinalGateProfile(profile) != nil {
 		return nil, errors.New("material-agent Profile unavailable")
 	}
 	migration := agentDeployment == "product-migration-agent"
@@ -269,8 +269,8 @@ func slice6BuildRuntimeMaterialAgentConfig(composed slice6VaultComposedInputs,
 			!slices.Equal(purposes, []secretref.Purpose{secretref.PurposePostgresMigrationDSN})) {
 		return nil, errors.New("unsupported runtime material-agent owner")
 	}
-	var access phase6security.Slice6MaterialAccess
-	plan, err := phase6security.BuildSlice6DesiredMaterialAccess(profile)
+	var access securityprofile.Slice6MaterialAccess
+	plan, err := securityprofile.BuildSlice6DesiredMaterialAccess(profile)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +282,7 @@ func slice6BuildRuntimeMaterialAgentConfig(composed slice6VaultComposedInputs,
 	material, err := profile.Slice6MaterialSocketForOwner(ownerDeployment)
 	issuer, controller, agent, errIssuer := profile.CredentialIssuerSocketForClient(agentDeployment)
 	tlsBinding, signer, tlsSubject, errTLS := profile.TLSAgentForSubject(agentDeployment)
-	var delivery, consume phase6security.Slice6BreakGlassSocketBinding
+	var delivery, consume securityprofile.Slice6BreakGlassSocketBinding
 	for _, binding := range profile.BreakGlassSockets {
 		if binding.TargetAgent == agentDeployment {
 			switch binding.Kind {
@@ -294,7 +294,7 @@ func slice6BuildRuntimeMaterialAgentConfig(composed slice6VaultComposedInputs,
 		}
 	}
 	serviceNetwork := "service-" + agentDeployment + "-vault"
-	address, errAddress := phase6security.Slice6DesiredServiceEndpointAddress(serviceNetwork, "vault")
+	address, errAddress := securityprofile.Slice6DesiredServiceEndpointAddress(serviceNetwork, "vault")
 	if err != nil || errIssuer != nil || errTLS != nil || errAddress != nil ||
 		access.Agent != agent.Name || access.Owner != ownerDeployment || access.Migration != migration ||
 		access.Role != role || len(access.Bindings) != len(purposes) ||

@@ -20,13 +20,13 @@ import (
 
 	"github.com/shell-echo/sandbox-runtime/config"
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
+	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
 )
 
 func TestGuestV3DependencyPathsBindClosedStorage(t *testing.T) {
 	base := GuestDependencyAuthority{Version: guestAuthorityVersionV3, Role: "guest",
-		WorkspaceRoot:   phase6security.Slice6GuestWorkspaceRoot,
-		StateRoot:       phase6security.Slice6GuestStateRoot,
+		WorkspaceRoot:   securityprofile.Slice6GuestWorkspaceRoot,
+		StateRoot:       securityprofile.Slice6GuestStateRoot,
 		StorageIdentity: strings.Repeat("a", 32),
 		Mounts: []guestdevelopment.Mount{
 			{Path: "/inputs", Mode: "ro"}, {Path: "/workspace", Mode: "rw"},
