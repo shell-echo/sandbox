@@ -3,17 +3,17 @@ package image
 import "errors"
 
 const (
-	PublishedRepository     = "ghcr.io/shell-echo/sandbox-browser"
+	PublishedRepository     = "ghcr.io/shell-echo/sandbox-runtime-browser"
 	PublishedDigest         = "sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f"
 	PublishedAMD64Manifest  = "sha256:5e68861696218355998a552800908fd9ef26698435010761f9f7265145a3c746"
 	PublishedARM64Manifest  = "sha256:93ddabde08132c50650d141cf47403263622fe72a5fad1ffaffbf69a94e35591"
 	PublishedSourceCommit   = "58ed0093816d3daa3000750013b8e5991ef4bcf7"
 	PublishedTag            = "sha-58ed0093816d3daa3000750013b8e5991ef4bcf7"
-	PublishedWorkflow       = "github.com/shell-echo/sandbox/.github/workflows/browser-image.yml"
+	PublishedWorkflow       = "github.com/shell-echo/sandbox-runtime/.github/workflows/browser-image.yml"
 	PublishedRunID          = int64(33724368530)
 	PublishedAttestationID  = int64(44912296)
 	PublishedRunnerPolicy   = "deny-self-hosted-runners"
-	PublishedRepositoryName = "shell-echo/sandbox"
+	PublishedRepositoryName = "shell-echo/sandbox-runtime"
 )
 
 var ErrInvalidPublication = errors.New("invalid browser image publication evidence")

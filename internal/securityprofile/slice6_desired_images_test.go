@@ -49,7 +49,7 @@ func TestSlice6ImageLocationPlanRejectsRegistryRoleSubstitution(t *testing.T) {
 	for name, mutate := range map[string]func(*Principal){
 		"browser digest": func(p *Principal) {
 			p.ImageDigest = testDigest("different-browser-index")
-			p.ImageReference = "ghcr.io/shell-echo/sandbox-browser@" + p.ImageDigest
+			p.ImageReference = "ghcr.io/shell-echo/sandbox-runtime-browser@" + p.ImageDigest
 		},
 		"browser repository": func(p *Principal) {
 			p.ImageReference = "ghcr.io/other/browser@" + p.ImageDigest

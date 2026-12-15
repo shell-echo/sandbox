@@ -1,6 +1,40 @@
-# Sandbox
+<h1 align="center">Sandbox — 可组合的 Linux 容器沙箱运行时</h1>
 
-[English](README.md) · [文档目录](docs/README.zh-CN.md) · [示例与演示](examples/demo/README.zh-CN.md) · [性能基准](docs/benchmarks.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [部署指南](docs/deployment.zh-CN.md) · [开发指南](docs/development.zh-CN.md)
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="Sandbox Logo" width="168" />
+</p>
+
+<p align="center">
+  <b>🌐 浏览器</b> &nbsp;|&nbsp;
+  <b>💻 终端</b> &nbsp;|&nbsp;
+  <b>🖥️ 云桌面</b> &nbsp;|&nbsp;
+  <b>📁 共享卷</b> &nbsp;|&nbsp;
+  <b>🔒 零信任隔离</b> &nbsp;|&nbsp;
+  <b>🔌 MCP</b>
+</p>
+
+<p align="center">
+  <a href="README.md">🌐 English</a> &nbsp;|&nbsp;
+  <a href="docs/quickstart.zh-CN.md">🚀 快速上手</a> &nbsp;|&nbsp;
+  <a href="docs/architecture.zh-CN.md">🏗️ 架构设计</a> &nbsp;|&nbsp;
+  <a href="examples/demo/README.zh-CN.md">🌟 示例与演示</a> &nbsp;|&nbsp;
+  <a href="docs/benchmarks.zh-CN.md">📊 性能基准</a> &nbsp;|&nbsp;
+  <a href="docs/README.zh-CN.md">📚 文档目录</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml"><img src="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-2563EB" alt="Runtime" />
+  <img src="https://img.shields.io/badge/MCP-Native-18181B" alt="MCP Native" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/demos/workbench-demo.zh-CN.gif" alt="Sandbox 交互式工作台 4 场景演示" width="100%" />
+</p>
+
+> **交互式工作台 4 场景实拍导览**：`1/4` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/4` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/4` 同屏人工接管审批门禁（Human Takeover）→ `4/4` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷。
 
 `sandbox` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个边界：
 
@@ -58,20 +92,19 @@ go build -o sandbox .
 go run ./examples/demo/go_composable_demo.go
 ```
 
-> **交互式工作台 4 场景实拍导览**：`1/4` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/4` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/4` 同屏人工接管审批门禁（Human Takeover）→ `4/4` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷。
+#### 基础设施实测基线（独立 Linux 云主机同机实测）
 
-![Sandbox 交互式工作台 4 场景演示](docs/assets/demos/workbench-demo.zh-CN.gif)
+一键可复现压测套件（[`./benchmarks/run-benchmark.sh`](benchmarks/README.zh-CN.md) · [`./benchmarks/run-peer-benchmark.sh`](benchmarks/run-peer-benchmark.sh) · [完整报告与同机对等横向对比](docs/benchmarks.zh-CN.md)）。  
+*测试环境：阿里云 `ecs.c9i.xlarge`（`Intel Xeon 6982P-C`，4 vCPU / 8 GiB RAM，`80 GiB` NVMe，Ubuntu 24.04.5 LTS，Linux `6.8.0`，原生 Docker Engine `29.10.2`，镜像预缓存）。*
 
-#### 基础设施实测基线
+| 形态 / 能力分层 | 解压镜像体积 | 冷启动 → 就绪（`p50`） | 稳态内存（`p50`） | 说明 |
+| :--- | :---: | :---: | :---: | :--- |
+| **`sandbox` · `coding`（层级 A）** | **13 MiB** | **169 ms** 冷启 / **39 ms** 预热 | **0.63 MiB** 均值（`C=10`） | 非 root `1000:1000`、只读根、`0` 残留容器、共享卷零拷贝读 `177 MiB/s` |
+| **`sandbox` · `browser`（层级 B）** | **795 MiB** | **244 ms** | **49.8 MiB**（`t+10s`） | 无头 Chromium CDP、`--cap-drop ALL` + 定制 `chromium-seccomp.json` |
+| **`sandbox` · `full`（层级 C）** | **2.50 GiB** | **614 ms** | **250.9 MiB**（`t+10s`） | TigerVNC + XFCE4 + noVNC + 图形 Chrome（CDP）+ PTY WS *（不含 VS Code / Jupyter）* |
+| **安全与治理门禁** | — | — | — | 非 root、只读根、路径穿越拦截、定制 seccomp 与 `403` 实时吊销套件 **100% PASS** |
 
-一键可复现的 6 维标准压测套件（[`./benchmarks/run-benchmark.sh`](benchmarks/README.zh-CN.md) · [完整性能报告](docs/benchmarks.zh-CN.md)）：
-
-| 维度 | 实测结果 |
-| :--- | :--- |
-| **启动与执行延迟** | 冷启动 → 首次 `/exec` p50 **156 ms** · Warm Pool 领取 p50 **24 ms** · Exec RTT p50 **17 ms**（**58 ops/s**） |
-| **并发与密度（`C=10`）** | **10/10** 独立命名空间 · 单沙箱平均 RSS **1.46 MiB** · 销毁后 **0 残留容器** |
-| **跨槽位共享卷（`32 MiB`）** | 对端零拷贝读取 **258 MiB/s** · SHA-256 **100%** 一致 |
-| **安全与治理门禁** | 非 root `1000:1000`、只读根、路径穿越拦截、`--cap-drop ALL` + 定制 `chromium-seccomp.json`、Gateway 实时吊销套件 **100% PASS** |
+完整同机层级 C 对等横向对比（含 `agent-infra/sandbox`（内置 VS Code + Jupyter）与 `m1k1o/neko`（WebRTC Chromium）实测数据）请参阅 [性能基准与同机对等实测报告](docs/benchmarks.zh-CN.md)。
 
 或一条命令启动全栈 Docker Compose：
 

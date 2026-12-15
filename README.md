@@ -1,6 +1,40 @@
-# Sandbox
+<h1 align="center">Sandbox — Composable Linux Sandbox Runtime</h1>
 
-[中文文档](README.zh-CN.md) · [Documentation Index](docs/README.md) · [Examples & Demos](examples/demo/README.md) · [Benchmarks](docs/benchmarks.md) · [Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Development](docs/development.md)
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="Sandbox Logo" width="168" />
+</p>
+
+<p align="center">
+  <b>🌐 Browser</b> &nbsp;|&nbsp;
+  <b>💻 Terminal</b> &nbsp;|&nbsp;
+  <b>🖥️ Desktop</b> &nbsp;|&nbsp;
+  <b>📁 Files</b> &nbsp;|&nbsp;
+  <b>🔒 Zero-Trust</b> &nbsp;|&nbsp;
+  <b>🔌 MCP</b>
+</p>
+
+<p align="center">
+  <a href="README.zh-CN.md">🇨🇳 中文文档</a> &nbsp;|&nbsp;
+  <a href="docs/quickstart.md">🚀 Quickstart</a> &nbsp;|&nbsp;
+  <a href="docs/architecture.md">🏗️ Architecture</a> &nbsp;|&nbsp;
+  <a href="examples/demo/README.md">🌟 Examples</a> &nbsp;|&nbsp;
+  <a href="docs/benchmarks.md">📊 Benchmarks</a> &nbsp;|&nbsp;
+  <a href="docs/README.md">📚 Docs</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml"><img src="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-2563EB" alt="Runtime" />
+  <img src="https://img.shields.io/badge/MCP-Native-18181B" alt="MCP Native" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/demos/workbench-demo.gif" alt="Sandbox 4-Scene Interactive Workbench Walkthrough" width="100%" />
+</p>
+
+> **Interactive Workbench Walkthrough (4 Scenes):** `1/4` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/4` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/4` Same-Browser Human-in-the-Loop Approval Takeover → `4/4` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` Volume.
 
 `sandbox` is a Go service for managing isolated container-backed sandboxes with strict separation between:
 
@@ -58,20 +92,19 @@ Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (ful
 go run ./examples/demo/go_composable_demo.go
 ```
 
-> **Interactive Workbench Walkthrough (4 Scenes):** `1/4` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/4` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/4` Same-Browser Human-in-the-Loop Approval Takeover → `4/4` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` Volume.
+#### Measured Infrastructure Baseline (Same-Host Cloud Linux Benchmark)
 
-![Sandbox 4-Scene Interactive Workbench Walkthrough](docs/assets/demos/workbench-demo.gif)
+Reproducible benchmarks ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md) · [`./benchmarks/run-peer-benchmark.sh`](benchmarks/run-peer-benchmark.sh) · [Full Report & Peer Comparison](docs/benchmarks.md)).  
+*Testbed: Alibaba Cloud `ecs.c9i.xlarge` (`Intel Xeon 6982P-C`, 4 vCPU / 8 GiB RAM, `80 GiB` NVMe, Ubuntu 24.04.5 LTS, Linux `6.8.0`, native Docker Engine `29.10.2`, cached images).*
 
-#### Measured Infrastructure Baseline
+| Profile / Tier | Unpacked Image | Cold Start → Ready (`p50`) | Steady-State RAM (`p50`) | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| **`sandbox` · `coding` (Tier A)** | **13 MiB** | **169 ms** cold / **39 ms** warm | **0.63 MiB** avg (`C=10`) | Non-root `1000:1000`, RO rootfs, `0` leaked containers, `177 MiB/s` zero-copy shared volume read |
+| **`sandbox` · `browser` (Tier B)** | **795 MiB** | **244 ms** | **49.8 MiB** (`t+10s`) | Headless Chromium CDP, `--cap-drop ALL` + custom `chromium-seccomp.json` |
+| **`sandbox` · `full` (Tier C)** | **2.50 GiB** | **614 ms** | **250.9 MiB** (`t+10s`) | TigerVNC + XFCE4 + noVNC + Full GUI Chrome (CDP) + PTY WS *(no VS Code / Jupyter)* |
+| **Security & Governance Gate** | — | — | — | Non-root, RO rootfs, path-traversal guard, custom seccomp & `403` revocation suite **100% PASS** |
 
-Reproducible 6-dimension suite ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md) · [Full Report](docs/benchmarks.md)):
-
-| Dimension | Measured Result |
-| :--- | :--- |
-| **Lifecycle & Exec Latency** | Cold Start → 1st `/exec` p50 **156 ms** · Warm Pool Checkout p50 **24 ms** · Exec RTT p50 **17 ms** (**58 ops/s**) |
-| **Concurrency & Density (`C=10`)** | **10/10** isolated namespaces · **1.46 MiB** avg RSS/sandbox · **0 leaked containers** |
-| **Cross-Slot Shared Volume (`32 MiB`)** | **258 MiB/s** zero-copy read · **100%** SHA-256 integrity match |
-| **Security & Governance Gate** | Non-root `1000:1000`, RO rootfs, path-traversal guard, `--cap-drop ALL` + custom `chromium-seccomp.json`, and live revocation fencing **100% PASS** |
+See [Benchmarks & Peer Comparison](docs/benchmarks.md) for the full same-host Tier C comparison against `agent-infra/sandbox` (All-in-One with VS Code + Jupyter) and `m1k1o/neko` (WebRTC Chromium).
 
 Or launch the full stack with Docker Compose:
 

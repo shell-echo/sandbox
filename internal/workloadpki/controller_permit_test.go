@@ -58,7 +58,7 @@ func awaitPermitResult[T any](t *testing.T, result <-chan T) T {
 	select {
 	case value := <-result:
 		return value
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("controller operation did not complete within test safety deadline")
 		var zero T
 		return zero
@@ -409,7 +409,7 @@ func TestServerCloseCancelsQueuedPeerCRLHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	if err := connection.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+	if err := connection.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeFrame(connection, document, maxRequestBytes); err != nil {

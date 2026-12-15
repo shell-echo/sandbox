@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	CodingShellImage = "ghcr.io/shell-echo/sandbox-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
+	CodingShellImage = "ghcr.io/shell-echo/sandbox-runtime-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
 	ProviderRevision = "qualification-provider-2026-09"
 )
 
