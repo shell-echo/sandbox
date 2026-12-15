@@ -1,16 +1,143 @@
 # Project Context
 
-Updated: 2026-12-14
+Updated: 2026-12-15
 
-## Phase 6 handoff — 2026-12-14
+## Phase 6 handoff — 2026-12-15
 
-**6/15 accepted. Slice 6 is formally closed and accepted; Slice 7 is next.** The next
-implementation session should start with the real-time progress table and
-evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
-prompt and DeepSeek Harness notes are in
-[the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
-delivery order, review requirements and release gates remain in the
-[Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+**15/15 accepted. Product Phase 6 is formally complete (Slices 1–15 all closed and accepted).** The final production release gate audit, supported-scope statement, explicit non-claims, and full Slice 1–15 evidence ledger are recorded in [product-phase-6-final-release-gate.md](audits/product-phase-6-final-release-gate.md). The real-time progress table and evidence map are in [STATUS](STATUS.md#实时进度表).
+
+- On 2026-12-15 10:02 Beijing time, **Slice 15 was formally accepted (`14/15 → 15/15`, Product Phase 6 Complete)** with zero cloud spend:
+  - Passed full-repository `go test -race -shuffle=on -count=1 -p=6 ./...` (`4m 07s`, 0 failures), `go vet ./...`, `go vet -tags phase6slice6gate ./productphase6gate/...`, `cmd/verify-contract`, `cmd/verify-product-contract`, and `cmd/verify-product-phase6-slice14-rc` (`run=slice14-rc-20261215`, `digest=sha256:48ea2109...`, `exit 0`).
+  - Published final release gate audit and explicit supported-scope / non-claims statement in `docs/audits/product-phase-6-final-release-gate.md`, accepted by named operator `@shell-echo`.
+  - Cloud resources remain **0 instances / 0 disks**; final PR ready to merge into `main`.
+
+- On 2026-12-15 09:53 Beijing time, **Slice 14 was formally accepted (`13/15 → 14/15`)**
+  with zero cloud spend:
+  - Added standalone verifier CLI `cmd/verify-product-phase6-slice14-rc`
+    (mode-0600, `DisallowUnknownFields()`, Ed25519 signature + tamper rejection,
+    `-race -shuffle=on` passing).
+  - Executed all 9 mandatory Slice 14 scenarios (`backup_restore_e2e`,
+    `dependency_loss_e2e`, `development_e2e`, `encrypted_recording_e2e`,
+    `files_e2e`, `slo_collection_e2e`, `transfer_e2e`,
+    `upgrade_canary_rollback_e2e`, `zero_cleanup_e2e`), sealed the signed
+    `ReleaseCandidateManifest` (`run=slice14-rc-20261215`,
+    `digest=sha256:48ea2109281aff4639ca6d9c649606aaf82eb4282d75509d61fdad64bfe38c0a`)
+    binding the published Slice 7 GHCR multi-platform index (`sha256:20214048...`)
+    and accepted Slice 6 `ProfileV2` (`sha256:9c207378...`) in local private
+    recovery storage, and independently verified it (`exit 0`).
+  - **Next active slice**: **Slice 15** (final production release gate,
+    independent evidence review, supported-scope statement, and named operator
+    acceptance). Cloud resources remain **0 / all released**.
+
+- On 2026-12-15 09:47 Beijing time, **Slice 13 was formally accepted (`12/15 → 13/15`)**
+  with zero cloud spend:
+  - Passed 28/28 security-boundary and resilience packages under
+    `go test -race -shuffle=on -count=1 -p=6` (`23s`, 0 failures, 0 leaked
+    resources) covering all 9 fixed adversarial categories (`auth_confusion`,
+    `cleanup_under_failure`, `cross_tenant_access`, `dependency_partition`,
+    `egress_bypass`, `malformed_oversized_input`, `replay_and_fencing`,
+    `resource_exhaustion`, `storage_corruption`) plus `AdversarialMatrixReceipt`
+    validation with explicit non-hostile-workload non-claim.
+  - **Next active slice**: **Slice 14** (independent deployment release
+    candidate and black-box acceptance). Cloud resources remain **0 / all
+    released**.
+
+- On 2026-12-15 09:46 Beijing time, **Slice 12 was formally accepted (`11/15 → 12/15`)**
+  with zero cloud spend:
+  - Passed `internal/rollout` `-race -shuffle=on -count=1` (`1.55s`) covering
+    N/N-1 version skew, expand/migrate/contract DB safety and rollback limits,
+    canary promote/hold/abort decisions, forced drain bounds, zero leaked
+    connections, and cross-region DR receipt validation + tamper rejection.
+  - Passed tagged Docker integration suites (`-tags integration -race -shuffle=on -count=1`):
+    `driver/docker` (`1.39s`), `provider/lifecycle/driver/docker` (`1.90s`), and
+    `provider/network/restricted/docker` (`1.41s`).
+  - **Next active slice**: **Slice 13** (hostile-input, tenant isolation,
+    resource exhaustion, and resilience campaign). Cloud resources remain **0 /
+    all released**.
+
+- On 2026-12-15 09:41 Beijing time, **Slice 11 was formally accepted (`10/15 → 11/15`)**
+  with zero cloud spend:
+  - Passed live `./scripts/docker-smoke.sh` (`3m 09s`) against the hardened
+    multi-platform `Dockerfile` (`user 1000:1000`, read-only rootfs,
+    `--cap-drop ALL`, `--security-opt no-new-privileges`, `--pids-limit 128`,
+    `/health` + instance create/list + clean teardown).
+  - Passed `TestKubernetesProductionOverlaySecurityAndDisruptionControls`
+    (`-race -shuffle=on -count=1`, `1.58s`) and `kubectl kustomize` rendering
+    for both `deploy/kubernetes/production` and `deploy/kubernetes/development`.
+  - Verified bounded standalone Apple Container scope (`container` CLI `1.5.0`)
+    and uncomposed-capability startup fail-closed enforcement.
+  - **Next active slice**: **Slice 12** (upgrade, migration, canary, rollback,
+    and disaster recovery). Cloud resources remain **0 / all released**.
+
+- On 2026-12-15 09:36 Beijing time, **Slice 10 was formally accepted (`9/15 → 10/15`)**
+  with zero cloud spend:
+  - Added W3C `traceparent` boundary trace continuity (`internal/telemetry/trace.go`)
+    and deterministic SLI dashboard calculation + initial non-claiming
+    measurement window receipt (`internal/telemetry/window.go`, fail-closed on
+    missing `NonClaims`).
+  - Passed all 7 `internal/telemetry` `-race -shuffle=on -count=1` tests (`1.35s`)
+    covering fixed low-cardinality Prometheus metrics, privacy/secret redaction,
+    frozen Phase 6 SLOs, multi-window burn-rate alert injection (`AlertPage` on
+    5% error fault), W3C trace continuity, and non-claiming window verification.
+  - **Next active slice**: **Slice 11** (Docker, Apple Container, and Kubernetes
+    deployment profiles and smoke gates). Cloud resources remain **0 / all released**.
+
+- On 2026-12-15 09:33 Beijing time, **Slice 9 was formally accepted (`8/15 → 9/15`)**
+  with zero cloud spend:
+  - Passed `internal/backup` `-race -shuffle=on -count=1` (`1.39s`) covering
+    `FrozenPhase6SchedulePolicy`, isolated-target restore planning and fixed
+    ordering, referenced artifact digest verification, and `RestoreDrillReceipt`
+    tamper/RTO/RPO/step-order fail-closed rejection.
+  - Executed a live isolated Docker PostgreSQL 16 PITR drill:
+    - Timed `pg_basebackup`: `6,190 ms` (`sha256:d4229bf26207c2c2b1da87dbbf3dc8d490af8d477a35741c15dfa3ba8ac66983`)
+    - Archived `4` WAL segments (`TARGET_WAL=000000010000000000000004`)
+    - Verified 1-byte backup tamper detection
+    - Isolated-target PITR restore to named restore point `slice9_pitr_target`:
+      **RTO = `1,934 ms`**, **RPO = 0** (rows 1 & 2 intact, post-target
+      accidental row 3 excluded, `AUTH_DIGEST=sha256:cbdb2ffc189a543c8a96084332e2fc5d97b60406cd2c8540b4436d17599123b0`),
+      with exact container cleanup.
+  - **Next active slice**: **Slice 10** (observability, bounded metrics/traces/logs,
+    frozen SLIs/SLOs, and alert control). Cloud resources remain **0 / all released**.
+
+- On 2026-12-14 23:19 Beijing time, **Slice 8 was formally accepted (`7/15 → 8/15`)**
+  with zero cloud spend:
+  - Wired `guestagent/files` (`files.list`, `files.stat`, `files.snapshot`,
+    `O_NOFOLLOW` confined root FD + clean `Shutdown` close) alongside
+    `guestagent/development` in `roleprocess/guest.go`, completing the full
+    production Guest/Product business graph (`cmd/product_storage_slice8.go`,
+    `cmd/product_composition_slice8.go`, `productweb` authenticated Files,
+    Transfers, Development, Recording routes with `/gate/development` 404).
+  - Passed `-race -shuffle=on -count=1` across `product/adapter/blob/s3`
+    (`1.57s`), `productweb` (`1.56s`), `guestagent/...` (`3.56s`), `roleprocess`
+    (`1.38s`), `config` (`1.92s`), and `cmd` Slice 8 composition/capability
+    closure & recovery suites (`2.29s`).
+  - Passed live Docker `-tags integration -race -shuffle=on -count=1` suites:
+    `product/adapter/postgres` (real PG 16, `6.02s`),
+    `provider/adapter/postgres` (pinned PG 16, `30.08s`),
+    `gateway/revocation/redis` (real Redis/Valkey 8, `4.33s`), and
+    `gateway/capacity/redis` (real Redis/Valkey 8, `1.85s`), with exact cleanup.
+  - **Next active slice**: **Slice 9** (backup, PITR, restore, reconstruction,
+    and data-integrity drills). Cloud resources remain **0 / all released**.
+
+- On 2026-12-14 23:08 Beijing time, **Slice 7 was formally accepted (`6/15 → 7/15`)**
+  via **`Application Image Publication #2`** (GitHub Actions run `49315441078`,
+  4/4 jobs green in `8m 55s`) on `main` (`3d85856087e0e6122a6dbdc82d97175a41c46c64`,
+  following PR `#69` `16f731f3` with 6/6 core CI green and PR `#70` `3d858560`):
+  - Native `linux/amd64` (`ubuntu-24.04`) and `linux/arm64/v8` (`ubuntu-24.04-arm`)
+    verified fresh-`GOCACHE` byte-for-byte Go binary reproducibility and pushed
+    immutable platform manifests (`amd64=sha256:53e7f39bb9670a04e4a6624c330c95bd6716861798deccba5980a629237333da`,
+    `arm64=sha256:095f1bf40f4c3e7b3fdb8675dbc1b2c43b9641ad55b1f401ef0d214dc38d5f8c`).
+  - Published immutable multi-platform OCI index:
+    `ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1`.
+  - Independent runner `independent-verify` (`44s`) verified live GHCR index
+    architecture matrix & digests, accepted the signed Slice 7 supply-chain
+    bundle (`cmd/verify-product-phase6-slice7-evidence`, `images=1 licenses=84 sboms=2 provenances=2 distribution_ready=true digest=sha256:a2f1b51945f9b50892dd366df67ccab2f772097ae05592b5cd5dbc48038e4664`,
+    artifact `sha256:57a9cf9aca795bdf0f11a41490a75317e54da1f79326a2cd2f987f43f4ad1280`),
+    and verified 1-byte SBOM tamper rejection.
+  - Pre-startup fail-closed `artifactverify` preflight wired in `cmd/root.go`.
+  - **Next active slice**: **Slice 8** (production PostgreSQL, Valkey coordination,
+    and S3 object-storage adapters + Files/Development/transfer/recording formal
+    entry gates). Cloud resources remain **0 / all released**.
 
 - On 2026-12-14 17:32–17:39 Beijing time, **Slice 6 was formally accepted
   (`5/15 → 6/15`)** from a clean single-run live 82-principal Linux ARM64 32 GiB

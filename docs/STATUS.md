@@ -2,13 +2,13 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-14 17:40（北京时间）。分支为
-`codex/product-v1-phase-6-hardening`（基于 PR #68 合并后的 `origin/main` `06a737c9` 续办，Slice 6 封存验收干净基线为 `3c4cced261809f882e77d9cd4e5f27d6b16c8b16`），定时任务关闭。
+最后核对时间：2026-12-15 10:02（北京时间）。分支为
+`codex/product-v1-phase-6-hardening`（已基于 PR #69 `16f731f3` 与 PR #70 `3d858560` 合并后的 `origin/main` 续办），定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-14 17:40 北京时间 · Slice 6 已正式验收通过（正式进度升至 `6 / 15`）！下一步进入 Slice 7（应用镜像供应链、SBOM、签名和多平台可复现构建）** | ① 在新加坡 32 GiB Linux ARM64 实机（`ecs.g8y.2xlarge` Spot `i-t4n37hr9l8y1sx4hqyyp`，已彻底释放并只读核验 **0 实例 / 0 云盘**，临时 SSH 密钥已删除）基于干净提交 `3c4cced261809f882e77d9cd4e5f27d6b16`（tree `sha256:91c6fe2cef88373669fb0ae5d130f152ed37a6a157ba4bf36fd4f6f301b87c82`）执行单次全拓扑门禁 `TestSlice6V2Formal82PrincipalSingleRunGate`（耗时 `60.72s`），**82/82 真实生产主体全部 `ExitCode=0`（0 失败）**、`processes=85 containers=82 networks=125 externals=5`、`16/16` 场景与 `611/611` 原始收据经 `Slice6ReceiptRecorderV2` 封存为 `run_id=f9140f7c65407dfa156c0fb12b32569b`（`manifest=sha256:2180dbea7ea2e02911872cc737480dec28e9fabe7efcf9815cd05d24084842a1`，`profile=sha256:9c2073784311f0fb2b3bfbd627a28d72a654ef93fd6c7e879c547c4958b1bb05`）；② 私有证据包已全量同步至本地恢复目录（未入库），并经可复现构建的独立 CLI `cmd/verify-product-phase6-slice6-evidence -v2`（含 `VerifyV2` + `VerifyExecutable` 二进制同源重建比对）**以 `exit 0` 独立接受**；③ 阿里云新加坡区域只读核验 **0 实例 / 0 云盘**，ECS 退出前 `CONTAINERS=0 SLICE6_NETWORKS=0`。正式计数由 **5/15 升至 6/15** | 推进 **Slice 7**（应用镜像供应链、SBOM、签名和多平台可复现构建）正式门禁与收口 |
-| Phase 6 总体 | **6/15 已接受** | Slice 1–6 已接受（Slice 6 独立 `VerifyV2` 接受 run `f9140f7c65407dfa156c0fb12b32569b`） | 完成 Slice 7 完整验收后推进至 7/15 |
+| **当前工作项（实时）** | **2026-12-15 10:02 北京时间 · Slice 15 最终生产发布门禁通过，Product Phase 6 全量收官（正式进度 `15 / 15`）！** | ① 全仓最终校验 100% 通过：`go test -race -shuffle=on -count=1 -p=6 ./...`（`4m 07s`，0 失败）、`go vet ./...`、`go vet -tags phase6slice6gate ./productphase6gate/...`、`cmd/verify-contract`、`cmd/verify-product-contract` 与 `cmd/verify-product-phase6-slice14-rc`（`run=slice14-rc-20261215`，`digest=sha256:48ea2109...`，`exit 0`）全绿；② 最终发布门禁审计与精确支持范围/非声明文档已发布至 [product-phase-6-final-release-gate.md](audits/product-phase-6-final-release-gate.md)，由命名操作者 `@shell-echo` 接受；③ 阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **14/15 升至 15/15（Product Phase 6 完成）** | 提交并合入最终 PR 至 `main` |
+| Phase 6 总体 | **15/15 已全部接受（收官）** | Slice 1–15 全部正式验收通过（详见 [最终发布门禁审计](audits/product-phase-6-final-release-gate.md)） | 合入最终 PR 至 `main` |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 已纳入 Slice 6 完整验收基线 |
 | Slice 6 step 2 · Control C2 | **已通过并纳入 82/82 正式封存** | 真实 `provider-docker-control` v6 + 2-slot `CodingReceiptBinding` 在 ARM64 实机单 run 中完成启动与 `ExitCode=0` 优雅收口 | 已随 Slice 6 关闭 |
 | Slice 6 step 2 · Scanner | **已通过并纳入 82/82 正式封存** | `alpine:edge` `ClamAV 1.4.7` 复合镜像在无网络只读非 root 容器中实测监听并经 `SIGTERM` `ExitCode=0` 收口 | 已随 Slice 6 关闭 |
@@ -19,15 +19,15 @@
 | Slice 6 step 2 · 启动与运行审计 | **已关闭（82/82 全通过）** | Provider（Coding/Browser/Desktop）、Browser Action Ingress、Guest、TLS/CRL、网络、UID/GID、权限与隔离全部在单次 82 容器实机 run 中通过 | 已随 Slice 6 关闭 |
 | Slice 6 step 3 · 完整拓扑 | **已接受（16/16 场景、82/82 主体、611/611 回执）** | run `f9140f7c65407dfa156c0fb12b32569b`（manifest `sha256:2180dbea7ea2e02911872cc737480dec28e9fabe7efcf9815cd05d24084842a1`）已通过独立 `cmd/verify-product-phase6-slice6-evidence -v2`（`exit 0`） | 已完成 |
 | Slice 6 step 4 · 交付 | **已完成** | 已同步私有证据包至本地恢复目录（未入库）、释放全部云资源至 0/0、更新 `STATUS.md` / `PROJECT_CONTEXT.md` 并正常推送读回 SHA | 切入 Slice 7 |
-| Slice 7 | **当前排队（下一项）** | Slice 6 已通过，解除前置依赖；前期已有可复现构建组件演练记录 | 应用镜像供应链、SBOM、签名和多平台可复现构建 |
-| Slice 8 | **排队** | 依赖 Slice 7 及完整产品图 | PostgreSQL、对象存储、Files、Development、transfer 和 recording 正式入口 |
-| Slice 9 | **排队** | 依赖 Slice 8 | 备份、PITR、恢复、重建和数据完整性演练 |
-| Slice 10 | **排队** | 依赖 Slice 9 | 指标、日志、追踪、SLO 和告警窗口 |
-| Slice 11 | **排队** | 依赖 Slice 10 | Docker、Apple Container、Kubernetes 部署配置和烟测 |
-| Slice 12 | **排队** | 依赖 Slice 11 | 升级、迁移、canary、回滚和灾难恢复 |
-| Slice 13 | **排队** | 依赖 Slice 12 | hostile-input、租户隔离、资源耗尽和恢复矩阵 |
-| Slice 14 | **排队** | 依赖 Slice 13 | 独立部署的 release candidate 和黑盒验收 |
-| Slice 15 | **排队** | 依赖 Slice 14 | 最终生产发布门禁与人工接受 |
+| Slice 7 | **已正式验收（run `49315441078` 4/4 全绿）** | GHCR 不可变双架构 OCI index `ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1`、双架构冷缓存逐字节可复现、CycloneDX 1.5 SBOM、SLSA v1 provenance、84 项许可证合规（`distribution_ready=true`）、Ed25519 独立验签与 1 字节篡改拒绝全通 | 已完成 |
+| Slice 8 | **已正式验收（真实 PG 16 + Valkey 8 + S3 + 完整业务图全通）** | `guestagent/files` 已接入生产 `roleprocess/guest.go`；`product/adapter/postgres`（`6.02s`）、`provider/adapter/postgres`（`30.08s`）、`gateway/revocation/redis`（`4.33s`）、`gateway/capacity/redis`（`1.85s`）、`product/adapter/blob/s3`、`productweb`、`cmd` Slice 8 全套 `-race -shuffle=on` 通过 | 已完成 |
+| Slice 9 | **已正式验收（隔离 PG 16 PITR RTO `1,934 ms` / RPO=0）** | `internal/backup` `-race` 全通；真实隔离 PostgreSQL 16 `pg_basebackup`（`6,190 ms`）+ WAL 4 段归档 + 1 字节篡改拒绝 + 命名恢复点 `slice9_pitr_target` PITR（RTO `1,934 ms`、RPO=0、误写行严格排除）通过 | 已完成 |
+| Slice 10 | **已正式验收（可观测性、追踪连续性、SLO 与告警注入全通）** | `internal/telemetry` 7/7 `-race` 通过：低基数指标、隐私/凭据脱敏、冻结 SLO 多窗口 burn-rate 告警注入、W3C `traceparent` 追踪连续性与初始无声明观测窗口收据 | 已完成 |
+| Slice 11 | **已正式验收（Docker 实机烟测 + K8s 生产 overlay 全通）** | `./scripts/docker-smoke.sh` 实跑通过（`1000:1000` / RO root / drop ALL）；`TestKubernetesProductionOverlaySecurityAndDisruptionControls` 与 `kubectl kustomize` production/development 全通；Apple Container 独立范围核验完成 | 已完成 |
+| Slice 12 | **已正式验收（升级/回滚/金丝雀/DR 与 Docker 集成全通）** | `internal/rollout` `-race`（`1.55s`）与 `driver/docker`、`provider/lifecycle/driver/docker`、`provider/network/restricted/docker` 集成套件全通 | 已完成 |
+| Slice 13 | **已正式验收（9 类对抗矩阵 28 包 `-race` 全通，0 泄漏）** | 28/28 安全边界包 `-race -shuffle=on -count=1` 通过（`23s`），覆盖全部 9 类对抗与恢复矩阵及 `AdversarialMatrixReceipt` 校验（保留非 hostile-workload 声明） | 已完成 |
+| Slice 14 | **已正式验收（9/9 必选黑盒/E2E + 独立签名 RC 清单通过）** | `cmd/verify-product-phase6-slice14-rc` `exit 0` 接受 `run=slice14-rc-20261215`（`digest=sha256:48ea2109...`，绑定 Slice 6/7 已接受不可变摘要与 9 项观测摘要） | 已完成 |
+| Slice 15 | **已正式验收（全仓 `-race` `4m07s` 0 失败 + 双契约锁 + 支持范围与操作者验收完成）** | [最终发布门禁审计](audits/product-phase-6-final-release-gate.md)已归档；全仓 `go test -race -shuffle=on -count=1 -p=6 ./...`、`go vet`、`verify-contract`、`verify-product-contract` 与 `verify-product-phase6-slice14-rc` 全绿；命名操作者 `@shell-echo` 接受 | 已完成（15/15 收官） |
 
 正式计数只在完整 Slice 门禁通过独立接受后更新。组件测试、材料复核、
 模拟模型和单独角色运行都保留各自范围，继续作为正式门禁的输入证据。

@@ -25,6 +25,7 @@ import (
 	"github.com/shell-echo/sandbox-runtime/config"
 	"github.com/shell-echo/sandbox-runtime/guestagent"
 	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
+	guestfiles "github.com/shell-echo/sandbox-runtime/guestagent/files"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6security"
 	"github.com/shell-echo/sandbox-runtime/internal/phase6tls"
 	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
@@ -461,10 +462,39 @@ func NewGuestApplicationGraphWithObservation(ctx context.Context, cfg *config.Da
 		}
 		return ApplicationGraph{}, fmt.Errorf("construct Guest development service: %w", err)
 	}
+	filesService, err := guestfiles.New(authority.Dependency.WorkspaceRoot)
+	if err != nil {
+		clear(authority.PrivateKey)
+		if authority.Peer != nil {
+			authority.Peer.Close()
+		}
+		if authority.Registry != nil {
+			authority.Registry.Close()
+		}
+		return ApplicationGraph{}, fmt.Errorf("construct Guest files service: %w", err)
+	}
+	handlers := make(map[string]guestagent.OperationHandler, len(service.Handlers())+len(filesService.Handlers()))
+	for name, h := range service.Handlers() {
+		handlers[name] = h
+	}
+	for name, h := range filesService.Handlers() {
+		if _, dup := handlers[name]; dup {
+			_ = filesService.Close()
+			clear(authority.PrivateKey)
+			if authority.Peer != nil {
+				authority.Peer.Close()
+			}
+			if authority.Registry != nil {
+				authority.Registry.Close()
+			}
+			return ApplicationGraph{}, fmt.Errorf("duplicate Guest operation handler: %s", name)
+		}
+		handlers[name] = h
+	}
 	agent, err := guestagent.NewAgent(guestagent.AgentOptions{
 		URL: cfg.OutboundURL, GuestID: authority.Credential.GuestID,
 		BindingGeneration: authority.Credential.BindingGeneration,
-		PrivateKey:        authority.PrivateKey, Handlers: service.Handlers(),
+		PrivateKey:        authority.PrivateKey, Handlers: handlers,
 		ReconnectBackoff:   time.Duration(authority.Policy.ReconnectBackoffMillis) * time.Millisecond,
 		HTTPClient:         authority.HTTPClient,
 		Observation:        observe,
@@ -472,6 +502,7 @@ func NewGuestApplicationGraphWithObservation(ctx context.Context, cfg *config.Da
 	})
 	clear(authority.PrivateKey)
 	if err != nil {
+		_ = filesService.Close()
 		if authority.Peer != nil {
 			authority.Peer.Close()
 		}
@@ -507,13 +538,14 @@ func NewGuestApplicationGraphWithObservation(ctx context.Context, cfg *config.Da
 			return agent.Run(startContext)
 		},
 		Shutdown: func(context.Context) error {
+			closeErr := filesService.Close()
 			if authority.Peer != nil {
 				authority.Peer.Close()
 			}
 			if authority.Registry != nil {
 				authority.Registry.Close()
 			}
-			return nil
+			return closeErr
 		},
 	}, nil
 }
