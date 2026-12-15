@@ -52,6 +52,7 @@ go build -o sandbox-runtime .
 或一条命令运行真实 Docker 四形态端到端 Demo（`coding`、`browser`、`desktop`、`full`，实时产出截图至 `demo-artifacts/` 并自动清理）：
 
 ```bash
+./examples/demo/run-workbench.sh            # 交互式实时体验工作台（可操控浏览器 + X11 桌面 + 终端 + 人工接管/吊销，推荐）
 ./examples/demo/run-real-demo.sh all        # 或单跑: coding | browser | desktop | full
 ./examples/demo/run-demo.sh                 # 无需 Docker 的 5 秒快速演示
 go run ./examples/demo/go_composable_demo.go

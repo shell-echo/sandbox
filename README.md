@@ -52,6 +52,7 @@ go build -o sandbox-runtime .
 Or run the real end-to-end Docker demo covering all 4 profiles (`coding`, `browser`, `desktop`, `full`) and producing live screenshots in `demo-artifacts/`:
 
 ```bash
+./examples/demo/run-workbench.sh            # Live interactive Web UI (Browser CDP + X11 Desktop + Terminal + Human Takeover)
 ./examples/demo/run-real-demo.sh all        # or: coding | browser | desktop | full
 ./examples/demo/run-demo.sh                 # 5-second zero-Docker quick demo
 go run ./examples/demo/go_composable_demo.go

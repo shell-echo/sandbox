@@ -38,3 +38,5 @@ go.work.sum
 
 # Local real demo outputs
 demo-artifacts/
+__pycache__/
+*.pyc

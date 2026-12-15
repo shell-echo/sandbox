@@ -1,0 +1,21 @@
+# Interactive Workbench runtime image built on top of profiles/full.
+# Adds lightweight X11 GUI utilities (xterm, xcalc, xclock, xdotool, xsetroot)
+# so users can watch and interactively control real Linux desktop windows
+# alongside Chromium CDP and Python/Node coding tasks — all as non-root 1000:1000.
+
+ARG FULL_IMAGE=sandbox-runtime-full:local
+FROM ${FULL_IMAGE}
+
+USER root
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      fonts-dejavu-core \
+      fonts-wqy-zenhei \
+      x11-apps \
+      x11-xserver-utils \
+      xdotool \
+      xterm \
+    && rm -rf /var/lib/apt/lists/*
+
+USER 1000:1000
+WORKDIR /mnt/user-data/workspace
