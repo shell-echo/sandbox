@@ -58,12 +58,14 @@ Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (ful
 go run ./examples/demo/go_composable_demo.go
 ```
 
-![Sandbox Runtime Live 30fps Interactive Demo](docs/assets/demos/workbench-demo.gif)
+> **Interactive Workbench Walkthrough (4 Scenes):** `1/4` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/4` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/4` Same-Browser Human-in-the-Loop Approval Takeover → `4/4` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` Volume.
+
+![Sandbox Runtime 4-Scene Interactive Workbench Walkthrough](docs/assets/demos/workbench-demo.gif)
 
 <details>
-<summary>View full Interactive Workbench screenshot &amp; Benchmark highlights</summary>
+<summary>View 16:9 Interactive Workbench HD screenshot &amp; Benchmark highlights</summary>
 
-![Sandbox Runtime Interactive Workbench UI](docs/assets/demos/workbench-ui.png)
+![Sandbox Runtime Interactive Workbench UI (16:9)](docs/assets/demos/workbench-ui.png)
 
 **Measured Infrastructure Baseline** ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md) · [Full Report](docs/benchmarks.md)):
 - **Cold Start → 1st `/exec`**: p50 **156 ms** · **Warm Pool Checkout**: p50 **24 ms** · **Exec RTT**: p50 **17 ms** (**58 ops/s**)

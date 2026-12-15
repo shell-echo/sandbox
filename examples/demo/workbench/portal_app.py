@@ -158,7 +158,12 @@ let selectedId = null;
 let currentFilter = 'ALL';
 
 async function loadTickets() {
-  const res = await fetch('/api/tickets');
+  const res = await fetch('/api/tickets', {
+    headers: {
+      'Authorization': 'Bearer sr-demo-session-token',
+      'X-API-Key': 'sr_demo_audit_key'
+    }
+  });
   allTickets = await res.json();
   if (!selectedId && allTickets.length) selectedId = allTickets[0].id;
   render();

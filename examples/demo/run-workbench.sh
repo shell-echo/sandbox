@@ -151,7 +151,7 @@ docker run -d --name "${WB_CONTAINER}" \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   --security-opt "seccomp=${SECCOMP}" \
-  --memory 2560m \
+  --memory 3g \
   --cpus 2 \
   --pids-limit 512 \
   --shm-size 512m \
@@ -171,16 +171,25 @@ docker run -d --name "${WB_CONTAINER}" \
     set -euo pipefail
     mkdir -p /tmp/xdg-runtime /tmp/chrome-profile && chmod 700 /tmp/xdg-runtime
 
-    # 1. Native 30-60fps TigerVNC X11 display server with dynamic RandR resize
-    Xvnc :99 -geometry 1366x800 -depth 24 -rfbport 5900 -SecurityTypes None \
-      -localhost yes -AlwaysShared=1 -AcceptSetDesktopSize=1 -nolisten tcp >/tmp/xvnc.log 2>&1 &
-    sleep 1.0
+    start_desktop() {
+      rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
+      # 1. Native 30-60fps TigerVNC X11 display server.
+      #    Disable SetDesktopSize (-AcceptSetDesktopSize=0) to avoid TigerVNC 1.15
+      #    getRenderedCursor() segfault on concurrent/dock resize events; noVNC uses
+      #    smooth client-side scaleViewport instead.
+      Xvnc :99 -geometry 1366x768 -depth 24 -rfbport 5900 -SecurityTypes None \
+        -localhost yes -AlwaysShared=1 -AcceptSetDesktopSize=0 -nolisten tcp >/tmp/xvnc.log 2>&1 &
+      XVNC_PID=$!
+      sleep 1.0
 
-    # 2. Modern lightweight XFCE4 desktop (neutral Zinc backdrop)
-    xsetroot -display :99 -solid "#e4e4e7" || true
-    dbus-launch --exit-with-session xfwm4 >/tmp/xfwm4.log 2>&1 &
-    sleep 0.5
-    xfce4-panel >/tmp/xfce4-panel.log 2>&1 &
+      # 2. Modern lightweight XFCE4 desktop (neutral Zinc backdrop)
+      xsetroot -display :99 -solid "#e4e4e7" || true
+      dbus-launch --exit-with-session xfwm4 >/tmp/xfwm4.log 2>&1 &
+      sleep 0.4
+      xfce4-panel >/tmp/xfce4-panel.log 2>&1 &
+    }
+
+    start_desktop
 
     # 3. WebSocket RFB bridge (noVNC) + Real Linux PTY WebSocket + In-sandbox Portal
     websockify --web /usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 >/tmp/websockify.log 2>&1 &
@@ -204,10 +213,13 @@ docker run -d --name "${WB_CONTAINER}" \
       --start-maximized \
       http://127.0.0.1:18090/portal >/tmp/chromium.log 2>&1 &
 
-    # Keep container PID 1 alive cleanly until SIGTERM
+    # Supervise Xvnc cleanly until SIGTERM (never auto-relaunch Chrome if closed by user)
     trap "exit 0" TERM INT
     while true; do
-      sleep 3600 &
+      if ! kill -0 "${XVNC_PID}" 2>/dev/null; then
+        start_desktop
+      fi
+      sleep 2 &
       wait $!
     done
   ' >/dev/null

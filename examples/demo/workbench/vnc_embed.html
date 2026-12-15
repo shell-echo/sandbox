@@ -26,7 +26,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(250, 250, 250, 0.92);
+    background: #f4f4f5;
     color: #52525b;
     font-size: 13px;
     font-weight: 500;
@@ -69,6 +69,7 @@
     let rfb = null;
     let viewOnly = false;
     let reconnectTimer = null;
+    let reconnectDelay = 1200;
 
     function notifyParent(status, detail = '') {
       try {
@@ -76,11 +77,26 @@
       } catch (_) {}
     }
 
+    function scheduleReconnect() {
+      if (reconnectTimer) return;
+      const delay = reconnectDelay;
+      reconnectDelay = Math.min(reconnectDelay + 500, 3000);
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, delay);
+    }
+
     function connect() {
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
+      if (rfb) {
+        try { rfb.disconnect(); } catch (_) {}
+        rfb = null;
+      }
+      screen.innerHTML = '';
       const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
       const url = `${proto}://${window.location.host}/websockify`;
       try {
@@ -89,19 +105,23 @@
         overlay.textContent = 'Reconnecting RFB stream…';
         overlay.classList.remove('hidden');
         notifyParent('disconnected', String(err));
-        reconnectTimer = setTimeout(connect, 1200);
+        scheduleReconnect();
         return;
       }
 
+      // Use smooth client-side viewport scaling (resizeSession=false avoids
+      // TigerVNC 1.15 SetDesktopSize cursor-sprite segfaults on dock/window resize).
       rfb.scaleViewport = true;
-      rfb.resizeSession = true;
+      rfb.resizeSession = false;
       rfb.clipViewport = false;
       rfb.showDotCursor = false;
+      rfb.background = '#f4f4f5';
       rfb.qualityLevel = 8;
       rfb.compressionLevel = 2;
       rfb.viewOnly = viewOnly;
 
       rfb.addEventListener('connect', () => {
+        reconnectDelay = 1200;
         overlay.classList.add('hidden');
         notifyParent('connected');
       });
@@ -110,7 +130,7 @@
         overlay.textContent = 'Desktop stream disconnected — reconnecting…';
         overlay.classList.remove('hidden');
         notifyParent('disconnected', evt.detail?.clean ? 'clean' : 'retry');
-        reconnectTimer = setTimeout(connect, 1000);
+        scheduleReconnect();
       });
 
       rfb.addEventListener('clipboard', (evt) => {
