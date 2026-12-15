@@ -1,16 +1,33 @@
 # Project Context
 
-Updated: 2026-12-14
+Updated: 2026-12-15
 
-## Phase 6 handoff — 2026-12-14
+## Phase 6 handoff — 2026-12-15
 
-**8/15 accepted. Slices 1–8 are formally closed and accepted; Slice 9 is next.** The next
+**9/15 accepted. Slices 1–9 are formally closed and accepted; Slice 10 is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+
+- On 2026-12-15 09:33 Beijing time, **Slice 9 was formally accepted (`8/15 → 9/15`)**
+  with zero cloud spend:
+  - Passed `internal/backup` `-race -shuffle=on -count=1` (`1.39s`) covering
+    `FrozenPhase6SchedulePolicy`, isolated-target restore planning and fixed
+    ordering, referenced artifact digest verification, and `RestoreDrillReceipt`
+    tamper/RTO/RPO/step-order fail-closed rejection.
+  - Executed a live isolated Docker PostgreSQL 16 PITR drill:
+    - Timed `pg_basebackup`: `6,190 ms` (`sha256:d4229bf26207c2c2b1da87dbbf3dc8d490af8d477a35741c15dfa3ba8ac66983`)
+    - Archived `4` WAL segments (`TARGET_WAL=000000010000000000000004`)
+    - Verified 1-byte backup tamper detection
+    - Isolated-target PITR restore to named restore point `slice9_pitr_target`:
+      **RTO = `1,934 ms`**, **RPO = 0** (rows 1 & 2 intact, post-target
+      accidental row 3 excluded, `AUTH_DIGEST=sha256:cbdb2ffc189a543c8a96084332e2fc5d97b60406cd2c8540b4436d17599123b0`),
+      with exact container cleanup.
+  - **Next active slice**: **Slice 10** (observability, bounded metrics/traces/logs,
+    frozen SLIs/SLOs, and alert control). Cloud resources remain **0 / all released**.
 
 - On 2026-12-14 23:19 Beijing time, **Slice 8 was formally accepted (`7/15 → 8/15`)**
   with zero cloud spend:
