@@ -4,13 +4,27 @@ Updated: 2026-12-15
 
 ## Phase 6 handoff — 2026-12-15
 
-**10/15 accepted. Slices 1–10 are formally closed and accepted; Slice 11 is next.** The next
+**11/15 accepted. Slices 1–11 are formally closed and accepted; Slice 12 is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+
+- On 2026-12-15 09:41 Beijing time, **Slice 11 was formally accepted (`10/15 → 11/15`)**
+  with zero cloud spend:
+  - Passed live `./scripts/docker-smoke.sh` (`3m 09s`) against the hardened
+    multi-platform `Dockerfile` (`user 1000:1000`, read-only rootfs,
+    `--cap-drop ALL`, `--security-opt no-new-privileges`, `--pids-limit 128`,
+    `/health` + instance create/list + clean teardown).
+  - Passed `TestKubernetesProductionOverlaySecurityAndDisruptionControls`
+    (`-race -shuffle=on -count=1`, `1.58s`) and `kubectl kustomize` rendering
+    for both `deploy/kubernetes/production` and `deploy/kubernetes/development`.
+  - Verified bounded standalone Apple Container scope (`container` CLI `1.5.0`)
+    and uncomposed-capability startup fail-closed enforcement.
+  - **Next active slice**: **Slice 12** (upgrade, migration, canary, rollback,
+    and disaster recovery). Cloud resources remain **0 / all released**.
 
 - On 2026-12-15 09:36 Beijing time, **Slice 10 was formally accepted (`9/15 → 10/15`)**
   with zero cloud spend:
