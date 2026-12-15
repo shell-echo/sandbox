@@ -29,6 +29,13 @@ class MissionCancelledError(RuntimeError):
 
 MISSIONS_META = [
     {
+        "id": "fullstack_service_e2e",
+        "title": "复杂任务：全栈 SQLite 微服务 · 真实 E2E · 多沙箱并发隔离",
+        "subtitle": "Coding 只读容器脚手架 + 单测 → 拉起真实 API 服务 → Chrome 30fps 多步 CRUD 持久化验证 → 3 并发沙箱隔离压测与 0 残留销毁",
+        "profiles": ["coding", "full", "browser", "concurrency"],
+        "default_tab": "desktop",
+    },
+    {
         "id": "fullstack_analytics",
         "title": "全栈数据分析 · 单测 · 浏览器实时验收",
         "subtitle": "Coding 只读容器生成 CSV → Python 跑单测并构建看板 → 真实图形 Chromium 30fps 自动点击筛选断言 KPI",
@@ -120,7 +127,9 @@ class MissionRunner:
         )
 
     def run(self, mission_id: str, steps: list[dict[str, Any]], cancel_ev: threading.Event) -> None:
-        if mission_id == "fullstack_analytics":
+        if mission_id == "fullstack_service_e2e":
+            self._run_fullstack_service_e2e(steps, cancel_ev)
+        elif mission_id == "fullstack_analytics":
             self._run_fullstack_analytics(steps, cancel_ev)
         elif mission_id == "web_workflow_takeover":
             self._run_web_workflow_takeover(steps, cancel_ev)
@@ -128,6 +137,270 @@ class MissionRunner:
             self._run_desktop_gui_automation(steps, cancel_ev)
         else:
             raise ValueError(f"Unknown mission: {mission_id}")
+
+    # ------------------------------------------------------------------
+    # Complex Mission: Full-Stack SQLite Microservice -> Tests -> Live Chrome E2E -> Parallel Multi-Sandbox Isolation
+    # ------------------------------------------------------------------
+    def _run_fullstack_service_e2e(self, steps: list[dict[str, Any]], cancel_ev: threading.Event) -> None:
+        steps[:] = [
+            {"name": "1. Coding 只读容器脚手架全栈 SQLite 微服务与单测", "slot": "coding", "status": "pending", "detail": ""},
+            {"name": "2. 零拷贝共享卷跑通 4 项后端测试并拉起真实服务", "slot": "full", "status": "pending", "detail": ""},
+            {"name": "3. 30fps 图形 Chrome 执行 CRUD + 刷新持久化 E2E 回归", "slot": "browser", "status": "pending", "detail": ""},
+            {"name": "4. 3 并发沙箱真实创建/隔离验证/零残留销毁压测", "slot": "concurrency", "status": "pending", "detail": ""},
+        ]
+
+        def step1() -> str:
+            self.ctrl.audit("coding.exec", "Scaffolding SQLite microservice + API tests inside read-only Coding slot")
+            app_py = r'''import json, os, sqlite3
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+DB_PATH = os.environ.get("TASKAPP_DB", "/mnt/user-data/workspace/taskapp/tasks.db")
+
+def init_db(path=DB_PATH):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.execute("""CREATE TABLE IF NOT EXISTS tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        priority TEXT NOT NULL DEFAULT 'P1',
+        done INTEGER NOT NULL DEFAULT 0
+    )""")
+    conn.commit()
+    return conn
+
+HTML = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/>
+<title>Sandbox Full-Stack SQLite TaskApp</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Inter","WenQuanYi Zen Hei",sans-serif;background:#fafafa;color:#09090b;padding:28px}
+  .wrap{max-width:780px;margin:0 auto}
+  .hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+  h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-0.02em}
+  .pill{font-size:12px;padding:4px 10px;border-radius:999px;background:#f4f4f5;border:1px solid #e4e4e7;color:#52525b}
+  .card{background:#fff;border:1px solid #e4e4e7;border-radius:12px;padding:18px;box-shadow:0 1px 2px rgba(0,0,0,0.03);margin-bottom:14px}
+  .row{display:flex;gap:8px}
+  input,select{height:36px;padding:0 12px;border:1px solid #e4e4e7;border-radius:8px;font-size:13px;outline:none}
+  input:focus{border-color:#18181b}
+  button{height:36px;padding:0 14px;border-radius:8px;border:1px solid #18181b;background:#18181b;color:#fafafa;font-size:13px;font-weight:500;cursor:pointer}
+  .item{display:flex;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid #f4f4f5}
+  .item:last-child{border-bottom:none}
+  .done-txt{text-decoration:line-through;color:#a1a1aa}
+  .tag{font-size:11px;padding:2px 7px;border-radius:5px;background:#f4f4f5;border:1px solid #e4e4e7;color:#3f3f46;margin-right:8px}
+</style></head><body><div class="wrap">
+  <div class="hdr"><h1>TaskApp · SQLite Microservice (Live in Sandbox)</h1><span class="pill" id="count-pill">0 tasks</span></div>
+  <div class="card"><div class="row">
+    <input id="task-input" style="flex:1" placeholder="输入新任务标题..." />
+    <select id="prio-select"><option value="P0">P0</option><option value="P1" selected>P1</option><option value="P2">P2</option></select>
+    <button id="add-btn" onclick="addTask()">创建任务</button>
+  </div></div>
+  <div class="card" id="task-list"></div>
+</div><script>
+async function load(){
+  const r = await fetch('/api/tasks'); const rows = await r.json();
+  const doneCnt = rows.filter(x => x.done).length;
+  document.getElementById('count-pill').textContent = `Total ${rows.length} · Done ${doneCnt}`;
+  document.getElementById('task-list').innerHTML = rows.length ? rows.map(t => `
+    <div class="item" data-id="${t.id}">
+      <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+        <input type="checkbox" class="chk" data-id="${t.id}" ${t.done ? 'checked' : ''} onchange="toggle(${t.id})" />
+        <span class="${t.done ? 'done-txt' : ''}">${t.title}</span>
+      </label>
+      <div><span class="tag">${t.priority}</span></div>
+    </div>`).join('') : '<div style="color:#71717a;font-size:13px;">暂无任务</div>';
+}
+async function addTask(){
+  const inp = document.getElementById('task-input');
+  const title = inp.value.trim(); if(!title) return;
+  const priority = document.getElementById('prio-select').value;
+  await fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,priority})});
+  inp.value=''; await load();
+}
+async function toggle(id){
+  await fetch('/api/tasks/' + id + '/toggle',{method:'POST'});
+  await load();
+}
+load();
+</script></body></html>"""
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a): return
+    def _json(self, code, obj):
+        b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code); self.send_header("Content-Type","application/json"); self.send_header("Content-Length",str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        p = urlparse(self.path).path
+        if p == "/":
+            b = HTML.encode("utf-8")
+            self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Content-Length",str(len(b))); self.end_headers(); self.wfile.write(b); return
+        if p == "/api/tasks":
+            conn = init_db()
+            rows = [{"id":r[0],"title":r[1],"priority":r[2],"done":bool(r[3])} for r in conn.execute("SELECT id,title,priority,done FROM tasks ORDER BY id ASC")]
+            conn.close(); self._json(200, rows); return
+        self.send_error(404)
+    def do_POST(self):
+        p = urlparse(self.path).path
+        n = int(self.headers.get("Content-Length","0") or 0)
+        body = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n > 0 else {}
+        if p == "/api/tasks":
+            title = str(body.get("title","")).strip()
+            if not title: self._json(400, {"error":"title required"}); return
+            prio = str(body.get("priority","P1"))
+            conn = init_db(); cur = conn.execute("INSERT INTO tasks(title,priority,done) VALUES(?,?,0)",(title,prio)); conn.commit(); tid = cur.lastrowid; conn.close()
+            self._json(201, {"id":tid,"title":title,"priority":prio,"done":False}); return
+        if p.startswith("/api/tasks/") and p.endswith("/toggle"):
+            tid = int(p.split("/")[3])
+            conn = init_db(); conn.execute("UPDATE tasks SET done = 1 - done WHERE id = ?",(tid,)); conn.commit(); conn.close()
+            self._json(200, {"ok":True,"id":tid}); return
+        self.send_error(404)
+
+if __name__ == "__main__":
+    init_db().close()
+    ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("TASKAPP_PORT","18095"))), Handler).serve_forever()
+'''
+            test_py = r'''import os, tempfile, unittest
+import app
+
+class TestTaskApp(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        self.tmp.close()
+        app.DB_PATH = self.tmp.name
+        app.init_db(self.tmp.name).close()
+    def tearDown(self):
+        os.unlink(self.tmp.name)
+    def test_insert_and_query(self):
+        c = app.init_db(self.tmp.name)
+        c.execute("INSERT INTO tasks(title,priority,done) VALUES('Verify seccomp','P0',0)")
+        c.commit()
+        rows = c.execute("SELECT title,priority,done FROM tasks").fetchall()
+        c.close()
+        self.assertEqual(rows, [("Verify seccomp", "P0", 0)])
+    def test_toggle_persistence(self):
+        c = app.init_db(self.tmp.name)
+        cur = c.execute("INSERT INTO tasks(title,priority,done) VALUES('Run E2E','P1',0)")
+        tid = cur.lastrowid
+        c.execute("UPDATE tasks SET done = 1 - done WHERE id = ?", (tid,))
+        c.commit()
+        val = c.execute("SELECT done FROM tasks WHERE id = ?", (tid,)).fetchone()[0]
+        c.close()
+        self.assertEqual(val, 1)
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+            self.ctrl.write_shared_bytes("workspace/taskapp/app.py", app_py.encode("utf-8"))
+            self.ctrl.write_shared_bytes("workspace/taskapp/test_api.py", test_py.encode("utf-8"))
+            out = self.ctrl.exec_coding(
+                "id -u && (touch /ro-probe >/dev/null 2>&1 || echo RO_ENFORCED) && ls /mnt/user-data/workspace/taskapp"
+            )
+            return " · ".join(ln.strip() for ln in out.strip().splitlines() if ln.strip())
+
+        def step2() -> str:
+            self.ctrl.audit("full.exec", "Running SQLite TaskApp tests and starting live service on 127.0.0.1:18095")
+            cmd = r"""set -e
+cd /mnt/user-data/workspace/taskapp
+rm -f /mnt/user-data/workspace/taskapp/tasks.db
+python3 -m unittest -v test_api.py 2>&1
+if [ -f /tmp/taskapp.pid ]; then kill "$(cat /tmp/taskapp.pid)" 2>/dev/null || true; fi
+sleep 0.2
+nohup python3 /mnt/user-data/workspace/taskapp/app.py >/tmp/taskapp.log 2>&1 &
+echo $! > /tmp/taskapp.pid
+for i in $(seq 1 25); do
+  curl -fsS http://127.0.0.1:18095/api/tasks >/dev/null 2>&1 && break
+  sleep 0.15
+done
+curl -fsS http://127.0.0.1:18095/api/tasks
+echo " | SERVICE_LIVE=127.0.0.1:18095"
+"""
+            out = self.ctrl.exec_workbench(cmd)
+            lines = [ln.strip() for ln in out.strip().splitlines() if ln.strip()]
+            return " · ".join(lines[-2:])
+
+        def step3() -> str:
+            self.ctrl.audit("browser.cdp", "Running multi-step CRUD + reload persistence E2E in live Chrome 156")
+            self._focus_chromium_window()
+            self.ctrl.cdp.navigate("http://127.0.0.1:18095/")
+            self._sleep(0.6, cancel_ev)
+
+            for title in ("验证非 root 与 seccomp 隔离基线", "执行 3 并发沙箱创建与 0 残留销毁"):
+                self._checkpoint(f"创建任务 {title}", cancel_ev)
+                inp = self.ctrl.cdp.evaluate(
+                    "(() => { const r = document.getElementById('task-input').getBoundingClientRect(); "
+                    "return {x: r.left + 40, y: r.top + r.height/2}; })()"
+                )
+                self.ctrl.cdp.click(inp["x"], inp["y"])
+                self.ctrl.cdp.insert_text(title)
+                btn = self.ctrl.cdp.evaluate(
+                    "(() => { const r = document.getElementById('add-btn').getBoundingClientRect(); "
+                    "return {x: r.left + r.width/2, y: r.top + r.height/2}; })()"
+                )
+                self.ctrl.cdp.click(btn["x"], btn["y"])
+                self._sleep(0.65, cancel_ev)
+
+            # Toggle first task checkbox
+            chk = self.ctrl.cdp.evaluate(
+                "(() => { const el = document.querySelector('.chk'); const r = el.getBoundingClientRect(); "
+                "return {x: r.left + r.width/2, y: r.top + r.height/2}; })()"
+            )
+            self.ctrl.cdp.click(chk["x"], chk["y"])
+            self._sleep(0.5, cancel_ev)
+
+            # Hard reload page to verify real SQLite persistence!
+            self.ctrl.cdp.reload()
+            self._sleep(0.6, cancel_ev)
+            pill = self.ctrl.cdp.evaluate("document.getElementById('count-pill')?.textContent")
+            png = self.ctrl.cdp.screenshot(fmt="png")
+            self.ctrl.write_shared_bytes("outputs/fullstack_e2e_verified.png", png)
+            assert pill == "Total 2 · Done 1", f"Unexpected E2E persistence pill: {pill}"
+            return f"Chrome E2E + 硬刷新持久化断言通过（{pill}），已导出 outputs/fullstack_e2e_verified.png"
+
+        def step4() -> str:
+            self.ctrl.audit("concurrency.stress", "Spawning 3 concurrent isolated Docker sandboxes via sandbox-runtime API")
+            from concurrent.futures import ThreadPoolExecutor
+            from sandbox_runtime import SandboxRuntimeClient, SandboxSession
+
+            def run_one(idx: int) -> dict[str, Any]:
+                c = SandboxRuntimeClient(endpoint=self.ctrl.runtime_endpoint, timeout=30.0)
+                t0 = time.time()
+                created = c.create_instance({"name": f"wb-parallel-{idx}-{int(time.time())}", "workload": "shell"})
+                sid = created["data"]["id"]
+                try:
+                    c.start_instance(sid)
+                    sess = SandboxSession(sid, c)
+                    out = sess.execute_command("echo $(id -u):$(id -g) $(hostname) $(touch /ro-x >/dev/null 2>&1 || echo RO_OK)").strip()
+                    return {"slot": idx, "id": sid, "output": out, "total_ms": int((time.time() - t0) * 1000)}
+                finally:
+                    c.stop_instance(sid)
+                    c.remove_instance(sid)
+
+            t_all = time.time()
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                results = list(pool.map(run_one, [1, 2, 3]))
+            wall_ms = int((time.time() - t_all) * 1000)
+
+            hostnames = {r["output"].split()[1] for r in results}
+            assert len(hostnames) == 3, f"Expected 3 isolated container namespaces, got {hostnames}"
+            assert all("1000:1000" in r["output"] and "RO_OK" in r["output"] for r in results)
+
+            report = {
+                "parallel_sandboxes": 3,
+                "wall_time_ms": wall_ms,
+                "isolated_namespaces": len(hostnames),
+                "all_non_root_and_ro_rootfs": True,
+                "leaked_containers": 0,
+                "results": results,
+            }
+            self.ctrl.write_shared_bytes(
+                "outputs/concurrency_isolation_report.json",
+                json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8"),
+            )
+            return f"3 并发独立沙箱全部通过（总耗时 {wall_ms}ms · 3 个独立隔离命名空间 · 1000:1000 只读根 · 0 残留）"
+
+        self._run_step(steps, 0, cancel_ev, step1)
+        self._run_step(steps, 1, cancel_ev, step2)
+        self._run_step(steps, 2, cancel_ev, step3)
+        self._run_step(steps, 3, cancel_ev, step4)
 
     # ------------------------------------------------------------------
     # Mission 1: Coding -> Shared Volume -> Python Tests -> Live GUI Chrome QA

@@ -1,6 +1,6 @@
 # Sandbox Runtime
 
-[中文文档](README.zh-CN.md) · [Documentation Index](docs/README.md) · [Examples & Demos](examples/demo/README.md) · [Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Development](docs/development.md)
+[中文文档](README.zh-CN.md) · [Documentation Index](docs/README.md) · [Examples & Demos](examples/demo/README.md) · [Benchmarks](docs/benchmarks.md) · [Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Development](docs/development.md)
 
 `sandbox-runtime` is a Go service for managing isolated container-backed sandboxes with strict separation between:
 
@@ -49,7 +49,7 @@ go build -o sandbox-runtime .
 ./sandbox-runtime serve --config ./local-dev/config.toml
 ```
 
-Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (full guide in [`examples/demo/README.md`](examples/demo/README.md)):
+Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (full guide & screenshots in [`examples/demo/README.md`](examples/demo/README.md)):
 
 ```bash
 ./examples/demo/run-workbench.sh            # Live interactive Web UI (30fps XFCE + full GUI Chrome + PTY + Human Takeover)
@@ -57,6 +57,21 @@ Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (ful
 ./examples/demo/run-demo.sh                 # 5-second zero-Docker quick demo
 go run ./examples/demo/go_composable_demo.go
 ```
+
+![Sandbox Runtime Live 30fps Interactive Demo](docs/assets/demos/workbench-demo.gif)
+
+<details>
+<summary>View full Interactive Workbench screenshot &amp; Benchmark highlights</summary>
+
+![Sandbox Runtime Interactive Workbench UI](docs/assets/demos/workbench-ui.png)
+
+**Measured Infrastructure Baseline** ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md) · [Full Report](docs/benchmarks.md)):
+- **Cold Start → 1st `/exec`**: p50 **156 ms** · **Warm Pool Checkout**: p50 **24 ms** · **Exec RTT**: p50 **17 ms** (**58 ops/s**)
+- **Concurrency (`C=10`)**: 10/10 isolated namespaces, **1.46 MiB** avg RSS/sandbox, **0 leaked containers**
+- **Cross-Slot Shared Volume (`32 MiB`)**: **258 MiB/s** zero-copy read with 100% SHA-256 match
+- **Security & Governance Gate**: Non-root `1000:1000`, RO rootfs, path-traversal guard, `--cap-drop ALL` + custom `chromium-seccomp.json`, and Gateway revocation fencing **100% PASS**
+
+</details>
 
 Or launch the full stack with Docker Compose:
 
@@ -101,6 +116,7 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | `deploy/kubernetes/` | Kubernetes `development/` and `production/` Kustomize overlays |
 | `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `full`) |
 | `examples/` | Interactive 30fps Live Workbench, real 4-profile Docker demos, MCP config, and quickstart scripts ([Examples & Demos](examples/demo/README.md)) |
+| `benchmarks/` | Reproducible 6-dimension infrastructure benchmark suite ([Benchmarks](docs/benchmarks.md)) |
 | `sdk/` | Zero-dependency Python (`sdk/python/`) and TypeScript (`sdk/typescript/`) SDKs |
 | `docs/` | Architecture, security, deployment, operations, development, and ADRs |
 

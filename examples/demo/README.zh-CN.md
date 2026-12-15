@@ -16,11 +16,22 @@
 # 然后在浏览器打开 http://127.0.0.1:18888
 ```
 
-内置 3 个一键可触发的完整端到端真实任务（任意时刻点击新任务会自动安全中止旧任务）：
+### 实拍效果预览（真实 30fps 容器录制动图 & 工作台界面）
 
-1. **全栈数据分析 · 单测 · 浏览器实时验收**（`coding` + `full` + `browser`）：Coding 只读根容器生成 Q4 业务 CSV → 零拷贝共享卷编写 Python 分析脚本并跑通 `unittest` → 生成可交互商业看板 → 真实图形 Chrome 156 在 30fps 桌面中自动点击区域筛选按钮并断言 KPI 动态变化。
-2. **生产工单自动化 · 人工同屏接管审批**（`browser` + `governance`）：桌面真实 Chrome 打开企业变更审批系统，筛选 `Production` 工单并提取结构化 JSON、填写审核说明 → 到达高风险变更 `CHG-2026-409` 时自动暂停并触发 **Human Takeover**，你可以直接在真实 Chrome 中点击绿色 **Approve & Release Change** 按钮（或点「交还 Agent」自动完成并落盘审计回执）。
-3. **现代 Linux 桌面工作区**（`desktop` + `full`）：在 30fps XFCE4 桌面中拉起 **Mousepad 代码编辑器**、**Thunar 文件管理器** 与 **XFCE 现代终端**，自由拖拽缩放窗口、编辑代码或浏览 `/mnt/user-data`。
+![30fps 实时云桌面与图形 Chrome 自动执行动图](../../docs/assets/demos/workbench-demo.gif)
+
+![Sandbox Runtime 交互式工作台全貌](../../docs/assets/demos/workbench-ui.png)
+
+| 全栈 SQLite 微服务 E2E 回归 | 真实 Chrome Q4 商业看板 QA |
+| :---: | :---: |
+| ![全栈 SQLite 微服务 E2E](../../docs/assets/demos/fullstack-e2e.png) | ![Q4 商业看板验收](../../docs/assets/demos/analytics-chrome.png) |
+
+内置 4 个一键可触发的完整端到端真实任务（任意时刻点击新任务会自动安全中止旧任务）：
+
+1. **复杂任务：全栈 SQLite 微服务 · 真实 E2E · 多沙箱并发隔离**（`coding` + `full` + `browser` + `concurrency`）：Coding 只读根容器脚手架真实 SQLite REST API + 前端页面 → 零拷贝共享卷跑通后端测试并拉起真实微服务 → 30fps 图形 Chrome 执行创建/勾选/硬刷新持久化 E2E 回归 → 并发拉起 **3 个独立 Docker 沙箱**验证独立命名空间、非 root `1000:1000` 与只读根，并在 1 秒内全部销毁实现 **0 残留**。
+2. **全栈数据分析 · 单测 · 浏览器实时验收**（`coding` + `full` + `browser`）：Coding 只读根容器生成 Q4 业务 CSV → 零拷贝共享卷编写 Python 分析脚本并跑通 `unittest` → 生成可交互商业看板 → 真实图形 Chrome 156 在 30fps 桌面中自动点击区域筛选按钮并断言 KPI 动态变化。
+3. **生产工单自动化 · 人工同屏接管审批**（`browser` + `governance`）：桌面真实 Chrome 打开企业变更审批系统，筛选 `Production` 工单并提取结构化 JSON、填写审核说明 → 到达高风险变更 `CHG-2026-409` 时自动暂停并触发 **Human Takeover**，你可以直接在真实 Chrome 中点击绿色 **Approve & Release Change** 按钮（或点「交还 Agent」自动完成并落盘审计回执）。
+4. **现代 Linux 桌面工作区**（`desktop` + `full`）：在 30fps XFCE4 桌面中拉起 **Mousepad 代码编辑器**、**Thunar 文件管理器** 与 **XFCE 现代终端**，自由拖拽缩放窗口、编辑代码或浏览 `/mnt/user-data`。
 
 ---
 

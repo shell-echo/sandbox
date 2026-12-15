@@ -1,6 +1,6 @@
 # Sandbox Runtime
 
-[English](README.md) · [文档目录](docs/README.zh-CN.md) · [示例与演示](examples/demo/README.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [部署指南](docs/deployment.zh-CN.md) · [开发指南](docs/development.zh-CN.md)
+[English](README.md) · [文档目录](docs/README.zh-CN.md) · [示例与演示](examples/demo/README.zh-CN.md) · [性能基准](docs/benchmarks.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [部署指南](docs/deployment.zh-CN.md) · [开发指南](docs/development.zh-CN.md)
 
 `sandbox-runtime` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个边界：
 
@@ -49,7 +49,7 @@ go build -o sandbox-runtime .
 ./sandbox-runtime serve --config ./local-dev/config.toml
 ```
 
-或一条命令启动 **30fps 交互式实时工作台** / 真实 Docker 四形态端到端 Demo（完整演示说明见 [`examples/demo/README.zh-CN.md`](examples/demo/README.zh-CN.md)）：
+或一条命令启动 **30fps 交互式实时工作台** / 真实 Docker 四形态端到端 Demo（完整演示与截图见 [`examples/demo/README.zh-CN.md`](examples/demo/README.zh-CN.md)）：
 
 ```bash
 ./examples/demo/run-workbench.sh            # 交互式实时体验工作台（30fps 云桌面 + 图形 Chrome + 真 PTY + 人工接管/吊销，推荐）
@@ -57,6 +57,21 @@ go build -o sandbox-runtime .
 ./examples/demo/run-demo.sh                 # 无需 Docker 的 5 秒快速演示
 go run ./examples/demo/go_composable_demo.go
 ```
+
+![Sandbox Runtime 30fps 实时交互演示](docs/assets/demos/workbench-demo.gif)
+
+<details>
+<summary>展开查看完整交互式工作台高清截图与 6 维实测 Benchmark 摘要</summary>
+
+![Sandbox Runtime 交互式实时工作台界面](docs/assets/demos/workbench-ui.png)
+
+**基础设施实测基线**（一键复现 [`./benchmarks/run-benchmark.sh`](benchmarks/README.zh-CN.md) · [完整性能报告](docs/benchmarks.zh-CN.md)）：
+- **冷启动 → 首次 `/exec`**：p50 **156 ms** · **Warm Pool 领取**：p50 **24 ms** · **Exec RTT**：p50 **17 ms**（**58 ops/s**）
+- **并发与密度（`C=10`）**：10/10 独立命名空间，单沙箱平均 RSS **1.46 MiB**，销毁后 **0 残留容器**
+- **跨槽位零拷贝共享卷（`32 MiB`）**：对端槽位读取 **258 MiB/s**，SHA-256 100% 一致
+- **安全与治理门禁**：非 root `1000:1000`、只读根、路径穿越拦截、`--cap-drop ALL` + 定制 `chromium-seccomp.json`、Gateway 实时吊销套件 **100% PASS**
+
+</details>
 
 或一条命令启动全栈 Docker Compose：
 
@@ -101,6 +116,7 @@ docker compose -f deploy/docker-compose.yml up -d
 | `deploy/kubernetes/` | Kubernetes `development/` 与 `production/` Kustomize 编排清单 |
 | `profiles/` | 运行时镜像构建上下文（`coding-shell`、`browser`、`desktop`、`full`） |
 | `examples/` | 30fps 交互式实时工作台、真实四形态 Docker 演示、MCP 配置与快速脚本（[示例与演示](examples/demo/README.zh-CN.md)） |
+| `benchmarks/` | 一键可复现的 6 维基础设施标准 Benchmark 套件（[性能基准](docs/benchmarks.zh-CN.md)） |
 | `sdk/` | 零依赖 Python（`sdk/python/`）与 TypeScript（`sdk/typescript/`）SDK |
 | `docs/` | 架构、安全、部署、运维、开发指南与 ADR 决策记录 |
 
