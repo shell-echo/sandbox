@@ -67,4 +67,20 @@ External Caller / Web Client
 - **Optional Capabilities**: Drivers implement focused optional interfaces instead of stubbing unsupported features.
 - **Production Composition Status**: In `product serve`, `provider serve`, and `gateway serve`, capabilities that are not fully wired for a given deployment profile fail closed with explicit `unavailable` / `503` responses until their full production dependency graph is configured.
 
+---
+
+## Referenced Projects & Positioning
+
+`sandbox-runtime` targets teams delivering Agent capabilities to end users where a human must be able to take over at any time, permissions must remain revocable mid-session, and faults must not leave hidden duplicate side effects or orphaned resources across Terminal, Browser, Desktop, Files, and Development.
+
+The projects below operate at adjacent layers and informed these design boundaries:
+
+| Project | Layer & Strengths | Architectural Implication |
+| :--- | :--- | :--- |
+| **[Neko](https://github.com/m1k1o/neko)** | WebRTC browser and Linux desktop streaming, multi-user collaboration, and built-in member authentication/permissions | Streaming and remote input alone are not sufficient differentiation; control-plane governance must unify session handoff, fencing, and revocation across all workload types |
+| **[Agent Infra Sandbox](https://github.com/agent-infra/sandbox)** | All-in-one integrated browser, shell, files, development tools, and SDKs with cloud TLS/auth deployment guidance | Tool breadth alone does not establish production operational boundaries; quick-start convenience must stay strictly separated from hardened production posture |
+| **[Microsoft NVX](https://github.com/microsoft/nvx)** | OpenVMM hardware-isolated microVM execution and sandbox lifecycle service (`aci_edge_sandboxes`) | Hardware isolation infrastructure is a distinct layer from Product/Provider governance; container hardening must never be equated with microVM-grade hostile-workload isolation |
+
+Additionally, the Browser seccomp policy (`profiles/browser/image/chromium-seccomp.json`) is derived from **[Microsoft Playwright](https://github.com/microsoft/playwright)** under Apache-2.0 (see `profiles/browser/image/NOTICE.chromium-seccomp`), and runtime profiles build upon upstream **chromedp/headless-shell**, **Alpine Linux**, **Xvfb/Openbox/FFmpeg**, **ClamAV**, **PostgreSQL**, **Valkey**, **HashiCorp Vault**, and **CoreDNS**.
+
 For detailed design rationale, see the Architecture Decision Records in [`docs/adr/`](adr/).
