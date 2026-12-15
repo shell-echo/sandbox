@@ -14,34 +14,78 @@
 
 ```mermaid
 flowchart TB
-    Clients["Clients: Web UI / External Caller / MCP Server / Python & TS SDK"]
-    subgraph Surfaces["Control Surfaces"]
-        Product["Product API & Web BFF"]
-        Provider["Contract-Locked Provider API"]
-        Local["Local /instances + /exec API"]
-    end
-    subgraph Core["Orchestration & Gateway"]
-        Composable["Composable Slots & Warm Pool"]
-        Gateway["Gateway (PTY / CDP Fence / WebRTC Live)"]
-    end
-    subgraph Infra["Persistence & Security"]
-        Stores["PostgreSQL 16 + Witness / Valkey 8 / S3 / Vault & Internal mTLS"]
-    end
-    subgraph Sandboxes["Hardened Containers (Non-Root, RO Rootfs, Custom Seccomp)"]
-        Vol[("Shared /mnt/user-data Volume")]
-        Slots["Coding Slot | Browser Slot | Desktop Slot | Optional Full Slot"]
+    subgraph ClientsLayer["🌐 Clients & Agent Ecosystem"]
+        direction LR
+        C1["🖥️ Web UI\n(productweb)"]:::client
+        C2["🔗 External Caller\n(Provider Client)"]:::client
+        C3["🤖 MCP Server\n(cmd/mcp-server)"]:::client
+        C4["📦 Python / TS SDK\n(sdk/)"]:::client
     end
 
-    Clients --> Surfaces
+    subgraph SurfacesLayer["🧭 Three Decoupled Control Surfaces"]
+        direction LR
+        Product["🏛️ Product API & Web BFF\nWorkspaces · Grants · Files · Recordings"]:::surface
+        Provider["📜 Contract-Locked Provider API\nExecution · Lifecycle"]:::surface
+        Local["🛠️ Local Management API\n/instances · /exec · /metrics"]:::surface
+    end
+
+    subgraph CoreLayer["⚡ Orchestration & Streaming Gateway"]
+        direction LR
+        Composable["🧩 Composable Workspace Slots\nHot-Attach · Lazy-Attach"]:::core
+        WarmPool["🔥 Warm Pool\nNetwork-Isolated · Single-Use"]:::core
+        Gateway["📡 Streaming Gateway\nPTY · CDP Fence · WebRTC GUI"]:::core
+    end
+
+    subgraph InfraLayer["🔐 Security & Persistence"]
+        direction LR
+        PG[("🐘 PostgreSQL 16\nState + Least-Privilege Witness")]:::infra
+        Valkey[("⚡ Valkey 8\nCapacity + Real-Time Revocation")]:::infra
+        Obj[("☁️ S3 / Vault / KMS\nBlobs · Scoped Secrets")]:::infra
+        Sec["🛡️ Internal mTLS / CRL\nW3C Trace · Metrics"]:::infra
+    end
+
+    subgraph RuntimeLayer["📦 Hardened Containers · Non-Root / RO Rootfs / Custom Seccomp"]
+        direction LR
+        Coding["💻 Coding Slot\nAlpine · Shell · Guest"]:::runtime
+        Browser["🌍 Browser Slot\nChromium CDP · Egress Proxy"]:::runtime
+        Desktop["🖼️ Desktop Slot\nXvfb · Openbox · FFmpeg"]:::runtime
+        Full["🧰 Optional Full Slot\nprofiles/full"]:::runtime
+        Vol[("💾 Shared Workspace Volume\n/mnt/user-data")]:::volume
+    end
+
+    ClientsLayer --> SurfacesLayer
     Product --> Provider
     Product --> Gateway
     Provider --> Composable
-    Local --> Composable
-    Surfaces --> Stores
-    Gateway --> Stores
-    Composable --> Slots
-    Gateway --> Slots
-    Slots --- Vol
+    Composable --> WarmPool
+    Local --> WarmPool
+
+    SurfacesLayer --> InfraLayer
+    Gateway --> PG
+    Gateway --> Valkey
+
+    WarmPool --> RuntimeLayer
+    Gateway --> Coding
+    Gateway --> Browser
+    Gateway --> Desktop
+
+    Coding --- Vol
+    Browser --- Vol
+    Desktop --- Vol
+    Full --- Vol
+
+    classDef client fill:#EEF2FF,stroke:#4F46E5,stroke-width:1.5px,color:#1E1B4B
+    classDef surface fill:#E0F2FE,stroke:#0284C7,stroke-width:1.5px,color:#0C4A6E
+    classDef core fill:#F3E8FF,stroke:#7C3AED,stroke-width:1.5px,color:#3B0764
+    classDef infra fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F
+    classDef runtime fill:#DCFCE7,stroke:#16A34A,stroke-width:1.5px,color:#14532D
+    classDef volume fill:#CCFBF1,stroke:#0D9488,stroke-width:2px,color:#134E4A
+
+    style ClientsLayer fill:#F8FAFF,stroke:#818CF8,stroke-width:1.5px,color:#312E81
+    style SurfacesLayer fill:#F0F9FF,stroke:#38BDF8,stroke-width:1.5px,color:#075985
+    style CoreLayer fill:#FAF5FF,stroke:#A78BFA,stroke-width:1.5px,color:#5B21B6
+    style InfraLayer fill:#FFFBEB,stroke:#FBBF24,stroke-width:1.5px,color:#92400E
+    style RuntimeLayer fill:#F0FDF4,stroke:#4ADE80,stroke-width:1.5px,color:#166534
 ```
 
 See [Architecture](docs/architecture.md) for the detailed component and lifecycle diagrams.
