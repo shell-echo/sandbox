@@ -1,6 +1,6 @@
 # Sandbox Runtime
 
-[English](README.md) · [文档目录](docs/README.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [部署指南](docs/deployment.zh-CN.md) · [开发指南](docs/development.zh-CN.md)
+[English](README.md) · [文档目录](docs/README.zh-CN.md) · [示例与演示](examples/demo/README.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [部署指南](docs/deployment.zh-CN.md) · [开发指南](docs/development.zh-CN.md)
 
 `sandbox-runtime` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个边界：
 
@@ -81,6 +81,28 @@ docker compose -f deploy/docker-compose.yml up -d
 | `sandbox-runtime guest serve` | 沙箱内 Guest Agent（文件与开发环境） |
 
 更多基础设施控制角色（证书控制器、工作负载凭据控制器、出口策略权威、应急 Break-Glass 控制器等）请参阅 [角色与进程说明](docs/roles-and-processes.zh-CN.md)。
+
+---
+
+## 仓库目录结构
+
+| 路径 | 用途 |
+| :--- | :--- |
+| `cmd/` | CLI 入口、各角色服务进程与校验工具 |
+| `contract/`、`compatibility/` | 锁定的 Provider 契约规范、Schema、夹具与一致性测试套件 |
+| `product-contract/` | 锁定的 Product 契约规范、Schema 与夹具 |
+| `provider/`、`providerapi/` | Provider 领域逻辑、准入、生命周期、网络、浏览器与桌面实现 |
+| `product/`、`productapi/`、`productweb/` | Product 控制面、HTTP API、Web BFF 与 PostgreSQL/S3 适配器 |
+| `gateway/` | 流式网关、CDP 围栏、容量协调与实时吊销 |
+| `guestagent/` | 沙箱内 Guest Agent 协议、文件操作与开发环境处理器 |
+| `roleprocess/` | Product、Provider、Gateway 与 Guest 进程装配 |
+| `driver/` | 容器运行时驱动（Docker、Apple Container） |
+| `internal/` | 安全隔离、TLS/PKI、出口策略、备份、可观测性、预热池与动态槽位编排 |
+| `deploy/kubernetes/` | Kubernetes `development/` 与 `production/` Kustomize 编排清单 |
+| `profiles/` | 运行时镜像构建上下文（`coding-shell`、`browser`、`desktop`、`full`） |
+| `examples/` | 30fps 交互式实时工作台、真实四形态 Docker 演示、MCP 配置与快速脚本（[示例与演示](examples/demo/README.zh-CN.md)） |
+| `sdk/` | 零依赖 Python（`sdk/python/`）与 TypeScript（`sdk/typescript/`）SDK |
+| `docs/` | 架构、安全、部署、运维、开发指南与 ADR 决策记录 |
 
 ---
 

@@ -1,6 +1,6 @@
 # Sandbox Runtime
 
-[中文文档](README.zh-CN.md) · [Documentation Index](docs/README.md) · [Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Development](docs/development.md)
+[中文文档](README.zh-CN.md) · [Documentation Index](docs/README.md) · [Examples & Demos](examples/demo/README.md) · [Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Development](docs/development.md)
 
 `sandbox-runtime` is a Go service for managing isolated container-backed sandboxes with strict separation between:
 
@@ -99,7 +99,9 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | `driver/` | Container runtime drivers (Docker, Apple Container) |
 | `internal/` | Internal security, TLS/PKI, egress, backup, telemetry, rollout, and supply-chain packages |
 | `deploy/kubernetes/` | Kubernetes `development/` and `production/` Kustomize overlays |
-| `profiles/` | Runtime container image build contexts (coding-shell, browser, desktop) |
+| `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `full`) |
+| `examples/` | Interactive 30fps Live Workbench, real 4-profile Docker demos, MCP config, and quickstart scripts ([Examples & Demos](examples/demo/README.md)) |
+| `sdk/` | Zero-dependency Python (`sdk/python/`) and TypeScript (`sdk/typescript/`) SDKs |
 | `docs/` | Architecture, security, deployment, operations, development, and ADRs |
 
 ---
