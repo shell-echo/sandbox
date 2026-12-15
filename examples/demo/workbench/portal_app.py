@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """In-sandbox interactive Operations Approval Portal & Workspace HTTP server.
 
-Runs inside the hardened workbench container on 127.0.0.1:18090 so Chromium CDP
+Runs inside the hardened workbench container on 127.0.0.1:18090 so Chromium
 can browse realistic interactive web apps (search, filter, ticket drawer,
 high-risk human-in-the-loop approval) and generated workspace dashboards with
-zero external internet dependency.
+a refined shadcn/ui Zinc aesthetic and zero external internet dependency.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import mimetypes
 import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 WORKSPACE_ROOT = "/mnt/user-data"
 
@@ -67,51 +67,76 @@ PORTAL_HTML = r"""<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title>Ops Portal · Production Change Approval</title>
+<title>CloudOps Change Approval · Sandbox Portal</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: "DejaVu Sans", -apple-system, BlinkMacSystemFont, sans-serif; background: #0b1120; color: #e2e8f0; }
-  .topbar { background: #111827; border-bottom: 1px solid #1e293b; padding: 14px 28px; display: flex; justify-content: space-between; align-items: center; }
-  .brand { font-weight: 700; font-size: 17px; color: #38bdf8; letter-spacing: 0.02em; }
-  .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #1e293b; color: #94a3b8; border: 1px solid #334155; }
-  .wrap { max-width: 1180px; margin: 22px auto; padding: 0 24px; display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
-  .card { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 18px; }
-  .controls { display: flex; gap: 10px; margin-bottom: 14px; }
-  input, textarea { background: #0f172a; border: 1px solid #334155; color: #f8fafc; border-radius: 8px; padding: 9px 12px; font-size: 14px; outline: none; }
-  input:focus, textarea:focus { border-color: #38bdf8; }
-  .btn { border: 1px solid #334155; background: #1e293b; color: #e2e8f0; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
-  .btn:hover { background: #334155; }
-  .btn.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
-  .btn.approve { background: #16a34a; border-color: #22c55e; color: #fff; width: 100%; padding: 12px; font-size: 15px; margin-top: 12px; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "WenQuanYi Zen Hei", "DejaVu Sans", sans-serif;
+    background: #fafafa;
+    color: #09090b;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    background: #ffffff;
+    border-bottom: 1px solid #e4e4e7;
+    padding: 14px 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .brand { font-weight: 600; font-size: 15px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .brand-mark { width: 22px; height: 22px; border-radius: 6px; background: #18181b; color: #fafafa; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #f4f4f5; color: #52525b; border: 1px solid #e4e4e7; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1180px; margin: 24px auto; padding: 0 24px; display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+  .card { background: #ffffff; border: 1px solid #e4e4e7; border-radius: 12px; padding: 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+  .controls { display: flex; gap: 8px; margin-bottom: 14px; }
+  input, textarea {
+    background: #ffffff; border: 1px solid #e4e4e7; color: #09090b;
+    border-radius: 8px; padding: 8px 12px; font-size: 13px; outline: none; font-family: inherit;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input:focus, textarea:focus { border-color: #18181b; box-shadow: 0 0 0 2px rgba(24,24,27,0.08); }
+  .btn {
+    border: 1px solid #e4e4e7; background: #ffffff; color: #18181b;
+    border-radius: 8px; padding: 7px 13px; font-size: 13px; font-weight: 500; cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  .btn:hover { background: #f4f4f5; }
+  .btn.active { background: #18181b; border-color: #18181b; color: #fafafa; }
+  .btn.approve {
+    background: #16a34a; border-color: #16a34a; color: #ffffff;
+    width: 100%; padding: 11px; font-size: 14px; font-weight: 600; margin-top: 12px;
+  }
   .btn.approve:hover { background: #15803d; }
-  .btn.approve:disabled { background: #1e293b; border-color: #334155; color: #64748b; cursor: not-allowed; }
+  .btn.approve:disabled { background: #f4f4f5; border-color: #e4e4e7; color: #a1a1aa; cursor: not-allowed; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; color: #94a3b8; font-weight: 600; padding: 9px 8px; border-bottom: 1px solid #1f2937; }
-  td { padding: 11px 8px; border-bottom: 1px solid #1e293b; cursor: pointer; }
-  tr.row:hover { background: #1e293b; }
-  tr.selected { background: #0c4a6e !important; }
-  .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
-  .risk-HIGH { background: #7f1d1d; color: #fecaca; }
-  .risk-MEDIUM { background: #78350f; color: #fde68a; }
-  .risk-LOW { background: #14532d; color: #bbf7d0; }
-  .st-PENDING_APPROVAL { background: #422006; color: #fbbf24; }
-  .st-APPROVED { background: #052e16; color: #4ade80; }
-  .detail-title { font-size: 18px; font-weight: 700; margin: 4px 0 10px; color: #f8fafc; }
-  .kv { display: grid; grid-template-columns: 95px 1fr; gap: 6px; font-size: 13px; margin-bottom: 12px; color: #cbd5e1; }
-  .kv span:first-child { color: #94a3b8; }
-  .warn-box { background: #451a03; border: 1px solid #f59e0b; color: #fde68a; border-radius: 8px; padding: 10px 12px; font-size: 13px; margin: 12px 0; }
-  .ok-box { background: #052e16; border: 1px solid #22c55e; color: #86efac; border-radius: 8px; padding: 12px; font-size: 13px; margin-top: 12px; }
+  th { text-align: left; color: #71717a; font-weight: 500; font-size: 12px; padding: 9px 8px; border-bottom: 1px solid #e4e4e7; }
+  td { padding: 11px 8px; border-bottom: 1px solid #f4f4f5; cursor: pointer; }
+  tr.row:hover { background: #fafafa; }
+  tr.selected { background: #f4f4f5 !important; }
+  .tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; border: 1px solid transparent; }
+  .risk-HIGH { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+  .risk-MEDIUM { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+  .risk-LOW { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+  .st-PENDING_APPROVAL { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+  .st-APPROVED { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+  .detail-title { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; margin: 6px 0 12px; color: #09090b; }
+  .kv { display: grid; grid-template-columns: 95px 1fr; gap: 7px; font-size: 13px; margin-bottom: 14px; color: #27272a; }
+  .kv span:first-child { color: #71717a; }
+  .warn-box { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; margin: 12px 0; }
+  .ok-box { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; border-radius: 8px; padding: 11px 12px; font-size: 12.5px; line-height: 1.5; margin-top: 12px; }
 </style>
 </head>
 <body>
   <div class="topbar">
-    <div class="brand">CloudOps Change Portal · Sandbox Demo App</div>
+    <div class="brand"><span class="brand-mark">C</span> CloudOps Change Portal</div>
     <div class="pill" id="stats-pill">Loading...</div>
   </div>
   <div class="wrap">
     <div class="card">
       <div class="controls">
-        <input id="search-input" type="text" placeholder="Search environment or ticket ID..." style="flex:1" />
+        <input id="search-input" type="text" placeholder="搜索环境、编号或变更标题..." style="flex:1" />
         <button class="btn active" id="filter-all" onclick="setFilter('ALL')">All</button>
         <button class="btn" id="filter-prod" onclick="setFilter('Production')">Production</button>
         <button class="btn" id="filter-pending" onclick="setFilter('PENDING_APPROVAL')">Pending</button>
@@ -124,7 +149,7 @@ PORTAL_HTML = r"""<!doctype html>
       </table>
     </div>
     <div class="card" id="detail-panel">
-      <div style="color:#94a3b8;font-size:13px;">Select a change ticket on the left to inspect &amp; approve.</div>
+      <div style="color:#71717a;font-size:13px;">点击左侧变更工单查看详情并审批。</div>
     </div>
   </div>
 <script>
@@ -169,7 +194,7 @@ async function approveTicket(id) {
   const res = await fetch('/api/tickets/approve', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({id, note, approved_by: 'human-or-agent-operator'})
+    body: JSON.stringify({id, note, approved_by: 'operator'})
   });
   if (res.ok) await loadTickets();
 }
@@ -177,13 +202,13 @@ async function approveTicket(id) {
 function render() {
   const rows = getFiltered();
   const pendingCount = allTickets.filter(t => t.status === 'PENDING_APPROVAL').length;
-  document.getElementById('stats-pill').textContent = `Total: ${allTickets.length} · Pending: ${pendingCount}`;
+  document.getElementById('stats-pill').textContent = `Total ${allTickets.length} · Pending ${pendingCount}`;
   const tbody = document.getElementById('ticket-rows');
   tbody.innerHTML = rows.map(t => `
     <tr class="row ${t.id === selectedId ? 'selected' : ''}" data-id="${t.id}" onclick="selectTicket('${t.id}')">
-      <td style="font-family:monospace;color:#7dd3fc;">${t.id}</td>
-      <td>${t.title}</td>
-      <td>${t.env}</td>
+      <td style="font-family:ui-monospace,monospace;font-weight:600;color:#18181b;">${t.id}</td>
+      <td style="font-weight:500;">${t.title}</td>
+      <td style="color:#52525b;">${t.env}</td>
       <td><span class="tag risk-${t.risk}">${t.risk}</span></td>
       <td><span class="tag st-${t.status}">${t.status}</span></td>
     </tr>
@@ -191,9 +216,9 @@ function render() {
 
   const cur = allTickets.find(t => t.id === selectedId) || rows[0];
   const panel = document.getElementById('detail-panel');
-  if (!cur) { panel.innerHTML = '<div style="color:#94a3b8;">No matching tickets.</div>'; return; }
+  if (!cur) { panel.innerHTML = '<div style="color:#71717a;">No matching tickets.</div>'; return; }
   panel.innerHTML = `
-    <div style="font-family:monospace;color:#38bdf8;font-size:13px;">${cur.id}</div>
+    <div style="font-family:ui-monospace,monospace;color:#71717a;font-size:12px;">${cur.id}</div>
     <div class="detail-title">${cur.title}</div>
     <div class="kv">
       <span>Environment</span><span><b>${cur.env}</b></span>
@@ -203,14 +228,14 @@ function render() {
     </div>
     ${cur.risk === 'HIGH' && cur.status === 'PENDING_APPROVAL' ? `
       <div class="warn-box">
-        <b>High-Risk Gate:</b> Production rollout requires explicit operator review. Use Workbench <b>Human Takeover</b> to verify and click Approve directly!
+        <b>高风险发布门禁：</b>生产变更需要人工复核。你现在可以直接在实时 30fps Chrome 画面里移动鼠标，点击下方绿色按钮完成审批。
       </div>` : ''}
-    <label style="display:block;font-size:12px;color:#94a3b8;margin-bottom:6px;">Audit / Review Note</label>
+    <label style="display:block;font-size:12px;font-weight:500;color:#52525b;margin-bottom:6px;">Audit / Review Note</label>
     <textarea id="approval-note" rows="3" style="width:100%" placeholder="Enter approval justification...">${cur.note || ''}</textarea>
     <button id="approve-btn" class="btn approve" ${cur.status === 'APPROVED' ? 'disabled' : ''} onclick="approveTicket('${cur.id}')">
       ${cur.status === 'APPROVED' ? 'Approved (' + cur.approved_by + ')' : 'Approve & Release Change'}
     </button>
-    ${cur.status === 'APPROVED' ? `<div class="ok-box" id="approval-banner"><b>Change Approved!</b> Ticket ${cur.id} released with audit note: "${cur.note}"</div>` : ''}
+    ${cur.status === 'APPROVED' ? `<div class="ok-box" id="approval-banner"><b>变更已批准</b> · 工单 ${cur.id} 审计备注："${cur.note}"</div>` : ''}
   `;
 }
 

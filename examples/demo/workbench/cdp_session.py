@@ -136,10 +136,17 @@ def _fetch_json(url: str, timeout: float = 3.0) -> Any:
 class CDPSession:
     """Thread-safe persistent CDP page controller with auto-reconnect."""
 
-    def __init__(self, base_url: str, width: int = 1280, height: int = 720) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        width: int = 1280,
+        height: int = 720,
+        emulate_viewport: bool = False,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.width = width
         self.height = height
+        self.emulate_viewport = emulate_viewport
         self._lock = threading.Lock()
         self._ws: _WSClient | None = None
         self._req_id = 0
@@ -179,10 +186,11 @@ class CDPSession:
             self._ws.close()
         self._ws = _WSClient(ws_url, timeout=15.0)
         self._call_locked("Page.enable")
-        self._call_locked(
-            "Emulation.setDeviceMetricsOverride",
-            {"width": self.width, "height": self.height, "deviceScaleFactor": 1, "mobile": False},
-        )
+        if self.emulate_viewport:
+            self._call_locked(
+                "Emulation.setDeviceMetricsOverride",
+                {"width": self.width, "height": self.height, "deviceScaleFactor": 1, "mobile": False},
+            )
         return version
 
     def _call_locked(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:

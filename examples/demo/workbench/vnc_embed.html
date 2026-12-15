@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Sandbox Runtime · Live RFB Viewport</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #f4f4f5;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  }
+  #screen {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(250, 250, 250, 0.92);
+    color: #52525b;
+    font-size: 13px;
+    font-weight: 500;
+    z-index: 10;
+    transition: opacity .2s;
+  }
+  #overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+  #locked-banner {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+    border-radius: 999px;
+    padding: 5px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    display: none;
+    z-index: 20;
+  }
+</style>
+</head>
+<body>
+  <div id="overlay">Connecting to live 30fps Linux Desktop (RFB)…</div>
+  <div id="locked-banner">Session Revoked · View-Only Fencing Active</div>
+  <div id="screen"></div>
+
+  <script type="module">
+    import RFB from './core/rfb.js';
+
+    const screen = document.getElementById('screen');
+    const overlay = document.getElementById('overlay');
+    const lockedBanner = document.getElementById('locked-banner');
+    let rfb = null;
+    let viewOnly = false;
+    let reconnectTimer = null;
+
+    function notifyParent(status, detail = '') {
+      try {
+        window.parent.postMessage({ type: 'rfbStatus', status, detail }, '*');
+      } catch (_) {}
+    }
+
+    function connect() {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+      const url = `${proto}://${window.location.host}/websockify`;
+      try {
+        rfb = new RFB(screen, url, { wsProtocols: ['binary'] });
+      } catch (err) {
+        overlay.textContent = 'Reconnecting RFB stream…';
+        overlay.classList.remove('hidden');
+        notifyParent('disconnected', String(err));
+        reconnectTimer = setTimeout(connect, 1200);
+        return;
+      }
+
+      rfb.scaleViewport = true;
+      rfb.resizeSession = true;
+      rfb.clipViewport = false;
+      rfb.showDotCursor = false;
+      rfb.qualityLevel = 8;
+      rfb.compressionLevel = 2;
+      rfb.viewOnly = viewOnly;
+
+      rfb.addEventListener('connect', () => {
+        overlay.classList.add('hidden');
+        notifyParent('connected');
+      });
+
+      rfb.addEventListener('disconnect', (evt) => {
+        overlay.textContent = 'Desktop stream disconnected — reconnecting…';
+        overlay.classList.remove('hidden');
+        notifyParent('disconnected', evt.detail?.clean ? 'clean' : 'retry');
+        reconnectTimer = setTimeout(connect, 1000);
+      });
+
+      rfb.addEventListener('clipboard', (evt) => {
+        if (navigator.clipboard && evt.detail?.text) {
+          navigator.clipboard.writeText(evt.detail.text).catch(() => {});
+        }
+      });
+    }
+
+    window.addEventListener('message', (evt) => {
+      const msg = evt.data || {};
+      if (msg.type === 'setViewOnly') {
+        viewOnly = Boolean(msg.value);
+        if (rfb) rfb.viewOnly = viewOnly;
+        lockedBanner.style.display = viewOnly ? 'block' : 'none';
+      } else if (msg.type === 'clipboard' && rfb && typeof msg.text === 'string') {
+        rfb.clipboardPasteFrom(msg.text);
+      } else if (msg.type === 'focus' && rfb) {
+        rfb.focus();
+      }
+    });
+
+    connect();
+  </script>
+</body>
+</html>

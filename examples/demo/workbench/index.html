@@ -1,324 +1,500 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Sandbox Runtime · Live Interactive Workbench</title>
+<title>Sandbox Runtime · Interactive Workbench</title>
+<link rel="stylesheet" href="/assets/xterm/xterm.css" />
 <style>
+  /* Authentic shadcn/ui Zinc Neutral Design Tokens (Light default + True Neutral Dark) */
   :root {
-    --bg: #070b14;
-    --panel: #0f1624;
-    --panel-2: #151f32;
-    --border: #1f2e47;
-    --text: #e2e8f0;
-    --muted: #94a3b8;
-    --blue: #38bdf8;
-    --blue-bg: #0284c7;
-    --green: #22c55e;
-    --amber: #f59e0b;
-    --red: #ef4444;
-    --purple: #a855f7;
+    --bg: #fafafa;
+    --surface: #ffffff;
+    --surface-muted: #f4f4f5;
+    --surface-hover: #f4f4f5;
+    --border: #e4e4e7;
+    --border-strong: #d4d4d8;
+    --fg: #09090b;
+    --fg-secondary: #3f3f46;
+    --muted: #71717a;
+    --primary: #18181b;
+    --primary-fg: #fafafa;
+    --primary-hover: #27272a;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.03);
+    --radius: 10px;
+    --radius-sm: 7px;
+
+    --emerald: #10b981;
+    --emerald-bg: #ecfdf5;
+    --emerald-fg: #047857;
+    --emerald-bd: #a7f3d0;
+
+    --amber-bg: #fffbeb;
+    --amber-fg: #b45309;
+    --amber-bd: #fde68a;
+
+    --red-bg: #fef2f2;
+    --red-fg: #b91c1c;
+    --red-bd: #fecaca;
   }
+
+  [data-theme="dark"] {
+    --bg: #09090b;
+    --surface: #111113;
+    --surface-muted: #18181b;
+    --surface-hover: #27272a;
+    --border: #27272a;
+    --border-strong: #3f3f46;
+    --fg: #fafafa;
+    --fg-secondary: #d4d4d8;
+    --muted: #a1a1aa;
+    --primary: #fafafa;
+    --primary-fg: #09090b;
+    --primary-hover: #e4e4e7;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+
+    --emerald-bg: rgba(16, 185, 129, 0.12);
+    --emerald-fg: #6ee7b7;
+    --emerald-bd: rgba(16, 185, 129, 0.28);
+
+    --amber-bg: rgba(245, 158, 11, 0.12);
+    --amber-fg: #fcd34d;
+    --amber-bd: rgba(245, 158, 11, 0.28);
+
+    --red-bg: rgba(239, 68, 68, 0.14);
+    --red-fg: #fca5a5;
+    --red-bd: rgba(239, 68, 68, 0.3);
+  }
+
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
-  .app { display: flex; flex-direction: column; height: 100vh; }
-
-  /* Top governance bar */
-  .topbar {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--border);
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Geist", "PingFang SC", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    font-size: 13px;
   }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
-  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chip { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #0b1322; border: 1px solid var(--border); color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; }
-  .gov-bar { display: flex; align-items: center; gap: 8px; }
-  .mode-badge { font-size: 12px; font-weight: 700; padding: 5px 12px; border-radius: 999px; letter-spacing: 0.03em; }
-  .mode-AGENT { background: rgba(56,189,248,0.16); color: #7dd3fc; border: 1px solid #0284c7; }
-  .mode-HUMAN { background: rgba(245,158,11,0.18); color: #fde68a; border: 1px solid #d97706; }
-  .mode-REVOKED { background: rgba(239,68,68,0.18); color: #fecaca; border: 1px solid #dc2626; }
 
+  .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  /* Header */
+  .header {
+    height: 54px;
+    padding: 0 18px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .brand-group { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .logo {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: var(--primary); color: var(--primary-fg);
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .brand-title { font-weight: 600; font-size: 14px; letter-spacing: -0.02em; white-space: nowrap; }
+  .divider-v { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+  .meta-pills { display: flex; gap: 6px; align-items: center; overflow: hidden; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 500;
+    background: var(--surface-muted); color: var(--fg-secondary);
+    border: 1px solid var(--border); white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+  .dot.live { background: var(--emerald); }
+
+  .gov-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  /* shadcn Buttons */
   .btn {
-    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
-    border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
-    transition: background .15s, border-color .15s;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 31px; padding: 0 11px; border-radius: var(--radius-sm);
+    font-size: 12.5px; font-weight: 500; font-family: inherit;
+    border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+    box-shadow: var(--shadow-xs); cursor: pointer; white-space: nowrap;
+    transition: background .12s, border-color .12s, opacity .12s;
   }
-  .btn:hover { background: #1e2d48; border-color: #385075; }
-  .btn.primary { background: var(--blue-bg); border-color: var(--blue); color: #fff; }
-  .btn.primary:hover { background: #0369a1; }
-  .btn.warn { background: #92400e; border-color: var(--amber); color: #fef3c7; }
-  .btn.danger { background: #7f1d1d; border-color: var(--red); color: #fee2e2; }
-  .btn.success { background: #14532d; border-color: var(--green); color: #dcfce7; }
+  .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  .btn:active { transform: translateY(0.5px); }
+  .btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+  .btn.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn.amber { background: var(--amber-bg); color: var(--amber-fg); border-color: var(--amber-bd); }
+  .btn.emerald { background: var(--emerald-bg); color: var(--emerald-fg); border-color: var(--emerald-bd); }
+  .btn.destructive { background: var(--red-bg); color: var(--red-fg); border-color: var(--red-bd); }
+  .btn.icon-only { width: 31px; padding: 0; }
+  .btn.sm { height: 26px; padding: 0 9px; font-size: 12px; }
 
-  /* Banner */
-  .banner {
-    padding: 7px 18px; font-size: 12.5px; background: #0b1324; border-bottom: 1px solid var(--border);
-    color: #cbd5e1; display: flex; align-items: center; justify-content: space-between;
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: 0.01em;
+    border: 1px solid var(--border);
   }
-  .banner.human { background: #311d05; color: #fde68a; border-bottom-color: #92400e; }
-  .banner.revoked { background: #320b0b; color: #fecaca; border-bottom-color: #991b1b; }
+  .status-AGENT { background: var(--emerald-bg); color: var(--emerald-fg); border-color: var(--emerald-bd); }
+  .status-HUMAN { background: var(--amber-bg); color: var(--amber-fg); border-color: var(--amber-bd); }
+  .status-REVOKED { background: var(--red-bg); color: var(--red-fg); border-color: var(--red-bd); }
 
-  /* Main split */
-  .main { flex: 1; display: grid; grid-template-columns: 360px 1fr; min-height: 0; }
-  .sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
-  .side-sec { padding: 14px; border-bottom: 1px solid var(--border); }
-  .sec-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 10px; }
+  /* Subtle notification strip */
+  .strip {
+    min-height: 36px; padding: 6px 18px;
+    background: var(--surface-muted); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    font-size: 12.5px; color: var(--fg-secondary); flex-shrink: 0;
+  }
+  .strip.HUMAN { background: var(--amber-bg); color: var(--amber-fg); border-bottom-color: var(--amber-bd); }
+  .strip.REVOKED { background: var(--red-bg); color: var(--red-fg); border-bottom-color: var(--red-bd); }
+
+  /* Main layout */
+  .workspace { flex: 1; display: grid; grid-template-columns: 336px 1fr; min-height: 0; }
+
+  /* Left Sidebar */
+  .sidebar {
+    background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .side-block { padding: 14px; border-bottom: 1px solid var(--border); }
+  .side-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .side-title { font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: 0.03em; text-transform: uppercase; }
 
   .mission-card {
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
-    padding: 11px 12px; margin-bottom: 9px; cursor: pointer; transition: border-color .15s, transform .1s;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 11px 12px; margin-bottom: 8px; cursor: pointer;
+    box-shadow: var(--shadow-xs); transition: border-color .15s, background .15s;
   }
-  .mission-card:hover { border-color: var(--blue); }
-  .mission-card.active { border-color: var(--blue); box-shadow: 0 0 0 1px rgba(56,189,248,0.35); }
-  .mission-card h4 { margin: 0 0 4px; font-size: 13px; color: #f8fafc; }
-  .mission-card p { margin: 0 0 8px; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
-  .mission-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-  .tag { font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 700; text-transform: uppercase; }
-  .tag-coding { background: rgba(56,189,248,0.15); color: #7dd3fc; }
-  .tag-browser { background: rgba(34,197,94,0.15); color: #86efac; }
-  .tag-desktop { background: rgba(245,158,11,0.15); color: #fde68a; }
-  .tag-full { background: rgba(168,85,247,0.18); color: #d8b4fe; }
-  .tag-governance { background: rgba(239,68,68,0.16); color: #fca5a5; }
+  .mission-card:last-child { margin-bottom: 0; }
+  .mission-card:hover { border-color: var(--border-strong); background: var(--bg); }
+  .mission-card.active { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+  .mission-card h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
+  .mission-card p { margin: 0 0 9px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .mission-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .mtags { display: flex; gap: 4px; flex-wrap: wrap; }
+  .mtag {
+    font-size: 10.5px; font-weight: 500; padding: 1.5px 7px; border-radius: 5px;
+    background: var(--surface-muted); color: var(--fg-secondary); border: 1px solid var(--border);
+  }
 
+  /* Timeline */
   .timeline { flex: 1; overflow-y: auto; padding: 14px; }
   .step {
-    border-left: 2px solid var(--border); padding: 2px 0 12px 12px; margin-left: 6px; position: relative;
+    position: relative; padding: 0 0 13px 16px; margin-left: 5px;
+    border-left: 1.5px solid var(--border);
   }
+  .step:last-child { border-left-color: transparent; padding-bottom: 0; }
   .step::before {
-    content: ""; position: absolute; left: -6px; top: 4px; width: 10px; height: 10px; border-radius: 50%;
-    background: #334155;
+    content: ""; position: absolute; left: -5.5px; top: 4px;
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--surface); border: 2px solid var(--border-strong);
   }
-  .step.running { border-left-color: var(--blue); }
-  .step.running::before { background: var(--blue); box-shadow: 0 0 8px var(--blue); }
-  .step.done { border-left-color: var(--green); }
-  .step.done::before { background: var(--green); }
-  .step.failed, .step.revoked { border-left-color: var(--red); }
-  .step.failed::before, .step.revoked::before { background: var(--red); }
-  .step-hdr { display: flex; justify-content: space-between; gap: 6px; font-size: 12.5px; font-weight: 600; }
-  .step-ms { font-family: monospace; font-size: 11px; color: var(--muted); }
-  .step-detail { font-size: 11.5px; color: #cbd5e1; margin-top: 4px; line-height: 1.45; word-break: break-word; }
+  .step.running::before { border-color: var(--fg); background: var(--fg); }
+  .step.done { border-left-color: var(--emerald-bd); }
+  .step.done::before { border-color: var(--emerald); background: var(--emerald); }
+  .step.failed::before, .step.revoked::before { border-color: #ef4444; background: #ef4444; }
+  .step.cancelled::before { border-color: var(--muted); background: var(--muted); }
+  .step-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .step-name { font-size: 12.5px; font-weight: 500; color: var(--fg); }
+  .step-ms { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .step-detail { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; word-break: break-word; }
 
-  /* Right workspace */
-  .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .tabs {
-    display: flex; align-items: center; gap: 4px; padding: 8px 14px 0;
-    background: var(--panel); border-bottom: 1px solid var(--border);
+  /* Right Stage */
+  .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+  .stage-bar {
+    padding: 10px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0;
   }
-  .tab {
-    padding: 9px 15px; font-size: 13px; font-weight: 600; color: var(--muted);
-    border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; cursor: pointer;
-  }
-  .tab:hover { color: var(--text); }
-  .tab.active { background: var(--bg); color: var(--blue); border-color: var(--border); }
 
-  .pane { flex: 1; display: none; flex-direction: column; min-height: 0; padding: 12px 16px; }
+  /* shadcn Segmented TabsList */
+  .tabs-list {
+    display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+    background: var(--surface-muted); border: 1px solid var(--border); border-radius: 8px;
+  }
+  .tab-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 11px; border: none; border-radius: 6px;
+    background: transparent; color: var(--muted);
+    font-size: 12.5px; font-weight: 500; font-family: inherit; cursor: pointer;
+    white-space: nowrap; transition: all .14s;
+  }
+  .tab-btn:hover { color: var(--fg); }
+  .tab-btn.active { background: var(--surface); color: var(--fg); box-shadow: var(--shadow-xs); }
+
+  .pane { flex: 1; display: none; flex-direction: column; min-height: 0; padding: 12px 16px 14px; }
   .pane.active { display: flex; }
 
-  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
-  .url-input {
-    flex: 1; min-width: 240px; background: var(--panel); border: 1px solid var(--border);
-    color: var(--text); border-radius: 7px; padding: 7px 11px; font-size: 13px; font-family: ui-monospace, monospace;
+  /* Desktop Viewport Card */
+  .toolbar { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; flex-wrap: wrap; }
+  .input {
+    height: 31px; padding: 0 11px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+    font-size: 12.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    outline: none; box-shadow: var(--shadow-xs);
+    transition: border-color .14s, box-shadow .14s;
   }
-  .viewport-wrap {
-    flex: 1; min-height: 0; background: #020617; border: 1px solid var(--border); border-radius: 10px;
-    display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
-  }
-  .viewport-img {
-    max-width: 100%; max-height: 100%; object-fit: contain; cursor: crosshair; user-select: none;
-    box-shadow: 0 12px 40px rgba(0,0,0,0.6);
-  }
-  .hint-bar { margin-top: 8px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .input:focus { border-color: var(--fg); box-shadow: 0 0 0 2px rgba(24, 24, 27, 0.08); }
 
-  /* Terminal */
-  .term-out {
-    flex: 1; overflow-y: auto; background: #030712; border: 1px solid var(--border); border-radius: 10px;
-    padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
-    line-height: 1.55; white-space: pre-wrap; color: #e2e8f0;
+  .viewport-shell {
+    flex: 1; min-height: 0;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-sm); overflow: hidden; display: flex; flex-direction: column;
   }
-  .term-cmd { color: #38bdf8; font-weight: 700; }
-  .term-meta { color: #64748b; font-size: 11px; }
-  .term-form { display: flex; gap: 8px; margin-top: 10px; }
+  .vnc-frame { flex: 1; width: 100%; height: 100%; border: none; background: var(--surface-muted); }
+
+  /* Real PTY xterm.js container */
+  .xterm-shell {
+    flex: 1; min-height: 0; border-radius: var(--radius);
+    border: 1px solid var(--border); background: #0c0c0e;
+    padding: 10px 12px; overflow: hidden; box-shadow: var(--shadow-sm);
+  }
+  #xterm-mount { width: 100%; height: 100%; }
+
+  /* Coding RO quick bar inside terminal pane */
+  .ro-result {
+    margin-top: 8px; padding: 8px 12px; border-radius: var(--radius-sm);
+    background: var(--surface); border: 1px solid var(--border);
+    font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--fg-secondary);
+    display: none; white-space: pre-wrap; max-height: 110px; overflow: auto;
+  }
 
   /* Files & Audit */
-  .files-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 310px 1fr; gap: 12px; }
-  .box { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-  .box-hdr { padding: 9px 12px; font-size: 12px; font-weight: 700; border-bottom: 1px solid var(--border); color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
-  .box-body { flex: 1; overflow: auto; padding: 10px; }
-  .file-item {
-    display: flex; justify-content: space-between; align-items: center; padding: 7px 9px;
-    border-radius: 7px; cursor: pointer; font-size: 12.5px; margin-bottom: 4px;
+  .files-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px 1fr; gap: 12px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-xs); display: flex; flex-direction: column; min-height: 0; overflow: hidden;
   }
-  .file-item:hover { background: var(--panel-2); }
-  .file-item.active { background: #0c4a6e; color: #fff; }
-  .audit-row { font-size: 11.5px; font-family: ui-monospace, monospace; padding: 5px 0; border-bottom: 1px solid #131d31; color: #cbd5e1; }
-  .audit-ts { color: #64748b; margin-right: 6px; }
-  .audit-ev { color: #38bdf8; margin-right: 6px; }
+  .card-hdr {
+    padding: 9px 12px; border-bottom: 1px solid var(--border);
+    font-size: 12px; font-weight: 600; color: var(--fg-secondary);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .card-body { flex: 1; overflow: auto; padding: 8px; }
+  .file-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 12.5px; margin-bottom: 2px;
+  }
+  .file-row:hover { background: var(--surface-muted); }
+  .file-row.active { background: var(--primary); color: var(--primary-fg); }
+  .audit-row {
+    padding: 5px 4px; border-bottom: 1px solid var(--border);
+    font-size: 11.5px; font-family: ui-monospace, monospace; color: var(--fg-secondary);
+  }
+  .audit-ts { color: var(--muted); margin-right: 6px; }
+  .audit-ev { font-weight: 600; color: var(--fg); margin-right: 6px; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; z-index: 999;
+    background: var(--primary); color: var(--primary-fg);
+    padding: 9px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+    opacity: 0; transform: translateY(8px); pointer-events: none;
+    transition: opacity .18s, transform .18s;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
 </style>
 </head>
 <body>
 <div class="app">
-  <div class="topbar">
-    <div class="brand">
-      <span class="brand-dot"></span>
-      <span>Sandbox Runtime · Live Workbench</span>
-      <div class="chips">
-        <span class="chip" id="chip-uid">UID 1000:1000</span>
-        <span class="chip">RO-RootFS + CapDrop ALL</span>
-        <span class="chip">Custom Chromium Seccomp</span>
-        <span class="chip" id="chip-browser">Chromium CDP</span>
+  <!-- Header -->
+  <header class="header">
+    <div class="brand-group">
+      <div class="logo" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+      </div>
+      <span class="brand-title">Sandbox Runtime</span>
+      <span class="divider-v"></span>
+      <div class="meta-pills">
+        <span class="pill"><span class="dot live" id="rfb-dot"></span><span id="rfb-label">30fps RFB</span></span>
+        <span class="pill">UID 1000:1000</span>
+        <span class="pill">Seccomp + CapDrop</span>
+        <span class="pill" id="chip-browser">Chromium</span>
       </div>
     </div>
-    <div class="gov-bar">
-      <span class="mode-badge mode-AGENT" id="mode-badge">AGENT AUTO</span>
-      <button class="btn warn" onclick="controlAction('takeover')">接管控制 (Take Over)</button>
-      <button class="btn success" onclick="controlAction('handback')">交还 Agent</button>
-      <button class="btn danger" onclick="controlAction('revoke')">实时吊销 (Revoke)</button>
+
+    <div class="gov-actions">
+      <span class="status-badge status-AGENT" id="mode-badge"><span class="dot live"></span>AGENT AUTO</span>
+      <button class="btn amber" onclick="controlAction('takeover')">接管控制</button>
+      <button class="btn emerald" onclick="controlAction('handback')">交还 Agent</button>
+      <button class="btn destructive" onclick="controlAction('revoke')">实时吊销</button>
       <button class="btn" onclick="controlAction('reset')">重置会话</button>
+      <button class="btn icon-only" id="theme-btn" title="切换浅色 / 纯黑深色主题" onclick="toggleTheme()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
     </div>
+  </header>
+
+  <!-- Governance Status Strip -->
+  <div class="strip" id="strip">
+    <span id="banner-text">正在连接实时 30fps 云桌面与沙箱控制面…</span>
+    <span style="font-family:ui-monospace,monospace;font-size:11.5px;opacity:0.8;" id="lease-label"></span>
   </div>
 
-  <div class="banner" id="banner">
-    <span id="banner-text">正在连接真实 Docker 沙箱控制面...</span>
-    <span style="font-family:monospace;font-size:11.5px;color:#94a3b8;" id="lease-label"></span>
-  </div>
-
-  <div class="main">
-    <!-- Left Sidebar: Complete End-to-End Missions -->
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Left Sidebar -->
     <aside class="sidebar">
-      <div class="side-sec">
-        <div class="sec-title">完整真实任务场景（一键触发）</div>
+      <div class="side-block">
+        <div class="side-hdr">
+          <span class="side-title">端到端真实任务</span>
+          <button class="btn sm" id="stop-mission-btn" style="display:none;" onclick="stopMission()">中止任务</button>
+        </div>
         <div id="mission-list"></div>
       </div>
+
       <div class="timeline">
-        <div class="sec-title">实时执行进度（真实 Docker 沙箱步骤）</div>
+        <div class="side-hdr"><span class="side-title">实时执行步骤</span></div>
         <div id="step-timeline">
-          <div style="font-size:12px;color:#64748b;line-height:1.6;">
-            点击上方任意一个完整任务开始体验：<br/><br/>
-            • <b>任务 1</b>：全栈数据分析 → 单测 → 生成交互看板 → 浏览器自动点击筛选验收<br/>
-            • <b>任务 2</b>：真实 Web 工单自动化 → 高风险节点自动暂停等你<b>亲手在画布里点击审批</b><br/>
-            • <b>任务 3</b>：启动真实 Linux 图形桌面应用（xclock/xcalc/xterm）→ 自动键鼠操作 → 随时接管自由操控
+          <div style="font-size:12px;color:var(--muted);line-height:1.65;">
+            右侧现在就是一台<b>真实运行中的 30fps Linux 云电脑</b>（XFCE4 + 完整图形 Chrome），你可以直接把鼠标移进去点开新标签、浏览网页或拖拽窗口。<br/><br/>
+            点击上方任意任务可观看 Agent 与你<b>同屏操作同一个 Chrome 窗口</b>；切换其他任务时会自动安全中止当前任务。
           </div>
         </div>
       </div>
     </aside>
 
-    <!-- Right Stage: Live Interactive Viewports -->
+    <!-- Right Stage -->
     <section class="stage">
-      <div class="tabs">
-        <div class="tab active" data-tab="browser" onclick="switchTab('browser')">Live Browser（实时浏览器）</div>
-        <div class="tab" data-tab="desktop" onclick="switchTab('desktop')">Live Desktop（实时桌面 GUI）</div>
-        <div class="tab" data-tab="terminal" onclick="switchTab('terminal')">Live Terminal（真实 Coding 终端）</div>
-        <div class="tab" data-tab="files" onclick="switchTab('files')">Files &amp; Audit（共享卷与审计）</div>
+      <div class="stage-bar">
+        <div class="tabs-list" role="tablist">
+          <button class="tab-btn active" data-tab="desktop" onclick="switchTab('desktop')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+            桌面 &amp; Chrome
+          </button>
+          <button class="tab-btn" data-tab="terminal" onclick="switchTab('terminal')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            PTY 终端
+          </button>
+          <button class="tab-btn" data-tab="files" onclick="switchTab('files')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            文件与审计
+          </button>
+        </div>
+
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn sm" onclick="launchApp('chromium')">Chrome</button>
+          <button class="btn sm" onclick="launchApp('terminal')">桌面终端</button>
+          <button class="btn sm" onclick="launchApp('editor')">编辑器</button>
+          <button class="btn sm" onclick="launchApp('files')">文件管理</button>
+          <button class="btn sm" onclick="toggleFullscreen()">全屏画布</button>
+        </div>
       </div>
 
-      <!-- Tab 1: Live Browser -->
-      <div class="pane active" id="pane-browser">
+      <!-- Tab 1: 30fps Live Cloud Desktop + Full GUI Chromium -->
+      <div class="pane active" id="pane-desktop">
         <div class="toolbar">
-          <button class="btn" onclick="browserAct({action:'back'})">← 后退</button>
-          <button class="btn" onclick="browserAct({action:'reload'})">↻ 刷新</button>
-          <input class="url-input" id="browser-url" value="http://127.0.0.1:18090/portal" onkeydown="if(event.key==='Enter') navigateBrowser()" />
-          <button class="btn primary" onclick="navigateBrowser()">前往</button>
-          <button class="btn" onclick="quickNav('http://127.0.0.1:18090/portal')">工单审批系统</button>
-          <button class="btn" onclick="quickNav('http://127.0.0.1:18090/files/outputs/analytics_dashboard.html')">数据分析看板</button>
+          <input class="input" id="chrome-url" style="flex:1;min-width:260px;" value="http://127.0.0.1:18090/portal" placeholder="输入任意 URL 在桌面 Chrome 中打开..." onkeydown="if(event.key==='Enter') navChrome()" />
+          <button class="btn primary" onclick="navChrome()">在 Chrome 中打开</button>
+          <button class="btn" onclick="quickChrome('http://127.0.0.1:18090/portal')">审批系统</button>
+          <button class="btn" onclick="quickChrome('http://127.0.0.1:18090/files/outputs/analytics_dashboard.html')">数据看板</button>
         </div>
-        <div class="viewport-wrap">
-          <img id="browser-img" class="viewport-img" alt="Live Chromium CDP Viewport" />
-        </div>
-        <div class="hint-bar">
-          <span>提示：<b>直接点击画面</b>即可派发真实鼠标点击到容器内 Chromium；在下方输入文字可实时打字。</span>
-          <div style="display:flex;gap:6px;align-items:center;">
-            <input class="url-input" id="browser-type-box" style="min-width:220px;padding:4px 8px;font-size:12px;" placeholder="输入文字发送到浏览器焦点..." onkeydown="if(event.key==='Enter') sendBrowserText()" />
-            <button class="btn" onclick="sendBrowserText()">发送文字</button>
-            <button class="btn" onclick="browserAct({action:'key', key:'Enter'})">Enter</button>
-            <button class="btn" onclick="browserAct({action:'key', key:'Backspace'})">退格</button>
-          </div>
+        <div class="viewport-shell" id="viewport-shell">
+          <iframe id="vnc-frame" class="vnc-frame" allow="clipboard-read; clipboard-write" title="Live 30fps Desktop & Chrome"></iframe>
         </div>
       </div>
 
-      <!-- Tab 2: Live Desktop -->
-      <div class="pane" id="pane-desktop">
-        <div class="toolbar">
-          <button class="btn primary" onclick="desktopAct({action:'launch_app', app:'xterm'})">+ 打开 XTerm 终端</button>
-          <button class="btn" onclick="desktopAct({action:'launch_app', app:'xcalc'})">+ 打开计算器 (xcalc)</button>
-          <button class="btn" onclick="desktopAct({action:'launch_app', app:'xclock'})">+ 打开时钟 (xclock)</button>
-          <input class="url-input" id="desktop-type-box" style="min-width:220px;" placeholder="输入命令或文字发送到当前 X11 窗口..." onkeydown="if(event.key==='Enter') sendDesktopText(true)" />
-          <button class="btn" onclick="sendDesktopText(false)">发送文字</button>
-          <button class="btn" onclick="sendDesktopText(true)">发送 + 回车</button>
-          <button class="btn" onclick="desktopAct({action:'key', key:'ctrl+c'})">Ctrl+C</button>
-        </div>
-        <div class="viewport-wrap">
-          <img id="desktop-img" class="viewport-img" alt="Live Xvfb + Openbox Linux Desktop" />
-        </div>
-        <div class="hint-bar">
-          <span>真实 Linux Xvfb (:99 1280×720) + Openbox 桌面流：<b>直接点击画面里的计算器按键或终端窗口</b>，实时操控容器内 GUI 应用。</span>
-          <span id="desktop-fps" style="font-family:monospace;">Live Stream</span>
-        </div>
-      </div>
-
-      <!-- Tab 3: Live Terminal -->
+      <!-- Tab 2: Real Interactive PTY Terminal (xterm.js) -->
       <div class="pane" id="pane-terminal">
         <div class="toolbar">
-          <span style="font-size:12px;color:#94a3b8;">执行目标：</span>
-          <select id="term-target" class="btn">
-            <option value="coding">Coding Slot（sandbox-runtime API · 只读 rootfs · alpine）</option>
-            <option value="full">Full Slot（Python 3.13 + Node 20 + Chromium + X11）</option>
-          </select>
-          <button class="btn" onclick="runQuickCmd('id && uname -srm && touch /ro-test 2>&1 || echo READ_ONLY_ROOTFS_OK')">验证隔离与只读根</button>
-          <button class="btn" onclick="runQuickCmd('ls -lh /mnt/user-data/workspace /mnt/user-data/outputs')">查看共享卷 /mnt/user-data</button>
-          <button class="btn" onclick="runQuickCmd('cat /mnt/user-data/outputs/analytics_report.json 2>/dev/null | head -n 25 || echo 请先运行任务1')">查看分析报告 JSON</button>
+          <span class="pill"><span class="dot live" id="pty-dot"></span><span id="pty-label">Real Linux PTY (/bin/bash)</span></span>
+          <button class="btn sm" onclick="reconnectPty()">重连 PTY</button>
+          <button class="btn sm" onclick="sendPtyLine('ls -la --color=always /mnt/user-data/workspace /mnt/user-data/outputs')">查看共享卷</button>
+          <button class="btn sm" onclick="sendPtyLine('python3 --version && node --version && id')">查看运行时</button>
+          <button class="btn sm" onclick="runCodingRoCheck()">验证 Coding 只读根容器隔离</button>
         </div>
-        <div class="term-out" id="term-out">Welcome to Sandbox Runtime Live Terminal (Real Docker Execution via /instances/:id/exec).
-输入任意 Linux 命令或点击上方快捷命令体验真实容器执行与共享卷零拷贝。
-</div>
-        <div class="term-form">
-          <input class="url-input" id="term-input" placeholder="输入 Shell 命令，例如: id && ls -la /mnt/user-data/outputs" onkeydown="if(event.key==='Enter') sendTerminal()" />
-          <button class="btn primary" onclick="sendTerminal()">执行 (Exec)</button>
-        </div>
+        <div class="xterm-shell"><div id="xterm-mount"></div></div>
+        <div class="ro-result" id="ro-result"></div>
       </div>
 
-      <!-- Tab 4: Files & Audit -->
+      <!-- Tab 3: Workspace Files & Audit -->
       <div class="pane" id="pane-files">
         <div class="files-grid">
-          <div class="box">
-            <div class="box-hdr">
-              <span>共享卷 /mnt/user-data 文件</span>
-              <button class="btn" style="padding:3px 8px;" onclick="refreshFiles()">刷新</button>
+          <div class="card">
+            <div class="card-hdr">
+              <span>/mnt/user-data 共享卷</span>
+              <button class="btn sm" onclick="refreshFiles()">刷新</button>
             </div>
-            <div class="box-body" id="file-list"></div>
+            <div class="card-body" id="file-list"></div>
           </div>
-          <div style="display:grid;grid-template-rows:1.35fr 1fr;gap:12px;min-height:0;">
-            <div class="box">
-              <div class="box-hdr">
+
+          <div style="display:grid;grid-template-rows:1.4fr 1fr;gap:12px;min-height:0;">
+            <div class="card">
+              <div class="card-hdr">
                 <span id="preview-title">文件在线预览</span>
-                <a id="preview-open" href="#" target="_blank" style="color:#38bdf8;font-size:12px;display:none;">新标签打开</a>
+                <a id="preview-open" href="#" target="_blank" style="color:var(--fg);font-size:12px;display:none;text-decoration:underline;">新标签打开</a>
               </div>
-              <div class="box-body" id="file-preview" style="padding:0;">
-                <div style="padding:16px;color:#64748b;font-size:13px;">点击左侧任意产出文件（HTML 看板 / PNG 截图 / JSON 报告 / Python 脚本）直接预览。</div>
+              <div class="card-body" id="file-preview" style="padding:0;">
+                <div style="padding:18px;color:var(--muted);">点击左侧共享卷文件（HTML 看板 / PNG 截图 / JSON 报告 / Python 代码）直接在线预览。</div>
               </div>
             </div>
-            <div class="box">
-              <div class="box-hdr"><span>实时安全与治理审计流（Control Handoff / Fencing / Exec）</span></div>
-              <div class="box-body" id="audit-log"></div>
+
+            <div class="card">
+              <div class="card-hdr"><span>实时治理与安全审计流</span></div>
+              <div class="card-body" id="audit-log"></div>
             </div>
           </div>
         </div>
       </div>
     </section>
-  </div>
+  </main>
 </div>
 
+<div class="toast" id="toast"></div>
+
+<script src="/assets/xterm/xterm.js"></script>
+<script src="/assets/xterm/addon-fit.js"></script>
 <script>
-let currentTab = 'browser';
-let lastState = null;
+let currentTab = 'desktop';
+let vncLoaded = false;
+let ptyWsUrl = '';
+let ptySocket = null;
+let term = null;
+let fitAddon = null;
 let selectedFile = null;
-let browserFetching = false;
-let desktopFetching = false;
+let lastRevoked = false;
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+}
 
 function switchTab(tab) {
   currentTab = tab;
-  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
-  document.querySelectorAll('.pane').forEach(el => el.classList.toggle('active', el.id === 'pane-' + tab));
-  if (tab === 'files') refreshFiles();
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + tab));
+  if (tab === 'terminal') {
+    initTerminalIfNeeded();
+    setTimeout(() => { if (fitAddon) fitAddon.fit(); if (term) term.focus(); }, 60);
+  } else if (tab === 'files') {
+    refreshFiles();
+  }
+}
+
+function toggleFullscreen() {
+  const shell = document.getElementById('viewport-shell');
+  if (!document.fullscreenElement) shell.requestFullscreen?.();
+  else document.exitFullscreen?.();
 }
 
 async function api(path, opts = {}) {
@@ -338,135 +514,172 @@ async function startMission(missionId, defaultTab) {
       method: 'POST',
       body: JSON.stringify({ mission_id: missionId, interactive_gate: true }),
     });
+    showToast('任务已启动，正在实时 30fps 云桌面中执行');
     pollState();
   } catch (err) {
-    alert(err.message);
+    showToast(err.message);
+  }
+}
+
+async function stopMission() {
+  try {
+    await api('/api/mission/stop', { method: 'POST', body: '{}' });
+    showToast('已中止当前任务');
+    pollState();
+  } catch (err) {
+    showToast(err.message);
   }
 }
 
 async function controlAction(action) {
   try {
     await api('/api/control/' + action, { method: 'POST', body: '{}' });
+    const labels = {
+      takeover: '已切换为人工接管 — 请直接在右侧 Chrome / 桌面中操作',
+      handback: '控制权已交还 Agent',
+      revoke: '会话已实时吊销（403 围栏生效，桌面已锁定只读）',
+      reset: '已签发新租约，桌面与 Agent 已恢复',
+    };
+    showToast(labels[action] || '操作成功');
     pollState();
   } catch (err) {
-    alert(err.message);
+    showToast(err.message);
   }
 }
 
-async function browserAct(payload) {
+async function launchApp(app) {
   try {
-    const res = await api('/api/browser/action', { method: 'POST', body: JSON.stringify(payload) });
-    if (res.url) document.getElementById('browser-url').value = res.url;
-    refreshBrowserFrame(true);
+    switchTab('desktop');
+    await api('/api/desktop/launch', { method: 'POST', body: JSON.stringify({ app }) });
   } catch (err) {
-    console.error(err);
+    showToast(err.message);
   }
 }
 
-function navigateBrowser() {
-  const url = document.getElementById('browser-url').value.trim();
-  if (url) browserAct({ action: 'navigate', url });
-}
-
-function quickNav(url) {
-  document.getElementById('browser-url').value = url;
-  browserAct({ action: 'navigate', url });
-}
-
-function sendBrowserText() {
-  const box = document.getElementById('browser-type-box');
-  if (!box.value) return;
-  browserAct({ action: 'type', text: box.value });
-  box.value = '';
-}
-
-async function desktopAct(payload) {
+async function navChrome() {
+  const url = document.getElementById('chrome-url').value.trim();
+  if (!url) return;
   try {
-    await api('/api/desktop/action', { method: 'POST', body: JSON.stringify(payload) });
-    refreshDesktopFrame(true);
+    switchTab('desktop');
+    await api('/api/browser/navigate', { method: 'POST', body: JSON.stringify({ url }) });
   } catch (err) {
-    console.error(err);
+    showToast(err.message);
   }
 }
 
-async function sendDesktopText(withEnter) {
-  const box = document.getElementById('desktop-type-box');
-  const txt = box.value;
-  if (txt) {
-    await desktopAct({ action: 'type', text: txt });
-    box.value = '';
+function quickChrome(url) {
+  document.getElementById('chrome-url').value = url;
+  navChrome();
+}
+
+/* Real xterm.js PTY Terminal */
+function initTerminalIfNeeded() {
+  if (term) return;
+  term = new window.Terminal({
+    cursorBlink: true,
+    fontSize: 13,
+    fontFamily: '"JetBrains Mono", "SF Mono", Menlo, Monaco, "DejaVu Sans Mono", monospace',
+    theme: {
+      background: '#0c0c0e',
+      foreground: '#f4f4f5',
+      cursor: '#fafafa',
+      selectionBackground: 'rgba(255,255,255,0.22)',
+      black: '#18181b',
+      red: '#f87171',
+      green: '#4ade80',
+      yellow: '#facc15',
+      blue: '#60a5fa',
+      magenta: '#c084fc',
+      cyan: '#22d3ee',
+      white: '#f4f4f5',
+    },
+  });
+  fitAddon = new window.FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+  term.open(document.getElementById('xterm-mount'));
+  fitAddon.fit();
+
+  term.onData(data => {
+    if (ptySocket && ptySocket.readyState === WebSocket.OPEN) {
+      ptySocket.send(data);
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (currentTab === 'terminal' && fitAddon && term) {
+      fitAddon.fit();
+      sendPtyResize();
+    }
+  });
+
+  reconnectPty();
+}
+
+function sendPtyResize() {
+  if (ptySocket && ptySocket.readyState === WebSocket.OPEN && term) {
+    ptySocket.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
   }
-  if (withEnter) {
-    await desktopAct({ action: 'key', key: 'Return' });
+}
+
+function reconnectPty() {
+  if (!ptyWsUrl || !term) return;
+  if (ptySocket) { try { ptySocket.close(); } catch (_) {} }
+  const dot = document.getElementById('pty-dot');
+  const lbl = document.getElementById('pty-label');
+  lbl.textContent = 'Connecting PTY…';
+  ptySocket = new WebSocket(ptyWsUrl);
+  ptySocket.onopen = () => {
+    dot.className = 'dot live';
+    lbl.textContent = 'Live PTY Connected (/bin/bash)';
+    if (fitAddon) fitAddon.fit();
+    sendPtyResize();
+  };
+  ptySocket.onmessage = (evt) => term.write(evt.data);
+  ptySocket.onclose = () => {
+    dot.className = 'dot';
+    lbl.textContent = 'PTY Disconnected';
+  };
+}
+
+function sendPtyLine(cmd) {
+  initTerminalIfNeeded();
+  if (ptySocket && ptySocket.readyState === WebSocket.OPEN) {
+    ptySocket.send(cmd + '\r');
+    term.focus();
   }
 }
 
-function imgCoords(evt, imgEl) {
-  const rect = imgEl.getBoundingClientRect();
-  const x = ((evt.clientX - rect.left) / rect.width) * 1280;
-  const y = ((evt.clientY - rect.top) / rect.height) * 720;
-  return { x: Math.max(0, Math.min(1280, x)), y: Math.max(0, Math.min(720, y)) };
-}
-
-document.getElementById('browser-img').addEventListener('click', (evt) => {
-  const pos = imgCoords(evt, evt.currentTarget);
-  browserAct({ action: 'click', x: pos.x, y: pos.y });
-});
-
-document.getElementById('browser-img').addEventListener('wheel', (evt) => {
-  evt.preventDefault();
-  const pos = imgCoords(evt, evt.currentTarget);
-  browserAct({ action: 'wheel', x: pos.x, y: pos.y, deltaY: evt.deltaY });
-}, { passive: false });
-
-document.getElementById('desktop-img').addEventListener('click', (evt) => {
-  const pos = imgCoords(evt, evt.currentTarget);
-  desktopAct({ action: 'click', x: pos.x, y: pos.y, button: 1 });
-});
-
-async function runQuickCmd(cmd) {
-  document.getElementById('term-input').value = cmd;
-  await sendTerminal();
-}
-
-async function sendTerminal() {
-  const inp = document.getElementById('term-input');
-  const cmd = inp.value.trim();
-  const target = document.getElementById('term-target').value;
-  if (!cmd) return;
-  inp.value = '';
-  const outEl = document.getElementById('term-out');
-  outEl.innerHTML += `\n<span class="term-cmd">$ [${target}] ${escapeHtml(cmd)}</span>\n`;
-  outEl.scrollTop = outEl.scrollHeight;
+async function runCodingRoCheck() {
+  const box = document.getElementById('ro-result');
+  box.style.display = 'block';
+  box.textContent = '正在调用真实 sandbox-runtime /instances/:id/exec 验证只读根容器…';
   try {
-    const res = await api('/api/terminal/exec', {
+    const res = await api('/api/coding/exec', {
       method: 'POST',
-      body: JSON.stringify({ command: cmd, target }),
+      body: JSON.stringify({ command: 'id && uname -srm && (touch /ro-probe 2>&1 || echo READ_ONLY_ROOTFS_ENFORCED)' }),
     });
-    outEl.innerHTML += `${escapeHtml(res.output || '(no output)')}\n<span class="term-meta">✓ completed in ${res.duration_ms}ms</span>\n`;
+    box.textContent = `[sandbox-runtime Coding Slot · ${res.duration_ms}ms]\n${res.output.trim()}`;
   } catch (err) {
-    outEl.innerHTML += `<span style="color:#f87171;">ERROR: ${escapeHtml(err.message)}</span>\n`;
+    box.textContent = 'ERROR: ' + err.message;
   }
-  outEl.scrollTop = outEl.scrollHeight;
 }
 
+/* Shared Volume Files */
 async function refreshFiles() {
   try {
     const data = await api('/api/files');
     const list = document.getElementById('file-list');
     if (!data.files.length) {
-      list.innerHTML = '<div style="color:#64748b;font-size:12px;">暂无文件，请先运行任务 1 / 2 / 3。</div>';
+      list.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px;">暂无文件，请先运行左侧任务或直接在桌面创建文件。</div>';
       return;
     }
     list.innerHTML = data.files.map(f => `
-      <div class="file-item ${selectedFile === f.path ? 'active' : ''}" onclick="previewFile('${f.path}')">
-        <span><b>${f.folder}/</b>${f.name}</span>
-        <span style="font-family:monospace;font-size:11px;opacity:0.75;">${formatSize(f.size)}</span>
+      <div class="file-row ${selectedFile === f.path ? 'active' : ''}" onclick="previewFile('${f.path}')">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${f.folder}/</b>${f.name}</span>
+        <span style="font-family:ui-monospace,monospace;font-size:11px;opacity:0.7;flex-shrink:0;">${formatSize(f.size)}</span>
       </div>
     `).join('');
-  } catch (err) {
-    console.error(err);
-  }
+  } catch (_) {}
 }
 
 async function previewFile(relPath) {
@@ -479,46 +692,80 @@ async function previewFile(relPath) {
   openLink.style.display = 'inline';
   const box = document.getElementById('file-preview');
   if (relPath.endsWith('.png') || relPath.endsWith('.jpg')) {
-    box.innerHTML = `<div style="padding:12px;text-align:center;background:#020617;height:100%;"><img src="${rawUrl}&t=${Date.now()}" style="max-width:100%;max-height:100%;border-radius:8px;border:1px solid #1f2e47;"/></div>`;
+    box.innerHTML = `<div style="padding:12px;text-align:center;height:100%;background:var(--surface-muted);"><img src="${rawUrl}&t=${Date.now()}" style="max-width:100%;max-height:100%;border-radius:8px;border:1px solid var(--border);"/></div>`;
   } else if (relPath.endsWith('.html')) {
-    box.innerHTML = `<iframe src="${rawUrl}" style="width:100%;height:100%;border:none;background:#0b1120;"></iframe>`;
+    box.innerHTML = `<iframe src="${rawUrl}" style="width:100%;height:100%;border:none;background:#fff;"></iframe>`;
   } else {
     const res = await fetch(rawUrl);
     const txt = await res.text();
-    box.innerHTML = `<pre style="margin:0;padding:12px;font-size:12px;line-height:1.5;color:#e2e8f0;white-space:pre-wrap;">${escapeHtml(txt)}</pre>`;
+    box.innerHTML = `<pre style="margin:0;padding:14px;font-size:12px;line-height:1.55;font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;color:var(--fg);">${escapeHtml(txt)}</pre>`;
   }
 }
 
 function formatSize(b) {
-  if (b < 1024) return b + ' B';
-  return (b / 1024).toFixed(1) + ' KB';
+  return b < 1024 ? b + ' B' : (b / 1024).toFixed(1) + ' KB';
 }
 
 function escapeHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
+/* Listen to RFB status from noVNC embed iframe */
+window.addEventListener('message', (evt) => {
+  const msg = evt.data || {};
+  if (msg.type === 'rfbStatus') {
+    const dot = document.getElementById('rfb-dot');
+    const lbl = document.getElementById('rfb-label');
+    if (msg.status === 'connected') {
+      dot.className = 'dot live';
+      lbl.textContent = '30fps RFB Live';
+    } else {
+      dot.className = 'dot';
+      lbl.textContent = 'RFB Reconnecting…';
+    }
+  }
+});
+
+function syncVncFencing(isRevoked) {
+  if (isRevoked === lastRevoked) return;
+  lastRevoked = isRevoked;
+  const frame = document.getElementById('vnc-frame');
+  try {
+    frame.contentWindow?.postMessage({ type: 'setViewOnly', value: isRevoked }, '*');
+  } catch (_) {}
+}
+
 function renderState(st) {
-  lastState = st;
+  if (!vncLoaded && st.vnc_embed_url) {
+    document.getElementById('vnc-frame').src = st.vnc_embed_url;
+    vncLoaded = true;
+  }
+  if (!ptyWsUrl && st.pty_ws_url) {
+    ptyWsUrl = st.pty_ws_url;
+  }
+
   document.getElementById('chip-browser').textContent = st.browser_version;
-  document.getElementById('lease-label').textContent = `Lease: ${st.lease_id} · Instance: ${st.coding_instance_id.slice(0, 18)}…`;
+  document.getElementById('lease-label').textContent = `${st.lease_id} · ${st.coding_instance_id.slice(0, 16)}…`;
 
   const badge = document.getElementById('mode-badge');
-  badge.className = 'mode-badge mode-' + st.control_mode;
-  badge.textContent = st.control_mode === 'AGENT' ? 'AGENT AUTO' : (st.control_mode === 'HUMAN' ? 'HUMAN TAKEOVER' : 'REVOKED (FENCED)');
+  badge.className = 'status-badge status-' + st.control_mode;
+  const dotClass = st.control_mode === 'AGENT' ? 'dot live' : 'dot';
+  const modeText = st.control_mode === 'AGENT' ? 'AGENT AUTO' : (st.control_mode === 'HUMAN' ? 'HUMAN TAKEOVER' : 'REVOKED');
+  badge.innerHTML = `<span class="${dotClass}"></span>${modeText}`;
 
-  const banner = document.getElementById('banner');
-  banner.className = 'banner ' + (st.control_mode === 'HUMAN' ? 'human' : (st.control_mode === 'REVOKED' ? 'revoked' : ''));
+  const strip = document.getElementById('strip');
+  strip.className = 'strip ' + st.control_mode;
   document.getElementById('banner-text').textContent = st.control_banner;
+  syncVncFencing(st.control_mode === 'REVOKED');
 
-  const urlBox = document.getElementById('browser-url');
+  const urlBox = document.getElementById('chrome-url');
   if (document.activeElement !== urlBox && st.browser_url && st.browser_url !== 'about:blank') {
     urlBox.value = st.browser_url;
   }
 
-  // Missions
-  const mlist = document.getElementById('mission-list');
-  mlist.innerHTML = st.missions.map(m => {
+  document.getElementById('stop-mission-btn').style.display = st.mission_status === 'running' ? 'inline-flex' : 'none';
+
+  document.getElementById('mission-list').innerHTML = st.missions.map(m => {
     const active = st.active_mission_id === m.id;
     const running = active && st.mission_status === 'running';
     return `
@@ -526,21 +773,20 @@ function renderState(st) {
         <h4>${m.title}</h4>
         <p>${m.subtitle}</p>
         <div class="mission-foot">
-          <div>${m.profiles.map(p => `<span class="tag tag-${p}">${p}</span>`).join(' ')}</div>
-          <button class="btn ${running ? 'warn' : 'primary'}" style="padding:4px 10px;" onclick="event.stopPropagation();startMission('${m.id}', '${m.default_tab}')">
-            ${running ? '运行中…' : '运行任务'}
+          <div class="mtags">${m.profiles.map(p => `<span class="mtag">${p}</span>`).join('')}</div>
+          <button class="btn sm ${running ? 'amber' : 'primary'}" onclick="event.stopPropagation();startMission('${m.id}', '${m.default_tab}')">
+            ${running ? '运行中' : '运行'}
           </button>
         </div>
       </div>
     `;
   }).join('');
 
-  // Timeline
   if (st.mission_steps && st.mission_steps.length) {
     document.getElementById('step-timeline').innerHTML = st.mission_steps.map(s => `
       <div class="step ${s.status}">
-        <div class="step-hdr">
-          <span>${s.name}</span>
+        <div class="step-row">
+          <span class="step-name">${s.name}</span>
           <span class="step-ms">${s.duration_ms ? s.duration_ms + 'ms' : s.status}</span>
         </div>
         ${s.detail ? `<div class="step-detail">${escapeHtml(s.detail)}</div>` : ''}
@@ -548,7 +794,6 @@ function renderState(st) {
     `).join('');
   }
 
-  // Audit
   document.getElementById('audit-log').innerHTML = (st.audit_log || []).map(a => `
     <div class="audit-row"><span class="audit-ts">${a.ts}</span><span class="audit-ev">[${a.event}]</span>${escapeHtml(a.message)}</div>
   `).join('');
@@ -556,60 +801,12 @@ function renderState(st) {
 
 async function pollState() {
   try {
-    const st = await api('/api/state');
-    renderState(st);
-  } catch (err) {
-    console.error(err);
-  }
-}
-
-async function refreshBrowserFrame(force = false) {
-  if (browserFetching || (!force && currentTab !== 'browser')) return;
-  browserFetching = true;
-  try {
-    const img = document.getElementById('browser-img');
-    const resp = await fetch('/api/browser/frame?t=' + Date.now());
-    if (resp.ok) {
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const old = img.dataset.objUrl;
-      img.src = url;
-      img.dataset.objUrl = url;
-      if (old) URL.revokeObjectURL(old);
-    }
-  } catch (_) {
-  } finally {
-    browserFetching = false;
-  }
-}
-
-async function refreshDesktopFrame(force = false) {
-  if (desktopFetching || (!force && currentTab !== 'desktop')) return;
-  desktopFetching = true;
-  const t0 = performance.now();
-  try {
-    const img = document.getElementById('desktop-img');
-    const resp = await fetch('/api/desktop/frame?t=' + Date.now());
-    if (resp.ok) {
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const old = img.dataset.objUrl;
-      img.src = url;
-      img.dataset.objUrl = url;
-      if (old) URL.revokeObjectURL(old);
-      document.getElementById('desktop-fps').textContent = `Live X11 · ${Math.round(performance.now() - t0)}ms/frame`;
-    }
-  } catch (_) {
-  } finally {
-    desktopFetching = false;
-  }
+    renderState(await api('/api/state'));
+  } catch (_) {}
 }
 
 pollState();
-refreshBrowserFrame(true);
 setInterval(pollState, 900);
-setInterval(() => refreshBrowserFrame(false), 650);
-setInterval(() => refreshDesktopFrame(false), 750);
 </script>
 </body>
 </html>

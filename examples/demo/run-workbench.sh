@@ -1,21 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Interactive Sandbox Runtime Live Workbench Launcher
-# Starts:
-#   1. Real `sandbox-runtime serve` (Docker driver) + non-root read-only Coding container
-#   2. Hardened `sandbox-runtime-workbench:local` container (non-root 1000:1000, cap-drop=ALL,
-#      custom chromium-seccomp.json) hosting Chromium CDP + Xvfb/Openbox/GUI apps + Portal
-#   3. Shared Docker volume mounted at `/mnt/user-data` across both containers (zero-copy)
-#   4. Interactive Web Workbench UI on http://127.0.0.1:18888
+# Sandbox Runtime Interactive Live Workbench Launcher
 #
-# Usage:
-#   ./examples/demo/run-workbench.sh
+# Starts a real, hardened 30fps cloud computer + full GUI Chromium + PTY terminal:
+#   1. Real `sandbox-runtime serve` (Docker driver) + non-root read-only Coding slot
+#   2. Hardened `sandbox-runtime-workbench:local` container (UID 1000:1000, cap-drop=ALL,
+#      no-new-privileges, custom chromium-seccomp.json) running:
+#        - TigerVNC (Xvnc :99, native 30-60fps RFB + dynamic RandR resize)
+#        - Modern XFCE4 desktop (xfwm4, xfce4-panel, xfdesktop4, mousepad, thunar, terminal)
+#        - Real Full GUI Chromium 156 with simultaneous CDP (Agent & Human share one browser!)
+#        - Official noVNC + websockify on 127.0.0.1:16080
+#        - Real Linux PTY WebSocket server (`xterm.js`) on 127.0.0.1:17681
+#   3. Shared `/mnt/user-data` Docker volume across Coding & Full/Desktop containers
+#   4. Clean shadcn/ui Interactive Workbench UI at http://127.0.0.1:18888
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WB_DIR="${REPO_ROOT}/examples/demo/workbench"
 RUNTIME_PORT="${SANDBOX_RUNTIME_WB_API_PORT:-18986}"
 CDP_PORT="${SANDBOX_RUNTIME_WB_CDP_PORT:-19226}"
+VNC_PORT="${SANDBOX_RUNTIME_WB_VNC_PORT:-16080}"
+PTY_PORT="${SANDBOX_RUNTIME_WB_PTY_PORT:-17681}"
 UI_PORT="${SANDBOX_RUNTIME_WB_UI_PORT:-18888}"
 GO_BIN="${GO_BIN:-go}"
 VOL_NAME="sandbox-runtime-wb-vol-$$"
@@ -31,7 +36,7 @@ fi
 
 cleanup() {
   echo
-  echo "==> Shutting down Sandbox Runtime Live Workbench..."
+  echo "==> Shutting down Sandbox Runtime Interactive Workbench..."
   if [[ -n "${CODING_ID}" ]]; then
     curl -fsS -X POST "http://127.0.0.1:${RUNTIME_PORT}/instances/${CODING_ID}/stop" >/dev/null 2>&1 || true
     curl -fsS -X DELETE "http://127.0.0.1:${RUNTIME_PORT}/instances/${CODING_ID}" >/dev/null 2>&1 || true
@@ -53,7 +58,7 @@ if ! docker image inspect sandbox-runtime-full:local >/dev/null 2>&1; then
   docker build -t sandbox-runtime-full:local "${REPO_ROOT}/profiles/full"
 fi
 if ! docker image inspect sandbox-runtime-workbench:local >/dev/null 2>&1; then
-  echo "==> Building interactive workbench image (sandbox-runtime-workbench:local)..."
+  echo "==> Building XFCE + Full Chromium + TigerVNC + noVNC + xterm.js image..."
   docker build -t sandbox-runtime-workbench:local -f "${WB_DIR}/Dockerfile.workbench" "${WB_DIR}"
 fi
 
@@ -138,42 +143,68 @@ PY
 )"
 echo "==> Coding slot live: ${CODING_ID} (non-root 1000:1000, read-only rootfs)"
 
-# 5. Start hardened Workbench container (Chromium CDP + Xvfb + Openbox + Portal)
+# 5. Start hardened 30fps XFCE4 + Full GUI Chromium + TigerVNC + noVNC + PTY container
 SECCOMP="${REPO_ROOT}/profiles/browser/image/chromium-seccomp.json"
-echo "==> Starting hardened Workbench container (${WB_CONTAINER}, Chromium CDP + X11 Desktop)..."
+echo "==> Starting hardened Workbench container (${WB_CONTAINER}, 30fps TigerVNC + XFCE4 + Full Chromium + PTY)..."
 docker run -d --name "${WB_CONTAINER}" \
   --user 1000:1000 \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   --security-opt "seccomp=${SECCOMP}" \
-  --memory 2g \
+  --memory 2560m \
   --cpus 2 \
   --pids-limit 512 \
+  --shm-size 512m \
   --tmpfs /tmp:rw,nosuid,nodev,size=256m \
   -p "127.0.0.1:${CDP_PORT}:9222" \
-  -e HOME=/tmp \
-  -e XDG_CONFIG_HOME=/tmp/.config \
-  -e XDG_CACHE_HOME=/tmp/.cache \
+  -p "127.0.0.1:${VNC_PORT}:6080" \
+  -p "127.0.0.1:${PTY_PORT}:7681" \
+  -e HOME=/home/sandbox \
   -e DISPLAY=:99 \
+  -e XDG_RUNTIME_DIR=/tmp/xdg-runtime \
   -v "${VOL_NAME}:/mnt/user-data" \
   -v "${WB_DIR}/portal_app.py:/opt/workbench/portal_app.py:ro" \
+  -v "${WB_DIR}/pty_server.py:/opt/workbench/pty_server.py:ro" \
+  -v "${WB_DIR}/vnc_embed.html:/usr/share/novnc/embed.html:ro" \
   --entrypoint /bin/bash \
   sandbox-runtime-workbench:local -lc '
     set -euo pipefail
-    Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
-    sleep 0.8
-    openbox >/tmp/openbox.log 2>&1 &
+    mkdir -p /tmp/xdg-runtime /tmp/chrome-profile && chmod 700 /tmp/xdg-runtime
+
+    # 1. Native 30-60fps TigerVNC X11 display server with dynamic RandR resize
+    Xvnc :99 -geometry 1366x800 -depth 24 -rfbport 5900 -SecurityTypes None \
+      -localhost yes -AlwaysShared=1 -AcceptSetDesktopSize=1 -nolisten tcp >/tmp/xvnc.log 2>&1 &
+    sleep 1.0
+
+    # 2. Modern lightweight XFCE4 desktop (neutral Zinc backdrop)
+    xsetroot -display :99 -solid "#e4e4e7" || true
+    dbus-launch --exit-with-session xfwm4 >/tmp/xfwm4.log 2>&1 &
     sleep 0.5
-    xsetroot -display :99 -solid "#0f172a" || true
+    xfce4-panel >/tmp/xfce4-panel.log 2>&1 &
+
+    # 3. WebSocket RFB bridge (noVNC) + Real Linux PTY WebSocket + In-sandbox Portal
+    websockify --web /usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 >/tmp/websockify.log 2>&1 &
+    python3 /opt/workbench/pty_server.py >/tmp/pty.log 2>&1 &
     python3 /opt/workbench/portal_app.py >/tmp/portal.log 2>&1 &
     socat TCP4-LISTEN:9222,fork,reuseaddr TCP4:127.0.0.1:9223 >/tmp/socat.log 2>&1 &
-    exec /headless-shell/headless-shell \
-      --disable-gpu --disable-dev-shm-usage \
-      --remote-debugging-port=9223 --remote-allow-origins=* \
-      --window-size=1280,720 about:blank
+
+    sleep 0.6
+
+    # 4. Real Full GUI Chromium 156 on DISPLAY=:99 with simultaneous CDP (9223 -> 9222)
+    exec chromium \
+      --user-data-dir=/tmp/chrome-profile \
+      --no-first-run \
+      --no-default-browser-check \
+      --disable-gpu \
+      --disable-software-rasterizer \
+      --disable-dev-shm-usage \
+      --remote-debugging-port=9223 \
+      --remote-allow-origins=* \
+      --start-maximized \
+      http://127.0.0.1:18090/portal
   ' >/dev/null
 
-echo "==> Launching Interactive Workbench UI at http://127.0.0.1:${UI_PORT}"
+echo "==> Launching shadcn/ui Interactive Workbench at http://127.0.0.1:${UI_PORT}"
 echo "    Press Ctrl+C to stop and cleanly tear down all sandbox containers."
 echo
 
@@ -181,6 +212,8 @@ SANDBOX_RUNTIME_ENDPOINT="http://127.0.0.1:${RUNTIME_PORT}" \
 CODING_INSTANCE_ID="${CODING_ID}" \
 WORKBENCH_CONTAINER="${WB_CONTAINER}" \
 BROWSER_CDP_URL="http://127.0.0.1:${CDP_PORT}" \
+VNC_EMBED_URL="http://127.0.0.1:${VNC_PORT}/embed.html" \
+PTY_WS_URL="ws://127.0.0.1:${PTY_PORT}" \
 SHARED_VOLUME="${VOL_NAME}" \
 WORKBENCH_PORT="${UI_PORT}" \
 python3 "${WB_DIR}/server.py"

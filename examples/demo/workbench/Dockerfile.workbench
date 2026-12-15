@@ -1,21 +1,86 @@
-# Interactive Workbench runtime image built on top of profiles/full.
-# Adds lightweight X11 GUI utilities (xterm, xcalc, xclock, xdotool, xsetroot)
-# so users can watch and interactively control real Linux desktop windows
-# alongside Chromium CDP and Python/Node coding tasks — all as non-root 1000:1000.
+# Production-grade interactive Cloud Desktop + Full GUI Chromium + noVNC + PTY image
+# built on top of profiles/full (`sandbox-runtime-full:local`).
+#
+# Provides:
+#   - TigerVNC (Xvnc) native 30-60fps RFB server with RandR dynamic resize
+#   - Official noVNC 1.6 + websockify (served locally, zero CDN dependency)
+#   - Lightweight modern XFCE4 desktop (xfwm4, xfce4-panel, xfdesktop4,
+#     xfce4-terminal, thunar file manager, mousepad editor)
+#   - Full GUI Chromium 156 with simultaneous CDP (port 9222) so AI Agent and
+#     Human share the EXACT same live browser window
+#   - Bundled @xterm/xterm + @xterm/addon-fit for real WebSocket PTY terminal
+#   - Runs strictly as non-root 1000:1000 with custom chromium-seccomp.json
 
 ARG FULL_IMAGE=sandbox-runtime-full:local
 FROM ${FULL_IMAGE}
 
 USER root
 
+ENV DEBIAN_FRONTEND=noninteractive
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
+      adwaita-icon-theme \
+      chromium \
+      dbus-x11 \
       fonts-dejavu-core \
       fonts-wqy-zenhei \
-      x11-apps \
+      gtk2-engines-pixbuf \
+      mousepad \
+      novnc \
+      thunar \
+      tigervnc-standalone-server \
+      websockify \
       x11-xserver-utils \
       xdotool \
-      xterm \
+      xfce4-panel \
+      xfce4-session \
+      xfce4-settings \
+      xfce4-terminal \
+      xfdesktop4 \
+      xfwm4 \
     && rm -rf /var/lib/apt/lists/*
+
+# Bundle @xterm/xterm & @xterm/addon-fit locally (zero external CDN at runtime)
+RUN mkdir -p /opt/workbench-assets/xterm \
+    && npm --prefix /opt/workbench-assets/xterm install --no-save --no-audit --no-fund \
+         @xterm/xterm@5.5.0 @xterm/addon-fit@0.10.0 \
+    && npm cache clean --force
+
+# Configure clean modern XFCE4 defaults (neutral Zinc/Adwaita palette, no compositor glitches)
+RUN mkdir -p /home/sandbox/.config/xfce4/xfconf/xfce-perchannel-xml \
+             /home/sandbox/.config/xfce4/terminal \
+             /home/sandbox/.vnc \
+    && printf '%s\n' \
+      '<?xml version="1.0" encoding="UTF-8"?>' \
+      '<channel name="xsettings" version="1.0">' \
+      '  <property name="Net" type="empty">' \
+      '    <property name="ThemeName" type="string" value="Adwaita"/>' \
+      '    <property name="IconThemeName" type="string" value="Adwaita"/>' \
+      '  </property>' \
+      '  <property name="Gtk" type="empty">' \
+      '    <property name="FontName" type="string" value="DejaVu Sans 10"/>' \
+      '  </property>' \
+      '</channel>' \
+      > /home/sandbox/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml \
+    && printf '%s\n' \
+      '<?xml version="1.0" encoding="UTF-8"?>' \
+      '<channel name="xfwm4" version="1.0">' \
+      '  <property name="general" type="empty">' \
+      '    <property name="use_compositing" type="bool" value="false"/>' \
+      '    <property name="theme" type="string" value="Default"/>' \
+      '    <property name="workspace_count" type="int" value="1"/>' \
+      '  </property>' \
+      '</channel>' \
+      > /home/sandbox/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml \
+    && printf '%s\n' \
+      '[Configuration]' \
+      'FontName=DejaVu Sans Mono 11' \
+      'ColorForeground=#18181b' \
+      'ColorBackground=#fafafa' \
+      'MiscDefaultGeometry=100x28' \
+      'MiscMenubarDefault=FALSE' \
+      > /home/sandbox/.config/xfce4/terminal/terminalrc \
+    && chown -R 1000:1000 /home/sandbox /opt/workbench-assets
 
 USER 1000:1000
 WORKDIR /mnt/user-data/workspace

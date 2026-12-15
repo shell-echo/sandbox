@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Sandbox Runtime Interactive Live Workbench Server (Python stdlib only).
 
-Connects real `sandbox-runtime serve` (Docker driver Coding instance) and a
-hardened `sandbox-runtime-workbench:local` container (Chromium CDP + Xvfb/Openbox
-Desktop + shared `/mnt/user-data` Docker volume) to a live interactive Web UI.
+Bridges:
+  - Real `sandbox-runtime serve` (Docker driver, non-root read-only Coding slot)
+  - Hardened `sandbox-runtime-workbench:local` container running:
+      * TigerVNC (Xvnc 30-60fps) + noVNC/websockify (native desktop + full GUI Chromium)
+      * Real Linux PTY WebSocket server (`xterm.js` interactive TTY)
+      * Simultaneous Chromium CDP (so Agent and Human share the EXACT same browser!)
+      * Shared `/mnt/user-data` Docker volume (zero-copy across slots)
+  - Clean shadcn/ui Workbench frontend with instant mission cancel/switch,
+    live Human Takeover, and 403 Session Revocation fencing.
 """
 
 from __future__ import annotations
@@ -26,12 +32,32 @@ sys.path.insert(0, str(REPO_ROOT / "sdk" / "python"))
 sys.path.insert(0, str(WORKBENCH_DIR))
 
 from cdp_session import CDPSession  # noqa: E402
-from missions import MISSIONS_META, MissionRunner, SessionRevokedError  # noqa: E402
+from missions import (  # noqa: E402
+    MISSIONS_META,
+    MissionCancelledError,
+    MissionRunner,
+    SessionRevokedError,
+)
 from sandbox_runtime import SandboxRuntimeClient, SandboxSession  # noqa: E402
+
+XTERM_ASSETS = {
+    "/assets/xterm/xterm.js": (
+        "/opt/workbench-assets/xterm/node_modules/@xterm/xterm/lib/xterm.js",
+        "application/javascript; charset=utf-8",
+    ),
+    "/assets/xterm/xterm.css": (
+        "/opt/workbench-assets/xterm/node_modules/@xterm/xterm/css/xterm.css",
+        "text/css; charset=utf-8",
+    ),
+    "/assets/xterm/addon-fit.js": (
+        "/opt/workbench-assets/xterm/node_modules/@xterm/addon-fit/lib/addon-fit.js",
+        "application/javascript; charset=utf-8",
+    ),
+}
 
 
 class WorkbenchController:
-    """Coordinates live Coding, Browser CDP, Desktop X11, Files, and Governance."""
+    """Coordinates Coding, 30fps Desktop/Chrome, PTY, Files, and Governance."""
 
     def __init__(
         self,
@@ -39,39 +65,58 @@ class WorkbenchController:
         coding_instance_id: str,
         workbench_container: str,
         cdp_url: str,
+        vnc_embed_url: str,
+        pty_ws_url: str,
         shared_volume: str,
     ) -> None:
         self.runtime_endpoint = runtime_endpoint
         self.coding_instance_id = coding_instance_id
         self.workbench_container = workbench_container
+        self.vnc_embed_url = vnc_embed_url
+        self.pty_ws_url = pty_ws_url
         self.shared_volume = shared_volume
 
         self.client = SandboxRuntimeClient(endpoint=runtime_endpoint, timeout=30.0)
         self.coding_session = SandboxSession(coding_instance_id, self.client)
         self.cdp = CDPSession(cdp_url, width=1280, height=720)
-        self.cdp.connect(deadline=25.0)
+        self.cdp.connect(deadline=30.0)
 
         self._lock = threading.RLock()
         self.control_mode = "AGENT"  # AGENT | HUMAN | REVOKED
-        self.control_banner = "Agent 自主运行中 — 随时可点击右上角「接管控制」或「实时吊销」"
+        self.control_banner = "实时 30fps 云桌面与图形 Chrome 已就绪 — 可直接点击操控，或一键触发左侧完整任务"
         self.lease_id = f"lease-{int(time.time())}"
         self.interactive_gate = True
 
         self.active_mission_id: str | None = None
-        self.mission_status = "idle"  # idle | running | done | failed | revoked
+        self.mission_status = "idle"  # idle | running | done | failed | revoked | cancelled
         self.mission_error = ""
         self.mission_steps: list[dict[str, Any]] = []
+        self._cancel_event: threading.Event | None = None
+        self._worker_thread: threading.Thread | None = None
+        self._asset_cache: dict[str, bytes] = {}
         self.audit_log: list[dict[str, str]] = []
 
-        self._desktop_lock = threading.Lock()
         self._runner = MissionRunner(self)
-        self.audit("session.ready", f"Coding instance={coding_instance_id}, Browser={self.cdp.browser_version}, Volume={shared_volume}")
+        self.audit(
+            "session.ready",
+            f"Coding={coding_instance_id}, Browser={self.cdp.browser_version}, VNC=30fps RFB, PTY=WebSocket",
+        )
 
-        # Navigate Browser to the Ops Portal on startup so Live Browser tab has immediate real content!
-        try:
-            self.cdp.navigate("http://127.0.0.1:18090/portal")
-        except Exception as err:
-            self.audit("browser.warn", f"Initial portal navigation skipped: {err}")
+    def get_xterm_asset(self, url_path: str) -> tuple[bytes, str] | None:
+        entry = XTERM_ASSETS.get(url_path)
+        if entry is None:
+            return None
+        container_path, mime = entry
+        if url_path not in self._asset_cache:
+            proc = subprocess.run(
+                ["docker", "exec", self.workbench_container, "cat", container_path],
+                capture_output=True,
+                timeout=10,
+            )
+            if proc.returncode != 0:
+                raise FileNotFoundError(container_path)
+            self._asset_cache[url_path] = proc.stdout
+        return self._asset_cache[url_path], mime
 
     def audit(self, event: str, message: str) -> None:
         with self._lock:
@@ -92,19 +137,21 @@ class WorkbenchController:
         with self._lock:
             self.control_mode = mode
             if mode == "HUMAN":
-                self.control_banner = reason or "人工接管模式已激活 — Agent 已暂停，你可以直接操控实时浏览器/桌面"
+                self.control_banner = reason or "人工接管模式：Agent 已暂停，请直接在 30fps 桌面 / Chrome 中操作"
             elif mode == "AGENT":
-                self.control_banner = reason or "控制权已交还 Agent — 自动任务继续执行"
+                self.control_banner = reason or "控制权已交还 Agent — 自动化步骤继续执行"
             elif mode == "REVOKED":
-                self.control_banner = reason or "会话租约已实时吊销（403 SESSION_REVOKED）— 所有 Agent 动作立即被围栏阻断"
+                if self._cancel_event is not None:
+                    self._cancel_event.set()
+                self.control_banner = reason or "会话租约已实时吊销（403 SESSION_REVOKED）— 桌面已锁定只读，Agent 动作立即阻断"
         self.audit(f"control.{mode.lower()}", self.control_banner)
 
     def reset_session(self) -> None:
         with self._lock:
             self.lease_id = f"lease-{int(time.time())}"
             self.control_mode = "AGENT"
-            self.control_banner = f"已签发新租约 {self.lease_id} — Agent 恢复就绪"
-            if self.mission_status == "revoked":
+            self.control_banner = f"已签发新租约 {self.lease_id} — 30fps 云桌面与 Agent 恢复就绪"
+            if self.mission_status in ("revoked", "cancelled", "failed"):
                 self.mission_status = "idle"
                 self.mission_error = ""
         self.audit("session.reset", f"Issued fresh session lease {self.lease_id}")
@@ -143,144 +190,40 @@ class WorkbenchController:
             raise RuntimeError(proc.stderr.decode("utf-8", errors="replace"))
 
     # ------------------------------------------------------------------
-    # Live Desktop capture & real X11 input injection (xdotool)
+    # Desktop App & Live GUI Chrome quick controls
     # ------------------------------------------------------------------
-    def capture_desktop_jpeg(self) -> bytes:
-        with self._desktop_lock:
-            proc = subprocess.run(
-                [
-                    "docker",
-                    "exec",
-                    self.workbench_container,
-                    "ffmpeg",
-                    "-loglevel",
-                    "error",
-                    "-f",
-                    "x11grab",
-                    "-video_size",
-                    "1280x720",
-                    "-i",
-                    ":99",
-                    "-frames:v",
-                    "1",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "mjpeg",
-                    "-q:v",
-                    "6",
-                    "-",
-                ],
-                capture_output=True,
-                timeout=8,
+    def launch_desktop_app(self, app: str) -> dict[str, Any]:
+        if self.control_mode == "REVOKED":
+            raise SessionRevokedError("Session is revoked; click Reset first")
+        if app == "chromium":
+            self.exec_workbench(
+                "DISPLAY=:99 bash -c 'WIN=$(xdotool search --onlyvisible --class chromium | head -n 1); "
+                "if [ -n \"$WIN\" ]; then xdotool windowactivate \"$WIN\"; "
+                "else nohup chromium --no-first-run --disable-dev-shm-usage --remote-debugging-port=9223 "
+                "--remote-allow-origins=* --start-maximized http://127.0.0.1:18090/portal >/tmp/chromium.log 2>&1 & fi'"
             )
-            if proc.returncode != 0 or not proc.stdout:
-                raise RuntimeError(proc.stderr.decode("utf-8", errors="replace") or "empty desktop frame")
-            return proc.stdout
-
-    def desktop_action(self, payload: dict[str, Any]) -> dict[str, Any]:
-        act = payload.get("action")
-        if act == "click":
-            x = int(float(payload.get("x", 0)))
-            y = int(float(payload.get("y", 0)))
-            btn = int(payload.get("button", 1))
-            self.exec_workbench(f"DISPLAY=:99 xdotool mousemove {x} {y} click {btn}")
-            self.audit("desktop.click", f"Human clicked X11 ({x}, {y}) btn={btn}")
-        elif act == "type":
-            text = str(payload.get("text", ""))
-            if text:
-                proc = subprocess.run(
-                    [
-                        "docker",
-                        "exec",
-                        "-e",
-                        "DISPLAY=:99",
-                        self.workbench_container,
-                        "xdotool",
-                        "type",
-                        "--delay",
-                        "20",
-                        "--",
-                        text,
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
-                if proc.returncode != 0:
-                    raise RuntimeError(proc.stderr)
-                self.audit("desktop.type", f"Typed into active X11 window ({len(text)} chars)")
-        elif act == "key":
-            key = str(payload.get("key", "Return"))
-            allowed = {
-                "Return": "Return",
-                "Enter": "Return",
-                "BackSpace": "BackSpace",
-                "Backspace": "BackSpace",
-                "Tab": "Tab",
-                "Escape": "Escape",
-                "Up": "Up",
-                "Down": "Down",
-                "Left": "Left",
-                "Right": "Right",
-                "ctrl+c": "ctrl+c",
-                "ctrl+l": "ctrl+l",
-            }
-            xkey = allowed.get(key, "Return")
-            self.exec_workbench(f"DISPLAY=:99 xdotool key {xkey}")
-            self.audit("desktop.key", f"Pressed X11 key {xkey}")
-        elif act == "launch_app":
-            app = str(payload.get("app", "xterm"))
-            if app == "xterm":
-                self.exec_workbench(
-                    "DISPLAY=:99 nohup xterm -fa 'DejaVu Sans Mono' -fs 12 -bg '#111827' -fg '#e2e8f0' "
-                    "-title 'Sandbox XTerm' -geometry 72x22+380+120 >/tmp/xterm_user.log 2>&1 &"
-                )
-            elif app == "xcalc":
-                self.exec_workbench("DISPLAY=:99 nohup xcalc -geometry 300x380+70+80 >/tmp/xcalc_user.log 2>&1 &")
-            elif app == "xclock":
-                self.exec_workbench(
-                    "DISPLAY=:99 nohup xclock -digital -update 1 -bg '#1e293b' -fg '#38bdf8' "
-                    "-geometry 260x64+980+24 >/tmp/xclock_user.log 2>&1 &"
-                )
-            else:
-                raise ValueError(f"Unsupported desktop app: {app}")
-            self.audit("desktop.launch", f"Launched GUI app '{app}' on DISPLAY=:99")
+        elif app == "terminal":
+            self.exec_workbench(
+                "DISPLAY=:99 nohup xfce4-terminal --title='Sandbox Terminal' --working-directory=/mnt/user-data/workspace >/tmp/xfceterm_u.log 2>&1 &"
+            )
+        elif app == "files":
+            self.exec_workbench("DISPLAY=:99 nohup thunar /mnt/user-data >/tmp/thunar_u.log 2>&1 &")
+        elif app == "editor":
+            self.exec_workbench(
+                "DISPLAY=:99 bash -c 'F=/mnt/user-data/workspace/analyze.py; [ -f \"$F\" ] || F=/mnt/user-data/workspace/hello_sandbox.py; "
+                "touch \"$F\"; nohup mousepad \"$F\" >/tmp/mousepad_u.log 2>&1 &'"
+            )
         else:
-            raise ValueError(f"Unknown desktop action: {act}")
+            raise ValueError(f"Unknown app: {app}")
+        self.audit("desktop.launch", f"Focused/launched '{app}' on live XFCE4 desktop")
         return {"ok": True}
 
-    # ------------------------------------------------------------------
-    # Live Browser actions
-    # ------------------------------------------------------------------
-    def browser_action(self, payload: dict[str, Any]) -> dict[str, Any]:
-        act = payload.get("action")
-        if act == "navigate":
-            url = str(payload.get("url", "")).strip()
-            self.cdp.navigate(url)
-            self.audit("browser.navigate", f"Navigated live Chromium to {self.cdp.current_url}")
-        elif act == "click":
-            x, y = float(payload.get("x", 0)), float(payload.get("y", 0))
-            self.cdp.click(x, y)
-            self.audit("browser.click", f"Clicked live Browser at ({int(x)}, {int(y)})")
-        elif act == "wheel":
-            x, y = float(payload.get("x", 640)), float(payload.get("y", 360))
-            dy = float(payload.get("deltaY", 180))
-            self.cdp.wheel(x, y, 0, dy)
-        elif act == "type":
-            text = str(payload.get("text", ""))
-            if text:
-                self.cdp.insert_text(text)
-                self.audit("browser.type", f"Inserted text into Browser ({len(text)} chars)")
-        elif act == "key":
-            key = str(payload.get("key", "Enter"))
-            self.cdp.press_key(key)
-        elif act == "back":
-            self.cdp.back()
-        elif act == "reload":
-            self.cdp.reload()
-        else:
-            raise ValueError(f"Unknown browser action: {act}")
+    def browser_navigate(self, url: str) -> dict[str, Any]:
+        if self.control_mode == "REVOKED":
+            raise SessionRevokedError("Session is revoked; click Reset first")
+        self.launch_desktop_app("chromium")
+        self.cdp.navigate(url)
+        self.audit("browser.navigate", f"Live GUI Chromium navigated to {self.cdp.current_url}")
         return {"ok": True, "url": self.cdp.current_url, "title": self.cdp.current_title}
 
     # ------------------------------------------------------------------
@@ -291,12 +234,16 @@ class WorkbenchController:
 import json, os
 root = "/mnt/user-data"
 items = []
-for sub in ("workspace", "outputs", "uploads"):
+for sub in ("outputs", "workspace", "uploads"):
     base = os.path.join(root, sub)
     if not os.path.isdir(base):
         continue
     for dirpath, _, filenames in os.walk(base):
+        if "__pycache__" in dirpath:
+            continue
         for name in sorted(filenames):
+            if name.endswith(".pyc"):
+                continue
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, root)
             st = os.stat(full)
@@ -328,43 +275,82 @@ PY"""
         return proc.stdout, mime or "application/octet-stream"
 
     # ------------------------------------------------------------------
-    # Mission orchestration
+    # Mission orchestration (with instant cancel & seamless switching!)
     # ------------------------------------------------------------------
-    def start_mission(self, mission_id: str, interactive_gate: bool = True) -> dict[str, Any]:
+    def stop_mission(self) -> dict[str, Any]:
+        old_thread: threading.Thread | None = None
+        with self._lock:
+            if self._cancel_event is not None:
+                self._cancel_event.set()
+            old_thread = self._worker_thread
+            if self.control_mode == "HUMAN":
+                self.control_mode = "AGENT"
+        if old_thread is not None and old_thread.is_alive():
+            old_thread.join(timeout=3.0)
         with self._lock:
             if self.mission_status == "running":
-                raise RuntimeError("A mission is already running")
+                self.mission_status = "cancelled"
+            if self.control_mode != "REVOKED":
+                self.control_banner = "当前任务已中止 — 你可以直接操控桌面或随时启动其他任务"
+        self.audit("mission.stop", "Operator stopped active mission")
+        return {"ok": True}
+
+    def start_mission(self, mission_id: str, interactive_gate: bool = True) -> dict[str, Any]:
+        with self._lock:
             if self.control_mode == "REVOKED":
                 self.audit("fencing.blocked", f"Rejected start_mission({mission_id}): 403 SESSION_REVOKED")
-                raise SessionRevokedError("Session lease is REVOKED — click 「重置会话」 first")
+                raise SessionRevokedError("会话已被实时吊销（403 SESSION_REVOKED），请先点击右上角「重置会话」")
+
+            # Seamlessly cancel any previously running or paused mission!
+            prev_cancel = self._cancel_event
+            prev_thread = self._worker_thread
+            if prev_cancel is not None:
+                prev_cancel.set()
+
+        if prev_thread is not None and prev_thread.is_alive():
+            prev_thread.join(timeout=3.0)
+
+        cancel_ev = threading.Event()
+        with self._lock:
+            self._cancel_event = cancel_ev
             self.active_mission_id = mission_id
             self.mission_status = "running"
             self.mission_error = ""
             self.mission_steps = []
             self.interactive_gate = interactive_gate
             self.control_mode = "AGENT"
-            self.control_banner = f"正在执行任务：{mission_id} — 随时可点击「接管控制」或「实时吊销」"
+            self.control_banner = f"Agent 正在实时 30fps 云桌面中执行任务 — 随时可点击「接管控制」「中止」或切换其他任务"
 
         self.audit("mission.start", f"Started real end-to-end mission '{mission_id}'")
 
         def _worker() -> None:
             try:
-                self._runner.run(mission_id, self.mission_steps)
+                self._runner.run(mission_id, self.mission_steps, cancel_ev)
                 with self._lock:
-                    self.mission_status = "done"
-                    self.control_banner = f"任务 {mission_id} 全部步骤执行完成！可在上方切换画布/文件浏览器查看产物"
-                self.audit("mission.done", f"Mission '{mission_id}' completed successfully")
+                    if self._cancel_event is cancel_ev:
+                        self.mission_status = "done"
+                        self.control_banner = "任务全部完成！现在可以直接在右侧 30fps 云桌面 / Chrome / PTY 终端中自由体验"
+                self.audit("mission.done", f"Mission '{mission_id}' completed")
+            except MissionCancelledError:
+                with self._lock:
+                    if self._cancel_event is cancel_ev:
+                        self.mission_status = "cancelled"
             except SessionRevokedError as err:
                 with self._lock:
-                    self.mission_status = "revoked"
-                    self.mission_error = str(err)
+                    if self._cancel_event is cancel_ev:
+                        self.mission_status = "revoked"
+                        self.mission_error = str(err)
             except Exception as err:
                 with self._lock:
-                    self.mission_status = "failed"
-                    self.mission_error = str(err)
+                    if self._cancel_event is cancel_ev:
+                        self.mission_status = "failed"
+                        self.mission_error = str(err)
                 self.audit("mission.failed", f"Mission '{mission_id}' failed: {err}")
 
-        threading.Thread(target=_worker, daemon=True).start()
+        t = threading.Thread(target=_worker, daemon=True)
+        with self._lock:
+            self._worker_thread = t
+        t.start()
         return {"ok": True, "mission_id": mission_id}
 
     def state_snapshot(self) -> dict[str, Any]:
@@ -374,9 +360,10 @@ PY"""
                 "coding_instance_id": self.coding_instance_id,
                 "workbench_container": self.workbench_container,
                 "shared_volume": self.shared_volume,
+                "vnc_embed_url": self.vnc_embed_url,
+                "pty_ws_url": self.pty_ws_url,
                 "browser_version": self.cdp.browser_version,
                 "browser_url": self.cdp.current_url,
-                "browser_title": self.cdp.current_title,
                 "control_mode": self.control_mode,
                 "control_banner": self.control_banner,
                 "lease_id": self.lease_id,
@@ -390,7 +377,7 @@ PY"""
 
 
 def make_handler(ctrl: WorkbenchController):
-    index_html = (WORKBENCH_DIR / "index.html").read_bytes()
+    index_path = WORKBENCH_DIR / "index.html"
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args) -> None:
@@ -416,35 +403,31 @@ def make_handler(ctrl: WorkbenchController):
 
             try:
                 if path in ("/", "/index.html"):
+                    data = index_path.read_bytes()
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
-                    self.send_header("Content-Length", str(len(index_html)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
-                    self.wfile.write(index_html)
+                    self.wfile.write(data)
+                    return
+
+                if path in XTERM_ASSETS:
+                    asset = ctrl.get_xterm_asset(path)
+                    if asset is None:
+                        self.send_error(404)
+                        return
+                    data, mime = asset
+                    self.send_response(200)
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Cache-Control", "public, max-age=3600")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
                     return
 
                 if path == "/api/state":
                     self._send_json(200, ctrl.state_snapshot())
-                    return
-
-                if path == "/api/browser/frame":
-                    data = ctrl.cdp.screenshot(fmt="jpeg", quality=74)
-                    self.send_response(200)
-                    self.send_header("Content-Type", "image/jpeg")
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Content-Length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
-                    return
-
-                if path == "/api/desktop/frame":
-                    data = ctrl.capture_desktop_jpeg()
-                    self.send_response(200)
-                    self.send_header("Content-Type", "image/jpeg")
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Content-Length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
                     return
 
                 if path == "/api/files":
@@ -480,6 +463,10 @@ def make_handler(ctrl: WorkbenchController):
                     self._send_json(200, ctrl.start_mission(mid, interactive_gate=gate))
                     return
 
+                if path == "/api/mission/stop":
+                    self._send_json(200, ctrl.stop_mission())
+                    return
+
                 if path == "/api/control/takeover":
                     ctrl.set_control_mode("HUMAN")
                     self._send_json(200, {"ok": True, "mode": ctrl.control_mode})
@@ -487,7 +474,7 @@ def make_handler(ctrl: WorkbenchController):
 
                 if path == "/api/control/handback":
                     if ctrl.control_mode == "REVOKED":
-                        self._send_json(403, {"ok": False, "error": "Session is revoked; click Reset first"})
+                        self._send_json(403, {"ok": False, "code": "SESSION_REVOKED", "error": "会话已吊销，请先点击「重置会话」"})
                         return
                     ctrl.set_control_mode("AGENT")
                     self._send_json(200, {"ok": True, "mode": ctrl.control_mode})
@@ -503,28 +490,24 @@ def make_handler(ctrl: WorkbenchController):
                     self._send_json(200, {"ok": True, "mode": ctrl.control_mode, "lease_id": ctrl.lease_id})
                     return
 
-                if path == "/api/browser/action":
-                    self._send_json(200, ctrl.browser_action(body))
+                if path == "/api/desktop/launch":
+                    self._send_json(200, ctrl.launch_desktop_app(str(body.get("app", "chromium"))))
                     return
 
-                if path == "/api/desktop/action":
-                    self._send_json(200, ctrl.desktop_action(body))
+                if path == "/api/browser/navigate":
+                    self._send_json(200, ctrl.browser_navigate(str(body.get("url", ""))))
                     return
 
-                if path == "/api/terminal/exec":
+                if path == "/api/coding/exec":
                     cmd = str(body.get("command", "")).strip()
-                    target = str(body.get("target", "coding"))
                     if not cmd:
                         self._send_json(400, {"ok": False, "error": "empty command"})
                         return
                     t0 = time.time()
-                    if target == "coding":
-                        out = ctrl.exec_coding(cmd)
-                    else:
-                        out = ctrl.exec_workbench(cmd)
+                    out = ctrl.exec_coding(cmd)
                     ms = int((time.time() - t0) * 1000)
-                    ctrl.audit("terminal.exec", f"[{target}] $ {cmd} ({ms}ms)")
-                    self._send_json(200, {"ok": True, "output": out, "duration_ms": ms, "target": target})
+                    ctrl.audit("coding.exec", f"[ro-rootfs] $ {cmd} ({ms}ms)")
+                    self._send_json(200, {"ok": True, "output": out, "duration_ms": ms})
                     return
 
                 self.send_error(404, "Not found")
@@ -543,6 +526,8 @@ def main() -> None:
         coding_instance_id=os.environ["CODING_INSTANCE_ID"],
         workbench_container=os.environ["WORKBENCH_CONTAINER"],
         cdp_url=os.environ["BROWSER_CDP_URL"],
+        vnc_embed_url=os.environ["VNC_EMBED_URL"],
+        pty_ws_url=os.environ["PTY_WS_URL"],
         shared_volume=os.environ["SHARED_VOLUME"],
     )
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ctrl))

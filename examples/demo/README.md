@@ -1,18 +1,18 @@
 # Sandbox Runtime Demos / 真实端到端演示
 
-## 1. 交互式实时体验工作台（推荐 · 对标 Neko + Agent Infra）
+## 1. 交互式实时体验工作台（推荐 · 30fps 云桌面 + 图形 Chrome + 真 PTY）
 
-一键启动真实 Docker 沙箱与本地交互式 Web 工作台（`http://127.0.0.1:18888`），直观体验 **实时可点击/可输入的 Chromium 浏览器**、**实时可操控的 Linux X11 桌面（`xclock` + `xcalc` + `xterm`）**、**真实 `sandbox-runtime` Coding 终端**、**共享卷 `/mnt/user-data` 文件在线预览**，以及 **人工接管（Human Takeover）与实时吊销（403 Fencing）**：
+一键启动真实 Docker 沙箱与 shadcn/ui 风格的交互式 Web 工作台（`http://127.0.0.1:18888`，支持浅色/纯黑深色切换），直观体验 **TigerVNC + noVNC 30fps 原生云桌面（XFCE4 + 完整图形 Chromium 156，Agent 与人同屏共享同一个 Chrome 窗口）**、**`xterm.js` 真 Linux PTY 终端**、**共享卷 `/mnt/user-data` 文件在线预览**，以及 **人工接管（Human Takeover）、随时无缝切换/中止任务与 403 实时吊销（桌面只读围栏）**：
 
 ```bash
 ./examples/demo/run-workbench.sh
 # 然后在浏览器打开 http://127.0.0.1:18888
 ```
 
-内置 3 个一键可触发的完整端到端真实任务：
-1. **全栈数据分析 → 单测 → 交互看板 → 浏览器自动验收**（`Coding` + `Full` + `Browser` 零拷贝联动）：只读根容器生成业务 CSV → Python 编写分析脚本并跑通 `unittest` → 生成可交互商业看板 HTML → 真实 Chromium 点击区域筛选按钮断言 KPI 实时变化。
-2. **Web 生产工单审批自动化 + 人工接管高光演练**（`Browser` + `Governance`）：真实 Chromium 打开企业变更审批系统、筛选并结构化提取 Production 工单 → 到达高风险发布节点自动暂停并触发 **Human Takeover**，你可在实时浏览器画布中亲手点击绿色 Approve 按钮或交还 Agent 落盘审计回执。
-3. **真实 Linux 桌面 GUI 操控**（`Desktop` + `Full`）：在 Xvfb `:99` + Openbox 桌面中拉起真实 `xclock`、`xcalc` 与 `xterm` 窗口，Agent 自动操作计算器（`2026 × 2 = 4052`）并在 GUI 终端内运行命令，你随时可直接在画布上点击窗口、输入命令或启动新应用。
+内置 3 个一键可触发的完整端到端真实任务（任意时刻点击新任务都会自动安全中止旧任务）：
+1. **全栈数据分析 · 单测 · 浏览器实时验收**（`Coding` + `Full` + `Browser` 零拷贝联动）：只读根容器生成业务 CSV → Python 编写分析脚本并跑通 `unittest` → 生成可交互商业看板 HTML → 真实图形 Chrome 30fps 自动点击区域筛选按钮断言 KPI 实时变化。
+2. **生产工单自动化 · 人工同屏接管审批**（`Browser` + `Governance`）：在桌面真实 Chrome 中打开企业变更审批系统、筛选并结构化提取 Production 工单 → 到达高风险发布节点自动暂停并触发 **Human Takeover**，你可直接移动鼠标在真实 Chrome 里点击绿色 Approve 按钮或交还 Agent 落盘审计回执。
+3. **现代 Linux 桌面工作区**（`Desktop` + `Full`）：在 30fps XFCE4 桌面中拉起 **Mousepad 代码编辑器**、**Thunar 文件管理器** 与 **XFCE 现代终端**，自由拖拽缩放窗口、编辑代码或切换标签页。
 
 ---
 
