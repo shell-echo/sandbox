@@ -11,6 +11,7 @@ e2e/
 examples/
 sdk/
 out/
+demo-artifacts/
 productphase3gate/
 productphase4gate/
 productphase5gate/

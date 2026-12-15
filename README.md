@@ -49,10 +49,11 @@ go build -o sandbox-runtime .
 ./sandbox-runtime serve --config ./local-dev/config.toml
 ```
 
-Or run the one-command end-to-end demo (starts a local server, runs the Python SDK lifecycle, and cleans up):
+Or run the real end-to-end Docker demo covering all 4 profiles (`coding`, `browser`, `desktop`, `full`) and producing live screenshots in `demo-artifacts/`:
 
 ```bash
-./examples/demo/run-demo.sh
+./examples/demo/run-real-demo.sh all        # or: coding | browser | desktop | full
+./examples/demo/run-demo.sh                 # 5-second zero-Docker quick demo
 go run ./examples/demo/go_composable_demo.go
 ```
 

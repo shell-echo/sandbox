@@ -35,3 +35,6 @@ go.work.sum
 /config.toml
 /logs/
 /data/
+
+# Local real demo outputs
+demo-artifacts/

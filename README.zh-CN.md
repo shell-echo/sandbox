@@ -49,10 +49,11 @@ go build -o sandbox-runtime .
 ./sandbox-runtime serve --config ./local-dev/config.toml
 ```
 
-或一条命令直接运行端到端 Demo（自动编译启动本地服务、跑通 Python SDK 全生命周期与动态槽位编排并自动清理）：
+或一条命令运行真实 Docker 四形态端到端 Demo（`coding`、`browser`、`desktop`、`full`，实时产出截图至 `demo-artifacts/` 并自动清理）：
 
 ```bash
-./examples/demo/run-demo.sh
+./examples/demo/run-real-demo.sh all        # 或单跑: coding | browser | desktop | full
+./examples/demo/run-demo.sh                 # 无需 Docker 的 5 秒快速演示
 go run ./examples/demo/go_composable_demo.go
 ```
 
