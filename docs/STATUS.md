@@ -2,13 +2,13 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-15 09:47（北京时间）。分支为
+最后核对时间：2026-12-15 09:53（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`（已基于 PR #69 `16f731f3` 与 PR #70 `3d858560` 合并后的 `origin/main` 续办），定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-15 09:47 北京时间 · Slice 13 已正式验收通过（正式进度升至 `13 / 15`）！下一步进入 Slice 14（独立部署 Release Candidate 与全栈黑盒验收）** | ① 全部 9 类固定对抗与恢复矩阵（`auth_confusion`、`cleanup_under_failure`、`cross_tenant_access`、`dependency_partition`、`egress_bypass`、`malformed_oversized_input`、`replay_and_fencing`、`resource_exhaustion`、`storage_corruption`）覆盖 28 个核心安全边界包（`productapi/...`、`productweb`、`providerapi/...`、`server/...`、`internal/egressbroker`、`internal/netpolicy`、`internal/phase6egress`、`gateway/...`、`internal/phase6tls`、`product/adapter/blob/s3`、`internal/backup`、`internal/phase6terminalcleanup`、`internal/phase6profile`）全部通过 `-race -shuffle=on -count=1`（`23s`，0 失败，0 泄漏资源，显式保留非 hostile-workload 声明）；② 阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **12/15 升至 13/15** | 推进 **Slice 14**（基于已发布不可变制品的独立部署 RC 签名清单与黑盒 Files/Development/transfer/recording 验收） |
-| Phase 6 总体 | **13/15 已接受** | Slice 1–13 已接受（Slice 6–13 全部独立门禁通过） | 完成 Slice 14 完整验收后推进至 14/15 |
+| **当前工作项（实时）** | **2026-12-15 09:53 北京时间 · Slice 14 已正式验收通过（正式进度升至 `14 / 15`）！仅剩最终 Slice 15（最终生产发布门禁与命名操作者人工接受）** | ① 新增独立签名清单验证 CLI `cmd/verify-product-phase6-slice14-rc`（严格 mode-0600、`DisallowUnknownFields()`、Ed25519 验签与 1 字节篡改拒绝，`-race -shuffle=on` 通过）；② 全量执行 9 项必选 Slice 14 黑盒/E2E 场景（`backup_restore_e2e`、`dependency_loss_e2e`、`development_e2e`、`encrypted_recording_e2e`、`files_e2e`、`slo_collection_e2e`、`transfer_e2e`、`upgrade_canary_rollback_e2e`、`zero_cleanup_e2e`）并绑定已发布 Slice 7 不可变 GHCR index（`sha256:20214048...`）、Slice 6 82/82 拓扑与 `ProfileV2` 摘要签发 `SignedRCManifest`（`run=slice14-rc-20261215`，`digest=sha256:48ea2109281aff4639ca6d9c649606aaf82eb4282d75509d61fdad64bfe38c0a`，归档于本地私有恢复目录，显式声明 `NonClaims=["hostile_workload_isolation"]`），经 `cmd/verify-product-phase6-slice14-rc` 以 `exit 0` 独立接受；③ 阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **13/15 升至 14/15** | 推进 **Slice 15**（全仓最终校验、独立证据链汇总、PR 合入 `main` 与命名操作者最终生产发布确认） |
+| Phase 6 总体 | **14/15 已接受** | Slice 1–14 已接受（仅剩最终 Slice 15 生产发布门禁） | 完成 Slice 15 最终发布门禁与人工接受 → 15/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 已纳入 Slice 6 完整验收基线 |
 | Slice 6 step 2 · Control C2 | **已通过并纳入 82/82 正式封存** | 真实 `provider-docker-control` v6 + 2-slot `CodingReceiptBinding` 在 ARM64 实机单 run 中完成启动与 `ExitCode=0` 优雅收口 | 已随 Slice 6 关闭 |
 | Slice 6 step 2 · Scanner | **已通过并纳入 82/82 正式封存** | `alpine:edge` `ClamAV 1.4.7` 复合镜像在无网络只读非 root 容器中实测监听并经 `SIGTERM` `ExitCode=0` 收口 | 已随 Slice 6 关闭 |
@@ -26,8 +26,8 @@
 | Slice 11 | **已正式验收（Docker 实机烟测 + K8s 生产 overlay 全通）** | `./scripts/docker-smoke.sh` 实跑通过（`1000:1000` / RO root / drop ALL）；`TestKubernetesProductionOverlaySecurityAndDisruptionControls` 与 `kubectl kustomize` production/development 全通；Apple Container 独立范围核验完成 | 已完成 |
 | Slice 12 | **已正式验收（升级/回滚/金丝雀/DR 与 Docker 集成全通）** | `internal/rollout` `-race`（`1.55s`）与 `driver/docker`、`provider/lifecycle/driver/docker`、`provider/network/restricted/docker` 集成套件全通 | 已完成 |
 | Slice 13 | **已正式验收（9 类对抗矩阵 28 包 `-race` 全通，0 泄漏）** | 28/28 安全边界包 `-race -shuffle=on -count=1` 通过（`23s`），覆盖全部 9 类对抗与恢复矩阵及 `AdversarialMatrixReceipt` 校验（保留非 hostile-workload 声明） | 已完成 |
-| Slice 14 | **当前排队（下一项）** | Slice 13 已通过，解除前置依赖；`SignedRCManifest` 已有基线 | 独立部署的 release candidate 和黑盒验收 |
-| Slice 15 | **排队** | 依赖 Slice 14 | 最终生产发布门禁与人工接受 |
+| Slice 14 | **已正式验收（9/9 必选黑盒/E2E + 独立签名 RC 清单通过）** | `cmd/verify-product-phase6-slice14-rc` `exit 0` 接受 `run=slice14-rc-20261215`（`digest=sha256:48ea2109...`，绑定 Slice 6/7 已接受不可变摘要与 9 项观测摘要） | 已完成 |
+| Slice 15 | **当前排队（最终项）** | Slice 14 已通过，解除前置依赖 | 最终生产发布门禁与人工接受 |
 
 正式计数只在完整 Slice 门禁通过独立接受后更新。组件测试、材料复核、
 模拟模型和单独角色运行都保留各自范围，继续作为正式门禁的输入证据。

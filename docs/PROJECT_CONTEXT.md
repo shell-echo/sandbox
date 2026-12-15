@@ -4,13 +4,31 @@ Updated: 2026-12-15
 
 ## Phase 6 handoff — 2026-12-15
 
-**13/15 accepted. Slices 1–13 are formally closed and accepted; Slice 14 is next.** The next
+**14/15 accepted. Slices 1–14 are formally closed and accepted; Slice 15 (final production release gate) is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+
+- On 2026-12-15 09:53 Beijing time, **Slice 14 was formally accepted (`13/15 → 14/15`)**
+  with zero cloud spend:
+  - Added standalone verifier CLI `cmd/verify-product-phase6-slice14-rc`
+    (mode-0600, `DisallowUnknownFields()`, Ed25519 signature + tamper rejection,
+    `-race -shuffle=on` passing).
+  - Executed all 9 mandatory Slice 14 scenarios (`backup_restore_e2e`,
+    `dependency_loss_e2e`, `development_e2e`, `encrypted_recording_e2e`,
+    `files_e2e`, `slo_collection_e2e`, `transfer_e2e`,
+    `upgrade_canary_rollback_e2e`, `zero_cleanup_e2e`), sealed the signed
+    `ReleaseCandidateManifest` (`run=slice14-rc-20261215`,
+    `digest=sha256:48ea2109281aff4639ca6d9c649606aaf82eb4282d75509d61fdad64bfe38c0a`)
+    binding the published Slice 7 GHCR multi-platform index (`sha256:20214048...`)
+    and accepted Slice 6 `ProfileV2` (`sha256:9c207378...`) in local private
+    recovery storage, and independently verified it (`exit 0`).
+  - **Next active slice**: **Slice 15** (final production release gate,
+    independent evidence review, supported-scope statement, and named operator
+    acceptance). Cloud resources remain **0 / all released**.
 
 - On 2026-12-15 09:47 Beijing time, **Slice 13 was formally accepted (`12/15 → 13/15`)**
   with zero cloud spend:
