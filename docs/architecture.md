@@ -17,18 +17,107 @@
    - Exposes the standalone `/instances` HTTP API (`sandbox-runtime serve`) for local single-host development using Docker or macOS Apple Container.
    - Remains completely decoupled from the Provider wire contract.
 
-```text
-External Caller / Web Client
-       │
-       ├──► Product API / Web BFF (productapi, productweb, product)
-       │           │
-       │           ├──► PostgreSQL / S3 / KMS
-       │           ├──► Provider API (providerapi, provider) ──► Docker / Runtime Driver
-       │           └──► Gateway (gateway) ──► Streaming / CDP Fencing / Revocation
-       │                                           │
-       │                                           └──► Guest Agent (guestagent)
-       │
-       └──► Local /instances API (server, instance) ──► Docker / Apple Container
+```mermaid
+flowchart TB
+    subgraph Clients["Clients & Agent Ecosystem"]
+        WebUI["Web Browser UI (productweb)"]
+        ExtCaller["External Platform Caller"]
+        MCP["MCP Server (cmd/mcp-server)"]
+        SDK["Python / TypeScript SDK (sdk/)"]
+    end
+
+    subgraph ControlPlane["Three Decoupled Control Surfaces"]
+        Product["Product Surface (productapi / productweb / product)\nWorkspaces, Grants, Files, Transfers, Recordings"]
+        Provider["Provider Surface (providerapi / provider / contract)\nContract-Locked Execution & Lifecycle"]
+        LocalAPI["Local Management API (server/api / instance)\n/instances, /exec, /metrics, traceparent"]
+    end
+
+    subgraph Orchestration["Composable Orchestration & Streaming Gateway"]
+        Composable["Composable Workspace Manager (internal/composable)\nHot-Attach / Lazy-Attach Slots"]
+        WarmPool["Warm Pool (internal/warmpool)\nSingle-Use, Network-Isolated Standby Containers"]
+        Gateway["Streaming Gateway (gateway / cdpfence)\nTerminal PTY, WebRTC BrowserLive & DesktopLive (STUN/TURN)"]
+    end
+
+    subgraph SecurityStorage["Security, Persistence & Observability"]
+        Sec["Internal Security (internaltls / workloadpki / secretref / egress / breakglass)"]
+        PG["PostgreSQL 16 (State + Least-Privilege Action-History Witness)"]
+        Valkey["Valkey / Redis 8 (Capacity & Real-Time Revocation)"]
+        ObjStore["S3 / MinIO & Vault / KMS"]
+        Obs["Observability (internal/telemetry / backup / rollout)"]
+    end
+
+    subgraph Runtime["Hardened Container Runtime (Docker / Apple Container)"]
+        Vol[("Shared Workspace Volume (/mnt/user-data)")]
+        Coding["Coding Slot (Alpine + Shell + Guest Agent)"]
+        Browser["Browser Slot (Chromium CDP + Custom Seccomp + Egress Proxy)"]
+        Desktop["Desktop Slot (Xvfb + Openbox + FFmpeg + Broker)"]
+        Full["Optional Full Slot (profiles/full)"]
+    end
+
+    WebUI --> Product
+    ExtCaller --> Provider
+    MCP --> LocalAPI
+    SDK --> LocalAPI
+    SDK --> Product
+
+    Product --> Provider
+    Product --> Gateway
+    Product --> PG
+    Product --> ObjStore
+    Provider --> Composable
+    Provider --> WarmPool
+    Provider --> PG
+    LocalAPI --> WarmPool
+
+    Gateway --> Valkey
+    Gateway --> PG
+    Gateway --> Coding
+    Gateway --> Browser
+    Gateway --> Desktop
+
+    ControlPlane -. mTLS / CRL / Scoped Secrets .-> Sec
+    ControlPlane -. Metrics / W3C Trace .-> Obs
+
+    Composable --> Coding
+    Composable --> Browser
+    Composable --> Desktop
+    Composable --> Full
+    WarmPool --> Coding
+    WarmPool --> Browser
+    WarmPool --> Desktop
+
+    Coding --- Vol
+    Browser --- Vol
+    Desktop --- Vol
+    Full --- Vol
+```
+
+### Composable Workspace & Warm Pool Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant Caller as Agent / Caller
+    participant WS as Workspace Manager
+    participant Pool as Warm Pool (network=none)
+    participant Vol as Shared Volume (/mnt/user-data)
+
+    Caller->>WS: CreateWorkspace (capabilities: [coding])
+    WS->>Pool: Claim(coding, tenantBinding)
+    Pool-->>WS: Pre-warmed Coding Slot (~100-300ms)
+    WS->>Vol: Mount /mnt/user-data on Coding Slot
+
+    Caller->>WS: Browser Action (lazyAttach=true)
+    WS->>Pool: Claim(browser, tenantBinding)
+    Pool-->>WS: Pre-warmed Browser Slot
+    WS->>Vol: Mount same /mnt/user-data on Browser Slot
+    Note over WS,Vol: Files downloaded in Browser are immediately readable by Coding
+
+    Caller->>WS: DetachSlot(browser)
+    WS->>Pool: Destroy(browserSlot)
+    Note over Pool: Strictly single-use; RAM reclaimed, Coding stays alive
+
+    Caller->>WS: DestroyWorkspace
+    WS->>Pool: Destroy(codingSlot)
 ```
 
 ---

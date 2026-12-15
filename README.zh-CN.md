@@ -10,6 +10,44 @@
 
 ---
 
+## 系统架构总览
+
+```mermaid
+flowchart TB
+    Clients["接入层：Web UI / 外部平台调用方 / MCP Server / Python & TS SDK"]
+    subgraph Surfaces["三套解耦控制面"]
+        Product["Product API 与 Web BFF"]
+        Provider["契约锁定 Provider API"]
+        Local["本地 /instances + /exec 管理 API"]
+    end
+    subgraph Core["动态编排与流式网关"]
+        Composable["Workspace 动态槽位编排 & Warm Pool 预热池"]
+        Gateway["Streaming Gateway (PTY / CDP 围栏 / WebRTC 实时 GUI)"]
+    end
+    subgraph Infra["存储与安全基础设施"]
+        Stores["PostgreSQL 16 + 最小权限见证 / Valkey 8 吊销 / S3 / Vault & 内部 mTLS"]
+    end
+    subgraph Sandboxes["加固容器运行层 (非 Root / 只读根 / 定制 Seccomp)"]
+        Vol[("Workspace 共享数据卷 /mnt/user-data")]
+        Slots["Coding 槽位 | Browser 槽位 | Desktop 槽位 | 可选 Full 复合槽位"]
+    end
+
+    Clients --> Surfaces
+    Product --> Provider
+    Product --> Gateway
+    Provider --> Composable
+    Local --> Composable
+    Surfaces --> Stores
+    Gateway --> Stores
+    Composable --> Slots
+    Gateway --> Slots
+    Slots --- Vol
+```
+
+更完整的组件分层与动态热插拔时序图请参阅 [架构设计](docs/architecture.md)。
+
+---
+
 ## 核心能力
 
 - **契约锁定的 Provider 接口**：在 `contract/` 与 `compatibility/sandbox-runtime/contract.lock.json` 下锁定 OpenAPI、JSON Schema、语义规则、测试夹具与一致性测试套件。

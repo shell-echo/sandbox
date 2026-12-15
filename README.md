@@ -10,6 +10,44 @@
 
 ---
 
+## Architecture Overview
+
+```mermaid
+flowchart TB
+    Clients["Clients: Web UI / External Caller / MCP Server / Python & TS SDK"]
+    subgraph Surfaces["Control Surfaces"]
+        Product["Product API & Web BFF"]
+        Provider["Contract-Locked Provider API"]
+        Local["Local /instances + /exec API"]
+    end
+    subgraph Core["Orchestration & Gateway"]
+        Composable["Composable Slots & Warm Pool"]
+        Gateway["Gateway (PTY / CDP Fence / WebRTC Live)"]
+    end
+    subgraph Infra["Persistence & Security"]
+        Stores["PostgreSQL 16 + Witness / Valkey 8 / S3 / Vault & Internal mTLS"]
+    end
+    subgraph Sandboxes["Hardened Containers (Non-Root, RO Rootfs, Custom Seccomp)"]
+        Vol[("Shared /mnt/user-data Volume")]
+        Slots["Coding Slot | Browser Slot | Desktop Slot | Optional Full Slot"]
+    end
+
+    Clients --> Surfaces
+    Product --> Provider
+    Product --> Gateway
+    Provider --> Composable
+    Local --> Composable
+    Surfaces --> Stores
+    Gateway --> Stores
+    Composable --> Slots
+    Gateway --> Slots
+    Slots --- Vol
+```
+
+See [Architecture](docs/architecture.md) for the detailed component and lifecycle diagrams.
+
+---
+
 ## Key Capabilities
 
 - **Contract-Locked Provider Surface**: OpenAPI, JSON Schemas, semantic rules, fixtures, and a Conformance Suite pinned under `contract/` and `compatibility/sandbox-runtime/contract.lock.json`.
