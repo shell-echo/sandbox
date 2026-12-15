@@ -4,13 +4,26 @@ Updated: 2026-12-15
 
 ## Phase 6 handoff — 2026-12-15
 
-**12/15 accepted. Slices 1–12 are formally closed and accepted; Slice 13 is next.** The next
+**13/15 accepted. Slices 1–13 are formally closed and accepted; Slice 14 is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+
+- On 2026-12-15 09:47 Beijing time, **Slice 13 was formally accepted (`12/15 → 13/15`)**
+  with zero cloud spend:
+  - Passed 28/28 security-boundary and resilience packages under
+    `go test -race -shuffle=on -count=1 -p=6` (`23s`, 0 failures, 0 leaked
+    resources) covering all 9 fixed adversarial categories (`auth_confusion`,
+    `cleanup_under_failure`, `cross_tenant_access`, `dependency_partition`,
+    `egress_bypass`, `malformed_oversized_input`, `replay_and_fencing`,
+    `resource_exhaustion`, `storage_corruption`) plus `AdversarialMatrixReceipt`
+    validation with explicit non-hostile-workload non-claim.
+  - **Next active slice**: **Slice 14** (independent deployment release
+    candidate and black-box acceptance). Cloud resources remain **0 / all
+    released**.
 
 - On 2026-12-15 09:46 Beijing time, **Slice 12 was formally accepted (`11/15 → 12/15`)**
   with zero cloud spend:

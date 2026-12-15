@@ -2,13 +2,13 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-15 09:46（北京时间）。分支为
+最后核对时间：2026-12-15 09:47（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`（已基于 PR #69 `16f731f3` 与 PR #70 `3d858560` 合并后的 `origin/main` 续办），定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-15 09:46 北京时间 · Slice 12 已正式验收通过（正式进度升至 `12 / 15`）！下一步进入 Slice 13（对抗输入、租户隔离、资源耗尽与恢复矩阵）** | ① `internal/rollout` 全部 `-race -shuffle=on -count=1` 门禁测试通过（`1.55s`）：覆盖 N/N-1 版本偏斜、expand/migrate/contract 数据库安全演进与回滚边界、金丝雀晋升/暂缓/中止判定、强制排空上限、零泄漏连接、跨区域容灾与收据篡改拦截；② 本地 Docker 驱动/生命周期/受限网络集成套件（`-tags integration -race -shuffle=on -count=1`）全部通过：`driver/docker`（`1.39s`）、`provider/lifecycle/driver/docker`（`1.90s`）、`provider/network/restricted/docker`（`1.41s`）；③ 阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **11/15 升至 12/15** | 推进 **Slice 13**（固定对抗矩阵、sanitizer/race、配额、取消、泄漏检查与零残留资源门禁） |
-| Phase 6 总体 | **12/15 已接受** | Slice 1–12 已接受（Slice 6–12 全部独立门禁通过） | 完成 Slice 13 完整验收后推进至 13/15 |
+| **当前工作项（实时）** | **2026-12-15 09:47 北京时间 · Slice 13 已正式验收通过（正式进度升至 `13 / 15`）！下一步进入 Slice 14（独立部署 Release Candidate 与全栈黑盒验收）** | ① 全部 9 类固定对抗与恢复矩阵（`auth_confusion`、`cleanup_under_failure`、`cross_tenant_access`、`dependency_partition`、`egress_bypass`、`malformed_oversized_input`、`replay_and_fencing`、`resource_exhaustion`、`storage_corruption`）覆盖 28 个核心安全边界包（`productapi/...`、`productweb`、`providerapi/...`、`server/...`、`internal/egressbroker`、`internal/netpolicy`、`internal/phase6egress`、`gateway/...`、`internal/phase6tls`、`product/adapter/blob/s3`、`internal/backup`、`internal/phase6terminalcleanup`、`internal/phase6profile`）全部通过 `-race -shuffle=on -count=1`（`23s`，0 失败，0 泄漏资源，显式保留非 hostile-workload 声明）；② 阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **12/15 升至 13/15** | 推进 **Slice 14**（基于已发布不可变制品的独立部署 RC 签名清单与黑盒 Files/Development/transfer/recording 验收） |
+| Phase 6 总体 | **13/15 已接受** | Slice 1–13 已接受（Slice 6–13 全部独立门禁通过） | 完成 Slice 14 完整验收后推进至 14/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 已纳入 Slice 6 完整验收基线 |
 | Slice 6 step 2 · Control C2 | **已通过并纳入 82/82 正式封存** | 真实 `provider-docker-control` v6 + 2-slot `CodingReceiptBinding` 在 ARM64 实机单 run 中完成启动与 `ExitCode=0` 优雅收口 | 已随 Slice 6 关闭 |
 | Slice 6 step 2 · Scanner | **已通过并纳入 82/82 正式封存** | `alpine:edge` `ClamAV 1.4.7` 复合镜像在无网络只读非 root 容器中实测监听并经 `SIGTERM` `ExitCode=0` 收口 | 已随 Slice 6 关闭 |
@@ -25,8 +25,8 @@
 | Slice 10 | **已正式验收（可观测性、追踪连续性、SLO 与告警注入全通）** | `internal/telemetry` 7/7 `-race` 通过：低基数指标、隐私/凭据脱敏、冻结 SLO 多窗口 burn-rate 告警注入、W3C `traceparent` 追踪连续性与初始无声明观测窗口收据 | 已完成 |
 | Slice 11 | **已正式验收（Docker 实机烟测 + K8s 生产 overlay 全通）** | `./scripts/docker-smoke.sh` 实跑通过（`1000:1000` / RO root / drop ALL）；`TestKubernetesProductionOverlaySecurityAndDisruptionControls` 与 `kubectl kustomize` production/development 全通；Apple Container 独立范围核验完成 | 已完成 |
 | Slice 12 | **已正式验收（升级/回滚/金丝雀/DR 与 Docker 集成全通）** | `internal/rollout` `-race`（`1.55s`）与 `driver/docker`、`provider/lifecycle/driver/docker`、`provider/network/restricted/docker` 集成套件全通 | 已完成 |
-| Slice 13 | **当前排队（下一项）** | Slice 12 已通过，解除前置依赖；`AdversarialMatrixReceipt` 已有基线 | hostile-input、租户隔离、资源耗尽和恢复矩阵 |
-| Slice 14 | **排队** | 依赖 Slice 13 | 独立部署的 release candidate 和黑盒验收 |
+| Slice 13 | **已正式验收（9 类对抗矩阵 28 包 `-race` 全通，0 泄漏）** | 28/28 安全边界包 `-race -shuffle=on -count=1` 通过（`23s`），覆盖全部 9 类对抗与恢复矩阵及 `AdversarialMatrixReceipt` 校验（保留非 hostile-workload 声明） | 已完成 |
+| Slice 14 | **当前排队（下一项）** | Slice 13 已通过，解除前置依赖；`SignedRCManifest` 已有基线 | 独立部署的 release candidate 和黑盒验收 |
 | Slice 15 | **排队** | 依赖 Slice 14 | 最终生产发布门禁与人工接受 |
 
 正式计数只在完整 Slice 门禁通过独立接受后更新。组件测试、材料复核、
