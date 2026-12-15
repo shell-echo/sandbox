@@ -7,12 +7,12 @@
   "started_at": "2026-09-19T20:01:25.484855Z",
   "completed_at": "2026-09-19T20:01:41.312334Z",
   "base_provider_contract": {
-    "revision": "98995384c60a924f25ca58d3b7e561207bfa5be8",
-    "tree": "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16"
+    "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",
+    "tree": "3b89227388128e1ef37206dcee7a583973588380"
   },
   "desktop_provider_contract": {
-    "revision": "720ad15c343e71f36615dc4499edd5e764178bca",
-    "tree": "343ffde0819207cf99c005096c336735dd33a735"
+    "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",
+    "tree": "3b89227388128e1ef37206dcee7a583973588380"
   },
   "product_contract": {
     "tree": "sha256:9490513228774da2e06cc3d01bc65192d37adea89d12d4ad83efdd6ce0f14560",
@@ -30,7 +30,7 @@
   },
   "desktop_runtime": {
     "profile": "sandbox-desktop-v1",
-    "image": "ghcr.io/shell-echo/sandbox-desktop@sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300",
+    "image": "ghcr.io/shell-echo/sandbox-runtime-desktop@sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300",
     "index_digest": "sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300",
     "platform": "linux/arm64/v8",
     "platform_digest": "sha256:e5d01e272f87df8dc693ba81d85bce2a154ae541ac0166177a9290a005928505",
@@ -39,7 +39,7 @@
   },
   "development_template": {
     "template_id": "coding-shell-base-v1",
-    "image": "ghcr.io/shell-echo/sandbox-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1",
+    "image": "ghcr.io/shell-echo/sandbox-runtime-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1",
     "index_digest": "sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1",
     "selected": true
   },

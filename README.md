@@ -1,34 +1,32 @@
-<h1 align="center">Sandbox — Composable Linux Sandbox Runtime</h1>
-
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="Sandbox Logo" width="168" />
+  <img src="docs/assets/logo.png" alt="Sandbox — Composable AI Agent Infrastructure" width="116" />
 </p>
 
-<p align="center">
-  <b>🌐 Browser</b> &nbsp;|&nbsp;
-  <b>💻 Terminal</b> &nbsp;|&nbsp;
-  <b>🖥️ Desktop</b> &nbsp;|&nbsp;
-  <b>📁 Files</b> &nbsp;|&nbsp;
-  <b>🔒 Zero-Trust</b> &nbsp;|&nbsp;
-  <b>🔌 MCP</b>
-</p>
+<h1 align="center">Sandbox</h1>
 
 <p align="center">
-  <a href="README.zh-CN.md">🇨🇳 中文文档</a> &nbsp;|&nbsp;
-  <a href="docs/quickstart.md">🚀 Quickstart</a> &nbsp;|&nbsp;
-  <a href="docs/architecture.md">🏗️ Architecture</a> &nbsp;|&nbsp;
-  <a href="examples/demo/README.md">🌟 Examples</a> &nbsp;|&nbsp;
-  <a href="docs/benchmarks.md">📊 Benchmarks</a> &nbsp;|&nbsp;
-  <a href="docs/README.md">📚 Docs</a>
+  <strong>Composable AI Agent Infrastructure — zero-trust Linux sandboxes for coding, browsers, and 30fps cloud desktops.</strong><br/>
+  Contract-locked Provider API · On-demand hot-attach capability layers · Same-screen human takeover &amp; instant 403 revocation
 </p>
 
 <p align="center">
   <a href="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml"><img src="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-2563EB" alt="Runtime" />
+  <img src="https://img.shields.io/badge/Go-1.26%2B-18181B?logo=go&logoColor=00ADD8" alt="Go 1.26+" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-18181B" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-18181B" alt="Runtime" />
   <img src="https://img.shields.io/badge/MCP-Native-18181B" alt="MCP Native" />
 </p>
+
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a> &nbsp;·&nbsp;
+  <a href="docs/quickstart.md">Quickstart</a> &nbsp;·&nbsp;
+  <a href="examples/demo/README.md">Examples &amp; Workbench</a> &nbsp;·&nbsp;
+  <a href="docs/benchmarks.md">Benchmarks</a> &nbsp;·&nbsp;
+  <a href="docs/architecture.md">Architecture</a> &nbsp;·&nbsp;
+  <a href="docs/README.md">Docs</a>
+</p>
+
+<br/>
 
 <p align="center">
   <img src="docs/assets/demos/workbench-demo.gif" alt="Sandbox 4-Scene Interactive Workbench Walkthrough" width="100%" />

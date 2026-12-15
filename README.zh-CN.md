@@ -1,34 +1,32 @@
-<h1 align="center">Sandbox — 可组合的 Linux 容器沙箱运行时</h1>
-
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="Sandbox Logo" width="168" />
+  <img src="docs/assets/logo.png" alt="Sandbox — 可组合 AI Agent 基础设施" width="116" />
 </p>
 
-<p align="center">
-  <b>🌐 浏览器</b> &nbsp;|&nbsp;
-  <b>💻 终端</b> &nbsp;|&nbsp;
-  <b>🖥️ 云桌面</b> &nbsp;|&nbsp;
-  <b>📁 共享卷</b> &nbsp;|&nbsp;
-  <b>🔒 零信任隔离</b> &nbsp;|&nbsp;
-  <b>🔌 MCP</b>
-</p>
+<h1 align="center">Sandbox</h1>
 
 <p align="center">
-  <a href="README.md">🌐 English</a> &nbsp;|&nbsp;
-  <a href="docs/quickstart.zh-CN.md">🚀 快速上手</a> &nbsp;|&nbsp;
-  <a href="docs/architecture.zh-CN.md">🏗️ 架构设计</a> &nbsp;|&nbsp;
-  <a href="examples/demo/README.zh-CN.md">🌟 示例与演示</a> &nbsp;|&nbsp;
-  <a href="docs/benchmarks.zh-CN.md">📊 性能基准</a> &nbsp;|&nbsp;
-  <a href="docs/README.zh-CN.md">📚 文档目录</a>
+  <strong>可组合 AI Agent 基础设施 — 面向代码、浏览器与 30fps 云桌面的零信任 Linux 容器沙箱。</strong><br/>
+  契约锁定 Provider API · 按需热插拔能力层 · 同屏人工接管与 403 会话期内实时吊销
 </p>
 
 <p align="center">
   <a href="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml"><img src="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-2563EB" alt="Runtime" />
+  <img src="https://img.shields.io/badge/Go-1.26%2B-18181B?logo=go&logoColor=00ADD8" alt="Go 1.26+" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-18181B" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-18181B" alt="Runtime" />
   <img src="https://img.shields.io/badge/MCP-Native-18181B" alt="MCP Native" />
 </p>
+
+<p align="center">
+  <a href="README.md">English</a> &nbsp;·&nbsp;
+  <a href="docs/quickstart.zh-CN.md">快速上手</a> &nbsp;·&nbsp;
+  <a href="examples/demo/README.zh-CN.md">示例与工作台</a> &nbsp;·&nbsp;
+  <a href="docs/benchmarks.zh-CN.md">性能基准</a> &nbsp;·&nbsp;
+  <a href="docs/architecture.zh-CN.md">架构设计</a> &nbsp;·&nbsp;
+  <a href="docs/README.zh-CN.md">文档目录</a>
+</p>
+
+<br/>
 
 <p align="center">
   <img src="docs/assets/demos/workbench-demo.zh-CN.gif" alt="Sandbox 交互式工作台 4 场景演示" width="100%" />
