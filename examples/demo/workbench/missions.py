@@ -1064,8 +1064,10 @@ selectRegion('ALL');
 
             ta_rect = self.ctrl.cdp.evaluate(
                 "(() => { const el = document.getElementById('approval-note'); "
+                "el.scrollIntoView({block: 'center'}); "
                 "const r = el.getBoundingClientRect(); return {x: r.left + 40, y: r.top + 20}; })()"
             )
+            self._sleep(0.15, cancel_ev)
             self.ctrl.cdp.click(ta_rect["x"], ta_rect["y"])
             self.ctrl.cdp.insert_text("Canary metrics green (error rate 0.01%, p99 42ms). Ready for human sign-off.")
             self._sleep(0.4, cancel_ev)
@@ -1083,13 +1085,19 @@ selectRegion('ALL');
             status = self.ctrl.cdp.evaluate("document.getElementById('detail-status')?.innerText?.trim()")
             approved_by_human = status == "APPROVED"
             if not approved_by_human:
+                self.ctrl.cdp.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                self._sleep(0.25, cancel_ev)
                 btn_rect = self.ctrl.cdp.evaluate(
                     "(() => { const el = document.getElementById('approve-btn'); "
                     "const r = el.getBoundingClientRect(); return {x: r.left + r.width/2, y: r.top + r.height/2}; })()"
                 )
                 self.ctrl.cdp.click(btn_rect["x"], btn_rect["y"])
-                self._sleep(0.6, cancel_ev)
-                status = self.ctrl.cdp.evaluate("document.getElementById('detail-status')?.innerText?.trim()")
+                for _ in range(15):
+                    self._sleep(0.2, cancel_ev)
+                    status = self.ctrl.cdp.evaluate("document.getElementById('detail-status')?.innerText?.trim()")
+                    if status == "APPROVED":
+                        break
+            assert status == "APPROVED", f"CHG-2026-409 did not become APPROVED (got {status})"
 
             receipt = {
                 "ticket_id": "CHG-2026-409",
