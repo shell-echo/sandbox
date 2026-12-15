@@ -2,8 +2,8 @@
   "schema_version": 2,
   "evidence_profile": "browser-downstream-fencing-e2e-v1",
   "sources": {
-    "provider_revision": "59de37d5ee22776305dfaab866c25ea6bd5406bc",
-    "harness_baseline": "59de37d5ee22776305dfaab866c25ea6bd5406bc",
+    "provider_revision": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
+    "harness_baseline": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
     "gateway_component": {
       "path": "gateway/composition/browser.go",
       "revision": "b4d41c9a32b4ccf39edaba3fb8bf5ad239c1f945"
@@ -19,8 +19,8 @@
   },
   "contract": {
     "namespace": "urn:shell-echo:sandbox:provider-v1",
-    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
-    "tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+    "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",
+    "tree": "3b89227388128e1ef37206dcee7a583973588380",
     "suite_id": "sandbox-provider",
     "suite_version": "1.0.0",
     "suite_digest": "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391",
@@ -65,7 +65,7 @@
     },
     "database_index": 0,
     "server_config_sha256": "sha256:12a690a249f1c28c5d3617bcc051216c3261270237035494dcb17764aa2111d2",
-    "acl_template_sha256": "sha256:016ee77656e7bf55588f6663fa752df9cc050a030819a694ab825d880102213c",
+    "acl_template_sha256": "sha256:62b658800628f7f3d06b7c7bbf060f6227e5c026656fcda81329f21920b7d3c7",
     "provenance_not_established": true
   },
   "capacity_policy": {
@@ -144,7 +144,7 @@
     "action_max_bytes": 65536,
     "complete_message_required": true,
     "action_ack_message_type": "pong",
-    "action_ack_payload_sha256": "sha256:54f39ebeee5918fc51dc6db5929995b4400aeb511dd0a77b43ed1b214e996519",
+    "action_ack_payload_sha256": "sha256:9c706a57e263027ccfed327c51973c2de425dda947a67cf09136ffed2c3635db",
     "action_ack_after_send": true,
     "error_codes": [
       "invalid_activation",

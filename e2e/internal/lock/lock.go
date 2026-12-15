@@ -28,21 +28,21 @@ import (
 )
 
 const (
-	ProviderCommit   = "59de37d5ee22776305dfaab866c25ea6bd5406bc"
+	ProviderCommit   = "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da"
 	ContractNS       = "urn:shell-echo:sandbox:provider-v1"
-	ContractRevision = "720ad15c343e71f36615dc4499edd5e764178bca"
-	ContractTree     = "343ffde0819207cf99c005096c336735dd33a735"
+	ContractRevision = "c836637dc6a923f06a0d5346d42c3f95af5208ff"
+	ContractTree     = "3b89227388128e1ef37206dcee7a583973588380"
 
 	SuiteID            = "sandbox-provider"
 	SuiteVersion       = "1.0.0"
-	SuiteDigest        = "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"
+	SuiteDigest        = "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391"
 	SuiteDigestProfile = "rfc8785-full-document-excluding-suite-digest-v1"
 	SuiteProfile       = "sandbox-provider-v1"
 	SuiteCases         = 71
 
 	RemoteSuiteID            = "sandbox-provider-remote"
 	RemoteSuiteVersion       = "1.0.0"
-	RemoteSuiteDigest        = "sha256:167922d972229a97a64bf22bc6a36ee20d4de19a023395d9f004f00c54cc49d0"
+	RemoteSuiteDigest        = "sha256:1c5576a9accaaaf1110d764462ea7a44805c8d25545c269d4e0dc88ae3e4f3ac"
 	RemoteSuiteDigestProfile = "rfc8785-full-document-excluding-suite-digest-v1"
 	RemoteSuiteProfile       = "sandbox-provider-remote-discovery-v1"
 	RemoteSuiteCases         = 6

@@ -2,12 +2,12 @@
   "schema_version": 2,
   "provider": {
     "repository": "github.com/shell-echo/sandbox",
-    "commit": "59de37d5ee22776305dfaab866c25ea6bd5406bc"
+    "commit": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da"
   },
   "contract": {
     "namespace": "urn:shell-echo:sandbox:provider-v1",
-    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
-    "tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+    "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",
+    "tree": "3b89227388128e1ef37206dcee7a583973588380",
     "suite_id": "sandbox-provider",
     "suite_version": "1.0.0",
     "suite_digest": "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391",

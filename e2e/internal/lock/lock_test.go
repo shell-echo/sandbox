@@ -223,7 +223,7 @@ func TestSharedCapacityNormalizedConfigurationDigests(t *testing.T) {
 	if got, want := normalizedSHA256(SharedCapacityServerConfig), "sha256:12a690a249f1c28c5d3617bcc051216c3261270237035494dcb17764aa2111d2"; got != want {
 		t.Fatalf("server config digest = %s, want %s", got, want)
 	}
-	if got, want := normalizedSHA256(SharedCapacityACLTemplate), "sha256:4d660aa0861d5a7396f5e50bec072a813395ad13f19b23df53317d222c43743a"; got != want {
+	if got, want := normalizedSHA256(SharedCapacityACLTemplate), "sha256:265df036af4aa0698fc0fdb974614eb69b1bd8861a3b8f2761640ce4edce60ae"; got != want {
 		t.Fatalf("ACL template digest = %s, want %s", got, want)
 	}
 }
@@ -232,7 +232,7 @@ func TestDurableRevocationNormalizedConfigurationDigests(t *testing.T) {
 	if got, want := normalizedSHA256(DurableRevocationServerConfig), "sha256:12a690a249f1c28c5d3617bcc051216c3261270237035494dcb17764aa2111d2"; got != want {
 		t.Fatalf("server config digest = %s, want %s", got, want)
 	}
-	if got, want := normalizedSHA256(DurableRevocationACLTemplate), "sha256:901e39fd2ff5385dbbb8b93594bbbc737f669abeac27e982a409f290ac1e266a"; got != want {
+	if got, want := normalizedSHA256(DurableRevocationACLTemplate), "sha256:66b79847c3ece64e43ac7af511d884fd0b2faf0094e9c58171b9bda2e1ce387c"; got != want {
 		t.Fatalf("ACL template digest = %s, want %s", got, want)
 	}
 }

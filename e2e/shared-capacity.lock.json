@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "evidence_profile": "browser-shared-capacity-e2e-v1",
-  "provider_commit": "59de37d5ee22776305dfaab866c25ea6bd5406bc",
+  "provider_commit": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
   "valkey": {
     "image": "ghcr.io/valkey-io/valkey",
     "index_digest": "sha256:ccfa19b0d743e48927e1c8c14e39e0acb97b5cea347fef0bfe340247fea920cd",
@@ -10,7 +10,7 @@
       "linux/arm64": "sha256:d31209ff403ca1d95218612dd936405d84837a90bc00e3b631ebc6373b91830e"
     },
     "server_config_sha256": "sha256:12a690a249f1c28c5d3617bcc051216c3261270237035494dcb17764aa2111d2",
-    "acl_template_sha256": "sha256:4d660aa0861d5a7396f5e50bec072a813395ad13f19b23df53317d222c43743a"
+    "acl_template_sha256": "sha256:265df036af4aa0698fc0fdb974614eb69b1bd8861a3b8f2761640ce4edce60ae"
   },
   "capacity_policy": {
     "max_total": 4,

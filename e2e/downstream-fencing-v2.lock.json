@@ -2,8 +2,8 @@
   "schema_version": 2,
   "evidence_profile": "browser-downstream-fencing-e2e-v2",
   "sources": {
-    "provider_revision": "59de37d5ee22776305dfaab866c25ea6bd5406bc",
-    "harness_baseline": "59de37d5ee22776305dfaab866c25ea6bd5406bc",
+    "provider_revision": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
+    "harness_baseline": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
     "gateway_component": {
       "path": "gateway/composition/browser.go",
       "revision": "b4d41c9a32b4ccf39edaba3fb8bf5ad239c1f945"
@@ -23,13 +23,13 @@
   },
   "base_lock": {
     "path": "e2e/downstream-fencing.lock.json",
-    "sha256": "sha256:093abd963c0d4ca0dd435d94bfe61df04f5fd6372a9e5d04472d51d3a3e2b23b",
+    "sha256": "sha256:82756ef6d10805ef8747efd705bb8415fa29e8d6700b9af107d09e2eb564426a",
     "evidence_profile": "browser-downstream-fencing-e2e-v1"
   },
   "contract": {
     "namespace": "urn:shell-echo:sandbox:provider-v1",
-    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
-    "tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+    "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",
+    "tree": "3b89227388128e1ef37206dcee7a583973588380",
     "suite_id": "sandbox-provider",
     "suite_version": "1.0.0",
     "suite_digest": "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391",
@@ -73,7 +73,7 @@
     "restores_witness": false,
     "reuses_capacity_fence": true
   },
-  "acl_template_sha256": "sha256:70d93b2f7b3e82f17be65be523b80f4d8456fdfb3c7722988fa950ee39699208",
+  "acl_template_sha256": "sha256:9fd3fb0a8298d915d036293c7d162d34408026d2307ae42c3667196a170adbc8",
   "scenarios": [
     "ordinary bounded real-CDP mutation through the unique ingress",
     "Gateway A SIGSTOP beyond its confirmed capacity lease",

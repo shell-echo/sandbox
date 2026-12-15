@@ -143,7 +143,7 @@ func TestDownstreamFencingNormalizedConfigurationDigests(t *testing.T) {
 	if got, want := normalizedSHA256(DownstreamFencingServerConfig), "sha256:12a690a249f1c28c5d3617bcc051216c3261270237035494dcb17764aa2111d2"; got != want {
 		t.Fatalf("server config digest = %s, want %s", got, want)
 	}
-	if got, want := normalizedSHA256(DownstreamFencingACLTemplate), "sha256:016ee77656e7bf55588f6663fa752df9cc050a030819a694ab825d880102213c"; got != want {
+	if got, want := normalizedSHA256(DownstreamFencingACLTemplate), "sha256:62b658800628f7f3d06b7c7bbf060f6227e5c026656fcda81329f21920b7d3c7"; got != want {
 		t.Fatalf("ACL template digest = %s, want %s", got, want)
 	}
 }

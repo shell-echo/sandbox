@@ -2,8 +2,8 @@
   "schema_version": 2,
   "evidence_profile": "browser-postgres-controlled-restore-e2e-v1",
   "sources": {
-    "provider_revision": "59de37d5ee22776305dfaab866c25ea6bd5406bc",
-    "harness_baseline": "59de37d5ee22776305dfaab866c25ea6bd5406bc",
+    "provider_revision": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
+    "harness_baseline": "12cb415f9c417e6b8e7b6b7be647ce75b0fda3da",
     "gateway_component": {
       "path": "gateway/composition/browser.go",
       "revision": "b4d41c9a32b4ccf39edaba3fb8bf5ad239c1f945"
@@ -23,13 +23,13 @@
   },
   "base_lock": {
     "path": "e2e/downstream-fencing-v2.lock.json",
-    "sha256": "sha256:71bf4f53b6bc532a5454a10dcf6f6140843ccda5d6ea4ea31b7db728313442a4",
+    "sha256": "sha256:ffb064d49968f9c073aed4e0c84ed6f2855da72d563cb46d4c0b947f2579690c",
     "evidence_profile": "browser-downstream-fencing-e2e-v2"
   },
   "contract": {
     "namespace": "urn:shell-echo:sandbox:provider-v1",
-    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
-    "tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+    "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",
+    "tree": "3b89227388128e1ef37206dcee7a583973588380",
     "suite_id": "sandbox-provider",
     "suite_version": "1.0.0",
     "suite_digest": "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391",
@@ -68,7 +68,7 @@
     "database": "witness",
     "runtime_role": "sandbox_witness",
     "migration_path": "gateway/capacity/redis/migrations/0001_action_history_witness.sql",
-    "migration_sha256": "sha256:b1f8885738f38b8e9ea62efb840042f235b519f8f388ee59fe119b58e850289a",
+    "migration_sha256": "sha256:afbfe9d7fffee66efd5bd3d8eb43267af9bc6a03c6de8e68ec40431ad6a86a6a",
     "provenance_not_established": true,
     "same_runner": true,
     "independent_failure_domain": false
