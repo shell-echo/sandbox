@@ -220,10 +220,23 @@ class WorkbenchController:
         self.audit("desktop.launch", f"Focused/launched '{app}' on live XFCE4 desktop")
         return {"ok": True}
 
+    def ensure_chromium_ready(self, timeout: float = 15.0) -> None:
+        """Ensure Chromium GUI is running and CDP is connected (auto-launches if closed)."""
+        self._ensure_not_revoked("browser.ensure")
+        if not self.cdp.get_local_devtools_url():
+            self.launch_desktop_app("chromium")
+            end = time.time() + timeout
+            while time.time() < end:
+                if self.cdp.get_local_devtools_url():
+                    break
+                time.sleep(0.3)
+            self.cdp.connect(deadline=10.0)
+        else:
+            self.launch_desktop_app("chromium")
+
     def browser_navigate(self, url: str) -> dict[str, Any]:
-        if self.control_mode == "REVOKED":
-            raise SessionRevokedError("Session is revoked; click Reset first")
-        self.launch_desktop_app("chromium")
+        self._ensure_not_revoked("browser.navigate")
+        self.ensure_chromium_ready()
         self.cdp.navigate(url)
         self.audit("browser.navigate", f"Live GUI Chromium navigated to {self.cdp.current_url}")
         return {"ok": True, "url": self.cdp.current_url, "title": self.cdp.current_title}

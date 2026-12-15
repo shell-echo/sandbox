@@ -130,10 +130,7 @@ class MissionRunner:
             raise
 
     def _focus_chromium_window(self) -> None:
-        self.ctrl.exec_workbench(
-            "DISPLAY=:99 bash -c 'WIN=$(xdotool search --onlyvisible --class chromium | head -n 1); "
-            "if [ -n \"$WIN\" ]; then xdotool windowactivate \"$WIN\" >/dev/null 2>&1 || true; fi'"
-        )
+        self.ctrl.ensure_chromium_ready()
 
     def run(
         self,

@@ -487,6 +487,7 @@
               <div class="dt-revoked-mask" id="dt-revoked-mask">
                 <span id="dt-mask-title">403 SESSION_REVOKED · DevTools 已实时围栏断链</span>
                 <span id="dt-mask-sub" style="font-size:12px;font-weight:400;color:var(--muted);">点击右上角「重置会话」签发新租约后自动恢复检查器</span>
+                <button class="btn primary sm" id="dt-reopen-btn" style="display:none;margin-top:6px;" onclick="launchApp('chromium')">重新打开 Chrome</button>
               </div>
 
               <!-- Full Official Chromium DevTools (Elements, Console, Sources, Network, Performance, Memory, Application, Security, Lighthouse, Recorder) -->
@@ -1183,13 +1184,16 @@ function renderState(st) {
     ptyWsUrl = st.pty_ws_url;
   }
   const dtMask = document.getElementById('dt-revoked-mask');
+  const dtReopenBtn = document.getElementById('dt-reopen-btn');
   if (st.control_mode === 'REVOKED') {
     document.getElementById('dt-mask-title').textContent = '403 SESSION_REVOKED · DevTools 已实时围栏断链';
     document.getElementById('dt-mask-sub').textContent = '点击右上角「重置会话」签发新租约后自动恢复检查器';
+    if (dtReopenBtn) dtReopenBtn.style.display = 'none';
     dtMask.style.display = 'flex';
   } else if (st.devtools_embed_url) {
     officialDevToolsUrl = st.devtools_embed_url;
     dtMask.style.display = 'none';
+    if (dtReopenBtn) dtReopenBtn.style.display = 'none';
     const pop = document.getElementById('dt-popout');
     if (pop) pop.href = st.devtools_embed_url;
     if (dockPos !== 'none') ensureOfficialDevToolsLoaded();
@@ -1200,7 +1204,8 @@ function renderState(st) {
       officialDevToolsLoaded = false;
     }
     document.getElementById('dt-mask-title').textContent = '沙箱内 Chrome 当前未打开（云桌面正常运行中）';
-    document.getElementById('dt-mask-sub').textContent = '点击上方「Chrome」按钮即可一键重新启动浏览器并自动重连 DevTools';
+    document.getElementById('dt-mask-sub').textContent = '点击下方按钮或直接输入 URL / 运行任务即可自动拉起浏览器并重连 DevTools';
+    if (dtReopenBtn) dtReopenBtn.style.display = 'inline-flex';
     dtMask.style.display = 'flex';
   }
 
