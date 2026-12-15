@@ -4,13 +4,26 @@ Updated: 2026-12-15
 
 ## Phase 6 handoff — 2026-12-15
 
-**11/15 accepted. Slices 1–11 are formally closed and accepted; Slice 12 is next.** The next
+**12/15 accepted. Slices 1–12 are formally closed and accepted; Slice 13 is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+
+- On 2026-12-15 09:46 Beijing time, **Slice 12 was formally accepted (`11/15 → 12/15`)**
+  with zero cloud spend:
+  - Passed `internal/rollout` `-race -shuffle=on -count=1` (`1.55s`) covering
+    N/N-1 version skew, expand/migrate/contract DB safety and rollback limits,
+    canary promote/hold/abort decisions, forced drain bounds, zero leaked
+    connections, and cross-region DR receipt validation + tamper rejection.
+  - Passed tagged Docker integration suites (`-tags integration -race -shuffle=on -count=1`):
+    `driver/docker` (`1.39s`), `provider/lifecycle/driver/docker` (`1.90s`), and
+    `provider/network/restricted/docker` (`1.41s`).
+  - **Next active slice**: **Slice 13** (hostile-input, tenant isolation,
+    resource exhaustion, and resilience campaign). Cloud resources remain **0 /
+    all released**.
 
 - On 2026-12-15 09:41 Beijing time, **Slice 11 was formally accepted (`10/15 → 11/15`)**
   with zero cloud spend:
