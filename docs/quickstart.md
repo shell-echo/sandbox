@@ -55,8 +55,7 @@ Drop [`examples/mcp-client/mcp-config.json`](../examples/mcp-client/mcp-config.j
 
 ---
 
-## 5. Use Python / TypeScript SDKs or Migrate DeerFlow
+## 5. Use Python & TypeScript SDKs
 
-- **Python SDK**: `pip install -e ./sdk/python`
+- **Python SDK**: `pip install -e ./sdk/python` (provides `SandboxRuntimeClient`, `SandboxSession`, and `SandboxManager`)
 - **TypeScript SDK**: `@shell-echo/sandbox-runtime-sdk` in `sdk/typescript/`
-- **DeerFlow 2.0 Migration**: See [DeerFlow Integration Guide](integrations/deerflow.md) to replace `agent-infra/sandbox` in 3 lines of `config.yaml`.

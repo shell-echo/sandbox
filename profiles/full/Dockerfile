@@ -1,7 +1,7 @@
 # Lean composite "full" sandbox profile (Coding + Browser + Desktop X11).
 # Intentionally omits heavy VS Code Server and Jupyter bloat while providing
 # Python 3, Node.js, headless Chromium (CDP), Xvfb/Openbox/FFmpeg, and the
-# standard /mnt/user-data/{workspace,uploads,outputs} DeerFlow/Workspace layout.
+# standard /mnt/user-data/{workspace,uploads,outputs} workspace layout.
 # Runs strictly as non-root 1000:1000 and is compatible with
 # profiles/browser/image/chromium-seccomp.json (no seccomp=unconfined needed).
 

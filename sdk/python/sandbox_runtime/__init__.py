@@ -1,11 +1,17 @@
-"""Lightweight Python client and DeerFlow adapter for sandbox-runtime."""
+"""Zero-dependency Python SDK for sandbox-runtime."""
 
-from .client import SandboxRuntimeClient, SandboxRuntimeError
-from .deerflow import SandboxRuntimeInstance, SandboxRuntimeProvider
+from .client import (
+    SandboxManager,
+    SandboxRuntimeClient,
+    SandboxRuntimeError,
+    SandboxSession,
+    normalize_workspace_path,
+)
 
 __all__ = [
+    "SandboxManager",
     "SandboxRuntimeClient",
     "SandboxRuntimeError",
-    "SandboxRuntimeInstance",
-    "SandboxRuntimeProvider",
+    "SandboxSession",
+    "normalize_workspace_path",
 ]

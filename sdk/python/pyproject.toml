@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sandbox-runtime-sdk"
 version = "0.1.0"
-description = "Lightweight Python SDK and DeerFlow 2.0 drop-in SandboxProvider for sandbox-runtime"
+description = "Zero-dependency Python SDK for sandbox-runtime"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 dependencies = []

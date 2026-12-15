@@ -48,7 +48,7 @@ docker compose -f deploy/docker-compose.yml up -d
 ./examples/curl-quickstart.sh
 ```
 
-See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server`, Python/TypeScript SDKs, and the [DeerFlow 2.0 Migration Guide](docs/integrations/deerflow.md)).
+See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server` and Python/TypeScript SDKs).
 
 ---
 

@@ -59,7 +59,7 @@ jobs:
       - run: go mod download
       - run: go test -race -shuffle=on -count=1 ./...
       - run: go vet ./...
-      - name: Verify Python SDK & DeerFlow adapter
+      - name: Verify Python SDK
         run: PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -v
       - name: Verify retained Product Phase 5 Desktop evidence
         run: go run ./cmd/verify-product-phase5-evidence -manifest docs/audits/product-phase-5-desktop-evidence.json

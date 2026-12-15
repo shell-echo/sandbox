@@ -11,7 +11,6 @@
 
 ## Integration & Contracts
 
-- [DeerFlow 2.0 Migration Guide](integrations/deerflow.md) — Drop-in `SandboxRuntimeProvider` replacing `agent-infra/sandbox`.
 
 - [Provider Integration Profile](platform-integration-profile.md) — Non-normative guide for external services integrating with the Provider Contract.
 - [External Caller Qualification](qualification/external-caller-coding-shell-v1.md) — External caller qualification protocol for Coding/Shell.

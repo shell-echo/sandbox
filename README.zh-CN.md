@@ -48,7 +48,7 @@ docker compose -f deploy/docker-compose.yml up -d
 ./examples/curl-quickstart.sh
 ```
 
-完整入门指南（含原生 MCP Server `cmd/mcp-server`、Python/TypeScript SDK 与 **[DeerFlow 2.0 平滑替换指南](docs/integrations/deerflow.md)**）请查看 [5 分钟快速上手](docs/quickstart.md)。
+完整入门指南（含原生 MCP Server `cmd/mcp-server` 与 Python/TypeScript SDK）请查看 [5 分钟快速上手](docs/quickstart.md)。
 
 ---
 

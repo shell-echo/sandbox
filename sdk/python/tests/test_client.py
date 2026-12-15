@@ -3,7 +3,7 @@ import json
 import threading
 import unittest
 
-from sandbox_runtime.deerflow import SandboxRuntimeProvider, normalize_virtual_path
+from sandbox_runtime import SandboxManager, normalize_workspace_path
 
 
 class _MockHandler(http.server.BaseHTTPRequestHandler):
@@ -58,7 +58,7 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
 
-class TestDeerFlowProvider(unittest.TestCase):
+class TestPythonSDK(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         _MockHandler.instances.clear()
@@ -73,31 +73,31 @@ class TestDeerFlowProvider(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
 
-    def test_virtual_path_confinement(self):
+    def test_workspace_path_confinement(self):
         self.assertEqual(
-            normalize_virtual_path("/mnt/user-data/workspace/app.py"),
+            normalize_workspace_path("/mnt/user-data/workspace/app.py"),
             "/mnt/user-data/workspace/app.py",
         )
         with self.assertRaises(ValueError):
-            normalize_virtual_path("/mnt/user-data/workspace/../../etc/passwd")
+            normalize_workspace_path("/mnt/user-data/workspace/../../etc/passwd")
         with self.assertRaises(ValueError):
-            normalize_virtual_path("/etc/shadow")
+            normalize_workspace_path("/etc/shadow")
 
     def test_acquire_reuse_exec_and_release(self):
-        provider = SandboxRuntimeProvider(endpoint=f"http://127.0.0.1:{self.port}", api_token="tok")
-        sid1 = provider.acquire(thread_id="thread-abc")
-        sid2 = provider.acquire(thread_id="thread-abc")
+        manager = SandboxManager(endpoint=f"http://127.0.0.1:{self.port}", api_token="tok")
+        sid1 = manager.acquire(session_key="session-abc")
+        sid2 = manager.acquire(session_key="session-abc")
         self.assertEqual(sid1, sid2)
 
-        sandbox = provider.get(sid1)
-        self.assertIsNotNone(sandbox)
-        assert sandbox is not None
-        self.assertEqual(sandbox.execute_command("echo hi"), "ok\n")
-        sandbox.write_file("/mnt/user-data/workspace/hello.txt", "world")
+        session = manager.get(sid1)
+        self.assertIsNotNone(session)
+        assert session is not None
+        self.assertEqual(session.execute_command("echo hi"), "ok\n")
+        session.write_file("/mnt/user-data/workspace/hello.txt", "world")
         self.assertTrue(any("hello.txt" in c for c in _MockHandler.commands))
 
-        provider.release(sid1)
-        self.assertIsNone(provider.get(sid1))
+        manager.release(sid1)
+        self.assertIsNone(manager.get(sid1))
 
 
 if __name__ == "__main__":
