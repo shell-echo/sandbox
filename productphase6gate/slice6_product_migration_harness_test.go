@@ -86,8 +86,8 @@ func TestSlice6ProductCurrentTableGrantIsAtomicAndClosed(t *testing.T) {
 	defer clear(script)
 	value := string(script)
 	if !strings.HasPrefix(value, "BEGIN;\n") || !strings.HasSuffix(value, "COMMIT;\n") ||
-		strings.Count(value, "GRANT SELECT,INSERT,UPDATE,DELETE ON sandbox_runtime_product.") != 29 ||
-		strings.Count(value, "GRANT SELECT ON sandbox_runtime_product.schema_migrations") != 1 ||
+		strings.Count(value, "GRANT SELECT,INSERT,UPDATE,DELETE ON sandbox_product.") != 29 ||
+		strings.Count(value, "GRANT SELECT ON sandbox_product.schema_migrations") != 1 ||
 		!strings.Contains(value, "DO $$ BEGIN IF NOT (") ||
 		strings.Contains(value, "ALTER DEFAULT PRIVILEGES") || strings.Contains(value, "ON ALL TABLES") ||
 		strings.Contains(value, "REVOKE") || strings.Contains(value, "GRANT OPTION") {
@@ -106,8 +106,8 @@ func TestSlice6ProductCurrentTableGrantIsAtomicAndClosed(t *testing.T) {
 }
 
 func TestSlice6FrozenProductMigrationSourceTables(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT") == "" ||
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION") == "" {
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT") == "" ||
+		os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION") == "" {
 		t.Skip("set exact clean Slice 6 source path and revision")
 	}
 	tables, err := slice6FrozenProductMigrationTables(t.Context())
@@ -121,7 +121,7 @@ func TestSlice6FrozenProductMigrationSourceTables(t *testing.T) {
 }
 
 func TestSlice6ProductGrantRealSQLSyntaxProbe(t *testing.T) {
-	id := os.Getenv("SANDBOX_RUNTIME_PHASE6_SQL_SYNTAX_PROBE_ID")
+	id := os.Getenv("SANDBOX_PHASE6_SQL_SYNTAX_PROBE_ID")
 	if id == "" {
 		t.Skip("set exact isolated disposable PostgreSQL syntax probe container")
 	}
@@ -144,13 +144,13 @@ func TestSlice6ProductGrantRealSQLSyntaxProbe(t *testing.T) {
 	runSQL("postgres", "CREATE ROLE product_migrator LOGIN;\nCREATE ROLE product_runtime LOGIN;\nCREATE DATABASE product;\n")
 	var tables []string
 	var setup strings.Builder
-	setup.WriteString("BEGIN;\nCREATE SCHEMA sandbox_runtime_product AUTHORIZATION product_migrator;\nSET ROLE product_migrator;\n")
-	setup.WriteString("CREATE TABLE sandbox_runtime_product.schema_migrations(version bigint,digest text);\n")
+	setup.WriteString("BEGIN;\nCREATE SCHEMA sandbox_product AUTHORIZATION product_migrator;\nSET ROLE product_migrator;\n")
+	setup.WriteString("CREATE TABLE sandbox_product.schema_migrations(version bigint,digest text);\n")
 	for index := range 29 {
 		table := fmt.Sprintf("table_%02d", index)
 		tables = append(tables, table)
 		if index < 28 {
-			setup.WriteString("CREATE TABLE sandbox_runtime_product." + table + "(id bigint);\n")
+			setup.WriteString("CREATE TABLE sandbox_product." + table + "(id bigint);\n")
 		}
 	}
 	setup.WriteString("COMMIT;\n")
@@ -166,7 +166,7 @@ func TestSlice6ProductGrantRealSQLSyntaxProbe(t *testing.T) {
 	if err != nil || preGrant != "false|false" {
 		t.Fatalf("failed grant transaction leaked schema authority or readback failed: value=%q err=%v", preGrant, err)
 	}
-	runSQL("product", "SET ROLE product_migrator;\nCREATE TABLE sandbox_runtime_product.table_28(id bigint);\n")
+	runSQL("product", "SET ROLE product_migrator;\nCREATE TABLE sandbox_product.table_28(id bigint);\n")
 	status, observeErr = slice6ObserveProductMigrationDatabase(ctx, id)
 	if observeErr != nil || status != "zero-committed-migrations-catalog-30-1-29-0" {
 		t.Fatalf("bounded read-only zero-ledger observation failed: status=%s err=%v", status, observeErr)

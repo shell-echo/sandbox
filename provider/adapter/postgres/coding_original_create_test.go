@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 func TestCodingOriginalEnvelopeSurvivesRelease(t *testing.T) {

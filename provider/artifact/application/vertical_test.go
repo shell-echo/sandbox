@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	artifactmemory "github.com/shell-echo/sandbox-runtime/provider/artifact/repository/memory"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	artifactmemory "github.com/shell-echo/sandbox/provider/artifact/repository/memory"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 type verticalSandboxReader struct {

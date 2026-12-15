@@ -15,7 +15,7 @@ import (
 const (
 	// ConfigEnvironment is retained because the locked gateway image consumes
 	// this repository-private environment variable. It is not Browser authority.
-	ConfigEnvironment = "SANDBOX_RUNTIME_BROWSER_EGRESS_CONFIG"
+	ConfigEnvironment = "SANDBOX_BROWSER_EGRESS_CONFIG"
 	maxPolicyHosts    = 256
 	maxPolicyBytes    = 32 << 10
 )

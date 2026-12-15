@@ -123,7 +123,7 @@ func TestProtectedOperationGateAuthenticatesBearerBeforeBindings(t *testing.T) {
 func TestProtectedOperationGateRejectsTrustedIssuerSubstitutionAsUnauthenticated(t *testing.T) {
 	fixture := newEdDSAFixture(t)
 	token, _, _, clock := gateTokenAndBinding()
-	token.Claims.Issuer = "https://other-caller.example.invalid/sandbox-runtime"
+	token.Claims.Issuer = "https://other-caller.example.invalid/sandbox"
 	compact := fixture.token(t, JWSHeader{Algorithm: fixture.algorithm, KeyID: fixture.keyID, Type: expectedJWSType}, token.Claims)
 	guard := &recordingMutationGuard{}
 	gate, err := NewProtectedOperationGate(fixture.keys, validAdmissionAuthorityForTest(), &clock, guard)
@@ -150,7 +150,7 @@ func TestProtectedOperationGateRejectsLocalAuthorityMismatchBeforeGuard(t *testi
 		audience string
 	}{
 		{name: "provider revision", revision: "provider-revision-other", audience: testProviderAudience},
-		{name: "provider audience", revision: testProviderRevision, audience: "urn:shell-echo:sandbox-runtime:provider-instance:provider-other"},
+		{name: "provider audience", revision: testProviderRevision, audience: "urn:shell-echo:sandbox:provider-instance:provider-other"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			authority, err := NewAdmissionAuthority(testAdmissionIssuer, test.revision, test.audience)

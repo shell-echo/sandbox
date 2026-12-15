@@ -15,12 +15,12 @@ import (
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5/pgxpool"
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
-	recordinglocal "github.com/shell-echo/sandbox-runtime/product/adapter/recording/local"
+	"github.com/shell-echo/sandbox/gateway"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
+	recordinglocal "github.com/shell-echo/sandbox/product/adapter/recording/local"
 )
 
 const releaseLivePrivateSubprotocol = "sandbox-browser-live-private.v1"

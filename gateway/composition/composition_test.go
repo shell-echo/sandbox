@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/adapter"
-	"github.com/shell-echo/sandbox-runtime/provider/session/reference"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/adapter"
+	"github.com/shell-echo/sandbox/provider/session/reference"
+	"github.com/shell-echo/sandbox/provider/terminal"
 )
 
 var compositionTestTime = time.Date(2026, 8, 27, 8, 0, 0, 0, time.UTC)

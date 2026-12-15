@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
+	"github.com/shell-echo/sandbox/instance"
 )
 
 // Exec simulates bounded command execution on a running fake instance.

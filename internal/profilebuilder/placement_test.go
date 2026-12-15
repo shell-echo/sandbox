@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestPrincipalPlacementComesOnlyFromReviewedInventory(t *testing.T) {

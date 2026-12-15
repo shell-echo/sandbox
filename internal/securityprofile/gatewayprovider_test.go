@@ -14,7 +14,7 @@ func TestGatewayProviderBoundaryPinsPrivateOriginAndBothIdentities(t *testing.T)
 	for _, candidate := range []string{
 		"wss://10.14.0.4:8448/private/terminal", "wss://10.14.0.3:8444/private/terminal",
 		"wss://10.14.0.3:8448/", "wss://10.14.0.3:8448/private/browser",
-		"wss://provider.sandbox-runtime.test:8448/private/terminal", "ws://10.14.0.3:8448/private/terminal",
+		"wss://provider.sandbox.test:8448/private/terminal", "ws://10.14.0.3:8448/private/terminal",
 		"wss://10.14.0.3:8448/private/terminal?role=admin",
 	} {
 		if _, _, _, _, _, err := profile.GatewayProviderBoundary(candidate); err == nil {

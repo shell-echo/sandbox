@@ -1,52 +1,52 @@
 {
-  "contract_namespace": "urn:shell-echo:sandbox-runtime:product-v1alpha1",
+  "contract_namespace": "urn:shell-echo:sandbox:product-v1alpha1",
   "contract_version": "0.1.0",
   "maturity": "phase-1-design-authority",
   "resources": [
     {
       "path": "conformance/product-v1alpha1-suite.json",
       "kind": "conformance-suite",
-      "id": "urn:shell-echo:sandbox-runtime:product-conformance:v1alpha1"
+      "id": "urn:shell-echo:sandbox:product-conformance:v1alpha1"
     },
     {
       "path": "fixtures/create-workspace-request.json",
       "kind": "fixture",
-      "id": "urn:shell-echo:sandbox-runtime:product-fixture:create-workspace-request:v1alpha1"
+      "id": "urn:shell-echo:sandbox:product-fixture:create-workspace-request:v1alpha1"
     },
     {
       "path": "fixtures/product-error.json",
       "kind": "fixture",
-      "id": "urn:shell-echo:sandbox-runtime:product-fixture:product-error:v1alpha1"
+      "id": "urn:shell-echo:sandbox:product-fixture:product-error:v1alpha1"
     },
     {
       "path": "fixtures/product-operation.json",
       "kind": "fixture",
-      "id": "urn:shell-echo:sandbox-runtime:product-fixture:product-operation:v1alpha1"
+      "id": "urn:shell-echo:sandbox:product-fixture:product-operation:v1alpha1"
     },
     {
       "path": "fixtures/workspace.json",
       "kind": "fixture",
-      "id": "urn:shell-echo:sandbox-runtime:product-fixture:workspace:v1alpha1"
+      "id": "urn:shell-echo:sandbox:product-fixture:workspace:v1alpha1"
     },
     {
-      "path": "openapi/sandbox-runtime-product-v1alpha1.yaml",
+      "path": "openapi/sandbox-product-v1alpha1.yaml",
       "kind": "openapi",
-      "id": "urn:shell-echo:sandbox-runtime:product-openapi:v1alpha1"
+      "id": "urn:shell-echo:sandbox:product-openapi:v1alpha1"
     },
     {
       "path": "schemas/product-v1alpha1.schema.json",
       "kind": "json-schema",
-      "id": "urn:shell-echo:sandbox-runtime:contract:product-v1alpha1"
+      "id": "urn:shell-echo:sandbox:contract:product-v1alpha1"
     },
     {
       "path": "semantic-rules/product-v1alpha1.json",
       "kind": "semantic-rules",
-      "id": "urn:shell-echo:sandbox-runtime:product-semantic-rules:v1alpha1"
+      "id": "urn:shell-echo:sandbox:product-semantic-rules:v1alpha1"
     },
     {
       "path": "specification/product-contract-v1alpha1.md",
       "kind": "specification",
-      "id": "urn:shell-echo:sandbox-runtime:product-specification:v1alpha1"
+      "id": "urn:shell-echo:sandbox:product-specification:v1alpha1"
     }
   ]
 }

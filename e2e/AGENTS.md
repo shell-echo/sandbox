@@ -4,12 +4,12 @@ Read `README.md`, `../docs/architecture.md`, and `../docs/STATUS.md` before
 changing behavior.
 
 This directory is an independently runnable reference caller and deployment
-harness for `sandbox-runtime`, maintained as a separate Go module inside the
+harness for `sandbox`, maintained as a separate Go module inside the
 Provider repository. Keep these boundaries strict:
 
 - `internal/caller`, `cmd/caller`, `cmd/browser-caller`,
   `internal/sharedcapacity/caller`, and `cmd/shared-capacity-caller` must not
-  import any package from `github.com/shell-echo/sandbox-runtime`; they consume
+  import any package from `github.com/shell-echo/sandbox`; they consume
   only locked inputs and public network endpoints.
 - `internal/platform` and `cmd/platform-caller` are also black-box candidate
   caller code. They may compose `internal/caller` but must not import any
@@ -17,7 +17,7 @@ Provider repository. Keep these boundaries strict:
   evidence, not Agent Platform or production evidence.
 - `internal/stack` may import exported Provider and Gateway composition
   packages to assemble the reference deployment. It must not import
-  `sandbox-runtime/internal/*`, local `/instances` packages, or test helpers.
+  `sandbox/internal/*`, local `/instances` packages, or test helpers.
 - `internal/sharedcapacity/stack` and `cmd/shared-capacity-gateway` are a
   separate Gateway fixture. They may compose the exported Browser Gateway and
   Redis capacity adapter, but they do not exercise the Provider API or a real

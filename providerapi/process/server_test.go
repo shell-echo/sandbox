@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/option"
 )
 
 type checkerFunc func(context.Context) error

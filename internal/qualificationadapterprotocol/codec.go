@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 const (

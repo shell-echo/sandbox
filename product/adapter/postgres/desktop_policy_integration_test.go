@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestIntegrationDesktopPolicyPersistenceRevisionAndIsolation(t *testing.T) {
@@ -20,7 +20,7 @@ func TestIntegrationDesktopPolicyPersistenceRevisionAndIsolation(t *testing.T) {
 	cleanupProductTenant(t, pool, tenantID)
 
 	var migrationCount int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.schema_migrations WHERE version=11`).Scan(&migrationCount); err != nil || migrationCount != 1 {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.schema_migrations WHERE version=11`).Scan(&migrationCount); err != nil || migrationCount != 1 {
 		t.Fatalf("Desktop policy migration count=%d err=%v", migrationCount, err)
 	}
 	store, err := New(pool, 5*time.Second)
@@ -119,7 +119,7 @@ func TestIntegrationDesktopPolicyPersistenceRevisionAndIsolation(t *testing.T) {
 	var audits int
 	var metadata string
 	if err := pool.QueryRow(context.Background(), `SELECT count(*),COALESCE(string_agg(action||':'||resource_id||':'||reason_code,','),'')
-FROM sandbox_runtime_product.security_audit WHERE tenant_id=$1 AND action='desktop_policy.update'`, tenantID).Scan(&audits, &metadata); err != nil {
+FROM sandbox_product.security_audit WHERE tenant_id=$1 AND action='desktop_policy.update'`, tenantID).Scan(&audits, &metadata); err != nil {
 		t.Fatal(err)
 	}
 	if audits != 2 || strings.Contains(metadata, "text/plain") || strings.Contains(metadata, "4096") {

@@ -37,7 +37,7 @@ func TestBlackBoxCallerDoesNotImportProviderImplementation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if value == "github.com/shell-echo/sandbox-runtime" || strings.HasPrefix(value, "github.com/shell-echo/sandbox-runtime/") {
+				if value == "github.com/shell-echo/sandbox" || strings.HasPrefix(value, "github.com/shell-echo/sandbox/") {
 					t.Errorf("%s imports Provider implementation package %q", match, value)
 				}
 			}
@@ -70,8 +70,8 @@ func TestDurableRevocationRevokerUsesOnlyExportedRevocationPorts(t *testing.T) {
 		t.Fatalf("go list durable-revocation revoker dependencies: %v: %s", err, strings.TrimSpace(string(output)))
 	}
 	allowed := map[string]bool{
-		"github.com/shell-echo/sandbox-runtime/gateway":                  true,
-		"github.com/shell-echo/sandbox-runtime/gateway/revocation/redis": true,
+		"github.com/shell-echo/sandbox/gateway":                  true,
+		"github.com/shell-echo/sandbox/gateway/revocation/redis": true,
 	}
 	for _, dependency := range strings.Fields(string(output)) {
 		if providerPackage(dependency) && !allowed[dependency] {
@@ -92,16 +92,16 @@ func TestDownstreamFencingGatewayUsesOnlyNarrowProviderTypes(t *testing.T) {
 		t.Fatalf("go list downstream-fencing Gateway dependencies: %v: %s", err, strings.TrimSpace(string(output)))
 	}
 	allowedProviderTypes := map[string]bool{
-		"github.com/shell-echo/sandbox-runtime/provider/browser":           true,
-		"github.com/shell-echo/sandbox-runtime/provider/browser/reference": true,
+		"github.com/shell-echo/sandbox/provider/browser":           true,
+		"github.com/shell-echo/sandbox/provider/browser/reference": true,
 		// The shared composition package also declares the terminal narrow
 		// Endpoint/Stream adapters; none provides repository or driver access.
-		"github.com/shell-echo/sandbox-runtime/provider/session":           true,
-		"github.com/shell-echo/sandbox-runtime/provider/session/reference": true,
-		"github.com/shell-echo/sandbox-runtime/provider/terminal":          true,
+		"github.com/shell-echo/sandbox/provider/session":           true,
+		"github.com/shell-echo/sandbox/provider/session/reference": true,
+		"github.com/shell-echo/sandbox/provider/terminal":          true,
 	}
 	for _, dependency := range strings.Fields(string(output)) {
-		if strings.HasPrefix(dependency, "github.com/shell-echo/sandbox-runtime/provider/") && !allowedProviderTypes[dependency] {
+		if strings.HasPrefix(dependency, "github.com/shell-echo/sandbox/provider/") && !allowedProviderTypes[dependency] {
 			t.Errorf("downstream-fencing Gateway imports Provider implementation package %q outside its narrow type allowlist", dependency)
 		}
 		if strings.HasPrefix(dependency, "github.com/moby/") || strings.HasPrefix(dependency, "github.com/containerd/") {
@@ -130,6 +130,6 @@ func assertNoProviderDependency(t *testing.T, packagePath string) {
 }
 
 func providerPackage(importPath string) bool {
-	return importPath == "github.com/shell-echo/sandbox-runtime" ||
-		strings.HasPrefix(importPath, "github.com/shell-echo/sandbox-runtime/")
+	return importPath == "github.com/shell-echo/sandbox" ||
+		strings.HasPrefix(importPath, "github.com/shell-echo/sandbox/")
 }

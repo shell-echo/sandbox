@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productguest "github.com/shell-echo/sandbox-runtime/product/adapter/guest"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/product"
+	productguest "github.com/shell-echo/sandbox/product/adapter/guest"
 )
 
 // This no-issuer component test joins the real PostgreSQL binding transaction
@@ -44,7 +44,7 @@ func TestIntegrationPrivateGuestReceiptLiveRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(t.Context(), `UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1`, tenant); err != nil {
+	if _, err := pool.Exec(t.Context(), `UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1`, tenant); err != nil {
 		t.Fatal(err)
 	}
 	workspace, err := application.GetWorkspace(t.Context(), tenant, actor, created.Operation.WorkspaceID)

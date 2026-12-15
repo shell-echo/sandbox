@@ -10,9 +10,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/shell-echo/sandbox-runtime/internal"
-	"github.com/shell-echo/sandbox-runtime/logger"
-	"github.com/shell-echo/sandbox-runtime/server/api/gonic"
+	"github.com/shell-echo/sandbox/internal"
+	"github.com/shell-echo/sandbox/logger"
+	"github.com/shell-echo/sandbox/server/api/gonic"
 )
 
 // Recovery recovers from panics in downstream middleware and handlers. It logs

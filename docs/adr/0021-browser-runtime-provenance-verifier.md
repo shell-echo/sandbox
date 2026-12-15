@@ -38,9 +38,9 @@ credential through the CLI's OCI credential path. Missing authentication fails
 closed. Verification fixes all of these constraints:
 
 - exact image repository and index digest;
-- repository `shell-echo/sandbox-runtime`;
+- repository `shell-echo/sandbox`;
 - signer workflow
-  `github.com/shell-echo/sandbox-runtime/.github/workflows/browser-image.yml`;
+  `github.com/shell-echo/sandbox/.github/workflows/browser-image.yml`;
 - source commit `58ed0093816d3daa3000750013b8e5991ef4bcf7`;
 - GitHub Actions OIDC issuer and GitHub-hosted runner policy; and
 - SLSA provenance v1 with no more than two fetched candidates.

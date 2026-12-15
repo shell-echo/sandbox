@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
 func TestImageDraftPreservesReviewedIdentityPlacementAndIssuerMounts(t *testing.T) {

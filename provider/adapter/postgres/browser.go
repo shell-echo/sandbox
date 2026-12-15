@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/reference"
-	browserreferencerepository "github.com/shell-echo/sandbox-runtime/provider/browser/reference/repository"
-	browserrepository "github.com/shell-echo/sandbox-runtime/provider/browser/repository"
+	"github.com/shell-echo/sandbox/internal/browserhandoffv2"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/provider/browser"
+	"github.com/shell-echo/sandbox/provider/browser/reference"
+	browserreferencerepository "github.com/shell-echo/sandbox/provider/browser/reference/repository"
+	browserrepository "github.com/shell-echo/sandbox/provider/browser/repository"
 )
 
 const (

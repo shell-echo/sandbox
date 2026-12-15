@@ -17,17 +17,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 func TestBrowserAuthenticatedSessionAndProductRead(t *testing.T) {
-	chrome := os.Getenv("SANDBOX_RUNTIME_CHROME")
+	chrome := os.Getenv("SANDBOX_CHROME")
 	if chrome == "" && runtime.GOOS == "darwin" {
 		chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 	}
 	if _, err := os.Stat(chrome); err != nil {
-		t.Skip("Chrome is not available; set SANDBOX_RUNTIME_CHROME")
+		t.Skip("Chrome is not available; set SANDBOX_CHROME")
 	}
 	actor := product.ActorRef{Type: product.ActorHuman, ID: "browser-e2e"}
 	authenticator, err := productapi.NewStaticAuthenticator([]productapi.StaticToken{{Token: webTestBearer, Principal: productapi.Principal{TenantID: "tenant-browser", Actor: actor, Role: productapi.RoleOwner}}})

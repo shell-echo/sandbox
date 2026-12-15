@@ -9,10 +9,10 @@ import (
 	"errors"
 	"regexp"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
 )
 
-const Protocol = "sandbox-runtime.control-storage-namespace.v1"
+const Protocol = "sandbox.control-storage-namespace.v1"
 
 var (
 	ErrInvalid   = errors.New("invalid private Control storage")

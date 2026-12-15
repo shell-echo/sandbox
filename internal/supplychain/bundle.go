@@ -17,11 +17,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 const (
-	BundleProtocol   = "sandbox-runtime.phase6-slice7-supply-chain.v1"
+	BundleProtocol   = "sandbox.phase6-slice7-supply-chain.v1"
 	BundleVersion    = 1
 	MaxBundleBytes   = 4 << 20
 	MaxSBOMBytes     = 16 << 20
@@ -120,7 +120,7 @@ func (b Bundle) CanonicalDigest() (string, error) {
 	if err != nil {
 		return "", ErrInvalidBundle
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-slice7-supply-chain/v1\x00"), raw...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-slice7-supply-chain/v1\x00"), raw...))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 

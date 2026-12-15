@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/internaltls"
 )
 
 // These classes are local to the one-shot migration command. No third-party

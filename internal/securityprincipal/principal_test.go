@@ -82,7 +82,7 @@ func TestDecodeRejectsUnknownDuplicateTrailingAndNonCanonical(t *testing.T) {
 	}
 	document, _ := json.Marshal(principal)
 	unknown := append([]byte(`{"unknown":true,`), document[1:]...)
-	duplicate := append([]byte(`{"schema":"sandbox-runtime.security-principal.v1",`), document[1:]...)
+	duplicate := append([]byte(`{"schema":"sandbox.security-principal.v1",`), document[1:]...)
 	for name, candidate := range map[string][]byte{"unknown": unknown, "duplicate": duplicate, "trailing": append(document, '\n'), "whitespace": append([]byte(" "), document...)} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := registry.Decode(candidate); !errors.Is(err, ErrInvalid) {

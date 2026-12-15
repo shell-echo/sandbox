@@ -19,7 +19,7 @@
 - [Provider 集成指南](platform-integration-profile.zh-CN.md)（[English](platform-integration-profile.md)） — 外部调用方对接 Provider 契约的非规范指南。
 - [端到端验证模块（`e2e/`）](../e2e/README.zh-CN.md)（[English](../e2e/README.md)） — Provider、Gateway 与 Browser 端到端验证套件说明。
 - [外部调用方认证规范](qualification/external-caller-coding-shell-v1.md) — Coding/Shell 外部调用方认证协议（英文规范）。
-- [Provider 契约兼容性](../compatibility/sandbox-runtime/README.md) — 契约锁与一致性测试运行说明。
+- [Provider 契约兼容性](../compatibility/sandbox/README.md) — 契约锁与一致性测试运行说明。
 - [Product 契约](../product-contract/README.md) — Product API 契约锁与规范入口。
 
 ## 部署指南

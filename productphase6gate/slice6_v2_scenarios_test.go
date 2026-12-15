@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic exercises the full
@@ -110,13 +110,13 @@ func TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic(t *testing.T) {
 				primaryNet = env.dockerNetName(p.Networks[0])
 			}
 			imgRef := p.ImageDigest
-			if p.Name == "desktop-sandbox-runtime" && imgRef == "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+			if p.Name == "desktop-sandbox" && imgRef == "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 				imgRef = "sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300"
 			}
 			args := []string{
 				"run", "-d",
 				"--label", env.label,
-				"--label", "io.github.shell-echo.sandbox-runtime.deployment=" + p.Name,
+				"--label", "io.github.shell-echo.sandbox.deployment=" + p.Name,
 				"--name", "p6v2-" + runID[:8] + "-" + p.Name,
 				"--network", primaryNet,
 				"--user", fmt.Sprintf("%d:%d", p.UID, p.GID),
@@ -187,7 +187,7 @@ func TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic(t *testing.T) {
 	}
 	byDeploy := make(map[string]int, 82)
 	for i, c := range inspected {
-		byDeploy[c.Config.Labels["io.github.shell-echo.sandbox-runtime.deployment"]] = i
+		byDeploy[c.Config.Labels["io.github.shell-echo.sandbox.deployment"]] = i
 	}
 	violations := 0
 	for _, p := range profile.Principals {
@@ -240,7 +240,7 @@ func TestSlice6V2FullInventoryAndLiveSecurityProbesDiagnostic(t *testing.T) {
 		}
 		afterOut, err := env.docker(ctx, "run", "-d",
 			"--label", env.label,
-			"--label", "io.github.shell-echo.sandbox-runtime.deployment="+p.Name,
+			"--label", "io.github.shell-echo.sandbox.deployment="+p.Name,
 			"--name", "p6v2-"+runID[:8]+"-"+p.Name+"-r2",
 			"--network", env.dockerNetName(p.Networks[0]),
 			"--user", fmt.Sprintf("%d:%d", p.UID, p.GID),

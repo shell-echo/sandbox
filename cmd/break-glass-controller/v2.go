@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/breakglass"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type configDocumentV2 struct {

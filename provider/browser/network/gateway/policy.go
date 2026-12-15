@@ -5,7 +5,7 @@ package gateway
 import (
 	"net/netip"
 
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
 
 const ConfigEnvironment = restricted.ConfigEnvironment

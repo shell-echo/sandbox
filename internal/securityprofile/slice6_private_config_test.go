@@ -84,7 +84,7 @@ func TestSlice6PrivateConfigPlanBindsOnlyActualReaders(t *testing.T) {
 	if _, ok := Slice6PrivateConfigFileLimit("certificate-controller", Slice6StartupConfigFile); ok {
 		t.Fatal("non-core startup TOML purpose accepted")
 	}
-	for _, name := range []string{"browser-sandbox-runtime", "desktop-sandbox-runtime", "unknown"} {
+	for _, name := range []string{"browser-sandbox", "desktop-sandbox", "unknown"} {
 		if _, ok := Slice6PrivateConfigMount(name); ok {
 			t.Fatalf("unreviewed private config consumer %s", name)
 		}
@@ -103,7 +103,7 @@ func TestSlice6PrivateConfigPlanBindsOnlyActualReaders(t *testing.T) {
 		{"workload-credential-controller", Slice6PeerCRLSourcesFile, Slice6PrivateConfigDirectory + "/peer-crl-sources.json"},
 		{"certificate-controller", Slice6ProfileConfigFile, "/tmp/profile.json"},
 		{"gateway-runtime", Slice6PostgresPeerCRLRoleFile, Slice6PrivateConfigDirectory + "/peer-crl-role.json"},
-		{"browser-sandbox-runtime", Slice6ProfileConfigFile, Slice6PrivateConfigDirectory + "/profile.json"},
+		{"browser-sandbox", Slice6ProfileConfigFile, Slice6PrivateConfigDirectory + "/profile.json"},
 		{"certificate-controller", Slice6StartupConfigFile, Slice6PrivateConfigDirectory + "/startup-config.toml"},
 		{"product-migration-job", Slice6StartupConfigFile, "/tmp/startup-config.toml"},
 	} {

@@ -27,11 +27,11 @@ import (
 	"strings"
 	"time"
 
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/egresspolicystate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6V2BreakGlassActorDoc struct {
@@ -224,7 +224,7 @@ func rebindSlice6V2ProfileCrypto(
 	}
 
 	// 0. Generate real run-scoped Trust Anchor CAs + Vault PKI root CAs (general-peer & broker-peer).
-	generalPEM, generalCert, generalKey, err := generateRunCA("sandbox-runtime-slice6-general-peer")
+	generalPEM, generalCert, generalKey, err := generateRunCA("sandbox-slice6-general-peer")
 	if err != nil {
 		return nil, fmt.Errorf("generate general-peer CA: %w", err)
 	}
@@ -235,7 +235,7 @@ func rebindSlice6V2ProfileCrypto(
 	generalKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: generalKeyDER})
 	clear(generalKeyDER)
 
-	brokerPEM, _, brokerKey, err := generateRunCA("sandbox-runtime-slice6-broker-peer")
+	brokerPEM, _, brokerKey, err := generateRunCA("sandbox-slice6-broker-peer")
 	if err != nil {
 		return nil, fmt.Errorf("generate broker-peer CA: %w", err)
 	}
@@ -272,7 +272,7 @@ func rebindSlice6V2ProfileCrypto(
 			pki.CAKeys[ta.ID] = generalKey
 			ta.BundleDigest = sha256DigestPEM(generalPEM)
 		default:
-			pemBytes, cert, key, err := generateRunCA("sandbox-runtime-slice6-" + ta.ID)
+			pemBytes, cert, key, err := generateRunCA("sandbox-slice6-" + ta.ID)
 			if err != nil {
 				return nil, fmt.Errorf("generate trust anchor CA %s: %w", ta.ID, err)
 			}
@@ -284,11 +284,11 @@ func rebindSlice6V2ProfileCrypto(
 	}
 	if extCA, ok := pki.CACerts["external-server-ca"]; ok {
 		extKey := pki.CAKeys["external-server-ca"]
-		vaultURI, vaultDNS := "spiffe://sandbox-runtime.test/external/vault", []string{"vault.sandbox-runtime.test"}
-		pgURI, pgDNS := "spiffe://sandbox-runtime.test/external/postgres", []string{"postgres.sandbox-runtime.test"}
-		ahURI, ahDNS := "spiffe://sandbox-runtime.test/external/action_history_postgres", []string{"action-history-postgres.sandbox-runtime.test"}
-		vkURI, vkDNS := "spiffe://sandbox-runtime.test/external/capacity_valkey", []string{"capacity-valkey.sandbox-runtime.test"}
-		dnsURI, dnsDNS := "spiffe://sandbox-runtime.test/external/dns", []string{"dns.sandbox-runtime.test"}
+		vaultURI, vaultDNS := "spiffe://sandbox.test/external/vault", []string{"vault.sandbox.test"}
+		pgURI, pgDNS := "spiffe://sandbox.test/external/postgres", []string{"postgres.sandbox.test"}
+		ahURI, ahDNS := "spiffe://sandbox.test/external/action_history_postgres", []string{"action-history-postgres.sandbox.test"}
+		vkURI, vkDNS := "spiffe://sandbox.test/external/capacity_valkey", []string{"capacity-valkey.sandbox.test"}
+		dnsURI, dnsDNS := "spiffe://sandbox.test/external/dns", []string{"dns.sandbox.test"}
 		for _, ext := range profile.External {
 			switch ext.Name {
 			case "vault":
@@ -347,7 +347,7 @@ func rebindSlice6V2ProfileCrypto(
 			vault.vaultClientCerts["external-server-ca"] = extPEM
 		}
 		adminCert, adminKey, err := generateRunLeaf(vaultClientCA, vcKey, "slice6-v2-vault-bootstrap-admin",
-			nil, nil, "spiffe://sandbox-runtime.test/operator/bootstrap", x509.ExtKeyUsageClientAuth)
+			nil, nil, "spiffe://sandbox.test/operator/bootstrap", x509.ExtKeyUsageClientAuth)
 		if err != nil {
 			return nil, fmt.Errorf("generate vault admin client cert: %w", err)
 		}
@@ -358,7 +358,7 @@ func rebindSlice6V2ProfileCrypto(
 			principalBy[p.Name] = p
 		}
 		credP := principalBy["workload-credential-controller"]
-		credURI := "spiffe://sandbox-runtime.test/controller/workload_credential_controller"
+		credURI := "spiffe://sandbox.test/controller/workload_credential_controller"
 		var credDNS []string
 		credTTL := 9 * time.Minute
 		if credP.TLS != nil {
@@ -379,7 +379,7 @@ func rebindSlice6V2ProfileCrypto(
 		}
 
 		ccP := principalBy["certificate-controller"]
-		ccURI := "spiffe://sandbox-runtime.test/controller/certificate_controller"
+		ccURI := "spiffe://sandbox.test/controller/certificate_controller"
 		var ccDNS []string
 		ccTTL := 9 * time.Minute
 		if ccP.TLS != nil {
@@ -814,7 +814,7 @@ func prepareSlice6V2GuestStorage(profile securityprofile.ProfileV2, layout *slic
 		}
 		_ = os.Chmod(vol.HostPath, 0o700)
 		receipt := securityprofile.Slice6GuestStorageReceipt{
-			Protocol:  "sandbox-runtime.guest-storage.v1",
+			Protocol:  "sandbox.guest-storage.v1",
 			Identity:  runID,
 			StorageID: entry.storageID,
 		}
@@ -970,7 +970,7 @@ func prepareSlice6V2DesktopCandidate(profile securityprofile.ProfileV2, repoRoot
 		Schema: desktopcandidate.AccountAllowlistSchema,
 	}
 	for _, slot := range profile.SandboxIdentitySlots {
-		if slot.Template == "desktop-sandbox-runtime" {
+		if slot.Template == "desktop-sandbox" {
 			accounts.Accounts = append(accounts.Accounts, desktopcandidate.WorkloadAccount{
 				UID: slot.WorkloadUID,
 				GID: slot.WorkloadGID,
@@ -978,7 +978,7 @@ func prepareSlice6V2DesktopCandidate(profile securityprofile.ProfileV2, repoRoot
 		}
 	}
 	if len(accounts.Accounts) == 0 {
-		return "", "", fmt.Errorf("no desktop-sandbox-runtime slots in profile")
+		return "", "", fmt.Errorf("no desktop-sandbox slots in profile")
 	}
 	passwdFrag, groupFrag, err := accounts.NSSFragments()
 	if err != nil {
@@ -1020,7 +1020,7 @@ func prepareSlice6V2DesktopCandidate(profile securityprofile.ProfileV2, repoRoot
 		"os":           "linux",
 		"config": map[string]any{
 			"Labels": map[string]string{
-				"io.github.shell-echo.sandbox-runtime.workload-account-digest": accDigest,
+				"io.github.shell-echo.sandbox.workload-account-digest": accDigest,
 			},
 		},
 		"rootfs": map[string]any{

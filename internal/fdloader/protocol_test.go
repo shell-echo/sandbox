@@ -52,7 +52,7 @@ func TestDecodeClosedStartupEnvelope(t *testing.T) {
 			return bytes.Replace(encode(valid), []byte(`"protocol":`), []byte(`"unexpected":1,"protocol":`), 1)
 		},
 		"duplicate member": func() []byte {
-			return bytes.Replace(encode(valid), []byte(`"protocol":`), []byte(`"protocol":"sandbox-runtime.phase6-fd-startup.v1","protocol":`), 1)
+			return bytes.Replace(encode(valid), []byte(`"protocol":`), []byte(`"protocol":"sandbox.phase6-fd-startup.v1","protocol":`), 1)
 		},
 		"trailing frame":          func() []byte { return append(encode(valid), encode(valid)...) },
 		"noncanonical whitespace": func() []byte { return append(encode(valid), '\n') },

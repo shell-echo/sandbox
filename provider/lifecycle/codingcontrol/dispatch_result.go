@@ -3,7 +3,7 @@ package codingcontrol
 import (
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
 )
 
 // Only the same fresh begin/dispatch call can construct a result. Neither

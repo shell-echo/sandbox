@@ -11,24 +11,24 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/telemetry"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productguest "github.com/shell-echo/sandbox-runtime/product/adapter/guest"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
-	"github.com/shell-echo/sandbox-runtime/productapi"
-	"github.com/shell-echo/sandbox-runtime/productapi/identityfile"
-	productprocess "github.com/shell-echo/sandbox-runtime/productapi/process"
-	"github.com/shell-echo/sandbox-runtime/productapi/tokenidentity"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
-	"github.com/shell-echo/sandbox-runtime/server"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/rolematerials"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/telemetry"
+	"github.com/shell-echo/sandbox/product"
+	productguest "github.com/shell-echo/sandbox/product/adapter/guest"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
+	"github.com/shell-echo/sandbox/productapi"
+	"github.com/shell-echo/sandbox/productapi/identityfile"
+	productprocess "github.com/shell-echo/sandbox/productapi/process"
+	"github.com/shell-echo/sandbox/productapi/tokenidentity"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
+	"github.com/shell-echo/sandbox/server"
 	"github.com/spf13/cobra"
 )
 
@@ -384,13 +384,13 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 		servedHandler = composed.Web
 	}
 	if productMetrics, mErr := telemetry.New([]telemetry.Metric{
-		{Name: "sandbox_runtime_product_requests_total"},
-		{Name: "sandbox_runtime_product_errors_total"},
+		{Name: "sandbox_product_requests_total"},
+		{Name: "sandbox_product_errors_total"},
 	}); mErr == nil {
 		servedHandler = telemetry.HTTPMiddleware(
 			productMetrics,
-			"sandbox_runtime_product_requests_total",
-			"sandbox_runtime_product_errors_total",
+			"sandbox_product_requests_total",
+			"sandbox_product_errors_total",
 		)(servedHandler)
 	}
 	productServer, err := productprocess.NewTLSServer(productConfig.API, servedHandler, readiness, tlsConfig)

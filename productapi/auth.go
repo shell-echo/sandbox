@@ -6,7 +6,7 @@ import (
 	"errors"
 	"reflect"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 var ErrUnauthenticated = errors.New("product authentication failed")

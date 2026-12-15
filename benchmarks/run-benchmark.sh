@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# One-command reproducible 6-dimension infrastructure benchmark for sandbox-runtime.
+# One-command reproducible 6-dimension infrastructure benchmark for sandbox.
 # Usage:
 #   ./benchmarks/run-benchmark.sh [--cold-iters 8] [--warm-size 5] [--exec-iters 25] [--concurrency 5,10]
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${SANDBOX_RUNTIME_BENCH_PORT:-18992}"
+PORT="${SANDBOX_BENCH_PORT:-18992}"
 GO_BIN="${GO_BIN:-go}"
 GO_BIN="$(command -v "${GO_BIN}")"
 CONTROLLER_ID="bench-$$"
-OUT_JSON="${SANDBOX_RUNTIME_BENCH_OUT:-${REPO_ROOT}/benchmarks/results/latest.json}"
+OUT_JSON="${SANDBOX_BENCH_OUT:-${REPO_ROOT}/benchmarks/results/latest.json}"
 TMP_DIR="$(mktemp -d)"
 SERVER_PID=""
 
@@ -24,20 +24,20 @@ cleanup() {
     kill "${SERVER_PID}" 2>/dev/null || true
     wait "${SERVER_PID}" 2>/dev/null || true
   fi
-  docker ps -aq --filter "label=io.github.shell-echo.sandbox-runtime.controller-id=${CONTROLLER_ID}" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  docker ps -aq --filter "label=io.github.shell-echo.sandbox.controller-id=${CONTROLLER_ID}" | xargs -r docker rm -f >/dev/null 2>&1 || true
   rm -rf "${TMP_DIR}"
 }
 trap cleanup EXIT INT TERM
 
-echo "==> Building sandbox-runtime binary..."
-BIN="${TMP_DIR}/sandbox-runtime"
+echo "==> Building sandbox binary..."
+BIN="${TMP_DIR}/sandbox"
 (cd "${REPO_ROOT}" && "${GO_BIN}" build -o "${BIN}" .)
 
 DOCKER_HOST_VAL="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}"
 mkdir -p "${TMP_DIR}/repo"
 cat >"${TMP_DIR}/bench.toml" <<EOF
 [application]
-name = "sandbox-runtime"
+name = "sandbox"
 mode = "development"
 
 [server.api]
@@ -71,7 +71,7 @@ controller_id = "${CONTROLLER_ID}"
 level = "warn"
 EOF
 
-echo "==> Starting sandbox-runtime serve (Docker driver) on 127.0.0.1:${PORT}..."
+echo "==> Starting sandbox serve (Docker driver) on 127.0.0.1:${PORT}..."
 "${BIN}" serve --config "${TMP_DIR}/bench.toml" >"${TMP_DIR}/server.log" 2>&1 &
 SERVER_PID=$!
 

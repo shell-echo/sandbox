@@ -1,24 +1,24 @@
 {
   "format_version": 1,
-  "semantics_id": "sandbox-runtime-external-caller-adapter-protocol-semantics-v1",
+  "semantics_id": "sandbox-external-caller-adapter-protocol-semantics-v1",
   "semantics_version": "1.0.0",
   "protocol_schema": {
     "path": "qualification/external-caller-coding-shell-v1/adapter-protocol.schema.json",
-    "digest": "sha256:7948265be2f90f8c695c62340ab57f451b0771c104e9505d01d778063fca23a6",
+    "digest": "sha256:a141d1b168137c7a056a3a20b1e9579c55e59836f7702114600f132ac638a25b",
     "digest_profile": "sha256-raw-file-bytes-v1",
-    "schema_id": "urn:shell-echo:sandbox-runtime:qualification:external-caller-adapter-protocol:v1"
+    "schema_id": "urn:shell-echo:sandbox:qualification:external-caller-adapter-protocol:v1"
   },
   "profile": {
-    "profile_id": "sandbox-runtime-external-caller-coding-shell-v1",
+    "profile_id": "sandbox-external-caller-coding-shell-v1",
     "profile_version": "1.0.0",
-    "profile_digest": "sha256:ed57cfcb72c60d3efe6aca872e50c38033200e0f1cb8d2ae076bf6593a0afce6",
-    "schema_digest": "sha256:c98f77473ff110fc54ef6a08f66bbe1b0a36c41ee71bcce8d68b9430d22a1798"
+    "profile_digest": "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283",
+    "schema_digest": "sha256:11d793a91f7cc86b8c7cc6e8783addfda5d428b84b0d35631f9d52c18022f350"
   },
   "report_schema": {
     "path": "qualification/external-caller-coding-shell-v1/report.schema.json",
-    "digest": "sha256:9e9d75c021534d1b0ad49ad230031bad8cc578c163ac7f5626471899b0991c7c",
+    "digest": "sha256:1cbde1603d874dd84dcff42c01a0e3c1c526bb26dfb2017f3a18ae058e53045b",
     "digest_profile": "sha256-raw-file-bytes-v1",
-    "schema_id": "urn:shell-echo:sandbox-runtime:qualification:external-caller-coding-shell-report:v1"
+    "schema_id": "urn:shell-echo:sandbox:qualification:external-caller-coding-shell-report:v1"
   },
   "transport_profile": {
     "transport_id": "darwin-linux-inherited-pipe-v1",
@@ -504,9 +504,9 @@
   "sanitized_transcript": {
     "projection_schema": {
       "path": "qualification/external-caller-coding-shell-v1/adapter-transcript.schema.json",
-      "digest": "sha256:d2eb229f55528df8ba68426cc5b7da9d1bd6a78a412707d656b77c1effeff293",
+      "digest": "sha256:dc38d3ab5d7bd952614bf51efb5ba33a9dba98c1a21c335ba559f9caaea3c19d",
       "digest_profile": "sha256-raw-file-bytes-v1",
-      "schema_id": "urn:shell-echo:sandbox-runtime:qualification:external-caller-adapter-transcript:v1"
+      "schema_id": "urn:shell-echo:sandbox:qualification:external-caller-adapter-transcript:v1"
     },
     "digest_subject": "complete-projection-document",
     "digest_profile": "rfc8785-full-document-v1",

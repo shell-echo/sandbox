@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
 )
 
 const (

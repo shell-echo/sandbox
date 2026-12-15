@@ -45,7 +45,7 @@ func Slice6DesiredFinalTrustAnchorTemplates() []TrustAnchor {
 	result := make([]TrustAnchor, 0, len(specs))
 	for _, spec := range specs {
 		result = append(result, TrustAnchor{ID: spec.id, Purpose: spec.purpose,
-			TrustDomain: "sandbox-runtime.test", ArtifactID: spec.artifactID,
+			TrustDomain: "sandbox.test", ArtifactID: spec.artifactID,
 			StorageID: spec.storageID, TargetPath: spec.targetPath,
 			WriterAuthority: "operator", Consumers: append([]string(nil), spec.consumers...)})
 	}
@@ -87,7 +87,7 @@ func verifySlice6TrustAnchorsValidated(profile Profile, expected []slice6AnchorS
 	for index, anchor := range profile.TrustAnchors {
 		want := expected[index]
 		if anchor.ID != want.id || anchor.Purpose != want.purpose ||
-			anchor.TrustDomain != "sandbox-runtime.test" || anchor.ArtifactID != want.artifactID ||
+			anchor.TrustDomain != "sandbox.test" || anchor.ArtifactID != want.artifactID ||
 			anchor.StorageID != want.storageID || anchor.TargetPath != want.targetPath ||
 			anchor.WriterAuthority != "operator" || anchor.OwnerUID != 0 || anchor.OwnerGID != 0 ||
 			!slices.Equal(anchor.Consumers, want.consumers) {

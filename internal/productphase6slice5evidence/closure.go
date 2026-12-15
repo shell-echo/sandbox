@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
 )
 
 const (
@@ -290,7 +290,7 @@ func RawSHA256(document []byte) string {
 func closureRecordDigest(record ClosureRecord) string {
 	record.RecordDigest = ""
 	document, _ := json.Marshal(record)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-slice5/closure/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-slice5/closure/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 // ReadCodingRuntime reads all authority documents with one MVCC SELECT, without
@@ -25,7 +25,7 @@ func (r *CodingLifecycleRepository) ReadCodingRuntime(ctx context.Context, id st
 	opCtx, cancel := context.WithTimeout(ctx, store.operationTimeout)
 	defer cancel()
 	var markerDocument, slotsDocument, ledgerDocument, intentsDocument, legacyDocument, fencesDocument []byte
-	err := store.pool.QueryRow(opCtx, `SELECT documents->$1,documents->$2,documents->$3,documents->$4,documents->$5,documents->$6 FROM sandbox_runtime_provider.control_state WHERE singleton`,
+	err := store.pool.QueryRow(opCtx, `SELECT documents->$1,documents->$2,documents->$3,documents->$4,documents->$5,documents->$6 FROM sandbox_provider.control_state WHERE singleton`,
 		codingIdentityMarkerDocument, codingIdentityStateDocument, lifecycleDocument, codingExecIntentDocument, execDocument, codingExecFenceDocument).Scan(&markerDocument, &slotsDocument, &ledgerDocument, &intentsDocument, &legacyDocument, &fencesDocument)
 	if err != nil {
 		return codingcontrol.RuntimeSnapshot{}, stateError(ctx, opCtx, err)

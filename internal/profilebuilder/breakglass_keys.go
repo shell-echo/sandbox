@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidBreakGlassKeySupply = errors.New("invalid Phase 6 Slice 6 break-glass key supply")

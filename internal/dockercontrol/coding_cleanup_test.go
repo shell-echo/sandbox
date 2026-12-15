@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 func testCodingCleanup(t *testing.T) (CodingCreateAuthority, codingidentity.Reservation,

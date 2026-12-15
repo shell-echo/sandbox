@@ -59,11 +59,11 @@ func TestComputeRepositorySuiteGoldenDigests(t *testing.T) {
 	}{
 		{
 			path: "../../contract/conformance/provider-v1/suite.json",
-			want: "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d",
+			want: "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391",
 		},
 		{
 			path: "../../contract/conformance/provider-remote-v1/suite.json",
-			want: "sha256:167922d972229a97a64bf22bc6a36ee20d4de19a023395d9f004f00c54cc49d0",
+			want: "sha256:1c5576a9accaaaf1110d764462ea7a44805c8d25545c269d4e0dc88ae3e4f3ac",
 		},
 	}
 	for _, test := range tests {

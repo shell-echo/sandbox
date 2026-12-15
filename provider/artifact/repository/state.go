@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 // Version 2 adds the admission-derived tenant binding to every persisted

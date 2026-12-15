@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var benchmarkPeerCRLProvider *ControllerPeerCRLProvider
 
 func loadSyntheticPeerCRLConstructorFixture(t testing.TB) (securityprofile.Profile, securityprofile.PeerCRLSources, string) {
 	t.Helper()
-	directory := os.Getenv("SANDBOX_RUNTIME_PEERCRL_CONSTRUCTOR_FIXTURE_DIR")
+	directory := os.Getenv("SANDBOX_PEERCRL_CONSTRUCTOR_FIXTURE_DIR")
 	if directory == "" {
 		t.Skip("set synthetic constructor fixture directory")
 	}

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // ControlArtifactInput pins the private originals for an ARM64 trust-v4

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/shell-echo/sandbox-runtime/provider"
+	"github.com/shell-echo/sandbox/provider"
 )
 
 const capabilitiesPath = "/v1/capabilities"

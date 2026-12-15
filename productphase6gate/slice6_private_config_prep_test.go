@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6PrivateConfigPrepEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRIVATE_CONFIG_PREP"
+const slice6PrivateConfigPrepEnv = "SANDBOX_PHASE6_SLICE6_PRIVATE_CONFIG_PREP"
 const slice6PinnedAlpineImage = "docker.io/library/alpine@sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c"
 
 // This tests the exact one-shot root preparation mechanism with non-secret

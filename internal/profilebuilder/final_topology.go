@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidFinalTopologyDraft = errors.New("invalid Phase 6 Slice 6 final topology draft")

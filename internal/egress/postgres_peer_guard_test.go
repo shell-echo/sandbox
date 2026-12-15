@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type testPostgresPeerGuard struct {
@@ -29,7 +29,7 @@ func (g *testPostgresPeerGuard) CheckHandshake(ctx context.Context, _ tls.Connec
 func TestPostgresPeerHandshakeRetainsConnectionCancellation(t *testing.T) {
 	config := testPostgresPeerConfig(t)
 	authority := securityprofile.Slice6PostgresAuthority{Owner: "product-runtime", PeerEdgeID: "product-postgres",
-		ServerHost: "postgres.sandbox-runtime.test", ServerPort: 5432, Database: "product",
+		ServerHost: "postgres.sandbox.test", ServerPort: 5432, Database: "product",
 		SQLRole: "product_runtime", ServerAnchor: securityprofile.TrustAnchor{ID: "external-server-ca"}}
 	guard := &testPostgresPeerGuard{ready: true}
 	if err := BindPostgresPeerGuard(config, authority, guard); err != nil {
@@ -55,7 +55,7 @@ func (g *testPostgresPeerGuard) Ready() bool       { return g.ready }
 
 func testPostgresPeerConfig(t *testing.T) *pgxpool.Config {
 	t.Helper()
-	config, err := pgxpool.ParseConfig("postgres://product_runtime:secret@postgres.sandbox-runtime.test:5432/product?sslmode=verify-full")
+	config, err := pgxpool.ParseConfig("postgres://product_runtime:secret@postgres.sandbox.test:5432/product?sslmode=verify-full")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func testPostgresPeerConfig(t *testing.T) *pgxpool.Config {
 func TestPostgresPeerGuardTracksInnerTLSBeforeStartupAndForgetsOnClose(t *testing.T) {
 	config := testPostgresPeerConfig(t)
 	authority := securityprofile.Slice6PostgresAuthority{Owner: "product-runtime", PeerEdgeID: "product-postgres",
-		ServerHost: "postgres.sandbox-runtime.test", ServerPort: 5432, Database: "product",
+		ServerHost: "postgres.sandbox.test", ServerPort: 5432, Database: "product",
 		SQLRole: "product_runtime", ServerAnchor: securityprofile.TrustAnchor{ID: "external-server-ca"}}
 	guard := &testPostgresPeerGuard{ready: true}
 	oldChecks := 0
@@ -122,10 +122,12 @@ func TestPostgresPeerGuardTracksInnerTLSBeforeStartupAndForgetsOnClose(t *testin
 
 func TestPostgresPeerGuardRejectsUnboundTargetAndDuplicateHook(t *testing.T) {
 	authority := securityprofile.Slice6PostgresAuthority{Owner: "product-runtime", PeerEdgeID: "product-postgres",
-		ServerHost: "postgres.sandbox-runtime.test", ServerPort: 5432, Database: "product",
+		ServerHost: "postgres.sandbox.test", ServerPort: 5432, Database: "product",
 		SQLRole: "product_runtime", ServerAnchor: securityprofile.TrustAnchor{ID: "external-server-ca"}}
 	for name, mutate := range map[string]func(*pgxpool.Config, *securityprofile.Slice6PostgresAuthority){
-		"wrong database": func(c *pgxpool.Config, _ *securityprofile.Slice6PostgresAuthority) { c.ConnConfig.Database = "provider" },
+		"wrong database": func(c *pgxpool.Config, _ *securityprofile.Slice6PostgresAuthority) {
+			c.ConnConfig.Database = "provider"
+		},
 		"wrong user": func(c *pgxpool.Config, _ *securityprofile.Slice6PostgresAuthority) {
 			c.ConnConfig.User = "product_gateway"
 		},

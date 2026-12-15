@@ -24,13 +24,13 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/sessiontermination"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/sessiontermination"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
 )
 
 type Options struct {

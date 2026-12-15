@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclecoordinator "github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclecoordinator "github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
 )
 
 func exerciseCodingExecFenceBootstrapPG(t *testing.T, ctx context.Context, store *Store, plan codingidentity.Plan, specs map[string]string, policy string) {
@@ -24,7 +24,7 @@ func exerciseCodingExecFenceBootstrapPG(t *testing.T, ctx context.Context, store
 	}
 	before, beforeRev := codingPGSnapshot(t, ctx, store)
 	for _, value := range []any{"null", string(isolationStored(t, codingExecFenceState{Version: 1, Mode: codingExecFenceMode, PlanDigest: owner.bound.digest, Records: []codingExecFenceRecord{}}))} {
-		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, codingExecFenceDocument, value); err != nil {
+		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, codingExecFenceDocument, value); err != nil {
 			t.Fatal(err)
 		}
 		if err := owner.InitializeCodingExecFences(ctx); err == nil {
@@ -33,7 +33,7 @@ func exerciseCodingExecFenceBootstrapPG(t *testing.T, ctx context.Context, store
 		if err := owner.InitializeCodingExecIntents(ctx); err == nil {
 			t.Fatal("intent initialization replay ignored orphan fence doc")
 		}
-		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=$1::jsonb WHERE singleton`, before); err != nil {
+		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=$1::jsonb WHERE singleton`, before); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -54,9 +54,9 @@ func exerciseCodingExecFenceBootstrapPG(t *testing.T, ctx context.Context, store
 		t.Fatal("bootstrap replay wrote state")
 	}
 	for _, missing := range []bool{true, false} {
-		query := `UPDATE sandbox_runtime_provider.control_state SET documents=documents-$1 WHERE singleton`
+		query := `UPDATE sandbox_provider.control_state SET documents=documents-$1 WHERE singleton`
 		if !missing {
-			query = `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],'null'::jsonb,true) WHERE singleton`
+			query = `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],'null'::jsonb,true) WHERE singleton`
 		}
 		if _, err := store.pool.Exec(ctx, query, codingExecFenceDocument); err != nil {
 			t.Fatal(err)
@@ -71,7 +71,7 @@ func exerciseCodingExecFenceBootstrapPG(t *testing.T, ctx context.Context, store
 		if got, after := codingPGSnapshot(t, ctx, store); got != damaged || after != revision {
 			t.Fatal("corruption rejection wrote state")
 		}
-		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=$1::jsonb WHERE singleton`, state); err != nil {
+		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=$1::jsonb WHERE singleton`, state); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -101,7 +101,7 @@ func exerciseCodingExecFencePG(t *testing.T, ctx context.Context, store *Store, 
 		t.Fatal(err)
 	}
 	defer rollbackBounded(tx, time.Second)
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
@@ -244,9 +244,9 @@ func exerciseCodingExecFenceCorruptionPG(t *testing.T, ctx context.Context, stor
 	t.Helper()
 	original, revision := codingPGSnapshot(t, ctx, store)
 	for _, missing := range []bool{true, false} {
-		query := `UPDATE sandbox_runtime_provider.control_state SET documents=documents-$1 WHERE singleton`
+		query := `UPDATE sandbox_provider.control_state SET documents=documents-$1 WHERE singleton`
 		if !missing {
-			query = `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],'null'::jsonb,true) WHERE singleton`
+			query = `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],'null'::jsonb,true) WHERE singleton`
 		}
 		if _, err := store.pool.Exec(ctx, query, codingExecFenceDocument); err != nil {
 			t.Fatal(err)
@@ -274,7 +274,7 @@ func exerciseCodingExecFenceCorruptionPG(t *testing.T, ctx context.Context, stor
 		if got, rev := codingPGSnapshot(t, ctx, store); got != damaged || rev != revision {
 			t.Fatal("rejected corrupted state changed")
 		}
-		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=$1::jsonb WHERE singleton`, original); err != nil {
+		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=$1::jsonb WHERE singleton`, original); err != nil {
 			t.Fatal(err)
 		}
 	}

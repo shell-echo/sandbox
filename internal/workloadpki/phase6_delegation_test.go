@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 type phase6DelegationCase struct {
@@ -34,9 +34,9 @@ func phase6PostgresPolicy(t *testing.T, row phase6DelegationCase) Policy {
 	}
 	requester := phase6DelegationPrincipal(t, registry, securityprincipal.KindTLSAgent, row.agent, row.role, 3)
 	subject := phase6DelegationPrincipal(t, registry, row.kind, row.subject, row.role, 4)
-	uri := "spiffe://sandbox-runtime.test/" + row.owner
+	uri := "spiffe://sandbox.test/" + row.owner
 	return Policy{ID: "phase6-postgres-purpose", Registry: registry,
-		Requester: requester, Subject: subject, TrustDomain: "sandbox-runtime.test", URI: uri,
+		Requester: requester, Subject: subject, TrustDomain: "sandbox.test", URI: uri,
 		Usages: []string{"client_auth"}, VaultRole: "phase6-postgres-role", IssuerSourceID: "general",
 		MaxTTLSeconds: 600, PublicKey: bytes.Repeat([]byte{7}, 32), Purpose: PostgresClientPurpose,
 		Postgres: PostgresClientIdentity{OwnerDeployment: row.owner, DatabaseName: "phase6_db",
@@ -73,7 +73,7 @@ func TestPhase6PostgresPurposeDelegationIsNineExactOwnerVocabularies(t *testing.
 						p.Postgres.OwnerDeployment = "provider-desktop-runtime"
 					}
 				},
-				"wrong URI":              func(p *Policy) { p.URI = "spiffe://sandbox-runtime.test/other" },
+				"wrong URI":              func(p *Policy) { p.URI = "spiffe://sandbox.test/other" },
 				"wrong CN":               func(p *Policy) { p.Postgres.CommonName = "other_role" },
 				"wrong SQL role":         func(p *Policy) { p.Postgres.RuntimeRole = "other_role" },
 				"wrong issuer syntax":    func(p *Policy) { p.IssuerSourceID = "../other" },
@@ -143,7 +143,7 @@ func TestPhase6OrdinaryTLSDelegationHasOnlyApprovedMaterialAgentKinds(t *testing
 			requester := phase6DelegationPrincipal(t, registry, securityprincipal.KindTLSAgent, row.agent, row.role, 3)
 			subject := phase6DelegationPrincipal(t, registry, row.kind, row.subject, row.role, 4)
 			policy := Policy{ID: "ordinary-policy", Registry: registry, Requester: requester, Subject: subject,
-				TrustDomain: "sandbox-runtime.test", URI: "spiffe://sandbox-runtime.test/ordinary",
+				TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/ordinary",
 				Usages: []string{"client_auth"}, VaultRole: "ordinary-vault",
 				MaxTTLSeconds: 600, PublicKey: bytes.Repeat([]byte{9}, 32)}
 			if err := policy.Validate(); err != nil {

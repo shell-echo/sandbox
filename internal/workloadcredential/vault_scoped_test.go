@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/credentialbackend"
+	"github.com/shell-echo/sandbox/internal/credentialbackend"
 )
 
 func TestPhase6VaultIssuerUsesOneFixedRoleAndVerifiesBinding(t *testing.T) {

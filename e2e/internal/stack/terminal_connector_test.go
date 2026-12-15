@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionapplication "github.com/shell-echo/sandbox-runtime/provider/session/application"
-	sessionreference "github.com/shell-echo/sandbox-runtime/provider/session/reference"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
-	"github.com/shell-echo/sandbox-runtime/providerapi"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
+	sessionreference "github.com/shell-echo/sandbox/provider/session/reference"
+	"github.com/shell-echo/sandbox/provider/terminal"
+	"github.com/shell-echo/sandbox/providerapi"
 )
 
 type terminalHandoffReaderStub struct {

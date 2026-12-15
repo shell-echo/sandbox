@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE_URL="${SANDBOX_RUNTIME_URL:-http://127.0.0.1:8080}"
+BASE_URL="${SANDBOX_URL:-http://127.0.0.1:8080}"
 
 echo "1) Health check"
 curl -fsS "${BASE_URL}/health"

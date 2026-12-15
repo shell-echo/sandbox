@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	"github.com/shell-echo/sandbox-runtime/provider/session/repository"
+	"github.com/shell-echo/sandbox/provider/session"
+	"github.com/shell-echo/sandbox/provider/session/repository"
 )
 
 func TestRepositoryHonorsContextAndClose(t *testing.T) {

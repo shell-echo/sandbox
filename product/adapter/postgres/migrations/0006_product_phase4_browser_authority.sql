@@ -1,8 +1,8 @@
-ALTER TABLE sandbox_runtime_product.connection_grants
+ALTER TABLE sandbox_product.connection_grants
     ADD COLUMN access_mode text NOT NULL DEFAULT 'control',
     ADD CONSTRAINT connection_grants_access_mode CHECK (access_mode IN ('view','control'));
 
-ALTER TABLE sandbox_runtime_product.tenant_quotas
+ALTER TABLE sandbox_product.tenant_quotas
     ADD COLUMN max_browser_viewers integer NOT NULL DEFAULT 16,
     ADD COLUMN max_browser_controllers integer NOT NULL DEFAULT 16,
     ADD CONSTRAINT tenant_quotas_browser_connections_bounds CHECK (
@@ -11,5 +11,5 @@ ALTER TABLE sandbox_runtime_product.tenant_quotas
     );
 
 CREATE UNIQUE INDEX connection_grants_one_browser_controller
-    ON sandbox_runtime_product.connection_grants (tenant_id, session_id)
+    ON sandbox_product.connection_grants (tenant_id, session_id)
     WHERE access_mode = 'control' AND state IN ('issued','consumed');

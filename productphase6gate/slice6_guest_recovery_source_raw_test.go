@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func slice6GuestOperatorSourceRawLimit(name string) int {

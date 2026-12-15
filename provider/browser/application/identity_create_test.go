@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/browser"
 )
 
 type identityLedgerFixture struct {
@@ -303,7 +303,7 @@ func newIdentityCreateFixture(t *testing.T) (*BrowserIdentityCreateCoordinator,
 		EgressPolicyID: "browser-egress", BrokerDeployment: "broker-browser",
 		BrokerRoleEdgeID: "broker-role-browser", BrokerExternalEdgeID: "broker-external-browser",
 		MaterialBindingID: "browser-runtime-dsn", DatabaseName: "provider_browser",
-		RuntimeRole: "browser_runtime", ControllerID: "controller-1", Template: "browser-sandbox-runtime",
+		RuntimeRole: "browser_runtime", ControllerID: "controller-1", Template: "browser-sandbox",
 		TemplateDigest: testIdentityDigest("e"), Capacity: 1,
 		Slots: []sandboxidentity.Slot{{ID: "browser-0000", WorkloadUID: 20000, WorkloadGID: 30000,
 			GatewayUID: 20001, GatewayGID: 30001}}}

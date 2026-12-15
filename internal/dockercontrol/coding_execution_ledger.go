@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
 // executionLedger is the held candidate's single create/exec/retirement owner.

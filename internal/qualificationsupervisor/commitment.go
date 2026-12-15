@@ -9,8 +9,8 @@ import (
 	"runtime"
 
 	"github.com/gowebpki/jcs"
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 var ErrPreflight = errors.New("adapter committed preflight rejected")

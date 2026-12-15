@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const dnsInspectorIntegrationEnv = "SANDBOX_RUNTIME_PHASE6_DNS_INSPECTOR_INTEGRATION"
+const dnsInspectorIntegrationEnv = "SANDBOX_PHASE6_DNS_INSPECTOR_INTEGRATION"
 const dnsInspectorImage = "docker.io/coredns/coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
 
 func TestStockCoreDNSFixedProcessInspector(t *testing.T) {

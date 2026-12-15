@@ -8,13 +8,13 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/orchestrator"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	"github.com/shell-echo/sandbox-e2e/internal/orchestrator"
 )
 
 func main() {
 	check := flag.Bool("check", false, "verify the locked Provider checkout and exit")
-	providerRoot := flag.String("provider-root", "..", "parent sandbox-runtime checkout")
+	providerRoot := flag.String("provider-root", "..", "parent sandbox checkout")
 	evidenceRoot := flag.String("evidence-root", "evidence", "ignored Browser evidence output root")
 	flag.Parse()
 	provider, err := filepath.Abs(*providerRoot)

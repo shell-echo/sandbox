@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 var (

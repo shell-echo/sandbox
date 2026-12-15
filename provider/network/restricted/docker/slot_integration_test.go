@@ -13,8 +13,8 @@ import (
 
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
 
 // TestGatewayReservedSlotDocker is a real Docker component test. It proves
@@ -22,12 +22,12 @@ import (
 // collision rejection and exact cleanup; it is not a Provider DB reservation
 // or the complete Phase 6 deployment gate.
 func TestGatewayReservedSlotDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_GATEWAY_SLOT_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_GATEWAY_SLOT_INTEGRATION=1")
+	if os.Getenv("SANDBOX_GATEWAY_SLOT_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_GATEWAY_SLOT_INTEGRATION=1")
 	}
-	image := os.Getenv("SANDBOX_RUNTIME_GATEWAY_SLOT_IMAGE")
+	image := os.Getenv("SANDBOX_GATEWAY_SLOT_IMAGE")
 	if !immutableImage.MatchString(image) {
-		t.Fatal("set SANDBOX_RUNTIME_GATEWAY_SLOT_IMAGE to an immutable local image ID")
+		t.Fatal("set SANDBOX_GATEWAY_SLOT_IMAGE to an immutable local image ID")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()

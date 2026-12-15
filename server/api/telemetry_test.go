@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/telemetry"
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/internal/telemetry"
+	"github.com/shell-echo/sandbox/option"
 )
 
 func TestServerExposesMetricsAndPropagatesTraceParent(t *testing.T) {
@@ -34,7 +34,7 @@ func TestServerExposesMetricsAndPropagatesTraceParent(t *testing.T) {
 	if mrec.Code != http.StatusOK {
 		t.Fatalf("GET /metrics status=%d want 200", mrec.Code)
 	}
-	if !strings.Contains(mrec.Body.String(), "sandbox_runtime_api_requests_total 1\n") {
+	if !strings.Contains(mrec.Body.String(), "sandbox_api_requests_total 1\n") {
 		t.Fatalf("unexpected /metrics output:\n%s", mrec.Body.String())
 	}
 }

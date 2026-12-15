@@ -19,11 +19,11 @@ FROM scratch
 
 COPY --from=build /out/browser-egress-gateway /browser-egress-gateway
 
-LABEL org.opencontainers.image.title="sandbox-runtime Browser egress gateway" \
+LABEL org.opencontainers.image.title="sandbox Browser egress gateway" \
       org.opencontainers.image.description="Provider-local restricted Browser egress enforcement; not a public Runtime Gateway" \
-      org.opencontainers.image.source="https://github.com/shell-echo/sandbox-runtime" \
+      org.opencontainers.image.source="https://github.com/shell-echo/sandbox" \
       org.opencontainers.image.version="browser-egress-gateway-v1" \
-      io.github.shell-echo.sandbox-runtime.component="browser-egress-gateway-v1"
+      io.github.shell-echo.sandbox.component="browser-egress-gateway-v1"
 
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 

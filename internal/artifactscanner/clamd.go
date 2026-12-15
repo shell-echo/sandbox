@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 const (

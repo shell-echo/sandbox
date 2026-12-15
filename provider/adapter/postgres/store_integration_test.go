@@ -18,27 +18,27 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	browsermux "github.com/shell-echo/sandbox-runtime/provider/browser/mux"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/reference"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktoprepository "github.com/shell-echo/sandbox-runtime/provider/desktop/repository"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclecoordinator "github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/browserhandoffv2"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/browser"
+	browsermux "github.com/shell-echo/sandbox/provider/browser/mux"
+	"github.com/shell-echo/sandbox/provider/browser/reference"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	desktoprepository "github.com/shell-echo/sandbox/provider/desktop/repository"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclecoordinator "github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/provider/session"
+	"github.com/shell-echo/sandbox/provider/usage"
 )
 
 const providerPostgresImage = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
-const providerPostgresRunLabel = "sandbox-runtime.phase6.pg-integration"
+const providerPostgresRunLabel = "sandbox.phase6.pg-integration"
 
 type providerPostgresOwned struct {
 	ID     string
@@ -51,15 +51,15 @@ type fixedClock struct{ now time.Time }
 func (c fixedClock) Now() time.Time { return c.now }
 
 func TestProviderTransactionalStateIntegration(t *testing.T) { //nolint:maintidx
-	if os.Getenv("SANDBOX_RUNTIME_PROVIDER_PROCESS_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PROVIDER_PROCESS_INTEGRATION=1 to run")
+	if os.Getenv("SANDBOX_PROVIDER_PROCESS_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_PROVIDER_PROCESS_INTEGRATION=1 to run")
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatal("docker is required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	container := fmt.Sprintf("sandbox-runtime-provider-state-%d-%d", time.Now().UnixNano(), os.Getpid())
+	container := fmt.Sprintf("sandbox-provider-state-%d-%d", time.Now().UnixNano(), os.Getpid())
 	var owned providerPostgresOwned
 	cleaned := false
 	remove := func() {
@@ -130,10 +130,10 @@ func TestProviderTransactionalStateIntegration(t *testing.T) { //nolint:maintidx
 	if err := ApplyMigrations(ctx, migrationPool); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admin.Exec(ctx, `GRANT USAGE ON SCHEMA sandbox_runtime_provider TO provider_runtime;
-GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO provider_runtime;
-GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtime;
-REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_runtime_provider.schema_migrations FROM provider_runtime`); err != nil {
+	if _, err := admin.Exec(ctx, `GRANT USAGE ON SCHEMA sandbox_provider TO provider_runtime;
+GRANT SELECT ON sandbox_provider.schema_migrations TO provider_runtime;
+GRANT SELECT,UPDATE ON sandbox_provider.control_state TO provider_runtime;
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_provider.schema_migrations FROM provider_runtime`); err != nil {
 		t.Fatal(err)
 	}
 	runtimePool, err := pgxpool.New(ctx, runtimeDSN)
@@ -147,13 +147,13 @@ REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_runtime_provi
 	if err := VerifySchemaCompatibility(ctx, runtimePool); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runtimePool.Exec(ctx, `CREATE TABLE sandbox_runtime_provider.unsafe(id bigint)`); err == nil {
+	if _, err := runtimePool.Exec(ctx, `CREATE TABLE sandbox_provider.unsafe(id bigint)`); err == nil {
 		t.Fatal("runtime role retained DDL authority")
 	}
-	if _, err := runtimePool.Exec(ctx, `INSERT INTO sandbox_runtime_provider.schema_migrations(version,digest) VALUES(999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err == nil {
+	if _, err := runtimePool.Exec(ctx, `INSERT INTO sandbox_provider.schema_migrations(version,digest) VALUES(999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err == nil {
 		t.Fatal("runtime role retained migration-ledger write authority")
 	}
-	if _, err := runtimePool.Exec(ctx, `DELETE FROM sandbox_runtime_provider.control_state`); err == nil {
+	if _, err := runtimePool.Exec(ctx, `DELETE FROM sandbox_provider.control_state`); err == nil {
 		t.Fatal("runtime role retained destructive control-state authority")
 	}
 	storeA, _ := New(runtimePool, time.Second)
@@ -283,13 +283,13 @@ REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_runtime_provi
 		t.Fatal(err)
 	}
 	defer restartedMigrationPool.Close()
-	if _, err := restartedMigrationPool.Exec(ctx, `INSERT INTO sandbox_runtime_provider.schema_migrations(version,digest) VALUES(999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err != nil {
+	if _, err := restartedMigrationPool.Exec(ctx, `INSERT INTO sandbox_provider.schema_migrations(version,digest) VALUES(999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifySchemaCompatibility(ctx, restartedPool); err == nil {
 		t.Fatal("newer Provider schema was accepted")
 	}
-	if _, err := restartedMigrationPool.Exec(ctx, `DELETE FROM sandbox_runtime_provider.schema_migrations WHERE version=999`); err != nil {
+	if _, err := restartedMigrationPool.Exec(ctx, `DELETE FROM sandbox_provider.schema_migrations WHERE version=999`); err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifySchemaCompatibility(ctx, restartedPool); err != nil {
@@ -436,7 +436,7 @@ func exerciseCodingBoundCreate(t *testing.T, ctx context.Context, writer, reader
 		Deadline: now.Add(10 * time.Minute),
 		Spec: lifecycle.SandboxSpec{SandboxID: "coding-sandbox-1", TenantID: "coding-tenant-1",
 			WorkOrderID: "coding-work-1", WorkspaceID: "coding-workspace-1", ProviderRevisionID: "provider-revision-1",
-			RuntimeProfile: "sandbox-runtime-coding-shell-v1", Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone},
+			RuntimeProfile: "sandbox-coding-shell-v1", Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone},
 			SandboxSlotKey: "coding/slot-1", LeaseExpiresAt: now.Add(time.Hour)},
 	}
 	sandbox, operation, err := lifecycle.StartCreate(request, now)
@@ -551,7 +551,7 @@ func codingIntegrationRequest(now time.Time, index int) lifecycle.CreateRequest 
 		RequestDigest: codingTestDigest("a"), Deadline: now.Add(10 * time.Minute),
 		Spec: lifecycle.SandboxSpec{SandboxID: "coding-sandbox-" + identifier, TenantID: "coding-tenant-" + identifier,
 			WorkOrderID: "coding-work-" + identifier, WorkspaceID: "coding-workspace-" + identifier,
-			ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-runtime-coding-shell-v1",
+			ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-coding-shell-v1",
 			Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}, SandboxSlotKey: "coding/slot-" + identifier,
 			LeaseExpiresAt: now.Add(time.Hour)},
 	}
@@ -655,7 +655,7 @@ func exerciseCodingCoordinatorFirstPermit(t *testing.T, ctx context.Context, wri
 	}
 	defer func() { _ = lock.Rollback(context.Background()) }()
 	var lockedRevision int64
-	if err := lock.QueryRow(ctx, `SELECT revision FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`).Scan(&lockedRevision); err != nil {
+	if err := lock.QueryRow(ctx, `SELECT revision FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`).Scan(&lockedRevision); err != nil {
 		t.Fatal(err)
 	}
 	deadlineResult := make(chan error, 1)
@@ -684,7 +684,7 @@ func exerciseCodingCoordinatorFirstPermit(t *testing.T, ctx context.Context, wri
 		t.Fatal(err)
 	}
 	defer func() { _ = cancelLock.Rollback(context.Background()) }()
-	if err := cancelLock.QueryRow(ctx, `SELECT revision FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`).Scan(&lockedRevision); err != nil {
+	if err := cancelLock.QueryRow(ctx, `SELECT revision FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`).Scan(&lockedRevision); err != nil {
 		t.Fatal(err)
 	}
 	waitCtx, stopWait := context.WithCancel(ctx)
@@ -718,11 +718,11 @@ func exerciseCodingDamagedAuthority(t *testing.T, ctx context.Context, store *St
 	coordinator *lifecyclecoordinator.Coordinator, driver *codingIntegrationDispatch, operationID string) {
 	t.Helper()
 	var original []byte
-	if err := store.pool.QueryRow(ctx, `SELECT documents FROM sandbox_runtime_provider.control_state WHERE singleton`).Scan(&original); err != nil {
+	if err := store.pool.QueryRow(ctx, `SELECT documents FROM sandbox_provider.control_state WHERE singleton`).Scan(&original); err != nil {
 		t.Fatal(err)
 	}
 	restore := func() error {
-		_, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=$1::jsonb WHERE singleton`, original)
+		_, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=$1::jsonb WHERE singleton`, original)
 		return err
 	}
 	defer func() {
@@ -735,9 +735,9 @@ func exerciseCodingDamagedAuthority(t *testing.T, ctx context.Context, store *St
 		command string
 		want    error
 	}{
-		{"missing marker", `UPDATE sandbox_runtime_provider.control_state SET documents=documents-'coding_identity_marker' WHERE singleton`, codingidentity.ErrInvalidState},
-		{"missing reservations", `UPDATE sandbox_runtime_provider.control_state SET documents=documents-'coding_identity_state' WHERE singleton`, codingidentity.ErrInvalidState},
-		{"corrupt reservations", `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,'{coding_identity_state}','"corrupt"'::jsonb,true) WHERE singleton`, ErrCorrupt},
+		{"missing marker", `UPDATE sandbox_provider.control_state SET documents=documents-'coding_identity_marker' WHERE singleton`, codingidentity.ErrInvalidState},
+		{"missing reservations", `UPDATE sandbox_provider.control_state SET documents=documents-'coding_identity_state' WHERE singleton`, codingidentity.ErrInvalidState},
+		{"corrupt reservations", `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,'{coding_identity_state}','"corrupt"'::jsonb,true) WHERE singleton`, ErrCorrupt},
 	} {
 		if _, err := store.pool.Exec(ctx, testCase.command); err != nil {
 			t.Fatalf("inject %s: %v", testCase.name, err)
@@ -763,7 +763,7 @@ func exerciseProviderRepositories(t *testing.T, ctx context.Context, writer, rea
 		IdempotencyKey: "lifecycle-key-1", RequestDigest: "sha256:" + strings.Repeat("1", 64), Deadline: now.Add(time.Minute),
 		Spec: lifecycle.SandboxSpec{
 			SandboxID: "sandbox-lifecycle-1", TenantID: "tenant-1", WorkOrderID: "work-1", WorkspaceID: "workspace-1",
-			ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-runtime-coding-shell-v1", SandboxSlotKey: "primary-code",
+			ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-coding-shell-v1", SandboxSlotKey: "primary-code",
 			LeaseExpiresAt: now.Add(time.Hour),
 		},
 	}

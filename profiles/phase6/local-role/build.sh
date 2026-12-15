@@ -53,9 +53,9 @@ if [ "$platform" = linux/arm64/v8 ]; then
 fi
 
 go_executable=go
-if [ "$go_version" = go1.27.5 ] && [ -n "${SANDBOX_RUNTIME_PHASE6_GO1275:-}" ]; then
-    case "$SANDBOX_RUNTIME_PHASE6_GO1275" in
-        /*) go_executable=$SANDBOX_RUNTIME_PHASE6_GO1275 ;;
+if [ "$go_version" = go1.27.5 ] && [ -n "${SANDBOX_PHASE6_GO1275:-}" ]; then
+    case "$SANDBOX_PHASE6_GO1275" in
+        /*) go_executable=$SANDBOX_PHASE6_GO1275 ;;
         *) echo "Phase 6 Go 1.27.5 executable path must be absolute" >&2; exit 2 ;;
     esac
 fi
@@ -101,10 +101,10 @@ if [ "$target" = provider-docker-control-delivery-v2 ] || [ "$target" = provider
     # Exact public bytes are checked by repository code after the clean-source
     # and toolchain guards. This input is separate from Profile/startup files.
     pin=$(cd "$repository_root" && role_go run -p=2 -mod=readonly ./tools/control-pin "$3")
-    ldflags="$ldflags -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin=$pin"
+    ldflags="$ldflags -X github.com/shell-echo/sandbox/internal/controlbootstrap.publicKeyPin=$pin"
 fi
-image_tag="sandbox-runtime-phase6-local-${target}:${source_revision}-${platform_token}"
-build_context=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-runtime-phase6-role.XXXXXX")
+image_tag="sandbox-phase6-local-${target}:${source_revision}-${platform_token}"
+build_context=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-phase6-role.XXXXXX")
 build_context=$(CDPATH= cd -- "$build_context" && pwd -P)
 cleanup() { rm -rf -- "$build_context"; }
 trap cleanup EXIT HUP INT TERM

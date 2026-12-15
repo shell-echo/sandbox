@@ -4,8 +4,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 type PostgresPeerAuthorityV2 struct {

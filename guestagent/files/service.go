@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
+	"github.com/shell-echo/sandbox/guestagent"
 )
 
 const (

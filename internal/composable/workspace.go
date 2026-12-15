@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
-	"github.com/shell-echo/sandbox-runtime/internal/warmpool"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/warmpool"
 )
 
 // Capability identifies an independently attachable execution profile.

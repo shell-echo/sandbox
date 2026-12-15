@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
-const codingCompletionEvidenceSchema = "sandbox-runtime.docker-control-coding-completion-evidence.v1"
+const codingCompletionEvidenceSchema = "sandbox.docker-control-coding-completion-evidence.v1"
 
 // codingCompletionEvidence is private to the ledger owner. The receipt holds
 // its digest; the deterministic per-effect file retains the full observed
@@ -86,7 +86,7 @@ func (e codingCompletionEvidence) digest() string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-completion-evidence/v1\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-completion-evidence/v1\x00"), document...))
 }
 
 func (e codingCompletionEvidence) recheck(source CodingReceiptState,
@@ -173,7 +173,7 @@ func validateCompletionEvidenceForReceipt(ledgerPath string, receipt CodingRecei
 		evidence.Proof.EffectID != evidence.EffectID ||
 		evidence.Proof.CompletionDigest != receipt.CompletionDigest ||
 		evidence.Proof.CompletionDigest != digest(append(
-			[]byte("sandbox-runtime/docker-control-coding-completion/v1\x00"), proofDocument...)) {
+			[]byte("sandbox/docker-control-coding-completion/v1\x00"), proofDocument...)) {
 		return ErrInvalidReceiptState
 	}
 	return nil

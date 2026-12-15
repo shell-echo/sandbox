@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func boundaryFixture(t *testing.T, api *client.Client, file string) (controlStorageBinding, []byte) {

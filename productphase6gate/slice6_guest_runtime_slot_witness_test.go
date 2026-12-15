@@ -67,8 +67,8 @@ func TestSlice6GuestRuntimeWitnessSlotNamesFailClosed(t *testing.T) {
 }
 
 func TestSlice6GuestRuntimeWitnessABNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_AB_WITNESS_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_AB_WITNESS_NO_ISSUER=1 for exact Docker A/B witness")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_GUEST_AB_WITNESS_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_GUEST_AB_WITNESS_NO_ISSUER=1 for exact Docker A/B witness")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

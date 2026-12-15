@@ -8,8 +8,8 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrIdentity = errors.New("service process identity unavailable")

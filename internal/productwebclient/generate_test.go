@@ -14,7 +14,7 @@ func TestCheckedInClientMatchesLockedProductOpenAPI(t *testing.T) {
 		t.Fatal("resolve source path")
 	}
 	root := filepath.Clean(filepath.Join(filepath.Dir(filename), "..", ".."))
-	openAPI, err := os.ReadFile(filepath.Join(root, "product-contract", "openapi", "sandbox-runtime-product-v1alpha1.yaml"))
+	openAPI, err := os.ReadFile(filepath.Join(root, "product-contract", "openapi", "sandbox-product-v1alpha1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/internal/browserhandoffv2"
+	"github.com/shell-echo/sandbox/provider/browser"
 )
 
 const MaxRegistrationAttempts = 4

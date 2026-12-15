@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopfile "github.com/shell-echo/sandbox-runtime/provider/desktop/repository/file"
-	desktopmemory "github.com/shell-echo/sandbox-runtime/provider/desktop/repository/memory"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	desktopfile "github.com/shell-echo/sandbox/provider/desktop/repository/file"
+	desktopmemory "github.com/shell-echo/sandbox/provider/desktop/repository/memory"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 type desktopClock struct {

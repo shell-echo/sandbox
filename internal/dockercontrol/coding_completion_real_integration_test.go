@@ -22,10 +22,10 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 // One operator-approved, one-effect component batch. The opt-in harness is
@@ -33,13 +33,13 @@ import (
 // persists Unknown before the first mutating Docker call, never retries an
 // ambiguous mutation, and leaves Unknown if any effect or cleanup is unsure.
 func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CODING_COMPLETE_OBSERVATION") != "1" {
+	if os.Getenv("SANDBOX_CODING_COMPLETE_OBSERVATION") != "1" {
 		t.Skip("one approved Coding completion batch not enabled")
 	}
 	if runtime.GOARCH != "arm64" {
 		t.Fatal("approved native arm64 batch cannot run on another host")
 	}
-	host := os.Getenv("SANDBOX_RUNTIME_CODING_COMPLETE_UNIX_ENDPOINT")
+	host := os.Getenv("SANDBOX_CODING_COMPLETE_UNIX_ENDPOINT")
 	if !strings.HasPrefix(host, "unix:///") {
 		t.Fatal("explicit fixed Unix endpoint required")
 	}
@@ -51,7 +51,7 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 	if err != nil || socketInfo.Mode()&os.ModeSocket == 0 || socketInfo.Mode()&os.ModeSymlink != 0 {
 		t.Fatal("fixed test endpoint is not a Unix socket")
 	}
-	archivePath := os.Getenv("SANDBOX_RUNTIME_CODING_COMPLETE_OCI_ARCHIVE")
+	archivePath := os.Getenv("SANDBOX_CODING_COMPLETE_OCI_ARCHIVE")
 	archiveInfo, err := os.Lstat(archivePath)
 	if err != nil || !archiveInfo.Mode().IsRegular() || archiveInfo.Mode().Perm() != 0o600 ||
 		archiveInfo.Size() < 1 || archiveInfo.Size() > 8<<30 {
@@ -148,7 +148,7 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: testControlDigest("d"), OwnerDeployment: template.OwnerDeployment,
 		OwnerPrincipalDigest: template.OwnerPrincipalDigest, Namespace: "provider-coding",
-		ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: templateDigest, ImageDigest: template.Image.Descriptor.Digest,
 		ImageConfigDigest: template.Image.ConfigDigest, NetworkMode: "none", Limits: limits,
 		Capacity: codingidentity.LocalCandidateCapacity, Slots: slots}
@@ -206,7 +206,7 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ledgerParent := filepath.Join(userHome, ".sandbox-runtime-tmp")
+	ledgerParent := filepath.Join(userHome, ".sandbox-tmp")
 	if err := os.MkdirAll(ledgerParent, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 		if err != nil || !slices.Equal(mounts, set.Mounts()) {
 			return ErrInvalidVolumePrep
 		}
-		delete(prep.Config.Labels, "io.github.shell-echo.sandbox-runtime.phase")
+		delete(prep.Config.Labels, "io.github.shell-echo.sandbox.phase")
 		createdPrep, err := mutator.ContainerCreate(effectCtx, prep)
 		if err != nil || createdPrep.ID == "" {
 			return ErrInvalidVolumePrep
@@ -298,7 +298,7 @@ func TestCodingCompleteObservationOneRealDaemonBatch(t *testing.T) {
 		if err != nil || !slices.Equal(runtimeMounts, set.Mounts()) {
 			return ErrInvalidVolumePrep
 		}
-		delete(runtimeOptions.Config.Labels, "io.github.shell-echo.sandbox-runtime.phase")
+		delete(runtimeOptions.Config.Labels, "io.github.shell-echo.sandbox.phase")
 		createdRuntime, err := mutator.ContainerCreate(effectCtx, runtimeOptions)
 		if err != nil || !codingArchiveRuntimeID.MatchString(createdRuntime.ID) {
 			return ErrInvalidVolumePrep

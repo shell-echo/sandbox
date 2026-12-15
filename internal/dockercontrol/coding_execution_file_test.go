@@ -4,7 +4,7 @@ package dockercontrol
 
 import (
 	"context"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
 // Ordinary-directory state-machine fixtures have no production constructor.

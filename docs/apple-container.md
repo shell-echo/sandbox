@@ -2,7 +2,7 @@
 
 [简体中文](apple-container.zh-CN.md)
 
-This document describes how to build and run the `sandbox-runtime` application
+This document describes how to build and run the `sandbox` application
 itself with Apple Container. It does not describe an Apple Container sandbox
 backend and does not authorize one.
 
@@ -12,7 +12,7 @@ boundary and current support matrix.
 ## Supported scope
 
 The repository Dockerfile builds a Linux OCI image containing the
-`sandbox-runtime` service. The local smoke test verifies that Apple Container
+`sandbox` service. The local smoke test verifies that Apple Container
 can:
 
 1. build that Dockerfile as a Linux `arm64` OCI image;
@@ -64,7 +64,7 @@ The script uses host port `18080` by default. Select another port when it is
 already occupied:
 
 ```bash
-SANDBOX_RUNTIME_APPLE_SMOKE_PORT=28080 \
+SANDBOX_APPLE_SMOKE_PORT=28080 \
 ./scripts/apple-container-smoke.sh
 ```
 
@@ -72,7 +72,7 @@ The container and its uniquely tagged smoke-test image are removed on exit.
 Retain the image for inspection by setting:
 
 ```bash
-SANDBOX_RUNTIME_APPLE_SMOKE_KEEP_IMAGE=1 \
+SANDBOX_APPLE_SMOKE_KEEP_IMAGE=1 \
 ./scripts/apple-container-smoke.sh
 ```
 
@@ -82,7 +82,7 @@ Build the existing Dockerfile:
 
 ```bash
 container build --progress plain \
-  --tag sandbox-runtime:apple-local \
+  --tag sandbox:apple-local \
   .
 ```
 
@@ -92,18 +92,18 @@ Start the service:
 container run \
   --detach \
   --remove \
-  --name sandbox-runtime-apple \
+  --name sandbox-apple \
   --publish 127.0.0.1:18080:8080 \
-  --env SANDBOX_RUNTIME_APPLICATION_MODE=development \
-  --env SANDBOX_RUNTIME_SERVER_API_HOST=0.0.0.0 \
-  sandbox-runtime:apple-local
+  --env SANDBOX_APPLICATION_MODE=development \
+  --env SANDBOX_SERVER_API_HOST=0.0.0.0 \
+  sandbox:apple-local
 ```
 
 Then check it from the host:
 
 ```bash
 curl --fail http://127.0.0.1:18080/health
-container stop sandbox-runtime-apple
+container stop sandbox-apple
 ```
 
 The explicit `0.0.0.0` container-side listen address is required for the

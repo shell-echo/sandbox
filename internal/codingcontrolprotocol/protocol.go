@@ -12,11 +12,11 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
 )
 
 const (
-	ProtocolID      = "sandbox-runtime.coding-control-wire.v1"
+	ProtocolID      = "sandbox.coding-control-wire.v1"
 	ScopeCoding     = "coding"
 	ActionCreate    = "create"
 	ActionCleanup   = "cleanup"

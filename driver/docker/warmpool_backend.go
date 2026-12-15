@@ -10,8 +10,8 @@ import (
 
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
-	"github.com/shell-echo/sandbox-runtime/internal/warmpool"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/warmpool"
 )
 
 // WarmPoolProfileSpec overrides image and resource limits for one pre-warmed

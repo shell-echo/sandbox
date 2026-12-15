@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:provider-capabilities:v1",
-  "title": "Sandbox Runtime Provider Capabilities",
+  "$id": "urn:shell-echo:sandbox:contract:provider-capabilities:v1",
+  "title": "Sandbox Provider Capabilities",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -17,17 +17,17 @@
     "api_version": {"const": "v1"},
     "capabilities": {
       "type": "array",
-      "items": {"$ref": "urn:shell-echo:sandbox-runtime:contract:capability:v1"}
+      "items": {"$ref": "urn:shell-echo:sandbox:contract:capability:v1"}
     },
     "runtime_profiles": {
       "type": "array",
-      "items": {"$ref": "urn:shell-echo:sandbox-runtime:contract:runtime-profile:v1"}
+      "items": {"$ref": "urn:shell-echo:sandbox:contract:runtime-profile:v1"}
     },
     "snapshot_restore_profiles": {
       "type": "array",
       "minItems": 1,
-      "items": {"$ref": "urn:shell-echo:sandbox-runtime:contract:snapshot-restore-profile:v1"}
+      "items": {"$ref": "urn:shell-echo:sandbox:contract:snapshot-restore-profile:v1"}
     },
-    "limits": {"$ref": "urn:shell-echo:sandbox-runtime:contract:provider-limits:v1"}
+    "limits": {"$ref": "urn:shell-echo:sandbox:contract:provider-limits:v1"}
   }
 }

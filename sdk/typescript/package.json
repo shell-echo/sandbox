@@ -1,7 +1,7 @@
 {
-  "name": "@shell-echo/sandbox-runtime-sdk",
+  "name": "@shell-echo/sandbox-sdk",
   "version": "0.1.0",
-  "description": "Zero-dependency TypeScript client SDK for sandbox-runtime",
+  "description": "Zero-dependency TypeScript client SDK for sandbox",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",

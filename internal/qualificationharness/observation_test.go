@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 type providerExecutionObserverFunc func(context.Context, ObservationDirective) (ProviderExecutionObservation, error)

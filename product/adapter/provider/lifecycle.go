@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func (c *Client) ControlBrowserSlot(ctx context.Context, work product.ReconcileWork) (product.ProviderOperationEvidence, error) {
@@ -32,7 +32,7 @@ func (c *Client) ControlBrowserSlot(ctx context.Context, work product.ReconcileW
 		return product.ProviderOperationEvidence{ErrorCode: "capability_unsupported"}, product.ErrDispatchRejected
 	}
 	desired := providerv1.RequestedStateSuspended
-	operation, contractID := "set_desired_state", "urn:shell-echo:sandbox-runtime:request:set-desired-state:v1"
+	operation, contractID := "set_desired_state", "urn:shell-echo:sandbox:request:set-desired-state:v1"
 	path := "/v1/sandboxes/" + url.PathEscape(work.SandboxID) + "/desired-state"
 	deadline := c.clock.Now().UTC().Add(2 * time.Minute)
 	var request any
@@ -46,7 +46,7 @@ func (c *Client) ControlBrowserSlot(ctx context.Context, work product.ReconcileW
 			IdempotencyKey: "product-" + work.AttemptID, DeadlineAt: deadline.Format(time.RFC3339Nano)},
 			ExpectedGeneration: work.ProviderGeneration, DesiredState: desired, Reason: "product_browser_" + work.Action}
 	case "terminate", "replace":
-		operation, contractID = "terminate", "urn:shell-echo:sandbox-runtime:request:terminate:v1"
+		operation, contractID = "terminate", "urn:shell-echo:sandbox:request:terminate:v1"
 		path = "/v1/sandboxes/" + url.PathEscape(work.SandboxID) + ":terminate"
 		request = &providerv1.TerminateRequest{MutationEnvelope: providerv1.MutationEnvelope{
 			OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.FencingToken,
@@ -81,7 +81,7 @@ func (c *Client) terminateBrowserSession(ctx context.Context, work product.Sessi
 		IdempotencyKey: "product-" + work.AttemptID, DeadlineAt: deadline.Format(time.RFC3339Nano)},
 		ExpectedGeneration: work.ProviderGeneration, Reason: work.Reason, PreserveWorkspaceSnapshot: false}
 	return c.dispatchLifecycleMutation(ctx, profile, work.TenantID, work.OperationID, work.AttemptID, work.SandboxID,
-		work.FencingToken, "terminate", "urn:shell-echo:sandbox-runtime:request:terminate:v1", path, deadline, request, providerv1.OperationTerminate)
+		work.FencingToken, "terminate", "urn:shell-echo:sandbox:request:terminate:v1", path, deadline, request, providerv1.OperationTerminate)
 }
 
 func lifecycleExpectedType(action string) providerv1.OperationType {
@@ -128,7 +128,7 @@ func (c *Client) dispatchLifecycleMutation(ctx context.Context, profile Profile,
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	httpRequest.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	httpRequest.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	response, err := c.httpClient.Do(httpRequest)
 	if err != nil {
 		return product.ProviderOperationEvidence{ProviderRevisionID: c.revisionID, SandboxID: sandboxID, RequestDigest: digest,

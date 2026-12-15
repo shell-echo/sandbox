@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Real Docker end-to-end demo covering all 4 sandbox-runtime profiles:
-#   coding  - Real `sandbox-runtime serve` + Docker driver + Python SDK (/instances + /exec + RO rootfs + shared volume)
+# Real Docker end-to-end demo covering all 4 sandbox profiles:
+#   coding  - Real `sandbox serve` + Docker driver + Python SDK (/instances + /exec + RO rootfs + shared volume)
 #   browser - Real Chromium headless-shell with custom chromium-seccomp.json rendering a live PNG screenshot
 #   desktop - Real Xvfb + Openbox + FFmpeg virtual X11 desktop capturing a live framebuffer PNG
 #   full    - Real `profiles/full/Dockerfile` composite image (Python + Node + Chromium + Xvfb/Openbox/FFmpeg)
@@ -13,11 +13,11 @@ set -euo pipefail
 
 MODE="${1:-all}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-OUT_DIR="${SANDBOX_RUNTIME_DEMO_OUT:-${REPO_ROOT}/demo-artifacts}"
-PORT="${SANDBOX_RUNTIME_DEMO_PORT:-18982}"
-CDP_PORT="${SANDBOX_RUNTIME_DEMO_CDP_PORT:-19222}"
+OUT_DIR="${SANDBOX_DEMO_OUT:-${REPO_ROOT}/demo-artifacts}"
+PORT="${SANDBOX_DEMO_PORT:-18982}"
+CDP_PORT="${SANDBOX_DEMO_CDP_PORT:-19222}"
 GO_BIN="${GO_BIN:-go}"
-VOL_NAME="sandbox-runtime-demo-vol-$$"
+VOL_NAME="sandbox-demo-vol-$$"
 TMP_DIR="$(mktemp -d)"
 SERVER_PID=""
 DEMO_CONTAINERS=()
@@ -63,23 +63,23 @@ export_artifacts() {
 demo_coding() {
   echo
   echo "============================================================"
-  echo " [1/4] REAL CODING PROFILE (sandbox-runtime serve + Docker)"
+  echo " [1/4] REAL CODING PROFILE (sandbox serve + Docker)"
   echo "============================================================"
   init_shared_volume
 
-  local bin="${TMP_DIR}/sandbox-runtime"
+  local bin="${TMP_DIR}/sandbox"
   local cfg="${TMP_DIR}/coding-docker.toml"
   local data_dir="${TMP_DIR}/repo"
   mkdir -p "${data_dir}"
 
-  echo "--> Building sandbox-runtime binary..."
+  echo "--> Building sandbox binary..."
   (cd "${REPO_ROOT}" && "${GO_BIN}" build -o "${bin}" .)
 
   local docker_host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}"
 
   cat >"${cfg}" <<EOF
 [application]
-name = "sandbox-runtime"
+name = "sandbox"
 mode = "development"
 
 [server.api]
@@ -113,7 +113,7 @@ controller_id = "demo-coding"
 level = "info"
 EOF
 
-  echo "--> Starting sandbox-runtime serve (Docker driver) on 127.0.0.1:${PORT}..."
+  echo "--> Starting sandbox serve (Docker driver) on 127.0.0.1:${PORT}..."
   "${bin}" serve --config "${cfg}" >"${TMP_DIR}/server.log" 2>&1 &
   SERVER_PID=$!
 
@@ -130,10 +130,10 @@ EOF
 
   PYTHONPATH="${REPO_ROOT}/sdk/python" python3 - "http://127.0.0.1:${PORT}" "${VOL_NAME}" <<'PY'
 import sys
-from sandbox_runtime import SandboxRuntimeClient, SandboxSession
+from sandbox import SandboxClient, SandboxSession
 
 endpoint, vol_name = sys.argv[1], sys.argv[2]
-client = SandboxRuntimeClient(endpoint=endpoint)
+client = SandboxClient(endpoint=endpoint)
 
 created = client.create_instance({
     "name": "real-coding-demo",
@@ -180,7 +180,7 @@ demo_browser() {
 <html>
 <head>
   <meta charset="utf-8"/>
-  <title>Sandbox Runtime · Browser Profile</title>
+  <title>Sandbox · Browser Profile</title>
   <style>
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "DejaVu Sans", sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; }
     .card { background: #1e293b; border: 2px solid #38bdf8; border-radius: 16px; padding: 40px 56px; max-width: 780px; box-shadow: 0 20px 50px rgba(0,0,0,0.45); }
@@ -192,7 +192,7 @@ demo_browser() {
 </head>
 <body>
   <div class="card">
-    <span class="badge">SANDBOX-RUNTIME · BROWSER PROFILE</span>
+    <span class="badge">SANDBOX · BROWSER PROFILE</span>
     <h1>Real Chromium CDP Render</h1>
     <p>Driven over live Chrome DevTools Protocol (<code>Page.navigate</code> + <code>Runtime.evaluate</code> + <code>Page.captureScreenshot</code>) inside a non-root (1000:1000) Linux container with <code>cap-drop=ALL</code> and custom <code>chromium-seccomp.json</code>.</p>
     <div class="meta">Output: /mnt/user-data/outputs/browser-demo.png · Zero-copy shared with Coding Slot</div>
@@ -243,7 +243,7 @@ demo_desktop() {
   echo "============================================================"
   init_shared_volume
 
-  local img="sandbox-runtime-demo-desktop:local"
+  local img="sandbox-demo-desktop:local"
   if ! docker image inspect "${img}" >/dev/null 2>&1; then
     echo "--> Building lightweight Xvfb + Openbox + FFmpeg desktop demo image (${img})..."
     cat >"${TMP_DIR}/Dockerfile.desktop" <<'DOCKERFILE'
@@ -283,7 +283,7 @@ DOCKERFILE
       sleep 1
       xsetroot -display :99 -solid "#1e293b"
       ffmpeg -y -loglevel error -f x11grab -video_size 1280x720 -i :99 -frames:v 1 \
-        -vf "drawbox=x=120:y=120:w=1040:h=480:color=#0f172a@0.92:t=fill,drawbox=x=120:y=120:w=1040:h=480:color=#22c55e:t=3,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf:text=SANDBOX-RUNTIME DESKTOP PROFILE (Xvfb + Openbox + FFmpeg):x=165:y=250:fontsize=23:fontcolor=#86efac,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans.ttf:text=Non-root UID 1000 / GID 1000 | Read-only rootfs | cap-drop ALL | 1280x720 X11:x=165:y=330:fontsize=19:fontcolor=#e2e8f0" \
+        -vf "drawbox=x=120:y=120:w=1040:h=480:color=#0f172a@0.92:t=fill,drawbox=x=120:y=120:w=1040:h=480:color=#22c55e:t=3,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf:text=SANDBOX DESKTOP PROFILE (Xvfb + Openbox + FFmpeg):x=165:y=250:fontsize=23:fontcolor=#86efac,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans.ttf:text=Non-root UID 1000 / GID 1000 | Read-only rootfs | cap-drop ALL | 1280x720 X11:x=165:y=330:fontsize=19:fontcolor=#e2e8f0" \
         /mnt/user-data/outputs/desktop-demo.png
       kill $OB_PID $XVFB_PID 2>/dev/null || true
     '
@@ -299,7 +299,7 @@ demo_full() {
   echo "============================================================"
   init_shared_volume
 
-  local img="sandbox-runtime-full:local"
+  local img="sandbox-full:local"
   local seccomp="${REPO_ROOT}/profiles/browser/image/chromium-seccomp.json"
   if ! docker image inspect "${img}" >/dev/null 2>&1; then
     echo "--> Building profiles/full/Dockerfile (${img})..."
@@ -335,10 +335,10 @@ demo_full() {
       python3 -c "import json, platform; open(\"/mnt/user-data/outputs/full-summary.json\", \"w\").write(json.dumps({\"profile\":\"full\",\"arch\":platform.machine(),\"python\":platform.python_version(),\"status\":\"ok\"}, indent=2))"
 
       cat > /tmp/full-page.html <<HTML
-<!doctype html><html><head><meta charset="utf-8"/><title>Sandbox Runtime · Full Profile</title></head>
+<!doctype html><html><head><meta charset="utf-8"/><title>Sandbox · Full Profile</title></head>
 <body style="margin:0;background:#111827;color:#f9fafb;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">
 <div style="background:#1f2937;border:2px solid #a855f7;border-radius:16px;padding:40px 56px;max-width:820px;">
-  <div style="color:#c084fc;font-weight:700;letter-spacing:0.05em;">SANDBOX-RUNTIME · FULL COMPOSITE PROFILE</div>
+  <div style="color:#c084fc;font-weight:700;letter-spacing:0.05em;">SANDBOX · FULL COMPOSITE PROFILE</div>
   <h1 style="margin:16px 0 12px;font-size:32px;">Python + Node + Chromium CDP + Xvfb in One Hardened Container</h1>
   <p style="color:#d1d5db;font-size:18px;line-height:1.5;">Non-root 1000:1000 · network=none · cap-drop=ALL · Custom chromium-seccomp.json · Shared /mnt/user-data</p>
 </div></body></html>
@@ -364,7 +364,7 @@ HTML
         FONT_FILE="$(find /usr/share/fonts -name "*.ttf" ! -name "*Oblique*" ! -name "*Italic*" 2>/dev/null | head -n 1 || true)"
       fi
       if [[ -n "${FONT_FILE}" ]]; then
-        VF="drawbox=x=0:y=0:w=1280:h=720:color=#1e1b4b:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#0f172a@0.95:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#a855f7:t=3,drawtext=fontfile=${FONT_FILE}:text=SANDBOX-RUNTIME FULL PROFILE DESKTOP (Xvfb + Openbox + FFmpeg):x=160:y=255:fontsize=23:fontcolor=#d8b4fe,drawtext=fontfile=${FONT_FILE}:text=Live X11 Display 99 1280x720 Framebuffer | Same Container as Python+Node+Chromium:x=160:y=335:fontsize=18:fontcolor=#e2e8f0"
+        VF="drawbox=x=0:y=0:w=1280:h=720:color=#1e1b4b:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#0f172a@0.95:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#a855f7:t=3,drawtext=fontfile=${FONT_FILE}:text=SANDBOX FULL PROFILE DESKTOP (Xvfb + Openbox + FFmpeg):x=160:y=255:fontsize=23:fontcolor=#d8b4fe,drawtext=fontfile=${FONT_FILE}:text=Live X11 Display 99 1280x720 Framebuffer | Same Container as Python+Node+Chromium:x=160:y=335:fontsize=18:fontcolor=#e2e8f0"
       else
         VF="drawbox=x=0:y=0:w=1280:h=720:color=#1e1b4b:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#0f172a:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#a855f7:t=4"
       fi

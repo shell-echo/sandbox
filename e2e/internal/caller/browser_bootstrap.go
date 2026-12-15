@@ -63,7 +63,7 @@ var (
 	browserBootstrapIDPattern        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`)
 	browserBootstrapResultPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,399}$`)
 	browserBootstrapErrorCodePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{2,63}$`)
-	browserBootstrapAudiencePattern  = regexp.MustCompile(`^urn:shell-echo:sandbox-runtime:provider-instance:[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`)
+	browserBootstrapAudiencePattern  = regexp.MustCompile(`^urn:shell-echo:sandbox:provider-instance:[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`)
 )
 
 // BrowserBootstrapError exposes only a stable code. Provider response bodies,
@@ -410,7 +410,7 @@ func (c *browserBootstrapClient) verifyCapabilities(ctx context.Context) error {
 	}
 	wantCapabilities := []Capability{{ID: "sandbox.browser", Versions: []string{"1.0.0"}, Profiles: []string{"browser-v1"}}}
 	wantRuntimeProfiles := []RuntimeProfile{{
-		ID: "sandbox-runtime-browser-v1", IsolationClass: "container", RuntimeClassName: "sandbox-runtime-browser",
+		ID: "sandbox-browser-v1", IsolationClass: "container", RuntimeClassName: "sandbox-browser",
 		Architecture: []string{c.config.RuntimeArchitecture}, CapabilityProfileIDs: []string{"browser-v1"},
 	}}
 	wantSnapshotProfiles := []SnapshotRestoreProfile{{
@@ -444,7 +444,7 @@ func (c *browserBootstrapClient) createSandbox(ctx context.Context, reference br
 			"reference": c.config.RuntimeImageReference, "digest": c.config.RuntimeImageDigest,
 			"architecture": c.config.RuntimeArchitecture,
 		},
-		"runtime_profile": "sandbox-runtime-browser-v1",
+		"runtime_profile": "sandbox-browser-v1",
 		"resources": map[string]any{
 			"cpu_millis": 1000, "memory_bytes": int64(1073741824), "ephemeral_storage_bytes": int64(1073741824),
 			"workspace_bytes": int64(268435456), "pids_limit": 256,
@@ -519,7 +519,7 @@ func (c *browserBootstrapClient) verifySandbox(ctx context.Context, reference br
 		status.SandboxID != c.config.SandboxID || status.TenantID != c.config.TenantID || status.WorkOrderID != c.config.WorkOrderID ||
 		status.WorkspaceID != c.config.WorkspaceID || status.ProviderRevisionID != c.config.ProviderRevisionID ||
 		status.DesiredState != "ready" || status.ObservedState != "ready" || status.Generation != 1 || status.ObservedGeneration != 1 ||
-		status.RuntimeProfile != "sandbox-runtime-browser-v1" || status.SandboxSlotKey != "browser" ||
+		status.RuntimeProfile != "sandbox-browser-v1" || status.SandboxSlotKey != "browser" ||
 		!validBrowserBootstrapSandboxTimes(status, time.Now().UTC()) {
 		return browserBootstrapFailure(BrowserBootstrapSandboxInvalid)
 	}

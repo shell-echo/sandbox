@@ -84,7 +84,7 @@ const slice6GuestOperatorSelect = "BEGIN READ ONLY;\n" +
 	"SELECT state||'|'||(connection_nonce IS NULL)::text||'|'||" +
 	"(expires_at>clock_timestamp())::text||'|'||" +
 	"(floor(extract(epoch FROM expires_at)*1000000)::bigint)::text " +
-	"FROM sandbox_runtime_product.guest_bindings " +
+	"FROM sandbox_product.guest_bindings " +
 	"WHERE current_user='postgres' AND current_database()='product' " +
 	"AND current_setting('transaction_read_only')='on' " +
 	"AND tenant_id=:'tenant_id' AND workspace_id=:'workspace_id' " +

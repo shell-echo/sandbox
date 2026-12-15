@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 var (

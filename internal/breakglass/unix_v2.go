@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
 )
 
 // V2ControllerServerConfig narrows one cross-UID listener to either the

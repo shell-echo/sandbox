@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	durablestack "github.com/shell-echo/sandbox-runtime-e2e/internal/durablerevocation/stack"
+	durablestack "github.com/shell-echo/sandbox-e2e/internal/durablerevocation/stack"
 )
 
 func main() {

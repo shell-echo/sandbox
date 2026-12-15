@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	providercaller "github.com/shell-echo/sandbox-runtime-e2e/internal/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/provisioning"
+	providercaller "github.com/shell-echo/sandbox-e2e/internal/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/provisioning"
 )
 
 const bootstrapTemplateReference = "ref:browser-session:bootstrap-template"

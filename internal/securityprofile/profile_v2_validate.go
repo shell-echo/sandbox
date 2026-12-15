@@ -3,7 +3,7 @@ package securityprofile
 import (
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 // Validate is deliberately independent of Profile.Validate. It admits only
@@ -72,9 +72,9 @@ func (p ProfileV2) validateFields() error { //nolint:gocyclo
 		}
 		principals[principal.Name] = principal
 	}
-	if c := p.Components[0]; c.Name != "desktop-broker" || c.ParentDeployment != "desktop-sandbox-runtime" ||
-		c.Executable != "/usr/local/libexec/sandbox-runtime/desktop-broker" || !digestPattern.MatchString(c.ExecutableDigest) ||
-		!exactStrings(c.Argv, []string{c.Executable, "serve"}) || c.Socket != "/tmp/sandbox-runtime-desktop-broker.sock" ||
+	if c := p.Components[0]; c.Name != "desktop-broker" || c.ParentDeployment != "desktop-sandbox" ||
+		c.Executable != "/usr/local/libexec/sandbox/desktop-broker" || !digestPattern.MatchString(c.ExecutableDigest) ||
+		!exactStrings(c.Argv, []string{c.Executable, "serve"}) || c.Socket != "/tmp/sandbox-desktop-broker.sock" ||
 		c.BrokerProtocol != "sandbox.runtime/desktop-broker/v1" || c.SessionProtocol != "sandbox.runtime/desktop-session.v2" {
 		return ErrInvalidProfile
 	}

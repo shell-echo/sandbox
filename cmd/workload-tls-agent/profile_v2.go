@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 func validAgentConfig(c configDocument) bool {

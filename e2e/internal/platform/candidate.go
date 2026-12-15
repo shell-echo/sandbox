@@ -25,19 +25,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/caller"
 )
 
 const (
-	contractNamespace            = "urn:shell-echo:sandbox-runtime:provider-v1"
+	contractNamespace            = "urn:shell-echo:sandbox:provider-v1"
 	contractVersion              = "1.0.0"
 	capabilityIDExec             = "sandbox.exec"
 	capabilityIDTTY              = "sandbox.terminal"
 	capabilityIDLifecycleControl = "sandbox.lifecycle-control"
 	capabilityIDTerminalControl  = "sandbox.terminal-control"
 	capabilityIDTerminalConnect  = "sandbox.terminal-connect"
-	capabilityProfile            = "sandbox-runtime-coding-shell-v1"
-	runtimeProfile               = "sandbox-runtime-coding-shell-v1"
+	capabilityProfile            = "sandbox-coding-shell-v1"
+	runtimeProfile               = "sandbox-coding-shell-v1"
 	stateVersion                 = 1
 	maxResponseBytes             = 2 << 20
 	maxStateBytes                = 64 << 10

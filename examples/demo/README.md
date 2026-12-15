@@ -1,4 +1,4 @@
-# Sandbox Runtime Demos
+# Sandbox Demos
 
 English | [简体中文](README.zh-CN.md)
 
@@ -23,7 +23,7 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
 
 ![Live 30fps Desktop & Chrome Execution](../../docs/assets/demos/workbench-demo.gif)
 
-![Sandbox Runtime Interactive Workbench](../../docs/assets/demos/workbench-ui.png)
+![Sandbox Interactive Workbench](../../docs/assets/demos/workbench-ui.png)
 
 ![Tiered DevTools Inspector with Header Redaction](../../docs/assets/demos/workbench-devtools.png)
 
@@ -62,7 +62,7 @@ Runs all 4 runtime profiles sequentially in real hardened Docker containers, exp
 
 What each profile demonstrates:
 
-- **`coding`**: Builds and runs real `sandbox-runtime serve` (`runtime.driver = "docker"`), creates and starts a non-root (`1000:1000`) read-only-rootfs container via the Python SDK, verifies read-only rootfs enforcement, and reads/writes `/mnt/user-data/workspace`.
+- **`coding`**: Builds and runs real `sandbox serve` (`runtime.driver = "docker"`), creates and starts a non-root (`1000:1000`) read-only-rootfs container via the Python SDK, verifies read-only rootfs enforcement, and reads/writes `/mnt/user-data/workspace`.
 - **`browser`**: Runs hardened `chromedp/headless-shell` as non-root `1000:1000` with `--cap-drop ALL` and custom `profiles/browser/image/chromium-seccomp.json`, drives real CDP (`Page.navigate`, `Runtime.evaluate`, `Page.captureScreenshot`) via the zero-dependency [cdp_capture.py](cdp_capture.py) client, and outputs `demo-artifacts/browser-demo.png`.
 - **`desktop`**: Starts `Xvfb :99` + `Openbox` inside a non-root read-only container and captures a live 1280×720 X11 framebuffer frame via `FFmpeg x11grab` to `demo-artifacts/desktop-demo.png`.
 - **`full`**: Builds and runs [profiles/full/Dockerfile](../../profiles/full/Dockerfile) in a single hardened container (`--network none`, `1000:1000`, custom seccomp) executing Python 3 + Node.js, local Chromium CDP rendering (`full-browser.png`), and Xvfb/Openbox capture (`full-desktop.png`).

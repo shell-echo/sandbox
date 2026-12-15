@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/vaultbootstrap"
+	"github.com/shell-echo/sandbox/internal/vaultbootstrap"
 )
 
 type observation struct {
@@ -75,7 +75,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "vault.sandbox-runtime.test",
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "vault.sandbox.test",
 		MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, Certificates: []tls.Certificate{identity}}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
@@ -83,7 +83,7 @@ func run() error {
 	for _, issuerID := range os.Args[2:] {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		observed, err := vaultbootstrap.ObserveFixedIssuer(ctx, client, os.Args[1],
-			"vault.sandbox-runtime.test", "spiffe://sandbox-runtime.test/external/vault", rootToken, issuerID, time.Now().UTC())
+			"vault.sandbox.test", "spiffe://sandbox.test/external/vault", rootToken, issuerID, time.Now().UTC())
 		cancel()
 		if err != nil {
 			return err

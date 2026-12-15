@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/internal/remoteconformance"
+	"github.com/shell-echo/sandbox/internal/remoteconformance"
 )
 
 func main() {
@@ -22,7 +22,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	var options remoteconformance.Options
 	flags.StringVar(&options.SourceRoot, "source-root", ".", "repository source root")
-	flags.StringVar(&options.LockPath, "lock", "compatibility/sandbox-runtime/contract.lock.json", "relative or absolute Contract lock path")
+	flags.StringVar(&options.LockPath, "lock", "compatibility/sandbox/contract.lock.json", "relative or absolute Contract lock path")
 	flags.StringVar(&options.Target, "target", "", "remote Provider HTTPS origin")
 	flags.StringVar(&options.CAFile, "ca", "", "absolute Provider CA bundle path")
 	flags.StringVar(&options.ClientCAFile, "client-ca", "", "absolute client identity CA bundle path")

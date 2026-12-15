@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This is the frozen routing/assertion plan for a distinct Slice 6 harness,

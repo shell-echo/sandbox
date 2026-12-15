@@ -14,7 +14,7 @@ func testPlan() Plan {
 		BrokerRoleEdgeID: "egress-role-provider-browser", BrokerExternalEdgeID: "egress-provider-browser-postgres",
 		DatabaseName: "provider_browser", RuntimeRole: "browser_provider_runtime",
 		ControllerID: "browser-controller-1", Capacity: 2,
-		Template: "browser-sandbox-runtime", TemplateDigest: testDigest("c"),
+		Template: "browser-sandbox", TemplateDigest: testDigest("c"),
 		Slots: []Slot{
 			{ID: "browser-0000", WorkloadUID: 41000, WorkloadGID: 51000, GatewayUID: 43000, GatewayGID: 53000},
 			{ID: "browser-0001", WorkloadUID: 41001, WorkloadGID: 51001, GatewayUID: 43001, GatewayGID: 53001},
@@ -46,7 +46,7 @@ func TestFinitePlanAndOwnerBoundary(t *testing.T) {
 	}
 	for name, mutate := range map[string]func(*Plan){
 		"wrong owner":    func(p *Plan) { p.OwnerDeployment = "browser-executor-backend" },
-		"wrong template": func(p *Plan) { p.Template = "desktop-sandbox-runtime" },
+		"wrong template": func(p *Plan) { p.Template = "desktop-sandbox" },
 		"unsorted":       func(p *Plan) { p.Slots[0], p.Slots[1] = p.Slots[1], p.Slots[0] },
 		"UID collision":  func(p *Plan) { p.Slots[1].GatewayUID = p.Slots[0].WorkloadUID },
 		"GID collision":  func(p *Plan) { p.Slots[1].WorkloadGID = p.Slots[0].GatewayGID },

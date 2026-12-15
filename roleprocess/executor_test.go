@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 type executorTestSession struct {

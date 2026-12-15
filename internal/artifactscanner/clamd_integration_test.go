@@ -27,8 +27,8 @@ const clamdCandidateImage = "clamav/clamav@sha256:6d0680780fd29855cb7018f68272cb
 // in the pinned ClamAV container. The image-embedded rules are old: even a
 // passing benign/EICAR result is neither a freshness nor a release gate.
 func TestClamdPinnedImageUnixIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_ARTIFACT_SCANNER_CLAMD_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_ARTIFACT_SCANNER_CLAMD_INTEGRATION=1 after review")
+	if os.Getenv("SANDBOX_ARTIFACT_SCANNER_CLAMD_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_ARTIFACT_SCANNER_CLAMD_INTEGRATION=1 after review")
 	}
 	root, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
@@ -108,7 +108,7 @@ func TestClamdPinnedImageUnixIntegration(t *testing.T) {
 	startup, stopStartup := context.WithTimeout(context.Background(), 30*time.Second)
 	defer stopStartup()
 	startOutput, err := boundedDockerCommand(startup, 2048, "run", "--pull=never", "-d", "--name", name,
-		"--label", "sandbox-runtime.test-owner="+owner,
+		"--label", "sandbox.test-owner="+owner,
 		"--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--memory", "4g", "--cpus", "2", "--pids-limit", "64", "--user", "1000:1000",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700",
@@ -140,7 +140,7 @@ func TestClamdPinnedImageUnixIntegration(t *testing.T) {
 		Benign       string            `json:"benign"`
 		EICAR        string            `json:"eicar"`
 	}
-	if json.Unmarshal([]byte(logs), &result) != nil || result.Protocol != "sandbox-runtime.clamd-adapter-probe.v1" ||
+	if json.Unmarshal([]byte(logs), &result) != nil || result.Protocol != "sandbox.clamd-adapter-probe.v1" ||
 		result.UID != 1000 || result.GID != 1000 || result.Benign != "clean" || result.EICAR != "infected" ||
 		len(result.RuleDigests) != 3 || !scanDigestPattern.MatchString(result.ConfigDigest) {
 		t.Fatalf("probe result is incomplete or invalid: %q", logs)
@@ -199,7 +199,7 @@ func cleanupClamdContainer(t *testing.T, name, owner, expectedID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	identity, inspectErr := boundedDockerCommand(ctx, 512, "inspect", "--format",
-		"{{.Id}}|{{index .Config.Labels \"sandbox-runtime.test-owner\"}}", name)
+		"{{.Id}}|{{index .Config.Labels \"sandbox.test-owner\"}}", name)
 	if inspectErr == nil {
 		parts := strings.Split(strings.TrimSpace(identity), "|")
 		if len(parts) != 2 || parts[1] != owner || expectedID != "" && parts[0] != expectedID {

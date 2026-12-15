@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrRecordCandidate = errors.New("cannot record Phase 6 local role candidate")

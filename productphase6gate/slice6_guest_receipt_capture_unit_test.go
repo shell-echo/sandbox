@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 func TestSlice6GuestReceiptPairRejectsCausalDrift(t *testing.T) {
@@ -147,8 +147,8 @@ esac
 }
 
 func TestSlice6GuestReceiptAttachedDockerNoIssuer(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_RECEIPT_CAPTURE_DOCKER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_RECEIPT_CAPTURE_DOCKER=1 for attached Docker collector drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_GUEST_RECEIPT_CAPTURE_DOCKER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_GUEST_RECEIPT_CAPTURE_DOCKER=1 for attached Docker collector drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
@@ -268,8 +268,8 @@ func TestSlice6GuestReceiptAttachedDockerNoIssuer(t *testing.T) {
 }
 
 func TestSlice6GuestReceiptGracefulStopDockerNoIssuer(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_RECEIPT_STOP_DOCKER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_RECEIPT_STOP_DOCKER=1 for real no-issuer receipt stop drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_RECEIPT_STOP_DOCKER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_RECEIPT_STOP_DOCKER=1 for real no-issuer receipt stop drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()

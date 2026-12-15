@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/trustanchor"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 type peerProcessConfig struct{ ProfilePath, SourcesPath, RolePath, PinsPath, PinsDigest, Subject, Mode string }

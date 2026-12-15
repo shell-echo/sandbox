@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // Captured before the one-shot container is removed, then completed by the
@@ -43,7 +43,7 @@ const slice6ProductMigrationExitFormat = "{{.Id}}|{{.Name}}|{{.Image}}|{{.Config
 
 const slice6ProductMigrationLedgerSQL = "BEGIN READ ONLY;\n" +
 	"SET LOCAL statement_timeout='3000ms';\nSET LOCAL lock_timeout='1000ms';\n" +
-	"SELECT version::text||'|'||digest FROM sandbox_runtime_product.schema_migrations ORDER BY version;\nCOMMIT;\n"
+	"SELECT version::text||'|'||digest FROM sandbox_product.schema_migrations ORDER BY version;\nCOMMIT;\n"
 
 func slice6ReadProductMigrationLedgerRaw(parent context.Context, runID, postgresID string) (slice6GuestOperatorExec, error) {
 	return slice6ReadProductMigrationLedgerRawWithExec(parent, runID, postgresID, slice6RunGuestOperatorSQL)

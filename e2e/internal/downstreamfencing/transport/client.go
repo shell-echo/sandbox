@@ -18,11 +18,11 @@ import (
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/composition"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/composition"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 const defaultClientTimeout = 5 * time.Second

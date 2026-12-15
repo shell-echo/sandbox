@@ -10,8 +10,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/deploymentprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/deploymentprofile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 const maxRCManifestBytes int64 = 1 << 20

@@ -20,13 +20,13 @@ const (
 	BuildScriptPath         = "build.sh"
 	PublicationWorkflowPath = "../../../.github/workflows/coding-shell-image.yml"
 	SchemaVersion           = "sandbox.runtime/coding-shell-image/v1"
-	ProfileID               = "sandbox-runtime-coding-shell-v1"
-	RuntimeClassName        = "sandbox-runtime-coding-shell"
+	ProfileID               = "sandbox-coding-shell-v1"
+	RuntimeClassName        = "sandbox-coding-shell"
 	SourceRepository        = "docker.io/library/alpine"
 	SourceTag               = "3.23"
 	SourceIndexDigest       = "sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40"
 	ShellPath               = "/bin/sh"
-	TerminalBrokerPath      = "/usr/local/libexec/sandbox-runtime/terminal-broker"
+	TerminalBrokerPath      = "/usr/local/libexec/sandbox/terminal-broker"
 	RequiredUID             = 65532
 	RequiredGID             = 65532
 	MaxManifestBytes        = 64 << 10

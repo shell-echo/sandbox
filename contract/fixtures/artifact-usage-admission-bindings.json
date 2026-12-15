@@ -4,7 +4,7 @@
       "operation": "stage_artifact",
       "method": "POST",
       "path": "/v1/sandboxes/sandbox-1/artifacts:stage",
-      "request_contract_id": "urn:shell-echo:sandbox-runtime:request:stage-artifact:v1",
+      "request_contract_id": "urn:shell-echo:sandbox:request:stage-artifact:v1",
       "request_digest_profile": "rfc8785-request-excluding-request-digest-v1",
       "request_fixture": "artifact-staging-request.json",
       "request_digest": "sha256:813c32c35c60442f131a477a9a7af4029edc896c4baa47a2cbb0c0afdc550b4f",
@@ -14,7 +14,7 @@
       "operation": "read_artifact_staging_evidence",
       "method": "GET",
       "path": "/v1/operations/artifact-operation-1/artifact-staging-evidence",
-      "request_contract_id": "urn:shell-echo:sandbox-runtime:descriptor:artifact-staging-evidence:v1",
+      "request_contract_id": "urn:shell-echo:sandbox:descriptor:artifact-staging-evidence:v1",
       "request_digest_profile": "rfc8785-full-document-v1",
       "descriptor_document": {
         "operation": "read_artifact_staging_evidence",
@@ -30,7 +30,7 @@
       "operation": "read_usage_evidence",
       "method": "GET",
       "path": "/v1/operations/exec-operation-1/usage-evidence",
-      "request_contract_id": "urn:shell-echo:sandbox-runtime:descriptor:usage-evidence:v1",
+      "request_contract_id": "urn:shell-echo:sandbox:descriptor:usage-evidence:v1",
       "request_digest_profile": "rfc8785-full-document-v1",
       "descriptor_document": {
         "operation": "read_usage_evidence",

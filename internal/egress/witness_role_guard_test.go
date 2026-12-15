@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 func TestWitnessRoleGuardRejectsUnboundedBudget(t *testing.T) {

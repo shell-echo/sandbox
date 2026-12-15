@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
 )
 
 // Slice6MaterialAccess is private bootstrap input, not a Provider or local
@@ -149,7 +149,7 @@ func buildSlice6MaterialAccessFields(profileDigest string, principals []Principa
 		if err != nil {
 			return nil, errSlice6DesiredInventory
 		}
-		sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-slice6-material-access/v1\x00"+profileDigest+"\x00"), encoded...))
+		sum := sha256.Sum256(append([]byte("sandbox/phase6-slice6-material-access/v1\x00"+profileDigest+"\x00"), encoded...))
 		entry.Digest = "sha256:" + hex.EncodeToString(sum[:])
 		result = append(result, entry)
 	}

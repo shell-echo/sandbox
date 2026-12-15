@@ -1,4 +1,4 @@
-ALTER TABLE sandbox_runtime_product.product_operation_attempts
+ALTER TABLE sandbox_product.product_operation_attempts
     DROP CONSTRAINT product_operation_attempts_provider_action,
     ADD CONSTRAINT product_operation_attempts_provider_action CHECK (
         provider_action IS NULL OR provider_action IN (

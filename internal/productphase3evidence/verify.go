@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	ProviderRevision = "98995384c60a924f25ca58d3b7e561207bfa5be8"
-	ProviderTree     = "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16"
+	ProviderRevision = "9243ff9f1822d88364517511faca86b5a898c0a3"
+	ProviderTree     = "19737971bcc6ee7a717f9ad4898f535a9f9cc168"
 	ProductTree      = "sha256:a5c9cfa4fdfcdb481336732b4b33de39b57ef6e30dc668b95a0cf524b143b4d1"
 	PostgresImage    = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
 )

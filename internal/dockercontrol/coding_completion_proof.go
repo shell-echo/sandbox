@@ -12,8 +12,8 @@ import (
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // codingRuntimeSecurityProjection retains only fields needed to independently
@@ -139,7 +139,7 @@ func codingProjectionDigest(domain string, value any) string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-projection-"+domain+"/v1\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-projection-"+domain+"/v1\x00"), document...))
 }
 
 func codingProjectionPlatformMatches(observed, expected string) bool {
@@ -343,14 +343,14 @@ func (p codingCompletionObservation) recheck(binding CodingReceiptBinding,
 	}
 	inventoryDocument, err := json.Marshal(p.InitialInventory)
 	if err != nil || p.ExactInventoryDigest != digest(append(
-		[]byte("sandbox-runtime/docker-control-coding-inventory/v1\x00"), inventoryDocument...)) {
+		[]byte("sandbox/docker-control-coding-inventory/v1\x00"), inventoryDocument...)) {
 		return ErrInvalidCodingCompletionObservation
 	}
 	copy := p
 	copy.CompletionDigest = ""
 	proofDocument, err := json.Marshal(copy)
 	if err != nil || p.CompletionDigest != digest(append(
-		[]byte("sandbox-runtime/docker-control-coding-completion/v1\x00"), proofDocument...)) {
+		[]byte("sandbox/docker-control-coding-completion/v1\x00"), proofDocument...)) {
 		return ErrInvalidCodingCompletionObservation
 	}
 	return nil

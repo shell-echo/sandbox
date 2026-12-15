@@ -9,9 +9,9 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // The field order matches the production workload-tls-agent v3 canonical
@@ -130,7 +130,7 @@ func slice6BuildOrdinaryTLSAgentConfig(composed slice6VaultComposedInputs,
 		return nil, errors.New("TLS-agent certificate lifetime budget invalid")
 	}
 	config := slice6TLSAgentConfig{
-		Protocol:            "sandbox-runtime.workload-tls-agent-config.v3",
+		Protocol:            "sandbox.workload-tls-agent-config.v3",
 		SecurityProfilePath: "/run/phase6/config/profile.json", SecurityProfileDigest: profile.ProfileDigest,
 		PeerCRLSourcesPath: "/run/phase6/config/peer-crl-sources.json", PeerCRLSourcesDigest: composed.PeerSources.Digest(),
 		AgentDeployment: agent.Name, SubjectDeployment: subject.Name,

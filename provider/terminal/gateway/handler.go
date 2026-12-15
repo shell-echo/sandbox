@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	"github.com/shell-echo/sandbox-runtime/provider/session/reference"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	"github.com/shell-echo/sandbox/provider/session/reference"
+	"github.com/shell-echo/sandbox/provider/terminal"
 )
 
 var (

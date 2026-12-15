@@ -96,7 +96,7 @@ func slice6InspectTLSContainer(ctx context.Context, id string) (slice6TLSContain
 	if ctx == nil || ctx.Err() != nil || len(id) != 64 || !lowerHexSlice6(id) {
 		return slice6TLSContainerSnapshot{}, errors.New("TLS Docker target invalid")
 	}
-	const format = `{"ID":{{json .Id}},"Image":{{json .Image}},"ImageRef":{{json .Config.Image}},"RunLabel":{{json (index .Config.Labels "io.github.shell-echo.sandbox-runtime.phase6-slice6-run")}},"Command":{{json .Config.Cmd}},"StartedAt":{{json .State.StartedAt}},"FinishedAt":{{json .State.FinishedAt}},"Running":{{json .State.Running}},"OOMKilled":{{json .State.OOMKilled}},"ExitCode":{{json .State.ExitCode}},"PID":{{json .State.Pid}},"Error":{{json .State.Error}},"Networks":{{json .NetworkSettings.Networks}},"Mounts":{{json .Mounts}}}`
+	const format = `{"ID":{{json .Id}},"Image":{{json .Image}},"ImageRef":{{json .Config.Image}},"RunLabel":{{json (index .Config.Labels "io.github.shell-echo.sandbox.phase6-slice6-run")}},"Command":{{json .Config.Cmd}},"StartedAt":{{json .State.StartedAt}},"FinishedAt":{{json .State.FinishedAt}},"Running":{{json .State.Running}},"OOMKilled":{{json .State.OOMKilled}},"ExitCode":{{json .State.ExitCode}},"PID":{{json .State.Pid}},"Error":{{json .State.Error}},"Networks":{{json .NetworkSettings.Networks}},"Mounts":{{json .Mounts}}}`
 	raw, commandErr, overflow := slice6DockerBounded(ctx, 16<<10, nil,
 		"inspect", "--format", format, id)
 	defer clear(raw)
@@ -179,7 +179,7 @@ func slice6ReadUniqueTLSHandshake(log []byte, sourceSocket string,
 }
 
 func slice6EvaluateOldClientTLS(input slice6OldClientTLSInput) (slice6OldClientTLSRecord, error) {
-	record := slice6OldClientTLSRecord{Protocol: "sandbox-runtime.phase6-old-client-tls-correlation.v1",
+	record := slice6OldClientTLSRecord{Protocol: "sandbox.phase6-old-client-tls-correlation.v1",
 		RunID: input.RunID, Direction: "old-client-denied", Attempt: input.Attempt,
 		ServerID: input.ServerID, ProbeID: input.ProbeID, NetworkID: input.NetworkID,
 		CertificateDigest: input.CertificateDigest, ErrorClass: slice6OldClientTLSClass,
@@ -349,7 +349,7 @@ func slice6OldClientTLSRecordDigest(record slice6OldClientTLSRecord) (string, st
 func slice6OldClientTLSExpectedCommand(vaultIP, serverCA, clientCert, clientKey string) []string {
 	return []string{"status", "-address=https://" + vaultIP + ":8200",
 		"-ca-cert=/probe/" + serverCA, "-client-cert=/probe/" + clientCert,
-		"-client-key=/probe/" + clientKey, "-tls-server-name=vault.sandbox-runtime.test"}
+		"-client-key=/probe/" + clientKey, "-tls-server-name=vault.sandbox.test"}
 }
 
 func slice6OldClientTLSReason(err error) string {

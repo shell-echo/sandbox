@@ -7,8 +7,8 @@ import (
 	"io"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
 func testVolumeTemplate(t *testing.T) securityprofile.CodingRuntimeTemplateV2 {

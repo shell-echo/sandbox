@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
 )
 
 func TestDecodeInputRejectsNonCanonicalOrIncomplete(t *testing.T) {
 	valid := input{Protocol: inputProtocol, RunID: strings.Repeat("a", 32),
-		PlanDigest: "sha256:" + strings.Repeat("b", 64), VaultEndpoint: "https://vault.sandbox-runtime.test:8200",
+		PlanDigest: "sha256:" + strings.Repeat("b", 64), VaultEndpoint: "https://vault.sandbox.test:8200",
 		ClientPrivateKeyPEM: []byte("private"), OperatorToken: []byte("secret"),
 		TokenExpiresAt: time.Now().UTC().Add(time.Minute)}
 	canonical, err := json.Marshal(valid)

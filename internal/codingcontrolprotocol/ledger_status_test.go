@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
 )
 
 func TestProjectLedgerStatusIsBoundToSealedOriginal(t *testing.T) {

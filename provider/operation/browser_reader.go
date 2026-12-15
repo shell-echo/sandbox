@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	browserapplication "github.com/shell-echo/sandbox-runtime/provider/browser/application"
-	browserrepository "github.com/shell-echo/sandbox-runtime/provider/browser/repository"
+	browserapplication "github.com/shell-echo/sandbox/provider/browser/application"
+	browserrepository "github.com/shell-echo/sandbox/provider/browser/repository"
 )
 
 // BrowserSessionReader projects the browser operation family without making

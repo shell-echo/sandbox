@@ -3,7 +3,7 @@ package guestreceipt
 import (
 	"bytes"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
+	"github.com/shell-echo/sandbox/guestagent"
 )
 
 // VerifyV2OpenPrefix checks complete canonical lines written by one still-live

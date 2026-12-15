@@ -15,8 +15,8 @@ func TestValidateStorageAndCapabilities(t *testing.T) {
 				Bucket:                "sandbox-prod-blobs",
 				Region:                "ap-southeast-1",
 				KeyPrefix:             "phase6/v1",
-				CredentialsFile:       "/etc/sandbox-runtime/s3-creds.json",
-				CAFile:                "/etc/sandbox-runtime/s3-ca.pem",
+				CredentialsFile:       "/etc/sandbox/s3-creds.json",
+				CAFile:                "/etc/sandbox/s3-ca.pem",
 				RequestTimeoutSeconds: 15,
 				MaxObjectBytes:        8 << 20,
 			},
@@ -85,7 +85,7 @@ func TestValidateStorageAndCapabilities(t *testing.T) {
 		{
 			name: "web plaintext origin",
 			mutate: func(c *ProductProcessConfig) {
-				c.Web = ProductWebConfig{Enabled: true, PublicOrigin: "http://product.example.test", SessionKeyFile: "/etc/sandbox-runtime/web.key"}
+				c.Web = ProductWebConfig{Enabled: true, PublicOrigin: "http://product.example.test", SessionKeyFile: "/etc/sandbox/web.key"}
 			},
 		},
 		{

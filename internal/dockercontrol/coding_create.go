@@ -14,12 +14,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 const (
-	CodingCreateProtocol = "sandbox-runtime.docker-control-coding-create.v1"
+	CodingCreateProtocol = "sandbox.docker-control-coding-create.v1"
 	CodingCreateAction   = "coding.allocate"
 	MaxAuthorityBytes    = 4 << 10
 	MaxAuthorityAge      = 30 * time.Second
@@ -83,7 +83,7 @@ func NewCodingCreateAuthority(ctx context.Context, ticket codingidentity.Reserva
 		operation.ID != ticket.Claim.OperationID || operation.AttemptID != ticket.Claim.AttemptID ||
 		operation.SandboxID != ticket.Claim.SandboxID || operation.FencingToken != ticket.Claim.Fence ||
 		(operation.RequestDigest != "" && operation.RequestDigest != ticket.Claim.RequestDigest) ||
-		sandbox.Validate() != nil || sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+		sandbox.Validate() != nil || sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) ||
 		sandbox.ID != ticket.Claim.SandboxID || sandbox.Generation != ticket.Claim.Generation ||
 		allocationErr != nil || ticket.Claim.AllocationID != derivedAllocation ||
@@ -205,7 +205,7 @@ func (a CodingCreateAuthority) Digest() string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-create-authority/v1\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-create-authority/v1\x00"), document...))
 }
 
 func EncodeCodingCreateAuthority(a CodingCreateAuthority) ([]byte, error) {
@@ -230,7 +230,7 @@ func DecodeCodingCreateAuthority(document []byte, now time.Time) (CodingCreateAu
 }
 
 func codingEffectID(allocationID string, creationGeneration uint64) string {
-	return digest([]byte("sandbox-runtime/docker-control-coding-create-effect/v1\x00" +
+	return digest([]byte("sandbox/docker-control-coding-create-effect/v1\x00" +
 		allocationID + "\x00" + strconv.FormatUint(creationGeneration, 10)))
 }
 
@@ -238,7 +238,7 @@ func codingEffectID(allocationID string, creationGeneration uint64) string {
 // physical effect key above cannot: it is tied only to the allocation and
 // original creation generation, and remains a tombstone after release.
 func codingRequestID(a CodingCreateAuthority) string {
-	return digest([]byte("sandbox-runtime/docker-control-coding-request/v1\x00" +
+	return digest([]byte("sandbox/docker-control-coding-request/v1\x00" +
 		a.PeerPrincipalDigest + "\x00" + a.AllocationID + "\x00" +
 		strconv.FormatUint(a.CreationGeneration, 10) + "\x00" + a.OperationID + "\x00" +
 		a.AttemptID + "\x00" + a.RequestDigest + "\x00" +
@@ -274,7 +274,7 @@ func codingMappingDigest(plan codingidentity.Plan, ticket codingidentity.Reserva
 	if err != nil {
 		return "", ErrInvalidAuthority
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-mapping/v1\x00"), document...)), nil
+	return digest(append([]byte("sandbox/docker-control-coding-mapping/v1\x00"), document...)), nil
 }
 
 func digest(value []byte) string {

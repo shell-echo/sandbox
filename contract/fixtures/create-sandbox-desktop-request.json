@@ -19,7 +19,7 @@
       "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
       "architecture": "amd64"
     },
-    "runtime_profile": "sandbox-runtime-desktop-v1",
+    "runtime_profile": "sandbox-desktop-v1",
     "resources": {
       "cpu_millis": 4000,
       "memory_bytes": 4294967296,

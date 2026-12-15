@@ -10,10 +10,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6V2ScenarioRawProtocol = "sandbox-runtime.phase6-slice6-scenario-raw.v2"
+const slice6V2ScenarioRawProtocol = "sandbox.phase6-slice6-scenario-raw.v2"
 
 type slice6V2CleanupReceiptPayload struct {
 	RunID         string   `json:"run_id"`

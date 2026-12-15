@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 // OpenOutput returns only a regular file confined beneath the stable private

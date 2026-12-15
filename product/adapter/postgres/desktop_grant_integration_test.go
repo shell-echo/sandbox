@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestIntegrationDesktopGrantAuthorityFencingQuotasAndRevocation(t *testing.T) {
 	pool := integrationProductPool(t)
 	applyProductMigrations(t, pool)
 	var recoveryMigrationCount int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.schema_migrations WHERE version=12`).Scan(&recoveryMigrationCount); err != nil || recoveryMigrationCount != 1 {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.schema_migrations WHERE version=12`).Scan(&recoveryMigrationCount); err != nil || recoveryMigrationCount != 1 {
 		t.Fatalf("Desktop recovery migration count=%d err=%v", recoveryMigrationCount, err)
 	}
 	const tenantID = "tenant-desktop-grants"
@@ -39,9 +39,9 @@ func TestIntegrationDesktopGrantAuthorityFencingQuotasAndRevocation(t *testing.T
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		`UPDATE sandbox_runtime_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
-		`UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
-		`UPDATE sandbox_runtime_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
+		`UPDATE sandbox_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
+		`UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
+		`UPDATE sandbox_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
 	} {
 		if _, err := pool.Exec(context.Background(), statement, tenantID); err != nil {
 			t.Fatal(err)
@@ -73,7 +73,7 @@ func TestIntegrationDesktopGrantAuthorityFencingQuotasAndRevocation(t *testing.T
 		t.Fatalf("Desktop cross-owner grant err=%v", err)
 	}
 	var ciphertext []byte
-	if err := pool.QueryRow(context.Background(), `SELECT ticket_ciphertext FROM sandbox_runtime_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, viewGrant.ID).Scan(&ciphertext); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT ticket_ciphertext FROM sandbox_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, viewGrant.ID).Scan(&ciphertext); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(ciphertext, []byte(viewGrant.Ticket)) {
@@ -128,7 +128,7 @@ func TestIntegrationDesktopGrantAuthorityFencingQuotasAndRevocation(t *testing.T
 	if _, _, err := grants.Create(context.Background(), tenantID, actor, firstSession.ID, "desktop-second-controller", controlRequest); !errors.Is(err, product.ErrControlConflict) {
 		t.Fatalf("second Desktop controller err=%v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.connection_grants
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.connection_grants
 SET gateway_lease_expires_at=clock_timestamp()-interval '1 second'
 WHERE tenant_id=$1 AND connection_id=$2`, tenantID, controlBinding.ConnectionID); err != nil {
 		t.Fatal(err)
@@ -176,7 +176,7 @@ WHERE tenant_id=$1 AND connection_id=$2`, tenantID, controlBinding.ConnectionID)
 		t.Fatalf("stale Desktop controller fence err=%v", err)
 	}
 
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas
     (tenant_id,max_workspaces,max_sessions,max_active_transfers,max_desktop_viewers,max_desktop_controllers,updated_at)
 VALUES($1,100,1000,100,1,1,clock_timestamp())
 ON CONFLICT(tenant_id) DO UPDATE SET max_desktop_viewers=1,max_desktop_controllers=1,updated_at=clock_timestamp()`, tenantID); err != nil {
@@ -212,7 +212,7 @@ ON CONFLICT(tenant_id) DO UPDATE SET max_desktop_viewers=1,max_desktop_controlle
 	if err := grantRepository.CheckGatewayAuthority(context.Background(), controllerBinding); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.control_leases
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.control_leases
 SET issued_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 second',updated_at=clock_timestamp()
 WHERE tenant_id=$1 AND lease_id=$2`, tenantID, controllerBinding.ControlLeaseID); err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ WHERE tenant_id=$1 AND lease_id=$2`, tenantID, controllerBinding.ControlLeaseID)
 	var issueAudits int
 	var auditMetadata string
 	if err := pool.QueryRow(context.Background(), `SELECT count(*),COALESCE(string_agg(action||':'||resource_type||':'||resource_id||':'||outcome||':'||reason_code,','),'')
-FROM sandbox_runtime_product.security_audit WHERE tenant_id=$1 AND action='connection_grant.issue'`, tenantID).Scan(&issueAudits, &auditMetadata); err != nil {
+FROM sandbox_product.security_audit WHERE tenant_id=$1 AND action='connection_grant.issue'`, tenantID).Scan(&issueAudits, &auditMetadata); err != nil {
 		t.Fatal(err)
 	}
 	if issueAudits != 5 || strings.Contains(auditMetadata, viewGrant.Ticket) || strings.Contains(auditMetadata, viewBinding.HandoffReference) {
@@ -251,9 +251,9 @@ func TestIntegrationDesktopSlotReplacementRevokesConnectionsAndCleansHandoff(t *
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		`UPDATE sandbox_runtime_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
-		`UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
-		`UPDATE sandbox_runtime_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
+		`UPDATE sandbox_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
+		`UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
+		`UPDATE sandbox_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
 	} {
 		if _, err := pool.Exec(context.Background(), statement, tenantID); err != nil {
 			t.Fatal(err)
@@ -300,10 +300,10 @@ func TestIntegrationDesktopSlotReplacementRevokesConnectionsAndCleansHandoff(t *
 	}
 	var sessionState, grantState string
 	var handoff *string
-	if err := pool.QueryRow(context.Background(), `SELECT state,provider_handoff_reference FROM sandbox_runtime_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, ready.ID).Scan(&sessionState, &handoff); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT state,provider_handoff_reference FROM sandbox_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, ready.ID).Scan(&sessionState, &handoff); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_runtime_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, grant.ID).Scan(&grantState); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, grant.ID).Scan(&grantState); err != nil {
 		t.Fatal(err)
 	}
 	if sessionState != "closed" || handoff != nil || grantState != "revoked" {
@@ -333,7 +333,7 @@ func TestIntegrationDesktopSlotReplacementRevokesConnectionsAndCleansHandoff(t *
 	}
 	var currentCount int
 	var currentGeneration int64
-	if err := pool.QueryRow(context.Background(), `SELECT count(*),COALESCE(max(slot_generation),0) FROM sandbox_runtime_product.provider_bindings WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main' AND current`, tenantID, workspace.ID).Scan(&currentCount, &currentGeneration); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*),COALESCE(max(slot_generation),0) FROM sandbox_product.provider_bindings WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main' AND current`, tenantID, workspace.ID).Scan(&currentCount, &currentGeneration); err != nil {
 		t.Fatal(err)
 	}
 	if currentCount != 1 || currentGeneration != 2 {

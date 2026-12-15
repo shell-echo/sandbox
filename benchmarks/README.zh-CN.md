@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-本目录提供 `sandbox-runtime` 的一键可复现 **6 维基础设施标准 Benchmark 套件**。
+本目录提供 `sandbox` 的一键可复现 **6 维基础设施标准 Benchmark 套件**。
 
 ## 一键运行
 

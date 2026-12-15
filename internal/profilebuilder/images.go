@@ -11,10 +11,10 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
 var ErrInvalidImageSupply = errors.New("invalid Phase 6 Slice 6 profile image supply")

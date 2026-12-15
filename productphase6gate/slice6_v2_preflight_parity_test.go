@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6V2LocalPreflightParity(t *testing.T) {
@@ -51,7 +51,7 @@ func TestSlice6V2LocalPreflightParity(t *testing.T) {
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
 		ValkeyAddr:   "valkey:6379",
-		VaultAddr:    "https://vault.sandbox-runtime.test:8200",
+		VaultAddr:    "https://vault.sandbox.test:8200",
 		OIDCAddr:     "https://oidc:8443",
 		RegistryAddr: "https://registry:5000",
 	})

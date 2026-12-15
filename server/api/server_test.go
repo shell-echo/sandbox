@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/option"
 )
 
 // TestHealth drives the /health route through the server's full handler chain

@@ -2,7 +2,7 @@
 
 [English](deployment.md)
 
-`sandbox-runtime` 支持三种部署形态：
+`sandbox` 支持三种部署形态：
 
 | 形态 | 适用场景 | 详细指南 |
 | :--- | :--- | :--- |
@@ -18,7 +18,7 @@
 
 - 非 root 运行（`1000:1000`）
 - 兼容只读根文件系统与 `--cap-drop ALL`
-- 通过 `.github/workflows/application-image.yml` 发布多架构不可变镜像至 `ghcr.io/shell-echo/sandbox-runtime`
+- 通过 `.github/workflows/application-image.yml` 发布多架构不可变镜像至 `ghcr.io/shell-echo/sandbox`
 
 ---
 

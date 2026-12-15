@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/sharedcapacity/wire"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox-e2e/internal/sharedcapacity/wire"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
 )
 
 func TestValidateConfigAcceptsStrictFixture(t *testing.T) {

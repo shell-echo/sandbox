@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclecoordinator "github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclecoordinator "github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
 )
 
 // Uses the parent's exact disposable PG database; there are no exec effects.
@@ -67,7 +67,7 @@ func exerciseCodingExecIsolationPG(t *testing.T, ctx context.Context, store, oth
 		t.Fatal(err)
 	}
 	defer rollbackBounded(tx, time.Second)
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
@@ -131,7 +131,7 @@ func exerciseCodingExecIsolationPG(t *testing.T, ctx context.Context, store, oth
 			t.Run(key+" "+damage+" rejects replay", func(t *testing.T) {
 				original, rev := codingPGSnapshot(t, ctx, store)
 				t.Cleanup(func() {
-					if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=$1::jsonb WHERE singleton`, original); err != nil {
+					if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=$1::jsonb WHERE singleton`, original); err != nil {
 						t.Fatal(err)
 					}
 					if got, after := codingPGSnapshot(t, ctx, store); got != original || after != rev {
@@ -139,13 +139,13 @@ func exerciseCodingExecIsolationPG(t *testing.T, ctx context.Context, store, oth
 					}
 				})
 				if damage == "missing" {
-					_, err = store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=documents-$1 WHERE singleton`, key)
+					_, err = store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=documents-$1 WHERE singleton`, key)
 				} else {
 					document := []byte("null")
 					if damage == "invalid" {
 						document = []byte(`"not-base64"`)
 					}
-					_, err = store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, key, document)
+					_, err = store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, key, document)
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -174,11 +174,11 @@ func exerciseCodingExecIsolationPG(t *testing.T, ctx context.Context, store, oth
 	t.Run("orphan blocks rebootstrap", func(t *testing.T) {
 		original, rev := codingPGSnapshot(t, ctx, store)
 		t.Cleanup(func() {
-			if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=$1::jsonb WHERE singleton`, original); err != nil {
+			if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=$1::jsonb WHERE singleton`, original); err != nil {
 				t.Fatal(err)
 			}
 		})
-		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=documents-$1-$2 WHERE singleton`, codingIdentityMarkerDocument, codingIdentityStateDocument); err != nil {
+		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=documents-$1-$2 WHERE singleton`, codingIdentityMarkerDocument, codingIdentityStateDocument); err != nil {
 			t.Fatal(err)
 		}
 		damaged, _ := codingPGSnapshot(t, ctx, store)

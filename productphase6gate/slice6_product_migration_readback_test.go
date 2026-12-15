@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
 )
 
 var slice6ProductMigrationFiles = [...]string{
@@ -31,7 +31,7 @@ var slice6ProductMigrationFiles = [...]string{
 	"0014_product_phase6_browser_handoff_binding.sql",
 }
 
-var slice6ProductCreateTablePattern = regexp.MustCompile(`(?m)^CREATE TABLE sandbox_runtime_product\.([a-z][a-z0-9_]*) \($`)
+var slice6ProductCreateTablePattern = regexp.MustCompile(`(?m)^CREATE TABLE sandbox_product\.([a-z][a-z0-9_]*) \($`)
 var slice6ProductTableIdentifierPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // Verification and post-success authorization are deliberately separate from
@@ -68,9 +68,9 @@ func slice6VerifyProductMigrationReadback(ctx context.Context, postgresID string
 }
 
 func slice6FrozenProductMigrationTables(ctx context.Context) ([]string, error) {
-	sourceRoot, err := filepath.EvalSymlinks(os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT"))
+	sourceRoot, err := filepath.EvalSymlinks(os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT"))
 	if err != nil || !absoluteCleanSlice6Path(sourceRoot) ||
-		verifyCleanSlice6Source(ctx, sourceRoot, os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION")) != nil {
+		verifyCleanSlice6Source(ctx, sourceRoot, os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION")) != nil {
 		return nil, errors.New("frozen Product migration table source unavailable")
 	}
 	var names []string
@@ -98,15 +98,15 @@ func slice6FrozenProductMigrationTables(ctx context.Context) ([]string, error) {
 }
 
 const slice6ProductRuntimeRightsExpression = `
-has_schema_privilege('product_runtime','sandbox_runtime_product','USAGE')
-AND NOT has_schema_privilege('product_runtime','sandbox_runtime_product','CREATE')
-AND has_table_privilege('product_runtime','sandbox_runtime_product.schema_migrations','SELECT')
-AND NOT has_table_privilege('product_runtime','sandbox_runtime_product.schema_migrations','INSERT')
-AND NOT has_table_privilege('product_runtime','sandbox_runtime_product.schema_migrations','UPDATE')
-AND NOT has_table_privilege('product_runtime','sandbox_runtime_product.schema_migrations','DELETE')
-AND NOT has_table_privilege('product_runtime','sandbox_runtime_product.schema_migrations','TRUNCATE')
-AND NOT has_table_privilege('product_runtime','sandbox_runtime_product.schema_migrations','REFERENCES')
-AND NOT has_table_privilege('product_runtime','sandbox_runtime_product.schema_migrations','TRIGGER')
+has_schema_privilege('product_runtime','sandbox_product','USAGE')
+AND NOT has_schema_privilege('product_runtime','sandbox_product','CREATE')
+AND has_table_privilege('product_runtime','sandbox_product.schema_migrations','SELECT')
+AND NOT has_table_privilege('product_runtime','sandbox_product.schema_migrations','INSERT')
+AND NOT has_table_privilege('product_runtime','sandbox_product.schema_migrations','UPDATE')
+AND NOT has_table_privilege('product_runtime','sandbox_product.schema_migrations','DELETE')
+AND NOT has_table_privilege('product_runtime','sandbox_product.schema_migrations','TRUNCATE')
+AND NOT has_table_privilege('product_runtime','sandbox_product.schema_migrations','REFERENCES')
+AND NOT has_table_privilege('product_runtime','sandbox_product.schema_migrations','TRIGGER')
 AND (SELECT count(*)=29 AND bool_and(
     has_table_privilege('product_runtime',format('%I.%I',n.nspname,c.relname),'SELECT')
     AND has_table_privilege('product_runtime',format('%I.%I',n.nspname,c.relname),'INSERT')
@@ -116,18 +116,18 @@ AND (SELECT count(*)=29 AND bool_and(
     AND NOT has_table_privilege('product_runtime',format('%I.%I',n.nspname,c.relname),'REFERENCES')
     AND NOT has_table_privilege('product_runtime',format('%I.%I',n.nspname,c.relname),'TRIGGER'))
   FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname='sandbox_runtime_product' AND c.relkind='r' AND c.relname<>'schema_migrations')
+  WHERE n.nspname='sandbox_product' AND c.relkind='r' AND c.relname<>'schema_migrations')
 AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
   CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
   JOIN pg_catalog.pg_roles r ON r.oid=a.grantee
-  WHERE n.nspname='sandbox_runtime_product' AND c.relkind='r' AND r.rolname='product_runtime' AND a.is_grantable)
+  WHERE n.nspname='sandbox_product' AND c.relkind='r' AND r.rolname='product_runtime' AND a.is_grantable)
 AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n
   CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
   JOIN pg_catalog.pg_roles r ON r.oid=a.grantee
-  WHERE n.nspname='sandbox_runtime_product' AND r.rolname='product_runtime' AND a.is_grantable)
+  WHERE n.nspname='sandbox_product' AND r.rolname='product_runtime' AND a.is_grantable)
 AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_default_acl d
   WHERE d.defaclrole=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='product_migrator')
-    AND (d.defaclnamespace=0 OR d.defaclnamespace=(SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='sandbox_runtime_product')))`
+    AND (d.defaclnamespace=0 OR d.defaclnamespace=(SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='sandbox_product')))`
 
 func slice6GrantProductRuntimeCurrentTables(ctx context.Context, postgresID string, tables []string) error {
 	input, err := slice6BuildProductRuntimeCurrentTableGrant(tables)
@@ -150,14 +150,14 @@ func slice6BuildProductRuntimeCurrentTableGrant(tables []string) ([]byte, error)
 	}
 	var script strings.Builder
 	script.WriteString("BEGIN;\nSET LOCAL statement_timeout='3000ms';\nSET LOCAL lock_timeout='1000ms';\n")
-	script.WriteString("GRANT USAGE ON SCHEMA sandbox_runtime_product TO product_runtime;\n")
-	script.WriteString("GRANT SELECT ON sandbox_runtime_product.schema_migrations TO product_runtime;\n")
+	script.WriteString("GRANT USAGE ON SCHEMA sandbox_product TO product_runtime;\n")
+	script.WriteString("GRANT SELECT ON sandbox_product.schema_migrations TO product_runtime;\n")
 	for index, table := range tables {
 		if !slice6ProductTableIdentifierPattern.MatchString(table) || table == "schema_migrations" ||
 			index > 0 && table == tables[index-1] {
 			return nil, errors.New("Product current-table grant identifier invalid")
 		}
-		script.WriteString("GRANT SELECT,INSERT,UPDATE,DELETE ON sandbox_runtime_product.")
+		script.WriteString("GRANT SELECT,INSERT,UPDATE,DELETE ON sandbox_product.")
 		script.WriteString(table)
 		script.WriteString(" TO product_runtime;\n")
 	}

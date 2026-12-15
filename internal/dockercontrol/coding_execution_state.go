@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
 )
 
 const (

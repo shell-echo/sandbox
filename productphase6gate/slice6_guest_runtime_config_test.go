@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/roleprocess"
+	"github.com/shell-echo/sandbox/config"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/roleprocess"
 	"github.com/spf13/viper"
 )
 

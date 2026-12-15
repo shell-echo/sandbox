@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
+	"github.com/shell-echo/sandbox/guestagent"
 )
 
 // E owns this sequence after the shared bootstrap has delivered real,

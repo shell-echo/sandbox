@@ -3,8 +3,8 @@ package profilebuilder
 import (
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6V2RoleDeclarationBindsReopenedMaterial(t *testing.T) {

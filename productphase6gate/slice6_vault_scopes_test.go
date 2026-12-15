@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
 )
 
 // This is controlled, run-owned Vault configuration evidence. It does not
@@ -132,7 +132,7 @@ func slice6VaultInstallScopedAccess(t *testing.T, ctx context.Context, run slice
 		"pki/sign/"+profile.CertificateController.ManagedVaultRole, "update")
 	slice6VaultRequireCapability(t, ctx, run, serverID, "scope-token-certificate", plan[0].KVDataPaths[0], "deny")
 	slice6VaultAssertScopedPKISign(t, ctx, run, serverID,
-		profile.CertificateController.ManagedVaultRole, general, "spiffe://sandbox-runtime.test/certificate-controller")
+		profile.CertificateController.ManagedVaultRole, general, "spiffe://sandbox.test/certificate-controller")
 	if err := os.Remove(filepath.Join(configDir, "scope-token-certificate")); err != nil {
 		t.Fatal("remove exact disposable certificate test token")
 	}

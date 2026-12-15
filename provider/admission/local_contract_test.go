@@ -100,7 +100,7 @@ func TestLocalContractProtectedAdmissionJWSProfile(t *testing.T) {
 			SecuritySchemes map[string]securityScheme `yaml:"securitySchemes"`
 		} `yaml:"components"`
 	}
-	openAPIData, err := os.ReadFile(localAdmissionContractPath(t, "openapi/sandbox-runtime-provider-v1.yaml"))
+	openAPIData, err := os.ReadFile(localAdmissionContractPath(t, "openapi/sandbox-provider-v1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,8 +168,8 @@ func TestLocalContractProtectedAdmissionJWSProfile(t *testing.T) {
 	if fixture.ExpectedStatus != "accepted" || fixture.AdmissionContextFixture != "admission-context.json" {
 		t.Fatalf("protected admission accepted fixture metadata = %#v", fixture)
 	}
-	headerSchema := compileLocalAdmissionSchema(t, "schemas/protected-operation-jws-header.schema.json", "urn:shell-echo:sandbox-runtime:contract:protected-operation-jws-header:v1")
-	claimsSchema := compileLocalAdmissionSchema(t, "schemas/protected-operation-jws-claims.schema.json", "urn:shell-echo:sandbox-runtime:contract:protected-operation-jws-claims:v1")
+	headerSchema := compileLocalAdmissionSchema(t, "schemas/protected-operation-jws-header.schema.json", "urn:shell-echo:sandbox:contract:protected-operation-jws-header:v1")
+	claimsSchema := compileLocalAdmissionSchema(t, "schemas/protected-operation-jws-claims.schema.json", "urn:shell-echo:sandbox:contract:protected-operation-jws-claims:v1")
 	assertClosedRequiredDocument(t, headerSchema, fixture.Header, 3)
 	assertClosedRequiredDocument(t, claimsSchema, fixture.Claims, 24)
 

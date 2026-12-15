@@ -41,7 +41,7 @@ func testPersistSyntheticCompleted(t *testing.T, ledger *CodingReceiptLedger) Co
 		t.Fatal(err)
 	}
 	proof.CompletionDigest = digest(append(
-		[]byte("sandbox-runtime/docker-control-coding-completion/v1\x00"), proofDocument...))
+		[]byte("sandbox/docker-control-coding-completion/v1\x00"), proofDocument...))
 	evidence := codingCompletionEvidence{Schema: codingCompletionEvidenceSchema,
 		EffectID: receipt.Authority.EffectID, AuthorityDigest: receipt.AuthorityDigest,
 		SourceRevision: source.Revision, SourceStateDigest: source.StateDigest,

@@ -25,17 +25,17 @@ func TestLocalContractDesktopSessionAdmissionBindings(t *testing.T) {
 	}{
 		OperationOpenDesktopSession: {
 			"POST", "/v1/sandboxes/desktop-sandbox-1/desktop-sessions",
-			"urn:shell-echo:sandbox-runtime:request:open-desktop-session:v1",
+			"urn:shell-echo:sandbox:request:open-desktop-session:v1",
 			DigestProfileRequestExcludingDigest, true, "desktop-session-open-request.json",
 		},
 		OperationCloseDesktopSession: {
 			"POST", "/v1/sandboxes/desktop-sandbox-1/desktop-sessions/desktop-session-1:close",
-			"urn:shell-echo:sandbox-runtime:request:close-desktop-session:v1",
+			"urn:shell-echo:sandbox:request:close-desktop-session:v1",
 			DigestProfileRequestExcludingDigest, true, "desktop-session-close-request.json",
 		},
 		OperationReadDesktopSession: {
 			"GET", "/v1/operations/desktop-session-operation-1/desktop-session",
-			"urn:shell-echo:sandbox-runtime:descriptor:desktop-session:v1",
+			"urn:shell-echo:sandbox:descriptor:desktop-session:v1",
 			DigestProfileFullDocument, false, "",
 		},
 	}

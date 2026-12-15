@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"github.com/spf13/viper"
 )
 
-const slice6ProductRuntimeOfflineInputsEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_RUNTIME_OFFLINE_INPUTS"
-const slice6GuestRuntimeTLSNoIssuerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_RUNTIME_TLS_NO_ISSUER"
+const slice6ProductRuntimeOfflineInputsEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_RUNTIME_OFFLINE_INPUTS"
+const slice6GuestRuntimeTLSNoIssuerEnv = "SANDBOX_PHASE6_SLICE6_GUEST_RUNTIME_TLS_NO_ISSUER"
 
 // This executes the Product runtime's source-bound config and private-volume
 // preparation against synthetic public CA certificates. It neither asks Vault

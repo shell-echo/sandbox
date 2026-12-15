@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop/repository"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	"github.com/shell-echo/sandbox/provider/desktop/repository"
 )
 
 func TestRepositoryRestartAndExclusiveLock(t *testing.T) {

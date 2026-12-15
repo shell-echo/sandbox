@@ -1,7 +1,7 @@
 {
   "schema_version": "sandbox.runtime/coding-shell-image/v1",
-  "profile_id": "sandbox-runtime-coding-shell-v1",
-  "runtime_class_name": "sandbox-runtime-coding-shell",
+  "profile_id": "sandbox-coding-shell-v1",
+  "runtime_class_name": "sandbox-coding-shell",
   "source": {
     "repository": "docker.io/library/alpine",
     "tag": "3.23",
@@ -20,7 +20,7 @@
   },
   "runtime": {
     "shell_path": "/bin/sh",
-    "terminal_broker_path": "/usr/local/libexec/sandbox-runtime/terminal-broker",
+    "terminal_broker_path": "/usr/local/libexec/sandbox/terminal-broker",
     "command": [
       "/bin/sh",
       "-c",

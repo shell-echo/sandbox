@@ -27,12 +27,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	productprocess "github.com/shell-echo/sandbox-runtime/productapi/process"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	productprocess "github.com/shell-echo/sandbox/productapi/process"
 )
 
 const (
-	vaultAgentIntegrationEnvironment = "SANDBOX_RUNTIME_VAULT_AGENT_INTEGRATION"
+	vaultAgentIntegrationEnvironment = "SANDBOX_VAULT_AGENT_INTEGRATION"
 	vaultAgentIntegrationImage       = "docker.io/hashicorp/vault@sha256:47f14a6acb98f48d798a07df7c83f23a6e636e1cf724c5f8ff165cb32667a1e2"
 )
 
@@ -54,7 +54,7 @@ func TestVaultKVWorkloadAgentProductTLSIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	containerName := "sandbox-runtime-vault-agent-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	containerName := "sandbox-vault-agent-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	rootToken := "phase6-vault-agent-root"
 	cleaned := false
 	t.Cleanup(func() {
@@ -204,7 +204,7 @@ func integrationServerIdentity(t *testing.T, now time.Time, serial int64) ([]byt
 func writeVaultMaterial(t *testing.T, ctx context.Context, client *http.Client, endpoint, token, path string, binding secretref.Binding, revision string, state secretref.KeyState, now time.Time, material []byte) {
 	t.Helper()
 	digest := sha256.Sum256(material)
-	document := integrationMaterialDocument{Schema: "sandbox-runtime.vault-kv-material.v1", BindingDigest: binding.Digest(), Version: binding.Version, Revision: revision, Digest: "sha256:" + hex.EncodeToString(digest[:]), State: string(state), NotBefore: now.Add(-time.Minute).Format(time.RFC3339Nano), NotAfter: now.Add(time.Hour).Format(time.RFC3339Nano), Material: material}
+	document := integrationMaterialDocument{Schema: "sandbox.vault-kv-material.v1", BindingDigest: binding.Digest(), Version: binding.Version, Revision: revision, Digest: "sha256:" + hex.EncodeToString(digest[:]), State: string(state), NotBefore: now.Add(-time.Minute).Format(time.RFC3339Nano), NotAfter: now.Add(time.Hour).Format(time.RFC3339Nano), Material: material}
 	vaultAgentWrite(t, ctx, client, endpoint+"/v1/kv/data/"+path, token, map[string]any{"data": document}, nil)
 }
 
@@ -244,7 +244,7 @@ func startFixtureProcess(t *testing.T, ctx context.Context, binary, socket, endp
 		"-certificate-reference", certificateBinding.Reference.String(), "-certificate-version", certificateBinding.Version,
 		"-private-key-reference", keyBinding.Reference.String(), "-private-key-version", keyBinding.Version,
 		"-expected-client-uid", strconv.Itoa(os.Getuid()), "-expected-client-gid", strconv.Itoa(os.Getgid()))
-	command.Env = append(os.Environ(), "SANDBOX_RUNTIME_FIXTURE_VAULT_TOKEN="+token)
+	command.Env = append(os.Environ(), "SANDBOX_FIXTURE_VAULT_TOKEN="+token)
 	stderr := new(bytes.Buffer)
 	command.Stdout = io.Discard
 	command.Stderr = stderr

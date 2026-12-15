@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"github.com/spf13/viper"
 )
 
@@ -101,7 +101,7 @@ document = %q
 		material.AgentDeployment, string(bindingDocument)))
 	if len(startup) == 0 || len(startup) > 64<<10 ||
 		bytes.Contains(startup, []byte("postgres://")) || bytes.Contains(startup, []byte("PRIVATE KEY")) ||
-		bytes.Contains(startup, []byte("password =")) || bytes.Contains(startup, []byte("SANDBOX_RUNTIME_")) {
+		bytes.Contains(startup, []byte("password =")) || bytes.Contains(startup, []byte("SANDBOX_")) {
 		clear(startup)
 		return nil, errors.New("Provider migration startup contains unsafe material")
 	}

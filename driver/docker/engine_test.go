@@ -67,7 +67,7 @@ func TestMobyEngineCreateUsesSandboxDefaults(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		if got := r.URL.Query().Get("name"); got != "sandbox-runtime-instance-one" {
+		if got := r.URL.Query().Get("name"); got != "sandbox-instance-one" {
 			t.Errorf("name = %q", got)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
@@ -85,7 +85,7 @@ func TestMobyEngineCreateUsesSandboxDefaults(t *testing.T) {
 	engine := &mobyEngine{client: apiClient}
 	init := true
 	_, err = engine.create(context.Background(), createRequest{
-		name:        "sandbox-runtime-instance-one",
+		name:        "sandbox-instance-one",
 		image:       "example/shell:v1",
 		command:     []string{"sleep", "3600"},
 		labels:      map[string]string{managedLabel: "true"},

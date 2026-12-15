@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:artifact-staging-evidence:v1",
-  "title": "Sandbox Runtime Artifact Staging Evidence",
+  "$id": "urn:shell-echo:sandbox:contract:artifact-staging-evidence:v1",
+  "title": "Sandbox Artifact Staging Evidence",
   "type": "object",
   "additionalProperties": false,
   "required": [

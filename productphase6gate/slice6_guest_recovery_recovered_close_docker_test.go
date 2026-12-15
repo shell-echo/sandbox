@@ -12,16 +12,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 // This uses synthetic v2 PID1 emitters to exercise the real Docker capture,
 // Guest seal, live Product observation and guarded Product stop. It is not a
 // real Product/Guest runtime or an E admission/issuer run.
 func TestSlice6RecoveredCloseStopOrderNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_RECOVERED_CLOSE_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_RECOVERED_CLOSE_NO_ISSUER=1")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_RECOVERED_CLOSE_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_RECOVERED_CLOSE_NO_ISSUER=1")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()

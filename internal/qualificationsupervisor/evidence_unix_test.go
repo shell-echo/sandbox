@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 func completeEvidencePhase(t *testing.T, process *StartedProcess, codec *protocol.Codec) PhaseEvidence {

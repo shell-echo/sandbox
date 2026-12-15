@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/browserhandoffv2"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/provider/browser"
+	"github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 func connectionFixture(t *testing.T) (State, browserhandoffv2.OpenRequest, browser.Record, browser.SandboxAuthority, time.Time) {

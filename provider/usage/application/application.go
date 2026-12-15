@@ -11,9 +11,9 @@ import (
 	"errors"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	"github.com/shell-echo/sandbox/provider/usage"
 )
 
 type Clock interface{ Now() time.Time }

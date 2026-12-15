@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // CodingExecutorV2 owns only create and Completed-only cleanup. It has no

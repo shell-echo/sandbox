@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/sharedcapacity/wire"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox-e2e/internal/sharedcapacity/wire"
+	"github.com/shell-echo/sandbox/gateway"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
 )
 
 const maxConfigBytes = 1 << 20

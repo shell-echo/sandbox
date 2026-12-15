@@ -12,8 +12,8 @@ import (
 	"github.com/moby/moby/client"
 	ocidigest "github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
 func TestCodingSelectedImageUsesFrozenTemplateAndEmbeddedManifest(t *testing.T) {

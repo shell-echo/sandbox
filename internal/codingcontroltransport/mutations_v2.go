@@ -5,11 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
+	"github.com/shell-echo/sandbox/internal/codingcontrolprotocol"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
 )
 
 var ErrMutationUncertain = errors.New("Coding Control mutation result is uncertain")

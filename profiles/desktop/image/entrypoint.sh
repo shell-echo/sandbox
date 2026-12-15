@@ -6,4 +6,4 @@ if [ "$#" -ne 0 ]; then
     exit 64
 fi
 
-exec /usr/local/libexec/sandbox-runtime/desktop-broker serve
+exec /usr/local/libexec/sandbox/desktop-broker serve

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
 )
 
 // newPrivateTLSServerLive is the exclusive remote-signer transport for a

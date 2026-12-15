@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
 )
 
 func browserBindingFixture() BrowserTenantBindingInput {
@@ -24,7 +24,7 @@ func TestBrowserTenantBindingV2GoldenAndExactScope(t *testing.T) {
 	}
 	base := browserBindingFixture()
 	got, err := DeriveBrowserTenantBinding(key, base)
-	const golden = "hmac-sha256:v2:55c4fb034159f2adbe6afc3cf8d81b1183fd46843c50ae5bcb8473939848cb58"
+	const golden = "hmac-sha256:v2:d59be95af2586729986d4952dd546e0c74afa470c6ed2e346793063448d9ae0f"
 	if err != nil || got != golden || browserbinding.ValidateDigest(got) != nil {
 		t.Fatalf("Browser v2 golden = %q, %v", got, err)
 	}

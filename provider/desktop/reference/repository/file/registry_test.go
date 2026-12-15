@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	"github.com/shell-echo/sandbox/provider/desktop/reference"
 )
 
 func TestRegistryPersistsReferenceAndRevocation(t *testing.T) {

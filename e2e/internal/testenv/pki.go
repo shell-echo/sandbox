@@ -61,7 +61,7 @@ func GeneratePKI(root string, now time.Time) (Material, error) {
 	if err != nil {
 		return Material{}, err
 	}
-	caTemplate := certificateTemplate("sandbox-runtime-e2e CA", now, true)
+	caTemplate := certificateTemplate("sandbox-e2e CA", now, true)
 	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, caPublic, caPrivate)
 	if err != nil {
 		return Material{}, err

@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
 )
 
 func main() {

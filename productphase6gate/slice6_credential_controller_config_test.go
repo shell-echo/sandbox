@@ -24,11 +24,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 // Keep the field order identical to the production command's closed canonical
@@ -133,11 +133,11 @@ func slice6BuildCredentialControllerConfig(composed slice6VaultComposedInputs, v
 		byClient[entry.Agent] = entry
 	}
 	config := slice6CredentialControllerConfig{
-		Protocol:            "sandbox-runtime.workload-credential-controller-config.v2",
+		Protocol:            "sandbox.workload-credential-controller-config.v2",
 		SecurityProfilePath: "/run/phase6/config/profile.json", SecurityProfileDigest: profile.ProfileDigest,
 		LedgerPath: ledgerPath, ReapIntervalSeconds: 1, OverlapSeconds: 30,
 		EnvironmentDigest: profile.EnvironmentDigest, ProfileDigest: profile.PrincipalProfileDigest,
-		VaultEndpoint: "https://vault.sandbox-runtime.test:8200", VaultServerName: "vault.sandbox-runtime.test",
+		VaultEndpoint: "https://vault.sandbox.test:8200", VaultServerName: "vault.sandbox.test",
 		VaultClientCertificatePEM: bytes.Clone(vaultClientCertificate), VaultBackendID: "vault-primary",
 		ControllerKeyID:     profile.CertificateController.ResponseKeyID,
 		ControllerPublicKey: base64.RawURLEncoding.EncodeToString(responseKey.Public().(ed25519.PublicKey)),

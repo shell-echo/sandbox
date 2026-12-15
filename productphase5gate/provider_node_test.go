@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	productprovider "github.com/shell-echo/sandbox-runtime/product/adapter/provider"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	productprovider "github.com/shell-echo/sandbox/product/adapter/provider"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 type providerFixture struct {
@@ -251,7 +251,7 @@ func sandboxFromPath(path string) string {
 }
 
 func protected(request *http.Request) bool {
-	return strings.HasPrefix(request.Header.Get("Authorization"), "Bearer ") && request.Header.Get("X-Sandbox-Runtime-Admission-Context") != ""
+	return strings.HasPrefix(request.Header.Get("Authorization"), "Bearer ") && request.Header.Get("X-Sandbox-Admission-Context") != ""
 }
 
 func decodeStrictBody(body io.Reader, target any) error {

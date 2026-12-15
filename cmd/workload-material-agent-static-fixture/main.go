@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref/workloadagent"
 )
 
 const (
-	fixtureProtocol = "sandbox-runtime.workload-material-static-fixture.v1"
+	fixtureProtocol = "sandbox.workload-material-static-fixture.v1"
 	maxInputBytes   = 8 << 20
 )
 

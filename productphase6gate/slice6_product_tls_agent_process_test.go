@@ -8,11 +8,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6ProductTLSSignerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_TLS_SIGNER"
-const slice6ProductMaterialInputsEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_MATERIAL_INPUTS"
+const slice6ProductTLSSignerEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_TLS_SIGNER"
+const slice6ProductMaterialInputsEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_MATERIAL_INPUTS"
 
 // This is a prerequisite component for the formal Product/Guest command gate,
 // not a Product process or a Guest security-edge observation.

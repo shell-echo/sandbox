@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 func TestControllerConfigRequiresCRLSourcesAndPolicyPurposes(t *testing.T) {
@@ -35,8 +35,8 @@ func TestControllerConfigRequiresCRLSourcesAndPolicyPurposes(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range []configDocument{{Protocol: "sandbox-runtime.certificate-controller-config.v3"},
-		{Protocol: "sandbox-runtime.certificate-controller-config.v3", PeerCRLSourcesPath: "/run/sources", PeerCRLSourcesDigest: "pinned"}} {
+	for _, c := range []configDocument{{Protocol: "sandbox.certificate-controller-config.v3"},
+		{Protocol: "sandbox.certificate-controller-config.v3", PeerCRLSourcesPath: "/run/sources", PeerCRLSourcesDigest: "pinned"}} {
 		if validControllerConfig(c) {
 			t.Fatal("retired controller configuration accepted")
 		}
@@ -55,7 +55,7 @@ func TestControllerConfigRequiresCRLSourcesAndPolicyPurposes(t *testing.T) {
 
 func TestControllerRequiresCRLStateBeforePolicyAndConstruction(t *testing.T) {
 	for _, c := range []configDocument{{Protocol: peerCRLConfigProtocol},
-		{Protocol: "sandbox-runtime.certificate-controller-config.v3"}} {
+		{Protocol: "sandbox.certificate-controller-config.v3"}} {
 		startup := controllerStartupProfile{v1: &securityprofile.Profile{}}
 		if err := startup.validatePolicies(c, nil); !errors.Is(err, workloadpki.ErrUnavailable) {
 			t.Fatalf("absent CRL authority accepted for policies: %v", err)
@@ -70,7 +70,7 @@ func TestControllerRequiresCRLStateBeforePolicyAndConstruction(t *testing.T) {
 // inherited open-file descriptions lets the parent detect any key FD read.
 // The draft is intentionally not release evidence or a complete live Profile.
 func TestControllerRejectsUnsafeStartupBeforeReadingInheritedKeys(t *testing.T) {
-	if expected := os.Getenv("SANDBOX_RUNTIME_CONTROLLER_PREFLIGHT_CHILD"); expected != "" {
+	if expected := os.Getenv("SANDBOX_CONTROLLER_PREFLIGHT_CHILD"); expected != "" {
 		err := run()
 		if err == nil || !strings.Contains(err.Error(), "stage "+expected+":") {
 			t.Fatalf("unexpected command rejection: %v", err)
@@ -103,9 +103,9 @@ func TestControllerRejectsUnsafeStartupBeforeReadingInheritedKeys(t *testing.T) 
 	}{
 		{"current-profile-hold", "security-profile", func(*configDocument) {}},
 		{"existing-crl-profile", "security-profile", func(c *configDocument) { c.Protocol = peerCRLConfigProtocol }},
-		{"retired-with-sources", "config-validate", func(c *configDocument) { c.Protocol = "sandbox-runtime.certificate-controller-config.v3" }},
+		{"retired-with-sources", "config-validate", func(c *configDocument) { c.Protocol = "sandbox.certificate-controller-config.v3" }},
 		{"retired-without-sources", "config-validate", func(c *configDocument) {
-			c.Protocol = "sandbox-runtime.certificate-controller-config.v3"
+			c.Protocol = "sandbox.certificate-controller-config.v3"
 			c.PeerCRLSourcesPath = ""
 			c.PeerCRLSourcesDigest = ""
 		}},
@@ -138,7 +138,7 @@ func TestControllerRejectsUnsafeStartupBeforeReadingInheritedKeys(t *testing.T) 
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestControllerRejectsUnsafeStartupBeforeReadingInheritedKeys$")
-			command.Env = append(os.Environ(), "SANDBOX_RUNTIME_CONTROLLER_PREFLIGHT_CHILD="+test.stage)
+			command.Env = append(os.Environ(), "SANDBOX_CONTROLLER_PREFLIGHT_CHILD="+test.stage)
 			command.Stdin = bytes.NewReader(input)
 			command.ExtraFiles = files
 			if output, err := command.CombinedOutput(); err != nil {

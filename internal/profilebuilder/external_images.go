@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidExternalImageSupply = errors.New("invalid Phase 6 Slice 6 external image supply")

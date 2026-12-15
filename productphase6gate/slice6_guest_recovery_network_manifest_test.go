@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6GuestRecoveryNetworkManifest struct {
@@ -40,7 +40,7 @@ func slice6GuestRecoveryOriginalNetworkManifest(run slice6DockerRun,
 	decodeErr := json.Unmarshal(raw, &original)
 	canonical, canonicalErr := json.Marshal(original)
 	if decodeErr != nil || canonicalErr != nil || !bytes.Equal(raw, canonical) ||
-		original.RunID != run.id || original.Protocol != "sandbox-runtime.phase6-guest-created-networks.v1" {
+		original.RunID != run.id || original.Protocol != "sandbox.phase6-guest-created-networks.v1" {
 		clear(raw)
 		clear(canonical)
 		return slice6GuestRecoveryNetworkManifest{}, errors.New("Guest E original network receipt drift")

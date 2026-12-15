@@ -27,11 +27,11 @@ import (
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/internal/productcontract"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase4evidence"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
+	"github.com/shell-echo/sandbox/internal/productcontract"
+	"github.com/shell-echo/sandbox/internal/productphase4evidence"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
 )
 
 func startReleasePostgres(t *testing.T, ctx context.Context, name string) (string, func()) {

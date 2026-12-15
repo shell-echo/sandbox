@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:cancel-exec-request:v1",
-  "title": "Sandbox Runtime Exec Cancellation Intent",
+  "$id": "urn:shell-echo:sandbox:contract:cancel-exec-request:v1",
+  "title": "Sandbox Exec Cancellation Intent",
   "type": "object",
   "additionalProperties": false,
   "required": [

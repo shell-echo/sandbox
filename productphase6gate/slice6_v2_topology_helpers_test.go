@@ -19,14 +19,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	slice6V2TopologyEnvFlag = "SANDBOX_RUNTIME_PHASE6_SLICE6_FULL_TOPOLOGY_V2"
-	slice6V2ProfilePathEnv  = "SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH"
-	slice6V2EvidenceRootEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_DIR"
-	slice6V2RunLabelKey     = "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"
+	slice6V2TopologyEnvFlag = "SANDBOX_PHASE6_SLICE6_FULL_TOPOLOGY_V2"
+	slice6V2ProfilePathEnv  = "SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH"
+	slice6V2EvidenceRootEnv = "SANDBOX_PHASE6_SLICE6_EVIDENCE_DIR"
+	slice6V2RunLabelKey     = "io.github.shell-echo.sandbox.phase6-slice6-run"
 )
 
 func validateSlice6V2ScenarioRoutes(profile securityprofile.ProfileV2, routes []slice6ScenarioRoute) error {
@@ -107,7 +107,7 @@ func (e *slice6V2TopologyEnv) createAllProfileNetworks(ctx context.Context) erro
 			"network", "create",
 			"--driver=bridge",
 			"--label", e.label,
-			"--label", "io.github.shell-echo.sandbox-runtime.profile-network=" + netSpec.Name,
+			"--label", "io.github.shell-echo.sandbox.profile-network=" + netSpec.Name,
 			"--subnet", netSpec.IPv4Subnet,
 		}
 		if netSpec.Internal {

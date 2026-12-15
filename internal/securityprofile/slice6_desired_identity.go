@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 // Slice6DesiredAuthorizationPrincipals constructs one run-bound copy of the
@@ -39,7 +39,7 @@ func Slice6DesiredAuthorizationPrincipals(runID, environmentDigest, principalPro
 		if _, exists := result[deployment]; exists {
 			return errSlice6DesiredInventory
 		}
-		sum := sha256.Sum256([]byte("sandbox-runtime/phase6-slice6-instance/v1\x00" + runID + "\x00" + deployment))
+		sum := sha256.Sum256([]byte("sandbox/phase6-slice6-instance/v1\x00" + runID + "\x00" + deployment))
 		instance := "sha256:" + hex.EncodeToString(sum[:])
 		principal, err := registry.New(kind, name, role, instance)
 		if err != nil {

@@ -59,7 +59,7 @@ func TestDevelopmentServiceRollsBackWhenReadyPersistenceFails(t *testing.T) {
 
 func testDevelopmentTemplate() DevelopmentTemplate {
 	return DevelopmentTemplate{
-		ID: DevelopmentTemplateID, Revision: testDevelopmentDigest("template"), RuntimeProfileID: "sandbox-runtime-coding-shell-v1",
+		ID: DevelopmentTemplateID, Revision: testDevelopmentDigest("template"), RuntimeProfileID: "sandbox-coding-shell-v1",
 		Image:      "ghcr.io/example/coding-shell@" + testDevelopmentDigest("image"),
 		Mounts:     []DevelopmentMount{{Path: "/inputs", Mode: "ro"}, {Path: "/workspace", Mode: "rw"}, {Path: "/outputs", Mode: "rw"}, {Path: "/tmp", Mode: "rw"}},
 		Toolchains: []DevelopmentToolchain{{ID: "posix-shell", Version: "test-1", Digest: testDevelopmentDigest("toolchain"), Executable: "/bin/sh"}},

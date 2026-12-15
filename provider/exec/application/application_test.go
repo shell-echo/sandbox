@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
 )
 
 var applicationTestNow = time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)

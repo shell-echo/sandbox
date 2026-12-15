@@ -3,7 +3,7 @@ package docker
 import (
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/provider/browser/network/gateway"
+	"github.com/shell-echo/sandbox/provider/browser/network/gateway"
 )
 
 func TestBrowserWrapperPreservesClosedPolicyType(t *testing.T) {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:create-sandbox-request:v1",
-  "title": "Sandbox Runtime Create Sandbox Request",
+  "$id": "urn:shell-echo:sandbox:contract:create-sandbox-request:v1",
+  "title": "Sandbox Create Sandbox Request",
   "type": "object",
   "additionalProperties": false,
   "required": [

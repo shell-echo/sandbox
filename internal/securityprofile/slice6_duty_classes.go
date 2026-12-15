@@ -66,9 +66,9 @@ func Slice6DesiredDutyClass(deployment string) (string, error) {
 		return "public_ingress_relay", nil
 	case "sandbox":
 		switch deployment {
-		case "browser-sandbox-runtime":
+		case "browser-sandbox":
 			return "chromium_sandbox", nil
-		case "desktop-sandbox-runtime":
+		case "desktop-sandbox":
 			return "desktop_x11_sandbox", nil
 		}
 	}

@@ -21,7 +21,7 @@ This release is validated for:
 ### Startup Order
 
 1. Core data stores: PostgreSQL, Redis/Valkey, S3-compatible object storage, and Vault/KMS.
-2. Schema migrations: `sandbox-runtime product migrate`.
+2. Schema migrations: `sandbox product migrate`.
 3. PKI & policy authorities: `certificate-controller`, `workload-credential-controller`, `egress-policy-state-authority`.
 4. Workload agents: `workload-tls-agent`, `workload-material-agent`.
 5. Execution & routing roles: `provider serve`, `gateway serve`, `browser-action-ingress`, `product serve`.

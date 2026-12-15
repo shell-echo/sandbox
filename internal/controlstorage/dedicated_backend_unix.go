@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const DedicatedBackendProtocol = "sandbox-runtime.control-storage-fixed-loop.v1"
+const DedicatedBackendProtocol = "sandbox.control-storage-fixed-loop.v1"
 const DedicatedBackendBytes int64 = 1 << 30
 
 var loopDevice = regexp.MustCompile(`^/dev/loop(0|[1-9][0-9]{0,5})$`)
@@ -94,5 +94,5 @@ func (s *Store) ObserveDedicated(ctx context.Context, target string, b Binding, 
 		Kernel  kernelRootSession
 		Backend DedicatedBackend
 	}{b, *s.kernel, backend})
-	return sum(append([]byte("sandbox-runtime/control-dedicated-observation/v1\x00"), d...)), nil
+	return sum(append([]byte("sandbox/control-dedicated-observation/v1\x00"), d...)), nil
 }

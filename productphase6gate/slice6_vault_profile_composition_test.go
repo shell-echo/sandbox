@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This optional diagnostic freezes a complete source-bound desired Profile

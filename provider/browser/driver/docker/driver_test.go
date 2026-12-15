@@ -18,9 +18,9 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
 )
 
 var browserDriverTestTime = time.Date(2026, 9, 3, 16, 0, 0, 0, time.UTC)
@@ -321,15 +321,15 @@ func validImageInfo(t *testing.T) imageInfo {
 		user: BrowserUser, entrypoint: []string{"/usr/local/bin/browser-runtime"}, workingDirectory: "/workspace",
 		architecture: "amd64", operatingSystem: "linux",
 		labels: map[string]string{
-			"io.github.shell-echo.sandbox-runtime.profile":                  browserimage.ProfileID,
-			"io.github.shell-echo.sandbox-runtime.browser-sandbox":          "user-namespace",
-			"io.github.shell-echo.sandbox-runtime.seccomp-profile-digest":   browserimage.SeccompDigest,
-			"io.github.shell-echo.sandbox-runtime.provenance.source-digest": manifest.Source.Manifests["linux/amd64"].Digest,
-			"org.opencontainers.image.base.digest":                          manifest.Source.Manifests["linux/amd64"].Digest,
-			"org.opencontainers.image.base.name":                            browserimage.SourceRepository,
-			"org.opencontainers.image.revision":                             publication.SourceCommit,
-			"org.opencontainers.image.source":                               "https://github.com/shell-echo/sandbox-runtime",
-			"org.opencontainers.image.version":                              browserimage.ProfileID,
+			"io.github.shell-echo.sandbox.profile":                  browserimage.ProfileID,
+			"io.github.shell-echo.sandbox.browser-sandbox":          "user-namespace",
+			"io.github.shell-echo.sandbox.seccomp-profile-digest":   browserimage.SeccompDigest,
+			"io.github.shell-echo.sandbox.provenance.source-digest": manifest.Source.Manifests["linux/amd64"].Digest,
+			"org.opencontainers.image.base.digest":                  manifest.Source.Manifests["linux/amd64"].Digest,
+			"org.opencontainers.image.base.name":                    browserimage.SourceRepository,
+			"org.opencontainers.image.revision":                     publication.SourceCommit,
+			"org.opencontainers.image.source":                       "https://github.com/shell-echo/sandbox",
+			"org.opencontainers.image.version":                      browserimage.ProfileID,
 		},
 	}
 }
@@ -415,7 +415,7 @@ func TestBoundBrowserAllocationRequiresCreatingTicketAndPreservesSlot(t *testing
 		GatewayUID: 20001, GatewayGID: 30001}
 	authority := sandboxidentity.RuntimeAuthority{PlanDigest: "sha256:" + strings.Repeat("a", 64),
 		OwnerDeployment: providerOwner, Namespace: options.Namespace, ControllerID: options.ControllerID,
-		Template: "browser-sandbox-runtime", Capacity: 1, Slots: []sandboxidentity.Slot{slot}}
+		Template: "browser-sandbox", Capacity: 1, Slots: []sandboxidentity.Slot{slot}}
 	if validateBoundAuthority(options, authority) != nil {
 		t.Fatal("valid slot authority rejected")
 	}

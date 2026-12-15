@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:usage-evidence:v1",
-  "title": "Sandbox Runtime Usage Evidence",
+  "$id": "urn:shell-echo:sandbox:contract:usage-evidence:v1",
+  "title": "Sandbox Usage Evidence",
   "type": "object",
   "additionalProperties": false,
   "required": [

@@ -18,7 +18,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/jsonschemaecma"
+	"github.com/shell-echo/sandbox/internal/jsonschemaecma"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -177,7 +177,7 @@ func Verify(sourceRoot string) (Report, error) {
 }
 
 func validateLock(lock lockDocument) error {
-	if lock.LockFormat != 1 || lock.ContractNamespace != "urn:shell-echo:sandbox-runtime:product-v1alpha1" ||
+	if lock.LockFormat != 1 || lock.ContractNamespace != "urn:shell-echo:sandbox:product-v1alpha1" ||
 		lock.ContractVersion != "0.1.0" || lock.Maturity != "phase-1-design-authority" ||
 		lock.DigestAlgorithm != "sha256" || lock.TreeDigestProfile != "sorted-path-tab-prefixed-sha256-newline-v1" {
 		return errors.New("unexpected Product Contract lock identity or profile")
@@ -381,7 +381,7 @@ func validateConformanceSuite(manifest manifestDocument, documents map[string][]
 	if err := decodeStrictJSON(documents[suiteResource.Path], &suite); err != nil {
 		return 0, fmt.Errorf("decode Product conformance suite: %w", err)
 	}
-	if suite.SuiteID != "sandbox-runtime-product-v1alpha1" || suite.SuiteVersion != manifest.ContractVersion ||
+	if suite.SuiteID != "sandbox-product-v1alpha1" || suite.SuiteVersion != manifest.ContractVersion ||
 		suite.ExecutionMode != "repository-go-test" || len(suite.Cases) == 0 {
 		return 0, errors.New("invalid Product conformance suite identity")
 	}

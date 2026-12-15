@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/repository"
+	"github.com/shell-echo/sandbox/provider/browser"
+	"github.com/shell-echo/sandbox/provider/browser/repository"
 )
 
 type Repository struct {

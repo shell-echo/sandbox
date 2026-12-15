@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func candidateTestDirectory(t *testing.T) string {
@@ -91,11 +91,11 @@ func newControlCandidateFixture(t *testing.T) controlCandidateFixture {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("candidate input custody is Darwin/Linux only")
 	}
-	template := os.Getenv("SANDBOX_RUNTIME_CONTROL_SOURCE_PROFILE")
+	template := os.Getenv("SANDBOX_CONTROL_SOURCE_PROFILE")
 	if template == "" {
 		t.Skip("explicit synthetic complete Profile required")
 	}
-	directory := os.Getenv("SANDBOX_RUNTIME_CONTROL_SOURCE_CASE_OUTPUT")
+	directory := os.Getenv("SANDBOX_CONTROL_SOURCE_CASE_OUTPUT")
 	if directory == "" {
 		directory = candidateTestDirectory(t)
 	} else {
@@ -116,11 +116,11 @@ func newControlCandidateFixture(t *testing.T) controlCandidateFixture {
 		}
 	}
 	files := map[string]string{
-		"go.mod":                                "module github.com/shell-echo/sandbox-runtime\n\ngo 1.26.8\n",
+		"go.mod":                                "module github.com/shell-echo/sandbox\n\ngo 1.26.8\n",
 		"go.sum":                                "\n",
-		"cmd/provider-docker-control/main.go":   "package main\nimport \"github.com/shell-echo/sandbox-runtime/internal/controlbootstrap\"\nfunc main(){ println(controlbootstrap.Pin()) }\n",
+		"cmd/provider-docker-control/main.go":   "package main\nimport \"github.com/shell-echo/sandbox/internal/controlbootstrap\"\nfunc main(){ println(controlbootstrap.Pin()) }\n",
 		"internal/controlbootstrap/pin.go":      "package controlbootstrap\nvar publicKeyPin string\nfunc Pin() string { return publicKeyPin }\n",
-		"cmd/fd-loader/main.go":          "package main\nfunc main(){println(\"synthetic loader\")}\n",
+		"cmd/fd-loader/main.go":                 "package main\nfunc main(){println(\"synthetic loader\")}\n",
 		"tools/control-process-observe/main.go": "package main\nfunc main(){println(\"synthetic probe\")}\n",
 	}
 	for _, name := range []string{"Dockerfile.control-arm64", "build.sh"} {
@@ -154,7 +154,7 @@ func newControlCandidateFixture(t *testing.T) controlCandidateFixture {
 	if err != nil || json.Unmarshal(raw, &f.profile) != nil {
 		t.Fatal("synthetic declaration template", err)
 	}
-	flags := "-buildid= -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin=" + f.pin
+	flags := "-buildid= -X github.com/shell-echo/sandbox/internal/controlbootstrap.publicKeyPin=" + f.pin
 	source, err := collectSourceInputs(t.Context(), root, "provider-docker-control", "linux/arm64/v8", securityprofile.ControlTrustTarget,
 		roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"}, flags)
 	if err != nil {
@@ -214,7 +214,7 @@ func embeddedControlPin(t *testing.T, data []byte) string {
 		return nil
 	}
 	for _, s := range symbols {
-		if s.Name == "github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin" {
+		if s.Name == "github.com/shell-echo/sandbox/internal/controlbootstrap.publicKeyPin" {
 			header := read(s.Value, 16)
 			return string(read(binary.LittleEndian.Uint64(header), binary.LittleEndian.Uint64(header[8:])))
 		}
@@ -498,7 +498,7 @@ func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	changedPin := hashBytes(pub)
-	changed, err := rebuildExecutable(t.Context(), f.input.SourceRoot, filepath.Join(candidateTestDirectory(t), "changed-role"), "linux/arm64/v8", "./cmd/provider-docker-control", "-buildid= -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin="+changedPin, "go1.27.5")
+	changed, err := rebuildExecutable(t.Context(), f.input.SourceRoot, filepath.Join(candidateTestDirectory(t), "changed-role"), "linux/arm64/v8", "./cmd/provider-docker-control", "-buildid= -X github.com/shell-echo/sandbox/internal/controlbootstrap.publicKeyPin="+changedPin, "go1.27.5")
 	if err != nil || bytes.Equal(changed, f.binaries["role"]) || embeddedControlPin(t, changed) != changedPin {
 		t.Fatal("changed pin was not actually linked", err)
 	}
@@ -510,7 +510,7 @@ func TestControlSourceCandidateSyntheticCorrespondenceAndPin(t *testing.T) {
 	}
 	// Preserve only this source-core fixture. It has no pinned base and
 	// cannot be a successful complete candidate CLI input.
-	if os.Getenv("SANDBOX_RUNTIME_CONTROL_SOURCE_CASE_OUTPUT") != "" {
+	if os.Getenv("SANDBOX_CONTROL_SOURCE_CASE_OUTPUT") != "" {
 		candidateTestWrite(t, f.input.PublicKey, f.public)
 		f.profile.DockerControl.OperatorBootstrap.KeyDigest = f.pin
 		f.writeProfile(t)

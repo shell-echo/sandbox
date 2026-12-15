@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationarchive"
+	"github.com/shell-echo/sandbox/internal/qualificationarchive"
 )
 
 var verifyQualificationBundle = qualificationarchive.VerifyBundle

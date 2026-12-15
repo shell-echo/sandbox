@@ -54,26 +54,26 @@ func applyMigrations(ctx context.Context, pool *pgxpool.Pool, createSchema bool)
 		return errors.New("lock Provider migration")
 	}
 	if createSchema {
-		if _, err := tx.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS sandbox_runtime_provider;
-REVOKE ALL ON SCHEMA sandbox_runtime_provider FROM PUBLIC;`); err != nil {
+		if _, err := tx.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS sandbox_provider;
+REVOKE ALL ON SCHEMA sandbox_provider FROM PUBLIC;`); err != nil {
 			return errors.New("prepare Provider migration schema")
 		}
 	}
-	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS sandbox_runtime_provider.schema_migrations (
+	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS sandbox_provider.schema_migrations (
     version bigint PRIMARY KEY,
     digest text NOT NULL,
     applied_at timestamp with time zone NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT schema_migrations_version CHECK (version >= 1),
     CONSTRAINT schema_migrations_digest CHECK (digest ~ '^sha256:[0-9a-f]{64}$')
 );
-REVOKE ALL ON TABLE sandbox_runtime_provider.schema_migrations FROM PUBLIC;`); err != nil {
+REVOKE ALL ON TABLE sandbox_provider.schema_migrations FROM PUBLIC;`); err != nil {
 		return errors.New("prepare Provider migration ledger")
 	}
 	for _, item := range providerMigrations {
 		digestBytes := sha256.Sum256([]byte(item.sql))
 		digest := "sha256:" + hex.EncodeToString(digestBytes[:])
 		var recorded string
-		err = tx.QueryRow(ctx, `SELECT digest FROM sandbox_runtime_provider.schema_migrations WHERE version=$1`, item.version).Scan(&recorded)
+		err = tx.QueryRow(ctx, `SELECT digest FROM sandbox_provider.schema_migrations WHERE version=$1`, item.version).Scan(&recorded)
 		switch {
 		case err == nil:
 			if recorded != digest {
@@ -83,7 +83,7 @@ REVOKE ALL ON TABLE sandbox_runtime_provider.schema_migrations FROM PUBLIC;`); e
 			if _, err := tx.Exec(ctx, item.sql); err != nil {
 				return fmt.Errorf("apply Provider migration %d (%s)", item.version, item.name)
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO sandbox_runtime_provider.schema_migrations (version,digest) VALUES ($1,$2)`, item.version, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO sandbox_provider.schema_migrations (version,digest) VALUES ($1,$2)`, item.version, digest); err != nil {
 				return fmt.Errorf("record Provider migration %d", item.version)
 			}
 		default:
@@ -91,7 +91,7 @@ REVOKE ALL ON TABLE sandbox_runtime_provider.schema_migrations FROM PUBLIC;`); e
 		}
 	}
 	var later int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM sandbox_runtime_provider.schema_migrations WHERE version>$1`, CurrentSchemaVersion()).Scan(&later); err != nil || later != 0 {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM sandbox_provider.schema_migrations WHERE version>$1`, CurrentSchemaVersion()).Scan(&later); err != nil || later != 0 {
 		return errors.New("database Provider schema is newer than this binary")
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -104,7 +104,7 @@ func VerifySchemaCompatibility(ctx context.Context, pool *pgxpool.Pool) error {
 	if ctx == nil || pool == nil {
 		return errors.New("Provider PostgreSQL schema context and pool are required")
 	}
-	rows, err := pool.Query(ctx, `SELECT version,digest FROM sandbox_runtime_provider.schema_migrations ORDER BY version`)
+	rows, err := pool.Query(ctx, `SELECT version,digest FROM sandbox_provider.schema_migrations ORDER BY version`)
 	if err != nil {
 		return errors.New("read Provider schema compatibility ledger")
 	}
@@ -148,7 +148,7 @@ func VerifyMigrationRole(ctx context.Context, migrationPool *pgxpool.Pool, migra
 		return errors.New("Provider migration database role does not match configuration")
 	}
 	var migrationCanCreate bool
-	if err := migrationPool.QueryRow(ctx, `SELECT has_schema_privilege(current_user,'sandbox_runtime_provider','CREATE')`).Scan(&migrationCanCreate); err != nil || !migrationCanCreate {
+	if err := migrationPool.QueryRow(ctx, `SELECT has_schema_privilege(current_user,'sandbox_provider','CREATE')`).Scan(&migrationCanCreate); err != nil || !migrationCanCreate {
 		return errors.New("Provider migration database role lacks schema authority")
 	}
 	return nil
@@ -190,16 +190,16 @@ FROM pg_catalog.pg_roles WHERE rolname=current_user`).Scan(&elevated, &member); 
 		return errors.New("Provider runtime database role has escalation or membership authority")
 	}
 	var runtimeCanUse, runtimeCanCreate bool
-	if err := query.QueryRow(ctx, `SELECT has_schema_privilege(current_user,'sandbox_runtime_provider','USAGE'),has_schema_privilege(current_user,'sandbox_runtime_provider','CREATE')`).Scan(&runtimeCanUse, &runtimeCanCreate); err != nil || !runtimeCanUse || runtimeCanCreate {
+	if err := query.QueryRow(ctx, `SELECT has_schema_privilege(current_user,'sandbox_provider','USAGE'),has_schema_privilege(current_user,'sandbox_provider','CREATE')`).Scan(&runtimeCanUse, &runtimeCanCreate); err != nil || !runtimeCanUse || runtimeCanCreate {
 		return errors.New("Provider runtime database schema privileges are unsafe")
 	}
 	var ledgerRead, ledgerWrite, stateRead, stateUpdate, stateExtraWrite bool
 	if err := query.QueryRow(ctx, `SELECT
-has_table_privilege(current_user,'sandbox_runtime_provider.schema_migrations','SELECT'),
-has_table_privilege(current_user,'sandbox_runtime_provider.schema_migrations','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'),
-has_table_privilege(current_user,'sandbox_runtime_provider.control_state','SELECT'),
-has_table_privilege(current_user,'sandbox_runtime_provider.control_state','UPDATE'),
-has_table_privilege(current_user,'sandbox_runtime_provider.control_state','INSERT,DELETE,TRUNCATE,REFERENCES,TRIGGER')`).Scan(&ledgerRead, &ledgerWrite, &stateRead, &stateUpdate, &stateExtraWrite); err != nil || !ledgerRead || ledgerWrite || !stateRead || !stateUpdate || stateExtraWrite {
+has_table_privilege(current_user,'sandbox_provider.schema_migrations','SELECT'),
+has_table_privilege(current_user,'sandbox_provider.schema_migrations','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'),
+has_table_privilege(current_user,'sandbox_provider.control_state','SELECT'),
+has_table_privilege(current_user,'sandbox_provider.control_state','UPDATE'),
+has_table_privilege(current_user,'sandbox_provider.control_state','INSERT,DELETE,TRUNCATE,REFERENCES,TRIGGER')`).Scan(&ledgerRead, &ledgerWrite, &stateRead, &stateUpdate, &stateExtraWrite); err != nil || !ledgerRead || ledgerWrite || !stateRead || !stateUpdate || stateExtraWrite {
 		return errors.New("Provider runtime table privileges are unsafe or incomplete")
 	}
 	return nil

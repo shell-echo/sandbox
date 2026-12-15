@@ -22,27 +22,27 @@ import (
 	"unicode/utf8"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/internal/evidencefiles"
-	"github.com/shell-echo/sandbox-runtime/internal/jsonschemaecma"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/evidencefiles"
+	"github.com/shell-echo/sandbox/internal/jsonschemaecma"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 const (
 	ReportSchemaPath             = "qualification/external-caller-coding-shell-v1/report.schema.json"
-	ReportSchemaID               = "urn:shell-echo:sandbox-runtime:qualification:external-caller-coding-shell-report:v1"
+	ReportSchemaID               = "urn:shell-echo:sandbox:qualification:external-caller-coding-shell-report:v1"
 	ValidatorSemanticsPath       = "qualification/external-caller-coding-shell-v1/validator.semantics.json"
-	AdapterProtocolID            = "sandbox-runtime-external-caller-adapter-v1"
+	AdapterProtocolID            = "sandbox-external-caller-adapter-v1"
 	AdapterProtocolVersion       = "1.0.0"
 	AdapterProtocolSchemaPath    = "qualification/external-caller-coding-shell-v1/adapter-protocol.schema.json"
 	AdapterProtocolSemanticsPath = "qualification/external-caller-coding-shell-v1/adapter-protocol.semantics.json"
 
-	ExpectedReportSchemaDigest             = "sha256:9e9d75c021534d1b0ad49ad230031bad8cc578c163ac7f5626471899b0991c7c"
-	ExpectedValidatorSemanticsDigest       = "sha256:dd15969eb171575db0dd3883701c1f788ed338bdffcbec343a6455b00ed2c227"
-	ExpectedAdapterProtocolSchemaDigest    = "sha256:7948265be2f90f8c695c62340ab57f451b0771c104e9505d01d778063fca23a6"
-	ExpectedAdapterProtocolSemanticsDigest = "sha256:5e0521ff6df2451384c717fd62c0335d3e726164f7488ac191430b263affe82c"
+	ExpectedReportSchemaDigest             = "sha256:1cbde1603d874dd84dcff42c01a0e3c1c526bb26dfb2017f3a18ae058e53045b"
+	ExpectedValidatorSemanticsDigest       = "sha256:3aef49d01a6f6a21af3f72cdf434d5d5be7ae5e15e0c441e91edca40b40dbbde"
+	ExpectedAdapterProtocolSchemaDigest    = "sha256:a141d1b168137c7a056a3a20b1e9579c55e59836f7702114600f132ac638a25b"
+	ExpectedAdapterProtocolSemanticsDigest = "sha256:a1338b3b7c3f7c394dc2e844f8855ae29d19292cd3da11fc609315d4173dce99"
 	ReportFileName                         = "report.json"
 	TranscriptSchemaPath                   = "qualification/external-caller-coding-shell-v1/adapter-transcript.schema.json"
-	ExpectedTranscriptSchemaDigest         = "sha256:d2eb229f55528df8ba68426cc5b7da9d1bd6a78a412707d656b77c1effeff293"
+	ExpectedTranscriptSchemaDigest         = "sha256:dc38d3ab5d7bd952614bf51efb5ba33a9dba98c1a21c335ba559f9caaea3c19d"
 	ReceiptFileName                        = "receipt.json"
 	maxReportBytes                         = 2 << 20
 )
@@ -2174,7 +2174,7 @@ func makeReceiptAt(report reportDocument, reportBytes []byte, inventory evidence
 		return nil, nil, fmt.Errorf("digest qualification scenario results: %w", err)
 	}
 	now = now.UTC()
-	receipt := map[string]any{"format_version": 1, "receipt_type": "sandbox-runtime-external-caller-qualification-validator-receipt", "receipt_version": "1.0.0", "receipt_id": fmt.Sprintf("receipt-%016x", uint64(now.UnixNano())), "report_schema": semantics.ReportSchema, "validator_semantics": authorityIdentity{Path: ValidatorSemanticsPath, Digest: ExpectedValidatorSemanticsDigest}, "adapter_protocol": semantics.AdapterProtocol, "report_sha256": evidencefiles.RawDigest(reportBytes), "report_digest_profile": evidencefiles.FileDigestProfile, "payload_inventory_sha256": inventory.Digest, "payload_inventory_digest_profile": evidencefiles.DigestProfile, "profile": report.Profile, "invocation_id": report.Invocation.InvocationID, "runtime_commitment_digest": report.Invocation.RuntimeCommitmentDigest, "artifact_digests": artifactDigests, "process_identity_digest": processDigest, "phase_ordered_result_digest": phaseDigest, "completion_state": report.RunOutcome.Outcome, "validation_outcome": "accepted", "validated_at": now.Format("2006-01-02T15:04:05.000000000Z")}
+	receipt := map[string]any{"format_version": 1, "receipt_type": "sandbox-external-caller-qualification-validator-receipt", "receipt_version": "1.0.0", "receipt_id": fmt.Sprintf("receipt-%016x", uint64(now.UnixNano())), "report_schema": semantics.ReportSchema, "validator_semantics": authorityIdentity{Path: ValidatorSemanticsPath, Digest: ExpectedValidatorSemanticsDigest}, "adapter_protocol": semantics.AdapterProtocol, "report_sha256": evidencefiles.RawDigest(reportBytes), "report_digest_profile": evidencefiles.FileDigestProfile, "payload_inventory_sha256": inventory.Digest, "payload_inventory_digest_profile": evidencefiles.DigestProfile, "profile": report.Profile, "invocation_id": report.Invocation.InvocationID, "runtime_commitment_digest": report.Invocation.RuntimeCommitmentDigest, "artifact_digests": artifactDigests, "process_identity_digest": processDigest, "phase_ordered_result_digest": phaseDigest, "completion_state": report.RunOutcome.Outcome, "validation_outcome": "accepted", "validated_at": now.Format("2006-01-02T15:04:05.000000000Z")}
 	encoded, err := json.Marshal(receipt)
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode qualification receipt: %w", err)

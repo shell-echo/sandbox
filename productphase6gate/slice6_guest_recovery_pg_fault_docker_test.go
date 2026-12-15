@@ -15,8 +15,8 @@ import (
 // The "postgres" name here is a no-issuer carrier, not a PostgreSQL service
 // or nine-network source proof.
 func TestSlice6ProductPGFaultEdgeNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_PG_FAULT_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_PG_FAULT_NO_ISSUER=1 for isolated Product-PG edge drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_PG_FAULT_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_PG_FAULT_NO_ISSUER=1 for isolated Product-PG edge drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()

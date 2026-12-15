@@ -21,25 +21,25 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const maxInputBytes = 64 << 10
 
 type input struct {
-	Archive                        string                          `json:"archive"`
-	ArchiveSHA256                  string                          `json:"archive_sha256"`
-	ArchiveSize                    int64                           `json:"archive_size"`
-	Platform                       string                          `json:"platform"`
+	Archive                        string                           `json:"archive"`
+	ArchiveSHA256                  string                           `json:"archive_sha256"`
+	ArchiveSize                    int64                            `json:"archive_size"`
+	Platform                       string                           `json:"platform"`
 	ArchiveFormat                  securityprofile.OCIArchiveFormat `json:"archive_format,omitempty"`
-	ExpectedTargetKind             string                          `json:"expected_target_kind,omitempty"`
-	ExpectedTargetDigest           string                          `json:"expected_target_digest,omitempty"`
-	ExpectedSelectedManifestDigest string                          `json:"expected_selected_manifest_digest,omitempty"`
-	ExpectedConfigDigest           string                          `json:"expected_config_digest,omitempty"`
-	ExpectedBlobCount              int                             `json:"expected_blob_count,omitempty"`
-	ExpectedBlobDigests            []string                        `json:"expected_blob_digests,omitempty"`
-	ExpectedLayerCount             int                             `json:"expected_layer_count,omitempty"`
-	ResultDirectory                string                          `json:"result_directory,omitempty"`
+	ExpectedTargetKind             string                           `json:"expected_target_kind,omitempty"`
+	ExpectedTargetDigest           string                           `json:"expected_target_digest,omitempty"`
+	ExpectedSelectedManifestDigest string                           `json:"expected_selected_manifest_digest,omitempty"`
+	ExpectedConfigDigest           string                           `json:"expected_config_digest,omitempty"`
+	ExpectedBlobCount              int                              `json:"expected_blob_count,omitempty"`
+	ExpectedBlobDigests            []string                         `json:"expected_blob_digests,omitempty"`
+	ExpectedLayerCount             int                              `json:"expected_layer_count,omitempty"`
+	ResultDirectory                string                           `json:"result_directory,omitempty"`
 }
 
 type layerResult struct {
@@ -49,34 +49,34 @@ type layerResult struct {
 }
 
 type result struct {
-	Admission              string                          `json:"admission"`
-	ObservedAt             string                          `json:"observed_at"`
-	ToolRevision           string                          `json:"tool_revision"`
-	Classification         string                          `json:"classification"`
-	ArchiveDigest          string                          `json:"archive_digest"`
-	ArchiveSize            int64                           `json:"archive_size"`
-	LayoutVersion          string                          `json:"layout_version"`
-	WrapperDigest          string                          `json:"wrapper_digest"`
-	TargetKind             string                          `json:"target_kind"`
-	TargetDigest           string                          `json:"target_digest"`
-	TargetSize             int64                           `json:"target_size"`
-	TargetMediaType        string                          `json:"target_media_type"`
-	SelectedManifestDigest string                          `json:"selected_manifest_digest"`
-	ConfigDigest           string                          `json:"config_digest"`
-	DescriptorProofDigest  string                          `json:"descriptor_proof_digest"`
-	Platform               string                          `json:"platform"`
+	Admission              string                           `json:"admission"`
+	ObservedAt             string                           `json:"observed_at"`
+	ToolRevision           string                           `json:"tool_revision"`
+	Classification         string                           `json:"classification"`
+	ArchiveDigest          string                           `json:"archive_digest"`
+	ArchiveSize            int64                            `json:"archive_size"`
+	LayoutVersion          string                           `json:"layout_version"`
+	WrapperDigest          string                           `json:"wrapper_digest"`
+	TargetKind             string                           `json:"target_kind"`
+	TargetDigest           string                           `json:"target_digest"`
+	TargetSize             int64                            `json:"target_size"`
+	TargetMediaType        string                           `json:"target_media_type"`
+	SelectedManifestDigest string                           `json:"selected_manifest_digest"`
+	ConfigDigest           string                           `json:"config_digest"`
+	DescriptorProofDigest  string                           `json:"descriptor_proof_digest"`
+	Platform               string                           `json:"platform"`
 	ArchiveFormat          securityprofile.OCIArchiveFormat `json:"archive_format,omitempty"`
-	BlobCount              int                             `json:"blob_count"`
-	BlobDigests            []string                        `json:"blob_digests"`
-	BlobClosurePinned      bool                            `json:"blob_closure_pinned"`
-	LayerCount             int                             `json:"layer_count"`
-	Layers                 []layerResult                   `json:"layers"`
-	ArtifactDescriptors    int                             `json:"artifact_descriptors"`
-	VerifiedLayers         bool                            `json:"verified_layers"`
-	ResultPath             string                          `json:"result_path,omitempty"`
-	ResultDigest           string                          `json:"result_digest,omitempty"`
-	ResultSize             int64                           `json:"result_size,omitempty"`
-	NonClaims              []string                        `json:"non_claims"`
+	BlobCount              int                              `json:"blob_count"`
+	BlobDigests            []string                         `json:"blob_digests"`
+	BlobClosurePinned      bool                             `json:"blob_closure_pinned"`
+	LayerCount             int                              `json:"layer_count"`
+	Layers                 []layerResult                    `json:"layers"`
+	ArtifactDescriptors    int                              `json:"artifact_descriptors"`
+	VerifiedLayers         bool                             `json:"verified_layers"`
+	ResultPath             string                           `json:"result_path,omitempty"`
+	ResultDigest           string                           `json:"result_digest,omitempty"`
+	ResultSize             int64                            `json:"result_size,omitempty"`
+	NonClaims              []string                         `json:"non_claims"`
 }
 
 func run(ctx context.Context, args []string, raw io.Reader, output io.Writer) error {

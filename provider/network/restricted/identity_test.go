@@ -14,7 +14,7 @@ func TestSealedBrowserAndDesktopIdentitiesAreDistinct(t *testing.T) {
 	if browser.Role() != "browser" || desktop.Role() != "desktop" || browser.WorkloadName() == desktop.WorkloadName() || browser.Digest() == desktop.Digest() {
 		t.Fatalf("browser=%#v desktop=%#v", browser, desktop)
 	}
-	if browser.WorkloadName() != "sandbox-runtime-browser-36709253cbdcb9fb6c6243c00fc84c8f" || desktop.WorkloadName() != "sandbox-runtime-desktop-36709253cbdcb9fb6c6243c00fc84c8f" {
+	if browser.WorkloadName() != "sandbox-browser-36709253cbdcb9fb6c6243c00fc84c8f" || desktop.WorkloadName() != "sandbox-desktop-36709253cbdcb9fb6c6243c00fc84c8f" {
 		t.Fatalf("names = %q, %q", browser.WorkloadName(), desktop.WorkloadName())
 	}
 }

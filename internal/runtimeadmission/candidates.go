@@ -14,9 +14,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidAdmission = errors.New("invalid Phase 6 Slice 6 artifact admission")
@@ -216,7 +216,7 @@ func matchCandidates(evidence securityprofile.Slice6Evidence, roles []rolecandid
 		return ErrInvalidAdmission
 	}
 	for _, principal := range evidence.Profile.Principals {
-		if principal.Name != "desktop-sandbox-runtime" {
+		if principal.Name != "desktop-sandbox" {
 			continue
 		}
 		if principal.ImageLocation != "local" || principal.ImageDigest != desktop.ImageDigest ||

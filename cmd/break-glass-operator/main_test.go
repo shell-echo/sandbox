@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
+	"github.com/shell-echo/sandbox/internal/breakglass"
 )
 
 func TestFiniteOperatorInputRejectsWrongOperationAndSocket(t *testing.T) {

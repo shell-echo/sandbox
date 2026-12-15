@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type testBroker struct {
@@ -48,7 +48,7 @@ func testFixedAlias(t *testing.T) (*FixedAlias, *testBroker, *testTracker, net.C
 	broker := &testBroker{connection: tls.Client(left, &tls.Config{ServerName: "broker.test"})}
 	guard := &testTracker{}
 	dialer := &FixedAlias{broker: broker, tracker: guard, alias: "action-history", protocol: "postgres",
-		address: "witness.sandbox-runtime.test:5432", lease: time.Minute}
+		address: "witness.sandbox.test:5432", lease: time.Minute}
 	return dialer, broker, guard, right
 }
 
@@ -56,10 +56,10 @@ func TestFixedAliasRejectsUnapprovedDialBeforeBroker(t *testing.T) {
 	dialer, broker, _, peer := testFixedAlias(t)
 	defer peer.Close()
 	for _, attempt := range []struct{ network, address string }{
-		{"udp", "witness.sandbox-runtime.test:5432"},
+		{"udp", "witness.sandbox.test:5432"},
 		{"tcp", "127.0.0.1:5432"},
-		{"tcp", "alternate.sandbox-runtime.test:5432"},
-		{"tcp", "witness.sandbox-runtime.test:5433"},
+		{"tcp", "alternate.sandbox.test:5432"},
+		{"tcp", "witness.sandbox.test:5433"},
 		{"unix", "/run/postgres.sock"},
 	} {
 		if connection, err := dialer.TunnelDialContext(context.Background(), attempt.network, attempt.address); connection != nil || !errors.Is(err, ErrUnavailable) {
@@ -165,19 +165,19 @@ func TestFixedAliasSelectsOnlyRoleOwnedExternalTargets(t *testing.T) {
 }
 
 func TestExternalPeerIdentityChecksPreHandshakeCertificateState(t *testing.T) {
-	uri, err := url.Parse("spiffe://sandbox-runtime.test/external/action-history-postgres")
+	uri, err := url.Parse("spiffe://sandbox.test/external/action-history-postgres")
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf := &x509.Certificate{URIs: []*url.URL{uri}, DNSNames: []string{"witness.sandbox-runtime.test"},
+	leaf := &x509.Certificate{URIs: []*url.URL{uri}, DNSNames: []string{"witness.sandbox.test"},
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, KeyUsage: x509.KeyUsageDigitalSignature}
 	state := tls.ConnectionState{Version: tls.VersionTLS13, PeerCertificates: []*x509.Certificate{leaf},
 		VerifiedChains: [][]*x509.Certificate{{leaf, &x509.Certificate{}}}}
-	dialer := &FixedAlias{uri: uri.String(), remote: &tls.Config{ServerName: "witness.sandbox-runtime.test"}}
+	dialer := &FixedAlias{uri: uri.String(), remote: &tls.Config{ServerName: "witness.sandbox.test"}}
 	if state.HandshakeComplete || dialer.ExternalTLSConfig().VerifyConnection(state) != nil {
 		t.Fatal("valid pre-handshake verified peer was rejected")
 	}
-	leaf.DNSNames[0] = "alternate.sandbox-runtime.test"
+	leaf.DNSNames[0] = "alternate.sandbox.test"
 	if err := dialer.ExternalTLSConfig().VerifyConnection(state); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("alternate peer accepted: %v", err)
 	}

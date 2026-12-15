@@ -8,17 +8,17 @@ import (
 	"os"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This checks a retained real Desktop OCI candidate's effective broker bytes.
 // A prior-revision candidate cannot satisfy the final same-source freeze.
 func TestSlice6DesktopBrokerFromRealCandidateArchive(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_DESKTOP_BROKER_ARCHIVE_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_DESKTOP_BROKER_ARCHIVE_INTEGRATION=1")
+	if os.Getenv("SANDBOX_PHASE6_DESKTOP_BROKER_ARCHIVE_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_PHASE6_DESKTOP_BROKER_ARCHIVE_INTEGRATION=1")
 	}
-	path := os.Getenv("SANDBOX_RUNTIME_PHASE6_DESKTOP_CANDIDATE_PATH")
+	path := os.Getenv("SANDBOX_PHASE6_DESKTOP_CANDIDATE_PATH")
 	if !cleanAbsolute(path) {
 		t.Fatal("missing absolute Desktop candidate path")
 	}

@@ -19,7 +19,7 @@
       "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
       "architecture": "amd64"
     },
-    "runtime_profile": "sandbox-runtime-browser-v1",
+    "runtime_profile": "sandbox-browser-v1",
     "resources": {
       "cpu_millis": 2000,
       "memory_bytes": 2147483648,

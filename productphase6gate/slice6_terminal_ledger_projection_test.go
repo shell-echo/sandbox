@@ -11,15 +11,15 @@ import (
 	"io"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 const slice6TerminalLedgerProjectionFile = "guest-e-terminal-ledger-projection.json"
 const slice6TerminalLedgerProjectionLimit = 128 << 10
-const slice6TerminalLedgerProjectionProtocol = "sandbox-runtime.phase6-guest-e-terminal-ledger-projection.v1"
+const slice6TerminalLedgerProjectionProtocol = "sandbox.phase6-guest-e-terminal-ledger-projection.v1"
 
 // This is a bounded projection of the two exact ledger reads already used by
 // BuildV2. It is not a copy of the ledgers or a substitute for their hashes.
@@ -61,7 +61,7 @@ type slice6ProjectedCredential struct {
 }
 
 func slice6TerminalPrivateDigest(domain, value string) string {
-	sum := sha256.Sum256([]byte("sandbox-runtime/phase6-guest-e/" + domain + "/v1\x00" + value))
+	sum := sha256.Sum256([]byte("sandbox/phase6-guest-e/" + domain + "/v1\x00" + value))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

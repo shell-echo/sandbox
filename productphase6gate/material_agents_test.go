@@ -21,13 +21,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 const (
 	gateVaultImage                 = "docker.io/hashicorp/vault@sha256:47f14a6acb98f48d798a07df7c83f23a6e636e1cf724c5f8ff165cb32667a1e2"
-	gateCredentialControllerConfig = "sandbox-runtime.workload-credential-controller-config.v1"
-	gateMaterialAgentConfig        = "sandbox-runtime.workload-material-agent-config.v1"
+	gateCredentialControllerConfig = "sandbox.workload-credential-controller-config.v1"
+	gateMaterialAgentConfig        = "sandbox.workload-material-agent-config.v1"
 )
 
 type gateCredentialControllerInput struct {
@@ -195,7 +195,7 @@ func prepareGateVault(t *testing.T, ctx context.Context, environment *gateEnviro
 			if path == material.Binding.Reference.String() || strings.Contains(path, "/") {
 				t.Fatal("invalid Phase 6 Vault material reference")
 			}
-			value := gateVaultMaterial{Schema: "sandbox-runtime.vault-kv-material.v1", BindingDigest: material.Binding.Digest(),
+			value := gateVaultMaterial{Schema: "sandbox.vault-kv-material.v1", BindingDigest: material.Binding.Digest(),
 				Version: material.Binding.Version, Revision: material.Revision, Digest: material.Digest, State: string(material.Window.State),
 				NotBefore: material.Window.NotBefore.UTC().Format(time.RFC3339Nano), NotAfter: material.Window.NotAfter.UTC().Format(time.RFC3339Nano), Material: material.Bytes}
 			gateVaultWrite(t, ctx, client, environment, "/v1/kv/data/"+path, map[string]any{"data": value})
@@ -334,7 +334,7 @@ func startGateCredentialController(t *testing.T, ctx context.Context, environmen
 
 func startGateBreakGlassController(t *testing.T, ctx context.Context, environment *gateEnvironment) {
 	t.Helper()
-	input := gateBreakGlassControllerInput{Protocol: "sandbox-runtime.break-glass-controller-config.v1",
+	input := gateBreakGlassControllerInput{Protocol: "sandbox.break-glass-controller-config.v1",
 		SocketPath: environment.paths.breakGlassControllerSocket, LedgerPath: environment.paths.breakGlassLedger, AuditPath: environment.paths.breakGlassAudit,
 		SocketUID: uint32(os.Getuid()), SocketGID: uint32(os.Getgid()), ExpectedClientUID: uint32(os.Getuid()), ExpectedClientGID: uint32(os.Getgid()),
 		MaxConnections: 16, MaxTTLSeconds: 900}

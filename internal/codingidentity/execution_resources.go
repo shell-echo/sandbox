@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	ExecutionResourcesProtocol = "sandbox-runtime.coding-execution-resources.v1"
+	ExecutionResourcesProtocol = "sandbox.coding-execution-resources.v1"
 	SharedScratchBytes         = int64(32 << 20)
 )
 
@@ -65,6 +65,6 @@ func (r ExecutionResources) Digest() (string, error) {
 	if err != nil {
 		return "", ErrInvalidPlan
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/coding-execution-resources/v1\x00"), b...))
+	sum := sha256.Sum256(append([]byte("sandbox/coding-execution-resources/v1\x00"), b...))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }

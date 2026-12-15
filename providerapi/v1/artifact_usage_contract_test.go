@@ -232,7 +232,7 @@ func assertEvidenceReadSemanticRules(t *testing.T, fixture evidenceReadMatrix) {
 
 func assertEvidenceReadOpenAPI(t *testing.T) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(localContractSourceRoot(t), "contract/openapi/sandbox-runtime-provider-v1.yaml"))
+	data, err := os.ReadFile(filepath.Join(localContractSourceRoot(t), "contract/openapi/sandbox-provider-v1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

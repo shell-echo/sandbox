@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestAuthorizeSessionSlotRequiresExactBrowserAuthority(t *testing.T) {

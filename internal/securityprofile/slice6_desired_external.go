@@ -11,11 +11,11 @@ import (
 var slice6DesiredExternalServices = []struct {
 	name, uri, dnsName string
 }{
-	{"action-history-postgres", "spiffe://sandbox-runtime.test/external/action-history-postgres", "action-history.sandbox-runtime.test"},
-	{"capacity-valkey", "spiffe://sandbox-runtime.test/external/capacity-valkey", "capacity.sandbox-runtime.test"},
-	{"dns", "spiffe://sandbox-runtime.test/external/dns", "dns.sandbox-runtime.test"},
-	{"postgres", "spiffe://sandbox-runtime.test/external/postgres", "postgres.sandbox-runtime.test"},
-	{"vault", "spiffe://sandbox-runtime.test/external/vault", "vault.sandbox-runtime.test"},
+	{"action-history-postgres", "spiffe://sandbox.test/external/action-history-postgres", "action-history.sandbox.test"},
+	{"capacity-valkey", "spiffe://sandbox.test/external/capacity-valkey", "capacity.sandbox.test"},
+	{"dns", "spiffe://sandbox.test/external/dns", "dns.sandbox.test"},
+	{"postgres", "spiffe://sandbox.test/external/postgres", "postgres.sandbox.test"},
+	{"vault", "spiffe://sandbox.test/external/vault", "vault.sandbox.test"},
 }
 
 // Slice6DesiredExternalServiceNames returns the reviewed five-service set for

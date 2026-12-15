@@ -19,7 +19,7 @@ Every hardened runtime container follows least-privilege defaults:
 - **API Admission**: Provider and Product endpoints enforce strict authentication before body authority, bounded request sizes, and `DisallowUnknownFields()`.
 - **Internal mTLS / PKI**: Service-to-service traffic uses short-lived workload certificates issued by the internal PKI / certificate controller and served via local Unix-socket workload TLS agents.
 - **CRL & Witness Guards**: Sensitive roles (including browser action ingress and gateway revocation) verify peer revocation state and fail closed when witness or CRL freshness degrades.
-- **Least-Privilege PostgreSQL Witness**: The action-history witness runtime role (`sandbox_runtime_witness`) is restricted to `SELECT` and column-scoped `UPDATE` only — `INSERT`, `CREATE`, `TEMPORARY`, and privilege escalation (`SET ROLE`) are explicitly denied and verified at startup.
+- **Least-Privilege PostgreSQL Witness**: The action-history witness runtime role (`sandbox_witness`) is restricted to `SELECT` and column-scoped `UPDATE` only — `INSERT`, `CREATE`, `TEMPORARY`, and privilege escalation (`SET ROLE`) are explicitly denied and verified at startup.
 
 ---
 
@@ -41,7 +41,7 @@ Every hardened runtime container follows least-privilege defaults:
 
 ## Explicit Non-Claims
 
-`sandbox-runtime` explicitly **does NOT claim**:
+`sandbox` explicitly **does NOT claim**:
 
 - **`hostile_workload_isolation`**: Linux namespace, cgroup, capability-drop, and seccomp isolation on a shared kernel does not replace hardware-virtualized VM/microVM isolation against hostile kernel-exploit workloads.
 - **Automatic Cloud IAM / HSM Bootstrap**: First-operation PKI/KMS bootstrap remains an operator responsibility in each deployment environment.

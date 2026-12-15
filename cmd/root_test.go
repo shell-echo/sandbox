@@ -21,7 +21,7 @@ func TestExecuteHelpSuccess(t *testing.T) {
 
 	Execute()
 
-	if !strings.Contains(out.String(), "sandbox-runtime") {
+	if !strings.Contains(out.String(), "sandbox") {
 		t.Errorf("help output missing command name:\n%s", out.String())
 	}
 }
@@ -39,7 +39,7 @@ func TestConfigFlagRegistered(t *testing.T) {
 // without terminating the test run. The child must exit with code 1.
 func TestExecuteErrorExits(t *testing.T) {
 	if os.Getenv("CMD_EXEC_ERR") == "1" {
-		os.Args = []string{"sandbox-runtime", "--definitely-not-a-flag"}
+		os.Args = []string{"sandbox", "--definitely-not-a-flag"}
 		Execute()
 		return
 	}

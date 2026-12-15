@@ -19,14 +19,14 @@ import (
 const dockerProbeImage = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 
 func TestDockerNonTTYReceiptWriterAndBlockedAttach(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_GUEST_RECEIPT_DOCKER") != "1" {
+	if os.Getenv("SANDBOX_PHASE6_GUEST_RECEIPT_DOCKER") != "1" {
 		t.Skip("explicit disposable Docker receipt probe required")
 	}
 	root, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	privateRoot := filepath.Join(root, ".sandbox-runtime-tmp")
+	privateRoot := filepath.Join(root, ".sandbox-tmp")
 	if err := os.MkdirAll(privateRoot, 0o700); err != nil {
 		t.Fatalf("create private Docker-mountable probe root: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestDockerNonTTYReceiptWriterAndBlockedAttach(t *testing.T) {
 		}
 		name := "sr-p6-guest-receipt-" + hex.EncodeToString(random[:])
 		args := []string{"create", "--pull=never", "--platform=linux/arm64/v8", "--name", name,
-			"--label", "io.github.shell-echo.sandbox-runtime.phase6-guest-receipt-probe=" + name,
+			"--label", "io.github.shell-echo.sandbox.phase6-guest-receipt-probe=" + name,
 			"--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
 			"--user=65532:65532", "--log-driver=none", "--mount", "type=bind,src=" + binary + ",dst=/receiptprobe,readonly",
 			"--entrypoint=/receiptprobe"}

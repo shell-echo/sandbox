@@ -3,7 +3,7 @@ package securityprofile
 import (
 	"testing"
 
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
 func TestSlice6EveryDeploymentHasOneReviewedImageTarget(t *testing.T) {
@@ -49,7 +49,7 @@ func TestSlice6ImageLocationPlanRejectsRegistryRoleSubstitution(t *testing.T) {
 	for name, mutate := range map[string]func(*Principal){
 		"browser digest": func(p *Principal) {
 			p.ImageDigest = testDigest("different-browser-index")
-			p.ImageReference = "ghcr.io/shell-echo/sandbox-runtime-browser@" + p.ImageDigest
+			p.ImageReference = "ghcr.io/shell-echo/sandbox-browser@" + p.ImageDigest
 		},
 		"browser repository": func(p *Principal) {
 			p.ImageReference = "ghcr.io/other/browser@" + p.ImageDigest
@@ -64,7 +64,7 @@ func TestSlice6ImageLocationPlanRejectsRegistryRoleSubstitution(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			candidate := reviewedSlice6ImageFixture(t)
 			for index := range candidate.Principals {
-				if candidate.Principals[index].Name == "browser-sandbox-runtime" {
+				if candidate.Principals[index].Name == "browser-sandbox" {
 					mutate(&candidate.Principals[index])
 					refreshSlice6ImageSlotDigest(&candidate, candidate.Principals[index])
 				}
@@ -94,7 +94,7 @@ func reviewedSlice6ImageFixture(t *testing.T) Profile {
 	profile.Principals = append([]Principal(nil), profile.Principals...)
 	for index := range profile.Principals {
 		principal := &profile.Principals[index]
-		if principal.Name == "browser-sandbox-runtime" {
+		if principal.Name == "browser-sandbox" {
 			principal.ImageReference = browserimage.LockedPublication().Image()
 			principal.ImageDigest = browserimage.PublishedDigest
 			principal.ImageIdentityKind = ImageIdentityOCIIndex
@@ -104,7 +104,7 @@ func reviewedSlice6ImageFixture(t *testing.T) Profile {
 		}
 		principal.ImageLocation = "local"
 		principal.ImageReference = principal.ImageDigest
-		if principal.Name == "desktop-sandbox-runtime" {
+		if principal.Name == "desktop-sandbox" {
 			refreshSlice6ImageSlotDigest(&profile, *principal)
 		}
 	}

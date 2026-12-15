@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/session"
+	"github.com/shell-echo/sandbox/provider/terminal"
 )
 
 const allocationPersistenceTimeout = 5 * time.Second

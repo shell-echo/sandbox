@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/option"
 )
 
 // PrivateGuestServer serves only Product's outbound-Guest WebSocket receiver.

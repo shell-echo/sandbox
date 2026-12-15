@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop/reference/repository/memory"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	"github.com/shell-echo/sandbox/provider/desktop/reference"
+	"github.com/shell-echo/sandbox/provider/desktop/reference/repository/memory"
 )
 
 type refClock struct{ now time.Time }

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 // This collector is an E-only attached Docker stdout consumer. The container

@@ -13,10 +13,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
 )
 
 var mediaReferencePattern = regexp.MustCompile(`^ref:desktop-session:[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)

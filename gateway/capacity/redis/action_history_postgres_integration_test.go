@@ -16,14 +16,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 const (
-	integrationPostgresAdminURLVariable    = "SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_ADMIN_URL"
-	integrationPostgresRuntimeURLVariable  = "SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_URL"
-	integrationPostgresDeniedURLVariable   = "SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_DENIED_URL"
-	integrationPostgresMutableRoleVariable = "SANDBOX_RUNTIME_ACTION_HISTORY_MUTABLE_ROLE_TEST"
+	integrationPostgresAdminURLVariable    = "SANDBOX_ACTION_HISTORY_POSTGRES_ADMIN_URL"
+	integrationPostgresRuntimeURLVariable  = "SANDBOX_ACTION_HISTORY_POSTGRES_URL"
+	integrationPostgresDeniedURLVariable   = "SANDBOX_ACTION_HISTORY_POSTGRES_DENIED_URL"
+	integrationPostgresMutableRoleVariable = "SANDBOX_ACTION_HISTORY_MUTABLE_ROLE_TEST"
 )
 
 func TestIntegrationPostgresActionHistoryWitnessConcurrentCASAndReconnect(t *testing.T) {
@@ -179,28 +179,28 @@ func TestIntegrationPostgresActionHistoryWitnessSchemaAndRoleFailClosed(t *testi
 	}
 	for name, attempt := range map[string]func() error{
 		"insert": func() error {
-			_, err := runtime.Exec(context.Background(), `INSERT INTO sandbox_runtime.action_history_witnesses
+			_, err := runtime.Exec(context.Background(), `INSERT INTO sandbox.action_history_witnesses
 (namespace_fingerprint, policy_fingerprint, format_version, sequence, token) VALUES ($1,$2,1,0,$3)`,
 				namespaceBytes[:], deniedPolicy, validToken)
 			return err
 		},
 		"delete": func() error {
-			_, err := runtime.Exec(context.Background(), `DELETE FROM sandbox_runtime.action_history_witnesses
+			_, err := runtime.Exec(context.Background(), `DELETE FROM sandbox.action_history_witnesses
 WHERE namespace_fingerprint=$1 AND policy_fingerprint=$2`, namespaceBytes[:], policyBytes[:])
 			return err
 		},
 		"truncate": func() error {
-			_, err := runtime.Exec(context.Background(), `TRUNCATE TABLE sandbox_runtime.action_history_witnesses`)
+			_, err := runtime.Exec(context.Background(), `TRUNCATE TABLE sandbox.action_history_witnesses`)
 			return err
 		},
 		"identity update": func() error {
-			_, err := runtime.Exec(context.Background(), `UPDATE sandbox_runtime.action_history_witnesses
+			_, err := runtime.Exec(context.Background(), `UPDATE sandbox.action_history_witnesses
 SET policy_fingerprint=policy_fingerprint WHERE namespace_fingerprint=$1 AND policy_fingerprint=$2`,
 				namespaceBytes[:], policyBytes[:])
 			return err
 		},
 		"table DDL": func() error {
-			_, err := runtime.Exec(context.Background(), `CREATE TABLE sandbox_runtime.runtime_must_not_create (value integer)`)
+			_, err := runtime.Exec(context.Background(), `CREATE TABLE sandbox.runtime_must_not_create (value integer)`)
 			return err
 		},
 		"schema DDL": func() error {
@@ -213,7 +213,7 @@ SET policy_fingerprint=policy_fingerprint WHERE namespace_fingerprint=$1 AND pol
 			return err
 		},
 		"owner escalation": func() error {
-			_, err := runtime.Exec(context.Background(), `ALTER TABLE sandbox_runtime.action_history_witnesses OWNER TO `+
+			_, err := runtime.Exec(context.Background(), `ALTER TABLE sandbox.action_history_witnesses OWNER TO `+
 				pgx.Identifier{runtime.Config().ConnConfig.User}.Sanitize())
 			return err
 		},
@@ -236,11 +236,11 @@ SET policy_fingerprint=policy_fingerprint WHERE namespace_fingerprint=$1 AND pol
 	// PostgreSQL can return a successful GRANT command with a warning when a
 	// non-owner has no grant option. Assert the effective privilege, not only
 	// the command result.
-	_, _ = runtime.Exec(context.Background(), `GRANT INSERT ON sandbox_runtime.action_history_witnesses TO `+
+	_, _ = runtime.Exec(context.Background(), `GRANT INSERT ON sandbox.action_history_witnesses TO `+
 		pgx.Identifier{runtime.Config().ConnConfig.User}.Sanitize())
 	var canInsert bool
 	if err := runtime.QueryRow(context.Background(), `SELECT has_table_privilege(current_user,
-'sandbox_runtime.action_history_witnesses', 'INSERT')`).Scan(&canInsert); err != nil || canInsert {
+'sandbox.action_history_witnesses', 'INSERT')`).Scan(&canInsert); err != nil || canInsert {
 		t.Fatalf("runtime acquired INSERT through GRANT: scan error=%v, privilege=%v", err, canInsert)
 	}
 
@@ -310,7 +310,7 @@ func TestIntegrationPostgresActionHistoryWitnessOperationTimeout(t *testing.T) {
 
 func TestIntegrationPostgresActionHistoryRuntimeRoleInheritedPrivilegeDrift(t *testing.T) {
 	if os.Getenv(integrationPostgresMutableRoleVariable) != "1" {
-		t.Skip("set SANDBOX_RUNTIME_ACTION_HISTORY_MUTABLE_ROLE_TEST=1 only for a disposable witness database")
+		t.Skip("set SANDBOX_ACTION_HISTORY_MUTABLE_ROLE_TEST=1 only for a disposable witness database")
 	}
 	admin := integrationPostgresPool(t, integrationPostgresAdminURLVariable, 2)
 	runtime := integrationPostgresPool(t, integrationPostgresRuntimeURLVariable, 2)
@@ -443,7 +443,7 @@ func TestIntegrationPostgresWitnessMissingRowFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admin.Exec(context.Background(), `DELETE FROM sandbox_runtime.action_history_witnesses
+	if _, err := admin.Exec(context.Background(), `DELETE FROM sandbox.action_history_witnesses
 WHERE namespace_fingerprint=$1 AND policy_fingerprint=$2`, witness.namespaceFingerprint[:], policy[:]); err != nil {
 		t.Fatal("admin delete witness failed")
 	}
@@ -585,7 +585,7 @@ func cleanupIntegrationPostgresWitness(
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		_, _ = admin.Exec(ctx, `DELETE FROM sandbox_runtime.action_history_witnesses
+		_, _ = admin.Exec(ctx, `DELETE FROM sandbox.action_history_witnesses
 WHERE namespace_fingerprint = $1 AND policy_fingerprint = $2`, witness.namespaceFingerprint[:], policy[:])
 	})
 }

@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/gobwas/ws"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/transport"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/transport"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
 	"golang.org/x/sys/unix"
 )
 

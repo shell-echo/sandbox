@@ -10,9 +10,9 @@
   ],
   "runtime_profiles": [
     {
-      "id": "sandbox-runtime-coding-shell-v1",
+      "id": "sandbox-coding-shell-v1",
       "isolation_class": "container",
-      "runtime_class_name": "sandbox-runtime-coding-shell",
+      "runtime_class_name": "sandbox-coding-shell",
       "architecture": ["amd64"],
       "capability_profile_ids": ["exec-v1", "terminal-v1", "lifecycle-control-v1", "terminal-control-v1", "terminal-connect-v1"]
     }

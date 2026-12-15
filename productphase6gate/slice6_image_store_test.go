@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6StoredImage struct {

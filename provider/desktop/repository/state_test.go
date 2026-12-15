@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/provider/desktop"
 )
 
 var stateTestNow = time.Date(2026, 9, 19, 10, 0, 0, 0, time.UTC)

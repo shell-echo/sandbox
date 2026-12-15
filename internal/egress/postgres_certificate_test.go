@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 func postgresCertificateFixture(t *testing.T, now time.Time, commonName, uri string,
@@ -53,7 +53,7 @@ func postgresCertificateFixture(t *testing.T, now time.Time, commonName, uri str
 	roots.AddCert(root)
 	identity := workloadpki.PostgresClientIdentity{OwnerDeployment: "provider-browser-runtime", DatabaseName: "provider_browser",
 		RuntimeRole: "browser_provider_runtime", ServiceName: "postgres",
-		URI:        "spiffe://sandbox-runtime.test/provider-browser-runtime",
+		URI:        "spiffe://sandbox.test/provider-browser-runtime",
 		CommonName: workloadpki.PostgresClientCommonName("browser_provider_runtime"), MaxTTL: 15 * time.Minute}
 	return tls.Certificate{Certificate: [][]byte{leafDER, rootDER}, PrivateKey: leafKey}, roots, identity
 }
@@ -62,7 +62,7 @@ func TestPostgresClientCertificateRequiresExactPurposeIssuerAndLiveSigner(t *tes
 	now := time.Now().UTC().Truncate(time.Second)
 	identity := workloadpki.PostgresClientIdentity{OwnerDeployment: "provider-browser-runtime", DatabaseName: "provider_browser",
 		RuntimeRole: "browser_provider_runtime", ServiceName: "postgres",
-		URI:        "spiffe://sandbox-runtime.test/provider-browser-runtime",
+		URI:        "spiffe://sandbox.test/provider-browser-runtime",
 		CommonName: workloadpki.PostgresClientCommonName("browser_provider_runtime"), MaxTTL: 15 * time.Minute}
 	valid, roots, _ := postgresCertificateFixture(t, now, identity.CommonName, identity.URI, x509.ExtKeyUsageClientAuth)
 	if err := validatePostgresClientCertificate(valid, roots, identity, now); err != nil {
@@ -87,7 +87,7 @@ func TestPostgresClientCertificateRequiresExactPurposeIssuerAndLiveSigner(t *tes
 		}(),
 		"cross owner URI": func() candidate {
 			item, ownRoots, _ := postgresCertificateFixture(t, now, identity.CommonName,
-				"spiffe://sandbox-runtime.test/provider-desktop-runtime", x509.ExtKeyUsageClientAuth)
+				"spiffe://sandbox.test/provider-desktop-runtime", x509.ExtKeyUsageClientAuth)
 			return candidate{item, ownRoots}
 		}(),
 		"server purpose": func() candidate {

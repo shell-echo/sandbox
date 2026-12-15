@@ -13,7 +13,7 @@ import (
 
 const (
 	Phase5ProductionReleaseManifestPath   = "phase5-production-release-manifest.json"
-	Phase5ProductionReleaseManifestDigest = "sha256:a03c1426058ef6fe18a70329610d0495d267cd1aa9513e650367e3f9a8857887"
+	Phase5ProductionReleaseManifestDigest = "sha256:21b8dc2c5b1cb0ec08005be0284ad2b0a172263ffcdfecad6f402fa3e787c4fc"
 	Phase5InstalledSetDigest              = "sha256:6b5fc1ece685456ed20f474c9af9547c597210f9105f7f12e9cf21d8377db4b5"
 )
 
@@ -187,7 +187,7 @@ func (m Phase5ProductionReleaseManifest) Validate() error {
 		m.Provenance.BuildContext != "profiles/desktop/image" || m.Provenance.GoVersion != "go1.26.5" ||
 		!m.Provenance.ReproducibleInputs || !m.Provenance.NativeDoubleBuildRequired ||
 		!m.Provenance.SignedAttestationRequiredForAdapter ||
-		m.Provenance.IndependentVerificationWorkflowPath != "github.com/shell-echo/sandbox-runtime/.github/workflows/desktop-image.yml" {
+		m.Provenance.IndependentVerificationWorkflowPath != "github.com/shell-echo/sandbox/.github/workflows/desktop-image.yml" {
 		return invalid("Phase 5 production release provenance boundary is invalid")
 	}
 	return nil

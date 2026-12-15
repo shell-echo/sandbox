@@ -13,10 +13,10 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
-const integrationRedisURLVariable = "SANDBOX_RUNTIME_DISTRIBUTED_REVOCATION_REDIS_URL"
+const integrationRedisURLVariable = "SANDBOX_DISTRIBUTED_REVOCATION_REDIS_URL"
 
 func TestIntegrationProvisionPolicyAndStateValidation(t *testing.T) {
 	namespace := integrationNamespace(t)
@@ -301,7 +301,7 @@ func newIntegrationRevocations(t *testing.T, namespace string, pollInterval time
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		keys, _ := client.Keys(ctx, "sandbox-runtime:{*}:revocation:*").Result()
+		keys, _ := client.Keys(ctx, "sandbox:{*}:revocation:*").Result()
 		for _, key := range keys {
 			if strings.Contains(key, revocations.grantKeyPrefix) || key == revocations.policyKey {
 				_ = client.Del(ctx, key).Err()
@@ -396,7 +396,7 @@ func assertWatchError(t *testing.T, watch gateway.RevocationWatch, want error, t
 func assertNoSensitiveRevocationState(t *testing.T, shared *integrationRevocations, sensitive []string) {
 	t.Helper()
 	ctx := context.Background()
-	keys, err := shared.client.Keys(ctx, "sandbox-runtime:{*}:revocation:*").Result()
+	keys, err := shared.client.Keys(ctx, "sandbox:{*}:revocation:*").Result()
 	if err != nil {
 		t.Fatal(err)
 	}

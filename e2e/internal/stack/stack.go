@@ -12,36 +12,36 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/option"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	admissionfile "github.com/shell-echo/sandbox-runtime/provider/admission/file"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	artifactapplication "github.com/shell-echo/sandbox-runtime/provider/artifact/application"
-	artifactfile "github.com/shell-echo/sandbox-runtime/provider/artifact/repository/file"
-	artifactstaging "github.com/shell-echo/sandbox-runtime/provider/artifact/staging"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	execapplication "github.com/shell-echo/sandbox-runtime/provider/exec/application"
-	execcoordinator "github.com/shell-echo/sandbox-runtime/provider/exec/coordinator"
-	execrepository "github.com/shell-echo/sandbox-runtime/provider/exec/repository"
-	execfile "github.com/shell-echo/sandbox-runtime/provider/exec/repository/file"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecycleapplication "github.com/shell-echo/sandbox-runtime/provider/lifecycle/application"
-	lifecyclecoordinator "github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
-	lifecycledocker "github.com/shell-echo/sandbox-runtime/provider/lifecycle/driver/docker"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	lifecyclefile "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository/file"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionapplication "github.com/shell-echo/sandbox-runtime/provider/session/application"
-	sessionreference "github.com/shell-echo/sandbox-runtime/provider/session/reference"
-	sessionreferencefile "github.com/shell-echo/sandbox-runtime/provider/session/reference/repository/file"
-	sessionfile "github.com/shell-echo/sandbox-runtime/provider/session/repository/file"
-	providerterminal "github.com/shell-echo/sandbox-runtime/provider/terminal"
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
-	usageapplication "github.com/shell-echo/sandbox-runtime/provider/usage/application"
-	usagefile "github.com/shell-echo/sandbox-runtime/provider/usage/repository/file"
-	"github.com/shell-echo/sandbox-runtime/providerapi"
+	"github.com/shell-echo/sandbox/option"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/provider/admission"
+	admissionfile "github.com/shell-echo/sandbox/provider/admission/file"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	artifactapplication "github.com/shell-echo/sandbox/provider/artifact/application"
+	artifactfile "github.com/shell-echo/sandbox/provider/artifact/repository/file"
+	artifactstaging "github.com/shell-echo/sandbox/provider/artifact/staging"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	execapplication "github.com/shell-echo/sandbox/provider/exec/application"
+	execcoordinator "github.com/shell-echo/sandbox/provider/exec/coordinator"
+	execrepository "github.com/shell-echo/sandbox/provider/exec/repository"
+	execfile "github.com/shell-echo/sandbox/provider/exec/repository/file"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
+	lifecyclecoordinator "github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
+	lifecycledocker "github.com/shell-echo/sandbox/provider/lifecycle/driver/docker"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	lifecyclefile "github.com/shell-echo/sandbox/provider/lifecycle/repository/file"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
+	sessionreference "github.com/shell-echo/sandbox/provider/session/reference"
+	sessionreferencefile "github.com/shell-echo/sandbox/provider/session/reference/repository/file"
+	sessionfile "github.com/shell-echo/sandbox/provider/session/repository/file"
+	providerterminal "github.com/shell-echo/sandbox/provider/terminal"
+	"github.com/shell-echo/sandbox/provider/usage"
+	usageapplication "github.com/shell-echo/sandbox/provider/usage/application"
+	usagefile "github.com/shell-echo/sandbox/provider/usage/repository/file"
+	"github.com/shell-echo/sandbox/providerapi"
 )
 
 type clock struct{}
@@ -373,7 +373,7 @@ func openTerminal(ctx context.Context, config Config, sandboxes *lifecycleapplic
 	}
 	handoffLifecycle := terminalRegistrar{registrar: registrar, store: references}
 	vertical, err := sessionapplication.NewVerticalWithHandoffLifecycle(sessions, terminalRuntime, sandboxes, sessionapplication.TerminalProfile{
-		RuntimeProfileID: "sandbox-runtime-coding-shell-v1", CapabilityProfileID: "terminal-v1", WorkingDirectory: "/workspace",
+		RuntimeProfileID: "sandbox-coding-shell-v1", CapabilityProfileID: "terminal-v1", WorkingDirectory: "/workspace",
 	}, handoffLifecycle, handoffLifecycle, clock{})
 	if err != nil {
 		_ = errors.Join(references.Close(), sessions.Close())
@@ -472,7 +472,7 @@ func capabilitySource(providerRevisionID string) (*provider.StaticCapabilitySour
 		{ID: "sandbox.terminal-control", Versions: []string{"1.0.0"}, Profiles: []string{"terminal-control-v1"}},
 		{ID: "sandbox.terminal-connect", Versions: []string{"1.0.0"}, Profiles: []string{"terminal-connect-v1"}},
 	}, []provider.RuntimeProfile{{
-		ID: "sandbox-runtime-coding-shell-v1", IsolationClass: "container", RuntimeClassName: "sandbox-runtime-coding-shell",
+		ID: "sandbox-coding-shell-v1", IsolationClass: "container", RuntimeClassName: "sandbox-coding-shell",
 		Architecture: []string{"amd64"}, CapabilityProfileIDs: []string{"exec-v1", "terminal-v1", "lifecycle-control-v1", "terminal-control-v1", "terminal-connect-v1"},
 	}}, []provider.SnapshotRestoreProfile{{
 		ProfileID: "sandbox-snapshot-workspace-v1", Level: provider.SnapshotLevelWorkspace,

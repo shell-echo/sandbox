@@ -160,7 +160,7 @@ func TestLockedDesktopCapabilityContractConsistency(t *testing.T) {
 	capability := capabilities.Capabilities[0]
 	runtimeProfile := capabilities.RuntimeProfiles[0]
 	if capability.ID != CapabilityDesktop || !reflect.DeepEqual(capability.Versions, []string{"1.0.0"}) ||
-		!reflect.DeepEqual(capability.Profiles, []string{"desktop-v1"}) || runtimeProfile.ID != "sandbox-runtime-desktop-v1" ||
+		!reflect.DeepEqual(capability.Profiles, []string{"desktop-v1"}) || runtimeProfile.ID != "sandbox-desktop-v1" ||
 		!reflect.DeepEqual(runtimeProfile.CapabilityProfileIDs, []string{"desktop-v1"}) {
 		t.Fatalf("desktop capability mapping = %#v / %#v", capability, runtimeProfile)
 	}
@@ -273,7 +273,7 @@ func TestLocalContractDesktopSessionSemanticRules(t *testing.T) {
 		}
 	}
 
-	openAPI, err := os.ReadFile(filepath.Join(sourceRoot, "contract/openapi/sandbox-runtime-provider-v1.yaml"))
+	openAPI, err := os.ReadFile(filepath.Join(sourceRoot, "contract/openapi/sandbox-provider-v1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,18 +9,18 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
-	browsergateway "github.com/shell-echo/sandbox-runtime/provider/browser/gateway"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/rolematerials"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
+	browsergateway "github.com/shell-echo/sandbox/provider/browser/gateway"
 )
 
 func loadProviderSecurityProfileV2(cfg *config.ProviderProcessConfig) (securityprofile.ProfileV2, error) {
@@ -125,11 +125,11 @@ func providerV3DatabaseBindingV2(cfg *config.ProviderProcessConfig, profile secu
 	var capacity int
 	switch cfg.Profile {
 	case config.ProviderProcessBrowserProfile:
-		owner, template = "provider-browser-runtime", "browser-sandbox-runtime"
+		owner, template = "provider-browser-runtime", "browser-sandbox"
 		namespace, controller = cfg.Browser.Docker.Namespace, cfg.Browser.Docker.ControllerID
 		capacity = cfg.Browser.Docker.MaxSessionsPerController
 	case config.ProviderProcessDesktopProfile:
-		owner, template = "provider-desktop-runtime", "desktop-sandbox-runtime"
+		owner, template = "provider-desktop-runtime", "desktop-sandbox"
 		namespace, controller = cfg.Desktop.Docker.Namespace, cfg.Desktop.Docker.ControllerID
 		capacity = cfg.Desktop.Docker.MaxSessionsPerController
 	default:

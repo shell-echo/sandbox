@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 var (
@@ -113,7 +113,7 @@ func WriteEnvelope(destination string, input EnvelopeInput) (string, error) {
 		return "", ErrArchive
 	}
 	envelope := Envelope{
-		FormatVersion: 1, EnvelopeType: "sandbox-runtime-external-caller-qualification-result-v1",
+		FormatVersion: 1, EnvelopeType: "sandbox-external-caller-qualification-result-v1",
 		ProviderSourceRevision: input.ProviderRevision, ExternalSourceRevision: input.ExternalRevision,
 		TrustedInputs: cloneSubjects(input.TrustedInputs), CompletedAt: input.CompletedAt.UTC().Format(time.RFC3339Nano),
 	}
@@ -126,7 +126,7 @@ func WriteEnvelope(destination string, input EnvelopeInput) (string, error) {
 	envelope.Validation.RunOutcome, envelope.Validation.ValidationOutcome = input.Evidence.RunOutcome, input.Evidence.ValidationOutcome
 	envelope.Validation.FileCount, envelope.Validation.TotalBytes = input.Evidence.FileCount, input.Evidence.TotalBytes
 	envelope.Disposition.Outcome = "qualified"
-	envelope.Disposition.Scope = "sandbox-runtime-external-caller-coding-shell-v1"
+	envelope.Disposition.Scope = "sandbox-external-caller-coding-shell-v1"
 	envelope.Disposition.NonClaims = append([]string(nil), nonClaims...)
 	if !validTrustedInputs(envelope.TrustedInputs) || !trustedInputsBindEnvelope(envelope) {
 		return "", ErrArchive
@@ -193,7 +193,7 @@ func VerifyBundle(ctx context.Context, sourceRoot, checkpointPath, archivePath, 
 	if err != nil || filepath.Base(archivePath) != envelope.EvidenceArchive.File || int64(len(archive)) != envelope.EvidenceArchive.Bytes || rawDigest(archive) != envelope.EvidenceArchive.Digest {
 		return BundleResult{}, ErrArchive
 	}
-	extracted, err := os.MkdirTemp("", "sandbox-runtime-qualification-archive-")
+	extracted, err := os.MkdirTemp("", "sandbox-qualification-archive-")
 	if err != nil {
 		return BundleResult{}, ErrArchive
 	}
@@ -205,7 +205,7 @@ func VerifyBundle(ctx context.Context, sourceRoot, checkpointPath, archivePath, 
 	if err != nil || archiveResult.Digest != envelope.EvidenceArchive.Digest {
 		return BundleResult{}, ErrArchive
 	}
-	canonicalRoot, err := os.MkdirTemp("", "sandbox-runtime-qualification-canonical-")
+	canonicalRoot, err := os.MkdirTemp("", "sandbox-qualification-canonical-")
 	if err != nil {
 		return BundleResult{}, ErrArchive
 	}
@@ -226,7 +226,7 @@ func VerifyBundle(ctx context.Context, sourceRoot, checkpointPath, archivePath, 
 }
 
 func validEnvelope(value Envelope) bool {
-	if value.FormatVersion != 1 || value.EnvelopeType != "sandbox-runtime-external-caller-qualification-result-v1" ||
+	if value.FormatVersion != 1 || value.EnvelopeType != "sandbox-external-caller-qualification-result-v1" ||
 		value.Profile.ID == "" || value.Profile.Version == "" || !digestPattern.MatchString(value.Profile.Digest) ||
 		!providerRevisionPattern.MatchString(value.ProviderSourceRevision) || !externalRevisionPattern.MatchString(value.ExternalSourceRevision) ||
 		value.Checkpoint.File != "execution-checkpoint.json" || !digestPattern.MatchString(value.Checkpoint.Digest) ||
@@ -236,7 +236,7 @@ func validEnvelope(value Envelope) bool {
 		!idPattern.MatchString(value.Validation.ReportID) || !digestPattern.MatchString(value.Validation.ReportDigest) ||
 		!digestPattern.MatchString(value.Validation.PayloadInventoryDigest) || value.Validation.ReceiptFile != "receipt.json" ||
 		value.Validation.FileCount != len(evidenceFiles) || value.Validation.TotalBytes <= 0 ||
-		value.Disposition.Outcome != "qualified" || value.Disposition.Scope != "sandbox-runtime-external-caller-coding-shell-v1" ||
+		value.Disposition.Outcome != "qualified" || value.Disposition.Scope != "sandbox-external-caller-coding-shell-v1" ||
 		!equalStrings(value.Disposition.NonClaims, nonClaims) || !validTrustedInputs(value.TrustedInputs) {
 		return false
 	}

@@ -22,19 +22,19 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
-	slice5evidence "github.com/shell-echo/sandbox-runtime/internal/productphase6slice5evidence"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/vaulttransit"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
+	slice5evidence "github.com/shell-echo/sandbox/internal/productphase6slice5evidence"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref/vaulttransit"
+	"github.com/shell-echo/sandbox/product"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
 )
 
 const (
-	vaultIntegrationEnv      = "SANDBOX_RUNTIME_VAULT_TRANSIT_INTEGRATION"
-	vaultEvidencePathEnv     = "SANDBOX_RUNTIME_PHASE6_SLICE5_TRANSIT_EVIDENCE"
-	desktopCandidateEnv      = "SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"
+	vaultIntegrationEnv      = "SANDBOX_VAULT_TRANSIT_INTEGRATION"
+	vaultEvidencePathEnv     = "SANDBOX_PHASE6_SLICE5_TRANSIT_EVIDENCE"
+	desktopCandidateEnv      = "SANDBOX_DESKTOP_CANDIDATE_MANIFEST"
 	vaultIntegrationImage    = slice5evidence.VaultImage
 	postgresIntegrationImage = slice5evidence.PostgresImage
 )
@@ -67,8 +67,8 @@ func TestVaultTransitRecordingStoreIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	containerName := "sandbox-runtime-vault-transit-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	postgresContainer := "sandbox-runtime-recording-postgres-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	containerName := "sandbox-vault-transit-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	postgresContainer := "sandbox-recording-postgres-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	rootToken := "phase6-vault-root-integration"
 	vaultCleaned, postgresCleaned := false, false
 	t.Cleanup(func() {
@@ -291,7 +291,7 @@ path "auth/token/revoke-self" { capabilities = ["update"] }`
 		t.Fatal(err)
 	}
 	const sessionID = "ses_transit_recording"
-	if _, err := postgresPool.Exec(ctx, `INSERT INTO sandbox_runtime_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at) VALUES($1,$2,$3,'primary-code',1,$4,$5,'terminal','product-terminal.v1','active',true,'required',1,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, "tenant-transit", sessionID, workspace.Operation.WorkspaceID, string(actor.Type), actor.ID); err != nil {
+	if _, err := postgresPool.Exec(ctx, `INSERT INTO sandbox_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at) VALUES($1,$2,$3,'primary-code',1,$4,$5,'terminal','product-terminal.v1','active',true,'required',1,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, "tenant-transit", sessionID, workspace.Operation.WorkspaceID, string(actor.Type), actor.ID); err != nil {
 		t.Fatal(err)
 	}
 	redactor, err := product.NewPatternRedactor([]string{"TRANSIT-SECRET"})
@@ -323,7 +323,7 @@ path "auth/token/revoke-self" { capabilities = ["update"] }`
 	for _, payload := range replayed {
 		clear(payload)
 	}
-	if _, err := postgresPool.Exec(ctx, `UPDATE sandbox_runtime_product.recordings SET started_at=clock_timestamp()-interval '2 hours',retention_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND recording_id=$2`, "tenant-transit", recording.ID); err != nil {
+	if _, err := postgresPool.Exec(ctx, `UPDATE sandbox_product.recordings SET started_at=clock_timestamp()-interval '2 hours',retention_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND recording_id=$2`, "tenant-transit", recording.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -457,16 +457,16 @@ func writeRecordingTransitEvidence(t *testing.T, v1, v2 secretref.EnvelopeKeyVer
 		RuntimeImplementationRevision: binding.RuntimeImplementationRevision, RuntimeImplementationTreeDigest: binding.RuntimeImplementationTreeDigest,
 		EvidenceToolRevision: binding.EvidenceToolRevision, EvidenceToolTreeDigest: binding.EvidenceToolTreeDigest,
 		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano),
-		CommandDigest: slice5evidence.Digest("sandbox-runtime/phase6-slice5/recording-command/v1", struct {
+		CommandDigest: slice5evidence.Digest("sandbox/phase6-slice5/recording-command/v1", struct {
 			Test, IntegrationVariable, VaultImage, PostgresImage string
 		}{"TestVaultTransitRecordingStoreIntegration", vaultIntegrationEnv, vaultIntegrationImage, postgresIntegrationImage}),
-		ConfigDigest: slice5evidence.Digest("sandbox-runtime/phase6-slice5/recording-config/v1", struct {
+		ConfigDigest: slice5evidence.Digest("sandbox/phase6-slice5/recording-config/v1", struct {
 			Mount, Purpose, Role string
 			Bindings             []string
 		}{"transit", string(secretref.PurposeRecordingEnvelopeKey), string(secretref.RoleProduct), bindings}),
 		VaultImage: vaultIntegrationImage, PostgresImage: postgresIntegrationImage, VaultTLS: true, VaultTransitMount: "transit",
-		VaultKeyIdentityDigest: slice5evidence.Digest("sandbox-runtime/phase6-slice5/vault-key-identity/v1", "transit/recording-primary"),
-		BindingDigest:          slice5evidence.Digest("sandbox-runtime/phase6-slice5/recording-binding-set/v1", bindings),
+		VaultKeyIdentityDigest: slice5evidence.Digest("sandbox/phase6-slice5/vault-key-identity/v1", "transit/recording-primary"),
+		BindingDigest:          slice5evidence.Digest("sandbox/phase6-slice5/recording-binding-set/v1", bindings),
 		Purpose:                secretref.PurposeRecordingEnvelopeKey, Role: secretref.RoleProduct, StoreSchema: storeDirectoryName, HandleSchema: "rkms1",
 		CredentialClass: "vault_nonrenewable_scoped_token", RootCredentialUsedByAdapter: false, RawKeyExported: false, FreshPostgresSchema: true,
 		Cleanup: []slice5evidence.Resource{{Name: "vault_containers", Count: 0}, {Name: "postgres_containers", Count: 0},
@@ -474,7 +474,7 @@ func writeRecordingTransitEvidence(t *testing.T, v1, v2 secretref.EnvelopeKeyVer
 	}
 	for _, name := range slice5evidence.ScenarioNames("recording") {
 		evidence.Scenarios = append(evidence.Scenarios, slice5evidence.Scenario{Name: name, Outcome: "passed",
-			EvidenceDigest: slice5evidence.Digest("sandbox-runtime/phase6-slice5/recording-scenario/v1", struct {
+			EvidenceDigest: slice5evidence.Digest("sandbox/phase6-slice5/recording-scenario/v1", struct {
 				Name, RuntimeRevision, ConfigDigest string
 			}{name, binding.RuntimeImplementationRevision, evidence.ConfigDigest})})
 	}

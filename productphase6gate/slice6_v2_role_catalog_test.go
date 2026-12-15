@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6V2RoleCatalogCoversAll82PrincipalsFromRealProfile(t *testing.T) {

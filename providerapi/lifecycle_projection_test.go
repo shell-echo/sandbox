@@ -17,12 +17,12 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/internal/providercontract"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/internal/providercontract"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func TestCodingRetirementBarrierMapsToExistingRetryableUnavailable(t *testing.T) {
@@ -101,7 +101,7 @@ func validProjectionCreateRequest(now time.Time) (providerv1.CreateRequest, admi
 			SandboxID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-1", WorkspaceID: "workspace-1",
 			BranchID: "branch-1", ProviderResolutionID: "resolution-1", ProviderRevisionID: "revision-1",
 			Image:          providerv1.SandboxImage{Reference: "registry.invalid/sandbox/base", Digest: providerv1.SHA256Digest("sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd")},
-			RuntimeProfile: "sandbox-runtime-default-v1",
+			RuntimeProfile: "sandbox-default-v1",
 			Resources:      providerv1.SandboxResources{CPUMillis: 100, MemoryBytes: 1 << 20, EphemeralStorageBytes: 1 << 20, PIDsLimit: 32},
 			Network:        providerv1.NetworkPolicy{Mode: providerv1.NetworkNone},
 			Workspace:      providerv1.WorkspacePolicy{Mode: providerv1.WorkspaceEphemeral, BaseRevisionID: "base-1", BaseRevisionDigest: providerv1.SHA256Digest("sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd"), BaseWorkspaceHeadVersion: 0, CommitMode: providerv1.WorkspaceReadOnly},
@@ -180,7 +180,7 @@ func TestDecodeCreateRequestBindsAdvertisedCodingShellCapabilities(t *testing.T)
 	snapshot := validCodingShellSnapshot(t)
 	validRequest := func() (providerv1.CreateRequest, admission.AdmissionContext) {
 		request, admitted := validProjectionCreateRequest(now)
-		request.Spec.RuntimeProfile = "sandbox-runtime-coding-shell-v1"
+		request.Spec.RuntimeProfile = "sandbox-coding-shell-v1"
 		request.Spec.RequiredCapabilities = []providerv1.CapabilityRequirement{
 			{ID: "sandbox.exec", Version: "1.0.0", Profile: "exec-v1"},
 			{ID: "sandbox.terminal", Version: "1.0.0", Profile: "terminal-v1"},
@@ -209,7 +209,7 @@ func TestDecodeCreateRequestBindsAdvertisedCodingShellCapabilities(t *testing.T)
 			admitted.ProviderRevisionID = "revision-other"
 		},
 		"runtime profile": func(request *providerv1.CreateRequest, _ *admission.AdmissionContext) {
-			request.Spec.RuntimeProfile = "sandbox-runtime-other-v1"
+			request.Spec.RuntimeProfile = "sandbox-other-v1"
 		},
 		"missing capability": func(request *providerv1.CreateRequest, _ *admission.AdmissionContext) {
 			request.Spec.RequiredCapabilities = request.Spec.RequiredCapabilities[:1]
@@ -322,7 +322,7 @@ func TestProjectCreateNetworkPolicyRejectsBrowserDowngrade(t *testing.T) {
 			spec.Network.EgressGatewayRequired = &notRequired
 		},
 		"restricted coding": func(spec *providerv1.SandboxSpec) {
-			spec.RuntimeProfile = "sandbox-runtime-coding-shell-v1"
+			spec.RuntimeProfile = "sandbox-coding-shell-v1"
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -391,14 +391,14 @@ func TestLifecycleProjectionsAreBoundedAndOpaque(t *testing.T) {
 }
 
 func TestLifecycleProjectionsMatchLockedSchemas(t *testing.T) {
-	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox-runtime/contract.lock.json"), localContractSourceRoot(t))
+	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox/contract.lock.json"), localContractSourceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	sandbox, err := sandboxProjection(lifecycle.Sandbox{
 		ID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-1", WorkspaceID: "workspace-1",
-		ProviderRevisionID: "revision-1", RuntimeProfile: "sandbox-runtime-default-v1", SandboxSlotKey: "primary",
+		ProviderRevisionID: "revision-1", RuntimeProfile: "sandbox-default-v1", SandboxSlotKey: "primary",
 		DesiredState: lifecycle.DesiredReady, ObservedState: lifecycle.ObservedReady, Generation: 1,
 		ObservedGeneration: 1, LeaseExpiresAt: now.Add(time.Hour), CreatedAt: now, UpdatedAt: now,
 	})
@@ -452,12 +452,12 @@ func TestProtectedCreateProjectsAcceptedOperationAfterAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	admitted.RequestDigest = string(request.RequestDigest)
-	admitted.RequestContractID = "urn:shell-echo:sandbox-runtime:request:create:v1"
+	admitted.RequestContractID = "urn:shell-echo:sandbox:request:create:v1"
 	admitted.ContextContractID = admission.AdmissionContextContractID
 	admitted.ContextDigestProfile = admission.AdmissionContextDigestProfile
 	admitted.RequestDigestProfile = admission.DigestProfileRequestExcludingDigest
 	admitted.ControllerSubject = testAllowedIdentity
-	admitted.ProviderInstanceAudience = "urn:shell-echo:sandbox-runtime:provider-instance:provider-1"
+	admitted.ProviderInstanceAudience = "urn:shell-echo:sandbox:provider-instance:provider-1"
 	admitted.PolicyDigest = testDigest('a')
 	admitted.PolicyDecidedAt = now.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	admitted.HTTPTarget = admission.AdmissionTarget{Method: http.MethodPost, Path: "/v1/sandboxes", NormalizedQuery: []admission.AdmissionQuery{}}
@@ -525,7 +525,7 @@ func TestProtectedLifecycleControlsProjectAfterAdmission(t *testing.T) {
 	app := &projectionApplication{
 		sandbox: lifecycle.Sandbox{
 			ID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-order-1", WorkspaceID: "workspace-1",
-			ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-runtime-coding-shell-v1", SandboxSlotKey: "primary",
+			ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-coding-shell-v1", SandboxSlotKey: "primary",
 			DesiredState: lifecycle.DesiredReady, ObservedState: lifecycle.ObservedReady, Generation: 1, ObservedGeneration: 1,
 			LeaseExpiresAt: now.Add(time.Hour), CreatedAt: now, UpdatedAt: now,
 		},
@@ -593,7 +593,7 @@ func TestProtectedLifecycleReadsProjectApplicationValues(t *testing.T) {
 	app := &projectionApplication{
 		sandbox: lifecycle.Sandbox{
 			ID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-order-1", WorkspaceID: "workspace-1",
-			ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-runtime-default-v1", SandboxSlotKey: "primary",
+			ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-default-v1", SandboxSlotKey: "primary",
 			DesiredState: lifecycle.DesiredReady, ObservedState: lifecycle.ObservedReady, Generation: 1, ObservedGeneration: 1,
 			LeaseExpiresAt: now.Add(time.Hour), CreatedAt: now, UpdatedAt: now,
 		},

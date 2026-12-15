@@ -4,7 +4,7 @@ import (
 	"context"
 	"unicode/utf8"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 // ProductTransferDesktopAuthority binds every public Desktop transfer

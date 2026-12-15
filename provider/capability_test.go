@@ -40,7 +40,7 @@ func TestNewCapabilitySnapshotWithAdvertisementsAcceptsTerminalProfileMapping(t 
 		len(snapshot.Capabilities[0].Profiles) != 1 || snapshot.Capabilities[0].Profiles[0] != "terminal-v1" {
 		t.Fatalf("terminal capability = %#v", snapshot.Capabilities)
 	}
-	if len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-runtime-terminal-v1" ||
+	if len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-terminal-v1" ||
 		len(snapshot.RuntimeProfiles[0].CapabilityProfileIDs) != 1 || snapshot.RuntimeProfiles[0].CapabilityProfileIDs[0] != "terminal-v1" {
 		t.Fatalf("terminal runtime profile = %#v", snapshot.RuntimeProfiles)
 	}
@@ -79,7 +79,7 @@ func TestNewCapabilitySnapshotWithAdvertisementsAcceptsCodingShellProfileMapping
 	if len(snapshot.Capabilities) != 2 || snapshot.Capabilities[0].ID != "sandbox.exec" || snapshot.Capabilities[1].ID != "sandbox.terminal" {
 		t.Fatalf("coding/shell capabilities = %#v", snapshot.Capabilities)
 	}
-	if len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-runtime-coding-shell-v1" ||
+	if len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-coding-shell-v1" ||
 		len(snapshot.RuntimeProfiles[0].CapabilityProfileIDs) != 2 ||
 		snapshot.RuntimeProfiles[0].CapabilityProfileIDs[0] != "exec-v1" || snapshot.RuntimeProfiles[0].CapabilityProfileIDs[1] != "terminal-v1" {
 		t.Fatalf("coding/shell runtime profile = %#v", snapshot.RuntimeProfiles)
@@ -112,7 +112,7 @@ func TestNewCapabilitySnapshotWithAdvertisementsRejectsInvalidControlMappings(t 
 	tests := map[string]func(*[]Capability, *[]RuntimeProfile){
 		"terminal control without terminal": func(capabilities *[]Capability, runtimeProfiles *[]RuntimeProfile) {
 			*capabilities = []Capability{{ID: "sandbox.browser", Versions: []string{"1.0.0"}, Profiles: []string{"browser-v1"}}, {ID: "sandbox.terminal-control", Versions: []string{"1.0.0"}, Profiles: []string{"terminal-control-v1"}}}
-			*runtimeProfiles = []RuntimeProfile{{ID: "sandbox-runtime-browser-v1", IsolationClass: "container", Architecture: []string{"amd64"}, CapabilityProfileIDs: []string{"browser-v1", "terminal-control-v1"}}}
+			*runtimeProfiles = []RuntimeProfile{{ID: "sandbox-browser-v1", IsolationClass: "container", Architecture: []string{"amd64"}, CapabilityProfileIDs: []string{"browser-v1", "terminal-control-v1"}}}
 		},
 		"wrong lifecycle version": func(capabilities *[]Capability, runtimeProfiles *[]RuntimeProfile) {
 			*capabilities = append(*capabilities, Capability{ID: "sandbox.lifecycle-control", Versions: []string{"2.0.0"}, Profiles: []string{"lifecycle-control-v1"}})
@@ -144,7 +144,7 @@ func TestNewCapabilitySnapshotWithAdvertisementsAcceptsBrowserProfileMapping(t *
 		len(snapshot.Capabilities[0].Profiles) != 1 || snapshot.Capabilities[0].Profiles[0] != "browser-v1" {
 		t.Fatalf("browser capability = %#v", snapshot.Capabilities)
 	}
-	if len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-runtime-browser-v1" ||
+	if len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-browser-v1" ||
 		len(snapshot.RuntimeProfiles[0].CapabilityProfileIDs) != 1 || snapshot.RuntimeProfiles[0].CapabilityProfileIDs[0] != "browser-v1" {
 		t.Fatalf("browser runtime profile = %#v", snapshot.RuntimeProfiles)
 	}
@@ -172,7 +172,7 @@ func TestNewCapabilitySnapshotWithAdvertisementsRejectsInvalidBrowserMappings(t 
 			(*runtimeProfiles)[0].CapabilityProfileIDs = []string{"browser-experimental"}
 		},
 		"wrong runtime profile": func(_ *[]Capability, runtimeProfiles *[]RuntimeProfile) {
-			(*runtimeProfiles)[0].ID = "sandbox-runtime-terminal-v1"
+			(*runtimeProfiles)[0].ID = "sandbox-terminal-v1"
 		},
 		"extra runtime mapping": func(_ *[]Capability, runtimeProfiles *[]RuntimeProfile) {
 			(*runtimeProfiles)[0].CapabilityProfileIDs = append((*runtimeProfiles)[0].CapabilityProfileIDs, "terminal-v1")
@@ -200,7 +200,7 @@ func TestNewCapabilitySnapshotWithAdvertisementsAcceptsDesktopProfileMapping(t *
 		len(snapshot.Capabilities[0].Profiles) != 1 || snapshot.Capabilities[0].Profiles[0] != "desktop-v1" {
 		t.Fatalf("desktop capability = %#v", snapshot.Capabilities)
 	}
-	if len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-runtime-desktop-v1" ||
+	if len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-desktop-v1" ||
 		len(snapshot.RuntimeProfiles[0].CapabilityProfileIDs) != 1 || snapshot.RuntimeProfiles[0].CapabilityProfileIDs[0] != "desktop-v1" {
 		t.Fatalf("desktop runtime profile = %#v", snapshot.RuntimeProfiles)
 	}
@@ -241,7 +241,7 @@ func TestNewCapabilitySnapshotWithAdvertisementsRejectsInvalidDesktopMappings(t 
 			(*runtimeProfiles)[0].CapabilityProfileIDs = []string{"desktop-experimental"}
 		},
 		"wrong runtime profile": func(_ *[]Capability, runtimeProfiles *[]RuntimeProfile) {
-			(*runtimeProfiles)[0].ID = "sandbox-runtime-browser-v1"
+			(*runtimeProfiles)[0].ID = "sandbox-browser-v1"
 		},
 	}
 	for name, mutate := range tests {
@@ -265,8 +265,8 @@ func TestNewCapabilitySnapshotWithAdvertisementsRejectsPartialCodingShellMapping
 		},
 		"split runtime profiles": func(_ *[]Capability, runtimeProfiles *[]RuntimeProfile) {
 			*runtimeProfiles = []RuntimeProfile{
-				{ID: "sandbox-runtime-exec-v1", IsolationClass: "container", CapabilityProfileIDs: []string{"exec-v1"}},
-				{ID: "sandbox-runtime-terminal-v1", IsolationClass: "container", CapabilityProfileIDs: []string{"terminal-v1"}},
+				{ID: "sandbox-exec-v1", IsolationClass: "container", CapabilityProfileIDs: []string{"exec-v1"}},
+				{ID: "sandbox-terminal-v1", IsolationClass: "container", CapabilityProfileIDs: []string{"terminal-v1"}},
 			}
 		},
 		"unknown capability": func(capabilities *[]Capability, runtimeProfiles *[]RuntimeProfile) {
@@ -590,9 +590,9 @@ func validTerminalAdvertisements() ([]Capability, []RuntimeProfile) {
 			Versions: []string{"1.0.0"},
 			Profiles: []string{"terminal-v1"},
 		}}, []RuntimeProfile{{
-			ID:                   "sandbox-runtime-terminal-v1",
+			ID:                   "sandbox-terminal-v1",
 			IsolationClass:       "container",
-			RuntimeClassName:     "sandbox-runtime-terminal",
+			RuntimeClassName:     "sandbox-terminal",
 			Architecture:         []string{"amd64"},
 			CapabilityProfileIDs: []string{"terminal-v1"},
 		}}
@@ -603,9 +603,9 @@ func validCodingShellAdvertisements() ([]Capability, []RuntimeProfile) {
 			{ID: "sandbox.exec", Versions: []string{"1.0.0"}, Profiles: []string{"exec-v1"}},
 			{ID: "sandbox.terminal", Versions: []string{"1.0.0"}, Profiles: []string{"terminal-v1"}},
 		}, []RuntimeProfile{{
-			ID:                   "sandbox-runtime-coding-shell-v1",
+			ID:                   "sandbox-coding-shell-v1",
 			IsolationClass:       "container",
-			RuntimeClassName:     "sandbox-runtime-coding-shell",
+			RuntimeClassName:     "sandbox-coding-shell",
 			Architecture:         []string{"amd64"},
 			CapabilityProfileIDs: []string{"exec-v1", "terminal-v1"},
 		}}
@@ -617,9 +617,9 @@ func validBrowserAdvertisements() ([]Capability, []RuntimeProfile) {
 			Versions: []string{"1.0.0"},
 			Profiles: []string{"browser-v1"},
 		}}, []RuntimeProfile{{
-			ID:                   "sandbox-runtime-browser-v1",
+			ID:                   "sandbox-browser-v1",
 			IsolationClass:       "container",
-			RuntimeClassName:     "sandbox-runtime-browser",
+			RuntimeClassName:     "sandbox-browser",
 			Architecture:         []string{"amd64"},
 			CapabilityProfileIDs: []string{"browser-v1"},
 		}}
@@ -631,9 +631,9 @@ func validDesktopAdvertisements() ([]Capability, []RuntimeProfile) {
 			Versions: []string{"1.0.0"},
 			Profiles: []string{"desktop-v1"},
 		}}, []RuntimeProfile{{
-			ID:                   "sandbox-runtime-desktop-v1",
+			ID:                   "sandbox-desktop-v1",
 			IsolationClass:       "container",
-			RuntimeClassName:     "sandbox-runtime-desktop",
+			RuntimeClassName:     "sandbox-desktop",
 			Architecture:         []string{"amd64"},
 			CapabilityProfileIDs: []string{"desktop-v1"},
 		}}

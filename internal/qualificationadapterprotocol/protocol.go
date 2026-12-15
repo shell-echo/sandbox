@@ -21,24 +21,24 @@ import (
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"github.com/shell-echo/sandbox-runtime/internal/jsonschemaecma"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/jsonschemaecma"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 const (
-	ProtocolID       = "sandbox-runtime-external-caller-adapter-v1"
+	ProtocolID       = "sandbox-external-caller-adapter-v1"
 	ProtocolVersion  = "1.0.0"
-	ProtocolSchemaID = "urn:shell-echo:sandbox-runtime:qualification:external-caller-adapter-protocol:v1"
+	ProtocolSchemaID = "urn:shell-echo:sandbox:qualification:external-caller-adapter-protocol:v1"
 
 	ProtocolSchemaPath    = "qualification/external-caller-coding-shell-v1/adapter-protocol.schema.json"
 	ProtocolSemanticsPath = "qualification/external-caller-coding-shell-v1/adapter-protocol.semantics.json"
-	TranscriptSchemaID    = "urn:shell-echo:sandbox-runtime:qualification:external-caller-adapter-transcript:v1"
+	TranscriptSchemaID    = "urn:shell-echo:sandbox:qualification:external-caller-adapter-transcript:v1"
 	TranscriptSchemaPath  = "qualification/external-caller-coding-shell-v1/adapter-transcript.schema.json"
 
-	ExpectedProtocolSchemaDigest    = "sha256:7948265be2f90f8c695c62340ab57f451b0771c104e9505d01d778063fca23a6"
-	ExpectedProtocolSemanticsDigest = "sha256:5e0521ff6df2451384c717fd62c0335d3e726164f7488ac191430b263affe82c"
-	ExpectedTranscriptSchemaDigest  = "sha256:d2eb229f55528df8ba68426cc5b7da9d1bd6a78a412707d656b77c1effeff293"
+	ExpectedProtocolSchemaDigest    = "sha256:a141d1b168137c7a056a3a20b1e9579c55e59836f7702114600f132ac638a25b"
+	ExpectedProtocolSemanticsDigest = "sha256:a1338b3b7c3f7c394dc2e844f8855ae29d19292cd3da11fc609315d4173dce99"
+	ExpectedTranscriptSchemaDigest  = "sha256:dc38d3ab5d7bd952614bf51efb5ba33a9dba98c1a21c335ba559f9caaea3c19d"
 
 	maxDefinitionBytes      = 2 << 20
 	maxCaseDuration         = 120 * time.Second
@@ -345,7 +345,7 @@ func validateSemantics(value map[string]any) error {
 		want any
 	}{
 		{[]string{"format_version"}, float64(1)},
-		{[]string{"semantics_id"}, "sandbox-runtime-external-caller-adapter-protocol-semantics-v1"},
+		{[]string{"semantics_id"}, "sandbox-external-caller-adapter-protocol-semantics-v1"},
 		{[]string{"semantics_version"}, ProtocolVersion},
 		{[]string{"protocol_schema", "path"}, ProtocolSchemaPath},
 		{[]string{"protocol_schema", "digest"}, ExpectedProtocolSchemaDigest},
@@ -597,7 +597,7 @@ func validateLockedExamples(schema *jsonschema.Schema) error {
 		"message_type": "startup_identity", "sequence": float64(0),
 		"protocol_schema_digest": ExpectedProtocolSchemaDigest, "protocol_semantics_digest": ExpectedProtocolSemanticsDigest,
 		"caller_release_identity": release, "adapter_release_identity": release,
-		"contract_revision": "98995384c60a924f25ca58d3b7e561207bfa5be8", "contract_tree": "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16",
+		"contract_revision": "9243ff9f1822d88364517511faca86b5a898c0a3", "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
 		"profile_id": qualificationprofile.ProfileID, "profile_version": qualificationprofile.ProfileVersion,
 		"profile_digest": qualificationprofile.ExpectedProfileDigest, "expected_values_injected_by_harness": false,
 		"credential_channel_requirements": []any{requirement},
@@ -704,7 +704,7 @@ func lockedTranscriptExample() map[string]any {
 	}
 	return map[string]any{
 		"format_version":            float64(1),
-		"transcript_type":           "sandbox-runtime-external-caller-adapter-transcript",
+		"transcript_type":           "sandbox-external-caller-adapter-transcript",
 		"transcript_version":        ProtocolVersion,
 		"protocol_id":               ProtocolID,
 		"protocol_version":          ProtocolVersion,

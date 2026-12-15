@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/roleprocess"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/roleprocess"
 )
 
 type blockedReceiptAuth struct {

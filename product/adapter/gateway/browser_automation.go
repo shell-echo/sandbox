@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/internal/browserhandoffv2"
+	"github.com/shell-echo/sandbox/product"
 )
 
 const (

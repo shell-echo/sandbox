@@ -14,10 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6ControllerPrivateConfigEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CONTROLLER_PRIVATE_CONFIG"
+const slice6ControllerPrivateConfigEnv = "SANDBOX_PHASE6_SLICE6_CONTROLLER_PRIVATE_CONFIG"
 
 // These are same-run, source-bound inputs for the three controller UIDs.
 // This does not launch a controller or claim a release scenario.

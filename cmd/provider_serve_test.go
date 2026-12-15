@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/provider"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 	"github.com/spf13/cobra"
 )
 
@@ -171,7 +171,7 @@ func TestProviderServeSchemaMatrix(t *testing.T) {
 		{config.ProviderProductionSchemaV3, config.ProviderProcessDesktopProfile, config.ProviderProductionLevel, false},
 		{config.ProviderProductionSchemaV3, config.ProviderProcessBrowserProfile, config.ProviderLocalCandidateLevel, false},
 		{config.ProviderProductionSchemaV3, config.ProviderProcessCodingShellProfile, config.ProviderLocalCandidateLevel, false},
-		{"sandbox-runtime.provider-process.v1", config.ProviderProcessDesktopProfile, config.ProviderLocalCandidateLevel, false},
+		{"sandbox.provider-process.v1", config.ProviderProcessDesktopProfile, config.ProviderLocalCandidateLevel, false},
 	} {
 		candidate := &config.ProviderProcessConfig{SchemaVersion: sample.schema, Profile: sample.profile, DeploymentLevel: sample.level}
 		if got := providerServeSchemaAllowed(candidate); got != sample.allowed {

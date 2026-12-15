@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 // SandboxReader is the narrow trusted lifecycle projection used for staging

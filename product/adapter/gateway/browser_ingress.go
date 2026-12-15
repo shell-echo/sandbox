@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
-	"github.com/shell-echo/sandbox-runtime/internal/browseringress"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/internal/browserhandoffv2"
+	"github.com/shell-echo/sandbox/internal/browseringress"
+	"github.com/shell-echo/sandbox/product"
 )
 
 // browserIngressOpen projects only a consumed, caller-authorized Browser
@@ -53,9 +53,9 @@ func browserControlLeaseDigest(binding product.GatewayBinding) string {
 	projection := struct {
 		Domain, Tenant, Sandbox, Session, Lease string
 		Fence                                   int64
-	}{"sandbox-runtime/browser-control-lease/v2", binding.TenantID, binding.SandboxID,
+	}{"sandbox/browser-control-lease/v2", binding.TenantID, binding.SandboxID,
 		binding.SessionID, binding.ControlLeaseID, binding.ControlFence}
 	document, _ := json.Marshal(projection)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/browser-control-lease/v2\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/browser-control-lease/v2\x00"), document...))
 	return fmt.Sprintf("sha256:%x", sum[:])
 }

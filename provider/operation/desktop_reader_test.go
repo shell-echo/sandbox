@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopapplication "github.com/shell-echo/sandbox-runtime/provider/desktop/application"
-	desktoprepository "github.com/shell-echo/sandbox-runtime/provider/desktop/repository"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	desktopapplication "github.com/shell-echo/sandbox/provider/desktop/application"
+	desktoprepository "github.com/shell-echo/sandbox/provider/desktop/repository"
 )
 
 type desktopOperationSource func(context.Context, string) (desktopapplication.Operation, error)

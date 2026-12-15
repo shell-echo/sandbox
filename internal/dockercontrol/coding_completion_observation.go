@@ -16,9 +16,9 @@ import (
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
 var ErrInvalidCodingCompletionObservation = errors.New("invalid private Coding physical completion observation")
@@ -194,7 +194,7 @@ func (o *codingUnixObserver) observeCompleted(ctx context.Context, receipt Codin
 		if readErr != nil || closeErr != nil || len(archive) == 0 || len(archive) > maxCodingArchiveResponseBytes {
 			return codingCompletionObservation{}, ErrInvalidCodingCompletionObservation
 		}
-		archiveDigests[index] = digest(append([]byte("sandbox-runtime/docker-control-coding-empty-root/v1\x00"), archive...))
+		archiveDigests[index] = digest(append([]byte("sandbox/docker-control-coding-empty-root/v1\x00"), archive...))
 		archiveReader := tar.NewReader(bytes.NewReader(archive))
 		archiveHeader, headerErr := archiveReader.Next()
 		if headerErr != nil || archiveHeader == nil {
@@ -236,19 +236,19 @@ func (o *codingUnixObserver) observeCompleted(ctx context.Context, receipt Codin
 		ProfileDigest: o.binding.ProfileDigest, PlanDigest: o.binding.PlanDigest,
 		TemplateDigest: o.binding.Plan.TemplateDigest, ReceiptRevision: receiptRevision,
 		Daemon: before, RuntimeID: runtimeID,
-		InitialRuntimeDigest: digest(append([]byte("sandbox-runtime/docker-control-coding-runtime-inspect/v1\x00"), inspect.Raw...)),
-		FinalRuntimeDigest:   digest(append([]byte("sandbox-runtime/docker-control-coding-runtime-inspect/v1\x00"), finalInspect.Raw...)),
+		InitialRuntimeDigest: digest(append([]byte("sandbox/docker-control-coding-runtime-inspect/v1\x00"), inspect.Raw...)),
+		FinalRuntimeDigest:   digest(append([]byte("sandbox/docker-control-coding-runtime-inspect/v1\x00"), finalInspect.Raw...)),
 		ImageDescriptorProof: imageProof.DescriptorProofDigest, ImageInspectDigest: imageProof.ImageInspectDigest,
-		SelectedImageDigest:  digest(append([]byte("sandbox-runtime/docker-control-coding-selected-image/v1\x00"), rawSelected.Bytes()...)),
+		SelectedImageDigest:  digest(append([]byte("sandbox/docker-control-coding-selected-image/v1\x00"), rawSelected.Bytes()...)),
 		ArchiveDigests:       archiveDigests,
-		ExactInventoryDigest: digest(append([]byte("sandbox-runtime/docker-control-coding-inventory/v1\x00"), inventoryDocument...)),
+		ExactInventoryDigest: digest(append([]byte("sandbox/docker-control-coding-inventory/v1\x00"), inventoryDocument...)),
 		InitialInventory:     initial, FinalInventory: final, Image: imageProof, ArchiveRoots: archiveRoots,
 		InitialRuntime: initialRuntime, FinalRuntime: finalRuntime}
 	proofDocument, err := json.Marshal(proof)
 	if err != nil {
 		return codingCompletionObservation{}, ErrInvalidCodingCompletionObservation
 	}
-	proof.CompletionDigest = digest(append([]byte("sandbox-runtime/docker-control-coding-completion/v1\x00"), proofDocument...))
+	proof.CompletionDigest = digest(append([]byte("sandbox/docker-control-coding-completion/v1\x00"), proofDocument...))
 	o.stage = "proof-recheck"
 	if proof.recheck(o.binding, o.authority, o.template, o.documents, o.policy) != nil {
 		return codingCompletionObservation{}, ErrInvalidCodingCompletionObservation

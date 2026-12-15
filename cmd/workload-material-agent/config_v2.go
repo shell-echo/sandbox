@@ -10,11 +10,11 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
 )
 
 type v2MaterialProcessIdentity struct {

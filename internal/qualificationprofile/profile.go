@@ -20,16 +20,16 @@ import (
 	"unicode/utf8"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/internal/contractlock"
-	"github.com/shell-echo/sandbox-runtime/internal/jsonschemaecma"
+	"github.com/shell-echo/sandbox/internal/contractlock"
+	"github.com/shell-echo/sandbox/internal/jsonschemaecma"
 	"go.yaml.in/yaml/v3"
 )
 
 const (
-	ProfileID            = "sandbox-runtime-external-caller-coding-shell-v1"
+	ProfileID            = "sandbox-external-caller-coding-shell-v1"
 	ProfileVersion       = "1.0.0"
 	ProfileDigestProfile = "rfc8785-full-document-excluding-profile-digest-v1"
-	ProfileSchemaID      = "urn:shell-echo:sandbox-runtime:qualification:external-caller-coding-shell-profile:v1"
+	ProfileSchemaID      = "urn:shell-echo:sandbox:qualification:external-caller-coding-shell-profile:v1"
 
 	ProfilePath       = "qualification/external-caller-coding-shell-v1/profile.json"
 	ProfileSchemaPath = "qualification/external-caller-coding-shell-v1/profile.schema.json"
@@ -39,8 +39,8 @@ const (
 
 	// These repository trust anchors are updated only after the complete profile
 	// and schema pass review and validation.
-	ExpectedProfileDigest = "sha256:ed57cfcb72c60d3efe6aca872e50c38033200e0f1cb8d2ae076bf6593a0afce6"
-	ExpectedSchemaDigest  = "sha256:c98f77473ff110fc54ef6a08f66bbe1b0a36c41ee71bcce8d68b9430d22a1798"
+	ExpectedProfileDigest = "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283"
+	ExpectedSchemaDigest  = "sha256:11d793a91f7cc86b8c7cc6e8783addfda5d428b84b0d35631f9d52c18022f350"
 
 	maxProfileBytes = 2 << 20
 	maxSchemaBytes  = 2 << 20
@@ -1106,16 +1106,16 @@ func validateArtifacts(artifacts []artifactIdentityRequirement, groups [][]strin
 		seen[artifact.ArtifactID] = artifact
 	}
 	expected := map[string]artifactIdentityRequirement{
-		"provider":              {Owner: "sandbox_runtime_repository", TrustDomain: "provider_release", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
+		"provider":              {Owner: "sandbox_repository", TrustDomain: "provider_release", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
 		"external_caller":       {Owner: "external_caller_owner", TrustDomain: "external_caller_release", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
 		"qualification_adapter": {Owner: "external_caller_owner", TrustDomain: "external_caller_release", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
 		"caller_gateway":        {Owner: "external_caller_owner", TrustDomain: "external_caller_release", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
-		"runtime_image":         {Owner: "sandbox_runtime_repository", TrustDomain: "provider_release", DigestSubject: "oci_manifest_or_index", ObservedBy: "resource_inspector", SourceIdentityRequired: true},
-		"qualification_harness": {Owner: "sandbox_runtime_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
-		"provider_observer":     {Owner: "sandbox_runtime_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
-		"gateway_observer":      {Owner: "sandbox_runtime_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
-		"process_supervisor":    {Owner: "sandbox_runtime_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "resource_inspector", SourceIdentityRequired: true},
-		"resource_inspector":    {Owner: "sandbox_runtime_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
+		"runtime_image":         {Owner: "sandbox_repository", TrustDomain: "provider_release", DigestSubject: "oci_manifest_or_index", ObservedBy: "resource_inspector", SourceIdentityRequired: true},
+		"qualification_harness": {Owner: "sandbox_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
+		"provider_observer":     {Owner: "sandbox_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
+		"gateway_observer":      {Owner: "sandbox_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
+		"process_supervisor":    {Owner: "sandbox_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "resource_inspector", SourceIdentityRequired: true},
+		"resource_inspector":    {Owner: "sandbox_repository", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
 		"teardown":              {Owner: "qualification_operator", TrustDomain: "qualification_operator", DigestSubject: "executable_raw_bytes", ObservedBy: "process_supervisor", SourceIdentityRequired: true},
 	}
 	for artifactID, want := range expected {

@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/adapter"
-	gatewaycomposition "github.com/shell-echo/sandbox-runtime/gateway/composition"
-	gatewayedge "github.com/shell-echo/sandbox-runtime/gateway/edge"
-	sessionreference "github.com/shell-echo/sandbox-runtime/provider/session/reference"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/adapter"
+	gatewaycomposition "github.com/shell-echo/sandbox/gateway/composition"
+	gatewayedge "github.com/shell-echo/sandbox/gateway/edge"
+	sessionreference "github.com/shell-echo/sandbox/provider/session/reference"
 )
 
 type principalContextKey struct{}

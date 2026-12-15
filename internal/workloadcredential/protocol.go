@@ -16,11 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 const (
-	ProtocolID = "sandbox-runtime.workload-credential.v1"
+	ProtocolID = "sandbox.workload-credential.v1"
 
 	IssueType  = "issue"
 	RenewType  = "renew"
@@ -218,7 +218,7 @@ func requestDigest(request Request) string {
 	if err != nil {
 		return ""
 	}
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-credential/request/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-credential/request/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

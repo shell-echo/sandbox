@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const remoteServerURI = "spiffe://sandbox-runtime.test/executor/browser"
+const remoteServerURI = "spiffe://sandbox.test/executor/browser"
 
 func remoteTestMaterial(t *testing.T) (testCA, testCA, tls.Certificate, tls.Certificate, *tls.Config) {
 	t.Helper()
@@ -65,7 +65,7 @@ func TestRemoteMTLSRejectsIdentityIssuerAndSignerDrift(t *testing.T) {
 	wrongIssuer.Certificate[1] = otherCA.certificate.Raw
 	wrongSigner := server
 	wrongSigner.PrivateKey = issueTestCertificate(t, serverCA, testCertificateOptions{}).PrivateKey
-	wrongURI := RemoteServerIdentity{URI: "spiffe://sandbox-runtime.test/executor/other", DNSNames: []string{"executor.test"}, MaxTTL: time.Hour}
+	wrongURI := RemoteServerIdentity{URI: "spiffe://sandbox.test/executor/other", DNSNames: []string{"executor.test"}, MaxTTL: time.Hour}
 	for name, candidate := range map[string]struct {
 		cert     tls.Certificate
 		identity RemoteServerIdentity
@@ -95,7 +95,7 @@ func TestRemoteMTLSRejectsExtraClientIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	clientConfig.Certificates = []tls.Certificate{issueTestCertificate(t, clientCA, testCertificateOptions{
-		uriStrings:  []string{testAllowedIdentity, "spiffe://sandbox-runtime.test/extra"},
+		uriStrings:  []string{testAllowedIdentity, "spiffe://sandbox.test/extra"},
 		extKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})}
 	clientErr, serverErr := runTLSHandshake(config, clientConfig)
 	if clientErr == nil && serverErr == nil {

@@ -1,5 +1,5 @@
 {
-  "contract_namespace": "urn:shell-echo:sandbox-runtime:product-v1alpha1",
+  "contract_namespace": "urn:shell-echo:sandbox:product-v1alpha1",
   "contract_version": "0.1.0",
   "maturity": "phase-1-design-authority",
   "rules": [

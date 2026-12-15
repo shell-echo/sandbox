@@ -19,7 +19,7 @@
 - [Provider Integration Profile](platform-integration-profile.md) ([中文](platform-integration-profile.zh-CN.md)) — Non-normative guide for external services integrating with the Provider Contract.
 - [End-to-End Verification Module](../e2e/README.md) ([中文](../e2e/README.zh-CN.md)) — E2E harness suites for Provider, Gateway, and Browser profiles.
 - [External Caller Qualification](qualification/external-caller-coding-shell-v1.md) — External caller qualification protocol for Coding/Shell.
-- [Provider Contract Compatibility](../compatibility/sandbox-runtime/README.md) — Contract lock and conformance runner usage.
+- [Provider Contract Compatibility](../compatibility/sandbox/README.md) — Contract lock and conformance runner usage.
 - [Product Contract](../product-contract/README.md) — Product API contract lock and specification reference.
 
 ## Deployment Guides

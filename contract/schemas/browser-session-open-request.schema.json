@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:browser-session-open-request:v1",
-  "title": "Sandbox Runtime Browser Session Open Request",
+  "$id": "urn:shell-echo:sandbox:contract:browser-session-open-request:v1",
+  "title": "Sandbox Browser Session Open Request",
   "type": "object",
   "additionalProperties": false,
   "required": [

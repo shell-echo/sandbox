@@ -3,7 +3,7 @@ package cmd
 import (
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/config"
+	"github.com/shell-echo/sandbox/config"
 	"github.com/spf13/cobra"
 )
 

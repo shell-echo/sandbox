@@ -11,14 +11,14 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/gateway/edge"
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/deploymentprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/providerapi"
-	providerprocess "github.com/shell-echo/sandbox-runtime/providerapi/process"
-	"github.com/shell-echo/sandbox-runtime/server"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/gateway/edge"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/internal/deploymentprofile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/providerapi"
+	providerprocess "github.com/shell-echo/sandbox/providerapi/process"
+	"github.com/shell-echo/sandbox/server"
 )
 
 // ReadinessFunc is the dependency-derived readiness callback supplied by the

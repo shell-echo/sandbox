@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 func validOpen(now time.Time) OpenRequest {
@@ -29,8 +29,8 @@ func TestOpenRequestRequiresOpaqueTenantBinding(t *testing.T) {
 
 func TestCodecRejectsDuplicateAndUnknownMembers(t *testing.T) {
 	for name, document := range map[string][]byte{
-		"duplicate": []byte(`{"protocol":"sandbox-runtime.browser-handoff.v1","protocol":"sandbox-runtime.browser-handoff.v1"}`),
-		"unknown":   []byte(`{"protocol":"sandbox-runtime.browser-handoff.v1","unknown":true}`),
+		"duplicate": []byte(`{"protocol":"sandbox.browser-handoff.v1","protocol":"sandbox.browser-handoff.v1"}`),
+		"unknown":   []byte(`{"protocol":"sandbox.browser-handoff.v1","unknown":true}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			var request OpenRequest

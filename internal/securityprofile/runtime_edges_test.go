@@ -125,7 +125,7 @@ func TestCanonicalRuntimeEdgesAreCompleteAndExact(t *testing.T) {
 		"action ingress private peer drift": func(profile *Profile) {
 			for index := range profile.TrustEdges {
 				if profile.TrustEdges[index].ID == BrowserActionIngressProviderPrivateEdgeID {
-					profile.TrustEdges[index].FromURI = "spiffe://sandbox-runtime.test/gateway-runtime"
+					profile.TrustEdges[index].FromURI = "spiffe://sandbox.test/gateway-runtime"
 				}
 			}
 		},

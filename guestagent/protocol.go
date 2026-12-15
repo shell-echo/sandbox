@@ -19,7 +19,7 @@ import (
 
 const (
 	ProtocolVersion = "1.0.0"
-	Subprotocol     = "sandbox-runtime-guest.v1"
+	Subprotocol     = "sandbox-guest.v1"
 	MaxMessageBytes = int64(64 << 10)
 	MaxCapabilities = 32
 	MaxInFlight     = 32
@@ -100,7 +100,7 @@ func (r AuthRequest) SigningBytes() ([]byte, error) {
 	capabilities := append([]string(nil), r.Hello.Capabilities...)
 	sort.Strings(capabilities)
 	return []byte(strings.Join([]string{
-		"sandbox-runtime-guest-auth-v1", r.Challenge.Nonce, r.Challenge.ExpiresAt,
+		"sandbox-guest-auth-v1", r.Challenge.Nonce, r.Challenge.ExpiresAt,
 		r.Hello.ClientNonce, r.Hello.GuestID, fmt.Sprintf("%d", r.Hello.BindingGeneration),
 		r.Hello.ProtocolVersion, strings.Join(capabilities, ","),
 	}, "\n")), nil
@@ -115,7 +115,7 @@ func (r AuthRequest) AttemptDigest() (string, error) {
 		return "", err
 	}
 	hash := sha256.New()
-	_, _ = hash.Write([]byte("sandbox-runtime-phase6-guest-attempt-v1\x00"))
+	_, _ = hash.Write([]byte("sandbox-phase6-guest-attempt-v1\x00"))
 	_, _ = hash.Write(signing)
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
 }

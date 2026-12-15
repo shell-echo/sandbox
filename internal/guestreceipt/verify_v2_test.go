@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
+	"github.com/shell-echo/sandbox/guestagent"
 )
 
 func TestV2ReceiptStrictDependencyLossAndInterleavedRetry(t *testing.T) {

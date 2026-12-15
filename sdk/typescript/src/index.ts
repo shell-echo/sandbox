@@ -11,19 +11,19 @@ export interface CreateInstanceSpec {
   [key: string]: unknown;
 }
 
-export class SandboxRuntimeError extends Error {
+export class SandboxError extends Error {
   readonly status: number;
   readonly payload: unknown;
 
   constructor(status: number, message: string, payload?: unknown) {
-    super(`sandbox-runtime HTTP ${status}: ${message}`);
-    this.name = "SandboxRuntimeError";
+    super(`sandbox HTTP ${status}: ${message}`);
+    this.name = "SandboxError";
     this.status = status;
     this.payload = payload;
   }
 }
 
-export class SandboxRuntimeClient {
+export class SandboxClient {
   private readonly endpoint: string;
   private readonly apiToken?: string;
   private readonly fetchFn: typeof fetch;
@@ -32,7 +32,7 @@ export class SandboxRuntimeClient {
     const raw = (options.endpoint ?? "http://127.0.0.1:8080").trim().replace(/\/+$/, "");
     const parsed = new URL(raw);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error(`Invalid sandbox-runtime endpoint: ${raw}`);
+      throw new Error(`Invalid sandbox endpoint: ${raw}`);
     }
     this.endpoint = raw;
     this.apiToken = options.apiToken?.trim() || undefined;
@@ -62,7 +62,7 @@ export class SandboxRuntimeClient {
       }
     }
     if (!resp.ok) {
-      throw new SandboxRuntimeError(resp.status, text || resp.statusText, parsed);
+      throw new SandboxError(resp.status, text || resp.statusText, parsed);
     }
     return parsed as T;
   }

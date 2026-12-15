@@ -21,11 +21,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 const (
-	vaultCredentialIntegrationEnvironment = "SANDBOX_RUNTIME_WORKLOAD_CREDENTIAL_INTEGRATION"
+	vaultCredentialIntegrationEnvironment = "SANDBOX_WORKLOAD_CREDENTIAL_INTEGRATION"
 	vaultCredentialIntegrationImage       = "docker.io/hashicorp/vault@sha256:47f14a6acb98f48d798a07df7c83f23a6e636e1cf724c5f8ff165cb32667a1e2"
 )
 

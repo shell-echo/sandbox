@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidCodingUnixObserver = errors.New("invalid private Coding Unix Docker observer")

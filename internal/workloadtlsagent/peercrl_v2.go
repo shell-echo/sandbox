@@ -9,13 +9,13 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // PeerCRLProtocolID is separate from the frozen v1 snapshot/sign protocol.
 // A production peer-revocation path must explicitly select v2; there is no
 // transparent downgrade to v1 if the peer-CRL capability is unavailable.
-const PeerCRLProtocolID = "sandbox-runtime.workload-tls-agent.v2"
+const PeerCRLProtocolID = "sandbox.workload-tls-agent.v2"
 
 const (
 	PeerCRLRequestType  = "peer_crl"
@@ -219,6 +219,6 @@ func verifyPeerCRLResponseIssuer(response PeerCRLResponse, request PeerCRLReques
 func peerCRLRequestDigest(request PeerCRLRequest) string {
 	request.RequestDigest = ""
 	document, _ := json.Marshal(request)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-tls-agent/peer-crl-request/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-tls-agent/peer-crl-request/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }

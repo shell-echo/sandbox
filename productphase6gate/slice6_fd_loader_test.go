@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6FDLoaderEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_FD_LOADER"
+const slice6FDLoaderEnv = "SANDBOX_PHASE6_SLICE6_FD_LOADER"
 
 // The fixture has no private data. It proves the one-shot loader's actual
 // Linux PID1 exec and sealed FD layout in a restricted Docker container, not

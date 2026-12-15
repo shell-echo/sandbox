@@ -9,9 +9,9 @@ import (
 	"sort"
 	"strings"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationharness"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationharness"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 type providerDocumentValidator interface {
@@ -328,7 +328,7 @@ func validCodingShellCapabilities(value map[string]any) bool {
 	}
 	for _, raw := range profiles {
 		profile, _ := raw.(map[string]any)
-		if stringValue(profile, "id") != "sandbox-runtime-coding-shell-v1" {
+		if stringValue(profile, "id") != "sandbox-coding-shell-v1" {
 			continue
 		}
 		ids := stringSlice(profile["capability_profile_ids"])

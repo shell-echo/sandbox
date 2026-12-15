@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
 )
 
 const (
@@ -510,12 +510,12 @@ func StressCommandDigest(value StressMeasurements) string {
 		Runs100      int    `json:"runs_100"`
 		InputsPerRun int    `json:"inputs_per_run"`
 	}{value.Harness, value.Runs50, value.Runs100, value.InputsPerRun}
-	return measurementDigest("sandbox-runtime/phase6-slice4/stress-command/v2", command)
+	return measurementDigest("sandbox/phase6-slice4/stress-command/v2", command)
 }
 
 func StressEvidenceDigest(value StressMeasurements) string {
 	value.EvidenceDigest = ""
-	return measurementDigest("sandbox-runtime/phase6-slice4/stress-evidence/v2", value)
+	return measurementDigest("sandbox/phase6-slice4/stress-evidence/v2", value)
 }
 
 func DesktopMediaCommandDigest(value DesktopMediaMeasurements) string {
@@ -528,17 +528,17 @@ func DesktopMediaCommandDigest(value DesktopMediaMeasurements) string {
 		FPSLimitMilli               int64  `json:"fps_limit_milli"`
 		BitrateLimitBPS             int64  `json:"bitrate_limit_bps"`
 	}{value.Harness, value.Sessions, value.WindowMilliseconds, value.FirstFrameLimitMilliseconds, value.InputProcessDeadlineMilliseconds, value.FPSLimitMilli, value.BitrateLimitBPS}
-	return measurementDigest("sandbox-runtime/phase6-slice4/media-command/v2", command)
+	return measurementDigest("sandbox/phase6-slice4/media-command/v2", command)
 }
 
 func DesktopMediaEvidenceDigest(value DesktopMediaMeasurements) string {
 	value.EvidenceDigest = ""
-	return measurementDigest("sandbox-runtime/phase6-slice4/media-evidence/v2", value)
+	return measurementDigest("sandbox/phase6-slice4/media-evidence/v2", value)
 }
 
 func CleanupEvidenceDigest(value Cleanup) string {
 	value.EvidenceDigest = ""
-	return measurementDigest("sandbox-runtime/phase6-slice4/cleanup-evidence/v2", value)
+	return measurementDigest("sandbox/phase6-slice4/cleanup-evidence/v2", value)
 }
 
 func measurementDigest(domain string, value any) string {
@@ -612,7 +612,7 @@ func scanUniqueJSON(decoder *json.Decoder) error {
 func digestWithoutSelf(manifest Manifest) string {
 	manifest.ManifestDigest = ""
 	document, _ := json.Marshal(manifest)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-slice4-manifest/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-slice4-manifest/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

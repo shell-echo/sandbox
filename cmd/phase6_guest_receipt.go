@@ -6,12 +6,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/roleprocess"
-	"github.com/shell-echo/sandbox-runtime/server"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/roleprocess"
+	"github.com/shell-echo/sandbox/server"
 )
 
 func newLocalGuestReceipt(deployment string, profile securityprofile.Profile, origin string) (*guestreceipt.Recorder, error) {

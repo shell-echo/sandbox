@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclecoordinator "github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclecoordinator "github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
 )
 
 func exerciseCodingExecIntentBootstrapPG(t *testing.T, ctx context.Context, store *Store, plan codingidentity.Plan, specs map[string]string, policy string) {
@@ -27,7 +27,7 @@ func exerciseCodingExecIntentBootstrapPG(t *testing.T, ctx context.Context, stor
 	// Coding fixture, before any accepted create. It is not production bootstrap.
 	before, beforeRev := codingPGSnapshot(t, ctx, store)
 	for _, key := range []string{codingExecIntentDocument, execDocument, lifecycleDocument} {
-		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],'null'::jsonb,true) WHERE singleton`, key); err != nil {
+		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],'null'::jsonb,true) WHERE singleton`, key); err != nil {
 			t.Fatal(err)
 		}
 		damaged, revision := codingPGSnapshot(t, ctx, store)
@@ -37,7 +37,7 @@ func exerciseCodingExecIntentBootstrapPG(t *testing.T, ctx context.Context, stor
 		if got, rev := codingPGSnapshot(t, ctx, store); got != damaged || rev != revision {
 			t.Fatal("corrupt bootstrap changed state")
 		}
-		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=documents-$1 WHERE singleton`, key); err != nil {
+		if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=documents-$1 WHERE singleton`, key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -58,16 +58,16 @@ func exerciseCodingExecIntentBootstrapPG(t *testing.T, ctx context.Context, stor
 	// Corruption injection is confined to the owned disposable database. Preserve
 	// exact document bytes; missing state must not be silently reinitialized.
 	var saved []byte
-	if err := store.pool.QueryRow(ctx, `SELECT documents->$1 FROM sandbox_runtime_provider.control_state WHERE singleton`, codingExecIntentDocument).Scan(&saved); err != nil {
+	if err := store.pool.QueryRow(ctx, `SELECT documents->$1 FROM sandbox_provider.control_state WHERE singleton`, codingExecIntentDocument).Scan(&saved); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=documents-$1 WHERE singleton`, codingExecIntentDocument); err != nil {
+	if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=documents-$1 WHERE singleton`, codingExecIntentDocument); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.InitializeCodingExecIntents(ctx); err == nil {
 		t.Fatal("missing initialized ledger was repaired")
 	}
-	if _, err := store.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, codingExecIntentDocument, saved); err != nil {
+	if _, err := store.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, codingExecIntentDocument, saved); err != nil {
 		t.Fatal(err)
 	}
 	if got, after := codingPGSnapshot(t, ctx, store); got != state || after != rev {
@@ -137,7 +137,7 @@ func exerciseCodingExecIntentPG(t *testing.T, ctx context.Context, store *Store,
 		t.Fatal(err)
 	}
 	defer rollbackBounded(tx, time.Second)
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	state, revision = codingPGSnapshot(t, ctx, store)

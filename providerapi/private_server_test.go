@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/option"
 )
 
 func TestNewPrivateServerFailsClosedBeforeBind(t *testing.T) {

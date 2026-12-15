@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/product"
-	blobs3 "github.com/shell-echo/sandbox-runtime/product/adapter/blob/s3"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/product"
+	blobs3 "github.com/shell-echo/sandbox/product/adapter/blob/s3"
 )
 
 const (

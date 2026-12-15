@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestDevelopmentClientCarriesMaterializationAndExactAuthority(t *testing.T) {
@@ -32,7 +32,7 @@ func TestDevelopmentClientCarriesMaterializationAndExactAuthority(t *testing.T) 
 		return "sha256:" + hex.EncodeToString(sum[:])
 	}
 	template := product.DevelopmentTemplate{
-		ID: product.DevelopmentTemplateID, Revision: digest("template"), RuntimeProfileID: "sandbox-runtime-coding-shell-v1", Image: "ghcr.io/example/image@" + digest("image"),
+		ID: product.DevelopmentTemplateID, Revision: digest("template"), RuntimeProfileID: "sandbox-coding-shell-v1", Image: "ghcr.io/example/image@" + digest("image"),
 		Mounts:     []product.DevelopmentMount{{Path: "/inputs", Mode: "ro"}, {Path: "/workspace", Mode: "rw"}, {Path: "/outputs", Mode: "rw"}, {Path: "/tmp", Mode: "rw"}},
 		Toolchains: []product.DevelopmentToolchain{{ID: "posix-shell", Version: "test-1", Digest: digest("toolchain"), Executable: "/bin/sh"}},
 	}

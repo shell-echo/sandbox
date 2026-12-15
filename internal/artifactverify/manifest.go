@@ -14,7 +14,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 func TestRunVerifiesDefinitionWithoutClaimingExecution(t *testing.T) {

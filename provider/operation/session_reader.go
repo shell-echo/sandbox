@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionapplication "github.com/shell-echo/sandbox-runtime/provider/session/application"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
 )
 
 type SessionReader struct {

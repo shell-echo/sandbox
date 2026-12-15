@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 // ReadTermination returns one validated PG snapshot, including the original

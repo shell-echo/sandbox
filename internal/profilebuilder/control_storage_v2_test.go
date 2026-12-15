@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6V2ControlStorageOriginalsMatchIntentAndSeal(t *testing.T) {
@@ -31,7 +31,7 @@ func TestSlice6V2ControlStorageOriginalsMatchIntentAndSeal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seal := fmt.Sprintf(`{"protocol":"sandbox-runtime.control-backend-source-provision.v2","namespace":%q,"loop_device":"/dev/loop7","file_device":123,"file_inode":456,"bytes":1073741824,"initial_image_sha256":%q,"control_gid":57011}`,
+	seal := fmt.Sprintf(`{"protocol":"sandbox.control-backend-source-provision.v2","namespace":%q,"loop_device":"/dev/loop7","file_device":123,"file_inode":456,"bytes":1073741824,"initial_image_sha256":%q,"control_gid":57011}`,
 		namespace, digest("initial backing"))
 	expected := securityprofile.ControlSourceAccessV1{Intent: intent, IntentDigest: intentDigest, SealDigest: digest(seal)}
 	if err := verifySlice6V2ControlStorage(expected, original, []byte(seal)); err != nil {

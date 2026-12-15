@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestLockedCatalogIsImmutableAndNondisclosing(t *testing.T) {

@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
-const codingPrivateProofSchema = "sandbox-runtime.test-only-coding-physical-proof.v1"
+const codingPrivateProofSchema = "sandbox.test-only-coding-physical-proof.v1"
 const codingRawOCIFixtureReference = "internal/dockercontrol/testdata/coding-oci-arm64-v8"
 
 type codingDiagnosticTraceItem struct {

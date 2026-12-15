@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/credentialbackend"
+	"github.com/shell-echo/sandbox/internal/credentialbackend"
 )
 
 const (
-	LedgerSchema   = "sandbox-runtime.workload-credential-ledger.v2"
+	LedgerSchema   = "sandbox.workload-credential-ledger.v2"
 	maxPolicies    = 128
 	maxLedgerItems = 8192
 
@@ -324,7 +324,7 @@ func issueSpec(policy Policy, leaseID string, ttl time.Duration) credentialbacke
 
 func backendBindingDigest(policy Policy) string {
 	document := []byte(policy.Principal.Digest() + "\x00" + policy.Digest() + "\x00" + policy.BackendID + "\x00" + policy.BackendPolicy)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-credential/backend-binding/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-credential/backend-binding/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

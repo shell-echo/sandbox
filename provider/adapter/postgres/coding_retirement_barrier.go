@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 // All generic Provider lifecycle writers use this same control_state row lock.
@@ -35,7 +35,7 @@ func mutateLifecycleWithRetirementGuard(ctx context.Context, store *Store,
 	}
 	defer rollbackBounded(tx, store.operationTimeout)
 	var markerDocument, slotsDocument, ledgerDocument []byte
-	if err := tx.QueryRow(opCtx, `SELECT documents->$1,documents->$2,documents->$3 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`,
+	if err := tx.QueryRow(opCtx, `SELECT documents->$1,documents->$2,documents->$3 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`,
 		codingIdentityMarkerDocument, codingIdentityStateDocument, lifecycleDocument).
 		Scan(&markerDocument, &slotsDocument, &ledgerDocument); err != nil {
 		return stateError(ctx, opCtx, err)
@@ -94,7 +94,7 @@ func mutateLifecycleWithRetirementGuard(ctx context.Context, store *Store,
 	if err := guard.checkWrites(map[string][]byte{lifecycleDocument: stored}); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_provider.control_state
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_provider.control_state
 SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true),revision=revision+1,updated_at=clock_timestamp()
 WHERE singleton`, lifecycleDocument, stored); err != nil {
 		return stateError(ctx, opCtx, err)
@@ -161,7 +161,7 @@ func checkCodingRetirementBarrierWithMarker(marker codingIdentityMarker,
 			(operation.RequestDigest != "" && operation.RequestDigest != original.RequestDigest) ||
 			!operation.Deadline.Equal(original.OperationDeadline) ||
 			sandbox.ProviderRevisionID != original.ProviderRevisionID ||
-			sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+			sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 			sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) ||
 			sandbox.Generation < original.CreationGeneration || tenantErr != nil ||
 			tenantDigest != original.TenantDigest ||
@@ -330,7 +330,7 @@ func validStoredRetirement(binding codingidentity.RetirementBinding,
 		sandbox.Validate() != nil || lease.Validate() != nil || original.Validate() != nil ||
 		current.Validate() != nil || sandbox.ID != claim.SandboxID ||
 		tenantError != nil || tenantDigest != claim.TenantDigest ||
-		sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+		sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) ||
 		sandbox.DesiredState != lifecycle.DesiredTerminated ||
 		sandbox.ObservedState != lifecycle.ObservedTerminating ||

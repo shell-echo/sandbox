@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/config"
+	"github.com/shell-echo/sandbox/config"
 )
 
 func TestBuildProductProductionObjectStorageAndSecretFileChecks(t *testing.T) {

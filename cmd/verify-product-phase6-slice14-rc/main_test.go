@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/deploymentprofile"
+	"github.com/shell-echo/sandbox/internal/deploymentprofile"
 )
 
 func d(s string) string {

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 type protocolFixture struct {
@@ -78,7 +78,7 @@ func TestProtocolBindsPrincipalPolicyAndV2Domain(t *testing.T) {
 	}
 
 	v1Downgrade := append([]byte(nil), document...)
-	v1Downgrade = bytes.Replace(v1Downgrade, []byte(ProtocolID), []byte("sandbox-runtime.workload-credential.v1"), 1)
+	v1Downgrade = bytes.Replace(v1Downgrade, []byte(ProtocolID), []byte("sandbox.workload-credential.v1"), 1)
 	if _, _, err := DecodeRequest(v1Downgrade, map[string]Policy{fixture.policy.ID: fixture.policy}, fixture.now); !errors.Is(err, ErrDenied) {
 		t.Fatalf("v1 downgrade error = %v", err)
 	}
@@ -167,7 +167,7 @@ func TestProtocolRejectsPrincipalPolicyReplayDomainAndCanonicalDrift(t *testing.
 	}
 	document, _ := json.Marshal(request)
 	unknown := append([]byte(`{"unknown":true,`), document[1:]...)
-	duplicate := append([]byte(`{"protocol":"sandbox-runtime.workload-credential.v2",`), document[1:]...)
+	duplicate := append([]byte(`{"protocol":"sandbox.workload-credential.v2",`), document[1:]...)
 	for _, candidate := range [][]byte{unknown, duplicate, append(document, '\n')} {
 		if _, _, err := DecodeRequest(candidate, map[string]Policy{fixture.policy.ID: fixture.policy}, fixture.now); !errors.Is(err, ErrDenied) {
 			t.Fatalf("noncanonical error = %v", err)

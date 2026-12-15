@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       external_caller_ref:
-        description: Immutable sandbox-runtime-external-caller commit
+        description: Immutable sandbox-external-caller commit
         required: true
         type: string
 
@@ -27,7 +27,7 @@ jobs:
       - name: Check out independent caller candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: shell-echo/sandbox-runtime-external-caller
+          repository: shell-echo/sandbox-external-caller
           ref: ${{ inputs.external_caller_ref }}
           path: external-caller
           fetch-depth: 0
@@ -62,7 +62,7 @@ jobs:
           provider_revision=$(git -C provider rev-parse HEAD)
           external_revision=$(git -C external-caller rev-parse HEAD)
           run_root="$RUNNER_TEMP/qualification/run"
-          docker pull ghcr.io/shell-echo/sandbox-runtime-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1
+          docker pull ghcr.io/shell-echo/sandbox-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1
           resolver_backup="$RUNNER_TEMP/qualification/resolv.conf"
           sudo cp /etc/resolv.conf "$resolver_backup"
           restore_resolver() {

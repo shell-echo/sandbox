@@ -12,7 +12,7 @@ import (
 
 // PeerCRLProtocolID is deliberately separate from the frozen certificate v1
 // wire contract. A peer-revocation request never grants write authority.
-const PeerCRLProtocolID = "sandbox-runtime.workload-certificate.v2"
+const PeerCRLProtocolID = "sandbox.workload-certificate.v2"
 
 type PeerCRLRequest struct {
 	Protocol             string `json:"protocol"`
@@ -232,14 +232,14 @@ func DecodePeerCRLResponse(document []byte, request PeerCRLRequest, policy Polic
 func peerCRLRequestDigest(request PeerCRLRequest) string {
 	request.RequestDigest, request.Signature = "", ""
 	document, _ := json.Marshal(request)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-certificate/peer-crl-request/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-certificate/peer-crl-request/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
 func peerCRLResponseDigest(response PeerCRLResponse) string {
 	response.ResponseDigest, response.Signature = "", ""
 	document, _ := json.Marshal(response)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-certificate/peer-crl-response/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-certificate/peer-crl-response/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

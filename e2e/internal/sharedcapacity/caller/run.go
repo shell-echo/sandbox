@@ -8,7 +8,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/sharedcapacity/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/sharedcapacity/wire"
 )
 
 const maxCommandBytes = 16 << 10

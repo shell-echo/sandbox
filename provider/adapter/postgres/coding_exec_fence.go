@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 const (
@@ -230,7 +230,7 @@ func (r *CodingLifecycleRepository) codingExecFenceTransaction(ctx context.Conte
 		return empty, stateError(ctx, opCtx, err)
 	}
 	defer rollbackBounded(tx, store.operationTimeout)
-	if err := tx.QueryRow(opCtx, `SELECT singleton FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`).Scan(new(bool)); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT singleton FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`).Scan(new(bool)); err != nil {
 		return empty, stateError(ctx, opCtx, err)
 	}
 	g, err := readCodingExecIsolation(opCtx, tx)
@@ -271,7 +271,7 @@ func (r *CodingLifecycleRepository) codingExecFenceTransaction(ctx context.Conte
 	if err != nil {
 		return empty, err
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(jsonb_set(documents,ARRAY[$1]::text[],$3::jsonb,true),ARRAY[$2]::text[],$4::jsonb,true),revision=revision+1,updated_at=clock_timestamp() WHERE singleton`, codingExecFenceDocument, writeKey, encoded, other); err != nil {
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(jsonb_set(documents,ARRAY[$1]::text[],$3::jsonb,true),ARRAY[$2]::text[],$4::jsonb,true),revision=revision+1,updated_at=clock_timestamp() WHERE singleton`, codingExecFenceDocument, writeKey, encoded, other); err != nil {
 		return empty, stateError(ctx, opCtx, err)
 	}
 	if err := tx.Commit(opCtx); err != nil {

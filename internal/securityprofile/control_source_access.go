@@ -9,11 +9,11 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
-const ControlSourceIntentProtocol = "sandbox-runtime.phase6-control-source-intent.v1"
-const ControlSourceAccessProtocol = "sandbox-runtime.phase6-control-source-access.v1"
+const ControlSourceIntentProtocol = "sandbox.phase6-control-source-intent.v1"
+const ControlSourceAccessProtocol = "sandbox.phase6-control-source-access.v1"
 const ControlSourceSocketTarget = "/run/control-storage-docker.sock"
 
 type ControlSourceDevice struct {
@@ -67,7 +67,7 @@ func NewControlSourceIntentV1(namespace string, control Principal, socketSource 
 		!validImageIdentity(control.ImageLocation, control.ImageIdentityKind, control.ImageReference, control.ImageDigest, control.ImagePlatform, control.ImageSelectedManifestDigest, control.ImageConfigDigest) || (socketSource != "/var/run/docker.sock" && socketSource != "/run/host-services/docker.proxy.sock") {
 		return ControlSourceIntentV1{}, ErrInvalidProfile
 	}
-	v := ControlSourceIntentV1{Protocol: ControlSourceIntentProtocol, Namespace: namespace, PrincipalDigest: control.PrincipalDigest, ImageLocation: control.ImageLocation, ImageKind: control.ImageIdentityKind, ImageReference: control.ImageReference, ImageDigest: control.ImageDigest, ImagePlatform: control.ImagePlatform, ImageManifest: control.ImageSelectedManifestDigest, ImageConfig: control.ImageConfigDigest, UID: 57010, GID: 57011, Groups: []uint32{0}, BackingStorageID: "control-backing-" + namespace, BackingTarget: controlstorage.SourceMountPath, BackingReadOnly: true, SealedImageBytes: 1 << 30, SourceProtocol: "sandbox-runtime.control-backend-source-provision.v2", SourceGID: 57011, DirectoryMode: 0o750, FileMode: 0o640, SelectedDevice: "/dev/loop7", SocketSource: socketSource, SocketTarget: ControlSourceSocketTarget, SocketReadOnly: true}
+	v := ControlSourceIntentV1{Protocol: ControlSourceIntentProtocol, Namespace: namespace, PrincipalDigest: control.PrincipalDigest, ImageLocation: control.ImageLocation, ImageKind: control.ImageIdentityKind, ImageReference: control.ImageReference, ImageDigest: control.ImageDigest, ImagePlatform: control.ImagePlatform, ImageManifest: control.ImageSelectedManifestDigest, ImageConfig: control.ImageConfigDigest, UID: 57010, GID: 57011, Groups: []uint32{0}, BackingStorageID: "control-backing-" + namespace, BackingTarget: controlstorage.SourceMountPath, BackingReadOnly: true, SealedImageBytes: 1 << 30, SourceProtocol: "sandbox.control-backend-source-provision.v2", SourceGID: 57011, DirectoryMode: 0o750, FileMode: 0o640, SelectedDevice: "/dev/loop7", SocketSource: socketSource, SocketTarget: ControlSourceSocketTarget, SocketReadOnly: true}
 	for i := 0; i < 8; i++ {
 		path := fmt.Sprintf("/dev/loop%d", i)
 		v.Devices = append(v.Devices, ControlSourceDevice{path, path, "r"})
@@ -145,7 +145,7 @@ func ReviewControlSourceProfile(document []byte) (ControlSourceReview, error) {
 	if e != nil || p.DockerControl.SourceAccess == nil || p.validateFields() != nil {
 		return ControlSourceReview{}, ErrInvalidProfile
 	}
-	r := ControlSourceReview{Protocol: "sandbox-runtime.control-source-review.v1", Admission: "held-not-a-permit", ProfileDigest: p.ProfileDigest, Source: *p.DockerControl.SourceAccess}
+	r := ControlSourceReview{Protocol: "sandbox.control-source-review.v1", Admission: "held-not-a-permit", ProfileDigest: p.ProfileDigest, Source: *p.DockerControl.SourceAccess}
 	if p.controlTrustDirectories() {
 		for _, a := range p.TrustAnchors {
 			if a.MountDirectory != "" {

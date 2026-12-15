@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productdevelopment "github.com/shell-echo/sandbox-runtime/product/adapter/development"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/product"
+	productdevelopment "github.com/shell-echo/sandbox/product/adapter/development"
 )
 
 func runGuestNode(config nodeConfig) error {

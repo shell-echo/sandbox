@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6V2SealBundleDirEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR"
+const slice6V2SealBundleDirEnv = "SANDBOX_PHASE6_SLICE6_SEAL_BUNDLE_DIR"
 
 var slice6V2RequiredCleanupClasses = []string{
 	"containers",

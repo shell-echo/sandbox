@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
-	"github.com/shell-echo/sandbox-runtime/productweb"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
+	"github.com/shell-echo/sandbox/productweb"
 )
 
 const maxProductWebSessionKeyFileBytes int64 = 128

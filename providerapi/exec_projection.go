@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	execapplication "github.com/shell-echo/sandbox-runtime/provider/exec/application"
-	execrepository "github.com/shell-echo/sandbox-runtime/provider/exec/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider/admission"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	execapplication "github.com/shell-echo/sandbox/provider/exec/application"
+	execrepository "github.com/shell-echo/sandbox/provider/exec/repository"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func (h *protectedHandler) serveExec(response http.ResponseWriter, request *http.Request, admitted admission.AdmissionContext, document []byte) {

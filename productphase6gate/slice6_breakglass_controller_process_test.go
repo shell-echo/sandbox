@@ -21,13 +21,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/breakglass"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6BreakGlassProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_BREAK_GLASS_PROCESS"
+const slice6BreakGlassProcessEnv = "SANDBOX_PHASE6_SLICE6_BREAK_GLASS_PROCESS"
 
 type slice6BreakGlassActorDocument struct {
 	ID        string `json:"id"`
@@ -58,7 +58,7 @@ func slice6BuildBreakGlassControllerInput(composed slice6VaultComposedInputs) ([
 	if err != nil {
 		return nil, nil, err
 	}
-	config := slice6BreakGlassConfigDocument{Protocol: "sandbox-runtime.break-glass-controller-config.v2",
+	config := slice6BreakGlassConfigDocument{Protocol: "sandbox.break-glass-controller-config.v2",
 		SecurityProfilePath:   "/run/phase6/config/" + securityprofile.Slice6ProfileConfigFile,
 		SecurityProfileDigest: profile.ProfileDigest, LedgerPath: ledgerPath, AuditPath: auditPath,
 		MaxTTLSeconds: 900}
@@ -961,7 +961,7 @@ func slice6FiniteBreakGlassTask(t *testing.T, ctx context.Context, run slice6Doc
 		Request      *breakglass.WireRequest `json:"request"`
 		Capability   *breakglass.Capability  `json:"capability"`
 	}
-	document, err := json.Marshal(operatorInput{Protocol: "sandbox-runtime.phase6-break-glass-operator-input.v1",
+	document, err := json.Marshal(operatorInput{Protocol: "sandbox.phase6-break-glass-operator-input.v1",
 		Operation: operation, SocketPath: binding.SocketPath,
 		ExpectedUID: binding.ServerUID, ExpectedGID: binding.ServerGID, DirectoryGID: binding.ClientGID,
 		TargetAgent: target, Request: wire, Capability: capability})

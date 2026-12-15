@@ -68,7 +68,7 @@ func projectCodingDaemonInfo(info system.Info, endpointScopeDigest string) (Codi
 	if err != nil {
 		return CodingDaemonObservation{}, ErrInvalidCodingDaemon
 	}
-	rootDigest := digest(append([]byte("sandbox-runtime/docker-control-coding-root-dir/v1\x00"), []byte(info.DockerRootDir)...))
+	rootDigest := digest(append([]byte("sandbox/docker-control-coding-root-dir/v1\x00"), []byte(info.DockerRootDir)...))
 	environment, err := json.Marshal(struct {
 		OSType        string `json:"os_type"`
 		Platform      string `json:"platform"`
@@ -79,8 +79,8 @@ func projectCodingDaemonInfo(info system.Info, endpointScopeDigest string) (Codi
 		return CodingDaemonObservation{}, ErrInvalidCodingDaemon
 	}
 	return CodingDaemonObservation{
-		IdentityDigest:    digest(append([]byte("sandbox-runtime/docker-control-coding-daemon-identity/v1\x00"), identity...)),
-		EnvironmentDigest: digest(append([]byte("sandbox-runtime/docker-control-coding-daemon-environment/v1\x00"), environment...)),
+		IdentityDigest:    digest(append([]byte("sandbox/docker-control-coding-daemon-identity/v1\x00"), identity...)),
+		EnvironmentDigest: digest(append([]byte("sandbox/docker-control-coding-daemon-environment/v1\x00"), environment...)),
 		Platform:          platform,
 	}, nil
 }

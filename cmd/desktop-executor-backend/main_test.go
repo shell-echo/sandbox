@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
 )
 
 func TestProductionAuthorityRequiresV2RemoteSigner(t *testing.T) {

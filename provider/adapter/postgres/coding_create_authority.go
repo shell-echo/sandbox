@@ -4,9 +4,9 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 // codingClaimFromAcceptedCreate is a pure projection for use *inside* a
@@ -25,7 +25,7 @@ func codingClaimFromAcceptedCreate(state *lifecyclerepository.State, operationID
 		return codingidentity.Claim{}, codingidentity.ErrConflict
 	}
 	sandbox, err := state.GetSandbox(operation.SandboxID)
-	if err != nil || sandbox.Validate() != nil || sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+	if err != nil || sandbox.Validate() != nil || sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) ||
 		sandbox.Generation != 1 || sandbox.ObservedGeneration != 0 ||
 		sandbox.ObservedState != lifecycle.ObservedRequested || sandbox.DesiredState != lifecycle.DesiredReady ||

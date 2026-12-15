@@ -21,15 +21,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/vaultkv"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
+	"github.com/shell-echo/sandbox/internal/breakglass"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref/vaultkv"
+	"github.com/shell-echo/sandbox/internal/secretref/workloadagent"
 )
 
 const (
-	configProtocol   = "sandbox-runtime.workload-material-agent-config.v1"
-	configProtocolV2 = "sandbox-runtime.workload-material-agent-config.v2"
+	configProtocol   = "sandbox.workload-material-agent-config.v1"
+	configProtocolV2 = "sandbox.workload-material-agent-config.v2"
 	maxConfigBytes   = 2 << 20
 	identityFD       = 3
 )

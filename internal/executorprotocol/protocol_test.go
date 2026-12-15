@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 func validOpen() Open {

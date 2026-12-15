@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	Schema  = "sandbox-runtime.security-principal.v1"
+	Schema  = "sandbox.security-principal.v1"
 	Version = 1
 
 	KindRuntimeRole     Kind = "runtime_role"
@@ -254,7 +254,7 @@ func (p Principal) Digest() string { return p.PrincipalDigest }
 func digest(principal Principal) string {
 	principal.PrincipalDigest = ""
 	document, _ := json.Marshal(principal)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/security-principal/v1\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/security-principal/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

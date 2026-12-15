@@ -11,14 +11,14 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/providercontract"
+	"github.com/shell-echo/sandbox/internal/providercontract"
 )
 
-const contractSourceRootEnvironment = "SANDBOX_RUNTIME_CONTRACT_SOURCE_ROOT"
+const contractSourceRootEnvironment = "SANDBOX_CONTRACT_SOURCE_ROOT"
 
 func TestLockedContractProjection(t *testing.T) {
 	sourceRoot := localContractSourceRoot(t)
-	lockPath := filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json")
+	lockPath := filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json")
 	projection, err := providercontract.Load(context.Background(), lockPath, sourceRoot)
 	if err != nil {
 		t.Fatalf("load local Provider projection: %v", err)
@@ -159,7 +159,7 @@ func TestLockedContractProjection(t *testing.T) {
 
 func TestLockedTerminalCapabilityAdvertisementProjection(t *testing.T) {
 	sourceRoot := localContractSourceRoot(t)
-	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json"), sourceRoot)
+	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json"), sourceRoot)
 	if err != nil {
 		t.Fatalf("load local Provider projection: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestLockedTerminalCapabilityAdvertisementProjection(t *testing.T) {
 		len(capabilities.Capabilities[0].Profiles) != 1 || capabilities.Capabilities[0].Profiles[0] != "terminal-v1" {
 		t.Fatalf("terminal capability projection = %#v", capabilities.Capabilities)
 	}
-	if len(capabilities.RuntimeProfiles) != 1 || capabilities.RuntimeProfiles[0].ID != "sandbox-runtime-terminal-v1" ||
+	if len(capabilities.RuntimeProfiles) != 1 || capabilities.RuntimeProfiles[0].ID != "sandbox-terminal-v1" ||
 		len(capabilities.RuntimeProfiles[0].CapabilityProfileIDs) != 1 || capabilities.RuntimeProfiles[0].CapabilityProfileIDs[0] != "terminal-v1" {
 		t.Fatalf("terminal runtime profile projection = %#v", capabilities.RuntimeProfiles)
 	}
@@ -238,7 +238,7 @@ func TestLockedTerminalCapabilityAdvertisementProjection(t *testing.T) {
 
 func TestLockedTerminalSessionContractConsistency(t *testing.T) {
 	sourceRoot := localContractSourceRoot(t)
-	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json"), sourceRoot)
+	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json"), sourceRoot)
 	if err != nil {
 		t.Fatalf("load local Provider projection: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestLockedTerminalSessionContractConsistency(t *testing.T) {
 
 func TestLockedCodingShellCapabilityAdvertisementProjection(t *testing.T) {
 	sourceRoot := localContractSourceRoot(t)
-	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json"), sourceRoot)
+	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json"), sourceRoot)
 	if err != nil {
 		t.Fatalf("load local Provider projection: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestLockedCodingShellCapabilityAdvertisementProjection(t *testing.T) {
 		t.Fatalf("terminal capability = %#v", terminal)
 	}
 	runtimeProfile := capabilities.RuntimeProfiles[0]
-	if runtimeProfile.ID != "sandbox-runtime-coding-shell-v1" || !reflect.DeepEqual(runtimeProfile.CapabilityProfileIDs, []string{"exec-v1", "terminal-v1"}) {
+	if runtimeProfile.ID != "sandbox-coding-shell-v1" || !reflect.DeepEqual(runtimeProfile.CapabilityProfileIDs, []string{"exec-v1", "terminal-v1"}) {
 		t.Fatalf("coding/shell runtime profile = %#v", runtimeProfile)
 	}
 
@@ -374,7 +374,7 @@ func TestLockedCodingShellCapabilityAdvertisementProjection(t *testing.T) {
 		if rule.Method != "GET" || rule.Path != "/v1/capabilities" || rule.Scope != "coding-shell-advertisement" ||
 			!reflect.DeepEqual(rule.Response.CapabilityIDs, []string{"sandbox.exec", "sandbox.terminal"}) ||
 			!reflect.DeepEqual(rule.Response.CapabilityProfiles, []string{"exec-v1", "terminal-v1"}) ||
-			rule.Response.RuntimeProfileID != "sandbox-runtime-coding-shell-v1" || rule.Response.ProfileMap != "explicit-capability_profile_ids" ||
+			rule.Response.RuntimeProfileID != "sandbox-coding-shell-v1" || rule.Response.ProfileMap != "explicit-capability_profile_ids" ||
 			!reflect.DeepEqual(rule.Response.StableMounts, []string{"/inputs", "/workspace", "/outputs", "/tmp"}) || len(rule.Response.EvidenceRoutes) != 2 {
 			t.Fatalf("coding/shell advertisement semantic rule = %#v", rule)
 		}
@@ -395,7 +395,7 @@ func TestLockedCodingShellCapabilityAdvertisementProjection(t *testing.T) {
 
 func TestLockedCodingShellContractConsistency(t *testing.T) {
 	sourceRoot := localContractSourceRoot(t)
-	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json"), sourceRoot)
+	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json"), sourceRoot)
 	if err != nil {
 		t.Fatalf("load local Provider projection: %v", err)
 	}

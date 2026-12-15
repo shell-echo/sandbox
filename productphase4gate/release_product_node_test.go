@@ -16,13 +16,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
-	productprovider "github.com/shell-echo/sandbox-runtime/product/adapter/provider"
-	recordinglocal "github.com/shell-echo/sandbox-runtime/product/adapter/recording/local"
-	"github.com/shell-echo/sandbox-runtime/productapi"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
+	productprovider "github.com/shell-echo/sandbox/product/adapter/provider"
+	recordinglocal "github.com/shell-echo/sandbox/product/adapter/recording/local"
+	"github.com/shell-echo/sandbox/productapi"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const (

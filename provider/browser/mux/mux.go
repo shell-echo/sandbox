@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/browsercdp"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/internal/browsercdp"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/provider/browser"
 )
 
 const (

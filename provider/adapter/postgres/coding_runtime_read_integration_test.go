@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclecoordinator "github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclecoordinator "github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
 )
 
 // The database is real and owned by the parent disposable test. Control is
@@ -82,7 +82,7 @@ func exerciseCodingRuntimePreflightPG(t *testing.T, ctx context.Context, store *
 		t.Fatal(err)
 	}
 	defer rollbackBounded(tx, time.Second)
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	for _, fence := range []int64{execRequest.FencingToken, execRequest.FencingToken + 100} {

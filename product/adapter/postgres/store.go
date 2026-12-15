@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 const (
@@ -74,8 +74,8 @@ func (s *Store) CreateWorkspace(ctx context.Context, command product.CreateWorks
 	}
 	var workspaceCount, workspaceLimit int
 	if err := tx.QueryRow(opCtx, `SELECT
-    (SELECT count(*) FROM sandbox_runtime_product.workspaces WHERE tenant_id=$1 AND desired_state <> 'terminated'),
-    COALESCE((SELECT max_workspaces FROM sandbox_runtime_product.tenant_quotas WHERE tenant_id=$1),100)`, command.TenantID).Scan(&workspaceCount, &workspaceLimit); err != nil {
+    (SELECT count(*) FROM sandbox_product.workspaces WHERE tenant_id=$1 AND desired_state <> 'terminated'),
+    COALESCE((SELECT max_workspaces FROM sandbox_product.tenant_quotas WHERE tenant_id=$1),100)`, command.TenantID).Scan(&workspaceCount, &workspaceLimit); err != nil {
 		return product.CreateWorkspaceResult{}, storeError(ctx, opCtx, err, false)
 	}
 	if workspaceCount >= workspaceLimit {
@@ -86,7 +86,7 @@ func (s *Store) CreateWorkspace(ctx context.Context, command product.CreateWorks
 	if err != nil {
 		return product.CreateWorkspaceResult{}, product.ErrInvalid
 	}
-	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.workspaces
+	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.workspaces
     (tenant_id, workspace_id, owner_actor_type, owner_actor_id, display_name, primary_slot_key,
      desired_state, observed_state, version, lease_expires_at, next_event_sequence, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, 'primary-code', 'active', 'requested', 1, $6, 2, $7, $7)`,
@@ -94,7 +94,7 @@ VALUES ($1, $2, $3, $4, $5, 'primary-code', 'active', 'requested', 1, $6, 2, $7,
 		command.DisplayName, now.Add(command.Lifetime), now); err != nil {
 		return product.CreateWorkspaceResult{}, storeError(ctx, opCtx, err, false)
 	}
-	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.workspace_slots
+	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.workspace_slots
     (tenant_id, workspace_id, slot_key, kind, profile_id, required_capabilities, desired_state,
      observed_state, generation, observed_generation, version, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 'requested', 1, 0, 1, $8, $8)`,
@@ -102,7 +102,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, 'requested', 1, 0, 1, $8, $8)`,
 		command.PrimarySlot.ProfileID, capabilities, command.PrimarySlot.DesiredState, now); err != nil {
 		return product.CreateWorkspaceResult{}, storeError(ctx, opCtx, err, false)
 	}
-	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.product_operations
+	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.product_operations
     (tenant_id, operation_id, operation_type, workspace_id, submitted_actor_type, submitted_actor_id,
      state, reconciliation_status, version, accepted_at, updated_at)
 VALUES ($1, $2, 'create_workspace', $3, $4, $5, 'accepted', 'pending', 1, $6, $6)`,
@@ -113,7 +113,7 @@ VALUES ($1, $2, 'create_workspace', $3, $4, $5, 'accepted', 'pending', 1, $6, $6
 		"primary_slot_key": command.PrimarySlot.SlotKey,
 		"profile_id":       command.PrimarySlot.ProfileID,
 	})
-	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.workspace_events
+	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.workspace_events
     (tenant_id, workspace_id, sequence, event_id, event_type, subject_type, subject_id,
      operation_id, actor_type, actor_id, occurred_at, attributes)
 VALUES ($1, $2, 1, $3, 'workspace.create_accepted', 'workspace', $2, $4, $5, $6, $7, $8)`,
@@ -127,7 +127,7 @@ VALUES ($1, $2, 1, $3, 'workspace.create_accepted', 'workspace', $2, $4, $5, $6,
 		"slot_key":     command.PrimarySlot.SlotKey,
 		"generation":   1,
 	})
-	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.outbox
+	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.outbox
     (tenant_id, outbox_id, workspace_id, operation_id, message_type, payload, state,
      attempt_count, available_at, created_at, updated_at)
 VALUES ($1, $2, $3, $4, 'workspace.reconcile', $5, 'pending', 0, $6, $6, $6)`,
@@ -166,7 +166,7 @@ func (s *Store) GetWorkspace(ctx context.Context, tenantID, workspaceID string) 
 	err = tx.QueryRow(opCtx, `SELECT workspace_id, tenant_id, owner_actor_type, owner_actor_id,
        display_name, primary_slot_key, desired_state, observed_state, version, lease_expires_at,
        created_at, updated_at
-FROM sandbox_runtime_product.workspaces WHERE tenant_id = $1 AND workspace_id = $2`, tenantID, workspaceID).Scan(
+FROM sandbox_product.workspaces WHERE tenant_id = $1 AND workspace_id = $2`, tenantID, workspaceID).Scan(
 		&workspace.ID, &workspace.TenantID, &actorType, &workspace.Owner.ID,
 		&workspace.DisplayName, &workspace.PrimarySlotKey, &workspace.DesiredState, &workspace.ObservedState,
 		&workspace.Version, &workspace.LeaseExpiresAt, &workspace.CreatedAt, &workspace.UpdatedAt,
@@ -180,7 +180,7 @@ FROM sandbox_runtime_product.workspaces WHERE tenant_id = $1 AND workspace_id = 
 	workspace.Owner.Type = product.ActorType(actorType)
 	rows, err := tx.Query(opCtx, `SELECT slot_key, kind, profile_id, required_capabilities,
        desired_state, observed_state, generation, observed_generation, version, created_at, updated_at
-FROM sandbox_runtime_product.workspace_slots
+FROM sandbox_product.workspace_slots
 WHERE tenant_id = $1 AND workspace_id = $2 ORDER BY slot_key`, tenantID, workspaceID)
 	if err != nil {
 		return product.Workspace{}, storeError(ctx, opCtx, err, false)
@@ -217,15 +217,15 @@ func (s *Store) ListWorkspaces(ctx context.Context, tenantID string, actor produ
 	}
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	query := `SELECT workspace_id FROM sandbox_runtime_product.workspaces
+	query := `SELECT workspace_id FROM sandbox_product.workspaces
 WHERE tenant_id=$1 AND owner_actor_type=$2 AND owner_actor_id=$3
 ORDER BY created_at DESC, workspace_id DESC LIMIT $4`
 	arguments := []any{tenantID, string(actor.Type), actor.ID, limit + 1}
 	if cursor != "" {
-		query = `SELECT workspace_id FROM sandbox_runtime_product.workspaces
+		query = `SELECT workspace_id FROM sandbox_product.workspaces
 WHERE tenant_id=$1 AND owner_actor_type=$2 AND owner_actor_id=$3
   AND (created_at,workspace_id) < (
-    SELECT created_at,workspace_id FROM sandbox_runtime_product.workspaces
+    SELECT created_at,workspace_id FROM sandbox_product.workspaces
     WHERE tenant_id=$1 AND owner_actor_type=$2 AND owner_actor_id=$3 AND workspace_id=$4)
 ORDER BY created_at DESC, workspace_id DESC LIMIT $5`
 		arguments = []any{tenantID, string(actor.Type), actor.ID, cursor, limit + 1}
@@ -250,7 +250,7 @@ ORDER BY created_at DESC, workspace_id DESC LIMIT $5`
 	rows.Close()
 	if cursor != "" && len(identifiers) == 0 {
 		var exists bool
-		err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_runtime_product.workspaces WHERE tenant_id=$1 AND owner_actor_type=$2 AND owner_actor_id=$3 AND workspace_id=$4)`, tenantID, string(actor.Type), actor.ID, cursor).Scan(&exists)
+		err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.workspaces WHERE tenant_id=$1 AND owner_actor_type=$2 AND owner_actor_id=$3 AND workspace_id=$4)`, tenantID, string(actor.Type), actor.ID, cursor).Scan(&exists)
 		if err != nil {
 			return nil, "", storeError(ctx, opCtx, err, false)
 		}
@@ -285,7 +285,7 @@ func (s *Store) GetOperation(ctx context.Context, tenantID, operationID string) 
 	err := s.pool.QueryRow(opCtx, `SELECT operation_id, operation_type, workspace_id,COALESCE(slot_key,''),COALESCE(session_id,''),COALESCE(agent_run_id,''),
        submitted_actor_type, submitted_actor_id, state, reconciliation_status, version,
        accepted_at, updated_at
-FROM sandbox_runtime_product.product_operations WHERE tenant_id = $1 AND operation_id = $2`, tenantID, operationID).Scan(
+FROM sandbox_product.product_operations WHERE tenant_id = $1 AND operation_id = $2`, tenantID, operationID).Scan(
 		&operation.ID, &operation.Type, &operation.WorkspaceID, &operation.SlotKey, &operation.SessionID, &operation.AgentRunID, &actorType, &operation.SubmittedBy.ID,
 		&operation.State, &operation.ReconciliationStatus, &operation.Version, &operation.AcceptedAt,
 		&operation.UpdatedAt,
@@ -312,7 +312,7 @@ func reserveIdempotency(
 	command product.CreateWorkspaceCommand,
 	now time.Time,
 ) (bool, error) {
-	tag, err := tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.idempotency_records
+	tag, err := tx.Exec(ctx, `INSERT INTO sandbox_product.idempotency_records
     (tenant_id, actor_type, actor_id, method, normalized_path, idempotency_key, request_digest,
      result_workspace_id, result_operation_id, created_at, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -338,8 +338,8 @@ func loadIdempotentResult(
 	err := tx.QueryRow(ctx, `SELECT i.request_digest, i.result_workspace_id,
        o.operation_id, o.operation_type, o.workspace_id,COALESCE(o.slot_key,''),COALESCE(o.session_id,''),COALESCE(o.agent_run_id,''),o.submitted_actor_type,
        o.submitted_actor_id, o.state, o.reconciliation_status, o.version, o.accepted_at, o.updated_at
-FROM sandbox_runtime_product.idempotency_records AS i
-JOIN sandbox_runtime_product.product_operations AS o
+FROM sandbox_product.idempotency_records AS i
+JOIN sandbox_product.product_operations AS o
   ON o.tenant_id = i.tenant_id AND o.operation_id = i.result_operation_id
 WHERE i.tenant_id = $1 AND i.actor_type = $2 AND i.actor_id = $3 AND i.method = $4
   AND i.normalized_path = $5 AND i.idempotency_key = $6`,

@@ -48,7 +48,7 @@ func (p *SourceProbe) Observe(ctx context.Context) (string, error) {
 		Backend DedicatedBackend
 		Source  sourceIdentity
 	}{s.current.Binding, *s.kernel, *s.backend, s.source.identity})
-	return sum(append([]byte("sandbox-runtime/control-source-bound-observation/v2\x00"), d...)), nil
+	return sum(append([]byte("sandbox/control-source-bound-observation/v2\x00"), d...)), nil
 }
 func (p *SourceProbe) Close() error {
 	if p == nil || p.root == nil {

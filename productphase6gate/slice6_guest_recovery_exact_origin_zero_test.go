@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 var slice6GuestRecoveryExactOriginZeroRawNames = [3]string{
@@ -78,7 +78,7 @@ func (run *slice6ReceiptEvidenceRun) proveGuestRecoveryExactOriginZero(ctx conte
 	}
 	started := time.Now().UTC()
 	receipt := slice6GuestRecoveryExactOriginZeroReceipt{
-		Protocol: "sandbox-runtime.phase6-guest-exact-origin-zero.v1", RunID: run.id,
+		Protocol: "sandbox.phase6-guest-exact-origin-zero.v1", RunID: run.id,
 		PrecleanupDigest: precleanupDigest, DockerZeroDigest: slice6ReceiptSHA256(encodedDockerZero),
 		CreatedNetworksDigest: input.CreatedNetworksDigest,
 		VaultOriginDigest:     slice6GuestRecoveryOriginDigest(input.VaultOrigin),
@@ -117,7 +117,7 @@ func (run *slice6ReceiptEvidenceRun) proveGuestRecoveryExactOriginZero(ctx conte
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryExactOriginZeroRaw(
 	input slice6GuestRecoveryPrecleanupInput, dockerZero slice6GuestRecoveryDockerZeroReceipt,
 	receipt slice6GuestRecoveryExactOriginZeroReceipt) error {
-	if run == nil || run.check() != nil || receipt.Protocol != "sandbox-runtime.phase6-guest-exact-origin-zero.v1" ||
+	if run == nil || run.check() != nil || receipt.Protocol != "sandbox.phase6-guest-exact-origin-zero.v1" ||
 		receipt.RunID != run.id || receipt.Disposition != "exact_docker_origin_zero_component" ||
 		receipt.PrecleanupDigest != dockerZero.PrecleanupDigest ||
 		receipt.CreatedNetworksDigest != input.CreatedNetworksDigest ||

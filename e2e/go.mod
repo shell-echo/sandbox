@@ -1,4 +1,4 @@
-module github.com/shell-echo/sandbox-runtime-e2e
+module github.com/shell-echo/sandbox-e2e
 
 go 1.26.0
 
@@ -11,7 +11,7 @@ require (
 	github.com/moby/moby/client v0.5.0
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/redis/go-redis/v9 v9.22.0
-	github.com/shell-echo/sandbox-runtime v0.0.0
+	github.com/shell-echo/sandbox v0.0.0
 	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 )
@@ -44,4 +44,4 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 )
 
-replace github.com/shell-echo/sandbox-runtime => ..
+replace github.com/shell-echo/sandbox => ..

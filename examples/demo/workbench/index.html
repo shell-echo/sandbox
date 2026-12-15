@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Sandbox Runtime · Interactive Workbench</title>
+<title>Sandbox · Interactive Workbench</title>
 <link rel="stylesheet" href="/assets/xterm/xterm.css" />
 <style>
   /* Authentic shadcn/ui Zinc Neutral Design Tokens (Light default + True Neutral Dark) */
@@ -369,7 +369,7 @@
       <div class="logo" aria-hidden="true">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6v6H9z"/></svg>
       </div>
-      <span class="brand-title">Sandbox Runtime</span>
+      <span class="brand-title">Sandbox</span>
       <span class="divider-v"></span>
       <div class="meta-pills">
         <span class="pill"><span class="dot live" id="rfb-dot"></span><span id="rfb-label">30fps RFB</span></span>
@@ -1082,13 +1082,13 @@ function sendPtyLine(cmd) {
 async function runCodingRoCheck() {
   const box = document.getElementById('ro-result');
   box.style.display = 'block';
-  box.textContent = '正在调用真实 sandbox-runtime /instances/:id/exec 验证只读根容器…';
+  box.textContent = '正在调用真实 sandbox /instances/:id/exec 验证只读根容器…';
   try {
     const res = await api('/api/coding/exec', {
       method: 'POST',
       body: JSON.stringify({ command: 'id && uname -srm && (touch /ro-probe 2>&1 || echo READ_ONLY_ROOTFS_ENFORCED)' }),
     });
-    box.textContent = `[sandbox-runtime Coding Slot · ${res.duration_ms}ms]\n${res.output.trim()}`;
+    box.textContent = `[sandbox Coding Slot · ${res.duration_ms}ms]\n${res.output.trim()}`;
   } catch (err) {
     box.textContent = 'ERROR: ' + err.message;
   }

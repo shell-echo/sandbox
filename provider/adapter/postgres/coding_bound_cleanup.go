@@ -9,10 +9,10 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 type codingCleanupAdmission struct {
@@ -182,7 +182,7 @@ func beginCodingCurrentCleanup(ctx context.Context, slots *codingidentity.State,
 	stage = "current-sandbox"
 	sandbox, err := ledger.GetSandbox(create.SandboxID)
 	if err != nil || sandbox.Validate() != nil || sandbox.ProviderRevisionID != create.ProviderRevisionID ||
-		sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+		sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) ||
 		sandbox.DesiredState != lifecycle.DesiredTerminated ||
 		sandbox.Generation <= create.CreationGeneration {

@@ -20,12 +20,12 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
 
 const (
@@ -39,16 +39,16 @@ const (
 var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 const (
-	managedLabel        = "io.github.shell-echo.sandbox-runtime.managed"
-	ownerLabel          = "io.github.shell-echo.sandbox-runtime.owner"
-	sandboxLabel        = "io.github.shell-echo.sandbox-runtime.provider-sandbox-id"
-	desktopSessionLabel = "io.github.shell-echo.sandbox-runtime.desktop-session-id"
-	namespaceLabel      = "io.github.shell-echo.sandbox-runtime.namespace"
-	controllerLabel     = "io.github.shell-echo.sandbox-runtime.controller-id"
-	runtimeProfileLabel = "io.github.shell-echo.sandbox-runtime.runtime-profile"
-	specDigestLabel     = "io.github.shell-echo.sandbox-runtime.desktop-spec-digest"
+	managedLabel        = "io.github.shell-echo.sandbox.managed"
+	ownerLabel          = "io.github.shell-echo.sandbox.owner"
+	sandboxLabel        = "io.github.shell-echo.sandbox.provider-sandbox-id"
+	desktopSessionLabel = "io.github.shell-echo.sandbox.desktop-session-id"
+	namespaceLabel      = "io.github.shell-echo.sandbox.namespace"
+	controllerLabel     = "io.github.shell-echo.sandbox.controller-id"
+	runtimeProfileLabel = "io.github.shell-echo.sandbox.runtime-profile"
+	specDigestLabel     = "io.github.shell-echo.sandbox.desktop-spec-digest"
 	providerOwner       = "provider-desktop-runtime"
-	imageIdentityPrefix = "io.github.shell-echo.sandbox-runtime."
+	imageIdentityPrefix = "io.github.shell-echo.sandbox."
 )
 
 type Driver struct {
@@ -254,18 +254,18 @@ func validateImage(info imageInfo, manifest desktopimage.Phase5ProductionRelease
 	source, ok := manifest.Source.Manifests[platform]
 	labels := info.labels
 	wantIdentityLabels := map[string]string{
-		"io.github.shell-echo.sandbox-runtime.profile":                      desktopimage.ProfileID,
-		"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":      desktopimage.BrokerProtocol,
-		"io.github.shell-echo.sandbox-runtime.desktop-broker-path":          desktopimage.BrokerPath,
-		"io.github.shell-echo.sandbox-runtime.package-archive-set-digest":   source.PackageArchiveSetDigest,
-		"io.github.shell-echo.sandbox-runtime.provenance.source-digest":     source.Digest,
-		"io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch": "0",
+		"io.github.shell-echo.sandbox.profile":                      desktopimage.ProfileID,
+		"io.github.shell-echo.sandbox.desktop-broker-protocol":      desktopimage.BrokerProtocol,
+		"io.github.shell-echo.sandbox.desktop-broker-path":          desktopimage.BrokerPath,
+		"io.github.shell-echo.sandbox.package-archive-set-digest":   source.PackageArchiveSetDigest,
+		"io.github.shell-echo.sandbox.provenance.source-digest":     source.Digest,
+		"io.github.shell-echo.sandbox.provenance.source-date-epoch": "0",
 	}
 	if !ok || !exactIdentityLabels(labels, wantIdentityLabels) ||
 		labels["org.opencontainers.image.base.digest"] != source.Digest ||
 		labels["org.opencontainers.image.base.name"] != desktopimage.SourceRepository ||
 		labels["org.opencontainers.image.revision"] != publication.SourceCommit ||
-		labels["org.opencontainers.image.source"] != "https://github.com/shell-echo/sandbox-runtime" ||
+		labels["org.opencontainers.image.source"] != "https://github.com/shell-echo/sandbox" ||
 		labels["org.opencontainers.image.version"] != desktopimage.ProfileID {
 		return ErrInvalidRuntime
 	}
@@ -315,18 +315,18 @@ func validateCandidateImage(info imageInfo, manifest desktopimage.Manifest, cand
 	source, ok := manifest.Source.Manifests[platform]
 	labels := info.labels
 	wantIdentityLabels := map[string]string{
-		"io.github.shell-echo.sandbox-runtime.profile":                      candidate.ProfileID,
-		"io.github.shell-echo.sandbox-runtime.candidate-classification":     desktopcandidate.Classification,
-		"io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest":    candidate.APKLockDigest,
-		"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":      candidate.BrokerProtocol,
-		"io.github.shell-echo.sandbox-runtime.desktop-broker-path":          desktopimage.BrokerPath,
-		"io.github.shell-echo.sandbox-runtime.package-archive-set-digest":   candidate.PackageArchiveSetDigest,
-		"io.github.shell-echo.sandbox-runtime.installed-set-digest":         candidate.InstalledSetDigest,
-		"io.github.shell-echo.sandbox-runtime.provenance.source-digest":     candidate.BaseImageDigest,
-		"io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch": "0",
+		"io.github.shell-echo.sandbox.profile":                      candidate.ProfileID,
+		"io.github.shell-echo.sandbox.candidate-classification":     desktopcandidate.Classification,
+		"io.github.shell-echo.sandbox.candidate-apk-lock-digest":    candidate.APKLockDigest,
+		"io.github.shell-echo.sandbox.desktop-broker-protocol":      candidate.BrokerProtocol,
+		"io.github.shell-echo.sandbox.desktop-broker-path":          desktopimage.BrokerPath,
+		"io.github.shell-echo.sandbox.package-archive-set-digest":   candidate.PackageArchiveSetDigest,
+		"io.github.shell-echo.sandbox.installed-set-digest":         candidate.InstalledSetDigest,
+		"io.github.shell-echo.sandbox.provenance.source-digest":     candidate.BaseImageDigest,
+		"io.github.shell-echo.sandbox.provenance.source-date-epoch": "0",
 	}
 	if candidate.Version == desktopcandidate.CurrentVersion {
-		wantIdentityLabels["io.github.shell-echo.sandbox-runtime.workload-account-digest"] = candidate.WorkloadAccountDigest
+		wantIdentityLabels["io.github.shell-echo.sandbox.workload-account-digest"] = candidate.WorkloadAccountDigest
 	}
 	if !ok || platform != candidate.Platform || source.Digest != candidate.BaseImageDigest ||
 		source.PackageArchiveSetDigest != candidate.PackageArchiveSetDigest || source.InstalledSetDigest != candidate.InstalledSetDigest ||
@@ -334,7 +334,7 @@ func validateCandidateImage(info imageInfo, manifest desktopimage.Manifest, cand
 		labels["org.opencontainers.image.base.digest"] != candidate.BaseImageDigest ||
 		labels["org.opencontainers.image.base.name"] != desktopimage.SourceRepository ||
 		labels["org.opencontainers.image.revision"] != candidate.SourceRevision ||
-		labels["org.opencontainers.image.source"] != "https://github.com/shell-echo/sandbox-runtime" ||
+		labels["org.opencontainers.image.source"] != "https://github.com/shell-echo/sandbox" ||
 		labels["org.opencontainers.image.version"] != desktopimage.ProfileID {
 		return ErrInvalidRuntime
 	}
@@ -863,8 +863,8 @@ func (d *Driver) createRequest(state desktopState) createRequest {
 	if d.options.BridgeKeyID != "" {
 		sessionProtocol = desktopbroker.SessionProtocolV2ID
 		environment = append(environment,
-			"SANDBOX_RUNTIME_DESKTOP_BRIDGE_PUBLIC_KEY="+base64.RawStdEncoding.EncodeToString(d.options.BridgePublicKey),
-			"SANDBOX_RUNTIME_DESKTOP_BRIDGE_KEY_ID="+d.options.BridgeKeyID)
+			"SANDBOX_DESKTOP_BRIDGE_PUBLIC_KEY="+base64.RawStdEncoding.EncodeToString(d.options.BridgePublicKey),
+			"SANDBOX_DESKTOP_BRIDGE_KEY_ID="+d.options.BridgeKeyID)
 	}
 	environment = append(environment, desktopbroker.SessionProtocolEnv+"="+sessionProtocol)
 	identity, _ := restricted.DesktopIdentity(d.options.Namespace, d.options.ControllerID, state.Request.SandboxID, state.Request.DesktopSessionID, state.Request.ExpectedGeneration, state.Request.FencingToken)

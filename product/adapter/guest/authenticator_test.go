@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestAuthenticationErrorSeparatesDefiniteDependencyFailureFromUnknownCommit(t *testing.T) {

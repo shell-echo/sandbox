@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:protected-operation-jws-header:v1",
-  "title": "Sandbox Runtime Protected Operation JWS Header",
+  "$id": "urn:shell-echo:sandbox:contract:protected-operation-jws-header:v1",
+  "title": "Sandbox Protected Operation JWS Header",
   "type": "object",
   "additionalProperties": false,
   "required": ["alg", "kid", "typ"],

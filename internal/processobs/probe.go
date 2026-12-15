@@ -1,6 +1,6 @@
 package processobs
 
-import "github.com/shell-echo/sandbox-runtime/internal/trustanchor"
+import "github.com/shell-echo/sandbox/internal/trustanchor"
 
 const ProbePath = "/usr/local/bin/control-process-observe"
 

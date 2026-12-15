@@ -12,7 +12,7 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 const (
@@ -63,7 +63,7 @@ func NewWitnessedActionFencer(capacity *Capacity, witness ActionHistoryWitness) 
 		strconv.Itoa(maxWitnessedActionHistoryEntries),
 	}, "|")
 	policyDigest := sha256.Sum256([]byte(policyInput))
-	prefix := "sandbox-runtime:{" + capacity.keyTag + "}:capacity:action-fence:"
+	prefix := "sandbox:{" + capacity.keyTag + "}:capacity:action-fence:"
 	return &WitnessedActionFencer{
 		capacity:  capacity,
 		witness:   witness,

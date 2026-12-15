@@ -1,8 +1,8 @@
 openapi: 3.1.1
 info:
-  title: Shell Echo Sandbox Runtime Provider API
+  title: Shell Echo Sandbox Provider API
   version: 1.0.0
-  x-contract-namespace: urn:shell-echo:sandbox-runtime:provider-v1
+  x-contract-namespace: urn:shell-echo:sandbox:provider-v1
   x-contract-license: MIT
 servers:
   - url: https://provider.invalid
@@ -1433,7 +1433,7 @@ paths:
         id: sandbox.terminal-connect
         version: 1.0.0
         profile: terminal-connect-v1
-      x-websocket-protocol: sandbox-runtime-terminal.v1
+      x-websocket-protocol: sandbox-terminal.v1
       x-websocket-compression: forbidden
       x-websocket-message-mode: binary-ordered-bytes-message-boundaries-not-semantic
       x-max-websocket-message-bytes: 65536
@@ -1447,10 +1447,10 @@ paths:
         - name: Sec-WebSocket-Protocol
           in: header
           required: true
-          description: Exactly one offered subprotocol, sandbox-runtime-terminal.v1.
+          description: Exactly one offered subprotocol, sandbox-terminal.v1.
           schema:
             type: string
-            const: sandbox-runtime-terminal.v1
+            const: sandbox-terminal.v1
       responses:
         '101':
           description: >-
@@ -1464,7 +1464,7 @@ paths:
               required: true
               schema:
                 type: string
-                const: sandbox-runtime-terminal.v1
+                const: sandbox-terminal.v1
         '400':
           description: Header, descriptor, WebSocket negotiation, or target is invalid
           content:
@@ -1735,7 +1735,7 @@ paths:
 components:
   parameters:
     AdmissionContextHeader:
-      name: X-Sandbox-Runtime-Admission-Context
+      name: X-Sandbox-Admission-Context
       in: header
       required: true
       description: >-
@@ -1753,7 +1753,7 @@ components:
       x-decoded-schema:
         $ref: ../schemas/admission-context.schema.json
     RuntimeSessionHandoffHeader:
-      name: X-Sandbox-Runtime-Session-Handoff
+      name: X-Sandbox-Session-Handoff
       in: header
       required: true
       description: >-

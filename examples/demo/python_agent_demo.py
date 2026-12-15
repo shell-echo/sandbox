@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end Python SDK demo for sandbox-runtime.
+"""End-to-end Python SDK demo for sandbox.
 
 Usage:
     PYTHONPATH=sdk/python python3 examples/demo/python_agent_demo.py [endpoint]
@@ -10,12 +10,12 @@ from __future__ import annotations
 import sys
 import urllib.request
 
-from sandbox_runtime import SandboxManager, normalize_workspace_path
+from sandbox import SandboxManager, normalize_workspace_path
 
 
 def main() -> None:
     endpoint = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8080"
-    print(f"==> Connecting to sandbox-runtime at {endpoint}")
+    print(f"==> Connecting to sandbox at {endpoint}")
 
     # 1. Verify health + W3C traceparent propagation
     req = urllib.request.Request(
@@ -36,7 +36,7 @@ def main() -> None:
         assert session is not None
 
         # 3. Execute a bounded command inside the running sandbox
-        output = session.execute_command("echo 'Hello from sandbox-runtime!'")
+        output = session.execute_command("echo 'Hello from sandbox!'")
         print(f"    [exec] {output.strip()}")
 
         # 4. Write a file into the confined workspace root (/mnt/user-data/workspace)

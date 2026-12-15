@@ -15,7 +15,7 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 const (
@@ -101,7 +101,7 @@ func New(options Options) (*Revocations, error) {
 	policyDigest := sha256.Sum256([]byte(policyInput))
 	namespaceDigest := sha256.Sum256([]byte(options.Namespace))
 	tag := hex.EncodeToString(namespaceDigest[:])
-	root := "sandbox-runtime:{" + tag + "}:revocation:"
+	root := "sandbox:{" + tag + "}:revocation:"
 	return &Revocations{
 		client:         options.Client,
 		policyKey:      root + "policy",

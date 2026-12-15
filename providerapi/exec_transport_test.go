@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	execrepository "github.com/shell-echo/sandbox-runtime/provider/exec/repository"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider/admission"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	execrepository "github.com/shell-echo/sandbox/provider/exec/repository"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func TestProtectedExecVerticalProjectsAcceptCancelResultAndOperation(t *testing.T) {

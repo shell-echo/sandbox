@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func (s *Store) LeaseProviderObservations(ctx context.Context, workerID string, lease time.Duration, limit int) ([]product.ProviderObservationWork, error) {
@@ -31,13 +31,13 @@ func (s *Store) leaseProviderObservations(ctx context.Context, workerID string, 
 	defer rollbackBounded(tx, s.operationTimeout)
 	rows, err := tx.Query(opCtx, `WITH candidates AS (
  SELECT a.tenant_id,a.operation_id,a.attempt_id
- FROM sandbox_runtime_product.product_operation_attempts AS a
+ FROM sandbox_product.product_operation_attempts AS a
  WHERE a.state IN ('dispatched','accepted','running','outcome_unknown')
    AND CASE WHEN $4::boolean THEN
-       EXISTS (SELECT 1 FROM sandbox_runtime_product.workspace_slots AS ws
+       EXISTS (SELECT 1 FROM sandbox_product.workspace_slots AS ws
                WHERE ws.tenant_id=a.tenant_id AND ws.workspace_id=a.workspace_id
                  AND ws.slot_key=a.slot_key AND ws.kind='desktop')
-       ELSE NOT EXISTS (SELECT 1 FROM sandbox_runtime_product.workspace_slots AS ws
+       ELSE NOT EXISTS (SELECT 1 FROM sandbox_product.workspace_slots AS ws
                         WHERE ws.tenant_id=a.tenant_id AND ws.workspace_id=a.workspace_id
                           AND ws.slot_key=a.slot_key AND ws.kind='desktop')
        END
@@ -45,7 +45,7 @@ func (s *Store) leaseProviderObservations(ctx context.Context, workerID string, 
    AND (a.reconcile_lease_owner IS NULL OR a.reconcile_lease_expires_at <= clock_timestamp())
  ORDER BY a.updated_at,a.operation_id,a.attempt_id FOR UPDATE SKIP LOCKED LIMIT $1
 ), leased AS (
- UPDATE sandbox_runtime_product.product_operation_attempts AS a
+ UPDATE sandbox_product.product_operation_attempts AS a
  SET reconcile_lease_owner=$2,reconcile_lease_expires_at=clock_timestamp()+$3::interval,updated_at=clock_timestamp()
  FROM candidates AS c
  WHERE a.tenant_id=c.tenant_id AND a.operation_id=c.operation_id AND a.attempt_id=c.attempt_id
@@ -55,12 +55,12 @@ SELECT l.tenant_id,l.workspace_id,l.operation_id,l.attempt_id,l.slot_key,l.slot_
        b.runtime_profile_id,b.sandbox_id,COALESCE(l.provider_operation_id,''),l.provider_revision_id,b.provider_generation,COALESCE(l.session_id,''),
        o.operation_type,l.reconcile_lease_owner,COALESCE(l.provider_action,''),COALESCE(s.kind,''),COALESCE(s.protocol_profile,''),
        COALESCE(s.expires_at,'epoch'::timestamptz),COALESCE(ob.payload->>'final_state','')
-FROM leased AS l JOIN sandbox_runtime_product.provider_bindings AS b
+FROM leased AS l JOIN sandbox_product.provider_bindings AS b
  ON b.tenant_id=l.tenant_id AND b.workspace_id=l.workspace_id AND b.slot_key=l.slot_key
  AND b.current AND (l.provider_action <> 'create' OR b.slot_generation=l.slot_generation)
-JOIN sandbox_runtime_product.product_operations AS o ON o.tenant_id=l.tenant_id AND o.operation_id=l.operation_id
-LEFT JOIN sandbox_runtime_product.runtime_sessions AS s ON s.tenant_id=l.tenant_id AND s.session_id=l.session_id
-LEFT JOIN sandbox_runtime_product.outbox AS ob ON ob.tenant_id=l.tenant_id AND ob.outbox_id=l.attempt_id
+JOIN sandbox_product.product_operations AS o ON o.tenant_id=l.tenant_id AND o.operation_id=l.operation_id
+LEFT JOIN sandbox_product.runtime_sessions AS s ON s.tenant_id=l.tenant_id AND s.session_id=l.session_id
+LEFT JOIN sandbox_product.outbox AS ob ON ob.tenant_id=l.tenant_id AND ob.outbox_id=l.attempt_id
 ORDER BY l.operation_id,l.attempt_id`, limit, workerID, lease.String(), desktopOnly)
 	if err != nil {
 		return nil, storeError(ctx, opCtx, err, false)
@@ -117,7 +117,7 @@ func (s *Store) RecordProviderObservation(ctx context.Context, work product.Prov
 	defer rollbackBounded(tx, s.operationTimeout)
 	var currentAttemptState string
 	var now time.Time
-	err = tx.QueryRow(opCtx, `SELECT state,clock_timestamp() FROM sandbox_runtime_product.product_operation_attempts
+	err = tx.QueryRow(opCtx, `SELECT state,clock_timestamp() FROM sandbox_product.product_operation_attempts
 WHERE tenant_id=$1 AND operation_id=$2 AND attempt_id=$3 AND reconcile_lease_owner=$4
  AND reconcile_lease_expires_at>clock_timestamp() FOR UPDATE`, work.TenantID, work.OperationID, work.AttemptID, work.LeaseOwner).Scan(&currentAttemptState, &now)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -142,7 +142,7 @@ WHERE tenant_id=$1 AND operation_id=$2 AND attempt_id=$3 AND reconcile_lease_own
 	} else if state == "succeeded" || state == "failed" || state == "cancelled" {
 		outcome = "known"
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_product.product_operation_attempts
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.product_operation_attempts
 SET state=$1,outcome=$2,error_code=NULLIF($3,''),observed_at=$4,reconcile_lease_owner=NULL,
 reconcile_lease_expires_at=NULL,updated_at=$5 WHERE tenant_id=$6 AND operation_id=$7 AND attempt_id=$8`, state, outcome, evidence.ErrorCode, evidence.ObservedAt, now, work.TenantID, work.OperationID, work.AttemptID); err != nil {
 		return storeError(ctx, opCtx, err, false)
@@ -165,7 +165,7 @@ reconcile_lease_expires_at=NULL,updated_at=$5 WHERE tenant_id=$6 AND operation_i
 		}
 		return nil
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_product.provider_bindings SET observed_state=$1,last_observed_at=$2,updated_at=$3
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.provider_bindings SET observed_state=$1,last_observed_at=$2,updated_at=$3
 WHERE tenant_id=$4 AND workspace_id=$5 AND slot_key=$6 AND slot_generation=$7 AND current`, providerBindingState(state), evidence.ObservedAt, now, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration); err != nil {
 		return storeError(ctx, opCtx, err, false)
 	}
@@ -174,7 +174,7 @@ WHERE tenant_id=$4 AND workspace_id=$5 AND slot_key=$6 AND slot_generation=$7 AN
 		if state == "outcome_unknown" {
 			productState = "outcome_unknown"
 		}
-		_, err = tx.Exec(opCtx, `UPDATE sandbox_runtime_product.product_operations SET state=$1,reconciliation_status='reconciling',
+		_, err = tx.Exec(opCtx, `UPDATE sandbox_product.product_operations SET state=$1,reconciliation_status='reconciling',
 version=version+1,updated_at=$2 WHERE tenant_id=$3 AND operation_id=$4 AND state NOT IN ('succeeded','failed','cancelled')`, productState, now, work.TenantID, work.OperationID)
 		if err != nil {
 			return storeError(ctx, opCtx, err, false)
@@ -185,7 +185,7 @@ version=version+1,updated_at=$2 WHERE tenant_id=$3 AND operation_id=$4 AND state
 		return nil
 	}
 	var operationState string
-	if err := tx.QueryRow(opCtx, `SELECT state FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1 AND operation_id=$2 FOR UPDATE`, work.TenantID, work.OperationID).Scan(&operationState); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT state FROM sandbox_product.product_operations WHERE tenant_id=$1 AND operation_id=$2 FOR UPDATE`, work.TenantID, work.OperationID).Scan(&operationState); err != nil {
 		return storeError(ctx, opCtx, err, false)
 	}
 	if operationState == "succeeded" || operationState == "failed" || operationState == "cancelled" {
@@ -204,7 +204,7 @@ version=version+1,updated_at=$2 WHERE tenant_id=$3 AND operation_id=$4 AND state
 			workspaceState = ""
 		}
 	}
-	tag, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_product.workspace_slots SET observed_state=$1,observed_generation=$2,
+	tag, err := tx.Exec(opCtx, `UPDATE sandbox_product.workspace_slots SET observed_state=$1,observed_generation=$2,
 version=version+1,updated_at=$3 WHERE tenant_id=$4 AND workspace_id=$5 AND slot_key=$6 AND generation=$2`, slotState, work.SlotGeneration, now, work.TenantID, work.WorkspaceID, work.SlotKey)
 	if err != nil {
 		return storeError(ctx, opCtx, err, false)
@@ -215,7 +215,7 @@ version=version+1,updated_at=$3 WHERE tenant_id=$4 AND workspace_id=$5 AND slot_
 		}
 		return nil
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_product.product_operations SET state=$1,reconciliation_status='complete',version=version+1,updated_at=$2
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.product_operations SET state=$1,reconciliation_status='complete',version=version+1,updated_at=$2
 WHERE tenant_id=$3 AND operation_id=$4`, productState, now, work.TenantID, work.OperationID); err != nil {
 		return storeError(ctx, opCtx, err, false)
 	}
@@ -224,7 +224,7 @@ WHERE tenant_id=$3 AND operation_id=$4`, productState, now, work.TenantID, work.
 		return storeError(ctx, opCtx, err, false)
 	}
 	attributes, _ := json.Marshal(map[string]any{"slot_key": work.SlotKey, "generation": work.SlotGeneration, "provider_outcome": state})
-	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.workspace_events
+	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.workspace_events
 (tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,actor_type,actor_id,occurred_at,attributes)
 VALUES($1,$2,$3,$4,$5,'slot',$6,$7,'service','product-reconciler',$8,$9)`, work.TenantID, work.WorkspaceID, sequence, eventID, eventType, work.SlotKey, work.OperationID, now, attributes); err != nil {
 		return storeError(ctx, opCtx, err, false)
@@ -237,7 +237,7 @@ VALUES($1,$2,$3,$4,$5,'slot',$6,$7,'service','product-reconciler',$8,$9)`, work.
 
 func recordAuxiliaryLifecycleObservation(ctx context.Context, tx pgx.Tx, work product.ProviderObservationWork, evidence product.ProviderOperationEvidence, eventID, state string, now time.Time) error {
 	var operationState string
-	if err := tx.QueryRow(ctx, `SELECT state FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1 AND operation_id=$2 FOR UPDATE`, work.TenantID, work.OperationID).Scan(&operationState); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT state FROM sandbox_product.product_operations WHERE tenant_id=$1 AND operation_id=$2 FOR UPDATE`, work.TenantID, work.OperationID).Scan(&operationState); err != nil {
 		return err
 	}
 	if operationState == "succeeded" || operationState == "failed" || operationState == "cancelled" {
@@ -248,14 +248,14 @@ func recordAuxiliaryLifecycleObservation(ctx context.Context, tx pgx.Tx, work pr
 		if state == "outcome_unknown" {
 			productState = "outcome_unknown"
 		}
-		_, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.product_operations SET state=$1,reconciliation_status='reconciling',version=version+1,updated_at=$2 WHERE tenant_id=$3 AND operation_id=$4`, productState, now, work.TenantID, work.OperationID)
+		_, err := tx.Exec(ctx, `UPDATE sandbox_product.product_operations SET state=$1,reconciliation_status='reconciling',version=version+1,updated_at=$2 WHERE tenant_id=$3 AND operation_id=$4`, productState, now, work.TenantID, work.OperationID)
 		return err
 	}
 	if state != "succeeded" {
-		if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.product_operations SET state='failed',reconciliation_status='complete',error_code=NULLIF($1,''),version=version+1,updated_at=$2 WHERE tenant_id=$3 AND operation_id=$4`, evidence.ErrorCode, now, work.TenantID, work.OperationID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE sandbox_product.product_operations SET state='failed',reconciliation_status='complete',error_code=NULLIF($1,''),version=version+1,updated_at=$2 WHERE tenant_id=$3 AND operation_id=$4`, evidence.ErrorCode, now, work.TenantID, work.OperationID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.workspace_slots SET observed_state='failed',version=version+1,updated_at=$1 WHERE tenant_id=$2 AND workspace_id=$3 AND slot_key=$4 AND generation=$5`, now, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration)
+		_, err := tx.Exec(ctx, `UPDATE sandbox_product.workspace_slots SET observed_state='failed',version=version+1,updated_at=$1 WHERE tenant_id=$2 AND workspace_id=$3 AND slot_key=$4 AND generation=$5`, now, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration)
 		return err
 	}
 	var slotState, bindingState, eventType string
@@ -269,13 +269,13 @@ func recordAuxiliaryLifecycleObservation(ctx context.Context, tx pgx.Tx, work pr
 	}
 	if work.ProviderAction == "terminate" {
 		var desired string
-		if err := tx.QueryRow(ctx, `SELECT desired_state FROM sandbox_runtime_product.workspace_slots WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND generation=$4 FOR UPDATE`, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration).Scan(&desired); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT desired_state FROM sandbox_product.workspace_slots WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND generation=$4 FOR UPDATE`, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration).Scan(&desired); err != nil {
 			return err
 		}
 		if desired == "ready" {
 			slotState, eventType = "requested", "slot.replacement_requested"
 			payload, _ := json.Marshal(map[string]any{"workspace_id": work.WorkspaceID, "operation_id": work.OperationID, "slot_key": work.SlotKey, "generation": work.SlotGeneration, "previous_generation": work.SlotGeneration - 1, "desired_state": "ready", "action": "provision"})
-			if _, err := tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.outbox(tenant_id,outbox_id,workspace_id,operation_id,message_type,payload,state,attempt_count,available_at,created_at,updated_at)
+			if _, err := tx.Exec(ctx, `INSERT INTO sandbox_product.outbox(tenant_id,outbox_id,workspace_id,operation_id,message_type,payload,state,attempt_count,available_at,created_at,updated_at)
 VALUES($1,$2,$3,$4,'slot.reconcile',$5,'pending',0,$6,$6,$6) ON CONFLICT(tenant_id,outbox_id) DO NOTHING`, work.TenantID, work.AttemptID+"-replacement", work.WorkspaceID, work.OperationID, payload, now); err != nil {
 				return err
 			}
@@ -287,20 +287,20 @@ VALUES($1,$2,$3,$4,'slot.reconcile',$5,'pending',0,$6,$6,$6) ON CONFLICT(tenant_
 		operationState = "succeeded"
 	}
 	current := work.ProviderAction != "terminate"
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.provider_bindings SET slot_generation=CASE WHEN $1 THEN $2 ELSE slot_generation END,provider_generation=provider_generation+1,observed_state=$3,current=$1,last_observed_at=$4,updated_at=$5 WHERE tenant_id=$6 AND workspace_id=$7 AND slot_key=$8 AND current`, current, work.SlotGeneration, bindingState, evidence.ObservedAt, now, work.TenantID, work.WorkspaceID, work.SlotKey); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.provider_bindings SET slot_generation=CASE WHEN $1 THEN $2 ELSE slot_generation END,provider_generation=provider_generation+1,observed_state=$3,current=$1,last_observed_at=$4,updated_at=$5 WHERE tenant_id=$6 AND workspace_id=$7 AND slot_key=$8 AND current`, current, work.SlotGeneration, bindingState, evidence.ObservedAt, now, work.TenantID, work.WorkspaceID, work.SlotKey); err != nil {
 		return err
 	}
 	if work.ProviderAction == "terminate" {
-		if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.connection_grants g
+		if _, err := tx.Exec(ctx, `UPDATE sandbox_product.connection_grants g
 SET state='revoked'
 WHERE g.tenant_id=$1 AND g.state IN ('issued','consumed') AND EXISTS(
-  SELECT 1 FROM sandbox_runtime_product.runtime_sessions s
+  SELECT 1 FROM sandbox_product.runtime_sessions s
   WHERE s.tenant_id=g.tenant_id AND s.session_id=g.session_id
     AND s.workspace_id=$2 AND s.slot_key=$3
     AND s.state IN ('requested','provisioning','ready','active','draining'))`, work.TenantID, work.WorkspaceID, work.SlotKey); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.runtime_sessions
+		if _, err := tx.Exec(ctx, `UPDATE sandbox_product.runtime_sessions
 SET state=CASE WHEN state='draining' THEN state ELSE 'closed' END,version=version+1,
     provider_handoff_reference=NULL,provider_handoff_expires_at=NULL,updated_at=$1
 WHERE tenant_id=$2 AND workspace_id=$3 AND slot_key=$4
@@ -312,14 +312,14 @@ WHERE tenant_id=$2 AND workspace_id=$3 AND slot_key=$4
 	if slotState == "requested" {
 		observedGeneration = work.SlotGeneration - 1
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.workspace_slots SET observed_state=$1,observed_generation=$2,version=version+1,updated_at=$3 WHERE tenant_id=$4 AND workspace_id=$5 AND slot_key=$6 AND generation=$7`, slotState, observedGeneration, now, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.workspace_slots SET observed_state=$1,observed_generation=$2,version=version+1,updated_at=$3 WHERE tenant_id=$4 AND workspace_id=$5 AND slot_key=$6 AND generation=$7`, slotState, observedGeneration, now, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration); err != nil {
 		return err
 	}
 	reconciliation := "complete"
 	if operationState == "running" {
 		reconciliation = "reconciling"
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.product_operations SET state=$1,reconciliation_status=$2,version=version+1,updated_at=$3 WHERE tenant_id=$4 AND operation_id=$5`, operationState, reconciliation, now, work.TenantID, work.OperationID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.product_operations SET state=$1,reconciliation_status=$2,version=version+1,updated_at=$3 WHERE tenant_id=$4 AND operation_id=$5`, operationState, reconciliation, now, work.TenantID, work.OperationID); err != nil {
 		return err
 	}
 	sequence, err := lockWorkspaceAndAdvance(ctx, tx, work.TenantID, work.WorkspaceID, "", now)
@@ -327,7 +327,7 @@ WHERE tenant_id=$2 AND workspace_id=$3 AND slot_key=$4
 		return err
 	}
 	attributes, _ := json.Marshal(map[string]any{"slot_key": work.SlotKey, "generation": work.SlotGeneration, "provider_outcome": state})
-	_, err = tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.workspace_events(tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,actor_type,actor_id,occurred_at,attributes) VALUES($1,$2,$3,$4,$5,'slot',$6,$7,'service','product-reconciler',$8,$9)`, work.TenantID, work.WorkspaceID, sequence, eventID, eventType, work.SlotKey, work.OperationID, now, attributes)
+	_, err = tx.Exec(ctx, `INSERT INTO sandbox_product.workspace_events(tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,actor_type,actor_id,occurred_at,attributes) VALUES($1,$2,$3,$4,$5,'slot',$6,$7,'service','product-reconciler',$8,$9)`, work.TenantID, work.WorkspaceID, sequence, eventID, eventType, work.SlotKey, work.OperationID, now, attributes)
 	return err
 }
 
@@ -361,18 +361,18 @@ func recordSessionObservation(ctx context.Context, tx pgx.Tx, work product.Provi
 		eventType = "session.failed"
 	}
 	var current string
-	if err := tx.QueryRow(ctx, `SELECT state FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1 AND operation_id=$2 FOR UPDATE`, work.TenantID, work.OperationID).Scan(&current); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT state FROM sandbox_product.product_operations WHERE tenant_id=$1 AND operation_id=$2 FOR UPDATE`, work.TenantID, work.OperationID).Scan(&current); err != nil {
 		return err
 	}
 	if current == "succeeded" || current == "failed" || current == "cancelled" {
 		return nil
 	}
 	var currentSessionState, previousHandoff string
-	if err := tx.QueryRow(ctx, `SELECT state,COALESCE(provider_handoff_reference,'') FROM sandbox_runtime_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2 FOR UPDATE`, work.TenantID, work.SessionID).Scan(&currentSessionState, &previousHandoff); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT state,COALESCE(provider_handoff_reference,'') FROM sandbox_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2 FOR UPDATE`, work.TenantID, work.SessionID).Scan(&currentSessionState, &previousHandoff); err != nil {
 		return err
 	}
 	if work.OperationType == "create_session" && currentSessionState != "requested" && currentSessionState != "provisioning" {
-		_, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.product_operations SET state='cancelled',reconciliation_status='complete',error_code='session_superseded',version=version+1,updated_at=$1 WHERE tenant_id=$2 AND operation_id=$3`, now, work.TenantID, work.OperationID)
+		_, err := tx.Exec(ctx, `UPDATE sandbox_product.product_operations SET state='cancelled',reconciliation_status='complete',error_code='session_superseded',version=version+1,updated_at=$1 WHERE tenant_id=$2 AND operation_id=$3`, now, work.TenantID, work.OperationID)
 		return err
 	}
 	if work.OperationType == "close_session" && currentSessionState != "draining" {
@@ -384,7 +384,7 @@ func recordSessionObservation(ctx context.Context, tx pgx.Tx, work product.Provi
 	if closingDesktop && state == "succeeded" {
 		return recordDesktopSessionCleanup(ctx, tx, work, eventID, sessionState, eventType, now)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.product_operations SET state=$1,reconciliation_status=$2,version=version+1,updated_at=$3 WHERE tenant_id=$4 AND operation_id=$5`, productState, reconciliation, now, work.TenantID, work.OperationID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.product_operations SET state=$1,reconciliation_status=$2,version=version+1,updated_at=$3 WHERE tenant_id=$4 AND operation_id=$5`, productState, reconciliation, now, work.TenantID, work.OperationID); err != nil {
 		return err
 	}
 	if state == "succeeded" && work.OperationType == "create_session" &&
@@ -405,7 +405,7 @@ func recordSessionObservation(ctx context.Context, tx pgx.Tx, work product.Provi
 			return product.ErrControlStale
 		}
 		var revision, sandbox string
-		if err := tx.QueryRow(ctx, `SELECT provider_revision_id,sandbox_id FROM sandbox_runtime_product.provider_bindings
+		if err := tx.QueryRow(ctx, `SELECT provider_revision_id,sandbox_id FROM sandbox_product.provider_bindings
 WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND slot_generation=$4 AND current FOR UPDATE`,
 			work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration).Scan(&revision, &sandbox); err != nil {
 			return err
@@ -417,14 +417,14 @@ WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND slot_generation=$4 AN
 			return err
 		}
 		if previousHandoff != "" && previousHandoff != evidence.HandoffReference {
-			if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.connection_grants
+			if _, err := tx.Exec(ctx, `UPDATE sandbox_product.connection_grants
 SET state='revoked' WHERE tenant_id=$1 AND session_id=$2 AND state IN('issued','consumed')`,
 				work.TenantID, work.SessionID); err != nil {
 				return err
 			}
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.runtime_sessions SET state=$1,version=version+1,
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.runtime_sessions SET state=$1,version=version+1,
 provider_handoff_reference=CASE WHEN $2='' THEN provider_handoff_reference ELSE $2 END,
 provider_connection_generation=CASE WHEN $3<1 THEN provider_connection_generation ELSE $3 END,
 provider_handoff_expires_at=COALESCE($4::timestamptz,provider_handoff_expires_at),updated_at=$5
@@ -440,21 +440,21 @@ provider_handoff_expires_at=COALESCE($4::timestamptz,provider_handoff_expires_at
 		return err
 	}
 	attributes, _ := json.Marshal(map[string]any{"provider_outcome": state})
-	_, err = tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.workspace_events(tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,actor_type,actor_id,occurred_at,attributes)VALUES($1,$2,$3,$4,$5,'session',$6,$7,'service','product-reconciler',$8,$9)`, work.TenantID, work.WorkspaceID, sequence, eventID, eventType, work.SessionID, work.OperationID, now, attributes)
+	_, err = tx.Exec(ctx, `INSERT INTO sandbox_product.workspace_events(tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,actor_type,actor_id,occurred_at,attributes)VALUES($1,$2,$3,$4,$5,'session',$6,$7,'service','product-reconciler',$8,$9)`, work.TenantID, work.WorkspaceID, sequence, eventID, eventType, work.SessionID, work.OperationID, now, attributes)
 	return err
 }
 
 func recordDesktopSessionCleanup(ctx context.Context, tx pgx.Tx, work product.ProviderObservationWork, eventID, sessionState, eventType string, now time.Time) error {
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.runtime_sessions
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.runtime_sessions
 SET state=$1,version=version+1,provider_handoff_reference=NULL,provider_handoff_expires_at=NULL,updated_at=$2
 WHERE tenant_id=$3 AND session_id=$4 AND state='draining'`, sessionState, now, work.TenantID, work.SessionID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.connection_grants
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.connection_grants
 SET state='revoked' WHERE tenant_id=$1 AND session_id=$2 AND state IN ('issued','consumed')`, work.TenantID, work.SessionID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.product_operations
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.product_operations
 SET state='succeeded',reconciliation_status='complete',version=version+1,updated_at=$1
 WHERE tenant_id=$2 AND operation_id=$3`, now, work.TenantID, work.OperationID); err != nil {
 		return err
@@ -464,7 +464,7 @@ WHERE tenant_id=$2 AND operation_id=$3`, now, work.TenantID, work.OperationID); 
 		return err
 	}
 	attributes, _ := json.Marshal(map[string]any{"provider_outcome": "succeeded"})
-	_, err = tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.workspace_events
+	_, err = tx.Exec(ctx, `INSERT INTO sandbox_product.workspace_events
 (tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,actor_type,actor_id,occurred_at,attributes)
 VALUES($1,$2,$3,$4,$5,'session',$6,$7,'service','product-reconciler',$8,$9)`, work.TenantID, work.WorkspaceID,
 		sequence, eventID, eventType, work.SessionID, work.OperationID, now, attributes)
@@ -472,35 +472,35 @@ VALUES($1,$2,$3,$4,$5,'session',$6,$7,'service','product-reconciler',$8,$9)`, wo
 }
 
 func recordBrowserSessionCleanup(ctx context.Context, tx pgx.Tx, work product.ProviderObservationWork, evidence product.ProviderOperationEvidence, eventID, sessionState, eventType string, now time.Time) error {
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.runtime_sessions SET state=$1,version=version+1,provider_handoff_reference=NULL,provider_handoff_expires_at=NULL,updated_at=$2 WHERE tenant_id=$3 AND session_id=$4 AND state='draining'`, sessionState, now, work.TenantID, work.SessionID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.runtime_sessions SET state=$1,version=version+1,provider_handoff_reference=NULL,provider_handoff_expires_at=NULL,updated_at=$2 WHERE tenant_id=$3 AND session_id=$4 AND state='draining'`, sessionState, now, work.TenantID, work.SessionID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.connection_grants SET state='revoked' WHERE tenant_id=$1 AND session_id=$2 AND state IN ('issued','consumed')`, work.TenantID, work.SessionID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.connection_grants SET state='revoked' WHERE tenant_id=$1 AND session_id=$2 AND state IN ('issued','consumed')`, work.TenantID, work.SessionID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.provider_bindings SET observed_state='terminated',current=false,last_observed_at=$1,updated_at=$2 WHERE tenant_id=$3 AND workspace_id=$4 AND slot_key=$5 AND slot_generation=$6 AND current`, evidence.ObservedAt, now, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.provider_bindings SET observed_state='terminated',current=false,last_observed_at=$1,updated_at=$2 WHERE tenant_id=$3 AND workspace_id=$4 AND slot_key=$5 AND slot_generation=$6 AND current`, evidence.ObservedAt, now, work.TenantID, work.WorkspaceID, work.SlotKey, work.SlotGeneration); err != nil {
 		return err
 	}
 	operationState, reconciliation := "succeeded", "complete"
 	var desired string
 	var generation int64
-	err := tx.QueryRow(ctx, `SELECT desired_state,generation FROM sandbox_runtime_product.workspace_slots WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 FOR UPDATE`, work.TenantID, work.WorkspaceID, work.SlotKey).Scan(&desired, &generation)
+	err := tx.QueryRow(ctx, `SELECT desired_state,generation FROM sandbox_product.workspace_slots WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 FOR UPDATE`, work.TenantID, work.WorkspaceID, work.SlotKey).Scan(&desired, &generation)
 	if err != nil {
 		return err
 	}
 	if desired == "ready" && generation == work.SlotGeneration {
 		generation++
-		if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.workspace_slots SET generation=$1,observed_state='requested',version=version+1,updated_at=$2 WHERE tenant_id=$3 AND workspace_id=$4 AND slot_key=$5`, generation, now, work.TenantID, work.WorkspaceID, work.SlotKey); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE sandbox_product.workspace_slots SET generation=$1,observed_state='requested',version=version+1,updated_at=$2 WHERE tenant_id=$3 AND workspace_id=$4 AND slot_key=$5`, generation, now, work.TenantID, work.WorkspaceID, work.SlotKey); err != nil {
 			return err
 		}
 		payload, _ := json.Marshal(map[string]any{"workspace_id": work.WorkspaceID, "operation_id": work.OperationID, "slot_key": work.SlotKey, "generation": generation, "previous_generation": work.SlotGeneration, "desired_state": "ready", "action": "provision"})
-		if _, err := tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.outbox(tenant_id,outbox_id,workspace_id,operation_id,message_type,payload,state,attempt_count,available_at,created_at,updated_at)
+		if _, err := tx.Exec(ctx, `INSERT INTO sandbox_product.outbox(tenant_id,outbox_id,workspace_id,operation_id,message_type,payload,state,attempt_count,available_at,created_at,updated_at)
 VALUES($1,$2,$3,$4,'slot.reconcile',$5,'pending',0,$6,$6,$6) ON CONFLICT(tenant_id,outbox_id) DO NOTHING`, work.TenantID, work.AttemptID+"-replacement", work.WorkspaceID, work.OperationID, payload, now); err != nil {
 			return err
 		}
 		operationState, reconciliation = "running", "reconciling"
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sandbox_runtime_product.product_operations SET state=$1,reconciliation_status=$2,version=version+1,updated_at=$3 WHERE tenant_id=$4 AND operation_id=$5`, operationState, reconciliation, now, work.TenantID, work.OperationID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sandbox_product.product_operations SET state=$1,reconciliation_status=$2,version=version+1,updated_at=$3 WHERE tenant_id=$4 AND operation_id=$5`, operationState, reconciliation, now, work.TenantID, work.OperationID); err != nil {
 		return err
 	}
 	sequence, err := lockWorkspaceAndAdvance(ctx, tx, work.TenantID, work.WorkspaceID, "", now)
@@ -508,7 +508,7 @@ VALUES($1,$2,$3,$4,'slot.reconcile',$5,'pending',0,$6,$6,$6) ON CONFLICT(tenant_
 		return err
 	}
 	attributes, _ := json.Marshal(map[string]any{"provider_outcome": "succeeded", "replacement_generation": generation})
-	_, err = tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.workspace_events(tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,actor_type,actor_id,occurred_at,attributes) VALUES($1,$2,$3,$4,$5,'session',$6,$7,'service','product-reconciler',$8,$9)`, work.TenantID, work.WorkspaceID, sequence, eventID, eventType, work.SessionID, work.OperationID, now, attributes)
+	_, err = tx.Exec(ctx, `INSERT INTO sandbox_product.workspace_events(tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,actor_type,actor_id,occurred_at,attributes) VALUES($1,$2,$3,$4,$5,'session',$6,$7,'service','product-reconciler',$8,$9)`, work.TenantID, work.WorkspaceID, sequence, eventID, eventType, work.SessionID, work.OperationID, now, attributes)
 	return err
 }
 
@@ -518,7 +518,7 @@ func (s *Store) RetryProviderObservation(ctx context.Context, work product.Provi
 	}
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	tag, err := s.pool.Exec(opCtx, `UPDATE sandbox_runtime_product.product_operation_attempts
+	tag, err := s.pool.Exec(opCtx, `UPDATE sandbox_product.product_operation_attempts
 SET reconcile_lease_owner=NULL,reconcile_lease_expires_at=NULL,updated_at=clock_timestamp()+$1::interval
 WHERE tenant_id=$2 AND operation_id=$3 AND attempt_id=$4 AND reconcile_lease_owner=$5 AND reconcile_lease_expires_at>clock_timestamp()`, retry.String(), work.TenantID, work.OperationID, work.AttemptID, work.LeaseOwner)
 	if err != nil {

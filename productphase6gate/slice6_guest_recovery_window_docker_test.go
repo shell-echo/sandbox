@@ -15,8 +15,8 @@ import (
 // mechanics and PID1 continuity, not the prerequisite PostgreSQL fault or
 // Product/Guest signed lifecycle receipt in a source-bound deployment.
 func TestSlice6GuestRecoveryEdgeWindowNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_WINDOW_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_WINDOW_NO_ISSUER=1 for isolated network window drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_WINDOW_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_WINDOW_NO_ISSUER=1 for isolated network window drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()

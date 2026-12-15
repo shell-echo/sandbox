@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/option"
 )
 
 func TestProductProcessDisabledDefaultsAreInert(t *testing.T) {
@@ -50,14 +50,14 @@ func TestLoadProductProcessRejectsUnknownField(t *testing.T) {
 
 func TestLoadProductProcessStrictProductionConfiguration(t *testing.T) {
 	snapshotGlobals(t)
-	path := func(name string) string { return filepath.Join("/tmp", "sandbox-runtime-test-"+name) }
+	path := func(name string) string { return filepath.Join("/tmp", "sandbox-test-"+name) }
 	body := "[application]\nmode = 'production'\n" +
 		"[product_process]\nschema_version = '" + ProductProductionSchemaV2 + "'\nenabled = true\ndeployment_level = 'production'\n" +
 		"[product_process.api]\nhost = '0.0.0.0'\nport = 8443\n" +
 		"[product_process.tls]\ncertificate_binding_id = 'product-tls-certificate'\nprivate_key_binding_id = 'product-tls-private-key'\nexpected_server_name = 'product.example.test'\n" +
 		"[product_process.postgres]\nruntime_dsn_binding_id = 'product-runtime-dsn'\n" +
 		"runtime_role = 'product_runtime'\nstartup_timeout_seconds = 12\noperation_timeout_seconds = 2\nmax_connections = 12\nmin_connections = 2\n" +
-		"[product_process.identity]\nissuer = 'https://identity.product.example.test'\naudience = 'urn:shell-echo:sandbox-runtime:product-api:production'\nkey_ring_binding_id = 'product-identity-key-ring'\nclock_skew_seconds = 20\nmax_token_lifetime_seconds = 600\n" +
+		"[product_process.identity]\nissuer = 'https://identity.product.example.test'\naudience = 'urn:shell-echo:sandbox:product-api:production'\nkey_ring_binding_id = 'product-identity-key-ring'\nclock_skew_seconds = 20\nmax_token_lifetime_seconds = 600\n" +
 		"[product_process.materials.provider]\ntype = '" + ProductUnixMaterialProviderV1 + "'\nalias = 'role-material-agent'\nsocket_path = '" + path("agent.sock") + "'\nexpected_uid = 501\nexpected_gid = 20\noperation_timeout_seconds = 3\ncache_seconds = 30\n" +
 		productMaterialBindingsTOML(t)
 	if err := Load(writeConfig(t, body)); err != nil {
@@ -109,9 +109,9 @@ func validProductionProductConfig(t *testing.T, _ string) *ProductProcessConfig 
 	valid.Postgres.RuntimeDSNBindingID = "product-runtime-dsn"
 	valid.Postgres.RuntimeRole = "product_runtime"
 	valid.Identity.Issuer = "https://identity.product.example.test"
-	valid.Identity.Audience = "urn:shell-echo:sandbox-runtime:product-api:production"
+	valid.Identity.Audience = "urn:shell-echo:sandbox:product-api:production"
 	valid.Identity.KeyRingBindingID = "product-identity-key-ring"
-	valid.Materials.Provider = ProductMaterialProviderConfig{Type: ProductUnixMaterialProviderV1, Alias: "role-material-agent", SocketPath: "/tmp/sandbox-runtime-product-agent.sock", ExpectedUID: 501, ExpectedGID: 20, OperationTimeoutSeconds: 3, CacheSeconds: 30}
+	valid.Materials.Provider = ProductMaterialProviderConfig{Type: ProductUnixMaterialProviderV1, Alias: "role-material-agent", SocketPath: "/tmp/sandbox-product-agent.sock", ExpectedUID: 501, ExpectedGID: 20, OperationTimeoutSeconds: 3, CacheSeconds: 30}
 	for _, id := range []string{"product-tls-certificate", "product-tls-private-key", "product-runtime-dsn", "product-identity-key-ring"} {
 		binding := productMaterialBindings()[id]
 		document, err := json.Marshal(binding)

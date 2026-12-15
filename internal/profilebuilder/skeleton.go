@@ -1,7 +1,7 @@
 package profilebuilder
 
 import (
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // newPrincipalSkeleton binds the complete reviewed deployment list to one
@@ -29,9 +29,9 @@ func newPrincipalSkeleton(runID, environmentDigest, principalProfileDigest strin
 			DirectEgressBlocked: true}
 		if kind == "sandbox" {
 			controller := "provider-browser-runtime"
-			if name == "desktop-sandbox-runtime" {
+			if name == "desktop-sandbox" {
 				controller = "provider-desktop-runtime"
-			} else if name != "browser-sandbox-runtime" {
+			} else if name != "browser-sandbox" {
 				return nil, ErrInvalidPlacement
 			}
 			owner, found := identities[controller]

@@ -13,7 +13,7 @@ import (
 // live issuer artifact. It lets the separate agent package time its actual
 // constructor without duplicating the large final-Profile fixture builder.
 func TestExportSyntheticPeerCRLConstructorFixture(t *testing.T) {
-	directory := os.Getenv("SANDBOX_RUNTIME_PEERCRL_CONSTRUCTOR_FIXTURE_DIR")
+	directory := os.Getenv("SANDBOX_PEERCRL_CONSTRUCTOR_FIXTURE_DIR")
 	if directory == "" {
 		t.Skip("synthetic constructor fixture export not requested")
 	}

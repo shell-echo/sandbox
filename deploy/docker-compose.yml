@@ -1,20 +1,20 @@
-# All-in-one local development stack for sandbox-runtime.
+# All-in-one local development stack for sandbox.
 # Quick start:
 #   docker compose -f deploy/docker-compose.yml up -d
 #   curl http://127.0.0.1:8080/health
 
 services:
-  sandbox-runtime:
+  sandbox:
     build:
       context: ..
       dockerfile: Dockerfile
     ports:
-      - "127.0.0.1:${SANDBOX_RUNTIME_PORT:-8080}:8080"
+      - "127.0.0.1:${SANDBOX_PORT:-8080}:8080"
     environment:
-      SANDBOX_RUNTIME_APPLICATION_MODE: development
-      SANDBOX_RUNTIME_SERVER_API_HOST: 0.0.0.0
-      SANDBOX_RUNTIME_SERVER_API_PORT: "8080"
-      SANDBOX_RUNTIME_DEPLOYMENT_MODE: compact
+      SANDBOX_APPLICATION_MODE: development
+      SANDBOX_SERVER_API_HOST: 0.0.0.0
+      SANDBOX_SERVER_API_PORT: "8080"
+      SANDBOX_DEPLOYMENT_MODE: compact
     read_only: true
     user: "1000:1000"
     cap_drop:
@@ -40,12 +40,12 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-sandbox_runtime}
+      POSTGRES_DB: ${POSTGRES_DB:-sandbox}
       POSTGRES_USER: ${POSTGRES_USER:-sandbox}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-dev}
     mem_limit: 512m
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sandbox} -d ${POSTGRES_DB:-sandbox_runtime}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sandbox} -d ${POSTGRES_DB:-sandbox}"]
       interval: 5s
       timeout: 3s
       retries: 15

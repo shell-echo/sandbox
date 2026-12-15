@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/egresspolicystate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type input struct {

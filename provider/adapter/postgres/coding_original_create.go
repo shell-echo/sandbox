@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 // ReadOriginalCreateAuthority is read-only recovery of the exact retained
@@ -98,7 +98,7 @@ func validateCodingOriginalCreate(slots codingidentity.State,
 		(operation.RequestDigest != "" && operation.RequestDigest != create.RequestDigest) ||
 		!operation.Deadline.Equal(create.OperationDeadline) ||
 		sandbox.ID != create.SandboxID || sandbox.ProviderRevisionID != create.ProviderRevisionID ||
-		sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+		sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) ||
 		sandbox.Generation < create.CreationGeneration ||
 		!codingStoredIdempotencyMatches(&ledger, operation, create.RequestDigest,

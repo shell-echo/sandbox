@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/jsonschemaecma"
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/internal/jsonschemaecma"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const testBearer = "product-api-test-token-0000000000000001"
@@ -312,7 +312,7 @@ func TestHandlerAuthenticatesAndStrictlyDecodesDesktopAuthority(t *testing.T) {
 	request := authenticatedRequest(http.MethodPut, "/api/v1/workspaces/wrk_1/slots/desktop-main", `{
   "expected_workspace_version":1,
   "kind":"desktop",
-  "profile_id":"sandbox-runtime-desktop-v1",
+  "profile_id":"sandbox-desktop-v1",
   "required_capabilities":[{"capability_id":"sandbox.desktop","version":"1.0.0","profile_id":"desktop-v1"}],
   "desired_state":"ready"
 }`)
@@ -370,7 +370,7 @@ func TestHandlerPutAndGetStrictBrowserSlot(t *testing.T) {
 	request := authenticatedRequest(http.MethodPut, "/api/v1/workspaces/wrk_1/slots/browser-main", `{
   "expected_workspace_version":1,
   "kind":"browser",
-  "profile_id":"sandbox-runtime-browser-v1",
+  "profile_id":"sandbox-browser-v1",
   "required_capabilities":[{"capability_id":"sandbox.browser","version":"1.0.0","profile_id":"browser-v1"}],
   "desired_state":"ready"
 }`)
@@ -675,7 +675,7 @@ func validateDefinition(t *testing.T, definition string, document []byte) {
 		t.Fatal(err)
 	}
 	compiler := jsonschemaecma.NewCompiler()
-	const schemaID = "urn:shell-echo:sandbox-runtime:contract:product-v1alpha1"
+	const schemaID = "urn:shell-echo:sandbox:contract:product-v1alpha1"
 	if err := compiler.AddResource(schemaID, decodedSchema); err != nil {
 		t.Fatal(err)
 	}

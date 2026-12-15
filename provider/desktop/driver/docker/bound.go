@@ -7,9 +7,9 @@ import (
 	"os"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
 )
 
 // NewLocalCandidateBound is the non-release Desktop runtime constructor for
@@ -39,7 +39,7 @@ func NewLocalCandidateBound(ctx context.Context, options Options, candidate desk
 
 func validateDesktopBoundAuthority(options Options, authority sandboxidentity.RuntimeAuthority) error {
 	if authority.Validate() != nil || authority.OwnerDeployment != "provider-desktop-runtime" ||
-		authority.Template != "desktop-sandbox-runtime" || authority.Namespace != options.Namespace ||
+		authority.Template != "desktop-sandbox" || authority.Namespace != options.Namespace ||
 		authority.ControllerID != options.ControllerID || authority.Capacity != options.MaxSessionsPerController {
 		return ErrInvalidOptions
 	}

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestBrowserLiveInputClosedActionMatrix(t *testing.T) {

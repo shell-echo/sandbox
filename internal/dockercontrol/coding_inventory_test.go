@@ -70,8 +70,8 @@ func testCodingInventoryFixture(t *testing.T) (CodingResourceSet,
 	for _, role := range []CodingResourceRole{CodingPreparationRole, CodingRuntimeRole} {
 		bindingLabels, _ := set.Labels(role)
 		labels, err := mergeCodingContainerLabels(map[string]string{
-			"org.opencontainers.image.title":               "pinned-image-title",
-			"io.github.shell-echo.sandbox-runtime.profile": "sandbox-runtime-coding-shell-v1"}, bindingLabels)
+			"org.opencontainers.image.title":       "pinned-image-title",
+			"io.github.shell-echo.sandbox.profile": "sandbox-coding-shell-v1"}, bindingLabels)
 		if err != nil {
 			t.Fatal(err)
 		}

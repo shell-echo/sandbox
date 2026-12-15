@@ -11,11 +11,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 var ErrInvalid = errors.New("invalid Phase 6 terminal cleanup plan")
@@ -28,8 +28,8 @@ var (
 )
 
 const (
-	ProtocolID   = "sandbox-runtime.phase6-terminal-cleanup-plan.v1"
-	ProtocolV2ID = "sandbox-runtime.phase6-terminal-cleanup-plan.v2"
+	ProtocolID   = "sandbox.phase6-terminal-cleanup-plan.v1"
+	ProtocolV2ID = "sandbox.phase6-terminal-cleanup-plan.v2"
 )
 
 // Plan is private run-owned input, not a Provider API or a claim that Vault
@@ -242,7 +242,7 @@ func buildVerified(runID string, profile securityprofile.Profile, sources securi
 		return Plan{}, ErrInvalid
 	}
 	defer clear(encoded)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-terminal-cleanup-plan/v1\x00"), encoded...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-terminal-cleanup-plan/v1\x00"), encoded...))
 	plan.Digest = "sha256:" + hex.EncodeToString(digest[:])
 	return plan, nil
 }

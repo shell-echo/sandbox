@@ -36,7 +36,7 @@ Lua scripts, descriptors, Provider Contract, and default composition unchanged.
 ### Storage identity and schema
 
 The repository-owned migration creates
-`sandbox_runtime.action_history_witnesses`. Its primary key is the pair of:
+`sandbox.action_history_witnesses`. Its primary key is the pair of:
 
 - the 32-byte SHA-256 capacity-namespace fingerprint already used as the
   private Redis Cluster key tag; and

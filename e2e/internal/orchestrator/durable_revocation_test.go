@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/durablerevocation/wire"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
+	"github.com/shell-echo/sandbox-e2e/internal/durablerevocation/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
 )
 
 func TestDurableControlRequestTimeoutTerminatesAmbiguousPipe(t *testing.T) {

@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/egressbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/remotetls"
-	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/egressbroker"
+	"github.com/shell-echo/sandbox/internal/remotetls"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/trustanchor"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // DirectPostgres has no broker or host-routing fallback. It binds the exact

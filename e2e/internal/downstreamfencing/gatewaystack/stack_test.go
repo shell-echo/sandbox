@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	redisrevocation "github.com/shell-echo/sandbox-runtime/gateway/revocation/redis"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
+	"github.com/shell-echo/sandbox/gateway"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	redisrevocation "github.com/shell-echo/sandbox/gateway/revocation/redis"
 )
 
 func TestPrivateClientTLSUsesExactGatewayRole(t *testing.T) {

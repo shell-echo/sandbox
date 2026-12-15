@@ -23,8 +23,8 @@ import (
 // credentials. It exercises pgx's actual lazy Acquire/AfterConnect/Ping path,
 // not the Vault-backed Product migration or its certificate policy.
 func TestMigrationClosedPingClassifierRealPostgres(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_MIGRATION_PING_CLASSIFIER_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_MIGRATION_PING_CLASSIFIER_INTEGRATION=1 for disposable PostgreSQL")
+	if os.Getenv("SANDBOX_MIGRATION_PING_CLASSIFIER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_MIGRATION_PING_CLASSIFIER_INTEGRATION=1 for disposable PostgreSQL")
 	}
 	const image = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
 	const private = "fixture-password PRIVATE KEY SELECT private"

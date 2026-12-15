@@ -3,13 +3,13 @@
 set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-host_port="${SANDBOX_RUNTIME_APPLE_SMOKE_PORT:-18080}"
-keep_image="${SANDBOX_RUNTIME_APPLE_SMOKE_KEEP_IMAGE:-0}"
+host_port="${SANDBOX_APPLE_SMOKE_PORT:-18080}"
+keep_image="${SANDBOX_APPLE_SMOKE_KEEP_IMAGE:-0}"
 run_suffix="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-image="sandbox-runtime:apple-smoke-${run_suffix}"
-container_name="sandbox-runtime-apple-smoke-${run_suffix}"
+image="sandbox:apple-smoke-${run_suffix}"
+container_name="sandbox-apple-smoke-${run_suffix}"
 instance_name="apple-smoke-${run_suffix}"
-temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/sandbox-runtime-apple-smoke.XXXXXX")"
+temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/sandbox-apple-smoke.XXXXXX")"
 container_started=0
 
 cleanup() {
@@ -40,13 +40,13 @@ done
 
 case "${host_port}" in
   ''|*[!0-9]*)
-    echo "SANDBOX_RUNTIME_APPLE_SMOKE_PORT must be a numeric TCP port" >&2
+    echo "SANDBOX_APPLE_SMOKE_PORT must be a numeric TCP port" >&2
     exit 1
     ;;
 esac
 
 if [[ "${host_port}" -lt 1 || "${host_port}" -gt 65535 ]]; then
-  echo "SANDBOX_RUNTIME_APPLE_SMOKE_PORT must be between 1 and 65535" >&2
+  echo "SANDBOX_APPLE_SMOKE_PORT must be between 1 and 65535" >&2
   exit 1
 fi
 
@@ -69,8 +69,8 @@ container run \
   --remove \
   --name "${container_name}" \
   --publish "127.0.0.1:${host_port}:8080" \
-  --env SANDBOX_RUNTIME_APPLICATION_MODE=development \
-  --env SANDBOX_RUNTIME_SERVER_API_HOST=0.0.0.0 \
+  --env SANDBOX_APPLICATION_MODE=development \
+  --env SANDBOX_SERVER_API_HOST=0.0.0.0 \
   "${image}" >/dev/null
 container_started=1
 

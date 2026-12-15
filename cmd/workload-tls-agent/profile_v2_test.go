@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 func TestAgentConfigRequiresPurposeAndSourcePins(t *testing.T) {
@@ -58,8 +58,8 @@ func TestAgentConfigRequiresPurposeAndSourcePins(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range []configDocument{{Protocol: "sandbox-runtime.workload-tls-agent-config.v2"},
-		{Protocol: "sandbox-runtime.workload-tls-agent-config.v2", PeerCRLSourcesPath: "/run/sources", PeerCRLSourcesDigest: "pinned"}} {
+	for _, c := range []configDocument{{Protocol: "sandbox.workload-tls-agent-config.v2"},
+		{Protocol: "sandbox.workload-tls-agent-config.v2", PeerCRLSourcesPath: "/run/sources", PeerCRLSourcesDigest: "pinned"}} {
 		if validAgentConfig(c) {
 			t.Fatal("retired agent configuration accepted")
 		}
@@ -68,7 +68,7 @@ func TestAgentConfigRequiresPurposeAndSourcePins(t *testing.T) {
 
 func TestAgentRequiresCRLProvider(t *testing.T) {
 	startup := agentStartupProfile{v1: &securityprofile.Profile{}}
-	for _, protocol := range []string{peerCRLConfigProtocol, postgresConfigProtocol, "sandbox-runtime.workload-tls-agent-config.v2"} {
+	for _, protocol := range []string{peerCRLConfigProtocol, postgresConfigProtocol, "sandbox.workload-tls-agent-config.v2"} {
 		provider, err := startup.peerProvider(configDocument{Protocol: protocol}, nil)
 		if provider != nil || !errors.Is(err, workloadtlsagent.ErrUnavailable) {
 			t.Fatalf("absent CRL authority accepted: provider=%v err=%v", provider, err)
@@ -77,7 +77,7 @@ func TestAgentRequiresCRLProvider(t *testing.T) {
 }
 
 func TestAgentRejectsUnsafeStartupBeforeReadingInheritedKey(t *testing.T) {
-	if expected := os.Getenv("SANDBOX_RUNTIME_AGENT_PREFLIGHT_CHILD"); expected != "" {
+	if expected := os.Getenv("SANDBOX_AGENT_PREFLIGHT_CHILD"); expected != "" {
 		err := run()
 		if err == nil || !strings.Contains(err.Error(), "stage "+expected+":") {
 			t.Fatalf("unexpected command rejection: %v", err)
@@ -92,8 +92,8 @@ func TestAgentRejectsUnsafeStartupBeforeReadingInheritedKey(t *testing.T) {
 		{"postgres-profile", postgresConfigProtocol, "security-profile-binding", func(*configDocument) {}},
 		{"current-ordinary-hold", profileV2ConfigProtocol, "security-profile-binding", func(*configDocument) {}},
 		{"current-postgres-hold", postgresV2ConfigProtocol, "security-profile-binding", func(*configDocument) {}},
-		{"retired-with-sources", "sandbox-runtime.workload-tls-agent-config.v2", "config-validate", func(*configDocument) {}},
-		{"retired-without-sources", "sandbox-runtime.workload-tls-agent-config.v2", "config-validate", func(c *configDocument) { c.PeerCRLSourcesPath = ""; c.PeerCRLSourcesDigest = "" }},
+		{"retired-with-sources", "sandbox.workload-tls-agent-config.v2", "config-validate", func(*configDocument) {}},
+		{"retired-without-sources", "sandbox.workload-tls-agent-config.v2", "config-validate", func(c *configDocument) { c.PeerCRLSourcesPath = ""; c.PeerCRLSourcesDigest = "" }},
 		{"missing-source-path", profileV2ConfigProtocol, "config-validate", func(c *configDocument) { c.PeerCRLSourcesPath = "" }},
 		{"relative-source-path", postgresV2ConfigProtocol, "config-validate", func(c *configDocument) { c.PeerCRLSourcesPath = "relative" }},
 		{"missing-source-digest", profileV2ConfigProtocol, "config-validate", func(c *configDocument) { c.PeerCRLSourcesDigest = "" }},
@@ -137,7 +137,7 @@ func TestAgentRejectsUnsafeStartupBeforeReadingInheritedKey(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAgentRejectsUnsafeStartupBeforeReadingInheritedKey$")
-			command.Env = append(os.Environ(), "SANDBOX_RUNTIME_AGENT_PREFLIGHT_CHILD="+test.stage)
+			command.Env = append(os.Environ(), "SANDBOX_AGENT_PREFLIGHT_CHILD="+test.stage)
 			command.Stdin = bytes.NewReader(input)
 			command.ExtraFiles = []*os.File{f}
 			if output, err := command.CombinedOutput(); err != nil {

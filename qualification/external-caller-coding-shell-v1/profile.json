@@ -1,35 +1,35 @@
 {
   "format_version": 1,
-  "profile_id": "sandbox-runtime-external-caller-coding-shell-v1",
+  "profile_id": "sandbox-external-caller-coding-shell-v1",
   "profile_version": "1.0.0",
   "profile_digest_profile": "rfc8785-full-document-excluding-profile-digest-v1",
   "profile_schema": {
     "path": "qualification/external-caller-coding-shell-v1/profile.schema.json",
-    "digest": "sha256:c98f77473ff110fc54ef6a08f66bbe1b0a36c41ee71bcce8d68b9430d22a1798"
+    "digest": "sha256:11d793a91f7cc86b8c7cc6e8783addfda5d428b84b0d35631f9d52c18022f350"
   },
   "contract": {
-    "namespace": "urn:shell-echo:sandbox-runtime:provider-v1",
+    "namespace": "urn:shell-echo:sandbox:provider-v1",
     "version": "1.0.0",
-    "revision": "98995384c60a924f25ca58d3b7e561207bfa5be8",
-    "tree": "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16",
-    "manifest_digest": "sha256:f1a4e787f5dc5fecc85c6f6ed54385925686dfc1ced749caca5522805320c799",
-    "openapi_digest": "sha256:f4301829d52969516d8551e14b7aee064628bec01e1d7d3613be3fa89579efdb",
-    "semantic_rules_digest": "sha256:0bf737c9dc242a0a7e32a1a86261fa1fc96b3124eeb2510738af274de53a2026",
+    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
+    "tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+    "manifest_digest": "sha256:def4542041e8651904979dfc73cf4a0b253dbeb4f799e302c3d818b2fb96986e",
+    "openapi_digest": "sha256:ce2f29963ed7d9e8054302c35998b41e7c876c37b1720fd4a8059ddabd2611a2",
+    "semantic_rules_digest": "sha256:c137b32cd68d1596eef21626412040b1cd5b0ec0c6da118ac35ab422625cc8b6",
     "local_suite": {
       "suite_id": "sandbox-provider",
       "suite_version": "1.0.0",
-      "suite_digest": "sha256:7db1d28d35ca193632c395247cc71eeaaff48b027964b9ea9da247eaad5e3991",
+      "suite_digest": "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391",
       "suite_digest_profile": "rfc8785-full-document-excluding-suite-digest-v1",
-      "profile_id": "sandbox-runtime-provider-v1",
-      "case_count": 60,
+      "profile_id": "sandbox-provider-v1",
+      "case_count": 71,
       "execution_required": false
     },
     "remote_discovery_suite": {
       "suite_id": "sandbox-provider-remote",
       "suite_version": "1.0.0",
-      "suite_digest": "sha256:167922d972229a97a64bf22bc6a36ee20d4de19a023395d9f004f00c54cc49d0",
+      "suite_digest": "sha256:1c5576a9accaaaf1110d764462ea7a44805c8d25545c269d4e0dc88ae3e4f3ac",
       "suite_digest_profile": "rfc8785-full-document-excluding-suite-digest-v1",
-      "profile_id": "sandbox-runtime-provider-remote-discovery-v1",
+      "profile_id": "sandbox-provider-remote-discovery-v1",
       "case_count": 6,
       "execution_required": false
     }
@@ -38,7 +38,7 @@
   "mutations_performed": true,
   "capability_selection": {
     "api_version": "v1",
-    "runtime_profile_id": "sandbox-runtime-coding-shell-v1",
+    "runtime_profile_id": "sandbox-coding-shell-v1",
     "capabilities": [
       {
         "id": "sandbox.exec",
@@ -124,7 +124,7 @@
   "artifact_identity_requirements": [
     {
       "artifact_id": "provider",
-      "owner": "sandbox_runtime_repository",
+      "owner": "sandbox_repository",
       "trust_domain": "provider_release",
       "digest_subject": "executable_raw_bytes",
       "observed_by": "process_supervisor",
@@ -156,7 +156,7 @@
     },
     {
       "artifact_id": "runtime_image",
-      "owner": "sandbox_runtime_repository",
+      "owner": "sandbox_repository",
       "trust_domain": "provider_release",
       "digest_subject": "oci_manifest_or_index",
       "observed_by": "resource_inspector",
@@ -164,7 +164,7 @@
     },
     {
       "artifact_id": "qualification_harness",
-      "owner": "sandbox_runtime_repository",
+      "owner": "sandbox_repository",
       "trust_domain": "qualification_operator",
       "digest_subject": "executable_raw_bytes",
       "observed_by": "process_supervisor",
@@ -172,7 +172,7 @@
     },
     {
       "artifact_id": "provider_observer",
-      "owner": "sandbox_runtime_repository",
+      "owner": "sandbox_repository",
       "trust_domain": "qualification_operator",
       "digest_subject": "executable_raw_bytes",
       "observed_by": "process_supervisor",
@@ -180,7 +180,7 @@
     },
     {
       "artifact_id": "gateway_observer",
-      "owner": "sandbox_runtime_repository",
+      "owner": "sandbox_repository",
       "trust_domain": "qualification_operator",
       "digest_subject": "executable_raw_bytes",
       "observed_by": "process_supervisor",
@@ -188,7 +188,7 @@
     },
     {
       "artifact_id": "process_supervisor",
-      "owner": "sandbox_runtime_repository",
+      "owner": "sandbox_repository",
       "trust_domain": "qualification_operator",
       "digest_subject": "executable_raw_bytes",
       "observed_by": "resource_inspector",
@@ -196,7 +196,7 @@
     },
     {
       "artifact_id": "resource_inspector",
-      "owner": "sandbox_runtime_repository",
+      "owner": "sandbox_repository",
       "trust_domain": "qualification_operator",
       "digest_subject": "executable_raw_bytes",
       "observed_by": "process_supervisor",
@@ -2964,5 +2964,5 @@
     "deployment-qualification",
     "production-readiness"
   ],
-  "profile_digest": "sha256:ed57cfcb72c60d3efe6aca872e50c38033200e0f1cb8d2ae076bf6593a0afce6"
+  "profile_digest": "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283"
 }

@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	"github.com/shell-echo/sandbox-runtime/provider/session/reference"
-	"github.com/shell-echo/sandbox-runtime/provider/session/reference/repository"
+	"github.com/shell-echo/sandbox/provider/session"
+	"github.com/shell-echo/sandbox/provider/session/reference"
+	"github.com/shell-echo/sandbox/provider/session/reference/repository"
 )
 
 type Registry struct {

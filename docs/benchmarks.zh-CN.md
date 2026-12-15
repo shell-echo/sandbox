@@ -2,7 +2,7 @@
 
 [English](benchmarks.md) | 简体中文
 
-`sandbox-runtime` 内置了一键可复现的 **6 维基础设施标准 Benchmark 套件**（[`benchmarks/run-benchmark.sh`](../benchmarks/run-benchmark.sh)），涵盖冷启动延迟、预热池领取、高频 `/exec` 往返吞吐、并发密度与 0 残留卫生、跨槽位零拷贝共享卷 I/O，以及安全与实时吊销门禁。
+`sandbox` 内置了一键可复现的 **6 维基础设施标准 Benchmark 套件**（[`benchmarks/run-benchmark.sh`](../benchmarks/run-benchmark.sh)），涵盖冷启动延迟、预热池领取、高频 `/exec` 往返吞吐、并发密度与 0 残留卫生、跨槽位零拷贝共享卷 I/O，以及安全与实时吊销门禁。
 
 ---
 
@@ -55,7 +55,7 @@
 
 | 运行时 / 平台 | 底层隔离层级 | 典型冷启动（p50） | 单沙箱空载内存 | 核心长处 |
 | :--- | :--- | :---: | :---: | :--- |
-| **`sandbox-runtime`（Coding + Warm Pool）** | 加固 Linux 容器（`1000:1000`、只读根、定制 seccomp） | **~156 ms** 冷启 / **~24 ms** 预热 | **~1.5–2.2 MiB**（Coding 槽位） | 极速启动、按需热插拔槽位、同屏人工接管与 403 实时吊销 |
+| **`sandbox`（Coding + Warm Pool）** | 加固 Linux 容器（`1000:1000`、只读根、定制 seccomp） | **~156 ms** 冷启 / **~24 ms** 预热 | **~1.5–2.2 MiB**（Coding 槽位） | 极速启动、按需热插拔槽位、同屏人工接管与 403 实时吊销 |
 | **Agent Infra Sandbox** | 重型单容器 All-in-One | ~2–5 s（含多服务拉起） | ~600 MiB–1.5 GiB（含 VS Code/Jupyter/Chrome） | 单用户单容器开箱即用 |
 | **E2B** | Firecracker microVM | ~250–700 ms（快照加速） | 独立 Guest 内核内存 | 面向不可信代码的硬件级 microVM 隔离 |
 | **Daytona** | 容器 / Kata | ~740–820 ms（端到端 API） | 视容器 / Kata 而定 | 多操作系统开发工作区 |
@@ -67,7 +67,7 @@
 
 ## 与业界上层 Agent 评测基准的对应关系
 
-业界三大执行类 Agent 评测基准可以直接映射到 `sandbox-runtime` 的各能力槽位：
+业界三大执行类 Agent 评测基准可以直接映射到 `sandbox` 的各能力槽位：
 
 - **SWE-bench（代码工程）** → `coding` 槽位（隔离仓库修改、单测执行、确定性清理）
 - **WebArena（真实 Web 交互）** → `browser` 槽位 / 实时图形 Chromium CDP + 受限出口

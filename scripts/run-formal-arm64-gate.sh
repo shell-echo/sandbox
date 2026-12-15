@@ -5,9 +5,9 @@ set -euo pipefail
 # gate on a 32 GiB Linux ARM64 host.
 #
 # Required env vars:
-#   SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH   Absolute path to frozen ProfileV2 JSON
-#   SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT     Absolute path to run work/evidence root
-#   SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR   Absolute path to sealed bundle output dir
+#   SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH   Absolute path to frozen ProfileV2 JSON
+#   SANDBOX_PHASE6_SLICE6_EVIDENCE_ROOT     Absolute path to run work/evidence root
+#   SANDBOX_PHASE6_SLICE6_SEAL_BUNDLE_DIR   Absolute path to sealed bundle output dir
 # Optional env vars:
 #   SLICE6_V2_OCI_TARBALL_DIR                       Directory of *.tar OCI archives to `docker load`
 #   SLICE6_V2_SKIP_EXTERNAL_PULL=1                  Skip `docker pull` for the 4 pinned external images
@@ -33,17 +33,17 @@ if (( MEM_KB < 28000000 )); then
   exit 2
 fi
 
-: "${SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH:?must set SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH}"
-: "${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT:?must set SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}"
-: "${SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR:?must set SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR}"
+: "${SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH:?must set SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH}"
+: "${SANDBOX_PHASE6_SLICE6_EVIDENCE_ROOT:?must set SANDBOX_PHASE6_SLICE6_EVIDENCE_ROOT}"
+: "${SANDBOX_PHASE6_SLICE6_SEAL_BUNDLE_DIR:?must set SANDBOX_PHASE6_SLICE6_SEAL_BUNDLE_DIR}"
 
-if [[ ! -f "${SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH}" ]]; then
-  echo "ERROR: ProfileV2 file not found: ${SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH}" >&2
+if [[ ! -f "${SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH}" ]]; then
+  echo "ERROR: ProfileV2 file not found: ${SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH}" >&2
   exit 2
 fi
 
-mkdir -p "${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}" "${SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR}"
-chmod 755 "${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}" "${SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR}"
+mkdir -p "${SANDBOX_PHASE6_SLICE6_EVIDENCE_ROOT}" "${SANDBOX_PHASE6_SLICE6_SEAL_BUNDLE_DIR}"
+chmod 755 "${SANDBOX_PHASE6_SLICE6_EVIDENCE_ROOT}" "${SANDBOX_PHASE6_SLICE6_SEAL_BUNDLE_DIR}"
 
 docker info >/dev/null
 go version
@@ -61,19 +61,19 @@ fi
 
 if [[ "${SLICE6_V2_BUILD_IMAGES:-0}" == "1" ]]; then
   echo "==> Building 15 HEAD ARM64 role images via build-phase6-slice6-v2-arm64-images.sh..."
-  "${REPO_ROOT}/scripts/build-role-arm64-images.sh" "${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}/arm64-images"
-  REFROZEN_PROFILE="${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}/refrozen-profile-v2.json"
+  "${REPO_ROOT}/scripts/build-role-arm64-images.sh" "${SANDBOX_PHASE6_SLICE6_EVIDENCE_ROOT}/arm64-images"
+  REFROZEN_PROFILE="${SANDBOX_PHASE6_SLICE6_EVIDENCE_ROOT}/refrozen-profile-v2.json"
   echo "==> Re-freezing ProfileV2 against HEAD ARM64 image-manifest.json..."
   go run ./cmd/refreeze-phase6-slice6-profile-v2 \
-    -base-profile "${SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH}" \
-    -image-manifest "${SANDBOX_RUNTIME_PHASE6_SLICE6_EVIDENCE_ROOT}/arm64-images/image-manifest.json" \
+    -base-profile "${SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH}" \
+    -image-manifest "${SANDBOX_PHASE6_SLICE6_EVIDENCE_ROOT}/arm64-images/image-manifest.json" \
     -output "${REFROZEN_PROFILE}" \
     ${SLICE6_V2_DESKTOP_DIGEST:+-desktop-digest "${SLICE6_V2_DESKTOP_DIGEST}"} \
     ${SLICE6_V2_DESKTOP_CONFIG_DIGEST:+-desktop-config-digest "${SLICE6_V2_DESKTOP_CONFIG_DIGEST}"} \
     ${SLICE6_V2_BROWSER_DIGEST:+-browser-digest "${SLICE6_V2_BROWSER_DIGEST}"} \
     ${SLICE6_V2_BROWSER_CONFIG_DIGEST:+-browser-config-digest "${SLICE6_V2_BROWSER_CONFIG_DIGEST}"} \
     ${SLICE6_V2_BROWSER_REFERENCE:+-browser-reference "${SLICE6_V2_BROWSER_REFERENCE}"}
-  export SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH="${REFROZEN_PROFILE}"
+  export SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH="${REFROZEN_PROFILE}"
 fi
 
 if [[ -n "${SLICE6_V2_OCI_TARBALL_DIR:-}" && -d "${SLICE6_V2_OCI_TARBALL_DIR}" ]]; then
@@ -87,14 +87,14 @@ if [[ -n "${SLICE6_V2_OCI_TARBALL_DIR:-}" && -d "${SLICE6_V2_OCI_TARBALL_DIR}" ]
 fi
 
 echo "==> Running TestSlice6V2Formal82PrincipalSingleRunGate..."
-SANDBOX_RUNTIME_PHASE6_SLICE6_FORMAL_V2=1 \
+SANDBOX_PHASE6_SLICE6_FORMAL_V2=1 \
   go test -v -count=1 -timeout 25m -tags phase6slice6gate \
   -run '^TestSlice6V2Formal82PrincipalSingleRunGate$' \
   ./productphase6gate/...
 
-LATEST_BUNDLE="$(ls -1dt "${SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR}"/bundle-* 2>/dev/null | head -n 1 || true)"
+LATEST_BUNDLE="$(ls -1dt "${SANDBOX_PHASE6_SLICE6_SEAL_BUNDLE_DIR}"/bundle-* 2>/dev/null | head -n 1 || true)"
 if [[ -z "${LATEST_BUNDLE}" || ! -d "${LATEST_BUNDLE}" ]]; then
-  echo "ERROR: No sealed bundle-* directory produced under ${SANDBOX_RUNTIME_PHASE6_SLICE6_SEAL_BUNDLE_DIR}" >&2
+  echo "ERROR: No sealed bundle-* directory produced under ${SANDBOX_PHASE6_SLICE6_SEAL_BUNDLE_DIR}" >&2
   exit 1
 fi
 

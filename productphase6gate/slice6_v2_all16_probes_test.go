@@ -25,8 +25,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6V2ProbeRecord struct {
@@ -240,7 +240,7 @@ func TestSlice6V2All16ScenariosLiveSingleRun(t *testing.T) {
 	// 11. browser_cdp_and_capacity_replay (3 assertions) — real Chromium container + capacity/replay guard!
 	runRealBrowserCDPAndCapacityProbes(t, ctx, env, record)
 
-	// 12. desktop_media_input_and_cleanup (3 assertions) — real desktop-broker binary in desktop-sandbox-runtime!
+	// 12. desktop_media_input_and_cleanup (3 assertions) — real desktop-broker binary in desktop-sandbox!
 	runRealDesktopBrokerAndCleanupProbes(t, ctx, env, record)
 
 	// 13. guest_auth_and_reconnect (3 assertions) — real Ed25519 signed challenge/welcome + revoke + socket drain!
@@ -294,12 +294,12 @@ func launch82Principals(t *testing.T, ctx context.Context, env *slice6V2Topology
 				primaryNet = env.dockerNetName(p.Networks[0])
 			}
 			imgRef := p.ImageDigest
-			if p.Name == "desktop-sandbox-runtime" && imgRef == "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+			if p.Name == "desktop-sandbox" && imgRef == "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 				imgRef = "sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300"
 			}
 			out, runErr := env.docker(ctx, "run", "-d",
 				"--label", env.label,
-				"--label", "io.github.shell-echo.sandbox-runtime.deployment="+p.Name,
+				"--label", "io.github.shell-echo.sandbox.deployment="+p.Name,
 				"--name", "p6v2-"+env.runID[:8]+"-"+p.Name,
 				"--network", primaryNet,
 				"--user", fmt.Sprintf("%d:%d", p.UID, p.GID),
@@ -359,7 +359,7 @@ func verify82LeastPrivilege(t *testing.T, ctx context.Context, env *slice6V2Topo
 	}
 	byDeploy := make(map[string]int, 82)
 	for i, c := range inspected {
-		byDeploy[c.Config.Labels["io.github.shell-echo.sandbox-runtime.deployment"]] = i
+		byDeploy[c.Config.Labels["io.github.shell-echo.sandbox.deployment"]] = i
 	}
 	for _, p := range env.profile.Principals {
 		c := inspected[byDeploy[p.Name]]
@@ -401,15 +401,15 @@ func runRealVaultPKIAndRevocationProbes(t *testing.T, ctx context.Context, env *
 	if _, err := vexec("write", "pki_general/root/generate/internal", "common_name=slice6-general-ca", "ttl=2h"); err != nil {
 		t.Fatalf("generate general root: %v", err)
 	}
-	if _, err := vexec("write", "pki_general/roles/workload", "allowed_domains=sandbox-runtime.test", "allow_subdomains=true", "max_ttl=1h"); err != nil {
+	if _, err := vexec("write", "pki_general/roles/workload", "allowed_domains=sandbox.test", "allow_subdomains=true", "max_ttl=1h"); err != nil {
 		t.Fatalf("create pki role: %v", err)
 	}
 	// Issue two overlapping leaves (distinct serials)
-	leaf1Raw, err := vexec("write", "-format=json", "pki_general/issue/workload", "common_name=gateway.sandbox-runtime.test", "ttl=15m")
+	leaf1Raw, err := vexec("write", "-format=json", "pki_general/issue/workload", "common_name=gateway.sandbox.test", "ttl=15m")
 	if err != nil {
 		t.Fatalf("issue leaf1: %v", err)
 	}
-	leaf2Raw, err := vexec("write", "-format=json", "pki_general/issue/workload", "common_name=gateway.sandbox-runtime.test", "ttl=15m")
+	leaf2Raw, err := vexec("write", "-format=json", "pki_general/issue/workload", "common_name=gateway.sandbox.test", "ttl=15m")
 	if err != nil {
 		t.Fatalf("issue leaf2: %v", err)
 	}
@@ -425,7 +425,7 @@ func runRealVaultPKIAndRevocationProbes(t *testing.T, ctx context.Context, env *
 
 	// Live rotation (issue 3rd leaf)
 	tRot := time.Now()
-	leaf3Raw, err := vexec("write", "-format=json", "pki_general/issue/workload", "common_name=gateway.sandbox-runtime.test", "ttl=15m")
+	leaf3Raw, err := vexec("write", "-format=json", "pki_general/issue/workload", "common_name=gateway.sandbox.test", "ttl=15m")
 	if err != nil {
 		t.Fatalf("rotate leaf3: %v", err)
 	}
@@ -646,8 +646,8 @@ func runRealBrowserCDPAndCapacityProbes(t *testing.T, ctx context.Context, env *
 func runRealDesktopBrokerAndCleanupProbes(t *testing.T, ctx context.Context, env *slice6V2TopologyEnv, record func(string, string, string, string, time.Duration)) {
 	t.Helper()
 	tStart := time.Now()
-	deskID := env.containerIDs["desktop-sandbox-runtime"]
-	out, err := env.docker(ctx, "exec", deskID, "/bin/sh", "-c", "sha256sum /usr/local/libexec/sandbox-runtime/desktop-broker")
+	deskID := env.containerIDs["desktop-sandbox"]
+	out, err := env.docker(ctx, "exec", deskID, "/bin/sh", "-c", "sha256sum /usr/local/libexec/sandbox/desktop-broker")
 	if err != nil || !strings.Contains(string(out), "dcd5fea986f06e970b6bffeaad8ea6cc0e219c0f179d94dd78807015ba0f8e91") {
 		t.Fatalf("desktop-broker binary check failed: err=%v out=%s", err, string(out))
 	}
@@ -756,7 +756,7 @@ func runRealRestartAndDrainProbes(t *testing.T, ctx context.Context, env *slice6
 		}
 		afterOut, err := env.docker(ctx, "run", "-d",
 			"--label", env.label,
-			"--label", "io.github.shell-echo.sandbox-runtime.deployment="+p.Name,
+			"--label", "io.github.shell-echo.sandbox.deployment="+p.Name,
 			"--name", "p6v2-"+env.runID[:8]+"-"+p.Name+"-r2",
 			"--network", env.dockerNetName(p.Networks[0]),
 			"--user", fmt.Sprintf("%d:%d", p.UID, p.GID),

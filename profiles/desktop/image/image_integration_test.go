@@ -25,15 +25,15 @@ import (
 
 	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	"github.com/shell-echo/sandbox-runtime/internal/cgroup"
+	"github.com/shell-echo/sandbox/internal/cgroup"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
-const desktopImageIntegrationEnv = "SANDBOX_RUNTIME_DESKTOP_IMAGE_INTEGRATION"
+const desktopImageIntegrationEnv = "SANDBOX_DESKTOP_IMAGE_INTEGRATION"
 
 func TestDesktopImageNativeIntegration(t *testing.T) {
 	if os.Getenv(desktopImageIntegrationEnv) != "1" {
@@ -48,9 +48,9 @@ func TestDesktopImageNativeIntegration(t *testing.T) {
 	defer cancel()
 
 	suffix := fmt.Sprintf("%s-%d", runtime.GOARCH, time.Now().UnixNano())
-	imageOne := "sandbox-runtime-desktop:integration-a-" + suffix
-	imageTwo := "sandbox-runtime-desktop:integration-b-" + suffix
-	containerName := "sandbox-runtime-desktop-integration-" + suffix
+	imageOne := "sandbox-desktop:integration-a-" + suffix
+	imageTwo := "sandbox-desktop:integration-b-" + suffix
+	containerName := "sandbox-desktop-integration-" + suffix
 	highUIDContainer := containerName + "-highuid"
 	bridgePublic, bridgePrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -103,11 +103,11 @@ func TestDesktopImageNativeIntegration(t *testing.T) {
 	}
 
 	run(t, ctx, "docker", "run", "-d", "--name", containerName,
-		"-e", "SANDBOX_RUNTIME_DESKTOP_BRIDGE_PUBLIC_KEY="+base64.RawStdEncoding.EncodeToString(bridgePublic),
-		"-e", "SANDBOX_RUNTIME_DESKTOP_BRIDGE_KEY_ID=provider-desktop-v2",
+		"-e", "SANDBOX_DESKTOP_BRIDGE_PUBLIC_KEY="+base64.RawStdEncoding.EncodeToString(bridgePublic),
+		"-e", "SANDBOX_DESKTOP_BRIDGE_KEY_ID=provider-desktop-v2",
 		"-e", desktopbroker.SessionProtocolEnv+"="+desktopbroker.SessionProtocolV2ID,
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.namespace=desktop-image-integration",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.namespace=desktop-image-integration",
 		"--platform", platform,
 		"--read-only", "--cap-drop=ALL", "--security-opt", "no-new-privileges:true",
 		"--network", "none", "--ipc", "private", "--memory", "512m", "--cpus", "1", "--pids-limit", "128",
@@ -150,8 +150,8 @@ func TestDesktopImageNativeIntegration(t *testing.T) {
 
 	run(t, ctx, "docker", "run", "-d", "--name", highUIDContainer,
 		"--user", "20000:30000",
-		"-e", "SANDBOX_RUNTIME_DESKTOP_BRIDGE_PUBLIC_KEY="+base64.RawStdEncoding.EncodeToString(bridgePublic),
-		"-e", "SANDBOX_RUNTIME_DESKTOP_BRIDGE_KEY_ID=provider-desktop-v2",
+		"-e", "SANDBOX_DESKTOP_BRIDGE_PUBLIC_KEY="+base64.RawStdEncoding.EncodeToString(bridgePublic),
+		"-e", "SANDBOX_DESKTOP_BRIDGE_KEY_ID=provider-desktop-v2",
 		"-e", desktopbroker.SessionProtocolEnv+"="+desktopbroker.SessionProtocolV2ID,
 		"--platform", platform, "--read-only", "--cap-drop=ALL", "--security-opt", "no-new-privileges:true",
 		"--network", "none", "--ipc", "private", "--memory", "512m", "--cpus", "1", "--pids-limit", "128",
@@ -371,7 +371,7 @@ func decodeNativeVP8Keyframe(t *testing.T, ctx context.Context, containerName st
 
 func nativePlatform(t *testing.T) string {
 	t.Helper()
-	requested := os.Getenv("SANDBOX_RUNTIME_DESKTOP_PLATFORM")
+	requested := os.Getenv("SANDBOX_DESKTOP_PLATFORM")
 	if requested != "" {
 		want := map[string]string{"amd64": "linux/amd64", "arm64": "linux/arm64/v8"}[runtime.GOARCH]
 		if requested != want {
@@ -436,12 +436,12 @@ func inspectImagePolicy(t *testing.T, ctx context.Context, imageReference string
 	if config.User != "1000:1000" || config.WorkingDir != "/workspace" || strings.Join(config.Entrypoint, "\x00") != Entrypoint || len(config.ExposedPorts) != 0 {
 		t.Fatalf("unsafe image identity: user=%q workdir=%q entrypoint=%v ports=%v", config.User, config.WorkingDir, config.Entrypoint, config.ExposedPorts)
 	}
-	if config.Labels["io.github.shell-echo.sandbox-runtime.profile"] != ProfileID ||
-		config.Labels["io.github.shell-echo.sandbox-runtime.candidate-classification"] != "local-candidate-non-release" ||
-		config.Labels["io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest"] != fmt.Sprintf("sha256:%x", lockDigest) ||
-		config.Labels["io.github.shell-echo.sandbox-runtime.provenance.source-digest"] != platform.Digest ||
-		config.Labels["io.github.shell-echo.sandbox-runtime.package-archive-set-digest"] != platform.PackageArchiveSetDigest ||
-		config.Labels["io.github.shell-echo.sandbox-runtime.installed-set-digest"] != platform.InstalledSetDigest {
+	if config.Labels["io.github.shell-echo.sandbox.profile"] != ProfileID ||
+		config.Labels["io.github.shell-echo.sandbox.candidate-classification"] != "local-candidate-non-release" ||
+		config.Labels["io.github.shell-echo.sandbox.candidate-apk-lock-digest"] != fmt.Sprintf("sha256:%x", lockDigest) ||
+		config.Labels["io.github.shell-echo.sandbox.provenance.source-digest"] != platform.Digest ||
+		config.Labels["io.github.shell-echo.sandbox.package-archive-set-digest"] != platform.PackageArchiveSetDigest ||
+		config.Labels["io.github.shell-echo.sandbox.installed-set-digest"] != platform.InstalledSetDigest {
 		t.Fatalf("image provenance labels do not match manifest: %v", config.Labels)
 	}
 }

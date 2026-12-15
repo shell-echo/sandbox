@@ -741,7 +741,7 @@ func TestCallerCommandHasNoProviderImplementationDependency(t *testing.T) {
 		t.Fatalf("go list caller dependencies: %v: %s", err, strings.TrimSpace(string(output)))
 	}
 	for _, dependency := range strings.Fields(string(output)) {
-		if dependency == "github.com/shell-echo/sandbox-runtime" || strings.HasPrefix(dependency, "github.com/shell-echo/sandbox-runtime/") {
+		if dependency == "github.com/shell-echo/sandbox" || strings.HasPrefix(dependency, "github.com/shell-echo/sandbox/") {
 			t.Errorf("caller transitively imports Provider implementation package %q", dependency)
 		}
 	}

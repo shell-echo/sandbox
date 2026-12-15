@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const maxCreateWorkspaceBytes int64 = 65536
@@ -105,7 +105,7 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			}
 		}
 		writeJSON(writer, http.StatusOK, CapabilityDocument{
-			ContractNamespace: "urn:shell-echo:sandbox-runtime:product-v1alpha1",
+			ContractNamespace: "urn:shell-echo:sandbox:product-v1alpha1",
 			ContractVersion:   "0.1.0", Capabilities: capabilities, MaxPageSize: 200,
 		})
 	case request.Method == http.MethodPost && request.URL.Path == "/api/v1/workspaces":

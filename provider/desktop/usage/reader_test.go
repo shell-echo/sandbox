@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	providerusage "github.com/shell-echo/sandbox-runtime/provider/usage"
-	usagememory "github.com/shell-echo/sandbox-runtime/provider/usage/memory"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	providerusage "github.com/shell-echo/sandbox/provider/usage"
+	usagememory "github.com/shell-echo/sandbox/provider/usage/memory"
 )
 
 type sessionLister struct {

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	downstreamcaller "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/caller"
+	downstreamcaller "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/caller"
 )
 
 const downstreamCDPMaxPayloadBytes = 64 << 10

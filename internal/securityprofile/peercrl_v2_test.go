@@ -79,7 +79,7 @@ func TestV2PeerCRLCompleteMappingAndRoleMinimumRemainHeld(t *testing.T) {
 	for name, bad := range map[string][]byte{
 		"whitespace": append([]byte(" "), sourceDocument...),
 		"duplicate": append(append([]byte{}, sourceDocument[:len(sourceDocument)-1]...),
-			[]byte(`,"protocol":"sandbox-runtime.phase6-peer-crl-sources.v1"}`)...),
+			[]byte(`,"protocol":"sandbox.phase6-peer-crl-sources.v1"}`)...),
 		"unknown": append(append([]byte{}, sourceDocument[:len(sourceDocument)-1]...),
 			[]byte(`,"backend_id":"forbidden"}`)...),
 	} {

@@ -27,11 +27,11 @@ func TestBrowserExternalAuthorityRejectsDrift(t *testing.T) {
 			p.External = append(p.External, ExternalService{Name: "other"})
 		},
 		"witness aliases product database": func(p *Profile) {
-			p.External[0].DNSNames[0] = "postgres.sandbox-runtime.test"
+			p.External[0].DNSNames[0] = "postgres.sandbox.test"
 			p.External[0].IdentityDigest = p.External[0].Digest()
 		},
 		"extra witness DNS alias": func(p *Profile) {
-			p.External[0].DNSNames = append(p.External[0].DNSNames, "other.sandbox-runtime.test")
+			p.External[0].DNSNames = append(p.External[0].DNSNames, "other.sandbox.test")
 			p.External[0].IdentityDigest = p.External[0].Digest()
 		},
 		"missing gateway capacity edge": func(p *Profile) {
@@ -75,14 +75,14 @@ func TestBrowserExternalAuthorityRejectsDrift(t *testing.T) {
 			mutatePolicy(p, "browser-action-ingress-egress", func(policy *EgressPolicy) { policy.Broker = "egress-broker-gateway" })
 		},
 		"alternate capacity target": func(p *Profile) {
-			mutatePolicy(p, "gateway-egress", func(policy *EgressPolicy) { policy.Targets[0].Host = "alternate.sandbox-runtime.test" })
+			mutatePolicy(p, "gateway-egress", func(policy *EgressPolicy) { policy.Targets[0].Host = "alternate.sandbox.test" })
 		},
 		"alternate witness target": func(p *Profile) {
-			mutatePolicy(p, "browser-action-ingress-egress", func(policy *EgressPolicy) { policy.Targets[0].Host = "postgres.sandbox-runtime.test" })
+			mutatePolicy(p, "browser-action-ingress-egress", func(policy *EgressPolicy) { policy.Targets[0].Host = "postgres.sandbox.test" })
 		},
 		"extra gateway target": func(p *Profile) {
 			mutatePolicy(p, "gateway-egress", func(policy *EgressPolicy) {
-				policy.Targets = append(policy.Targets, EgressTarget{Alias: "witness", Host: "action-history.sandbox-runtime.test", Port: 5432, Protocol: "postgres"})
+				policy.Targets = append(policy.Targets, EgressTarget{Alias: "witness", Host: "action-history.sandbox.test", Port: 5432, Protocol: "postgres"})
 			})
 		},
 		"direct ingress egress": func(p *Profile) {

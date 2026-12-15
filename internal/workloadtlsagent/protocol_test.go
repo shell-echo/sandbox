@@ -51,7 +51,7 @@ func TestProtocolBindsDeadlineGenerationHashAndDigest(t *testing.T) {
 		t.Fatal("valid sign request rejected")
 	}
 	mutations := []func(*Request){
-		func(value *Request) { value.Protocol = "sandbox-runtime.workload-tls-agent.v0" },
+		func(value *Request) { value.Protocol = "sandbox.workload-tls-agent.v0" },
 		func(value *Request) { value.Deadline = now.Add(-time.Second).Format(time.RFC3339Nano) },
 		func(value *Request) { value.Deadline = now.Add(2 * time.Minute).Format(time.RFC3339Nano) },
 		func(value *Request) { value.Generation = 0 },

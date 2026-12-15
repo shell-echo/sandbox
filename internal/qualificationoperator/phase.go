@@ -8,9 +8,9 @@ import (
 	"errors"
 	"sync"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationharness"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationsupervisor"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationharness"
+	"github.com/shell-echo/sandbox/internal/qualificationsupervisor"
 )
 
 var ErrPhaseExecution = errors.New("qualification phase execution failed")

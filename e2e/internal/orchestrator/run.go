@@ -24,17 +24,17 @@ import (
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/stack"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
+	"github.com/shell-echo/sandbox-e2e/internal/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	"github.com/shell-echo/sandbox-e2e/internal/stack"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
 )
 
 const (
 	referenceNamespace       = "reference-e2e"
 	referenceController      = "reference-e2e-controller"
-	referenceCallerJWSIssuer = "https://reference-caller.sandbox-runtime.test"
-	runRootPrefix            = "sandbox-runtime-e2e-"
+	referenceCallerJWSIssuer = "https://reference-caller.sandbox.test"
+	runRootPrefix            = "sandbox-e2e-"
 	registryImage            = "registry:2"
 )
 
@@ -284,7 +284,7 @@ func Run(ctx context.Context, options Options) (_ Result, resultErr error) {
 		return Result{}, err
 	}
 	providerRevisionID := "provider-revision-reference-e2e-v1"
-	providerAudience := "urn:shell-echo:sandbox-runtime:provider-instance:reference-e2e"
+	providerAudience := "urn:shell-echo:sandbox:provider-instance:reference-e2e"
 	stackConfig := stack.Config{
 		Profile:         stack.ProfileCodingShell,
 		ProviderAddress: providerAddress, GatewayAddress: gatewayAddress,
@@ -487,12 +487,12 @@ WORKDIR /workspace
 	if err != nil {
 		return "", "", "", nil, err
 	}
-	tag := "shell-echo/sandbox-runtime-e2e-runtime:" + token[:16]
+	tag := "shell-echo/sandbox-e2e-runtime:" + token[:16]
 	registry, err := startLocalRegistry(ctx, apiClient)
 	if err != nil {
 		return "", "", "", nil, err
 	}
-	registryTag := registry.address + "/sandbox-runtime-e2e/runtime:" + token[:16]
+	registryTag := registry.address + "/sandbox-e2e/runtime:" + token[:16]
 	pinned := ""
 	cleanupComplete := false
 	cleanupArtifacts := func(cleanupCtx context.Context) error {
@@ -571,14 +571,14 @@ func startLocalRegistry(ctx context.Context, apiClient *client.Client) (localReg
 	if err != nil {
 		return localRegistry{}, err
 	}
-	name := "sandbox-runtime-e2e-registry-" + token[:16]
+	name := "sandbox-e2e-registry-" + token[:16]
 	output, err := runDockerCommand(ctx,
 		"run", "--detach", "--name", name,
 		"--publish", address+":5000",
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.namespace="+referenceNamespace,
-		"--label", "io.github.shell-echo.sandbox-runtime.controller-id="+referenceController,
-		"--label", "io.github.shell-echo.sandbox-runtime.role=registry",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.namespace="+referenceNamespace,
+		"--label", "io.github.shell-echo.sandbox.controller-id="+referenceController,
+		"--label", "io.github.shell-echo.sandbox.role=registry",
 		registryImage,
 	)
 	if err != nil {
@@ -869,18 +869,18 @@ func runCaller(ctx context.Context, binary, config, reportPath, logPath string) 
 
 func cleanupContainers(ctx context.Context, apiClient *client.Client) error {
 	filters := client.Filters{}
-	filters = filters.Add("label", "io.github.shell-echo.sandbox-runtime.managed=true")
-	filters = filters.Add("label", "io.github.shell-echo.sandbox-runtime.namespace="+referenceNamespace)
-	filters = filters.Add("label", "io.github.shell-echo.sandbox-runtime.controller-id="+referenceController)
+	filters = filters.Add("label", "io.github.shell-echo.sandbox.managed=true")
+	filters = filters.Add("label", "io.github.shell-echo.sandbox.namespace="+referenceNamespace)
+	filters = filters.Add("label", "io.github.shell-echo.sandbox.controller-id="+referenceController)
 	listed, err := apiClient.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: filters})
 	if err != nil {
 		return err
 	}
 	var result error
 	for _, container := range listed.Items {
-		if container.Labels["io.github.shell-echo.sandbox-runtime.managed"] != "true" ||
-			container.Labels["io.github.shell-echo.sandbox-runtime.namespace"] != referenceNamespace ||
-			container.Labels["io.github.shell-echo.sandbox-runtime.controller-id"] != referenceController {
+		if container.Labels["io.github.shell-echo.sandbox.managed"] != "true" ||
+			container.Labels["io.github.shell-echo.sandbox.namespace"] != referenceNamespace ||
+			container.Labels["io.github.shell-echo.sandbox.controller-id"] != referenceController {
 			continue
 		}
 		_, removeErr := apiClient.ContainerRemove(ctx, container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})

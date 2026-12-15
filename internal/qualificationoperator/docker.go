@@ -16,17 +16,17 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationharness"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationharness"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 const (
-	managedLabel    = "io.github.shell-echo.sandbox-runtime.managed"
-	namespaceLabel  = "io.github.shell-echo.sandbox-runtime.namespace"
-	controllerLabel = "io.github.shell-echo.sandbox-runtime.controller-id"
-	sandboxLabel    = "io.github.shell-echo.sandbox-runtime.provider-sandbox-id"
-	generationLabel = "io.github.shell-echo.sandbox-runtime.generation"
-	specDigestLabel = "io.github.shell-echo.sandbox-runtime.provider-spec-digest"
+	managedLabel    = "io.github.shell-echo.sandbox.managed"
+	namespaceLabel  = "io.github.shell-echo.sandbox.namespace"
+	controllerLabel = "io.github.shell-echo.sandbox.controller-id"
+	sandboxLabel    = "io.github.shell-echo.sandbox.provider-sandbox-id"
+	generationLabel = "io.github.shell-echo.sandbox.generation"
+	specDigestLabel = "io.github.shell-echo.sandbox.provider-spec-digest"
 )
 
 var ErrDockerObservation = errors.New("qualification Docker observation failed")

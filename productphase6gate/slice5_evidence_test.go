@@ -16,9 +16,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	slice5evidence "github.com/shell-echo/sandbox-runtime/internal/productphase6slice5evidence"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/breakglass"
+	slice5evidence "github.com/shell-echo/sandbox/internal/productphase6slice5evidence"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
 )
 
 func observeRoleMaterialEvidence(t *testing.T, environment *gateEnvironment) {
@@ -32,7 +32,7 @@ func observeRoleMaterialEvidence(t *testing.T, environment *gateEnvironment) {
 	for _, name := range agentNames {
 		agentID := gateCredentialAgentID(name)
 		value := slice5evidence.AgentEvidence{AgentID: agentID, Role: environment.materials[name][0].Binding.Role,
-			IdentityDigest: evidenceDigest("sandbox-runtime/phase6-slice5/agent-identity/v1", environment.credentialKeys[name].Public().(ed25519.PublicKey)),
+			IdentityDigest: evidenceDigest("sandbox/phase6-slice5/agent-identity/v1", environment.credentialKeys[name].Public().(ed25519.PublicKey)),
 			BindingDigest:  environment.credentialBindings[name].Digest(), Migration: strings.HasSuffix(name, "-migration"),
 			Renewable: !strings.HasSuffix(name, "-migration")}
 		for _, lease := range ledger.Leases {
@@ -67,18 +67,18 @@ func observeRoleMaterialEvidence(t *testing.T, environment *gateEnvironment) {
 			t.Fatalf("missing Slice 5 material scenario %s", name)
 		}
 		scenarios = append(scenarios, slice5evidence.Scenario{Name: name, Outcome: "passed",
-			EvidenceDigest: evidenceDigest("sandbox-runtime/phase6-slice5/material-scenario/v1", observation)})
+			EvidenceDigest: evidenceDigest("sandbox/phase6-slice5/material-scenario/v1", observation)})
 	}
 	breakGlass := observeBreakGlassEvidence(t, environment)
 	plaintext := observePlaintextExclusion(t, environment)
 	controllerCount := namedProcessCount(environment.dependencies, "workload-credential-controller")
 	value := slice5evidence.RoleMaterialAndCredentials{
 		Harness: slice5evidence.RoleMaterialHarness,
-		CommandDigest: evidenceDigest("sandbox-runtime/phase6-slice5/material-command/v1", struct {
+		CommandDigest: evidenceDigest("sandbox/phase6-slice5/material-command/v1", struct {
 			Controller, Agent, BreakGlass, Vault string
 		}{fileDigest(t, environment.paths.credentialControllerBin), fileDigest(t, environment.paths.materialAgentBin), fileDigest(t, environment.paths.breakGlassControllerBin), gateVaultImage}),
 		ConfigDigest: gateConfigDigest(t, environment), VaultImage: gateVaultImage, VaultTLS: true,
-		WorkloadMaterialProtocol: "sandbox-runtime.workload-material.v1", WorkloadCredentialProtocol: workloadcredential.ProtocolID,
+		WorkloadMaterialProtocol: "sandbox.workload-material.v1", WorkloadCredentialProtocol: workloadcredential.ProtocolID,
 		BreakGlassProtocol: breakglass.ProtocolID, ManagementCredentialTransport: "inherited_fd_3", CredentialPayloadPersisted: false,
 		CredentialControllerProcesses: controllerCount, WorkloadMaterialAgentProcesses: len(environment.materialAgentHistory),
 		CredentialTTLSeconds: 30, CredentialOverlapSeconds: 3, Agents: agents, Scenarios: scenarios, BreakGlass: breakGlass, PlaintextExclusion: plaintext,
@@ -158,7 +158,7 @@ func verifyBreakGlassAudit(t *testing.T, path string, wantCount int64, wantHead 
 		}
 		want := entry.EntryHash
 		entry.EntryHash = ""
-		if want != slice5evidence.Digest("sandbox-runtime/break-glass/audit/v1", entry) {
+		if want != slice5evidence.Digest("sandbox/break-glass/audit/v1", entry) {
 			clear(document)
 			t.Fatal("invalid break-glass audit hash")
 		}
@@ -205,7 +205,7 @@ func observePlaintextExclusion(t *testing.T, environment *gateEnvironment) slice
 				matches++
 			}
 		}
-		items = append(items, scannedItem{Name: name, Digest: evidenceDigest("sandbox-runtime/phase6-slice5/plaintext-item/v1", document)})
+		items = append(items, scannedItem{Name: name, Digest: evidenceDigest("sandbox/phase6-slice5/plaintext-item/v1", document)})
 	}
 	err := filepath.WalkDir(environment.paths.directory, func(path string, item os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -260,7 +260,7 @@ func observePlaintextExclusion(t *testing.T, environment *gateEnvironment) slice
 	value := slice5evidence.PlaintextExclusionEvidence{Scope: "role_configs_process_arguments_logs_control_ledgers_and_manifest",
 		KnownSecretValues: len(forbidden), FilesScanned: len(items) - processLines, ProcessCommandLinesScanned: processLines,
 		ForbiddenMatches: matches, DistinctOSUIDEstablished: false}
-	value.ScanDigest = evidenceDigest("sandbox-runtime/phase6-slice5/plaintext-scan/v1", struct {
+	value.ScanDigest = evidenceDigest("sandbox/phase6-slice5/plaintext-scan/v1", struct {
 		Scope   string        `json:"scope"`
 		Secrets int           `json:"secrets"`
 		Items   []scannedItem `json:"items"`

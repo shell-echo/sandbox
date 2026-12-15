@@ -95,7 +95,7 @@ func TestSourceImageLabelsCannotBeAddedOnlyAtContainerCreate(t *testing.T) {
 	for _, key := range []string{"phase6-candidate", "source-revision", "role-target", "go-version"} {
 		t.Run(key, func(t *testing.T) {
 			q := ControlSourceImageLabels(s)
-			q["io.github.shell-echo.sandbox-runtime."+key] = "wrong"
+			q["io.github.shell-echo.sandbox."+key] = "wrong"
 			if controlSourceLabelsMatch(raw(q), s) {
 				t.Fatal("false image metadata")
 			}
@@ -108,10 +108,10 @@ func TestSourceImageLabelsCannotBeAddedOnlyAtContainerCreate(t *testing.T) {
 	s.Principal.ImagePlatform = "linux/arm64/v8"
 	s.Launch.Target = ControlTrustTarget
 	labels = ControlSourceImageLabels(s)
-	if labels["io.github.shell-echo.sandbox-runtime.go-version"] != "go1.27.5" || !controlSourceLabelsMatch(raw(labels), s) {
+	if labels["io.github.shell-echo.sandbox.go-version"] != "go1.27.5" || !controlSourceLabelsMatch(raw(labels), s) {
 		t.Fatal("Control trust-v4 ARM64 did not bind the patched toolchain")
 	}
-	labels["io.github.shell-echo.sandbox-runtime.go-version"] = "go1.26.8"
+	labels["io.github.shell-echo.sandbox.go-version"] = "go1.26.8"
 	if controlSourceLabelsMatch(raw(labels), s) {
 		t.Fatal("unpatched toolchain accepted for Control trust-v4 ARM64")
 	}
@@ -138,10 +138,10 @@ func TestScannerArtifactConfigRequiresDirectEntryAndSourceLabels(t *testing.T) {
 			"User":       "65532:65532", "WorkingDir": "/",
 			"Env": []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			"Labels": map[string]string{
-				"io.github.shell-echo.sandbox-runtime.phase6-candidate": "local-only-non-release",
-				"io.github.shell-echo.sandbox-runtime.source-revision":  revision,
-				"io.github.shell-echo.sandbox-runtime.role-target":      "provider-artifact-scanner",
-				"io.github.shell-echo.sandbox-runtime.go-version":       "go1.27.5",
+				"io.github.shell-echo.sandbox.phase6-candidate": "local-only-non-release",
+				"io.github.shell-echo.sandbox.source-revision":  revision,
+				"io.github.shell-echo.sandbox.role-target":      "provider-artifact-scanner",
+				"io.github.shell-echo.sandbox.go-version":       "go1.27.5",
 			},
 		}
 		change(configFields)
@@ -170,10 +170,10 @@ func TestScannerArtifactConfigRequiresDirectEntryAndSourceLabels(t *testing.T) {
 		"loader entry":           func(c map[string]any) { c["Entrypoint"] = []string{"/usr/local/bin/phase6-fd-loader"} },
 		"inherited engine entry": func(c map[string]any) { c["Entrypoint"] = []string{"/usr/sbin/clamd"} },
 		"stale source": func(c map[string]any) {
-			c["Labels"].(map[string]string)["io.github.shell-echo.sandbox-runtime.source-revision"] = strings.Repeat("a", 40)
+			c["Labels"].(map[string]string)["io.github.shell-echo.sandbox.source-revision"] = strings.Repeat("a", 40)
 		},
 		"wrong Go version": func(c map[string]any) {
-			c["Labels"].(map[string]string)["io.github.shell-echo.sandbox-runtime.go-version"] = "go1.26.8"
+			c["Labels"].(map[string]string)["io.github.shell-echo.sandbox.go-version"] = "go1.26.8"
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

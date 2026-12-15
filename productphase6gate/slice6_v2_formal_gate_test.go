@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6V2FormalGateEnvFlag = "SANDBOX_RUNTIME_PHASE6_SLICE6_FORMAL_V2"
+const slice6V2FormalGateEnvFlag = "SANDBOX_PHASE6_SLICE6_FORMAL_V2"
 
 var slice6V2MandatoryRestartPrincipals = slice6V2FormalRestartSubjects
 
@@ -337,7 +337,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 		}
 		env.profile = profile
 	}
-	clamavRulesDir := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_CLAMAV_RULES_DIR")
+	clamavRulesDir := os.Getenv("SANDBOX_PHASE6_SLICE6_CLAMAV_RULES_DIR")
 	if clamavRulesDir == "" {
 		if _, statErr := os.Stat("/root/slice6-v2-evidence/clamav-rules"); statErr == nil {
 			clamavRulesDir = "/root/slice6-v2-evidence/clamav-rules"
@@ -418,7 +418,7 @@ func TestSlice6V2Formal82PrincipalSingleRunGate(t *testing.T) {
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
 		ValkeyAddr:   "valkey:6379",
-		VaultAddr:    "https://vault.sandbox-runtime.test:8200",
+		VaultAddr:    "https://vault.sandbox.test:8200",
 		OIDCAddr:     "https://oidc:8443",
 		RegistryAddr: "https://registry:5000",
 	})

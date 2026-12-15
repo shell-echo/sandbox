@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
 )
 
 type ServerConfig struct {

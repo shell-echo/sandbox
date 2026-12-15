@@ -21,11 +21,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6CredentialProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CREDENTIAL_PROCESS"
+const slice6CredentialProcessEnv = "SANDBOX_PHASE6_SLICE6_CREDENTIAL_PROCESS"
 
 type slice6CredentialControllerOutcome struct {
 	RunID, ProfileDigest, ContainerID string

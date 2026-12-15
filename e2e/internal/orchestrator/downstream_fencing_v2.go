@@ -10,10 +10,10 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	downstreamcaller "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
+	downstreamcaller "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	"github.com/shell-echo/sandbox/gateway"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
 )
 
 type downstreamFencingV2ScenarioInput struct {

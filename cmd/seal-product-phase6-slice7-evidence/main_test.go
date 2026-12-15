@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/supplychain"
+	"github.com/shell-echo/sandbox/internal/supplychain"
 )
 
 func testDigest(label string) string {
@@ -27,7 +27,7 @@ func TestSealSlice7EvidenceEndToEnd(t *testing.T) {
 		"-source-root", root,
 		"-out-dir", outDir,
 		"-revision", "16f731f3f5ab34687c970ef5c090a42913527d30",
-		"-image-name", "ghcr.io/shell-echo/sandbox-runtime",
+		"-image-name", "ghcr.io/shell-echo/sandbox",
 		"-index-digest", testDigest("index"),
 		"-builder-base-digest", "sha256:51a7c389a5ddaf82f527191a1e9bff9928655130a44e4975dd1d7e0acf59f1ae",
 		"-runtime-base-digest", "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",

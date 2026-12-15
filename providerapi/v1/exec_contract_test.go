@@ -8,13 +8,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/providercontract"
+	"github.com/shell-echo/sandbox/internal/providercontract"
 )
 
 func lockedExecProjection(t *testing.T) *providercontract.Projection {
 	t.Helper()
 	sourceRoot := localContractSourceRoot(t)
-	lockPath := filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json")
+	lockPath := filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json")
 	projection, err := providercontract.Load(context.Background(), lockPath, sourceRoot)
 	if err != nil {
 		t.Fatalf("load local Provider projection: %v", err)

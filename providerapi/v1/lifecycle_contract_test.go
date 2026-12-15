@@ -31,7 +31,7 @@ func TestLocalContractLifecycleSemanticRules(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode local semantic rules: %v", err)
 	}
-	if document.Namespace != "urn:shell-echo:sandbox-runtime:provider-v1" || document.Version != "1.0.0" {
+	if document.Namespace != "urn:shell-echo:sandbox:provider-v1" || document.Version != "1.0.0" {
 		t.Fatalf("semantic rule identity = (%q, %q)", document.Namespace, document.Version)
 	}
 	want := map[string]struct {

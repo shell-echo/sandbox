@@ -17,8 +17,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/supplychain"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/supplychain"
 )
 
 var licenseFilePattern = regexp.MustCompile(`(?i)^(LICENSE|LICENCE|COPYING|NOTICE)(\.|$)`)
@@ -174,14 +174,14 @@ func makeSLSAProvenance(imageName, indexDigest, revision, platform, binaryDigest
 		},
 		"predicate": map[string]any{
 			"buildDefinition": map[string]any{
-				"buildType": "https://github.com/shell-echo/sandbox-runtime/application-image/v1",
+				"buildType": "https://github.com/shell-echo/sandbox/application-image/v1",
 				"externalParameters": map[string]any{
 					"platform":      platform,
 					"binary_digest": binaryDigest,
 				},
 				"resolvedDependencies": []map[string]any{
 					{
-						"uri":    "git+https://github.com/shell-echo/sandbox-runtime",
+						"uri":    "git+https://github.com/shell-echo/sandbox",
 						"digest": map[string]string{"gitCommit": revision},
 					},
 				},

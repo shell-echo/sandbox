@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 var ErrRuntimePreflight = errors.New("Coding runtime preflight unavailable")
@@ -92,7 +92,7 @@ func (p *ExecPreflight) CheckSupport(ctx context.Context, request providerexec.R
 	sb, lease := snapshot.Sandbox, snapshot.Lease
 	if now.Before(started) || request.Validate(now) != nil || snapshot.ObservedAt.Before(started) || snapshot.ObservedAt.After(now) ||
 		snapshot.ProfileDigest != p.expected.ProfileDigest || snapshot.ControlPolicyDigest != p.expected.ControlPolicyDigest || snapshot.ProviderPrincipalDigest != p.expected.ProviderPrincipalDigest ||
-		sb.Validate() != nil || lease.Validate() != nil || sb.ID != request.SandboxID || sb.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+		sb.Validate() != nil || lease.Validate() != nil || sb.ID != request.SandboxID || sb.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sb.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) || sb.Generation != uint64(request.ExpectedGeneration) ||
 		sb.DesiredState != lifecycle.DesiredReady || sb.ObservedState != lifecycle.ObservedReady || sb.ObservedGeneration != sb.Generation ||
 		sb.UpdatedAt.After(snapshot.ObservedAt) || lease.SandboxID != sb.ID || lease.Generation != sb.Generation ||

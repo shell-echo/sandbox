@@ -182,8 +182,8 @@ func TestSlice6GuestFixtureSourcePairClosedGitModes(t *testing.T) {
 // This opt-in check binds an actual pair of clean checkouts without starting
 // Docker, a fixture process, or any issuer. It does not approve a binary.
 func TestSlice6GuestFixtureSourcePairActualNoIssuer(t *testing.T) {
-	runtimeRoot := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT")
-	runtimeRevision := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION")
+	runtimeRoot := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT")
+	runtimeRevision := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION")
 	fixtureRoot := os.Getenv(slice6GuestFixtureSourceRootEnv)
 	fixtureRevision := os.Getenv(slice6GuestFixtureSourceRevisionEnv)
 	if runtimeRoot == "" && runtimeRevision == "" && fixtureRoot == "" && fixtureRevision == "" {

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Lightweight container cold-start benchmark for sandbox-runtime images.
+# Lightweight container cold-start benchmark for sandbox images.
 # Measures Docker container create+start+ready latency and RSS memory footprint.
 
-IMAGE="${SANDBOX_RUNTIME_BENCH_IMAGE:-alpine:3.23}"
-RUNS="${SANDBOX_RUNTIME_BENCH_RUNS:-5}"
+IMAGE="${SANDBOX_BENCH_IMAGE:-alpine:3.23}"
+RUNS="${SANDBOX_BENCH_RUNS:-5}"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "docker CLI is required" >&2
@@ -15,7 +15,7 @@ fi
 echo "Benchmarking cold container start (image=${IMAGE}, runs=${RUNS})..."
 times=()
 for i in $(seq 1 "$RUNS"); do
-  name="sandbox-runtime-bench-$$-$i"
+  name="sandbox-bench-$$-$i"
   start_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
   docker run -d --rm --name "$name" \
     --network none \

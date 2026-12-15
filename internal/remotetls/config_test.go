@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	testServerURI = "spiffe://sandbox-runtime.test/role/browser"
-	testClientURI = "spiffe://sandbox-runtime.test/role/provider"
+	testServerURI = "spiffe://sandbox.test/role/browser"
+	testClientURI = "spiffe://sandbox.test/role/provider"
 	testServerDNS = "browser.test"
 )
 
@@ -354,7 +354,7 @@ func TestLiveTLSRejectsPeerDriftAndMutableIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	serverIdentity.DNSNames[0] = "mutated.test"
-	clientIdentity.URI = "spiffe://sandbox-runtime.test/role/other"
+	clientIdentity.URI = "spiffe://sandbox.test/role/other"
 	clientTLS := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: issuer.roots, ServerName: testServerDNS,
 		Certificates: []tls.Certificate{clientCert}}
 	serverError, clientError := testHandshake(serverTLS, clientTLS)
@@ -385,7 +385,7 @@ func TestLiveTLSRejectsServerPeerDrift(t *testing.T) {
 	}{
 		{"extra DNS", Identity{URI: testServerURI, DNSNames: []string{testServerDNS, "extra.test"}, Usages: []string{"server_auth"}, MaxTTL: time.Hour}},
 		{"wrong DNS", Identity{URI: testServerURI, DNSNames: []string{"wrong.test"}, Usages: []string{"server_auth"}, MaxTTL: time.Hour}},
-		{"wrong URI", Identity{URI: "spiffe://sandbox-runtime.test/role/other", DNSNames: []string{testServerDNS}, Usages: []string{"server_auth"}, MaxTTL: time.Hour}},
+		{"wrong URI", Identity{URI: "spiffe://sandbox.test/role/other", DNSNames: []string{testServerDNS}, Usages: []string{"server_auth"}, MaxTTL: time.Hour}},
 		{"extra EKU", Identity{URI: testServerURI, DNSNames: []string{testServerDNS}, Usages: []string{"client_auth", "server_auth"}, MaxTTL: time.Hour}},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
@@ -479,7 +479,7 @@ func TestLiveTLSPublicServerExpiryAndSignerLoss(t *testing.T) {
 func TestLiveTLSRejectsInvalidIdentity(t *testing.T) {
 	serverIdentity, _ := testIdentities()
 	for _, mutation := range []func(*Identity){
-		func(identity *Identity) { identity.URI = "https://sandbox-runtime.test/role/browser" },
+		func(identity *Identity) { identity.URI = "https://sandbox.test/role/browser" },
 		func(identity *Identity) { identity.DNSNames = []string{"Browser.test"} },
 		func(identity *Identity) { identity.DNSNames = []string{"-bad.test"} },
 		func(identity *Identity) { identity.DNSNames = []string{"127.0.0.1"} },

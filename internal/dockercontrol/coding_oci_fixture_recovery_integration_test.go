@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
-const codingRawOCIRecoveryArchiveEnv = "SANDBOX_RUNTIME_CODING_RAW_OCI_ARCHIVE"
+const codingRawOCIRecoveryArchiveEnv = "SANDBOX_CODING_RAW_OCI_ARCHIVE"
 
 // This opt-in test recovers the three exact public OCI metadata documents
 // from one already-cached, private docker-save archive. It never opens Docker,

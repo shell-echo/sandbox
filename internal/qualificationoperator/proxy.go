@@ -255,7 +255,7 @@ func (p *ObservationProxy) serveProvider(w http.ResponseWriter, r *http.Request)
 		observation.RequestDigest = rawSHA256(body)
 		_ = json.Unmarshal(body, &observation.RequestJSON)
 	}
-	if admission := r.Header.Get("Authorization") + "\x00" + r.Header.Get("X-Sandbox-Runtime-Admission-Context"); admission != "\x00" {
+	if admission := r.Header.Get("Authorization") + "\x00" + r.Header.Get("X-Sandbox-Admission-Context"); admission != "\x00" {
 		observation.AdmissionDigest = rawSHA256([]byte(admission))
 	}
 	request.URL.Scheme, request.URL.Host = target.Scheme, target.Host
@@ -525,10 +525,10 @@ func (p *ObservationProxy) runShellChallenge(reader *bufio.Reader, connection io
 	switch mode {
 	case "set":
 		marker = "SRQ-SET:" + challenge
-		command = "export SANDBOX_RUNTIME_QUALIFICATION_CHALLENGE='" + challenge + "'; printf '\\nSRQ-SET:%s\\n' \"$SANDBOX_RUNTIME_QUALIFICATION_CHALLENGE\"\n"
+		command = "export SANDBOX_QUALIFICATION_CHALLENGE='" + challenge + "'; printf '\\nSRQ-SET:%s\\n' \"$SANDBOX_QUALIFICATION_CHALLENGE\"\n"
 	case "verify":
 		marker = "SRQ-GET:" + challenge
-		command = "printf '\\nSRQ-GET:%s\\n' \"$SANDBOX_RUNTIME_QUALIFICATION_CHALLENGE\"\n"
+		command = "printf '\\nSRQ-GET:%s\\n' \"$SANDBOX_QUALIFICATION_CHALLENGE\"\n"
 	default:
 		return 0, 0, ErrObservationProxy
 	}

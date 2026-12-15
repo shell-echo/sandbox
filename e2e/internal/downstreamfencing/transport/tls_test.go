@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
 )
 
 func TestTLSConfigsEnforceExactTLS13Roles(t *testing.T) {

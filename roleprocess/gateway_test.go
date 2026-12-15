@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 func TestLoadGatewayAuthorityRejectsUnknownAndBroadConfiguration(t *testing.T) {

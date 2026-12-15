@@ -11,11 +11,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/transport"
-	basestack "github.com/shell-echo/sandbox-runtime-e2e/internal/stack"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	"github.com/shell-echo/sandbox-runtime/gateway/cdpfence"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/transport"
+	basestack "github.com/shell-echo/sandbox-e2e/internal/stack"
+	"github.com/shell-echo/sandbox/gateway"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	"github.com/shell-echo/sandbox/gateway/cdpfence"
 )
 
 // The process budget exceeds the locked five-second downstream close budget

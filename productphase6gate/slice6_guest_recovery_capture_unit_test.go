@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 func TestSlice6V2RawFilenamesRemainSeparateFromHistoricalV1(t *testing.T) {
@@ -63,7 +63,7 @@ func TestSlice6V2RawFilenamesRemainSeparateFromHistoricalV1(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker, err := os.ReadFile(filepath.Join(rootPath, run.id, "incomplete.json"))
-	if err != nil || !strings.Contains(string(marker), `"protocol":"sandbox-runtime.phase6-guest-recovery-evidence.v2"`) ||
+	if err != nil || !strings.Contains(string(marker), `"protocol":"sandbox.phase6-guest-recovery-evidence.v2"`) ||
 		strings.Contains(string(marker), `"disposition":"component_verified"`) {
 		t.Fatal("v2 collection emitted a v1 or accepted marker")
 	}
@@ -188,8 +188,8 @@ func TestSlice6FourProcessOrderRejectsSpliceAndOverlap(t *testing.T) {
 }
 
 func TestSlice6FourPID1V2CaptureNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_FOUR_PID1_CAPTURE_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_FOUR_PID1_CAPTURE_NO_ISSUER=1 for four-process Docker collector drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_FOUR_PID1_CAPTURE_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_FOUR_PID1_CAPTURE_NO_ISSUER=1 for four-process Docker collector drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -324,8 +324,8 @@ func TestSlice6FourPID1V2CaptureNoIssuerDocker(t *testing.T) {
 // Real no-issuer lifecycle mechanics only: two disposable PID1 shells emit
 // begin/seal on SIGTERM. No signed Guest recovery or formal E source exists.
 func TestSlice6OldAStopRecorderNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_A_STOP_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_A_STOP_NO_ISSUER=1 for A stop recorder drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_A_STOP_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_A_STOP_NO_ISSUER=1 for A stop recorder drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -430,8 +430,8 @@ func TestSlice6OldAStopRecorderNoIssuerDocker(t *testing.T) {
 }
 
 func TestSlice6LiveV2ClosePrefixNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_PREFIX_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_PREFIX_NO_ISSUER=1 for attached live-prefix drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_PREFIX_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_PREFIX_NO_ISSUER=1 for attached live-prefix drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()

@@ -3,7 +3,7 @@ package qualificationoperator
 import (
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 func TestValidDockerRuntimeRequiresObservedHostConfiguration(t *testing.T) {

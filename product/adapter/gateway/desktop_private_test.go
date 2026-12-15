@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopgateway "github.com/shell-echo/sandbox-runtime/provider/desktop/gateway"
-	desktopreference "github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
+	"github.com/shell-echo/sandbox/product"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopgateway "github.com/shell-echo/sandbox/provider/desktop/gateway"
+	desktopreference "github.com/shell-echo/sandbox/provider/desktop/reference"
 )
 
 func TestPrivateDesktopMediaBridgeRoundTripAndContinuousRevocation(t *testing.T) {

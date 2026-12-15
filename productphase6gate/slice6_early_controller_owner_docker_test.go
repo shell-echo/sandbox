@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const slice6EarlyOwnerDockerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_EARLY_OWNER_NO_ISSUER_DOCKER"
+const slice6EarlyOwnerDockerEnv = "SANDBOX_PHASE6_SLICE6_EARLY_OWNER_NO_ISSUER_DOCKER"
 
 // A disposable Alpine PID1 exercises the exact owner/attach join without
 // Vault, PostgreSQL, a certificate issuer or any formal E admission.

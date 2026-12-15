@@ -13,19 +13,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestStoreRealS3TLSIntegrationLifecycle(t *testing.T) {
-	endpoint := os.Getenv("SANDBOX_RUNTIME_S3_INTEGRATION_ENDPOINT")
+	endpoint := os.Getenv("SANDBOX_S3_INTEGRATION_ENDPOINT")
 	if endpoint == "" {
-		t.Skip("set SANDBOX_RUNTIME_S3_INTEGRATION_ENDPOINT to run real S3/MinIO TLS integration test")
+		t.Skip("set SANDBOX_S3_INTEGRATION_ENDPOINT to run real S3/MinIO TLS integration test")
 	}
-	bucket := os.Getenv("SANDBOX_RUNTIME_S3_INTEGRATION_BUCKET")
-	region := os.Getenv("SANDBOX_RUNTIME_S3_INTEGRATION_REGION")
-	accessKey := os.Getenv("SANDBOX_RUNTIME_S3_INTEGRATION_ACCESS_KEY")
-	secretKey := os.Getenv("SANDBOX_RUNTIME_S3_INTEGRATION_SECRET_KEY")
-	caFile := os.Getenv("SANDBOX_RUNTIME_S3_INTEGRATION_CA_FILE")
+	bucket := os.Getenv("SANDBOX_S3_INTEGRATION_BUCKET")
+	region := os.Getenv("SANDBOX_S3_INTEGRATION_REGION")
+	accessKey := os.Getenv("SANDBOX_S3_INTEGRATION_ACCESS_KEY")
+	secretKey := os.Getenv("SANDBOX_S3_INTEGRATION_SECRET_KEY")
+	caFile := os.Getenv("SANDBOX_S3_INTEGRATION_CA_FILE")
 
 	var tlsCfg *tls.Config
 	if caFile != "" {

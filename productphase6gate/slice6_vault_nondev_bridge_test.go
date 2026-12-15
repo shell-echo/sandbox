@@ -27,10 +27,10 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6NonDevVaultBridgeEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_NONDEV_VAULT_BRIDGE"
+const slice6NonDevVaultBridgeEnv = "SANDBOX_PHASE6_SLICE6_NONDEV_VAULT_BRIDGE"
 
 // This joins the non-dev, two-issuer Vault component to the reviewed isolated
 // controller bridge. Its temporary operator TLS keys and Vault-local bootstrap
@@ -140,13 +140,13 @@ func TestPhase6Slice6NonDevVaultIsolatedBridge(t *testing.T) {
 		t.Fatal("non-dev Vault PKI mount unavailable")
 	}
 	general, err := run.docker(ctx, slice6VaultExec(serverID, true,
-		"write", "-format=json", "pki/root/generate/internal", "common_name=sandbox-runtime general", "ttl=1h", "key_type=ec", "key_bits=256")...)
+		"write", "-format=json", "pki/root/generate/internal", "common_name=sandbox general", "ttl=1h", "key_type=ec", "key_bits=256")...)
 	if err != nil {
 		t.Fatal("non-dev Vault general issuer generation failed")
 	}
 	generalID := slice6VaultIssuerID(general)
 	broker, err := run.docker(ctx, slice6VaultExec(serverID, true,
-		"write", "-format=json", "pki/issuers/generate/root/internal", "common_name=sandbox-runtime broker only",
+		"write", "-format=json", "pki/issuers/generate/root/internal", "common_name=sandbox broker only",
 		"issuer_name=broker-only", "ttl=1h", "key_type=ec", "key_bits=256")...)
 	if err != nil {
 		t.Fatal("non-dev Vault broker issuer generation failed")
@@ -164,7 +164,7 @@ func TestPhase6Slice6NonDevVaultIsolatedBridge(t *testing.T) {
 		"--mount", "type=bind,source="+directory+",target=/probe,readonly",
 		slice6VaultTestImage, "status", "-address=https://"+vaultAddress+":8200",
 		"-ca-cert=/probe/server-ca.pem", "-client-cert=/probe/client.pem", "-client-key=/probe/client-key.pem",
-		"-tls-server-name=vault.sandbox-runtime.test")
+		"-tls-server-name=vault.sandbox.test")
 	probeID := strings.TrimSpace(string(probe))
 	if err != nil || len(probeID) != 64 || !lowerHexSlice6(probeID) {
 		t.Fatal("separate controller-address mTLS probe was not created")
@@ -182,7 +182,7 @@ func TestPhase6Slice6NonDevVaultIsolatedBridge(t *testing.T) {
 		"--memory=96m", "--cpus=0.5", "--pids-limit=16",
 		"--mount", "type=bind,source="+directory+",target=/probe,readonly",
 		slice6VaultTestImage, "status", "-address=https://"+vaultAddress+":8200",
-		"-ca-cert=/probe/server-ca.pem", "-tls-server-name=vault.sandbox-runtime.test")
+		"-ca-cert=/probe/server-ca.pem", "-tls-server-name=vault.sandbox.test")
 	unauthenticatedID := strings.TrimSpace(string(unauthenticated))
 	if err != nil || len(unauthenticatedID) != 64 || !lowerHexSlice6(unauthenticatedID) {
 		t.Fatal("no-client-certificate Vault probe was not created")
@@ -204,7 +204,7 @@ func TestPhase6Slice6NonDevVaultIsolatedBridge(t *testing.T) {
 		"--mount", "type=bind,source="+directory+",target=/probe,readonly",
 		slice6VaultTestImage, "status", "-address=https://"+vaultAddress+":8200",
 		"-ca-cert=/probe/server-ca.pem", "-client-cert=/probe/client.pem", "-client-key=/probe/client-key.pem",
-		"-tls-server-name=vault.sandbox-runtime.test")
+		"-tls-server-name=vault.sandbox.test")
 	stillLiveID := strings.TrimSpace(string(stillLive))
 	if err != nil || len(stillLiveID) != 64 || !lowerHexSlice6(stillLiveID) {
 		t.Fatal("post-denial authenticated Vault probe was not created")
@@ -237,7 +237,7 @@ func TestPhase6Slice6NonDevVaultIsolatedBridge(t *testing.T) {
 func slice6VaultExec(containerID string, authenticated bool, arguments ...string) []string {
 	result := []string{"exec", "-e", "VAULT_ADDR=https://127.0.0.1:8200",
 		"-e", "VAULT_CACERT=/vault/config/server-ca.pem", "-e", "VAULT_CLIENT_CERT=/vault/config/client.pem",
-		"-e", "VAULT_CLIENT_KEY=/vault/config/client-key.pem", "-e", "VAULT_TLS_SERVER_NAME=vault.sandbox-runtime.test"}
+		"-e", "VAULT_CLIENT_KEY=/vault/config/client-key.pem", "-e", "VAULT_TLS_SERVER_NAME=vault.sandbox.test"}
 	if authenticated {
 		return append(append(result, containerID, "sh", "-c", "VAULT_TOKEN=\"$(cat /vault/config/root-token)\" exec vault \"$@\"", "--"), arguments...)
 	}
@@ -415,13 +415,13 @@ func slice6VaultBridgeLeaf(t *testing.T, now time.Time, ca *x509.Certificate,
 		KeyUsage: x509.KeyUsageDigitalSignature}
 	if client {
 		template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
-		identity, _ := url.Parse("spiffe://sandbox-runtime.test/certificate-controller")
+		identity, _ := url.Parse("spiffe://sandbox.test/certificate-controller")
 		template.URIs = []*url.URL{identity}
 	} else {
 		template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
-		template.DNSNames = []string{"vault.sandbox-runtime.test"}
+		template.DNSNames = []string{"vault.sandbox.test"}
 		template.IPAddresses = []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP(vaultIP)}
-		identity, _ := url.Parse("spiffe://sandbox-runtime.test/external/vault")
+		identity, _ := url.Parse("spiffe://sandbox.test/external/vault")
 		template.URIs = []*url.URL{identity}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, ca, &key.PublicKey, caKey)

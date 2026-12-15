@@ -1,17 +1,17 @@
-"""Zero-dependency Python SDK for sandbox-runtime."""
+"""Zero-dependency Python SDK for sandbox."""
 
 from .client import (
     SandboxManager,
-    SandboxRuntimeClient,
-    SandboxRuntimeError,
+    SandboxClient,
+    SandboxError,
     SandboxSession,
     normalize_workspace_path,
 )
 
 __all__ = [
     "SandboxManager",
-    "SandboxRuntimeClient",
-    "SandboxRuntimeError",
+    "SandboxClient",
+    "SandboxError",
     "SandboxSession",
     "normalize_workspace_path",
 ]

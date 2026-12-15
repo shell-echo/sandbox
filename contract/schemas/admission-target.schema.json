@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:admission-target:v1",
+  "$id": "urn:shell-echo:sandbox:contract:admission-target:v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["method", "path", "normalized_query"],

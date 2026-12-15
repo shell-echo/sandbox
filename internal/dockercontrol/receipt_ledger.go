@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 const MaxReceiptStateBytes = 32 << 20

@@ -24,13 +24,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6GuestLiveRevokeEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_LIVE_REVOKE"
-const slice6GuestRevokeFixtureProtocol = "sandbox-runtime.phase6-guest-revoke-fixture.v1"
-const slice6GuestRevokeAdmissionProtocol = "sandbox-runtime.phase6-guest-revoke-admission.v1"
-const slice6GuestRevokeInteractiveDockerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_REVOKE_INTERACTIVE_DOCKER"
+const slice6GuestLiveRevokeEnv = "SANDBOX_PHASE6_SLICE6_GUEST_LIVE_REVOKE"
+const slice6GuestRevokeFixtureProtocol = "sandbox.phase6-guest-revoke-fixture.v1"
+const slice6GuestRevokeAdmissionProtocol = "sandbox.phase6-guest-revoke-admission.v1"
+const slice6GuestRevokeInteractiveDockerEnv = "SANDBOX_PHASE6_SLICE6_REVOKE_INTERACTIVE_DOCKER"
 
 type slice6GuestRevokeFixtureInput struct {
 	Protocol           string                           `json:"protocol"`
@@ -575,7 +575,7 @@ func slice6VerifyGuestRevokePersisted(ctx context.Context, postgresID, runID, gu
 func slice6GuestRevokePersistedScript(runID string) []byte {
 	return []byte("BEGIN READ ONLY;\nSET LOCAL statement_timeout='3000ms';\n" +
 		"SELECT state||'|'||COALESCE(connection_nonce,'')||'|'||" +
-		"(expires_at>clock_timestamp())::text FROM sandbox_runtime_product.guest_bindings " +
+		"(expires_at>clock_timestamp())::text FROM sandbox_product.guest_bindings " +
 		"WHERE tenant_id='tenant-phase6-" + runID + "' AND guest_id=:'guest_id';\nCOMMIT;\n")
 }
 

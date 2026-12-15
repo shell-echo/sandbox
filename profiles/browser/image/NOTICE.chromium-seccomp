@@ -5,7 +5,7 @@ ae935a43d9e376e4759548f6b3c6905c7b282333.
 Portions Copyright (c) Microsoft Corporation.
 Portions Copyright 2017 Google Inc.
 
-The derived file was changed for sandbox-runtime: unsupported architecture
+The derived file was changed for sandbox: unsupported architecture
 mappings and capability-gated rules were removed, and the explicit Chromium
 user-namespace sandbox rule was limited to chroot, clone, setns, and unshare.
 Unlike the pinned original, which gates chroot on CAP_SYS_CHROOT, this

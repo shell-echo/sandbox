@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas verifies locally on
@@ -72,7 +72,7 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 	renderer, err := newSlice6V2ConfigRenderer(profile, plan, layout, runID, slice6V2ExternalEndpoints{
 		PostgresAddr: "postgres:5432",
 		ValkeyAddr:   "valkey:6379",
-		VaultAddr:    "https://vault.sandbox-runtime.test:8200",
+		VaultAddr:    "https://vault.sandbox.test:8200",
 		OIDCAddr:     "https://oidc:8443",
 		RegistryAddr: "https://registry:5000",
 	})
@@ -321,7 +321,7 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 		}
 		var doc slice6V2MaterialAgentConfigDoc
 		decodeStrict(ms.AgentDeployment, att.FDLoaderConfig, &doc)
-		if doc.Protocol != slice6V2MaterialAgentProtoV2 || doc.VaultServerName != "vault.sandbox-runtime.test" || len(doc.Bindings) == 0 || len(doc.VaultCABundle) != 0 {
+		if doc.Protocol != slice6V2MaterialAgentProtoV2 || doc.VaultServerName != "vault.sandbox.test" || len(doc.Bindings) == 0 || len(doc.VaultCABundle) != 0 {
 			t.Fatalf("material agent %s invalid fields: proto=%s bindings=%d ca=%d", ms.AgentDeployment, doc.Protocol, len(doc.Bindings), len(doc.VaultCABundle))
 		}
 		matCount++
@@ -392,7 +392,7 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 			PolicyAuthorityTimeoutMS   int    `json:"policy_authority_timeout_ms"`
 		}
 		decodeStrict(ep.Broker, att.StdinConfig, &bDoc)
-		if bDoc.DNSServerName != "dns.sandbox-runtime.test" || bDoc.PeerCRLSourceMappingDigest != renderer.privateConfigs.SourcesDigest {
+		if bDoc.DNSServerName != "dns.sandbox.test" || bDoc.PeerCRLSourceMappingDigest != renderer.privateConfigs.SourcesDigest {
 			t.Fatalf("egress broker %s invalid dns=%s or sourceMappingDigest", ep.Broker, bDoc.DNSServerName)
 		}
 		brokerCount++
@@ -440,7 +440,7 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 	t.Logf("all Wave 3+4 specialized roles verified: provider-docker-control (v6 + CodingReceiptBinding), 5x egress-policy-broker (v4 stdin), provider-artifact-scanner (v1 stdin), 4x startup-authority.json services")
 
 	// 9. Wave 4: all 12 core roles verified directly against config.LoadPhase6CoreBytes
-	// with zero SANDBOX_RUNTIME_* env vars in the process environment.
+	// with zero SANDBOX_* env vars in the process environment.
 	coreRoles := []string{
 		"product-migration-job",
 		"provider-migration-job", "provider-browser-migration-job", "provider-desktop-migration-job",
@@ -448,11 +448,11 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 		"gateway-runtime", "guest-runtime", "browser-runtime-role", "desktop-runtime-role",
 		"provider-runtime", "provider-browser-runtime", "provider-desktop-runtime",
 	}
-	// Temporarily clear SANDBOX_RUNTIME_* env vars (like SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH)
+	// Temporarily clear SANDBOX_* env vars (like SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH)
 	// just as inside each isolated core container.
 	var savedEnv []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "SANDBOX_RUNTIME_") {
+		if strings.HasPrefix(kv, "SANDBOX_") {
 			savedEnv = append(savedEnv, kv)
 			if k, _, ok := strings.Cut(kv, "="); ok {
 				_ = os.Unsetenv(k)
@@ -472,8 +472,8 @@ func TestSlice6V2Wave1CanonicalConfigsMatchProductionSchemas(t *testing.T) {
 			t.Fatalf("core role %s config missing: %v", role, err)
 		}
 		for _, e := range att.Env {
-			if strings.HasPrefix(e, "SANDBOX_RUNTIME_") {
-				t.Fatalf("core role %s must not receive SANDBOX_RUNTIME_* env %q", role, e)
+			if strings.HasPrefix(e, "SANDBOX_") {
+				t.Fatalf("core role %s must not receive SANDBOX_* env %q", role, e)
 			}
 		}
 		var tomlPath string

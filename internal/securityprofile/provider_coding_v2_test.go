@@ -68,7 +68,7 @@ func TestProviderV2PostgresFrozenGraphAndPublicHold(t *testing.T) {
 		"service URI": func(p *ProfileV2) {
 			for i := range p.External {
 				if p.External[i].Name == "postgres" {
-					p.External[i].URI = "spiffe://sandbox-runtime.test/other"
+					p.External[i].URI = "spiffe://sandbox.test/other"
 				}
 			}
 		},

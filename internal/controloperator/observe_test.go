@@ -6,7 +6,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
+	"github.com/shell-echo/sandbox/internal/controldelivery"
 	"os"
 	"testing"
 )
@@ -135,7 +135,7 @@ func TestSourceDaemonIdentityFixture(t *testing.T) {
 		"old process":     func(c *container.InspectResponse) { c.Config.Entrypoint = []string{"/bin/sleep"} },
 		"source volume":   func(c *container.InspectResponse) { c.Mounts[0].Source += "-replacement" },
 		"source identity": func(c *container.InspectResponse) {
-			c.Config.Labels["sandbox-runtime.control-storage.namespace"] = "replacement"
+			c.Config.Labels["sandbox.control-storage.namespace"] = "replacement"
 		},
 		"restart": func(c *container.InspectResponse) { c.RestartCount = 1 },
 	} {

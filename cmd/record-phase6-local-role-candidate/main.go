@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
 )
 
 func main() {

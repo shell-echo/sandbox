@@ -6,21 +6,21 @@ import "slices"
 // the reviewed local candidate. The other non-template deployments have
 // client-only identities; the relay and sandbox templates have no TLS key.
 var slice6DesiredServerDNSNames = map[string]string{
-	"product-runtime":                      "product.sandbox-runtime.test",
-	"gateway-runtime":                      "gateway.sandbox-runtime.test",
-	"browser-action-ingress-runtime":       "browser-action-ingress.sandbox-runtime.test",
-	"provider-runtime":                     "provider-runtime.sandbox-runtime.test",
-	"provider-browser-runtime":             "provider-browser-runtime.sandbox-runtime.test",
-	"provider-desktop-runtime":             "provider-desktop-runtime.sandbox-runtime.test",
-	"browser-runtime-role":                 "browser-runtime-role.sandbox-runtime.test",
-	"desktop-runtime-role":                 "desktop-runtime-role.sandbox-runtime.test",
-	"browser-executor-backend":             "browser-executor-backend.sandbox-runtime.test",
-	"desktop-executor-backend":             "desktop-executor-backend.sandbox-runtime.test",
-	"egress-broker-product":                "egress-broker-product.sandbox-runtime.test",
-	"egress-broker-gateway":                "egress-broker-gateway.sandbox-runtime.test",
-	"egress-broker-browser-action-ingress": "egress-broker-browser-action-ingress.sandbox-runtime.test",
-	"egress-broker-provider-browser":       "egress-broker-provider-browser.sandbox-runtime.test",
-	"egress-broker-provider-desktop":       "egress-broker-provider-desktop.sandbox-runtime.test",
+	"product-runtime":                      "product.sandbox.test",
+	"gateway-runtime":                      "gateway.sandbox.test",
+	"browser-action-ingress-runtime":       "browser-action-ingress.sandbox.test",
+	"provider-runtime":                     "provider-runtime.sandbox.test",
+	"provider-browser-runtime":             "provider-browser-runtime.sandbox.test",
+	"provider-desktop-runtime":             "provider-desktop-runtime.sandbox.test",
+	"browser-runtime-role":                 "browser-runtime-role.sandbox.test",
+	"desktop-runtime-role":                 "desktop-runtime-role.sandbox.test",
+	"browser-executor-backend":             "browser-executor-backend.sandbox.test",
+	"desktop-executor-backend":             "desktop-executor-backend.sandbox.test",
+	"egress-broker-product":                "egress-broker-product.sandbox.test",
+	"egress-broker-gateway":                "egress-broker-gateway.sandbox.test",
+	"egress-broker-browser-action-ingress": "egress-broker-browser-action-ingress.sandbox.test",
+	"egress-broker-provider-browser":       "egress-broker-provider-browser.sandbox.test",
+	"egress-broker-provider-desktop":       "egress-broker-provider-desktop.sandbox.test",
 }
 
 // Slice6DesiredTLSIdentity constructs only expected leaf policy. It does not
@@ -40,8 +40,8 @@ func Slice6DesiredTLSIdentity(deployment, principalDigest string) (*TLSIdentity,
 	if !digestPattern.MatchString(principalDigest) {
 		return nil, errSlice6DesiredInventory
 	}
-	identity := &TLSIdentity{PrincipalDigest: principalDigest, TrustDomain: "sandbox-runtime.test",
-		URI: "spiffe://sandbox-runtime.test/" + deployment, Usages: []string{"client_auth"},
+	identity := &TLSIdentity{PrincipalDigest: principalDigest, TrustDomain: "sandbox.test",
+		URI: "spiffe://sandbox.test/" + deployment, Usages: []string{"client_auth"},
 		TTLSeconds: 900, RotateAfterSeconds: 500, OverlapSeconds: 30,
 		RevocationMaxStalenessSeconds: 30, ConnectionDrainSeconds: 10}
 	if name, server := slice6DesiredServerDNSNames[deployment]; server {
@@ -79,8 +79,8 @@ func verifySlice6DesiredTLSIdentitiesValidated(profile Profile) error {
 		}
 		identity := principal.TLS
 		if identity == nil || identity.PrincipalDigest != principal.PrincipalDigest ||
-			identity.TrustDomain != "sandbox-runtime.test" ||
-			identity.URI != "spiffe://sandbox-runtime.test/"+principal.Name ||
+			identity.TrustDomain != "sandbox.test" ||
+			identity.URI != "spiffe://sandbox.test/"+principal.Name ||
 			identity.TTLSeconds != 900 || identity.RotateAfterSeconds != 500 ||
 			identity.OverlapSeconds != 30 || identity.RevocationMaxStalenessSeconds != 30 ||
 			identity.ConnectionDrainSeconds != 10 {

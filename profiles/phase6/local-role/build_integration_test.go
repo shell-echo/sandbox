@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This is a source-bound local-image/real-command smoke, not a complete
 // Slice 6 role inventory or a release-artifact qualification.
 func TestLocalCoreCandidateRunsAsHighUID(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_LOCAL_ROLE_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_LOCAL_ROLE_INTEGRATION=1")
+	if os.Getenv("SANDBOX_PHASE6_LOCAL_ROLE_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_PHASE6_LOCAL_ROLE_INTEGRATION=1")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
@@ -76,9 +76,9 @@ func TestLocalCoreCandidateRunsAsHighUID(t *testing.T) {
 	}
 	if err != nil || json.Unmarshal(inspect, &images) != nil || len(images) != 1 ||
 		images[0].ID != image || images[0].OS != "linux" || images[0].Architecture != wantArchitecture ||
-		images[0].Config.Labels["io.github.shell-echo.sandbox-runtime.phase6-candidate"] != "local-only-non-release" ||
-		images[0].Config.Labels["io.github.shell-echo.sandbox-runtime.source-revision"] != source ||
-		images[0].Config.Labels["io.github.shell-echo.sandbox-runtime.role-target"] != "core" ||
+		images[0].Config.Labels["io.github.shell-echo.sandbox.phase6-candidate"] != "local-only-non-release" ||
+		images[0].Config.Labels["io.github.shell-echo.sandbox.source-revision"] != source ||
+		images[0].Config.Labels["io.github.shell-echo.sandbox.role-target"] != "core" ||
 		images[0].Descriptor == nil || images[0].Descriptor.Digest != image {
 		t.Fatal("local role candidate image identity or labels drifted")
 	}
@@ -111,7 +111,7 @@ func TestLocalCoreCandidateRunsAsHighUID(t *testing.T) {
 	observeLocalRoleDescriptor(t, ctx, image, platform, sourceRoot, inputs, descriptorProbe, inspect)
 	args := append(append([]string(nil), confined...), "--name", container, image, "--help")
 	output, err = exec.CommandContext(ctx, "docker", args...).CombinedOutput()
-	if err != nil || !strings.Contains(string(output), "sandbox-runtime") {
+	if err != nil || !strings.Contains(string(output), "sandbox") {
 		t.Fatalf("real high-UID role command failed: %v: %.1024s", err, output)
 	}
 }

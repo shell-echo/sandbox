@@ -11,11 +11,11 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const controlStorageTarget = "/var/lib/sandbox-runtime/control-receipts"
+const controlStorageTarget = "/var/lib/sandbox/control-receipts"
 const maxControlStorageContainers = 128
 const maxControlStorageVolumes = 256
 
@@ -25,7 +25,7 @@ type controlStorageBinding struct {
 	boundary                               *securityprofile.ControlConsumerBoundary  // held diagnostic projection; not production admission
 	profileSource                          *securityprofile.ControlSourceReview      // held read-only source session or explicit test fixture
 	sourceService                          *securityprofile.ControlServiceIdentityV1 // canonical v3 service, never external admission
-	sourceVolumes                          string                                   // derived by the closed constructor, never input authority
+	sourceVolumes                          string                                    // derived by the closed constructor, never input authority
 	Storage                                controlstorage.Binding
 	SourceSealDigest                       string
 	SourceSocket                           string
@@ -58,23 +58,23 @@ func (b controlStorageBinding) validate() error {
 	return nil
 }
 func (b controlStorageBinding) labels(role string) map[string]string {
-	labels := map[string]string{"sandbox-runtime.control-storage.namespace": b.Storage.Namespace,
-		"sandbox-runtime.control-storage.profile":   b.Storage.ProfileDigest,
-		"sandbox-runtime.control-storage.principal": b.Storage.ControlPrincipalDigest,
-		"sandbox-runtime.control-storage.backend":   executionDigest("dedicated-backend", b.Backend),
-		"sandbox-runtime.control-storage.role":      role}
+	labels := map[string]string{"sandbox.control-storage.namespace": b.Storage.Namespace,
+		"sandbox.control-storage.profile":   b.Storage.ProfileDigest,
+		"sandbox.control-storage.principal": b.Storage.ControlPrincipalDigest,
+		"sandbox.control-storage.backend":   executionDigest("dedicated-backend", b.Backend),
+		"sandbox.control-storage.role":      role}
 	if b.SourceSealDigest != "" && role != "backing" {
-		labels["sandbox-runtime.control-storage.source"] = b.SourceSealDigest
+		labels["sandbox.control-storage.source"] = b.SourceSealDigest
 	}
 	if b.profileSource != nil {
-		labels["sandbox-runtime.control-storage.mode"] = securityprofile.ControlSourceAccessProtocol
-		labels["sandbox-runtime.control-storage.intent"] = b.profileSource.Source.IntentDigest
+		labels["sandbox.control-storage.mode"] = securityprofile.ControlSourceAccessProtocol
+		labels["sandbox.control-storage.intent"] = b.profileSource.Source.IntentDigest
 		if role == "backing" {
-			delete(labels, "sandbox-runtime.control-storage.profile")
+			delete(labels, "sandbox.control-storage.profile")
 		}
 	}
 	if b.boundary != nil && role != "backing" {
-		labels["sandbox-runtime.control-storage.boundary"] = securityprofile.ControlConsumerBoundaryProtocol
+		labels["sandbox.control-storage.boundary"] = securityprofile.ControlConsumerBoundaryProtocol
 	}
 	if role == "control" && b.sourceService != nil {
 		maps.Copy(labels, securityprofile.ControlSourceImageLabels(*b.sourceService))

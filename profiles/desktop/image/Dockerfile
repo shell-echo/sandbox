@@ -30,7 +30,7 @@ RUN printf '%s\n' \
     rm -rf /tmp/apks /var/cache/apk/* /var/cache/fontconfig/* && \
     rm -f /var/log/apk.log
 
-COPY --chmod=0555 desktop-broker /usr/local/libexec/sandbox-runtime/desktop-broker
+COPY --chmod=0555 desktop-broker /usr/local/libexec/sandbox/desktop-broker
 COPY --chmod=0555 entrypoint.sh /usr/local/bin/desktop-runtime
 
 RUN mkdir -p /inputs /workspace /outputs /tmp && \
@@ -67,21 +67,21 @@ ARG BASE_IMAGE_DIGEST
 ARG PACKAGE_ARCHIVE_SET_SHA256
 ARG INSTALLED_SET_SHA256
 
-LABEL org.opencontainers.image.title="sandbox-runtime Desktop guest" \
+LABEL org.opencontainers.image.title="sandbox Desktop guest" \
       org.opencontainers.image.description="Provider-local Desktop guest; no public Gateway" \
-      org.opencontainers.image.source="https://github.com/shell-echo/sandbox-runtime" \
+      org.opencontainers.image.source="https://github.com/shell-echo/sandbox" \
       org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.version="sandbox-runtime-desktop-v1" \
+      org.opencontainers.image.version="sandbox-desktop-v1" \
       org.opencontainers.image.created="1970-01-01T00:00:00Z" \
       org.opencontainers.image.base.name="${BASE_IMAGE}" \
       org.opencontainers.image.base.digest="${BASE_IMAGE_DIGEST}" \
-      io.github.shell-echo.sandbox-runtime.profile="sandbox-runtime-desktop-v1" \
-      io.github.shell-echo.sandbox-runtime.desktop-broker-protocol="sandbox.runtime/desktop-broker/v1" \
-      io.github.shell-echo.sandbox-runtime.desktop-broker-path="/usr/local/libexec/sandbox-runtime/desktop-broker" \
-      io.github.shell-echo.sandbox-runtime.package-archive-set-digest="sha256:${PACKAGE_ARCHIVE_SET_SHA256}" \
-      io.github.shell-echo.sandbox-runtime.installed-set-digest="sha256:${INSTALLED_SET_SHA256}" \
-      io.github.shell-echo.sandbox-runtime.provenance.source-digest="${BASE_IMAGE_DIGEST}" \
-      io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch="${SOURCE_DATE_EPOCH}"
+      io.github.shell-echo.sandbox.profile="sandbox-desktop-v1" \
+      io.github.shell-echo.sandbox.desktop-broker-protocol="sandbox.runtime/desktop-broker/v1" \
+      io.github.shell-echo.sandbox.desktop-broker-path="/usr/local/libexec/sandbox/desktop-broker" \
+      io.github.shell-echo.sandbox.package-archive-set-digest="sha256:${PACKAGE_ARCHIVE_SET_SHA256}" \
+      io.github.shell-echo.sandbox.installed-set-digest="sha256:${INSTALLED_SET_SHA256}" \
+      io.github.shell-echo.sandbox.provenance.source-digest="${BASE_IMAGE_DIGEST}" \
+      io.github.shell-echo.sandbox.provenance.source-date-epoch="${SOURCE_DATE_EPOCH}"
 
 ENV DISPLAY=:99 \
     HOME=/tmp/desktop-home \

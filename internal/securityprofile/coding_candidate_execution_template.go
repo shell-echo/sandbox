@@ -6,12 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	codingcandidate "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
+	codingcandidate "github.com/shell-echo/sandbox/profiles/coding-shell/candidate"
 )
 
-const CodingCandidateExecutionTemplateProtocol = "sandbox-runtime.phase6-coding-execution-template.v3"
+const CodingCandidateExecutionTemplateProtocol = "sandbox.phase6-coding-execution-template.v3"
 
 // CodingCandidateExecutionTemplate freezes the unsigned candidate's identity
 // and four-volume policy in a distinct type and digest domain. It grants no
@@ -141,6 +141,6 @@ func (t CodingCandidateExecutionTemplate) Digest() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	h := sha256.Sum256(append([]byte("sandbox-runtime/phase6-coding-execution-template/v3\x00"), b...))
+	h := sha256.Sum256(append([]byte("sandbox/phase6-coding-execution-template/v3\x00"), b...))
 	return "sha256:" + hex.EncodeToString(h[:]), nil
 }

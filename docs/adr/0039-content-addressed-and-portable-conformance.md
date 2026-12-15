@@ -59,14 +59,14 @@ inputs to this repository-test evidence.
 
 ### Separate execution profiles
 
-At acceptance, the existing `sandbox-provider/sandbox-runtime-provider-v1`
+At acceptance, the existing `sandbox-provider/sandbox-provider-v1`
 profile retained its 50 repository Go-test cases and `repository-go-test`
 execution mode. Later Contract additions may increase that inventory without
 relabeling the recorded 50-case evidence. It is not redefined as a remote
 protocol.
 
 A second Contract resource, `sandbox-provider-remote`, defines
-`sandbox-runtime-provider-remote-discovery-v1` with
+`sandbox-provider-remote-discovery-v1` with
 `remote-http-black-box` execution mode and `mutations_performed=false`. Its six
 cases cover authenticated mTLS discovery, rejection without a client
 certificate and with a chain-valid but unadmitted URI SAN, strict

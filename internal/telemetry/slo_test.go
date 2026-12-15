@@ -26,14 +26,14 @@ func TestFrozenPhase6SLOsAndRegistryAreValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewPhase6Registry: %v", err)
 	}
-	if err := reg.Inc("sandbox_runtime_storage_failures_total"); err != nil {
+	if err := reg.Inc("sandbox_storage_failures_total"); err != nil {
 		t.Fatalf("Inc: %v", err)
 	}
 	var out strings.Builder
 	if err := reg.WritePrometheus(&out); err != nil {
 		t.Fatalf("WritePrometheus: %v", err)
 	}
-	if !strings.Contains(out.String(), "sandbox_runtime_storage_failures_total 1\n") {
+	if !strings.Contains(out.String(), "sandbox_storage_failures_total 1\n") {
 		t.Fatalf("missing counter in output: %s", out.String())
 	}
 }

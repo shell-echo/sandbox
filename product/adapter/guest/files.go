@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestfiles "github.com/shell-echo/sandbox-runtime/guestagent/files"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestfiles "github.com/shell-echo/sandbox/guestagent/files"
+	"github.com/shell-echo/sandbox/product"
 )
 
 type FileClient struct {

@@ -8,10 +8,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
 )
 
 const maxBrowserHandoffBindingsPerSession = 64
@@ -89,11 +89,11 @@ func (s *Store) CurrentBrowserHandoffBinding(ctx context.Context, tenantID, prod
 m.key_reference,m.key_purpose,m.key_role,m.key_binding_digest,
 m.provider_revision_id,m.sandbox_id,m.browser_session_id,m.capability_profile_id,
 m.connection_generation,m.tenant_binding_digest,m.handoff_expires_at
-FROM sandbox_runtime_product.runtime_sessions s
-JOIN sandbox_runtime_product.provider_bindings b ON b.tenant_id=s.tenant_id
+FROM sandbox_product.runtime_sessions s
+JOIN sandbox_product.provider_bindings b ON b.tenant_id=s.tenant_id
  AND b.workspace_id=s.workspace_id AND b.slot_key=s.slot_key
  AND b.slot_generation=s.slot_generation AND b.current
-JOIN sandbox_runtime_product.browser_handoff_binding_metadata m
+JOIN sandbox_product.browser_handoff_binding_metadata m
  ON m.tenant_id=s.tenant_id AND m.product_session_id=s.session_id
  AND m.provider_instance_audience=$3 AND m.handoff_reference=s.provider_handoff_reference
  AND m.connection_generation=s.provider_connection_generation
@@ -132,7 +132,7 @@ func insertBrowserHandoffMetadata(ctx context.Context, tx pgx.Tx, selection Brow
 	var count int
 	var alreadyBound bool
 	if err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(bool_or(provider_instance_audience=$3 AND handoff_reference=$4),false)
-FROM sandbox_runtime_product.browser_handoff_binding_metadata
+FROM sandbox_product.browser_handoff_binding_metadata
 WHERE tenant_id=$1 AND product_session_id=$2`, selection.Input.TenantID, selection.ProductSessionID,
 		selection.Input.ProviderInstanceAudience, selection.Input.HandoffReference).Scan(&count, &alreadyBound); err != nil {
 		return err
@@ -140,7 +140,7 @@ WHERE tenant_id=$1 AND product_session_id=$2`, selection.Input.TenantID, selecti
 	if !alreadyBound && count >= maxBrowserHandoffBindingsPerSession {
 		return product.ErrQuotaExceeded
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.browser_handoff_binding_metadata
+	_, err := tx.Exec(ctx, `INSERT INTO sandbox_product.browser_handoff_binding_metadata
 (tenant_id,product_session_id,provider_instance_audience,handoff_reference,caller_authority_scope,
  key_binding_id,key_version,key_reference,key_purpose,key_role,key_binding_digest,
  provider_revision_id,sandbox_id,browser_session_id,capability_profile_id,
@@ -163,7 +163,7 @@ ON CONFLICT(tenant_id,product_session_id,provider_instance_audience,handoff_refe
 	err = tx.QueryRow(ctx, `SELECT caller_authority_scope,key_binding_id,key_version,
 key_reference,key_purpose,key_role,key_binding_digest,provider_revision_id,
 sandbox_id,browser_session_id,capability_profile_id,connection_generation,tenant_binding_digest,handoff_expires_at
-FROM sandbox_runtime_product.browser_handoff_binding_metadata
+FROM sandbox_product.browser_handoff_binding_metadata
 WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 AND handoff_reference=$4`,
 		selection.Input.TenantID, selection.ProductSessionID, selection.Input.ProviderInstanceAudience,
 		selection.Input.HandoffReference).Scan(&committed.Input.CallerAuthorityScope, &committed.KeyBindingID,

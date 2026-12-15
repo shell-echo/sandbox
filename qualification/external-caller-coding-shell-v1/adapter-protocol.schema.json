@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:qualification:external-caller-adapter-protocol:v1",
-  "title": "Sandbox Runtime External Caller Qualification Adapter Protocol v1",
+  "$id": "urn:shell-echo:sandbox:qualification:external-caller-adapter-protocol:v1",
+  "title": "Sandbox External Caller Qualification Adapter Protocol v1",
   "description": "Closed control-plane messages between the qualification harness and one consumer-owned adapter invocation. This is not a Provider wire API and carries no credential bytes.",
   "oneOf": [
     {"$ref": "#/$defs/startupIdentity"},
@@ -180,7 +180,7 @@
       ],
       "properties": {
         "format_version": {"const": 1},
-        "protocol_id": {"const": "sandbox-runtime-external-caller-adapter-v1"},
+        "protocol_id": {"const": "sandbox-external-caller-adapter-v1"},
         "protocol_version": {"const": "1.0.0"},
         "message_type": {"const": "startup_identity"},
         "sequence": {"const": 0},
@@ -188,11 +188,11 @@
         "protocol_semantics_digest": {"$ref": "#/$defs/digest"},
         "caller_release_identity": {"$ref": "#/$defs/sourceIdentity"},
         "adapter_release_identity": {"$ref": "#/$defs/sourceIdentity"},
-        "contract_revision": {"const": "98995384c60a924f25ca58d3b7e561207bfa5be8"},
-        "contract_tree": {"const": "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16"},
-        "profile_id": {"const": "sandbox-runtime-external-caller-coding-shell-v1"},
+        "contract_revision": {"const": "9243ff9f1822d88364517511faca86b5a898c0a3"},
+        "contract_tree": {"const": "19737971bcc6ee7a717f9ad4898f535a9f9cc168"},
+        "profile_id": {"const": "sandbox-external-caller-coding-shell-v1"},
         "profile_version": {"const": "1.0.0"},
-        "profile_digest": {"const": "sha256:ed57cfcb72c60d3efe6aca872e50c38033200e0f1cb8d2ae076bf6593a0afce6"},
+        "profile_digest": {"const": "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283"},
         "expected_values_injected_by_harness": {"const": false},
         "credential_channel_requirements": {
           "type": "array",
@@ -220,7 +220,7 @@
       ],
       "properties": {
         "format_version": {"const": 1},
-        "protocol_id": {"const": "sandbox-runtime-external-caller-adapter-v1"},
+        "protocol_id": {"const": "sandbox-external-caller-adapter-v1"},
         "protocol_version": {"const": "1.0.0"},
         "message_type": {"const": "invocation"},
         "invocation_id": {"$ref": "#/$defs/id"},
@@ -250,7 +250,7 @@
       ],
       "properties": {
         "format_version": {"const": 1},
-        "protocol_id": {"const": "sandbox-runtime-external-caller-adapter-v1"},
+        "protocol_id": {"const": "sandbox-external-caller-adapter-v1"},
         "protocol_version": {"const": "1.0.0"},
         "message_type": {"type": "string"},
         "sequence": {"type": "integer", "minimum": 1, "maximum": 32},
@@ -357,7 +357,7 @@
               "type": "array",
               "maxItems": 12,
               "items": {
-                "$ref": "urn:shell-echo:sandbox-runtime:qualification:external-caller-coding-shell-report:v1#/$defs/interactionResult"
+                "$ref": "urn:shell-echo:sandbox:qualification:external-caller-coding-shell-report:v1#/$defs/interactionResult"
               }
             },
             "assertions": {
@@ -365,7 +365,7 @@
               "maxItems": 20,
               "uniqueItems": true,
               "items": {
-                "$ref": "urn:shell-echo:sandbox-runtime:qualification:external-caller-coding-shell-report:v1#/$defs/assertionResult"
+                "$ref": "urn:shell-echo:sandbox:qualification:external-caller-coding-shell-report:v1#/$defs/assertionResult"
               }
             },
             "observation_ids": {
@@ -451,7 +451,7 @@
       ],
       "properties": {
         "format_version": {"const": 1},
-        "protocol_id": {"const": "sandbox-runtime-external-caller-adapter-v1"},
+        "protocol_id": {"const": "sandbox-external-caller-adapter-v1"},
         "protocol_version": {"const": "1.0.0"},
         "message_type": {"const": "protocol_error"},
         "sequence": {"type": "integer", "minimum": 1, "maximum": 32},

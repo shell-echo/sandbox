@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 var stateTestTime = time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)

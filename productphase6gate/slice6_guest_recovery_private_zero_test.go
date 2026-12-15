@@ -52,7 +52,7 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryPrivateSiblingZero(
 	leaves := append([]*slice6PrivateSiblingLease(nil), owner.leases...)
 	owner.mu.Unlock()
 	receipt := slice6GuestRecoveryPrivateSiblingZero{
-		Protocol: "sandbox-runtime.phase6-guest-e-private-siblings-zero.v1",
+		Protocol: "sandbox.phase6-guest-e-private-siblings-zero.v1",
 		RunID:    run.id, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano),
 		Absent: make([]slice6GuestRecoveryPrivateSiblingAbsent, 0, len(leaves)),
 	}
@@ -96,7 +96,7 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryPrivateSiblingZero(
 }
 
 func slice6VerifyGuestRecoveryPrivateSiblingZero(receipt slice6GuestRecoveryPrivateSiblingZero) error {
-	if receipt.Protocol != "sandbox-runtime.phase6-guest-e-private-siblings-zero.v1" ||
+	if receipt.Protocol != "sandbox.phase6-guest-e-private-siblings-zero.v1" ||
 		len(receipt.RunID) != 32 || !lowerHexSlice6(receipt.RunID) ||
 		len(receipt.Absent) != len(slice6GuestRecoveryPrivateSiblingPrefixes) {
 		return errSlice6ExternalTemp

@@ -185,7 +185,7 @@ func TestPublicationWorkflowIsManualNativeAndIndependentlyVerified(t *testing.T)
 		manifest.Source.Manifests["linux/amd64"].Digest,
 		manifest.Source.Manifests["linux/arm64/v8"].Digest,
 		"./profiles/desktop/image/build.sh",
-		"SANDBOX_RUNTIME_DESKTOP_IMAGE_INTEGRATION",
+		"SANDBOX_DESKTOP_IMAGE_INTEGRATION",
 		"actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a",
 		"independent-verify:",
 		"needs: publish-index",
@@ -199,7 +199,7 @@ func TestPublicationWorkflowIsManualNativeAndIndependentlyVerified(t *testing.T)
 			t.Fatalf("publication workflow missing %q", required)
 		}
 	}
-	for _, forbidden := range []string{"\n  push:\n", "\n  pull_request:\n", "sandbox-runtime-desktop:latest", "qemu"} {
+	for _, forbidden := range []string{"\n  push:\n", "\n  pull_request:\n", "sandbox-desktop:latest", "qemu"} {
 		if strings.Contains(strings.ToLower(text), strings.ToLower(forbidden)) {
 			t.Fatalf("publication workflow contains forbidden trigger or build mode %q", forbidden)
 		}

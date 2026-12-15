@@ -13,16 +13,16 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
 )
 
 func TestBrowserBackendRealCDP(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_EXECUTOR_BACKEND_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_EXECUTOR_BACKEND_INTEGRATION=1")
+	if os.Getenv("SANDBOX_EXECUTOR_BACKEND_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_EXECUTOR_BACKEND_INTEGRATION=1")
 	}
-	upstreamURL := os.Getenv("SANDBOX_RUNTIME_BROWSER_CDP_URL")
+	upstreamURL := os.Getenv("SANDBOX_BROWSER_CDP_URL")
 	if upstreamURL == "" {
-		t.Fatal("SANDBOX_RUNTIME_BROWSER_CDP_URL is required")
+		t.Fatal("SANDBOX_BROWSER_CDP_URL is required")
 	}
 	directory := t.TempDir()
 	material := writeTLSMaterial(t, directory)
@@ -30,7 +30,7 @@ func TestBrowserBackendRealCDP(t *testing.T) {
 	backend, err := New(Config{
 		Role: executorprotocol.RoleBrowser, ListenAddress: listener, UpstreamURL: upstreamURL,
 		ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca,
-		AllowedClientIdentities: []string{"spiffe://sandbox-runtime/browser-role"}, MaxSessions: 2, OperationTimeout: 5 * time.Second,
+		AllowedClientIdentities: []string{"spiffe://sandbox/browser-role"}, MaxSessions: 2, OperationTimeout: 5 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

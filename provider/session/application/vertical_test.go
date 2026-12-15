@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionfile "github.com/shell-echo/sandbox-runtime/provider/session/repository/file"
-	sessionmemory "github.com/shell-echo/sandbox-runtime/provider/session/repository/memory"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionfile "github.com/shell-echo/sandbox/provider/session/repository/file"
+	sessionmemory "github.com/shell-echo/sandbox/provider/session/repository/memory"
+	"github.com/shell-echo/sandbox/provider/terminal"
 )
 
 type verticalClock struct {
@@ -180,14 +180,14 @@ func (a *failAttachAuthority) AttachAllocation(ctx context.Context, receipt sess
 
 func verticalProfile() TerminalProfile {
 	return TerminalProfile{
-		RuntimeProfileID: "sandbox-runtime-coding-shell-v1", CapabilityProfileID: "terminal-v1", WorkingDirectory: "/workspace",
+		RuntimeProfileID: "sandbox-coding-shell-v1", CapabilityProfileID: "terminal-v1", WorkingDirectory: "/workspace",
 	}
 }
 
 func verticalSandbox(now time.Time) lifecycle.Sandbox {
 	return lifecycle.Sandbox{
 		ID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-1", WorkspaceID: "workspace-1",
-		ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-runtime-coding-shell-v1", SandboxSlotKey: "primary-code",
+		ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-coding-shell-v1", SandboxSlotKey: "primary-code",
 		DesiredState: lifecycle.DesiredReady, ObservedState: lifecycle.ObservedReady,
 		Generation: 1, ObservedGeneration: 1, LeaseExpiresAt: now.Add(time.Hour),
 		CreatedAt: now.Add(-time.Minute), UpdatedAt: now,

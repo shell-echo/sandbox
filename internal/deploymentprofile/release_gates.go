@@ -66,7 +66,7 @@ func (r AdversarialMatrixReceipt) CanonicalDigest() string {
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-slice13/adversarial-matrix/v1\x00"), raw...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-slice13/adversarial-matrix/v1\x00"), raw...))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
@@ -130,7 +130,7 @@ func (m ReleaseCandidateManifest) CanonicalPayload() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte("sandbox-runtime/phase6-slice14/rc-manifest/v1\x00"), raw...), nil
+	return append([]byte("sandbox/phase6-slice14/rc-manifest/v1\x00"), raw...), nil
 }
 
 func (m ReleaseCandidateManifest) CanonicalDigest() string {

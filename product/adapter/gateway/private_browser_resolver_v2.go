@@ -6,11 +6,11 @@ import (
 	"net/url"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/cdpfence"
-	"github.com/shell-echo/sandbox-runtime/internal/browseringress"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/cdpfence"
+	"github.com/shell-echo/sandbox/internal/browseringress"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	"github.com/shell-echo/sandbox/product"
 )
 
 type PrivateBrowserV2ResolverOptions struct {

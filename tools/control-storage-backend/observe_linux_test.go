@@ -77,7 +77,7 @@ func TestObservedSealStrictOriginalBytes(t *testing.T) {
 	if os.Geteuid() != 0 || os.Getegid() != 0 {
 		t.Skip("private root-owned seal test requires the restricted root Docker fixture")
 	}
-	r := record{"sandbox-runtime.control-backend-provision.v1", strings.Repeat("a", 32), "/dev/loop7", 123, 456, size, "sha256:" + strings.Repeat("b", 64), 0}
+	r := record{"sandbox.control-backend-provision.v1", strings.Repeat("a", 32), "/dev/loop7", 123, 456, size, "sha256:" + strings.Repeat("b", 64), 0}
 	d, _ := json.Marshal(r)
 	for name, raw := range map[string][]byte{"canonical": d, "extra newline": append(append([]byte{}, d...), '\n'), "duplicate": []byte(`{"namespace":"a","namespace":"b"}`), "oversize": make([]byte, 4097)} {
 		t.Run(name, func(t *testing.T) {

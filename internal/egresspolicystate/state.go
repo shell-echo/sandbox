@@ -15,11 +15,11 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	ProtocolID       = "sandbox-runtime.egress-policy-state.v1"
+	ProtocolID       = "sandbox.egress-policy-state.v1"
 	Version          = 1
 	MaxSnapshotBytes = 16 << 10
 	MaxStateLifetime = 30 * time.Second
@@ -152,7 +152,7 @@ func (s Snapshot) Verify(binding Binding, now time.Time) error {
 func (s Snapshot) digest() string {
 	s.SnapshotDigest, s.Signature = "", ""
 	document, _ := json.Marshal(s)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/egress-policy-state/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/egress-policy-state/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

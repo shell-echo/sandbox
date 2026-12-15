@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
+	"github.com/shell-echo/sandbox/provider/usage"
 )
 
 var usageFileTime = time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)

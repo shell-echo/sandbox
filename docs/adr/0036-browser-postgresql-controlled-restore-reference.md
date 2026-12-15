@@ -43,7 +43,7 @@ The E2E Provider/private-ingress configuration adds a third explicit action
 fencing profile. It requires:
 
 - a credentialed PostgreSQL URL for the fixed `witness` database and
-  `sandbox_runtime_witness` role on loopback;
+  `sandbox_witness` role on loopback;
 - the locked 200-millisecond witness operation timeout; and
 - either ordinary `runtime` verification or strict `restored-state`
   verification.

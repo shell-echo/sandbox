@@ -8,7 +8,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 // ProfileV2 is a fail-closed draft of the independent v2 wire type, digest
@@ -103,7 +103,7 @@ func (p ProfileV2) digestDocument() ([]byte, error) {
 }
 
 func profileV2DocumentDigest(document []byte) string {
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-security-profile/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-security-profile/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

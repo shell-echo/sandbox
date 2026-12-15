@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/option"
 )
 
 func TestProviderTransportConstructorsAcceptOnlyExclusiveLiveMTLS(t *testing.T) {
@@ -97,7 +97,7 @@ func TestLiveProviderListenersEnforceTheirOwnClientURIAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrong := issueTestCertificate(t, material.ca, testCertificateOptions{
-		uriStrings:  []string{"spiffe://sandbox-runtime.test/wrong-role"},
+		uriStrings:  []string{"spiffe://sandbox.test/wrong-role"},
 		extKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	})
 	for _, server := range []*tls.Config{public.http.TLSConfig, private.http.TLSConfig} {

@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecycledocker "github.com/shell-echo/sandbox-runtime/provider/lifecycle/driver/docker"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecycledocker "github.com/shell-echo/sandbox/provider/lifecycle/driver/docker"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 func testCodingAcceptedCreate(t *testing.T, now time.Time, revision, tenant, sandboxID, operationID string) lifecyclerepository.State {
@@ -19,7 +19,7 @@ func testCodingAcceptedCreate(t *testing.T, now time.Time, revision, tenant, san
 		Deadline: now.Add(time.Minute),
 		Spec: lifecycle.SandboxSpec{SandboxID: sandboxID, TenantID: tenant,
 			WorkOrderID: "work-order-1", WorkspaceID: "workspace-1", ProviderRevisionID: revision,
-			RuntimeProfile: "sandbox-runtime-coding-shell-v1", Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone},
+			RuntimeProfile: "sandbox-coding-shell-v1", Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone},
 			SandboxSlotKey: "coding/slot-1", LeaseExpiresAt: now.Add(time.Hour)},
 	}
 	sandbox, operation, err := lifecycle.StartCreate(request, now)
@@ -42,7 +42,7 @@ func codingTestDigest(character string) string {
 }
 
 func TestCodingClaimRequiresExactAcceptedCreateLedger(t *testing.T) {
-	if lifecycledocker.CodingShellRuntimeProfile != "sandbox-runtime-coding-shell-v1" {
+	if lifecycledocker.CodingShellRuntimeProfile != "sandbox-coding-shell-v1" {
 		t.Fatal("coding accepted-create projection drifted from the Docker runtime profile")
 	}
 	now := time.Date(2026, time.October, 5, 0, 0, 0, 0, time.UTC)

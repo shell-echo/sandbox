@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 type completionGuardClient struct {

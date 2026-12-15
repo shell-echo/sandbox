@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
 )
 
 type executorTestPeerMonitor struct {

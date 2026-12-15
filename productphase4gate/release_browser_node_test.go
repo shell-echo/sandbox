@@ -14,10 +14,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/pion/rtp"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	"github.com/shell-echo/sandbox-runtime/gateway/cdpfence"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
+	"github.com/shell-echo/sandbox/gateway"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	"github.com/shell-echo/sandbox/gateway/cdpfence"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
 )
 
 func runReleaseBrowserNode(config nodeConfig) error {

@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionapplication "github.com/shell-echo/sandbox-runtime/provider/session/application"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 type runtimeSessionApplicationSpy struct {
@@ -221,9 +221,9 @@ func TestProtectedRuntimeSessionHandoffMapsTerminalStates(t *testing.T) {
 		code      string
 		retryable bool
 	}{
-		{name: "pending", err: sessionapplication.ErrHandoffPending, status: http.StatusServiceUnavailable, code: "SANDBOX_RUNTIME_SESSION_PENDING", retryable: true},
-		{name: "expired", err: session.ErrHandoffExpired, status: http.StatusGone, code: "SANDBOX_RUNTIME_SESSION_EXPIRED"},
-		{name: "unknown outcome", err: session.ErrHandoffUnavailable, status: http.StatusNotFound, code: "SANDBOX_RUNTIME_SESSION_UNAVAILABLE"},
+		{name: "pending", err: sessionapplication.ErrHandoffPending, status: http.StatusServiceUnavailable, code: "SANDBOX_SESSION_PENDING", retryable: true},
+		{name: "expired", err: session.ErrHandoffExpired, status: http.StatusGone, code: "SANDBOX_SESSION_EXPIRED"},
+		{name: "unknown outcome", err: session.ErrHandoffUnavailable, status: http.StatusNotFound, code: "SANDBOX_SESSION_UNAVAILABLE"},
 		{name: "missing", err: session.ErrNotFound, status: http.StatusNotFound, code: "SANDBOX_NOT_FOUND"},
 	}
 	material := newTestMTLSMaterial(t, []string{testAllowedIdentity})

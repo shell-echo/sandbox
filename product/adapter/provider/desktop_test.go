@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func TestDesktopClientProvisionLifecycleSessionObservationAndClose(t *testing.T) {
@@ -29,7 +29,7 @@ func TestDesktopClientProvisionLifecycleSessionObservationAndClose(t *testing.T)
 	expiresAt := now.Add(10 * time.Minute)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != "/v1/capabilities" &&
-			(request.Header.Get("Authorization") == "" || request.Header.Get("X-Sandbox-Runtime-Admission-Context") == "") {
+			(request.Header.Get("Authorization") == "" || request.Header.Get("X-Sandbox-Admission-Context") == "") {
 			t.Fatal("Desktop Provider request was not protected")
 		}
 		switch request.URL.Path {
@@ -85,7 +85,7 @@ func TestDesktopClientProvisionLifecycleSessionObservationAndClose(t *testing.T)
 			operation.Status = providerv1.OperationSucceeded
 			writeJSON(t, writer, operation)
 		case "/v1/operations/op-desktop-open/desktop-session":
-			if request.Header.Get("Authorization") == "" || request.Header.Get("X-Sandbox-Runtime-Admission-Context") == "" {
+			if request.Header.Get("Authorization") == "" || request.Header.Get("X-Sandbox-Admission-Context") == "" {
 				t.Fatal("Desktop handoff read was not protected")
 			}
 			writeJSON(t, writer, providerv1.DesktopSessionHandoff{OperationID: "op-desktop-open", AttemptID: "out-desktop-open",
@@ -233,7 +233,7 @@ func desktopTestConfig(server *httptest.Server, key ed25519.PrivateKey, now time
 		ExpectedTree: LockedDesktopProviderTree, ProviderResolutionID: "provider-desktop", AllowHTTPForTests: true,
 		Clock: fixedClock{now}, RequestTimeout: requestTimeout,
 		Authority: Authority{Issuer: "https://product.example.test/controller", Subject: "spiffe://product/controller",
-			Audience: "urn:shell-echo:sandbox-runtime:provider-instance:test", KeyID: "product-key-1", PrivateKey: key},
+			Audience: "urn:shell-echo:sandbox:provider-instance:test", KeyID: "product-key-1", PrivateKey: key},
 		Profiles: []Profile{{ProductProfileID: product.DesktopSlotProfile, RuntimeProfileID: product.DesktopSlotProfile,
 			ImageReference: publication.Image(), ImageDigest: publication.Digest, Architecture: providerv1.ArchitectureAMD64,
 			CPUMillis: 4000, MemoryBytes: 4 << 30, EphemeralBytes: 8 << 30, WorkspaceBytes: 4 << 30, PIDsLimit: 512,

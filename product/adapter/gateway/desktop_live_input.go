@@ -9,7 +9,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 var desktopKeyCodePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,31}$`)

@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 const (
@@ -102,7 +102,7 @@ func (s codingExecIntentState) validate(marker codingIdentityMarker, slots codin
 		completed, exists := slots.CreateCompletions[record.AllocationID]
 		if err != nil || originalErr != nil || tenantErr != nil || payload != record.PayloadDigest || snapshot.ObservedAt.After(now) ||
 			snapshot.ProfileDigest != plan.ProfileDigest || snapshot.ControlPolicyDigest != policy || snapshot.ProviderPrincipalDigest != plan.OwnerPrincipalDigest ||
-			sb.Validate() != nil || lease.Validate() != nil || sb.RuntimeProfile != "sandbox-runtime-coding-shell-v1" || sb.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) || sb.ID != request.SandboxID || sb.Generation != uint64(request.ExpectedGeneration) ||
+			sb.Validate() != nil || lease.Validate() != nil || sb.RuntimeProfile != "sandbox-coding-shell-v1" || sb.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) || sb.ID != request.SandboxID || sb.Generation != uint64(request.ExpectedGeneration) ||
 			sb.DesiredState != lifecycle.DesiredReady || sb.ObservedState != lifecycle.ObservedReady || sb.ObservedGeneration != sb.Generation ||
 			sb.UpdatedAt.After(snapshot.ObservedAt) || lease.SandboxID != sb.ID || lease.Generation != sb.Generation ||
 			!lease.ExpiresAt.Equal(sb.LeaseExpiresAt) || !lease.ExpiresAt.After(snapshot.ObservedAt) || uint64(request.FencingToken) < lease.FencingToken || lease.FencingToken < original.Fence ||
@@ -226,7 +226,7 @@ func (r *CodingLifecycleRepository) codingExecIntentTransaction(ctx context.Cont
 	}
 	defer rollbackBounded(tx, store.operationTimeout)
 	var markerRaw, slotsRaw, ledgerRaw, intentsRaw, legacyRaw, fencesRaw []byte
-	if err := tx.QueryRow(opCtx, `SELECT documents->$1,documents->$2,documents->$3,documents->$4,documents->$5,documents->$6 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`,
+	if err := tx.QueryRow(opCtx, `SELECT documents->$1,documents->$2,documents->$3,documents->$4,documents->$5,documents->$6 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`,
 		codingIdentityMarkerDocument, codingIdentityStateDocument, lifecycleDocument, codingExecIntentDocument, execDocument, codingExecFenceDocument).Scan(&markerRaw, &slotsRaw, &ledgerRaw, &intentsRaw, &legacyRaw, &fencesRaw); err != nil {
 		return empty, stateError(ctx, opCtx, err)
 	}
@@ -302,12 +302,12 @@ func (r *CodingLifecycleRepository) codingExecIntentTransaction(ctx context.Cont
 		if err != nil {
 			return empty, err
 		}
-		_, err = tx.Exec(opCtx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(jsonb_set(documents,ARRAY[$1]::text[],$3::jsonb,true),ARRAY[$2]::text[],$4::jsonb,true),revision=revision+1,updated_at=clock_timestamp() WHERE singleton`, codingIdentityMarkerDocument, codingExecIntentDocument, encodedMarker, encoded)
+		_, err = tx.Exec(opCtx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(jsonb_set(documents,ARRAY[$1]::text[],$3::jsonb,true),ARRAY[$2]::text[],$4::jsonb,true),revision=revision+1,updated_at=clock_timestamp() WHERE singleton`, codingIdentityMarkerDocument, codingExecIntentDocument, encodedMarker, encoded)
 		if err != nil {
 			return empty, stateError(ctx, opCtx, err)
 		}
 	} else {
-		if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true),revision=revision+1,updated_at=clock_timestamp() WHERE singleton`, codingExecIntentDocument, encoded); err != nil {
+		if _, err := tx.Exec(opCtx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true),revision=revision+1,updated_at=clock_timestamp() WHERE singleton`, codingExecIntentDocument, encoded); err != nil {
 			return empty, stateError(ctx, opCtx, err)
 		}
 	}

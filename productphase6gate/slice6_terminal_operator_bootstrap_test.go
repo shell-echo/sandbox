@@ -21,12 +21,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const slice6TerminalOperatorPolicy = "phase6-terminal-cleanup"
 const slice6TerminalOperatorRole = "phase6-terminal-cleanup-client"
-const slice6TerminalOperatorURI = "spiffe://sandbox-runtime.test/phase6-terminal-cleanup"
+const slice6TerminalOperatorURI = "spiffe://sandbox.test/phase6-terminal-cleanup"
 
 type slice6TerminalOperatorCredential struct {
 	Token     []byte

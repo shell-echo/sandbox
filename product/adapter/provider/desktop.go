@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 // ControlDesktopSlot sends only Provider lifecycle mutations. Product slot
@@ -37,7 +37,7 @@ func (c *Client) ControlDesktopSlot(ctx context.Context, work product.ReconcileW
 		return product.ProviderOperationEvidence{ErrorCode: "capability_unsupported"}, product.ErrDispatchRejected
 	}
 	desired := providerv1.RequestedStateSuspended
-	operation, contractID := "set_desired_state", "urn:shell-echo:sandbox-runtime:request:set-desired-state:v1"
+	operation, contractID := "set_desired_state", "urn:shell-echo:sandbox:request:set-desired-state:v1"
 	path := "/v1/sandboxes/" + url.PathEscape(work.SandboxID) + "/desired-state"
 	deadline := c.clock.Now().UTC().Add(2 * time.Minute)
 	var request any
@@ -51,7 +51,7 @@ func (c *Client) ControlDesktopSlot(ctx context.Context, work product.ReconcileW
 			IdempotencyKey: "product-" + work.AttemptID, DeadlineAt: deadline.Format(time.RFC3339Nano)},
 			ExpectedGeneration: work.ProviderGeneration, DesiredState: desired, Reason: "product_desktop_" + work.Action}
 	case "terminate", "replace":
-		operation, contractID = "terminate", "urn:shell-echo:sandbox-runtime:request:terminate:v1"
+		operation, contractID = "terminate", "urn:shell-echo:sandbox:request:terminate:v1"
 		path = "/v1/sandboxes/" + url.PathEscape(work.SandboxID) + ":terminate"
 		request = &providerv1.TerminateRequest{MutationEnvelope: providerv1.MutationEnvelope{
 			OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.FencingToken,
@@ -99,7 +99,7 @@ func (c *Client) ExecuteDesktopSessionControl(ctx context.Context, work product.
 	deadline := now.Add(2 * time.Minute)
 	path := "/v1/sandboxes/" + url.PathEscape(work.SandboxID) + "/desktop-sessions"
 	operation := "open_desktop_session"
-	contractID := "urn:shell-echo:sandbox-runtime:request:open-desktop-session:v1"
+	contractID := "urn:shell-echo:sandbox:request:open-desktop-session:v1"
 	expectedType := providerv1.OperationOpenDesktopSession
 	var request any
 	if work.Action == "open" {
@@ -116,7 +116,7 @@ func (c *Client) ExecuteDesktopSessionControl(ctx context.Context, work product.
 			CapabilityProfileID: product.DesktopCapabilityProfile, ExpiresAt: work.ExpiresAt.UTC().Format(time.RFC3339Nano)}
 	} else {
 		operation = "close_desktop_session"
-		contractID = "urn:shell-echo:sandbox-runtime:request:close-desktop-session:v1"
+		contractID = "urn:shell-echo:sandbox:request:close-desktop-session:v1"
 		expectedType = providerv1.OperationCloseDesktopSession
 		path += "/" + url.PathEscape(work.SessionID) + ":close"
 		request = &providerv1.DesktopSessionCloseRequest{MutationEnvelope: providerv1.MutationEnvelope{
@@ -154,7 +154,7 @@ func (c *Client) ExecuteDesktopSessionControl(ctx context.Context, work product.
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	httpRequest.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	httpRequest.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	response, err := c.httpClient.Do(httpRequest)
 	if err != nil {
 		return product.ProviderOperationEvidence{ProviderRevisionID: c.revisionID, SandboxID: work.SandboxID,

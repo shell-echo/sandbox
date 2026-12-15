@@ -15,14 +15,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	ExternalPostgresRecordProtocol = "sandbox-runtime.phase6-external-postgres-leaf.v1"
+	ExternalPostgresRecordProtocol = "sandbox.phase6-external-postgres-leaf.v1"
 	externalPostgresKind           = "external-postgres-server"
-	externalPostgresURI            = "spiffe://sandbox-runtime.test/external/postgres"
-	externalPostgresDNS            = "postgres.sandbox-runtime.test"
+	externalPostgresURI            = "spiffe://sandbox.test/external/postgres"
+	externalPostgresDNS            = "postgres.sandbox.test"
 )
 
 // ExternalPostgresRecord is a private, public-certificate-only signing and
@@ -112,7 +112,7 @@ func (r ExternalPostgresRecord) Validate(profile securityprofile.Profile,
 	if err != nil {
 		return invalidPostgresRecord("record-encoding")
 	}
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-external-postgres-leaf/v1\x00"), encoded...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-external-postgres-leaf/v1\x00"), encoded...))
 	clear(encoded)
 	if r.Digest != "sha256:"+hex.EncodeToString(hash[:]) {
 		return invalidPostgresRecord("record-digest")
@@ -136,7 +136,7 @@ func SealExternalPostgresRecord(record ExternalPostgresRecord) (ExternalPostgres
 	if err != nil {
 		return ExternalPostgresRecord{}, ErrInvalid
 	}
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-external-postgres-leaf/v1\x00"), encoded...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-external-postgres-leaf/v1\x00"), encoded...))
 	clear(encoded)
 	record.Digest = "sha256:" + hex.EncodeToString(hash[:])
 	return record, nil
@@ -179,7 +179,7 @@ func buildVerifiedV2(runID string, profile securityprofile.Profile, sources secu
 	if err != nil {
 		return Plan{}, ErrInvalid
 	}
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-terminal-cleanup-plan/v2\x00"), encoded...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-terminal-cleanup-plan/v2\x00"), encoded...))
 	clear(encoded)
 	plan.Digest = "sha256:" + hex.EncodeToString(hash[:])
 	if plan.Validate() != nil {

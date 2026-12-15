@@ -23,17 +23,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/trustanchor"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 const (
-	configProtocol = "sandbox-runtime.workload-credential-controller-config.v2"
+	configProtocol = "sandbox.workload-credential-controller-config.v2"
 	maxConfigBytes = 2 << 20
 	bootstrapFD    = 3
 	vaultTLSKeyFD  = 4

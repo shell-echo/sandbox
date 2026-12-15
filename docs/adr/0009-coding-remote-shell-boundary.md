@@ -23,7 +23,7 @@ Ownership is divided as follows:
 - The calling platform owns user and tenant authorization, workload policy,
   ProviderRevision binding, aggregate operation truth, artifact publication,
   usage accounting, and public session authorization.
-- `sandbox-runtime` owns provider-local execution progress, bounded retained
+- `sandbox` owns provider-local execution progress, bounded retained
   results, cancellation evidence, runtime observations, and staging evidence.
 - The Runtime Gateway owns public terminal/session authorization, proxying,
   reconnect policy, and recording metadata. Provider responses may contain only

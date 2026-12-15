@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-`e2e/` is a standalone Go module containing end-to-end verification harnesses for `sandbox-runtime` Provider, Gateway, and Browser profiles.
+`e2e/` is a standalone Go module containing end-to-end verification harnesses for `sandbox` Provider, Gateway, and Browser profiles.
 
 ## Available Suites (`e2e/cmd/`)
 

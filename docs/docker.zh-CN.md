@@ -2,7 +2,7 @@
 
 [English](docker.md)
 
-本文说明如何使用 Docker 构建和运行 `sandbox-runtime` 应用本身。它不会把
+本文说明如何使用 Docker 构建和运行 `sandbox` 应用本身。它不会把
 Docker 自动变成沙箱执行后端。以下命令刻意使用内存 Fake Runtime，并且只开放
 本地管理 API。
 
@@ -37,33 +37,33 @@ Docker 自动变成沙箱执行后端。以下命令刻意使用内存 Fake Runt
 脚本使用唯一的镜像标签和容器名，无论成功还是失败都会清理。如需保留镜像：
 
 ```bash
-SANDBOX_RUNTIME_DOCKER_SMOKE_KEEP_IMAGE=1 \
+SANDBOX_DOCKER_SMOKE_KEEP_IMAGE=1 \
   ./scripts/docker-smoke.sh
 ```
 
 如需更换回环端口：
 
 ```bash
-SANDBOX_RUNTIME_DOCKER_SMOKE_PORT=28081 \
+SANDBOX_DOCKER_SMOKE_PORT=28081 \
   ./scripts/docker-smoke.sh
 ```
 
 ## 手动开发部署
 
 ```bash
-docker build --tag sandbox-runtime:local .
+docker build --tag sandbox:local .
 
 docker run --rm \
-  --name sandbox-runtime \
+  --name sandbox \
   --publish 127.0.0.1:8080:8080 \
-  --env SANDBOX_RUNTIME_APPLICATION_MODE=development \
-  --env SANDBOX_RUNTIME_SERVER_API_HOST=0.0.0.0 \
+  --env SANDBOX_APPLICATION_MODE=development \
+  --env SANDBOX_SERVER_API_HOST=0.0.0.0 \
   --read-only \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   --pids-limit 128 \
-  sandbox-runtime:local
+  sandbox:local
 ```
 
 在另一个终端中执行：

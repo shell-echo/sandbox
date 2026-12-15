@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	providercaller "github.com/shell-echo/sandbox-runtime-e2e/internal/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/provisioning"
+	providercaller "github.com/shell-echo/sandbox-e2e/internal/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/provisioning"
 	"golang.org/x/sys/unix"
 )
 

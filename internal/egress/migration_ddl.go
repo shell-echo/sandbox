@@ -18,11 +18,11 @@ func VerifyBoundMigrationDDLConnection(ctx context.Context, connection *pgx.Conn
 	schema := ""
 	switch {
 	case database == "product" && role == "product_migrator":
-		schema = "sandbox_runtime_product"
+		schema = "sandbox_product"
 	case database == "provider" && role == "provider_migrator",
 		database == "provider_browser" && role == "browser_provider_migrator",
 		database == "provider_desktop" && role == "desktop_provider_migrator":
-		schema = "sandbox_runtime_provider"
+		schema = "sandbox_provider"
 	default:
 		return ErrUnavailable
 	}

@@ -8,14 +8,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
 )
 
 func isRoleProfileV2File(profilePath string) bool {

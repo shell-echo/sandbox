@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidTrustAnchorSupply = errors.New("invalid Phase 6 trust-anchor supply")

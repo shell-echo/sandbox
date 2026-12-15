@@ -12,17 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6BreakGlassArtifactCleanSourceRebuild(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BREAK_GLASS_ARTIFACT_INTEGRATION") != "1" {
+	if os.Getenv("SANDBOX_BREAK_GLASS_ARTIFACT_INTEGRATION") != "1" {
 		t.Skip("explicit clean-source build only")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	root := os.Getenv("SANDBOX_RUNTIME_BREAK_GLASS_ARTIFACT_SOURCE_ROOT")
+	root := os.Getenv("SANDBOX_BREAK_GLASS_ARTIFACT_SOURCE_ROOT")
 	if !cleanAbsolute(root) {
 		t.Fatal("clean source root required")
 	}

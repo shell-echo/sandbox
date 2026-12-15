@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 // WitnessRoleGatedAuthority rejects a stale or failed local ACL observation

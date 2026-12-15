@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/option"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/option"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/provider/admission"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func TestNewServerFailsClosedBeforeStartup(t *testing.T) {

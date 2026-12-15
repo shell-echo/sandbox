@@ -23,12 +23,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 const (
-	ProtocolID               = "sandbox-runtime.workload-certificate.v1"
-	PostgresClientProtocolID = "sandbox-runtime.postgres-client-certificate.v1"
+	ProtocolID               = "sandbox.workload-certificate.v1"
+	PostgresClientProtocolID = "sandbox.postgres-client-certificate.v1"
 
 	IssueType       = "issue"
 	RevocationsType = "revocations"
@@ -356,9 +356,9 @@ func DecodeResponse(document []byte, request Request, policy Policy, controllerK
 func requestDigest(request Request) string {
 	request.RequestDigest, request.Signature = "", ""
 	document, _ := json.Marshal(request)
-	domain := "sandbox-runtime/workload-certificate/request/v1\x00"
+	domain := "sandbox/workload-certificate/request/v1\x00"
 	if request.Protocol == PostgresClientProtocolID {
-		domain = "sandbox-runtime/postgres-client-certificate/request/v1\x00"
+		domain = "sandbox/postgres-client-certificate/request/v1\x00"
 	}
 	digest := sha256.Sum256(append([]byte(domain), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
@@ -367,9 +367,9 @@ func requestDigest(request Request) string {
 func responseDigest(response Response) string {
 	response.ResponseDigest, response.Signature = "", ""
 	document, _ := json.Marshal(response)
-	domain := "sandbox-runtime/workload-certificate/response/v1\x00"
+	domain := "sandbox/workload-certificate/response/v1\x00"
 	if response.Protocol == PostgresClientProtocolID {
-		domain = "sandbox-runtime/postgres-client-certificate/response/v1\x00"
+		domain = "sandbox/postgres-client-certificate/response/v1\x00"
 	}
 	digest := sha256.Sum256(append([]byte(domain), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])

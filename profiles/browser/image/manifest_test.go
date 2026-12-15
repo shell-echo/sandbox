@@ -128,7 +128,7 @@ func TestPublicationWorkflowIsManualPinnedAndManifestBound(t *testing.T) {
 		manifest.Source.Manifests["linux/arm64/v8"].Digest,
 		"runner: ubuntu-24.04",
 		"runner: ubuntu-24.04-arm",
-		"SANDBOX_RUNTIME_BROWSER_IMAGE_INTEGRATION",
+		"SANDBOX_BROWSER_IMAGE_INTEGRATION",
 		"push-by-digest=true",
 		`touch "${RUNNER_TEMP}/digests/${PLATFORM_ID}-${digest}"`,
 		`{"architecture":"arm64","os":"linux","variant":"v8"}`,
@@ -144,7 +144,7 @@ func TestPublicationWorkflowIsManualPinnedAndManifestBound(t *testing.T) {
 			t.Fatalf("publication workflow missing %q", required)
 		}
 	}
-	for _, forbidden := range []string{"\n  push:\n", "\n  pull_request:\n", "sandbox-runtime-browser:latest"} {
+	for _, forbidden := range []string{"\n  push:\n", "\n  pull_request:\n", "sandbox-browser:latest"} {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("publication workflow contains forbidden trigger or tag %q", forbidden)
 		}

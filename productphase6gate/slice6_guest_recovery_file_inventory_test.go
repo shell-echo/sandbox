@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
 	"golang.org/x/sys/unix"
 )
 
@@ -139,7 +139,7 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryEFileInventory() (strin
 		return "", errSlice6ReceiptEvidence
 	}
 	inventory := slice6GuestRecoveryFileInventory{
-		Protocol: "sandbox-runtime.phase6-guest-e-file-inventory.v1", RunID: run.id,
+		Protocol: "sandbox.phase6-guest-e-file-inventory.v1", RunID: run.id,
 		RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano),
 		RootDev:     uint64(run.root.stat.Dev), RootIno: run.root.stat.Ino,
 		RunDev: uint64(run.stat.Dev), RunIno: run.stat.Ino,
@@ -248,7 +248,7 @@ func slice6ReplayGuestRecoveryEFileInventory(rootPath, id, expectedDigest string
 		}
 		canonical, err := json.Marshal(state)
 		if err != nil || !bytes.Equal(canonical, marker[:len(marker)-1]) ||
-			state.Protocol != "sandbox-runtime.phase6-guest-recovery-evidence.v2" ||
+			state.Protocol != "sandbox.phase6-guest-recovery-evidence.v2" ||
 			state.Disposition != "incomplete" || state.RunID != id {
 			return errSlice6ReceiptEvidence
 		}
@@ -266,7 +266,7 @@ func slice6ReplayGuestRecoveryEFileInventory(rootPath, id, expectedDigest string
 	}
 	canonical, err := json.Marshal(inventory)
 	if err != nil || !bytes.Equal(raw, canonical) ||
-		inventory.Protocol != "sandbox-runtime.phase6-guest-e-file-inventory.v1" ||
+		inventory.Protocol != "sandbox.phase6-guest-e-file-inventory.v1" ||
 		inventory.RunID != id || inventory.RootDev != uint64(root.stat.Dev) ||
 		inventory.RootIno != root.stat.Ino || inventory.RunDev != uint64(run.stat.Dev) ||
 		inventory.RunIno != run.stat.Ino || len(inventory.Files) != len(limits) {

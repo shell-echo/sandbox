@@ -144,7 +144,7 @@ func validEndpoint(raw string) bool {
 
 func validServerURI(raw string) bool {
 	parsed, err := url.Parse(raw)
-	return err == nil && parsed.Scheme == "spiffe" && parsed.Host == "sandbox-runtime.test" &&
+	return err == nil && parsed.Scheme == "spiffe" && parsed.Host == "sandbox.test" &&
 		parsed.User == nil && parsed.Path == "/external/vault" && parsed.RawQuery == "" &&
 		parsed.Fragment == "" && parsed.String() == raw
 }

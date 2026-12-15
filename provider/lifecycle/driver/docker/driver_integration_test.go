@@ -16,14 +16,14 @@ import (
 
 	"github.com/moby/moby/client"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
-	providerterminal "github.com/shell-echo/sandbox-runtime/provider/terminal"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
+	providerterminal "github.com/shell-echo/sandbox/provider/terminal"
 )
 
 func TestProviderDockerLifecycleIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_DOCKER_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_DOCKER_INTEGRATION=1 to run against Docker Engine")
+	if os.Getenv("SANDBOX_DOCKER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_DOCKER_INTEGRATION=1 to run against Docker Engine")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -89,8 +89,8 @@ func TestProviderDockerLifecycleIntegration(t *testing.T) {
 	if err != nil || execState.StdoutBytes != 4 || execState.StderrBytes != 4 || !execState.StdoutTruncated || !execState.StderrTruncated {
 		t.Fatalf("exec capture state = %#v, %v", execState, err)
 	}
-	brokerGuestPath := "/workspace/.sandbox-runtime/bin/terminal-broker"
-	buildIntegrationTerminalBroker(ctx, t, filepath.Join(paths.workspace, ".sandbox-runtime", "bin", "terminal-broker"))
+	brokerGuestPath := "/workspace/.sandbox/bin/terminal-broker"
+	buildIntegrationTerminalBroker(ctx, t, filepath.Join(paths.workspace, ".sandbox", "bin", "terminal-broker"))
 	terminalOptions := TerminalOptions{
 		BrokerPath: brokerGuestPath, ShellPath: "/bin/sh", MaxSessionsPerSandbox: 2, MaxSessionsPerController: 4,
 		Clock: providerterminal.ClockFunc(func() time.Time { return time.Now().UTC() }),
@@ -337,7 +337,7 @@ func waitForMountMarkers(t *testing.T, driver *Driver, sandboxID string, markers
 
 func integrationPinnedImage(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	configured := os.Getenv("SANDBOX_RUNTIME_PROVIDER_DOCKER_TEST_IMAGE")
+	configured := os.Getenv("SANDBOX_PROVIDER_DOCKER_TEST_IMAGE")
 	if configured != "" && isSHA256PinnedImage(configured) {
 		return configured
 	}

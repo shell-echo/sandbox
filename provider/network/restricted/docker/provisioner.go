@@ -14,34 +14,34 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
 
 const (
 	managedLabel         = restricted.ManagedLabel
 	ownerLabel           = restricted.OwnerLabel
-	componentLabel       = "io.github.shell-echo.sandbox-runtime.component"
+	componentLabel       = "io.github.shell-echo.sandbox.component"
 	namespaceLabel       = restricted.NamespaceLabel
 	controllerLabel      = restricted.ControllerLabel
 	sandboxLabel         = restricted.SandboxLabel
-	policyLabel          = "io.github.shell-echo.sandbox-runtime.network-policy"
-	policyDigestLabel    = "io.github.shell-echo.sandbox-runtime.network-policy-digest"
-	leaseLabel           = "io.github.shell-echo.sandbox-runtime.network-lease"
-	subnetLabel          = "io.github.shell-echo.sandbox-runtime.network-subnet"
-	gatewayAddressLabel  = "io.github.shell-echo.sandbox-runtime.gateway-address"
-	gatewayNameLabel     = "io.github.shell-echo.sandbox-runtime.gateway-container"
-	workloadNameLabel    = "io.github.shell-echo.sandbox-runtime.workload-container"
+	policyLabel          = "io.github.shell-echo.sandbox.network-policy"
+	policyDigestLabel    = "io.github.shell-echo.sandbox.network-policy-digest"
+	leaseLabel           = "io.github.shell-echo.sandbox.network-lease"
+	subnetLabel          = "io.github.shell-echo.sandbox.network-subnet"
+	gatewayAddressLabel  = "io.github.shell-echo.sandbox.gateway-address"
+	gatewayNameLabel     = "io.github.shell-echo.sandbox.gateway-container"
+	workloadNameLabel    = "io.github.shell-echo.sandbox.workload-container"
 	workloadRoleLabel    = restricted.WorkloadRoleLabel
 	workloadIDLabel      = restricted.WorkloadIdentityLabel
 	workloadGenLabel     = restricted.WorkloadGenerationLabel
 	workloadFenceLabel   = restricted.WorkloadFenceLabel
-	slotIDLabel          = "io.github.shell-echo.sandbox-runtime.identity-slot"
-	slotWorkloadUIDLabel = "io.github.shell-echo.sandbox-runtime.workload-uid"
-	slotWorkloadGIDLabel = "io.github.shell-echo.sandbox-runtime.workload-gid"
-	slotGatewayUIDLabel  = "io.github.shell-echo.sandbox-runtime.gateway-uid"
-	slotGatewayGIDLabel  = "io.github.shell-echo.sandbox-runtime.gateway-gid"
-	gatewayImageLabel    = "io.github.shell-echo.sandbox-runtime.component"
+	slotIDLabel          = "io.github.shell-echo.sandbox.identity-slot"
+	slotWorkloadUIDLabel = "io.github.shell-echo.sandbox.workload-uid"
+	slotWorkloadGIDLabel = "io.github.shell-echo.sandbox.workload-gid"
+	slotGatewayUIDLabel  = "io.github.shell-echo.sandbox.gateway-uid"
+	slotGatewayGIDLabel  = "io.github.shell-echo.sandbox.gateway-gid"
+	gatewayImageLabel    = "io.github.shell-echo.sandbox.component"
 
 	probeInterval = 50 * time.Millisecond
 )

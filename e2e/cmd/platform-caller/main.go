@@ -9,8 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/platform"
+	"github.com/shell-echo/sandbox-e2e/internal/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/platform"
 )
 
 func main() {

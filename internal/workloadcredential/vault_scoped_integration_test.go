@@ -28,11 +28,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/credentialbackend"
-	"github.com/shell-echo/sandbox-runtime/internal/vaultbootstrap"
+	"github.com/shell-echo/sandbox/internal/credentialbackend"
+	"github.com/shell-echo/sandbox/internal/vaultbootstrap"
 )
 
-const scopedVaultIntegrationEnv = "SANDBOX_RUNTIME_WORKLOAD_CREDENTIAL_SCOPED_INTEGRATION"
+const scopedVaultIntegrationEnv = "SANDBOX_WORKLOAD_CREDENTIAL_SCOPED_INTEGRATION"
 
 // This is a real, non-dev Vault component gate for the fixed token-role
 // boundary. The loopback publication and test CA do not represent the final
@@ -142,9 +142,9 @@ storage "inmem" {}
 	scopedVaultMust(t, ctx, httpClient, http.MethodPost, endpoint+"/v1/sys/mounts/pki", initialized.RootToken,
 		map[string]any{"type": "pki", "config": map[string]string{"default_lease_ttl": "1h", "max_lease_ttl": "1h"}}, nil)
 	scopedVaultMust(t, ctx, httpClient, http.MethodPost, endpoint+"/v1/pki/root/generate/internal", initialized.RootToken,
-		map[string]any{"common_name": "sandbox-runtime.test", "ttl": "1h", "key_type": "ec", "key_bits": 256}, nil)
+		map[string]any{"common_name": "sandbox.test", "ttl": "1h", "key_type": "ec", "key_bits": 256}, nil)
 	observedIssuer, err := vaultbootstrap.ObserveIssuer(ctx, httpClient, endpoint, "127.0.0.1",
-		"spiffe://sandbox-runtime.test/external/vault",
+		"spiffe://sandbox.test/external/vault",
 		[]byte(initialized.RootToken), time.Now().UTC())
 	if err != nil || observedIssuer.ID == "" || len(observedIssuer.DER) == 0 ||
 		observedIssuer.Digest != scopedVaultDigestDER(observedIssuer.DER) || observedIssuer.CRLNextUpdate.IsZero() {
@@ -156,20 +156,20 @@ storage "inmem" {}
 		} `json:"data"`
 	}
 	scopedVaultMust(t, ctx, httpClient, http.MethodPost, endpoint+"/v1/pki/issuers/generate/root/internal", initialized.RootToken,
-		map[string]any{"common_name": "sandbox-runtime broker-only test issuer", "issuer_name": "broker-only",
+		map[string]any{"common_name": "sandbox broker-only test issuer", "issuer_name": "broker-only",
 			"ttl": "1h", "key_type": "ec", "key_bits": 256}, &brokerRoot)
 	if brokerRoot.Data.IssuerID == "" || brokerRoot.Data.IssuerID == observedIssuer.ID {
 		t.Fatal("second Vault issuer was missing or reused the first UUID")
 	}
 	brokerIssuer, err := vaultbootstrap.ObserveFixedIssuer(ctx, httpClient, endpoint, "127.0.0.1",
-		"spiffe://sandbox-runtime.test/external/vault", []byte(initialized.RootToken),
+		"spiffe://sandbox.test/external/vault", []byte(initialized.RootToken),
 		brokerRoot.Data.IssuerID, time.Now().UTC())
 	if err != nil || brokerIssuer.ID != brokerRoot.Data.IssuerID || brokerIssuer.Digest == observedIssuer.Digest ||
 		brokerIssuer.Digest != scopedVaultDigestDER(brokerIssuer.DER) || brokerIssuer.CRLNextUpdate.IsZero() {
 		t.Fatalf("real Vault second fixed issuer bootstrap: %v", err)
 	}
 	stillDefault, err := vaultbootstrap.ObserveIssuer(ctx, httpClient, endpoint, "127.0.0.1",
-		"spiffe://sandbox-runtime.test/external/vault", []byte(initialized.RootToken), time.Now().UTC())
+		"spiffe://sandbox.test/external/vault", []byte(initialized.RootToken), time.Now().UTC())
 	if err != nil || stillDefault.ID != observedIssuer.ID {
 		t.Fatalf("second issuer unexpectedly changed the mount default: %v", err)
 	}
@@ -395,12 +395,12 @@ func scopedVaultLeaf(t *testing.T, now time.Time, ca *x509.Certificate, caKey *e
 		NotAfter: now.Add(30 * time.Minute), BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature}
 	if client {
 		template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
-		identity, _ := url.Parse("spiffe://sandbox-runtime.test/workload-credential-controller")
+		identity, _ := url.Parse("spiffe://sandbox.test/workload-credential-controller")
 		template.URIs = []*url.URL{identity}
 	} else {
 		template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 		template.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
-		identity, _ := url.Parse("spiffe://sandbox-runtime.test/external/vault")
+		identity, _ := url.Parse("spiffe://sandbox.test/external/vault")
 		template.URIs = []*url.URL{identity}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, ca, &key.PublicKey, caKey)

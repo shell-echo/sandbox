@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
-	basestack "github.com/shell-echo/sandbox-runtime-e2e/internal/stack"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
+	basestack "github.com/shell-echo/sandbox-e2e/internal/stack"
 )
 
 func TestValidateConfigAcceptsBoundedProviderIngressTopology(t *testing.T) {
@@ -33,7 +33,7 @@ func TestValidateConfigAcceptsPostgresWitnessedV2VerificationModes(t *testing.T)
 	for _, mode := range []string{ActionHistoryVerificationRuntime, ActionHistoryVerificationRestoredState} {
 		config := validConfig(t)
 		config.Authority.ActionFencingProfile = ActionFencingProfilePostgresWitnessedV2
-		config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_runtime_witness:secret@127.0.0.1:15432/witness?sslmode=disable"
+		config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_witness:secret@127.0.0.1:15432/witness?sslmode=disable"
 		config.Authority.ActionHistoryOperationTimeoutMS = 200
 		config.Authority.ActionHistoryVerification = mode
 		if err := ValidateConfig(config); err != nil {
@@ -45,7 +45,7 @@ func TestValidateConfigAcceptsPostgresWitnessedV2VerificationModes(t *testing.T)
 func TestValidateConfigAcceptsEscapedPostgresRuntimePassword(t *testing.T) {
 	config := validConfig(t)
 	setValidPostgresWitnessConfig(&config)
-	config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_runtime_witness:p%40ss%3Aword@127.0.0.1:15432/witness?sslmode=disable"
+	config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_witness:p%40ss%3Aword@127.0.0.1:15432/witness?sslmode=disable"
 	if err := ValidateConfig(config); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestValidateConfigRejectsUnsafeTopologyAndPolicy(t *testing.T) {
 		{name: "file v2 PostgreSQL URL", mutate: func(config *Config) {
 			config.Authority.ActionFencingProfile = ActionFencingProfileWitnessedV2
 			config.Authority.ActionHistoryWitnessFile = filepath.Join(t.TempDir(), "witness.json")
-			config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_runtime_witness:secret@127.0.0.1:15432/witness?sslmode=disable"
+			config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_witness:secret@127.0.0.1:15432/witness?sslmode=disable"
 		}},
 		{name: "PostgreSQL v2 file witness", mutate: func(config *Config) {
 			setValidPostgresWitnessConfig(config)
@@ -90,7 +90,7 @@ func TestValidateConfigRejectsUnsafeTopologyAndPolicy(t *testing.T) {
 		}},
 		{name: "PostgreSQL v2 missing password", mutate: func(config *Config) {
 			setValidPostgresWitnessConfig(config)
-			config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_runtime_witness@127.0.0.1:15432/witness?sslmode=disable"
+			config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_witness@127.0.0.1:15432/witness?sslmode=disable"
 		}},
 		{name: "PostgreSQL v2 wrong role", mutate: func(config *Config) {
 			setValidPostgresWitnessConfig(config)
@@ -98,11 +98,11 @@ func TestValidateConfigRejectsUnsafeTopologyAndPolicy(t *testing.T) {
 		}},
 		{name: "PostgreSQL v2 remote endpoint", mutate: func(config *Config) {
 			setValidPostgresWitnessConfig(config)
-			config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_runtime_witness:secret@postgres.invalid:5432/witness?sslmode=disable"
+			config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_witness:secret@postgres.invalid:5432/witness?sslmode=disable"
 		}},
 		{name: "PostgreSQL v2 TLS profile drift", mutate: func(config *Config) {
 			setValidPostgresWitnessConfig(config)
-			config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_runtime_witness:secret@127.0.0.1:15432/witness?sslmode=require"
+			config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_witness:secret@127.0.0.1:15432/witness?sslmode=require"
 		}},
 		{name: "PostgreSQL v2 timeout drift", mutate: func(config *Config) {
 			setValidPostgresWitnessConfig(config)
@@ -234,8 +234,8 @@ func validConfig(t *testing.T) Config {
 				{ID: "controller-a-2026-08", Algorithm: "EdDSA", Path: filepath.Join(root, "controller-a.pem")},
 				{ID: "controller-b-2026-08", Algorithm: "EdDSA", Path: filepath.Join(root, "controller-b.pem")},
 			},
-			JWSIssuer: "https://reference-caller.sandbox-runtime.test", ProviderRevisionID: "provider-revision",
-			ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:downstream-fencing-test",
+			JWSIssuer: "https://reference-caller.sandbox.test", ProviderRevisionID: "provider-revision",
+			ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:downstream-fencing-test",
 			StateRoot:                filepath.Join(root, "state"),
 			RuntimeDataRoot:          filepath.Join(root, "runtime"), RuntimeImage: "sha256:" + strings.Repeat("a", 64),
 			RuntimeControllerID: "downstream-fencing-provider",
@@ -271,7 +271,7 @@ func validConfig(t *testing.T) Config {
 
 func setValidPostgresWitnessConfig(config *Config) {
 	config.Authority.ActionFencingProfile = ActionFencingProfilePostgresWitnessedV2
-	config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_runtime_witness:secret@127.0.0.1:15432/witness?sslmode=disable"
+	config.Authority.ActionHistoryPostgresURL = "postgres://sandbox_witness:secret@127.0.0.1:15432/witness?sslmode=disable"
 	config.Authority.ActionHistoryOperationTimeoutMS = 200
 	config.Authority.ActionHistoryVerification = ActionHistoryVerificationRuntime
 }

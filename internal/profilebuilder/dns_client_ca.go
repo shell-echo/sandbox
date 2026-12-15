@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidDNSClientCA = errors.New("invalid Phase 6 DNS broker-client CA supply")

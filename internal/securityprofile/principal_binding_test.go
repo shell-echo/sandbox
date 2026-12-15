@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 func principalBindingFixture(t *testing.T) (map[string]Principal, *securityprincipal.Registry) {
@@ -30,7 +30,7 @@ func TestPrincipalDigestBindingAndKinds(t *testing.T) {
 		"egress-broker-product-tls-agent": {securityprincipal.KindTLSAgent, "product_egress_broker_tls_agent", securityprincipal.RoleProduct},
 	}
 	for _, name := range []string{"product-runtime", "egress-policy-authority-product", "egress-broker-product-tls-agent",
-		"egress-broker-product", "public-ingress-relay", "browser-sandbox-runtime", "desktop-sandbox-runtime"} {
+		"egress-broker-product", "public-ingress-relay", "browser-sandbox", "desktop-sandbox"} {
 		t.Run(name, func(t *testing.T) {
 			v, ok := principals[name]
 			if !ok || validatePrincipal(v, r, authorities, agents) != nil {
@@ -139,7 +139,7 @@ func TestPrincipalDynamicAuthorizationBindingRejectsSwap(t *testing.T) {
 
 func TestPrincipalSandboxControlDigestRemainsStrict(t *testing.T) {
 	principals, r := principalBindingFixture(t)
-	base := principals["desktop-sandbox-runtime"]
+	base := principals["desktop-sandbox"]
 	if validatePrincipal(base, r, nil, nil) != nil {
 		t.Fatal("invalid sandbox fixture")
 	}

@@ -26,12 +26,12 @@ func TestLocalContractBrowserSessionAdmissionBindings(t *testing.T) {
 	}{
 		OperationOpenBrowserSession: {
 			"POST", "/v1/sandboxes/browser-sandbox-1/browser-sessions",
-			"urn:shell-echo:sandbox-runtime:request:open-browser-session:v1",
+			"urn:shell-echo:sandbox:request:open-browser-session:v1",
 			DigestProfileRequestExcludingDigest, true,
 		},
 		OperationReadBrowserSession: {
 			"GET", "/v1/operations/browser-session-operation-1/browser-session",
-			"urn:shell-echo:sandbox-runtime:descriptor:browser-session:v1",
+			"urn:shell-echo:sandbox:descriptor:browser-session:v1",
 			DigestProfileFullDocument, false,
 		},
 	}

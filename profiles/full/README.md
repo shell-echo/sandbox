@@ -13,5 +13,5 @@ Optional single-container profile combining **Coding (Python 3, Node.js, Git, Ba
 ## Build Locally
 
 ```bash
-docker build -t sandbox-runtime-full:local profiles/full
+docker build -t sandbox-full:local profiles/full
 ```

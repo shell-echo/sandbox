@@ -131,7 +131,7 @@ func TestVaultEvidenceV3TransportReplaysOriginalResponseWithoutLogging(t *testin
 				Body:   io.NopCloser(strings.NewReader(response))}, nil
 		})}
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		"https://vault.sandbox-runtime.test:8200/v1/auth/token/lookup-accessor",
+		"https://vault.sandbox.test:8200/v1/auth/token/lookup-accessor",
 		strings.NewReader(`{"accessor":"accessor-management"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestVaultEvidenceV3TransportPreservesOversizedResponseForCleanup(t *testing
 				Body:   io.NopCloser(bytes.NewReader(body))}, nil
 		})}
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-		"https://vault.sandbox-runtime.test:8200/v1/pki/config/crl", nil)
+		"https://vault.sandbox.test:8200/v1/pki/config/crl", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

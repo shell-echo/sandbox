@@ -23,10 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6ProductRuntimeProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_RUNTIME_PROCESS"
+const slice6ProductRuntimeProcessEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_RUNTIME_PROCESS"
 
 type slice6ProductRuntimeEndpoint struct {
 	Network securityprofile.Network
@@ -953,8 +953,8 @@ func TestSlice6ProductRuntimeObserverDigestApproval(t *testing.T) {
 }
 
 func TestSlice6ProductRuntimeObserverMountPreflight(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_OBSERVER_MOUNT_PREFLIGHT") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_OBSERVER_MOUNT_PREFLIGHT=1 for no-issuer Docker mount proof")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_PRODUCT_OBSERVER_MOUNT_PREFLIGHT") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_PRODUCT_OBSERVER_MOUNT_PREFLIGHT=1 for no-issuer Docker mount proof")
 	}
 	root, err := filepath.Abs("..")
 	if err != nil {
@@ -978,8 +978,8 @@ func TestSlice6ProductRuntimeObserverMountPreflight(t *testing.T) {
 }
 
 func TestSlice6ProductRuntimeObserverLeftoverCleanup(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_OBSERVER_MOUNT_PREFLIGHT") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_OBSERVER_MOUNT_PREFLIGHT=1 for no-issuer Docker cleanup proof")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_PRODUCT_OBSERVER_MOUNT_PREFLIGHT") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_PRODUCT_OBSERVER_MOUNT_PREFLIGHT=1 for no-issuer Docker cleanup proof")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/fdloader"
 )
 
 func TestDecodeCanonicalManifestRejectsNoncanonicalAndDrift(t *testing.T) {
@@ -51,10 +51,10 @@ func TestRoleConfigRejectsUnreviewedBuildRecipes(t *testing.T) {
 			document, err := json.Marshal(map[string]any{"config": map[string]any{
 				"User": "65532:65532", "Entrypoint": entrypoint,
 				"Labels": map[string]string{
-					"io.github.shell-echo.sandbox-runtime.phase6-candidate": "local-only-non-release",
-					"io.github.shell-echo.sandbox-runtime.source-revision":  source.SourceRevision,
-					"io.github.shell-echo.sandbox-runtime.role-target":      target,
-					"io.github.shell-echo.sandbox-runtime.go-version":       "go1.26.8",
+					"io.github.shell-echo.sandbox.phase6-candidate": "local-only-non-release",
+					"io.github.shell-echo.sandbox.source-revision":  source.SourceRevision,
+					"io.github.shell-echo.sandbox.role-target":      target,
+					"io.github.shell-echo.sandbox.go-version":       "go1.26.8",
 				},
 			}})
 			if err != nil {
@@ -105,7 +105,7 @@ func TestPrivateManifestRequiresPrivateDirectoryAndExclusiveCreate(t *testing.T)
 
 func TestRoleConfigBindsSourceTargetAndDefaultIdentity(t *testing.T) {
 	source := SourceInputs{SourceRevision: strings.Repeat("a", 40), BuildTarget: "core", Platform: "linux/amd64"}
-	config := []byte(`{"config":{"User":"65532:65532","Entrypoint":["/usr/local/bin/phase6-role"],"Labels":{"io.github.shell-echo.sandbox-runtime.phase6-candidate":"local-only-non-release","io.github.shell-echo.sandbox-runtime.source-revision":"` + source.SourceRevision + `","io.github.shell-echo.sandbox-runtime.role-target":"core","io.github.shell-echo.sandbox-runtime.go-version":"go1.26.8"}}}`)
+	config := []byte(`{"config":{"User":"65532:65532","Entrypoint":["/usr/local/bin/phase6-role"],"Labels":{"io.github.shell-echo.sandbox.phase6-candidate":"local-only-non-release","io.github.shell-echo.sandbox.source-revision":"` + source.SourceRevision + `","io.github.shell-echo.sandbox.role-target":"core","io.github.shell-echo.sandbox.go-version":"go1.26.8"}}}`)
 	if !validRoleConfig(config, source) {
 		t.Fatal("valid role config rejected")
 	}

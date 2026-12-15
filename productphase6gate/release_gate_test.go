@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
 )
 
 func TestPhase6Slice5ReleaseGate(t *testing.T) {

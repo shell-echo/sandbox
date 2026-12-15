@@ -22,16 +22,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
 )
 
 const (
-	slice6PostgresServerLeafEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_POSTGRES_SERVER_LEAF"
+	slice6PostgresServerLeafEnv = "SANDBOX_PHASE6_SLICE6_POSTGRES_SERVER_LEAF"
 	slice6PostgresServerRole    = "final-external-postgres-server"
-	slice6PostgresServerURI     = "spiffe://sandbox-runtime.test/external/postgres"
-	slice6PostgresServerDNS     = "postgres.sandbox-runtime.test"
+	slice6PostgresServerURI     = "spiffe://sandbox.test/external/postgres"
+	slice6PostgresServerDNS     = "postgres.sandbox.test"
 	slice6PostgresServerLeafTTL = 30 * time.Minute
 )
 
@@ -147,7 +147,7 @@ func slice6VaultPreparePostgresServerLeaf(t *testing.T, ctx context.Context, run
 		t.Fatal("PostgreSQL role issued Vault server identity")
 	}
 	wrongDNSDER, err := x509.CreateCertificateRequest(rand.Reader,
-		&x509.CertificateRequest{URIs: []*url.URL{identity}, DNSNames: []string{"wrong.sandbox-runtime.test"}}, key)
+		&x509.CertificateRequest{URIs: []*url.URL{identity}, DNSNames: []string{"wrong.sandbox.test"}}, key)
 	if err != nil {
 		t.Fatal("generate wrong-DNS PostgreSQL CSR")
 	}

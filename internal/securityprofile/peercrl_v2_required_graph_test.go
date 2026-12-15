@@ -168,7 +168,7 @@ func TestPostgresPeerCRLV2DerivedCanonicalOwnerTuples(t *testing.T) {
 					IssuerDigest: testDigest("v2-general-issuer"),
 				}}}
 			wantJSON := mustPeerRoleJSON(t, want)
-			hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-peer-crl-role/v1\x00"), wantJSON...))
+			hash := sha256.Sum256(append([]byte("sandbox/phase6-peer-crl-role/v1\x00"), wantJSON...))
 			wantDigest := "sha256:" + hex.EncodeToString(hash[:])
 			got, err := derivePostgresPeerCRLRoleDocumentV2Fields(profile, sources, owner)
 			if err != nil || !bytes.Equal(mustPeerRoleJSON(t, got), wantJSON) || got.Digest() != wantDigest {

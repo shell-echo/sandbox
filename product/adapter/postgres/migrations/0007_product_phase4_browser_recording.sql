@@ -1,4 +1,4 @@
-ALTER TABLE sandbox_runtime_product.tenant_quotas
+ALTER TABLE sandbox_product.tenant_quotas
     ADD COLUMN max_active_recordings integer NOT NULL DEFAULT 16,
     ADD COLUMN max_recording_bytes bigint NOT NULL DEFAULT 1073741824,
     ADD CONSTRAINT tenant_quotas_recording_bounds CHECK (
@@ -7,5 +7,5 @@ ALTER TABLE sandbox_runtime_product.tenant_quotas
     );
 
 CREATE INDEX recordings_tenant_quota_index
-    ON sandbox_runtime_product.recordings (tenant_id, state, recording_id)
+    ON sandbox_product.recordings (tenant_id, state, recording_id)
     INCLUDE (size_bytes);

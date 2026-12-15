@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // slice6V2LiveProbeObservation captures a real per-assertion live measurement

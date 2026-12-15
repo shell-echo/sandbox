@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func TestGuestBindingFixtureRejectsUnboundOrNoncanonicalInput(t *testing.T) {

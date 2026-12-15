@@ -85,15 +85,15 @@ func startSharedValkey(
 	if err != nil {
 		return nil, err
 	}
-	name := "sandbox-runtime-shared-capacity-e2e-" + token[:16]
+	name := "sandbox-shared-capacity-e2e-" + token[:16]
 	mountServer := "type=bind,src=" + serverPath + ",dst=/etc/valkey/valkey.conf,readonly"
 	mountACL := "type=bind,src=" + aclPath + ",dst=/etc/valkey/users.acl,readonly"
 	containerUser := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
 	containerID, err := runDockerCommand(ctx,
 		"run", "--detach", "--name", name,
 		"--user", containerUser,
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.owner=shared-capacity-e2e",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.owner=shared-capacity-e2e",
 		"--publish", "127.0.0.1::6379",
 		"--mount", mountServer, "--mount", mountACL,
 		image, "valkey-server", "/etc/valkey/valkey.conf", "--aclfile", "/etc/valkey/users.acl",

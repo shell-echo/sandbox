@@ -10,9 +10,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/shell-echo/sandbox-runtime/internal/provideridentity"
-	"github.com/shell-echo/sandbox-runtime/option"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
+	"github.com/shell-echo/sandbox/internal/provideridentity"
+	"github.com/shell-echo/sandbox/option"
+	"github.com/shell-echo/sandbox/provider/admission"
 	"github.com/spf13/viper"
 )
 
@@ -284,8 +284,8 @@ type ProviderCapabilityConfig struct {
 // Provider coding/shell identifiers are locked by the repository-owned
 // Provider v1 Contract. They are not operator-selectable advertisement IDs.
 const (
-	ProviderCodingShellRuntimeProfileID   = "sandbox-runtime-coding-shell-v1"
-	ProviderCodingShellRuntimeClassName   = "sandbox-runtime-coding-shell"
+	ProviderCodingShellRuntimeProfileID   = "sandbox-coding-shell-v1"
+	ProviderCodingShellRuntimeClassName   = "sandbox-coding-shell"
 	ProviderCodingShellExecProfileID      = "exec-v1"
 	ProviderCodingShellTerminalProfileID  = "terminal-v1"
 	ProviderTerminalConnectProfileID      = "terminal-connect-v1"
@@ -295,7 +295,7 @@ const (
 	ProviderTerminalControlProfileID      = "terminal-control-v1"
 	ProviderTerminalControlCapabilityID   = "sandbox.terminal-control"
 	ProviderCodingShellCapabilityVersion  = "1.0.0"
-	ProviderCodingShellTerminalBrokerPath = "/usr/local/libexec/sandbox-runtime/terminal-broker"
+	ProviderCodingShellTerminalBrokerPath = "/usr/local/libexec/sandbox/terminal-broker"
 )
 
 // ProviderProtectedAdmissionConfig controls the opt-in protected-operation
@@ -1077,7 +1077,7 @@ func defaultServerConfig() *ServerConfig {
 				SessionRepositoryFile: "data/provider-browser-sessions.json", ReferenceRegistryFile: "data/provider-browser-references.json",
 				ShutdownCleanupSeconds: 10, UsageRetentionSeconds: 3600,
 				Docker: ProviderBrowserDockerConfig{
-					Image:      "ghcr.io/shell-echo/sandbox-runtime-browser@sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f",
+					Image:      "ghcr.io/shell-echo/sandbox-browser@sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f",
 					PullPolicy: "if_not_present", MemoryBytes: 1 << 30, NanoCPUs: 1_000_000_000, PidsLimit: 256,
 					InputsBytes: 16 << 20, TmpfsBytes: 256 << 20, WorkspaceBytes: 256 << 20, OutputsBytes: 128 << 20,
 					OperationTimeoutSeconds: 90, ProvenanceTimeoutSeconds: 120, PullTimeoutSeconds: 120, StopTimeoutSeconds: 10,

@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
 )
 
 const (
@@ -256,5 +256,5 @@ func sandboxToken(sandboxID string) string {
 }
 
 func containerName(sandboxID, browserSessionID string) string {
-	return "sandbox-runtime-browser-" + allocationToken(sandboxID, browserSessionID)
+	return "sandbox-browser-" + allocationToken(sandboxID, browserSessionID)
 }

@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
 )
 
 // TestLockedPublicationIntegration verifies the attached OCI bundle and
 // signer identity. It does not prove restricted egress or Desktop composition.
 func TestLockedPublicationIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BROWSER_PROVENANCE_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_BROWSER_PROVENANCE_INTEGRATION=1 to verify the locked Desktop publication")
+	if os.Getenv("SANDBOX_BROWSER_PROVENANCE_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_BROWSER_PROVENANCE_INTEGRATION=1 to verify the locked Desktop publication")
 	}
 	executable, err := exec.LookPath("gh")
 	if err != nil {

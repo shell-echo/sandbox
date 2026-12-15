@@ -1,7 +1,7 @@
 package internaltls
 
 import (
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"testing"
 )
 

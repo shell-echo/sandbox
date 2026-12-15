@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	desktopdocker "github.com/shell-echo/sandbox-runtime/provider/desktop/driver/docker"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	desktopdocker "github.com/shell-echo/sandbox/provider/desktop/driver/docker"
 )
 
 const (

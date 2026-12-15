@@ -19,13 +19,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/vaultkv"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref/vaultkv"
+	"github.com/shell-echo/sandbox/internal/secretref/workloadagent"
 )
 
-const fixtureTokenEnvironment = "SANDBOX_RUNTIME_FIXTURE_VAULT_TOKEN"
+const fixtureTokenEnvironment = "SANDBOX_FIXTURE_VAULT_TOKEN"
 
 type fixtureTokenProvider struct {
 	binding secretref.Binding

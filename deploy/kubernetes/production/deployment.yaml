@@ -1,11 +1,11 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: sandbox-runtime-product
+  name: sandbox-product
   labels:
-    app.kubernetes.io/name: sandbox-runtime
+    app.kubernetes.io/name: sandbox
     app.kubernetes.io/component: product
-    app.kubernetes.io/part-of: sandbox-runtime
+    app.kubernetes.io/part-of: sandbox
 spec:
   replicas: 2
   revisionHistoryLimit: 5
@@ -17,16 +17,16 @@ spec:
       maxSurge: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: sandbox-runtime
+      app.kubernetes.io/name: sandbox
       app.kubernetes.io/component: product
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: sandbox-runtime
+        app.kubernetes.io/name: sandbox
         app.kubernetes.io/component: product
-        app.kubernetes.io/part-of: sandbox-runtime
+        app.kubernetes.io/part-of: sandbox
     spec:
-      serviceAccountName: sandbox-runtime-product
+      serviceAccountName: sandbox-product
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
       topologySpreadConstraints:
@@ -35,7 +35,7 @@ spec:
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels:
-              app.kubernetes.io/name: sandbox-runtime
+              app.kubernetes.io/name: sandbox
               app.kubernetes.io/component: product
       securityContext:
         runAsNonRoot: true
@@ -47,13 +47,13 @@ spec:
       containers:
         - name: product-runtime
           # Pinned immutable multi-platform OCI release image digest.
-          image: ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1
+          image: ghcr.io/shell-echo/sandbox@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1
           imagePullPolicy: IfNotPresent
           args:
             - product
             - serve
             - --config
-            - /etc/sandbox-runtime/product.toml
+            - /etc/sandbox/product.toml
           ports:
             - name: https
               containerPort: 8443
@@ -99,10 +99,10 @@ spec:
             - name: temporary
               mountPath: /tmp
             - name: runtime-config
-              mountPath: /etc/sandbox-runtime
+              mountPath: /etc/sandbox
               readOnly: true
             - name: runtime-secrets
-              mountPath: /run/sandbox-runtime/secrets
+              mountPath: /run/sandbox/secrets
               readOnly: true
       volumes:
         - name: temporary
@@ -110,9 +110,9 @@ spec:
             sizeLimit: 32Mi
         - name: runtime-config
           configMap:
-            name: sandbox-runtime-product-config
+            name: sandbox-product-config
             defaultMode: 0444
         - name: runtime-secrets
           secret:
-            secretName: sandbox-runtime-product-secrets
+            secretName: sandbox-product-secrets
             defaultMode: 0400

@@ -4,7 +4,7 @@ import (
 	"crypto/tls"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/providerapi"
+	"github.com/shell-echo/sandbox/providerapi"
 )
 
 func executorServerTLS(remote *tls.Config, certificateFile, keyFile, clientCAFile string, allowed []string) (*tls.Config, error) {

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/desktop"
 )
 
 type desktopIdentityLedgerFixture struct {
@@ -152,7 +152,7 @@ func newDesktopIdentityFixture(t *testing.T) (*DesktopIdentityRuntime,
 		EgressPolicyID: "desktop-egress", BrokerDeployment: "broker-desktop",
 		BrokerRoleEdgeID: "broker-role-desktop", BrokerExternalEdgeID: "broker-external-desktop",
 		MaterialBindingID: "desktop-runtime-dsn", DatabaseName: "provider_desktop",
-		RuntimeRole: "desktop_runtime", ControllerID: "controller-1", Template: "desktop-sandbox-runtime",
+		RuntimeRole: "desktop_runtime", ControllerID: "controller-1", Template: "desktop-sandbox",
 		TemplateDigest: desktopIdentityDigest("e"), Capacity: 1,
 		Slots: []sandboxidentity.Slot{{ID: "desktop-0000", WorkloadUID: 20000, WorkloadGID: 30000,
 			GatewayUID: 20001, GatewayGID: 30001}}}

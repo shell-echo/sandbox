@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	CurrentProtocolID = "sandbox-runtime.egress-policy-current.v1"
+	CurrentProtocolID = "sandbox.egress-policy-current.v1"
 	MaxCurrentBytes   = 8 << 10
 	MaxCurrentTTL     = 5 * time.Second
 )
@@ -119,7 +119,7 @@ func (r CurrentRequest) Verify(binding Binding, now time.Time) error {
 func (r CurrentRequest) digest() string {
 	r.RequestDigest = ""
 	document, _ := json.Marshal(r)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/egress-policy-current-request/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/egress-policy-current-request/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
@@ -186,7 +186,7 @@ func (r CurrentResponse) Verify(request CurrentRequest, binding Binding, now tim
 func (r CurrentResponse) digest() string {
 	r.ResponseDigest, r.Signature = "", ""
 	document, _ := json.Marshal(r)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/egress-policy-current-response/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/egress-policy-current-response/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

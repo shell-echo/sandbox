@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/config"
+	"github.com/shell-echo/sandbox/config"
 )
 
 type privateLiveTestPeer struct {
@@ -142,7 +142,7 @@ func privateLiveTestTLS(t *testing.T) (*tls.Config, *http.Client) {
 			template.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
 		} else {
 			template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
-			template.URIs = []*url.URL{{Scheme: "spiffe", Host: "sandbox-runtime.test", Path: "/provider-browser"}}
+			template.URIs = []*url.URL{{Scheme: "spiffe", Host: "sandbox.test", Path: "/provider-browser"}}
 		}
 		der, issueErr := x509.CreateCertificate(rand.Reader, template, ca, &key.PublicKey, caKey)
 		if issueErr != nil {

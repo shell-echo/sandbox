@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // Closed, same-run metadata is necessary to interpret the bounded raw files.
@@ -81,7 +81,7 @@ func (source slice6GuestOperatorFormalSource) verifySourceSemanticsCore(expected
 	}
 	canonical, err := json.Marshal(meta)
 	if err != nil || !bytes.Equal(metadataRaw, canonical) ||
-		meta.Protocol != "sandbox-runtime.phase6-guest-source.v1" ||
+		meta.Protocol != "sandbox.phase6-guest-source.v1" ||
 		meta.RunID != source.runID || meta.PostgresID != source.postgresID ||
 		meta.ProfileDigest != source.profileDigest || meta.ImageRef != source.imageRef ||
 		meta.ImageID != source.imageID || meta.PGFingerprint != source.pgFingerprint ||

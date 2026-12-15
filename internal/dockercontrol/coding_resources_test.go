@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestCodingResourceSetBindsOneEffectAndExactFiveObjects(t *testing.T) {
@@ -16,11 +16,11 @@ func TestCodingResourceSetBindsOneEffectAndExactFiveObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	prep, err := set.ContainerName(CodingPreparationRole)
-	if err != nil || prep != "sandbox-runtime-coding-prep-"+strings.TrimPrefix(a.EffectID, "sha256:") {
+	if err != nil || prep != "sandbox-coding-prep-"+strings.TrimPrefix(a.EffectID, "sha256:") {
 		t.Fatalf("preparation name = %q, %v", prep, err)
 	}
 	runtime, err := set.ContainerName(CodingRuntimeRole)
-	if err != nil || runtime != "sandbox-runtime-coding-runtime-"+strings.TrimPrefix(a.EffectID, "sha256:") || prep == runtime {
+	if err != nil || runtime != "sandbox-coding-runtime-"+strings.TrimPrefix(a.EffectID, "sha256:") || prep == runtime {
 		t.Fatalf("runtime name = %q, %v", runtime, err)
 	}
 	mounts := set.Mounts()
@@ -97,10 +97,10 @@ func TestCodingContainerLabelsMergeVerifiedImageInheritance(t *testing.T) {
 	}
 	binding, _ := set.Labels(CodingRuntimeRole)
 	image := map[string]string{
-		"org.opencontainers.image.title":                            "sandbox-runtime coding/shell guest",
-		"org.opencontainers.image.source":                           "https://github.com/shell-echo/sandbox-runtime",
-		"io.github.shell-echo.sandbox-runtime.profile":              "sandbox-runtime-coding-shell-v1",
-		"io.github.shell-echo.sandbox-runtime.terminal-broker-path": "/usr/local/libexec/sandbox-runtime/terminal-broker",
+		"org.opencontainers.image.title":                    "sandbox coding/shell guest",
+		"org.opencontainers.image.source":                   "https://github.com/shell-echo/sandbox",
+		"io.github.shell-echo.sandbox.profile":              "sandbox-coding-shell-v1",
+		"io.github.shell-echo.sandbox.terminal-broker-path": "/usr/local/libexec/sandbox/terminal-broker",
 	}
 	merged, err := mergeCodingContainerLabels(image, binding)
 	if err != nil || len(merged) != len(image)+len(binding) ||

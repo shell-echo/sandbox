@@ -149,7 +149,7 @@ func slice6OutsideAllSources(path, ownSource string) bool {
 	} else {
 		return false
 	}
-	for _, key := range []string{"SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT", slice6GuestFixtureSourceRootEnv} {
+	for _, key := range []string{"SANDBOX_PHASE6_SLICE6_SOURCE_ROOT", slice6GuestFixtureSourceRootEnv} {
 		if value := os.Getenv(key); value != "" {
 			sources = append(sources, value)
 		}

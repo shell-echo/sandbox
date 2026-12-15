@@ -3,10 +3,10 @@ package repository
 import (
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	"github.com/shell-echo/sandbox/internal/browserhandoffv2"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/provider/browser"
+	"github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 func connectionBinding(open browserhandoffv2.OpenRequest, expires time.Time) reference.Binding {

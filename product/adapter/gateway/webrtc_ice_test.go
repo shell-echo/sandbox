@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/config"
+	"github.com/shell-echo/sandbox/config"
 )
 
 func TestBuildWebRTCICEConfigLoadsPrivateTURNCredentialsAndRejectsWorldReadable(t *testing.T) {

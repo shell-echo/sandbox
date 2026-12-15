@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/sharedcapacity/wire"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox-e2e/internal/sharedcapacity/wire"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 func TestControllerAuthorizerBindsEveryRequestField(t *testing.T) {

@@ -43,8 +43,8 @@ arbitrary Vault PKI role to a workload.
 For the already declared external PostgreSQL service only, the controlled
 operator bootstrap creates a separate server-only role under this run's
 general Vault issuer. Its allowed URI is exactly
-`spiffe://sandbox-runtime.test/external/postgres`, its sole DNS name is
-`postgres.sandbox-runtime.test`, and it permits only a P-256,
+`spiffe://sandbox.test/external/postgres`, its sole DNS name is
+`postgres.sandbox.test`, and it permits only a P-256,
 DigitalSignature, non-CA ServerAuth leaf with the fixed 30-second backdate
 and a complete lifetime no greater than one hour. It does not enter the
 workload/controller role inventory or broaden their token ACLs. The run-owned
@@ -970,12 +970,12 @@ Profile/CRL composition.
 #### Security Profile v2 boundary for the revised Slice 6 topology (2026-10-05)
 
 Sandbox ruling `S6-Security-Profile-v2-boundary-reviewed-20261005` keeps
-`sandbox-runtime.phase6-security-profile.v1` and its canonical JSON bytes,
-`sandbox-runtime/phase6-security-profile/v1` digest domain, forbidden Docker
+`sandbox.phase6-security-profile.v1` and its canonical JSON bytes,
+`sandbox/phase6-security-profile/v1` digest domain, forbidden Docker
 socket and mount/identity/allowlist semantics intact for historical and
 restricted component replay. The new authority is explicit
-`sandbox-runtime.phase6-security-profile.v2`, version 2, with digest domain
-`sandbox-runtime/phase6-security-profile/v2`. This is distinct from Provider
+`sandbox.phase6-security-profile.v2`, version 2, with digest domain
+`sandbox/phase6-security-profile/v2`. This is distinct from Provider
 Process schema v3 and does not change the locked Provider Contract or
 unchanged receipt protocols. Decoder/validator chooses the stated version
 exactly; it never tries v1 after v2 failure, strips v2 fields to downgrade,
@@ -1022,8 +1022,8 @@ That fail-closed hold does not retire historical Provider v2 compatibility or
 make the incomplete v2 fragment executable evidence.
 
 The 2026-10-08 independently reviewed command checkpoint selects private
-`sandbox-runtime.certificate-controller-config.v5` for typed Profile-v2;
-`sandbox-runtime.workload-tls-agent-config.v5` selects ordinary v2 TLS and
+`sandbox.certificate-controller-config.v5` for typed Profile-v2;
+`sandbox.workload-tls-agent-config.v5` selects ordinary v2 TLS and
 `.v6` selects the existing PostgreSQL-purpose signer. Each new version
 requires the separately pinned canonical peer-source document. Old command
 versions retain their v1 Profile and purpose meanings; the command never
@@ -1150,7 +1150,7 @@ business-history ledger is introduced here.
 The accepted origin mapping `S6-Coding-allocation-origin-approved-20261005`
 derives the private allocation ID from canonical JSON of
 `{provider_revision_id,tenant_id,sandbox_id,create_operation_id}` under the
-fixed `sandbox-runtime/coding-allocation-id/v1` SHA-256 domain. All four
+fixed `sandbox/coding-allocation-id/v1` SHA-256 domain. All four
 values must come from the same accepted Provider lifecycle state transaction;
 the ID is not a bearer credential and never enters the Provider Contract.
 Attempt, current fence/generation and rotating Profile digest are separate

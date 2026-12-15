@@ -1,6 +1,6 @@
 package guestreceipt
 
-import "github.com/shell-echo/sandbox-runtime/guestagent"
+import "github.com/shell-echo/sandbox/guestagent"
 
 // VerifyV2RecoveryPair joins two already source/process-bound PID1 captures
 // for the Product-alive PostgreSQL-loss component. The caller must separately

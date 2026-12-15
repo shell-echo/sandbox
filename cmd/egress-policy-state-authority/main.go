@@ -16,13 +16,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/egresspolicystate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/egresspolicystate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	configProtocol   = "sandbox-runtime.egress-policy-state-authority-config.v1"
-	configProtocolV2 = "sandbox-runtime.egress-policy-state-authority-config.v2"
+	configProtocol   = "sandbox.egress-policy-state-authority-config.v1"
+	configProtocolV2 = "sandbox.egress-policy-state-authority-config.v2"
 	maxConfigBytes   = 16 << 10
 	signingKeyFD     = 3
 )

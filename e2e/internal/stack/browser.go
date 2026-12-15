@@ -10,26 +10,26 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/option"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserapplication "github.com/shell-echo/sandbox-runtime/provider/browser/application"
-	browserdocker "github.com/shell-echo/sandbox-runtime/provider/browser/driver/docker"
-	browserlifecycle "github.com/shell-echo/sandbox-runtime/provider/browser/lifecycle"
-	browsernetworkdocker "github.com/shell-echo/sandbox-runtime/provider/browser/network/docker"
-	browsernetworkgateway "github.com/shell-echo/sandbox-runtime/provider/browser/network/gateway"
-	browserprovenance "github.com/shell-echo/sandbox-runtime/provider/browser/provenance/ghcli"
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
-	browserreferencefile "github.com/shell-echo/sandbox-runtime/provider/browser/reference/repository/file"
-	browserfile "github.com/shell-echo/sandbox-runtime/provider/browser/repository/file"
-	browserusage "github.com/shell-echo/sandbox-runtime/provider/browser/usage"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecycleapplication "github.com/shell-echo/sandbox-runtime/provider/lifecycle/application"
-	lifecyclefile "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository/file"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
-	usagefile "github.com/shell-echo/sandbox-runtime/provider/usage/repository/file"
-	"github.com/shell-echo/sandbox-runtime/providerapi"
+	"github.com/shell-echo/sandbox/option"
+	"github.com/shell-echo/sandbox/provider"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserapplication "github.com/shell-echo/sandbox/provider/browser/application"
+	browserdocker "github.com/shell-echo/sandbox/provider/browser/driver/docker"
+	browserlifecycle "github.com/shell-echo/sandbox/provider/browser/lifecycle"
+	browsernetworkdocker "github.com/shell-echo/sandbox/provider/browser/network/docker"
+	browsernetworkgateway "github.com/shell-echo/sandbox/provider/browser/network/gateway"
+	browserprovenance "github.com/shell-echo/sandbox/provider/browser/provenance/ghcli"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
+	browserreferencefile "github.com/shell-echo/sandbox/provider/browser/reference/repository/file"
+	browserfile "github.com/shell-echo/sandbox/provider/browser/repository/file"
+	browserusage "github.com/shell-echo/sandbox/provider/browser/usage"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
+	lifecyclefile "github.com/shell-echo/sandbox/provider/lifecycle/repository/file"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	"github.com/shell-echo/sandbox/provider/usage"
+	usagefile "github.com/shell-echo/sandbox/provider/usage/repository/file"
+	"github.com/shell-echo/sandbox/providerapi"
 )
 
 const browserProvenanceTimeoutSeconds = 300
@@ -375,7 +375,7 @@ func browserCapabilitySource(providerRevisionID, architecture string) (*provider
 	}, []provider.Capability{{
 		ID: "sandbox.browser", Versions: []string{"1.0.0"}, Profiles: []string{providerbrowser.CapabilityProfileID},
 	}}, []provider.RuntimeProfile{{
-		ID: lifecycle.BrowserRuntimeProfile, IsolationClass: "container", RuntimeClassName: "sandbox-runtime-browser",
+		ID: lifecycle.BrowserRuntimeProfile, IsolationClass: "container", RuntimeClassName: "sandbox-browser",
 		Architecture: []string{architecture}, CapabilityProfileIDs: []string{providerbrowser.CapabilityProfileID},
 	}}, []provider.SnapshotRestoreProfile{{
 		ProfileID: "sandbox-snapshot-workspace-v1", Level: provider.SnapshotLevelWorkspace,

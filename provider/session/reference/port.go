@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
+	"github.com/shell-echo/sandbox/provider/session"
+	"github.com/shell-echo/sandbox/provider/terminal"
 )
 
 const MaxRegistrationAttempts = 4

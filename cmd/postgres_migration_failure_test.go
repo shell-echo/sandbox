@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/internaltls"
 )
 
 type migrationProbeFixture struct {
@@ -28,7 +28,7 @@ func (f *migrationProbeFixture) Release()                   { f.releases++ }
 
 func migrationProbeConfig(t *testing.T) *pgxpool.Config {
 	t.Helper()
-	config, err := pgxpool.ParseConfig("postgres://product_migrator:fixture@postgres.sandbox-runtime.test:5432/product?sslmode=disable")
+	config, err := pgxpool.ParseConfig("postgres://product_migrator:fixture@postgres.sandbox.test:5432/product?sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func migrationProbeConfig(t *testing.T) *pgxpool.Config {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if host != "postgres.sandbox-runtime.test" {
+		if host != "postgres.sandbox.test" {
 			return nil, errors.New("unexpected migration fixture host")
 		}
 		return []string{"127.0.0.1"}, nil
@@ -67,7 +67,7 @@ func TestMigrationConnectionDiagnosticHooksAreClosedAndSingleCall(t *testing.T) 
 	if err := bindMigrationConnectionDiagnostic(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
-	if socket, err := config.ConnConfig.DialFunc(t.Context(), "tcp", "postgres.sandbox-runtime.test:5432"); socket != nil || migrationConnectionFailureOf(t.Context(), err, migrationUnknown) != migrationExactDial || dials != 1 ||
+	if socket, err := config.ConnConfig.DialFunc(t.Context(), "tcp", "postgres.sandbox.test:5432"); socket != nil || migrationConnectionFailureOf(t.Context(), err, migrationUnknown) != migrationExactDial || dials != 1 ||
 		strings.Contains(err.Error(), private) {
 		t.Fatal("exact dial did not classify one call without exposing private cause")
 	}

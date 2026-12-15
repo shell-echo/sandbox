@@ -23,7 +23,7 @@ func TestDNSNamePolicyBoundaries(t *testing.T) {
 		want        bool
 	}{
 		{"empty", "", false}, {"single_letter", "a", true}, {"single_digit", "0", true},
-		{"two", "a0", true}, {"domain", "sandbox-runtime.test", true},
+		{"two", "a0", true}, {"domain", "sandbox.test", true},
 		{"length_252", strings.Repeat("a", 252), true}, {"length_253", strings.Repeat("a", 253), true},
 		{"length_254", strings.Repeat("a", 254), false}, {"long_label", strings.Repeat("a", 64) + ".test", true},
 		{"dot_then_hyphen", "a.-b", true}, {"hyphen_then_dot", "a-.b", true},

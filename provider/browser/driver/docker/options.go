@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
 )
 
 const (

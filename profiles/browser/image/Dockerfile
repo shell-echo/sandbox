@@ -28,19 +28,19 @@ ARG SOURCE_DATE_EPOCH=0
 ARG BASE_IMAGE
 ARG BASE_IMAGE_DIGEST
 
-LABEL org.opencontainers.image.title="sandbox-runtime browser guest" \
+LABEL org.opencontainers.image.title="sandbox browser guest" \
       org.opencontainers.image.description="Provider-local browser guest; not a public Gateway" \
-      org.opencontainers.image.source="https://github.com/shell-echo/sandbox-runtime" \
+      org.opencontainers.image.source="https://github.com/shell-echo/sandbox" \
       org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.version="sandbox-runtime-browser-v1" \
+      org.opencontainers.image.version="sandbox-browser-v1" \
       org.opencontainers.image.created="1970-01-01T00:00:00Z" \
       org.opencontainers.image.base.name="${BASE_IMAGE}" \
       org.opencontainers.image.base.digest="${BASE_IMAGE_DIGEST}" \
-      io.github.shell-echo.sandbox-runtime.profile="sandbox-runtime-browser-v1" \
-      io.github.shell-echo.sandbox-runtime.browser-sandbox="user-namespace" \
-      io.github.shell-echo.sandbox-runtime.seccomp-profile-digest="sha256:3bdf2fd28636409951409621735f616997d0fd4851259851ac4c340dff90e05b" \
-      io.github.shell-echo.sandbox-runtime.provenance.source-digest="${BASE_IMAGE_DIGEST}" \
-      io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch="${SOURCE_DATE_EPOCH}"
+      io.github.shell-echo.sandbox.profile="sandbox-browser-v1" \
+      io.github.shell-echo.sandbox.browser-sandbox="user-namespace" \
+      io.github.shell-echo.sandbox.seccomp-profile-digest="sha256:3bdf2fd28636409951409621735f616997d0fd4851259851ac4c340dff90e05b" \
+      io.github.shell-echo.sandbox.provenance.source-digest="${BASE_IMAGE_DIGEST}" \
+      io.github.shell-echo.sandbox.provenance.source-date-epoch="${SOURCE_DATE_EPOCH}"
 
 ENV HOME=/tmp/browser-home \
     XDG_CACHE_HOME=/tmp/browser-cache \

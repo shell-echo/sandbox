@@ -140,7 +140,7 @@ func (r *runner) prepareBrowserCreate() (preparedRequest, error) {
 			"reference": r.config.RuntimeImageReference, "digest": r.config.RuntimeImageDigest,
 			"architecture": r.config.RuntimeArchitecture,
 		},
-		"runtime_profile": "sandbox-runtime-browser-v1",
+		"runtime_profile": "sandbox-browser-v1",
 		"resources": map[string]any{
 			"cpu_millis": 1000, "memory_bytes": 1073741824, "ephemeral_storage_bytes": 1073741824,
 			"workspace_bytes": 268435456, "pids_limit": 256,
@@ -178,7 +178,7 @@ func (r *runner) waitBrowserSandbox(ctx context.Context) error {
 	if err := r.readJSON(ctx, r.a, http.MethodGet, "/v1/sandboxes/"+BrowserSandboxID, "read_sandbox", browserCreateRef(), &status); err != nil {
 		return err
 	}
-	if status.RuntimeProfile != "sandbox-runtime-browser-v1" || status.ObservedState != "ready" ||
+	if status.RuntimeProfile != "sandbox-browser-v1" || status.ObservedState != "ready" ||
 		status.Generation != 1 || status.ObservedGeneration != 1 || status.TenantID != r.config.ControllerA.TenantID {
 		return fmt.Errorf("Browser sandbox status = %#v", status)
 	}

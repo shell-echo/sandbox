@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 func testSlice6V2IdentityFragment(t *testing.T) Profile {
@@ -66,7 +66,7 @@ func testSlice6V2IdentityFragment(t *testing.T) Profile {
 			candidate.TLS = new(TLSIdentity)
 			*candidate.TLS = *template.base.TLS
 			candidate.TLS.PrincipalDigest = candidate.PrincipalDigest
-			candidate.TLS.URI = "spiffe://sandbox-runtime.test/" + template.name
+			candidate.TLS.URI = "spiffe://sandbox.test/" + template.name
 			*template.dest = candidate
 			p.Principals = append(p.Principals, candidate)
 		}

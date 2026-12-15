@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
+	"github.com/shell-echo/sandbox/provider/session"
+	"github.com/shell-echo/sandbox/provider/terminal"
 )
 
 var referenceTestTime = time.Date(2026, 8, 27, 6, 0, 0, 0, time.UTC)

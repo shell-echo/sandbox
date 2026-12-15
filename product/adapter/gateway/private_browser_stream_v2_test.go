@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/cdpfence"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/cdpfence"
 )
 
 func TestPrivateBrowserV2StreamUnknownWriteOutcomeIsTerminal(t *testing.T) {

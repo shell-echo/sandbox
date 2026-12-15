@@ -1,5 +1,5 @@
 # Production-grade interactive Cloud Desktop + Full GUI Chromium + noVNC + PTY image
-# built on top of profiles/full (`sandbox-runtime-full:local`).
+# built on top of profiles/full (`sandbox-full:local`).
 #
 # Provides:
 #   - TigerVNC (Xvnc) native 30-60fps RFB server with RandR dynamic resize
@@ -11,7 +11,7 @@
 #   - Bundled @xterm/xterm + @xterm/addon-fit for real WebSocket PTY terminal
 #   - Runs strictly as non-root 1000:1000 with custom chromium-seccomp.json
 
-ARG FULL_IMAGE=sandbox-runtime-full:local
+ARG FULL_IMAGE=sandbox-full:local
 FROM ${FULL_IMAGE}
 
 USER root

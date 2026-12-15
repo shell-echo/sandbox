@@ -3,7 +3,7 @@ package profilebuilder
 import (
 	"context"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // ImageDraftInputs names only private, source-bound artifacts. A caller cannot

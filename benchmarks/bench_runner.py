@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standard Reproducible 6-Dimension Infrastructure Benchmark for sandbox-runtime.
+"""Standard Reproducible 6-Dimension Infrastructure Benchmark for sandbox.
 
 Measures real Docker-backed sandbox performance, concurrency density, zero-leak
 hygiene, cross-slot shared volume throughput, and security/governance controls
@@ -24,7 +24,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "sdk" / "python"))
 
-from sandbox_runtime import SandboxRuntimeClient, SandboxSession  # noqa: E402
+from sandbox import SandboxClient, SandboxSession  # noqa: E402
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -67,7 +67,7 @@ def _docker_controller_containers(controller_id: str) -> list[str]:
             "ps",
             "-aq",
             "--filter",
-            f"label=io.github.shell-echo.sandbox-runtime.controller-id={controller_id}",
+            f"label=io.github.shell-echo.sandbox.controller-id={controller_id}",
         ],
         text=True,
     ).strip()
@@ -75,7 +75,7 @@ def _docker_controller_containers(controller_id: str) -> list[str]:
 
 
 def bench_cold_start(endpoint: str, iterations: int) -> dict[str, Any]:
-    client = SandboxRuntimeClient(endpoint=endpoint, timeout=30.0)
+    client = SandboxClient(endpoint=endpoint, timeout=30.0)
     create_start_ms: list[float] = []
     first_exec_ms: list[float] = []
     teardown_ms: list[float] = []
@@ -107,14 +107,14 @@ def bench_cold_start(endpoint: str, iterations: int) -> dict[str, Any]:
 
 
 def bench_warm_pool(endpoint: str, pool_size: int) -> dict[str, Any]:
-    client = SandboxRuntimeClient(endpoint=endpoint, timeout=30.0)
+    client = SandboxClient(endpoint=endpoint, timeout=30.0)
     warm_ids: list[str] = []
     checkout_exec_ms: list[float] = []
 
     try:
         # Pre-warm N containers concurrently
         def _warm_one(idx: int) -> str:
-            c = SandboxRuntimeClient(endpoint=endpoint, timeout=30.0)
+            c = SandboxClient(endpoint=endpoint, timeout=30.0)
             created = c.create_instance({"name": f"bench-warm-{idx}-{int(time.time())}", "workload": "shell"})
             sid = created["data"]["id"]
             c.start_instance(sid)
@@ -147,7 +147,7 @@ def bench_warm_pool(endpoint: str, pool_size: int) -> dict[str, Any]:
 
 
 def bench_exec_rtt(endpoint: str, iterations: int) -> dict[str, Any]:
-    client = SandboxRuntimeClient(endpoint=endpoint, timeout=30.0)
+    client = SandboxClient(endpoint=endpoint, timeout=30.0)
     created = client.create_instance({"name": f"bench-exec-{int(time.time())}", "workload": "shell"})
     sid = created["data"]["id"]
     latencies: list[float] = []
@@ -179,7 +179,7 @@ def bench_concurrency(endpoint: str, controller_id: str, levels: list[int]) -> l
         sids: list[str] = []
 
         def _spawn_and_exec(idx: int) -> tuple[str, float, str]:
-            c = SandboxRuntimeClient(endpoint=endpoint, timeout=45.0)
+            c = SandboxClient(endpoint=endpoint, timeout=45.0)
             t0 = time.perf_counter()
             created = c.create_instance({"name": f"bench-c{conc}-{idx}-{int(time.time())}", "workload": "shell"})
             sid = created["data"]["id"]
@@ -214,7 +214,7 @@ def bench_concurrency(endpoint: str, controller_id: str, levels: list[int]) -> l
                         mem_mibs.append(_parse_mem_mib(ln))
         finally:
             def _destroy(sid: str) -> None:
-                c = SandboxRuntimeClient(endpoint=endpoint, timeout=30.0)
+                c = SandboxClient(endpoint=endpoint, timeout=30.0)
                 c.stop_instance(sid)
                 c.remove_instance(sid)
 
@@ -255,7 +255,7 @@ def bench_shared_volume_io(endpoint: str, size_mib: int = 32) -> dict[str, Any]:
         ],
         check=True,
     )
-    client = SandboxRuntimeClient(endpoint=endpoint, timeout=45.0)
+    client = SandboxClient(endpoint=endpoint, timeout=45.0)
     sid1 = sid2 = ""
     try:
         c1 = client.create_instance({"name": "bench-io-writer", "workload": "shell", "workspace_volume": vol})
@@ -300,7 +300,7 @@ def bench_shared_volume_io(endpoint: str, size_mib: int = 32) -> dict[str, Any]:
 
 
 def bench_security_and_governance(endpoint: str) -> dict[str, Any]:
-    client = SandboxRuntimeClient(endpoint=endpoint, timeout=30.0)
+    client = SandboxClient(endpoint=endpoint, timeout=30.0)
     created = client.create_instance({"name": f"bench-sec-{int(time.time())}", "workload": "shell"})
     sid = created["data"]["id"]
     checks: dict[str, Any] = {}
@@ -356,7 +356,7 @@ def bench_security_and_governance(endpoint: str) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="sandbox-runtime infrastructure benchmark runner")
+    parser = argparse.ArgumentParser(description="sandbox infrastructure benchmark runner")
     parser.add_argument("--endpoint", required=True)
     parser.add_argument("--controller-id", required=True)
     parser.add_argument("--cold-iters", type=int, default=8)

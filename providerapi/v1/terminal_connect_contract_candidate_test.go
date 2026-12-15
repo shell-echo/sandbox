@@ -10,12 +10,12 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/jsonschemaecma"
-	"github.com/shell-echo/sandbox-runtime/internal/suitedigest"
+	"github.com/shell-echo/sandbox/internal/jsonschemaecma"
+	"github.com/shell-echo/sandbox/internal/suitedigest"
 	"go.yaml.in/yaml/v3"
 )
 
-const terminalConnectSchemaID = "urn:shell-echo:sandbox-runtime:contract:runtime-session-connect-descriptor:v1"
+const terminalConnectSchemaID = "urn:shell-echo:sandbox:contract:runtime-session-connect-descriptor:v1"
 
 func TestLocalTerminalConnectSchemaAndFixtures(t *testing.T) {
 	root := localContractSourceRoot(t)
@@ -72,18 +72,18 @@ func TestLocalTerminalConnectCapabilityAdvertisement(t *testing.T) {
 		id   string
 		path string
 	}{
-		{id: "urn:shell-echo:sandbox-runtime:contract:provider-capabilities:v1", path: "provider-capabilities.schema.json"},
-		{id: "urn:shell-echo:sandbox-runtime:contract:capability:v1", path: "capability.schema.json"},
-		{id: "urn:shell-echo:sandbox-runtime:contract:runtime-profile:v1", path: "runtime-profile.schema.json"},
-		{id: "urn:shell-echo:sandbox-runtime:contract:snapshot-restore-profile:v1", path: "snapshot-restore-profile.schema.json"},
-		{id: "urn:shell-echo:sandbox-runtime:contract:provider-limits:v1", path: "provider-limits.schema.json"},
+		{id: "urn:shell-echo:sandbox:contract:provider-capabilities:v1", path: "provider-capabilities.schema.json"},
+		{id: "urn:shell-echo:sandbox:contract:capability:v1", path: "capability.schema.json"},
+		{id: "urn:shell-echo:sandbox:contract:runtime-profile:v1", path: "runtime-profile.schema.json"},
+		{id: "urn:shell-echo:sandbox:contract:snapshot-restore-profile:v1", path: "snapshot-restore-profile.schema.json"},
+		{id: "urn:shell-echo:sandbox:contract:provider-limits:v1", path: "provider-limits.schema.json"},
 	} {
 		value := readCandidateJSON(t, filepath.Join(root, "contract/schemas", resource.path))
 		if err := compiler.AddResource(resource.id, value); err != nil {
 			t.Fatalf("add %s: %v", resource.path, err)
 		}
 	}
-	capabilitySchema, err := compiler.Compile("urn:shell-echo:sandbox-runtime:contract:provider-capabilities:v1")
+	capabilitySchema, err := compiler.Compile("urn:shell-echo:sandbox:contract:provider-capabilities:v1")
 	if err != nil {
 		t.Fatalf("compile Provider capabilities schema: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestLocalTerminalConnectCapabilityAdvertisement(t *testing.T) {
 		t.Fatalf("terminal-connect runtime profiles = %#v", profiles)
 	}
 	profile := profiles[0].(map[string]any)
-	if profile["id"] != "sandbox-runtime-terminal-connect-v1" || !reflect.DeepEqual(profile["capability_profile_ids"], []any{"terminal-v1", "terminal-connect-v1"}) {
+	if profile["id"] != "sandbox-terminal-connect-v1" || !reflect.DeepEqual(profile["capability_profile_ids"], []any{"terminal-v1", "terminal-connect-v1"}) {
 		t.Fatalf("terminal-connect runtime profile = %#v", profile)
 	}
 
@@ -141,7 +141,7 @@ func TestLocalTerminalConnectCapabilityAdvertisement(t *testing.T) {
 		t.Fatalf("coding/shell terminal-connect runtime profiles = %#v", codingProfiles)
 	}
 	codingProfile := codingProfiles[0].(map[string]any)
-	if codingProfile["id"] != "sandbox-runtime-coding-shell-v1" || !reflect.DeepEqual(codingProfile["capability_profile_ids"], []any{"exec-v1", "terminal-v1", "terminal-connect-v1"}) {
+	if codingProfile["id"] != "sandbox-coding-shell-v1" || !reflect.DeepEqual(codingProfile["capability_profile_ids"], []any{"exec-v1", "terminal-v1", "terminal-connect-v1"}) {
 		t.Fatalf("coding/shell terminal-connect runtime profile = %#v", codingProfile)
 	}
 
@@ -167,7 +167,7 @@ func TestLocalTerminalConnectCapabilityAdvertisement(t *testing.T) {
 
 func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 	root := localContractSourceRoot(t)
-	openAPIData, err := os.ReadFile(filepath.Join(root, "contract/openapi/sandbox-runtime-provider-v1.yaml"))
+	openAPIData, err := os.ReadFile(filepath.Join(root, "contract/openapi/sandbox-provider-v1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 	if requiredCapability["id"] != "sandbox.terminal-connect" || requiredCapability["version"] != "1.0.0" || requiredCapability["profile"] != "terminal-connect-v1" {
 		t.Fatalf("terminal-connect required capability = %#v", requiredCapability)
 	}
-	if operation["x-websocket-protocol"] != "sandbox-runtime-terminal.v1" ||
+	if operation["x-websocket-protocol"] != "sandbox-terminal.v1" ||
 		operation["x-websocket-compression"] != "forbidden" ||
 		operation["x-websocket-message-mode"] != "binary-ordered-bytes-message-boundaries-not-semantic" ||
 		operation["x-max-websocket-message-bytes"] != 65536 {
@@ -253,7 +253,7 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 		t.Fatalf("terminal-connect WebSocket subprotocol parameter = %#v", subprotocolParameter)
 	}
 	subprotocolSchema := subprotocolParameter["schema"].(map[string]any)
-	if subprotocolSchema["type"] != "string" || subprotocolSchema["const"] != "sandbox-runtime-terminal.v1" {
+	if subprotocolSchema["type"] != "string" || subprotocolSchema["const"] != "sandbox-terminal.v1" {
 		t.Fatalf("terminal-connect WebSocket subprotocol schema = %#v", subprotocolSchema)
 	}
 	responses := operation["responses"].(map[string]any)
@@ -266,12 +266,12 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 	upgradeHeaders := upgradeResponse["headers"].(map[string]any)
 	selectedSubprotocol := upgradeHeaders["Sec-WebSocket-Protocol"].(map[string]any)
 	selectedSubprotocolSchema := selectedSubprotocol["schema"].(map[string]any)
-	if selectedSubprotocol["required"] != true || selectedSubprotocolSchema["type"] != "string" || selectedSubprotocolSchema["const"] != "sandbox-runtime-terminal.v1" {
+	if selectedSubprotocol["required"] != true || selectedSubprotocolSchema["type"] != "string" || selectedSubprotocolSchema["const"] != "sandbox-terminal.v1" {
 		t.Fatalf("terminal-connect 101 selected subprotocol = %#v", selectedSubprotocol)
 	}
 	parameters := openAPI["components"].(map[string]any)["parameters"].(map[string]any)
 	handoffHeader := parameters["RuntimeSessionHandoffHeader"].(map[string]any)
-	if handoffHeader["name"] != "X-Sandbox-Runtime-Session-Handoff" || handoffHeader["in"] != "header" || handoffHeader["required"] != true ||
+	if handoffHeader["name"] != "X-Sandbox-Session-Handoff" || handoffHeader["in"] != "header" || handoffHeader["required"] != true ||
 		handoffHeader["x-exactly-one-value"] != true || handoffHeader["x-content-encoding"] != "base64url-unpadded" || handoffHeader["x-max-decoded-bytes"] != 4096 {
 		t.Fatalf("terminal-connect handoff header = %#v", handoffHeader)
 	}
@@ -332,7 +332,7 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 			t.Fatalf("semantic rule %q does not bind the terminal-connect rejection fixture", ruleID)
 		}
 	}
-	if operationBinding == nil || operationBinding["contract_id"] != "urn:shell-echo:sandbox-runtime:descriptor:runtime-session-connect:v1" || operationBinding["digest_profile"] != "rfc8785-full-document-v1" {
+	if operationBinding == nil || operationBinding["contract_id"] != "urn:shell-echo:sandbox:descriptor:runtime-session-connect:v1" || operationBinding["digest_profile"] != "rfc8785-full-document-v1" {
 		t.Fatalf("terminal-connect admission binding = %#v", operationBinding)
 	}
 	admissionRule := rulesByID["runtime-session-connect-admission"]
@@ -344,7 +344,7 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 		t.Fatalf("terminal-connect admission request bounds = %#v", requestRule)
 	}
 	handoffCarrierRule := requestRule["handoff_header"].(map[string]any)
-	if handoffCarrierRule["name"] != "X-Sandbox-Runtime-Session-Handoff" || handoffCarrierRule["value_count"] != float64(1) ||
+	if handoffCarrierRule["name"] != "X-Sandbox-Session-Handoff" || handoffCarrierRule["value_count"] != float64(1) ||
 		handoffCarrierRule["encoding"] != "base64url-unpadded" || handoffCarrierRule["max_encoded_characters"] != float64(5462) ||
 		handoffCarrierRule["max_decoded_bytes"] != float64(4096) || handoffCarrierRule["schema"] != "runtime-session-connect-descriptor.schema.json" ||
 		handoffCarrierRule["logging"] != "forbidden" {
@@ -386,7 +386,7 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 	}
 	requireValues(t, "runtime-session-connect-websocket requires", websocketRule["requires"].([]any),
 		"http-1.1-websocket-upgrade",
-		"exact-sandbox-runtime-terminal.v1-subprotocol",
+		"exact-sandbox-terminal.v1-subprotocol",
 		"compression-disabled",
 		"binary-messages-only",
 		"ordered-terminal-bytes",
@@ -398,7 +398,7 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 		"terminal-end-closes-websocket",
 	)
 	websocket := websocketRule["websocket"].(map[string]any)
-	if websocket["subprotocol"] != "sandbox-runtime-terminal.v1" || websocket["compression"] != "forbidden" ||
+	if websocket["subprotocol"] != "sandbox-terminal.v1" || websocket["compression"] != "forbidden" ||
 		websocket["message_type"] != "binary" || websocket["max_message_bytes"] != float64(65536) ||
 		websocket["message_boundaries"] != "not-semantic" || websocket["authority_deadline"] != "handoff-expires-at" {
 		t.Fatalf("terminal-connect WebSocket semantics = %#v", websocket)
@@ -415,7 +415,7 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify lock-selected local Suite: %v", err)
 	}
-	profile, err := suite.RequiredProfile("sandbox-runtime-provider-v1")
+	profile, err := suite.RequiredProfile("sandbox-provider-v1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,11 +429,11 @@ func TestLocalTerminalConnectAdmissionAndWebSocketContract(t *testing.T) {
 	manifest := readCandidateJSON(t, filepath.Join(root, "contract/compatibility/contract-manifest.json")).(map[string]any)
 	wantResources := map[string]string{
 		"schemas/runtime-session-connect-descriptor.schema.json":   terminalConnectSchemaID,
-		"fixtures/capabilities-terminal-connect.json":              "urn:shell-echo:sandbox-runtime:fixture:capabilities-terminal-connect:v1",
-		"fixtures/capabilities-coding-shell-terminal-connect.json": "urn:shell-echo:sandbox-runtime:fixture:capabilities-coding-shell-terminal-connect:v1",
-		"fixtures/capabilities-terminal-connect-rejections.json":   "urn:shell-echo:sandbox-runtime:fixture:capabilities-terminal-connect-rejections:v1",
-		"fixtures/runtime-session-connect-descriptor.json":         "urn:shell-echo:sandbox-runtime:fixture:runtime-session-connect-descriptor:v1",
-		"fixtures/runtime-session-connect-rejections.json":         "urn:shell-echo:sandbox-runtime:fixture:runtime-session-connect-rejections:v1",
+		"fixtures/capabilities-terminal-connect.json":              "urn:shell-echo:sandbox:fixture:capabilities-terminal-connect:v1",
+		"fixtures/capabilities-coding-shell-terminal-connect.json": "urn:shell-echo:sandbox:fixture:capabilities-coding-shell-terminal-connect:v1",
+		"fixtures/capabilities-terminal-connect-rejections.json":   "urn:shell-echo:sandbox:fixture:capabilities-terminal-connect-rejections:v1",
+		"fixtures/runtime-session-connect-descriptor.json":         "urn:shell-echo:sandbox:fixture:runtime-session-connect-descriptor:v1",
+		"fixtures/runtime-session-connect-rejections.json":         "urn:shell-echo:sandbox:fixture:runtime-session-connect-rejections:v1",
 	}
 	for _, item := range manifest["resources"].([]any) {
 		resource := item.(map[string]any)
@@ -494,11 +494,11 @@ func validTerminalConnectAdvertisement(document map[string]any) bool {
 		return len(capabilities) == 3 &&
 			reflect.DeepEqual(exec["versions"], []any{"1.0.0"}) &&
 			reflect.DeepEqual(exec["profiles"], []any{"exec-v1"}) &&
-			runtimeProfile["id"] == "sandbox-runtime-coding-shell-v1" &&
+			runtimeProfile["id"] == "sandbox-coding-shell-v1" &&
 			reflect.DeepEqual(runtimeProfile["capability_profile_ids"], []any{"exec-v1", "terminal-v1", "terminal-connect-v1"})
 	}
 	return len(capabilities) == 2 &&
-		runtimeProfile["id"] == "sandbox-runtime-terminal-connect-v1" &&
+		runtimeProfile["id"] == "sandbox-terminal-connect-v1" &&
 		reflect.DeepEqual(runtimeProfile["capability_profile_ids"], []any{"terminal-v1", "terminal-connect-v1"})
 }
 

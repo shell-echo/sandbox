@@ -1,5 +1,5 @@
 [application]
-name = 'sandbox-runtime'
+name = 'sandbox'
 mode = 'development'     # development | production; production rejects the fake runtime
 
 [application.timezone]
@@ -25,15 +25,15 @@ host = '127.0.0.1' # explicitly change only behind a trusted network boundary
 port = 8080
 
 # This checked-in template is the explicit development profile. Start it with
-# `sandbox-runtime product serve -c /absolute/config.toml`. Development uses
+# `sandbox product serve -c /absolute/config.toml`. Development uses
 # distinct absolute mode-0600 dsn_file/bindings_file paths and is loopback-only.
 # Production must replace this complete section with the closed
-# sandbox-runtime.product-process.v2 profile: it rejects every path below and
+# sandbox.product-process.v2 profile: it rejects every path below and
 # resolves TLS, the runtime DSN and identity key ring through a Product-owned
 # runtime Unix workload-material registry. Migration uses the separate one-shot
 # profile below and can never be added to `product serve` (ADR 0054).
 [product_process]
-schema_version = 'sandbox-runtime.product-process.legacy-development.v1'
+schema_version = 'sandbox.product-process.legacy-development.v1'
 enabled = false
 deployment_level = 'development'
 
@@ -49,22 +49,22 @@ max_connections = 8
 min_connections = 1
 
 [product_process.identity]
-# Development-only strict sandbox-runtime-product-static-identities-v1 JSON.
+# Development-only strict sandbox-product-static-identities-v1 JSON.
 bindings_file = ''
 clock_skew_seconds = 30
 max_token_lifetime_seconds = 900
 
 # Production schema changes are a separate one-shot OS process:
-# `sandbox-runtime product migrate -c /absolute/migration.toml`.
+# `sandbox product migrate -c /absolute/migration.toml`.
 # The enabled profile accepts exactly one Product migration-DSN binding through
 # a dedicated no-cache, one-shot workload-material agent. It cannot contain
 # runtime TLS, runtime DSN or identity authority. The deployment must wait for
 # process/agent/socket/connection cleanup before starting `product serve`.
 [product_migration]
-schema_version = 'sandbox-runtime.product-migration.v1'
+schema_version = 'sandbox.product-migration.v1'
 enabled = false
 
-# Independent Provider control plane (`sandbox-runtime provider serve -c /absolute/config.toml`).
+# Independent Provider control plane (`sandbox provider serve -c /absolute/config.toml`).
 # Production-only; selects one locked Provider profile per listener.
 [provider_process]
 enabled = false
@@ -97,7 +97,7 @@ max_bitrate_kbps = 2500
 #[[webrtc.turn_servers]]
 #urls = ['turns:turn.example.org:5349']
 #username = 'sandbox'
-#credential_file = '/run/sandbox-runtime/secrets/turn.key'
+#credential_file = '/run/sandbox/secrets/turn.key'
 
 [provider_process.transport]
 enabled = false
@@ -183,9 +183,9 @@ namespace = 'default'
 controller_id = ''
 
 [provider_process.coding.terminal]
-runtime_profile_id = 'sandbox-runtime-coding-shell-v1'
+runtime_profile_id = 'sandbox-coding-shell-v1'
 capability_profile_id = 'terminal-v1'
-broker_path = '/usr/local/libexec/sandbox-runtime/terminal-broker'
+broker_path = '/usr/local/libexec/sandbox/terminal-broker'
 shell_path = '/bin/sh'
 max_sessions_per_sandbox = 4
 max_sessions_per_controller = 64
@@ -378,9 +378,9 @@ repository_file = 'data/provider-exec.json'
 enabled = false
 session_repository_file = 'data/provider-terminal-sessions.json'
 reference_registry_file = 'data/provider-terminal-references.json'
-runtime_profile_id = 'sandbox-runtime-coding-shell-v1'
+runtime_profile_id = 'sandbox-coding-shell-v1'
 capability_profile_id = 'terminal-v1'
-broker_path = '/workspace/.sandbox-runtime/terminal-broker'
+broker_path = '/workspace/.sandbox/terminal-broker'
 shell_path = '/bin/sh'
 max_sessions_per_sandbox = 4
 max_sessions_per_controller = 64
@@ -417,7 +417,7 @@ usage_retention_seconds = 3600
 
 [server.provider.browser.docker]
 host = ''
-image = 'ghcr.io/shell-echo/sandbox-runtime-browser@sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f'
+image = 'ghcr.io/shell-echo/sandbox-browser@sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f'
 pull_policy = 'if_not_present'
 memory_bytes = 1073741824
 nano_cpus = 1000000000
@@ -598,7 +598,7 @@ enabled = false
 endpoint_reference = ''
 ca_reference = ''
 identity_reference = ''
-namespace = 'sandbox-runtime'
+namespace = 'sandbox'
 operation_timeout_seconds = 3
 max_connections = 16
 
@@ -608,7 +608,7 @@ endpoint_reference = ''
 ca_reference = ''
 identity_reference = ''
 bucket = ''
-prefix = 'sandbox-runtime'
+prefix = 'sandbox'
 operation_timeout_seconds = 10
 max_object_bytes = 1073741824
 

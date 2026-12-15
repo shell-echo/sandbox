@@ -10,9 +10,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/artifactscanner"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 var ErrInvalidScannerRuleSupply = errors.New("invalid Phase 6 Scanner rule supply")

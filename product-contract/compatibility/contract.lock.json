@@ -1,16 +1,16 @@
 {
   "lock_format": 1,
-  "contract_namespace": "urn:shell-echo:sandbox-runtime:product-v1alpha1",
+  "contract_namespace": "urn:shell-echo:sandbox:product-v1alpha1",
   "contract_version": "0.1.0",
   "maturity": "phase-1-design-authority",
   "digest_algorithm": "sha256",
   "tree_digest_profile": "sorted-path-tab-prefixed-sha256-newline-v1",
-  "manifest_digest": "sha256:7f7c5264693f4f01c47fcda6e27f0add609b4bec9549bc2a10338517dcef7cba",
-  "tree_digest": "sha256:9490513228774da2e06cc3d01bc65192d37adea89d12d4ad83efdd6ce0f14560",
+  "manifest_digest": "sha256:a70c588ba83443fadb3501542becfefbfb58d60eb9fb546ab2980d1db69755ba",
+  "tree_digest": "sha256:659f71f9e9df72632f9ab20cf7c3a72d672101d399b8ee29b6942510ebd18c77",
   "resources": [
     {
       "path": "conformance/product-v1alpha1-suite.json",
-      "sha256": "257455e099d1e695f870496be5b1859324f2fb3a8999d2b07bbf9d7433fa02f5"
+      "sha256": "3d002e4e40d2df9e0ddd99f44415f56d72cd3206f86706d214a2fc7e072d92a4"
     },
     {
       "path": "fixtures/create-workspace-request.json",
@@ -26,23 +26,23 @@
     },
     {
       "path": "fixtures/workspace.json",
-      "sha256": "5fedb4209a2606b7791500bd8463ddb40fd09a508ed253d8d24a6c3b456d6d37"
+      "sha256": "95c21ada238b363eba749f0a623777f92a1bc1ef576d9a77e711becc67f8a0b2"
     },
     {
-      "path": "openapi/sandbox-runtime-product-v1alpha1.yaml",
-      "sha256": "5ebc3ea2ae91931cb16ef9809685d0172cf33f968ab28206bae70c158bb8a8e2"
+      "path": "openapi/sandbox-product-v1alpha1.yaml",
+      "sha256": "4de7a772cfa61a324ea879d83ba0c0f75c4b18325915d277e6a095c3604be9b8"
     },
     {
       "path": "schemas/product-v1alpha1.schema.json",
-      "sha256": "4a5fcdfed797988d587174ded31e5ef1d14e05edbe458d228c21ebd32375238a"
+      "sha256": "957ea824b9fa77d40ac9688c97d91b8eeefbe8b549baa3d701e899f3d175d1fc"
     },
     {
       "path": "semantic-rules/product-v1alpha1.json",
-      "sha256": "7ffbc5f48ba5ab5cb57035c8e2d2a640efe2312d4b13055e829787cf2d48d457"
+      "sha256": "d0cad96881487dcd6d6d15f5767c2debaaaa19180e16a5595f1ccf3a9c309765"
     },
     {
       "path": "specification/product-contract-v1alpha1.md",
-      "sha256": "b9a3c532808f8e1d2cc01733520e8fcf682d0a0be2f2e7521697c8213c648aec"
+      "sha256": "905e71f7d8dfeac36a2b70d7bf57cb0d28b2dbb944757de0734181b42fd58829"
     }
   ]
 }

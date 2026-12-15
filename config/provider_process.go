@@ -11,21 +11,21 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/option"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/option"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	"github.com/shell-echo/sandbox/provider/admission"
 	"github.com/spf13/viper"
 )
 
 const (
 	defaultProviderProcessHost         = "127.0.0.1"
 	defaultProviderProcessPort         = 8444
-	ProviderLegacyLocalCandidateSchema = "sandbox-runtime.provider-process.legacy-local-candidate.v1"
-	ProviderProductionSchemaV2         = "sandbox-runtime.provider-process.v2"
-	ProviderProductionSchemaV3         = "sandbox-runtime.provider-process.v3"
+	ProviderLegacyLocalCandidateSchema = "sandbox.provider-process.legacy-local-candidate.v1"
+	ProviderProductionSchemaV2         = "sandbox.provider-process.v2"
+	ProviderProductionSchemaV3         = "sandbox.provider-process.v3"
 )
 
 type ProviderProcessProfile string
@@ -310,7 +310,7 @@ func (c *ProviderProcessConfig) Validate() error { //nolint:cyclop
 			return errors.New("Browser Provider profile requires v3 production authority")
 		}
 		if len(c.Transport.Private.AllowedClientURIIdentities) != 1 ||
-			c.Transport.Private.AllowedClientURIIdentities[0] != "spiffe://sandbox-runtime.test/browser-action-ingress-runtime" {
+			c.Transport.Private.AllowedClientURIIdentities[0] != "spiffe://sandbox.test/browser-action-ingress-runtime" {
 			return errors.New("Browser Provider private listener requires only the action ingress identity")
 		}
 		if err := c.validateBrowser(); err != nil {
@@ -363,11 +363,11 @@ func (c *ProviderTransportConfig) validateLiveEnabled(route string) error {
 	probe.ServerCertificateBindingID = "provider-contract-cert"
 	probe.ServerPrivateKeyBindingID = "provider-contract-key"
 	probe.ClientCABundleBindingID = "provider-contract-ca"
-	probe.ExpectedServerName = "provider.sandbox-runtime.test"
+	probe.ExpectedServerName = "provider.sandbox.test"
 	probe.Private.ServerCertificateBindingID = "provider-private-cert"
 	probe.Private.ServerPrivateKeyBindingID = "provider-private-key"
 	probe.Private.ClientCABundleBindingID = "provider-private-ca"
-	probe.Private.ExpectedServerName = "provider.sandbox-runtime.test"
+	probe.Private.ExpectedServerName = "provider.sandbox.test"
 	return probe.validateMaterialEnabled()
 }
 

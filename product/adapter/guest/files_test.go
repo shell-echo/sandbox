@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestfiles "github.com/shell-echo/sandbox-runtime/guestagent/files"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestfiles "github.com/shell-echo/sandbox/guestagent/files"
 )
 
 func TestFileClientProjectsConfinedGuestOperationsWithBindingEvidence(t *testing.T) {

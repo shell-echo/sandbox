@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserrepository "github.com/shell-echo/sandbox-runtime/provider/browser/repository"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/browser"
+	browserrepository "github.com/shell-echo/sandbox/provider/browser/repository"
 )
 
 // BrowserBoundIdentityRepository is the Provider production slot port. Every

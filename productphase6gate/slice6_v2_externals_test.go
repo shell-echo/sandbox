@@ -30,9 +30,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	goredis "github.com/redis/go-redis/v9"
 
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
@@ -139,11 +139,11 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	}
 
 	// Generate run-scoped general & broker CAs for external TLS/mTLS mounts
-	genCAPEM, _, genCA, genKey, err := generateSelfSignedTestCA("sandbox-runtime-slice6-general-ca-" + e.runID[:8])
+	genCAPEM, _, genCA, genKey, err := generateSelfSignedTestCA("sandbox-slice6-general-ca-" + e.runID[:8])
 	if err != nil {
 		return nil, err
 	}
-	brokerCAPEM, _, _, _, err := generateSelfSignedTestCA("sandbox-runtime-slice6-broker-ca-" + e.runID[:8])
+	brokerCAPEM, _, _, _, err := generateSelfSignedTestCA("sandbox-slice6-broker-ca-" + e.runID[:8])
 	if err != nil {
 		return nil, err
 	}
@@ -195,10 +195,10 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		}
 		vaultArgs = []string{"run", "-d",
 			"--label", e.label,
-			"--label", "io.github.shell-echo.sandbox-runtime.external=vault",
+			"--label", "io.github.shell-echo.sandbox.external=vault",
 			"--name", "p6v2-" + e.runID[:8] + "-vault",
 			"--network", vaultNet,
-			"--network-alias", "vault.sandbox-runtime.test",
+			"--network-alias", "vault.sandbox.test",
 			"--network-alias", "vault",
 			"--cap-drop", "ALL",
 			"--security-opt", "no-new-privileges",
@@ -211,10 +211,10 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	} else {
 		vaultArgs = []string{"run", "-d",
 			"--label", e.label,
-			"--label", "io.github.shell-echo.sandbox-runtime.external=vault",
+			"--label", "io.github.shell-echo.sandbox.external=vault",
 			"--name", "p6v2-" + e.runID[:8] + "-vault",
 			"--network", vaultNet,
-			"--network-alias", "vault.sandbox-runtime.test",
+			"--network-alias", "vault.sandbox.test",
 			"--network-alias", "vault",
 			"--cap-drop", "ALL",
 			"--security-opt", "no-new-privileges",
@@ -242,7 +242,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 				continue
 			}
 			connArgs := []string{"network", "connect",
-				"--alias", "vault.sandbox-runtime.test",
+				"--alias", "vault.sandbox.test",
 				"--alias", "vault",
 			}
 			if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(rawNet, "vault"); ipErr == nil && staticIP != "" {
@@ -284,7 +284,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 				TLSClientConfig: &tls.Config{
 					MinVersion:   tls.VersionTLS13,
 					RootCAs:      pool,
-					ServerName:   "vault.sandbox-runtime.test",
+					ServerName:   "vault.sandbox.test",
 					Certificates: []tls.Certificate{clientPair},
 				},
 			},
@@ -314,8 +314,8 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		pgKeyPEM = e.runPKI.PostgresServerKey
 		pgClientCA = e.runPKI.CAPEMs["postgres-client-ca"]
 	} else {
-		pgCertPEM, pgKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "postgres.sandbox-runtime.test",
-			[]string{"postgres.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+		pgCertPEM, pgKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "postgres.sandbox.test",
+			[]string{"postgres.sandbox.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
 		if err != nil {
 			return nil, err
 		}
@@ -344,10 +344,10 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	pgNet := e.dockerNetName(pgPrimaryRawNet)
 	pgRunArgs := []string{"run", "-d",
 		"--label", e.label,
-		"--label", "io.github.shell-echo.sandbox-runtime.external=postgres",
+		"--label", "io.github.shell-echo.sandbox.external=postgres",
 		"--name", "p6v2-" + e.runID[:8] + "-postgres",
 		"--network", pgNet,
-		"--network-alias", "postgres.sandbox-runtime.test",
+		"--network-alias", "postgres.sandbox.test",
 		"--network-alias", "postgres",
 	}
 	if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(pgPrimaryRawNet, "postgres"); ipErr == nil && staticIP != "" {
@@ -384,7 +384,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 				continue
 			}
 			connArgs := []string{"network", "connect",
-				"--alias", "postgres.sandbox-runtime.test",
+				"--alias", "postgres.sandbox.test",
 				"--alias", "postgres",
 			}
 			if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(rawNet, "postgres"); ipErr == nil && staticIP != "" {
@@ -409,8 +409,8 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		ahKeyPEM = e.runPKI.ActionHistoryPGKey
 		ahClientCA = e.runPKI.CAPEMs["postgres-client-ca"]
 	} else {
-		ahCertPEM, ahKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "action-history-postgres.sandbox-runtime.test",
-			[]string{"action-history-postgres.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+		ahCertPEM, ahKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "action-history-postgres.sandbox.test",
+			[]string{"action-history-postgres.sandbox.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
 		if err != nil {
 			return nil, err
 		}
@@ -438,10 +438,10 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	ahNet := e.dockerNetName(ahRawNet)
 	ahRunArgs := []string{"run", "-d",
 		"--label", e.label,
-		"--label", "io.github.shell-echo.sandbox-runtime.external=action-history-postgres",
+		"--label", "io.github.shell-echo.sandbox.external=action-history-postgres",
 		"--name", "p6v2-" + e.runID[:8] + "-action-history-postgres",
 		"--network", ahNet,
-		"--network-alias", "action-history-postgres.sandbox-runtime.test",
+		"--network-alias", "action-history-postgres.sandbox.test",
 	}
 	if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(ahRawNet, "action-history-postgres"); ipErr == nil && staticIP != "" {
 		ahRunArgs = append(ahRunArgs, "--ip", staticIP)
@@ -488,8 +488,8 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		vkKeyPEM = e.runPKI.CapacityValkeyKey
 		vkCAPEM = e.runPKI.CAPEMs["external-server-ca"]
 	} else {
-		vkCertPEM, vkKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "capacity-valkey.sandbox-runtime.test",
-			[]string{"capacity-valkey.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+		vkCertPEM, vkKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "capacity-valkey.sandbox.test",
+			[]string{"capacity-valkey.sandbox.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
 		if err != nil {
 			return nil, err
 		}
@@ -517,10 +517,10 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	vkNet := e.dockerNetName(vkRawNet)
 	vkRunArgs := []string{"run", "-d",
 		"--label", e.label,
-		"--label", "io.github.shell-echo.sandbox-runtime.external=capacity-valkey",
+		"--label", "io.github.shell-echo.sandbox.external=capacity-valkey",
 		"--name", "p6v2-" + e.runID[:8] + "-capacity-valkey",
 		"--network", vkNet,
-		"--network-alias", "capacity-valkey.sandbox-runtime.test",
+		"--network-alias", "capacity-valkey.sandbox.test",
 	}
 	if staticIP, ipErr := securityprofile.Slice6DesiredFinalServiceEndpointAddress(vkRawNet, "capacity-valkey"); ipErr == nil && staticIP != "" {
 		vkRunArgs = append(vkRunArgs, "--ip", staticIP)
@@ -567,8 +567,8 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 		dnsCertPEM = e.runPKI.DNSServerCert
 		dnsKeyPEM = e.runPKI.DNSServerKey
 	} else {
-		dnsCertPEM, dnsKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "dns.sandbox-runtime.test",
-			[]string{"dns.sandbox-runtime.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
+		dnsCertPEM, dnsKeyPEM, err = generateSignedServerLeaf(genCA, genKey, "dns.sandbox.test",
+			[]string{"dns.sandbox.test", "localhost"}, []net.IP{net.ParseIP("127.0.0.1")})
 		if err != nil {
 			return nil, err
 		}
@@ -655,7 +655,7 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	dnsNet := e.dockerNetName(dnsPrimaryRawNet)
 	dnsCreateArgs := []string{"create",
 		"--label", e.label,
-		"--label", "io.github.shell-echo.sandbox-runtime.external=dns",
+		"--label", "io.github.shell-echo.sandbox.external=dns",
 		"--name", "p6v2-" + e.runID[:8] + "-dns",
 		"--network", dnsNet,
 	}
@@ -764,9 +764,9 @@ func (e *slice6V2TopologyEnv) startAllFiveExternals(ctx context.Context) (*slice
 	// Probe 3: Action-History Postgres witness schema + least-privilege browser_witness role + grant isolation
 	ahPass := "ah-" + e.runID[:12]
 	ahInitSQL := fmt.Sprintf(`
-CREATE SCHEMA IF NOT EXISTS sandbox_runtime;
-REVOKE ALL ON SCHEMA sandbox_runtime FROM PUBLIC;
-CREATE TABLE IF NOT EXISTS sandbox_runtime.action_history_witnesses (
+CREATE SCHEMA IF NOT EXISTS sandbox;
+REVOKE ALL ON SCHEMA sandbox FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS sandbox.action_history_witnesses (
 	namespace_fingerprint bytea NOT NULL,
 	policy_fingerprint bytea NOT NULL,
 	format_version smallint NOT NULL,
@@ -780,15 +780,15 @@ CREATE TABLE IF NOT EXISTS sandbox_runtime.action_history_witnesses (
 	CONSTRAINT action_history_witnesses_sequence_range CHECK (sequence >= 0 AND sequence <= 999999999999999),
 	CONSTRAINT action_history_witnesses_token_length CHECK (octet_length(token) = 32)
 );
-REVOKE ALL ON TABLE sandbox_runtime.action_history_witnesses FROM PUBLIC;
+REVOKE ALL ON TABLE sandbox.action_history_witnesses FROM PUBLIC;
 CREATE ROLE browser_witness LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '%s';
 REVOKE ALL ON DATABASE action_history FROM PUBLIC;
 REVOKE CREATE, TEMPORARY ON DATABASE action_history FROM PUBLIC, browser_witness;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC, browser_witness;
 GRANT CONNECT ON DATABASE action_history TO browser_witness;
-GRANT USAGE ON SCHEMA sandbox_runtime TO browser_witness;
-GRANT SELECT ON TABLE sandbox_runtime.action_history_witnesses TO browser_witness;
-GRANT UPDATE (sequence, token, updated_at) ON TABLE sandbox_runtime.action_history_witnesses TO browser_witness;
+GRANT USAGE ON SCHEMA sandbox TO browser_witness;
+GRANT SELECT ON TABLE sandbox.action_history_witnesses TO browser_witness;
+GRANT UPDATE (sequence, token, updated_at) ON TABLE sandbox.action_history_witnesses TO browser_witness;
 CREATE TABLE witness_ledger (id int);
 CREATE ROLE restricted_reader LOGIN PASSWORD 'x';
 REVOKE ALL ON TABLE witness_ledger FROM PUBLIC, restricted_reader;
@@ -898,10 +898,10 @@ func (e *slice6V2TopologyEnv) bootstrapSharedPostgresLeastPrivilege(ctx context.
 		runtime  string
 	}
 	specs := []dbSpec{
-		{db: "product", schema: "sandbox_runtime_product", migrator: "product_migrator", runtime: "product_runtime"},
-		{db: "provider", schema: "sandbox_runtime_provider", migrator: "provider_migrator", runtime: "provider_runtime"},
-		{db: "provider_browser", schema: "sandbox_runtime_provider", migrator: "browser_provider_migrator", runtime: "browser_provider_runtime"},
-		{db: "provider_desktop", schema: "sandbox_runtime_provider", migrator: "desktop_provider_migrator", runtime: "desktop_provider_runtime"},
+		{db: "product", schema: "sandbox_product", migrator: "product_migrator", runtime: "product_runtime"},
+		{db: "provider", schema: "sandbox_provider", migrator: "provider_migrator", runtime: "provider_runtime"},
+		{db: "provider_browser", schema: "sandbox_provider", migrator: "browser_provider_migrator", runtime: "browser_provider_runtime"},
+		{db: "provider_desktop", schema: "sandbox_provider", migrator: "desktop_provider_migrator", runtime: "desktop_provider_runtime"},
 	}
 	// Create all roles (least-privilege, non-superuser, no group membership) and non-default databases.
 	for _, s := range specs {
@@ -943,10 +943,10 @@ func (e *slice6V2TopologyEnv) bootstrapSharedPostgresLeastPrivilege(ctx context.
 
 func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Context, pgID string) error {
 	productSQL := strings.Join([]string{
-		"GRANT USAGE ON SCHEMA sandbox_runtime_product TO product_runtime, product_gateway;",
-		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_runtime_product TO product_runtime;",
-		"GRANT SELECT ON ALL TABLES IN SCHEMA sandbox_runtime_product TO product_gateway;",
-		"REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_product.schema_migrations FROM product_runtime, product_gateway;",
+		"GRANT USAGE ON SCHEMA sandbox_product TO product_runtime, product_gateway;",
+		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_product TO product_runtime;",
+		"GRANT SELECT ON ALL TABLES IN SCHEMA sandbox_product TO product_gateway;",
+		"REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_product.schema_migrations FROM product_runtime, product_gateway;",
 	}, " ")
 	if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", "product", "-v", "ON_ERROR_STOP=1", "-c", productSQL); err != nil {
 		return fmt.Errorf("grant product_runtime privileges: %v %s", err, strings.TrimSpace(string(out)))
@@ -959,11 +959,11 @@ func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Co
 		suffix   string
 	}{
 		{"provider", "provider_runtime", "", "", ""},
-		{"provider_browser", "browser_provider_runtime", "provider-browser-runtime", "browser-sandbox-runtime", "browser"},
-		{"provider_desktop", "desktop_provider_runtime", "provider-desktop-runtime", "desktop-sandbox-runtime", "desktop"},
+		{"provider_browser", "browser_provider_runtime", "provider-browser-runtime", "browser-sandbox", "browser"},
+		{"provider_desktop", "desktop_provider_runtime", "provider-desktop-runtime", "desktop-sandbox", "desktop"},
 	} {
 		providerSQL := fmt.Sprintf(
-			"GRANT USAGE ON SCHEMA sandbox_runtime_provider TO %s; GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO %s; GRANT SELECT, UPDATE ON sandbox_runtime_provider.control_state TO %s; REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_provider.schema_migrations FROM %s;",
+			"GRANT USAGE ON SCHEMA sandbox_provider TO %s; GRANT SELECT ON sandbox_provider.schema_migrations TO %s; GRANT SELECT, UPDATE ON sandbox_provider.control_state TO %s; REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_provider.schema_migrations FROM %s;",
 			item.role, item.role, item.role, item.role,
 		)
 		if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", item.db, "-v", "ON_ERROR_STOP=1", "-c", providerSQL); err != nil {
@@ -1005,7 +1005,7 @@ func (e *slice6V2TopologyEnv) grantPostMigrationRuntimePrivileges(ctx context.Co
 				return fmt.Errorf("marshal sandbox identity docs for %s: %w", item.owner, dErr2)
 			}
 			initSQL := fmt.Sprintf(
-				`INSERT INTO sandbox_runtime_provider.control_state (singleton, revision, documents) VALUES (true, 1, '%s'::jsonb) ON CONFLICT (singleton) DO UPDATE SET documents = sandbox_runtime_provider.control_state.documents || EXCLUDED.documents, revision = sandbox_runtime_provider.control_state.revision + 1;`,
+				`INSERT INTO sandbox_provider.control_state (singleton, revision, documents) VALUES (true, 1, '%s'::jsonb) ON CONFLICT (singleton) DO UPDATE SET documents = sandbox_provider.control_state.documents || EXCLUDED.documents, revision = sandbox_provider.control_state.revision + 1;`,
 				strings.ReplaceAll(string(docsRaw), "'", "''"),
 			)
 			if out, err := e.docker(ctx, "exec", pgID, "psql", "-U", "postgres", "-d", item.db, "-v", "ON_ERROR_STOP=1", "-c", initSQL); err != nil {
@@ -1055,7 +1055,7 @@ func (e *slice6V2TopologyEnv) provisionBrowserCapacityAndWitness(ctx context.Con
 		TLSConfig: &tls.Config{
 			MinVersion: tls.VersionTLS13,
 			RootCAs:    roots,
-			ServerName: "capacity.sandbox-runtime.test",
+			ServerName: "capacity.sandbox.test",
 		},
 	})
 	defer func() { _ = redisClient.Close() }()
@@ -1067,7 +1067,7 @@ func (e *slice6V2TopologyEnv) provisionBrowserCapacityAndWitness(ctx context.Con
 	pgCfg.ConnConfig.TLSConfig = &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		RootCAs:    roots,
-		ServerName: "action-history.sandbox-runtime.test",
+		ServerName: "action-history.sandbox.test",
 	}
 	pgPool, err := pgxpool.NewWithConfig(ctx, pgCfg)
 	if err != nil {
@@ -1120,7 +1120,7 @@ func (e *slice6V2TopologyEnv) seedAuthorizedGuestBinding(ctx context.Context, pg
 	credHex := hex.EncodeToString(credSum[:])
 	caps := `["development.health","workspace.materialize.prepare","workspace.materialize.write","workspace.materialize.commit","workspace.materialize.finalize","workspace.materialize.rollback"]`
 	sql := fmt.Sprintf(`
-INSERT INTO sandbox_runtime_product.workspaces (
+INSERT INTO sandbox_product.workspaces (
 	tenant_id, workspace_id, owner_actor_type, owner_actor_id, display_name,
 	primary_slot_key, desired_state, observed_state, version, lease_expires_at,
 	next_event_sequence, created_at, updated_at
@@ -1130,7 +1130,7 @@ INSERT INTO sandbox_runtime_product.workspaces (
 	2, clock_timestamp(), clock_timestamp()
 ) ON CONFLICT DO NOTHING;
 
-INSERT INTO sandbox_runtime_product.workspace_slots (
+INSERT INTO sandbox_product.workspace_slots (
 	tenant_id, workspace_id, slot_key, kind, profile_id, required_capabilities,
 	desired_state, observed_state, generation, observed_generation, version, created_at, updated_at
 ) VALUES (
@@ -1138,7 +1138,7 @@ INSERT INTO sandbox_runtime_product.workspace_slots (
 	'%s'::jsonb, 'ready', 'ready', 1, 1, 1, clock_timestamp(), clock_timestamp()
 ) ON CONFLICT DO NOTHING;
 
-INSERT INTO sandbox_runtime_product.guest_bindings (
+INSERT INTO sandbox_product.guest_bindings (
 	tenant_id, workspace_id, slot_key, slot_profile_id, slot_generation, binding_generation,
 	guest_id, credential_digest, public_key, protocol_version, capabilities, state,
 	expires_at, created_at, updated_at

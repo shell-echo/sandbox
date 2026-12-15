@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/contractlock"
+	"github.com/shell-echo/sandbox/internal/contractlock"
 )
 
 func main() {
-	lockPath := flag.String("lock", "compatibility/sandbox-runtime/contract.lock.json", "path to the local Provider Contract lock")
+	lockPath := flag.String("lock", "compatibility/sandbox/contract.lock.json", "path to the local Provider Contract lock")
 	sourceRoot := flag.String("source-root", ".", "path to the repository containing the locked Contract tree")
 	flag.Parse()
 

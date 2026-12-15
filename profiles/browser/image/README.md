@@ -19,7 +19,7 @@ docker build \
   --build-arg BASE_IMAGE_DIGEST=sha256:2fc473f3f926ccae8dbfedf60897937dece94ff7bbdfab20457ebfc732c2b162 \
   --build-arg SOURCE_DATE_EPOCH=0 \
   --build-arg VCS_REF=$(git rev-parse HEAD) \
-  --tag sandbox-runtime-browser:dev-arm64 \
+  --tag sandbox-browser:dev-arm64 \
   .
 ```
 
@@ -56,7 +56,7 @@ docker run --rm \
   --pids-limit 256 \
   --tmpfs /tmp:rw,noexec,nosuid,size=256m \
   --tmpfs /workspace:rw,noexec,nosuid,size=1g \
-  sandbox-runtime-browser:dev-arm64
+  sandbox-browser:dev-arm64
 ```
 
 The guest CDP endpoint is fixed to `127.0.0.1:9222` and is never published by
@@ -65,8 +65,8 @@ no unsandboxed override. Run the reproducible integration gate for either
 locked platform with:
 
 ```bash
-SANDBOX_RUNTIME_BROWSER_IMAGE_INTEGRATION=1 \
-SANDBOX_RUNTIME_BROWSER_PLATFORM=linux/arm64/v8 \
+SANDBOX_BROWSER_IMAGE_INTEGRATION=1 \
+SANDBOX_BROWSER_PLATFORM=linux/arm64/v8 \
 go test -tags=integration -count=1 -run '^TestBrowserImageSandboxIntegration$' \
   ./profiles/browser/image
 ```
@@ -96,7 +96,7 @@ native-architecture publication is:
 | --- | --- |
 | Workflow run | `33724368530` |
 | Source | `58ed0093816d3daa3000750013b8e5991ef4bcf7` |
-| Image | `ghcr.io/shell-echo/sandbox-runtime-browser@sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f` |
+| Image | `ghcr.io/shell-echo/sandbox-browser@sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f` |
 | Immutable tag | `sha-58ed0093816d3daa3000750013b8e5991ef4bcf7` |
 | linux/amd64 content manifest | `sha256:5e68861696218355998a552800908fd9ef26698435010761f9f7265145a3c746` |
 | linux/arm64/v8 content manifest | `sha256:93ddabde08132c50650d141cf47403263622fe72a5fad1ffaffbf69a94e35591` |
@@ -130,7 +130,7 @@ remain unchanged. This does not allocate or authorize a production identity
 slot:
 
 ```bash
-SANDBOX_RUNTIME_BROWSER_HIGH_UID_INTEGRATION=1 \
+SANDBOX_BROWSER_HIGH_UID_INTEGRATION=1 \
 go test -tags=integration -race -count=1 \
   -run '^TestBrowserImageHighUID$' ./profiles/browser/image
 ```

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/internal/conformance"
+	"github.com/shell-echo/sandbox/internal/conformance"
 )
 
 func main() {

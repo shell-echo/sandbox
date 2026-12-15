@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-const ControlConsumerBoundaryProtocol = "sandbox-runtime.control-consumer-boundary.v1"
+const ControlConsumerBoundaryProtocol = "sandbox.control-consumer-boundary.v1"
 
 // ControlConsumerBoundary describes a HELD diagnostic projection, not a second
 // permission registry or full service readiness. All authority remains in the

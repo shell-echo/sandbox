@@ -12,10 +12,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // These field orders match the production command's closed canonical v4 JSON.
@@ -152,13 +152,13 @@ func slice6BuildCertificateControllerConfig(composed slice6VaultComposedInputs,
 	credentialPublic := base64.RawURLEncoding.EncodeToString(credentialPrivate.Public().(ed25519.PublicKey))
 	clear(credentialPrivate)
 	config := slice6CertificateControllerConfig{
-		Protocol:            "sandbox-runtime.certificate-controller-config.v4",
+		Protocol:            "sandbox.certificate-controller-config.v4",
 		SecurityProfilePath: "/run/phase6/config/profile.json", SecurityProfileDigest: profile.ProfileDigest,
 		PeerCRLSourcesPath: "/run/phase6/config/peer-crl-sources.json", PeerCRLSourcesDigest: composed.PeerSources.Digest(),
 		EnvironmentDigest: profile.EnvironmentDigest, ProfileDigest: profile.PrincipalProfileDigest,
 		LedgerPath: ledgerPath, ControllerKeyID: profile.CertificateController.ResponseKeyID,
 		MaximumActiveCertificates: 2, MaximumLedgerAgeSeconds: 24 * 3600, ReapIntervalSeconds: 1,
-		VaultEndpoint: "https://vault.sandbox-runtime.test:8200", VaultServerName: "vault.sandbox-runtime.test",
+		VaultEndpoint: "https://vault.sandbox.test:8200", VaultServerName: "vault.sandbox.test",
 		VaultClientCertificatePEM: bytes.Clone(vaultClientCertificate), VaultMount: "pki", OperationTimeoutSeconds: 15,
 		ManagedVaultTLS: slice6CertificateManagedTLS{
 			PolicyID:                  profile.CertificateController.ManagedPolicyID,

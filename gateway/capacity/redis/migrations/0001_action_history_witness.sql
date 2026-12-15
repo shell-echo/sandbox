@@ -1,9 +1,9 @@
 BEGIN;
 
-CREATE SCHEMA IF NOT EXISTS sandbox_runtime;
-REVOKE ALL ON SCHEMA sandbox_runtime FROM PUBLIC;
+CREATE SCHEMA IF NOT EXISTS sandbox;
+REVOKE ALL ON SCHEMA sandbox FROM PUBLIC;
 
-CREATE TABLE sandbox_runtime.action_history_witnesses (
+CREATE TABLE sandbox.action_history_witnesses (
     namespace_fingerprint bytea NOT NULL,
     policy_fingerprint bytea NOT NULL,
     format_version smallint NOT NULL,
@@ -24,6 +24,6 @@ CREATE TABLE sandbox_runtime.action_history_witnesses (
         CHECK (octet_length(token) = 32)
 );
 
-REVOKE ALL ON TABLE sandbox_runtime.action_history_witnesses FROM PUBLIC;
+REVOKE ALL ON TABLE sandbox.action_history_witnesses FROM PUBLIC;
 
 COMMIT;

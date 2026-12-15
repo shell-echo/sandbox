@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
+	"github.com/shell-echo/sandbox/instance"
 )
 
 func TestRepositoryCRUDAndSnapshots(t *testing.T) {

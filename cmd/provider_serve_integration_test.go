@@ -31,15 +31,15 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
-const providerProcessCodingImage = "ghcr.io/shell-echo/sandbox-runtime-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
+const providerProcessCodingImage = "ghcr.io/shell-echo/sandbox-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
 
 func TestProviderProcessProductionIntegration(t *testing.T) { //nolint:maintidx
-	if os.Getenv("SANDBOX_RUNTIME_PROVIDER_PROCESS_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PROVIDER_PROCESS_INTEGRATION=1 to run")
+	if os.Getenv("SANDBOX_PROVIDER_PROCESS_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_PROVIDER_PROCESS_INTEGRATION=1 to run")
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatal("docker is required")
@@ -51,7 +51,7 @@ func TestProviderProcessProductionIntegration(t *testing.T) { //nolint:maintidx
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	runID := fmt.Sprintf("phase6-provider-%d-%d", time.Now().UnixNano(), os.Getpid())
-	container := "sandbox-runtime-" + runID
+	container := "sandbox-" + runID
 	removeContainer := func() { _ = exec.Command("docker", "rm", "-f", container).Run() }
 	t.Cleanup(removeContainer)
 	output, err := exec.CommandContext(ctx, "docker", "run", "-d", "--name", container,
@@ -89,10 +89,10 @@ func TestProviderProcessProductionIntegration(t *testing.T) { //nolint:maintidx
 		t.Fatal(err)
 	}
 	migrationPool.Close()
-	if _, err := adminPool.Exec(ctx, `GRANT USAGE ON SCHEMA sandbox_runtime_provider TO provider_runtime;
-GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO provider_runtime;
-GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtime;
-REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_runtime_provider.schema_migrations FROM provider_runtime`); err != nil {
+	if _, err := adminPool.Exec(ctx, `GRANT USAGE ON SCHEMA sandbox_provider TO provider_runtime;
+GRANT SELECT ON sandbox_provider.schema_migrations TO provider_runtime;
+GRANT SELECT,UPDATE ON sandbox_provider.control_state TO provider_runtime;
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_provider.schema_migrations FROM provider_runtime`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -105,7 +105,7 @@ REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_runtime_provi
 	admissionKeyPath := filepath.Join(directory, "admission.pem")
 	configPath := filepath.Join(directory, "config.toml")
 	logPath := filepath.Join(directory, "provider.log")
-	binaryPath := filepath.Join(directory, "sandbox-runtime")
+	binaryPath := filepath.Join(directory, "sandbox")
 	dataRoot := filepath.Join(directory, "runtime")
 	stagingRoot := filepath.Join(directory, "staging")
 	writePrivateIntegrationFile(t, migrationPath, migrationDSN+"\n")
@@ -158,7 +158,7 @@ suite_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 [provider_process.protected_admission]
 issuer = "https://product.example.test"
-provider_instance_audience = "urn:shell-echo:sandbox-runtime:provider-instance:production-1"
+provider_instance_audience = "urn:shell-echo:sandbox:provider-instance:production-1"
 
 [[provider_process.protected_admission.trusted_verification_keys]]
 id = "product-ed25519-1"
@@ -197,9 +197,9 @@ namespace = "provider-production"
 controller_id = "provider-controller-1"
 
 [provider_process.coding.terminal]
-runtime_profile_id = "sandbox-runtime-coding-shell-v1"
+runtime_profile_id = "sandbox-coding-shell-v1"
 capability_profile_id = "terminal-v1"
-broker_path = "/usr/local/libexec/sandbox-runtime/terminal-broker"
+broker_path = "/usr/local/libexec/sandbox/terminal-broker"
 shell_path = "/bin/sh"
 max_sessions_per_sandbox = 4
 max_sessions_per_controller = 64
@@ -350,7 +350,7 @@ func assertProviderProcessCapability(t *testing.T, client *http.Client, endpoint
 	}
 	sort.Strings(got)
 	want := []string{"sandbox.exec", "sandbox.lifecycle-control", "sandbox.terminal", "sandbox.terminal-connect", "sandbox.terminal-control"}
-	if !reflect.DeepEqual(got, want) || len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-runtime-coding-shell-v1" {
+	if !reflect.DeepEqual(got, want) || len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-coding-shell-v1" {
 		t.Fatalf("Provider capability advertisement = %#v / %#v", got, document.RuntimeProfiles)
 	}
 }
@@ -394,13 +394,13 @@ func assertProviderRuntimeRole(t *testing.T, ctx context.Context, dsn string) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, `CREATE TABLE sandbox_runtime_provider.unsafe(id bigint)`); err == nil {
+	if _, err := pool.Exec(ctx, `CREATE TABLE sandbox_provider.unsafe(id bigint)`); err == nil {
 		t.Fatal("Provider runtime role retained DDL authority")
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO sandbox_runtime_provider.schema_migrations(version,digest) VALUES(999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err == nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO sandbox_provider.schema_migrations(version,digest) VALUES(999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err == nil {
 		t.Fatal("Provider runtime role retained migration-ledger write authority")
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM sandbox_runtime_provider.control_state`); err == nil {
+	if _, err := pool.Exec(ctx, `DELETE FROM sandbox_provider.control_state`); err == nil {
 		t.Fatal("Provider runtime role retained destructive control-state authority")
 	}
 }

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
-	instancefile "github.com/shell-echo/sandbox-runtime/instance/file"
+	"github.com/shell-echo/sandbox/instance"
+	instancefile "github.com/shell-echo/sandbox/instance/file"
 )
 
 func TestRepositoryPersistsLifecycle(t *testing.T) {

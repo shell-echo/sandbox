@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This operator-only bootstrap runs on a fresh isolated PostgreSQL process.
@@ -62,8 +62,8 @@ func slice6BootstrapProductPostgres(t *testing.T, ctx context.Context, run slice
 		slice6ProductSQLExec(t, ctx, run, serverID, "postgres", statement)
 	}
 	for _, statement := range []string{
-		"CREATE SCHEMA sandbox_runtime_product AUTHORIZATION postgres",
-		"REVOKE ALL ON SCHEMA sandbox_runtime_product FROM PUBLIC",
+		"CREATE SCHEMA sandbox_product AUTHORIZATION postgres",
+		"REVOKE ALL ON SCHEMA sandbox_product FROM PUBLIC",
 		"REVOKE ALL ON SCHEMA public FROM PUBLIC",
 	} {
 		slice6ProductSQLExec(t, ctx, run, serverID, "product", statement)
@@ -94,7 +94,7 @@ func slice6BootstrapProductPostgres(t *testing.T, ctx context.Context, run slice
 		slice6ProductSQLExec(t, ctx, run, serverID, "postgres", statement)
 	}
 	slice6ProductSQLExec(t, ctx, run, serverID, "product",
-		"GRANT USAGE,CREATE ON SCHEMA sandbox_runtime_product TO product_migrator")
+		"GRANT USAGE,CREATE ON SCHEMA sandbox_product TO product_migrator")
 	slice6VerifyProductSQLBootstrap(t, ctx, run, serverID)
 	dsns := slice6ProductPostgresDSNs{
 		Migration: slice6ProductBoundDSN(migration.ServerHost, migration.ServerPort, migration.Database,
@@ -228,15 +228,15 @@ func slice6VerifyProductSQLBootstrap(t *testing.T, ctx context.Context,
 	slice6ProductSQLExpect(t, ctx, run, serverID, "product",
 		"SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='product'", "postgres")
 	slice6ProductSQLExpect(t, ctx, run, serverID, "product",
-		"SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='sandbox_runtime_product'", "postgres")
+		"SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='sandbox_product'", "postgres")
 	slice6ProductSQLExpect(t, ctx, run, serverID, "product",
-		"SELECT has_schema_privilege('product_migrator','sandbox_runtime_product','USAGE'),has_schema_privilege('product_migrator','sandbox_runtime_product','CREATE')", "t|t")
+		"SELECT has_schema_privilege('product_migrator','sandbox_product','USAGE'),has_schema_privilege('product_migrator','sandbox_product','CREATE')", "t|t")
 	slice6ProductSQLExpect(t, ctx, run, serverID, "product",
-		"SELECT has_schema_privilege('product_runtime','sandbox_runtime_product','USAGE'),has_schema_privilege('product_runtime','sandbox_runtime_product','CREATE')", "f|f")
+		"SELECT has_schema_privilege('product_runtime','sandbox_product','USAGE'),has_schema_privilege('product_runtime','sandbox_product','CREATE')", "f|f")
 	slice6ProductSQLExpect(t, ctx, run, serverID, "product",
 		"SELECT count(*) FROM pg_catalog.aclexplode((SELECT datacl FROM pg_database WHERE datname='product')) WHERE grantee=0", "0")
 	slice6ProductSQLExpect(t, ctx, run, serverID, "product",
-		"SELECT count(*) FROM pg_catalog.aclexplode((SELECT nspacl FROM pg_namespace WHERE nspname='sandbox_runtime_product')) WHERE grantee=0", "0")
+		"SELECT count(*) FROM pg_catalog.aclexplode((SELECT nspacl FROM pg_namespace WHERE nspname='sandbox_product')) WHERE grantee=0", "0")
 }
 
 func TestSlice6ProductSQLRoleInputFailsBeforeDocker(t *testing.T) {

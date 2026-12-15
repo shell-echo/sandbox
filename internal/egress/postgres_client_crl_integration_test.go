@@ -22,17 +22,17 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 // This is a controlled PostgreSQL service diagnostic, not the final Vault CRL
 // publication or nine-owner gate. It tests actual new TLS handshakes, not a
 // config reload acknowledgement or an on-disk CRL digest alone.
 func TestRealPostgresClientCRLActivation(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_POSTGRES_CRL_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_POSTGRES_CRL_INTEGRATION=1")
+	if os.Getenv("SANDBOX_POSTGRES_CRL_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_POSTGRES_CRL_INTEGRATION=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -55,11 +55,11 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	clientCA, clientKey, _ := integrationCA(t, now, "postgres-client-crl-ca")
 	serverCA, serverKey, serverRoot := integrationCA(t, now, "postgres-server-crl-ca")
-	server := integrationLeaf(t, now, serverCA, serverKey, "", "spiffe://sandbox-runtime.test/external/postgres",
-		"postgres.sandbox-runtime.test", x509.ExtKeyUsageServerAuth)
+	server := integrationLeaf(t, now, serverCA, serverKey, "", "spiffe://sandbox.test/external/postgres",
+		"postgres.sandbox.test", x509.ExtKeyUsageServerAuth)
 	t.Run("same-ca-wrong-uri", func(t *testing.T) {
 		wrong := integrationLeaf(t, now, serverCA, serverKey, "",
-			"spiffe://sandbox-runtime.test/external/other", "postgres.sandbox-runtime.test",
+			"spiffe://sandbox.test/external/other", "postgres.sandbox.test",
 			x509.ExtKeyUsageServerAuth)
 		left, right := net.Pipe()
 		serverDone := make(chan error, 1)
@@ -69,14 +69,14 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 		}()
 		var identityCallbacks atomic.Int32
 		client := tls.Client(left, &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13,
-			ServerName: "postgres.sandbox-runtime.test", RootCAs: serverRoot,
+			ServerName: "postgres.sandbox.test", RootCAs: serverRoot,
 			VerifyConnection: func(state tls.ConnectionState) error {
 				if state.HandshakeComplete || len(state.VerifiedChains) != 1 {
 					return ErrUnavailable
 				}
 				identityCallbacks.Add(1)
-				return directPostgresVerifyServer(state, "spiffe://sandbox-runtime.test/external/postgres",
-					"postgres.sandbox-runtime.test")
+				return directPostgresVerifyServer(state, "spiffe://sandbox.test/external/postgres",
+					"postgres.sandbox.test")
 			}})
 		handshakeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		err := client.HandshakeContext(handshakeCtx)
@@ -103,7 +103,7 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 	if err != nil {
 		t.Fatal("synthetic server CRL was not complete and valid")
 	}
-	clientURI := "spiffe://sandbox-runtime.test/provider-browser-runtime"
+	clientURI := "spiffe://sandbox.test/provider-browser-runtime"
 	bad := integrationLeaf(t, now, clientCA, clientKey, "browser_provider_runtime", clientURI, "", x509.ExtKeyUsageClientAuth)
 	good := integrationLeaf(t, now, clientCA, clientKey, "browser_provider_runtime", clientURI, "", x509.ExtKeyUsageClientAuth)
 	badLeaf, err := x509.ParseCertificate(bad.Certificate.Certificate[0])
@@ -190,7 +190,7 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 			return err
 		}
 		configuration.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13,
-			ServerName: "postgres.sandbox-runtime.test", RootCAs: serverRoot, Certificates: []tls.Certificate{certificate}}
+			ServerName: "postgres.sandbox.test", RootCAs: serverRoot, Certificates: []tls.Certificate{certificate}}
 		connectionCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		defer stop()
 		connection, err := pgx.ConnectConfig(connectionCtx, configuration)
@@ -235,7 +235,7 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 	if err := ownGuard.Refresh(ctx); err != nil {
 		t.Fatalf("client signer guard bootstrap failed: %v", err)
 	}
-	poolConfig, err := pgxpool.ParseConfig("postgres://browser_provider_runtime:runtime-secret@postgres.sandbox-runtime.test:5432/provider_browser?sslmode=verify-full")
+	poolConfig, err := pgxpool.ParseConfig("postgres://browser_provider_runtime:runtime-secret@postgres.sandbox.test:5432/provider_browser?sslmode=verify-full")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,30 +243,30 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 	poolConfig.MaxConns = 1
 	var incompleteCallbacks atomic.Int32
 	poolConfig.ConnConfig.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13,
-		ServerName: "postgres.sandbox-runtime.test", RootCAs: serverRoot,
+		ServerName: "postgres.sandbox.test", RootCAs: serverRoot,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return &selectedCertificate, nil },
 		VerifyConnection: func(state tls.ConnectionState) error {
 			if !state.HandshakeComplete {
 				incompleteCallbacks.Add(1)
 			}
-			return directPostgresVerifyServer(state, "spiffe://sandbox-runtime.test/external/postgres",
-				"postgres.sandbox-runtime.test")
+			return directPostgresVerifyServer(state, "spiffe://sandbox.test/external/postgres",
+				"postgres.sandbox.test")
 		}}
 	poolConfig.ConnConfig.DialFunc = func(dialContext context.Context, network, address string) (net.Conn, error) {
-		if network != "tcp" || address != "postgres.sandbox-runtime.test:5432" {
+		if network != "tcp" || address != "postgres.sandbox.test:5432" {
 			return nil, ErrUnavailable
 		}
 		return (&net.Dialer{}).DialContext(dialContext, "tcp", net.JoinHostPort("127.0.0.1", port))
 	}
 	poolConfig.ConnConfig.LookupFunc = func(_ context.Context, host string) ([]string, error) {
-		if host != "postgres.sandbox-runtime.test" {
+		if host != "postgres.sandbox.test" {
 			return nil, ErrUnavailable
 		}
 		return []string{host}, nil
 	}
 	peerGuard := &combinedPostgresPeerGuard{crl: verifiedServerCRL}
 	peerAuthority := securityprofile.Slice6PostgresAuthority{Owner: "provider-browser-runtime",
-		PeerEdgeID: "provider-browser-postgres", ServerHost: "postgres.sandbox-runtime.test",
+		PeerEdgeID: "provider-browser-postgres", ServerHost: "postgres.sandbox.test",
 		ServerPort: 5432, Database: "provider_browser", SQLRole: "browser_provider_runtime",
 		ServerAnchor: securityprofile.TrustAnchor{ID: "external-server-ca"}}
 	if err := BindPostgresPeerGuard(poolConfig, peerAuthority, peerGuard); err != nil {
@@ -433,7 +433,7 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 			expectedIdentity: 1, expectedChecks: 1, expectedTracks: 1, expectedForgets: 1},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			negative, parseErr := pgxpool.ParseConfig("postgres://browser_provider_runtime:runtime-secret@postgres.sandbox-runtime.test:5432/provider_browser?sslmode=verify-full")
+			negative, parseErr := pgxpool.ParseConfig("postgres://browser_provider_runtime:runtime-secret@postgres.sandbox.test:5432/provider_browser?sslmode=verify-full")
 			if parseErr != nil {
 				t.Fatal(parseErr)
 			}
@@ -444,7 +444,7 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 			}
 			var identityCallbacks atomic.Int32
 			negative.ConnConfig.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13,
-				ServerName: "postgres.sandbox-runtime.test", RootCAs: roots,
+				ServerName: "postgres.sandbox.test", RootCAs: roots,
 				GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 					return &scenario.certificate, nil
 				}, VerifyConnection: func(state tls.ConnectionState) error {
@@ -452,8 +452,8 @@ func TestRealPostgresClientCRLActivation(t *testing.T) {
 						return ErrUnavailable
 					}
 					identityCallbacks.Add(1)
-					return directPostgresVerifyServer(state, "spiffe://sandbox-runtime.test/external/postgres",
-						"postgres.sandbox-runtime.test")
+					return directPostgresVerifyServer(state, "spiffe://sandbox.test/external/postgres",
+						"postgres.sandbox.test")
 				}}
 			negative.ConnConfig.LookupFunc = poolConfig.ConnConfig.LookupFunc
 			negative.ConnConfig.DialFunc = poolConfig.ConnConfig.DialFunc

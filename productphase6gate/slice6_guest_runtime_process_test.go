@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6GuestRuntimeProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_RUNTIME_PROCESS"
-const slice6GuestImageUtilityPreflightEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_IMAGE_UTILITY_PREFLIGHT"
+const slice6GuestRuntimeProcessEnv = "SANDBOX_PHASE6_SLICE6_GUEST_RUNTIME_PROCESS"
+const slice6GuestImageUtilityPreflightEnv = "SANDBOX_PHASE6_SLICE6_GUEST_IMAGE_UTILITY_PREFLIGHT"
 
 // The shell digest is measured from the exact selected Guest image before it
 // is used as a v3 toolchain. This is a finite, networkless operator probe.

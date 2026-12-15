@@ -24,8 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const (
@@ -37,7 +37,7 @@ const (
 //go:embed assets/*
 var assets embed.FS
 
-//go:generate go run ../internal/cmd/productweb-client-gen -openapi ../product-contract/openapi/sandbox-runtime-product-v1alpha1.yaml -output assets/client.generated.js
+//go:generate go run ../internal/cmd/productweb-client-gen -openapi ../product-contract/openapi/sandbox-product-v1alpha1.yaml -output assets/client.generated.js
 
 type Options struct {
 	ProductAPI           http.Handler

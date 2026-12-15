@@ -1,0 +1,37 @@
+{
+  "format_version": 2,
+  "source": {
+    "repository": "https://github.com/shell-echo/sandbox.git",
+    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
+    "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168"
+  },
+  "contract": {
+    "root": "contract",
+    "namespace": "urn:shell-echo:sandbox:provider-v1",
+    "version": "1.0.0",
+    "license": "MIT",
+    "manifest_path": "contract/compatibility/contract-manifest.json",
+    "manifest_digest": "sha256:def4542041e8651904979dfc73cf4a0b253dbeb4f799e302c3d818b2fb96986e",
+    "openapi_path": "contract/openapi/sandbox-provider-v1.yaml",
+    "openapi_sha256": "sha256:ce2f29963ed7d9e8054302c35998b41e7c876c37b1720fd4a8059ddabd2611a2",
+    "semantic_rules_path": "contract/semantic-rules/provider-v1.json",
+    "semantic_rules_sha256": "sha256:c137b32cd68d1596eef21626412040b1cd5b0ec0c6da118ac35ab422625cc8b6",
+    "fixtures_root": "contract/fixtures"
+  },
+  "sandbox_suite": {
+    "path": "contract/conformance/provider-v1/suite.json",
+    "suite_id": "sandbox-provider",
+    "suite_version": "1.0.0",
+    "suite_digest": "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391",
+    "suite_digest_profile": "rfc8785-full-document-excluding-suite-digest-v1",
+    "required_profile": "sandbox-provider-v1"
+  },
+  "provider_remote_suite": {
+    "path": "contract/conformance/provider-remote-v1/suite.json",
+    "suite_id": "sandbox-provider-remote",
+    "suite_version": "1.0.0",
+    "suite_digest": "sha256:1c5576a9accaaaf1110d764462ea7a44805c8d25545c269d4e0dc88ae3e4f3ac",
+    "suite_digest_profile": "rfc8785-full-document-excluding-suite-digest-v1",
+    "required_profile": "sandbox-provider-remote-discovery-v1"
+  }
+}

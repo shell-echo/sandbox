@@ -20,7 +20,7 @@ import (
 
 const (
 	ProviderIssuer   = "https://caller.example.test/control"
-	ProviderAudience = "urn:shell-echo:sandbox-runtime:provider-instance:qualification"
+	ProviderAudience = "urn:shell-echo:sandbox:provider-instance:qualification"
 )
 
 var ErrCredentialPreparation = errors.New("qualification credential preparation failed")

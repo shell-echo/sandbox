@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const (
 	testIssuer   = "https://identity.product.example.test"
-	testAudience = "urn:shell-echo:sandbox-runtime:product-api:production"
+	testAudience = "urn:shell-echo:sandbox:product-api:production"
 )
 
 type fixedClock struct{ now time.Time }

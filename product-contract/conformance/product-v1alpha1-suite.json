@@ -1,5 +1,5 @@
 {
-  "suite_id": "sandbox-runtime-product-v1alpha1",
+  "suite_id": "sandbox-product-v1alpha1",
   "suite_version": "0.1.0",
   "execution_mode": "repository-go-test",
   "cases": [

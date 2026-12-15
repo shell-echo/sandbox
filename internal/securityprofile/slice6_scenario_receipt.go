@@ -5,7 +5,7 @@ import "time"
 // Scenario receipts are private, run-scoped observations. This closed v2
 // shape replaces the old list of asserted labels. It still cannot attest
 // origin: only the trusted live harness may populate these measurements.
-const slice6ScenarioReceiptProtocol = "sandbox-runtime.phase6-slice6-scenario-raw.v2"
+const slice6ScenarioReceiptProtocol = "sandbox.phase6-slice6-scenario-raw.v2"
 
 type slice6ScenarioRawReceipt struct {
 	Protocol     string                      `json:"protocol"`

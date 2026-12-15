@@ -103,7 +103,7 @@ func TestBrowserCapabilitySourceAdvertisesExactReferenceProfile(t *testing.T) {
 	if len(snapshot.Capabilities) != 1 || snapshot.Capabilities[0].ID != "sandbox.browser" ||
 		len(snapshot.Capabilities[0].Versions) != 1 || snapshot.Capabilities[0].Versions[0] != "1.0.0" ||
 		len(snapshot.Capabilities[0].Profiles) != 1 || snapshot.Capabilities[0].Profiles[0] != "browser-v1" ||
-		len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-runtime-browser-v1" ||
+		len(snapshot.RuntimeProfiles) != 1 || snapshot.RuntimeProfiles[0].ID != "sandbox-browser-v1" ||
 		len(snapshot.RuntimeProfiles[0].Architecture) != 1 || snapshot.RuntimeProfiles[0].Architecture[0] != "arm64" ||
 		len(snapshot.RuntimeProfiles[0].CapabilityProfileIDs) != 1 || snapshot.RuntimeProfiles[0].CapabilityProfileIDs[0] != "browser-v1" ||
 		len(snapshot.SnapshotRestoreProfiles) != 1 {
@@ -163,8 +163,8 @@ func validConfig(t *testing.T) Config {
 			{ID: "controller-a", Algorithm: "EdDSA", Path: filepath.Join(root, "a.pem")},
 			{ID: "controller-b", Algorithm: "EdDSA", Path: filepath.Join(root, "b.pem")},
 		},
-		JWSIssuer:          "https://reference-caller.sandbox-runtime.test",
-		ProviderRevisionID: "provider-revision-e2e-v1", ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:e2e",
+		JWSIssuer:          "https://reference-caller.sandbox.test",
+		ProviderRevisionID: "provider-revision-e2e-v1", ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:e2e",
 		StateRoot: filepath.Join(root, "state"), RuntimeDataRoot: filepath.Join(root, "runtime"),
 		RuntimeImage: "example.invalid/alpine@sha256:" + strings.Repeat("a", 64), RuntimeControllerID: "reference-e2e-controller",
 		TerminalBrokerPath: filepath.Join(root, "terminal-broker"),

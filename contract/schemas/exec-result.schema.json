@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:exec-result:v1",
-  "title": "Sandbox Runtime Retained Exec Result",
+  "$id": "urn:shell-echo:sandbox:contract:exec-result:v1",
+  "title": "Sandbox Retained Exec Result",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -27,7 +27,7 @@
     "started_at": {"type": "string", "format": "date-time"},
     "completed_at": {"type": "string", "format": "date-time"},
     "retained_until": {"type": "string", "format": "date-time"},
-    "error": {"$ref": "urn:shell-echo:sandbox-runtime:contract:provider-error:v1"}
+    "error": {"$ref": "urn:shell-echo:sandbox:contract:provider-error:v1"}
   },
   "allOf": [
     {

@@ -12,8 +12,8 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
 
 const testGatewayImage = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -543,7 +543,7 @@ func TestInspectRequiresOneExactRoleBoundWorkload(t *testing.T) {
 
 func validOptions() Options {
 	return Options{
-		GatewayImage: testGatewayImage, UplinkNetwork: "sandbox-runtime-browser-uplink",
+		GatewayImage: testGatewayImage, UplinkNetwork: "sandbox-browser-uplink",
 		Namespace: "test-namespace", ControllerID: "controller-1",
 		Policies:    []restricted.Policy{{Reference: "browser-egress-policy-1", AllowedHosts: []string{"allowed.example"}}},
 		MemoryBytes: 64 << 20, NanoCPUs: 250_000_000, PidsLimit: 32,

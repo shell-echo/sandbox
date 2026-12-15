@@ -17,7 +17,7 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 const (
@@ -130,9 +130,9 @@ func New(options Options) (*Capacity, error) {
 	return &Capacity{
 		client: options.Client,
 		keys: []string{
-			"sandbox-runtime:{" + tag + "}:capacity:leases",
-			"sandbox-runtime:{" + tag + "}:capacity:policy",
-			"sandbox-runtime:{" + tag + "}:capacity:fence",
+			"sandbox:{" + tag + "}:capacity:leases",
+			"sandbox:{" + tag + "}:capacity:policy",
+			"sandbox:{" + tag + "}:capacity:fence",
 		},
 		keyTag:     tag,
 		policyArgs: policyArgs,

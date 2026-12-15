@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/netpolicy"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/netpolicy"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 var (

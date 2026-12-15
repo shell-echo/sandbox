@@ -20,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
-const slice6CertificateProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CERTIFICATE_PROCESS"
-const slice6QuiesceProcessEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_QUIESCE_PROCESS"
+const slice6CertificateProcessEnv = "SANDBOX_PHASE6_SLICE6_CERTIFICATE_PROCESS"
+const slice6QuiesceProcessEnv = "SANDBOX_PHASE6_SLICE6_QUIESCE_PROCESS"
 
 type slice6CertificateDrainClass string
 

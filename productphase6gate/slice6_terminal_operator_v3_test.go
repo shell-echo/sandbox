@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
 )
 
 const slice6TerminalV3PlanFile = "guest-e-terminal-v3-plan.json"
@@ -226,7 +226,7 @@ func (run *slice6ReceiptEvidenceRun) recordTerminalV3CleanupOnly(
 		return terminalcleanup.ErrInvalid
 	}
 	receipt := slice6TerminalV3CleanupOnly{
-		Protocol: "sandbox-runtime.phase6-guest-e-terminal-cleanup-only.v1",
+		Protocol: "sandbox.phase6-guest-e-terminal-cleanup-only.v1",
 		RunID:    run.id, Disposition: disposition,
 		EvidenceDigest: evidenceDigest, OperatorID: operatorID,
 		RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano),
@@ -423,7 +423,7 @@ func (sink *slice6TerminalV3Sink) persist(plan terminalcleanup.Plan,
 		return slice6TerminalV3StageError("persist_projection_write")
 	}
 	binding := slice6TerminalV3Binding{
-		Protocol: "sandbox-runtime.phase6-guest-e-terminal-v3-binding.v1",
+		Protocol: "sandbox.phase6-guest-e-terminal-v3-binding.v1",
 		RunID:    sink.Run.id, ProfileDigest: plan.ProfileDigest,
 		PrecleanupDigest: sink.PrecleanupDigest,
 		PlanDigest:       plan.Digest, PlanSHA256: slice6ReceiptSHA256(planRaw),
@@ -479,7 +479,7 @@ func (run *slice6ReceiptEvidenceRun) verifyTerminalV3BindingCore(bindingDigest,
 	defer clear(bindingRaw)
 	var binding slice6TerminalV3Binding
 	if json.Unmarshal(bindingRaw, &binding) != nil ||
-		binding.Protocol != "sandbox-runtime.phase6-guest-e-terminal-v3-binding.v1" ||
+		binding.Protocol != "sandbox.phase6-guest-e-terminal-v3-binding.v1" ||
 		binding.RunID != run.id || binding.PrecleanupDigest != precleanupDigest ||
 		binding.OperatorBinaryDigest != binaryDigest || binding.OperatorContainerID != operatorID ||
 		slice6ReceiptSHA256(bindingRaw) != bindingDigest {

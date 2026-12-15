@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestDescriptorPayloadRecomputesRealSemanticProof(t *testing.T) {
@@ -45,7 +45,7 @@ func TestDescriptorPayloadRecomputesRealSemanticProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := securityprofile.NewSlice6DescriptorPayload("container", "desktop-sandbox-runtime", documents)
+	payload, err := securityprofile.NewSlice6DescriptorPayload("container", "desktop-sandbox", documents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestDescriptorPayloadRecomputesRealSemanticProof(t *testing.T) {
 	if err != nil || hashBytes(raw) == proof.ProofDigest {
 		t.Fatal("raw content digest confused with domain-separated semantic proof")
 	}
-	got, err := verifiedPayload(raw, "container", "desktop-sandbox-runtime", "local",
+	got, err := verifiedPayload(raw, "container", "desktop-sandbox", "local",
 		securityprofile.ImageIdentityOCIIndex, indexDigest, indexDigest, "linux/arm64/v8",
 		manifestDigest, configDigest, proof.ProofDigest)
 	if err != nil || !sameDocuments(got, documents) {
@@ -75,14 +75,14 @@ func TestDescriptorPayloadRecomputesRealSemanticProof(t *testing.T) {
 			candidateRaw := bytes.Clone(raw)
 			candidateProof, platform := proof.ProofDigest, "linux/arm64/v8"
 			mutate(&candidateRaw, &candidateProof, &platform)
-			if _, err := verifiedPayload(candidateRaw, "container", "desktop-sandbox-runtime", "local",
+			if _, err := verifiedPayload(candidateRaw, "container", "desktop-sandbox", "local",
 				securityprofile.ImageIdentityOCIIndex, indexDigest, indexDigest, platform,
 				manifestDigest, configDigest, candidateProof); !errors.Is(err, ErrInvalidAdmission) {
 				t.Fatalf("mutated payload admitted: %v", err)
 			}
 		})
 	}
-	if _, err := verifiedPayload(raw, "external", "desktop-sandbox-runtime", "local",
+	if _, err := verifiedPayload(raw, "external", "desktop-sandbox", "local",
 		securityprofile.ImageIdentityOCIIndex, indexDigest, indexDigest, "linux/arm64/v8",
 		manifestDigest, configDigest, proof.ProofDigest); !errors.Is(err, ErrInvalidAdmission) {
 		t.Fatal("wrong payload kind admitted")
@@ -103,7 +103,7 @@ func TestTypedDesktopCandidateProjectionIsExact(t *testing.T) {
 		ArchiveSize: 100, ProfileID: "desktop-profile"}
 	evidence := securityprofile.Slice6Evidence{
 		Profile: securityprofile.Profile{Principals: []securityprofile.Principal{{
-			Name: "desktop-sandbox-runtime", ImageLocation: "local", ImageDigest: desktop.ImageDigest,
+			Name: "desktop-sandbox", ImageLocation: "local", ImageDigest: desktop.ImageDigest,
 			ImagePlatform: desktop.Platform, ImageIdentityKind: desktop.ImageIdentityKind,
 			ImageConfigDigest: desktop.ConfigDigest}}},
 		Candidates: []securityprofile.Slice6CandidateImage{desktop.CandidateEvidence()},

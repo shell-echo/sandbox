@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
 )
 
 // cdpBackend is the Browser executor's only runtime dependency. It connects

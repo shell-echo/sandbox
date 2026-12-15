@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const capacityCredentialsProtocol = "sandbox-runtime.capacity-valkey-credentials.v1"
+const capacityCredentialsProtocol = "sandbox.capacity-valkey-credentials.v1"
 const maxExternalCredentialBytes = 8 << 10
 
 var externalUserPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$`)

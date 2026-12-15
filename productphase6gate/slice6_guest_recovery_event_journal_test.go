@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 const slice6GuestRecoveryEventJournalFile = "guest-e-events.json"
@@ -80,7 +80,7 @@ func (recorder *slice6GuestRecoveryERecorder) seal(run *slice6ReceiptEvidenceRun
 	events := append([]slice6GuestRecoveryEEvent(nil), recorder.events...)
 	recorder.mu.Unlock()
 	return run.writeGuestRecoveryEventJournal(slice6GuestRecoveryEJournal{
-		Protocol: "sandbox-runtime.phase6-guest-e-events.v1", RunID: recorder.runID, Events: events})
+		Protocol: "sandbox.phase6-guest-e-events.v1", RunID: recorder.runID, Events: events})
 }
 
 func slice6GuestRecoveryEventKind(kind string) bool {
@@ -213,7 +213,7 @@ func slice6GuestRecoveryExpectedEvents(input slice6GuestRecoveryPrecleanupInput)
 
 func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryEventJournal(journal slice6GuestRecoveryEJournal) (string, error) {
 	if run == nil || run.check() != nil || journal.RunID != run.id ||
-		journal.Protocol != "sandbox-runtime.phase6-guest-e-events.v1" || len(journal.Events) != slice6GuestRecoveryEventCount {
+		journal.Protocol != "sandbox.phase6-guest-e-events.v1" || len(journal.Events) != slice6GuestRecoveryEventCount {
 		return "", guestreceipt.ErrUnavailable
 	}
 	encoded, err := json.Marshal(journal)
@@ -243,7 +243,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryEventJournal(input slice
 		return guestreceipt.ErrUnavailable
 	}
 	canonical, err := json.Marshal(journal)
-	if err != nil || !bytes.Equal(raw, canonical) || journal.Protocol != "sandbox-runtime.phase6-guest-e-events.v1" ||
+	if err != nil || !bytes.Equal(raw, canonical) || journal.Protocol != "sandbox.phase6-guest-e-events.v1" ||
 		journal.RunID != run.id || len(journal.Events) != slice6GuestRecoveryEventCount {
 		return guestreceipt.ErrUnavailable
 	}
@@ -252,7 +252,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryEventJournal(input slice
 
 func slice6CheckGuestRecoveryEJournal(journal slice6GuestRecoveryEJournal,
 	input slice6GuestRecoveryPrecleanupInput, runID string) error {
-	if journal.Protocol != "sandbox-runtime.phase6-guest-e-events.v1" || journal.RunID != runID ||
+	if journal.Protocol != "sandbox.phase6-guest-e-events.v1" || journal.RunID != runID ||
 		len(journal.Events) != slice6GuestRecoveryEventCount {
 		return guestreceipt.ErrUnavailable
 	}

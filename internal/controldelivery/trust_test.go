@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/processobs"
-	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/processobs"
+	"github.com/shell-echo/sandbox/internal/trustanchor"
 )
 
 func trustChallenge() Challenge {

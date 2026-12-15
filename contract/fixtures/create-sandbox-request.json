@@ -18,7 +18,7 @@
       "reference": "registry.invalid/sandbox/base",
       "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
     },
-    "runtime_profile": "sandbox-runtime-coding-shell-v1",
+    "runtime_profile": "sandbox-coding-shell-v1",
     "resources": {
       "cpu_millis": 1000,
       "memory_bytes": 1073741824,

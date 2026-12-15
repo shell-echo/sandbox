@@ -16,15 +16,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
-const slice6PreflightEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PREFLIGHT"
-const slice6ImageSupplyEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_IMAGE_SUPPLY"
+const slice6PreflightEnv = "SANDBOX_PHASE6_SLICE6_PREFLIGHT"
+const slice6ImageSupplyEnv = "SANDBOX_PHASE6_SLICE6_IMAGE_SUPPLY"
 
 // This pre-profile input check is independent of an operator-authored profile
 // document. It is a bootstrap component, not a completed canonical profile
@@ -36,11 +36,11 @@ func TestPhase6Slice6ImageSupplyPreflight(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
 	supply, err := profilebuilder.LoadImageSupply(ctx,
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT"),
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION"),
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_ROLE_CANDIDATES"),
-		os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"),
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_BROWSER_ARCHIVE"))
+		os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT"),
+		os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION"),
+		os.Getenv("SANDBOX_PHASE6_SLICE6_ROLE_CANDIDATES"),
+		os.Getenv("SANDBOX_DESKTOP_CANDIDATE_MANIFEST"),
+		os.Getenv("SANDBOX_PHASE6_SLICE6_BROWSER_ARCHIVE"))
 	if err != nil || len(supply.LocalRoleTargets) != len(securityprofile.Slice6DesiredLocalRoleTargets()) {
 		t.Fatalf("complete source-bound image supply unavailable: %v", err)
 	}
@@ -63,11 +63,11 @@ func TestPhase6Slice6ResourceDraftPreflight(t *testing.T) {
 	inputs := profilebuilder.ImageDraftInputs{RunID: runID,
 		EnvironmentDigest:      "sha256:" + strings.Repeat("a", 64),
 		PrincipalProfileDigest: "sha256:" + strings.Repeat("b", 64),
-		SourceRoot:             os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT"),
-		SourceRevision:         os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION"),
-		RoleCandidateDirectory: os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_ROLE_CANDIDATES"),
-		DesktopCandidatePath:   os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"),
-		BrowserArchivePath:     os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_BROWSER_ARCHIVE")}
+		SourceRoot:             os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT"),
+		SourceRevision:         os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION"),
+		RoleCandidateDirectory: os.Getenv("SANDBOX_PHASE6_SLICE6_ROLE_CANDIDATES"),
+		DesktopCandidatePath:   os.Getenv("SANDBOX_DESKTOP_CANDIDATE_MANIFEST"),
+		BrowserArchivePath:     os.Getenv("SANDBOX_PHASE6_SLICE6_BROWSER_ARCHIVE")}
 	images, err := profilebuilder.BuildSlice6ImageDraft(ctx, inputs)
 	if err != nil {
 		t.Fatalf("source-bound image draft: %v", err)
@@ -134,7 +134,7 @@ func loadSlice6GateInput(ctx context.Context, profilePath, sourceRoot, sourceRev
 	}
 	matched := false
 	for _, principal := range profile.Principals {
-		if principal.Name == "desktop-sandbox-runtime" {
+		if principal.Name == "desktop-sandbox" {
 			matched = principal.ImageLocation == "local" && principal.ImageDigest == candidate.ImageDigest &&
 				principal.ImagePlatform == candidate.Platform
 		}
@@ -158,7 +158,7 @@ func verifyDesktopCandidateSlots(candidate desktopcandidate.Manifest, profile se
 	}
 	slots := make([]securityprofile.SandboxIdentitySlot, 0)
 	for _, slot := range profile.SandboxIdentitySlots {
-		if slot.Template == "desktop-sandbox-runtime" {
+		if slot.Template == "desktop-sandbox" {
 			slots = append(slots, slot)
 		}
 	}
@@ -201,11 +201,11 @@ func TestPhase6Slice6TopologyPreflight(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
-	input, err := loadSlice6GateInput(ctx, os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE"),
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT"),
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION"),
-		os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"),
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_ROLE_CANDIDATES"))
+	input, err := loadSlice6GateInput(ctx, os.Getenv("SANDBOX_PHASE6_SLICE6_PROFILE"),
+		os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT"),
+		os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION"),
+		os.Getenv("SANDBOX_DESKTOP_CANDIDATE_MANIFEST"),
+		os.Getenv("SANDBOX_PHASE6_SLICE6_ROLE_CANDIDATES"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestPhase6Slice6TopologyPreflight(t *testing.T) {
 func verifySlice6LoadedImageStore(ctx context.Context, input slice6GateInput) (int, error) {
 	inspections := make(map[string][]byte)
 	for _, principal := range input.profile.Principals {
-		if principal.ImageLocation != "local" && principal.Name != "browser-sandbox-runtime" {
+		if principal.ImageLocation != "local" && principal.Name != "browser-sandbox" {
 			continue
 		}
 		key := principal.ImageReference + "/" + principal.ImagePlatform
@@ -231,7 +231,7 @@ func verifySlice6LoadedImageStore(ctx context.Context, input slice6GateInput) (i
 			inspections[key] = output
 		}
 		if verifyLoadedSlice6Image(principal, output) != nil ||
-			(principal.ImageLocation == "local" && principal.Name != "desktop-sandbox-runtime" &&
+			(principal.ImageLocation == "local" && principal.Name != "desktop-sandbox" &&
 				securityprofile.VerifySlice6LocalRoleImageInspect(principal, input.sourceRevision, output) != nil) {
 			return 0, fmt.Errorf("Slice 6 exact role image identity is unavailable for %s", principal.Name)
 		}
@@ -325,15 +325,15 @@ func TestSlice6DesktopCandidateSlotPreflightRejectsUnsupportedIdentity(t *testin
 	}
 	candidate := desktopcandidate.Manifest{WorkloadAccounts: string(encoded)}
 	profile := securityprofile.Profile{SandboxIdentitySlots: []securityprofile.SandboxIdentitySlot{
-		{Template: "browser-sandbox-runtime", WorkloadUID: 21000, WorkloadGID: 31000},
-		{Template: "desktop-sandbox-runtime", WorkloadUID: 42000, WorkloadGID: 52000},
+		{Template: "browser-sandbox", WorkloadUID: 21000, WorkloadGID: 31000},
+		{Template: "desktop-sandbox", WorkloadUID: 42000, WorkloadGID: 52000},
 	}}
 	if err := verifyDesktopCandidateSlots(candidate, profile); err != nil {
 		t.Fatalf("supported Desktop slot rejected: %v", err)
 	}
 	for _, slot := range []securityprofile.SandboxIdentitySlot{
-		{Template: "desktop-sandbox-runtime", WorkloadUID: 20000, WorkloadGID: 30000},
-		{Template: "desktop-sandbox-runtime", WorkloadUID: 42000, WorkloadGID: 30000},
+		{Template: "desktop-sandbox", WorkloadUID: 20000, WorkloadGID: 30000},
+		{Template: "desktop-sandbox", WorkloadUID: 42000, WorkloadGID: 30000},
 	} {
 		wrong := profile
 		wrong.SandboxIdentitySlots = append([]securityprofile.SandboxIdentitySlot(nil), profile.SandboxIdentitySlots...)
@@ -402,7 +402,7 @@ func TestSlice6LoadedImagePreflightRejectsIdentityAndPlatformDrift(t *testing.T)
 func TestSlice6LoadedBrowserPublicationRejectsStoreSubstitution(t *testing.T) {
 	publication := browserimage.LockedPublication()
 	principal := securityprofile.Principal{
-		Name: "browser-sandbox-runtime", ImageReference: publication.Image(),
+		Name: "browser-sandbox", ImageReference: publication.Image(),
 		ImageDigest: publication.Digest, ImageLocation: "registry",
 		ImageIdentityKind: securityprofile.ImageIdentityOCIIndex,
 		ImagePlatform:     "linux/arm64/v8", ImageSelectedManifestDigest: browserimage.PublishedARM64Manifest,

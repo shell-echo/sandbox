@@ -22,7 +22,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/shell-echo/sandbox-runtime/internal/suitedigest"
+	"github.com/shell-echo/sandbox/internal/suitedigest"
 )
 
 const (
@@ -219,7 +219,7 @@ func (l Lock) Validate() error {
 			return fmt.Errorf("%s path must be inside the Contract root", name)
 		}
 	}
-	if l.Contract.Namespace != "urn:shell-echo:sandbox-runtime:provider-v1" {
+	if l.Contract.Namespace != "urn:shell-echo:sandbox:provider-v1" {
 		return errors.New("unexpected Provider Contract namespace")
 	}
 	if !semanticVersionPattern.MatchString(l.Contract.Version) {

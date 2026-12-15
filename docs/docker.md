@@ -2,7 +2,7 @@
 
 [简体中文](docker.zh-CN.md)
 
-This guide builds and runs the `sandbox-runtime` application itself with
+This guide builds and runs the `sandbox` application itself with
 Docker. It does not make Docker the sandbox execution backend. The commands
 below deliberately use the in-memory fake runtime and expose only the local
 management API.
@@ -42,33 +42,33 @@ The script uses a unique image tag and container name. It removes both on
 success and failure. To retain the image for inspection:
 
 ```bash
-SANDBOX_RUNTIME_DOCKER_SMOKE_KEEP_IMAGE=1 \
+SANDBOX_DOCKER_SMOKE_KEEP_IMAGE=1 \
   ./scripts/docker-smoke.sh
 ```
 
 To choose another loopback port:
 
 ```bash
-SANDBOX_RUNTIME_DOCKER_SMOKE_PORT=28081 \
+SANDBOX_DOCKER_SMOKE_PORT=28081 \
   ./scripts/docker-smoke.sh
 ```
 
 ## Manual development run
 
 ```bash
-docker build --tag sandbox-runtime:local .
+docker build --tag sandbox:local .
 
 docker run --rm \
-  --name sandbox-runtime \
+  --name sandbox \
   --publish 127.0.0.1:8080:8080 \
-  --env SANDBOX_RUNTIME_APPLICATION_MODE=development \
-  --env SANDBOX_RUNTIME_SERVER_API_HOST=0.0.0.0 \
+  --env SANDBOX_APPLICATION_MODE=development \
+  --env SANDBOX_SERVER_API_HOST=0.0.0.0 \
   --read-only \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   --pids-limit 128 \
-  sandbox-runtime:local
+  sandbox:local
 ```
 
 In another shell:

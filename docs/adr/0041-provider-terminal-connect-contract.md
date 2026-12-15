@@ -35,14 +35,14 @@ maps `sandbox.terminal@1.0.0` profile `terminal-v1` and has a composed terminal
 resolver and WebSocket byte transport.
 For the coding/shell composition, `exec-v1`, `terminal-v1`, and the optional
 `terminal-connect-v1` all map to the same
-`sandbox-runtime-coding-shell-v1` profile; the existing two-capability profile
+`sandbox-coding-shell-v1` profile; the existing two-capability profile
 remains valid when no network resolver is composed.
 
 The capability authorizes one static Provider route,
 `GET /v1/runtime-sessions:connect`, derived from the already trusted Provider
 origin. The route uses the standard mTLS and protected JWS admission. The
 caller supplies exactly one bounded, unpadded-base64url
-`X-Sandbox-Runtime-Session-Handoff` header containing the closed terminal
+`X-Sandbox-Session-Handoff` header containing the closed terminal
 connect descriptor. The Admission Context and JWS bind the full RFC 8785
 descriptor digest, the static HTTP target, Provider revision, caller, tenant,
 operation, attempt, fencing token, deadline, and policy decision.
@@ -51,7 +51,7 @@ The Browser `Origin` header and logging the handoff carrier are forbidden.
 The Provider rechecks the committed session, opaque reference, expiry,
 revocation, generation, and fencing bindings before the WebSocket upgrade and
 again before every attach. Successful upgrade negotiates only
-`sandbox-runtime-terminal.v1`; compression is forbidden, only binary messages
+`sandbox-terminal.v1`; compression is forbidden, only binary messages
 carry ordered terminal bytes, and message boundaries have no terminal
 semantics. The Provider closes an active stream no later than the retained
 handoff expiry; admission before expiry does not extend stream authority.

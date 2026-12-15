@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 func slice6TerminalProjectionFixture(t *testing.T) (terminalcleanup.Plan, []byte, []byte, *ecdsa.PrivateKey, []byte) {
@@ -51,7 +51,7 @@ func slice6TerminalProjectionFixture(t *testing.T) (terminalcleanup.Plan, []byte
 	if err != nil {
 		t.Fatal(err)
 	}
-	uri, err := url.Parse("spiffe://sandbox-runtime.test/external/postgres")
+	uri, err := url.Parse("spiffe://sandbox.test/external/postgres")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func slice6TerminalProjectionFixture(t *testing.T) (terminalcleanup.Plan, []byte
 		NotBefore: now.Add(-2 * time.Minute), NotAfter: now.Add(28 * time.Minute),
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		URIs:        []*url.URL{uri}, DNSNames: []string{"postgres.sandbox-runtime.test"}}
+		URIs:        []*url.URL{uri}, DNSNames: []string{"postgres.sandbox.test"}}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leafTemplate, issuer, &leafKey.PublicKey, issuerKey)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func slice6TerminalProjectionFixture(t *testing.T) (terminalcleanup.Plan, []byte
 		Protocol: terminalcleanup.ExternalPostgresRecordProtocol,
 		RunID:    runID, ProfileDigest: profileDigest,
 		IssuerID: "00000000-0000-0000-0000-000000000001", IssuerDigest: issuerDigest,
-		URI: uri.String(), DNSName: "postgres.sandbox-runtime.test",
+		URI: uri.String(), DNSName: "postgres.sandbox.test",
 		Serial: "01:02:03:04:05:06:07:08", LeafDigest: leafDigest,
 		MountedLeafDigest: leafDigest,
 		CertificatePEM:    pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER}),
@@ -154,7 +154,7 @@ func slice6TerminalProjectionFixture(t *testing.T) (terminalcleanup.Plan, []byte
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-terminal-cleanup-plan/v2\x00"), encoded...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-terminal-cleanup-plan/v2\x00"), encoded...))
 	plan.Digest = "sha256:" + hex.EncodeToString(digest[:])
 	if err := plan.Validate(); err != nil {
 		t.Fatalf("synthetic exact v2 projection plan invalid: %v", err)

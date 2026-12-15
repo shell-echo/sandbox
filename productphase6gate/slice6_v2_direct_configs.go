@@ -15,20 +15,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/artifactscanner"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	slice6V2EgressBrokerProtoV3        = "sandbox-runtime.egress-policy-broker-config.v4"
-	slice6V2ScannerConfigProtoV1       = "sandbox-runtime.provider-artifact-scanner-config.v1"
-	slice6V2BrowserActionIngressProto  = "sandbox-runtime.browser-action-ingress-authority.v2"
-	slice6V2IngressRelaySchemaTag      = "sandbox-runtime.phase6-ingress-relay-authority.v1"
-	slice6V2ExecutorBackendSchemaTag   = "sandbox-runtime.phase6-executor-backend-authority.v1"
-	slice6V2CoreRuntimeConfigProtoV1   = "sandbox-runtime.phase6-core-runtime-config.v1"
-	slice6V2SandboxLaunchConfigProtoV1 = "sandbox-runtime.phase6-sandbox-launch-config.v1"
+	slice6V2EgressBrokerProtoV3        = "sandbox.egress-policy-broker-config.v4"
+	slice6V2ScannerConfigProtoV1       = "sandbox.provider-artifact-scanner-config.v1"
+	slice6V2BrowserActionIngressProto  = "sandbox.browser-action-ingress-authority.v2"
+	slice6V2IngressRelaySchemaTag      = "sandbox.phase6-ingress-relay-authority.v1"
+	slice6V2ExecutorBackendSchemaTag   = "sandbox.phase6-executor-backend-authority.v1"
+	slice6V2CoreRuntimeConfigProtoV1   = "sandbox.phase6-core-runtime-config.v1"
+	slice6V2SandboxLaunchConfigProtoV1 = "sandbox.phase6-sandbox-launch-config.v1"
 )
 
 // buildSlice6V2DirectRoleConfig builds the production config JSON document for
@@ -106,7 +106,7 @@ func buildSlice6V2DirectRoleConfig(
 				break
 			}
 		}
-		dnsAddr := "dns.sandbox-runtime.test:853"
+		dnsAddr := "dns.sandbox.test:853"
 		for _, path := range securityprofile.Slice6DesiredExternalTransports() {
 			if path.Dialer == deploymentName && path.Service == "dns" {
 				if ip, ipErr := securityprofile.Slice6DesiredServiceEndpointAddress(path.Network, "dns"); ipErr == nil && ip != "" {
@@ -151,7 +151,7 @@ func buildSlice6V2DirectRoleConfig(
 			TLSAgentExpectedUID:        tlsUID,
 			TLSAgentExpectedGID:        tlsGID,
 			DNSAddress:                 dnsAddr,
-			DNSServerName:              "dns.sandbox-runtime.test",
+			DNSServerName:              "dns.sandbox.test",
 			MaxConnections:             32,
 			ReplayCapacity:             1024,
 			OperationTimeoutSeconds:    10,
@@ -347,7 +347,7 @@ func buildSlice6V2DirectRoleConfig(
 			PeerCRLSourceMappingDigest: srcMappingDigest,
 			ListenAddress:              listenAddr,
 			ProviderOrigin:             providerOrigin,
-			ProviderAudience:           "urn:shell-echo:sandbox-runtime:provider-instance:provider-browser-runtime",
+			ProviderAudience:           "urn:shell-echo:sandbox:provider-instance:provider-browser-runtime",
 			TLSAgentSocket:             tlsSock,
 			TLSAgentUID:                tlsUID,
 			TLSAgentGID:                tlsGID,

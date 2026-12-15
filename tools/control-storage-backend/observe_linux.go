@@ -110,7 +110,7 @@ func observeSource(ns, device string) (result sourceObservation, resultErr error
 		return result, invalid
 	}
 	r, original, err := observedRecord(seal)
-	if err != nil || r.Protocol != "sandbox-runtime.control-backend-provision.v1" || r.Namespace != ns || r.LoopDevice != device ||
+	if err != nil || r.Protocol != "sandbox.control-backend-provision.v1" || r.Namespace != ns || r.LoopDevice != device ||
 		r.FileDevice != uint64(st.Dev) || r.FileInode != st.Ino || r.Bytes != size || !validInitialDigest(r.InitialImageSHA256) {
 		return result, invalid
 	}
@@ -164,7 +164,7 @@ func observeSource(ns, device string) (result sourceObservation, resultErr error
 		return result, invalid
 	}
 	census, _ := json.Marshal(after)
-	return sourceObservation{"sandbox-runtime.control-backend-source-observation.v1", "current-source-inode-observation-only", r,
+	return sourceObservation{"sandbox.control-backend-source-observation.v1", "current-source-inode-observation-only", r,
 		anchors[0], anchors[2], anchors[4], observationDigest(original), observationDigest(census),
 		observedLoop{last.Device, last.Inode, last.Number, last.Offset, last.Sizelimit, last.Flags}}, nil
 }

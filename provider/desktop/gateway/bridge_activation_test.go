@@ -10,12 +10,12 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/pion/rtp"
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoffv2"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopreference "github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/internal/desktophandoffv2"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopreference "github.com/shell-echo/sandbox/provider/desktop/reference"
 )
 
 type activationFixture struct {

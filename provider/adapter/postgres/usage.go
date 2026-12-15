@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
+	"github.com/shell-echo/sandbox/provider/usage"
 )
 
 type UsageClock interface{ Now() time.Time }

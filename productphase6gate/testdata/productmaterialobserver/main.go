@@ -14,21 +14,21 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
-	"github.com/shell-echo/sandbox-runtime/productapi/tokenidentity"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref/workloadagent"
+	"github.com/shell-echo/sandbox/productapi/tokenidentity"
 )
 
 type input struct {
-	SocketPath     string                            `json:"socket_path"`
-	AgentUID       uint32                            `json:"agent_uid"`
-	AgentGID       uint32                            `json:"agent_gid"`
-	OwnerUID       uint32                            `json:"owner_uid"`
-	OwnerGID       uint32                            `json:"owner_gid"`
-	Binding        secretref.Binding                 `json:"binding"`
-	ExpectedDigest string                            `json:"expected_digest"`
+	SocketPath     string                      `json:"socket_path"`
+	AgentUID       uint32                      `json:"agent_uid"`
+	AgentGID       uint32                      `json:"agent_gid"`
+	OwnerUID       uint32                      `json:"owner_uid"`
+	OwnerGID       uint32                      `json:"owner_gid"`
+	Binding        secretref.Binding           `json:"binding"`
+	ExpectedDigest string                      `json:"expected_digest"`
 	Target         *egress.BoundPostgresTarget `json:"target,omitempty"`
 }
 
@@ -64,7 +64,7 @@ func run() (string, int64) {
 	}
 	if value.Binding.Purpose == secretref.PurposeIdentityKeyRing && value.Target != nil ||
 		value.Binding.Purpose == secretref.PurposePostgresRuntimeDSN && (value.Target == nil ||
-			value.Target.Host != "postgres.sandbox-runtime.test" || value.Target.Port != 5432 ||
+			value.Target.Host != "postgres.sandbox.test" || value.Target.Port != 5432 ||
 			value.Target.Database != "product" || value.Target.User != "product_runtime") {
 		return "identity-or-binding", -1
 	}
@@ -121,7 +121,7 @@ func run() (string, int64) {
 		_, _ = fmt.Fprintln(os.Stdout, "product-dsn-material-resolved=exact-vault-dsn")
 	} else {
 		if _, err := tokenidentity.LoadMaterial(material.Bytes, "https://identity.product.example.test",
-			"urn:shell-echo:sandbox-runtime:product-api:production", 20*time.Second, 10*time.Minute); err != nil {
+			"urn:shell-echo:sandbox:product-api:production", 20*time.Second, 10*time.Minute); err != nil {
 			return "key-ring", resolveMillis
 		}
 		_, _ = fmt.Fprintln(os.Stdout, "product-identity-material-resolved=exact-vault-key-ring")

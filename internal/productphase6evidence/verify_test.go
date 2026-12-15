@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
 )
 
 func validManifest() Manifest {
@@ -23,7 +23,7 @@ func validManifest() Manifest {
 	media.EvidenceDigest = DesktopMediaEvidenceDigest(media)
 	manifest := Manifest{ID: ManifestID, Version: ManifestVersion, Identity: Identity{RuntimeImplementationRevision: strings.Repeat("a", 40), RuntimeImplementationTreeDigest: digest("runtime-tree"), EvidenceToolRevision: strings.Repeat("b", 40), EvidenceToolTreeDigest: digest("evidence-tree"), ConfigDigest: digest("config"), ObservedAt: now, CandidateClassification: "local-candidate-non-release", DesktopCandidateManifestDigest: digest("candidate-manifest"), DesktopCandidateImageDigest: digest("candidate-image"), DesktopCandidatePlatform: "linux/arm64/v8"}, Stress: stress, DesktopMedia: media, NonClaims: []string{"deployment", "production readiness", "hostile multi-tenant isolation", "local-candidate OCI is not a published or signed artifact", "local-candidate evidence is not production release qualification", "evidence proves role boundaries and internal executor data paths only", "complete Product-to-Gateway-to-Provider public E2E remains unproven", "production readiness remains unproven", "measured bitrate upper-bound does not prove visual quality", "thirty-second first-frame limit is a test safety bound, not a production SLO"}}
 	for _, role := range []string{"product", "gateway", "provider", "guest", "browser", "desktop"} {
-		manifest.Roles = append(manifest.Roles, Role{Name: role, Command: "sandbox-runtime " + role + " serve", ImageDigest: digest(role), ProcessIdentity: role + "-process", StartedAt: now, FinishedAt: now, EvidenceDigest: digest(role + "-evidence"), Ready: true})
+		manifest.Roles = append(manifest.Roles, Role{Name: role, Command: "sandbox " + role + " serve", ImageDigest: digest(role), ProcessIdentity: role + "-process", StartedAt: now, FinishedAt: now, EvidenceDigest: digest(role + "-evidence"), Ready: true})
 	}
 	for _, name := range ScenarioNames() {
 		manifest.Scenarios = append(manifest.Scenarios, Scenario{Name: name, Outcome: "passed", Roles: []string{"provider", "desktop"}, EvidenceDigest: digest(name)})

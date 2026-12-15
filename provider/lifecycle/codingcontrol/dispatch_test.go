@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/codingcontrolprotocol"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
 )
 
 type dispatchRepository struct {

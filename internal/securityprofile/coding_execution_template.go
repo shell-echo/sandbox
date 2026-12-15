@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
 const (
-	CodingExecutionTemplateProtocol = "sandbox-runtime.phase6-coding-execution-template.v2"
-	CodingExecutionResourceMode     = "sandbox-runtime.coding-isolated-resources.v1"
+	CodingExecutionTemplateProtocol = "sandbox.phase6-coding-execution-template.v2"
+	CodingExecutionResourceMode     = "sandbox.coding-isolated-resources.v1"
 	MaxCodingExecutionTemplateBytes = 16 << 10
 )
 
@@ -150,6 +150,6 @@ func (t CodingExecutionTemplate) Digest() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	h := sha256.Sum256(append([]byte("sandbox-runtime/phase6-coding-execution-template/v2\x00"), b...))
+	h := sha256.Sum256(append([]byte("sandbox/phase6-coding-execution-template/v2\x00"), b...))
 	return "sha256:" + hex.EncodeToString(h[:]), nil
 }

@@ -2,16 +2,16 @@
 
 [简体中文](roles-and-processes.zh-CN.md)
 
-## Primary Application Roles (`sandbox-runtime`)
+## Primary Application Roles (`sandbox`)
 
 | Command | Purpose |
 | :--- | :--- |
-| `sandbox-runtime serve` | Local standalone `/instances` management API for Docker or Apple Container development. |
-| `sandbox-runtime product serve` | Product API and Web BFF server (workspaces, sandboxes, grants, and composed capabilities). |
-| `sandbox-runtime product migrate` | Applies versioned PostgreSQL schema migrations for the Product store. |
-| `sandbox-runtime provider serve` | Contract-locked Provider execution server (Coding, Browser, or Desktop profile). |
-| `sandbox-runtime gateway serve` | Streaming gateway for terminal, browser, and desktop sessions with fencing and revocation. |
-| `sandbox-runtime guest serve` | In-sandbox guest agent providing confined file operations (`O_NOFOLLOW`) and development handlers. |
+| `sandbox serve` | Local standalone `/instances` management API for Docker or Apple Container development. |
+| `sandbox product serve` | Product API and Web BFF server (workspaces, sandboxes, grants, and composed capabilities). |
+| `sandbox product migrate` | Applies versioned PostgreSQL schema migrations for the Product store. |
+| `sandbox provider serve` | Contract-locked Provider execution server (Coding, Browser, or Desktop profile). |
+| `sandbox gateway serve` | Streaming gateway for terminal, browser, and desktop sessions with fencing and revocation. |
+| `sandbox guest serve` | In-sandbox guest agent providing confined file operations (`O_NOFOLLOW`) and development handlers. |
 
 ---
 
@@ -37,7 +37,7 @@
 
 | Binary | Purpose |
 | :--- | :--- |
-| `verify-contract` | Verifies the locked Provider Contract tree, manifest, and schemas (`compatibility/sandbox-runtime/contract.lock.json`). |
+| `verify-contract` | Verifies the locked Provider Contract tree, manifest, and schemas (`compatibility/sandbox/contract.lock.json`). |
 | `verify-product-contract` | Verifies the locked Product Contract manifest and resources (`product-contract/compatibility/contract.lock.json`). |
 | `run-conformance` | Executes the Provider Contract conformance suite against the local implementation. |
 | `run-remote-conformance` | Executes the remote Provider Contract conformance suite against a live endpoint. |

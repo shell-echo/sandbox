@@ -12,7 +12,7 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 func TestIntegrationActionFencingProvisionAndVerify(t *testing.T) {
@@ -531,7 +531,7 @@ func assertNoSensitiveActionState(
 	forbidden []string,
 ) {
 	t.Helper()
-	pattern := "sandbox-runtime:{" + shared.capacity.keyTag + "}:*"
+	pattern := "sandbox:{" + shared.capacity.keyTag + "}:*"
 	keys, err := shared.client.Keys(context.Background(), pattern).Result()
 	if err != nil {
 		t.Fatal(err)

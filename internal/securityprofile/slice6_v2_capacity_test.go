@@ -21,8 +21,8 @@ func testSlice6V2CapacityInputs(t *testing.T) (Profile, CodingRuntimeTemplateV2,
 	template.Slots[0].WorkloadGID = 57500
 	template.Slots[1].WorkloadGID = 57501
 	gateways := map[string]Resources{
-		"browser-sandbox-runtime": {MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16},
-		"desktop-sandbox-runtime": {MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16},
+		"browser-sandbox": {MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16},
+		"desktop-sandbox": {MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16},
 	}
 	external := make(map[string]Resources, len(slice6DesiredExternalServices))
 	for _, service := range slice6DesiredExternalServices {
@@ -84,10 +84,10 @@ func TestSlice6V2CapacityCountsAllDeclaredConcurrentLimits(t *testing.T) {
 			p.Principals = p.Principals[1:]
 		},
 		"missing gateway": func(_ *Profile, _ *CodingRuntimeTemplateV2, gateways, _ map[string]Resources) {
-			delete(gateways, "browser-sandbox-runtime")
+			delete(gateways, "browser-sandbox")
 		},
 		"extra gateway": func(_ *Profile, _ *CodingRuntimeTemplateV2, gateways, _ map[string]Resources) {
-			gateways["coding-sandbox-runtime"] = Resources{MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16}
+			gateways["coding-sandbox"] = Resources{MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16}
 		},
 		"missing external": func(_ *Profile, _ *CodingRuntimeTemplateV2, _, external map[string]Resources) {
 			for name := range external {

@@ -13,8 +13,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/provider"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func TestNewCapabilitiesHandlerReadsSourceOnceAndFreezesResponse(t *testing.T) {

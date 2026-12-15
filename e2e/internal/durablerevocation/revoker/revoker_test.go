@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/durablerevocation/wire"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox-e2e/internal/durablerevocation/wire"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 const testRawGrant = "sensitive-raw-grant-value"

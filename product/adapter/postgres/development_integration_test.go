@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productdevelopment "github.com/shell-echo/sandbox-runtime/product/adapter/development"
-	productguest "github.com/shell-echo/sandbox-runtime/product/adapter/guest"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/product"
+	productdevelopment "github.com/shell-echo/sandbox/product/adapter/development"
+	productguest "github.com/shell-echo/sandbox/product/adapter/guest"
 )
 
 func TestIntegrationDevelopmentStartupPersistenceAuthorityAndReplay(t *testing.T) {
@@ -32,7 +32,7 @@ func TestIntegrationDevelopmentStartupPersistenceAuthorityAndReplay(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1`, tenantID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1`, tenantID); err != nil {
 		t.Fatal(err)
 	}
 	workspace, _ := application.GetWorkspace(context.Background(), tenantID, actor, created.Operation.WorkspaceID)
@@ -81,10 +81,10 @@ func TestIntegrationDevelopmentStartupPersistenceAuthorityAndReplay(t *testing.T
 		t.Fatalf("cross-owner read err=%v", err)
 	}
 	var eventAttributes, auditResource string
-	if err := pool.QueryRow(context.Background(), `SELECT attributes::text FROM sandbox_runtime_product.workspace_events WHERE tenant_id=$1 AND event_id='evt-development'`, tenantID).Scan(&eventAttributes); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT attributes::text FROM sandbox_product.workspace_events WHERE tenant_id=$1 AND event_id='evt-development'`, tenantID).Scan(&eventAttributes); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT resource_id FROM sandbox_runtime_product.security_audit WHERE tenant_id=$1 AND event_id='aud-development'`, tenantID).Scan(&auditResource); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT resource_id FROM sandbox_product.security_audit WHERE tenant_id=$1 AND event_id='aud-development'`, tenantID).Scan(&auditResource); err != nil {
 		t.Fatal(err)
 	}
 	if auditResource != product.PrimarySlotKey || containsPrivateDevelopmentValue(eventAttributes, template.Image, binding.GuestID) {

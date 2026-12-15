@@ -1,10 +1,10 @@
-# Sandbox Runtime Provider Calling Standard v1
+# Sandbox Provider Calling Standard v1
 
 ## Status and scope
 
 This specification is the human-readable calling choreography for the
-repository-owned Sandbox Runtime Provider Contract. It applies to namespace
-`urn:shell-echo:sandbox-runtime:provider-v1`, version `1.0.0`, only when this
+repository-owned Sandbox Provider Contract. It applies to namespace
+`urn:shell-echo:sandbox:provider-v1`, version `1.0.0`, only when this
 resource is present in the Contract manifest and in the exact Contract tree
 selected by a consumer's lock.
 
@@ -26,7 +26,7 @@ The Contract resources are cumulative constraints with distinct roles:
 | Resource | Authority |
 | --- | --- |
 | [`contract-manifest.json`](../compatibility/contract-manifest.json) | Declares the Contract identity and resource inventory. It does not define wire behavior by itself. |
-| [`sandbox-runtime-provider-v1.yaml`](../openapi/sandbox-runtime-provider-v1.yaml) | Defines the HTTP methods, paths, security schemes, media types, request limits, and response status surface. |
+| [`sandbox-provider-v1.yaml`](../openapi/sandbox-provider-v1.yaml) | Defines the HTTP methods, paths, security schemes, media types, request limits, and response status surface. |
 | [`schemas/`](../schemas/) | Defines the closed request, response, operation, handoff, capability, error, and evidence document shapes. |
 | [`provider-v1.json`](../semantic-rules/provider-v1.json) | Defines cross-field, admission, ownership, lifecycle, profile, and evidence semantics that are not fully expressible in OpenAPI or JSON Schema. |
 | [`fixtures/`](../fixtures/) | Supplies canonical accepted documents and rejection matrices for the named schemas and semantic rules. |
@@ -39,7 +39,7 @@ resources is a Contract defect: implementations fail closed and the revision is
 corrected through the Contract change protocol before a compatibility claim is
 made.
 
-[`compatibility/sandbox-runtime/contract.lock.json`](../../compatibility/sandbox-runtime/contract.lock.json)
+[`compatibility/sandbox/contract.lock.json`](../../compatibility/sandbox/contract.lock.json)
 selects an immutable repository revision and Contract tree. The lock proves
 resource identity and integrity; it does not by itself prove behavior,
 conformance, deployment safety, or production readiness. Architecture and ADRs
@@ -48,7 +48,7 @@ under `docs/` are non-normative.
 
 ## Exact revision compatibility
 
-Namespace `urn:shell-echo:sandbox-runtime:provider-v1` and semantic version
+Namespace `urn:shell-echo:sandbox:provider-v1` and semantic version
 `1.0.0` identify the protocol family. They are not sufficient compatibility
 coordinates. Every compatibility claim identifies all of:
 
@@ -144,13 +144,13 @@ end user and tenant and constructs a terminal connect descriptor whose exact
 members and values equal the retained successful
 `runtime-session-handoff.schema.json` document. It serializes that closed
 descriptor, encodes it as unpadded base64url, and supplies exactly one
-`X-Sandbox-Runtime-Session-Handoff` header value. Query parameters, path
+`X-Sandbox-Session-Handoff` header value. Query parameters, path
 correlation, redirects, resolver discovery, a Browser `Origin` header, and
 logging the handoff header are forbidden.
 
 The Caller computes the RFC 8785 full-document digest of that descriptor and
 uses operation `connect_runtime_session`, contract ID
-`urn:shell-echo:sandbox-runtime:descriptor:runtime-session-connect:v1`, and
+`urn:shell-echo:sandbox:descriptor:runtime-session-connect:v1`, and
 the static `GET /v1/runtime-sessions:connect` target in a fresh protected
 Admission Context and compact JWS. Reusing a consumed JTI is forbidden. The
 Provider completes mTLS and JWS admission and verifies all descriptor,
@@ -161,7 +161,7 @@ generation bindings before upgrading or attaching.
 precede the token expiry, admission deadline, and handoff expiry.
 
 The HTTP/1.1 WebSocket handshake offers exactly
-`sandbox-runtime-terminal.v1`; the Provider selects that same subprotocol.
+`sandbox-terminal.v1`; the Provider selects that same subprotocol.
 Compression is forbidden. Only binary messages carry terminal bytes, each
 message is at most 65,536 bytes, byte order is preserved, and WebSocket message
 boundaries have no terminal semantics. A new connection or reconnect performs
@@ -202,7 +202,7 @@ uses the Contract-defined request digest profile and creates the admission
 context and target documents required by the `protected-admission-*` rules.
 The Caller serializes the complete Admission Context JSON document, computes
 its required digest, encodes it as unpadded base64url, and sends it as exactly
-one `X-Sandbox-Runtime-Admission-Context` header field value. Both the encoded
+one `X-Sandbox-Admission-Context` header field value. Both the encoded
 value and decoded document are bounded to 16,384 characters and 16,384 bytes,
 respectively.
 
@@ -304,7 +304,7 @@ capability.
 
 A Caller uses Desktop sessions only when the selected immutable snapshot
 advertises the atomic `sandbox.desktop@1.0.0`/`desktop-v1` capability on
-`sandbox-runtime-desktop-v1`. Route presence, a schema enum, or a compiled DTO
+`sandbox-desktop-v1`. Route presence, a schema enum, or a compiled DTO
 does not advertise Desktop. The capability may be advertised only when open,
 close, operation read, opaque handoff resolution, expiry/revocation cleanup,
 and usage evidence are composed together.
@@ -439,14 +439,14 @@ defined by the capability schemas, fixtures, and these semantic rules:
 
 - `capabilities-terminal-profile-advertisement` binds
   `sandbox.terminal@1.0.0`, `terminal-v1`, and
-  `sandbox-runtime-terminal-v1`;
+  `sandbox-terminal-v1`;
 - `capabilities-terminal-connect-profile-advertisement` optionally binds
   `sandbox.terminal-connect@1.0.0`/`terminal-connect-v1` to a runtime profile
   that also maps `sandbox.terminal@1.0.0`/`terminal-v1`;
 - `capabilities-coding-shell-profile-advertisement` atomically binds
   `sandbox.exec@1.0.0`/`exec-v1` and
   `sandbox.terminal@1.0.0`/`terminal-v1` to
-  `sandbox-runtime-coding-shell-v1`, and the separate
+  `sandbox-coding-shell-v1`, and the separate
   `capabilities-coding-shell-terminal-connect-advertisement` rule permits the
   optional `sandbox.terminal-connect@1.0.0`/`terminal-connect-v1` only when all
   three profiles map to that same runtime profile; and
@@ -459,11 +459,11 @@ defined by the capability schemas, fixtures, and these semantic rules:
   `sandbox.terminal@1.0.0`/`terminal-v1` on the same runtime profile; and
 - `capabilities-browser-profile-advertisement` binds
   `sandbox.browser@1.0.0`, `browser-v1`, and
-  `sandbox-runtime-browser-v1` and forbids combining that profile with the
+  `sandbox-browser-v1` and forbids combining that profile with the
   coding/shell profile; and
 - `capabilities-desktop-profile-advertisement` atomically binds
   `sandbox.desktop@1.0.0`, `desktop-v1`, and
-  `sandbox-runtime-desktop-v1`, including the complete open, close, handoff,
+  `sandbox-desktop-v1`, including the complete open, close, handoff,
   revocation/expiry, operation-read, and usage-evidence route family.
 
 Coding/shell, Browser, and Desktop create requests retain stable guest paths

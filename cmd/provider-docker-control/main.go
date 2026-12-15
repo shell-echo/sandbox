@@ -15,21 +15,21 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontroltransport"
-	"github.com/shell-echo/sandbox-runtime/internal/controlbootstrap"
-	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/codingcontroltransport"
+	"github.com/shell-echo/sandbox/internal/controlbootstrap"
+	"github.com/shell-echo/sandbox/internal/controldelivery"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const controlConfigProtocol = "sandbox-runtime.provider-docker-control-status-config.v1"
-const controlMutationConfigProtocol = "sandbox-runtime.provider-docker-control-coding-config.v2"
-const controlDeliveryConfigProtocol = "sandbox-runtime.provider-docker-control-delivery-config.v4"
-const controlSourceConfigProtocol = "sandbox-runtime.provider-docker-control-source-config.v5"
-const controlTrustConfigProtocol = "sandbox-runtime.provider-docker-control-trust-config.v6"
-const controlBootstrapConfigProtocol = "sandbox-runtime.provider-docker-control-bootstrap-config.v3"
+const controlConfigProtocol = "sandbox.provider-docker-control-status-config.v1"
+const controlMutationConfigProtocol = "sandbox.provider-docker-control-coding-config.v2"
+const controlDeliveryConfigProtocol = "sandbox.provider-docker-control-delivery-config.v4"
+const controlSourceConfigProtocol = "sandbox.provider-docker-control-source-config.v5"
+const controlTrustConfigProtocol = "sandbox.provider-docker-control-trust-config.v6"
+const controlBootstrapConfigProtocol = "sandbox.provider-docker-control-bootstrap-config.v3"
 
 var errControl = errors.New("private Control status unavailable")
 

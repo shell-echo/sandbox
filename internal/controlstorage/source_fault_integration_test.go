@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const sourceFaultRoot = "/var/lib/sandbox-runtime/control-receipts"
+const sourceFaultRoot = "/var/lib/sandbox/control-receipts"
 const sourceFaultKey = "22222222222222222222222222222222"
 
 // This binary runs only in a separately inventoried, operator-owned fixture.

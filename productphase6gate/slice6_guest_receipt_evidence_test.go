@@ -17,15 +17,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
 	"golang.org/x/sys/unix"
 )
 
-const slice6GuestReceiptEvidenceRootEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_RUN_EVIDENCE_ROOT"
+const slice6GuestReceiptEvidenceRootEnv = "SANDBOX_PHASE6_SLICE6_RUN_EVIDENCE_ROOT"
 
 var errSlice6ReceiptEvidence = errors.New("private Guest receipt evidence unavailable")
 var errSlice6ReceiptPublishUncertain = errors.New("private Guest receipt binding publication rollback unconfirmed")
@@ -438,7 +438,7 @@ func (run *slice6ReceiptEvidenceRun) finish(binding slice6ReceiptEvidenceBinding
 	if run.check() != nil || run.complete || len(run.bindings) != 2 ||
 		binding.RunID != run.id || binding.Product != run.bindings["product"] ||
 		binding.Guest != run.bindings["guest"] || binding.Disposition != "component_verified" ||
-		binding.Protocol != "sandbox-runtime.phase6-guest-receipt-evidence.v1" ||
+		binding.Protocol != "sandbox.phase6-guest-receipt-evidence.v1" ||
 		len(binding.ERevision) != 40 || !lowerHexSlice6(binding.ERevision) ||
 		len(binding.RRevision) != 40 || !lowerHexSlice6(binding.RRevision) ||
 		len(binding.FRevision) != 40 || !lowerHexSlice6(binding.FRevision) ||
@@ -532,7 +532,7 @@ func (run *slice6ReceiptEvidenceRun) close() error {
 			Disposition string `json:"disposition"`
 			RunID       string `json:"run_id"`
 			RecordedUTC string `json:"recorded_utc"`
-		}{"sandbox-runtime.phase6-guest-receipt-evidence.v1", "incomplete", run.id, time.Now().UTC().Format(time.RFC3339Nano)})
+		}{"sandbox.phase6-guest-receipt-evidence.v1", "incomplete", run.id, time.Now().UTC().Format(time.RFC3339Nano)})
 	}
 	run.mu.Lock()
 	run.closed = true
@@ -608,7 +608,7 @@ func slice6VerifyPersistentGuestEvidence(rootPath, id string, expected slice6Rec
 	}
 	canonical, err := json.Marshal(binding)
 	if err != nil || !bytes.Equal(canonical, encoded[:len(encoded)-1]) ||
-		binding.Protocol != "sandbox-runtime.phase6-guest-receipt-evidence.v1" ||
+		binding.Protocol != "sandbox.phase6-guest-receipt-evidence.v1" ||
 		binding.Disposition != "component_verified" || binding.RunID != id ||
 		binding.ERevision != expected.ERevision || binding.ETree != expected.ETree ||
 		binding.RRevision != expected.RRevision || binding.RTree != expected.RTree ||
@@ -789,7 +789,7 @@ func slice6FinishGuestReceiptEvidence(ctx context.Context, run *slice6ReceiptEvi
 		GuestImageID: guestArtifact.ImageID,
 	}
 	binding := slice6ReceiptEvidenceBinding{
-		Protocol:    "sandbox-runtime.phase6-guest-receipt-evidence.v1",
+		Protocol:    "sandbox.phase6-guest-receipt-evidence.v1",
 		Disposition: "component_verified", RunID: run.id,
 		ERevision: eRevision, ETree: eTree, RRevision: images.RuntimeRevision,
 		RTree: images.RuntimeTreeDigest, FRevision: fixture.SourceRevision, FTree: fTree,

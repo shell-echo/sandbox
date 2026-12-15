@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 type runtimeFixture struct {
@@ -36,7 +36,7 @@ func newRuntimeFixture() (*runtimeFixture, providerexec.Request, Expected) {
 	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 	expected := Expected{digest("a"), digest("b"), digest("c")}
 	sb := lifecycle.Sandbox{ID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "order-1", WorkspaceID: "workspace-1", ProviderRevisionID: "revision-1",
-		RuntimeProfile: "sandbox-runtime-coding-shell-v1", Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}, SandboxSlotKey: "primary",
+		RuntimeProfile: "sandbox-coding-shell-v1", Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}, SandboxSlotKey: "primary",
 		DesiredState: lifecycle.DesiredReady, ObservedState: lifecycle.ObservedReady, Generation: 1, ObservedGeneration: 1,
 		LeaseExpiresAt: now.Add(5 * time.Minute), CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Minute)}
 	f := &runtimeFixture{now: now, snapshot: RuntimeSnapshot{Sandbox: sb, Lease: lifecycle.Lease{SandboxID: sb.ID, Generation: 1, FencingToken: 7, ExpiresAt: sb.LeaseExpiresAt},

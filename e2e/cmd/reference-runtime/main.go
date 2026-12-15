@@ -58,7 +58,7 @@ func runProviderShell(args []string) error {
 }
 
 func runExecWrapper(args []string) error {
-	if len(args) < 3 || args[0] != "sandbox-runtime-exec" {
+	if len(args) < 3 || args[0] != "sandbox-exec" {
 		return errors.New("invalid Provider exec wrapper arguments")
 	}
 	pidFile := args[1]
@@ -86,7 +86,7 @@ func runExecWrapper(args []string) error {
 }
 
 func runCancelWrapper(args []string) error {
-	if len(args) != 2 || args[0] != "sandbox-runtime-cancel" {
+	if len(args) != 2 || args[0] != "sandbox-cancel" {
 		return errors.New("invalid Provider cancel wrapper arguments")
 	}
 	content, err := os.ReadFile(args[1])

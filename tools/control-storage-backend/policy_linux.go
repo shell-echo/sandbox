@@ -11,9 +11,9 @@ type backendPolicy struct {
 func backendMode(mode string) (backendPolicy, error) {
 	switch mode {
 	case "legacy":
-		return backendPolicy{"sandbox-runtime.control-backend-provision.v1", 0, 0o700, 0o600}, nil
+		return backendPolicy{"sandbox.control-backend-provision.v1", 0, 0o700, 0o600}, nil
 	case "source-v2":
-		return backendPolicy{"sandbox-runtime.control-backend-source-provision.v2", 57011, 0o750, 0o640}, nil
+		return backendPolicy{"sandbox.control-backend-source-provision.v2", 57011, 0o750, 0o640}, nil
 	default:
 		return backendPolicy{}, invalid
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	Protocol               = "sandbox-runtime.phase6-coding-identity-plan.v1"
+	Protocol               = "sandbox.phase6-coding-identity-plan.v1"
 	Version                = 1
 	LocalCandidateCapacity = 2
 	MaxCapacity            = 32
@@ -91,7 +91,7 @@ func (p Plan) Validate() error {
 	if p.Protocol != Protocol || p.Version != Version || !digest.MatchString(p.ProfileDigest) ||
 		p.OwnerDeployment != "provider-runtime" || !digest.MatchString(p.OwnerPrincipalDigest) ||
 		!identifier.MatchString(p.Namespace) || !identifier.MatchString(p.ControllerID) ||
-		p.Template != "coding-sandbox-runtime" || !digest.MatchString(p.TemplateDigest) ||
+		p.Template != "coding-sandbox" || !digest.MatchString(p.TemplateDigest) ||
 		!digest.MatchString(p.ImageDigest) || !digest.MatchString(p.ImageConfigDigest) ||
 		p.NetworkMode != "none" || p.Limits.Validate() != nil ||
 		p.Capacity < 1 || p.Capacity > MaxCapacity || len(p.Slots) != p.Capacity {
@@ -158,7 +158,7 @@ func (p Plan) Digest() (string, error) {
 	if err != nil {
 		return "", ErrInvalidPlan
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-coding-identity-plan/v1\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-coding-identity-plan/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
@@ -173,7 +173,7 @@ func (p Plan) EffectiveVolumes(slotID string, claim Claim) (inputs, workspace, o
 		if slot.ID != slotID {
 			continue
 		}
-		scope := sha256.Sum256([]byte("sandbox-runtime/phase6-coding-volume-scope/v1\x00" + p.ProfileDigest + "\x00" +
+		scope := sha256.Sum256([]byte("sandbox/phase6-coding-volume-scope/v1\x00" + p.ProfileDigest + "\x00" +
 			claim.AllocationID + "\x00" + strconv.FormatUint(claim.Generation, 10)))
 		suffix := "-" + hex.EncodeToString(scope[:])
 		return slot.InputsVolume + suffix, slot.WorkspaceVolume + suffix, slot.OutputsVolume + suffix, nil
@@ -222,7 +222,7 @@ func DeriveAllocationID(providerRevisionID, tenantID, sandboxID, createOperation
 	if err != nil {
 		return "", ErrInvalidPlan
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/coding-allocation-id/v1\x00"), canonical...))
+	sum := sha256.Sum256(append([]byte("sandbox/coding-allocation-id/v1\x00"), canonical...))
 	return "codingalloc-" + hex.EncodeToString(sum[:]), nil
 }
 

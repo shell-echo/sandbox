@@ -15,25 +15,25 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidResourceSeccompSupply = errors.New("invalid Phase 6 resource/seccomp supply")
 
-const resourceSeccompSchema = "sandbox-runtime.phase6-resource-seccomp.v1"
+const resourceSeccompSchema = "sandbox.phase6-resource-seccomp.v1"
 
 type dutyClassPolicy struct {
-	ID              string                   `json:"id"`
-	PolicyFile      string                   `json:"policy_file"`
-	PolicyDigest    string                   `json:"policy_digest"`
-	OriginalFile    string                   `json:"original_file"`
-	OriginalDigest  string                   `json:"original_digest"`
-	SourceURL       string                   `json:"source_url"`
-	SourceRevision  string                   `json:"source_revision"`
-	ChangeRationale string                   `json:"change_rationale"`
-	LicenseFile     string                   `json:"license_file"`
-	LicenseDigest   string                   `json:"license_digest"`
-	Architectures   []string                 `json:"architectures"`
+	ID              string                    `json:"id"`
+	PolicyFile      string                    `json:"policy_file"`
+	PolicyDigest    string                    `json:"policy_digest"`
+	OriginalFile    string                    `json:"original_file"`
+	OriginalDigest  string                    `json:"original_digest"`
+	SourceURL       string                    `json:"source_url"`
+	SourceRevision  string                    `json:"source_revision"`
+	ChangeRationale string                    `json:"change_rationale"`
+	LicenseFile     string                    `json:"license_file"`
+	LicenseDigest   string                    `json:"license_digest"`
+	Architectures   []string                  `json:"architectures"`
 	Resources       securityprofile.Resources `json:"resources"`
 }
 
@@ -43,7 +43,7 @@ type dutyAssignment struct {
 }
 
 type externalResourceLimit struct {
-	Service   string                   `json:"service"`
+	Service   string                    `json:"service"`
 	Resources securityprofile.Resources `json:"resources"`
 }
 

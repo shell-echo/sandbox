@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	providerterminal "github.com/shell-echo/sandbox-runtime/provider/terminal"
+	providerterminal "github.com/shell-echo/sandbox/provider/terminal"
 )
 
 type fakeTerminalProcess struct {
@@ -178,7 +178,7 @@ func newTerminalTestRuntime(t *testing.T, maxPerSandbox, maxPerController int) (
 	}
 	clock := &mutableTerminalClock{now: now}
 	terminalRuntime, err := NewTerminalRuntime(runtime, TerminalOptions{
-		BrokerPath: "/workspace/.sandbox-runtime/terminal-broker", ShellPath: "/bin/sh",
+		BrokerPath: "/workspace/.sandbox/terminal-broker", ShellPath: "/bin/sh",
 		MaxSessionsPerSandbox: maxPerSandbox, MaxSessionsPerController: maxPerController, Clock: clock,
 	})
 	if err != nil {

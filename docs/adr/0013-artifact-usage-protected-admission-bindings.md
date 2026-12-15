@@ -17,13 +17,13 @@ authority.
 The Provider v1 admission vocabulary adds exactly three operations:
 
 - `stage_artifact` binds `POST .../artifacts:stage` to
-  `urn:shell-echo:sandbox-runtime:request:stage-artifact:v1` using the
+  `urn:shell-echo:sandbox:request:stage-artifact:v1` using the
   request-excluding-`request_digest` profile;
 - `read_artifact_staging_evidence` binds the artifact staging evidence GET to
-  `urn:shell-echo:sandbox-runtime:descriptor:artifact-staging-evidence:v1`
+  `urn:shell-echo:sandbox:descriptor:artifact-staging-evidence:v1`
   using the full-document descriptor profile; and
 - `read_usage_evidence` binds the usage evidence GET to
-  `urn:shell-echo:sandbox-runtime:descriptor:usage-evidence:v1` using the
+  `urn:shell-echo:sandbox:descriptor:usage-evidence:v1` using the
   full-document descriptor profile.
 
 The mutation name follows the `stageSandboxArtifact` OpenAPI operation verb and

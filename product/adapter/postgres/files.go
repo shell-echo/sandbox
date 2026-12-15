@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 const retainedFileChanges = 1000
@@ -19,13 +19,13 @@ func (s *Store) AuthorizeFileAccess(ctx context.Context, tenantID string, actor 
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var authorized bool
-	if err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_runtime_product.workspaces w JOIN sandbox_runtime_product.workspace_slots s ON s.tenant_id=w.tenant_id AND s.workspace_id=w.workspace_id WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND s.slot_key=$5 AND s.observed_state='ready')`, tenantID, workspaceID, string(actor.Type), actor.ID, slotKey).Scan(&authorized); err != nil {
+	if err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.workspaces w JOIN sandbox_product.workspace_slots s ON s.tenant_id=w.tenant_id AND s.workspace_id=w.workspace_id WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND s.slot_key=$5 AND s.observed_state='ready')`, tenantID, workspaceID, string(actor.Type), actor.ID, slotKey).Scan(&authorized); err != nil {
 		return product.ErrStoreUnavailable
 	}
 	if !authorized {
 		return product.ErrNotFound
 	}
-	if err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_runtime_product.guest_bindings g JOIN sandbox_runtime_product.workspace_slots s ON s.tenant_id=g.tenant_id AND s.workspace_id=g.workspace_id AND s.slot_key=g.slot_key WHERE g.tenant_id=$1 AND g.workspace_id=$2 AND g.slot_key=$3 AND g.state='connected' AND g.expires_at>clock_timestamp() AND g.slot_generation=s.generation AND g.capabilities ? $4)`, tenantID, workspaceID, slotKey, capability).Scan(&authorized); err != nil {
+	if err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.guest_bindings g JOIN sandbox_product.workspace_slots s ON s.tenant_id=g.tenant_id AND s.workspace_id=g.workspace_id AND s.slot_key=g.slot_key WHERE g.tenant_id=$1 AND g.workspace_id=$2 AND g.slot_key=$3 AND g.state='connected' AND g.expires_at>clock_timestamp() AND g.slot_generation=s.generation AND g.capabilities ? $4)`, tenantID, workspaceID, slotKey, capability).Scan(&authorized); err != nil {
 		return product.ErrStoreUnavailable
 	}
 	if !authorized {
@@ -38,7 +38,7 @@ func (s *Store) CheckFileAuthority(ctx context.Context, authority product.FileAu
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var valid bool
-	err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_runtime_product.guest_bindings g JOIN sandbox_runtime_product.workspace_slots s ON s.tenant_id=g.tenant_id AND s.workspace_id=g.workspace_id AND s.slot_key=g.slot_key WHERE g.tenant_id=$1 AND g.workspace_id=$2 AND g.slot_key=$3 AND g.guest_id=$4 AND g.binding_generation=$5 AND g.slot_generation=$6 AND g.state='connected' AND g.expires_at>clock_timestamp() AND s.generation=g.slot_generation AND s.observed_state='ready')`, authority.TenantID, authority.WorkspaceID, authority.SlotKey, authority.GuestID, authority.BindingGeneration, authority.SlotGeneration).Scan(&valid)
+	err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.guest_bindings g JOIN sandbox_product.workspace_slots s ON s.tenant_id=g.tenant_id AND s.workspace_id=g.workspace_id AND s.slot_key=g.slot_key WHERE g.tenant_id=$1 AND g.workspace_id=$2 AND g.slot_key=$3 AND g.guest_id=$4 AND g.binding_generation=$5 AND g.slot_generation=$6 AND g.state='connected' AND g.expires_at>clock_timestamp() AND s.generation=g.slot_generation AND s.observed_state='ready')`, authority.TenantID, authority.WorkspaceID, authority.SlotKey, authority.GuestID, authority.BindingGeneration, authority.SlotGeneration).Scan(&valid)
 	if err != nil {
 		return product.ErrStoreUnavailable
 	}
@@ -82,18 +82,18 @@ func (s *Store) ApplyFileSnapshot(ctx context.Context, command product.FileSnaps
 		return nil, product.ErrStoreUnavailable
 	}
 	var sequence int64
-	if err := tx.QueryRow(opCtx, `SELECT COALESCE(max(sequence),0) FROM sandbox_runtime_product.file_changes WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3`, command.TenantID, command.WorkspaceID, command.SlotKey).Scan(&sequence); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT COALESCE(max(sequence),0) FROM sandbox_product.file_changes WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3`, command.TenantID, command.WorkspaceID, command.SlotKey).Scan(&sequence); err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
 	for index := range changes {
 		sequence++
 		changes[index].Sequence = sequence
 		changes[index].OccurredAt = now
-		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.file_changes(tenant_id,workspace_id,slot_key,sequence,path,previous_path,change_type,revision,occurred_at)VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9)`, command.TenantID, command.WorkspaceID, command.SlotKey, sequence, changes[index].Path, changes[index].PreviousPath, changes[index].Type, changes[index].Revision, now); err != nil {
+		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.file_changes(tenant_id,workspace_id,slot_key,sequence,path,previous_path,change_type,revision,occurred_at)VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9)`, command.TenantID, command.WorkspaceID, command.SlotKey, sequence, changes[index].Path, changes[index].PreviousPath, changes[index].Type, changes[index].Revision, now); err != nil {
 			return nil, product.ErrStoreUnavailable
 		}
 	}
-	if _, err := tx.Exec(opCtx, `DELETE FROM sandbox_runtime_product.file_entries WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3`, command.TenantID, command.WorkspaceID, command.SlotKey); err != nil {
+	if _, err := tx.Exec(opCtx, `DELETE FROM sandbox_product.file_entries WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3`, command.TenantID, command.WorkspaceID, command.SlotKey); err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
 	paths := make([]string, 0, len(entries))
@@ -103,12 +103,12 @@ func (s *Store) ApplyFileSnapshot(ctx context.Context, command product.FileSnaps
 	sort.Strings(paths)
 	for _, entryPath := range paths {
 		entry := entries[entryPath]
-		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.file_entries(tenant_id,workspace_id,slot_key,path,entry_type,mode,size_bytes,modified_at,revision,updated_at)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, command.TenantID, command.WorkspaceID, command.SlotKey, entry.Path, entry.Type, int(entry.Mode), entry.SizeBytes, entry.ModifiedAt, entry.Revision, now); err != nil {
+		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.file_entries(tenant_id,workspace_id,slot_key,path,entry_type,mode,size_bytes,modified_at,revision,updated_at)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, command.TenantID, command.WorkspaceID, command.SlotKey, entry.Path, entry.Type, int(entry.Mode), entry.SizeBytes, entry.ModifiedAt, entry.Revision, now); err != nil {
 			return nil, product.ErrStoreUnavailable
 		}
 	}
 	if sequence > retainedFileChanges {
-		if _, err := tx.Exec(opCtx, `DELETE FROM sandbox_runtime_product.file_changes WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND sequence <= $4`, command.TenantID, command.WorkspaceID, command.SlotKey, sequence-retainedFileChanges); err != nil {
+		if _, err := tx.Exec(opCtx, `DELETE FROM sandbox_product.file_changes WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND sequence <= $4`, command.TenantID, command.WorkspaceID, command.SlotKey, sequence-retainedFileChanges); err != nil {
 			return nil, product.ErrStoreUnavailable
 		}
 	}
@@ -125,7 +125,7 @@ func (s *Store) ListFileChanges(ctx context.Context, tenantID string, actor prod
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var minimum, maximum int64
-	if err := s.pool.QueryRow(opCtx, `SELECT COALESCE(min(sequence),0),COALESCE(max(sequence),0) FROM sandbox_runtime_product.file_changes WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3`, tenantID, workspaceID, slotKey).Scan(&minimum, &maximum); err != nil {
+	if err := s.pool.QueryRow(opCtx, `SELECT COALESCE(min(sequence),0),COALESCE(max(sequence),0) FROM sandbox_product.file_changes WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3`, tenantID, workspaceID, slotKey).Scan(&minimum, &maximum); err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
 	if after > maximum {
@@ -134,7 +134,7 @@ func (s *Store) ListFileChanges(ctx context.Context, tenantID string, actor prod
 	if after > 0 && minimum > after+1 {
 		return nil, product.ErrCursorExpired
 	}
-	rows, err := s.pool.Query(opCtx, `SELECT sequence,path,COALESCE(previous_path,''),change_type,revision,occurred_at FROM sandbox_runtime_product.file_changes WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND sequence>$4 ORDER BY sequence LIMIT $5`, tenantID, workspaceID, slotKey, after, limit)
+	rows, err := s.pool.Query(opCtx, `SELECT sequence,path,COALESCE(previous_path,''),change_type,revision,occurred_at FROM sandbox_product.file_changes WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND sequence>$4 ORDER BY sequence LIMIT $5`, tenantID, workspaceID, slotKey, after, limit)
 	if err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
@@ -157,7 +157,7 @@ func (s *Store) authorizeFileOwner(ctx context.Context, tenantID string, actor p
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var valid bool
-	if err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_runtime_product.workspaces w JOIN sandbox_runtime_product.workspace_slots s ON s.tenant_id=w.tenant_id AND s.workspace_id=w.workspace_id WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND s.slot_key=$5)`, tenantID, workspaceID, string(actor.Type), actor.ID, slotKey).Scan(&valid); err != nil {
+	if err := s.pool.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.workspaces w JOIN sandbox_product.workspace_slots s ON s.tenant_id=w.tenant_id AND s.workspace_id=w.workspace_id WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND s.slot_key=$5)`, tenantID, workspaceID, string(actor.Type), actor.ID, slotKey).Scan(&valid); err != nil {
 		return product.ErrStoreUnavailable
 	}
 	if !valid {
@@ -168,7 +168,7 @@ func (s *Store) authorizeFileOwner(ctx context.Context, tenantID string, actor p
 
 func authorizeSnapshot(ctx context.Context, tx pgx.Tx, command product.FileSnapshotCommand) error {
 	var valid bool
-	err := tx.QueryRow(ctx, `SELECT true FROM sandbox_runtime_product.workspaces w JOIN sandbox_runtime_product.workspace_slots s ON s.tenant_id=w.tenant_id AND s.workspace_id=w.workspace_id JOIN sandbox_runtime_product.guest_bindings g ON g.tenant_id=s.tenant_id AND g.workspace_id=s.workspace_id AND g.slot_key=s.slot_key WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND s.slot_key=$5 AND s.observed_state='ready' AND g.guest_id=$6 AND g.binding_generation=$7 AND g.slot_generation=$8 AND g.state='connected' AND g.expires_at>clock_timestamp() AND g.capabilities ? 'files.snapshot' FOR UPDATE OF w,s,g`, command.TenantID, command.WorkspaceID, string(command.Actor.Type), command.Actor.ID, command.SlotKey, command.Snapshot.Authority.GuestID, command.Snapshot.Authority.BindingGeneration, command.Snapshot.Authority.SlotGeneration).Scan(&valid)
+	err := tx.QueryRow(ctx, `SELECT true FROM sandbox_product.workspaces w JOIN sandbox_product.workspace_slots s ON s.tenant_id=w.tenant_id AND s.workspace_id=w.workspace_id JOIN sandbox_product.guest_bindings g ON g.tenant_id=s.tenant_id AND g.workspace_id=s.workspace_id AND g.slot_key=s.slot_key WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND s.slot_key=$5 AND s.observed_state='ready' AND g.guest_id=$6 AND g.binding_generation=$7 AND g.slot_generation=$8 AND g.state='connected' AND g.expires_at>clock_timestamp() AND g.capabilities ? 'files.snapshot' FOR UPDATE OF w,s,g`, command.TenantID, command.WorkspaceID, string(command.Actor.Type), command.Actor.ID, command.SlotKey, command.Snapshot.Authority.GuestID, command.Snapshot.Authority.BindingGeneration, command.Snapshot.Authority.SlotGeneration).Scan(&valid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return product.ErrControlStale
 	}
@@ -179,7 +179,7 @@ func authorizeSnapshot(ctx context.Context, tx pgx.Tx, command product.FileSnaps
 }
 
 func loadFileEntries(ctx context.Context, tx pgx.Tx, tenantID, workspaceID, slotKey string) (map[string]product.FileEntry, error) {
-	rows, err := tx.Query(ctx, `SELECT path,entry_type,mode,size_bytes,modified_at,revision FROM sandbox_runtime_product.file_entries WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 ORDER BY path FOR UPDATE`, tenantID, workspaceID, slotKey)
+	rows, err := tx.Query(ctx, `SELECT path,entry_type,mode,size_bytes,modified_at,revision FROM sandbox_product.file_entries WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 ORDER BY path FOR UPDATE`, tenantID, workspaceID, slotKey)
 	if err != nil {
 		return nil, err
 	}

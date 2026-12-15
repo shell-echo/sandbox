@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // The private session shares custody and the source/binary algorithm with
@@ -128,7 +128,7 @@ func prepareControlCandidate(ctx context.Context, input ControlCandidateInput) (
 
 func controlTrustBuildRecipe(pin string) (roleBuildRecipe, string) {
 	return roleBuildRecipe{"./cmd/provider-docker-control", "control-delivery"},
-		"-buildid= -X github.com/shell-echo/sandbox-runtime/internal/controlbootstrap.publicKeyPin=" + pin
+		"-buildid= -X github.com/shell-echo/sandbox/internal/controlbootstrap.publicKeyPin=" + pin
 }
 
 func (s *controlCandidateSession) snapshotArchive(temporaryBase string) error {
@@ -139,7 +139,7 @@ func (s *controlCandidateSession) snapshotArchive(temporaryBase string) error {
 		return fail
 	}
 	s.stage = "workspace"
-	work, err := os.MkdirTemp(temporaryBase, "sandbox-runtime-control-source-")
+	work, err := os.MkdirTemp(temporaryBase, "sandbox-control-source-")
 	if err != nil {
 		return fail
 	}

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 func testCodingCreate(t *testing.T) (codingidentity.Reservation, lifecycle.Operation, lifecycle.Sandbox, codingidentity.Plan, time.Time) {
@@ -19,7 +19,7 @@ func testCodingCreate(t *testing.T) (codingidentity.Reservation, lifecycle.Opera
 		IdempotencyKey: "key-1", RequestDigest: testControlDigest("a"), Deadline: now.Add(time.Minute),
 		Spec: lifecycle.SandboxSpec{SandboxID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-1",
 			WorkspaceID: "workspace-1", ProviderRevisionID: "revision-1",
-			RuntimeProfile: "sandbox-runtime-coding-shell-v1", Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone},
+			RuntimeProfile: "sandbox-coding-shell-v1", Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone},
 			SandboxSlotKey: "coding/slot-1", LeaseExpiresAt: now.Add(time.Hour)}}
 	sandbox, operation, err := lifecycle.StartCreate(request, now)
 	if err != nil {
@@ -37,7 +37,7 @@ func testCodingCreate(t *testing.T) (codingidentity.Reservation, lifecycle.Opera
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: testControlDigest("d"), OwnerDeployment: "provider-runtime",
 		OwnerPrincipalDigest: testControlDigest("f"), Namespace: "provider-coding",
-		ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: testControlDigest("2"), ImageDigest: testControlDigest("3"),
 		ImageConfigDigest: testControlDigest("4"), NetworkMode: "none",
 		Limits:   codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},

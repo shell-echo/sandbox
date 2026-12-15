@@ -15,17 +15,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/cgroup"
+	"github.com/shell-echo/sandbox/internal/cgroup"
 )
 
-const browserImageIntegrationEnv = "SANDBOX_RUNTIME_BROWSER_IMAGE_INTEGRATION"
+const browserImageIntegrationEnv = "SANDBOX_BROWSER_IMAGE_INTEGRATION"
 
 // TestBrowserImageHighUID proves only that the locked Browser image can run
 // Chromium/CDP with one future Phase 6 workload slot. It does not authorize
 // that slot or substitute for a Provider reservation/allocation gate.
 func TestBrowserImageHighUID(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BROWSER_HIGH_UID_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_BROWSER_HIGH_UID_INTEGRATION=1")
+	if os.Getenv("SANDBOX_BROWSER_HIGH_UID_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_BROWSER_HIGH_UID_INTEGRATION=1")
 	}
 	manifest, err := Load(ManifestPath)
 	if err != nil {
@@ -40,15 +40,15 @@ func TestBrowserImageHighUID(t *testing.T) {
 	imageRef := LockedPublication().Image()
 	inspectImagePolicy(t, ctx, imageRef, manifest)
 	suffix := fmt.Sprintf("%s-%d", runtime.GOARCH, time.Now().UnixNano())
-	containerName := "sandbox-runtime-browser-high-uid-" + suffix
+	containerName := "sandbox-browser-high-uid-" + suffix
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		_ = exec.CommandContext(cleanup, "docker", "rm", "-f", containerName).Run()
 	})
 	runDocker(t, ctx, nil, "run", "-d", "--name", containerName,
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.namespace=browser-high-uid-integration",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.namespace=browser-high-uid-integration",
 		"--user", "20000:30000", "--read-only", "--cap-drop=ALL",
 		"--security-opt", "no-new-privileges:true", "--security-opt", "seccomp="+seccompPath,
 		"--network", "none", "--memory", "1g", "--cpus", "1", "--pids-limit", "256",
@@ -119,8 +119,8 @@ func TestBrowserImageSandboxIntegration(t *testing.T) {
 	defer cancel()
 
 	suffix := fmt.Sprintf("%s-%d", runtime.GOARCH, time.Now().UnixNano())
-	imageRef := "sandbox-runtime-browser:integration-" + suffix
-	containerName := "sandbox-runtime-browser-integration-" + suffix
+	imageRef := "sandbox-browser:integration-" + suffix
+	containerName := "sandbox-browser-integration-" + suffix
 	runDocker(t, ctx, nil, "build", "--no-cache", "--provenance=false", "--platform", platform,
 		"--build-arg", "BASE_IMAGE_DIGEST="+sourceDigest,
 		"--build-arg", "SOURCE_DATE_EPOCH=0",
@@ -135,8 +135,8 @@ func TestBrowserImageSandboxIntegration(t *testing.T) {
 
 	inspectImagePolicy(t, ctx, imageRef, manifest)
 	runDocker(t, ctx, nil, "run", "-d", "--name", containerName,
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.namespace=browser-image-integration",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.namespace=browser-image-integration",
 		"--platform", platform,
 		"--user", fmt.Sprintf("%d:%d", manifest.Security.UID, manifest.Security.GID),
 		"--read-only", "--cap-drop=ALL",
@@ -162,7 +162,7 @@ func TestBrowserImageSandboxIntegration(t *testing.T) {
 
 func integrationPlatform(t *testing.T, manifest Manifest) (string, string) {
 	t.Helper()
-	platform := os.Getenv("SANDBOX_RUNTIME_BROWSER_PLATFORM")
+	platform := os.Getenv("SANDBOX_BROWSER_PLATFORM")
 	if platform == "" {
 		switch runtime.GOARCH {
 		case "amd64":
@@ -197,7 +197,7 @@ func inspectImagePolicy(t *testing.T, ctx context.Context, imageRef string, mani
 	if config.User != fmt.Sprintf("%d:%d", manifest.Security.UID, manifest.Security.GID) || strings.Join(config.Entrypoint, "\x00") != "/usr/local/bin/browser-runtime" {
 		t.Fatalf("image identity is unsafe: user=%q entrypoint=%v", config.User, config.Entrypoint)
 	}
-	if config.Labels["io.github.shell-echo.sandbox-runtime.browser-sandbox"] != "user-namespace" || config.Labels["io.github.shell-echo.sandbox-runtime.seccomp-profile-digest"] != manifest.Security.SeccompProfile.Digest {
+	if config.Labels["io.github.shell-echo.sandbox.browser-sandbox"] != "user-namespace" || config.Labels["io.github.shell-echo.sandbox.seccomp-profile-digest"] != manifest.Security.SeccompProfile.Digest {
 		t.Fatalf("image sandbox labels do not match manifest: %v", config.Labels)
 	}
 }

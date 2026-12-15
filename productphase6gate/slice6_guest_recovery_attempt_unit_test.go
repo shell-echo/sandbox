@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 func TestSlice6GuestRecoverySharedAttemptRequiresBothLiveSides(t *testing.T) {

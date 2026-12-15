@@ -4,7 +4,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidPlacement = errors.New("invalid Phase 6 Slice 6 reviewed principal placement")

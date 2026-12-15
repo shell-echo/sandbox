@@ -106,7 +106,7 @@ func (c Config) Validate() error {
 		return errors.New("gateway_listener_limit must be between 1 and 256")
 	}
 	if !isDigest(c.RuntimeImageDigest) || (c.RuntimeArchitecture != "amd64" && c.RuntimeArchitecture != "arm64") ||
-		!strings.HasPrefix(c.ProviderInstanceAudience, "urn:shell-echo:sandbox-runtime:provider-instance:") {
+		!strings.HasPrefix(c.ProviderInstanceAudience, "urn:shell-echo:sandbox:provider-instance:") {
 		return errors.New("caller runtime digest or Provider audience is invalid")
 	}
 	if err := c.ControllerA.validate("controller_a"); err != nil {

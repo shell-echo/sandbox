@@ -29,8 +29,8 @@ import (
 	"github.com/moby/moby/client"
 	ocidigest "github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingcandidate "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingcandidate "github.com/shell-echo/sandbox/profiles/coding-shell/candidate"
 )
 
 const executionFixturePolicy = "fixed-four-volume-test-policy"
@@ -320,7 +320,7 @@ func TestExecutionObserverRetainedProofRecheckedNotJustResealed(t *testing.T) {
 			}{o.Physical.Image, o.Physical.SelectedImageDigest})
 		},
 		"descriptor source": func(o *executionCompletionObservation) { o.Physical.Documents.Config[0] = 'x' },
-		"previous protocol": func(o *executionCompletionObservation) { o.Protocol = "sandbox-runtime.coding-isolated-receipts.v2" },
+		"previous protocol": func(o *executionCompletionObservation) { o.Protocol = "sandbox.coding-isolated-receipts.v2" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := cloneExecutionCompletion(good)

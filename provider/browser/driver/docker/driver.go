@@ -26,10 +26,10 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
 
 const (
@@ -45,14 +45,14 @@ var (
 )
 
 const (
-	managedLabel        = "io.github.shell-echo.sandbox-runtime.managed"
-	ownerLabel          = "io.github.shell-echo.sandbox-runtime.owner"
-	sandboxLabel        = "io.github.shell-echo.sandbox-runtime.provider-sandbox-id"
-	browserSessionLabel = "io.github.shell-echo.sandbox-runtime.browser-session-id"
-	namespaceLabel      = "io.github.shell-echo.sandbox-runtime.namespace"
-	controllerLabel     = "io.github.shell-echo.sandbox-runtime.controller-id"
-	runtimeProfileLabel = "io.github.shell-echo.sandbox-runtime.runtime-profile"
-	specDigestLabel     = "io.github.shell-echo.sandbox-runtime.browser-spec-digest"
+	managedLabel        = "io.github.shell-echo.sandbox.managed"
+	ownerLabel          = "io.github.shell-echo.sandbox.owner"
+	sandboxLabel        = "io.github.shell-echo.sandbox.provider-sandbox-id"
+	browserSessionLabel = "io.github.shell-echo.sandbox.browser-session-id"
+	namespaceLabel      = "io.github.shell-echo.sandbox.namespace"
+	controllerLabel     = "io.github.shell-echo.sandbox.controller-id"
+	runtimeProfileLabel = "io.github.shell-echo.sandbox.runtime-profile"
+	specDigestLabel     = "io.github.shell-echo.sandbox.browser-spec-digest"
 	providerOwner       = "provider-browser-runtime"
 )
 
@@ -185,14 +185,14 @@ func validateImage(info imageInfo, manifest browserimage.Manifest, publication b
 	}
 	source, ok := manifest.Source.Manifests[platform]
 	labels := info.labels
-	if !ok || labels["io.github.shell-echo.sandbox-runtime.profile"] != browserimage.ProfileID ||
-		labels["io.github.shell-echo.sandbox-runtime.browser-sandbox"] != "user-namespace" ||
-		labels["io.github.shell-echo.sandbox-runtime.seccomp-profile-digest"] != browserimage.SeccompDigest ||
-		labels["io.github.shell-echo.sandbox-runtime.provenance.source-digest"] != source.Digest ||
+	if !ok || labels["io.github.shell-echo.sandbox.profile"] != browserimage.ProfileID ||
+		labels["io.github.shell-echo.sandbox.browser-sandbox"] != "user-namespace" ||
+		labels["io.github.shell-echo.sandbox.seccomp-profile-digest"] != browserimage.SeccompDigest ||
+		labels["io.github.shell-echo.sandbox.provenance.source-digest"] != source.Digest ||
 		labels["org.opencontainers.image.base.digest"] != source.Digest ||
 		labels["org.opencontainers.image.base.name"] != browserimage.SourceRepository ||
 		labels["org.opencontainers.image.revision"] != publication.SourceCommit ||
-		labels["org.opencontainers.image.source"] != "https://github.com/shell-echo/sandbox-runtime" ||
+		labels["org.opencontainers.image.source"] != "https://github.com/shell-echo/sandbox" ||
 		labels["org.opencontainers.image.version"] != browserimage.ProfileID {
 		return ErrInvalidRuntime
 	}

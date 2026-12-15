@@ -56,7 +56,7 @@ func TestSlice6RetiredMaterialAgentSlotsPreserveEverySurvivor(t *testing.T) {
 	for _, name := range names {
 		fmt.Fprintf(&identities, "%s\x00%d\x00%d\n", name, pairs[name][0], pairs[name][1])
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(identities.String()))); got != "17aa13219358f0c1d1a3d7a86a74ffad312a8f755ca1172fef370e6d53b50647" {
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(identities.String()))); got != "38ac67ac64ffaa59cc924953ee655bd96a9e27d76a4bcb6d14023e4ae36c509e" {
 		t.Fatalf("surviving UID/GID allocation changed: %s", got)
 	}
 	networks := Slice6DesiredNetworks()
@@ -67,7 +67,7 @@ func TestSlice6RetiredMaterialAgentSlotsPreserveEverySurvivor(t *testing.T) {
 	for _, network := range networks {
 		fmt.Fprintf(&addresses, "%s\x00%s\n", network.Name, network.IPv4Subnet)
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(addresses.String()))); got != "b8a8c42d0103b739b8dac9fda8cd0327c946fe23ed59dda02e24468a156d1dad" {
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(addresses.String()))); got != "86eeb521f882c47b919f18c6d8707b571e2ce168f1535a1cd86a9df90cfe4317" {
 		t.Fatalf("surviving network CIDRs changed: %s", got)
 	}
 	finalNetworks := Slice6DesiredFinalNetworks()
@@ -78,7 +78,7 @@ func TestSlice6RetiredMaterialAgentSlotsPreserveEverySurvivor(t *testing.T) {
 	for _, network := range finalNetworks {
 		fmt.Fprintf(&addresses, "%s\x00%s\n", network.Name, network.IPv4Subnet)
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(addresses.String()))); got != "b6d363ed83a6e0fe3280a064b79df33005c5b3d2dfec8dc23d199f3724d9d951" {
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(addresses.String()))); got != "94933b8205f1e2e0604a9da8bbc6e48ae78b56bca11c9a754ac0acfd15f1fefe" {
 		t.Fatalf("surviving final network CIDRs changed: %s", got)
 	}
 	for _, retired := range []string{"browser-agent", "browser-agent-tls-agent", "desktop-agent", "desktop-agent-tls-agent"} {
@@ -115,7 +115,7 @@ func TestSlice6DesiredTLSIdentityHasNoOperatorSelectedSANOrLifetime(t *testing.T
 			continue
 		}
 		if identity == nil || identity.PrincipalDigest != digest || identity.TTLSeconds != 900 ||
-			identity.URI != "spiffe://sandbox-runtime.test/"+deployment {
+			identity.URI != "spiffe://sandbox.test/"+deployment {
 			t.Fatalf("reviewed TLS identity %s drifted", deployment)
 		}
 	}

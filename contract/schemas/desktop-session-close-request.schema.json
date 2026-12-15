@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:desktop-session-close-request:v1",
-  "title": "Sandbox Runtime Desktop Session Close Request",
+  "$id": "urn:shell-echo:sandbox:contract:desktop-session-close-request:v1",
+  "title": "Sandbox Desktop Session Close Request",
   "type": "object",
   "additionalProperties": false,
   "required": [

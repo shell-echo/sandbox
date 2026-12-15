@@ -39,7 +39,7 @@ func TestSlice6DNSPeerEligibilityIsClosedToFiveReviewedOutboundEdges(t *testing.
 		"wrong port":        func(e *TrustEdge) { e.Port = 53 },
 		"wrong anchor":      func(e *TrustEdge) { e.ServerAnchorID = "internal-server-ca" },
 		"client anchor":     func(e *TrustEdge) { e.ClientAnchorID = "internal-client-ca" },
-		"wrong DNS URI":     func(e *TrustEdge) { e.ToURI = "spiffe://sandbox-runtime.test/external/vault" },
+		"wrong DNS URI":     func(e *TrustEdge) { e.ToURI = "spiffe://sandbox.test/external/vault" },
 		"wrong identity":    func(e *TrustEdge) { e.ExternalIdentityDigest = testDigest("other-dns") },
 		"extra target":      func(e *TrustEdge) { e.TargetAddress = "10.1.1.2:853" },
 	} {

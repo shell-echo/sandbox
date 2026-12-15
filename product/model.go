@@ -9,12 +9,12 @@ import (
 
 const (
 	PrimarySlotKey           = "primary-code"
-	BrowserSlotProfile       = "sandbox-runtime-browser-v1"
+	BrowserSlotProfile       = "sandbox-browser-v1"
 	BrowserSlotKind          = "browser"
 	BrowserCapabilityID      = "sandbox.browser"
 	BrowserCapabilityVersion = "1.0.0"
 	BrowserCapabilityProfile = "browser-v1"
-	DesktopSlotProfile       = "sandbox-runtime-desktop-v1"
+	DesktopSlotProfile       = "sandbox-desktop-v1"
 	DesktopSlotKind          = "desktop"
 	DesktopCapabilityID      = "sandbox.desktop"
 	DesktopCapabilityVersion = "1.0.0"

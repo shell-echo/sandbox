@@ -21,10 +21,10 @@ import (
 // constructor. Only GETs are reachable. An absent fresh four-volume namespace
 // must not produce completion. This does not run the Coding image.
 func TestExecutionObserverEmptyNamespaceRealDaemon(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_EXECUTION_EMPTY_OBSERVATION") != "1" {
+	if os.Getenv("SANDBOX_EXECUTION_EMPTY_OBSERVATION") != "1" {
 		t.Skip("explicit local read-only fixture required")
 	}
-	host := os.Getenv("SANDBOX_RUNTIME_CODING_EMPTY_UNIX_ENDPOINT")
+	host := os.Getenv("SANDBOX_CODING_EMPTY_UNIX_ENDPOINT")
 	path := strings.TrimPrefix(host, "unix://")
 	if !strings.HasPrefix(host, "unix://") || !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 100 {
 		t.Fatal("invalid explicit fixture endpoint")
@@ -123,10 +123,10 @@ func TestExecutionObserverEmptyNamespaceRealDaemon(t *testing.T) {
 // Two bounded image reads through the same exact GET allowlist as the held
 // observer. No container is created, and this cannot produce completion.
 func TestExecutionObserverCandidateImageRealDaemon(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_EXECUTION_CANDIDATE_IMAGE_OBSERVATION") != "1" {
+	if os.Getenv("SANDBOX_EXECUTION_CANDIDATE_IMAGE_OBSERVATION") != "1" {
 		t.Skip("explicit local candidate image read required")
 	}
-	host := os.Getenv("SANDBOX_RUNTIME_CODING_EMPTY_UNIX_ENDPOINT")
+	host := os.Getenv("SANDBOX_CODING_EMPTY_UNIX_ENDPOINT")
 	path := strings.TrimPrefix(host, "unix://")
 	if !strings.HasPrefix(host, "unix://") || !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 100 {
 		t.Fatal("invalid fixture endpoint")

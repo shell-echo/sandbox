@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	BindingSchema          = "sandbox-runtime.secret-binding.v1"
+	BindingSchema          = "sandbox.secret-binding.v1"
 	MaxSecretBytes         = 1 << 20
 	MaxEnvelopeBytes       = MaxPlaintextBytes + 64<<10
 	MaxAssociatedDataBytes = 64 << 10
@@ -170,7 +170,7 @@ func (b Binding) Digest() string {
 		return ""
 	}
 	document, _ := json.Marshal(b)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/secret-binding/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/secret-binding/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

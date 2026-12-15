@@ -75,7 +75,7 @@ func TestBrokerRejectsUnsafePathsAndActiveReplacement(t *testing.T) {
 
 func testSocketPath(t *testing.T) string {
 	t.Helper()
-	return fmt.Sprintf("/tmp/sandbox-runtime-terminal-%032x.sock", time.Now().UnixNano())
+	return fmt.Sprintf("/tmp/sandbox-terminal-%032x.sock", time.Now().UnixNano())
 }
 
 func waitForProbe(t *testing.T, socket string) {

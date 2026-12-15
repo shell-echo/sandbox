@@ -17,7 +17,7 @@ func TestBuildSlice6DesiredTrustEdgesUsesOnlyReviewedIPAMAndIdentity(t *testing.
 				edge.FromPrincipalDigest != "" && edge.ToPrincipalDigest != ""
 		case "certificate-vault":
 			foundExternal = edge.TargetAddress == "" && edge.CrossDomain && edge.ExternalIdentityDigest != "" &&
-				edge.ToURI == "spiffe://sandbox-runtime.test/external/vault"
+				edge.ToURI == "spiffe://sandbox.test/external/vault"
 		case "certificate-controller-self":
 			foundUnix = edge.Protocol == "unix" && edge.Authentication == "unix_peer_credentials" &&
 				edge.FromPrincipalDigest == edge.ToPrincipalDigest
@@ -30,7 +30,7 @@ func TestBuildSlice6DesiredTrustEdgesUsesOnlyReviewedIPAMAndIdentity(t *testing.
 		t.Fatal("missing principal admitted")
 	}
 	wrong := append([]ExternalService(nil), fixture.External...)
-	wrong[0].URI = "spiffe://sandbox-runtime.test/external/other"
+	wrong[0].URI = "spiffe://sandbox.test/external/other"
 	wrong[0].IdentityDigest = wrong[0].Digest()
 	if _, err := BuildSlice6DesiredTrustEdges(fixture.Principals, wrong); err == nil {
 		t.Fatal("external identity substitution admitted")

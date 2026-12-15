@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
+	"github.com/shell-echo/sandbox/internal/controldelivery"
 )
 
 // The SDK's ordinary HTTP transport represents its Unix URL as tcp/path:80,

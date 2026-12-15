@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	downstreamcaller "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/caller"
+	downstreamcaller "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/caller"
 )
 
 func TestDownstreamCDPPrepareUsesFreshIDsAndCompleteBoundedPayloads(t *testing.T) {

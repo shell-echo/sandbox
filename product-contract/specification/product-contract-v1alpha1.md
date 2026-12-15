@@ -1,11 +1,11 @@
-# Sandbox Runtime Product Contract v1alpha1
+# Sandbox Product Contract v1alpha1
 
 ## 1. Status and authority
 
 This specification, the Product OpenAPI, Product JSON Schema, semantic rules,
 manifest, and content-addressed lock jointly define Product Contract design
 version `0.1.0` under namespace
-`urn:shell-echo:sandbox-runtime:product-v1alpha1`.
+`urn:shell-echo:sandbox:product-v1alpha1`.
 
 This is pre-implementation design authority. It defines the Product boundary
 that implementation must satisfy; it is not evidence that any route,

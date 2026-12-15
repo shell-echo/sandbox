@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	browserdocker "github.com/shell-echo/sandbox-runtime/provider/browser/driver/docker"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	browserdocker "github.com/shell-echo/sandbox/provider/browser/driver/docker"
 )
 
 const (

@@ -1,4 +1,4 @@
-CREATE TABLE sandbox_runtime_product.workspaces (
+CREATE TABLE sandbox_product.workspaces (
     tenant_id text NOT NULL,
     workspace_id text NOT NULL,
     owner_actor_type text NOT NULL,
@@ -28,7 +28,7 @@ CREATE TABLE sandbox_runtime_product.workspaces (
     CONSTRAINT workspaces_timestamp_order CHECK (updated_at >= created_at)
 );
 
-CREATE TABLE sandbox_runtime_product.workspace_slots (
+CREATE TABLE sandbox_product.workspace_slots (
     tenant_id text NOT NULL,
     workspace_id text NOT NULL,
     slot_key text NOT NULL,
@@ -44,7 +44,7 @@ CREATE TABLE sandbox_runtime_product.workspace_slots (
     updated_at timestamp with time zone NOT NULL,
     CONSTRAINT workspace_slots_primary_key PRIMARY KEY (tenant_id, workspace_id, slot_key),
     CONSTRAINT workspace_slots_workspace FOREIGN KEY (tenant_id, workspace_id)
-        REFERENCES sandbox_runtime_product.workspaces (tenant_id, workspace_id) ON DELETE CASCADE,
+        REFERENCES sandbox_product.workspaces (tenant_id, workspace_id) ON DELETE CASCADE,
     CONSTRAINT workspace_slots_key CHECK (slot_key ~ '^[a-z0-9][a-z0-9-]{0,127}$'),
     CONSTRAINT workspace_slots_kind CHECK (kind IN ('code', 'browser', 'desktop', 'subagent', 'isolated')),
     CONSTRAINT workspace_slots_profile CHECK (profile_id ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$'),
@@ -57,7 +57,7 @@ CREATE TABLE sandbox_runtime_product.workspace_slots (
     CONSTRAINT workspace_slots_primary_shape CHECK (slot_key <> 'primary-code' OR (kind = 'code' AND desired_state = 'ready'))
 );
 
-CREATE TABLE sandbox_runtime_product.product_operations (
+CREATE TABLE sandbox_product.product_operations (
     tenant_id text NOT NULL,
     operation_id text NOT NULL,
     operation_type text NOT NULL,
@@ -72,7 +72,7 @@ CREATE TABLE sandbox_runtime_product.product_operations (
     CONSTRAINT product_operations_primary_key PRIMARY KEY (tenant_id, operation_id),
     CONSTRAINT product_operations_public_id UNIQUE (operation_id),
     CONSTRAINT product_operations_workspace FOREIGN KEY (tenant_id, workspace_id)
-        REFERENCES sandbox_runtime_product.workspaces (tenant_id, workspace_id) ON DELETE RESTRICT,
+        REFERENCES sandbox_product.workspaces (tenant_id, workspace_id) ON DELETE RESTRICT,
     CONSTRAINT product_operations_type CHECK (operation_type IN ('create_workspace', 'set_workspace_desired_state', 'put_slot', 'create_session', 'close_session', 'resize_session', 'start_agent_run', 'cancel_agent_run')),
     CONSTRAINT product_operations_actor_type CHECK (submitted_actor_type IN ('human', 'agent', 'service')),
     CONSTRAINT product_operations_state CHECK (state IN ('accepted', 'running', 'succeeded', 'failed', 'cancelled', 'outcome_unknown')),
@@ -81,7 +81,7 @@ CREATE TABLE sandbox_runtime_product.product_operations (
     CONSTRAINT product_operations_timestamp_order CHECK (updated_at >= accepted_at)
 );
 
-CREATE TABLE sandbox_runtime_product.workspace_events (
+CREATE TABLE sandbox_product.workspace_events (
     tenant_id text NOT NULL,
     workspace_id text NOT NULL,
     sequence bigint NOT NULL,
@@ -97,9 +97,9 @@ CREATE TABLE sandbox_runtime_product.workspace_events (
     CONSTRAINT workspace_events_primary_key PRIMARY KEY (tenant_id, workspace_id, sequence),
     CONSTRAINT workspace_events_public_id UNIQUE (event_id),
     CONSTRAINT workspace_events_workspace FOREIGN KEY (tenant_id, workspace_id)
-        REFERENCES sandbox_runtime_product.workspaces (tenant_id, workspace_id) ON DELETE RESTRICT,
+        REFERENCES sandbox_product.workspaces (tenant_id, workspace_id) ON DELETE RESTRICT,
     CONSTRAINT workspace_events_operation FOREIGN KEY (tenant_id, operation_id)
-        REFERENCES sandbox_runtime_product.product_operations (tenant_id, operation_id) ON DELETE RESTRICT,
+        REFERENCES sandbox_product.product_operations (tenant_id, operation_id) ON DELETE RESTRICT,
     CONSTRAINT workspace_events_sequence CHECK (sequence >= 1),
     CONSTRAINT workspace_events_type CHECK (event_type ~ '^[a-z][a-z0-9_.-]{0,127}$'),
     CONSTRAINT workspace_events_subject_type CHECK (subject_type IN ('workspace', 'slot', 'operation', 'control_lease', 'session', 'artifact', 'recording', 'agent_run')),
@@ -107,7 +107,7 @@ CREATE TABLE sandbox_runtime_product.workspace_events (
     CONSTRAINT workspace_events_attributes CHECK (jsonb_typeof(attributes) = 'object' AND octet_length(attributes::text) <= 65536)
 );
 
-CREATE TABLE sandbox_runtime_product.outbox (
+CREATE TABLE sandbox_product.outbox (
     tenant_id text NOT NULL,
     outbox_id text NOT NULL,
     workspace_id text NOT NULL,
@@ -122,9 +122,9 @@ CREATE TABLE sandbox_runtime_product.outbox (
     CONSTRAINT outbox_primary_key PRIMARY KEY (tenant_id, outbox_id),
     CONSTRAINT outbox_public_id UNIQUE (outbox_id),
     CONSTRAINT outbox_workspace FOREIGN KEY (tenant_id, workspace_id)
-        REFERENCES sandbox_runtime_product.workspaces (tenant_id, workspace_id) ON DELETE RESTRICT,
+        REFERENCES sandbox_product.workspaces (tenant_id, workspace_id) ON DELETE RESTRICT,
     CONSTRAINT outbox_operation FOREIGN KEY (tenant_id, operation_id)
-        REFERENCES sandbox_runtime_product.product_operations (tenant_id, operation_id) ON DELETE RESTRICT,
+        REFERENCES sandbox_product.product_operations (tenant_id, operation_id) ON DELETE RESTRICT,
     CONSTRAINT outbox_type CHECK (message_type ~ '^[a-z][a-z0-9_.-]{0,127}$'),
     CONSTRAINT outbox_payload CHECK (jsonb_typeof(payload) = 'object' AND octet_length(payload::text) <= 131072),
     CONSTRAINT outbox_state CHECK (state IN ('pending', 'leased', 'delivered', 'dead_letter')),
@@ -133,10 +133,10 @@ CREATE TABLE sandbox_runtime_product.outbox (
 );
 
 CREATE INDEX outbox_dispatch_index
-    ON sandbox_runtime_product.outbox (state, available_at, created_at)
+    ON sandbox_product.outbox (state, available_at, created_at)
     WHERE state IN ('pending', 'leased');
 
-CREATE TABLE sandbox_runtime_product.idempotency_records (
+CREATE TABLE sandbox_product.idempotency_records (
     tenant_id text NOT NULL,
     actor_type text NOT NULL,
     actor_id text NOT NULL,
@@ -150,7 +150,7 @@ CREATE TABLE sandbox_runtime_product.idempotency_records (
     expires_at timestamp with time zone NOT NULL,
     CONSTRAINT idempotency_records_primary_key PRIMARY KEY (tenant_id, actor_type, actor_id, method, normalized_path, idempotency_key),
     CONSTRAINT idempotency_records_operation FOREIGN KEY (tenant_id, result_operation_id)
-        REFERENCES sandbox_runtime_product.product_operations (tenant_id, operation_id)
+        REFERENCES sandbox_product.product_operations (tenant_id, operation_id)
         DEFERRABLE INITIALLY DEFERRED,
     CONSTRAINT idempotency_records_actor_type CHECK (actor_type IN ('human', 'agent', 'service')),
     CONSTRAINT idempotency_records_method CHECK (method IN ('POST', 'PUT', 'PATCH', 'DELETE')),
@@ -160,4 +160,4 @@ CREATE TABLE sandbox_runtime_product.idempotency_records (
     CONSTRAINT idempotency_records_expiry CHECK (expires_at >= created_at + interval '24 hours')
 );
 
-REVOKE ALL ON ALL TABLES IN SCHEMA sandbox_runtime_product FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA sandbox_product FROM PUBLIC;

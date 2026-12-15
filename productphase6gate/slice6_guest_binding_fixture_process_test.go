@@ -21,16 +21,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6GuestBindingFixtureEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_BINDING_FIXTURE"
-const slice6GuestBindingFixtureExpectedDigestEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_BINDING_FIXTURE_EXPECTED_DIGEST"
-const slice6GuestBindingFixtureProtocol = "sandbox-runtime.phase6-guest-binding-fixture.v1"
-const slice6GuestFixtureVolumeDockerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_FIXTURE_VOLUME_DOCKER"
-const slice6GuestRevokeNamespaceDockerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_REVOKE_NAMESPACE_DOCKER"
-const slice6GuestFixtureSourceRootEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_FIXTURE_SOURCE_ROOT"
-const slice6GuestFixtureSourceRevisionEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_FIXTURE_SOURCE_REVISION"
+const slice6GuestBindingFixtureEnv = "SANDBOX_PHASE6_SLICE6_GUEST_BINDING_FIXTURE"
+const slice6GuestBindingFixtureExpectedDigestEnv = "SANDBOX_PHASE6_SLICE6_GUEST_BINDING_FIXTURE_EXPECTED_DIGEST"
+const slice6GuestBindingFixtureProtocol = "sandbox.phase6-guest-binding-fixture.v1"
+const slice6GuestFixtureVolumeDockerEnv = "SANDBOX_PHASE6_SLICE6_GUEST_FIXTURE_VOLUME_DOCKER"
+const slice6GuestRevokeNamespaceDockerEnv = "SANDBOX_PHASE6_SLICE6_GUEST_REVOKE_NAMESPACE_DOCKER"
+const slice6GuestFixtureSourceRootEnv = "SANDBOX_PHASE6_SLICE6_GUEST_FIXTURE_SOURCE_ROOT"
+const slice6GuestFixtureSourceRevisionEnv = "SANDBOX_PHASE6_SLICE6_GUEST_FIXTURE_SOURCE_REVISION"
 
 type slice6GuestBindingFixtureArtifact struct {
 	Path, Digest, SourceRevision, ExpectedDigest string

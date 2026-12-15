@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	slice6VaultPathEnv   = "SANDBOX_RUNTIME_PHASE6_SLICE6_VAULT_PATH_DIAGNOSTIC"
+	slice6VaultPathEnv   = "SANDBOX_PHASE6_SLICE6_VAULT_PATH_DIAGNOSTIC"
 	slice6VaultTestImage = "docker.io/hashicorp/vault@sha256:47f14a6acb98f48d798a07df7c83f23a6e636e1cf724c5f8ff165cb32667a1e2"
 )
 

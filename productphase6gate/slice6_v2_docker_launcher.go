@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // slice6V2PrincipalConfigAttachment describes the optional read-only private
@@ -252,7 +252,7 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 		args = append(args, "--mount", mountSpec)
 	}
 
-	if spec.DeploymentName == "browser-sandbox-runtime" {
+	if spec.DeploymentName == "browser-sandbox" {
 		args = append(args, "--tmpfs", fmt.Sprintf("/tmp:rw,noexec,nosuid,nodev,size=67108864,uid=%d,gid=%d,mode=0700", principal.UID, principal.GID))
 		for _, cand := range []string{
 			"../profiles/browser/image/chromium-seccomp.json",
@@ -339,7 +339,7 @@ func (l *slice6V2DockerLauncher) buildDockerCreateArgs(
 			imageRef,
 		)
 	} else if principal.Kind == "sandbox" {
-		// Sandbox images (browser-sandbox-runtime, desktop-sandbox-runtime) use
+		// Sandbox images (browser-sandbox, desktop-sandbox) use
 		// their own image-baked production entrypoint with zero CLI overrides.
 		args = append(args, imageRef)
 	} else {
@@ -677,12 +677,12 @@ func (l *slice6V2DockerLauncher) StopPrincipal(ctx context.Context, containerID 
 	if sec < 1 {
 		sec = 1
 	}
-	// For browser-sandbox-runtime (Chromium headless-shell), attempt graceful
+	// For browser-sandbox (Chromium headless-shell), attempt graceful
 	// CDP Browser.close inside its network namespace so Chromium exits 0
 	// instead of 143 on SIGTERM.
 	if nameOut, nErr := l.execDocker(ctx, "inspect", "--format", "{{.Name}} {{.State.Pid}}", containerID); nErr == nil {
 		fields := strings.Fields(strings.TrimSpace(string(nameOut)))
-		if len(fields) == 2 && strings.HasSuffix(fields[0], "-browser-sandbox-runtime") && fields[1] != "0" {
+		if len(fields) == 2 && strings.HasSuffix(fields[0], "-browser-sandbox") && fields[1] != "0" {
 			tryGracefulBrowserCDPClose(ctx, fields[1])
 		}
 	}

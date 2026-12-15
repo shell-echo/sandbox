@@ -12,12 +12,12 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	ManifestSchema         = "sandbox-runtime.phase6-local-role-candidate.v2"
+	ManifestSchema         = "sandbox.phase6-local-role-candidate.v2"
 	ManifestClassification = "local-candidate-non-release"
 	maxManifestBytes       = 32 << 10
 )
@@ -28,22 +28,22 @@ var ErrInvalidManifest = errors.New("invalid Phase 6 local role candidate manife
 // It does not establish a running deployment, registry publication, signature,
 // or the full Slice 6 gate. The archive sidecar is always path+.oci.tar.
 type Manifest struct {
-	Schema                     string                         `json:"schema"`
-	Classification             string                         `json:"classification"`
-	Source                     SourceInputs                   `json:"source"`
-	ImageIdentityKind          string                         `json:"image_identity_kind"`
-	RuntimeStoreImageID        string                         `json:"runtime_store_image_id"`
+	Schema                     string                          `json:"schema"`
+	Classification             string                          `json:"classification"`
+	Source                     SourceInputs                    `json:"source"`
+	ImageIdentityKind          string                          `json:"image_identity_kind"`
+	RuntimeStoreImageID        string                          `json:"runtime_store_image_id"`
 	RuntimeStoreDescriptor     securityprofile.ImageDescriptor `json:"runtime_store_descriptor"`
 	SelectedManifestDescriptor securityprofile.ImageDescriptor `json:"selected_manifest_descriptor"`
-	OCIConfigDigest            string                         `json:"oci_config_digest"`
-	DescriptorProofDigest      string                         `json:"descriptor_proof_digest"`
-	ArchiveDigest              string                         `json:"archive_digest"`
-	ArchiveSize                int64                          `json:"archive_size"`
-	RootFSChainDigest          string                         `json:"rootfs_chain_digest"`
-	BinaryDigest               string                         `json:"binary_digest"`
-	LoaderBinaryDigest         string                         `json:"loader_binary_digest"`
-	BuildContextDigest         string                         `json:"build_context_digest"`
-	ManifestDigest             string                         `json:"manifest_digest"`
+	OCIConfigDigest            string                          `json:"oci_config_digest"`
+	DescriptorProofDigest      string                          `json:"descriptor_proof_digest"`
+	ArchiveDigest              string                          `json:"archive_digest"`
+	ArchiveSize                int64                           `json:"archive_size"`
+	RootFSChainDigest          string                          `json:"rootfs_chain_digest"`
+	BinaryDigest               string                          `json:"binary_digest"`
+	LoaderBinaryDigest         string                          `json:"loader_binary_digest"`
+	BuildContextDigest         string                          `json:"build_context_digest"`
+	ManifestDigest             string                          `json:"manifest_digest"`
 }
 
 // NewManifest accepts only the already-observed stopped-container probe and
@@ -237,7 +237,7 @@ func (m Manifest) digest() string {
 	if err != nil {
 		return ""
 	}
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-local-role-manifest/v1\x00"), document...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-local-role-manifest/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(hash[:])
 }
 
@@ -289,8 +289,8 @@ func validRoleConfig(document []byte, source SourceInputs) bool {
 		return false
 	}
 	labels := config.Config.Labels
-	return labels["io.github.shell-echo.sandbox-runtime.phase6-candidate"] == "local-only-non-release" &&
-		labels["io.github.shell-echo.sandbox-runtime.source-revision"] == source.SourceRevision &&
-		labels["io.github.shell-echo.sandbox-runtime.role-target"] == source.BuildTarget &&
-		labels["io.github.shell-echo.sandbox-runtime.go-version"] == securityprofile.LocalRoleGoVersion(source.BuildTarget, source.Platform)
+	return labels["io.github.shell-echo.sandbox.phase6-candidate"] == "local-only-non-release" &&
+		labels["io.github.shell-echo.sandbox.source-revision"] == source.SourceRevision &&
+		labels["io.github.shell-echo.sandbox.role-target"] == source.BuildTarget &&
+		labels["io.github.shell-echo.sandbox.go-version"] == securityprofile.LocalRoleGoVersion(source.BuildTarget, source.Platform)
 }

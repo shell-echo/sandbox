@@ -13,16 +13,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This is component evidence for the exact local image supplied by the
 // operator, never a clean-source candidate record or a Slice 6 gate.
 func TestDesktopCandidateArchiveNSSIntegration(t *testing.T) {
-	image := os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_IMAGE")
-	build := os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_BUILD") == "1"
+	image := os.Getenv("SANDBOX_DESKTOP_CANDIDATE_IMAGE")
+	build := os.Getenv("SANDBOX_DESKTOP_CANDIDATE_BUILD") == "1"
 	if image == "" && !build {
-		t.Skip("set SANDBOX_RUNTIME_DESKTOP_CANDIDATE_BUILD=1 or SANDBOX_RUNTIME_DESKTOP_CANDIDATE_IMAGE")
+		t.Skip("set SANDBOX_DESKTOP_CANDIDATE_BUILD=1 or SANDBOX_DESKTOP_CANDIDATE_IMAGE")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -48,7 +48,7 @@ func TestDesktopCandidateArchiveNSSIntegration(t *testing.T) {
 		if err := os.WriteFile(accountPath, accountDocument, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		image = "sandbox-runtime-desktop:nss-proof-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-")) + "-" + time.Now().UTC().Format("20060102150405")
+		image = "sandbox-desktop:nss-proof-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-")) + "-" + time.Now().UTC().Format("20060102150405")
 		buildCommand := exec.CommandContext(ctx, "./build-phase6-locked.sh", platform, image, "integration-test", accountPath)
 		buildCommand.Dir = filepath.Join("..", "..", "profiles", "desktop", "image")
 		if output, err := buildCommand.CombinedOutput(); err != nil {

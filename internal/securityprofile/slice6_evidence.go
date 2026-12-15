@@ -42,7 +42,7 @@ var (
 		"browser_cdp_and_capacity_replay":         {"browser-runtime-role", "browser-executor-backend", "provider-browser-runtime"},
 		"browser_external_witness_isolation":      {"browser-action-ingress-runtime", "action-history-postgres", "capacity-valkey"},
 		"cross_role_and_tenant_denial":            {"gateway-runtime", "provider-browser-runtime"},
-		"desktop_media_input_and_cleanup":         {"desktop-broker", "desktop-runtime-role", "desktop-executor-backend", "provider-desktop-runtime", "desktop-sandbox-runtime"},
+		"desktop_media_input_and_cleanup":         {"desktop-broker", "desktop-runtime-role", "desktop-executor-backend", "provider-desktop-runtime", "desktop-sandbox"},
 		"direct_egress_and_metadata_denial":       {"product-runtime", "egress-broker-product"},
 		"dns_rebinding_and_alternate_path_denial": {"egress-broker-product", "dns"},
 		"external_dependency_loss":                {"browser-action-ingress-runtime", "action-history-postgres", "capacity-valkey"},
@@ -109,7 +109,7 @@ type Slice6Evidence struct {
 const (
 	Slice6CandidateRepositoryRole = "repository_role"
 	Slice6CandidateDesktop        = "desktop_candidate"
-	Slice6RoleManifestSchema      = "sandbox-runtime.phase6-local-role-candidate.v2"
+	Slice6RoleManifestSchema      = "sandbox.phase6-local-role-candidate.v2"
 	Slice6DesktopManifestSchema   = "sandbox.runtime/desktop-phase6-local-candidate/v3"
 )
 
@@ -483,7 +483,7 @@ func slice6EvidenceDigest(e Slice6Evidence) string {
 	if err != nil {
 		return ""
 	}
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-slice6/evidence/v4\x00"), document...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-slice6/evidence/v4\x00"), document...))
 	return "sha256:" + hex.EncodeToString(hash[:])
 }
 

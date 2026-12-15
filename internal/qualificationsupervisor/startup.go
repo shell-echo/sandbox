@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 var ErrStartup = errors.New("adapter startup validation failed")

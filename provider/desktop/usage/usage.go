@@ -10,8 +10,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	providerusage "github.com/shell-echo/sandbox-runtime/provider/usage"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	providerusage "github.com/shell-echo/sandbox/provider/usage"
 )
 
 var (

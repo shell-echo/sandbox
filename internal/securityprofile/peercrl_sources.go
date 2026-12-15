@@ -9,10 +9,10 @@ import (
 	"io"
 	"regexp"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
-const PeerCRLSourcesProtocolID = "sandbox-runtime.phase6-peer-crl-sources.v1"
+const PeerCRLSourcesProtocolID = "sandbox.phase6-peer-crl-sources.v1"
 
 var peerCRLIssuerIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:qualification:external-caller-adapter-transcript:v1",
-  "title": "Sandbox Runtime External Caller Adapter Sanitized Transcript Projection v1",
+  "$id": "urn:shell-echo:sandbox:qualification:external-caller-adapter-transcript:v1",
+  "title": "Sandbox External Caller Adapter Sanitized Transcript Projection v1",
   "description": "Closed digest preimage for a complete two-phase adapter protocol transcript. It contains bounded process and protocol metadata, never raw invocation values, credentials, requests, responses, endpoints, correlation values, or stderr.",
   "type": "object",
   "additionalProperties": false,
@@ -19,9 +19,9 @@
   ],
   "properties": {
     "format_version": {"const": 1},
-    "transcript_type": {"const": "sandbox-runtime-external-caller-adapter-transcript"},
+    "transcript_type": {"const": "sandbox-external-caller-adapter-transcript"},
     "transcript_version": {"const": "1.0.0"},
-    "protocol_id": {"const": "sandbox-runtime-external-caller-adapter-v1"},
+    "protocol_id": {"const": "sandbox-external-caller-adapter-v1"},
     "protocol_version": {"const": "1.0.0"},
     "protocol_schema_digest": {"$ref": "#/$defs/digest"},
     "protocol_semantics_digest": {"$ref": "#/$defs/digest"},

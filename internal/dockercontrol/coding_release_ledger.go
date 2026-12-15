@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
-const codingReleaseEvidenceSchema = "sandbox-runtime.docker-control-coding-release-evidence.v1"
+const codingReleaseEvidenceSchema = "sandbox.docker-control-coding-release-evidence.v1"
 
 // codingExactDeletion is only an in-package source seam. A production
 // implementation must itself enforce an authenticated frozen Unix endpoint,
@@ -57,7 +57,7 @@ func (e codingReleaseEvidence) proofDigest() string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-release-proof/v1\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-release-proof/v1\x00"), document...))
 }
 
 func (e codingReleaseEvidence) digest() string {
@@ -65,7 +65,7 @@ func (e codingReleaseEvidence) digest() string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-release-evidence/v1\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-release-evidence/v1\x00"), document...))
 }
 
 func (e codingReleaseEvidence) recheck(binding CodingReceiptBinding,

@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationharness"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationharness"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 type acceptingProviderDocuments struct{}
@@ -75,7 +75,7 @@ func TestValidCodingShellCapabilitiesRequiresExactAtomicProfiles(t *testing.T) {
 	value := map[string]any{
 		"provider_revision_id": ProviderRevision, "api_version": "v1",
 		"runtime_profiles": []any{map[string]any{
-			"id":                     "sandbox-runtime-coding-shell-v1",
+			"id":                     "sandbox-coding-shell-v1",
 			"capability_profile_ids": []any{"terminal-v1", "terminal-connect-v1", "exec-v1"},
 		}},
 	}

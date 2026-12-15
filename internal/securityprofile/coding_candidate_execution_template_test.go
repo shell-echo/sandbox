@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	codingcandidate "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
+	codingcandidate "github.com/shell-echo/sandbox/profiles/coding-shell/candidate"
 )
 
 func TestCodingCandidateExecutionTemplateHasNoLegacyAdmission(t *testing.T) {

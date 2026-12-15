@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const slice6GuestSourceProductNetworksFormat = `{{.Id}}|{{index .Config.Labels "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"}}{{range $name, $net := .NetworkSettings.Networks}}{{printf "\n%s|%s|%s" $name $net.NetworkID $net.IPAddress}}{{end}}`
+const slice6GuestSourceProductNetworksFormat = `{{.Id}}|{{index .Config.Labels "io.github.shell-echo.sandbox.phase6-slice6-run"}}{{range $name, $net := .NetworkSettings.Networks}}{{printf "\n%s|%s|%s" $name $net.NetworkID $net.IPAddress}}{{end}}`
 
 func slice6ReadGuestSourceProductNetworks(ctx context.Context, runID, productID string) ([]byte, error) {
 	if ctx == nil || ctx.Err() != nil || len(runID) != 32 || !lowerHexSlice6(runID) ||

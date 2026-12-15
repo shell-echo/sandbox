@@ -9,10 +9,10 @@ import (
 	"io"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
-const PeerCRLRoleProtocolID = "sandbox-runtime.phase6-peer-crl-role.v1"
+const PeerCRLRoleProtocolID = "sandbox.phase6-peer-crl-role.v1"
 
 // PeerCRLRoleDocument is the minimal role-readable derivative of the
 // operator's full source mapping. It contains no Vault mount, UUID, URL,
@@ -35,13 +35,13 @@ type PeerCRLRoleEdgeBinding struct {
 
 func (d PeerCRLRoleDocument) Digest() string {
 	document, _ := json.Marshal(d)
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-peer-crl-role/v1\x00"), document...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-peer-crl-role/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(hash[:])
 }
 
 func (p PeerCRLSources) Digest() string {
 	document, _ := json.Marshal(p)
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-peer-crl-sources/v1\x00"), document...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-peer-crl-sources/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(hash[:])
 }
 

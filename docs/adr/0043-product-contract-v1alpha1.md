@@ -27,7 +27,7 @@ pretend those protocols or Provider capabilities are implemented.
 
 The Product Contract is independent from the Provider Contract and lives under
 `product-contract/` with namespace
-`urn:shell-echo:sandbox-runtime:product-v1alpha1` and design version `0.1.0`.
+`urn:shell-echo:sandbox:product-v1alpha1` and design version `0.1.0`.
 Its authoritative resources are:
 
 - the Product Contract specification;

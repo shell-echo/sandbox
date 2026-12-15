@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/product"
-	blobs3 "github.com/shell-echo/sandbox-runtime/product/adapter/blob/s3"
-	"github.com/shell-echo/sandbox-runtime/productapi"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/product"
+	blobs3 "github.com/shell-echo/sandbox/product/adapter/blob/s3"
+	"github.com/shell-echo/sandbox/productapi"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
 )
 
 type productCompositionTestAuth struct {

@@ -61,7 +61,7 @@ const goPathInputs = "PATH HOME TMPDIR GOTMPDIR GOCACHE GOMODCACHE XDG_CACHE_HOM
 
 func roleGoExecutable(version string) string {
 	if version == "go1.27.5" {
-		if path := os.Getenv("SANDBOX_RUNTIME_PHASE6_GO1275"); path != "" {
+		if path := os.Getenv("SANDBOX_PHASE6_GO1275"); path != "" {
 			if !filepath.IsAbs(path) {
 				return ""
 			}

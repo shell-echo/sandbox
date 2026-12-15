@@ -19,7 +19,7 @@ import (
 
 const (
 	slice6GiB              = int64(1 << 30)
-	slice6CapacityProbeEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CAPACITY_PREFLIGHT"
+	slice6CapacityProbeEnv = "SANDBOX_PHASE6_SLICE6_CAPACITY_PREFLIGHT"
 	slice6CapacityImage    = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 )
 

@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
 )
 
 var (

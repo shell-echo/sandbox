@@ -22,8 +22,8 @@ import (
 // This is a real Docker relay/topology checkpoint. The upstream HTTP servers
 // are probes, not the Product/Gateway commands or their TLS/auth gates.
 func TestDockerProductionIngressRelayTopology(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_INGRESS_DOCKER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_INGRESS_DOCKER=1")
+	if os.Getenv("SANDBOX_PHASE6_INGRESS_DOCKER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_INGRESS_DOCKER=1")
 	}
 	const image = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)

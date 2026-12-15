@@ -26,18 +26,18 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This prospectively consumes the resource partition in real Docker create
 // requests. It is not a new Profile, Coding image, dispatch/receipt authority,
 // memory-pressure benchmark, daemon-restart gate, or release acceptance.
 func TestCodingSharedScratchResourcesRealDaemon(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CODING_SHARED_SCRATCH") != "1" {
+	if os.Getenv("SANDBOX_CODING_SHARED_SCRATCH") != "1" {
 		t.Skip("explicit local shared-scratch experiment not enabled")
 	}
-	host := os.Getenv("SANDBOX_RUNTIME_CODING_EXEC_UNIX_ENDPOINT")
+	host := os.Getenv("SANDBOX_CODING_EXEC_UNIX_ENDPOINT")
 	path := strings.TrimPrefix(host, "unix://")
 	resolved, err := filepath.EvalSymlinks(path)
 	info, statErr := os.Lstat(path)
@@ -121,7 +121,7 @@ func TestCodingSharedScratchResourcesRealDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := hex.EncodeToString(nonce[:])
-	p := &containmentProbe{t: t, ctx: ctx, api: api, run: run, volume: "sandbox-runtime-scratch-probe-" + run,
+	p := &containmentProbe{t: t, ctx: ctx, api: api, run: run, volume: "sandbox-scratch-probe-" + run,
 		policy: string(policy), config: proof.ConfigDigest, documents: documents, rawImage: raw.Bytes(), sameEndpoint: sameEndpoint}
 	t.Logf("scratch-only run=%s resources=%s image=%s manifest=%s config=%s daemon=%s environment=%s",
 		run, resourceDigest, containmentIndex, containmentManifest, proof.ConfigDigest, daemon.IdentityDigest, daemon.EnvironmentDigest)

@@ -12,10 +12,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6V2ContainerConfigPath = "/run/sandbox-runtime/slice6-v2-config.json"
+const slice6V2ContainerConfigPath = "/run/sandbox/slice6-v2-config.json"
 
 // slice6V2ExternalEndpoints holds non-secret internal addresses of the 5
 // external infrastructure services for one Slice 6 formal run.
@@ -212,7 +212,7 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 			return fmt.Errorf("principal %s missing from catalog", p.Name)
 		}
 		doc := slice6V2RenderedPrincipalConfig{
-			SchemaVersion:     "sandbox-runtime/phase6-slice6-v2-principal-config/v1",
+			SchemaVersion:     "sandbox/phase6-slice6-v2-principal-config/v1",
 			RunID:             r.runID,
 			ProfileDigest:     r.profile.ProfileDigest,
 			DeploymentName:    p.Name,
@@ -349,9 +349,9 @@ func (r *slice6V2ConfigRenderer) RenderAll() error {
 		var env []string
 		if !isSlice6V2CoreRole(p.Name) {
 			env = []string{
-				"SANDBOX_RUNTIME_PHASE6_CONFIG=" + slice6V2ContainerConfigPath,
-				"SANDBOX_RUNTIME_PHASE6_PROFILE_DIGEST=" + r.profile.ProfileDigest,
-				"SANDBOX_RUNTIME_PHASE6_RUN_ID=" + r.runID,
+				"SANDBOX_PHASE6_CONFIG=" + slice6V2ContainerConfigPath,
+				"SANDBOX_PHASE6_PROFILE_DIGEST=" + r.profile.ProfileDigest,
+				"SANDBOX_PHASE6_RUN_ID=" + r.runID,
 			}
 			if strings.HasPrefix(p.Name, "provider-docker-control") {
 				env = append(env, "DOCKER_HOST=unix://"+r.profile.DockerControl.DaemonSocketPath)

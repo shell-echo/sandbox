@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/credentialbackend"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/credentialbackend"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 const (
-	LedgerSchema   = "sandbox-runtime.workload-credential-ledger.v1"
+	LedgerSchema   = "sandbox.workload-credential-ledger.v1"
 	maxPolicies    = 64
 	maxIdentities  = 64
 	maxLedgerItems = 4096

@@ -12,7 +12,7 @@ import (
 // Executed by the explicit Docker fixture as the high-UID process owning a NEW
 // named local volume. It cannot be enabled by an ordinary all-package host run.
 func TestKernelStorageRealLocalVolumeRefusal(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_KERNEL_LOCAL_VOLUME") != "1" {
+	if os.Getenv("SANDBOX_KERNEL_LOCAL_VOLUME") != "1" {
 		t.Skip("explicit restricted Linux volume fixture required")
 	}
 	if os.Geteuid() != 57010 || os.Getegid() != 57011 {

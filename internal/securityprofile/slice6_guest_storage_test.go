@@ -9,17 +9,17 @@ import (
 
 func TestSlice6GuestStorageReceiptRejectsReplacementAndUnknownFields(t *testing.T) {
 	identity := strings.Repeat("a", 32)
-	receipt := Slice6GuestStorageReceipt{Protocol: "sandbox-runtime.guest-storage.v1",
+	receipt := Slice6GuestStorageReceipt{Protocol: "sandbox.guest-storage.v1",
 		Identity: identity, StorageID: "guest-workspace"}
 	document, err := json.Marshal(receipt)
 	if err != nil || DecodeSlice6GuestStorageReceipt(document, identity, "guest-workspace") != nil {
 		t.Fatal("canonical Guest volume identity rejected")
 	}
 	for _, candidate := range []string{
-		`{"protocol":"sandbox-runtime.guest-storage.v1","identity":"` + identity + `","storage_id":"guest-state"}`,
-		`{"protocol":"sandbox-runtime.guest-storage.v1","identity":"` + strings.Repeat("b", 32) + `","storage_id":"guest-workspace"}`,
-		`{"protocol":"sandbox-runtime.guest-storage.v1","identity":"` + identity + `","storage_id":"guest-workspace","extra":true}`,
-		`{"protocol":"sandbox-runtime.guest-storage.v1","identity":"` + identity + `","identity":"` + identity + `","storage_id":"guest-workspace"}`,
+		`{"protocol":"sandbox.guest-storage.v1","identity":"` + identity + `","storage_id":"guest-state"}`,
+		`{"protocol":"sandbox.guest-storage.v1","identity":"` + strings.Repeat("b", 32) + `","storage_id":"guest-workspace"}`,
+		`{"protocol":"sandbox.guest-storage.v1","identity":"` + identity + `","storage_id":"guest-workspace","extra":true}`,
+		`{"protocol":"sandbox.guest-storage.v1","identity":"` + identity + `","identity":"` + identity + `","storage_id":"guest-workspace"}`,
 		string(document) + "\n",
 	} {
 		if DecodeSlice6GuestStorageReceipt([]byte(candidate), identity, "guest-workspace") == nil {

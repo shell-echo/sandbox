@@ -1,8 +1,8 @@
-# Sandbox Runtime
+# Sandbox
 
 [English](README.md) · [文档目录](docs/README.zh-CN.md) · [示例与演示](examples/demo/README.zh-CN.md) · [性能基准](docs/benchmarks.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [部署指南](docs/deployment.zh-CN.md) · [开发指南](docs/development.zh-CN.md)
 
-`sandbox-runtime` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个边界：
+`sandbox` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个边界：
 
 - **Provider API**：仓库自有、契约锁定的执行面，面向持有业务真相、期望状态与终端用户鉴权的调用方。
 - **Product 业务面**：集成了工作区、终端、文件、传输、浏览器、桌面与开发环境的控制面，组合 Provider 与 Gateway 角色。
@@ -12,7 +12,7 @@
 
 ## 系统架构总览
 
-![Sandbox Runtime 系统架构总览](docs/assets/architecture.zh-CN.svg)
+![Sandbox 系统架构总览](docs/assets/architecture.zh-CN.svg)
 
 更完整的组件分层与动态热插拔时序图请参阅 [架构设计](docs/architecture.zh-CN.md)。
 
@@ -20,7 +20,7 @@
 
 ## 核心能力
 
-- **契约锁定的 Provider 接口**：在 `contract/` 与 `compatibility/sandbox-runtime/contract.lock.json` 下锁定 OpenAPI、JSON Schema、语义规则、测试夹具与一致性测试套件。
+- **契约锁定的 Provider 接口**：在 `contract/` 与 `compatibility/sandbox/contract.lock.json` 下锁定 OpenAPI、JSON Schema、语义规则、测试夹具与一致性测试套件。
 - **多形态运行环境**：
   - **Coding & Remote Shell**：容器生命周期、受控命令执行、交互式 PTY 终端与制品传输。
   - **Browser Runtime**：Chromium 浏览器沙箱、出口网关、CDP 围栏隔离、共享容量与吊销控制以及 PostgreSQL 操作历史见证。
@@ -43,10 +43,10 @@
 ### 本地 10 秒快速体验
 
 ```bash
-go build -o sandbox-runtime .
-./sandbox-runtime init --profile dev --out ./local-dev
-./sandbox-runtime doctor --config ./local-dev/config.toml
-./sandbox-runtime serve --config ./local-dev/config.toml
+go build -o sandbox .
+./sandbox init --profile dev --out ./local-dev
+./sandbox doctor --config ./local-dev/config.toml
+./sandbox serve --config ./local-dev/config.toml
 ```
 
 或一条命令启动 **30fps 交互式实时工作台** / 真实 Docker 四形态端到端 Demo（完整演示与截图见 [`examples/demo/README.zh-CN.md`](examples/demo/README.zh-CN.md)）：
@@ -60,12 +60,12 @@ go run ./examples/demo/go_composable_demo.go
 
 > **交互式工作台 4 场景实拍导览**：`1/4` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/4` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/4` 同屏人工接管审批门禁（Human Takeover）→ `4/4` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷。
 
-![Sandbox Runtime 交互式工作台 4 场景演示](docs/assets/demos/workbench-demo.gif)
+![Sandbox 交互式工作台 4 场景演示](docs/assets/demos/workbench-demo.gif)
 
 <details>
 <summary>展开查看 16:9 交互式工作台高清截图与 6 维实测 Benchmark 摘要</summary>
 
-![Sandbox Runtime 交互式实时工作台界面（16:9）](docs/assets/demos/workbench-ui.png)
+![Sandbox 交互式实时工作台界面（16:9）](docs/assets/demos/workbench-ui.png)
 
 **基础设施实测基线**（一键复现 [`./benchmarks/run-benchmark.sh`](benchmarks/README.zh-CN.md) · [完整性能报告](docs/benchmarks.zh-CN.md)）：
 - **冷启动 → 首次 `/exec`**：p50 **156 ms** · **Warm Pool 领取**：p50 **24 ms** · **Exec RTT**：p50 **17 ms**（**58 ops/s**）
@@ -90,12 +90,12 @@ docker compose -f deploy/docker-compose.yml up -d
 
 | 命令 | 说明 |
 | :--- | :--- |
-| `sandbox-runtime serve` | 本地单机 `/instances` 管理服务 |
-| `sandbox-runtime product serve` | Product API 与 Web BFF 进程 |
-| `sandbox-runtime product migrate` | 执行 Product PostgreSQL 数据库迁移 |
-| `sandbox-runtime provider serve` | 契约锁定的 Provider 执行进程 |
-| `sandbox-runtime gateway serve` | 流式网关（终端、浏览器、桌面） |
-| `sandbox-runtime guest serve` | 沙箱内 Guest Agent（文件与开发环境） |
+| `sandbox serve` | 本地单机 `/instances` 管理服务 |
+| `sandbox product serve` | Product API 与 Web BFF 进程 |
+| `sandbox product migrate` | 执行 Product PostgreSQL 数据库迁移 |
+| `sandbox provider serve` | 契约锁定的 Provider 执行进程 |
+| `sandbox gateway serve` | 流式网关（终端、浏览器、桌面） |
+| `sandbox guest serve` | 沙箱内 Guest Agent（文件与开发环境） |
 
 更多基础设施控制角色（证书控制器、工作负载凭据控制器、出口策略权威、应急 Break-Glass 控制器等）请参阅 [角色与进程说明](docs/roles-and-processes.zh-CN.md)。
 
@@ -139,7 +139,7 @@ go run ./cmd/verify-product-contract
 
 ## 参考项目与上游致谢
 
-`sandbox-runtime` 聚焦将 **人工随时可接管、会话期内权限可实时吊销、故障不产生隐性重复副作用或残留资源** 统一贯穿到 Terminal、Browser、Desktop、Files 与 Development 五类能力中。架构设计过程中参考并对标了以下不同层级的开源项目：
+`sandbox` 聚焦将 **人工随时可接管、会话期内权限可实时吊销、故障不产生隐性重复副作用或残留资源** 统一贯穿到 Terminal、Browser、Desktop、Files 与 Development 五类能力中。架构设计过程中参考并对标了以下不同层级的开源项目：
 
 - **[Neko](https://github.com/m1k1o/neko)**：基于 WebRTC 的浏览器与 Linux 桌面流式传输、多用户协作及成员认证体系。
 - **[Agent Infra Sandbox](https://github.com/agent-infra/sandbox)**：集成浏览器、Shell、文件与开发工具的统一沙箱环境与云部署实践。

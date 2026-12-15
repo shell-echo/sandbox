@@ -13,8 +13,8 @@ repository is not acceptable.
 
 ## Decision
 
-`sandbox-runtime` owns an MIT-licensed Provider Contract with namespace
-`urn:shell-echo:sandbox-runtime:provider-v1` and version `1.0.0`. Its normative
+`sandbox` owns an MIT-licensed Provider Contract with namespace
+`urn:shell-echo:sandbox:provider-v1` and version `1.0.0`. Its normative
 resources live under `contract/`:
 
 - OpenAPI;
@@ -23,7 +23,7 @@ resources live under `contract/`:
 - fixtures; and
 - a versioned Conformance Suite.
 
-`compatibility/sandbox-runtime/contract.lock.json` binds the Contract tree,
+`compatibility/sandbox/contract.lock.json` binds the Contract tree,
 manifest, OpenAPI digest, semantic rules, fixtures, and Suite identity to an
 immutable repository revision. The verifier reads only this repository. CI
 must run the local lock and projection gates without an external checkout or

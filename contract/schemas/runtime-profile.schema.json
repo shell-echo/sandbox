@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:runtime-profile:v1",
+  "$id": "urn:shell-echo:sandbox:contract:runtime-profile:v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "isolation_class"],

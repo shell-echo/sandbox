@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
 )
 
 func main() {
@@ -41,8 +41,8 @@ func bridgeAuthority(getenv func(string) string) (string, map[string]ed25519.Pub
 		return "", nil, errors.New("Desktop session environment is unavailable")
 	}
 	protocol := getenv(desktopbroker.SessionProtocolEnv)
-	keyDocument := getenv("SANDBOX_RUNTIME_DESKTOP_BRIDGE_PUBLIC_KEY")
-	keyID := getenv("SANDBOX_RUNTIME_DESKTOP_BRIDGE_KEY_ID")
+	keyDocument := getenv("SANDBOX_DESKTOP_BRIDGE_PUBLIC_KEY")
+	keyID := getenv("SANDBOX_DESKTOP_BRIDGE_KEY_ID")
 	switch protocol {
 	case desktopbroker.SessionProtocolV2ID:
 		key, err := base64.RawStdEncoding.DecodeString(keyDocument)

@@ -8,10 +8,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
-	productprocess "github.com/shell-echo/sandbox-runtime/productapi/process"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
+	productprocess "github.com/shell-echo/sandbox/productapi/process"
 )
 
 func TestProductionKernelCapabilitySnapshotIsExplicitlyUnavailable(t *testing.T) {

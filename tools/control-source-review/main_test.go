@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
 )
 
 func TestSourceReviewV2ControlImagesRejectsAliasedOrProjectedInputs(t *testing.T) {

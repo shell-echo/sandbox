@@ -7,7 +7,7 @@ func TestProviderDatabaseBindingsAreClosedAndOwnerSpecific(t *testing.T) {
 		"missing owner":       func(p *Profile) { p.ProviderDatabases = p.ProviderDatabases[:1] },
 		"duplicate owner":     func(p *Profile) { p.ProviderDatabases[1] = p.ProviderDatabases[0] },
 		"wrong principal":     func(p *Profile) { p.ProviderDatabases[0].OwnerPrincipalDigest = testDigest("wrong-owner") },
-		"wrong template":      func(p *Profile) { p.ProviderDatabases[0].Template = "desktop-sandbox-runtime" },
+		"wrong template":      func(p *Profile) { p.ProviderDatabases[0].Template = "desktop-sandbox" },
 		"shared database":     func(p *Profile) { p.ProviderDatabases[1].DatabaseName = p.ProviderDatabases[0].DatabaseName },
 		"shared runtime role": func(p *Profile) { p.ProviderDatabases[1].RuntimeRole = p.ProviderDatabases[0].RuntimeRole },
 		"shared material": func(p *Profile) {
@@ -50,13 +50,13 @@ func TestProviderDatabaseBindingsAreClosedAndOwnerSpecific(t *testing.T) {
 
 func TestProviderDatabaseProjectionHasNoCallerChosenDatabase(t *testing.T) {
 	profile := validProfile()
-	browser, err := profile.ProjectSandboxIdentityPlan("browser-sandbox-runtime", "provider-browser-runtime", 1)
+	browser, err := profile.ProjectSandboxIdentityPlan("browser-sandbox", "provider-browser-runtime", 1)
 	if err != nil || browser.DatabaseName != "provider_browser" || browser.RuntimeRole != "browser_provider_runtime" ||
 		browser.Namespace != "browser-production" || browser.ControllerID != "browser-provider-1" ||
 		browser.MaterialBindingID != "browser-provider-runtime-dsn" || browser.TrustEdgeID != "provider-browser-postgres" {
 		t.Fatalf("Browser projection = %+v, %v", browser, err)
 	}
-	desktop, err := profile.ProjectSandboxIdentityPlan("desktop-sandbox-runtime", "provider-desktop-runtime", 1)
+	desktop, err := profile.ProjectSandboxIdentityPlan("desktop-sandbox", "provider-desktop-runtime", 1)
 	if err != nil || desktop.DatabaseName != "provider_desktop" || desktop.RuntimeRole != "desktop_provider_runtime" ||
 		desktop.Namespace != "desktop-production" || desktop.ControllerID != "desktop-controller-1" ||
 		desktop.MaterialBindingID != "desktop-provider-runtime-dsn" || desktop.TrustEdgeID != "provider-desktop-postgres" {

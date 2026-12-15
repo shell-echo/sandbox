@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	"github.com/shell-echo/sandbox/internal/browserhandoff"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	"github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 type testStream struct {

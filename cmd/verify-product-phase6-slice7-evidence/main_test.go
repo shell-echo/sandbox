@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/supplychain"
+	"github.com/shell-echo/sandbox/internal/supplychain"
 )
 
 func digestBytes(b []byte) string {
@@ -39,7 +39,7 @@ func TestVerifySlice7CLIAndTamperRejection(t *testing.T) {
 	indexHex := strings.TrimPrefix(indexDigest, "sha256:")
 
 	sbom := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[{"type":"library","name":"github.com/gin-gonic/gin","version":"v1.12.0","purl":"pkg:golang/github.com/gin-gonic/gin@v1.12.0"}]}`)
-	prov := []byte(`{"_type":"https://in-toto.io/Statement/v1","predicateType":"https://slsa.dev/provenance/v1","subject":[{"name":"ghcr.io/shell-echo/sandbox-runtime","digest":{"sha256":"` + indexHex + `"}}],"predicate":{"buildDefinition":{"buildType":"https://github.com/shell-echo/sandbox-runtime/application-image/v1","resolvedDependencies":[{"uri":"git+https://github.com/shell-echo/sandbox-runtime","digest":{"gitCommit":"` + commit + `"}}]}}}`)
+	prov := []byte(`{"_type":"https://in-toto.io/Statement/v1","predicateType":"https://slsa.dev/provenance/v1","subject":[{"name":"ghcr.io/shell-echo/sandbox","digest":{"sha256":"` + indexHex + `"}}],"predicate":{"buildDefinition":{"buildType":"https://github.com/shell-echo/sandbox/application-image/v1","resolvedDependencies":[{"uri":"git+https://github.com/shell-echo/sandbox","digest":{"gitCommit":"` + commit + `"}}]}}}`)
 	for _, slug := range []string{"product-linux-amd64", "product-linux-arm64-v8"} {
 		if err := os.WriteFile(filepath.Join(sbomDir, slug+".cdx.json"), sbom, 0o600); err != nil {
 			t.Fatal(err)
@@ -62,7 +62,7 @@ func TestVerifySlice7CLIAndTamperRejection(t *testing.T) {
 			{
 				Role:           "product",
 				ImageLocation:  "registry",
-				ImageReference: "ghcr.io/shell-echo/sandbox-runtime@" + indexDigest,
+				ImageReference: "ghcr.io/shell-echo/sandbox@" + indexDigest,
 				IndexDigest:    indexDigest,
 				Platforms: []supplychain.PlatformArtifact{
 					{

@@ -49,9 +49,9 @@ func validCallerConfig() Config {
 	return Config{
 		Profile: ProfileBrowser, Phase: PhaseInitial,
 		ProviderBaseURL: "https://127.0.0.1:10443", GatewayBaseURL: "https://127.0.0.1:10444",
-		CAFile: "/tmp/ca.pem", JWSIssuer: "https://reference-caller.sandbox-runtime.test",
+		CAFile: "/tmp/ca.pem", JWSIssuer: "https://reference-caller.sandbox.test",
 		ProviderRevisionID:       "provider-revision-e2e-v1",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:e2e",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:e2e",
 		RuntimeImageReference:    "example.invalid/browser", RuntimeImageDigest: "sha256:" + strings.Repeat("a", 64),
 		RuntimeArchitecture: "arm64", GatewayAdminToken: "admin-token",
 		GatewayListenerLimit: 32,

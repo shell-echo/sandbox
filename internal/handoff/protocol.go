@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	ProtocolID                = "sandbox-runtime.handoff.v1"
+	ProtocolID                = "sandbox.handoff.v1"
 	ResourceTerminal          = "terminal"
 	StatusAccepted            = "accepted"
 	StatusRejected            = "rejected"

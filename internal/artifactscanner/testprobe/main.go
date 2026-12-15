@@ -21,8 +21,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/internal/artifactscanner"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
 )
 
 const (
@@ -133,7 +133,7 @@ func run(parent context.Context) error {
 	if err != nil || infected != artifactscanner.MalwareInfected {
 		return fmt.Errorf("EICAR scan failed: verdict=%q err=%v; %s", infected, err, logs.String())
 	}
-	return json.NewEncoder(os.Stdout).Encode(result{Protocol: "sandbox-runtime.clamd-adapter-probe.v1",
+	return json.NewEncoder(os.Stdout).Encode(result{Protocol: "sandbox.clamd-adapter-probe.v1",
 		UID: os.Getuid(), GID: os.Getgid(), ConfigDigest: digest(clamdConfig),
 		RuleDigests: rules, Benign: string(benign), EICAR: string(infected)})
 }

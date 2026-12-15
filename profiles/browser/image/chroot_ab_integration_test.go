@@ -28,8 +28,8 @@ import (
 // different policy bytes from the locked Browser publication, so success here
 // never silently authorizes a replacement runtime profile or image identity.
 func TestBrowserChrootSeccompABDiagnostic(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BROWSER_CHROOT_AB_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_BROWSER_CHROOT_AB_INTEGRATION=1")
+	if os.Getenv("SANDBOX_BROWSER_CHROOT_AB_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_BROWSER_CHROOT_AB_INTEGRATION=1")
 	}
 	manifest, err := Load(ManifestPath)
 	if err != nil {
@@ -74,7 +74,7 @@ func TestBrowserChrootSeccompABDiagnostic(t *testing.T) {
 
 func runBrowserChrootVariant(t *testing.T, ctx context.Context, imageRef, policyPath string, policy []byte, expectFailure bool) {
 	t.Helper()
-	name := fmt.Sprintf("sandbox-runtime-browser-chroot-ab-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("sandbox-browser-chroot-ab-%d", time.Now().UnixNano())
 	removed := false
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -90,8 +90,8 @@ func runBrowserChrootVariant(t *testing.T, ctx context.Context, imageRef, policy
 		}
 	})
 	runDocker(t, ctx, nil, "run", "-d", "--pull=never", "--name", name,
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.namespace=browser-chroot-ab-diagnostic",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.namespace=browser-chroot-ab-diagnostic",
 		"--user", "20000:30000", "--read-only", "--cap-drop=ALL",
 		"--security-opt", "no-new-privileges:true", "--security-opt", "seccomp="+policyPath,
 		"--network", "none", "--memory", "1g", "--cpus", "1", "--pids-limit", "256",

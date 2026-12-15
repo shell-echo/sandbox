@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // slice6V2PrivateConfigArtifacts holds the validated ProfileV2 PeerCRL
@@ -260,7 +260,7 @@ func materializeSlice6V2PrivateConfigMountsWithIssuer(
 				}
 				artifacts.PostgresRoleDigests[p.Name] = pgDoc.Digest()
 			case securityprofile.Slice6StartupConfigFile:
-				payload = []byte(fmt.Sprintf("# sandbox-runtime phase6 slice6 v2 startup config\nrun_id = %q\ndeployment = %q\nprofile_digest = %q\n",
+				payload = []byte(fmt.Sprintf("# sandbox phase6 slice6 v2 startup config\nrun_id = %q\ndeployment = %q\nprofile_digest = %q\n",
 					runID, p.Name, profile.ProfileDigest))
 			default:
 				// Declared JSON authority inputs (startup-authority.json,

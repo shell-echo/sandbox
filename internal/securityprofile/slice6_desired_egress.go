@@ -23,8 +23,8 @@ var slice6DesiredEgress = []slice6EgressSpec{
 		socketDirectory: "/run/egress-authority-browser-action-ingress", socketStorageID: "browser-action-ingress-authority-socket",
 		ledgerTarget: "/var/lib/egress-authority-browser-action-ingress", ledgerStorageID: "browser-action-ingress-authority-ledger",
 		dnsMaxAnswers: 8,
-		targets: []EgressTarget{{Alias: "action-history", Host: "action-history.sandbox-runtime.test", Port: 5432, Protocol: "postgres"},
-			{Alias: "capacity", Host: "capacity.sandbox-runtime.test", Port: 6379, Protocol: "tls"}},
+		targets: []EgressTarget{{Alias: "action-history", Host: "action-history.sandbox.test", Port: 5432, Protocol: "postgres"},
+			{Alias: "capacity", Host: "capacity.sandbox.test", Port: 6379, Protocol: "tls"}},
 	},
 	{
 		id: "gateway-egress", principal: "gateway-runtime", broker: "egress-broker-gateway",
@@ -32,7 +32,7 @@ var slice6DesiredEgress = []slice6EgressSpec{
 		socketDirectory: "/run/egress-authority-gateway", socketStorageID: "gateway-authority-socket",
 		ledgerTarget: "/var/lib/egress-authority-gateway", ledgerStorageID: "gateway-authority-ledger",
 		dnsMaxAnswers: 8,
-		targets:       []EgressTarget{{Alias: "capacity", Host: "capacity.sandbox-runtime.test", Port: 6379, Protocol: "tls"}},
+		targets:       []EgressTarget{{Alias: "capacity", Host: "capacity.sandbox.test", Port: 6379, Protocol: "tls"}},
 	},
 	{
 		id: "product-egress", principal: "product-runtime", broker: "egress-broker-product",
@@ -48,7 +48,7 @@ var slice6DesiredEgress = []slice6EgressSpec{
 		socketDirectory: "/run/egress-authority-provider-browser", socketStorageID: "provider-browser-authority-socket",
 		ledgerTarget: "/var/lib/egress-authority-provider-browser", ledgerStorageID: "provider-browser-authority-ledger",
 		dnsMaxAnswers: 8,
-		targets:       []EgressTarget{{Alias: "postgres", Host: "postgres.sandbox-runtime.test", Port: 5432, Protocol: "postgres"}},
+		targets:       []EgressTarget{{Alias: "postgres", Host: "postgres.sandbox.test", Port: 5432, Protocol: "postgres"}},
 	},
 	{
 		id: "provider-desktop-egress", principal: "provider-desktop-runtime", broker: "egress-broker-provider-desktop",
@@ -56,7 +56,7 @@ var slice6DesiredEgress = []slice6EgressSpec{
 		socketDirectory: "/run/egress-authority-provider-desktop", socketStorageID: "provider-desktop-authority-socket",
 		ledgerTarget: "/var/lib/egress-authority-provider-desktop", ledgerStorageID: "provider-desktop-authority-ledger",
 		dnsMaxAnswers: 8,
-		targets:       []EgressTarget{{Alias: "postgres", Host: "postgres.sandbox-runtime.test", Port: 5432, Protocol: "postgres"}},
+		targets:       []EgressTarget{{Alias: "postgres", Host: "postgres.sandbox.test", Port: 5432, Protocol: "postgres"}},
 	},
 }
 

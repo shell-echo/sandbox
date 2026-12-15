@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:snapshot-restore-profile:v1",
+  "$id": "urn:shell-echo:sandbox:contract:snapshot-restore-profile:v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["profile_id", "level", "suite_id", "suite_version", "suite_digest"],

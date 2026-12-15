@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/fdloader"
 )
 
 func TestSlice6LocalRoleImageInspectBindsSourceTargetAndEntrypoint(t *testing.T) {
@@ -22,10 +22,10 @@ func TestSlice6LocalRoleImageInspectBindsSourceTargetAndEntrypoint(t *testing.T)
 			"Config": map[string]any{
 				"User": user, "Entrypoint": []string{entrypoint},
 				"Labels": map[string]string{
-					"io.github.shell-echo.sandbox-runtime.phase6-candidate": "local-only-non-release",
-					"io.github.shell-echo.sandbox-runtime.source-revision":  source,
-					"io.github.shell-echo.sandbox-runtime.role-target":      target,
-					"io.github.shell-echo.sandbox-runtime.go-version":       "go1.27.5",
+					"io.github.shell-echo.sandbox.phase6-candidate": "local-only-non-release",
+					"io.github.shell-echo.sandbox.source-revision":  source,
+					"io.github.shell-echo.sandbox.role-target":      target,
+					"io.github.shell-echo.sandbox.go-version":       "go1.27.5",
 				},
 			},
 		}})
@@ -47,10 +47,10 @@ func TestSlice6LocalRoleImageInspectBindsSourceTargetAndEntrypoint(t *testing.T)
 		"Config": map[string]any{
 			"User": "65532:65532", "Entrypoint": []string{"/bin/sh", "-ec", fdloader.FixedEntrypointCommand},
 			"Labels": map[string]string{
-				"io.github.shell-echo.sandbox-runtime.phase6-candidate": "local-only-non-release",
-				"io.github.shell-echo.sandbox-runtime.source-revision":  revision,
-				"io.github.shell-echo.sandbox-runtime.role-target":      "certificate-controller",
-				"io.github.shell-echo.sandbox-runtime.go-version":       "go1.27.5",
+				"io.github.shell-echo.sandbox.phase6-candidate": "local-only-non-release",
+				"io.github.shell-echo.sandbox.source-revision":  revision,
+				"io.github.shell-echo.sandbox.role-target":      "certificate-controller",
+				"io.github.shell-echo.sandbox.go-version":       "go1.27.5",
 			},
 		},
 	}
@@ -80,7 +80,7 @@ func TestSlice6LocalRoleImageInspectBindsSourceTargetAndEntrypoint(t *testing.T)
 			}
 		})
 	}
-	for _, name := range []string{"browser-sandbox-runtime", "desktop-sandbox-runtime", "unreviewed-runtime"} {
+	for _, name := range []string{"browser-sandbox", "desktop-sandbox", "unreviewed-runtime"} {
 		candidate := principal
 		candidate.Name = name
 		if err := VerifySlice6LocalRoleImageInspect(candidate, revision, good); err == nil {

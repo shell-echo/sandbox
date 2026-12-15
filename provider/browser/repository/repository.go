@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/provider/browser"
 )
 
 var (

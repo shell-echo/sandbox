@@ -1,4 +1,4 @@
-// Package cmd defines the command-line interface for sandbox-runtime, built on
+// Package cmd defines the command-line interface for sandbox, built on
 // cobra. It exposes the root command and the Execute entry point invoked by
 // main.
 package cmd
@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/logger"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/logger"
 	"github.com/spf13/cobra"
 )
 
@@ -19,9 +19,9 @@ var configPath string
 // rootCmd is the base command. It has no RunE, so a bare invocation prints help
 // (and, importantly, cobra does that without running PersistentPreRunE).
 var rootCmd = &cobra.Command{
-	Use:   "sandbox-runtime",
+	Use:   "sandbox",
 	Short: "A composable Linux sandbox runtime for remote GUI applications",
-	Long: `sandbox-runtime is a composable Linux sandbox runtime.
+	Long: `sandbox is a composable Linux sandbox runtime.
 
 It is used to launch, access, and control remote GUI applications
 such as cloud browsers, desktop environments, and GUI apps inside

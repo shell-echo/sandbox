@@ -17,13 +17,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
+	"github.com/shell-echo/sandbox/internal/breakglass"
 )
 
 const (
-	configProtocol   = "sandbox-runtime.break-glass-controller-config.v1"
-	configProtocolV2 = "sandbox-runtime.break-glass-controller-config.v2"
-	configProtocolV3 = "sandbox-runtime.break-glass-controller-config.v3"
+	configProtocol   = "sandbox.break-glass-controller-config.v1"
+	configProtocolV2 = "sandbox.break-glass-controller-config.v2"
+	configProtocolV3 = "sandbox.break-glass-controller-config.v3"
 	maxConfigBytes   = 1 << 20
 	signingKeyFD     = 3
 )

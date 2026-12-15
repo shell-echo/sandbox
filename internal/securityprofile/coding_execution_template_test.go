@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
 )
 
 func TestCodingExecutionStorageAccountsForEscapedInternalRequest(t *testing.T) {
@@ -80,7 +80,7 @@ func TestCodingExecutionTemplateIsSeparateFrozenCandidate(t *testing.T) {
 		t.Fatal("candidate aliases source slices")
 	}
 	for name, b := range map[string][]byte{
-		"previous candidate": bytes.Replace(encoded, []byte(CodingExecutionTemplateProtocol), []byte("sandbox-runtime.phase6-coding-execution-template.v1"), 1),
+		"previous candidate": bytes.Replace(encoded, []byte(CodingExecutionTemplateProtocol), []byte("sandbox.phase6-coding-execution-template.v1"), 1),
 		"whitespace":         append([]byte(" "), encoded...),
 		"duplicate":          append(append([]byte{}, encoded[:len(encoded)-1]...), []byte(`,"use_init":false}`)...),
 		"unknown":            append(append([]byte{}, encoded[:len(encoded)-1]...), []byte(`,"docker_host":"unix:///socket"}`)...),

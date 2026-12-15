@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingcontrolprotocol"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 type staticClock struct{ now time.Time }
@@ -66,7 +66,7 @@ func testAuthorities(t *testing.T) (dockercontrol.CodingCreateAuthority, dockerc
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: testDigest("a"), OwnerDeployment: "provider-runtime", OwnerPrincipalDigest: testDigest("b"),
-		Namespace: "provider-coding", ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		Namespace: "provider-coding", ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: testDigest("c"), ImageDigest: testDigest("d"), ImageConfigDigest: testDigest("e"), NetworkMode: "none",
 		Limits: codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64}, Capacity: codingidentity.LocalCandidateCapacity,
 		Slots: []codingidentity.Slot{{ID: "coding-0000", WorkloadUID: 57000, WorkloadGID: 58000,
@@ -80,7 +80,7 @@ func testAuthorities(t *testing.T) (dockercontrol.CodingCreateAuthority, dockerc
 	request := lifecycle.CreateRequest{OperationID: "operation-1", AttemptID: "attempt-1", FencingToken: 7,
 		IdempotencyKey: "key-1", RequestDigest: testDigest("f"), Deadline: now.Add(time.Minute),
 		Spec: lifecycle.SandboxSpec{SandboxID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-1",
-			WorkspaceID: "workspace-1", ProviderRevisionID: "revision-1", RuntimeProfile: "sandbox-runtime-coding-shell-v1",
+			WorkspaceID: "workspace-1", ProviderRevisionID: "revision-1", RuntimeProfile: "sandbox-coding-shell-v1",
 			Network: lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}, SandboxSlotKey: "coding/slot-1",
 			LeaseExpiresAt: now.Add(time.Hour)}}
 	sandbox, operation, err := lifecycle.StartCreate(request, now)

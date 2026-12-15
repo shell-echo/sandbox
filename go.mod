@@ -1,4 +1,4 @@
-module github.com/shell-echo/sandbox-runtime
+module github.com/shell-echo/sandbox
 
 go 1.26.0
 

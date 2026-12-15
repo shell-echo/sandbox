@@ -84,7 +84,7 @@ func (r RestoreDrillReceipt) CanonicalDigest() string {
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-slice9/drill-receipt/v1\x00"), raw...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-slice9/drill-receipt/v1\x00"), raw...))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	providerterminal "github.com/shell-echo/sandbox-runtime/provider/terminal"
+	providerterminal "github.com/shell-echo/sandbox/provider/terminal"
 )
 
 const (

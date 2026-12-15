@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // slice6V2FormalCleanupClasses is the exact 12-class sorted cleanup inventory

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 type Clock interface{ Now() time.Time }

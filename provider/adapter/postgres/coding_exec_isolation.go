@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	execrepository "github.com/shell-echo/sandbox-runtime/provider/exec/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	execrepository "github.com/shell-echo/sandbox/provider/exec/repository"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 var ErrCodingExecIsolation = errors.New("generic execution is unavailable in Coding intent mode")
@@ -32,7 +32,7 @@ type codingExecRowReader interface {
 // use one statement snapshot. This is a namespace guard, never an exec permit.
 func readCodingExecIsolation(ctx context.Context, reader codingExecRowReader) (*codingExecIsolation, error) {
 	var markerRaw, intentsRaw, legacyRaw, ledgerRaw, slotsRaw, fencesRaw []byte
-	if err := reader.QueryRow(ctx, `SELECT documents->$1,documents->$2,documents->$3,documents->$4,documents->$5,documents->$6 FROM sandbox_runtime_provider.control_state WHERE singleton`,
+	if err := reader.QueryRow(ctx, `SELECT documents->$1,documents->$2,documents->$3,documents->$4,documents->$5,documents->$6 FROM sandbox_provider.control_state WHERE singleton`,
 		codingIdentityMarkerDocument, codingExecIntentDocument, execDocument, lifecycleDocument, codingIdentityStateDocument, codingExecFenceDocument).
 		Scan(&markerRaw, &intentsRaw, &legacyRaw, &ledgerRaw, &slotsRaw, &fencesRaw); err != nil {
 		return nil, stateError(ctx, ctx, err)

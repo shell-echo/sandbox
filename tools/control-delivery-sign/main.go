@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/shell-echo/sandbox-runtime/internal/controloperator"
+	"github.com/shell-echo/sandbox/internal/controloperator"
 	"os"
 	"os/signal"
 	"syscall"

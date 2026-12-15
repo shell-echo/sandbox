@@ -1,4 +1,4 @@
-# Sandbox Runtime 演示示例
+# Sandbox 演示示例
 
 [English](README.md) | 简体中文
 
@@ -23,7 +23,7 @@
 
 ![30fps 实时云桌面与图形 Chrome 自动执行动图](../../docs/assets/demos/workbench-demo.gif)
 
-![Sandbox Runtime 交互式工作台全貌](../../docs/assets/demos/workbench-ui.png)
+![Sandbox 交互式工作台全貌](../../docs/assets/demos/workbench-ui.png)
 
 ![三级受控 DevTools 检查面板与敏感头自动脱敏](../../docs/assets/demos/workbench-devtools.png)
 
@@ -62,7 +62,7 @@
 
 各形态真实演示内容：
 
-- **`coding`**：编译并启动真实 `sandbox-runtime serve`（`runtime.driver = "docker"`），通过 Python SDK 创建并启动非 root（`1000:1000`）只读根容器，验证只读根拦截与 `/mnt/user-data/workspace` 读写。
+- **`coding`**：编译并启动真实 `sandbox serve`（`runtime.driver = "docker"`），通过 Python SDK 创建并启动非 root（`1000:1000`）只读根容器，验证只读根拦截与 `/mnt/user-data/workspace` 读写。
 - **`browser`**：在非 root（`1000:1000`）+ `--cap-drop ALL` + 仓库定制 `profiles/browser/image/chromium-seccomp.json` 下启动真实 `chromedp/headless-shell`，通过零依赖 CDP 客户端（[cdp_capture.py](cdp_capture.py)）执行 `Page.navigate`、`Runtime.evaluate` 与 `Page.captureScreenshot`，输出 `demo-artifacts/browser-demo.png`。
 - **`desktop`**：在非 root + 只读根容器内启动真实 `Xvfb :99` + `Openbox`，通过 `FFmpeg x11grab` 实时抓取 1280×720 桌面帧输出 `demo-artifacts/desktop-demo.png`。
 - **`full`**：真实构建并运行 [profiles/full/Dockerfile](../../profiles/full/Dockerfile) 复合镜像，在单个加固容器（`--network none`、`1000:1000`、定制 seccomp）内依次完成 Python/Node 执行、本地 Chromium CDP 截图（`full-browser.png`）与 Xvfb/Openbox 桌面抓帧（`full-desktop.png`）。

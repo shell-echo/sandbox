@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/jsonschemaecma"
-	"github.com/shell-echo/sandbox-runtime/internal/suitedigest"
+	"github.com/shell-echo/sandbox/internal/jsonschemaecma"
+	"github.com/shell-echo/sandbox/internal/suitedigest"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -16,17 +16,17 @@ func TestLocalLifecycleControlCapabilityAdvertisement(t *testing.T) {
 	document := readCandidateJSON(t, filepath.Join(root, "contract/fixtures/capabilities-coding-shell-lifecycle-control.json"))
 	compiler := jsonschemaecma.NewCompiler()
 	for _, resource := range []struct{ id, name string }{
-		{"urn:shell-echo:sandbox-runtime:contract:provider-capabilities:v1", "provider-capabilities.schema.json"},
-		{"urn:shell-echo:sandbox-runtime:contract:capability:v1", "capability.schema.json"},
-		{"urn:shell-echo:sandbox-runtime:contract:runtime-profile:v1", "runtime-profile.schema.json"},
-		{"urn:shell-echo:sandbox-runtime:contract:snapshot-restore-profile:v1", "snapshot-restore-profile.schema.json"},
-		{"urn:shell-echo:sandbox-runtime:contract:provider-limits:v1", "provider-limits.schema.json"},
+		{"urn:shell-echo:sandbox:contract:provider-capabilities:v1", "provider-capabilities.schema.json"},
+		{"urn:shell-echo:sandbox:contract:capability:v1", "capability.schema.json"},
+		{"urn:shell-echo:sandbox:contract:runtime-profile:v1", "runtime-profile.schema.json"},
+		{"urn:shell-echo:sandbox:contract:snapshot-restore-profile:v1", "snapshot-restore-profile.schema.json"},
+		{"urn:shell-echo:sandbox:contract:provider-limits:v1", "provider-limits.schema.json"},
 	} {
 		if err := compiler.AddResource(resource.id, readCandidateJSON(t, filepath.Join(root, "contract/schemas", resource.name))); err != nil {
 			t.Fatalf("add %s: %v", resource.name, err)
 		}
 	}
-	schema, err := compiler.Compile("urn:shell-echo:sandbox-runtime:contract:provider-capabilities:v1")
+	schema, err := compiler.Compile("urn:shell-echo:sandbox:contract:provider-capabilities:v1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestLocalLifecycleControlCapabilityAdvertisement(t *testing.T) {
 
 func TestLocalLifecycleDesiredStateSchemaAndSemantics(t *testing.T) {
 	root := localContractSourceRoot(t)
-	validateCandidateFixture(t, root, "urn:shell-echo:sandbox-runtime:contract:desired-state-request:v1", "desired-state-request.schema.json", "desired-state-request.json")
+	validateCandidateFixture(t, root, "urn:shell-echo:sandbox:contract:desired-state-request:v1", "desired-state-request.schema.json", "desired-state-request.json")
 	assertCandidateRoute(t, root, "/v1/sandboxes/{sandbox_id}/desired-state", "post", "../schemas/desired-state-request.schema.json", "sandbox.lifecycle-control", "lifecycle-control-v1")
 	rule := requireCandidateRule(t, root, "lifecycle-desired-state-control")
 	requireValues(t, "desired-state requires", rule["requires"].([]any), "ready-or-suspended-only", "runtime-observation-before-success", "outcome-unknown-attempt-immutable")
@@ -68,7 +68,7 @@ func TestLocalLifecycleDesiredStateSchemaAndSemantics(t *testing.T) {
 
 func TestLocalLifecycleLeaseSchemaAndSemantics(t *testing.T) {
 	root := localContractSourceRoot(t)
-	validateCandidateFixture(t, root, "urn:shell-echo:sandbox-runtime:contract:lease-request:v1", "lease-request.schema.json", "lease-request.json")
+	validateCandidateFixture(t, root, "urn:shell-echo:sandbox:contract:lease-request:v1", "lease-request.schema.json", "lease-request.json")
 	assertCandidateRoute(t, root, "/v1/sandboxes/{sandbox_id}/lease", "post", "../schemas/lease-request.schema.json", "sandbox.lifecycle-control", "lifecycle-control-v1")
 	rule := requireCandidateRule(t, root, "lifecycle-lease-renewal-and-expiry")
 	requireValues(t, "lease requires", rule["requires"].([]any), "generation-is-not-incremented", "expiry-uses-reconciled-runtime-cleanup", "runtime-absence-before-terminal-observation")
@@ -76,8 +76,8 @@ func TestLocalLifecycleLeaseSchemaAndSemantics(t *testing.T) {
 
 func TestLocalLifecycleTerminationCleanupAndReconciliation(t *testing.T) {
 	root := localContractSourceRoot(t)
-	validateCandidateFixture(t, root, "urn:shell-echo:sandbox-runtime:contract:terminate-request:v1", "terminate-request.schema.json", "terminate-request.json")
-	validateCandidateFixture(t, root, "urn:shell-echo:sandbox-runtime:contract:provider-operation:v1", "provider-operation.schema.json", "provider-operation-lifecycle.json")
+	validateCandidateFixture(t, root, "urn:shell-echo:sandbox:contract:terminate-request:v1", "terminate-request.schema.json", "terminate-request.json")
+	validateCandidateFixture(t, root, "urn:shell-echo:sandbox:contract:provider-operation:v1", "provider-operation.schema.json", "provider-operation-lifecycle.json")
 	assertCandidateRoute(t, root, "/v1/sandboxes/{sandbox_id}:terminate", "post", "../schemas/terminate-request.schema.json", "sandbox.lifecycle-control", "lifecycle-control-v1")
 	rule := requireCandidateRule(t, root, "lifecycle-termination-reconciliation")
 	requireValues(t, "termination requires", rule["requires"].([]any), "exact-owned-runtime-removal", "runtime-absence-before-success", "restart-reconciliation", "outcome-unknown-attempt-immutable")
@@ -85,7 +85,7 @@ func TestLocalLifecycleTerminationCleanupAndReconciliation(t *testing.T) {
 
 func TestLocalLifecycleEventsPollingAndCursors(t *testing.T) {
 	root := localContractSourceRoot(t)
-	validateCandidateFixture(t, root, "urn:shell-echo:sandbox-runtime:contract:lifecycle-event-page:v1", "lifecycle-event-page.schema.json", "lifecycle-event-page.json")
+	validateCandidateFixture(t, root, "urn:shell-echo:sandbox:contract:lifecycle-event-page:v1", "lifecycle-event-page.schema.json", "lifecycle-event-page.json")
 	assertCandidateRoute(t, root, "/v1/sandboxes/{sandbox_id}/events", "get", "../schemas/lifecycle-event-page.schema.json", "sandbox.lifecycle-control", "lifecycle-control-v1")
 	rule := requireCandidateRule(t, root, "lifecycle-event-cursor")
 	responses := rule["response"].(map[string]any)
@@ -96,7 +96,7 @@ func TestLocalLifecycleEventsPollingAndCursors(t *testing.T) {
 		t.Fatalf("event cursor details = %#v", responses["cursor_error_details"])
 	}
 	compiler := jsonschemaecma.NewCompiler()
-	const standardErrorID = "urn:shell-echo:sandbox-runtime:contract:standard-error:v1"
+	const standardErrorID = "urn:shell-echo:sandbox:contract:standard-error:v1"
 	if err := compiler.AddResource(standardErrorID, readCandidateJSON(t, filepath.Join(root, "contract/schemas/standard-error.schema.json"))); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestLocalTerminalControlCapabilityAdvertisement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, err := suite.RequiredProfile("sandbox-runtime-provider-v1")
+	profile, err := suite.RequiredProfile("sandbox-provider-v1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,8 +157,8 @@ func TestLocalTerminalControlCapabilityAdvertisement(t *testing.T) {
 
 func TestLocalRuntimeSessionCloseSchemaAndSemantics(t *testing.T) {
 	root := localContractSourceRoot(t)
-	validateCandidateFixture(t, root, "urn:shell-echo:sandbox-runtime:contract:runtime-session-close-request:v1", "runtime-session-close-request.schema.json", "runtime-session-close-request.json")
-	validateCandidateFixture(t, root, "urn:shell-echo:sandbox-runtime:contract:provider-operation:v1", "provider-operation.schema.json", "provider-operation-runtime-session-close.json")
+	validateCandidateFixture(t, root, "urn:shell-echo:sandbox:contract:runtime-session-close-request:v1", "runtime-session-close-request.schema.json", "runtime-session-close-request.json")
+	validateCandidateFixture(t, root, "urn:shell-echo:sandbox:contract:provider-operation:v1", "provider-operation.schema.json", "provider-operation-runtime-session-close.json")
 	assertCandidateRoute(t, root, "/v1/sandboxes/{sandbox_id}/runtime-sessions/{runtime_session_id}:close", "post", "../schemas/runtime-session-close-request.schema.json", "sandbox.terminal-control", "terminal-control-v1")
 	rule := requireCandidateRule(t, root, "runtime-session-close-control")
 	requireValues(t, "runtime-session close requires", rule["requires"].([]any), "handoff-reference-revoked-before-terminal-cleanup", "absence-confirmed-before-success", "reconnect-denied-after-revocation", "outcome-unknown-attempt-immutable")
@@ -173,7 +173,7 @@ func TestLocalRuntimeSessionCloseSchemaAndSemantics(t *testing.T) {
 	bindings := requireCandidateRule(t, root, "protected-admission-contract-ids")["operation_bindings"].([]any)
 	for _, item := range bindings {
 		binding := item.(map[string]any)
-		if binding["operation"] == "close_runtime_session" && binding["contract_id"] == "urn:shell-echo:sandbox-runtime:request:close-runtime-session:v1" {
+		if binding["operation"] == "close_runtime_session" && binding["contract_id"] == "urn:shell-echo:sandbox:request:close-runtime-session:v1" {
 			return
 		}
 	}
@@ -183,8 +183,8 @@ func TestLocalRuntimeSessionCloseSchemaAndSemantics(t *testing.T) {
 func validateCandidateFixture(t *testing.T, root, id, schemaName, fixtureName string) {
 	t.Helper()
 	compiler := jsonschemaecma.NewCompiler()
-	if id != "urn:shell-echo:sandbox-runtime:contract:provider-error:v1" {
-		if err := compiler.AddResource("urn:shell-echo:sandbox-runtime:contract:provider-error:v1", readCandidateJSON(t, filepath.Join(root, "contract/schemas/provider-error.schema.json"))); err != nil {
+	if id != "urn:shell-echo:sandbox:contract:provider-error:v1" {
+		if err := compiler.AddResource("urn:shell-echo:sandbox:contract:provider-error:v1", readCandidateJSON(t, filepath.Join(root, "contract/schemas/provider-error.schema.json"))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -202,7 +202,7 @@ func validateCandidateFixture(t *testing.T, root, id, schemaName, fixtureName st
 
 func assertCandidateRoute(t *testing.T, root, path, method, schemaRef, capabilityID, profile string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, "contract/openapi/sandbox-runtime-provider-v1.yaml"))
+	data, err := os.ReadFile(filepath.Join(root, "contract/openapi/sandbox-provider-v1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

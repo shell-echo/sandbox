@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productcontract"
+	"github.com/shell-echo/sandbox/internal/productcontract"
 )
 
 func main() {

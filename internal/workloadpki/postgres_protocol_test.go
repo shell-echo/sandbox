@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 func postgresPolicyFixture(t *testing.T) (Policy, ed25519.PrivateKey) {
@@ -39,7 +39,7 @@ func postgresPolicyFixture(t *testing.T) (Policy, ed25519.PrivateKey) {
 		t.Fatal(err)
 	}
 	policy := Policy{ID: "provider-browser-postgres-client", Registry: registry,
-		Requester: requester, Subject: subject, TrustDomain: "sandbox-runtime.test",
+		Requester: requester, Subject: subject, TrustDomain: "sandbox.test",
 		URI: identifier.URI, Usages: []string{"client_auth"},
 		VaultRole: "provider-browser-postgres-client", MaxTTLSeconds: 3600,
 		ExpectedUID: 20001, ExpectedGID: 30001, PublicKey: public,

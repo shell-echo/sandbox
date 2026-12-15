@@ -7,8 +7,8 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
 )
 
 var ErrInvalidDriver = errors.New("invalid Provider lifecycle fake driver")

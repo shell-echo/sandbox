@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	providerusage "github.com/shell-echo/sandbox-runtime/provider/usage"
+	"github.com/shell-echo/sandbox/provider/browser"
+	providerusage "github.com/shell-echo/sandbox/provider/usage"
 )
 
 func usageRecord(t *testing.T, now time.Time) browser.Record {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/option"
 )
 
 // TestDefaultServerConfig confirms the built-in server defaults are valid.
@@ -41,7 +41,7 @@ func TestLoadProviderEnabledTOML(t *testing.T) {
 	if got := Server.Provider.Transport.Address.Addr(); got != "127.0.0.1:9443" {
 		t.Fatalf("Provider address = %q, want 127.0.0.1:9443", got)
 	}
-	if got := Server.Provider.Transport.AllowedClientURIIdentities; !reflect.DeepEqual(got, []string{"spiffe://reference-caller.sandbox-runtime.test/provider-client"}) {
+	if got := Server.Provider.Transport.AllowedClientURIIdentities; !reflect.DeepEqual(got, []string{"spiffe://reference-caller.sandbox.test/provider-client"}) {
 		t.Fatalf("allowed identities = %#v", got)
 	}
 	if Server.Provider.Capability.ProviderRevisionID != "provider-revision-1" {
@@ -60,10 +60,10 @@ func TestLoadProviderEnabledTOML(t *testing.T) {
 
 func TestLoadProviderScalarEnvOverrides(t *testing.T) {
 	snapshotGlobals(t)
-	t.Setenv("SANDBOX_RUNTIME_SERVER_PROVIDER_TRANSPORT_ADDRESS_PORT", "9553")
-	t.Setenv("SANDBOX_RUNTIME_SERVER_PROVIDER_CAPABILITY_PROVIDER_REVISION_ID", "provider-revision-env")
-	t.Setenv("SANDBOX_RUNTIME_SERVER_PROVIDER_CAPABILITY_LIMITS_MAX_CPU_MILLIS", "2000")
-	t.Setenv("SANDBOX_RUNTIME_SERVER_API_PORT", "9090")
+	t.Setenv("SANDBOX_SERVER_PROVIDER_TRANSPORT_ADDRESS_PORT", "9553")
+	t.Setenv("SANDBOX_SERVER_PROVIDER_CAPABILITY_PROVIDER_REVISION_ID", "provider-revision-env")
+	t.Setenv("SANDBOX_SERVER_PROVIDER_CAPABILITY_LIMITS_MAX_CPU_MILLIS", "2000")
+	t.Setenv("SANDBOX_SERVER_API_PORT", "9090")
 
 	if err := Load(writeConfig(t, validEnabledProviderTOML())); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -81,8 +81,8 @@ func TestLoadProviderProtectedAdmissionTOML(t *testing.T) {
 	body := validEnabledProviderTOML() + `
 [server.provider.protected_admission]
 enabled = true
-issuer = "https://reference-caller.sandbox-runtime.test"
-provider_instance_audience = "urn:shell-echo:sandbox-runtime:provider-instance:provider-1"
+issuer = "https://reference-caller.sandbox.test"
+provider_instance_audience = "urn:shell-echo:sandbox:provider-instance:provider-1"
 guard_state_file = "data/provider-admission.json"
 
 [[server.provider.protected_admission.trusted_verification_keys]]
@@ -94,8 +94,8 @@ public_key_file = "/run/secrets/provider-admission/caller-ed25519.pem"
 		t.Fatalf("Load: %v", err)
 	}
 	protected := Server.Provider.ProtectedAdmission
-	if !protected.Enabled || protected.Issuer != "https://reference-caller.sandbox-runtime.test" ||
-		protected.ProviderInstanceAudience != "urn:shell-echo:sandbox-runtime:provider-instance:provider-1" ||
+	if !protected.Enabled || protected.Issuer != "https://reference-caller.sandbox.test" ||
+		protected.ProviderInstanceAudience != "urn:shell-echo:sandbox:provider-instance:provider-1" ||
 		protected.GuardStateFile != "data/provider-admission.json" {
 		t.Fatalf("protected admission = %#v", protected)
 	}
@@ -109,8 +109,8 @@ func TestLoadProviderLifecycleTOML(t *testing.T) {
 	body := validEnabledProviderTOML() + `
 [server.provider.protected_admission]
 enabled = true
-issuer = "https://reference-caller.sandbox-runtime.test"
-provider_instance_audience = "urn:shell-echo:sandbox-runtime:provider-instance:provider-1"
+issuer = "https://reference-caller.sandbox.test"
+provider_instance_audience = "urn:shell-echo:sandbox:provider-instance:provider-1"
 guard_state_file = "data/provider-admission.json"
 
 [[server.provider.protected_admission.trusted_verification_keys]]
@@ -145,8 +145,8 @@ func TestLoadProviderDockerLifecycleTOML(t *testing.T) {
 	body := validEnabledProviderTOML() + `
 [server.provider.protected_admission]
 enabled = true
-issuer = "https://reference-caller.sandbox-runtime.test"
-provider_instance_audience = "urn:shell-echo:sandbox-runtime:provider-instance:provider-1"
+issuer = "https://reference-caller.sandbox.test"
+provider_instance_audience = "urn:shell-echo:sandbox:provider-instance:provider-1"
 guard_state_file = "data/provider-admission.json"
 
 [[server.provider.protected_admission.trusted_verification_keys]]
@@ -199,8 +199,8 @@ func TestLoadProviderTerminalTOML(t *testing.T) {
 	body := validEnabledProviderTOML() + `
 [server.provider.protected_admission]
 enabled = true
-issuer = "https://reference-caller.sandbox-runtime.test"
-provider_instance_audience = "urn:shell-echo:sandbox-runtime:provider-instance:provider-1"
+issuer = "https://reference-caller.sandbox.test"
+provider_instance_audience = "urn:shell-echo:sandbox:provider-instance:provider-1"
 guard_state_file = "data/provider-admission.json"
 
 [[server.provider.protected_admission.trusted_verification_keys]]
@@ -238,9 +238,9 @@ controller_id = "controller-one"
 enabled = true
 session_repository_file = "data/provider-terminal-sessions.json"
 reference_registry_file = "data/provider-terminal-references.json"
-runtime_profile_id = "sandbox-runtime-coding-shell-v1"
+runtime_profile_id = "sandbox-coding-shell-v1"
 capability_profile_id = "terminal-v1"
-broker_path = "/workspace/.sandbox-runtime/terminal-broker"
+broker_path = "/workspace/.sandbox/terminal-broker"
 shell_path = "/bin/sh"
 max_sessions_per_sandbox = 2
 max_sessions_per_controller = 8
@@ -275,7 +275,7 @@ func TestLoadProviderRejectsLocalAPIPortCollision(t *testing.T) {
 	})
 	t.Run("environment", func(t *testing.T) {
 		snapshotGlobals(t)
-		t.Setenv("SANDBOX_RUNTIME_SERVER_PROVIDER_TRANSPORT_ADDRESS_PORT", "8080")
+		t.Setenv("SANDBOX_SERVER_PROVIDER_TRANSPORT_ADDRESS_PORT", "8080")
 		if err := Load(writeConfig(t, validEnabledProviderTOML())); err == nil {
 			t.Fatal("Load accepted Provider environment override on the local API port")
 		}
@@ -688,8 +688,8 @@ func TestProviderComponentStateFilesMustBeDistinct(t *testing.T) {
 	valid.Usage = ProviderUsageConfig{Enabled: true, RepositoryFile: "data/provider-usage.json"}
 	valid.Terminal = ProviderTerminalConfig{
 		Enabled: true, SessionRepositoryFile: "data/provider-terminal-sessions.json", ReferenceRegistryFile: "data/provider-terminal-references.json",
-		RuntimeProfileID: "sandbox-runtime-coding-shell-v1", CapabilityProfileID: "terminal-v1",
-		BrokerPath: "/workspace/.sandbox-runtime/terminal-broker", ShellPath: "/bin/sh",
+		RuntimeProfileID: "sandbox-coding-shell-v1", CapabilityProfileID: "terminal-v1",
+		BrokerPath: "/workspace/.sandbox/terminal-broker", ShellPath: "/bin/sh",
 		MaxSessionsPerSandbox: 2, MaxSessionsPerController: 4, ShutdownCleanupSeconds: 1,
 	}
 	if err := valid.Validate(); err != nil {
@@ -756,7 +756,7 @@ func validCodingShellProviderConfig() ProviderConfig {
 	provider.Terminal = ProviderTerminalConfig{
 		Enabled: true, SessionRepositoryFile: "data/provider-terminal-sessions.json", ReferenceRegistryFile: "data/provider-terminal-references.json",
 		RuntimeProfileID: ProviderCodingShellRuntimeProfileID, CapabilityProfileID: ProviderCodingShellTerminalProfileID,
-		BrokerPath: "/workspace/.sandbox-runtime/terminal-broker", ShellPath: "/bin/sh",
+		BrokerPath: "/workspace/.sandbox/terminal-broker", ShellPath: "/bin/sh",
 		MaxSessionsPerSandbox: 4, MaxSessionsPerController: 64, ShutdownCleanupSeconds: 10,
 	}
 	provider.Usage = ProviderUsageConfig{Enabled: true, RepositoryFile: "data/provider-usage.json"}
@@ -950,14 +950,14 @@ func TestLoadServerDefaults(t *testing.T) {
 	}
 }
 
-// TestLoadServerEnvOverride confirms SANDBOX_RUNTIME_SERVER_API_* environment variables
+// TestLoadServerEnvOverride confirms SANDBOX_SERVER_API_* environment variables
 // override the server config, including string->int for the port.
 func TestLoadServerEnvOverride(t *testing.T) {
 	snapshotGlobals(t)
 	chdirTemp(t)
 
-	t.Setenv("SANDBOX_RUNTIME_SERVER_API_HOST", "127.0.0.1")
-	t.Setenv("SANDBOX_RUNTIME_SERVER_API_PORT", "9090")
+	t.Setenv("SANDBOX_SERVER_API_HOST", "127.0.0.1")
+	t.Setenv("SANDBOX_SERVER_API_PORT", "9090")
 
 	if err := Load(""); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -995,7 +995,7 @@ func validEnabledProviderConfig() ProviderConfig {
 			ServerCertificateFile:      "provider.crt",
 			ServerPrivateKeyFile:       "provider.key",
 			ClientCABundleFile:         "client-ca.pem",
-			AllowedClientURIIdentities: []string{"spiffe://reference-caller.sandbox-runtime.test/provider-client"},
+			AllowedClientURIIdentities: []string{"spiffe://reference-caller.sandbox.test/provider-client"},
 		},
 		Capability: ProviderCapabilityConfig{
 			ProviderRevisionID: "provider-revision-1",
@@ -1020,8 +1020,8 @@ func validEnabledProviderConfig() ProviderConfig {
 func validProtectedAdmissionConfig() ProviderProtectedAdmissionConfig {
 	return ProviderProtectedAdmissionConfig{
 		Enabled:                  true,
-		Issuer:                   "https://reference-caller.sandbox-runtime.test",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+		Issuer:                   "https://reference-caller.sandbox.test",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:provider-1",
 		GuardStateFile:           "data/provider-admission.json",
 		TrustedVerificationKeys: []ProviderTrustedVerificationKeyConfig{{
 			ID: "caller-ed25519", Algorithm: "EdDSA", PublicKeyFile: "caller-ed25519.pem",
@@ -1045,8 +1045,8 @@ func validTerminalProviderConfig() ProviderConfig {
 	}
 	config.Terminal = ProviderTerminalConfig{
 		Enabled: true, SessionRepositoryFile: "data/provider-terminal-sessions.json", ReferenceRegistryFile: "data/provider-terminal-references.json",
-		RuntimeProfileID: "sandbox-runtime-coding-shell-v1", CapabilityProfileID: "terminal-v1",
-		BrokerPath: "/workspace/.sandbox-runtime/terminal-broker", ShellPath: "/bin/sh",
+		RuntimeProfileID: "sandbox-coding-shell-v1", CapabilityProfileID: "terminal-v1",
+		BrokerPath: "/workspace/.sandbox/terminal-broker", ShellPath: "/bin/sh",
 		MaxSessionsPerSandbox: 4, MaxSessionsPerController: 64, ShutdownCleanupSeconds: 10,
 	}
 	return config
@@ -1064,7 +1064,7 @@ func validBrowserProviderConfig() ProviderConfig {
 		Enabled: true, SessionRepositoryFile: "data/provider-browser-sessions.json", ReferenceRegistryFile: "data/provider-browser-references.json",
 		ShutdownCleanupSeconds: 10, UsageRetentionSeconds: 3600,
 		Docker: ProviderBrowserDockerConfig{
-			Image: "ghcr.io/shell-echo/sandbox-runtime-browser@sha256:" + strings.Repeat("a", 64), PullPolicy: "if_not_present",
+			Image: "ghcr.io/shell-echo/sandbox-browser@sha256:" + strings.Repeat("a", 64), PullPolicy: "if_not_present",
 			MemoryBytes: 1 << 30, NanoCPUs: 1_000_000_000, PidsLimit: 256,
 			InputsBytes: 16 << 20, TmpfsBytes: 256 << 20, WorkspaceBytes: 256 << 20, OutputsBytes: 128 << 20,
 			OperationTimeoutSeconds: 90, ProvenanceTimeoutSeconds: 120, PullTimeoutSeconds: 120, StopTimeoutSeconds: 10,
@@ -1099,7 +1099,7 @@ enabled = true
 server_certificate_file = "provider.crt"
 server_private_key_file = "provider.key"
 client_ca_bundle_file = "client-ca.pem"
-allowed_client_uri_identities = ["spiffe://reference-caller.sandbox-runtime.test/provider-client"]
+allowed_client_uri_identities = ["spiffe://reference-caller.sandbox.test/provider-client"]
 
 [server.provider.transport.address]
 host = "127.0.0.1"

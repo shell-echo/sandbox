@@ -5,12 +5,12 @@ import (
 	"crypto/x509"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/egressbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/remotetls"
-	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/egressbroker"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/remotetls"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/trustanchor"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // NewProviderPostgresAlias uses only the Provider owner's second, PostgreSQL-

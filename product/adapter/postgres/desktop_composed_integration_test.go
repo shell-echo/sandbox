@@ -21,14 +21,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
-	productrecordinglocal "github.com/shell-echo/sandbox-runtime/product/adapter/recording/local"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopgateway "github.com/shell-echo/sandbox-runtime/provider/desktop/gateway"
-	desktopreference "github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
+	productrecordinglocal "github.com/shell-echo/sandbox/product/adapter/recording/local"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopgateway "github.com/shell-echo/sandbox/provider/desktop/gateway"
+	desktopreference "github.com/shell-echo/sandbox/provider/desktop/reference"
 )
 
 // TestIntegrationComposedDesktopProductFaultSecurityAndCleanup is the Slice 14
@@ -56,16 +56,16 @@ func TestIntegrationComposedDesktopProductFaultSecurityAndCleanup(t *testing.T) 
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		`UPDATE sandbox_runtime_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
-		`UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
-		`UPDATE sandbox_runtime_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
+		`UPDATE sandbox_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
+		`UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
+		`UPDATE sandbox_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
 	} {
 		if _, err := pool.Exec(ctx, statement, tenantID); err != nil {
 			t.Fatal(err)
 		}
 	}
 	ready := prepareReadyDesktopGrantSession(t, store, application, slots, sessions, tenantID, actor, created.Operation.WorkspaceID, "desktop-main", "composed-gate")
-	if _, err := pool.Exec(ctx, `UPDATE sandbox_runtime_product.runtime_sessions SET recording_policy='required' WHERE tenant_id=$1 AND session_id=$2`, tenantID, ready.ID); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE sandbox_product.runtime_sessions SET recording_policy='required' WHERE tenant_id=$1 AND session_id=$2`, tenantID, ready.ID); err != nil {
 		t.Fatal(err)
 	}
 	workspace, err := application.GetWorkspace(ctx, tenantID, actor, created.Operation.WorkspaceID)
@@ -208,7 +208,7 @@ func TestIntegrationComposedDesktopProductFaultSecurityAndCleanup(t *testing.T) 
 	case <-time.After(5 * time.Second):
 		var grantState string
 		var leaseExpiry time.Time
-		queryErr := pool.QueryRow(ctx, `SELECT state,gateway_lease_expires_at FROM sandbox_runtime_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, grant.ID).Scan(&grantState, &leaseExpiry)
+		queryErr := pool.QueryRow(ctx, `SELECT state,gateway_lease_expires_at FROM sandbox_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, grant.ID).Scan(&grantState, &leaseExpiry)
 		t.Fatalf("composed Desktop display packet timed out: peer=%s ice=%s signaling=%s peer_states=%v media_closed=%t closed_at=%s media_packets=%d grant=%s lease_expiry=%s query_err=%v",
 			peer.ConnectionState(), peer.ICEConnectionState(), peer.SignalingState(), states(), providerMedia.closed.Load(), time.Unix(0, providerMedia.closedAt.Load()).Format(time.RFC3339Nano), providerMedia.sequence.Load(), grantState, leaseExpiry.Format(time.RFC3339Nano), queryErr)
 	}
@@ -228,7 +228,7 @@ func TestIntegrationComposedDesktopProductFaultSecurityAndCleanup(t *testing.T) 
 	case <-time.After(5 * time.Second):
 		var grantState string
 		var leaseExpiry time.Time
-		queryErr := pool.QueryRow(ctx, `SELECT state,gateway_lease_expires_at FROM sandbox_runtime_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, grant.ID).Scan(&grantState, &leaseExpiry)
+		queryErr := pool.QueryRow(ctx, `SELECT state,gateway_lease_expires_at FROM sandbox_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, grant.ID).Scan(&grantState, &leaseExpiry)
 		t.Fatalf("composed Desktop input timed out: peer=%s data_channel=%s peer_states=%v media_closed=%t closed_at=%s media_packets=%d grant=%s lease_expiry=%s query_err=%v",
 			peer.ConnectionState(), channel.ReadyState(), states(), providerMedia.closed.Load(), time.Unix(0, providerMedia.closedAt.Load()).Format(time.RFC3339Nano), providerMedia.sequence.Load(), grantState, leaseExpiry.Format(time.RFC3339Nano), queryErr)
 	}
@@ -281,7 +281,7 @@ func TestIntegrationComposedDesktopProductFaultSecurityAndCleanup(t *testing.T) 
 	if _, err := recordings.Replay(ctx, tenantID, product.ActorRef{Type: product.ActorHuman, ID: "foreign-owner"}, recording.ID); !errors.Is(err, product.ErrNotFound) {
 		t.Fatalf("cross-owner replay err=%v", err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE sandbox_runtime_product.recordings SET started_at=clock_timestamp()-interval '2 hours',retention_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recording.ID); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE sandbox_product.recordings SET started_at=clock_timestamp()-interval '2 hours',retention_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recording.ID); err != nil {
 		t.Fatal(err)
 	}
 	if cleaned, err := recordings.CleanupExpired(ctx, 10); err != nil || cleaned != 1 {
@@ -295,7 +295,7 @@ func TestIntegrationComposedDesktopProductFaultSecurityAndCleanup(t *testing.T) 
 	deleteComposedDesktopTenant(t, pool, tenantID)
 	for _, table := range []string{"workspaces", "runtime_sessions", "connection_grants", "desktop_policy_revisions", "recordings", "security_audit"} {
 		var count int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_runtime_product.`+table+` WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil || count != 0 {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_product.`+table+` WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("retained %s rows=%d err=%v", table, count, err)
 		}
 	}
@@ -487,23 +487,23 @@ func (m *composedDesktopMedia) Close() error {
 func deleteComposedDesktopTenant(t *testing.T, pool *pgxpool.Pool, tenantID string) {
 	t.Helper()
 	for _, statement := range []string{
-		`DELETE FROM sandbox_runtime_product.recording_segments WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.recordings WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.connection_grants WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.control_leases WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.control_lease_fences WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.provider_bindings WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.product_operation_attempts WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.runtime_sessions WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.security_audit WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.mutation_idempotency WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.tenant_quotas WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.idempotency_records WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.outbox WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.workspace_events WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.workspace_slots WHERE tenant_id=$1`,
-		`DELETE FROM sandbox_runtime_product.workspaces WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.recording_segments WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.recordings WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.connection_grants WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.control_leases WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.control_lease_fences WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.provider_bindings WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.product_operation_attempts WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.runtime_sessions WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.security_audit WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.mutation_idempotency WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.tenant_quotas WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.idempotency_records WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.outbox WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.workspace_events WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.product_operations WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.workspace_slots WHERE tenant_id=$1`,
+		`DELETE FROM sandbox_product.workspaces WHERE tenant_id=$1`,
 	} {
 		if _, err := pool.Exec(context.Background(), statement, tenantID); err != nil {
 			t.Fatalf("cleanup composed Desktop tenant: %v", err)

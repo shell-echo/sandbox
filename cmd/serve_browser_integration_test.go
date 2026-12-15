@@ -22,26 +22,26 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/adapter"
-	gatewaycomposition "github.com/shell-echo/sandbox-runtime/gateway/composition"
-	"github.com/shell-echo/sandbox-runtime/gateway/edge"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserapplication "github.com/shell-echo/sandbox-runtime/provider/browser/application"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecycleapplication "github.com/shell-echo/sandbox-runtime/provider/lifecycle/application"
-	providerusage "github.com/shell-echo/sandbox-runtime/provider/usage"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/adapter"
+	gatewaycomposition "github.com/shell-echo/sandbox/gateway/composition"
+	"github.com/shell-echo/sandbox/gateway/edge"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserapplication "github.com/shell-echo/sandbox/provider/browser/application"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
+	providerusage "github.com/shell-echo/sandbox/provider/usage"
 )
 
 const (
-	browserVerticalIntegrationEnvironment = "SANDBOX_RUNTIME_BROWSER_VERTICAL_INTEGRATION"
-	browserGatewayImageEnvironment        = "SANDBOX_RUNTIME_BROWSER_GATEWAY_IMAGE"
-	browserManagedLabel                   = "io.github.shell-echo.sandbox-runtime.managed"
-	browserOwnerLabel                     = "io.github.shell-echo.sandbox-runtime.owner"
-	browserNamespaceLabel                 = "io.github.shell-echo.sandbox-runtime.namespace"
-	browserControllerLabel                = "io.github.shell-echo.sandbox-runtime.controller-id"
+	browserVerticalIntegrationEnvironment = "SANDBOX_BROWSER_VERTICAL_INTEGRATION"
+	browserGatewayImageEnvironment        = "SANDBOX_BROWSER_GATEWAY_IMAGE"
+	browserManagedLabel                   = "io.github.shell-echo.sandbox.managed"
+	browserOwnerLabel                     = "io.github.shell-echo.sandbox.owner"
+	browserNamespaceLabel                 = "io.github.shell-echo.sandbox.namespace"
+	browserControllerLabel                = "io.github.shell-echo.sandbox.controller-id"
 )
 
 // TestProviderBrowserVerticalIntegration proves the single-controller command
@@ -71,7 +71,7 @@ func TestProviderBrowserVerticalIntegration(t *testing.T) {
 	token := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()))))[:16]
 	namespace := "browser-vertical-" + token
 	controllerID := "controller-" + token
-	uplinkName := "sandbox-runtime-browser-uplink-" + token
+	uplinkName := "sandbox-browser-uplink-" + token
 	policyReference := "browser-egress-policy-" + token
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 45*time.Second)

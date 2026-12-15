@@ -15,7 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
 )
 
 type downstreamPostgres struct {
@@ -86,12 +86,12 @@ func startDownstreamPostgres(
 	if err != nil {
 		return nil, err
 	}
-	name := "sandbox-runtime-postgres-restore-e2e-" + token[:16]
+	name := "sandbox-postgres-restore-e2e-" + token[:16]
 	mountPassword := "type=bind,src=" + adminPasswordPath + ",dst=/run/secrets/postgres-password,readonly"
 	containerID, err := runDockerCommand(ctx,
 		"run", "--detach", "--name", name,
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.owner=postgres-controlled-restore-e2e",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.owner=postgres-controlled-restore-e2e",
 		"--publish", "127.0.0.1::5432",
 		"--tmpfs", "/var/lib/postgresql/data:rw,noexec,nosuid,size=512m",
 		"--mount", mountPassword,
@@ -213,20 +213,20 @@ func applyDownstreamPostgresMigration(
 	}
 	var createRole string
 	if err := pool.QueryRow(operationCtx,
-		"SELECT format('CREATE ROLE sandbox_runtime_witness LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS', $1::text)",
+		"SELECT format('CREATE ROLE sandbox_witness LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS', $1::text)",
 		runtimePassword,
-	).Scan(&createRole); err != nil || runtimeRole != "sandbox_runtime_witness" {
+	).Scan(&createRole); err != nil || runtimeRole != "sandbox_witness" {
 		return errors.New("prepare PostgreSQL witness runtime role")
 	}
 	if _, err := pool.Exec(operationCtx, createRole); err != nil {
 		return errors.New("create PostgreSQL witness runtime role")
 	}
 	for _, statement := range []string{
-		"GRANT CONNECT ON DATABASE witness TO sandbox_runtime_witness",
-		"GRANT USAGE ON SCHEMA sandbox_runtime TO sandbox_runtime_witness",
-		"GRANT SELECT ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness",
-		"GRANT INSERT (namespace_fingerprint, policy_fingerprint, format_version, sequence, token) ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness",
-		"GRANT UPDATE (sequence, token, updated_at) ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness",
+		"GRANT CONNECT ON DATABASE witness TO sandbox_witness",
+		"GRANT USAGE ON SCHEMA sandbox TO sandbox_witness",
+		"GRANT SELECT ON TABLE sandbox.action_history_witnesses TO sandbox_witness",
+		"GRANT INSERT (namespace_fingerprint, policy_fingerprint, format_version, sequence, token) ON TABLE sandbox.action_history_witnesses TO sandbox_witness",
+		"GRANT UPDATE (sequence, token, updated_at) ON TABLE sandbox.action_history_witnesses TO sandbox_witness",
 	} {
 		if _, err := pool.Exec(operationCtx, statement); err != nil {
 			return errors.New("grant PostgreSQL witness runtime privileges")
@@ -248,29 +248,29 @@ func verifyDownstreamPostgresRuntimeRole(ctx context.Context, pool *pgxpool.Pool
     has_database_privilege(current_user, current_database(), 'CONNECT'),
 	 has_database_privilege(current_user, current_database(), 'CREATE'),
 	 has_database_privilege(current_user, current_database(), 'TEMP'),
-    has_schema_privilege(current_user, 'sandbox_runtime', 'USAGE'),
-	 has_schema_privilege(current_user, 'sandbox_runtime', 'CREATE'),
-    has_table_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'SELECT'),
-    has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'namespace_fingerprint', 'INSERT')
-      AND has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'policy_fingerprint', 'INSERT')
-      AND has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'format_version', 'INSERT')
-      AND has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'sequence', 'INSERT')
-      AND has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'token', 'INSERT'),
-    has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'sequence', 'UPDATE')
-      AND has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'token', 'UPDATE')
-      AND has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'updated_at', 'UPDATE'),
-	 has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'updated_at', 'INSERT'),
-	 has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'namespace_fingerprint', 'UPDATE')
-	   OR has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'policy_fingerprint', 'UPDATE')
-	   OR has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'format_version', 'UPDATE'),
-    has_table_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'DELETE'),
-    has_table_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'TRUNCATE'),
-	 has_table_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'REFERENCES'),
-	 has_table_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'TRIGGER'),
+    has_schema_privilege(current_user, 'sandbox', 'USAGE'),
+	 has_schema_privilege(current_user, 'sandbox', 'CREATE'),
+    has_table_privilege(current_user, 'sandbox.action_history_witnesses', 'SELECT'),
+    has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'namespace_fingerprint', 'INSERT')
+      AND has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'policy_fingerprint', 'INSERT')
+      AND has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'format_version', 'INSERT')
+      AND has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'sequence', 'INSERT')
+      AND has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'token', 'INSERT'),
+    has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'sequence', 'UPDATE')
+      AND has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'token', 'UPDATE')
+      AND has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'updated_at', 'UPDATE'),
+	 has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'updated_at', 'INSERT'),
+	 has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'namespace_fingerprint', 'UPDATE')
+	   OR has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'policy_fingerprint', 'UPDATE')
+	   OR has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'format_version', 'UPDATE'),
+    has_table_privilege(current_user, 'sandbox.action_history_witnesses', 'DELETE'),
+    has_table_privilege(current_user, 'sandbox.action_history_witnesses', 'TRUNCATE'),
+	 has_table_privilege(current_user, 'sandbox.action_history_witnesses', 'REFERENCES'),
+	 has_table_privilege(current_user, 'sandbox.action_history_witnesses', 'TRIGGER'),
 	 (SELECT oid FROM pg_roles WHERE rolname = current_user) =
-	   (SELECT nspowner FROM pg_namespace WHERE nspname = 'sandbox_runtime'),
+	   (SELECT nspowner FROM pg_namespace WHERE nspname = 'sandbox'),
 	 (SELECT oid FROM pg_roles WHERE rolname = current_user) =
-	   (SELECT relowner FROM pg_class WHERE oid = 'sandbox_runtime.action_history_witnesses'::regclass),
+	   (SELECT relowner FROM pg_class WHERE oid = 'sandbox.action_history_witnesses'::regclass),
 	 (SELECT rolsuper FROM pg_roles WHERE rolname = current_user),
 	 (SELECT rolcreatedb FROM pg_roles WHERE rolname = current_user),
 	 (SELECT rolcreaterole FROM pg_roles WHERE rolname = current_user),

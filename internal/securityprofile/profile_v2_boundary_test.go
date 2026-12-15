@@ -9,7 +9,7 @@ func testV2PrivateBoundaries() (ProfileV2, map[string]Principal, map[string]Trus
 	principal := func(name, kind string, networks []string, listeners []Listener, mounts []Mount) Principal {
 		return Principal{Name: name, Kind: kind, PrincipalDigest: testDigest("v2-peer/" + name),
 			Networks: networks, Listeners: listeners, Mounts: mounts,
-			TLS: &TLSIdentity{URI: "spiffe://sandbox-runtime.test/" + name}}
+			TLS: &TLSIdentity{URI: "spiffe://sandbox.test/" + name}}
 	}
 	control := principal("provider-docker-control", "docker_control",
 		[]string{"provider-browser-control", "provider-coding-control", "provider-desktop-control"},

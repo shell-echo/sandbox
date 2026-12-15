@@ -1,15 +1,15 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: sandbox-runtime-product-policy
+  name: sandbox-product-policy
   labels:
-    app.kubernetes.io/name: sandbox-runtime
+    app.kubernetes.io/name: sandbox
     app.kubernetes.io/component: product
-    app.kubernetes.io/part-of: sandbox-runtime
+    app.kubernetes.io/part-of: sandbox
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: sandbox-runtime
+      app.kubernetes.io/name: sandbox
       app.kubernetes.io/component: product
   policyTypes:
     - Ingress
@@ -18,7 +18,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              sandbox-runtime.shell-echo.dev/role: gateway
+              sandbox.shell-echo.dev/role: gateway
       ports:
         - port: 8443
           protocol: TCP
@@ -26,21 +26,21 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              sandbox-runtime.shell-echo.dev/role: postgres
+              sandbox.shell-echo.dev/role: postgres
       ports:
         - port: 5432
           protocol: TCP
     - to:
         - podSelector:
             matchLabels:
-              sandbox-runtime.shell-echo.dev/role: object-storage
+              sandbox.shell-echo.dev/role: object-storage
       ports:
         - port: 443
           protocol: TCP
     - to:
         - podSelector:
             matchLabels:
-              sandbox-runtime.shell-echo.dev/role: vault
+              sandbox.shell-echo.dev/role: vault
       ports:
         - port: 8200
           protocol: TCP

@@ -8,7 +8,7 @@
   "observed_state": "requested",
   "generation": 1,
   "observed_generation": 0,
-  "runtime_profile": "sandbox-runtime-default-v1",
+  "runtime_profile": "sandbox-default-v1",
   "lease_expires_at": "2026-08-20T01:00:00Z",
   "created_at": "2026-08-20T00:00:01Z",
   "updated_at": "2026-08-20T00:00:01Z",

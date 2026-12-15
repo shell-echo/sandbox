@@ -10,7 +10,7 @@ import (
 	"path"
 	"runtime"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 var (

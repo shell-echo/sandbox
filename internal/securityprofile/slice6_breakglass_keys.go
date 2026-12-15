@@ -43,7 +43,7 @@ func Slice6BreakGlassPublicKeyDigest(public ed25519.PublicKey) string {
 	if len(public) != ed25519.PublicKeySize {
 		return ""
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-break-glass/public-key/v1\x00"), public...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-break-glass/public-key/v1\x00"), public...))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 // A live close trigger is only admissible if the same exact bytes occur at

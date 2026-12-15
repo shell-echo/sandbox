@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type recordingDNSDeadlineConn struct {
@@ -108,7 +108,7 @@ func TestConfigRequiresBoundedOperatorPolicyState(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*configDocument){
-		"v2 downgrade":          func(c *configDocument) { c.Protocol = "sandbox-runtime.egress-policy-broker-config.v2" },
+		"v2 downgrade":          func(c *configDocument) { c.Protocol = "sandbox.egress-policy-broker-config.v2" },
 		"missing peer role":     func(c *configDocument) { c.PeerCRLRoleFile = "" },
 		"wrong peer digest":     func(c *configDocument) { c.PeerCRLRoleDigest = "sha256:ABC" },
 		"same profile and role": func(c *configDocument) { c.PeerCRLRoleFile = c.SecurityProfilePath },

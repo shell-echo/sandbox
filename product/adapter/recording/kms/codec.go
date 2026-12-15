@@ -9,17 +9,17 @@ import (
 	"io"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/product"
 )
 
 const (
 	keyHandlePrefix         = "rkms1:"
-	keyHandleSchema         = "sandbox-runtime.recording-key-handle.v1"
-	segmentSchema           = "sandbox-runtime.recording-segment.v1"
-	wrapAADSchema           = "sandbox-runtime.recording-wrapped-key-aad.v1"
-	segmentAADSchema        = "sandbox-runtime.recording-segment-aad.v1"
-	directoryIdentitySchema = "sandbox-runtime.recording-directory-identity.v1"
+	keyHandleSchema         = "sandbox.recording-key-handle.v1"
+	segmentSchema           = "sandbox.recording-segment.v1"
+	wrapAADSchema           = "sandbox.recording-wrapped-key-aad.v1"
+	segmentAADSchema        = "sandbox.recording-segment-aad.v1"
+	directoryIdentitySchema = "sandbox.recording-directory-identity.v1"
 	maxKeyHandleDocument    = 96 << 10
 )
 

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6ExternalTempNoIssuerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_EXTERNAL_TEMP_NO_ISSUER"
+const slice6ExternalTempNoIssuerEnv = "SANDBOX_PHASE6_SLICE6_EXTERNAL_TEMP_NO_ISSUER"
 
 // Hold every actual Gate-owned temporary directory and all three built tools
 // live through the finish-equivalent source check. Real non-root mounts and
@@ -31,8 +31,8 @@ func TestSlice6ActualExternalTempsAndMountsNoIssuer(t *testing.T) {
 		t.Fatal(err)
 	}
 	eRevision := os.Getenv(slice6ProductObserverRevisionEnv)
-	rRoot := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT")
-	rRevision := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION")
+	rRoot := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT")
+	rRevision := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION")
 	fRoot := os.Getenv(slice6GuestFixtureSourceRootEnv)
 	fRevision := os.Getenv(slice6GuestFixtureSourceRevisionEnv)
 	for _, source := range []struct{ root, revision string }{

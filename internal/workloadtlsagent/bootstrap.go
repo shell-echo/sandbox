@@ -12,7 +12,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // ValidateBootstrapCertificate validates the narrowly scoped, operator-

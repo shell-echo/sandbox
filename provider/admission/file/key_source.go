@@ -9,7 +9,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
+	"github.com/shell-echo/sandbox/provider/admission"
 )
 
 const maxTrustedPublicKeyFileBytes = 16 << 10

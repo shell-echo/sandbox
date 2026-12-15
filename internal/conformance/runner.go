@@ -19,7 +19,7 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/contractlock"
+	"github.com/shell-echo/sandbox/internal/contractlock"
 )
 
 // Options controls the test process used for each locked Suite case.
@@ -74,7 +74,7 @@ type goTestEvidence struct {
 }
 
 const (
-	defaultLockPath           = "compatibility/sandbox-runtime/contract.lock.json"
+	defaultLockPath           = "compatibility/sandbox/contract.lock.json"
 	maxRunnerArchiveEntries   = 8192
 	maxRunnerArchiveFileBytes = 32 << 20
 	maxRunnerArchiveBytes     = 64 << 20
@@ -557,7 +557,7 @@ func prepareRunnerSource(ctx context.Context, gitExecutable, sourceRoot, revisio
 	if !filepath.IsAbs(gitExecutable) {
 		return "", errors.New("runner source Git executable must be an absolute path")
 	}
-	directory, err := os.MkdirTemp("", "sandbox-runtime-conformance-source-")
+	directory, err := os.MkdirTemp("", "sandbox-conformance-source-")
 	if err != nil {
 		return "", fmt.Errorf("create runner source directory: %w", err)
 	}
@@ -967,7 +967,7 @@ func (evidence *goTestEvidence) validate() error {
 }
 
 func withSourceRootEnv(root string) []string {
-	const key = "SANDBOX_RUNTIME_CONTRACT_SOURCE_ROOT="
+	const key = "SANDBOX_CONTRACT_SOURCE_ROOT="
 	sanitized := map[string]string{
 		"GOENV":       "off",
 		"GOFLAGS":     "",

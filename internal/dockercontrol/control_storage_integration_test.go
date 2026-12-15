@@ -18,7 +18,7 @@ import (
 // Uses only fresh ordinary volumes, restricted containers and exact owned
 // cleanup. It proves daemon mount/consumer rejection, not a quota backend.
 func TestControlStorageRealStoppedConsumerAndOrdinaryVolumeRefusal(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CONTROL_STORAGE_INTEGRATION") != "1" {
+	if os.Getenv("SANDBOX_CONTROL_STORAGE_INTEGRATION") != "1" {
 		t.Skip("explicit Docker fixture opt-in required")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -55,7 +55,7 @@ func TestControlStorageRealStoppedConsumerAndOrdinaryVolumeRefusal(t *testing.T)
 		defer stop()
 		for n := len(ids) - 1; n >= 0; n-- {
 			r, e := api.ContainerInspect(cleanup, ids[n], client.ContainerInspectOptions{})
-			if e != nil || r.Container.Config == nil || r.Container.Config.Labels["sandbox-runtime.control-storage.namespace"] != b.Storage.Namespace {
+			if e != nil || r.Container.Config == nil || r.Container.Config.Labels["sandbox.control-storage.namespace"] != b.Storage.Namespace {
 				t.Error("owned container identity lost", e)
 				continue
 			}
@@ -66,7 +66,7 @@ func TestControlStorageRealStoppedConsumerAndOrdinaryVolumeRefusal(t *testing.T)
 		}
 		for n := len(vols) - 1; n >= 0; n-- {
 			r, e := api.VolumeInspect(cleanup, vols[n], client.VolumeInspectOptions{})
-			if e != nil || r.Volume.Labels["sandbox-runtime.control-storage.namespace"] != b.Storage.Namespace {
+			if e != nil || r.Volume.Labels["sandbox.control-storage.namespace"] != b.Storage.Namespace {
 				t.Error("owned volume identity lost", e)
 				continue
 			}
@@ -75,7 +75,7 @@ func TestControlStorageRealStoppedConsumerAndOrdinaryVolumeRefusal(t *testing.T)
 				t.Error(e)
 			}
 		}
-		filters := make(client.Filters).Add("label", "sandbox-runtime.control-storage.namespace="+b.Storage.Namespace)
+		filters := make(client.Filters).Add("label", "sandbox.control-storage.namespace="+b.Storage.Namespace)
 		cs, e := api.ContainerList(cleanup, client.ContainerListOptions{All: true, Filters: filters})
 		if e != nil || len(cs.Items) != 0 {
 			t.Error("container cleanup incomplete", e)

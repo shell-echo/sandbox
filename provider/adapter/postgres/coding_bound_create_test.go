@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 func TestCodingAtomicFirstPermitRetainsExactOriginalEnvelope(t *testing.T) {
@@ -79,7 +79,7 @@ func codingBoundTestPlan() codingidentity.Plan {
 	return codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: codingTestDigest("a"), OwnerDeployment: "provider-runtime",
 		OwnerPrincipalDigest: codingTestDigest("b"), Namespace: "provider-coding",
-		ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: codingTestDigest("c"), ImageDigest: codingTestDigest("d"),
 		ImageConfigDigest: codingTestDigest("1"), NetworkMode: "none",
 		Limits:   codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},

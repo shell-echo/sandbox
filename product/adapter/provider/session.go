@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/product"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func (c *Client) AuthorizeSession(ctx context.Context, kind, protocolProfile string) error {
@@ -66,7 +66,7 @@ func (c *Client) readDesktopSessionHandoff(ctx context.Context, work product.Pro
 	headers, err := c.signAdmission(now, admissionSigningInput{PolicyDigest: profile.PolicyDigest, TenantID: work.TenantID,
 		WorkOrderID: work.OperationID, Operation: "read_desktop_session", SandboxID: work.SandboxID,
 		OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.FencingToken, Deadline: deadline,
-		RequestContractID:    "urn:shell-echo:sandbox-runtime:descriptor:desktop-session:v1",
+		RequestContractID:    "urn:shell-echo:sandbox:descriptor:desktop-session:v1",
 		RequestDigestProfile: "rfc8785-full-document-v1", RequestDigest: digest, Method: http.MethodGet, Path: path})
 	if err != nil {
 		return providerv1.DesktopSessionHandoff{}, product.ErrStoreUnavailable
@@ -76,7 +76,7 @@ func (c *Client) readDesktopSessionHandoff(ctx context.Context, work product.Pro
 		return providerv1.DesktopSessionHandoff{}, product.ErrInvalid
 	}
 	request.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	request.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	request.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return providerv1.DesktopSessionHandoff{}, product.ErrStoreUnavailable
@@ -163,7 +163,7 @@ func (c *Client) ExecuteBrowserSessionControl(ctx context.Context, work product.
 	headers, err := c.signAdmission(now, admissionSigningInput{PolicyDigest: profile.PolicyDigest, TenantID: work.TenantID,
 		WorkOrderID: work.OperationID, Operation: "open_browser_session", SandboxID: work.SandboxID,
 		OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.SlotGeneration, Deadline: deadline,
-		RequestContractID:    "urn:shell-echo:sandbox-runtime:request:open-browser-session:v1",
+		RequestContractID:    "urn:shell-echo:sandbox:request:open-browser-session:v1",
 		RequestDigestProfile: "rfc8785-request-excluding-request-digest-v1", RequestDigest: digest,
 		Method: http.MethodPost, Path: path})
 	if err != nil {
@@ -175,7 +175,7 @@ func (c *Client) ExecuteBrowserSessionControl(ctx context.Context, work product.
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	httpRequest.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	httpRequest.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	response, err := c.httpClient.Do(httpRequest)
 	if err != nil {
 		return product.ProviderOperationEvidence{ProviderRevisionID: c.revisionID, SandboxID: work.SandboxID,
@@ -226,7 +226,7 @@ func (c *Client) ExecuteSessionControl(ctx context.Context, work product.Session
 	if err != nil {
 		return product.ProviderOperationEvidence{}, err
 	}
-	capability, capabilityProfile, operation, contractID, path := "sandbox.terminal", "terminal-v1", "open_runtime_session", "urn:shell-echo:sandbox-runtime:request:open-runtime-session:v1", "/v1/sandboxes/"+url.PathEscape(work.SandboxID)+"/runtime-sessions"
+	capability, capabilityProfile, operation, contractID, path := "sandbox.terminal", "terminal-v1", "open_runtime_session", "urn:shell-echo:sandbox:request:open-runtime-session:v1", "/v1/sandboxes/"+url.PathEscape(work.SandboxID)+"/runtime-sessions"
 	var request any
 	deadline := c.clock.Now().UTC().Add(2 * time.Minute)
 	if work.ExpiresAt.Before(deadline) {
@@ -235,7 +235,7 @@ func (c *Client) ExecuteSessionControl(ctx context.Context, work product.Session
 	if work.Action == "open" {
 		request = &providerv1.RuntimeSessionOpenRequest{MutationEnvelope: providerv1.MutationEnvelope{OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.SlotGeneration, IdempotencyKey: "product-" + work.AttemptID, DeadlineAt: deadline.Format(time.RFC3339Nano)}, ExpectedGeneration: work.ProviderGeneration, RuntimeSessionID: work.SessionID, RuntimeType: providerv1.TerminalRuntimeTerminal, CapabilityProfileID: capabilityProfile, ExpiresAt: work.ExpiresAt.UTC().Format(time.RFC3339Nano)}
 	} else if work.Action == "close" {
-		capability, capabilityProfile, operation, contractID = "sandbox.terminal-control", "terminal-control-v1", "close_runtime_session", "urn:shell-echo:sandbox-runtime:request:close-runtime-session:v1"
+		capability, capabilityProfile, operation, contractID = "sandbox.terminal-control", "terminal-control-v1", "close_runtime_session", "urn:shell-echo:sandbox:request:close-runtime-session:v1"
 		path += "/" + url.PathEscape(work.SessionID) + ":close"
 		request = &providerv1.RuntimeSessionCloseRequest{MutationEnvelope: providerv1.MutationEnvelope{OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.SlotGeneration, IdempotencyKey: "product-" + work.AttemptID, DeadlineAt: deadline.Format(time.RFC3339Nano)}, ExpectedGeneration: work.ProviderGeneration, RuntimeSessionID: work.SessionID, ConnectionGeneration: work.ConnectionGeneration, Reason: work.Reason}
 	} else {
@@ -269,7 +269,7 @@ func (c *Client) ExecuteSessionControl(ctx context.Context, work product.Session
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	httpRequest.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	httpRequest.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	response, err := c.httpClient.Do(httpRequest)
 	if err != nil {
 		return product.ProviderOperationEvidence{ProviderRevisionID: c.revisionID, SandboxID: work.SandboxID, RequestDigest: digest, State: "outcome_unknown", ErrorCode: "transport_unknown", OutcomeUnknown: true, ObservedAt: c.clock.Now().UTC()}, product.ErrDispatchOutcomeUnknown
@@ -316,7 +316,7 @@ func (c *Client) readRuntimeSessionHandoff(ctx context.Context, work product.Pro
 	path := "/v1/operations/" + url.PathEscape(work.OperationID) + "/runtime-session"
 	headers, err := c.signAdmission(now, admissionSigningInput{PolicyDigest: profile.PolicyDigest, TenantID: work.TenantID, WorkOrderID: work.OperationID,
 		Operation: "read_runtime_session", SandboxID: work.SandboxID, OperationID: work.OperationID, AttemptID: work.AttemptID,
-		FencingToken: work.FencingToken, Deadline: deadline, RequestContractID: "urn:shell-echo:sandbox-runtime:descriptor:runtime-session:v1",
+		FencingToken: work.FencingToken, Deadline: deadline, RequestContractID: "urn:shell-echo:sandbox:descriptor:runtime-session:v1",
 		RequestDigestProfile: "rfc8785-full-document-v1", RequestDigest: digest, Method: http.MethodGet, Path: path})
 	if err != nil {
 		return providerv1.RuntimeSessionHandoff{}, product.ErrStoreUnavailable
@@ -326,7 +326,7 @@ func (c *Client) readRuntimeSessionHandoff(ctx context.Context, work product.Pro
 		return providerv1.RuntimeSessionHandoff{}, product.ErrInvalid
 	}
 	request.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	request.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	request.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return providerv1.RuntimeSessionHandoff{}, product.ErrStoreUnavailable
@@ -357,7 +357,7 @@ func (c *Client) readBrowserSessionHandoff(ctx context.Context, work product.Pro
 	headers, err := c.signAdmission(now, admissionSigningInput{PolicyDigest: profile.PolicyDigest, TenantID: work.TenantID,
 		WorkOrderID: work.OperationID, Operation: "read_browser_session", SandboxID: work.SandboxID,
 		OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.FencingToken, Deadline: deadline,
-		RequestContractID:    "urn:shell-echo:sandbox-runtime:descriptor:browser-session:v1",
+		RequestContractID:    "urn:shell-echo:sandbox:descriptor:browser-session:v1",
 		RequestDigestProfile: "rfc8785-full-document-v1", RequestDigest: digest, Method: http.MethodGet, Path: path})
 	if err != nil {
 		return providerv1.BrowserSessionHandoff{}, product.ErrStoreUnavailable
@@ -367,7 +367,7 @@ func (c *Client) readBrowserSessionHandoff(ctx context.Context, work product.Pro
 		return providerv1.BrowserSessionHandoff{}, product.ErrInvalid
 	}
 	request.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	request.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	request.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return providerv1.BrowserSessionHandoff{}, product.ErrStoreUnavailable

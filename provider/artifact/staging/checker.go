@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 // CommandChecker invokes an operator-supplied argv directly and streams the

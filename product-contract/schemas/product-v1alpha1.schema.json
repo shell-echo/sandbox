@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:product-v1alpha1",
-  "title": "Sandbox Runtime Product Contract v1alpha1",
+  "$id": "urn:shell-echo:sandbox:contract:product-v1alpha1",
+  "title": "Sandbox Product Contract v1alpha1",
   "$defs": {
     "Identifier": {
       "type": "string",
@@ -123,7 +123,7 @@
       "additionalProperties": false,
       "required": ["contract_namespace", "contract_version", "capabilities", "max_page_size"],
       "properties": {
-        "contract_namespace": {"const": "urn:shell-echo:sandbox-runtime:product-v1alpha1"},
+        "contract_namespace": {"const": "urn:shell-echo:sandbox:product-v1alpha1"},
         "contract_version": {"const": "0.1.0"},
         "capabilities": {
           "type": "array",
@@ -216,7 +216,7 @@
         "updated_at"
       ],
       "properties": {
-        "api_version": {"const": "product.sandbox-runtime/v1alpha1"},
+        "api_version": {"const": "product.sandbox/v1alpha1"},
         "workspace_id": {"$ref": "#/$defs/Identifier"},
         "tenant_id": {"$ref": "#/$defs/Identifier"},
         "owner": {"$ref": "#/$defs/ActorRef"},

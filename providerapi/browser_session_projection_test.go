@@ -15,12 +15,12 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserapplication "github.com/shell-echo/sandbox-runtime/provider/browser/application"
-	browserrepository "github.com/shell-echo/sandbox-runtime/provider/browser/repository"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/browser"
+	browserapplication "github.com/shell-echo/sandbox/provider/browser/application"
+	browserrepository "github.com/shell-echo/sandbox/provider/browser/repository"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 type browserSessionApplicationSpy struct {

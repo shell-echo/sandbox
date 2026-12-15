@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/adapter"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/adapter"
 )
 
 func TestExactResolverUsesRFC6455EchoAndMinimalObservations(t *testing.T) {

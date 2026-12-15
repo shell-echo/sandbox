@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6NetworkGraphEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_NETWORK_GRAPH"
-const slice6RouteDiagnosticEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_ROUTE_DIAGNOSTIC"
+const slice6NetworkGraphEnv = "SANDBOX_PHASE6_SLICE6_NETWORK_GRAPH"
+const slice6RouteDiagnosticEnv = "SANDBOX_PHASE6_SLICE6_ROUTE_DIAGNOSTIC"
 const slice6NetworkProbeImageID = "sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 
 // This disposable route diagnostic probes the actual Docker Desktop/Linux
@@ -293,7 +293,7 @@ func TestPhase6Slice6NetworkBootstrapConflictCleanup(t *testing.T) {
 	if err != nil || slices.Contains(strings.Fields(string(listed)), blockerName) {
 		t.Fatal("conflicting Docker network name is already occupied")
 	}
-	blockerLabel := "io.github.shell-echo.sandbox-runtime.phase6-slice6-conflict=" + run.id
+	blockerLabel := "io.github.shell-echo.sandbox.phase6-slice6-conflict=" + run.id
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()

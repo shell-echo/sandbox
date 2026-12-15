@@ -4,7 +4,7 @@
   "suite_digest_profile": "rfc8785-full-document-excluding-suite-digest-v1",
   "profiles": [
     {
-      "profile_id": "sandbox-runtime-provider-remote-discovery-v1",
+      "profile_id": "sandbox-provider-remote-discovery-v1",
       "execution_mode": "remote-http-black-box",
       "mutations_performed": false,
       "tests": [
@@ -17,5 +17,5 @@
       ]
     }
   ],
-  "suite_digest": "sha256:167922d972229a97a64bf22bc6a36ee20d4de19a023395d9f004f00c54cc49d0"
+  "suite_digest": "sha256:1c5576a9accaaaf1110d764462ea7a44805c8d25545c269d4e0dc88ae3e4f3ac"
 }

@@ -61,7 +61,7 @@ The v2 value is `hmac-sha256:v2:` followed by lowercase HMAC-SHA-256 hex.
 The caller-only key is a dedicated, random 32-byte
 `browser_tenant_binding_key` secret, distinct from TLS, admission, tickets,
 recording and Desktop bridge keys. The HMAC input is the ASCII domain
-`sandbox-runtime/browser-handoff-tenant-binding/v2`, one NUL byte, then
+`sandbox/browser-handoff-tenant-binding/v2`, one NUL byte, then
 compact `encoding/json.Marshal` of a closed ordered struct containing exactly
 `caller_authority_scope`, `provider_instance_audience`, `tenant_id`,
 `sandbox_id`, `browser_session_id`, `provider_revision_id`,
@@ -158,7 +158,7 @@ directory. The mux still validates the backend peer UID and one-use executor
 capability before resolving Docker state. Profile declarations alone do not
 prove the mount or filesystem policy was enforced in a process gate.
 
-Production Desktop uses `sandbox-runtime.executor.v2` only. The earlier v1
+Production Desktop uses `sandbox.executor.v2` only. The earlier v1
 executor path is retired from production and may remain only in compatibility
 tests. A Desktop v2 capability carries an opaque allocation reference and a
 complete normalized `desktopmedia.MediaPolicy`. Provider also signs a separate

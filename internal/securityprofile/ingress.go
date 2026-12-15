@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/ingressrelay"
+	"github.com/shell-echo/sandbox/internal/ingressrelay"
 )
 
 func (b IngressBinding) Digest() string {
 	b.ConfigurationDigest = ""
 	document, _ := json.Marshal(b)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-ingress-binding/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-ingress-binding/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

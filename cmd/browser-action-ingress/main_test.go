@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func authorityFixture(t *testing.T) authority {
@@ -58,7 +58,7 @@ func TestDecodeAuthorityClosedCanonical(t *testing.T) {
 		t.Fatalf("valid authority rejected: %v", err)
 	}
 	mutations := map[string]func(*authority){
-		"wrong protocol":    func(a *authority) { a.Protocol = "sandbox-runtime.browser-action-ingress-authority.v0" },
+		"wrong protocol":    func(a *authority) { a.Protocol = "sandbox.browser-action-ingress-authority.v0" },
 		"loopback":          func(a *authority) { a.ListenAddress = "127.0.0.1:8443" },
 		"wildcard":          func(a *authority) { a.ListenAddress = "0.0.0.0:8443" },
 		"noncanonical port": func(a *authority) { a.ListenAddress = "10.26.0.3:08443" },

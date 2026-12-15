@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopreference "github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopreference "github.com/shell-echo/sandbox/provider/desktop/reference"
 )
 
 type staticDesktopBrokerResolver struct {

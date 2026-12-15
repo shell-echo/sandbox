@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/internal/evidencefiles"
+	"github.com/shell-echo/sandbox/internal/evidencefiles"
 )
 
 // Synthetic metadata is only fixture data; it does not represent real streams.
@@ -57,7 +57,7 @@ func syntheticTranscriptProjection(t *testing.T, report *reportDocument) map[str
 		})
 	}
 	projection := map[string]any{
-		"format_version": 1, "transcript_type": "sandbox-runtime-external-caller-adapter-transcript", "transcript_version": "1.0.0",
+		"format_version": 1, "transcript_type": "sandbox-external-caller-adapter-transcript", "transcript_version": "1.0.0",
 		"protocol_id": AdapterProtocolID, "protocol_version": AdapterProtocolVersion, "protocol_schema_digest": ExpectedAdapterProtocolSchemaDigest, "protocol_semantics_digest": ExpectedAdapterProtocolSemanticsDigest,
 		"phase_order": []any{"initial", "reconstruction"}, "invocation_ids": report.Invocation.AdapterTranscript.InvocationIDs, "phases": phases,
 	}

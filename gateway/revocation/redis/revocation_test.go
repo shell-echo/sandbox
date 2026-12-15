@@ -11,7 +11,7 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 func TestNewRejectsUnsafeOptions(t *testing.T) {
@@ -183,7 +183,7 @@ func TestDescriptorContainsOnlyStableFingerprints(t *testing.T) {
 	}
 	descriptor := revocations.Descriptor()
 	formatted := fmt.Sprintf("%+v", descriptor)
-	if strings.Contains(formatted, options.Namespace) || strings.Contains(formatted, "sandbox-runtime:") {
+	if strings.Contains(formatted, options.Namespace) || strings.Contains(formatted, "sandbox:") {
 		t.Fatalf("Descriptor() exposed namespace or Redis key: %s", formatted)
 	}
 	for _, value := range []string{descriptor.PolicyFingerprint, descriptor.ProvisionScript, descriptor.CheckScript, descriptor.RevokeScript} {

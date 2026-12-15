@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // slice6V2VolumeBinding maps one ProfileV2 storage_id to a deterministic

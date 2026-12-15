@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const webTestBearer = "browser-product-token-0000000000000000000001"
@@ -41,7 +41,7 @@ func (s *apiSpy) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	s.cookies = request.Header.Get("Cookie")
 	writer.Header().Set("Content-Type", "application/json")
 	if request.URL.Path == "/api/v1/capabilities" {
-		_, _ = io.WriteString(writer, `{"contract_namespace":"urn:shell-echo:sandbox-runtime:product-v1alpha1","contract_version":"0.1.0","capabilities":[{"capability_id":"product.workspace","version":"1.0.0","readiness":"ready","protocol_profiles":["coding-shell-v1"],"max_session_seconds":0},{"capability_id":"product.terminal","version":"1.0.0","readiness":"ready","protocol_profiles":["product-terminal.v1"],"max_session_seconds":3600},{"capability_id":"product.files","version":"1.0.0","readiness":"ready","protocol_profiles":["guest-files.v1"],"max_session_seconds":0},{"capability_id":"product.browser","version":"1.0.0","readiness":"ready","protocol_profiles":["product-browser-live.v1"],"max_session_seconds":3600},{"capability_id":"product.desktop","version":"1.0.0","readiness":"ready","protocol_profiles":["product-desktop.v1"],"max_session_seconds":3600}],"max_page_size":200}`)
+		_, _ = io.WriteString(writer, `{"contract_namespace":"urn:shell-echo:sandbox:product-v1alpha1","contract_version":"0.1.0","capabilities":[{"capability_id":"product.workspace","version":"1.0.0","readiness":"ready","protocol_profiles":["coding-shell-v1"],"max_session_seconds":0},{"capability_id":"product.terminal","version":"1.0.0","readiness":"ready","protocol_profiles":["product-terminal.v1"],"max_session_seconds":3600},{"capability_id":"product.files","version":"1.0.0","readiness":"ready","protocol_profiles":["guest-files.v1"],"max_session_seconds":0},{"capability_id":"product.browser","version":"1.0.0","readiness":"ready","protocol_profiles":["product-browser-live.v1"],"max_session_seconds":3600},{"capability_id":"product.desktop","version":"1.0.0","readiness":"ready","protocol_profiles":["product-desktop.v1"],"max_session_seconds":3600}],"max_page_size":200}`)
 		return
 	}
 	_, _ = io.WriteString(writer, `{"items":[]}`)

@@ -8,12 +8,12 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
 const (
-	CodingTemplateProtocolV2 = "sandbox-runtime.phase6-coding-runtime-template.v2"
+	CodingTemplateProtocolV2 = "sandbox.phase6-coding-runtime-template.v2"
 	CodingTemplateVersionV2  = 2
 	MaxCodingTemplateBytes   = 8 << 10
 	CodingTmpfsBytes         = 32 << 20
@@ -168,7 +168,7 @@ func (t CodingRuntimeTemplateV2) Digest() (string, error) {
 	if err != nil || len(document) > MaxCodingTemplateBytes {
 		return "", ErrInvalidCodingTemplate
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-coding-runtime-template/v2\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-coding-runtime-template/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
@@ -216,6 +216,6 @@ func codingImageManifestDigest(manifest codingimage.Manifest) (string, error) {
 	if err != nil {
 		return "", ErrInvalidCodingTemplate
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/coding-shell-image-manifest/v1\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/coding-shell-image-manifest/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }

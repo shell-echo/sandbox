@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	"github.com/shell-echo/sandbox-runtime/provider/session/reference"
+	"github.com/shell-echo/sandbox/provider/session"
+	"github.com/shell-echo/sandbox/provider/session/reference"
 )
 
 const snapshotVersion = 1

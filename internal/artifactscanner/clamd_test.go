@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 func fakeClamd(t *testing.T, reply []byte, hold <-chan struct{}) (*Clamd, <-chan []byte) {

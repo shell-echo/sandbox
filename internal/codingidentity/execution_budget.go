@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	ExecutionStorageProtocol = "sandbox-runtime.coding-execution-storage.v1"
+	ExecutionStorageProtocol = "sandbox.coding-execution-storage.v1"
 	SharedScratchInodes      = int64(4096)
 	ScratchMetadataReserve   = int64(32 << 20)
 )

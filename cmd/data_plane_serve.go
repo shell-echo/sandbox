@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/roleprocess"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/roleprocess"
 	"github.com/spf13/cobra"
 )
 

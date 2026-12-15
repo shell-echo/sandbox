@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidBuildContext = errors.New("invalid Phase 6 local role build context")
@@ -37,7 +37,7 @@ func VerifyBuildContext(ctx context.Context, sourceRoot string, inputs SourceInp
 	if err != nil || len(imageBinary) == 0 || len(imageBinary) > maxPhase6RoleBinaryBytes {
 		return BuildContextProof{}, ErrInvalidBuildContext
 	}
-	workdir, err := os.MkdirTemp("", "sandbox-runtime-phase6-role-rebuild-")
+	workdir, err := os.MkdirTemp("", "sandbox-phase6-role-rebuild-")
 	if err != nil {
 		return BuildContextProof{}, ErrInvalidBuildContext
 	}
@@ -66,7 +66,7 @@ func VerifyBuildContext(ctx context.Context, sourceRoot string, inputs SourceInp
 	}
 	return BuildContextProof{BinaryDigest: binaryDigest,
 		LoaderBinaryDigest: loaderDigest,
-		BuildContextDigest: hashFields("sandbox-runtime/phase6-role-build-context/v2",
+		BuildContextDigest: hashFields("sandbox/phase6-role-build-context/v2",
 			[]byte(binaryDigest), []byte(loaderDigest), []byte(inputs.DockerfileDigest),
 			[]byte("role:0555:epoch0"), []byte(loaderContext), []byte("Dockerfile:0644:epoch0"))}, nil
 }

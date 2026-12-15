@@ -11,18 +11,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 func codingPGSnapshot(t *testing.T, ctx context.Context, store *Store) (string, int64) {
 	t.Helper()
 	var document string
 	var revision int64
-	if err := store.pool.QueryRow(ctx, `SELECT documents::text,revision FROM sandbox_runtime_provider.control_state WHERE singleton`).
+	if err := store.pool.QueryRow(ctx, `SELECT documents::text,revision FROM sandbox_provider.control_state WHERE singleton`).
 		Scan(&document, &revision); err != nil {
 		t.Fatal(err)
 	}

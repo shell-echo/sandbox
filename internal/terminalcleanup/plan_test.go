@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 func terminalPlanFixture(t *testing.T) (string, securityprofile.Profile, securityprofile.PeerCRLSources,

@@ -32,7 +32,7 @@ if [ "$go_version" != "go1.26.5" ]; then
     echo "unsupported Go toolchain: $go_version (want go1.26.5)" >&2
     exit 2
 fi
-build_context=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-runtime-coding-shell.XXXXXX")
+build_context=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-coding-shell.XXXXXX")
 cleanup() {
     rm -rf -- "$build_context"
 }

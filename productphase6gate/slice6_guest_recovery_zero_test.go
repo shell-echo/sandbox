@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 type slice6GuestRecoveryDockerZeroReceipt struct {
@@ -29,7 +29,7 @@ type slice6GuestRecoveryImplicitOrigin struct {
 	VolumeLabelsSHA256         [2]string
 }
 
-const slice6GuestRecoveryVaultMountFormat = `{{.Id}}|{{index .Config.Labels "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"}}{{range .Mounts}}{{if eq .Type "volume"}}{{printf "\n%s|%s" .Name .Destination}}{{end}}{{end}}`
+const slice6GuestRecoveryVaultMountFormat = `{{.Id}}|{{index .Config.Labels "io.github.shell-echo.sandbox.phase6-slice6-run"}}{{range .Mounts}}{{if eq .Type "volume"}}{{printf "\n%s|%s" .Name .Destination}}{{end}}{{end}}`
 const slice6GuestRecoveryAnonymousVolumeFormat = `{{json .Labels}}`
 
 func slice6GuestRecoveryAnonymousVolumeLabels(raw []byte) bool {
@@ -116,7 +116,7 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryImplicitOriginWithProbe
 	if err := run.writeV2BoundedPrivateFile("guest-zero-origin.inspect", raw, 512, true); err != nil {
 		return slice6GuestRecoveryImplicitOrigin{}, err
 	}
-	origin := slice6GuestRecoveryImplicitOrigin{Protocol: "sandbox-runtime.phase6-guest-vault-origin.v1",
+	origin := slice6GuestRecoveryImplicitOrigin{Protocol: "sandbox.phase6-guest-vault-origin.v1",
 		RunID: run.id, VaultID: vaultID, FileVolumeID: ids[0], LogsVolumeID: ids[1], RawSHA256: slice6ReceiptSHA256(raw)}
 	for index, id := range ids {
 		labelRaw, labelErr, labelOverflow := probe(ctx, 256, nil, "volume", "inspect", "--format",
@@ -153,7 +153,7 @@ func (run *slice6ReceiptEvidenceRun) captureGuestRecoveryImplicitOriginWithProbe
 }
 
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryImplicitOrigin(origin slice6GuestRecoveryImplicitOrigin) error {
-	if run == nil || run.check() != nil || origin.Protocol != "sandbox-runtime.phase6-guest-vault-origin.v1" ||
+	if run == nil || run.check() != nil || origin.Protocol != "sandbox.phase6-guest-vault-origin.v1" ||
 		origin.RunID != run.id || len(origin.VaultID) != 64 || !lowerHexSlice6(origin.VaultID) {
 		return guestreceipt.ErrUnavailable
 	}
@@ -249,7 +249,7 @@ func (run *slice6ReceiptEvidenceRun) proveGuestRecoveryDockerZeroWithProbe(ctx c
 		clear(raw)
 	}
 	finished := time.Now().UTC()
-	receipt := slice6GuestRecoveryDockerZeroReceipt{Protocol: "sandbox-runtime.phase6-guest-docker-zero.v1",
+	receipt := slice6GuestRecoveryDockerZeroReceipt{Protocol: "sandbox.phase6-guest-docker-zero.v1",
 		RunID: run.id, PrecleanupDigest: precleanupDigest, Disposition: "docker_zero_component",
 		StartedUTC: started.Format(time.RFC3339Nano), FinishedUTC: finished.Format(time.RFC3339Nano),
 		OriginDigest: slice6GuestRecoveryOriginDigest(origin), ImplicitVolumeIDs: implicit, RawSHA256: digests}
@@ -269,7 +269,7 @@ func (run *slice6ReceiptEvidenceRun) proveGuestRecoveryDockerZeroWithProbe(ctx c
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryDockerZeroRaw(
 	receipt slice6GuestRecoveryDockerZeroReceipt) error {
 	if run == nil || run.check() != nil || receipt.RunID != run.id ||
-		receipt.Protocol != "sandbox-runtime.phase6-guest-docker-zero.v1" ||
+		receipt.Protocol != "sandbox.phase6-guest-docker-zero.v1" ||
 		receipt.Disposition != "docker_zero_component" ||
 		!guestRevokeFixtureDigestGate(receipt.PrecleanupDigest) ||
 		!guestRevokeFixtureDigestGate(receipt.OriginDigest) ||

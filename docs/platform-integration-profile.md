@@ -3,7 +3,7 @@
 English | [简体中文](platform-integration-profile.zh-CN.md)
 
 This document is the non-normative handoff guide for any service or integration
-adapter calling `sandbox-runtime`. Consumers adapt to the repository-owned
+adapter calling `sandbox`. Consumers adapt to the repository-owned
 Provider Contract; this repository does not implement consumer-specific wire
 adapters.
 
@@ -20,15 +20,15 @@ Use these files together:
 | Input | Role |
 | --- | --- |
 | [`contract/specification/provider-calling-standard-v1.md`](../contract/specification/provider-calling-standard-v1.md) | Normative caller sequence, ownership, and conformance obligations |
-| [`contract/openapi/sandbox-runtime-provider-v1.yaml`](../contract/openapi/sandbox-runtime-provider-v1.yaml) | Provider HTTP wire surface; terminal and Browser handoffs are projected separately |
+| [`contract/openapi/sandbox-provider-v1.yaml`](../contract/openapi/sandbox-provider-v1.yaml) | Provider HTTP wire surface; terminal and Browser handoffs are projected separately |
 | [`contract/schemas/`](../contract/schemas/) | Closed request, response, operation, and evidence shapes |
 | [`contract/semantic-rules/provider-v1.json`](../contract/semantic-rules/provider-v1.json) | Cross-field, ownership, admission, and lifecycle semantics |
 | [`contract/fixtures/`](../contract/fixtures/) | Canonical examples and negative cases |
 | [`contract/conformance/provider-v1/suite.json`](../contract/conformance/provider-v1/suite.json) | Locked Provider Conformance Suite |
-| [`compatibility/sandbox-runtime/contract.lock.json`](../compatibility/sandbox-runtime/contract.lock.json) | Authoritative Contract revision, tree, manifest, and Suite digest lock |
+| [`compatibility/sandbox/contract.lock.json`](../compatibility/sandbox/contract.lock.json) | Authoritative Contract revision, tree, manifest, and Suite digest lock |
 | [`docs/architecture.md`](architecture.md) | Ownership boundaries and system architecture |
 
-Read the exact pinned Contract namespace, version, revision, and SHA-256 digests directly from [`compatibility/sandbox-runtime/contract.lock.json`](../compatibility/sandbox-runtime/contract.lock.json) and verify them with `go run ./cmd/verify-contract`. An integration must pin that lock identity, the selected Provider revision, and the runtime/profile identifiers it relies on. A repository commit or a passing local test does not replace the Contract lock.
+Read the exact pinned Contract namespace, version, revision, and SHA-256 digests directly from [`compatibility/sandbox/contract.lock.json`](../compatibility/sandbox/contract.lock.json) and verify them with `go run ./cmd/verify-contract`. An integration must pin that lock identity, the selected Provider revision, and the runtime/profile identifiers it relies on. A repository commit or a passing local test does not replace the Contract lock.
 
 ### Listener-local caller trust
 
@@ -280,7 +280,7 @@ server CA, client CA, admitted client certificate/key, same-CA denied client
 certificate/key, TLS server name, and expected Provider revision. Its unsafe
 method flag becomes true only after a POST, PUT, PATCH, or DELETE discovery-path
 probe is actually written. Its complete invocation is documented in
-[`compatibility/sandbox-runtime/README.md`](../compatibility/sandbox-runtime/README.md).
+[`compatibility/sandbox/README.md`](../compatibility/sandbox/README.md).
 
 All E2E commands are documented in [`e2e/README.md`](../e2e/README.md). Each
 artifact must retain its named boundary; partial properties from separate

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productwebclient"
+	"github.com/shell-echo/sandbox/internal/productwebclient"
 )
 
 func main() {

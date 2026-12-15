@@ -34,10 +34,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase5evidence"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/internal/productphase5evidence"
+	"github.com/shell-echo/sandbox/product"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const (

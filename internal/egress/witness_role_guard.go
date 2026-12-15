@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
 )
 
 const witnessACLJitterAllowance = time.Second

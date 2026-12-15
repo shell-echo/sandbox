@@ -14,7 +14,7 @@ duplicate operation handling, reconciliation, persistence, and security logic.
 
 ## Decision
 
-`sandbox-runtime` is an independent implementation of Sandbox Provider API v1.
+`sandbox` is an independent implementation of Sandbox Provider API v1.
 It owns:
 
 - versioned Provider HTTP/SSE transport and provider-side admission;

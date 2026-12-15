@@ -57,9 +57,9 @@ func TestLocalContractArtifactUsageAdmissionBindings(t *testing.T) {
 		profile    DigestProfile
 		mutation   bool
 	}{
-		OperationStageArtifact:               {"urn:shell-echo:sandbox-runtime:request:stage-artifact:v1", DigestProfileRequestExcludingDigest, true},
-		OperationReadArtifactStagingEvidence: {"urn:shell-echo:sandbox-runtime:descriptor:artifact-staging-evidence:v1", DigestProfileFullDocument, false},
-		OperationReadUsageEvidence:           {"urn:shell-echo:sandbox-runtime:descriptor:usage-evidence:v1", DigestProfileFullDocument, false},
+		OperationStageArtifact:               {"urn:shell-echo:sandbox:request:stage-artifact:v1", DigestProfileRequestExcludingDigest, true},
+		OperationReadArtifactStagingEvidence: {"urn:shell-echo:sandbox:descriptor:artifact-staging-evidence:v1", DigestProfileFullDocument, false},
+		OperationReadUsageEvidence:           {"urn:shell-echo:sandbox:descriptor:usage-evidence:v1", DigestProfileFullDocument, false},
 	}
 	if len(fixture.Bindings) != len(want) {
 		t.Fatalf("artifact/usage bindings = %d, want %d", len(fixture.Bindings), len(want))
@@ -165,7 +165,7 @@ func assertArtifactUsageAuthoritySemantics(t *testing.T, fixture artifactUsageAc
 		t.Fatalf("artifact/usage semantic rules found outcomes=%t descriptor=%t", foundOutcomes, foundDescriptor)
 	}
 
-	openAPI, err := os.ReadFile(artifactUsageContractPath(t, "openapi/sandbox-runtime-provider-v1.yaml"))
+	openAPI, err := os.ReadFile(artifactUsageContractPath(t, "openapi/sandbox-provider-v1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

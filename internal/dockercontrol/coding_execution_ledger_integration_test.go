@@ -13,7 +13,7 @@ import (
 // This tests real filesystem/owner behavior, with synthetic completion and
 // effect callbacks. It is not a Coding workload or physical completion gate.
 func TestCodingExecutionLedgerLinuxVolumeComponent(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CONTROL_LEDGER_VOLUME_TEST") != "1" {
+	if os.Getenv("SANDBOX_CONTROL_LEDGER_VOLUME_TEST") != "1" {
 		t.Skip("explicit isolated Linux volume fixture required")
 	}
 	if os.Geteuid() != 57000 || os.Getegid() != 58000 || os.Getenv("TMPDIR") != "/receipt-tests" {

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
-const materialSchema = "sandbox-runtime.vault-kv-material.v1"
+const materialSchema = "sandbox.vault-kv-material.v1"
 
 type vaultResponse struct {
 	RequestID     string          `json:"request_id"`

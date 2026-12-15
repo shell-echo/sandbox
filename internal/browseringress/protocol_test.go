@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 func testOpen(now time.Time) Open {
@@ -109,8 +109,8 @@ func TestResponseRequiresCanonicalClosedDocument(t *testing.T) {
 	}
 	for _, malformed := range [][]byte{
 		append([]byte(" "), document...),
-		[]byte(`{"protocol":"sandbox-runtime.browser-action-ingress.v2","request_id":"request-1","status":"accepted","error_code":""}`),
-		[]byte(`{"protocol":"sandbox-runtime.browser-action-ingress.v2","request_id":"request-1","status":"accepted","unknown":true}`),
+		[]byte(`{"protocol":"sandbox.browser-action-ingress.v2","request_id":"request-1","status":"accepted","error_code":""}`),
+		[]byte(`{"protocol":"sandbox.browser-action-ingress.v2","request_id":"request-1","status":"accepted","unknown":true}`),
 	} {
 		if _, err := DecodeResponse(malformed); err == nil {
 			t.Fatalf("noncanonical response accepted: %s", malformed)

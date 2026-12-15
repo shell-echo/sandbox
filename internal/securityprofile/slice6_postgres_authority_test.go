@@ -29,7 +29,7 @@ func TestResolveSlice6FinalPostgresAuthorityClosesNineOwners(t *testing.T) {
 			if err != nil || authority.Owner != rule.Owner || authority.Dialer != rule.Dialer ||
 				authority.SourceAddress != source || authority.SourceAddress+"/32" != rule.SourceCIDR ||
 				authority.ServerAddress == authority.SourceAddress ||
-				authority.ServerPort != 5432 || authority.ServerHost != "postgres.sandbox-runtime.test" ||
+				authority.ServerPort != 5432 || authority.ServerHost != "postgres.sandbox.test" ||
 				authority.PeerEdgeID == "" ||
 				authority.Database != rule.Database || authority.SQLRole != rule.SQLRole ||
 				authority.Migration != rule.Migration || authority.Signer.SubjectDeployment != rule.Owner ||

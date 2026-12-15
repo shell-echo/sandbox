@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	downstreamcaller "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/provisioning"
+	downstreamcaller "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/provisioning"
 )
 
 const (

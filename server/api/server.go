@@ -13,12 +13,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
-	"github.com/shell-echo/sandbox-runtime/internal/telemetry"
-	"github.com/shell-echo/sandbox-runtime/option"
-	"github.com/shell-echo/sandbox-runtime/server/api/gonic"
-	"github.com/shell-echo/sandbox-runtime/server/api/middleware"
-	"github.com/shell-echo/sandbox-runtime/server/api/router"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/telemetry"
+	"github.com/shell-echo/sandbox/option"
+	"github.com/shell-echo/sandbox/server/api/gonic"
+	"github.com/shell-echo/sandbox/server/api/middleware"
+	"github.com/shell-echo/sandbox/server/api/router"
 )
 
 // Server timeouts. WriteTimeout is left at 0 (no write deadline) so long-lived
@@ -67,8 +67,8 @@ func NewServer(debug bool, opts option.HTTP, instances instance.Service) (*Serve
 	}
 
 	metricsRegistry, err := telemetry.New([]telemetry.Metric{
-		{Name: "sandbox_runtime_api_requests_total"},
-		{Name: "sandbox_runtime_api_errors_total"},
+		{Name: "sandbox_api_requests_total"},
+		{Name: "sandbox_api_errors_total"},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init telemetry registry: %w", err)
@@ -82,8 +82,8 @@ func NewServer(debug bool, opts option.HTTP, instances instance.Service) (*Serve
 
 	handler := telemetry.HTTPMiddleware(
 		metricsRegistry,
-		"sandbox_runtime_api_requests_total",
-		"sandbox_runtime_api_errors_total",
+		"sandbox_api_requests_total",
+		"sandbox_api_errors_total",
 	)(engine.Handler())
 
 	return &Server{

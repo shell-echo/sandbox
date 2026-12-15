@@ -12,8 +12,8 @@ import (
 	"encoding/pem"
 	"fmt"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // slice6V2FDTargetForPrincipal maps each of the 58 UsesFDLoader ProfileV2

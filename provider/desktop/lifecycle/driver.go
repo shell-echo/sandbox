@@ -9,8 +9,8 @@ import (
 	"errors"
 	"reflect"
 
-	providerlifecycle "github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	providerlifecycle "github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
 )
 
 var (

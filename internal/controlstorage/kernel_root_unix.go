@@ -2,7 +2,7 @@
 
 package controlstorage
 
-const kernelRootProtocol = "sandbox-runtime.control-storage-kernel-root.v1"
+const kernelRootProtocol = "sandbox.control-storage-kernel-root.v1"
 
 // Persistent identity deliberately omits mount ID: a new mount namespace may
 // remount the SAME filesystem root. None of these facts attests external quota

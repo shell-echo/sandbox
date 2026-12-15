@@ -19,8 +19,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 type fakePostgresOwnSource struct {
@@ -64,7 +64,7 @@ func ownGuardTestMaterial(t *testing.T, now time.Time) (*x509.Certificate, *ecds
 	}
 	identity := workloadpki.PostgresClientIdentity{OwnerDeployment: "provider-browser-runtime",
 		DatabaseName: "provider_browser", RuntimeRole: "browser_provider_runtime", ServiceName: "postgres",
-		URI:        "spiffe://sandbox-runtime.test/provider-browser-runtime",
+		URI:        "spiffe://sandbox.test/provider-browser-runtime",
 		CommonName: workloadpki.PostgresClientCommonName("browser_provider_runtime"), MaxTTL: 15 * time.Minute}
 	return ca, key, identity
 }
@@ -235,7 +235,7 @@ func TestPostgresOwnGuardCapturesClientLeafInRealTLSHandshake(t *testing.T) {
 		t.Fatal(err)
 	}
 	serverTemplate := &x509.Certificate{SerialNumber: big.NewInt(100), NotBefore: time.Now().Add(-time.Minute),
-		NotAfter: time.Now().Add(10 * time.Minute), DNSNames: []string{"postgres.sandbox-runtime.test"},
+		NotAfter: time.Now().Add(10 * time.Minute), DNSNames: []string{"postgres.sandbox.test"},
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, ca, &serverKey.PublicKey, caKey)
 	if err != nil {
@@ -245,7 +245,7 @@ func TestPostgresOwnGuardCapturesClientLeafInRealTLSHandshake(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
 	config.ConnConfig.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13,
-		ServerName: "postgres.sandbox-runtime.test", RootCAs: roots,
+		ServerName: "postgres.sandbox.test", RootCAs: roots,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return &clientCertificate, nil }}
 	config.BeforeConnect = func(context.Context, *pgx.ConnConfig) error { return nil }
 	config.ConnConfig.AfterNetConnect = func(_ context.Context, _ *pgconn.Config, connection net.Conn) (net.Conn, error) {

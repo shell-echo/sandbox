@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/option"
 	"github.com/spf13/viper"
 )
 
@@ -18,12 +18,12 @@ import (
 type DataPlaneRole string
 
 const (
-	DataPlaneLegacyLocalCandidateSchema = "sandbox-runtime.data-plane-process.legacy-local-candidate.v1"
-	DataPlaneProductionSchemaV2         = "sandbox-runtime.data-plane-process.v2"
-	DataPlaneProductionSchemaV3         = "sandbox-runtime.data-plane-process.v3"
+	DataPlaneLegacyLocalCandidateSchema = "sandbox.data-plane-process.legacy-local-candidate.v1"
+	DataPlaneProductionSchemaV2         = "sandbox.data-plane-process.v2"
+	DataPlaneProductionSchemaV3         = "sandbox.data-plane-process.v3"
 	// GuestV3NoRecordingReference states that this outbound Guest role does not
 	// own a recording key. It is not a resolvable secret reference.
-	GuestV3NoRecordingReference = "urn:sandbox-runtime:guest:no-recording"
+	GuestV3NoRecordingReference = "urn:sandbox:guest:no-recording"
 
 	DataPlaneGateway DataPlaneRole = "gateway"
 	DataPlaneGuest   DataPlaneRole = "guest"

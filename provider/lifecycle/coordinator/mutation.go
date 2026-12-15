@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 const eventPageSize = 100

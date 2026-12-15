@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	AdmissionContextContractID    = "urn:shell-echo:sandbox-runtime:admission-context:v1"
+	AdmissionContextContractID    = "urn:shell-echo:sandbox:admission-context:v1"
 	AdmissionContextDigestProfile = "rfc8785-full-document-excluding-context-digest-v1"
-	AdmissionContextHeader        = "X-Sandbox-Runtime-Admission-Context"
+	AdmissionContextHeader        = "X-Sandbox-Admission-Context"
 	MaxAdmissionContextBytes      = 16384
 )
 

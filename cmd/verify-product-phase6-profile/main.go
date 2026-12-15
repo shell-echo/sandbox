@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/deploymentprofile"
+	"github.com/shell-echo/sandbox/internal/deploymentprofile"
 )
 
 func main() {

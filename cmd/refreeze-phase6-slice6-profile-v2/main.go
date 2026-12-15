@@ -15,7 +15,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var sha256Pattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -55,11 +55,11 @@ func main() {
 	flag.StringVar(&opts.ManifestPath, "image-manifest", "", "path to image-manifest.json from build-phase6-slice6-v2-arm64-images.sh")
 	flag.StringVar(&opts.OutputPath, "output", "", "output path for re-frozen canonical ProfileV2 JSON (0600)")
 	flag.StringVar(&opts.Revision, "revision", "", "optional ProfileV2 revision override")
-	flag.StringVar(&opts.DesktopDigest, "desktop-digest", "", "optional real sha256:... digest for desktop-sandbox-runtime")
-	flag.StringVar(&opts.DesktopConfigDigest, "desktop-config-digest", "", "optional sha256:... config digest for desktop-sandbox-runtime")
-	flag.StringVar(&opts.BrowserDigest, "browser-digest", "", "optional real sha256:... digest for browser-sandbox-runtime")
-	flag.StringVar(&opts.BrowserConfigDigest, "browser-config-digest", "", "optional sha256:... config digest for browser-sandbox-runtime")
-	flag.StringVar(&opts.BrowserReference, "browser-reference", "", "optional full repo@sha256:... reference for browser-sandbox-runtime")
+	flag.StringVar(&opts.DesktopDigest, "desktop-digest", "", "optional real sha256:... digest for desktop-sandbox")
+	flag.StringVar(&opts.DesktopConfigDigest, "desktop-config-digest", "", "optional sha256:... config digest for desktop-sandbox")
+	flag.StringVar(&opts.BrowserDigest, "browser-digest", "", "optional real sha256:... digest for browser-sandbox")
+	flag.StringVar(&opts.BrowserConfigDigest, "browser-config-digest", "", "optional sha256:... config digest for browser-sandbox")
+	flag.StringVar(&opts.BrowserReference, "browser-reference", "", "optional full repo@sha256:... reference for browser-sandbox")
 	flag.Parse()
 
 	profile, err := refreezeProfileV2(opts)
@@ -109,7 +109,7 @@ func refreezeProfileV2(opts refreezeOptions) (securityprofile.ProfileV2, error) 
 			target = "dedicated-tls-agent"
 		}
 
-		if p.Name == "desktop-sandbox-runtime" {
+		if p.Name == "desktop-sandbox" {
 			if opts.DesktopDigest != "" {
 				if !sha256Pattern.MatchString(opts.DesktopDigest) {
 					return securityprofile.ProfileV2{}, fmt.Errorf("invalid desktop-digest %q", opts.DesktopDigest)
@@ -125,7 +125,7 @@ func refreezeProfileV2(opts refreezeOptions) (securityprofile.ProfileV2, error) 
 					p.ImageConfigDigest = opts.DesktopDigest
 				}
 			}
-		} else if p.Name == "browser-sandbox-runtime" {
+		} else if p.Name == "browser-sandbox" {
 			if opts.BrowserDigest != "" {
 				if !sha256Pattern.MatchString(opts.BrowserDigest) {
 					return securityprofile.ProfileV2{}, fmt.Errorf("invalid browser-digest %q", opts.BrowserDigest)

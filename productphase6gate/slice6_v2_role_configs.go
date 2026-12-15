@@ -10,24 +10,24 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 const (
-	slice6V2TLSAgentProtocolV5         = "sandbox-runtime.workload-tls-agent-config.v5"
-	slice6V2TLSAgentProtocolV6         = "sandbox-runtime.workload-tls-agent-config.v6"
-	slice6V2MaterialAgentProtoV2       = "sandbox-runtime.workload-material-agent-config.v3"
-	slice6V2EgressAuthorityProtoV1     = "sandbox-runtime.egress-policy-state-authority-config.v2"
-	slice6V2CredentialControllerProto  = "sandbox-runtime.workload-credential-controller-config.v3"
-	slice6V2CertificateControllerProto = "sandbox-runtime.certificate-controller-config.v5"
-	slice6V2BreakGlassControllerProto  = "sandbox-runtime.break-glass-controller-config.v3"
-	slice6V2DockerControlTrustProto    = "sandbox-runtime.provider-docker-control-status-config.v1"
+	slice6V2TLSAgentProtocolV5         = "sandbox.workload-tls-agent-config.v5"
+	slice6V2TLSAgentProtocolV6         = "sandbox.workload-tls-agent-config.v6"
+	slice6V2MaterialAgentProtoV2       = "sandbox.workload-material-agent-config.v3"
+	slice6V2EgressAuthorityProtoV1     = "sandbox.egress-policy-state-authority-config.v2"
+	slice6V2CredentialControllerProto  = "sandbox.workload-credential-controller-config.v3"
+	slice6V2CertificateControllerProto = "sandbox.certificate-controller-config.v5"
+	slice6V2BreakGlassControllerProto  = "sandbox.break-glass-controller-config.v3"
+	slice6V2DockerControlTrustProto    = "sandbox.provider-docker-control-status-config.v1"
 
 	slice6V2PrivateProfilePath        = securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6ProfileConfigFile
 	slice6V2PrivatePeerCRLSourcesPath = securityprofile.Slice6PrivateConfigDirectory + "/" + securityprofile.Slice6PeerCRLSourcesFile
@@ -248,7 +248,7 @@ func buildSlice6V2ProductionRoleConfig(
 			}
 		}
 		if vaultURL == "" || vaultURL == "https://vault:8200" {
-			vaultURL = "https://vault.sandbox-runtime.test:8200"
+			vaultURL = "https://vault.sandbox.test:8200"
 		}
 		credBinding := secretref.Binding{
 			Kind:     secretref.KindSecret,
@@ -296,7 +296,7 @@ func buildSlice6V2ProductionRoleConfig(
 			CredentialBinding:                credBinding,
 			VaultEndpoint:                    vaultURL,
 			VaultCABundle:                    nil,
-			VaultServerName:                  "vault.sandbox-runtime.test",
+			VaultServerName:                  "vault.sandbox.test",
 			VaultMount:                       "kv",
 			VaultReferenceAuthority:          "phase6",
 			OperationTimeoutSeconds:          opTimeout,
@@ -483,7 +483,7 @@ func buildSlice6V2ProductionRoleConfig(
 		}
 		vaultURL := vaultEndpoint
 		if vaultURL == "" || vaultURL == "https://vault:8200" {
-			vaultURL = "https://vault.sandbox-runtime.test:8200"
+			vaultURL = "https://vault.sandbox.test:8200"
 		}
 		doc := struct {
 			Protocol                  string         `json:"protocol"`
@@ -514,7 +514,7 @@ func buildSlice6V2ProductionRoleConfig(
 			EnvironmentDigest:         profile.EnvironmentDigest,
 			ProfileDigest:             profile.PrincipalProfileDigest,
 			VaultEndpoint:             vaultURL,
-			VaultServerName:           "vault.sandbox-runtime.test",
+			VaultServerName:           "vault.sandbox.test",
 			VaultClientCertificatePEM: clientCertPEM,
 			VaultBackendID:            "vault",
 			ControllerKeyID:           profile.CertificateController.ResponseKeyID,
@@ -786,7 +786,7 @@ func buildSlice6V2ProductionRoleConfig(
 		}
 		vaultURL := vaultEndpoint
 		if vaultURL == "" || vaultURL == "https://vault:8200" {
-			vaultURL = "https://vault.sandbox-runtime.test:8200"
+			vaultURL = "https://vault.sandbox.test:8200"
 		}
 		doc := struct {
 			Protocol                  string       `json:"protocol"`
@@ -824,7 +824,7 @@ func buildSlice6V2ProductionRoleConfig(
 			MaximumLedgerAgeSeconds:   3600,
 			ReapIntervalSeconds:       15,
 			VaultEndpoint:             vaultURL,
-			VaultServerName:           "vault.sandbox-runtime.test",
+			VaultServerName:           "vault.sandbox.test",
 			VaultClientCertificatePEM: clientCertPEM,
 			VaultMount:                "pki",
 			OperationTimeoutSeconds:   10,
@@ -1008,7 +1008,7 @@ func buildSlice6V2CodingReceiptBinding(profile securityprofile.ProfileV2) (docke
 			OwnerPrincipalDigest: xt.OwnerPrincipalDigest,
 			Namespace:            "provider-coding",
 			ControllerID:         "provider-coding-controller",
-			Template:             "coding-sandbox-runtime",
+			Template:             "coding-sandbox",
 			TemplateDigest:       xtDigest,
 			ImageDigest:          xt.Image.Descriptor.Digest,
 			ImageConfigDigest:    xt.Image.ConfigDigest,
@@ -1035,7 +1035,7 @@ func buildSlice6V2CodingReceiptBinding(profile securityprofile.ProfileV2) (docke
 			OwnerPrincipalDigest: ct.OwnerPrincipalDigest,
 			Namespace:            "provider-coding",
 			ControllerID:         "provider-coding-controller",
-			Template:             "coding-sandbox-runtime",
+			Template:             "coding-sandbox",
 			TemplateDigest:       ctDigest,
 			ImageDigest:          ct.Image.Descriptor.Digest,
 			ImageConfigDigest:    ct.Image.ConfigDigest,
@@ -1062,7 +1062,7 @@ func buildSlice6V2CodingReceiptBinding(profile securityprofile.ProfileV2) (docke
 			OwnerPrincipalDigest: providerRuntime.PrincipalDigest,
 			Namespace:            "provider-coding",
 			ControllerID:         "provider-coding-controller",
-			Template:             "coding-sandbox-runtime",
+			Template:             "coding-sandbox",
 			TemplateDigest:       tmplDigest,
 			ImageDigest:          imgDigest,
 			ImageConfigDigest:    cfgDigest,
@@ -1145,8 +1145,8 @@ func marshalTLSAgentCfg(
 	if subject.AuthorizationPrincipal != nil {
 		subjectPrincipal = *subject.AuthorizationPrincipal
 	}
-	trustDomain := "sandbox-runtime.test"
-	uri := "spiffe://sandbox-runtime.test/ns/phase6/sa/" + binding.SubjectDeployment
+	trustDomain := "sandbox.test"
+	uri := "spiffe://sandbox.test/ns/phase6/sa/" + binding.SubjectDeployment
 	var dnsNames []string
 	usages := []string{"server_auth", "client_auth"}
 	var maxTTL int64 = 900

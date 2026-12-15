@@ -12,17 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"golang.org/x/sys/unix"
 )
 
 func TestSlice6ReceiptFrozenCoreArtifactNoIssuer(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_RECEIPT_FROZEN_CORE_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_RECEIPT_FROZEN_CORE_NO_ISSUER=1 for source-bound core mapping")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_RECEIPT_FROZEN_CORE_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_RECEIPT_FROZEN_CORE_NO_ISSUER=1 for source-bound core mapping")
 	}
 	static := slice6VaultStaticInputsFromEnvironment()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
@@ -157,8 +157,8 @@ func TestSlice6ReceiptRoleArtifactKindAndIdentityMapping(t *testing.T) {
 // streams, container IDs and mutation facts. It exercises the complete E-only
 // evidence publication path without Docker, PostgreSQL or a Vault issuer.
 func TestSlice6GuestReceiptFinishFixtureNoIssuer(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_RECEIPT_FINISH_FIXTURE_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_RECEIPT_FINISH_FIXTURE_NO_ISSUER=1 for private finish fixture")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_RECEIPT_FINISH_FIXTURE_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_RECEIPT_FINISH_FIXTURE_NO_ISSUER=1 for private finish fixture")
 	}
 	static := slice6VaultStaticInputsFromEnvironment()
 	fixtureRoot := os.Getenv(slice6GuestFixtureSourceRootEnv)
@@ -461,7 +461,7 @@ func TestSlice6GuestEvidenceIndependentRereadRejectsTamperAndIdentityDrift(t *te
 		ProductContainerID: bindings["product"].ContainerID,
 		GuestContainerID:   bindings["guest"].ContainerID,
 		ProductImageID:     image, GuestImageID: image}
-	binding := slice6ReceiptEvidenceBinding{Protocol: "sandbox-runtime.phase6-guest-receipt-evidence.v1",
+	binding := slice6ReceiptEvidenceBinding{Protocol: "sandbox.phase6-guest-receipt-evidence.v1",
 		Disposition: "component_verified", RunID: id,
 		ERevision: expected.ERevision, ETree: expected.ETree, RRevision: expected.RRevision,
 		RTree: expected.RTree, FRevision: expected.FRevision, FTree: expected.FTree,
@@ -596,7 +596,7 @@ func slice6ReceiptPublicationFixture(t *testing.T) (*slice6ReceiptEvidenceRun,
 		ProductContainerID: bindings["product"].ContainerID,
 		GuestContainerID:   bindings["guest"].ContainerID,
 		ProductImageID:     image, GuestImageID: image}
-	binding := slice6ReceiptEvidenceBinding{Protocol: "sandbox-runtime.phase6-guest-receipt-evidence.v1",
+	binding := slice6ReceiptEvidenceBinding{Protocol: "sandbox.phase6-guest-receipt-evidence.v1",
 		Disposition: "component_verified", RunID: id,
 		ERevision: expected.ERevision, ETree: expected.ETree,
 		RRevision: expected.RRevision, RTree: expected.RTree,

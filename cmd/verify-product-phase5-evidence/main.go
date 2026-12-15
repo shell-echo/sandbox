@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productphase5evidence"
+	"github.com/shell-echo/sandbox/internal/productphase5evidence"
 )
 
 func main() {

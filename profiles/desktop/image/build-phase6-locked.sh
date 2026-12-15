@@ -23,7 +23,7 @@ if [ "$go_version" != "go1.26.8" ]; then
     echo "unsupported Go toolchain: $go_version (want go1.26.8)" >&2
     exit 2
 fi
-build_context=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-runtime-desktop-phase6.XXXXXX")
+build_context=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-desktop-phase6.XXXXXX")
 build_context=$(CDPATH= cd -- "$build_context" && pwd -P)
 cleanup() {
     rm -rf -- "$build_context"
@@ -58,7 +58,7 @@ stage_output=$(
     cd "$repository_root"
     go run ./cmd/stage-desktop-phase6-apks \
         -lock "$script_dir/$lock" -output "$build_context" \
-        -cache "${SANDBOX_RUNTIME_DESKTOP_APK_CACHE:-}"
+        -cache "${SANDBOX_DESKTOP_APK_CACHE:-}"
 )
 archive_digest=$(printf '%s\n' "$stage_output" | sed -n 's/^archive_set_digest=sha256://p')
 installed_digest=$(printf '%s\n' "$stage_output" | sed -n 's/^installed_set_digest=sha256://p')

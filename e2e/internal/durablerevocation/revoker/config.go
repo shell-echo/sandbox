@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/durablerevocation/wire"
-	redisrevocation "github.com/shell-echo/sandbox-runtime/gateway/revocation/redis"
+	"github.com/shell-echo/sandbox-e2e/internal/durablerevocation/wire"
+	redisrevocation "github.com/shell-echo/sandbox/gateway/revocation/redis"
 )
 
 const (

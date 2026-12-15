@@ -8,10 +8,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 type codingReleaseAdmission struct {
@@ -188,7 +188,7 @@ func finishCodingCurrentCleanup(ctx context.Context, slots *codingidentity.State
 	sandbox, err := ledger.GetSandbox(create.SandboxID)
 	if err != nil || sandbox.Validate() != nil || sandbox.ID != create.SandboxID ||
 		sandbox.ProviderRevisionID != create.ProviderRevisionID ||
-		sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+		sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) ||
 		sandbox.DesiredState != lifecycle.DesiredTerminated ||
 		sandbox.ObservedState != lifecycle.ObservedTerminating ||

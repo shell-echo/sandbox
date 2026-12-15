@@ -9,12 +9,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationoperator"
+	"github.com/shell-echo/sandbox/internal/qualificationoperator"
 )
 
 func main() {
 	var configuration qualificationoperator.RunConfiguration
-	flag.StringVar(&configuration.SourceRoot, "source-root", "", "absolute sandbox-runtime source root")
+	flag.StringVar(&configuration.SourceRoot, "source-root", "", "absolute sandbox source root")
 	flag.StringVar(&configuration.RunRoot, "run-root", "", "new absolute run output root")
 	flag.StringVar(&configuration.ProviderExecutable, "provider-executable", "", "absolute Provider executable")
 	flag.StringVar(&configuration.OperatorExecutable, "operator-executable", "", "absolute operator executable")

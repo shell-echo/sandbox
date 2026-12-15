@@ -27,7 +27,7 @@ const (
 var (
 	ErrInvalidToken = errors.New("provider admission token is invalid")
 
-	audiencePattern   = regexp.MustCompile(`^urn:shell-echo:sandbox-runtime:provider-instance:[A-Za-z0-9._:-]{1,200}$`)
+	audiencePattern   = regexp.MustCompile(`^urn:shell-echo:sandbox:provider-instance:[A-Za-z0-9._:-]{1,200}$`)
 	digestPattern     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	jwsHeaderMembers  = [...]string{"alg", "kid", "typ"}
 	tokenClaimMembers = [...]string{
@@ -270,31 +270,31 @@ type requestBinding struct {
 }
 
 var requestBindings = map[Operation]requestBinding{
-	OperationCreate:                      {contractID: "urn:shell-echo:sandbox-runtime:request:create:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationRestore:                     {contractID: "urn:shell-echo:sandbox-runtime:request:restore:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationSetDesiredState:             {contractID: "urn:shell-echo:sandbox-runtime:request:set-desired-state:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationExtendLease:                 {contractID: "urn:shell-echo:sandbox-runtime:request:extend-lease:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationExec:                        {contractID: "urn:shell-echo:sandbox-runtime:request:exec:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationCancelExec:                  {contractID: "urn:shell-echo:sandbox-runtime:request:cancel-exec:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationOpenRuntimeSession:          {contractID: "urn:shell-echo:sandbox-runtime:request:open-runtime-session:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationCloseRuntimeSession:         {contractID: "urn:shell-echo:sandbox-runtime:request:close-runtime-session:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationConnectRuntimeSession:       {contractID: "urn:shell-echo:sandbox-runtime:descriptor:runtime-session-connect:v1", profile: DigestProfileFullDocument},
-	OperationOpenBrowserSession:          {contractID: "urn:shell-echo:sandbox-runtime:request:open-browser-session:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationOpenDesktopSession:          {contractID: "urn:shell-echo:sandbox-runtime:request:open-desktop-session:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationCloseDesktopSession:         {contractID: "urn:shell-echo:sandbox-runtime:request:close-desktop-session:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationStageArtifact:               {contractID: "urn:shell-echo:sandbox-runtime:request:stage-artifact:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationSnapshot:                    {contractID: "urn:shell-echo:sandbox-runtime:request:snapshot:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationTerminate:                   {contractID: "urn:shell-echo:sandbox-runtime:request:terminate:v1", profile: DigestProfileRequestExcludingDigest},
-	OperationReadSandbox:                 {contractID: "urn:shell-echo:sandbox-runtime:descriptor:status:v1", profile: DigestProfileFullDocument},
-	OperationReadOperation:               {contractID: "urn:shell-echo:sandbox-runtime:descriptor:operation:v1", profile: DigestProfileFullDocument},
-	OperationReadResult:                  {contractID: "urn:shell-echo:sandbox-runtime:descriptor:exec-result:v1", profile: DigestProfileFullDocument},
-	OperationReadRuntimeSession:          {contractID: "urn:shell-echo:sandbox-runtime:descriptor:runtime-session:v1", profile: DigestProfileFullDocument},
-	OperationReadBrowserSession:          {contractID: "urn:shell-echo:sandbox-runtime:descriptor:browser-session:v1", profile: DigestProfileFullDocument},
-	OperationReadDesktopSession:          {contractID: "urn:shell-echo:sandbox-runtime:descriptor:desktop-session:v1", profile: DigestProfileFullDocument},
-	OperationReadArtifactStagingEvidence: {contractID: "urn:shell-echo:sandbox-runtime:descriptor:artifact-staging-evidence:v1", profile: DigestProfileFullDocument},
-	OperationReadUsageEvidence:           {contractID: "urn:shell-echo:sandbox-runtime:descriptor:usage-evidence:v1", profile: DigestProfileFullDocument},
-	OperationReadSnapshotManifest:        {contractID: "urn:shell-echo:sandbox-runtime:descriptor:snapshot-manifest:v1", profile: DigestProfileFullDocument},
-	OperationReadEvents:                  {contractID: "urn:shell-echo:sandbox-runtime:descriptor:events:v1", profile: DigestProfileFullDocument},
+	OperationCreate:                      {contractID: "urn:shell-echo:sandbox:request:create:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationRestore:                     {contractID: "urn:shell-echo:sandbox:request:restore:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationSetDesiredState:             {contractID: "urn:shell-echo:sandbox:request:set-desired-state:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationExtendLease:                 {contractID: "urn:shell-echo:sandbox:request:extend-lease:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationExec:                        {contractID: "urn:shell-echo:sandbox:request:exec:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationCancelExec:                  {contractID: "urn:shell-echo:sandbox:request:cancel-exec:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationOpenRuntimeSession:          {contractID: "urn:shell-echo:sandbox:request:open-runtime-session:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationCloseRuntimeSession:         {contractID: "urn:shell-echo:sandbox:request:close-runtime-session:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationConnectRuntimeSession:       {contractID: "urn:shell-echo:sandbox:descriptor:runtime-session-connect:v1", profile: DigestProfileFullDocument},
+	OperationOpenBrowserSession:          {contractID: "urn:shell-echo:sandbox:request:open-browser-session:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationOpenDesktopSession:          {contractID: "urn:shell-echo:sandbox:request:open-desktop-session:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationCloseDesktopSession:         {contractID: "urn:shell-echo:sandbox:request:close-desktop-session:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationStageArtifact:               {contractID: "urn:shell-echo:sandbox:request:stage-artifact:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationSnapshot:                    {contractID: "urn:shell-echo:sandbox:request:snapshot:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationTerminate:                   {contractID: "urn:shell-echo:sandbox:request:terminate:v1", profile: DigestProfileRequestExcludingDigest},
+	OperationReadSandbox:                 {contractID: "urn:shell-echo:sandbox:descriptor:status:v1", profile: DigestProfileFullDocument},
+	OperationReadOperation:               {contractID: "urn:shell-echo:sandbox:descriptor:operation:v1", profile: DigestProfileFullDocument},
+	OperationReadResult:                  {contractID: "urn:shell-echo:sandbox:descriptor:exec-result:v1", profile: DigestProfileFullDocument},
+	OperationReadRuntimeSession:          {contractID: "urn:shell-echo:sandbox:descriptor:runtime-session:v1", profile: DigestProfileFullDocument},
+	OperationReadBrowserSession:          {contractID: "urn:shell-echo:sandbox:descriptor:browser-session:v1", profile: DigestProfileFullDocument},
+	OperationReadDesktopSession:          {contractID: "urn:shell-echo:sandbox:descriptor:desktop-session:v1", profile: DigestProfileFullDocument},
+	OperationReadArtifactStagingEvidence: {contractID: "urn:shell-echo:sandbox:descriptor:artifact-staging-evidence:v1", profile: DigestProfileFullDocument},
+	OperationReadUsageEvidence:           {contractID: "urn:shell-echo:sandbox:descriptor:usage-evidence:v1", profile: DigestProfileFullDocument},
+	OperationReadSnapshotManifest:        {contractID: "urn:shell-echo:sandbox:descriptor:snapshot-manifest:v1", profile: DigestProfileFullDocument},
+	OperationReadEvents:                  {contractID: "urn:shell-echo:sandbox:descriptor:events:v1", profile: DigestProfileFullDocument},
 }
 
 func validRequestBinding(claims TokenClaims) bool {

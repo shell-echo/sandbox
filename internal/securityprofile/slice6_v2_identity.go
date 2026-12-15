@@ -4,11 +4,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 const (
-	ProtocolIDV2 = "sandbox-runtime.phase6-security-profile.v2"
+	ProtocolIDV2 = "sandbox.phase6-security-profile.v2"
 	VersionV2    = 2
 )
 

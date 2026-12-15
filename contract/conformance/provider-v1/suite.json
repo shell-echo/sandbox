@@ -4,7 +4,7 @@
   "suite_digest_profile": "rfc8785-full-document-excluding-suite-digest-v1",
   "profiles": [
     {
-      "profile_id": "sandbox-runtime-provider-v1",
+      "profile_id": "sandbox-provider-v1",
       "execution_mode": "repository-go-test",
       "tests": [
         "capability-discovery-mtls-only",
@@ -81,5 +81,5 @@
       ]
     }
   ],
-  "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"
+  "suite_digest": "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391"
 }

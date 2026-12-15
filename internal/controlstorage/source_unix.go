@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 )
 
-const SourceMountPath = "/var/lib/sandbox-runtime/control-source"
-const SourceProvisionProtocol = "sandbox-runtime.control-backend-source-provision.v2"
+const SourceMountPath = "/var/lib/sandbox/control-source"
+const SourceProvisionProtocol = "sandbox.control-backend-source-provision.v2"
 
 // Stable source identity is not an authorization and excludes namespace-local
 // mount IDs. Only an internally opened live source session can produce it.
@@ -65,5 +65,5 @@ func (s *Store) ObserveSourceBound(ctx context.Context, target string, b Binding
 		Backend DedicatedBackend
 		Source  sourceIdentity
 	}{b, *s.kernel, backend, s.source.identity})
-	return sum(append([]byte("sandbox-runtime/control-source-bound-observation/v2\x00"), d...)), nil
+	return sum(append([]byte("sandbox/control-source-bound-observation/v2\x00"), d...)), nil
 }

@@ -12,15 +12,15 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
 	"golang.org/x/sys/unix"
 )
 
 const slice6GuestEFinalBindingFile = "guest-e-final-binding.json"
 const slice6GuestEFinalBindingPendingFile = "guest-e-final-binding.pending"
-const slice6GuestEFinalBindingProtocol = "sandbox-runtime.phase6-guest-e-final-binding.v1"
+const slice6GuestEFinalBindingProtocol = "sandbox.phase6-guest-e-final-binding.v1"
 const slice6GuestEFinalBindingLimit = 4096
 
 type slice6GuestESourceIdentity struct {

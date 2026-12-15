@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/option"
 )
 
 func TestProcessProbesAndAPIBoundary(t *testing.T) {

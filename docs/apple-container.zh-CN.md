@@ -2,14 +2,14 @@
 
 [English](apple-container.md)
 
-本文说明如何通过 Apple Container 构建并运行 `sandbox-runtime` 应用本身。
+本文说明如何通过 Apple Container 构建并运行 `sandbox` 应用本身。
 它不描述 Apple Container 沙箱后端，也不授权实现这样的后端。
 
 跨平台部署边界和当前支持矩阵参见[应用部署](deployment.zh-CN.md)。
 
 ## 支持范围
 
-仓库中的 Dockerfile 会构建包含 `sandbox-runtime` 服务的 Linux OCI
+仓库中的 Dockerfile 会构建包含 `sandbox` 服务的 Linux OCI
 镜像。本地 Smoke Test 验证 Apple Container 能够：
 
 1. 把该 Dockerfile 构建为 Linux `arm64` OCI 镜像；
@@ -57,14 +57,14 @@ container system kernel set --recommended
 脚本默认占用宿主机端口 `18080`。端口已被占用时可以指定其他端口：
 
 ```bash
-SANDBOX_RUNTIME_APPLE_SMOKE_PORT=28080 \
+SANDBOX_APPLE_SMOKE_PORT=28080 \
 ./scripts/apple-container-smoke.sh
 ```
 
 脚本退出时会删除测试容器及其唯一命名的临时镜像。如需保留镜像以便检查：
 
 ```bash
-SANDBOX_RUNTIME_APPLE_SMOKE_KEEP_IMAGE=1 \
+SANDBOX_APPLE_SMOKE_KEEP_IMAGE=1 \
 ./scripts/apple-container-smoke.sh
 ```
 
@@ -74,7 +74,7 @@ SANDBOX_RUNTIME_APPLE_SMOKE_KEEP_IMAGE=1 \
 
 ```bash
 container build --progress plain \
-  --tag sandbox-runtime:apple-local \
+  --tag sandbox:apple-local \
   .
 ```
 
@@ -84,18 +84,18 @@ container build --progress plain \
 container run \
   --detach \
   --remove \
-  --name sandbox-runtime-apple \
+  --name sandbox-apple \
   --publish 127.0.0.1:18080:8080 \
-  --env SANDBOX_RUNTIME_APPLICATION_MODE=development \
-  --env SANDBOX_RUNTIME_SERVER_API_HOST=0.0.0.0 \
-  sandbox-runtime:apple-local
+  --env SANDBOX_APPLICATION_MODE=development \
+  --env SANDBOX_SERVER_API_HOST=0.0.0.0 \
+  sandbox:apple-local
 ```
 
 从宿主机检查并停止服务：
 
 ```bash
 curl --fail http://127.0.0.1:18080/health
-container stop sandbox-runtime-apple
+container stop sandbox-apple
 ```
 
 容器内必须显式监听 `0.0.0.0`，宿主机才能通过发布端口访问。宿主机端仍然

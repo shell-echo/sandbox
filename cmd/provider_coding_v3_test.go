@@ -8,19 +8,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 func TestCodingV3BindingClosesCanonicalOriginalPlan(t *testing.T) {
 	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version, ProfileDigest: digest("a"),
 		OwnerDeployment: "provider-runtime", OwnerPrincipalDigest: digest("b"), Namespace: "provider-coding", ControllerID: "provider-coding-controller",
-		Template: "coding-sandbox-runtime", TemplateDigest: digest("c"), ImageDigest: digest("d"), ImageConfigDigest: digest("e"), NetworkMode: "none",
+		Template: "coding-sandbox", TemplateDigest: digest("c"), ImageDigest: digest("d"), ImageConfigDigest: digest("e"), NetworkMode: "none",
 		Limits: codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64}, Capacity: 2, Slots: []codingidentity.Slot{
 			{ID: "coding-0000", WorkloadUID: 57000, WorkloadGID: 58000, InputsVolume: "coding-0000-inputs", WorkspaceVolume: "coding-0000-workspace", OutputsVolume: "coding-0000-outputs"},
 			{ID: "coding-0001", WorkloadUID: 57001, WorkloadGID: 58001, InputsVolume: "coding-0001-inputs", WorkspaceVolume: "coding-0001-workspace", OutputsVolume: "coding-0001-outputs"}}}

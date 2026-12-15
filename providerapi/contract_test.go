@@ -8,12 +8,12 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/providercontract"
+	"github.com/shell-echo/sandbox/internal/providercontract"
 )
 
 func localContractSourceRoot(t *testing.T) string {
 	t.Helper()
-	if sourceRoot := os.Getenv("SANDBOX_RUNTIME_CONTRACT_SOURCE_ROOT"); sourceRoot != "" {
+	if sourceRoot := os.Getenv("SANDBOX_CONTRACT_SOURCE_ROOT"); sourceRoot != "" {
 		return sourceRoot
 	}
 	_, file, _, ok := runtime.Caller(0)
@@ -26,7 +26,7 @@ func localContractSourceRoot(t *testing.T) string {
 func TestLockedCapabilityResponseSchema(t *testing.T) {
 	sourceRoot := localContractSourceRoot(t)
 	projection, err := providercontract.Load(context.Background(),
-		filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json"), sourceRoot)
+		filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json"), sourceRoot)
 	if err != nil {
 		t.Fatalf("load locked Provider projection: %v", err)
 	}

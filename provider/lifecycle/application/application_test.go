@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/driver/fake"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository/memory"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/provider/lifecycle/driver/fake"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository/memory"
 )
 
 func TestApplicationAcceptsAndDispatchesCreate(t *testing.T) {

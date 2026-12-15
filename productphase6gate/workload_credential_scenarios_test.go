@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
 )
 
 func runWorkloadCredentialScenarios(t *testing.T, ctx context.Context, environment *gateEnvironment) {

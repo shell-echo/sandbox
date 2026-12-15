@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
+	"github.com/shell-echo/sandbox/internal/artifactscanner"
 )
 
 // This child exercises process/socket lifecycle only. It is not ClamAV or a

@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-`e2e/` 是独立的 Go 模块，包含面向 `sandbox-runtime` Provider、Gateway 与 Browser 形态的端到端验证套件。
+`e2e/` 是独立的 Go 模块，包含面向 `sandbox` Provider、Gateway 与 Browser 形态的端到端验证套件。
 
 ## 可用套件（`e2e/cmd/`）
 

@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	"github.com/gowebpki/jcs"
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 func commitmentFixture(t *testing.T) (*PreparedConfiguration, *LocationFiles, *Executable) {
@@ -212,7 +212,7 @@ func completeSyntheticInitial(t *testing.T, a *PhaseAdmission) {
 		"format_version": 1, "protocol_id": protocol.ProtocolID, "protocol_version": protocol.ProtocolVersion, "message_type": "startup_identity", "sequence": 0,
 		"protocol_schema_digest": protocol.ExpectedProtocolSchemaDigest, "protocol_semantics_digest": protocol.ExpectedProtocolSemanticsDigest,
 		"caller_release_identity": release, "adapter_release_identity": release,
-		"contract_revision": "98995384c60a924f25ca58d3b7e561207bfa5be8", "contract_tree": "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16",
+		"contract_revision": "9243ff9f1822d88364517511faca86b5a898c0a3", "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
 		"profile_id": qualificationprofile.ProfileID, "profile_version": qualificationprofile.ProfileVersion, "profile_digest": qualificationprofile.ExpectedProfileDigest,
 		"expected_values_injected_by_harness": false, "credential_channel_requirements": []any{channel},
 	}

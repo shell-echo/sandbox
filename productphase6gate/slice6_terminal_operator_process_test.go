@@ -21,17 +21,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
 )
 
-const slice6TerminalOperatorEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_TERMINAL_OPERATOR"
+const slice6TerminalOperatorEnv = "SANDBOX_PHASE6_SLICE6_TERMINAL_OPERATOR"
 const slice6TerminalOperatorUID = 20090
 const slice6TerminalOperatorGID = 30090
-const slice6TerminalOperatorV2Capability = "sandbox-runtime.phase6-terminal-cleanup-input.v2\n"
-const slice6TerminalOperatorV3Capability = "sandbox-runtime.phase6-terminal-cleanup-input.v3\n"
-const slice6TerminalOperatorV3DiagnosticEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_TERMINAL_V3_DIAGNOSTIC"
-const slice6TerminalExpectedDigestEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_TERMINAL_BINARY_EXPECTED_DIGEST"
+const slice6TerminalOperatorV2Capability = "sandbox.phase6-terminal-cleanup-input.v2\n"
+const slice6TerminalOperatorV3Capability = "sandbox.phase6-terminal-cleanup-input.v3\n"
+const slice6TerminalOperatorV3DiagnosticEnv = "SANDBOX_PHASE6_SLICE6_TERMINAL_V3_DIAGNOSTIC"
+const slice6TerminalExpectedDigestEnv = "SANDBOX_PHASE6_SLICE6_TERMINAL_BINARY_EXPECTED_DIGEST"
 
 var slice6TerminalStagePattern = regexp.MustCompile(`phase6-terminal-cleanup: unavailable stage=([a-z][a-z-]{0,63})`)
 
@@ -90,21 +90,21 @@ func slice6ReadTerminalOperatorCapabilities(t *testing.T, ctx context.Context,
 }
 
 type slice6TerminalOperatorInput struct {
-	Protocol              string                                        `json:"protocol"`
-	RunID                 string                                        `json:"run_id"`
-	ProfileJSON           []byte                                        `json:"profile_json"`
-	PeerSourcesJSON       []byte                                        `json:"peer_sources_json"`
-	CertificateLedgerJSON []byte                                        `json:"certificate_ledger_json"`
-	CredentialLedgerJSON  []byte                                        `json:"credential_ledger_json"`
-	ManagementAccessor    string                                        `json:"management_accessor"`
+	Protocol              string                                  `json:"protocol"`
+	RunID                 string                                  `json:"run_id"`
+	ProfileJSON           []byte                                  `json:"profile_json"`
+	PeerSourcesJSON       []byte                                  `json:"peer_sources_json"`
+	CertificateLedgerJSON []byte                                  `json:"certificate_ledger_json"`
+	CredentialLedgerJSON  []byte                                  `json:"credential_ledger_json"`
+	ManagementAccessor    string                                  `json:"management_accessor"`
 	ExternalPostgres      *terminalcleanup.ExternalPostgresRecord `json:"external_postgres,omitempty"`
-	PlanDigest            string                                        `json:"plan_digest"`
-	VaultEndpoint         string                                        `json:"vault_endpoint"`
-	VaultServerCAPEM      []byte                                        `json:"vault_server_ca_pem"`
-	ClientCertificatePEM  []byte                                        `json:"client_certificate_pem"`
-	ClientPrivateKeyPEM   []byte                                        `json:"client_private_key_pem"`
-	OperatorToken         []byte                                        `json:"operator_token"`
-	TokenExpiresAt        time.Time                                     `json:"token_expires_at"`
+	PlanDigest            string                                  `json:"plan_digest"`
+	VaultEndpoint         string                                  `json:"vault_endpoint"`
+	VaultServerCAPEM      []byte                                  `json:"vault_server_ca_pem"`
+	ClientCertificatePEM  []byte                                  `json:"client_certificate_pem"`
+	ClientPrivateKeyPEM   []byte                                  `json:"client_private_key_pem"`
+	OperatorToken         []byte                                  `json:"operator_token"`
+	TokenExpiresAt        time.Time                               `json:"token_expires_at"`
 }
 
 // Build before signing the short-lived operator leaf or minting its token.
@@ -254,7 +254,7 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 	if err != nil {
 		return errors.New("encode exact operator peer source input")
 	}
-	inputProtocol := "sandbox-runtime.phase6-terminal-cleanup-input.v1"
+	inputProtocol := "sandbox.phase6-terminal-cleanup-input.v1"
 	if externalPostgres != nil {
 		inputProtocol = slice6TerminalOperatorV2Capability[:len(slice6TerminalOperatorV2Capability)-1]
 	}
@@ -266,7 +266,7 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 		CertificateLedgerJSON: certificateLedger, CredentialLedgerJSON: credentialLedger,
 		ExternalPostgres:   externalPostgres,
 		ManagementAccessor: managementAccessor, PlanDigest: plan.Digest,
-		VaultEndpoint: "https://vault.sandbox-runtime.test:8200", VaultServerCAPEM: general.PEM,
+		VaultEndpoint: "https://vault.sandbox.test:8200", VaultServerCAPEM: general.PEM,
 		ClientCertificatePEM: credential.LeafPEM, ClientPrivateKeyPEM: credential.KeyPEM,
 		OperatorToken: credential.Token, TokenExpiresAt: credential.ExpiresAt}
 	encoded, err := json.Marshal(input)
@@ -320,7 +320,7 @@ func slice6RunTerminalOperator(t *testing.T, parent context.Context, run slice6D
 			t.Logf("one-shot terminal operator confirmed %d certs, two token accessors, complete CRL and self-revoke; source-bound binary %s; private receipt plan=%s", len(plan.Certificates), binaryDigest, plan.Digest)
 		}
 	}()
-	if _, err := run.docker(ctx, "network", "connect", "--alias", "vault.sandbox-runtime.test",
+	if _, err := run.docker(ctx, "network", "connect", "--alias", "vault.sandbox.test",
 		networkID, vaultID); err != nil {
 		return errors.New("attach sole Vault endpoint to terminal operator network")
 	}

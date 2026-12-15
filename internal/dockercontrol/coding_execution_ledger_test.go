@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
 )
 
 func executionTestDigest(v string) string { return "sha256:" + strings.Repeat(v, 64) }
@@ -355,7 +355,7 @@ func TestCodingExecutionLedgerCompletionRequiresCurrentNewObservation(t *testing
 				o, err := executionTestObservation(ctx, b, a, rev, d)
 				switch mode {
 				case "old protocol":
-					o.Protocol = "sandbox-runtime.coding-receipts.v1"
+					o.Protocol = "sandbox.coding-receipts.v1"
 				case "three volumes":
 					o.Resources.Volumes[3] = ""
 				case "source revision":
@@ -474,7 +474,7 @@ func TestCodingExecutionLedgerRejectsMissingStateBindingDriftAndNoncanonicalStat
 }
 
 func TestCodingExecutionLedgerRejectsOldNamespacesWithoutMigration(t *testing.T) {
-	for _, protocol := range []string{"sandbox-runtime.coding-isolated-receipts.v1", "sandbox-runtime.coding-isolated-receipts.v2"} {
+	for _, protocol := range []string{"sandbox.coding-isolated-receipts.v1", "sandbox.coding-isolated-receipts.v2"} {
 		t.Run(protocol, func(t *testing.T) {
 			l, root, _ := executionTestLedger(t)
 			b, key := l.binding, l.key

@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider/admission"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const releaseGateTestTimeUnix = int64(1_787_184_060)
@@ -477,7 +477,7 @@ func newProtectedReleaseContext(route protectedReleaseRoute) admission.Admission
 	}
 	return admission.AdmissionContext{
 		ContextContractID: admission.AdmissionContextContractID, ContextDigestProfile: admission.AdmissionContextDigestProfile,
-		ControllerSubject: testAllowedIdentity, ProviderRevisionID: "provider-revision-1", ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+		ControllerSubject: testAllowedIdentity, ProviderRevisionID: "provider-revision-1", ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:provider-1",
 		TenantID: "tenant-1", WorkOrderID: "work-order-1", PolicyDigest: testDigest('a'), PolicyDecidedAt: releaseGateTestTime().Add(-time.Minute).Format(time.RFC3339Nano),
 		Operation: route.operation, SandboxID: "sandbox-1", OperationID: "operation-1", AttemptID: "attempt-1", FencingToken: 1,
 		DeadlineAt: releaseGateTestTime().Add(4 * time.Minute).Format(time.RFC3339Nano), RequestContractID: contractID, RequestDigestProfile: profile,
@@ -487,50 +487,50 @@ func newProtectedReleaseContext(route protectedReleaseRoute) admission.Admission
 
 func protectedReleaseRequestBinding(operation admission.Operation) (string, admission.DigestProfile) {
 	if operation == admission.OperationReadSandbox {
-		return "urn:shell-echo:sandbox-runtime:descriptor:status:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:status:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadOperation {
-		return "urn:shell-echo:sandbox-runtime:descriptor:operation:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:operation:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadResult {
-		return "urn:shell-echo:sandbox-runtime:descriptor:exec-result:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:exec-result:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadRuntimeSession {
-		return "urn:shell-echo:sandbox-runtime:descriptor:runtime-session:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:runtime-session:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadBrowserSession {
-		return "urn:shell-echo:sandbox-runtime:descriptor:browser-session:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:browser-session:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadDesktopSession {
-		return "urn:shell-echo:sandbox-runtime:descriptor:desktop-session:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:desktop-session:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadSnapshotManifest {
-		return "urn:shell-echo:sandbox-runtime:descriptor:snapshot-manifest:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:snapshot-manifest:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadEvents {
-		return "urn:shell-echo:sandbox-runtime:descriptor:events:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:events:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadArtifactStagingEvidence {
-		return "urn:shell-echo:sandbox-runtime:descriptor:artifact-staging-evidence:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:artifact-staging-evidence:v1", admission.DigestProfileFullDocument
 	}
 	if operation == admission.OperationReadUsageEvidence {
-		return "urn:shell-echo:sandbox-runtime:descriptor:usage-evidence:v1", admission.DigestProfileFullDocument
+		return "urn:shell-echo:sandbox:descriptor:usage-evidence:v1", admission.DigestProfileFullDocument
 	}
 	contractIDs := map[admission.Operation]string{
-		admission.OperationCreate:              "urn:shell-echo:sandbox-runtime:request:create:v1",
-		admission.OperationRestore:             "urn:shell-echo:sandbox-runtime:request:restore:v1",
-		admission.OperationSetDesiredState:     "urn:shell-echo:sandbox-runtime:request:set-desired-state:v1",
-		admission.OperationExtendLease:         "urn:shell-echo:sandbox-runtime:request:extend-lease:v1",
-		admission.OperationExec:                "urn:shell-echo:sandbox-runtime:request:exec:v1",
-		admission.OperationCancelExec:          "urn:shell-echo:sandbox-runtime:request:cancel-exec:v1",
-		admission.OperationOpenRuntimeSession:  "urn:shell-echo:sandbox-runtime:request:open-runtime-session:v1",
-		admission.OperationCloseRuntimeSession: "urn:shell-echo:sandbox-runtime:request:close-runtime-session:v1",
-		admission.OperationOpenBrowserSession:  "urn:shell-echo:sandbox-runtime:request:open-browser-session:v1",
-		admission.OperationOpenDesktopSession:  "urn:shell-echo:sandbox-runtime:request:open-desktop-session:v1",
-		admission.OperationCloseDesktopSession: "urn:shell-echo:sandbox-runtime:request:close-desktop-session:v1",
-		admission.OperationSnapshot:            "urn:shell-echo:sandbox-runtime:request:snapshot:v1",
-		admission.OperationTerminate:           "urn:shell-echo:sandbox-runtime:request:terminate:v1",
-		admission.OperationStageArtifact:       "urn:shell-echo:sandbox-runtime:request:stage-artifact:v1",
+		admission.OperationCreate:              "urn:shell-echo:sandbox:request:create:v1",
+		admission.OperationRestore:             "urn:shell-echo:sandbox:request:restore:v1",
+		admission.OperationSetDesiredState:     "urn:shell-echo:sandbox:request:set-desired-state:v1",
+		admission.OperationExtendLease:         "urn:shell-echo:sandbox:request:extend-lease:v1",
+		admission.OperationExec:                "urn:shell-echo:sandbox:request:exec:v1",
+		admission.OperationCancelExec:          "urn:shell-echo:sandbox:request:cancel-exec:v1",
+		admission.OperationOpenRuntimeSession:  "urn:shell-echo:sandbox:request:open-runtime-session:v1",
+		admission.OperationCloseRuntimeSession: "urn:shell-echo:sandbox:request:close-runtime-session:v1",
+		admission.OperationOpenBrowserSession:  "urn:shell-echo:sandbox:request:open-browser-session:v1",
+		admission.OperationOpenDesktopSession:  "urn:shell-echo:sandbox:request:open-desktop-session:v1",
+		admission.OperationCloseDesktopSession: "urn:shell-echo:sandbox:request:close-desktop-session:v1",
+		admission.OperationSnapshot:            "urn:shell-echo:sandbox:request:snapshot:v1",
+		admission.OperationTerminate:           "urn:shell-echo:sandbox:request:terminate:v1",
+		admission.OperationStageArtifact:       "urn:shell-echo:sandbox:request:stage-artifact:v1",
 	}
 	return contractIDs[operation], admission.DigestProfileRequestExcludingDigest
 }

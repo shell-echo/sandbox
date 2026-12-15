@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6FiniteCarrierAdmissionEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_FINITE_CARRIER_ADMISSION"
+const slice6FiniteCarrierAdmissionEnv = "SANDBOX_PHASE6_SLICE6_FINITE_CARRIER_ADMISSION"
 
 // No Vault, issuer, controller or operator process starts here. A real
 // stopped Docker container proves the finite task's exact index reference,
@@ -28,8 +28,8 @@ func TestPhase6Slice6FiniteCarrierAdmission(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	sourceRoot := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT")
-	revision := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION")
+	sourceRoot := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT")
+	revision := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION")
 	if !absoluteCleanSlice6Path(sourceRoot) || runtime.Version() != "go1.26.8" ||
 		len(revision) != 40 || !lowerHexSlice6(revision) ||
 		verifyCleanSlice6Source(ctx, sourceRoot, revision) != nil {

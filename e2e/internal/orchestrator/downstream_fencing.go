@@ -28,19 +28,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moby/moby/client"
 	goredis "github.com/redis/go-redis/v9"
-	providercaller "github.com/shell-echo/sandbox-runtime-e2e/internal/caller"
-	downstreamcaller "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/gatewaystack"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/provisioning"
-	downstreamstack "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/stack"
-	downstreamtransport "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/transport"
-	downstreamwire "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	basestack "github.com/shell-echo/sandbox-runtime-e2e/internal/stack"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	redisrevocation "github.com/shell-echo/sandbox-runtime/gateway/revocation/redis"
+	providercaller "github.com/shell-echo/sandbox-e2e/internal/caller"
+	downstreamcaller "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/gatewaystack"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/provisioning"
+	downstreamstack "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/stack"
+	downstreamtransport "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/transport"
+	downstreamwire "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	basestack "github.com/shell-echo/sandbox-e2e/internal/stack"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
+	"github.com/shell-echo/sandbox/gateway"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	redisrevocation "github.com/shell-echo/sandbox/gateway/revocation/redis"
 )
 
 const (
@@ -697,10 +697,10 @@ func runDownstreamFencing(ctx context.Context, options Options, mode downstreamF
 	if witnessedV2 {
 		providerRevisionID = "provider-revision-downstream-fencing-e2e-v2"
 	}
-	providerAudience := "urn:shell-echo:sandbox-runtime:provider-instance:downstream-fencing-e2e"
+	providerAudience := "urn:shell-echo:sandbox:provider-instance:downstream-fencing-e2e"
 	if postgresRestore {
 		providerRevisionID = "provider-revision-postgres-controlled-restore-e2e-v1"
-		providerAudience = "urn:shell-echo:sandbox-runtime:provider-instance:postgres-controlled-restore-e2e"
+		providerAudience = "urn:shell-echo:sandbox:provider-instance:postgres-controlled-restore-e2e"
 	}
 	providerConfig := downstreamProviderConfig(
 		providerAddress, ingressAddress, stateRoot, runRoot, providerRoot, browserReference, browserGatewayImage, uplinkName,
@@ -1930,7 +1930,7 @@ func downstreamHighWaterKey(namespace string, identity downstreamFencingIdentity
 	}
 	namespaceDigest := sha256.Sum256([]byte(namespace))
 	sessionDigest := downstreamDigestParts(endpoint.TenantID, endpoint.SandboxID, "browser", endpoint.BrowserSessionID)
-	return "sandbox-runtime:{" + hex.EncodeToString(namespaceDigest[:]) + "}:capacity:action-fence:high-water:" + sessionDigest, nil
+	return "sandbox:{" + hex.EncodeToString(namespaceDigest[:]) + "}:capacity:action-fence:high-water:" + sessionDigest, nil
 }
 
 func downstreamDigestParts(parts ...string) string {
@@ -1959,7 +1959,7 @@ func downstreamProviderConfig(
 ) downstreamstack.Config {
 	actionProfile := downstreamstack.ActionFencingProfileV1
 	providerRevisionID := "provider-revision-downstream-fencing-e2e-v1"
-	providerAudience := "urn:shell-echo:sandbox-runtime:provider-instance:downstream-fencing-e2e"
+	providerAudience := "urn:shell-echo:sandbox:provider-instance:downstream-fencing-e2e"
 	if witnessedV2 {
 		actionProfile = downstreamstack.ActionFencingProfileWitnessedV2
 		providerRevisionID = "provider-revision-downstream-fencing-e2e-v2"
@@ -1979,7 +1979,7 @@ func downstreamProviderConfig(
 	if postgresURL != "" {
 		actionProfile = downstreamstack.ActionFencingProfilePostgresWitnessedV2
 		providerRevisionID = "provider-revision-postgres-controlled-restore-e2e-v1"
-		providerAudience = "urn:shell-echo:sandbox-runtime:provider-instance:postgres-controlled-restore-e2e"
+		providerAudience = "urn:shell-echo:sandbox:provider-instance:postgres-controlled-restore-e2e"
 		authority.ActionFencingProfile = actionProfile
 		authority.ActionHistoryWitnessFile = ""
 		authority.ActionHistoryPostgresURL = postgresURL
@@ -2875,12 +2875,12 @@ func validateDownstreamStaleMember(
 
 func downstreamCapacityFenceKey(namespace string) string {
 	digest := sha256.Sum256([]byte(namespace))
-	return "sandbox-runtime:{" + hex.EncodeToString(digest[:]) + "}:capacity:fence"
+	return "sandbox:{" + hex.EncodeToString(digest[:]) + "}:capacity:fence"
 }
 
 func downstreamActionStateKey(namespace string) string {
 	digest := sha256.Sum256([]byte(namespace))
-	return "sandbox-runtime:{" + hex.EncodeToString(digest[:]) + "}:capacity:action-fence:state"
+	return "sandbox:{" + hex.EncodeToString(digest[:]) + "}:capacity:action-fence:state"
 }
 
 func downstreamActionSessionField(identity downstreamFencingIdentity) (string, error) {

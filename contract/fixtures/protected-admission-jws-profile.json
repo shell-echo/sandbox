@@ -1,7 +1,7 @@
 {
   "configured_authority": {
     "issuer": "https://caller.example.test/sandbox-control-plane",
-    "provider_instance_audience": "urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+    "provider_instance_audience": "urn:shell-echo:sandbox:provider-instance:provider-1",
     "provider_revision_id": "provider-revision-1",
     "admitted_controller_uri_sans": ["spiffe://provider/controller"],
     "verification_key_ids": ["caller-key-2026-08"]
@@ -15,7 +15,7 @@
     "jti": "admission-token-0001",
     "iss": "https://caller.example.test/sandbox-control-plane",
     "sub": "spiffe://provider/controller",
-    "aud": "urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+    "aud": "urn:shell-echo:sandbox:provider-instance:provider-1",
     "iat": 1787184000,
     "nbf": 1787184000,
     "exp": 1787184060,
@@ -29,13 +29,13 @@
     "work_order_id": "work-order-1",
     "policy_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "policy_decided_at": "2026-08-20T00:00:00Z",
-    "request_contract_id": "urn:shell-echo:sandbox-runtime:request:exec:v1",
+    "request_contract_id": "urn:shell-echo:sandbox:request:exec:v1",
     "request_digest_profile": "rfc8785-request-excluding-request-digest-v1",
     "request_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     "deadline_at": "2026-08-20T00:04:00Z",
-    "admission_context_contract_id": "urn:shell-echo:sandbox-runtime:admission-context:v1",
+    "admission_context_contract_id": "urn:shell-echo:sandbox:admission-context:v1",
     "admission_context_digest_profile": "rfc8785-full-document-excluding-context-digest-v1",
-    "admission_context_digest": "sha256:b2a8f83541acfff6edf650d5c2dfd8fcf068915d3009b542a3ebb4670a310633"
+    "admission_context_digest": "sha256:e4fa6f21c886647fdcf2b5a51efac61b7989957e6db54f88c7451b48c195e0cb"
   },
   "admission_context_fixture": "admission-context.json",
   "expected_status": "accepted"

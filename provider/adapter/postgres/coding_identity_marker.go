@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 const codingAtomicOriginalMode = "atomic-original-envelope"

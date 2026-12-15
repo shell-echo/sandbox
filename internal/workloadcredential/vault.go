@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/credentialbackend"
+	"github.com/shell-echo/sandbox/internal/credentialbackend"
 )
 
 const (
@@ -74,7 +74,7 @@ func Phase6TokenRole(backendPolicy string) string {
 	if !identifierPattern.MatchString(backendPolicy) {
 		return ""
 	}
-	digest := sha256.Sum256([]byte("sandbox-runtime/phase6-vault-token-role/v1\x00" + backendPolicy))
+	digest := sha256.Sum256([]byte("sandbox/phase6-vault-token-role/v1\x00" + backendPolicy))
 	return "phase6-credential-" + hex.EncodeToString(digest[:20])
 }
 

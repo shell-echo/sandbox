@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/api/types/container"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This daemon models physical effects independently of response success. A

@@ -25,10 +25,10 @@ import (
 
 const (
 	ProtocolID        = "sandbox.runtime/desktop-broker/v1"
-	RuntimeProfileID  = "sandbox-runtime-desktop-v1"
+	RuntimeProfileID  = "sandbox-desktop-v1"
 	MediaProfileID    = "desktop-media-v1"
 	ControlProfileID  = "desktop-control-v1"
-	DefaultSocketPath = "/tmp/sandbox-runtime-desktop-broker.sock"
+	DefaultSocketPath = "/tmp/sandbox-desktop-broker.sock"
 	DefaultDisplay    = ":99"
 	DisplayReference  = "ref:desktop-display:primary"
 	ScreenWidth       = 1280
@@ -53,7 +53,7 @@ var (
 	ErrAlreadyRunning   = errors.New("desktop broker is already running")
 	ErrDisplayExited    = errors.New("desktop display process exited")
 
-	socketPattern    = regexp.MustCompile(`^/tmp/sandbox-runtime-desktop(?:-broker|-[0-9a-f]{32})\.sock$`)
+	socketPattern    = regexp.MustCompile(`^/tmp/sandbox-desktop(?:-broker|-[0-9a-f]{32})\.sock$`)
 	requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 )
 

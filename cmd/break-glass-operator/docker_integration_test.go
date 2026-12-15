@@ -22,15 +22,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/breakglass"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const operatorCarrier = "docker.io/library/alpine@" + securityprofile.Slice6BreakGlassCarrierIndexDigest
 
 func TestFiniteBreakGlassOperatorDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BREAK_GLASS_OPERATOR_DOCKER_INTEGRATION") != "1" || os.Getenv("SR_PHASE6_BREAK_GLASS_SERVER") != "" {
+	if os.Getenv("SANDBOX_BREAK_GLASS_OPERATOR_DOCKER_INTEGRATION") != "1" || os.Getenv("SR_PHASE6_BREAK_GLASS_SERVER") != "" {
 		t.Skip("explicit Linux Docker component gate only")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)

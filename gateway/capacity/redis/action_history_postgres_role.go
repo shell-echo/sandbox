@@ -43,11 +43,11 @@ func verifyPostgresActionHistoryRuntimeQueryer(ctx context.Context, connection a
 	var canConnect, canUse, canSelect, canUpdateSequence, canUpdateToken, canUpdateTimestamp bool
 	err := connection.QueryRow(ctx, `SELECT current_user, session_user, current_database(),
 has_database_privilege(current_user, current_database(), 'CONNECT'),
-has_schema_privilege(current_user, 'sandbox_runtime', 'USAGE'),
-has_table_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'SELECT'),
-has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'sequence', 'UPDATE'),
-has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'token', 'UPDATE'),
-has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', 'updated_at', 'UPDATE')`).Scan(
+has_schema_privilege(current_user, 'sandbox', 'USAGE'),
+has_table_privilege(current_user, 'sandbox.action_history_witnesses', 'SELECT'),
+has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'sequence', 'UPDATE'),
+has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'token', 'UPDATE'),
+has_column_privilege(current_user, 'sandbox.action_history_witnesses', 'updated_at', 'UPDATE')`).Scan(
 		&current, &session, &database, &canConnect, &canUse, &canSelect,
 		&canUpdateSequence, &canUpdateToken, &canUpdateTimestamp)
 	if err != nil || current != expectedRole || session != expectedRole || database != expectedDatabase ||
@@ -61,7 +61,7 @@ has_column_privilege(current_user, 'sandbox_runtime.action_history_witnesses', '
   CROSS JOIN pg_catalog.pg_namespace AS witness_schema
   CROSS JOIN pg_catalog.pg_class AS witness_table
   WHERE db.datname = current_database()
-    AND witness_schema.nspname = 'sandbox_runtime'
+    AND witness_schema.nspname = 'sandbox'
     AND witness_table.relnamespace = witness_schema.oid
     AND witness_table.relname = 'action_history_witnesses'
 	    AND pg_catalog.pg_has_role(current_user::regrole::oid, role.oid, 'MEMBER')

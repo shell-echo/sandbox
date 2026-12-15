@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/netpolicy"
+	"github.com/shell-echo/sandbox/internal/netpolicy"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -29,7 +29,7 @@ const (
 	slice6RegistryProbeHost = "registry-1.docker.io"
 	slice6DoHURL            = "https://cloudflare-dns.com/dns-query"
 	slice6DoHAddress        = "1.1.1.1:443"
-	slice6DoHPreflightEnv   = "SANDBOX_RUNTIME_PHASE6_SLICE6_DOH_PREFLIGHT"
+	slice6DoHPreflightEnv   = "SANDBOX_PHASE6_SLICE6_DOH_PREFLIGHT"
 	slice6MaxDNSWireBytes   = 4096
 )
 

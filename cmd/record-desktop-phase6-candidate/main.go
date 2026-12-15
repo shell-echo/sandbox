@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type imageInspection struct {
@@ -223,16 +223,16 @@ func run() error {
 		return err
 	}
 	labels := inspection.Config.Labels
-	if labels["io.github.shell-echo.sandbox-runtime.profile"] != candidate.ProfileID ||
-		labels["io.github.shell-echo.sandbox-runtime.candidate-classification"] != candidate.Classification ||
-		labels["io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest"] != candidate.APKLockDigest ||
+	if labels["io.github.shell-echo.sandbox.profile"] != candidate.ProfileID ||
+		labels["io.github.shell-echo.sandbox.candidate-classification"] != candidate.Classification ||
+		labels["io.github.shell-echo.sandbox.candidate-apk-lock-digest"] != candidate.APKLockDigest ||
 		labels["org.opencontainers.image.revision"] != candidate.SourceRevision ||
 		labels["org.opencontainers.image.base.digest"] != candidate.BaseImageDigest ||
-		labels["io.github.shell-echo.sandbox-runtime.package-archive-set-digest"] != candidate.PackageArchiveSetDigest ||
-		labels["io.github.shell-echo.sandbox-runtime.installed-set-digest"] != candidate.InstalledSetDigest {
+		labels["io.github.shell-echo.sandbox.package-archive-set-digest"] != candidate.PackageArchiveSetDigest ||
+		labels["io.github.shell-echo.sandbox.installed-set-digest"] != candidate.InstalledSetDigest {
 		return errors.New("candidate image labels do not match source/build authority")
 	}
-	if labels["io.github.shell-echo.sandbox-runtime.workload-account-digest"] != candidate.WorkloadAccountDigest {
+	if labels["io.github.shell-echo.sandbox.workload-account-digest"] != candidate.WorkloadAccountDigest {
 		return errors.New("candidate image labels do not match source/build authority")
 	}
 	cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)

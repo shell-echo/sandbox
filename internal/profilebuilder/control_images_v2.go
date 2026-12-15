@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // Slice6V2ControlImageInputs names the original material for three of the
@@ -18,10 +18,10 @@ type Slice6V2ControlImageInputs struct {
 // Slice6V2ControlImageReview is the held Control and dedicated TLS portion
 // of Profile v2 image supply. The full freeze must reopen the original paths.
 type Slice6V2ControlImageReview struct {
-	Admission    string                                         `json:"admission"`
+	Admission    string                                   `json:"admission"`
 	Control      rolecandidate.ControlArtifactReview      `json:"control"`
 	DedicatedTLS rolecandidate.DedicatedTLSArtifactReview `json:"dedicated_tls"`
-	Images       map[string]ImageBinding                        `json:"images"`
+	Images       map[string]ImageBinding                  `json:"images"`
 }
 
 // ReviewSlice6V2ControlImages opens the exact Control and TLS originals and
@@ -65,9 +65,9 @@ func localControlImageBinding(proof rolecandidate.InheritedBaseCorrespondence) I
 type Slice6V2RoleImageInputs struct {
 	Slice6V2ControlImageInputs
 	Scanner        rolecandidate.ScannerArtifactInput `json:"scanner"`
-	ScannerRules   *Slice6V2ScannerRuleInputs               `json:"scanner_rules,omitempty"`
-	Profile        string                                   `json:"profile,omitempty"`
-	ControlStorage *Slice6V2ControlStorageInputs            `json:"control_storage,omitempty"`
+	ScannerRules   *Slice6V2ScannerRuleInputs         `json:"scanner_rules,omitempty"`
+	Profile        string                             `json:"profile,omitempty"`
+	ControlStorage *Slice6V2ControlStorageInputs      `json:"control_storage,omitempty"`
 }
 
 // Slice6V2RoleImageReview supplies four held image bindings. The rule
@@ -75,8 +75,8 @@ type Slice6V2RoleImageInputs struct {
 type Slice6V2RoleImageReview struct {
 	Slice6V2ControlImageReview
 	Scanner      rolecandidate.ScannerArtifactReview `json:"scanner"`
-	ScannerRules *Slice6V2ScannerRuleReview                `json:"scanner_rules,omitempty"`
-	Profile      *Slice6V2RoleProfileReview                `json:"profile,omitempty"`
+	ScannerRules *Slice6V2ScannerRuleReview          `json:"scanner_rules,omitempty"`
+	Profile      *Slice6V2RoleProfileReview          `json:"profile,omitempty"`
 }
 
 func ReviewSlice6V2RoleImages(ctx context.Context, in Slice6V2RoleImageInputs) (Slice6V2RoleImageReview, error) {

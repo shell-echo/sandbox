@@ -8,11 +8,11 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 const (
-	ProtocolID       = "sandbox-runtime.browser-handoff.v1"
+	ProtocolID       = "sandbox.browser-handoff.v1"
 	ResourceBrowser  = "browser"
 	StatusAccepted   = "accepted"
 	StatusRejected   = "rejected"

@@ -20,8 +20,8 @@ import (
 // Alpine host and standalone probe are not a production controller/agent,
 // and passing does not admit the Slice 6 deployment topology.
 func TestPhase6ControllerAgentSeccompDeltaRealDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SECCOMP_DELTA_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SECCOMP_DELTA_INTEGRATION=1")
+	if os.Getenv("SANDBOX_PHASE6_SECCOMP_DELTA_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SECCOMP_DELTA_INTEGRATION=1")
 	}
 	const image = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
@@ -35,7 +35,7 @@ func TestPhase6ControllerAgentSeccompDeltaRealDocker(t *testing.T) {
 	}
 	// Docker Desktop cannot bind its VM to Go's /var/folders test directory.
 	// Use one exact private, user-owned path under the already shared home.
-	probeParent := filepath.Join(home, ".sandbox-runtime-tmp")
+	probeParent := filepath.Join(home, ".sandbox-tmp")
 	if err := os.MkdirAll(probeParent, 0o700); err != nil {
 		t.Fatal(err)
 	}

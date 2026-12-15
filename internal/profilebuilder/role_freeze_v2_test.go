@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // TestExportControlSourceCandidateProfile supplies a complete synthetic
 // trust-v4 declaration for this cross-package construction test.
 func TestSlice6V2RoleFreezeResolvesCanonicalDraft(t *testing.T) {
-	dir := os.Getenv("SANDBOX_RUNTIME_CONTROL_SOURCE_PROFILE_OUTPUT")
+	dir := os.Getenv("SANDBOX_CONTROL_SOURCE_PROFILE_OUTPUT")
 	if dir == "" {
 		t.Skip("explicit synthetic declaration export")
 	}

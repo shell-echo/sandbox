@@ -50,10 +50,10 @@ func TestDecodeBindingRequiresCanonicalClosedDocument(t *testing.T) {
 	invalid := map[string][]byte{
 		"empty":        nil,
 		"unknown":      append(document[:len(document)-1], []byte(`,"extra":"value"}`)...),
-		"duplicate":    []byte(`{"schema":"sandbox-runtime.secret-binding.v1","schema":"sandbox-runtime.secret-binding.v1","kind":"secret","reference":"secret://vault/provider/tls-key","version":"v1","key_id":"","purpose":"tls_private_key","tenant_id":"tenant-a","role":"provider"}`),
+		"duplicate":    []byte(`{"schema":"sandbox.secret-binding.v1","schema":"sandbox.secret-binding.v1","kind":"secret","reference":"secret://vault/provider/tls-key","version":"v1","key_id":"","purpose":"tls_private_key","tenant_id":"tenant-a","role":"provider"}`),
 		"trailing":     append(append([]byte(nil), document...), '\n'),
 		"second value": append(append([]byte(nil), document...), []byte(`{}`)...),
-		"noncanonical": []byte("{\n  \"schema\": \"sandbox-runtime.secret-binding.v1\"\n}"),
+		"noncanonical": []byte("{\n  \"schema\": \"sandbox.secret-binding.v1\"\n}"),
 		"oversized":    []byte(strings.Repeat("x", maxBindingBytes+1)),
 	}
 	for name, candidate := range invalid {

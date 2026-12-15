@@ -19,8 +19,8 @@ import (
 // This is a topology checkpoint, not the full Slice 6 inventory gate. The
 // Alpine processes are probes, not substitutes for the repository roles.
 func TestDockerIsolatedNetworkAndLeastPrivilegeTopology(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_TOPOLOGY_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_TOPOLOGY_INTEGRATION=1")
+	if os.Getenv("SANDBOX_PHASE6_TOPOLOGY_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_PHASE6_TOPOLOGY_INTEGRATION=1")
 	}
 	const image = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

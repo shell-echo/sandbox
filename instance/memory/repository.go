@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
+	"github.com/shell-echo/sandbox/instance"
 )
 
 // Repository stores instance snapshots in memory. It is concurrency-safe and

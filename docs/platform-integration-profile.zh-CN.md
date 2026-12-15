@@ -2,7 +2,7 @@
 
 [English](platform-integration-profile.md) | 简体中文
 
-本文档为外部服务或集成适配层对接 `sandbox-runtime` Provider 的非规范性指南。调用方应主动适配本仓库拥有的 Provider 契约；本仓库不内置面向特定消费者的私有适配层。
+本文档为外部服务或集成适配层对接 `sandbox` Provider 的非规范性指南。调用方应主动适配本仓库拥有的 Provider 契约；本仓库不内置面向特定消费者的私有适配层。
 
 本文档不是第二份契约。本仓库拥有的 MIT Provider 契约是唯一的接口权威依据。请从规范性文档 [`Sandbox Provider Calling Standard`](../contract/specification/provider-calling-standard-v1.md) 开始阅读；调用规范、OpenAPI、JSON Schemas、语义规则、夹具、一致性测试套件与契约锁的优先级均高于本文档摘要。
 
@@ -13,15 +13,15 @@
 | 输入文件 | 职责 |
 | :--- | :--- |
 | [`contract/specification/provider-calling-standard-v1.md`](../contract/specification/provider-calling-standard-v1.md) | 规范性调用顺序、权责边界与一致性义务 |
-| [`contract/openapi/sandbox-runtime-provider-v1.yaml`](../contract/openapi/sandbox-runtime-provider-v1.yaml) | Provider HTTP 接口面；终端与浏览器交接句柄单独投影 |
+| [`contract/openapi/sandbox-provider-v1.yaml`](../contract/openapi/sandbox-provider-v1.yaml) | Provider HTTP 接口面；终端与浏览器交接句柄单独投影 |
 | [`contract/schemas/`](../contract/schemas/) | 封闭式请求、响应、操作与证据结构定义 |
 | [`contract/semantic-rules/provider-v1.json`](../contract/semantic-rules/provider-v1.json) | 跨字段、所有权、准入与生命周期语义规则 |
 | [`contract/fixtures/`](../contract/fixtures/) | 标准正例与负例夹具 |
 | [`contract/conformance/provider-v1/suite.json`](../contract/conformance/provider-v1/suite.json) | 锁定的 Provider 一致性测试套件 |
-| [`compatibility/sandbox-runtime/contract.lock.json`](../compatibility/sandbox-runtime/contract.lock.json) | 权威契约版本、目录树、清单与套件摘要锁 |
+| [`compatibility/sandbox/contract.lock.json`](../compatibility/sandbox/contract.lock.json) | 权威契约版本、目录树、清单与套件摘要锁 |
 | [`docs/architecture.zh-CN.md`](architecture.zh-CN.md) | 权责边界与系统架构 |
 
-请直接从 [`compatibility/sandbox-runtime/contract.lock.json`](../compatibility/sandbox-runtime/contract.lock.json) 读取锁定的契约命名空间、版本、修订号与 SHA-256 摘要，并通过 `go run ./cmd/verify-contract` 校验。外部集成必须锁定该契约锁身份、所选 Provider 修订版本及依赖的运行时形态；单次仓库提交或本地测试通过不能替代契约锁。
+请直接从 [`compatibility/sandbox/contract.lock.json`](../compatibility/sandbox/contract.lock.json) 读取锁定的契约命名空间、版本、修订号与 SHA-256 摘要，并通过 `go run ./cmd/verify-contract` 校验。外部集成必须锁定该契约锁身份、所选 Provider 修订版本及依赖的运行时形态；单次仓库提交或本地测试通过不能替代契约锁。
 
 ### 监听器级本地调用方信任域
 
@@ -122,7 +122,7 @@ go build -buildvcs=true -o "$runner_dir/run-conformance" ./cmd/run-conformance
 "$runner_dir/run-conformance" -source-root . -race -shuffle
 ```
 
-远程发现测试参数详阅 [`compatibility/sandbox-runtime/README.md`](../compatibility/sandbox-runtime/README.md)。
+远程发现测试参数详阅 [`compatibility/sandbox/README.md`](../compatibility/sandbox/README.md)。
 
 ## 变更协议
 

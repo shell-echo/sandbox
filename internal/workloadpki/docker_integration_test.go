@@ -30,7 +30,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 const dockerPKIImage = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
@@ -64,8 +64,8 @@ func TestDockerPKIFixtureIssuesStrictCertificate(t *testing.T) {
 }
 
 func TestDockerDistinctUIDTwoAgentCertificateController(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_PKI_SOCKET_DOCKER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_PKI_SOCKET_DOCKER=1")
+	if os.Getenv("SANDBOX_PHASE6_PKI_SOCKET_DOCKER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_PKI_SOCKET_DOCKER=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -139,7 +139,7 @@ func TestDockerDistinctUIDTwoAgentCertificateController(t *testing.T) {
 	mountBinary := "type=volume,src=" + binaryVolume + ",dst=/probe,readonly"
 	if _, err := dockerPKI(ctx, nil, "run", "-d", "--name", container, "--network", "none", "--user", "62001:62011",
 		"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", mountA, "--mount", mountB,
-		"--mount", mountLedger, "--mount", mountBinary, "-e", "SANDBOX_RUNTIME_PKI_CHILD=controller",
+		"--mount", mountLedger, "--mount", mountBinary, "-e", "SANDBOX_PKI_CHILD=controller",
 		dockerPKIImage, "/probe/fixture", "-test.run", "^TestDockerChildPKIController$"); err != nil {
 		t.Fatal(err)
 	}
@@ -165,8 +165,8 @@ func TestDockerDistinctUIDTwoAgentCertificateController(t *testing.T) {
 		}
 		output, err := dockerPKI(ctx, nil, "run", "--rm", "--network", "none", "--user", user,
 			"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", mount+",readonly",
-			"--mount", mountBinary, "-e", "SANDBOX_RUNTIME_PKI_CHILD=client", "-e", "SANDBOX_RUNTIME_PKI_KIND="+kind,
-			"-e", "SANDBOX_RUNTIME_PKI_EXPECT="+expected,
+			"--mount", mountBinary, "-e", "SANDBOX_PKI_CHILD=client", "-e", "SANDBOX_PKI_KIND="+kind,
+			"-e", "SANDBOX_PKI_EXPECT="+expected,
 			dockerPKIImage, "/probe/fixture", "-test.run", "^TestDockerChildPKIClient$")
 		if err != nil {
 			logs, _ := dockerPKI(ctx, nil, "logs", container)
@@ -223,13 +223,13 @@ func dockerPKIPolicies(t *testing.T) ([]Policy, [2]ed25519.PrivateKey, ed25519.P
 		{ID: "product-tls", Registry: registry,
 			Requester:   makePrincipal(securityprincipal.KindTLSAgent, "product_tls_agent", securityprincipal.RoleProduct),
 			Subject:     makePrincipal(securityprincipal.KindRuntimeRole, "product", securityprincipal.RoleProduct),
-			TrustDomain: "sandbox-runtime.test", URI: "spiffe://sandbox-runtime.test/product", Usages: []string{"client_auth", "server_auth"},
+			TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/product", Usages: []string{"client_auth", "server_auth"},
 			VaultRole: "product-tls", MaxTTLSeconds: 300, ExpectedUID: 62002, ExpectedGID: 62012,
 			PublicKey: privateA.Public().(ed25519.PublicKey)},
 		{ID: "broker-tls", Registry: registry,
 			Requester:   makePrincipal(securityprincipal.KindTLSAgent, "product_egress_broker_tls_agent", securityprincipal.RoleProduct),
 			Subject:     makePrincipal(securityprincipal.KindEgressBroker, "product_egress_broker", securityprincipal.RoleProduct),
-			TrustDomain: "sandbox-runtime.test", URI: "spiffe://sandbox-runtime.test/product-egress-broker", Usages: []string{"client_auth", "server_auth"},
+			TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/product-egress-broker", Usages: []string{"client_auth", "server_auth"},
 			VaultRole: "broker-tls", MaxTTLSeconds: 300, ExpectedUID: 62003, ExpectedGID: 62013,
 			PublicKey: privateB.Public().(ed25519.PublicKey)},
 	}
@@ -242,7 +242,7 @@ func dockerPKIPolicies(t *testing.T) ([]Policy, [2]ed25519.PrivateKey, ed25519.P
 }
 
 func TestDockerChildPKIController(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PKI_CHILD") != "controller" {
+	if os.Getenv("SANDBOX_PKI_CHILD") != "controller" {
 		t.Skip("Docker child only")
 	}
 	policies, _, controllerPrivate := dockerPKIPolicies(t)
@@ -296,10 +296,10 @@ func TestDockerChildPKIController(t *testing.T) {
 }
 
 func TestDockerChildPKIClient(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PKI_CHILD") != "client" {
+	if os.Getenv("SANDBOX_PKI_CHILD") != "client" {
 		t.Skip("Docker child only")
 	}
-	kind := os.Getenv("SANDBOX_RUNTIME_PKI_KIND")
+	kind := os.Getenv("SANDBOX_PKI_KIND")
 	if kind == "half" {
 		connection, err := net.DialTimeout("unix", "/run/agent-a/request.sock", time.Second)
 		if err != nil {
@@ -368,7 +368,7 @@ func TestDockerChildPKIClient(t *testing.T) {
 		}
 		first.Destroy()
 	}
-	switch os.Getenv("SANDBOX_RUNTIME_PKI_EXPECT") {
+	switch os.Getenv("SANDBOX_PKI_EXPECT") {
 	case "allow":
 		if err != nil {
 			t.Fatalf("authorized agent denied at %s: %v", stage, err)

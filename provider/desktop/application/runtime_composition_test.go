@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
-	referencememory "github.com/shell-echo/sandbox-runtime/provider/desktop/reference/repository/memory"
-	desktopmemory "github.com/shell-echo/sandbox-runtime/provider/desktop/repository/memory"
-	desktopusage "github.com/shell-echo/sandbox-runtime/provider/desktop/usage"
-	providerusage "github.com/shell-echo/sandbox-runtime/provider/usage"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	"github.com/shell-echo/sandbox/provider/desktop/reference"
+	referencememory "github.com/shell-echo/sandbox/provider/desktop/reference/repository/memory"
+	desktopmemory "github.com/shell-echo/sandbox/provider/desktop/repository/memory"
+	desktopusage "github.com/shell-echo/sandbox/provider/desktop/usage"
+	providerusage "github.com/shell-echo/sandbox/provider/usage"
 )
 
 type compositionRuntime struct {

@@ -11,7 +11,7 @@ import (
 
 // Defaults for the application section, used when the config omits values.
 const (
-	defaultApplicationName            = "sandbox-runtime"
+	defaultApplicationName            = "sandbox"
 	defaultApplicationTimeZoneName    = "Asia/Shanghai"
 	defaultApplicationFixedZoneName   = "CST"
 	defaultApplicationFixedZoneOffset = 8 * 60 * 60

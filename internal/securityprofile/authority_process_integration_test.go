@@ -21,8 +21,8 @@ import (
 // This checkpoint starts the production authority executable, but the
 // broker-side peer is still a protocol probe, not the production broker.
 func TestDockerProductionPolicyAuthorityAndRevocationReceipt(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_AUTHORITY_PROCESS_DOCKER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_AUTHORITY_PROCESS_DOCKER=1")
+	if os.Getenv("SANDBOX_PHASE6_AUTHORITY_PROCESS_DOCKER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_AUTHORITY_PROCESS_DOCKER=1")
 	}
 	const image = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 	const authorityUID, authorityGID, brokerUID, brokerGID = 59001, 59011, 59002, 59012
@@ -147,7 +147,7 @@ func TestDockerProductionPolicyAuthorityAndRevocationReceipt(t *testing.T) {
 	copyLedger("profile.json", profileDocument, "0600")
 	copySocket("current-client", clientBytes)
 	for _, mode := range []string{"initialize", "serve", "inspect"} {
-		config := authorityProcessConfig{Protocol: "sandbox-runtime.egress-policy-state-authority-config.v1", Mode: mode,
+		config := authorityProcessConfig{Protocol: "sandbox.egress-policy-state-authority-config.v1", Mode: mode,
 			SecurityProfilePath: "/var/lib/egress-authority/profile.json", PolicyID: "product-egress",
 			LedgerPath: "/var/lib/egress-authority/ledger.json", SocketPath: "/run/egress-authority/current.sock",
 			OperatorKeyID: "operator-product-1", OperatorPublicKey: publicKey,
@@ -261,7 +261,7 @@ func TestDockerProductionPolicyAuthorityAndRevocationReceipt(t *testing.T) {
 		LedgerDigest string `json:"ledger_digest"`
 	}
 	if err := json.Unmarshal([]byte(receiptDocument), &receipt); err != nil ||
-		receipt.Protocol != "sandbox-runtime.egress-policy-revocation-receipt.v1" ||
+		receipt.Protocol != "sandbox.egress-policy-revocation-receipt.v1" ||
 		receipt.PolicyID != "product-egress" || receipt.Generation < 2 || receipt.Status != "revoked" || receipt.LedgerDigest == "" {
 		t.Fatalf("invalid production receipt: %#v, %v", receipt, err)
 	}

@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/internal/evidencefiles"
+	"github.com/shell-echo/sandbox/internal/evidencefiles"
 )
 
 func lockedTranscriptProjectionRules() map[string]any {

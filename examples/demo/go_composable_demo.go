@@ -14,8 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/composable"
-	"github.com/shell-echo/sandbox-runtime/internal/warmpool"
+	"github.com/shell-echo/sandbox/internal/composable"
+	"github.com/shell-echo/sandbox/internal/warmpool"
 )
 
 type demoBackend struct {

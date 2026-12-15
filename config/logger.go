@@ -3,7 +3,7 @@ package config
 import (
 	"fmt"
 
-	"github.com/shell-echo/sandbox-runtime/logger"
+	"github.com/shell-echo/sandbox/logger"
 	"github.com/spf13/viper"
 )
 

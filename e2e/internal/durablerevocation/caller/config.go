@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/durablerevocation/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/durablerevocation/wire"
 )
 
 const (

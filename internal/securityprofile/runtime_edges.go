@@ -94,10 +94,10 @@ func validateRuntimeEdges(edges map[string]TrustEdge, principals map[string]Prin
 		{"gateway-runtime", "provider-browser-runtime"},
 		{"gateway-runtime", "browser-runtime-role"},
 		{"gateway-runtime", "browser-executor-backend"},
-		{"gateway-runtime", "browser-sandbox-runtime"},
+		{"gateway-runtime", "browser-sandbox"},
 		{"browser-action-ingress-runtime", "browser-runtime-role"},
 		{"browser-action-ingress-runtime", "browser-executor-backend"},
-		{"browser-action-ingress-runtime", "browser-sandbox-runtime"},
+		{"browser-action-ingress-runtime", "browser-sandbox"},
 	} {
 		left, leftOK := principals[pair[0]]
 		right, rightOK := principals[pair[1]]

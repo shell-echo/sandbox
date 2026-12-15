@@ -15,10 +15,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var errUsage = errors.New("read canonical Profile, -intent, -base, -artifact, -v2-control-images, -v2-role-images, -v2-freeze or -candidate input from stdin")
@@ -139,8 +139,8 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 			return errors.New("invalid standalone source intent")
 		}
 		return json.NewEncoder(output).Encode(struct {
-			Admission string                               `json:"admission"`
-			Digest    string                               `json:"intent_digest"`
+			Admission string                                `json:"admission"`
+			Digest    string                                `json:"intent_digest"`
 			Intent    securityprofile.ControlSourceIntentV1 `json:"intent"`
 		}{"held-not-a-permit", d, intent})
 	}

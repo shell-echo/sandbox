@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/gatewaystack"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/gatewaystack"
 )
 
 func main() {

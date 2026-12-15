@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 func TestProviderMigrationRequiresOneUncachedMigrationBinding(t *testing.T) {
@@ -21,7 +21,7 @@ func TestProviderMigrationRequiresOneUncachedMigrationBinding(t *testing.T) {
 		SchemaVersion: ProviderMigrationSchemaV1, Enabled: true,
 		Postgres: ProviderMigrationPostgresConfig{DSNBindingID: "provider-migration-dsn", Role: "provider_migrator", StartupTimeoutSeconds: 10, MaxConnections: 1},
 		Materials: RoleMaterialsConfig{
-			Provider: RoleMaterialProviderConfig{Type: UnixWorkloadMaterialProviderV1, Alias: "provider-migration-agent", SocketPath: "/tmp/sandbox-runtime-provider-migration-agent.sock", ExpectedUID: 501, ExpectedGID: 20, OperationTimeoutSeconds: 3},
+			Provider: RoleMaterialProviderConfig{Type: UnixWorkloadMaterialProviderV1, Alias: "provider-migration-agent", SocketPath: "/tmp/sandbox-provider-migration-agent.sock", ExpectedUID: 501, ExpectedGID: 20, OperationTimeoutSeconds: 3},
 			Bindings: []RoleMaterialBindingConfig{{ID: "provider-migration-dsn", Provider: "provider-migration-agent", Document: string(document)}},
 		},
 	}

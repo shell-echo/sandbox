@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // The only composer of the held complete-profile branch is test-only. The

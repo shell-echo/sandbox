@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/provisioning"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/provisioning"
 )
 
 type downstreamCallerProcess struct {

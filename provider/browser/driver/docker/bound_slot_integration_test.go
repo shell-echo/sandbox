@@ -16,12 +16,12 @@ import (
 
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserdocker "github.com/shell-echo/sandbox-runtime/provider/browser/driver/docker"
-	networkdocker "github.com/shell-echo/sandbox-runtime/provider/browser/network/docker"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/network/gateway"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserdocker "github.com/shell-echo/sandbox/provider/browser/driver/docker"
+	networkdocker "github.com/shell-echo/sandbox/provider/browser/network/docker"
+	"github.com/shell-echo/sandbox/provider/browser/network/gateway"
 )
 
 // TestBrowserBoundSlotDockerIntegration is a real high-UID Browser/gateway
@@ -29,8 +29,8 @@ import (
 // PostgreSQL CAS; production must only supply it via the application
 // coordinator and complete the separate exact-cleanup gate.
 func TestBrowserBoundSlotDockerIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BROWSER_BOUND_SLOT_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_BROWSER_BOUND_SLOT_INTEGRATION=1")
+	if os.Getenv("SANDBOX_BROWSER_BOUND_SLOT_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_BROWSER_BOUND_SLOT_INTEGRATION=1")
 	}
 	gatewayImage := os.Getenv(gatewayImageEnvironment)
 	if !strings.HasPrefix(gatewayImage, "sha256:") || len(gatewayImage) != len("sha256:")+64 {
@@ -97,7 +97,7 @@ func TestBrowserBoundSlotDockerIntegration(t *testing.T) {
 		GatewayUID: 20001, GatewayGID: 30001}
 	authority := sandboxidentity.RuntimeAuthority{PlanDigest: "sha256:" + strings.Repeat("a", 64),
 		OwnerDeployment: "provider-browser-runtime", Namespace: namespace, ControllerID: controller,
-		Template: "browser-sandbox-runtime", Capacity: 1, Slots: []sandboxidentity.Slot{slot}}
+		Template: "browser-sandbox", Capacity: 1, Slots: []sandboxidentity.Slot{slot}}
 	runtime, err := browserdocker.NewBound(ctx, options, verifier, network, authority)
 	if err != nil {
 		t.Fatal(err)

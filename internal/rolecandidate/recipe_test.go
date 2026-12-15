@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestRecipesMatchReviewedTargetsAndBuildScript(t *testing.T) {
@@ -102,7 +102,7 @@ func TestBuildScriptSelectsPinnedBaseAndToolchainForControlAndOrdinaryRole(t *te
 				t.Fatalf("Dockerfile/toolchain selection = %q, %v", output, err)
 			}
 			dockerfile, err := os.ReadFile(filepath.Join("..", "..", "profiles", "phase6", "local-role", test.dockerfile))
-			if err != nil || !bytes.Contains(dockerfile, []byte(`io.github.shell-echo.sandbox-runtime.go-version="`+test.goVersion+`"`)) ||
+			if err != nil || !bytes.Contains(dockerfile, []byte(`io.github.shell-echo.sandbox.go-version="`+test.goVersion+`"`)) ||
 				securityprofile.LocalRoleGoVersion(test.target, test.platform) != test.goVersion {
 				t.Fatalf("Dockerfile label or Go source verifier pin differs: %v", err)
 			}
@@ -208,8 +208,8 @@ func TestOfflineRebuildIgnoresCallerGoConfiguration(t *testing.T) {
 	t.Setenv("GOSUMDB", "invalid")
 	root := t.TempDir()
 	for name, contents := range map[string]string{
-		"go.mod":                       "module example.test/recipe\n\ngo 1.26.8\n",
-		"main.go":                      "package main\nfunc main() { println(\"role\") }\n",
+		"go.mod":                "module example.test/recipe\n\ngo 1.26.8\n",
+		"main.go":               "package main\nfunc main() { println(\"role\") }\n",
 		"cmd/fd-loader/main.go": "package main\nfunc main() { println(\"loader\") }\n",
 	} {
 		path := filepath.Join(root, name)

@@ -5,7 +5,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/fdloader"
 )
 
 // ReviewControlServiceImage binds the complete held Profile's selected OCI
@@ -75,7 +75,7 @@ func ReviewDedicatedTLSArtifactConfig(p Principal, revision string, docs ImageDe
 		Entrypoint: []string{"/bin/sh", "-ec", fdloader.FixedEntrypointCommand},
 	}
 	labels := ControlSourceImageLabels(service)
-	labels["io.github.shell-echo.sandbox-runtime.go-version"] = LocalRoleGoVersion(ControlTrustTarget, p.ImagePlatform)
+	labels["io.github.shell-echo.sandbox.go-version"] = LocalRoleGoVersion(ControlTrustTarget, p.ImagePlatform)
 	if !imageLabelsMatch(docs.Config, labels) {
 		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
 	}
@@ -160,7 +160,7 @@ func LocalRoleGoVersion(target, platform string) string {
 // ControlSourceImageLabels describes the fixed local-role build metadata. It
 // is not source provenance, a clean-build attestation or an admission token.
 func ControlSourceImageLabels(s ControlServiceIdentityV1) map[string]string {
-	const prefix = "io.github.shell-echo.sandbox-runtime."
+	const prefix = "io.github.shell-echo.sandbox."
 	return map[string]string{
 		prefix + "phase6-candidate": "local-only-non-release",
 		prefix + "source-revision":  s.Launch.SourceRevision,

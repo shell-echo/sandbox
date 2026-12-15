@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
 )
 
 func TestBrowserBackendForwardsExactAuthorityToProviderMux(t *testing.T) {
@@ -82,7 +82,7 @@ func TestBrowserBackendForwardsExactAuthorityToProviderMux(t *testing.T) {
 	address := freeListenerAddress(t)
 	backend, err := New(Config{Role: executorprotocol.RoleBrowser, ListenAddress: address, MuxSocketPath: path, MuxLayout: layout,
 		ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca,
-		AllowedClientIdentities: []string{"spiffe://sandbox-runtime/browser-role"}, MaxSessions: 2, OperationTimeout: time.Second})
+		AllowedClientIdentities: []string{"spiffe://sandbox/browser-role"}, MaxSessions: 2, OperationTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

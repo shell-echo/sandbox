@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingcandidate "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingcandidate "github.com/shell-echo/sandbox/profiles/coding-shell/candidate"
 )
 
 // A held source component, not a Profile-v2 constructor or a Docker mutation

@@ -15,9 +15,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref/workloadagent"
 )
 
 type input struct {

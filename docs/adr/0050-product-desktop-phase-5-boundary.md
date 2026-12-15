@@ -119,7 +119,7 @@ state, or Web feature is enabled by this slice.
 ## Slice 2 Product authority
 
 Product Desktop intent is now a separate durable authority. A Desktop slot has
-the immutable exact shape `desktop` / `sandbox-runtime-desktop-v1` /
+the immutable exact shape `desktop` / `sandbox-desktop-v1` /
 `sandbox.desktop@1.0.0` / `desktop-v1`. A Product Desktop session has the exact
 kind/profile pair `desktop` / `product-desktop.v1`, is bound to one current
 ready Desktop slot generation, and follows the Product-owned absorbing session
@@ -219,7 +219,7 @@ Web integration, and capability advertisement remain later slices.
 
 The Product selects the exact Desktop Contract revision and tree through a
 separate network-client constructor and accepts one exact
-`sandbox-runtime-desktop-v1` profile backed by the signed Slice 4 image,
+`sandbox-desktop-v1` profile backed by the signed Slice 4 image,
 bounded resources, a selected architecture, and explicit restricted-network
 policy. Readiness is re-evaluated from Provider discovery before authorization
 or mutation; a revision, capability, profile, runtime class, isolation,

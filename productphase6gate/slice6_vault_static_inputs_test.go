@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // Read immutable-source locations once, before starting the issuer. The
@@ -24,22 +24,22 @@ type slice6VaultStaticInputs struct {
 }
 
 func slice6VaultStaticInputsFromEnvironment() slice6VaultStaticInputs {
-	sourceRoot := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT")
+	sourceRoot := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT")
 	return slice6VaultStaticInputs{
-		sourceRoot: sourceRoot, sourceRevision: os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION"),
-		terminalSourceRoot: os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TERMINAL_OPERATOR_SOURCE_ROOT"),
-		roleCandidates:     os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_ROLE_CANDIDATES"),
-		desktopCandidate:   os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"),
-		browserArchive:     os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_BROWSER_ARCHIVE"),
+		sourceRoot: sourceRoot, sourceRevision: os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION"),
+		terminalSourceRoot: os.Getenv("SANDBOX_PHASE6_SLICE6_TERMINAL_OPERATOR_SOURCE_ROOT"),
+		roleCandidates:     os.Getenv("SANDBOX_PHASE6_SLICE6_ROLE_CANDIDATES"),
+		desktopCandidate:   os.Getenv("SANDBOX_DESKTOP_CANDIDATE_MANIFEST"),
+		browserArchive:     os.Getenv("SANDBOX_PHASE6_SLICE6_BROWSER_ARCHIVE"),
 		external: profilebuilder.ExternalImageInputs{SourceRoot: sourceRoot, Platform: "linux/arm64/v8",
-			Vault: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_ARCHIVE"),
-				SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_SELECTED")},
-			Postgres: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_POSTGRES_ARCHIVE"),
-				SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_POSTGRES_SELECTED")},
-			Valkey: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_VALKEY_ARCHIVE"),
-				SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_VALKEY_SELECTED")},
-			DNS: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_DNS_ARCHIVE"),
-				SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_DNS_SELECTED")},
+			Vault: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_PHASE6_VAULT_ARCHIVE"),
+				SelectedManifestDigest: os.Getenv("SANDBOX_PHASE6_VAULT_SELECTED")},
+			Postgres: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_PHASE6_POSTGRES_ARCHIVE"),
+				SelectedManifestDigest: os.Getenv("SANDBOX_PHASE6_POSTGRES_SELECTED")},
+			Valkey: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_PHASE6_VALKEY_ARCHIVE"),
+				SelectedManifestDigest: os.Getenv("SANDBOX_PHASE6_VALKEY_SELECTED")},
+			DNS: profilebuilder.ExternalArchive{Path: os.Getenv("SANDBOX_PHASE6_DNS_ARCHIVE"),
+				SelectedManifestDigest: os.Getenv("SANDBOX_PHASE6_DNS_SELECTED")},
 		},
 	}
 }
@@ -78,8 +78,8 @@ func slice6VaultLoadStaticInputs(ctx context.Context, input slice6VaultStaticInp
 // Exercise the exact live gate's complete static admission without creating
 // a Docker run or asking Vault to issue a certificate.
 func TestSlice6VaultPreIssuerStaticInputAcceptance(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_STATIC_INPUT_ACCEPTANCE") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_STATIC_INPUT_ACCEPTANCE=1 with exact source and archive inputs")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_STATIC_INPUT_ACCEPTANCE") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_STATIC_INPUT_ACCEPTANCE=1 with exact source and archive inputs")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
@@ -90,8 +90,8 @@ func TestSlice6VaultPreIssuerStaticInputAcceptance(t *testing.T) {
 }
 
 func TestSlice6VaultPreIssuerImageStoreAdmission(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_IMAGE_STORE_ADMISSION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_IMAGE_STORE_ADMISSION=1 for fixed Docker image inventory")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_IMAGE_STORE_ADMISSION") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_IMAGE_STORE_ADMISSION=1 for fixed Docker image inventory")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
@@ -113,8 +113,8 @@ func TestSlice6VaultPreIssuerImageStoreAdmission(t *testing.T) {
 // a Docker run or starts an issuer. The selected-only Vault archive is a
 // deliberately incomplete OCI input from the operator's private test supply.
 func TestSlice6VaultPreIssuerStaticInputRejections(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_STATIC_INPUT_REJECTION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_STATIC_INPUT_REJECTION=1 with source and archive inputs")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_STATIC_INPUT_REJECTION") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_STATIC_INPUT_REJECTION=1 with source and archive inputs")
 	}
 	static := slice6VaultStaticInputsFromEnvironment()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
@@ -125,7 +125,7 @@ func TestSlice6VaultPreIssuerStaticInputRejections(t *testing.T) {
 		!strings.Contains(err.Error(), "same clean source revision") {
 		t.Fatalf("stale source must fail before issuer allocation: %v", err)
 	}
-	incomplete := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_INCOMPLETE_VAULT_ARCHIVE")
+	incomplete := os.Getenv("SANDBOX_PHASE6_SLICE6_INCOMPLETE_VAULT_ARCHIVE")
 	if !absoluteCleanSlice6Path(incomplete) {
 		t.Fatal("private selected-only Vault archive required for pre-issuer regression")
 	}

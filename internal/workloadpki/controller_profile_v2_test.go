@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // Deliberately a policy-field fixture, not a complete or admitted Profile.
@@ -39,8 +39,8 @@ func controllerV2PolicyFields(t *testing.T) (securityprofile.ProfileV2, security
 			t.Fatal(err)
 		}
 		return securityprofile.Principal{Name: deployment, UID: 20001, GID: 30001, AuthorizationPrincipal: &p,
-			PrincipalDigest: p.Digest(), TLS: &securityprofile.TLSIdentity{TrustDomain: "sandbox-runtime.test",
-				URI: "spiffe://sandbox-runtime.test/" + deployment, DNSNames: []string{deployment + ".test"},
+			PrincipalDigest: p.Digest(), TLS: &securityprofile.TLSIdentity{TrustDomain: "sandbox.test",
+				URI: "spiffe://sandbox.test/" + deployment, DNSNames: []string{deployment + ".test"},
 				Usages: []string{"client_auth", "server_auth"}, TTLSeconds: 900}}
 	}
 	addPolicy := func(id string, requester, subject securityprofile.Principal, source string) (Policy, string) {

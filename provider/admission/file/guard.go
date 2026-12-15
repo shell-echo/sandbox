@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
+	"github.com/shell-echo/sandbox/provider/admission"
 )
 
 const (
@@ -417,7 +417,7 @@ func fingerprintIsZero(fingerprint [sha256.Size]byte) bool {
 
 func scopeFingerprint(request admission.MutationGuardRequest) string {
 	hash := sha256.New()
-	_, _ = hash.Write([]byte("sandbox-runtime/provider-admission-guard-scope/v1"))
+	_, _ = hash.Write([]byte("sandbox/provider-admission-guard-scope/v1"))
 	for _, value := range []string{request.ProviderRevisionID, request.SandboxID, request.OperationID} {
 		var length [4]byte
 		binary.BigEndian.PutUint32(length[:], uint32(len(value)))

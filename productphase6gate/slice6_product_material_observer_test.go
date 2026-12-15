@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func slice6ObserveProductIdentityMaterial(t *testing.T, ctx context.Context, run slice6DockerRun,
@@ -93,16 +93,16 @@ func slice6ObserveProductIdentityMaterial(t *testing.T, ctx context.Context, run
 		if len(expectedDSNDigest) != len("sha256:")+64 {
 			t.Fatal("Product runtime DSN digest unavailable")
 		}
-		target := egress.BoundPostgresTarget{Host: "postgres.sandbox-runtime.test",
+		target := egress.BoundPostgresTarget{Host: "postgres.sandbox.test",
 			Port: 5432, Database: "product", User: "product_runtime"}
 		dsnRequest, err := json.Marshal(struct {
-			SocketPath     string                            `json:"socket_path"`
-			AgentUID       uint32                            `json:"agent_uid"`
-			AgentGID       uint32                            `json:"agent_gid"`
-			OwnerUID       uint32                            `json:"owner_uid"`
-			OwnerGID       uint32                            `json:"owner_gid"`
-			Binding        secretref.Binding                 `json:"binding"`
-			ExpectedDigest string                            `json:"expected_digest"`
+			SocketPath     string                      `json:"socket_path"`
+			AgentUID       uint32                      `json:"agent_uid"`
+			AgentGID       uint32                      `json:"agent_gid"`
+			OwnerUID       uint32                      `json:"owner_uid"`
+			OwnerGID       uint32                      `json:"owner_gid"`
+			Binding        secretref.Binding           `json:"binding"`
+			ExpectedDigest string                      `json:"expected_digest"`
 			Target         *egress.BoundPostgresTarget `json:"target,omitempty"`
 		}{SocketPath: material.SocketPath, AgentUID: agent.UID, AgentGID: agent.GID,
 			OwnerUID: owner.UID, OwnerGID: owner.GID, Binding: runtimeBinding,

@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	image "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
+	image "github.com/shell-echo/sandbox/profiles/desktop/image"
 )
 
 func main() {

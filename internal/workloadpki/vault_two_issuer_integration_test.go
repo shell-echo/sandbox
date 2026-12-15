@@ -23,17 +23,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This is a VaultClient component, not Profile admission, a Controller/agent
 // process chain, or production Vault bootstrap. Its dev TLS root is separate
 // from the two in-memory PKI issuers. It never pulls or changes an image lock.
 func TestVaultTwoIssuerSourceBindingIntegration(t *testing.T) { //nolint:gocyclo
-	if os.Getenv("SANDBOX_RUNTIME_VAULT_TWO_ISSUER_INTEGRATION") != "1" {
+	if os.Getenv("SANDBOX_VAULT_TWO_ISSUER_INTEGRATION") != "1" {
 		t.Skip("explicit verified Vault input required")
 	}
-	archive := os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_ARCHIVE")
+	archive := os.Getenv("SANDBOX_PHASE6_VAULT_ARCHIVE")
 	const selected = "sha256:3aae140ea5b73deaf10d70607194ab52ff80f4ebfc4ef4796ad1a7be5f4db682"
 	documents, proof, err := securityprofile.ReadOCIArchiveDescriptorChain(archive, "registry",
 		securityprofile.ImageIdentityOCIIndex, vaultPKIIntegrationImage,
@@ -62,7 +62,7 @@ func TestVaultTwoIssuerSourceBindingIntegration(t *testing.T) { //nolint:gocyclo
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		ids, e := exec.CommandContext(cleanup, "docker", "ps", "-aq", "--no-trunc", "--filter",
-			"label=sandbox-runtime.vault-two-issuer.run="+runID).Output()
+			"label=sandbox.vault-two-issuer.run="+runID).Output()
 		if e != nil {
 			t.Error("cannot enumerate exact run cleanup")
 			return
@@ -77,7 +77,7 @@ func TestVaultTwoIssuerSourceBindingIntegration(t *testing.T) { //nolint:gocyclo
 			}
 		}
 		left, e := exec.CommandContext(cleanup, "docker", "ps", "-aq", "--filter",
-			"label=sandbox-runtime.vault-two-issuer.run="+runID).Output()
+			"label=sandbox.vault-two-issuer.run="+runID).Output()
 		if e != nil || len(bytes.TrimSpace(left)) != 0 {
 			t.Error("Vault cleanup did not reach zero")
 		} else {
@@ -104,7 +104,7 @@ func TestVaultTwoIssuerSourceBindingIntegration(t *testing.T) { //nolint:gocyclo
 		}
 	})
 	containerID = strings.TrimSpace(twoIssuerDocker(t, ctx, "run", "-d", "--pull=never", "--name", container,
-		"--label", "sandbox-runtime.vault-two-issuer.run="+runID, "--platform", "linux/arm64/v8",
+		"--label", "sandbox.vault-two-issuer.run="+runID, "--platform", "linux/arm64/v8",
 		"-p", "127.0.0.1::8200", "--cap-drop=ALL", "--security-opt", "no-new-privileges:true",
 		"--memory", "512m", "--cpus", "1", "--pids-limit", "128",
 		"--tmpfs", "/tmp/vault-tls:rw,nosuid,nodev,noexec,size=64m,mode=0700,uid=100,gid=1000",
@@ -415,7 +415,7 @@ func TestVaultTwoIssuerSourceBindingIntegration(t *testing.T) { //nolint:gocyclo
 	if t.Failed() {
 		return
 	}
-	if output := os.Getenv("SANDBOX_RUNTIME_VAULT_TWO_ISSUER_OUTPUT"); output != "" {
+	if output := os.Getenv("SANDBOX_VAULT_TWO_ISSUER_OUTPUT"); output != "" {
 		data, e := json.Marshal(struct {
 			RunID   string                  `json:"run_id"`
 			Issuers map[string]issuerRecord `json:"issuers"`

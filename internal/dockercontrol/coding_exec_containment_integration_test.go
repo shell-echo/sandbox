@@ -27,14 +27,14 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
 	containmentImage    = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
 	containmentIndex    = "sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
 	containmentManifest = "sha256:2c942175a1255a9abe0366e48c1b401d9f50f835b04dfea13f111609b5530df7"
-	containmentLabel    = "io.github.shell-echo.sandbox-runtime.exec-containment-probe"
+	containmentLabel    = "io.github.shell-echo.sandbox.exec-containment-probe"
 	containmentUser     = "57000:58000"
 )
 
@@ -44,10 +44,10 @@ const (
 // A stopped container and a finite quiet window do not prove that previously
 // uncertain Docker mutations cannot arrive later. No exec permit is produced.
 func TestCodingExecContainmentRealDaemon(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CODING_EXEC_CONTAINMENT") != "1" {
+	if os.Getenv("SANDBOX_CODING_EXEC_CONTAINMENT") != "1" {
 		t.Skip("explicit local Docker containment probe not enabled")
 	}
-	host := os.Getenv("SANDBOX_RUNTIME_CODING_EXEC_UNIX_ENDPOINT")
+	host := os.Getenv("SANDBOX_CODING_EXEC_UNIX_ENDPOINT")
 	path := strings.TrimPrefix(host, "unix://")
 	if !strings.HasPrefix(host, "unix://") || !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		t.Fatal("explicit local Unix endpoint required")
@@ -135,7 +135,7 @@ func TestCodingExecContainmentRealDaemon(t *testing.T) {
 	}
 	run := hex.EncodeToString(nonce[:])
 	p := &containmentProbe{t: t, ctx: ctx, api: api, run: run,
-		volume: "sandbox-runtime-exec-probe-" + run, policy: string(policy), config: proof.ConfigDigest,
+		volume: "sandbox-exec-probe-" + run, policy: string(policy), config: proof.ConfigDigest,
 		documents: documents, sameEndpoint: sameEndpoint}
 	// Image observation additionally ties each actual container to the archive.
 	var raw bytes.Buffer
@@ -178,7 +178,7 @@ func TestCodingExecContainmentRealDaemon(t *testing.T) {
 	// Keep these shell strings equal to the legacy algorithm under review.
 	wrapper := p.exec(negative, []string{"/bin/sh", "-c",
 		`pid_file="$1"; shift; "$@" & child=$!; printf '%s\n' "$child" > "$pid_file" || exit 125; wait "$child"; status=$?; rm -f "$pid_file"; exit "$status"`,
-		"sandbox-runtime-exec", "/tmp/probe.pid", "/probe/helper", "direct", "/probe/negative"})
+		"sandbox-exec", "/tmp/probe.pid", "/probe/helper", "direct", "/probe/negative"})
 	p.alive(negative, "negative")
 	direct := p.identity(negative, "negative", "direct")
 	checkPID := p.exec(negative, []string{"/bin/sh", "-c",
@@ -191,7 +191,7 @@ func TestCodingExecContainmentRealDaemon(t *testing.T) {
 		t.Fatal("wrapper stopped before cancellation")
 	}
 	killer := p.exec(negative, []string{"/bin/sh", "-c",
-		`test -r "$1" || exit 3; pid=$(cat "$1") || exit 4; kill -TERM "$pid"`, "sandbox-runtime-cancel", "/tmp/probe.pid"})
+		`test -r "$1" || exit 3; pid=$(cat "$1") || exit 4; kill -TERM "$pid"`, "sandbox-cancel", "/tmp/probe.pid"})
 	if exit := p.execStopped(negative, killer); exit != 0 {
 		t.Fatalf("TERM did not succeed: %d", exit)
 	}

@@ -5,13 +5,13 @@ import (
 	"crypto/x509"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestDirectPostgresBindsOneSourceAndRejectsBrokerOrAlternateTarget(t *testing.T) {
 	authority := securityprofile.Slice6PostgresAuthority{Owner: "product-runtime", Dialer: "product-runtime",
 		PeerEdgeID: "product-postgres", SourceAddress: "172.30.1.2", ServerAddress: "172.30.1.3",
-		ServerHost: "postgres.sandbox-runtime.test", ServerPort: 5432, Database: "product",
+		ServerHost: "postgres.sandbox.test", ServerPort: 5432, Database: "product",
 		SQLRole: "product_runtime", ServerAnchor: securityprofile.TrustAnchor{ID: "external-server-ca"}}
 	direct := &DirectPostgres{authority: authority, remote: &tls.Config{MinVersion: tls.VersionTLS13,
 		MaxVersion: tls.VersionTLS13, RootCAs: x509.NewCertPool(), ServerName: authority.ServerHost,

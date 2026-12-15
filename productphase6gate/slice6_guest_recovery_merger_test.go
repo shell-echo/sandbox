@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 type slice6GuestRecoveryPrecleanupInput struct {

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 type browserProviderServerStub struct {

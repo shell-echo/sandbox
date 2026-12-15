@@ -3,8 +3,8 @@ package cmd
 import (
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestProviderContractSelectionKeepsThreeInstancesDistinct(t *testing.T) {

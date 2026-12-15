@@ -6,8 +6,8 @@ import (
 	"errors"
 	"maps"
 
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidRoleProfile = errors.New("invalid Phase 6 Profile v2 role correspondence")

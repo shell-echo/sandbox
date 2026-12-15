@@ -12,12 +12,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 	"golang.org/x/sys/unix"
 )
 
 const slice6EConvergenceFile = "guest-e-helper-convergence.json"
-const slice6EConvergenceProtocol = "sandbox-runtime.phase6-guest-e-helper-convergence.v1"
+const slice6EConvergenceProtocol = "sandbox.phase6-guest-e-helper-convergence.v1"
 const slice6EConvergenceLimit = 12 << 10
 
 type slice6EConvergenceStage struct {
@@ -81,7 +81,7 @@ func slice6EOutcomeDigest(value any) string {
 		return ""
 	}
 	defer clear(raw)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-guest-e-helper-outcome/v1\x00"), raw...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-guest-e-helper-outcome/v1\x00"), raw...))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

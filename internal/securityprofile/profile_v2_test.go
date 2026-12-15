@@ -15,7 +15,7 @@ func TestProfileV2HasIndependentClosedWireAndDigest(t *testing.T) {
 		PrincipalProfileDigest: testDigest("v2-principals"),
 		DockerControl: DockerControlAuthorityV2{Deployment: "provider-docker-control",
 			DaemonSocketPath: v2DaemonSocketPath, SupplementaryGIDs: []uint32{0}},
-		SandboxGatewayLimits: map[string]Resources{"browser-sandbox-runtime": {
+		SandboxGatewayLimits: map[string]Resources{"browser-sandbox": {
 			MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16}},
 	}
 	partial.ProfileDigest = partial.Digest()
@@ -25,7 +25,7 @@ func TestProfileV2HasIndependentClosedWireAndDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-security-profile/v2\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-security-profile/v2\x00"), document...))
 	if partial.ProfileDigest != "sha256:"+hex.EncodeToString(sum[:]) {
 		t.Fatal("v2 digest domain mismatch")
 	}
@@ -49,7 +49,7 @@ func TestProfileV2HasIndependentClosedWireAndDigest(t *testing.T) {
 		t.Fatal("v2 Control supplementary authority omitted from digest")
 	}
 	changed = partial
-	changed.SandboxGatewayLimits = map[string]Resources{"browser-sandbox-runtime": {
+	changed.SandboxGatewayLimits = map[string]Resources{"browser-sandbox": {
 		MemoryBytes: 128 << 20, CPUMillis: 100, PIDs: 16}}
 	if changed.Digest() == partial.ProfileDigest {
 		t.Fatal("v2 resource authority omitted from digest")
@@ -78,9 +78,9 @@ func TestProfileV2HasIndependentClosedWireAndDigest(t *testing.T) {
 }
 
 func TestVerifyRealFrozenProfileV2FromEnv(t *testing.T) {
-	filePath := os.Getenv("SANDBOX_RUNTIME_VERIFY_PROFILE_V2_PATH")
+	filePath := os.Getenv("SANDBOX_VERIFY_PROFILE_V2_PATH")
 	if filePath == "" {
-		t.Skip("set SANDBOX_RUNTIME_VERIFY_PROFILE_V2_PATH to verify a frozen ProfileV2 file")
+		t.Skip("set SANDBOX_VERIFY_PROFILE_V2_PATH to verify a frozen ProfileV2 file")
 	}
 	profile, err := VerifyFileV2(filePath)
 	if err != nil {

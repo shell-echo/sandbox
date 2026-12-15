@@ -85,11 +85,11 @@ func TestCalculateSlice6ResourceBudgetsRequiresExactCompleteLimits(t *testing.T)
 		t.Fatal("unreviewed role limit was admitted")
 	}
 	delete(principals, "unreviewed-role")
-	principals["browser-sandbox-runtime"] = Resources{MemoryBytes: 0, CPUMillis: 10, PIDs: 4}
+	principals["browser-sandbox"] = Resources{MemoryBytes: 0, CPUMillis: 10, PIDs: 4}
 	if _, err := CalculateSlice6ResourceBudgets(principals, external); err == nil {
 		t.Fatal("unbounded sandbox limit was admitted")
 	}
-	principals["browser-sandbox-runtime"] = unit
+	principals["browser-sandbox"] = unit
 	delete(external, slice6DesiredExternalServices[0].name)
 	if _, err := CalculateSlice6ResourceBudgets(principals, external); err == nil {
 		t.Fatal("external service limit omission was admitted")

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/durablerevocation/wire"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox-e2e/internal/durablerevocation/wire"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
 )
 
 func TestValidateConfigAcceptsStrictDurableRevocationFixture(t *testing.T) {

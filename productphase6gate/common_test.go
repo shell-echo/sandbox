@@ -35,18 +35,18 @@ import (
 
 	"github.com/gowebpki/jcs"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase5evidence"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
+	"github.com/shell-echo/sandbox/internal/productphase5evidence"
+	"github.com/shell-echo/sandbox/provider/admission"
 )
 
 const (
-	gateEnabledEnv       = "SANDBOX_RUNTIME_PHASE6_SLICE5_GATE"
-	candidateEnv         = "SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"
-	evidencePathEnv      = "SANDBOX_RUNTIME_PHASE6_SLICE5_EVIDENCE"
-	recordingEvidenceEnv = "SANDBOX_RUNTIME_PHASE6_SLICE5_TRANSIT_EVIDENCE"
+	gateEnabledEnv       = "SANDBOX_PHASE6_SLICE5_GATE"
+	candidateEnv         = "SANDBOX_DESKTOP_CANDIDATE_MANIFEST"
+	evidencePathEnv      = "SANDBOX_PHASE6_SLICE5_EVIDENCE"
+	recordingEvidenceEnv = "SANDBOX_PHASE6_SLICE5_TRANSIT_EVIDENCE"
 
 	providerRevision = "provider-phase6-slice5-revision-1"
-	providerAudience = "urn:shell-echo:sandbox-runtime:provider-instance:phase6-slice5"
+	providerAudience = "urn:shell-echo:sandbox:provider-instance:phase6-slice5"
 	providerIssuer   = "https://phase6-controller.example.test"
 	providerCaller   = "spiffe://phase6.example.test/provider-controller"
 	providerKeyID    = "phase6-controller-ed25519-1"
@@ -461,18 +461,18 @@ func startPostgresAuthority(t *testing.T, ctx context.Context, runID, database, 
 }
 
 func startProductPostgres(t *testing.T, ctx context.Context, runID string) *postgresAuthority {
-	return startPostgresAuthority(t, ctx, runID, "product", "product_migrator", "product_runtime", `GRANT USAGE ON SCHEMA sandbox_runtime_product TO product_runtime;
-GRANT SELECT ON sandbox_runtime_product.schema_migrations TO product_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_runtime_product TO product_runtime;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_product.schema_migrations FROM product_runtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE product_migrator IN SCHEMA sandbox_runtime_product GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO product_runtime`)
+	return startPostgresAuthority(t, ctx, runID, "product", "product_migrator", "product_runtime", `GRANT USAGE ON SCHEMA sandbox_product TO product_runtime;
+GRANT SELECT ON sandbox_product.schema_migrations TO product_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_product TO product_runtime;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_product.schema_migrations FROM product_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE product_migrator IN SCHEMA sandbox_product GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO product_runtime`)
 }
 
 func startProviderPostgres(t *testing.T, ctx context.Context, runID string) *postgresAuthority {
-	return startPostgresAuthority(t, ctx, runID, "provider", "provider_migrator", "provider_runtime", `GRANT USAGE ON SCHEMA sandbox_runtime_provider TO provider_runtime;
-GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO provider_runtime;
-GRANT SELECT, UPDATE ON sandbox_runtime_provider.control_state TO provider_runtime;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_provider.schema_migrations FROM provider_runtime`)
+	return startPostgresAuthority(t, ctx, runID, "provider", "provider_migrator", "provider_runtime", `GRANT USAGE ON SCHEMA sandbox_provider TO provider_runtime;
+GRANT SELECT ON sandbox_provider.schema_migrations TO provider_runtime;
+GRANT SELECT, UPDATE ON sandbox_provider.control_state TO provider_runtime;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_provider.schema_migrations FROM provider_runtime`)
 }
 
 func applyRuntimeGrants(t *testing.T, ctx context.Context, authority *postgresAuthority) {
@@ -638,19 +638,19 @@ func sha256Digest(value []byte) string {
 
 func mutationContract(operation admission.Operation) string {
 	contracts := map[admission.Operation]string{
-		admission.OperationCreate:              "urn:shell-echo:sandbox-runtime:request:create:v1",
-		admission.OperationOpenDesktopSession:  "urn:shell-echo:sandbox-runtime:request:open-desktop-session:v1",
-		admission.OperationCloseDesktopSession: "urn:shell-echo:sandbox-runtime:request:close-desktop-session:v1",
-		admission.OperationTerminate:           "urn:shell-echo:sandbox-runtime:request:terminate:v1",
+		admission.OperationCreate:              "urn:shell-echo:sandbox:request:create:v1",
+		admission.OperationOpenDesktopSession:  "urn:shell-echo:sandbox:request:open-desktop-session:v1",
+		admission.OperationCloseDesktopSession: "urn:shell-echo:sandbox:request:close-desktop-session:v1",
+		admission.OperationTerminate:           "urn:shell-echo:sandbox:request:terminate:v1",
 	}
 	return contracts[operation]
 }
 
 func descriptorContract(operation admission.Operation) string {
 	contracts := map[admission.Operation]string{
-		admission.OperationReadSandbox:        "urn:shell-echo:sandbox-runtime:descriptor:status:v1",
-		admission.OperationReadOperation:      "urn:shell-echo:sandbox-runtime:descriptor:operation:v1",
-		admission.OperationReadDesktopSession: "urn:shell-echo:sandbox-runtime:descriptor:desktop-session:v1",
+		admission.OperationReadSandbox:        "urn:shell-echo:sandbox:descriptor:status:v1",
+		admission.OperationReadOperation:      "urn:shell-echo:sandbox:descriptor:operation:v1",
+		admission.OperationReadDesktopSession: "urn:shell-echo:sandbox:descriptor:desktop-session:v1",
 	}
 	return contracts[operation]
 }

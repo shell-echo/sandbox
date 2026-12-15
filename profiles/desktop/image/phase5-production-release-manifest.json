@@ -1,7 +1,7 @@
 {
   "schema_version": "sandbox.runtime/desktop-image/v1",
-  "profile_id": "sandbox-runtime-desktop-v1",
-  "runtime_class_name": "sandbox-runtime-desktop",
+  "profile_id": "sandbox-desktop-v1",
+  "runtime_class_name": "sandbox-desktop",
   "source": {
     "repository": "docker.io/library/alpine",
     "release": "3.23",
@@ -38,8 +38,8 @@
     "installed_set_digest": "sha256:6b5fc1ece685456ed20f474c9af9547c597210f9105f7f12e9cf21d8377db4b5"
   },
   "broker": {
-    "path": "/usr/local/libexec/sandbox-runtime/desktop-broker",
-    "socket": "/tmp/sandbox-runtime-desktop-broker.sock",
+    "path": "/usr/local/libexec/sandbox/desktop-broker",
+    "socket": "/tmp/sandbox-desktop-broker.sock",
     "protocol": "sandbox.runtime/desktop-broker/v1",
     "methods": ["probe", "describe"],
     "max_request_bytes": 4096,
@@ -104,6 +104,6 @@
     "reproducible_inputs": true,
     "native_double_build_required": true,
     "signed_attestation_required_for_adapter": true,
-    "independent_verification_workflow_path": "github.com/shell-echo/sandbox-runtime/.github/workflows/desktop-image.yml"
+    "independent_verification_workflow_path": "github.com/shell-echo/sandbox/.github/workflows/desktop-image.yml"
   }
 }

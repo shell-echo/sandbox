@@ -1,6 +1,6 @@
 -- Browser v2 caller metadata is immutable per exact Provider handoff. The
 -- runtime_sessions row remains the sole current-handoff selector.
-CREATE TABLE sandbox_runtime_product.browser_handoff_binding_metadata (
+CREATE TABLE sandbox_product.browser_handoff_binding_metadata (
     tenant_id text NOT NULL,
     product_session_id text NOT NULL,
     provider_instance_audience text NOT NULL,
@@ -23,7 +23,7 @@ CREATE TABLE sandbox_runtime_product.browser_handoff_binding_metadata (
     CONSTRAINT browser_handoff_binding_metadata_pk PRIMARY KEY
         (tenant_id, product_session_id, provider_instance_audience, handoff_reference),
     CONSTRAINT browser_handoff_binding_metadata_session FOREIGN KEY (tenant_id, product_session_id)
-        REFERENCES sandbox_runtime_product.runtime_sessions (tenant_id, session_id) ON DELETE RESTRICT,
+        REFERENCES sandbox_product.runtime_sessions (tenant_id, session_id) ON DELETE RESTRICT,
     CONSTRAINT browser_handoff_binding_metadata_reference CHECK
         (handoff_reference ~ '^ref:browser-session:[0-9a-f]{32}$'),
     CONSTRAINT browser_handoff_binding_metadata_identity CHECK
@@ -49,9 +49,9 @@ CREATE TABLE sandbox_runtime_product.browser_handoff_binding_metadata (
 );
 
 CREATE INDEX browser_handoff_binding_metadata_retention
-    ON sandbox_runtime_product.browser_handoff_binding_metadata (handoff_expires_at, tenant_id, product_session_id);
+    ON sandbox_product.browser_handoff_binding_metadata (handoff_expires_at, tenant_id, product_session_id);
 
-CREATE FUNCTION sandbox_runtime_product.reject_browser_handoff_binding_update()
+CREATE FUNCTION sandbox_product.reject_browser_handoff_binding_update()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION 'browser handoff binding metadata is immutable' USING ERRCODE = 'check_violation';
@@ -59,17 +59,17 @@ END;
 $$;
 
 CREATE TRIGGER browser_handoff_binding_metadata_immutable
-    BEFORE UPDATE ON sandbox_runtime_product.browser_handoff_binding_metadata
-    FOR EACH ROW EXECUTE FUNCTION sandbox_runtime_product.reject_browser_handoff_binding_update();
+    BEFORE UPDATE ON sandbox_product.browser_handoff_binding_metadata
+    FOR EACH ROW EXECUTE FUNCTION sandbox_product.reject_browser_handoff_binding_update();
 
 -- Null preserves historical v1 grants for compatibility reads. A v3 grant
 -- constructor must require both fields and the immutable metadata FK.
-ALTER TABLE sandbox_runtime_product.connection_grants
+ALTER TABLE sandbox_product.connection_grants
     ADD COLUMN browser_binding_audience text,
     ADD COLUMN browser_binding_reference text,
     ADD CONSTRAINT connection_grants_browser_binding_pair CHECK
         ((browser_binding_audience IS NULL) = (browser_binding_reference IS NULL)),
     ADD CONSTRAINT connection_grants_browser_binding_metadata FOREIGN KEY
         (tenant_id, session_id, browser_binding_audience, browser_binding_reference)
-        REFERENCES sandbox_runtime_product.browser_handoff_binding_metadata
+        REFERENCES sandbox_product.browser_handoff_binding_metadata
         (tenant_id, product_session_id, provider_instance_audience, handoff_reference) ON DELETE RESTRICT;

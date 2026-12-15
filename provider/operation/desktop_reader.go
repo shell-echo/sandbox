@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	desktopapplication "github.com/shell-echo/sandbox-runtime/provider/desktop/application"
-	desktoprepository "github.com/shell-echo/sandbox-runtime/provider/desktop/repository"
+	desktopapplication "github.com/shell-echo/sandbox/provider/desktop/application"
+	desktoprepository "github.com/shell-echo/sandbox/provider/desktop/repository"
 )
 
 // DesktopSessionReader projects open and close Desktop operations without

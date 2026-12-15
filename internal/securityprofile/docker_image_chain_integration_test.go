@@ -16,15 +16,15 @@ import (
 	"testing"
 	"time"
 
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
 // This is a real pinned Browser publication archive component check. It
 // discovers the config from the selected manifest instead of accepting a
 // caller-supplied config digest; it is not a running role or Slice 6 gate.
 func TestDockerPinnedBrowserArchiveDescriptorChain(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_BROWSER_DESCRIPTOR") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_BROWSER_DESCRIPTOR=1 for cached pinned Browser archive")
+	if os.Getenv("SANDBOX_PHASE6_BROWSER_DESCRIPTOR") != "1" {
+		t.Skip("set SANDBOX_PHASE6_BROWSER_DESCRIPTOR=1 for cached pinned Browser archive")
 	}
 	publication := browserimage.LockedPublication()
 	image := publication.Image()
@@ -77,9 +77,9 @@ func TestDockerPinnedBrowserArchiveDescriptorChain(t *testing.T) {
 // Docker's actual platform selection; it does not attest DNS TLS behavior or
 // an admitted Slice 6 deployment.
 func TestDockerPinnedCoreDNSCandidateDescriptorChain(t *testing.T) {
-	archive := os.Getenv("SANDBOX_RUNTIME_PHASE6_COREDNS_ARCHIVE")
+	archive := os.Getenv("SANDBOX_PHASE6_COREDNS_ARCHIVE")
 	if archive == "" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_COREDNS_ARCHIVE to the private pinned OCI archive")
+		t.Skip("set SANDBOX_PHASE6_COREDNS_ARCHIVE to the private pinned OCI archive")
 	}
 	const index = "sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
 	const selected = "sha256:9a631b1e34491f93a35334bc02d8ae190f16224be41689c7f42cc1711a95fe3a"
@@ -146,8 +146,8 @@ func TestDockerPinnedCoreDNSCandidateDescriptorChain(t *testing.T) {
 // role/inventory gate. It asserts the selected platform manifest rather than
 // assuming Docker's .Image/.Id is the OCI config digest.
 func TestDockerRuntimeImageSelectedManifestAndOCIConfig(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_IMAGE_ID_DOCKER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_IMAGE_ID_DOCKER=1")
+	if os.Getenv("SANDBOX_PHASE6_IMAGE_ID_DOCKER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_IMAGE_ID_DOCKER=1")
 	}
 	const image = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -286,9 +286,9 @@ func sameDescriptorDocuments(left, right ImageDescriptorDocuments) bool {
 // This checks the real cached Desktop candidate's current Docker store shape.
 // It does not create a new source-bound v2 candidate or rerun its media gate.
 func TestDockerDesktopCandidateStoreManifestAndConfig(t *testing.T) {
-	image := os.Getenv("SANDBOX_RUNTIME_PHASE6_DESKTOP_CANDIDATE_IMAGE")
+	image := os.Getenv("SANDBOX_PHASE6_DESKTOP_CANDIDATE_IMAGE")
 	if image == "" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_DESKTOP_CANDIDATE_IMAGE to a retained local Desktop image")
+		t.Skip("set SANDBOX_PHASE6_DESKTOP_CANDIDATE_IMAGE to a retained local Desktop image")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()

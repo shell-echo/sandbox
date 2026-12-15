@@ -13,23 +13,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	artifactapplication "github.com/shell-echo/sandbox-runtime/provider/artifact/application"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	execapplication "github.com/shell-echo/sandbox-runtime/provider/exec/application"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecycleapplication "github.com/shell-echo/sandbox-runtime/provider/lifecycle/application"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	artifactapplication "github.com/shell-echo/sandbox/provider/artifact/application"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	execapplication "github.com/shell-echo/sandbox/provider/exec/application"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	"github.com/shell-echo/sandbox/provider/usage"
 )
 
 // TestProviderArtifactUsageVerticalIntegration is same-repository,
 // single-controller development evidence. It does not exercise an independent
 // caller, public Gateway, multi-controller storage, or tenant isolation.
 func TestProviderArtifactUsageVerticalIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_DOCKER_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_DOCKER_INTEGRATION=1 to run against Docker Engine")
+	if os.Getenv("SANDBOX_DOCKER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_DOCKER_INTEGRATION=1 to run against Docker Engine")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()

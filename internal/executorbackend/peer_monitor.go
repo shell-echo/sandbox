@@ -7,7 +7,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
 )
 
 func newExecutorPeerRegistry(remote *tls.Config, monitor connectiondrain.PeerMonitor,

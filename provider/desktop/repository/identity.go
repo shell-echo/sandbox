@@ -4,8 +4,8 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/desktop"
 )
 
 var identityDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

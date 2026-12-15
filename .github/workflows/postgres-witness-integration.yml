@@ -66,22 +66,22 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE sandbox_witness_provisioner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE sandbox_runtime_witness LOGIN PASSWORD 'runtime-test-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"
+            -c "CREATE ROLE sandbox_witness LOGIN PASSWORD 'runtime-test-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE sandbox_runtime_witness_denied LOGIN PASSWORD 'denied-test-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"
+            -c "CREATE ROLE sandbox_witness_denied LOGIN PASSWORD 'denied-test-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
-            -c "GRANT CONNECT ON DATABASE witness TO sandbox_runtime_witness, sandbox_runtime_witness_denied"
+            -c "GRANT CONNECT ON DATABASE witness TO sandbox_witness, sandbox_witness_denied"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
-            -c "GRANT USAGE ON SCHEMA sandbox_runtime TO sandbox_runtime_witness"
+            -c "GRANT USAGE ON SCHEMA sandbox TO sandbox_witness"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
-            -c "GRANT SELECT ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness"
+            -c "GRANT SELECT ON TABLE sandbox.action_history_witnesses TO sandbox_witness"
           psql -h 127.0.0.1 -U postgres -d witness -v ON_ERROR_STOP=1 \
-            -c "GRANT UPDATE (sequence, token, updated_at) ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness"
+            -c "GRANT UPDATE (sequence, token, updated_at) ON TABLE sandbox.action_history_witnesses TO sandbox_witness"
 
       - name: Run PostgreSQL witness and Redis rollback integration
         env:
-          SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_ADMIN_URL: postgres://postgres:postgres-test-password@127.0.0.1:5432/witness?sslmode=disable
-          SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_URL: postgres://sandbox_runtime_witness:runtime-test-password@127.0.0.1:5432/witness?sslmode=disable
-          SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_DENIED_URL: postgres://sandbox_runtime_witness_denied:denied-test-password@127.0.0.1:5432/witness?sslmode=disable
-          SANDBOX_RUNTIME_SHARED_CAPACITY_REDIS_URL: redis://127.0.0.1:6379/0
+          SANDBOX_ACTION_HISTORY_POSTGRES_ADMIN_URL: postgres://postgres:postgres-test-password@127.0.0.1:5432/witness?sslmode=disable
+          SANDBOX_ACTION_HISTORY_POSTGRES_URL: postgres://sandbox_witness:runtime-test-password@127.0.0.1:5432/witness?sslmode=disable
+          SANDBOX_ACTION_HISTORY_POSTGRES_DENIED_URL: postgres://sandbox_witness_denied:denied-test-password@127.0.0.1:5432/witness?sslmode=disable
+          SANDBOX_SHARED_CAPACITY_REDIS_URL: redis://127.0.0.1:6379/0
         run: go test -tags=integration -race -shuffle=on -count=1 ./gateway/capacity/redis

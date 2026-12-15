@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
+	"github.com/shell-echo/sandbox/internal/codingcontrolprotocol"
 )
 
 var ErrInvalidStatusClient = errors.New("invalid Coding Control status client")

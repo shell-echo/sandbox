@@ -3,7 +3,7 @@ package securityprofile
 import (
 	"sort"
 
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
 // The local gate must not infer an executable from a principal's broad kind
@@ -84,8 +84,8 @@ var slice6DesiredImageTargets = map[string]string{
 	"egress-policy-authority-provider-browser":       "egress-policy-state-authority",
 	"egress-policy-authority-provider-desktop":       "egress-policy-state-authority",
 	"public-ingress-relay":                           "phase6-ingress-relay",
-	"browser-sandbox-runtime":                        Slice6BrowserPublishedImage,
-	"desktop-sandbox-runtime":                        Slice6DesktopCandidateImage,
+	"browser-sandbox":                                Slice6BrowserPublishedImage,
+	"desktop-sandbox":                                Slice6DesktopCandidateImage,
 }
 
 // Slice6DesiredDeploymentNames exposes a copy of the reviewed deployment

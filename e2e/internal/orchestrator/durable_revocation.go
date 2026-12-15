@@ -18,10 +18,10 @@ import (
 
 	"github.com/coder/websocket"
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/durablerevocation/wire"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
-	redisrevocation "github.com/shell-echo/sandbox-runtime/gateway/revocation/redis"
+	"github.com/shell-echo/sandbox-e2e/internal/durablerevocation/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
+	redisrevocation "github.com/shell-echo/sandbox/gateway/revocation/redis"
 )
 
 const durableRevocationEvidenceName = "Browser Gateway durable distributed revocation black-box evidence"

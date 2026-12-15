@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopreference "github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
-	desktopreferencerepository "github.com/shell-echo/sandbox-runtime/provider/desktop/reference/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionreference "github.com/shell-echo/sandbox-runtime/provider/session/reference"
-	sessionreferencerepository "github.com/shell-echo/sandbox-runtime/provider/session/reference/repository"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	desktopreference "github.com/shell-echo/sandbox/provider/desktop/reference"
+	desktopreferencerepository "github.com/shell-echo/sandbox/provider/desktop/reference/repository"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionreference "github.com/shell-echo/sandbox/provider/session/reference"
+	sessionreferencerepository "github.com/shell-echo/sandbox/provider/session/reference/repository"
 )
 
 type SessionReferenceStore struct{ store *Store }

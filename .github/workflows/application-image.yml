@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/sandbox-runtime
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/sandbox
   BUILDER_BASE_DIGEST: sha256:51a7c389a5ddaf82f527191a1e9bff9928655130a44e4975dd1d7e0acf59f1ae
   RUNTIME_BASE_DIGEST: sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
 

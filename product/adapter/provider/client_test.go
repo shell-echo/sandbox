@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 type fixedClock struct{ value time.Time }
@@ -49,7 +49,7 @@ func TestClientDiscoversExactProfileAndSendsProtectedCreate(t *testing.T) {
 			if !ed25519.Verify(publicKey, []byte(parts[0]+"."+parts[1]), signature) {
 				t.Error("invalid JWS signature")
 			}
-			contextBytes, err := base64.RawURLEncoding.DecodeString(request.Header.Get("X-Sandbox-Runtime-Admission-Context"))
+			contextBytes, err := base64.RawURLEncoding.DecodeString(request.Header.Get("X-Sandbox-Admission-Context"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -345,7 +345,7 @@ func newTestClient(t *testing.T, server *httptest.Server, key ed25519.PrivateKey
 	client, err := New(Config{Origin: server.URL, HTTPClient: server.Client(), ExpectedRevisionID: LockedProviderRevision,
 		ExpectedTree: LockedProviderTree, ProviderResolutionID: "provider-main", AllowHTTPForTests: true, Clock: fixedClock{now},
 		Authority: Authority{Issuer: "https://product.example.test/controller", Subject: "spiffe://product/controller",
-			Audience: "urn:shell-echo:sandbox-runtime:provider-instance:test", KeyID: "product-key-1", PrivateKey: key},
+			Audience: "urn:shell-echo:sandbox:provider-instance:test", KeyID: "product-key-1", PrivateKey: key},
 		Profiles: []Profile{{ProductProfileID: "coding-shell-v1", RuntimeProfileID: "provider-shell-v1", ImageReference: "registry.invalid/sandbox",
 			ImageDigest: "sha256:" + strings.Repeat("d", 64), CPUMillis: 1000, MemoryBytes: 1 << 30, EphemeralBytes: 1 << 30, PIDsLimit: 128,
 			BaseRevisionID: "revision-empty", BaseRevisionDigest: "sha256:" + strings.Repeat("e", 64), PolicyDigest: "sha256:" + strings.Repeat("b", 64)}}})
@@ -368,7 +368,7 @@ func browserTestConfig(server *httptest.Server, key ed25519.PrivateKey, now time
 	return Config{Origin: server.URL, HTTPClient: server.Client(), ExpectedRevisionID: LockedProviderRevision,
 		ExpectedTree: LockedProviderTree, ProviderResolutionID: "provider-browser", AllowHTTPForTests: true, Clock: fixedClock{now},
 		Authority: Authority{Issuer: "https://product.example.test/controller", Subject: "spiffe://product/controller",
-			Audience: "urn:shell-echo:sandbox-runtime:provider-instance:test", KeyID: "product-key-1", PrivateKey: key},
+			Audience: "urn:shell-echo:sandbox:provider-instance:test", KeyID: "product-key-1", PrivateKey: key},
 		Profiles: []Profile{{ProductProfileID: product.BrowserSlotProfile, RuntimeProfileID: product.BrowserSlotProfile,
 			ImageReference: "registry.invalid/sandbox-browser@sha256:" + strings.Repeat("d", 64), ImageDigest: "sha256:" + strings.Repeat("d", 64),
 			Architecture: providerv1.ArchitectureAMD64, CPUMillis: 2000, MemoryBytes: 2 << 30, EphemeralBytes: 2 << 30, PIDsLimit: 256,

@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
 )
 
 // SandboxIdentitySlot is a finite, deployment-owned pair of container
@@ -28,8 +28,8 @@ type SandboxIdentitySlot struct {
 const maxSandboxSlotsPerTemplate = 1000
 
 var sandboxTemplateOwners = map[string]string{
-	"browser-sandbox-runtime": "provider-browser-runtime",
-	"desktop-sandbox-runtime": "provider-desktop-runtime",
+	"browser-sandbox": "provider-browser-runtime",
+	"desktop-sandbox": "provider-desktop-runtime",
 }
 
 // SandboxTemplateDigest binds the reviewed container policy independently
@@ -38,7 +38,7 @@ var sandboxTemplateOwners = map[string]string{
 func SandboxTemplateDigest(principal Principal) string {
 	principal.UID, principal.GID = 0, 0
 	encoded, _ := json.Marshal(principal)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-sandbox-template/v1\x00"), encoded...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-sandbox-template/v1\x00"), encoded...))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

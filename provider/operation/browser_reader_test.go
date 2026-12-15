@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	browser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserapplication "github.com/shell-echo/sandbox-runtime/provider/browser/application"
+	browser "github.com/shell-echo/sandbox/provider/browser"
+	browserapplication "github.com/shell-echo/sandbox/provider/browser/application"
 )
 
 type browserOperationSource func(context.Context, string) (browserapplication.Operation, error)

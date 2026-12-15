@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/moby/moby/api/types/volume"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 type testCodingExactDeletion struct {

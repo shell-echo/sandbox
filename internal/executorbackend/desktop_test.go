@@ -19,13 +19,13 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	providerremote "github.com/shell-echo/sandbox-runtime/provider/desktop/driver/remote"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	providerremote "github.com/shell-echo/sandbox/provider/desktop/driver/remote"
 )
 
 func TestDesktopBackendBridgesSignedBrokerSession(t *testing.T) {
@@ -45,7 +45,7 @@ func TestDesktopBackendBridgesSignedBrokerSession(t *testing.T) {
 
 	directory := t.TempDir()
 	material := writeTLSMaterial(t, directory)
-	backend, err := NewDesktop(DesktopConfig{Role: executorprotocol.RoleDesktop, ListenAddress: freeListenerAddress(t), BrokerSocketPath: socket, ExecutorIdentity: "executor-desktop-1", ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca, AllowedClientIdentities: []string{"spiffe://sandbox-runtime/browser-role"}, MaxSessions: 2, OperationTimeout: 5 * time.Second})
+	backend, err := NewDesktop(DesktopConfig{Role: executorprotocol.RoleDesktop, ListenAddress: freeListenerAddress(t), BrokerSocketPath: socket, ExecutorIdentity: "executor-desktop-1", ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca, AllowedClientIdentities: []string{"spiffe://sandbox/browser-role"}, MaxSessions: 2, OperationTimeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestDesktopRemoteDriverDemultiplexesMediaAndInput(t *testing.T) {
 
 	directory := t.TempDir()
 	material := writeTLSMaterial(t, directory)
-	backend, err := NewDesktop(DesktopConfig{Role: executorprotocol.RoleDesktop, ListenAddress: freeListenerAddress(t), BrokerSocketPath: socket, ExecutorIdentity: "executor-desktop-1", ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca, AllowedClientIdentities: []string{"spiffe://sandbox-runtime/browser-role"}, MaxSessions: 2, OperationTimeout: 5 * time.Second})
+	backend, err := NewDesktop(DesktopConfig{Role: executorprotocol.RoleDesktop, ListenAddress: freeListenerAddress(t), BrokerSocketPath: socket, ExecutorIdentity: "executor-desktop-1", ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca, AllowedClientIdentities: []string{"spiffe://sandbox/browser-role"}, MaxSessions: 2, OperationTimeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestDesktopBackendReadinessRequiresV2BrokerProbe(t *testing.T) {
 		probeDone <- writeErr
 	}()
 	material := writeTLSMaterial(t, t.TempDir())
-	backend, err := NewDesktop(DesktopConfig{Role: executorprotocol.RoleDesktop, ListenAddress: freeListenerAddress(t), BrokerSocketPath: socket, ExecutorIdentity: "executor-desktop-1", ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca, AllowedClientIdentities: []string{"spiffe://sandbox-runtime/browser-role"}, MaxSessions: 2, OperationTimeout: 5 * time.Second})
+	backend, err := NewDesktop(DesktopConfig{Role: executorprotocol.RoleDesktop, ListenAddress: freeListenerAddress(t), BrokerSocketPath: socket, ExecutorIdentity: "executor-desktop-1", ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca, AllowedClientIdentities: []string{"spiffe://sandbox/browser-role"}, MaxSessions: 2, OperationTimeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

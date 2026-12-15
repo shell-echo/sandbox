@@ -6,12 +6,12 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	LedgerSchema          = "sandbox-runtime.workload-certificate-ledger.v1"
+	LedgerSchema          = "sandbox.workload-certificate-ledger.v1"
 	certificateActive     = "active"
 	certificateRevoked    = "revoked"
 	certificateExpired    = "expired"

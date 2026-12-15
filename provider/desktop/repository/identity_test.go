@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/desktop"
 )
 
 func desktopIdentityTicket(request desktop.OpenRequest) sandboxidentity.Reservation {

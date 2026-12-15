@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 var (
@@ -237,7 +237,7 @@ func (c *Coordinator) AcceptCreate(ctx context.Context, request lifecycle.Create
 	if err := contextError(ctx); err != nil {
 		return repository.CreateResult{}, err
 	}
-	if (c.coding != nil || c.codingAtomic != nil) && (request.Spec.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+	if (c.coding != nil || c.codingAtomic != nil) && (request.Spec.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		request.Spec.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone})) {
 		return repository.CreateResult{}, ErrInvalidCoordinator
 	}

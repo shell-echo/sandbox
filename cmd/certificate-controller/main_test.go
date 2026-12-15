@@ -9,9 +9,9 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 func TestControllerShutdownErrorKeepsDrainAndRevokeFailures(t *testing.T) {
@@ -117,18 +117,18 @@ func TestReadBoundedAcceptsOnlyPrivateRegularDescriptorAtStart(t *testing.T) {
 
 func TestVaultEndpointMustMatchDeclaredTrustEdge(t *testing.T) {
 	profile := securityprofile.Profile{
-		External: []securityprofile.ExternalService{{Name: "vault", URI: "spiffe://sandbox-runtime.test/external/vault",
-			DNSNames: []string{"vault.sandbox-runtime.test"}}},
+		External: []securityprofile.ExternalService{{Name: "vault", URI: "spiffe://sandbox.test/external/vault",
+			DNSNames: []string{"vault.sandbox.test"}}},
 		TrustEdges: []securityprofile.TrustEdge{{ID: "certificate-vault", From: "certificate-controller", To: "vault",
-			Protocol: "https", Authentication: "mtls", Port: 8200, ToURI: "spiffe://sandbox-runtime.test/external/vault"}},
+			Protocol: "https", Authentication: "mtls", Port: 8200, ToURI: "spiffe://sandbox.test/external/vault"}},
 	}
-	if !vaultTrustEdgeMatches(profile, "https://vault.sandbox-runtime.test:8200", "vault.sandbox-runtime.test") {
+	if !vaultTrustEdgeMatches(profile, "https://vault.sandbox.test:8200", "vault.sandbox.test") {
 		t.Fatal("declared Vault endpoint rejected")
 	}
-	for _, endpoint := range []string{"https://other.test:8200", "https://vault.sandbox-runtime.test:8300",
-		"http://vault.sandbox-runtime.test:8200", "https://vault.sandbox-runtime.test:8200/other",
-		"https://vault.sandbox-runtime.test:8200?", "https://vault.sandbox-runtime.test:8200/%2f"} {
-		if vaultTrustEdgeMatches(profile, endpoint, "vault.sandbox-runtime.test") {
+	for _, endpoint := range []string{"https://other.test:8200", "https://vault.sandbox.test:8300",
+		"http://vault.sandbox.test:8200", "https://vault.sandbox.test:8200/other",
+		"https://vault.sandbox.test:8200?", "https://vault.sandbox.test:8200/%2f"} {
+		if vaultTrustEdgeMatches(profile, endpoint, "vault.sandbox.test") {
 			t.Fatalf("Vault endpoint drift accepted: %s", endpoint)
 		}
 	}
@@ -282,7 +282,7 @@ func TestControllerRequiresCompleteProfileBoundBrokerAgentInventory(t *testing.T
 		t.Fatal("v4 accepted pre-backdate request lifetime")
 	}
 	for name, change := range map[string]func(*configDocument){
-		"retired protocol":      func(c *configDocument) { c.Protocol = "sandbox-runtime.certificate-controller-config.v3" },
+		"retired protocol":      func(c *configDocument) { c.Protocol = "sandbox.certificate-controller-config.v3" },
 		"missing source path":   func(c *configDocument) { c.PeerCRLSourcesPath = "" },
 		"relative source path":  func(c *configDocument) { c.PeerCRLSourcesPath = "relative" },
 		"missing source digest": func(c *configDocument) { c.PeerCRLSourcesDigest = "" },

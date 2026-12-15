@@ -4,7 +4,7 @@
 
 ## System Boundaries
 
-`sandbox-runtime` strictly separates three surfaces with inward-pointing dependencies:
+`sandbox` strictly separates three surfaces with inward-pointing dependencies:
 
 1. **Provider Surface (`providerapi/`, `provider/`)**
    - Implements the repository-owned, contract-locked Provider API (`contract/`).
@@ -16,10 +16,10 @@
    - Persists state in PostgreSQL (`product/adapter/postgres`) and object payloads in S3-compatible storage (`product/adapter/blob/s3`).
    - Composes Provider and Gateway roles through clean adapter boundaries.
 3. **Local Management Surface (`server/`, `instance/`, `driver/`)**
-   - Exposes the standalone `/instances` HTTP API (`sandbox-runtime serve`) for local single-host development using Docker or macOS Apple Container.
+   - Exposes the standalone `/instances` HTTP API (`sandbox serve`) for local single-host development using Docker or macOS Apple Container.
    - Remains completely decoupled from the Provider wire contract.
 
-![Sandbox Runtime System Architecture](assets/architecture.svg)
+![Sandbox System Architecture](assets/architecture.svg)
 
 ### Composable Workspace & Warm Pool Lifecycle
 
@@ -89,7 +89,7 @@ sequenceDiagram
 
 ## Referenced Projects & Positioning
 
-`sandbox-runtime` targets teams delivering Agent capabilities to end users where a human must be able to take over at any time, permissions must remain revocable mid-session, and faults must not leave hidden duplicate side effects or orphaned resources across Terminal, Browser, Desktop, Files, and Development.
+`sandbox` targets teams delivering Agent capabilities to end users where a human must be able to take over at any time, permissions must remain revocable mid-session, and faults must not leave hidden duplicate side effects or orphaned resources across Terminal, Browser, Desktop, Files, and Development.
 
 The projects below operate at adjacent layers and informed these design boundaries:
 

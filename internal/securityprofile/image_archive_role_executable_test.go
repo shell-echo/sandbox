@@ -138,7 +138,7 @@ func TestReadVerifiedOCIArchiveRoleExecutableUsesOrderedLayers(t *testing.T) {
 }
 
 func TestReadVerifiedOCIArchiveDesktopBrokerRejectsAmbiguousLayers(t *testing.T) {
-	const target = "usr/local/libexec/sandbox-runtime/desktop-broker"
+	const target = "usr/local/libexec/sandbox/desktop-broker"
 	layer := func(entries ...roleTarEntry) []byte {
 		t.Helper()
 		var buffer bytes.Buffer
@@ -201,9 +201,9 @@ func TestReadVerifiedOCIArchiveDesktopBrokerRejectsAmbiguousLayers(t *testing.T)
 	for name, unsafe := range map[string][]byte{
 		"symlink": layer(roleTarEntry{name: target, mode: 0o555, typeFlag: tar.TypeSymlink}),
 		"mode":    layer(roleTarEntry{name: target, data: []byte("unsafe"), mode: 0o755, typeFlag: tar.TypeReg}),
-		"whiteout": layer(roleTarEntry{name: "usr/local/libexec/sandbox-runtime/.wh.desktop-broker",
+		"whiteout": layer(roleTarEntry{name: "usr/local/libexec/sandbox/.wh.desktop-broker",
 			mode: 0, typeFlag: tar.TypeReg}),
-		"ancestor symlink": layer(roleTarEntry{name: "usr/local/libexec/sandbox-runtime", mode: 0o777,
+		"ancestor symlink": layer(roleTarEntry{name: "usr/local/libexec/sandbox", mode: 0o777,
 			typeFlag: tar.TypeSymlink}, roleTarEntry{name: target, data: []byte("unsafe"), mode: 0o555, typeFlag: tar.TypeReg}),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -212,7 +212,7 @@ func TestReadVerifiedOCIArchiveDesktopBrokerRejectsAmbiguousLayers(t *testing.T)
 			}
 		})
 	}
-	whiteout := layer(roleTarEntry{name: "usr/local/libexec/sandbox-runtime/.wh.desktop-broker",
+	whiteout := layer(roleTarEntry{name: "usr/local/libexec/sandbox/.wh.desktop-broker",
 		mode: 0, typeFlag: tar.TypeReg})
 	if _, err := check(old, whiteout); err == nil {
 		t.Fatal("later Desktop broker whiteout retained earlier bytes")

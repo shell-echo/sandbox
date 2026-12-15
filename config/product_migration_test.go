@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 func TestLoadStrictProductMigrationConfiguration(t *testing.T) {
@@ -21,7 +21,7 @@ func TestLoadStrictProductMigrationConfiguration(t *testing.T) {
 mode = "production"
 
 [product_migration]
-schema_version = "sandbox-runtime.product-migration.v1"
+schema_version = "sandbox.product-migration.v1"
 enabled = true
 
 [product_migration.postgres]
@@ -33,7 +33,7 @@ max_connections = 1
 [product_migration.materials.provider]
 type = "unix-workload-material.v1"
 alias = "migration-agent"
-socket_path = "/tmp/sandbox-runtime-product-migration-agent.sock"
+socket_path = "/tmp/sandbox-product-migration-agent.sock"
 expected_uid = 501
 expected_gid = 20
 operation_timeout_seconds = 2
@@ -105,7 +105,7 @@ func TestProductMigrationRejectsRuntimeAuthorityAndCaching(t *testing.T) {
 			MaxConnections: 1,
 		},
 		Materials: ProductMaterialsConfig{
-			Provider: ProductMaterialProviderConfig{Type: ProductUnixMaterialProviderV1, Alias: "migration-agent", SocketPath: "/tmp/sandbox-runtime-product-migration-agent.sock", ExpectedUID: 501, ExpectedGID: 20, OperationTimeoutSeconds: 2},
+			Provider: ProductMaterialProviderConfig{Type: ProductUnixMaterialProviderV1, Alias: "migration-agent", SocketPath: "/tmp/sandbox-product-migration-agent.sock", ExpectedUID: 501, ExpectedGID: 20, OperationTimeoutSeconds: 2},
 			Bindings: []ProductMaterialBindingConfig{{ID: "product-migration-dsn", Provider: "migration-agent", Document: string(document)}},
 		},
 	}
@@ -137,7 +137,7 @@ func TestProductMigrationRejectsRuntimeAuthorityAndCaching(t *testing.T) {
 func TestProductServeConfigRejectsMigrationAuthorityField(t *testing.T) {
 	snapshotGlobals(t)
 	err := Load(writeConfig(t, `[product_process]
-schema_version = "sandbox-runtime.product-process.legacy-development.v1"
+schema_version = "sandbox.product-process.legacy-development.v1"
 enabled = true
 deployment_level = "development"
 [product_process.api]

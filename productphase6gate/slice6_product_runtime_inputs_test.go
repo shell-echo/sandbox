@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6ProductRuntimeInputsEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_RUNTIME_INPUTS"
+const slice6ProductRuntimeInputsEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_RUNTIME_INPUTS"
 
 // This extends the already prepared migration input set by exactly one
 // purpose-specific runtime PostgreSQL signer socket. It does not launch the

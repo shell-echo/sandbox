@@ -20,14 +20,14 @@ const (
 	EntrypointPath             = "entrypoint.sh"
 	PublicationWorkflowPath    = "../../../.github/workflows/desktop-image.yml"
 	SchemaVersion              = "sandbox.runtime/desktop-image/v1"
-	ProfileID                  = "sandbox-runtime-desktop-v1"
-	RuntimeClassName           = "sandbox-runtime-desktop"
+	ProfileID                  = "sandbox-desktop-v1"
+	RuntimeClassName           = "sandbox-desktop"
 	SourceRepository           = "docker.io/library/alpine"
 	SourceRelease              = "3.23"
 	SourceIndexDigest          = "sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40"
-	BrokerPath                 = "/usr/local/libexec/sandbox-runtime/desktop-broker"
+	BrokerPath                 = "/usr/local/libexec/sandbox/desktop-broker"
 	Entrypoint                 = "/usr/local/bin/desktop-runtime"
-	BrokerSocket               = "/tmp/sandbox-runtime-desktop-broker.sock"
+	BrokerSocket               = "/tmp/sandbox-desktop-broker.sock"
 	BrokerProtocol             = "sandbox.runtime/desktop-broker/v1"
 	SessionBrokerProtocol      = "sandbox.runtime/desktop-session/v1"
 	DisplayReference           = "ref:desktop-display:primary"
@@ -267,7 +267,7 @@ func (m Manifest) Validate() error {
 		m.Provenance.BuildContext != "profiles/desktop/image" || m.Provenance.GoVersion != "go1.26.8" ||
 		!m.Provenance.ReproducibleInputs || !m.Provenance.NativeDoubleBuildRequired ||
 		!m.Provenance.SignedAttestationRequiredForAdapter ||
-		m.Provenance.IndependentVerificationWorkflowPath != "github.com/shell-echo/sandbox-runtime/.github/workflows/desktop-image.yml" {
+		m.Provenance.IndependentVerificationWorkflowPath != "github.com/shell-echo/sandbox/.github/workflows/desktop-image.yml" {
 		return invalid("provenance boundary is invalid")
 	}
 	return nil

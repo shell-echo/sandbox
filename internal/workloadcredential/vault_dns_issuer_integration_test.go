@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/vaultbootstrap"
+	"github.com/shell-echo/sandbox/internal/vaultbootstrap"
 )
 
 const vaultDNSComponentImage = "docker.io/coredns/coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
@@ -48,12 +48,12 @@ func runVaultDNSIssuerSeparationComponent(t *testing.T, ctx context.Context, cli
 		server                          bool
 	}
 	roles := []roleSpec{
-		{name: "component-broker", commonName: "egress-broker-product.sandbox-runtime.test",
-			uri: "spiffe://sandbox-runtime.test/egress-broker-product", issuerID: broker.ID},
-		{name: "component-general", commonName: "product-runtime.sandbox-runtime.test",
-			uri: "spiffe://sandbox-runtime.test/product-runtime", issuerID: general.ID},
-		{name: "component-dns", commonName: "dns.sandbox-runtime.test",
-			uri: "spiffe://sandbox-runtime.test/external/dns", issuerID: general.ID, server: true},
+		{name: "component-broker", commonName: "egress-broker-product.sandbox.test",
+			uri: "spiffe://sandbox.test/egress-broker-product", issuerID: broker.ID},
+		{name: "component-general", commonName: "product-runtime.sandbox.test",
+			uri: "spiffe://sandbox.test/product-runtime", issuerID: general.ID},
+		{name: "component-dns", commonName: "dns.sandbox.test",
+			uri: "spiffe://sandbox.test/external/dns", issuerID: general.ID, server: true},
 	}
 	for _, role := range roles {
 		scopedVaultMust(t, ctx, client, http.MethodPost, endpoint+"/v1/pki/roles/"+role.name, rootToken,
@@ -284,7 +284,7 @@ func vaultDNSPair(t *testing.T, leaf vaultDNSLeaf) tls.Certificate {
 func vaultDNSExchange(address string, roots *x509.CertPool, pair tls.Certificate) error {
 	dialer := &net.Dialer{Timeout: 2 * time.Second}
 	connection, err := tls.DialWithDialer(dialer, "tcp", address, &tls.Config{MinVersion: tls.VersionTLS13,
-		MaxVersion: tls.VersionTLS13, RootCAs: roots, ServerName: "dns.sandbox-runtime.test",
+		MaxVersion: tls.VersionTLS13, RootCAs: roots, ServerName: "dns.sandbox.test",
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 			// Force the valid general leaf onto the wire even though the
 			// server's acceptable-CA list advertises only the broker CA.

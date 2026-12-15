@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 type protocolFixture struct {
@@ -50,7 +50,7 @@ func newProtocolFixture(t *testing.T) protocolFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, _ := url.Parse("spiffe://sandbox-runtime.test/product-runtime")
+	identity, _ := url.Parse("spiffe://sandbox.test/product-runtime")
 	digest := func(value string) string { return "sha256:" + strings.Repeat(value, 64) }
 	registry, err := securityprincipal.NewRegistry(digest("a"), digest("b"), nil)
 	if err != nil {
@@ -64,7 +64,7 @@ func newProtocolFixture(t *testing.T) protocolFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := Policy{ID: "product-runtime-tls", Registry: registry, Requester: requester, Subject: subject, TrustDomain: "sandbox-runtime.test", URI: identity.String(),
+	policy := Policy{ID: "product-runtime-tls", Registry: registry, Requester: requester, Subject: subject, TrustDomain: "sandbox.test", URI: identity.String(),
 		DNSNames: []string{"product.example.test"}, Usages: []string{"client_auth", "server_auth"}, VaultRole: "product-runtime", MaxTTLSeconds: 900,
 		ExpectedUID: 20001, ExpectedGID: 30001, PublicKey: agentPublic}
 	tlsKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -235,7 +235,7 @@ func TestProtocolRejectsSubstitutionAndNonCanonicalDocuments(t *testing.T) {
 		})
 	}
 	document, _ := json.Marshal(request)
-	duplicate := append([]byte(`{"protocol":"sandbox-runtime.workload-certificate.v1",`), document[1:]...)
+	duplicate := append([]byte(`{"protocol":"sandbox.workload-certificate.v1",`), document[1:]...)
 	unknown := append([]byte(`{"unknown":true,`), document[1:]...)
 	for _, candidate := range [][]byte{duplicate, unknown, append(document, '\n')} {
 		if _, _, err := DecodeRequest(candidate, map[string]Policy{fixture.policy.ID: fixture.policy}, fixture.now); err == nil {
@@ -279,7 +279,7 @@ func TestCredentialControllerMayRequestOnlyItsOwnManagedClientLeaf(t *testing.T)
 	policy := fixture.policy
 	policy.ID = "credential-controller-managed"
 	policy.Requester, policy.Subject = credential, credential
-	policy.URI = "spiffe://sandbox-runtime.test/workload-credential-controller"
+	policy.URI = "spiffe://sandbox.test/workload-credential-controller"
 	policy.DNSNames = nil
 	policy.Usages = []string{"client_auth"}
 	policy.VaultRole = "credential-controller-client"

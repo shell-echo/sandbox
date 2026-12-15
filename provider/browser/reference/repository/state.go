@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	"github.com/shell-echo/sandbox/provider/browser"
+	"github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 const snapshotVersion = 1

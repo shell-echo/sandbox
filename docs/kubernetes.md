@@ -2,7 +2,7 @@
 
 [简体中文](kubernetes.zh-CN.md)
 
-This guide deploys the `sandbox-runtime` application itself to Kubernetes. It
+This guide deploys the `sandbox` application itself to Kubernetes. It
 does not implement Kubernetes as a sandbox execution backend.
 
 The repository provides two Kustomize overlays under `deploy/kubernetes/`:
@@ -21,7 +21,7 @@ The Kustomize base contains:
 - a `ClusterIP` `Service`;
 - a default-deny-style ingress `NetworkPolicy` that permits port `8080` only
   from same-namespace Pods labelled
-  `sandbox-runtime.shell-echo.dev/client=true`;
+  `sandbox.shell-echo.dev/client=true`;
 - numeric non-root identity, default seccomp, no service-account token,
   read-only root filesystem, no privilege escalation, and no Linux
   capabilities;
@@ -49,26 +49,26 @@ The live mode requires:
 
 - a reachable current `kubectl` context;
 - an unused local port, `18082` by default; and
-- `sandbox-runtime:local` already available to every target node. The checked-in
+- `sandbox:local` already available to every target node. The checked-in
   development Deployment uses `imagePullPolicy: Never` because no application
   image is published yet.
 
 Run:
 
 ```bash
-SANDBOX_RUNTIME_KUBERNETES_LIVE=1 \
+SANDBOX_KUBERNETES_LIVE=1 \
   ./scripts/kubernetes-smoke.sh
 ```
 
 The script creates a uniquely named namespace, deploys the resources, waits for
 rollout, port-forwards the Service, verifies health/create/list, and deletes the
-namespace. Set `SANDBOX_RUNTIME_KUBERNETES_KEEP_NAMESPACE=1` to retain it.
+namespace. Set `SANDBOX_KUBERNETES_KEEP_NAMESPACE=1` to retain it.
 
 For another preloaded image tag:
 
 ```bash
-SANDBOX_RUNTIME_KUBERNETES_LIVE=1 \
-SANDBOX_RUNTIME_KUBERNETES_IMAGE=sandbox-runtime:test \
+SANDBOX_KUBERNETES_LIVE=1 \
+SANDBOX_KUBERNETES_IMAGE=sandbox:test \
   ./scripts/kubernetes-smoke.sh
 ```
 
@@ -77,11 +77,11 @@ SANDBOX_RUNTIME_KUBERNETES_IMAGE=sandbox-runtime:test \
 With Docker and kind available:
 
 ```bash
-kind create cluster --name sandbox-runtime
-docker build --tag sandbox-runtime:local .
-kind load docker-image sandbox-runtime:local --name sandbox-runtime
-SANDBOX_RUNTIME_KUBERNETES_LIVE=1 ./scripts/kubernetes-smoke.sh
-kind delete cluster --name sandbox-runtime
+kind create cluster --name sandbox
+docker build --tag sandbox:local .
+kind load docker-image sandbox:local --name sandbox
+SANDBOX_KUBERNETES_LIVE=1 ./scripts/kubernetes-smoke.sh
+kind delete cluster --name sandbox
 ```
 
 The smoke script owns only its unique namespace. Cluster creation, image
@@ -92,14 +92,14 @@ loading, and cluster deletion stay explicit operator actions.
 Create a namespace and apply the development base:
 
 ```bash
-kubectl create namespace sandbox-runtime
-kubectl apply --namespace sandbox-runtime \
+kubectl create namespace sandbox
+kubectl apply --namespace sandbox \
   --kustomize deploy/kubernetes/development
-kubectl rollout status --namespace sandbox-runtime \
-  deployment/sandbox-runtime --timeout=180s
+kubectl rollout status --namespace sandbox \
+  deployment/sandbox --timeout=180s
 ```
 
-Before using a remote registry, replace `sandbox-runtime:local` with an
+Before using a remote registry, replace `sandbox:local` with an
 immutable digest and change the pull policy in an operator-owned overlay. Do
 not put credentials in the `ConfigMap`; use a separate Secret and the protected
 Provider configuration model.

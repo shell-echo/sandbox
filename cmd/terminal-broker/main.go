@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/internal/terminalbroker"
+	"github.com/shell-echo/sandbox/internal/terminalbroker"
 )
 
 func main() {

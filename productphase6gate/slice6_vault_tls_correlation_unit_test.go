@@ -194,35 +194,35 @@ func TestSlice6OldClientTLSCanceledCaptureNoIssuer(t *testing.T) {
 // and bounded logs. A post-probe snapshot here tests the parser/capture path,
 // not the formal E runner's independent pre-probe process freeze.
 func TestSlice6OldClientTLSActualNoIssuerReplay(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_NOISSUER_REPLAY") != "1" {
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_NOISSUER_REPLAY") != "1" {
 		t.Skip("set exact no-issuer Vault server/probe identities for bounded replay")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	serverID := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_SERVER_ID")
+	serverID := os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_SERVER_ID")
 	before, err := slice6InspectTLSContainer(ctx, serverID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	directory := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_CERT_DIR")
+	directory := os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_CERT_DIR")
 	certDigest, err := slice6ReadTLSPublicCertificateDigest(
 		directory + "/bootstrap-client.pem")
 	if err != nil {
 		t.Fatal(err)
 	}
-	vaultIP := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_VAULT_IP")
+	vaultIP := os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_VAULT_IP")
 	record, err := slice6CaptureOldClientTLS(ctx, slice6OldClientTLSInput{
-		RunID:        os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_RUN_ID"),
+		RunID:        os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_RUN_ID"),
 		ServerID:     serverID,
-		ProbeID:      os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_PROBE_ID"),
-		NetworkID:    os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_NETWORK_ID"),
-		ControllerIP: os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_CONTROLLER_IP"),
+		ProbeID:      os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_PROBE_ID"),
+		NetworkID:    os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_NETWORK_ID"),
+		ControllerIP: os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_CONTROLLER_IP"),
 		VaultIP:      vaultIP, CertificateDigest: certDigest,
 		CertificateDirectory: directory,
 		ExpectedProbeCommand: slice6OldClientTLSExpectedCommand(vaultIP,
 			"server-ca.pem", "bootstrap-client.pem", "bootstrap-client-key.pem"),
 		BeforeServer: before,
-		ClientOutput: []byte(os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_TLS_CLIENT_OUTPUT")),
+		ClientOutput: []byte(os.Getenv("SANDBOX_PHASE6_SLICE6_TLS_CLIENT_OUTPUT")),
 	}, directory+"/bootstrap-client.pem")
 	if err != nil || record.Decision != "attributable_server_rejection" {
 		t.Fatalf("actual no-issuer pinned Vault correlation unavailable: %v", err)

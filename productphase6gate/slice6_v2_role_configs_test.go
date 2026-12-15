@@ -11,8 +11,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6V2ProductionRoleConfigsDecodeAll54AgentsAndAuthoritiesFromRealProfile(t *testing.T) {

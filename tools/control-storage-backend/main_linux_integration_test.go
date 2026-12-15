@@ -13,10 +13,10 @@ import (
 // The external operator fixture must keep its exact owned filesystem mounted
 // throughout this test. No alternate node, unmount or forced detach is allowed.
 func TestMountedBackendExclusiveDetachRefusal(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CONTROL_BACKEND_MOUNTED") != "1" {
+	if os.Getenv("SANDBOX_CONTROL_BACKEND_MOUNTED") != "1" {
 		t.Skip("explicit operator-authorized mounted-loop fixture required")
 	}
-	ns := os.Getenv("SANDBOX_RUNTIME_BACKEND_NAMESPACE")
+	ns := os.Getenv("SANDBOX_BACKEND_NAMESPACE")
 	if os.Geteuid() != 0 || !namespacePattern.MatchString(ns) {
 		t.Fatal("invalid diagnostic principal or namespace")
 	}

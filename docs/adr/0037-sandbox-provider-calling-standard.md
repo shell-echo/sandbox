@@ -35,9 +35,9 @@ making the Provider adapt to any consumer-specific model.
 
 ### Repository-owned calling standard
 
-`sandbox-runtime` owns the Sandbox Provider calling standard. Its normative
+`sandbox` owns the Sandbox Provider calling standard. Its normative
 resources remain under `contract/` and are locked by
-`compatibility/sandbox-runtime/contract.lock.json`. Repository architecture and
+`compatibility/sandbox/contract.lock.json`. Repository architecture and
 ADRs define ownership and release gates, but cannot override the locked wire
 resources.
 
@@ -66,7 +66,7 @@ The generic caller owns:
 - public Artifact publication and metadata, retention, billing, quotas, and
   aggregate usage accounting.
 
-`sandbox-runtime` owns:
+`sandbox` owns:
 
 - Provider-local sandbox, operation, lease, session, and runtime state;
 - backend provisioning, observation, execution, cancellation, cleanup, and

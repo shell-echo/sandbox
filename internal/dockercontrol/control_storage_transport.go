@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
 // Separate from the execution-scoped observer: this read surface intentionally

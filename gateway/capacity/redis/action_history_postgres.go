@@ -10,20 +10,20 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 const (
 	postgresActionHistoryWitnessFormatVersion int16 = 1
 
 	postgresActionHistoryLoadQuery = `SELECT format_version, sequence, token
-FROM sandbox_runtime.action_history_witnesses
+FROM sandbox.action_history_witnesses
 WHERE namespace_fingerprint = $1 AND policy_fingerprint = $2`
 
 	postgresActionHistoryProvisionQuery = `WITH durability AS MATERIALIZED (
     SELECT set_config('synchronous_commit', 'on', true)
 )
-INSERT INTO sandbox_runtime.action_history_witnesses
+INSERT INTO sandbox.action_history_witnesses
     (namespace_fingerprint, policy_fingerprint, format_version, sequence, token)
 SELECT $1, $2, $3, $4, $5 FROM durability
 ON CONFLICT (namespace_fingerprint, policy_fingerprint) DO NOTHING`
@@ -31,7 +31,7 @@ ON CONFLICT (namespace_fingerprint, policy_fingerprint) DO NOTHING`
 	postgresActionHistoryCompareAndSwapQuery = `WITH durability AS MATERIALIZED (
     SELECT set_config('synchronous_commit', 'on', true)
 )
-UPDATE sandbox_runtime.action_history_witnesses AS witness
+UPDATE sandbox.action_history_witnesses AS witness
 SET sequence = $3, token = $4, updated_at = clock_timestamp()
 FROM durability
 WHERE witness.namespace_fingerprint = $1 AND witness.policy_fingerprint = $2

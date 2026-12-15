@@ -14,16 +14,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
 )
 
 // This component diagnostic proves the pre-DDL privilege check and complete
 // Product/Provider migrations under schema-local CREATE. It is not the final
 // Vault/TLS nine-job migration gate.
 func TestRealMigrationPreDDLPrivilege(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_MIGRATION_DDL_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_MIGRATION_DDL_INTEGRATION=1")
+	if os.Getenv("SANDBOX_MIGRATION_DDL_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_MIGRATION_DDL_INTEGRATION=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -63,9 +63,9 @@ func TestRealMigrationPreDDLPrivilege(t *testing.T) {
 		"REVOKE CONNECT ON DATABASE product FROM PUBLIC",
 		"REVOKE CREATE ON DATABASE product FROM PUBLIC",
 		"GRANT CONNECT ON DATABASE product TO product_migrator",
-		"CREATE SCHEMA sandbox_runtime_product",
-		"REVOKE ALL ON SCHEMA sandbox_runtime_product FROM PUBLIC",
-		"GRANT USAGE,CREATE ON SCHEMA sandbox_runtime_product TO product_migrator",
+		"CREATE SCHEMA sandbox_product",
+		"REVOKE ALL ON SCHEMA sandbox_product FROM PUBLIC",
+		"GRANT USAGE,CREATE ON SCHEMA sandbox_product TO product_migrator",
 	} {
 		runPostgresDocker(t, ctx, "exec", "-u", "postgres", name, "psql", "-v", "ON_ERROR_STOP=1",
 			"-d", "product", "-c", sql)
@@ -81,10 +81,10 @@ func TestRealMigrationPreDDLPrivilege(t *testing.T) {
 	if err := VerifyBoundMigrationDDLConnection(ctx, connection, "provider", "product_migrator"); err == nil {
 		t.Fatal("wrong migration database admitted")
 	}
-	if _, err := connection.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS sandbox_runtime_product"); err == nil {
+	if _, err := connection.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS sandbox_product"); err == nil {
 		t.Fatal("legacy schema bootstrap unexpectedly succeeded without database-wide CREATE")
 	}
-	if _, err := connection.Exec(ctx, "CREATE TABLE sandbox_runtime_product.migration_precheck_probe(id bigint PRIMARY KEY)"); err != nil {
+	if _, err := connection.Exec(ctx, "CREATE TABLE sandbox_product.migration_precheck_probe(id bigint PRIMARY KEY)"); err != nil {
 		t.Fatalf("limited schema DDL failed: %v", err)
 	}
 	if _, err := connection.Exec(ctx, "CREATE SCHEMA forbidden_extra_schema"); err == nil {
@@ -118,9 +118,9 @@ func TestRealMigrationPreDDLPrivilege(t *testing.T) {
 			runPostgresDocker(t, ctx, "exec", "-u", "postgres", name, "psql", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", sql)
 		}
 		for _, sql := range []string{
-			"CREATE SCHEMA sandbox_runtime_provider",
-			"REVOKE ALL ON SCHEMA sandbox_runtime_provider FROM PUBLIC",
-			fmt.Sprintf("GRANT USAGE,CREATE ON SCHEMA sandbox_runtime_provider TO %s", job.role),
+			"CREATE SCHEMA sandbox_provider",
+			"REVOKE ALL ON SCHEMA sandbox_provider FROM PUBLIC",
+			fmt.Sprintf("GRANT USAGE,CREATE ON SCHEMA sandbox_provider TO %s", job.role),
 		} {
 			runPostgresDocker(t, ctx, "exec", "-u", "postgres", name, "psql", "-v", "ON_ERROR_STOP=1", "-d", job.database, "-c", sql)
 		}

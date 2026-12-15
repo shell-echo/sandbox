@@ -22,16 +22,16 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserapplication "github.com/shell-echo/sandbox-runtime/provider/browser/application"
-	browserdocker "github.com/shell-echo/sandbox-runtime/provider/browser/driver/docker"
-	networkdocker "github.com/shell-echo/sandbox-runtime/provider/browser/network/docker"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserapplication "github.com/shell-echo/sandbox/provider/browser/application"
+	browserdocker "github.com/shell-echo/sandbox/provider/browser/driver/docker"
+	networkdocker "github.com/shell-echo/sandbox/provider/browser/network/docker"
 )
 
-const browserCrashChildConfigEnv = "SANDBOX_RUNTIME_BROWSER_BOUND_CRASH_CHILD_CONFIG"
-const browserCrashOutputChildEnv = "SANDBOX_RUNTIME_BROWSER_CRASH_OUTPUT_CHILD"
+const browserCrashChildConfigEnv = "SANDBOX_BROWSER_BOUND_CRASH_CHILD_CONFIG"
+const browserCrashOutputChildEnv = "SANDBOX_BROWSER_CRASH_OUTPUT_CHILD"
 
 type browserCrashChildConfig struct {
 	Mode, RuntimeDSN, Checkpoint string

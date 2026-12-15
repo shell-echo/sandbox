@@ -5,10 +5,10 @@ package docker
 import (
 	"context"
 
-	browserdriver "github.com/shell-echo/sandbox-runtime/provider/browser/driver/docker"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/network/gateway"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
-	restricteddocker "github.com/shell-echo/sandbox-runtime/provider/network/restricted/docker"
+	browserdriver "github.com/shell-echo/sandbox/provider/browser/driver/docker"
+	"github.com/shell-echo/sandbox/provider/browser/network/gateway"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
+	restricteddocker "github.com/shell-echo/sandbox/provider/network/restricted/docker"
 )
 
 const (

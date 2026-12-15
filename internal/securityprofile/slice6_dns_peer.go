@@ -37,8 +37,8 @@ func (p Profile) IsSlice6DNSPeerEdge(edgeID, localPrincipalDigest, direction str
 			break
 		}
 	}
-	if service.Name != "dns" || service.URI != "spiffe://sandbox-runtime.test/external/dns" ||
-		len(service.DNSNames) != 1 || service.DNSNames[0] != "dns.sandbox-runtime.test" ||
+	if service.Name != "dns" || service.URI != "spiffe://sandbox.test/external/dns" ||
+		len(service.DNSNames) != 1 || service.DNSNames[0] != "dns.sandbox.test" ||
 		service.IdentityDigest == "" || service.IdentityDigest != service.Digest() {
 		return false
 	}

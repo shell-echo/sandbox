@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
 )
 
 // slice6V2VaultBootstrapResult summarizes the live Vault PKI, KV v2, ACL
@@ -206,7 +206,7 @@ func bootstrapSlice6V2VaultWithBundles(
 		brokerRootResp.Data.IssuerID, brokerRootResp.Data.Certificate = bid, bcertPEM
 	} else {
 		code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/root/generate/internal", map[string]any{
-			"common_name": "sandbox-runtime-slice6-v2-pki-" + runID[:8],
+			"common_name": "sandbox-slice6-v2-pki-" + runID[:8],
 			"issuer_name": "general-peer",
 			"ttl":         "24h",
 			"key_type":    "ec",
@@ -220,7 +220,7 @@ func bootstrapSlice6V2VaultWithBundles(
 		}
 
 		code, out, err = vaultAPICall(ctx, client, vaultAddr, rootToken, http.MethodPost, "/v1/pki/root/generate/internal", map[string]any{
-			"common_name": "sandbox-runtime-slice6-v2-broker-pki-" + runID[:8],
+			"common_name": "sandbox-slice6-v2-broker-pki-" + runID[:8],
 			"issuer_name": "broker-peer",
 			"ttl":         "24h",
 			"key_type":    "ec",
@@ -341,7 +341,7 @@ func bootstrapSlice6V2VaultWithBundles(
 			"email_protection_flag":              false,
 			"key_usage":                          []string{"DigitalSignature"},
 			"ext_key_usage":                      ekus,
-			"allowed_uri_sans":                   []string{"spiffe://sandbox-runtime.test/*", "spiffe://sandbox-runtime.internal/*"},
+			"allowed_uri_sans":                   []string{"spiffe://sandbox.test/*", "spiffe://sandbox.internal/*"},
 			"basic_constraints_valid_for_non_ca": true,
 			"not_before_duration":                "15s",
 			"max_ttl":                            "3600s",
@@ -417,7 +417,7 @@ func bootstrapSlice6V2VaultWithBundles(
 	res.ACLPolicies = policyNames
 	res.ScopedTokenRoles = roleNames
 
-	// 7. Seed run-scoped KV v2 secrets in canonical sandbox-runtime.vault-kv-material.v1 format
+	// 7. Seed run-scoped KV v2 secrets in canonical sandbox.vault-kv-material.v1 format
 	// at every exact entry.KVDataPaths[i] for all 11 material agents.
 	pgTargetByOwner := make(map[string]securityprofile.Slice6PostgresSignerTarget, 10)
 	for _, tgt := range securityprofile.Slice6DesiredFinalPostgresSignerTargets() {
@@ -444,16 +444,16 @@ func bootstrapSlice6V2VaultWithBundles(
 				if dbName == "" {
 					dbName = "product"
 				}
-				valBytes = []byte(fmt.Sprintf("postgres://%s:%s@postgres.sandbox-runtime.test:5432/%s?sslmode=verify-full", sqlRole, pgPass, dbName))
+				valBytes = []byte(fmt.Sprintf("postgres://%s:%s@postgres.sandbox.test:5432/%s?sslmode=verify-full", sqlRole, pgPass, dbName))
 			case secretref.PurposeActionHistoryWitnessDSN:
-				valBytes = []byte(fmt.Sprintf("postgres://browser_witness:%s@action-history.sandbox-runtime.test:5432/action_history?sslmode=verify-full", ahPass))
+				valBytes = []byte(fmt.Sprintf("postgres://browser_witness:%s@action-history.sandbox.test:5432/action_history?sslmode=verify-full", ahPass))
 			case secretref.PurposeCapacityValkeyCredentials:
 				valBytes, _ = json.Marshal(struct {
 					Protocol string `json:"protocol"`
 					Username string `json:"username"`
 					Password string `json:"password"`
 				}{
-					Protocol: "sandbox-runtime.capacity-valkey-credentials.v1",
+					Protocol: "sandbox.capacity-valkey-credentials.v1",
 					Username: "browser_capacity",
 					Password: "valkey-" + runID[:12],
 				})
@@ -474,7 +474,7 @@ func bootstrapSlice6V2VaultWithBundles(
 					Keys          []ringKey `json:"keys"`
 					RevokedKeyIDs []string  `json:"revoked_key_ids"`
 				}{
-					Version: "sandbox-runtime-product-access-key-ring-v1",
+					Version: "sandbox-product-access-key-ring-v1",
 					Keys: []ringKey{{
 						KeyID:     "product-identity-1",
 						Algorithm: "EdDSA",
@@ -517,7 +517,7 @@ func bootstrapSlice6V2VaultWithBundles(
 			}
 			secretPath := "/v1/" + entry.KVDataPaths[idx]
 			doc := map[string]any{
-				"schema":         "sandbox-runtime.vault-kv-material.v1",
+				"schema":         "sandbox.vault-kv-material.v1",
 				"binding_digest": binding.Digest(),
 				"version":        binding.Version,
 				"revision":       "rev-1",

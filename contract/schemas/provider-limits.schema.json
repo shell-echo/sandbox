@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:provider-limits:v1",
+  "$id": "urn:shell-echo:sandbox:contract:provider-limits:v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["max_cpu_millis", "max_memory_bytes", "max_ephemeral_storage_bytes", "max_lease_seconds", "max_exec_seconds"],

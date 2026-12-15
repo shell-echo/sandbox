@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const slice6PostgresPermissionEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_POSTGRES_PERMISSION_PROBE"
+const slice6PostgresPermissionEnv = "SANDBOX_PHASE6_SLICE6_POSTGRES_PERMISSION_PROBE"
 
 // This bounded Docker probe uses six harmless fixed one-byte files, not a
 // certificate, key or password. It proves the CHOWN-only order and that an

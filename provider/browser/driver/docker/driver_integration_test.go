@@ -15,16 +15,16 @@ import (
 
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browsercdp"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	"github.com/shell-echo/sandbox/internal/browsercdp"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
 // TestBrowserRelayTransportIntegration deliberately uses network=none. It
 // proves the locked image controls and private Docker exec/CDP transport only;
 // it is not restricted-egress or complete Browser runtime evidence.
 func TestBrowserRelayTransportIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BROWSER_ADAPTER_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_BROWSER_ADAPTER_INTEGRATION=1 to test the private Browser relay")
+	if os.Getenv("SANDBOX_BROWSER_ADAPTER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_BROWSER_ADAPTER_INTEGRATION=1 to test the private Browser relay")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -51,7 +51,7 @@ func TestBrowserRelayTransportIntegration(t *testing.T) {
 	if inspected, err := backend.inspectImage(ctx, image); err != nil || validateImage(inspected, manifest, browserimage.LockedPublication()) != nil {
 		t.Fatalf("locked image inspection failed: %v", err)
 	}
-	name := fmt.Sprintf("sandbox-runtime-browser-relay-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("sandbox-browser-relay-%d", time.Now().UnixNano())
 	id, err := backend.create(ctx, createRequest{
 		name: name, image: image, labels: map[string]string{managedLabel: "true"},
 		user: BrowserUser, workingDirectory: "/workspace",

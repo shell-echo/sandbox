@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	productprovider "github.com/shell-echo/sandbox-runtime/product/adapter/provider"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	productprovider "github.com/shell-echo/sandbox/product/adapter/provider"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 type integrationDesktopClock struct{ value time.Time }
@@ -138,9 +138,9 @@ func TestIntegrationDesktopNetworkDispatchObservationRecoveryAndClose(t *testing
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		`UPDATE sandbox_runtime_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
-		`UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
-		`UPDATE sandbox_runtime_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
+		`UPDATE sandbox_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
+		`UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
+		`UPDATE sandbox_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
 	} {
 		if _, err := pool.Exec(context.Background(), statement, tenantID); err != nil {
 			t.Fatal(err)
@@ -161,7 +161,7 @@ func TestIntegrationDesktopNetworkDispatchObservationRecoveryAndClose(t *testing
 			ExpectedRevisionID: productprovider.LockedDesktopProviderRevision, ExpectedTree: productprovider.LockedDesktopProviderTree,
 			ProviderResolutionID: "provider-desktop-integration", AllowHTTPForTests: true, Clock: integrationDesktopClock{now},
 			Authority: productprovider.Authority{Issuer: "https://product.example.test/controller", Subject: "spiffe://product/controller",
-				Audience: "urn:shell-echo:sandbox-runtime:provider-instance:integration", KeyID: "product-key-integration", PrivateKey: privateKey},
+				Audience: "urn:shell-echo:sandbox:provider-instance:integration", KeyID: "product-key-integration", PrivateKey: privateKey},
 			Profiles: []productprovider.Profile{{ProductProfileID: product.DesktopSlotProfile, RuntimeProfileID: product.DesktopSlotProfile,
 				ImageReference: publication.Image(), ImageDigest: publication.Digest, Architecture: providerv1.ArchitectureAMD64,
 				CPUMillis: 4000, MemoryBytes: 4 << 30, EphemeralBytes: 8 << 30, WorkspaceBytes: 4 << 30, PIDsLimit: 512,
@@ -202,16 +202,16 @@ func TestIntegrationDesktopNetworkDispatchObservationRecoveryAndClose(t *testing
 		t.Fatalf("Desktop slot reconcile count=%d err=%v", count, err)
 	}
 	var slotState, operationState string
-	if err := pool.QueryRow(context.Background(), `SELECT observed_state FROM sandbox_runtime_product.workspace_slots WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main'`, tenantID, created.Operation.WorkspaceID).Scan(&slotState); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT observed_state FROM sandbox_product.workspace_slots WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main'`, tenantID, created.Operation.WorkspaceID).Scan(&slotState); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1 AND operation_id=$2`, tenantID, putOperation.ID).Scan(&operationState); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_product.product_operations WHERE tenant_id=$1 AND operation_id=$2`, tenantID, putOperation.ID).Scan(&operationState); err != nil {
 		t.Fatal(err)
 	}
 	if slotState != "ready" || operationState != "succeeded" {
 		t.Fatalf("Desktop slot state=%q operation=%q", slotState, operationState)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.provider_bindings SET provider_generation=7 WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main' AND current`, tenantID, created.Operation.WorkspaceID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.provider_bindings SET provider_generation=7 WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main' AND current`, tenantID, created.Operation.WorkspaceID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -250,7 +250,7 @@ func TestIntegrationDesktopNetworkDispatchObservationRecoveryAndClose(t *testing
 	}
 	var handoff string
 	var connectionGeneration int64
-	if err := pool.QueryRow(context.Background(), `SELECT provider_handoff_reference,provider_connection_generation FROM sandbox_runtime_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, session.ID).Scan(&handoff, &connectionGeneration); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT provider_handoff_reference,provider_connection_generation FROM sandbox_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, session.ID).Scan(&handoff, &connectionGeneration); err != nil {
 		t.Fatal(err)
 	}
 	if handoff != "ref:desktop-session:"+openOperation.ID || connectionGeneration != 11 {
@@ -277,17 +277,17 @@ func TestIntegrationDesktopNetworkDispatchObservationRecoveryAndClose(t *testing
 	var current bool
 	var productGeneration, providerGeneration int64
 	var storedHandoff *string
-	if err := pool.QueryRow(context.Background(), `SELECT current,slot_generation,provider_generation FROM sandbox_runtime_product.provider_bindings WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main'`, tenantID, workspace.ID).Scan(&current, &productGeneration, &providerGeneration); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT current,slot_generation,provider_generation FROM sandbox_product.provider_bindings WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main'`, tenantID, workspace.ID).Scan(&current, &productGeneration, &providerGeneration); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT provider_handoff_reference FROM sandbox_runtime_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, session.ID).Scan(&storedHandoff); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT provider_handoff_reference FROM sandbox_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, session.ID).Scan(&storedHandoff); err != nil {
 		t.Fatal(err)
 	}
 	if !current || productGeneration != 1 || providerGeneration != 7 || storedHandoff != nil {
 		t.Fatalf("Desktop close changed slot binding current=%v product=%d provider=%d handoff=%v", current, productGeneration, providerGeneration, storedHandoff)
 	}
 	var replacementCount int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.outbox WHERE tenant_id=$1 AND operation_id=$2 AND message_type='slot.reconcile'`, tenantID, closeOperation.ID).Scan(&replacementCount); err != nil || replacementCount != 0 {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.outbox WHERE tenant_id=$1 AND operation_id=$2 AND message_type='slot.reconcile'`, tenantID, closeOperation.ID).Scan(&replacementCount); err != nil || replacementCount != 0 {
 		t.Fatalf("Desktop close scheduled slot replacement count=%d err=%v", replacementCount, err)
 	}
 }

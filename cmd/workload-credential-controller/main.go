@@ -20,12 +20,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
 )
 
 const (
-	configProtocol = "sandbox-runtime.workload-credential-controller-config.v1"
+	configProtocol = "sandbox.workload-credential-controller-config.v1"
 	maxConfigBytes = 2 << 20
 	managementFD   = 3
 )

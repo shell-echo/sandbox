@@ -23,10 +23,10 @@ import (
 	"time"
 
 	"github.com/pion/rtp"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase5evidence"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopgateway "github.com/shell-echo/sandbox-runtime/provider/desktop/gateway"
-	desktopreference "github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
+	"github.com/shell-echo/sandbox/internal/productphase5evidence"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopgateway "github.com/shell-echo/sandbox/provider/desktop/gateway"
+	desktopreference "github.com/shell-echo/sandbox/provider/desktop/reference"
 )
 
 type desktopSnapshot struct {
@@ -123,7 +123,7 @@ func removeDesktopRuntime(container string) {
 func brokerProbe(container string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "docker", "exec", container, "/usr/local/libexec/sandbox-runtime/desktop-broker", "probe").Run()
+	return exec.CommandContext(ctx, "docker", "exec", container, "/usr/local/libexec/sandbox/desktop-broker", "probe").Run()
 }
 
 func captureDesktop(container string) (desktopSnapshot, error) {

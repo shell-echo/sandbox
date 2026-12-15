@@ -38,7 +38,7 @@ invent a Provider wire operation or close the lifecycle protocol gap.
 
 ### Separate qualification profile
 
-Define `sandbox-runtime-external-caller-coding-shell-v1` as a black-box evidence
+Define `sandbox-external-caller-coding-shell-v1` as a black-box evidence
 profile outside the Provider Conformance Suites. Its exact requirements live in
 the content-addressed
 [`profile.json`](../../qualification/external-caller-coding-shell-v1/profile.json),
@@ -125,8 +125,8 @@ only. It does not execute an adapter, prove an independently implemented caller,
 or change Provider wire behavior.
 
 The profile is not a new meaning for either
-`sandbox-runtime-provider-v1` or
-`sandbox-runtime-provider-remote-discovery-v1`. A report records local and
+`sandbox-provider-v1` or
+`sandbox-provider-remote-discovery-v1`. A report records local and
 remote Suite execution independently and sets their exercised flags to false
 unless those exact Suites actually ran in the recorded topology.
 
@@ -134,7 +134,7 @@ unless those exact Suites actually ran in the recorded topology.
 
 The caller implementation and its qualification adapter must be supplied from
 an independently controlled source and release boundary outside the
-`sandbox-runtime` Git tree. Evidence pins both the actual executed caller
+`sandbox` Git tree. Evidence pins both the actual executed caller
 artifact digest and its immutable source or release identity and identifies its
 owner. Generated models from the
 public OpenAPI or JSON Schemas are allowed. Importing, linking, invoking, or

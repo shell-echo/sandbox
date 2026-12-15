@@ -28,12 +28,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 const (
-	vaultMTLSIntegrationEnvironment = "SANDBOX_RUNTIME_WORKLOAD_TLS_INTEGRATION"
+	vaultMTLSIntegrationEnvironment = "SANDBOX_WORKLOAD_TLS_INTEGRATION"
 	vaultMTLSIntegrationImage       = "docker.io/hashicorp/vault@sha256:47f14a6acb98f48d798a07df7c83f23a6e636e1cf724c5f8ff165cb32667a1e2"
 )
 
@@ -83,7 +83,7 @@ func TestVaultMTLSBootstrapSwitchesToManagedCertificateAndRevokesIt(t *testing.T
 	clientCA, clientCAKey := integrationCA(t, now, "Vault workload CA")
 	serverCertificate, serverKey := integrationCertificate(t, now, serverCA, serverCAKey, false, "", nil, []net.IP{net.ParseIP("127.0.0.1")})
 	bootstrapCertificate, bootstrapKey := integrationCertificate(t, now, clientCA, clientCAKey, true,
-		"spiffe://sandbox-runtime.test/certificate-controller", []string{"certificate-controller.internal.test"}, nil)
+		"spiffe://sandbox.test/certificate-controller", []string{"certificate-controller.internal.test"}, nil)
 	serverCAPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: serverCA.Raw})
 	clientCAPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: clientCA.Raw})
 	serverPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: serverCertificate.Raw})
@@ -150,7 +150,7 @@ storage "inmem" {}
 		t.Fatal(err)
 	}
 	policy := workloadpki.Policy{ID: "certificate-controller-vault-tls", Registry: registry, Requester: principal, Subject: principal,
-		TrustDomain: "sandbox-runtime.test", URI: "spiffe://sandbox-runtime.test/certificate-controller",
+		TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/certificate-controller",
 		DNSNames: []string{"certificate-controller.internal.test"}, Usages: []string{"client_auth"}, VaultRole: "certificate-controller-vault",
 		MaxTTLSeconds: 600, PublicKey: requestPublic}
 	bootstrapPair, err := ValidateBootstrapCertificate(bootstrapPEM, bootstrapKeyPEM, integrationRoots(clientCA), policy, now)

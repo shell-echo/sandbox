@@ -10,10 +10,10 @@ import (
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/sharedcapacity/wire"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	"github.com/shell-echo/sandbox-e2e/internal/sharedcapacity/wire"
+	"github.com/shell-echo/sandbox/gateway"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 var errReferenceUnavailable = errors.New("fixture Browser reference is unavailable")

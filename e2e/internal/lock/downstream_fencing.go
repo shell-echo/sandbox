@@ -13,10 +13,10 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	redisrevocation "github.com/shell-echo/sandbox-runtime/gateway/revocation/redis"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	redisrevocation "github.com/shell-echo/sandbox/gateway/revocation/redis"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
 const (
@@ -51,16 +51,16 @@ const (
 		"save \"\"\n" +
 		"maxmemory-policy noeviction\n"
 	DownstreamFencingACLTemplate = "user default off\n" +
-		"user e2e on >${PASSWORD} ~sandbox-runtime:{${CAPACITY_NAMESPACE_SHA256}}:capacity:* " +
-		"~sandbox-runtime:{${REVOCATION_NAMESPACE_SHA256}}:revocation:* " +
+		"user e2e on >${PASSWORD} ~sandbox:{${CAPACITY_NAMESPACE_SHA256}}:capacity:* " +
+		"~sandbox:{${REVOCATION_NAMESPACE_SHA256}}:revocation:* " +
 		"+ping +type +zcard +zscore +set +get +hset +hlen +hget +time +pttl +zremrangebyscore " +
 		"+zrange +incr +zadd +pexpireat +zrem +evalsha +eval\n"
 	DownstreamFencingV2ACLTemplate = "user default off\n" +
-		"user e2e on >${RUNTIME_PASSWORD} ~sandbox-runtime:{${CAPACITY_NAMESPACE_SHA256}}:capacity:* " +
-		"~sandbox-runtime:{${REVOCATION_NAMESPACE_SHA256}}:revocation:* " +
+		"user e2e on >${RUNTIME_PASSWORD} ~sandbox:{${CAPACITY_NAMESPACE_SHA256}}:capacity:* " +
+		"~sandbox:{${REVOCATION_NAMESPACE_SHA256}}:revocation:* " +
 		"+ping +type +zcard +zscore +set +get +hset +hlen +hget +hgetall +time +pttl +zremrangebyscore " +
 		"+zrange +incr +zadd +pexpireat +zrem +evalsha +eval\n" +
-		"user orchestrator on >${ORCHESTRATOR_PASSWORD} ~sandbox-runtime:{${CAPACITY_NAMESPACE_SHA256}}:capacity:* " +
+		"user orchestrator on >${ORCHESTRATOR_PASSWORD} ~sandbox:{${CAPACITY_NAMESPACE_SHA256}}:capacity:* " +
 		"+ping +type +exists +get +set +hget +hmget +hgetall +hset +hdel +zcard +zrange +pttl +dump +restore +del\n"
 )
 
@@ -590,7 +590,7 @@ func validatePostgresControlledRestoreLock(
 	}
 	expectedPostgres := PostgresControlledRestoreImage{
 		Image: PostgresWitnessImage, IndexDigest: PostgresWitnessIndex, ResolvedTag: PostgresWitnessResolvedTag,
-		Platforms: []string{"linux/amd64", "linux/arm64"}, Database: "witness", RuntimeRole: "sandbox_runtime_witness",
+		Platforms: []string{"linux/amd64", "linux/arm64"}, Database: "witness", RuntimeRole: "sandbox_witness",
 		MigrationPath: PostgresWitnessMigrationPath, MigrationSHA256: migrationDigest,
 		ProvenanceNotEstablished: true, SameRunner: true,
 	}

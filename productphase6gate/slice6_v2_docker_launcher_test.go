@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromRealProfile(t *testing.T) {
@@ -136,7 +136,7 @@ func TestSlice6V2DockerLauncherBuildsAll82PrincipalsAndRunsWaveLifecycleFromReal
 	cfgProvider := func(depName string) (slice6V2PrincipalConfigAttachment, bool, error) {
 		att := slice6V2PrincipalConfigAttachment{
 			HostConfigPath:      filepath.Join(workRoot, "configs", depName+".json"),
-			ContainerConfigPath: "/run/sandbox-runtime/config.json",
+			ContainerConfigPath: "/run/sandbox/config.json",
 			ConfigDigest:        sha256HexPrefixed([]byte("cfg:" + depName)),
 		}
 		if depName == "product-runtime-tls-agent" {

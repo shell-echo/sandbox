@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"github.com/spf13/viper"
 )
 
@@ -92,7 +92,7 @@ document = %q
 		material.SocketPath, material.AgentUID, material.AgentGID, material.OwnerGID, string(bindingDocument)))
 	if len(document) == 0 || len(document) > 64<<10 ||
 		bytes.Contains(document, []byte("postgres://")) || bytes.Contains(document, []byte("PRIVATE KEY")) ||
-		bytes.Contains(document, []byte("password =")) || strings.Contains(string(document), "SANDBOX_RUNTIME_") {
+		bytes.Contains(document, []byte("password =")) || strings.Contains(string(document), "SANDBOX_") {
 		clear(document)
 		return nil, errors.New("Product migration startup config is oversized or contains secret material")
 	}

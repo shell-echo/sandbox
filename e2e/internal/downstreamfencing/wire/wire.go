@@ -9,13 +9,13 @@ import (
 	"io"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 const (
 	ProtocolVersion    = 1
-	ProtocolName       = "sandbox-runtime.downstream-fencing.v1"
-	ActionACKPayload   = "sandbox-runtime-downstream-action-v1"
+	ProtocolName       = "sandbox.downstream-fencing.v1"
+	ActionACKPayload   = "sandbox-downstream-action-v1"
 	ResolvePath        = "/private/v1/browser/downstream-fence/resolve"
 	ConnectPath        = "/private/v1/browser/downstream-fence/connect"
 	MaxResolutionBytes = 4 << 10

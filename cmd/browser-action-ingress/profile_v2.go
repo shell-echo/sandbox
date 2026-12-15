@@ -10,16 +10,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/gateway/cdpfence"
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
-	"github.com/shell-echo/sandbox-runtime/option"
-	"github.com/shell-echo/sandbox-runtime/providerapi"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/gateway/cdpfence"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/rolematerials"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/option"
+	"github.com/shell-echo/sandbox/providerapi"
 )
 
 func serveV2(ctx context.Context, a authority, authorityPath string) error { //nolint:cyclop

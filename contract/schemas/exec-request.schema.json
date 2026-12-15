@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:exec-request:v1",
-  "title": "Sandbox Runtime Bounded Exec Request",
+  "$id": "urn:shell-echo:sandbox:contract:exec-request:v1",
+  "title": "Sandbox Bounded Exec Request",
   "type": "object",
   "additionalProperties": false,
   "required": [

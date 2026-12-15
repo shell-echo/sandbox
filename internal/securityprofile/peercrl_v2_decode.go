@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 // The wire identifiers and digest domains remain the existing CRL versions.

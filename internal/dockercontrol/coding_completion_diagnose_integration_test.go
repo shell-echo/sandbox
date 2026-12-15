@@ -17,21 +17,21 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
 // This opt-in diagnostic only re-reads the exact retained Unknown effect.
 // It never opens the mutable Docker API, changes a receipt, or retries a
 // physical create. The trace contains stable stage/category/status only.
 func TestCodingExistingUnknownReadOnlyDiagnosis(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CODING_DIAGNOSE_UNKNOWN") != "1" {
+	if os.Getenv("SANDBOX_CODING_DIAGNOSE_UNKNOWN") != "1" {
 		t.Skip("retained Unknown read-only diagnosis not enabled")
 	}
-	path := os.Getenv("SANDBOX_RUNTIME_CODING_DIAGNOSE_LEDGER")
-	effect := os.Getenv("SANDBOX_RUNTIME_CODING_DIAGNOSE_EFFECT")
-	host := os.Getenv("SANDBOX_RUNTIME_CODING_DIAGNOSE_UNIX_ENDPOINT")
+	path := os.Getenv("SANDBOX_CODING_DIAGNOSE_LEDGER")
+	effect := os.Getenv("SANDBOX_CODING_DIAGNOSE_EFFECT")
+	host := os.Getenv("SANDBOX_CODING_DIAGNOSE_UNIX_ENDPOINT")
 	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path ||
 		!controlDigest.MatchString(effect) || !strings.HasPrefix(host, "unix:///") {
 		t.Fatal("exact retained ledger/effect/Unix endpoint required")
@@ -89,7 +89,7 @@ func TestCodingExistingUnknownReadOnlyDiagnosis(t *testing.T) {
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: testControlDigest("d"), OwnerDeployment: template.OwnerDeployment,
 		OwnerPrincipalDigest: template.OwnerPrincipalDigest, Namespace: "provider-coding",
-		ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: templateDigest, ImageDigest: template.Image.Descriptor.Digest,
 		ImageConfigDigest: template.Image.ConfigDigest, NetworkMode: "none", Limits: limits,
 		Capacity: codingidentity.LocalCandidateCapacity, Slots: slots}
@@ -172,16 +172,16 @@ func TestCodingExistingUnknownReadOnlyDiagnosis(t *testing.T) {
 	if err != nil || decoded.recheck(binding, receipt.Authority, template, documents, policy, current) != nil {
 		t.Fatalf("current physical proof did not persist/reload/recheck; resources retained: %v", err)
 	}
-	if os.Getenv("SANDBOX_RUNTIME_CODING_CLEANUP_RETAINED") != "1" {
+	if os.Getenv("SANDBOX_CODING_CLEANUP_RETAINED") != "1" {
 		t.Logf("retained effect proof digest=%s persisted privately; no mutation or receipt transition",
 			proof.CompletionDigest)
 		return
 	}
-	if os.Getenv("SANDBOX_RUNTIME_CODING_CLEANUP_EFFECT") != effect ||
-		os.Getenv("SANDBOX_RUNTIME_CODING_CLEANUP_RUNTIME_ID") !=
+	if os.Getenv("SANDBOX_CODING_CLEANUP_EFFECT") != effect ||
+		os.Getenv("SANDBOX_CODING_CLEANUP_RUNTIME_ID") !=
 			"59453b2d12080d2a75f30a77103e2ede50a3535e7bf862ee29698ca182f8d256" ||
-		proof.RuntimeID != os.Getenv("SANDBOX_RUNTIME_CODING_CLEANUP_RUNTIME_ID") ||
-		os.Getenv("SANDBOX_RUNTIME_CODING_PRIOR_PROOF_DIGEST") != decoded.PreviousReadOnlyProof {
+		proof.RuntimeID != os.Getenv("SANDBOX_CODING_CLEANUP_RUNTIME_ID") ||
+		os.Getenv("SANDBOX_CODING_PRIOR_PROOF_DIGEST") != decoded.PreviousReadOnlyProof {
 		t.Fatal("cleanup does not match the exact retained effect/runtime/prior observation")
 	}
 	current, err = readReceiptState(path, binding)
@@ -202,7 +202,7 @@ func TestCodingExistingUnknownReadOnlyDiagnosis(t *testing.T) {
 		DaemonIdentity    string    `json:"daemon_identity"`
 		DaemonEnvironment string    `json:"daemon_environment"`
 		At                time.Time `json:"at"`
-	}{"sandbox-runtime.test-only-coding-cleanup-intent.v1", effect,
+	}{"sandbox.test-only-coding-cleanup-intent.v1", effect,
 		proof.RuntimeID, volumeNames, current.Revision, proof.CompletionDigest,
 		proof.Daemon.IdentityDigest, proof.Daemon.EnvironmentDigest, time.Now().UTC()}
 	if _, err := writeAndReadCodingPrivateJSON(filepath.Join(privateDir, "private-cleanup-intent.json"), intent); err != nil {
@@ -240,7 +240,7 @@ func TestCodingExistingUnknownReadOnlyDiagnosis(t *testing.T) {
 		ReceiptStatus   ReceiptStatus              `json:"receipt_status"`
 		Absent          [2]CodingResourceInventory `json:"absent"`
 		At              time.Time                  `json:"at"`
-	}{"sandbox-runtime.test-only-coding-cleanup-result.v1", effect, proof.RuntimeID,
+	}{"sandbox.test-only-coding-cleanup-result.v1", effect, proof.RuntimeID,
 		volumeNames, proof.CompletionDigest, stillUnknown.Revision,
 		stillUnknown.Records[0].Status, absent, time.Now().UTC()}
 	if _, err := writeAndReadCodingPrivateJSON(filepath.Join(privateDir, "private-cleanup-result.json"), result); err != nil {

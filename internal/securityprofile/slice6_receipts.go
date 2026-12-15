@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	slice6ReceiptIndexProtocol = "sandbox-runtime.phase6-slice6-receipt-index.v1"
-	slice6ReceiptProtocol      = "sandbox-runtime.phase6-slice6-run-receipt.v1"
-	slice6DockerRunLabel       = "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"
+	slice6ReceiptIndexProtocol = "sandbox.phase6-slice6-receipt-index.v1"
+	slice6ReceiptProtocol      = "sandbox.phase6-slice6-run-receipt.v1"
+	slice6DockerRunLabel       = "io.github.shell-echo.sandbox.phase6-slice6-run"
 	maxSlice6ReceiptIndexSize  = 2 << 20
 	maxSlice6ReceiptSize       = 2 << 20
 )

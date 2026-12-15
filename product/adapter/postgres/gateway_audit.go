@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
 )
 
 type GatewayAuditRepository struct {
@@ -37,7 +37,7 @@ func (r *GatewayAuditRepository) RecordGatewayEvent(ctx context.Context, binding
 	}
 	opCtx, cancel := context.WithTimeout(ctx, r.store.operationTimeout)
 	defer cancel()
-	_, err = r.store.pool.Exec(opCtx, `INSERT INTO sandbox_runtime_product.security_audit(event_id,tenant_id,actor_type,actor_id,action,resource_type,resource_id,outcome,reason_code,request_id,occurred_at)VALUES($1,$2,$3,$4,$5,'connection_grant',$6,$7,$8,$1,$9)`, eventID, binding.TenantID, string(binding.Actor.Type), binding.Actor.ID, "gateway."+string(event.Type), binding.ConnectionID, outcome, string(event.Type), event.At)
+	_, err = r.store.pool.Exec(opCtx, `INSERT INTO sandbox_product.security_audit(event_id,tenant_id,actor_type,actor_id,action,resource_type,resource_id,outcome,reason_code,request_id,occurred_at)VALUES($1,$2,$3,$4,$5,'connection_grant',$6,$7,$8,$1,$9)`, eventID, binding.TenantID, string(binding.Actor.Type), binding.Actor.ID, "gateway."+string(event.Type), binding.ConnectionID, outcome, string(event.Type), event.At)
 	if err != nil {
 		return product.ErrStoreUnavailable
 	}

@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/browser/network/gateway"
+	"github.com/shell-echo/sandbox/provider/browser/network/gateway"
 )
 
 func main() {

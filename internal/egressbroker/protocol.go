@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	ProtocolID = "sandbox-runtime.egress-broker.v1"
+	ProtocolID = "sandbox.egress-broker.v1"
 	OpenType   = "open"
 	AcceptType = "accepted"
 	DenyType   = "denied"
@@ -137,7 +137,7 @@ func decodeAccepted(document []byte, request Open, policy Policy, now time.Time)
 func openDigest(request Open) string {
 	request.RequestDigest = ""
 	document, _ := json.Marshal(request)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/egress-broker/open/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/egress-broker/open/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

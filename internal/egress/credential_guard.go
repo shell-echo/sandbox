@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 // CredentialResolver is intentionally narrower than a material registry. The

@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopapplication "github.com/shell-echo/sandbox-runtime/provider/desktop/application"
-	desktoprepository "github.com/shell-echo/sandbox-runtime/provider/desktop/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	desktopapplication "github.com/shell-echo/sandbox/provider/desktop/application"
+	desktoprepository "github.com/shell-echo/sandbox/provider/desktop/repository"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 var desktopSessionEndpointPattern = regexp.MustCompile(`^ref:desktop-session:[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)

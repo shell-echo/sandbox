@@ -1,11 +1,11 @@
 package main
 
 import (
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const configProtocolV3 = "sandbox-runtime.workload-credential-controller-config.v3"
+const configProtocolV3 = "sandbox.workload-credential-controller-config.v3"
 
 // credentialProfileView carries the validated fields shared by Profile (v2
 // config protocol) and ProfileV2 (v3 config protocol). A rejected ProfileV2

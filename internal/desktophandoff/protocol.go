@@ -11,12 +11,12 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 const (
-	ProtocolID       = "sandbox-runtime.desktop-handoff.v1"
+	ProtocolID       = "sandbox.desktop-handoff.v1"
 	ResourceDesktop  = "desktop"
 	StatusAccepted   = "accepted"
 	StatusRejected   = "rejected"
@@ -157,7 +157,7 @@ func AuthorityDigest(r OpenRequest) string {
 		Fence           string `json:"controller_fence"`
 		AuthorityExpiry string `json:"authority_expires_at"`
 		HandoffExpiry   string `json:"handoff_expires_at"`
-	}{"sandbox-runtime/desktop-private-binding", BindingVersion, r.BindingIssuer, r.TenantBindingDigest, r.ProviderRevisionID, r.SandboxID, r.DesktopSessionID, r.HandoffReference, r.ConnectionGeneration, r.ConnectionEpoch, r.ControllerFence, r.AuthorityExpiresAt, r.HandoffExpiresAt}
+	}{"sandbox/desktop-private-binding", BindingVersion, r.BindingIssuer, r.TenantBindingDigest, r.ProviderRevisionID, r.SandboxID, r.DesktopSessionID, r.HandoffReference, r.ConnectionGeneration, r.ConnectionEpoch, r.ControllerFence, r.AuthorityExpiresAt, r.HandoffExpiresAt}
 	return digestDocument(value)
 }
 
@@ -167,13 +167,13 @@ func RequestDigest(r OpenRequest) string {
 		Version   int                      `json:"version"`
 		Authority string                   `json:"authority_digest"`
 		Media     desktopmedia.MediaPolicy `json:"media_policy"`
-	}{"sandbox-runtime/desktop-private-request", BindingVersion, AuthorityDigest(r), r.MediaPolicy}
+	}{"sandbox/desktop-private-request", BindingVersion, AuthorityDigest(r), r.MediaPolicy}
 	return digestDocument(value)
 }
 
 func digestDocument(value any) string {
 	document, _ := json.Marshal(value)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/desktop-private-digest/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/desktop-private-digest/v1\x00"), document...))
 	return fmt.Sprintf("sha256:%x", digest[:])
 }
 

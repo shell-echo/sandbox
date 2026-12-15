@@ -12,7 +12,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
 )
 
 type ClientConfig struct {

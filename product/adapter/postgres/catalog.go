@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func (s *Store) PublishArtifact(ctx context.Context, command product.PublishArtifactCommand) (product.Artifact, error) {
@@ -22,7 +22,7 @@ func (s *Store) PublishArtifact(ctx context.Context, command product.PublishArti
 	var workspaceVersion int64
 	var objectReference string
 	err = tx.QueryRow(opCtx, `SELECT w.version,t.digest,t.size_bytes,t.object_reference,clock_timestamp()
-FROM sandbox_runtime_product.workspaces w JOIN sandbox_runtime_product.blob_transfers t ON t.tenant_id=w.tenant_id AND t.workspace_id=w.workspace_id
+FROM sandbox_product.workspaces w JOIN sandbox_product.blob_transfers t ON t.tenant_id=w.tenant_id AND t.workspace_id=w.workspace_id
 WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND t.transfer_id=$5 AND t.actor_type=$3 AND t.actor_id=$4 AND t.direction='upload' AND t.state='complete'
 FOR UPDATE OF w,t`, command.TenantID, command.WorkspaceID, string(command.Actor.Type), command.Actor.ID, command.Request.UploadTransferID).Scan(&workspaceVersion, &artifact.Digest, &artifact.SizeBytes, &objectReference, &artifact.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -36,7 +36,7 @@ FOR UPDATE OF w,t`, command.TenantID, command.WorkspaceID, string(command.Actor.
 	}
 	artifact.ID, artifact.WorkspaceID, artifact.SlotKey = command.ArtifactID, command.WorkspaceID, command.Request.SlotKey
 	artifact.Name, artifact.MediaType, artifact.State, artifact.CreatedBy = command.Request.Name, command.Request.MediaType, "available", command.Actor
-	_, err = tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.artifacts(tenant_id,artifact_id,workspace_id,slot_key,name,media_type,size_bytes,digest,state,object_reference,created_actor_type,created_actor_id,created_at)
+	_, err = tx.Exec(opCtx, `INSERT INTO sandbox_product.artifacts(tenant_id,artifact_id,workspace_id,slot_key,name,media_type,size_bytes,digest,state,object_reference,created_actor_type,created_actor_id,created_at)
 VALUES($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8,'available',$9,$10,$11,$12)`, command.TenantID, artifact.ID, artifact.WorkspaceID, artifact.SlotKey, artifact.Name, artifact.MediaType, artifact.SizeBytes, artifact.Digest, objectReference, string(command.Actor.Type), command.Actor.ID, artifact.CreatedAt)
 	if err != nil {
 		return product.Artifact{}, storeError(ctx, opCtx, err, false)
@@ -57,14 +57,14 @@ func (s *Store) ListArtifacts(ctx context.Context, tenantID string, actor produc
 		return product.ArtifactPage{}, err
 	}
 	query := `SELECT a.artifact_id,a.workspace_id,COALESCE(a.slot_key,''),a.name,a.media_type,a.size_bytes,a.digest,a.state,a.created_actor_type,a.created_actor_id,a.created_at
-FROM sandbox_runtime_product.artifacts a JOIN sandbox_runtime_product.workspaces w ON w.tenant_id=a.tenant_id AND w.workspace_id=a.workspace_id
+FROM sandbox_product.artifacts a JOIN sandbox_product.workspaces w ON w.tenant_id=a.tenant_id AND w.workspace_id=a.workspace_id
 WHERE a.tenant_id=$1 AND a.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4
 ORDER BY a.created_at DESC,a.artifact_id DESC LIMIT $5`
 	args := []any{tenantID, workspaceID, string(actor.Type), actor.ID, limit + 1}
 	if cursor != "" {
 		query = `SELECT a.artifact_id,a.workspace_id,COALESCE(a.slot_key,''),a.name,a.media_type,a.size_bytes,a.digest,a.state,a.created_actor_type,a.created_actor_id,a.created_at
-FROM sandbox_runtime_product.artifacts a JOIN sandbox_runtime_product.workspaces w ON w.tenant_id=a.tenant_id AND w.workspace_id=a.workspace_id
-WHERE a.tenant_id=$1 AND a.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND (a.created_at,a.artifact_id)<(SELECT created_at,artifact_id FROM sandbox_runtime_product.artifacts WHERE tenant_id=$1 AND workspace_id=$2 AND artifact_id=$5)
+FROM sandbox_product.artifacts a JOIN sandbox_product.workspaces w ON w.tenant_id=a.tenant_id AND w.workspace_id=a.workspace_id
+WHERE a.tenant_id=$1 AND a.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND (a.created_at,a.artifact_id)<(SELECT created_at,artifact_id FROM sandbox_product.artifacts WHERE tenant_id=$1 AND workspace_id=$2 AND artifact_id=$5)
 ORDER BY a.created_at DESC,a.artifact_id DESC LIMIT $6`
 		args = []any{tenantID, workspaceID, string(actor.Type), actor.ID, cursor, limit + 1}
 	}
@@ -95,7 +95,7 @@ func (s *Store) GetArtifact(ctx context.Context, tenantID string, actor product.
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	item, err := scanArtifact(s.pool.QueryRow(opCtx, `SELECT a.artifact_id,a.workspace_id,COALESCE(a.slot_key,''),a.name,a.media_type,a.size_bytes,a.digest,a.state,a.created_actor_type,a.created_actor_id,a.created_at
-FROM sandbox_runtime_product.artifacts a JOIN sandbox_runtime_product.workspaces w ON w.tenant_id=a.tenant_id AND w.workspace_id=a.workspace_id
+FROM sandbox_product.artifacts a JOIN sandbox_product.workspaces w ON w.tenant_id=a.tenant_id AND w.workspace_id=a.workspace_id
 WHERE a.tenant_id=$1 AND a.artifact_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4`, tenantID, artifactID, string(actor.Type), actor.ID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return product.Artifact{}, product.ErrNotFound
@@ -122,7 +122,7 @@ func (s *Store) StartRecording(ctx context.Context, command product.StartRecordi
 	}
 	var policy, kind string
 	var now time.Time
-	err = tx.QueryRow(opCtx, `SELECT s.recording_policy,s.kind,clock_timestamp() FROM sandbox_runtime_product.runtime_sessions s JOIN sandbox_runtime_product.workspaces w ON w.tenant_id=s.tenant_id AND w.workspace_id=s.workspace_id
+	err = tx.QueryRow(opCtx, `SELECT s.recording_policy,s.kind,clock_timestamp() FROM sandbox_product.runtime_sessions s JOIN sandbox_product.workspaces w ON w.tenant_id=s.tenant_id AND w.workspace_id=s.workspace_id
 WHERE s.tenant_id=$1 AND s.workspace_id=$2 AND s.session_id=$3 AND w.owner_actor_type=$4 AND w.owner_actor_id=$5 FOR UPDATE OF s,w`, command.TenantID, command.WorkspaceID, command.Request.SessionID, string(command.Actor.Type), command.Actor.ID).Scan(&policy, &kind, &now)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return product.RecordingRecord{}, product.ErrNotFound
@@ -148,24 +148,24 @@ WHERE s.tenant_id=$1 AND s.workspace_id=$2 AND s.session_id=$3 AND w.owner_actor
 	var activeCount, activeLimit int
 	var retainedBytes, byteLimit int64
 	if err := tx.QueryRow(opCtx, `SELECT
-    (SELECT count(*) FROM sandbox_runtime_product.recordings WHERE tenant_id=$1 AND state IN('recording','finalizing')),
-    COALESCE((SELECT max_active_recordings FROM sandbox_runtime_product.tenant_quotas WHERE tenant_id=$1),16),
-    COALESCE((SELECT sum(COALESCE(size_bytes,0)) FROM sandbox_runtime_product.recordings WHERE tenant_id=$1 AND state IN('recording','finalizing','available')),0),
-    COALESCE((SELECT max_recording_bytes FROM sandbox_runtime_product.tenant_quotas WHERE tenant_id=$1),1073741824)`, command.TenantID).Scan(&activeCount, &activeLimit, &retainedBytes, &byteLimit); err != nil {
+    (SELECT count(*) FROM sandbox_product.recordings WHERE tenant_id=$1 AND state IN('recording','finalizing')),
+    COALESCE((SELECT max_active_recordings FROM sandbox_product.tenant_quotas WHERE tenant_id=$1),16),
+    COALESCE((SELECT sum(COALESCE(size_bytes,0)) FROM sandbox_product.recordings WHERE tenant_id=$1 AND state IN('recording','finalizing','available')),0),
+    COALESCE((SELECT max_recording_bytes FROM sandbox_product.tenant_quotas WHERE tenant_id=$1),1073741824)`, command.TenantID).Scan(&activeCount, &activeLimit, &retainedBytes, &byteLimit); err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
 	if activeCount >= activeLimit || retainedBytes >= byteLimit {
 		return product.RecordingRecord{}, product.ErrQuotaExceeded
 	}
 	var active bool
-	if err := tx.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_runtime_product.recordings WHERE tenant_id=$1 AND session_id=$2 AND state IN('recording','finalizing','available'))`, command.TenantID, command.Request.SessionID).Scan(&active); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.recordings WHERE tenant_id=$1 AND session_id=$2 AND state IN('recording','finalizing','available'))`, command.TenantID, command.Request.SessionID).Scan(&active); err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
 	if active {
 		return product.RecordingRecord{}, product.ErrControlConflict
 	}
 	record := product.RecordingRecord{Recording: product.Recording{ID: command.RecordingID, WorkspaceID: command.WorkspaceID, SessionID: command.Request.SessionID, Type: command.Request.RecordingType, State: "recording", StartedAt: now, RetentionExpiresAt: now.Add(time.Duration(command.Request.RetentionSeconds) * time.Second)}, TenantID: command.TenantID, KeyReference: command.KeyReference, ConsentReference: command.Request.ConsentReference}
-	_, err = tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.recordings(tenant_id,recording_id,workspace_id,session_id,recording_type,state,encryption_key_reference,consent_reference,started_at,retention_expires_at) VALUES($1,$2,$3,$4,$5,'recording',$6,$7,$8,$9)`, record.TenantID, record.ID, record.WorkspaceID, record.SessionID, record.Type, record.KeyReference, record.ConsentReference, record.StartedAt, record.RetentionExpiresAt)
+	_, err = tx.Exec(opCtx, `INSERT INTO sandbox_product.recordings(tenant_id,recording_id,workspace_id,session_id,recording_type,state,encryption_key_reference,consent_reference,started_at,retention_expires_at) VALUES($1,$2,$3,$4,$5,'recording',$6,$7,$8,$9)`, record.TenantID, record.ID, record.WorkspaceID, record.SessionID, record.Type, record.KeyReference, record.ConsentReference, record.StartedAt, record.RetentionExpiresAt)
 	if err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
@@ -201,7 +201,7 @@ func (s *Store) ListRecordings(ctx context.Context, tenantID string, actor produ
 	query := recordingSelect + ` WHERE r.tenant_id=$1 AND r.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 ORDER BY r.started_at DESC,r.recording_id DESC LIMIT $5`
 	args := []any{tenantID, workspaceID, string(actor.Type), actor.ID, limit + 1}
 	if cursor != "" {
-		query = recordingSelect + ` WHERE r.tenant_id=$1 AND r.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND (r.started_at,r.recording_id)<(SELECT started_at,recording_id FROM sandbox_runtime_product.recordings WHERE tenant_id=$1 AND workspace_id=$2 AND recording_id=$5) ORDER BY r.started_at DESC,r.recording_id DESC LIMIT $6`
+		query = recordingSelect + ` WHERE r.tenant_id=$1 AND r.workspace_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4 AND (r.started_at,r.recording_id)<(SELECT started_at,recording_id FROM sandbox_product.recordings WHERE tenant_id=$1 AND workspace_id=$2 AND recording_id=$5) ORDER BY r.started_at DESC,r.recording_id DESC LIMIT $6`
 		args = []any{tenantID, workspaceID, string(actor.Type), actor.ID, cursor, limit + 1}
 	}
 	rows, err := s.pool.Query(opCtx, query, args...)
@@ -242,13 +242,13 @@ func (s *Store) AppendRecordingSegment(ctx context.Context, tenantID, recordingI
 	var count int64
 	var retainedPrevious string
 	var retainedSize int64
-	if err := tx.QueryRow(opCtx, `SELECT state FROM sandbox_runtime_product.recordings WHERE tenant_id=$1 AND recording_id=$2 FOR UPDATE`, tenantID, recordingID).Scan(&state); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT state FROM sandbox_product.recordings WHERE tenant_id=$1 AND recording_id=$2 FOR UPDATE`, tenantID, recordingID).Scan(&state); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return product.RecordingRecord{}, product.ErrNotFound
 		}
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
-	if err := tx.QueryRow(opCtx, `SELECT COUNT(sequence),COALESCE((SELECT digest FROM sandbox_runtime_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2 ORDER BY sequence DESC LIMIT 1),''),COALESCE(SUM(size_bytes),0) FROM sandbox_runtime_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID).Scan(&count, &retainedPrevious, &retainedSize); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT COUNT(sequence),COALESCE((SELECT digest FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2 ORDER BY sequence DESC LIMIT 1),''),COALESCE(SUM(size_bytes),0) FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID).Scan(&count, &retainedPrevious, &retainedSize); err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
 	if state != "recording" || sequence != count+1 || previous != retainedPrevious || retainedSize+size > product.MaxRecordingBytes {
@@ -256,18 +256,18 @@ func (s *Store) AppendRecordingSegment(ctx context.Context, tenantID, recordingI
 	}
 	var tenantBytes, tenantLimit int64
 	if err := tx.QueryRow(opCtx, `SELECT
-    COALESCE((SELECT sum(COALESCE(size_bytes,0)) FROM sandbox_runtime_product.recordings WHERE tenant_id=$1 AND state IN('recording','finalizing','available')),0),
-    COALESCE((SELECT max_recording_bytes FROM sandbox_runtime_product.tenant_quotas WHERE tenant_id=$1),1073741824)`, tenantID).Scan(&tenantBytes, &tenantLimit); err != nil {
+    COALESCE((SELECT sum(COALESCE(size_bytes,0)) FROM sandbox_product.recordings WHERE tenant_id=$1 AND state IN('recording','finalizing','available')),0),
+    COALESCE((SELECT max_recording_bytes FROM sandbox_product.tenant_quotas WHERE tenant_id=$1),1073741824)`, tenantID).Scan(&tenantBytes, &tenantLimit); err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
 	if tenantBytes+size > tenantLimit {
 		return product.RecordingRecord{}, product.ErrQuotaExceeded
 	}
-	_, err = tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.recording_segments(tenant_id,recording_id,sequence,object_reference,digest,previous_digest,size_bytes,started_at,completed_at) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9)`, tenantID, recordingID, sequence, reference, digest, previous, size, startedAt, completedAt)
+	_, err = tx.Exec(opCtx, `INSERT INTO sandbox_product.recording_segments(tenant_id,recording_id,sequence,object_reference,digest,previous_digest,size_bytes,started_at,completed_at) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9)`, tenantID, recordingID, sequence, reference, digest, previous, size, startedAt, completedAt)
 	if err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_product.recordings SET size_bytes=$3 WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID, retainedSize+size); err != nil {
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.recordings SET size_bytes=$3 WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID, retainedSize+size); err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
 	if err := tx.Commit(opCtx); err != nil {
@@ -279,7 +279,7 @@ func (s *Store) AppendRecordingSegment(ctx context.Context, tenantID, recordingI
 func (s *Store) FinalizeRecording(ctx context.Context, tenantID, recordingID, digest string, size int64, completedAt time.Time) (product.RecordingRecord, error) {
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	tag, err := s.pool.Exec(opCtx, `UPDATE sandbox_runtime_product.recordings r SET state='available',digest=$3,size_bytes=$4,completed_at=$5,integrity_manifest_reference='hash-chain:'||$3 WHERE tenant_id=$1 AND recording_id=$2 AND state='recording' AND size_bytes=$4 AND EXISTS(SELECT 1 FROM sandbox_runtime_product.recording_segments s WHERE s.tenant_id=r.tenant_id AND s.recording_id=r.recording_id AND s.digest=$3 AND s.sequence=(SELECT MAX(sequence) FROM sandbox_runtime_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2))`, tenantID, recordingID, digest, size, completedAt)
+	tag, err := s.pool.Exec(opCtx, `UPDATE sandbox_product.recordings r SET state='available',digest=$3,size_bytes=$4,completed_at=$5,integrity_manifest_reference='hash-chain:'||$3 WHERE tenant_id=$1 AND recording_id=$2 AND state='recording' AND size_bytes=$4 AND EXISTS(SELECT 1 FROM sandbox_product.recording_segments s WHERE s.tenant_id=r.tenant_id AND s.recording_id=r.recording_id AND s.digest=$3 AND s.sequence=(SELECT MAX(sequence) FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2))`, tenantID, recordingID, digest, size, completedAt)
 	if err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
@@ -292,8 +292,8 @@ func (s *Store) FinalizeRecording(ctx context.Context, tenantID, recordingID, di
 func (s *Store) FailRecording(ctx context.Context, tenantID string, actor product.ActorRef, recordingID string, completedAt time.Time) error {
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	tag, err := s.pool.Exec(opCtx, `UPDATE sandbox_runtime_product.recordings r SET state='failed',completed_at=$5
-FROM sandbox_runtime_product.workspaces w
+	tag, err := s.pool.Exec(opCtx, `UPDATE sandbox_product.recordings r SET state='failed',completed_at=$5
+FROM sandbox_product.workspaces w
 WHERE r.tenant_id=$1 AND r.recording_id=$2 AND r.state IN('recording','finalizing')
 AND w.tenant_id=r.tenant_id AND w.workspace_id=r.workspace_id AND w.owner_actor_type=$3 AND w.owner_actor_id=$4`, tenantID, recordingID, string(actor.Type), actor.ID, completedAt)
 	if err != nil {
@@ -313,7 +313,7 @@ func (s *Store) LeaseExpiredRecordings(ctx context.Context, limit int) ([]produc
 		return nil, storeError(ctx, opCtx, err, false)
 	}
 	defer rollbackBounded(tx, s.operationTimeout)
-	rows, err := tx.Query(opCtx, `WITH selected AS (SELECT tenant_id,recording_id FROM sandbox_runtime_product.recordings WHERE state IN('recording','available','failed','expired') AND retention_expires_at<=clock_timestamp() ORDER BY retention_expires_at FOR UPDATE SKIP LOCKED LIMIT $1) UPDATE sandbox_runtime_product.recordings r SET state='expired' FROM selected s WHERE r.tenant_id=s.tenant_id AND r.recording_id=s.recording_id RETURNING r.tenant_id,r.recording_id,r.encryption_key_reference`, limit)
+	rows, err := tx.Query(opCtx, `WITH selected AS (SELECT tenant_id,recording_id FROM sandbox_product.recordings WHERE state IN('recording','available','failed','expired') AND retention_expires_at<=clock_timestamp() ORDER BY retention_expires_at FOR UPDATE SKIP LOCKED LIMIT $1) UPDATE sandbox_product.recordings r SET state='expired' FROM selected s WHERE r.tenant_id=s.tenant_id AND r.recording_id=s.recording_id RETURNING r.tenant_id,r.recording_id,r.encryption_key_reference`, limit)
 	if err != nil {
 		return nil, storeError(ctx, opCtx, err, false)
 	}
@@ -345,7 +345,7 @@ func (s *Store) LeaseExpiredRecordings(ctx context.Context, limit int) ([]produc
 func (s *Store) MarkRecordingDeleted(ctx context.Context, tenantID, recordingID string, deletedAt time.Time) error {
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	tag, err := s.pool.Exec(opCtx, `UPDATE sandbox_runtime_product.recordings SET state='deleted',deleted_at=$3 WHERE tenant_id=$1 AND recording_id=$2 AND state='expired'`, tenantID, recordingID, deletedAt)
+	tag, err := s.pool.Exec(opCtx, `UPDATE sandbox_product.recordings SET state='deleted',deleted_at=$3 WHERE tenant_id=$1 AND recording_id=$2 AND state='expired'`, tenantID, recordingID, deletedAt)
 	if err != nil {
 		return storeError(ctx, opCtx, err, false)
 	}
@@ -355,7 +355,7 @@ func (s *Store) MarkRecordingDeleted(ctx context.Context, tenantID, recordingID 
 	return nil
 }
 
-const recordingSelect = `SELECT r.recording_id,r.workspace_id,COALESCE(r.session_id,''),COALESCE(r.agent_run_id,''),r.recording_type,r.state,COALESCE(r.digest,''),COALESCE(r.size_bytes,0),r.started_at,COALESCE(r.completed_at,'epoch'::timestamptz),r.retention_expires_at,r.tenant_id,r.encryption_key_reference,r.consent_reference FROM sandbox_runtime_product.recordings r JOIN sandbox_runtime_product.workspaces w ON w.tenant_id=r.tenant_id AND w.workspace_id=r.workspace_id`
+const recordingSelect = `SELECT r.recording_id,r.workspace_id,COALESCE(r.session_id,''),COALESCE(r.agent_run_id,''),r.recording_type,r.state,COALESCE(r.digest,''),COALESCE(r.size_bytes,0),r.started_at,COALESCE(r.completed_at,'epoch'::timestamptz),r.retention_expires_at,r.tenant_id,r.encryption_key_reference,r.consent_reference FROM sandbox_product.recordings r JOIN sandbox_product.workspaces w ON w.tenant_id=r.tenant_id AND w.workspace_id=r.workspace_id`
 
 type catalogScanner interface{ Scan(...any) error }
 
@@ -383,7 +383,7 @@ func (s *Store) getRecordingInternal(ctx context.Context, tenantID, recordingID 
 	return record, err
 }
 func (s *Store) loadRecordingSegments(ctx context.Context, tenantID, recordingID string) ([]product.RecordingSegment, error) {
-	rows, err := s.pool.Query(ctx, `SELECT sequence,object_reference,digest,COALESCE(previous_digest,''),size_bytes,started_at,completed_at FROM sandbox_runtime_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2 ORDER BY sequence`, tenantID, recordingID)
+	rows, err := s.pool.Query(ctx, `SELECT sequence,object_reference,digest,COALESCE(previous_digest,''),size_bytes,started_at,completed_at FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2 ORDER BY sequence`, tenantID, recordingID)
 	if err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
@@ -399,7 +399,7 @@ func (s *Store) loadRecordingSegments(ctx context.Context, tenantID, recordingID
 	return result, rows.Err()
 }
 func loadSegmentReferences(ctx context.Context, tx pgx.Tx, tenantID, recordingID string) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT object_reference FROM sandbox_runtime_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2 ORDER BY sequence`, tenantID, recordingID)
+	rows, err := tx.Query(ctx, `SELECT object_reference FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2 ORDER BY sequence`, tenantID, recordingID)
 	if err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
@@ -417,7 +417,7 @@ func loadSegmentReferences(ctx context.Context, tx pgx.Tx, tenantID, recordingID
 
 func (s *Store) authorizeCatalogWorkspace(ctx context.Context, tenantID string, actor product.ActorRef, workspaceID string) error {
 	var authorized bool
-	err := s.pool.QueryRow(ctx, `SELECT true FROM sandbox_runtime_product.workspaces WHERE tenant_id=$1 AND workspace_id=$2 AND owner_actor_type=$3 AND owner_actor_id=$4`, tenantID, workspaceID, string(actor.Type), actor.ID).Scan(&authorized)
+	err := s.pool.QueryRow(ctx, `SELECT true FROM sandbox_product.workspaces WHERE tenant_id=$1 AND workspace_id=$2 AND owner_actor_type=$3 AND owner_actor_id=$4`, tenantID, workspaceID, string(actor.Type), actor.ID).Scan(&authorized)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return product.ErrNotFound
 	}

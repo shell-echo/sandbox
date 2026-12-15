@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
 )
 
 func TestBridgeReplayLedgerPersistsAcrossRestart(t *testing.T) {

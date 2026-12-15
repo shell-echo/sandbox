@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const testToken = "product-identity-file-token-000001"
 
 func TestLoadStrictIdentityBindings(t *testing.T) {
-	path := writeIdentityFile(t, `{"version":"sandbox-runtime-product-static-identities-v1","bindings":[{"token":"product-identity-file-token-000001","tenant_id":"tenant-1","actor_type":"human","actor_id":"actor-1","role":"owner"}]}`)
+	path := writeIdentityFile(t, `{"version":"sandbox-product-static-identities-v1","bindings":[{"token":"product-identity-file-token-000001","tenant_id":"tenant-1","actor_type":"human","actor_id":"actor-1","role":"owner"}]}`)
 	authenticator, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -29,10 +29,10 @@ func TestLoadStrictIdentityBindings(t *testing.T) {
 
 func TestLoadRejectsUnknownDuplicateAndUnsafeBindings(t *testing.T) {
 	for name, body := range map[string]string{
-		"unknown":   `{"version":"sandbox-runtime-product-static-identities-v1","bindings":[],"extra":true}`,
+		"unknown":   `{"version":"sandbox-product-static-identities-v1","bindings":[],"extra":true}`,
 		"version":   `{"version":"other","bindings":[]}`,
-		"duplicate": `{"version":"sandbox-runtime-product-static-identities-v1","bindings":[{"token":"product-identity-file-token-000001","tenant_id":"tenant-1","actor_type":"human","actor_id":"actor-1","role":"owner"},{"token":"product-identity-file-token-000001","tenant_id":"tenant-2","actor_type":"human","actor_id":"actor-2","role":"owner"}]}`,
-		"multiple":  `{"version":"sandbox-runtime-product-static-identities-v1","bindings":[]} {}`,
+		"duplicate": `{"version":"sandbox-product-static-identities-v1","bindings":[{"token":"product-identity-file-token-000001","tenant_id":"tenant-1","actor_type":"human","actor_id":"actor-1","role":"owner"},{"token":"product-identity-file-token-000001","tenant_id":"tenant-2","actor_type":"human","actor_id":"actor-2","role":"owner"}]}`,
+		"multiple":  `{"version":"sandbox-product-static-identities-v1","bindings":[]} {}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Load(writeIdentityFile(t, body)); err == nil {
@@ -40,7 +40,7 @@ func TestLoadRejectsUnknownDuplicateAndUnsafeBindings(t *testing.T) {
 			}
 		})
 	}
-	path := writeIdentityFile(t, `{"version":"sandbox-runtime-product-static-identities-v1","bindings":[{"token":"product-identity-file-token-000001","tenant_id":"tenant-1","actor_type":"human","actor_id":"actor-1","role":"owner"}]}`)
+	path := writeIdentityFile(t, `{"version":"sandbox-product-static-identities-v1","bindings":[{"token":"product-identity-file-token-000001","tenant_id":"tenant-1","actor_type":"human","actor_id":"actor-1","role":"owner"}]}`)
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}

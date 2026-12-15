@@ -7,11 +7,11 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const executionScopeLabel = "io.github.shell-echo.sandbox-runtime.execution-scope"
+const executionScopeLabel = "io.github.shell-echo.sandbox.execution-scope"
 
 var executionVolumeRoles = [4]string{"inputs", "workspace", "outputs", "scratch"}
 var executionTargets = [4]string{"/inputs", "/workspace", "/outputs", "/tmp"}
@@ -25,8 +25,8 @@ func executionMounts(r executionResources) []codingidentity.VolumeMount {
 }
 func executionLabels(b executionBinding, a executionCreate, role string) map[string]string {
 	return map[string]string{codingManagedLabel: "true", executionScopeLabel: a.digest(),
-		"io.github.shell-echo.sandbox-runtime.execution-binding":  b.digest(),
-		"io.github.shell-echo.sandbox-runtime.execution-protocol": executionReceiptProtocol,
+		"io.github.shell-echo.sandbox.execution-binding":  b.digest(),
+		"io.github.shell-echo.sandbox.execution-protocol": executionReceiptProtocol,
 		codingProfileLabel: b.Storage.ProfileDigest, codingTemplateLabel: b.Storage.TemplateDigest,
 		codingSlotLabel: a.SlotID, codingRoleLabel: role}
 }

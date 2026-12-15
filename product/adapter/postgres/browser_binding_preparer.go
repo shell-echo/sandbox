@@ -3,8 +3,8 @@ package productpostgres
 import (
 	"context"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
 )
 
 // BrowserHandoffKeySelection is fixed by the validated Product/Provider

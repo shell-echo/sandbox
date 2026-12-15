@@ -11,12 +11,12 @@ import (
 
 const (
 	Slice6GuestWorkspaceRoot          = "/workspace"
-	Slice6GuestStateRoot              = "/var/lib/sandbox-runtime/guest-state"
+	Slice6GuestStateRoot              = "/var/lib/sandbox/guest-state"
 	Slice6GuestInputsRoot             = "/inputs"
 	Slice6GuestOutputsRoot            = "/outputs"
 	Slice6GuestTempRoot               = "/tmp"
 	Slice6GuestInputsManifestFileName = "input-manifest.json"
-	Slice6GuestInputsManifest         = `{"protocol":"sandbox-runtime.guest-inputs.v1","entries":[]}`
+	Slice6GuestInputsManifest         = `{"protocol":"sandbox.guest-inputs.v1","entries":[]}`
 )
 
 type Slice6GuestStorageReceipt struct {
@@ -28,7 +28,7 @@ type Slice6GuestStorageReceipt struct {
 func (r Slice6GuestStorageReceipt) Validate(identity, storageID string) error {
 	decoded, err := hex.DecodeString(identity)
 	if err != nil || len(identity) != 32 || hex.EncodeToString(decoded) != identity ||
-		r.Protocol != "sandbox-runtime.guest-storage.v1" || r.Identity != identity ||
+		r.Protocol != "sandbox.guest-storage.v1" || r.Identity != identity ||
 		r.StorageID != storageID || (storageID != "guest-workspace" && storageID != "guest-state" && storageID != "guest-inputs") {
 		return errSlice6DesiredInventory
 	}

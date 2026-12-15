@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/internal/browserhandoffv2"
-	"github.com/shell-echo/sandbox-runtime/internal/browseringress"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/internal/browserhandoffv2"
+	"github.com/shell-echo/sandbox/internal/browseringress"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 const BrowserActionV2Path = "/browser/action"
@@ -216,10 +216,10 @@ func admittedProviderOpen(open browseringress.Open, now time.Time) (browserhando
 	}
 	identity := struct {
 		Domain, Grant, Request, Binding, Reference string
-	}{"sandbox-runtime/browser-ingress-attempt/v2", open.GrantConnectionID, open.RequestID,
+	}{"sandbox/browser-ingress-attempt/v2", open.GrantConnectionID, open.RequestID,
 		open.TenantBindingDigest, open.HandoffReference}
 	document, _ := json.Marshal(identity)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/browser-ingress-attempt/v2\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/browser-ingress-attempt/v2\x00"), document...))
 	attempt := hex.EncodeToString(sum[:])
 	private := browserhandoffv2.OpenRequest{
 		BindingVersion: browserhandoffv2.BindingVersion, BindingIssuer: browserhandoffv2.BindingIssuer,

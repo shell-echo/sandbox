@@ -13,5 +13,5 @@
 ## 本地构建
 
 ```bash
-docker build -t sandbox-runtime-full:local profiles/full
+docker build -t sandbox-full:local profiles/full
 ```

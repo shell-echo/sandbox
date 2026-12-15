@@ -4,7 +4,7 @@
 
 ## 系统边界
 
-`sandbox-runtime` 通过向内收敛的依赖方向严格分离三个接口面：
+`sandbox` 通过向内收敛的依赖方向严格分离三个接口面：
 
 1. **Provider 执行面（`providerapi/`、`provider/`）**
    - 实现仓库自有、契约锁定的 Provider API（`contract/`）。
@@ -16,10 +16,10 @@
    - 状态持久化在 PostgreSQL（`product/adapter/postgres`），大对象存储在 S3 兼容对象存储（`product/adapter/blob/s3`）。
    - 通过清晰适配器边界组合 Provider 与 Gateway 角色。
 3. **本地管理面（`server/`、`instance/`、`driver/`）**
-   - 通过 `sandbox-runtime serve` 提供单机 `/instances`（含 `/instances/:id/exec` 与 `/metrics`）HTTP 接口，面向本地开发（Docker 或 macOS Apple Container）。
+   - 通过 `sandbox serve` 提供单机 `/instances`（含 `/instances/:id/exec` 与 `/metrics`）HTTP 接口，面向本地开发（Docker 或 macOS Apple Container）。
    - 与 Provider 线契约彻底解耦。
 
-![Sandbox Runtime 系统架构总览](assets/architecture.zh-CN.svg)
+![Sandbox 系统架构总览](assets/architecture.zh-CN.svg)
 
 ### Workspace 动态组合与 Warm Pool 热插拔时序
 
@@ -71,7 +71,7 @@ sequenceDiagram
 
 ## 参考项目与产品定位
 
-`sandbox-runtime` 面向需要将 Agent 能力交付给终端用户的团队，核心优势在于将 **人工随时可接管、会话期内权限可实时吊销、故障不产生隐性重复副作用或残留资源** 统一贯穿到 Terminal、Browser、Desktop、Files 与 Development 五类能力中。
+`sandbox` 面向需要将 Agent 能力交付给终端用户的团队，核心优势在于将 **人工随时可接管、会话期内权限可实时吊销、故障不产生隐性重复副作用或残留资源** 统一贯穿到 Terminal、Browser、Desktop、Files 与 Development 五类能力中。
 
 | 参考项目 | 所在层级与长处 | 对本项目的架构启示 |
 | :--- | :--- | :--- |

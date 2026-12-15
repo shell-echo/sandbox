@@ -1,5 +1,5 @@
 {
-  "api_version": "product.sandbox-runtime/v1alpha1",
+  "api_version": "product.sandbox/v1alpha1",
   "workspace_id": "wrk_example",
   "tenant_id": "tenant_example",
   "owner": {

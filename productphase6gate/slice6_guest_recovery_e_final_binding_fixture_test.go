@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 	"golang.org/x/sys/unix"
 )
 
@@ -46,7 +46,7 @@ func (remote *slice6FinalFixtureRemote) ReadCompleteCRL(context.Context, string)
 func (*slice6FinalFixtureRemote) RevokeSelf(context.Context) error { return nil }
 
 func slice6FinalTargetDigest(kind, value string) string {
-	sum := sha256.Sum256([]byte("sandbox-runtime/phase6-terminal-cleanup-target/v1\x00" + kind + "\x00" + value))
+	sum := sha256.Sum256([]byte("sandbox/phase6-terminal-cleanup-target/v1\x00" + kind + "\x00" + value))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

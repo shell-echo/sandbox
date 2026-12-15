@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6SyntheticEvent struct{ event, digest, reason string }
@@ -338,7 +338,7 @@ func slice6SyntheticGuestRecoveryPrecleanup(t *testing.T, run *slice6ReceiptEvid
 		ProductPrefixBytes:  productPrefix, GuestPrefixBytes: guestPrefix,
 		ObservedUTC: stamp(14)}
 	created := slice6GuestRecoveryCreatedNetworks{
-		Protocol: "sandbox-runtime.phase6-guest-created-networks.v1", RunID: run.id,
+		Protocol: "sandbox.phase6-guest-created-networks.v1", RunID: run.id,
 		GuestProductID: guest.ProductNetworkID, GuestRuntimeID: strings.Repeat("9", 64)}
 	emptyNetworkRaw := func(name, id string) []byte {
 		return []byte(strings.Join([]string{id, name, "bridge", "true", "isolated", run.id, "{}"}, "|") + "\n")
@@ -380,7 +380,7 @@ func slice6SyntheticGuestRecoveryPrecleanup(t *testing.T, run *slice6ReceiptEvid
 		t.Fatal("synthetic Product open prefix unavailable")
 	}
 	observedClose := slice6GuestRecoveryRecoveredClose{
-		Protocol: "sandbox-runtime.phase6-guest-e-recovered-close.v1",
+		Protocol: "sandbox.phase6-guest-e-recovered-close.v1",
 		RunID:    run.id, ProfileDigest: profileDigest,
 		ProductID: processes[0].ContainerID, ProductPID: processes[0].PID,
 		ProductStart: processes[0].StartedAt,
@@ -410,7 +410,7 @@ func slice6SyntheticGuestRecoveryPrecleanup(t *testing.T, run *slice6ReceiptEvid
 	expectedEvents := slice6GuestRecoveryExpectedEvents(input)
 	eventSeconds := [slice6GuestRecoveryEventCount]int{9, 10, 11, 12, 13, 14, 15, 16, 19, 20,
 		21, 22, 23, 24, 31, 32, 39, 41, 42, 42, 43, 44, 45, 46, 47, 49, 50, 50, 51}
-	journal := slice6GuestRecoveryEJournal{Protocol: "sandbox-runtime.phase6-guest-e-events.v1",
+	journal := slice6GuestRecoveryEJournal{Protocol: "sandbox.phase6-guest-e-events.v1",
 		RunID: run.id, Events: make([]slice6GuestRecoveryEEvent, slice6GuestRecoveryEventCount)}
 	for index, expected := range expectedEvents {
 		journal.Events[index] = slice6GuestRecoveryEEvent{Kind: expected.kind,

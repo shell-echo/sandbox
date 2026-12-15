@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 const (
-	ProtocolID = "sandbox-runtime.workload-credential.v2"
+	ProtocolID = "sandbox.workload-credential.v2"
 
 	IssueType  = "issue"
 	RenewType  = "renew"
@@ -123,7 +123,7 @@ func (p Policy) Digest() string {
 		ExpectedUID     uint32            `json:"expected_uid"`
 		ExpectedGID     uint32            `json:"expected_gid"`
 	}{p.ID, p.Principal.Digest(), p.Purpose, p.BackendID, p.BackendPolicy, int64(p.MaxTTL / time.Second), p.Renewable, p.ExpectedUID, p.ExpectedGID})
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-credential/policy/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-credential/policy/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
@@ -245,7 +245,7 @@ func DecodeResponse(document []byte, request Request, now time.Time) (Response, 
 func requestDigest(request Request) string {
 	request.RequestDigest, request.AgentSignature = "", ""
 	document, _ := json.Marshal(request)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-credential/request/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-credential/request/v2\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

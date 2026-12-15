@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
 )
 
 func TestSlice6MaterialAccessIsClosedToRealV3Consumers(t *testing.T) {

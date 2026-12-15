@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 const (
-	RuleSnapshotProtocol = "sandbox-runtime.clamav-rule-snapshot.v1"
+	RuleSnapshotProtocol = "sandbox.clamav-rule-snapshot.v1"
 	// Phase6ClamdConfigDigest identifies the generated ClamD config in the
 	// selected Scanner recipe. The Scanner command's config test binds it.
 	Phase6ClamdConfigDigest = "sha256:439c28926357f0e32005c05603055e9ef821f84c5c396932d40238887cf975a6"

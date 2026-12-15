@@ -1,7 +1,7 @@
 {
   "schema_version": "sandbox.runtime/browser-image/v2",
-  "profile_id": "sandbox-runtime-browser-v1",
-  "runtime_class_name": "sandbox-runtime-browser",
+  "profile_id": "sandbox-browser-v1",
+  "runtime_class_name": "sandbox-browser",
   "source": {
     "repository": "docker.io/chromedp/headless-shell",
     "tag": "latest",

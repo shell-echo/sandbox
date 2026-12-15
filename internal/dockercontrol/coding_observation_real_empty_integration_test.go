@@ -21,10 +21,10 @@ import (
 // Profile/operator Docker scope. No create, delete, build or issuer call is
 // reachable through the transport allowlist.
 func TestCodingReadOnlyEmptyNamespaceRealDaemon(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CODING_EMPTY_OBSERVATION") != "1" {
+	if os.Getenv("SANDBOX_CODING_EMPTY_OBSERVATION") != "1" {
 		t.Skip("explicit read-only daemon observation not enabled")
 	}
-	host := os.Getenv("SANDBOX_RUNTIME_CODING_EMPTY_UNIX_ENDPOINT")
+	host := os.Getenv("SANDBOX_CODING_EMPTY_UNIX_ENDPOINT")
 	if !strings.HasPrefix(host, "unix://") {
 		t.Fatal("missing explicit local Unix test endpoint")
 	}

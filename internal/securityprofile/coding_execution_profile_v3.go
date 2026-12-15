@@ -5,12 +5,12 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
-const CodingExecutionProfileProtocol = "sandbox-runtime.phase6-coding-execution-profile.v3"
-const CodingReceiptNamespaceProtocol = "sandbox-runtime.phase6-coding-receipt-namespace.v1"
+const CodingExecutionProfileProtocol = "sandbox.phase6-coding-execution-profile.v3"
+const CodingReceiptNamespaceProtocol = "sandbox.phase6-coding-receipt-namespace.v1"
 
 var codingNamespaceID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 

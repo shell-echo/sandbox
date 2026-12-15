@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/product"
 )
 
 type DevelopmentClient struct {

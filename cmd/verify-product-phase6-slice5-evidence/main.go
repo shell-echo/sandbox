@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
-	slice5evidence "github.com/shell-echo/sandbox-runtime/internal/productphase6slice5evidence"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
+	slice5evidence "github.com/shell-echo/sandbox/internal/productphase6slice5evidence"
 )
 
 func main() {

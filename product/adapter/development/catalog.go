@@ -9,8 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/shell-echo/sandbox-runtime/product"
-	codingshellimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/product"
+	codingshellimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
 type LockedCatalog struct{}

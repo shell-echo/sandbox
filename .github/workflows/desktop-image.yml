@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/sandbox-runtime-desktop
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/sandbox-desktop
 
 jobs:
   build-platform:
@@ -50,8 +50,8 @@ jobs:
 
       - name: Run the native Desktop image gate
         env:
-          SANDBOX_RUNTIME_DESKTOP_IMAGE_INTEGRATION: "1"
-          SANDBOX_RUNTIME_DESKTOP_PLATFORM: ${{ matrix.platform }}
+          SANDBOX_DESKTOP_IMAGE_INTEGRATION: "1"
+          SANDBOX_DESKTOP_PLATFORM: ${{ matrix.platform }}
         run: go test -tags=integration -count=1 -run '^TestDesktopImageNativeIntegration$' ./profiles/desktop/image
 
       - name: Log in to the GitHub Container Registry
@@ -71,9 +71,9 @@ jobs:
         run: |
           reference="${IMAGE_NAME}:platform-${PLATFORM_ID}-${GITHUB_SHA}"
           ./profiles/desktop/image/build.sh "${PLATFORM}" "${reference}" "${GITHUB_SHA}"
-          test "$(docker image inspect --format '{{index .Config.Labels "io.github.shell-echo.sandbox-runtime.provenance.source-digest"}}' "${reference}")" = "${SOURCE_DIGEST}"
-          test "$(docker image inspect --format '{{index .Config.Labels "io.github.shell-echo.sandbox-runtime.package-archive-set-digest"}}' "${reference}")" = "${PACKAGE_ARCHIVE_DIGEST}"
-          test "$(docker image inspect --format '{{index .Config.Labels "io.github.shell-echo.sandbox-runtime.installed-set-digest"}}' "${reference}")" = "${INSTALLED_SET_DIGEST}"
+          test "$(docker image inspect --format '{{index .Config.Labels "io.github.shell-echo.sandbox.provenance.source-digest"}}' "${reference}")" = "${SOURCE_DIGEST}"
+          test "$(docker image inspect --format '{{index .Config.Labels "io.github.shell-echo.sandbox.package-archive-set-digest"}}' "${reference}")" = "${PACKAGE_ARCHIVE_DIGEST}"
+          test "$(docker image inspect --format '{{index .Config.Labels "io.github.shell-echo.sandbox.installed-set-digest"}}' "${reference}")" = "${INSTALLED_SET_DIGEST}"
 
       - name: Push and record the content manifest
         env:

@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // Docker Desktop keeps named-volume contents in the daemon's Linux VM. A

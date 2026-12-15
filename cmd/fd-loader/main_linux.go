@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/fdloader"
 )
 
 func main() {

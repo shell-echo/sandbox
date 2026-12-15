@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func testSlice6CertificateDraft(t *testing.T) CertificateDraft {
@@ -57,11 +57,11 @@ func TestSlice6StaticDraftBindsClosedNonSecretProfileFields(t *testing.T) {
 		CredentialIssuerSockets: bound.CredentialIssuerSockets,
 		TLSAgentBindings:        bound.TLSAgentBindings, PostgresClientAgents: bound.PostgresClientAgents,
 		EgressPolicies: bound.EgressPolicies, CleanupClasses: bound.CleanupClasses,
-		Components: []securityprofile.Component{{Name: "desktop-broker", ParentDeployment: "desktop-sandbox-runtime",
-			Executable:       "/usr/local/libexec/sandbox-runtime/desktop-broker",
+		Components: []securityprofile.Component{{Name: "desktop-broker", ParentDeployment: "desktop-sandbox",
+			Executable:       "/usr/local/libexec/sandbox/desktop-broker",
 			ExecutableDigest: digestSlice6Bytes([]byte("structural-test-only")),
-			Argv:             []string{"/usr/local/libexec/sandbox-runtime/desktop-broker", "serve"},
-			Socket:           "/tmp/sandbox-runtime-desktop-broker.sock", BrokerProtocol: "sandbox.runtime/desktop-broker/v1",
+			Argv:             []string{"/usr/local/libexec/sandbox/desktop-broker", "serve"},
+			Socket:           "/tmp/sandbox-desktop-broker.sock", BrokerProtocol: "sandbox.runtime/desktop-broker/v1",
 			SessionProtocol: "sandbox.runtime/desktop-session.v2"}}}
 	profile.Principals = slices.Clone(bound.Principals)
 	for index := range profile.Principals {

@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 const (
@@ -304,8 +304,8 @@ func Verify(document []byte) (Manifest, error) { //nolint:gocyclo
 
 func validRoleMaterial(value RoleMaterialAndCredentials) bool { //nolint:gocyclo
 	if value.Harness != RoleMaterialHarness || !digestPattern.MatchString(value.CommandDigest) || !digestPattern.MatchString(value.ConfigDigest) ||
-		value.VaultImage != VaultImage || !value.VaultTLS || value.WorkloadMaterialProtocol != "sandbox-runtime.workload-material.v1" ||
-		value.WorkloadCredentialProtocol != "sandbox-runtime.workload-credential.v1" || value.BreakGlassProtocol != "sandbox-runtime.break-glass.v1" ||
+		value.VaultImage != VaultImage || !value.VaultTLS || value.WorkloadMaterialProtocol != "sandbox.workload-material.v1" ||
+		value.WorkloadCredentialProtocol != "sandbox.workload-credential.v1" || value.BreakGlassProtocol != "sandbox.break-glass.v1" ||
 		value.ManagementCredentialTransport != "inherited_fd_3" || value.CredentialPayloadPersisted || value.CredentialControllerProcesses < 2 ||
 		value.WorkloadMaterialAgentProcesses < 10 || value.CredentialTTLSeconds != 30 || value.CredentialOverlapSeconds != 3 ||
 		len(value.Agents) != len(agentRoles) || len(value.Scenarios) != len(materialScenarios) || value.EvidenceDigest != RoleMaterialEvidenceDigest(value) {
@@ -447,17 +447,17 @@ func validNonClaims(values []string) bool {
 
 func RoleMaterialEvidenceDigest(value RoleMaterialAndCredentials) string {
 	value.EvidenceDigest = ""
-	return evidenceDigest("sandbox-runtime/phase6-slice5/role-material/v1", value)
+	return evidenceDigest("sandbox/phase6-slice5/role-material/v1", value)
 }
 
 func RecordingEvidenceDigest(value RecordingTransitEvidence) string {
 	value.EvidenceDigest = ""
-	return evidenceDigest("sandbox-runtime/phase6-slice5/recording-transit/v1", value)
+	return evidenceDigest("sandbox/phase6-slice5/recording-transit/v1", value)
 }
 
 func CleanupEvidenceDigest(value Cleanup) string {
 	value.EvidenceDigest = ""
-	return evidenceDigest("sandbox-runtime/phase6-slice5/cleanup/v1", value)
+	return evidenceDigest("sandbox/phase6-slice5/cleanup/v1", value)
 }
 
 func Digest(domain string, value any) string { return evidenceDigest(domain, value) }
@@ -483,7 +483,7 @@ func evidenceDigest(domain string, value any) string {
 
 func manifestDigest(value Manifest) string {
 	value.ManifestDigest = ""
-	return evidenceDigest("sandbox-runtime/phase6-slice5/manifest/v1", value)
+	return evidenceDigest("sandbox/phase6-slice5/manifest/v1", value)
 }
 
 func decodeCanonical(document []byte, target any) error {

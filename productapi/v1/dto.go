@@ -3,10 +3,10 @@ package productapiv1
 import (
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
-const APIVersion = "product.sandbox-runtime/v1alpha1"
+const APIVersion = "product.sandbox/v1alpha1"
 
 type ActorRef struct {
 	ActorType string `json:"actor_type"`

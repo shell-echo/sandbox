@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Sandbox Runtime Interactive Live Workbench Server (Python stdlib only).
+"""Sandbox Interactive Live Workbench Server (Python stdlib only).
 
 Bridges:
-  - Real `sandbox-runtime serve` (Docker driver, non-root read-only Coding slot)
-  - Hardened `sandbox-runtime-workbench:local` container running:
+  - Real `sandbox serve` (Docker driver, non-root read-only Coding slot)
+  - Hardened `sandbox-workbench:local` container running:
       * TigerVNC (Xvnc 30-60fps) + noVNC/websockify (native desktop + full GUI Chromium)
       * Real Linux PTY WebSocket server (`xterm.js` interactive TTY)
       * Simultaneous Chromium CDP (so Agent and Human share the EXACT same browser!)
@@ -38,7 +38,7 @@ from missions import (  # noqa: E402
     MissionRunner,
     SessionRevokedError,
 )
-from sandbox_runtime import SandboxRuntimeClient, SandboxSession  # noqa: E402
+from sandbox import SandboxClient, SandboxSession  # noqa: E402
 
 XTERM_ASSETS = {
     "/assets/xterm/xterm.js": (
@@ -76,7 +76,7 @@ class WorkbenchController:
         self.pty_ws_url = pty_ws_url
         self.shared_volume = shared_volume
 
-        self.client = SandboxRuntimeClient(endpoint=runtime_endpoint, timeout=30.0)
+        self.client = SandboxClient(endpoint=runtime_endpoint, timeout=30.0)
         self.coding_session = SandboxSession(coding_instance_id, self.client)
         self.cdp = CDPSession(cdp_url, width=1280, height=720)
         self.cdp.connect(deadline=30.0)
@@ -632,7 +632,7 @@ def make_handler(ctrl: WorkbenchController):
 def main() -> None:
     port = int(os.environ.get("WORKBENCH_PORT", "18888"))
     ctrl = WorkbenchController(
-        runtime_endpoint=os.environ["SANDBOX_RUNTIME_ENDPOINT"],
+        runtime_endpoint=os.environ["SANDBOX_ENDPOINT"],
         coding_instance_id=os.environ["CODING_INSTANCE_ID"],
         workbench_container=os.environ["WORKBENCH_CONTAINER"],
         cdp_url=os.environ["BROWSER_CDP_URL"],

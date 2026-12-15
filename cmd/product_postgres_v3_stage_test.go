@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/logger"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/logger"
 	"github.com/spf13/cobra"
 )
 
@@ -158,7 +158,7 @@ func TestDirectPostgresGuardFailureStagesAndExactCleanup(t *testing.T) {
 }
 
 func TestMigrationStageRootCLIPrintsOneClosedLine(t *testing.T) {
-	const marker = "SANDBOX_RUNTIME_TEST_MIGRATION_STAGE_ROOT_CLI"
+	const marker = "SANDBOX_TEST_MIGRATION_STAGE_ROOT_CLI"
 	if os.Getenv(marker) == "1" {
 		rootCmd.AddCommand(&cobra.Command{Use: "migration-stage-envelope-fixture",
 			PersistentPreRunE: func(*cobra.Command, []string) error {

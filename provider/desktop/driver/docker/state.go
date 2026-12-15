@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
 )
 
 const (
@@ -251,5 +251,5 @@ func sandboxToken(sandboxID string) string {
 }
 
 func containerName(sandboxID, desktopSessionID string) string {
-	return "sandbox-runtime-desktop-" + allocationToken(sandboxID, desktopSessionID)
+	return "sandbox-desktop-" + allocationToken(sandboxID, desktopSessionID)
 }

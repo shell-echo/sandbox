@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
+	"github.com/shell-echo/sandbox/provider/session"
 )
 
 var applicationTestTime = time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC)

@@ -25,15 +25,15 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 const postgresClientHBAImage = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
 
 func TestRealPostgresRequiresExactClientCNAndScramRole(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_POSTGRES_CLIENT_HBA_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_POSTGRES_CLIENT_HBA_INTEGRATION=1")
+	if os.Getenv("SANDBOX_POSTGRES_CLIENT_HBA_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_POSTGRES_CLIENT_HBA_INTEGRATION=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -54,27 +54,27 @@ func TestRealPostgresRequiresExactClientCNAndScramRole(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	clientCA, clientKey, clientRoot := integrationCA(t, now, "postgres-client-ca")
 	serverCA, serverKey, serverRoot := integrationCA(t, now, "postgres-server-ca")
-	server := integrationLeaf(t, now, serverCA, serverKey, "postgres.sandbox-runtime.test", "", "postgres.sandbox-runtime.test", x509.ExtKeyUsageServerAuth)
+	server := integrationLeaf(t, now, serverCA, serverKey, "postgres.sandbox.test", "", "postgres.sandbox.test", x509.ExtKeyUsageServerAuth)
 	browserCN := workloadpki.PostgresClientCommonName("browser_provider_runtime")
 	desktopCN := workloadpki.PostgresClientCommonName("desktop_provider_runtime")
 	browser := integrationLeaf(t, now, clientCA, clientKey, browserCN,
-		"spiffe://sandbox-runtime.test/provider-browser-runtime", "", x509.ExtKeyUsageClientAuth)
+		"spiffe://sandbox.test/provider-browser-runtime", "", x509.ExtKeyUsageClientAuth)
 	desktop := integrationLeaf(t, now, clientCA, clientKey, desktopCN,
-		"spiffe://sandbox-runtime.test/provider-desktop-runtime", "", x509.ExtKeyUsageClientAuth)
+		"spiffe://sandbox.test/provider-desktop-runtime", "", x509.ExtKeyUsageClientAuth)
 	wrongCN := integrationLeaf(t, now, clientCA, clientKey, "unmapped-provider",
-		"spiffe://sandbox-runtime.test/provider-browser-runtime", "", x509.ExtKeyUsageClientAuth)
+		"spiffe://sandbox.test/provider-browser-runtime", "", x509.ExtKeyUsageClientAuth)
 	ordinary := integrationLeaf(t, now, clientCA, clientKey, "",
-		"spiffe://sandbox-runtime.test/provider-browser-runtime", "", x509.ExtKeyUsageClientAuth)
+		"spiffe://sandbox.test/provider-browser-runtime", "", x509.ExtKeyUsageClientAuth)
 	wrongPurpose := integrationLeaf(t, now, clientCA, clientKey, browserCN,
-		"spiffe://sandbox-runtime.test/provider-browser-runtime", "", x509.ExtKeyUsageServerAuth)
+		"spiffe://sandbox.test/provider-browser-runtime", "", x509.ExtKeyUsageServerAuth)
 	otherCA, otherKey, _ := integrationCA(t, now, "untrusted-postgres-client-ca")
 	wrongIssuer := integrationLeaf(t, now, otherCA, otherKey, browserCN,
-		"spiffe://sandbox-runtime.test/provider-browser-runtime", "", x509.ExtKeyUsageClientAuth)
+		"spiffe://sandbox.test/provider-browser-runtime", "", x509.ExtKeyUsageClientAuth)
 	wrongURI := integrationLeaf(t, now, clientCA, clientKey, browserCN,
-		"spiffe://sandbox-runtime.test/provider-desktop-runtime", "", x509.ExtKeyUsageClientAuth)
+		"spiffe://sandbox.test/provider-desktop-runtime", "", x509.ExtKeyUsageClientAuth)
 	browserIdentity := workloadpki.PostgresClientIdentity{OwnerDeployment: "provider-browser-runtime",
 		DatabaseName: "provider_browser", RuntimeRole: "browser_provider_runtime", ServiceName: "postgres",
-		URI: "spiffe://sandbox-runtime.test/provider-browser-runtime", CommonName: browserCN, MaxTTL: time.Hour}
+		URI: "spiffe://sandbox.test/provider-browser-runtime", CommonName: browserCN, MaxTTL: time.Hour}
 	if validatePostgresClientCertificate(browser.Certificate, clientRoot, browserIdentity, now) != nil ||
 		validatePostgresClientCertificate(wrongURI.Certificate, clientRoot, browserIdentity, now) == nil {
 		t.Fatal("local PostgreSQL client admission failed to bind the URI that PostgreSQL itself cannot inspect")
@@ -178,7 +178,7 @@ func TestRealPostgresRequiresExactClientCNAndScramRole(t *testing.T) {
 			return parseErr
 		}
 		configuration.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13,
-			RootCAs: serverRoot, ServerName: "postgres.sandbox-runtime.test"}
+			RootCAs: serverRoot, ServerName: "postgres.sandbox.test"}
 		if certificate != nil {
 			configuration.TLSConfig.Certificates = []tls.Certificate{*certificate}
 		}
@@ -291,7 +291,7 @@ func TestRealPostgresRequiresExactClientCNAndScramRole(t *testing.T) {
 		t.Fatal("PostgreSQL container address unavailable for alternate-source check")
 	}
 	runPostgresDocker(t, ctx, "run", "-d", "--name", remoteClient, "--network", "bridge",
-		"--add-host", "postgres.sandbox-runtime.test:"+serverIP,
+		"--add-host", "postgres.sandbox.test:"+serverIP,
 		"--cap-drop=ALL", "--security-opt", "no-new-privileges:true", "--read-only",
 		"-u", "postgres", "-v", volume+":/pg:ro", postgresClientHBAImage, "sh", "-c", "sleep 120")
 	remoteIP := strings.TrimSpace(runPostgresDocker(t, ctx, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", remoteClient))
@@ -301,7 +301,7 @@ func TestRealPostgresRequiresExactClientCNAndScramRole(t *testing.T) {
 	t.Logf("alternate PostgreSQL client source=%s, approved source=%s", remoteIP, address)
 	rejectRemote := func() {
 		remote := exec.CommandContext(ctx, "docker", "exec", remoteClient, "env", "PGPASSWORD=browser-secret",
-			"psql", "host=postgres.sandbox-runtime.test port=5432 dbname=provider_browser user=browser_provider_runtime sslmode=verify-full sslrootcert=/pg/server-ca.crt sslcert=/pg/browser-client.crt sslkey=/pg/browser-client.key",
+			"psql", "host=postgres.sandbox.test port=5432 dbname=provider_browser user=browser_provider_runtime sslmode=verify-full sslrootcert=/pg/server-ca.crt sslcert=/pg/browser-client.crt sslkey=/pg/browser-client.key",
 			"-At", "-c", "SELECT 1")
 		if output, err := remote.CombinedOutput(); err == nil || !strings.Contains(string(output), "pg_hba.conf rejects connection") {
 			t.Fatalf("alternate-source PostgreSQL connection was not denied by HBA: %v %.512s", err, output)

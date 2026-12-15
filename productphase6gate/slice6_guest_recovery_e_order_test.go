@@ -5,7 +5,7 @@ package productphase6gate
 import (
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 var slice6GuestRecoveryEOrder = [slice6GuestRecoveryEventCount]string{

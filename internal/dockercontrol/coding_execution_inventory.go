@@ -6,7 +6,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func readExecutionInventory(ctx context.Context, api *client.Client, b executionBinding, a executionCreate, docs securityprofile.ImageDescriptorDocuments) (executionInventory, error) {

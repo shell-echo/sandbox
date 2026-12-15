@@ -24,14 +24,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
-	slice5evidence "github.com/shell-echo/sandbox-runtime/internal/productphase6slice5evidence"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/network/docker"
-	"github.com/shell-echo/sandbox-runtime/roleprocess"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
+	slice5evidence "github.com/shell-echo/sandbox/internal/productphase6slice5evidence"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	"github.com/shell-echo/sandbox/provider/browser/network/docker"
+	"github.com/shell-echo/sandbox/roleprocess"
 )
 
 const chromiumImage = "chromedp/headless-shell@sha256:2fc473f3f926ccae8dbfedf60897937dece94ff7bbdfab20457ebfc732c2b162"
@@ -178,7 +178,7 @@ func prepareGateEnvironment(t *testing.T, ctx context.Context) *gateEnvironment 
 	t.Cleanup(func() { _ = os.RemoveAll(brokerDirectory) })
 	environment := &gateEnvironment{
 		runID: runID, root: root, candidate: candidate, repository: repository, recordingEvidence: recordingEvidence, roles: make(map[string]*gateProcess), roleHistory: make(map[string][]*gateProcess), scenarios: make(map[string]scenarioObservation), materialAgents: make(map[string]*gateProcess),
-		paths: gatePaths{directory: directory, binary: filepath.Join(directory, "sandbox-runtime"), browserBackendBin: filepath.Join(directory, "browser-executor-backend"), desktopBackendBin: filepath.Join(directory, "desktop-executor-backend"), materialAgentBin: filepath.Join(directory, "workload-material-agent"), credentialControllerBin: filepath.Join(directory, "workload-credential-controller"), breakGlassControllerBin: filepath.Join(directory, "break-glass-controller"), brokerDirectory: brokerDirectory, brokerSocket: filepath.Join(brokerDirectory, "desktop-broker-11111111111111111111111111111111.sock"), materialSockets: make(map[string]string), breakGlassSockets: make(map[string]string)},
+		paths: gatePaths{directory: directory, binary: filepath.Join(directory, "sandbox"), browserBackendBin: filepath.Join(directory, "browser-executor-backend"), desktopBackendBin: filepath.Join(directory, "desktop-executor-backend"), materialAgentBin: filepath.Join(directory, "workload-material-agent"), credentialControllerBin: filepath.Join(directory, "workload-credential-controller"), breakGlassControllerBin: filepath.Join(directory, "break-glass-controller"), brokerDirectory: brokerDirectory, brokerSocket: filepath.Join(brokerDirectory, "desktop-broker-11111111111111111111111111111111.sock"), materialSockets: make(map[string]string), breakGlassSockets: make(map[string]string)},
 		ports: rolePorts{product: freePort(t), provider: freePort(t), providerPrivate: freePort(t), providerProbe: freePort(t), gateway: freePort(t), gatewayProbe: freePort(t), guestProbe: freePort(t), browser: freePort(t), browserProbe: freePort(t), browserBackend: freePort(t), desktop: freePort(t), desktopProbe: freePort(t), desktopBackend: freePort(t)},
 	}
 	buildGateBinaries(t, ctx, environment)
@@ -220,13 +220,13 @@ func prepareGateEnvironment(t *testing.T, ctx context.Context) *gateEnvironment 
 }
 
 func bestEffortPhase6NamespaceCleanup() {
-	containerOutput, err := exec.Command("docker", "ps", "-aq", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5").Output()
+	containerOutput, err := exec.Command("docker", "ps", "-aq", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5").Output()
 	if err == nil {
 		for _, identifier := range strings.Fields(string(containerOutput)) {
 			_ = exec.Command("docker", "rm", "-f", identifier).Run()
 		}
 	}
-	networkOutput, err := exec.Command("docker", "network", "ls", "-q", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5").Output()
+	networkOutput, err := exec.Command("docker", "network", "ls", "-q", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5").Output()
 	if err == nil {
 		for _, identifier := range strings.Fields(string(networkOutput)) {
 			_ = exec.Command("docker", "network", "rm", identifier).Run()
@@ -286,7 +286,7 @@ func writeProductIdentity(t *testing.T, path string) ed25519.PrivateKey {
 	}
 	now := time.Now().UTC()
 	document := map[string]any{
-		"version":         "sandbox-runtime-product-access-key-ring-v1",
+		"version":         "sandbox-product-access-key-ring-v1",
 		"keys":            []map[string]any{{"kid": "phase6-product-access-1", "alg": "EdDSA", "public_key": base64.RawURLEncoding.EncodeToString(publicKey), "not_before": now.Add(-time.Hour).Format(time.RFC3339), "not_after": now.Add(time.Hour).Format(time.RFC3339)}},
 		"revoked_key_ids": []string{},
 	}
@@ -418,7 +418,7 @@ func gateMaterialBindingsTOML(t *testing.T, section, provider string, materials 
 
 func buildGatewayImage(t *testing.T, ctx context.Context, root, runID string) string {
 	t.Helper()
-	tag := "sandbox-runtime-phase6-gateway:" + strings.ReplaceAll(runID, ".", "-")
+	tag := "sandbox-phase6-gateway:" + strings.ReplaceAll(runID, ".", "-")
 	command := exec.CommandContext(ctx, "docker", "build", "--provenance=false", "--file", "profiles/browser/gateway/Dockerfile", "--tag", tag, ".")
 	command.Dir = root
 	if output, err := command.CombinedOutput(); err != nil {
@@ -436,7 +436,7 @@ func createUplinkNetwork(t *testing.T, ctx context.Context, runID string) string
 	t.Helper()
 	runDigest := strings.TrimPrefix(sha256Digest([]byte(runID)), "sha256:")
 	name := "sr-phase6-uplink-" + runDigest[:12]
-	output, err := exec.CommandContext(ctx, "docker", "network", "create", "--driver", "bridge", "--label", "io.github.shell-echo.sandbox-runtime.managed=true", "--label", "io.github.shell-echo.sandbox-runtime.owner="+docker.UplinkRole, "--label", "io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5", name).CombinedOutput()
+	output, err := exec.CommandContext(ctx, "docker", "network", "create", "--driver", "bridge", "--label", "io.github.shell-echo.sandbox.managed=true", "--label", "io.github.shell-echo.sandbox.owner="+docker.UplinkRole, "--label", "io.github.shell-echo.sandbox.namespace=phase6-slice5", name).CombinedOutput()
 	if err != nil {
 		t.Fatalf("create Desktop uplink: %v: %s", err, output)
 	}
@@ -945,7 +945,7 @@ func providerPrivateClient(environment *gateEnvironment) *http.Client {
 func signProductToken(t *testing.T, key ed25519.PrivateKey) string {
 	t.Helper()
 	now := time.Now().UTC()
-	header, _ := json.Marshal(map[string]any{"alg": "EdDSA", "kid": "phase6-product-access-1", "typ": "sandbox-runtime-product-access+jwt"})
+	header, _ := json.Marshal(map[string]any{"alg": "EdDSA", "kid": "phase6-product-access-1", "typ": "sandbox-product-access+jwt"})
 	claims, _ := json.Marshal(map[string]any{"iss": "https://identity.product.phase6.test", "aud": "https://api.product.phase6.test", "sub": "actor-phase6", "tenant_id": gateTenantID, "actor_type": "human", "actor_id": "actor-phase6", "role": "owner", "iat": now.Add(-time.Minute).Unix(), "nbf": now.Add(-time.Minute).Unix(), "exp": now.Add(10 * time.Minute).Unix(), "jti": "phase6-product-jti-00000001"})
 	first, second := base64.RawURLEncoding.EncodeToString(header), base64.RawURLEncoding.EncodeToString(claims)
 	return first + "." + second + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, []byte(first+"."+second)))

@@ -288,7 +288,7 @@ func callerFrame() (runtime.Frame, bool) {
 }
 
 // loggerPkgPrefix is this package's fully-qualified symbol prefix (e.g.
-// "github.com/shell-echo/sandbox-runtime/logger."). It is derived at init from
+// "github.com/shell-echo/sandbox/logger."). It is derived at init from
 // a real symbol so it stays correct if the package moves, and so an unrelated
 // package merely named "logger" is not mistaken for ours.
 var loggerPkgPrefix = loggerFramePrefix()

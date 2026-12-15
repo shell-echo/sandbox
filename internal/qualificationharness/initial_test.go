@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 type initialExecutorFunc func(context.Context, InitialPhaseDirective) (InitialPhaseSession, error)

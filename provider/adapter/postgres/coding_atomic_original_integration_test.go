@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
-	lifecyclerepository "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/internal/codingcontrolprotocol"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
+	lifecyclerepository "github.com/shell-echo/sandbox/provider/lifecycle/repository"
 )
 
 type codingPGRealClock struct{}
@@ -89,9 +89,9 @@ func exerciseCodingAtomicOriginalPG(t *testing.T, ctx context.Context,
 		t.Fatal(err)
 	}
 	defer adminAtomic.Close()
-	if _, err := adminAtomic.Exec(ctx, `GRANT USAGE ON SCHEMA sandbox_runtime_provider TO provider_runtime;
-GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO provider_runtime;
-GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtime`); err != nil {
+	if _, err := adminAtomic.Exec(ctx, `GRANT USAGE ON SCHEMA sandbox_provider TO provider_runtime;
+GRANT SELECT ON sandbox_provider.schema_migrations TO provider_runtime;
+GRANT SELECT,UPDATE ON sandbox_provider.control_state TO provider_runtime`); err != nil {
 		t.Fatal(err)
 	}
 	runtimeDSN := "postgres://provider_runtime:runtime-secret@127.0.0.1:" + currentPort + "/" + database + "?sslmode=disable"
@@ -188,7 +188,7 @@ GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtim
 		t.Fatal(err)
 	}
 	defer rollbackBounded(cancelLock, time.Second)
-	if _, err := cancelLock.Exec(ctx, `SELECT 1 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
+	if _, err := cancelLock.Exec(ctx, `SELECT 1 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	queuedCtx, cancelQueued := context.WithCancel(ctx)
@@ -306,7 +306,7 @@ GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtim
 		t.Fatal(err)
 	}
 	defer rollbackBounded(lockTx, time.Second)
-	if _, err := lockTx.Exec(ctx, `SELECT 1 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
+	if _, err := lockTx.Exec(ctx, `SELECT 1 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	racing, stopRace := context.WithTimeout(ctx, 15*time.Second)
@@ -439,7 +439,7 @@ GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtim
 		t.Fatal(err)
 	}
 	defer rollbackBounded(secondLockTx, time.Second)
-	if _, err := secondLockTx.Exec(ctx, `SELECT 1 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
+	if _, err := secondLockTx.Exec(ctx, `SELECT 1 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	secondRace, stopSecondRace := context.WithTimeout(ctx, 15*time.Second)
@@ -582,7 +582,7 @@ GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtim
 	}
 	damaged := stateBeforeDrift.Clone()
 	delete(damaged.OriginalCreates, newOriginal.AllocationID)
-	if _, err := restartedStore.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, codingIdentityStateDocument, isolationStored(t, damaged)); err != nil {
+	if _, err := restartedStore.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, codingIdentityStateDocument, isolationStored(t, damaged)); err != nil {
 		t.Fatal(err)
 	}
 	corruptBefore, corruptRevision := codingPGSnapshot(t, ctx, restartedStore)
@@ -593,14 +593,14 @@ GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtim
 	if after, revision := codingPGSnapshot(t, ctx, restartedStore); after != corruptBefore || revision != corruptRevision {
 		t.Fatal("missing-original rejection changed PG documents or revision")
 	}
-	if _, err := restartedStore.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=$1::jsonb WHERE singleton`, cleanBefore); err != nil {
+	if _, err := restartedStore.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=$1::jsonb WHERE singleton`, cleanBefore); err != nil {
 		t.Fatal(err)
 	}
 	if after, revision := codingPGSnapshot(t, ctx, restartedStore); after != cleanBefore || revision != cleanRevision {
 		t.Fatal("corruption fixture failed exact restoration")
 	}
 	mixedMarker := codingIdentityMarker{Initialized: true, PlanDigest: stateBeforeDrift.PlanDigest}
-	if _, err := restartedStore.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, codingIdentityMarkerDocument, isolationStored(t, mixedMarker)); err != nil {
+	if _, err := restartedStore.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true) WHERE singleton`, codingIdentityMarkerDocument, isolationStored(t, mixedMarker)); err != nil {
 		t.Fatal(err)
 	}
 	mixedBefore, mixedRevision := codingPGSnapshot(t, ctx, restartedStore)
@@ -611,7 +611,7 @@ GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO provider_runtim
 	if after, revision := codingPGSnapshot(t, ctx, restartedStore); after != mixedBefore || revision != mixedRevision {
 		t.Fatal("mixed marker/original rejection changed PG documents or revision")
 	}
-	if _, err := restartedStore.pool.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state SET documents=$1::jsonb WHERE singleton`, cleanBefore); err != nil {
+	if _, err := restartedStore.pool.Exec(ctx, `UPDATE sandbox_provider.control_state SET documents=$1::jsonb WHERE singleton`, cleanBefore); err != nil {
 		t.Fatal(err)
 	}
 	if after, revision := codingPGSnapshot(t, ctx, restartedStore); after != cleanBefore || revision != cleanRevision {

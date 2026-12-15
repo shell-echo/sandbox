@@ -129,7 +129,7 @@ func TestLockedBrowserCapabilityContractConsistency(t *testing.T) {
 	capability := capabilities.Capabilities[0]
 	runtimeProfile := capabilities.RuntimeProfiles[0]
 	if capability.ID != CapabilityBrowser || !reflect.DeepEqual(capability.Versions, []string{"1.0.0"}) ||
-		!reflect.DeepEqual(capability.Profiles, []string{"browser-v1"}) || runtimeProfile.ID != "sandbox-runtime-browser-v1" ||
+		!reflect.DeepEqual(capability.Profiles, []string{"browser-v1"}) || runtimeProfile.ID != "sandbox-browser-v1" ||
 		!reflect.DeepEqual(runtimeProfile.CapabilityProfileIDs, []string{"browser-v1"}) {
 		t.Fatalf("browser capability mapping = %#v / %#v", capability, runtimeProfile)
 	}
@@ -242,7 +242,7 @@ func TestLocalContractBrowserSessionSemanticRules(t *testing.T) {
 		}
 	}
 
-	openAPI, err := os.ReadFile(filepath.Join(sourceRoot, "contract/openapi/sandbox-runtime-provider-v1.yaml"))
+	openAPI, err := os.ReadFile(filepath.Join(sourceRoot, "contract/openapi/sandbox-provider-v1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 	"github.com/spf13/viper"
 )
 
 const (
-	ProviderMigrationSchemaV1 = "sandbox-runtime.provider-migration.v1"
-	ProviderMigrationSchemaV2 = "sandbox-runtime.provider-migration.v2"
+	ProviderMigrationSchemaV1 = "sandbox.provider-migration.v1"
+	ProviderMigrationSchemaV2 = "sandbox.provider-migration.v2"
 )
 
 type ProviderMigrationConfig struct {

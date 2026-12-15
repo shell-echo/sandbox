@@ -20,7 +20,7 @@ The result does not generalize to other callers, Provider revisions, profiles,
 topologies, aggregate conformance, multi-controller operation, hostile
 multi-tenant isolation, HA, deployment, or production readiness.
 
-Profile ID: `sandbox-runtime-external-caller-coding-shell-v1`
+Profile ID: `sandbox-external-caller-coding-shell-v1`
 
 Profile version: `1.0.0`
 
@@ -55,7 +55,7 @@ integration gate, not a Provider wire extension or a Provider Conformance Suite.
 
 The locked Contract remains authoritative for every Provider HTTP document and
 semantic rule. A caller adapts its private job, tenant, authorization, and
-workflow models to that Contract. `sandbox-runtime` does not implement or
+workflow models to that Contract. `sandbox` does not implement or
 maintain the caller's adapter.
 
 ## Machine authority
@@ -242,7 +242,7 @@ All prerequisites must be recorded before a mutating request is allowed:
 2. The target advertises the expected Provider revision,
    `sandbox.exec@1.0.0`/`exec-v1`,
    `sandbox.terminal@1.0.0`/`terminal-v1`, and
-   `sandbox-runtime-coding-shell-v1` as one atomic profile.
+   `sandbox-coding-shell-v1` as one atomic profile.
 3. The actual executed Provider, external caller, qualification adapter,
    caller-owned Gateway, runtime image, qualification harness, Provider
    observer, Gateway observer, process supervisor, resource inspector, and
@@ -253,7 +253,7 @@ All prerequisites must be recorded before a mutating request is allowed:
    configuration are different digest subjects. A process supervisor cannot be
    the sole observer of its own artifact. Source revisions alone are
    insufficient. The caller implementation and qualification adapter come from
-   a source, owner, and release boundary outside the `sandbox-runtime` Git tree.
+   a source, owner, and release boundary outside the `sandbox` Git tree.
 4. The caller has exactly two admitted controller identities belonging to two
    different tenants. A third same-CA URI-SAN identity is not admitted by the
    Provider listener.

@@ -22,16 +22,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	guestfiles "github.com/shell-echo/sandbox-runtime/guestagent/files"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/tlsmaterial"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	guestfiles "github.com/shell-echo/sandbox/guestagent/files"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/rolematerials"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/tlsmaterial"
 )
 
 const (

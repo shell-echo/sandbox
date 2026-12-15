@@ -14,10 +14,10 @@ import (
 	"path"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
+	"github.com/shell-echo/sandbox/internal/breakglass"
 )
 
-const inputProtocol = "sandbox-runtime.phase6-break-glass-operator-input.v1"
+const inputProtocol = "sandbox.phase6-break-glass-operator-input.v1"
 
 var errUnavailable = errors.New("break-glass operator unavailable")
 var approvedTargets = map[string]bool{

@@ -11,12 +11,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	"github.com/shell-echo/sandbox-runtime/roleprocess"
+	"github.com/shell-echo/sandbox/config"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	"github.com/shell-echo/sandbox/roleprocess"
 )
 
 func isSlice6V2CoreRole(name string) bool {
@@ -255,8 +255,8 @@ func buildSlice6V2CoreStartupTOML(
 		fmt.Fprintf(&buf, "peer_crl_role_file = %q\npeer_crl_role_digest = %q\npeer_crl_source_mapping_digest = %q\n", pgPeerRolePath, pgRoleDigest, sourcesDigest)
 		fmt.Fprintf(&buf, "startup_timeout_seconds = 12\noperation_timeout_seconds = 5\nmax_connections = 8\nmin_connections = 1\n\n")
 		fmt.Fprintf(&buf, "[product_process.identity]\n")
-		fmt.Fprintf(&buf, "issuer = \"https://identity.product.sandbox-runtime.test\"\n")
-		fmt.Fprintf(&buf, "audience = \"urn:shell-echo:sandbox-runtime:product-api:production\"\n")
+		fmt.Fprintf(&buf, "issuer = \"https://identity.product.sandbox.test\"\n")
+		fmt.Fprintf(&buf, "audience = \"urn:shell-echo:sandbox:product-api:production\"\n")
 		fmt.Fprintf(&buf, "key_ring_binding_id = \"product-identity-key-ring\"\n")
 		fmt.Fprintf(&buf, "clock_skew_seconds = 20\nmax_token_lifetime_seconds = 600\n\n")
 		writeMaterials("product_process", 30, []struct{ id, doc string }{
@@ -281,7 +281,7 @@ func buildSlice6V2CoreStartupTOML(
 		fmt.Fprintf(&buf, "[%s]\nschema_version = %q\nenabled = true\ndeployment_level = %q\n",
 			meta.section, config.DataPlaneProductionSchemaV3, string(config.ProviderProductionLevel))
 		if deploymentName == "guest-runtime" {
-			origin := "wss://product-runtime.sandbox-runtime.test:8449/guest"
+			origin := "wss://product-runtime.sandbox.test:8449/guest"
 			for _, edge := range profile.TrustEdges {
 				if edge.ID == "guest-product" && edge.TargetAddress != "" {
 					origin = "wss://" + edge.TargetAddress + edge.RoutePath
@@ -387,11 +387,11 @@ func buildSlice6V2CoreStartupTOML(
 			"provider-browser-runtime": "browser-action-ingress-runtime",
 			"provider-desktop-runtime": "gateway-runtime",
 		}[deploymentName]
-		privClientURI := "spiffe://sandbox-runtime.test/" + privClientDep
+		privClientURI := "spiffe://sandbox.test/" + privClientDep
 		if c, ok := principalBy[privClientDep]; ok && c.TLS != nil && c.TLS.URI != "" {
 			privClientURI = c.TLS.URI
 		}
-		prodClientURI := "spiffe://sandbox-runtime.test/product-runtime"
+		prodClientURI := "spiffe://sandbox.test/product-runtime"
 		if prod, ok := principalBy["product-runtime"]; ok && prod.TLS != nil && prod.TLS.URI != "" {
 			prodClientURI = prod.TLS.URI
 		}
@@ -465,7 +465,7 @@ func buildSlice6V2CoreStartupTOML(
 		fmt.Fprintf(&buf, "client_agent_socket = %q\nclient_agent_uid = %d\nclient_agent_gid = %d\n", pgSock, pgUID, pgGID)
 		fmt.Fprintf(&buf, "peer_crl_role_file = %q\npeer_crl_role_digest = %q\npeer_crl_source_mapping_digest = %q\n", pgPeerRolePath, pgRoleDigest, sourcesDigest)
 		fmt.Fprintf(&buf, "startup_timeout_seconds = 12\noperation_timeout_seconds = 5\nmax_connections = 8\nmin_connections = 1\n\n")
-		fmt.Fprintf(&buf, "[provider_process.protected_admission]\nissuer = \"https://product-runtime.sandbox-runtime.test\"\nprovider_instance_audience = \"urn:shell-echo:sandbox-runtime:provider-instance:%s\"\n\n", deploymentName)
+		fmt.Fprintf(&buf, "[provider_process.protected_admission]\nissuer = \"https://product-runtime.sandbox.test\"\nprovider_instance_audience = \"urn:shell-echo:sandbox:provider-instance:%s\"\n\n", deploymentName)
 		fmt.Fprintf(&buf, "[[provider_process.protected_admission.trusted_verification_keys]]\n")
 		fmt.Fprintf(&buf, "id = \"provider-admission-1\"\nalgorithm = \"EdDSA\"\npublic_key_binding_id = \"provider-admission-key\"\n\n")
 		switch deploymentName {
@@ -531,13 +531,13 @@ func buildSlice6V2CoreStartupTOML(
 			fmt.Fprintf(&buf, "memory_bytes = 134217728\nnano_cpus = 500000000\npids_limit = 64\noperation_timeout_seconds = 90\nstop_timeout_seconds = 10\n\n")
 			fmt.Fprintf(&buf, "[[provider_process.browser.restricted_network.policies]]\nreference = \"browser-egress-policy-1\"\nallowed_hosts = [\"packages.example.test\"]\n\n")
 		case "provider-desktop-runtime":
-			deskSandbox := principalBy["desktop-sandbox-runtime"]
+			deskSandbox := principalBy["desktop-sandbox"]
 			deskImg := deskSandbox.ImageDigest
 			if priv != nil && priv.DesktopCandidateImageDigest != "" {
 				deskImg = priv.DesktopCandidateImageDigest
 			}
 			if deskImg == "" {
-				deskImg = sha256HexPrefixed([]byte("desktop-sandbox-runtime"))
+				deskImg = sha256HexPrefixed([]byte("desktop-sandbox"))
 			}
 			execTarget := "127.0.0.1:8443"
 			for _, edge := range profile.TrustEdges {
@@ -683,7 +683,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			OperationTimeoutMillis:   5000,
 			MaxConnections:           64,
 			MaxConnectionsPerSession: 8,
-			OriginPatterns:           []string{"https://*.sandbox-runtime.test"},
+			OriginPatterns:           []string{"https://*.sandbox.test"},
 		}
 		polObj = roleprocess.GatewayPolicyAuthority{
 			Version:                 2,
@@ -695,7 +695,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			DeferredAuthorityReason: "phase6-slice5-6-authority-required",
 		}
 	case "browser-runtime-role":
-		provURI := "spiffe://sandbox-runtime.test/role/provider_browser_runtime"
+		provURI := "spiffe://sandbox.test/role/provider_browser_runtime"
 		for _, p := range profile.Principals {
 			if p.Name == "provider-browser-runtime" && p.TLS != nil && p.TLS.URI != "" {
 				provURI = p.TLS.URI
@@ -724,7 +724,7 @@ func buildSlice6V2DataPlaneAuthorityFiles(
 			MaxSessions:            16,
 		}
 	case "desktop-runtime-role":
-		provURI := "spiffe://sandbox-runtime.test/role/provider_desktop_runtime"
+		provURI := "spiffe://sandbox.test/role/provider_desktop_runtime"
 		for _, p := range profile.Principals {
 			if p.Name == "provider-desktop-runtime" && p.TLS != nil && p.TLS.URI != "" {
 				provURI = p.TLS.URI

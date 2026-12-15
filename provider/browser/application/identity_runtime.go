@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/browser"
 )
 
 type BrowserIdentityLifecycleLedger interface {

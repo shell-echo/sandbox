@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 	// Candidate verification must use the managed toolchain, not user Go
 	// configuration or a workspace selected by the invoking process.
 	poisonGoConfiguration(t)
-	t.Setenv("SANDBOX_RUNTIME_PHASE6_GO1275", "")
+	t.Setenv("SANDBOX_PHASE6_GO1275", "")
 	root := t.TempDir()
 	write := func(name, value string) {
 		t.Helper()
@@ -76,7 +76,7 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 		originalPath := os.Getenv("PATH")
 		go1275 := useFixtureToolchain(t, "go1.27.5")
 		t.Setenv("PATH", originalPath)
-		t.Setenv("SANDBOX_RUNTIME_PHASE6_GO1275", go1275)
+		t.Setenv("SANDBOX_PHASE6_GO1275", go1275)
 		got, err := CollectSourceInputs(t.Context(), root, "product-runtime", "linux/arm64/v8")
 		if err != nil || got.BaseImageDigest != controlARM64BaseImageDigest ||
 			got.DockerfileDigest != hashBytes([]byte(ordinaryARM64Recipe)) ||
@@ -94,14 +94,14 @@ func TestCollectSourceInputsRequiresReviewedCleanBuild(t *testing.T) {
 		if output, err := command.CombinedOutput(); err != nil || !strings.HasPrefix(string(output), "go1.27.5\n") {
 			t.Fatalf("build script ignored the explicit toolchain: %s, %v", output, err)
 		}
-		t.Setenv("SANDBOX_RUNTIME_PHASE6_GO1275", "./go")
+		t.Setenv("SANDBOX_PHASE6_GO1275", "./go")
 		if err := got.VerifySource(t.Context(), root); err == nil {
 			t.Fatal("relative Go 1.27.5 path admitted")
 		}
 	})
 	for _, tc := range []struct{ deployment, platform string }{
-		{"browser-sandbox-runtime", "linux/arm64/v8"},
-		{"desktop-sandbox-runtime", "linux/arm64/v8"},
+		{"browser-sandbox", "linux/arm64/v8"},
+		{"desktop-sandbox", "linux/arm64/v8"},
 		{"unreviewed-runtime", "linux/arm64/v8"},
 		{"product-runtime", "linux/386"},
 	} {

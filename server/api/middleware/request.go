@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/shell-echo/sandbox-runtime/server/api/gonic"
+	"github.com/shell-echo/sandbox/server/api/gonic"
 )
 
 // requestIDHeader is the header carrying the request correlation ID, both

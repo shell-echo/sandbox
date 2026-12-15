@@ -16,7 +16,7 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
 type controlStorageFixture struct {
@@ -146,7 +146,7 @@ func TestControlStorageRejectsAdditionalConsumersAndUnsafeBackend(t *testing.T) 
 		"changed owner":                func(f *controlStorageFixture) { f.containers[0].Config.User = "0:0" },
 		"changed source":               func(f *controlStorageFixture) { f.containers[0].Mounts[0].Source += "/child" },
 		"changed principal": func(f *controlStorageFixture) {
-			f.containers[0].Config.Labels["sandbox-runtime.control-storage.principal"] = executionTestDigest("1")
+			f.containers[0].Config.Labels["sandbox.control-storage.principal"] = executionTestDigest("1")
 		},
 		"tmpfs hidden target": func(f *controlStorageFixture) {
 			f.containers[0].HostConfig.Tmpfs = map[string]string{controlStorageTarget: "size=1m"}

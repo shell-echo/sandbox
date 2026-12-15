@@ -17,19 +17,19 @@ import (
 )
 
 const (
-	BaseProviderRevision    = "98995384c60a924f25ca58d3b7e561207bfa5be8"
-	BaseProviderTree        = "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16"
+	BaseProviderRevision    = "9243ff9f1822d88364517511faca86b5a898c0a3"
+	BaseProviderTree        = "19737971bcc6ee7a717f9ad4898f535a9f9cc168"
 	DesktopProviderRevision = "720ad15c343e71f36615dc4499edd5e764178bca"
 	DesktopProviderTree     = "343ffde0819207cf99c005096c336735dd33a735"
 	ProductTree             = "sha256:9490513228774da2e06cc3d01bc65192d37adea89d12d4ad83efdd6ce0f14560"
 	PostgresImage           = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
 	ObjectStore             = "encrypted-local-recording-plus-content-addressed-local-v1"
-	DesktopProfile          = "sandbox-runtime-desktop-v1"
-	DesktopImage            = "ghcr.io/shell-echo/sandbox-runtime-desktop@sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300"
+	DesktopProfile          = "sandbox-desktop-v1"
+	DesktopImage            = "ghcr.io/shell-echo/sandbox-desktop@sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300"
 	DesktopImageDigest      = "sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300"
 	DesktopSourceRevision   = "e4a940bda6c5172a78d0dbe40963ca1a99911976"
 	DevelopmentTemplate     = "coding-shell-base-v1"
-	DevelopmentImage        = "ghcr.io/shell-echo/sandbox-runtime-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
+	DevelopmentImage        = "ghcr.io/shell-echo/sandbox-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
 	DevelopmentImageDigest  = "sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
 )
 

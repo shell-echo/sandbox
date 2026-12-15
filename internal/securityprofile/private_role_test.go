@@ -64,9 +64,9 @@ func TestPrivateRoleBackendBoundaryRejectsAttachAlias(t *testing.T) {
 func TestPrivateRoleBackendRequiresSingleCanonicalDNS(t *testing.T) {
 	for _, backend := range []string{"browser-executor-backend", "desktop-executor-backend"} {
 		for name, dns := range map[string][]string{
-			"absent": nil, "multiple": {"a.sandbox-runtime.test", "b.sandbox-runtime.test"},
-			"wildcard": {"*.sandbox-runtime.test"}, "IP": {"127.0.0.1"},
-			"uppercase": {"Backend.sandbox-runtime.test"},
+			"absent": nil, "multiple": {"a.sandbox.test", "b.sandbox.test"},
+			"wildcard": {"*.sandbox.test"}, "IP": {"127.0.0.1"},
+			"uppercase": {"Backend.sandbox.test"},
 		} {
 			t.Run(backend+"/"+name, func(t *testing.T) {
 				profile := validProfile()

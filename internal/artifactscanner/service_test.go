@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
-const testScannerURI = "spiffe://sandbox-runtime/provider-runtime"
-const testScannerServerURI = "spiffe://sandbox-runtime/provider-artifact-scanner"
+const testScannerURI = "spiffe://sandbox/provider-runtime"
+const testScannerServerURI = "spiffe://sandbox/provider-artifact-scanner"
 
 type scannerTestRules struct {
 	mu      sync.Mutex
@@ -175,7 +175,7 @@ func newScannerTestTLS(t *testing.T) scannerTestTLS {
 			NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature}
 		if server {
 			leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
-			leaf.DNSNames = []string{"scanner.sandbox-runtime.test"}
+			leaf.DNSNames = []string{"scanner.sandbox.test"}
 			parsed, parseErr := url.Parse(testScannerServerURI)
 			if parseErr != nil {
 				t.Fatal(parseErr)
@@ -197,7 +197,7 @@ func newScannerTestTLS(t *testing.T) scannerTestTLS {
 	}
 	server := issue(2, "", true)
 	client := issue(3, testScannerURI, false)
-	wrong := issue(4, "spiffe://sandbox-runtime/provider-browser-runtime", false)
+	wrong := issue(4, "spiffe://sandbox/provider-browser-runtime", false)
 	serverTLS := &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert,
 		ClientCAs: pool, Certificates: []tls.Certificate{server}}
 	serverTLS.VerifyConnection = func(state tls.ConnectionState) error {
@@ -209,9 +209,9 @@ func newScannerTestTLS(t *testing.T) scannerTestTLS {
 		return nil
 	}
 	return scannerTestTLS{server: serverTLS,
-		client: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: "scanner.sandbox-runtime.test",
+		client: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: "scanner.sandbox.test",
 			Certificates: []tls.Certificate{client}},
-		wrong: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: "scanner.sandbox-runtime.test",
+		wrong: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: "scanner.sandbox.test",
 			Certificates: []tls.Certificate{wrong}}}
 }
 
@@ -450,7 +450,7 @@ func TestScannerBodyDeadlineReleasesCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fmt.Fprintf(connection, "POST /scan HTTP/1.1\r\nHost: scanner.sandbox-runtime.test\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n%s: %s\r\nConnection: close\r\n\r\n%s",
+	_, err = fmt.Fprintf(connection, "POST /scan HTTP/1.1\r\nHost: scanner.sandbox.test\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n%s: %s\r\nConnection: close\r\n\r\n%s",
 		len(content), scanAuthorityHeader, base64.RawURLEncoding.EncodeToString(encoded), content[:1])
 	if err != nil {
 		t.Fatal(err)

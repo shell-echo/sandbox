@@ -11,7 +11,7 @@ sources are the only inputs copied into the build stage:
 docker build \
   --provenance=false \
   --file profiles/browser/gateway/Dockerfile \
-  --tag sandbox-runtime-browser-egress-gateway:dev \
+  --tag sandbox-browser-egress-gateway:dev \
   .
 ```
 
@@ -24,8 +24,8 @@ The complete local component integration uses the immutable ID printed by
 `docker image inspect`:
 
 ```bash
-SANDBOX_RUNTIME_BROWSER_NETWORK_INTEGRATION=1 \
-SANDBOX_RUNTIME_BROWSER_GATEWAY_IMAGE=sha256:<local-image-id> \
+SANDBOX_BROWSER_NETWORK_INTEGRATION=1 \
+SANDBOX_BROWSER_GATEWAY_IMAGE=sha256:<local-image-id> \
 go test -tags=integration -count=1 \
   -run '^TestBrowserRestrictedEgressIntegration$' \
   ./provider/browser/driver/docker
@@ -43,8 +43,8 @@ capability alone does not prove that a Provider acquired the slot from its
 durable PostgreSQL ledger. The opt-in Docker component test is:
 
 ```bash
-SANDBOX_RUNTIME_GATEWAY_SLOT_INTEGRATION=1 \
-SANDBOX_RUNTIME_GATEWAY_SLOT_IMAGE=sha256:<actual-local-image-id> \
+SANDBOX_GATEWAY_SLOT_INTEGRATION=1 \
+SANDBOX_GATEWAY_SLOT_IMAGE=sha256:<actual-local-image-id> \
 go test -tags=integration -race -count=1 \
   -run '^TestGatewayReservedSlotDocker$' \
   ./provider/network/restricted/docker

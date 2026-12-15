@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 const (
-	ProtocolID        = "sandbox-runtime.workload-material.v1"
+	ProtocolID        = "sandbox.workload-material.v1"
 	ResolveType       = "resolve"
 	MaterialType      = "material"
 	ErrorType         = "error"
@@ -144,7 +144,7 @@ func requestDigest(request Request) string {
 	if err != nil || request.Binding.Digest() == "" {
 		return ""
 	}
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-material/request/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-material/request/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
 )
 
 func testReceiptBinding(a CodingCreateAuthority, plan codingidentity.Plan) CodingReceiptBinding {

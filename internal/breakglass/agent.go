@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	AgentProtocolID  = "sandbox-runtime.break-glass-agent.v1"
+	AgentProtocolID  = "sandbox.break-glass-agent.v1"
 	AgentConsumeType = "consume"
 )
 

@@ -23,18 +23,18 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productbloblocal "github.com/shell-echo/sandbox-runtime/product/adapter/blob/local"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
-	productguest "github.com/shell-echo/sandbox-runtime/product/adapter/guest"
-	productrecordinglocal "github.com/shell-echo/sandbox-runtime/product/adapter/recording/local"
-	"github.com/shell-echo/sandbox-runtime/productapi"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/product"
+	productbloblocal "github.com/shell-echo/sandbox/product/adapter/blob/local"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
+	productguest "github.com/shell-echo/sandbox/product/adapter/guest"
+	productrecordinglocal "github.com/shell-echo/sandbox/product/adapter/recording/local"
+	"github.com/shell-echo/sandbox/productapi"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
 )
 
-const productPostgresURLVariable = "SANDBOX_RUNTIME_PRODUCT_POSTGRES_URL"
+const productPostgresURLVariable = "SANDBOX_PRODUCT_POSTGRES_URL"
 
 type allowPrimarySlot struct{}
 
@@ -91,7 +91,7 @@ func TestIntegrationBrowserSlotAuthorityReplayQuotaAndNondisclosure(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas
     (tenant_id,max_workspaces,max_sessions,max_active_transfers,max_browser_slots,updated_at)
 VALUES($1,100,1000,100,1,clock_timestamp())`, tenantID); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ VALUES($1,100,1000,100,1,clock_timestamp())`, tenantID); err != nil {
 	}
 	for table, want := range map[string]int{"outbox": 5, "workspace_events": 5, "product_operations": 5, "security_audit": 5} {
 		var count int
-		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.`+table+` WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil {
+		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.`+table+` WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != want {
@@ -141,7 +141,7 @@ VALUES($1,100,1000,100,1,clock_timestamp())`, tenantID); err != nil {
 		}
 	}
 	var messageType string
-	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_runtime_product.outbox
+	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_product.outbox
 WHERE tenant_id=$1 AND operation_id=$2`, tenantID, operation.ID).Scan(&messageType); err != nil || messageType != "slot.reconcile" {
 		t.Fatalf("outbox message=%q err=%v", messageType, err)
 	}
@@ -165,7 +165,7 @@ func TestIntegrationBrowserSlotConcurrentQuotaAndIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas
     (tenant_id,max_workspaces,max_sessions,max_active_transfers,max_browser_slots,updated_at)
 VALUES($1,100,1000,100,1,clock_timestamp())`, tenantID); err != nil {
 		t.Fatal(err)
@@ -247,9 +247,9 @@ func TestIntegrationBrowserSlotAndSessionDispatchIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		`UPDATE sandbox_runtime_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
-		`UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
-		`UPDATE sandbox_runtime_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
+		`UPDATE sandbox_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
+		`UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND slot_key='primary-code'`,
+		`UPDATE sandbox_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`,
 	} {
 		if _, err := pool.Exec(context.Background(), statement, tenantID); err != nil {
 			t.Fatal(err)
@@ -368,7 +368,7 @@ func TestIntegrationBrowserSlotAndSessionDispatchIsolation(t *testing.T) {
 		t.Fatalf("mismatched Browser handoff selection = %v", err)
 	}
 	var preCommitState string
-	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_runtime_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, sessionOperation.SessionID).Scan(&preCommitState); err != nil || preCommitState != "provisioning" {
+	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, sessionOperation.SessionID).Scan(&preCommitState); err != nil || preCommitState != "provisioning" {
 		t.Fatalf("mismatched selection changed session state: %q, %v", preCommitState, err)
 	}
 	v3Store, err := NewWithBrowserHandoffBinding(pool, 5*time.Second, browserBindingPreparerFunc(func(_ context.Context, work product.ProviderObservationWork, observed product.ProviderOperationEvidence) (BrowserHandoffBindingSelection, error) {
@@ -388,14 +388,14 @@ func TestIntegrationBrowserSlotAndSessionDispatchIsolation(t *testing.T) {
 		t.Fatalf("session=%#v err=%v", session, err)
 	}
 	var storedReference string
-	if err := pool.QueryRow(context.Background(), `SELECT provider_handoff_reference FROM sandbox_runtime_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, session.ID).Scan(&storedReference); err != nil || storedReference != evidence.HandoffReference {
+	if err := pool.QueryRow(context.Background(), `SELECT provider_handoff_reference FROM sandbox_product.runtime_sessions WHERE tenant_id=$1 AND session_id=$2`, tenantID, session.ID).Scan(&storedReference); err != nil || storedReference != evidence.HandoffReference {
 		t.Fatalf("stored handoff=%q err=%v", storedReference, err)
 	}
 	var metadataCount, joinedCount int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.browser_handoff_binding_metadata WHERE tenant_id=$1 AND product_session_id=$2`, tenantID, session.ID).Scan(&metadataCount); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.browser_handoff_binding_metadata WHERE tenant_id=$1 AND product_session_id=$2`, tenantID, session.ID).Scan(&metadataCount); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.runtime_sessions s JOIN sandbox_runtime_product.provider_bindings b ON b.tenant_id=s.tenant_id AND b.workspace_id=s.workspace_id AND b.slot_key=s.slot_key AND b.slot_generation=s.slot_generation AND b.current JOIN sandbox_runtime_product.browser_handoff_binding_metadata m ON m.tenant_id=s.tenant_id AND m.product_session_id=s.session_id AND m.provider_instance_audience=$3 AND m.handoff_reference=s.provider_handoff_reference AND m.connection_generation=s.provider_connection_generation AND m.handoff_expires_at=s.provider_handoff_expires_at AND m.provider_revision_id=b.provider_revision_id AND m.sandbox_id=b.sandbox_id AND m.browser_session_id=s.provider_runtime_session_id WHERE s.tenant_id=$1 AND s.session_id=$2`, tenantID, session.ID, bindingInput.ProviderInstanceAudience).Scan(&joinedCount); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.runtime_sessions s JOIN sandbox_product.provider_bindings b ON b.tenant_id=s.tenant_id AND b.workspace_id=s.workspace_id AND b.slot_key=s.slot_key AND b.slot_generation=s.slot_generation AND b.current JOIN sandbox_product.browser_handoff_binding_metadata m ON m.tenant_id=s.tenant_id AND m.product_session_id=s.session_id AND m.provider_instance_audience=$3 AND m.handoff_reference=s.provider_handoff_reference AND m.connection_generation=s.provider_connection_generation AND m.handoff_expires_at=s.provider_handoff_expires_at AND m.provider_revision_id=b.provider_revision_id AND m.sandbox_id=b.sandbox_id AND m.browser_session_id=s.provider_runtime_session_id WHERE s.tenant_id=$1 AND s.session_id=$2`, tenantID, session.ID, bindingInput.ProviderInstanceAudience).Scan(&joinedCount); err != nil {
 		t.Fatal(err)
 	}
 	if metadataCount != 1 || joinedCount != 1 {
@@ -404,7 +404,7 @@ func TestIntegrationBrowserSlotAndSessionDispatchIsolation(t *testing.T) {
 	if selected, err := store.CurrentBrowserHandoffBinding(context.Background(), tenantID, session.ID, bindingInput.ProviderInstanceAudience); err != nil || selected.KeyVersion != firstSelection.KeyVersion || selected.TenantBindingDigest != firstSelection.TenantBindingDigest || selected.KeyBinding != firstSelection.KeyBinding || selected.KeyBindingDigest != firstSelection.KeyBindingDigest {
 		t.Fatalf("atomic observed Browser binding = %#v, %v", selected, err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.browser_handoff_binding_metadata SET key_version='v2' WHERE tenant_id=$1 AND product_session_id=$2`, tenantID, session.ID); err == nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.browser_handoff_binding_metadata SET key_version='v2' WHERE tenant_id=$1 AND product_session_id=$2`, tenantID, session.ID); err == nil {
 		t.Fatal("immutable Browser handoff metadata accepted a key-version update")
 	}
 	otherPool := integrationProductPool(t)
@@ -442,7 +442,7 @@ func TestIntegrationBrowserSlotAndSessionDispatchIsolation(t *testing.T) {
 		t.Fatalf("Browser key race wins=%d conflicts=%d", bindingWins, bindingConflicts)
 	}
 	var committedVersion string
-	if err := pool.QueryRow(context.Background(), `SELECT key_version FROM sandbox_runtime_product.browser_handoff_binding_metadata
+	if err := pool.QueryRow(context.Background(), `SELECT key_version FROM sandbox_product.browser_handoff_binding_metadata
 WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 AND handoff_reference=$4`,
 		tenantID, session.ID, bindingInput.ProviderInstanceAudience, bindingInput.HandoffReference).Scan(&committedVersion); err != nil {
 		t.Fatal(err)
@@ -480,7 +480,7 @@ WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 A
 	if err := v3GrantRepository.CheckGatewayAuthority(context.Background(), v3Binding); err != nil {
 		t.Fatalf("v3 Browser authority watch = %v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.runtime_sessions SET provider_runtime_session_id=$1 WHERE tenant_id=$2 AND session_id=$3`,
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.runtime_sessions SET provider_runtime_session_id=$1 WHERE tenant_id=$2 AND session_id=$3`,
 		"other-browser-runtime", tenantID, session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 A
 	if _, err := v3GrantRepository.ConsumeConnectionGrant(context.Background(), driftGrant.Ticket); !errors.Is(err, product.ErrControlStale) {
 		t.Fatalf("Browser runtime session drift consumed a grant: %v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.runtime_sessions SET provider_runtime_session_id=$1 WHERE tenant_id=$2 AND session_id=$3`,
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.runtime_sessions SET provider_runtime_session_id=$1 WHERE tenant_id=$2 AND session_id=$3`,
 		session.ID, tenantID, session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -512,7 +512,7 @@ WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 A
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.runtime_sessions SET provider_handoff_reference=$1 WHERE tenant_id=$2 AND session_id=$3`,
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.runtime_sessions SET provider_handoff_reference=$1 WHERE tenant_id=$2 AND session_id=$3`,
 		"ref:browser-session:"+strings.Repeat("2", 32), tenantID, session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,7 @@ WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 A
 	if err := v3GrantRepository.CheckGatewayAuthority(context.Background(), v3Binding); !errors.Is(err, product.ErrControlStale) {
 		t.Fatalf("old v3 Browser stream survived handoff switch: %v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.runtime_sessions SET provider_handoff_reference=$1 WHERE tenant_id=$2 AND session_id=$3`,
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.runtime_sessions SET provider_handoff_reference=$1 WHERE tenant_id=$2 AND session_id=$3`,
 		evidence.HandoffReference, tenantID, session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +557,7 @@ WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 A
 	if err := grantRepository.CheckGatewayAuthority(context.Background(), tamperedViewerBinding); !errors.Is(err, product.ErrControlStale) {
 		t.Fatalf("tampered viewer authority err=%v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.connection_grants SET issued_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND connection_id=$2`, tenantID, viewerBinding.ConnectionID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.connection_grants SET issued_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND connection_id=$2`, tenantID, viewerBinding.ConnectionID); err != nil {
 		t.Fatal(err)
 	}
 	if err := grantRepository.CheckGatewayAuthority(context.Background(), viewerBinding); !errors.Is(err, product.ErrControlStale) {
@@ -703,10 +703,10 @@ WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 A
 	var currentBindings int
 	var productGeneration, providerGeneration int64
 	var operationState string
-	if err := pool.QueryRow(context.Background(), `SELECT count(*),max(slot_generation),max(provider_generation) FROM sandbox_runtime_product.provider_bindings WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='browser-main' AND current`, tenantID, workspace.ID).Scan(&currentBindings, &productGeneration, &providerGeneration); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*),max(slot_generation),max(provider_generation) FROM sandbox_product.provider_bindings WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='browser-main' AND current`, tenantID, workspace.ID).Scan(&currentBindings, &productGeneration, &providerGeneration); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1 AND operation_id=$2`, tenantID, closeOperation.ID).Scan(&operationState); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_product.product_operations WHERE tenant_id=$1 AND operation_id=$2`, tenantID, closeOperation.ID).Scan(&operationState); err != nil {
 		t.Fatal(err)
 	}
 	if currentBindings != 1 || productGeneration != 2 || providerGeneration != 1 || operationState != "succeeded" {
@@ -753,7 +753,7 @@ WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 A
 	if err != nil || openingSession.State != product.SessionStateDraining {
 		t.Fatalf("stale open resurrected session=%#v err=%v", openingSession, err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1 AND operation_id=$2`, tenantID, staleOpen.ID).Scan(&operationState); err != nil || operationState != "cancelled" {
+	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_product.product_operations WHERE tenant_id=$1 AND operation_id=$2`, tenantID, staleOpen.ID).Scan(&operationState); err != nil || operationState != "cancelled" {
 		t.Fatalf("stale open operation=%q err=%v", operationState, err)
 	}
 }
@@ -772,7 +772,7 @@ func TestIntegrationBrowserSlotDispatcherSkipsStaleGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.outbox SET state='delivered' WHERE tenant_id=$1`, tenantID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.outbox SET state='delivered' WHERE tenant_id=$1`, tenantID); err != nil {
 		t.Fatal(err)
 	}
 	request := product.PutSlotRequest{ExpectedWorkspaceVersion: 1, Kind: "browser", ProfileID: product.BrowserSlotProfile,
@@ -791,7 +791,7 @@ func TestIntegrationBrowserSlotDispatcherSkipsStaleGeneration(t *testing.T) {
 		t.Fatalf("work=%#v stale=%s current=%s err=%v", work, stale.ID, current.ID, err)
 	}
 	var staleState string
-	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_runtime_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, stale.ID).Scan(&staleState); err != nil || staleState != "pending" {
+	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, stale.ID).Scan(&staleState); err != nil || staleState != "pending" {
 		t.Fatalf("stale outbox state=%q err=%v", staleState, err)
 	}
 }
@@ -808,15 +808,15 @@ func TestIntegrationBrowserExpiryUsesDatabaseTimeAndDurableCleanupIntent(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.outbox SET state='delivered' WHERE tenant_id=$1`, tenantID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.outbox SET state='delivered' WHERE tenant_id=$1`, tenantID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.workspace_slots(tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,generation,observed_generation,version,created_at,updated_at)
-VALUES($1,$2,'browser-main','browser','sandbox-runtime-browser-v1','[{"capability_id":"sandbox.browser","version":"1.0.0","profile_id":"browser-v1"}]','ready','ready',1,1,1,clock_timestamp()-interval '2 hours',clock_timestamp()-interval '2 hours');
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.workspace_slots(tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,generation,observed_generation,version,created_at,updated_at)
+VALUES($1,$2,'browser-main','browser','sandbox-browser-v1','[{"capability_id":"sandbox.browser","version":"1.0.0","profile_id":"browser-v1"}]','ready','ready',1,1,1,clock_timestamp()-interval '2 hours',clock_timestamp()-interval '2 hours');
 	`, tenantID, created.Operation.WorkspaceID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at)
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at)
 VALUES($1,'ses-browser-expired',$2,'browser-main',1,'human',$3,'browser_live','product-browser-live.v1','active',true,'metadata_only',1,clock_timestamp()-interval '1 hour',clock_timestamp()-interval '2 hours',clock_timestamp()-interval '1 hour')`, tenantID, created.Operation.WorkspaceID, actor.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -828,7 +828,7 @@ VALUES($1,'ses-browser-expired',$2,'browser-main',1,'human',$3,'browser_live','p
 		t.Fatalf("count=%d err=%v", count, err)
 	}
 	var state, messageType, finalState string
-	if err := pool.QueryRow(context.Background(), `SELECT s.state,o.message_type,o.payload->>'final_state' FROM sandbox_runtime_product.runtime_sessions s JOIN sandbox_runtime_product.outbox o ON o.tenant_id=s.tenant_id AND o.payload->>'session_id'=s.session_id WHERE s.tenant_id=$1 AND s.session_id='ses-browser-expired'`, tenantID).Scan(&state, &messageType, &finalState); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT s.state,o.message_type,o.payload->>'final_state' FROM sandbox_product.runtime_sessions s JOIN sandbox_product.outbox o ON o.tenant_id=s.tenant_id AND o.payload->>'session_id'=s.session_id WHERE s.tenant_id=$1 AND s.session_id='ses-browser-expired'`, tenantID).Scan(&state, &messageType, &finalState); err != nil {
 		t.Fatal(err)
 	}
 	if state != "draining" || messageType != "browser_session.close" || finalState != "expired" {
@@ -1074,10 +1074,10 @@ func TestIntegrationOutboxLeaseDispatchEvidenceAndEventAreAtomic(t *testing.T) {
 	}
 	var events, bindings, attempts, delivered int
 	if err := pool.QueryRow(context.Background(), `SELECT
-  (SELECT count(*) FROM sandbox_runtime_product.workspace_events WHERE tenant_id=$1),
-  (SELECT count(*) FROM sandbox_runtime_product.provider_bindings WHERE tenant_id=$1),
-  (SELECT count(*) FROM sandbox_runtime_product.product_operation_attempts WHERE tenant_id=$1),
-  (SELECT count(*) FROM sandbox_runtime_product.outbox WHERE tenant_id=$1 AND state='delivered')`, "tenant-product-outbox").Scan(&events, &bindings, &attempts, &delivered); err != nil {
+  (SELECT count(*) FROM sandbox_product.workspace_events WHERE tenant_id=$1),
+  (SELECT count(*) FROM sandbox_product.provider_bindings WHERE tenant_id=$1),
+  (SELECT count(*) FROM sandbox_product.product_operation_attempts WHERE tenant_id=$1),
+  (SELECT count(*) FROM sandbox_product.outbox WHERE tenant_id=$1 AND state='delivered')`, "tenant-product-outbox").Scan(&events, &bindings, &attempts, &delivered); err != nil {
 		t.Fatal(err)
 	}
 	if events != 2 || bindings != 1 || attempts != 1 || delivered != 1 {
@@ -1104,7 +1104,7 @@ func TestIntegrationOutboxLeaseDispatchEvidenceAndEventAreAtomic(t *testing.T) {
 	if operation.State != "succeeded" || operation.ReconciliationStatus != "complete" || workspace.ObservedState != "active" || workspace.Slots[0].ObservedState != "ready" || workspace.Slots[0].ObservedGeneration != 1 {
 		t.Fatalf("terminal operation=%#v workspace=%#v", operation, workspace)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.workspace_events WHERE tenant_id=$1`, "tenant-product-outbox").Scan(&events); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.workspace_events WHERE tenant_id=$1`, "tenant-product-outbox").Scan(&events); err != nil {
 		t.Fatal(err)
 	}
 	if events != 3 {
@@ -1157,7 +1157,7 @@ func TestIntegrationControlLeaseUsesDatabaseTimeFenceIdempotencyAndAudit(t *test
 		t.Fatalf("release replay=%v err=%v", replay, err)
 	}
 	var auditCount, eventCount int
-	if err := pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM sandbox_runtime_product.security_audit WHERE tenant_id=$1),(SELECT count(*) FROM sandbox_runtime_product.workspace_events WHERE tenant_id=$1)`, "tenant-product-control").Scan(&auditCount, &eventCount); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM sandbox_product.security_audit WHERE tenant_id=$1),(SELECT count(*) FROM sandbox_product.workspace_events WHERE tenant_id=$1)`, "tenant-product-control").Scan(&auditCount, &eventCount); err != nil {
 		t.Fatal(err)
 	}
 	if auditCount != 4 || eventCount != 4 {
@@ -1169,7 +1169,7 @@ func TestIntegrationWorkspaceQuotaSerializesConcurrentAcceptance(t *testing.T) {
 	pool := integrationProductPool(t)
 	applyProductMigrations(t, pool)
 	cleanupProductTenant(t, pool, "tenant-product-quota")
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas(tenant_id,max_workspaces,max_sessions,max_active_transfers,updated_at)VALUES($1,1,10,10,clock_timestamp())`, "tenant-product-quota"); err != nil {
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas(tenant_id,max_workspaces,max_sessions,max_active_transfers,updated_at)VALUES($1,1,10,10,clock_timestamp())`, "tenant-product-quota"); err != nil {
 		t.Fatal(err)
 	}
 	store, _ := New(pool, 5*time.Second)
@@ -1215,12 +1215,12 @@ func TestIntegrationTerminalSessionIntentDispatchAndCloseAreDurable(t *testing.T
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		`UPDATE sandbox_runtime_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
-		`UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1`,
-		`INSERT INTO sandbox_runtime_product.product_operation_attempts(tenant_id,operation_id,attempt_id,workspace_id,slot_key,slot_generation,fencing_token,idempotency_key,request_digest,provider_revision_id,provider_operation_id,state,outcome,deadline_at,dispatched_at,observed_at,created_at,updated_at)
-		SELECT tenant_id,operation_id,'bootstrap-attempt',workspace_id,'primary-code',1,1,'bootstrap','sha256:'||repeat('b',64),repeat('a',40),'bootstrap-provider-op','succeeded','known',clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp() FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1`,
-		`INSERT INTO sandbox_runtime_product.provider_bindings(tenant_id,workspace_id,slot_key,slot_generation,binding_generation,provider_revision_id,runtime_profile_id,sandbox_id,create_operation_id,create_attempt_id,provider_operation_id,observed_state,current,last_observed_at,created_at,updated_at)
-SELECT tenant_id,workspace_id,'primary-code',1,1,repeat('a',40),'coding-shell-v1','provider-sandbox-session',operation_id,'bootstrap-attempt','bootstrap-provider-op','ready',true,clock_timestamp(),clock_timestamp(),clock_timestamp() FROM sandbox_runtime_product.product_operations WHERE tenant_id=$1`,
+		`UPDATE sandbox_product.workspaces SET observed_state='active' WHERE tenant_id=$1`,
+		`UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1`,
+		`INSERT INTO sandbox_product.product_operation_attempts(tenant_id,operation_id,attempt_id,workspace_id,slot_key,slot_generation,fencing_token,idempotency_key,request_digest,provider_revision_id,provider_operation_id,state,outcome,deadline_at,dispatched_at,observed_at,created_at,updated_at)
+		SELECT tenant_id,operation_id,'bootstrap-attempt',workspace_id,'primary-code',1,1,'bootstrap','sha256:'||repeat('b',64),repeat('a',40),'bootstrap-provider-op','succeeded','known',clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp() FROM sandbox_product.product_operations WHERE tenant_id=$1`,
+		`INSERT INTO sandbox_product.provider_bindings(tenant_id,workspace_id,slot_key,slot_generation,binding_generation,provider_revision_id,runtime_profile_id,sandbox_id,create_operation_id,create_attempt_id,provider_operation_id,observed_state,current,last_observed_at,created_at,updated_at)
+SELECT tenant_id,workspace_id,'primary-code',1,1,repeat('a',40),'coding-shell-v1','provider-sandbox-session',operation_id,'bootstrap-attempt','bootstrap-provider-op','ready',true,clock_timestamp(),clock_timestamp(),clock_timestamp() FROM sandbox_product.product_operations WHERE tenant_id=$1`,
 	} {
 		if _, err := pool.Exec(context.Background(), statement, "tenant-product-session"); err != nil {
 			t.Fatal(err)
@@ -1286,7 +1286,7 @@ SELECT tenant_id,workspace_id,'primary-code',1,1,repeat('a',40),'coding-shell-v1
 		t.Fatalf("replayed grant=%#v replay=%v err=%v", replayedGrant, replay, err)
 	}
 	var ciphertext []byte
-	if err := pool.QueryRow(context.Background(), `SELECT ticket_ciphertext FROM sandbox_runtime_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, "tenant-product-session", grant.ID).Scan(&ciphertext); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT ticket_ciphertext FROM sandbox_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, "tenant-product-session", grant.ID).Scan(&ciphertext); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(ciphertext, []byte(grant.Ticket)) {
@@ -1337,9 +1337,9 @@ func TestIntegrationBrowserSessionAuthorityIsDurableAndTerminalWorkerCannotConsu
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.workspace_slots
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.workspace_slots
     (tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,generation,observed_generation,version,created_at,updated_at)
-VALUES ($1,$2,'browser-main','browser','sandbox-runtime-browser-v1',
+VALUES ($1,$2,'browser-main','browser','sandbox-browser-v1',
     '[{"capability_id":"sandbox.browser","version":"1.0.0","profile_id":"browser-v1"}]'::jsonb,
     'ready','ready',1,1,1,clock_timestamp(),clock_timestamp())`, tenantID, created.Operation.WorkspaceID); err != nil {
 		t.Fatal(err)
@@ -1373,7 +1373,7 @@ VALUES ($1,$2,'browser-main','browser','sandbox-runtime-browser-v1',
 		t.Fatalf("cross-tenant read err=%v", err)
 	}
 	var outboxType string
-	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_runtime_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, operation.ID).Scan(&outboxType); err != nil || outboxType != "browser_session.open" {
+	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, operation.ID).Scan(&outboxType); err != nil || outboxType != "browser_session.open" {
 		t.Fatalf("outbox type=%q err=%v", outboxType, err)
 	}
 	if work, err := store.LeaseSessionWork(context.Background(), "terminal-worker", 10*time.Second, 10); err != nil || len(work) != 0 {
@@ -1387,10 +1387,10 @@ VALUES ($1,$2,'browser-main','browser','sandbox-runtime-browser-v1',
 	if err != nil || session.State != product.SessionStateDraining {
 		t.Fatalf("draining session=%#v err=%v", session, err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_runtime_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, closeOperation.ID).Scan(&outboxType); err != nil || outboxType != "browser_session.close" {
+	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, closeOperation.ID).Scan(&outboxType); err != nil || outboxType != "browser_session.close" {
 		t.Fatalf("close outbox type=%q err=%v", outboxType, err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.runtime_sessions
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.runtime_sessions
     (tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at)
 VALUES ($1,'ses-invalid-browser-profile',$2,'browser-main',1,'human',$3,'browser_live','product-browser-automation.v1','requested',true,'disabled',1,clock_timestamp()+interval '5 minutes',clock_timestamp(),clock_timestamp())`, tenantID, workspace.ID, actor.ID); err == nil {
 		t.Fatal("database accepted mismatched browser kind/profile")
@@ -1410,7 +1410,7 @@ func TestIntegrationGuestBindingChallengeRotationAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1`, "tenant-product-guest"); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.workspace_slots SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1`, "tenant-product-guest"); err != nil {
 		t.Fatal(err)
 	}
 	workspace, _ := application.GetWorkspace(context.Background(), "tenant-product-guest", actor, created.Operation.WorkspaceID)
@@ -1580,7 +1580,7 @@ func TestIntegrationGuestBindingChallengeRotationAndRevocation(t *testing.T) {
 	if _, err := store.ListFileChanges(context.Background(), "tenant-other", actor, workspace.ID, product.PrimarySlotKey, 0, 10); !errors.Is(err, product.ErrNotFound) {
 		t.Fatalf("cross-tenant file changes err=%v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.file_changes(tenant_id,workspace_id,slot_key,sequence,path,change_type,revision,occurred_at) SELECT $1,$2,$3,value,'retained/'||value,'modify','sha256:'||repeat('4',64),clock_timestamp() FROM generate_series(5,1002) AS value`, "tenant-product-guest", workspace.ID, product.PrimarySlotKey); err != nil {
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.file_changes(tenant_id,workspace_id,slot_key,sequence,path,change_type,revision,occurred_at) SELECT $1,$2,$3,value,'retained/'||value,'modify','sha256:'||repeat('4',64),clock_timestamp() FROM generate_series(5,1002) AS value`, "tenant-product-guest", workspace.ID, product.PrimarySlotKey); err != nil {
 		t.Fatal(err)
 	}
 	changes, err = store.ApplyFileSnapshot(context.Background(), product.FileSnapshotCommand{TenantID: "tenant-product-guest", WorkspaceID: workspace.ID, SlotKey: product.PrimarySlotKey, Actor: actor, Snapshot: renamedSnapshot})
@@ -1635,7 +1635,7 @@ func TestIntegrationGuestBindingChallengeRotationAndRevocation(t *testing.T) {
 	if _, revoked, err := store.AuthenticateGuestWithRevocationEvidence(context.Background(), wrongGeneration); !errors.Is(err, product.ErrNotFound) || revoked {
 		t.Fatalf("wrong generation: revoked=%v err=%v", revoked, err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.guest_bindings SET created_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 second' WHERE guest_id=$1`, rotated.GuestID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.guest_bindings SET created_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 second' WHERE guest_id=$1`, rotated.GuestID); err != nil {
 		t.Fatal(err)
 	}
 	if _, revoked, err := store.AuthenticateGuestWithRevocationEvidence(context.Background(), observedAuthentication); !errors.Is(err, product.ErrForbidden) || revoked {
@@ -1665,7 +1665,7 @@ func TestIntegrationResumableTransferDigestRevisionCASAndCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas(tenant_id,max_workspaces,max_sessions,max_active_transfers,updated_at)VALUES($1,10,10,1,clock_timestamp())`, "tenant-product-transfer"); err != nil {
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas(tenant_id,max_workspaces,max_sessions,max_active_transfers,updated_at)VALUES($1,10,10,1,clock_timestamp())`, "tenant-product-transfer"); err != nil {
 		t.Fatal(err)
 	}
 	manifest := product.RevisionManifest{Entries: []product.RevisionManifestEntry{{Path: "README.md", Type: "file", Mode: 0o644, SizeBytes: 5, Digest: "sha256:" + strings.Repeat("a", 64)}, {Path: "src", Type: "directory", Mode: 0o755}}}
@@ -1776,7 +1776,7 @@ func TestIntegrationResumableTransferDigestRevisionCASAndCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	abandonedRecord, _ := store.GetTransfer(context.Background(), "tenant-product-transfer", actor, abandoned.ID)
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.blob_transfers SET created_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=$1 AND transfer_id=$2`, "tenant-product-transfer", abandoned.ID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.blob_transfers SET created_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=$1 AND transfer_id=$2`, "tenant-product-transfer", abandoned.ID); err != nil {
 		t.Fatal(err)
 	}
 	cleaned, err := transfers.CleanupExpired(context.Background(), 10)
@@ -1840,7 +1840,7 @@ func TestIntegrationArtifactCatalogAndEncryptedRecordingLifecycle(t *testing.T) 
 	}
 
 	const sessionID = "ses_catalog_recording"
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at) VALUES($1,$2,$3,'primary-code',1,$4,$5,'terminal','product-terminal.v1','active',true,'required',1,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, tenantID, sessionID, workspace.ID, string(actor.Type), actor.ID); err != nil {
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at) VALUES($1,$2,$3,'primary-code',1,$4,$5,'terminal','product-terminal.v1','active',true,'required',1,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, tenantID, sessionID, workspace.ID, string(actor.Type), actor.ID); err != nil {
 		t.Fatal(err)
 	}
 	recordingRoot := t.TempDir()
@@ -1851,7 +1851,7 @@ func TestIntegrationArtifactCatalogAndEncryptedRecordingLifecycle(t *testing.T) 
 	redactor, _ := product.NewPatternRedactor([]string{"SECRET-VALUE"})
 	recordings, _ := product.NewRecordingService(store, content, redactor, product.CryptoIDGenerator{}, nil)
 	const disabledSessionID = "ses_catalog_disabled"
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at) VALUES($1,$2,$3,'primary-code',1,$4,$5,'terminal','product-terminal.v1','active',true,'disabled',1,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, tenantID, disabledSessionID, workspace.ID, string(actor.Type), actor.ID); err != nil {
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at) VALUES($1,$2,$3,'primary-code',1,$4,$5,'terminal','product-terminal.v1','active',true,'disabled',1,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, tenantID, disabledSessionID, workspace.ID, string(actor.Type), actor.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := recordings.Start(context.Background(), tenantID, actor, workspace.ID, product.StartRecordingRequest{SessionID: disabledSessionID, RecordingType: "terminal", ConsentReference: "consent_catalog_disabled", RetentionSeconds: 3600}); !errors.Is(err, product.ErrForbidden) {
@@ -1882,7 +1882,7 @@ func TestIntegrationArtifactCatalogAndEncryptedRecordingLifecycle(t *testing.T) 
 	if _, err := catalog.GetRecording(context.Background(), tenantID, other, recording.ID); !errors.Is(err, product.ErrNotFound) {
 		t.Fatalf("cross-owner recording error=%v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.recordings SET started_at=clock_timestamp()-interval '2 hours',retention_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recording.ID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.recordings SET started_at=clock_timestamp()-interval '2 hours',retention_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recording.ID); err != nil {
 		t.Fatal(err)
 	}
 	cleaned, err := recordings.CleanupExpired(context.Background(), 10)
@@ -1916,18 +1916,18 @@ func TestIntegrationBrowserRecordingQuotaIntegrityAndAuthorization(t *testing.T)
 	}
 	workspaceID := created.Operation.WorkspaceID
 	for _, slotKey := range []string{"browser-a", "browser-b"} {
-		if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.workspace_slots(tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,generation,observed_generation,version,created_at,updated_at)
-VALUES($1,$2,$3,'browser','sandbox-runtime-browser-v1','[{"name":"sandbox.browser","version":"1.0.0","profile":"browser-v1"}]'::jsonb,'ready','ready',1,1,1,clock_timestamp(),clock_timestamp())`, tenantID, workspaceID, slotKey); err != nil {
+		if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.workspace_slots(tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,generation,observed_generation,version,created_at,updated_at)
+VALUES($1,$2,$3,'browser','sandbox-browser-v1','[{"name":"sandbox.browser","version":"1.0.0","profile":"browser-v1"}]'::jsonb,'ready','ready',1,1,1,clock_timestamp(),clock_timestamp())`, tenantID, workspaceID, slotKey); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for index, sessionID := range []string{"ses_browser_recording_a", "ses_browser_recording_b"} {
-		if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at)
+		if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at)
 VALUES($1,$2,$3,$4,1,$5,$6,'browser_live','product-browser-live.v1','active',true,'required',1,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, tenantID, sessionID, workspaceID, []string{"browser-a", "browser-b"}[index], string(actor.Type), actor.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas(tenant_id,max_workspaces,max_sessions,max_active_transfers,max_browser_slots,max_browser_viewers,max_browser_controllers,max_active_recordings,max_recording_bytes,updated_at)
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas(tenant_id,max_workspaces,max_sessions,max_active_transfers,max_browser_slots,max_browser_viewers,max_browser_controllers,max_active_recordings,max_recording_bytes,updated_at)
 VALUES($1,10,10,10,4,16,16,1,1048576,clock_timestamp())`, tenantID); err != nil {
 		t.Fatal(err)
 	}
@@ -2001,7 +2001,7 @@ VALUES($1,10,10,10,4,16,16,1,1048576,clock_timestamp())`, tenantID); err != nil 
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != active.ID || strings.Contains(string(encodedPage), "frame-") {
 		t.Fatalf("catalog page=%#v err=%v", page, err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.tenant_quotas SET max_recording_bytes=2097152 WHERE tenant_id=$1`, tenantID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.tenant_quotas SET max_recording_bytes=2097152 WHERE tenant_id=$1`, tenantID); err != nil {
 		t.Fatal(err)
 	}
 	browserRecorder, err := productgateway.NewProductBrowserLiveRecorder(recordings, 3600)
@@ -2056,19 +2056,19 @@ func TestIntegrationDesktopRecordingQuotaIntegrityAuthorizationAndRetention(t *t
 	}
 	workspaceID := created.Operation.WorkspaceID
 	for _, slotKey := range []string{"desktop-a", "desktop-b"} {
-		if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.workspace_slots(tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,generation,observed_generation,version,created_at,updated_at)
-VALUES($1,$2,$3,'desktop','sandbox-runtime-desktop-v1','[{"capability_id":"sandbox.desktop","version":"1.0.0","profile_id":"desktop-v1"}]'::jsonb,'ready','ready',1,1,1,clock_timestamp(),clock_timestamp())`, tenantID, workspaceID, slotKey); err != nil {
+		if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.workspace_slots(tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,generation,observed_generation,version,created_at,updated_at)
+VALUES($1,$2,$3,'desktop','sandbox-desktop-v1','[{"capability_id":"sandbox.desktop","version":"1.0.0","profile_id":"desktop-v1"}]'::jsonb,'ready','ready',1,1,1,clock_timestamp(),clock_timestamp())`, tenantID, workspaceID, slotKey); err != nil {
 			t.Fatal(err)
 		}
 	}
 	sessionIDs := []string{"ses_desktop_recording_a", "ses_desktop_recording_b"}
 	for index, sessionID := range sessionIDs {
-		if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at)
+		if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.runtime_sessions(tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at)
 VALUES($1,$2,$3,$4,1,$5,$6,'desktop','product-desktop.v1','active',true,'required',1,clock_timestamp()+interval '1 hour',clock_timestamp(),clock_timestamp())`, tenantID, sessionID, workspaceID, []string{"desktop-a", "desktop-b"}[index], string(actor.Type), actor.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas(tenant_id,max_workspaces,max_sessions,max_active_transfers,max_browser_slots,max_browser_viewers,max_browser_controllers,max_active_recordings,max_recording_bytes,updated_at)
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas(tenant_id,max_workspaces,max_sessions,max_active_transfers,max_browser_slots,max_browser_viewers,max_browser_controllers,max_active_recordings,max_recording_bytes,updated_at)
 VALUES($1,10,10,10,4,16,16,1,1048576,clock_timestamp())`, tenantID); err != nil {
 		t.Fatal(err)
 	}
@@ -2188,13 +2188,13 @@ VALUES($1,10,10,10,4,16,16,1,1048576,clock_timestamp())`, tenantID); err != nil 
 	}
 	for _, segment := range record.Segments {
 		originalDigest := segment.Digest
-		if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.recording_segments SET digest=$3 WHERE tenant_id=$1 AND recording_id=$2 AND sequence=$4`, tenantID, recordingID, "sha256:"+strings.Repeat("0", 64), segment.Sequence); err != nil {
+		if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.recording_segments SET digest=$3 WHERE tenant_id=$1 AND recording_id=$2 AND sequence=$4`, tenantID, recordingID, "sha256:"+strings.Repeat("0", 64), segment.Sequence); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := recordings.Replay(context.Background(), tenantID, actor, recordingID); !errors.Is(err, product.ErrStoreUnavailable) {
 			t.Fatalf("tampered Desktop replay err=%v", err)
 		}
-		if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.recording_segments SET digest=$3 WHERE tenant_id=$1 AND recording_id=$2 AND sequence=$4`, tenantID, recordingID, originalDigest, segment.Sequence); err != nil {
+		if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.recording_segments SET digest=$3 WHERE tenant_id=$1 AND recording_id=$2 AND sequence=$4`, tenantID, recordingID, originalDigest, segment.Sequence); err != nil {
 			t.Fatal(err)
 		}
 		break
@@ -2215,13 +2215,13 @@ VALUES($1,10,10,10,4,16,16,1,1048576,clock_timestamp())`, tenantID); err != nil 
 		t.Fatal(err)
 	}
 	var auditDocument string
-	if err := pool.QueryRow(context.Background(), `SELECT COALESCE(string_agg(action||':'||resource_type||':'||resource_id||':'||reason_code,'|'),'') FROM sandbox_runtime_product.security_audit WHERE tenant_id=$1`, tenantID).Scan(&auditDocument); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT COALESCE(string_agg(action||':'||resource_type||':'||resource_id||':'||reason_code,'|'),'') FROM sandbox_product.security_audit WHERE tenant_id=$1`, tenantID).Scan(&auditDocument); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(auditDocument, clipboardSecret) || strings.Contains(auditDocument, privatePath) {
 		t.Fatalf("Desktop content disclosed through audit: %s", auditDocument)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.recordings SET started_at=clock_timestamp()-interval '2 hours',retention_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.recordings SET started_at=clock_timestamp()-interval '2 hours',retention_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID); err != nil {
 		t.Fatal(err)
 	}
 	cleaned, err := recordings.CleanupExpired(context.Background(), 10)
@@ -2282,7 +2282,7 @@ func attemptBrowserBindingSelection(pool *pgxpool.Pool, selection BrowserHandoff
 	}
 	defer tx.Rollback(ctx)
 	var now time.Time
-	if err := tx.QueryRow(ctx, `SELECT clock_timestamp() FROM sandbox_runtime_product.runtime_sessions
+	if err := tx.QueryRow(ctx, `SELECT clock_timestamp() FROM sandbox_product.runtime_sessions
 WHERE tenant_id=$1 AND session_id=$2 FOR UPDATE`, selection.Input.TenantID, selection.ProductSessionID).Scan(&now); err != nil {
 		return err
 	}
@@ -2337,33 +2337,33 @@ func cleanupProductTenant(t *testing.T, pool *pgxpool.Pool, tenantID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		for _, statement := range []string{
-			`DELETE FROM sandbox_runtime_product.recording_segments WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.recordings WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.artifacts WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.blob_transfers WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.file_entries WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.file_changes WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.development_environments WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.workspace_heads WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.workspace_revision_manifests WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.workspace_revisions WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.guest_bindings WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.connection_grants WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.browser_handoff_binding_metadata WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.control_leases WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.control_lease_fences WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.provider_bindings WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.product_operation_attempts WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.runtime_sessions WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.security_audit WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.mutation_idempotency WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.tenant_quotas WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.idempotency_records WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.outbox WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.workspace_events WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.product_operations WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.workspace_slots WHERE tenant_id = $1`,
-			`DELETE FROM sandbox_runtime_product.workspaces WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.recording_segments WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.recordings WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.artifacts WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.blob_transfers WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.file_entries WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.file_changes WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.development_environments WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.workspace_heads WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.workspace_revision_manifests WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.workspace_revisions WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.guest_bindings WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.connection_grants WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.browser_handoff_binding_metadata WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.control_leases WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.control_lease_fences WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.provider_bindings WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.product_operation_attempts WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.runtime_sessions WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.security_audit WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.mutation_idempotency WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.tenant_quotas WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.idempotency_records WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.outbox WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.workspace_events WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.product_operations WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.workspace_slots WHERE tenant_id = $1`,
+			`DELETE FROM sandbox_product.workspaces WHERE tenant_id = $1`,
 		} {
 			_, _ = pool.Exec(ctx, statement, tenantID)
 		}
@@ -2376,7 +2376,7 @@ func assertProductKernelCounts(t *testing.T, pool *pgxpool.Pool, tenantID string
 	t.Helper()
 	for _, table := range []string{"workspaces", "workspace_slots", "product_operations", "workspace_events", "outbox", "idempotency_records"} {
 		var count int
-		query := `SELECT count(*) FROM sandbox_runtime_product.` + table + ` WHERE tenant_id = $1`
+		query := `SELECT count(*) FROM sandbox_product.` + table + ` WHERE tenant_id = $1`
 		if err := pool.QueryRow(context.Background(), query, tenantID).Scan(&count); err != nil {
 			t.Fatal(err)
 		}

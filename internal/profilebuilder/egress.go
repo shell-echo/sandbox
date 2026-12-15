@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidEgressDraft = errors.New("invalid Phase 6 Slice 6 egress draft")

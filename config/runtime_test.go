@@ -41,14 +41,14 @@ func TestRuntimeConfigValidate(t *testing.T) {
 func TestRuntimeConfigLoadEnvironment(t *testing.T) {
 	snapshotGlobals(t)
 	chdirTemp(t)
-	t.Setenv("SANDBOX_RUNTIME_RUNTIME_DRIVER", "docker")
-	t.Setenv("SANDBOX_RUNTIME_RUNTIME_DOCKER_HOST", "tcp://docker.example:2376")
-	t.Setenv("SANDBOX_RUNTIME_RUNTIME_DOCKER_IMAGE", "example/shell:v1")
-	t.Setenv("SANDBOX_RUNTIME_RUNTIME_DOCKER_PULL_POLICY", "never")
-	t.Setenv("SANDBOX_RUNTIME_RUNTIME_DOCKER_MEMORY_BYTES", "268435456")
-	t.Setenv("SANDBOX_RUNTIME_RUNTIME_DOCKER_OPERATION_TIMEOUT_SECONDS", "12")
-	t.Setenv("SANDBOX_RUNTIME_RUNTIME_DOCKER_PULL_TIMEOUT_SECONDS", "34")
-	t.Setenv("SANDBOX_RUNTIME_RUNTIME_DOCKER_CONTROLLER_ID", "controller-env")
+	t.Setenv("SANDBOX_RUNTIME_DRIVER", "docker")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_HOST", "tcp://docker.example:2376")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_IMAGE", "example/shell:v1")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_PULL_POLICY", "never")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_MEMORY_BYTES", "268435456")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_OPERATION_TIMEOUT_SECONDS", "12")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_PULL_TIMEOUT_SECONDS", "34")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_CONTROLLER_ID", "controller-env")
 
 	if err := Load(""); err != nil {
 		t.Fatalf("Load: %v", err)

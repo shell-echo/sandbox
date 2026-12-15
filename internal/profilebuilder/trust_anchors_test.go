@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func testSlice6CABundle(t *testing.T, name string, now time.Time) []byte {

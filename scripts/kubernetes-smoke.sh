@@ -4,14 +4,14 @@ set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manifest_directory="${repository_root}/deploy/kubernetes/development"
-live="${SANDBOX_RUNTIME_KUBERNETES_LIVE:-0}"
-image="${SANDBOX_RUNTIME_KUBERNETES_IMAGE:-sandbox-runtime:local}"
-host_port="${SANDBOX_RUNTIME_KUBERNETES_SMOKE_PORT:-18082}"
-keep_namespace="${SANDBOX_RUNTIME_KUBERNETES_KEEP_NAMESPACE:-0}"
+live="${SANDBOX_KUBERNETES_LIVE:-0}"
+image="${SANDBOX_KUBERNETES_IMAGE:-sandbox:local}"
+host_port="${SANDBOX_KUBERNETES_SMOKE_PORT:-18082}"
+keep_namespace="${SANDBOX_KUBERNETES_KEEP_NAMESPACE:-0}"
 run_suffix="$(date -u +%Y%m%dt%H%M%Sz)-$$"
-namespace="sandbox-runtime-smoke-${run_suffix}"
+namespace="sandbox-smoke-${run_suffix}"
 instance_name="kubernetes-smoke-${run_suffix}"
-temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/sandbox-runtime-kubernetes-smoke.XXXXXX")"
+temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/sandbox-kubernetes-smoke.XXXXXX")"
 namespace_created=0
 port_forward_pid=""
 
@@ -26,8 +26,8 @@ cleanup() {
 
   if [[ "${cleanup_status}" -ne 0 && "${namespace_created}" -eq 1 ]]; then
     kubectl get pods -n "${namespace}" -o wide >&2
-    kubectl describe deployment/sandbox-runtime -n "${namespace}" >&2
-    kubectl logs deployment/sandbox-runtime -n "${namespace}" --all-containers >&2
+    kubectl describe deployment/sandbox -n "${namespace}" >&2
+    kubectl logs deployment/sandbox -n "${namespace}" --all-containers >&2
   fi
 
   if [[ "${namespace_created}" -eq 1 && "${keep_namespace}" != "1" ]]; then
@@ -51,20 +51,20 @@ done
 case "${live}" in
   0|1) ;;
   *)
-    echo "SANDBOX_RUNTIME_KUBERNETES_LIVE must be 0 or 1" >&2
+    echo "SANDBOX_KUBERNETES_LIVE must be 0 or 1" >&2
     exit 1
     ;;
 esac
 
 case "${host_port}" in
   ''|*[!0-9]*)
-    echo "SANDBOX_RUNTIME_KUBERNETES_SMOKE_PORT must be a numeric TCP port" >&2
+    echo "SANDBOX_KUBERNETES_SMOKE_PORT must be a numeric TCP port" >&2
     exit 1
     ;;
 esac
 
 if [[ "${host_port}" -lt 1 || "${host_port}" -gt 65535 ]]; then
-  echo "SANDBOX_RUNTIME_KUBERNETES_SMOKE_PORT must be between 1 and 65535" >&2
+  echo "SANDBOX_KUBERNETES_SMOKE_PORT must be between 1 and 65535" >&2
   exit 1
 fi
 
@@ -123,17 +123,17 @@ namespace_created=1
 kubectl apply --namespace "${namespace}" --kustomize "${manifest_directory}" >/dev/null
 kubectl set image \
   --namespace "${namespace}" \
-  deployment/sandbox-runtime \
-  "sandbox-runtime=${image}" >/dev/null
+  deployment/sandbox \
+  "sandbox=${image}" >/dev/null
 kubectl rollout status \
   --namespace "${namespace}" \
-  deployment/sandbox-runtime \
+  deployment/sandbox \
   --timeout=180s
 
 port_forward_log="${temporary_directory}/port-forward.log"
 kubectl port-forward \
   --namespace "${namespace}" \
-  service/sandbox-runtime \
+  service/sandbox \
   "${host_port}:8080" >"${port_forward_log}" 2>&1 &
 port_forward_pid=$!
 

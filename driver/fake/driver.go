@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
+	"github.com/shell-echo/sandbox/instance"
 )
 
 // Driver simulates only backend runtime resources. Instance metadata and

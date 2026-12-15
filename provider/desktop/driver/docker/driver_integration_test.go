@@ -14,8 +14,8 @@ import (
 
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
 )
 
 // TestDesktopBrokerTransportIntegration proves the immutable image, container
@@ -24,8 +24,8 @@ import (
 // provisioning remains an independent mandatory dependency of Driver.New and
 // is not claimed by this transport-focused test.
 func TestDesktopBrokerTransportIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_DESKTOP_ADAPTER_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_DESKTOP_ADAPTER_INTEGRATION=1 to test the private Desktop broker")
+	if os.Getenv("SANDBOX_DESKTOP_ADAPTER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_DESKTOP_ADAPTER_INTEGRATION=1 to test the private Desktop broker")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -58,7 +58,7 @@ func TestDesktopBrokerTransportIntegration(t *testing.T) {
 	if err != nil || validateImage(inspected, manifest, publication) != nil {
 		t.Fatalf("locked image inspection failed: %v", err)
 	}
-	name := fmt.Sprintf("sandbox-runtime-desktop-broker-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("sandbox-desktop-broker-%d", time.Now().UnixNano())
 	id, err := backend.create(ctx, createRequest{
 		name: name, image: image, labels: map[string]string{managedLabel: "true"},
 		user: DesktopUser, workingDirectory: "/workspace",

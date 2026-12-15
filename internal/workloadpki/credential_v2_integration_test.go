@@ -21,10 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
 )
 
 // This is a Vault-policy component gate. The credential.v2 Unix transport is
@@ -65,10 +65,10 @@ func TestV2PrincipalScopedVaultCredentialController(t *testing.T) {
 	vaultPKIWrite(t, ctx, httpClient, endpoint+"/v1/sys/mounts/pki", rootToken,
 		map[string]any{"type": "pki", "config": map[string]string{"default_lease_ttl": "1h", "max_lease_ttl": "1h"}}, nil)
 	vaultPKIWrite(t, ctx, httpClient, endpoint+"/v1/pki/root/generate/internal", rootToken,
-		map[string]any{"common_name": "sandbox-runtime.test", "ttl": "1h", "key_type": "ec", "key_bits": 256}, nil)
+		map[string]any{"common_name": "sandbox.test", "ttl": "1h", "key_type": "ec", "key_bits": 256}, nil)
 	vaultPKIWrite(t, ctx, httpClient, endpoint+"/v1/pki/roles/product-runtime", rootToken, map[string]any{
 		"allowed_domains": []string{"product.example.test"}, "allow_bare_domains": true, "allow_subdomains": false,
-		"allowed_uri_sans": []string{"spiffe://sandbox-runtime.test/product-runtime"}, "require_cn": false,
+		"allowed_uri_sans": []string{"spiffe://sandbox.test/product-runtime"}, "require_cn": false,
 		"use_csr_common_name": true, "use_csr_sans": true, "max_ttl": "15m", "key_type": "ec", "key_bits": 256,
 		"client_flag": true, "server_flag": true, "key_usage": []string{"DigitalSignature"}, "ext_key_usage": []string{"ClientAuth", "ServerAuth"},
 	}, nil)

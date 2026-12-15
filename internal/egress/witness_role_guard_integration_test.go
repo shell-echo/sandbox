@@ -11,15 +11,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
 )
 
 func TestIntegrationWitnessRoleGuardDetectsGrantAndRejectsNewPhysicalConnection(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_ACTION_HISTORY_MUTABLE_ROLE_TEST") != "1" {
+	if os.Getenv("SANDBOX_ACTION_HISTORY_MUTABLE_ROLE_TEST") != "1" {
 		t.Skip("requires a disposable PostgreSQL witness database")
 	}
-	admin := witnessRoleIntegrationPool(t, "SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_ADMIN_URL", nil)
-	runtime := witnessRoleIntegrationPool(t, "SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_URL",
+	admin := witnessRoleIntegrationPool(t, "SANDBOX_ACTION_HISTORY_POSTGRES_ADMIN_URL", nil)
+	runtime := witnessRoleIntegrationPool(t, "SANDBOX_ACTION_HISTORY_POSTGRES_URL",
 		func(expectedDatabase, expectedRole string) func(context.Context, *pgx.Conn) error {
 			return func(ctx context.Context, connection *pgx.Conn) error {
 				return rediscapacity.VerifyPostgresActionHistoryRuntimeConnection(ctx, connection, expectedDatabase, expectedRole)
@@ -43,8 +43,8 @@ func TestIntegrationWitnessRoleGuardDetectsGrantAndRejectsNewPhysicalConnection(
 		t.Fatal(err)
 	}
 	defer func() { cancel(); <-done }()
-	grant := `GRANT INSERT ON sandbox_runtime.action_history_witnesses TO ` + pgx.Identifier{role}.Sanitize()
-	revoke := `REVOKE INSERT ON sandbox_runtime.action_history_witnesses FROM ` + pgx.Identifier{role}.Sanitize()
+	grant := `GRANT INSERT ON sandbox.action_history_witnesses TO ` + pgx.Identifier{role}.Sanitize()
+	revoke := `REVOKE INSERT ON sandbox.action_history_witnesses FROM ` + pgx.Identifier{role}.Sanitize()
 	if _, err := admin.Exec(context.Background(), grant); err != nil {
 		t.Fatal("test-owned INSERT grant failed")
 	}
@@ -85,10 +85,10 @@ func TestIntegrationWitnessRoleGuardDetectsGrantAndRejectsNewPhysicalConnection(
 }
 
 func TestIntegrationWitnessRoleGuardPoolStarvationIsBounded(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_ACTION_HISTORY_MUTABLE_ROLE_TEST") != "1" {
+	if os.Getenv("SANDBOX_ACTION_HISTORY_MUTABLE_ROLE_TEST") != "1" {
 		t.Skip("requires a disposable PostgreSQL witness database")
 	}
-	runtime := witnessRoleIntegrationPool(t, "SANDBOX_RUNTIME_ACTION_HISTORY_POSTGRES_URL", nil)
+	runtime := witnessRoleIntegrationPool(t, "SANDBOX_ACTION_HISTORY_POSTGRES_URL", nil)
 	connection, err := runtime.Acquire(context.Background())
 	if err != nil {
 		t.Fatal("acquire only pool connection failed")

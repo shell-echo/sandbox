@@ -52,7 +52,7 @@ func main() {
 		})
 	}
 	if mode == "non-startup" {
-		identity = map[string]any{"format_version": 1, "protocol_id": "sandbox-runtime-external-caller-adapter-v1", "protocol_version": "1.0.0", "message_type": "protocol_error", "sequence": 0, "invocation_id": nil, "phase": nil, "error_code": "invalid_invocation", "terminal": true}
+		identity = map[string]any{"format_version": 1, "protocol_id": "sandbox-external-caller-adapter-v1", "protocol_version": "1.0.0", "message_type": "protocol_error", "sequence": 0, "invocation_id": nil, "phase": nil, "error_code": "invalid_invocation", "terminal": true}
 	}
 	if mode == "truncated-exit" {
 		document, _ := json.Marshal(identity)
@@ -140,7 +140,7 @@ func emitCompletion(message invocation) {
 	sequence := 1
 	emit := func(value map[string]any) {
 		value["format_version"] = 1
-		value["protocol_id"] = "sandbox-runtime-external-caller-adapter-v1"
+		value["protocol_id"] = "sandbox-external-caller-adapter-v1"
 		value["protocol_version"] = "1.0.0"
 		value["sequence"] = sequence
 		value["invocation_id"] = message.InvocationID
@@ -234,12 +234,12 @@ func startupIdentity() map[string]any {
 	}
 	channel := map[string]any{"channel_id": "controller-a-provider", "role": "provider_credentials", "actor": "controller_a", "media_type": "application/vnd.example.credentials+json", "max_bytes": maxBytes}
 	return map[string]any{
-		"format_version": 1, "protocol_id": "sandbox-runtime-external-caller-adapter-v1", "protocol_version": "1.0.0", "message_type": "startup_identity", "sequence": 0,
-		"protocol_schema_digest":    "sha256:7948265be2f90f8c695c62340ab57f451b0771c104e9505d01d778063fca23a6",
-		"protocol_semantics_digest": "sha256:5e0521ff6df2451384c717fd62c0335d3e726164f7488ac191430b263affe82c",
+		"format_version": 1, "protocol_id": "sandbox-external-caller-adapter-v1", "protocol_version": "1.0.0", "message_type": "startup_identity", "sequence": 0,
+		"protocol_schema_digest":    "sha256:a141d1b168137c7a056a3a20b1e9579c55e59836f7702114600f132ac638a25b",
+		"protocol_semantics_digest": "sha256:a1338b3b7c3f7c394dc2e844f8855ae29d19292cd3da11fc609315d4173dce99",
 		"caller_release_identity":   release, "adapter_release_identity": release,
-		"contract_revision": "98995384c60a924f25ca58d3b7e561207bfa5be8", "contract_tree": "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16",
-		"profile_id": "sandbox-runtime-external-caller-coding-shell-v1", "profile_version": "1.0.0", "profile_digest": "sha256:ed57cfcb72c60d3efe6aca872e50c38033200e0f1cb8d2ae076bf6593a0afce6",
+		"contract_revision": "9243ff9f1822d88364517511faca86b5a898c0a3", "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+		"profile_id": "sandbox-external-caller-coding-shell-v1", "profile_version": "1.0.0", "profile_digest": "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283",
 		"expected_values_injected_by_harness": false, "credential_channel_requirements": []any{channel},
 	}
 }

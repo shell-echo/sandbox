@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 )
 
 type fakeRunner struct {
@@ -287,7 +287,7 @@ func TestBoundedBufferRejectsOverflow(t *testing.T) {
 
 func TestCommandEnvironmentAllowsOnlyVerifierDependencies(t *testing.T) {
 	t.Setenv("GH_TOKEN", "short-lived-read-token")
-	t.Setenv("SANDBOX_RUNTIME_PRIVATE_VALUE", "must-not-be-inherited")
+	t.Setenv("SANDBOX_PRIVATE_VALUE", "must-not-be-inherited")
 	environment := map[string]string{}
 	for _, entry := range commandEnvironment() {
 		key, value, found := strings.Cut(entry, "=")
@@ -300,7 +300,7 @@ func TestCommandEnvironmentAllowsOnlyVerifierDependencies(t *testing.T) {
 		environment["NO_COLOR"] != "1" {
 		t.Fatalf("required environment = %#v", environment)
 	}
-	if _, inherited := environment["SANDBOX_RUNTIME_PRIVATE_VALUE"]; inherited {
+	if _, inherited := environment["SANDBOX_PRIVATE_VALUE"]; inherited {
 		t.Fatal("unrelated control-plane environment was inherited")
 	}
 }

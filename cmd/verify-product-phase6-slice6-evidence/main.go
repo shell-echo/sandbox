@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/runtimeadmission"
+	"github.com/shell-echo/sandbox/internal/runtimeadmission"
 )
 
 func main() {

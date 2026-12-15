@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var errRetainedDirectory = errors.New("retained trust anchor requires Linux")

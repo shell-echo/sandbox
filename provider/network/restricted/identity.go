@@ -12,19 +12,19 @@ import (
 )
 
 const (
-	ManagedLabel            = "io.github.shell-echo.sandbox-runtime.managed"
-	OwnerLabel              = "io.github.shell-echo.sandbox-runtime.owner"
-	NamespaceLabel          = "io.github.shell-echo.sandbox-runtime.namespace"
-	ControllerLabel         = "io.github.shell-echo.sandbox-runtime.controller-id"
-	SandboxLabel            = "io.github.shell-echo.sandbox-runtime.provider-sandbox-id"
-	BrowserSessionLabel     = "io.github.shell-echo.sandbox-runtime.browser-session-id"
-	DesktopSessionLabel     = "io.github.shell-echo.sandbox-runtime.desktop-session-id"
-	RuntimeProfileLabel     = "io.github.shell-echo.sandbox-runtime.runtime-profile"
-	WorkloadRoleLabel       = "io.github.shell-echo.sandbox-runtime.restricted-workload-role"
-	WorkloadIdentityLabel   = "io.github.shell-echo.sandbox-runtime.restricted-workload-identity"
-	WorkloadGenerationLabel = "io.github.shell-echo.sandbox-runtime.restricted-workload-generation"
-	WorkloadFenceLabel      = "io.github.shell-echo.sandbox-runtime.restricted-workload-fence"
-	WorkloadLeaseLabel      = "io.github.shell-echo.sandbox-runtime.restricted-network-lease"
+	ManagedLabel            = "io.github.shell-echo.sandbox.managed"
+	OwnerLabel              = "io.github.shell-echo.sandbox.owner"
+	NamespaceLabel          = "io.github.shell-echo.sandbox.namespace"
+	ControllerLabel         = "io.github.shell-echo.sandbox.controller-id"
+	SandboxLabel            = "io.github.shell-echo.sandbox.provider-sandbox-id"
+	BrowserSessionLabel     = "io.github.shell-echo.sandbox.browser-session-id"
+	DesktopSessionLabel     = "io.github.shell-echo.sandbox.desktop-session-id"
+	RuntimeProfileLabel     = "io.github.shell-echo.sandbox.runtime-profile"
+	WorkloadRoleLabel       = "io.github.shell-echo.sandbox.restricted-workload-role"
+	WorkloadIdentityLabel   = "io.github.shell-echo.sandbox.restricted-workload-identity"
+	WorkloadGenerationLabel = "io.github.shell-echo.sandbox.restricted-workload-generation"
+	WorkloadFenceLabel      = "io.github.shell-echo.sandbox.restricted-workload-fence"
+	WorkloadLeaseLabel      = "io.github.shell-echo.sandbox.restricted-network-lease"
 )
 
 var (
@@ -102,7 +102,7 @@ func (i Identity) WorkloadName() string {
 		return ""
 	}
 	digest := sha256.Sum256([]byte(i.sandbox + "\x00" + i.session))
-	return "sandbox-runtime-" + i.Role() + "-" + hex.EncodeToString(digest[:16])
+	return "sandbox-" + i.Role() + "-" + hex.EncodeToString(digest[:16])
 }
 
 func (i Identity) SessionLabel() string {
@@ -127,30 +127,30 @@ func (i Identity) Owner() string {
 
 func (i Identity) RuntimeProfile() string {
 	if i.role == roleBrowser {
-		return "sandbox-runtime-browser-v1"
+		return "sandbox-browser-v1"
 	}
 	if i.role == roleDesktop {
-		return "sandbox-runtime-desktop-v1"
+		return "sandbox-desktop-v1"
 	}
 	return ""
 }
 
 func (i Identity) NetworkPrefix() string {
 	if i.role == roleBrowser {
-		return "sandbox-runtime-browser-egress-"
+		return "sandbox-browser-egress-"
 	}
 	if i.role == roleDesktop {
-		return "sandbox-runtime-desktop-egress-"
+		return "sandbox-desktop-egress-"
 	}
 	return ""
 }
 
 func (i Identity) GatewayPrefix() string {
 	if i.role == roleBrowser {
-		return "sandbox-runtime-browser-gateway-"
+		return "sandbox-browser-gateway-"
 	}
 	if i.role == roleDesktop {
-		return "sandbox-runtime-desktop-gateway-"
+		return "sandbox-desktop-gateway-"
 	}
 	return ""
 }
@@ -178,7 +178,7 @@ func (i Identity) Digest() string {
 		Session    string `json:"session_id"`
 		Generation int64  `json:"generation"`
 		Fence      int64  `json:"fence"`
-	}{"sandbox-runtime/restricted-workload-identity/v1", i.Role(), i.namespace, i.controller, i.sandbox, i.session, i.generation, i.fence}
+	}{"sandbox/restricted-workload-identity/v1", i.Role(), i.namespace, i.controller, i.sandbox, i.session, i.generation, i.fence}
 	document, _ := json.Marshal(value)
 	digest := sha256.Sum256(document)
 	return "sha256:" + hex.EncodeToString(digest[:])

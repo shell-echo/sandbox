@@ -22,7 +22,7 @@ Contract.
 ## Decision
 
 Add the repository-private canonical
-`sandbox-runtime.secret-binding.v1` document. It is a closed object containing
+`sandbox.secret-binding.v1` document. It is a closed object containing
 exactly the material kind, opaque reference, version, KMS key ID when
 applicable, purpose, tenant and consuming role. Decoding rejects unknown or
 duplicate fields, non-canonical JSON, extra values, unsafe URL components,
@@ -108,7 +108,7 @@ The bootstrap provider for production role registries is a restricted local
 Unix workload-material agent, not a direct production file provider. Each role
 owns a separate socket below a mode-`0700`, non-symlink directory; the socket
 is mode `0600`, and client and server both verify the expected peer UID/GID.
-The repository-private `sandbox-runtime.workload-material.v1` protocol uses a
+The repository-private `sandbox.workload-material.v1` protocol uses a
 bounded length prefix and closed canonical JSON. Every request carries the
 complete binding, a fresh nonce, a bounded deadline and a domain-separated
 request digest. The agent independently enforces its role, purpose and exact
@@ -123,7 +123,7 @@ version; and strictly validates content type, response shape, binding digest,
 material digest, revision and validity window.
 
 Production workload agents obtain Vault tokens only from the independent
-operator-owned `sandbox-runtime.workload-credential.v1` controller. Each of the
+operator-owned `sandbox.workload-credential.v1` controller. Each of the
 six runtime agents has a distinct Ed25519 identity and a renewable, short-lived
 policy bound to its exact role, purpose, binding digest and backend. Product and
 Provider migration agents have separate identities and one-shot,
@@ -146,12 +146,12 @@ signed capability into an offline bearer token.
 
 Product is the first production role migrated to this boundary, using two
 physically separate process lifecycles. The one-shot `product migrate` command
-accepts only `sandbox-runtime.product-migration.v1`, one migration DSN binding,
+accepts only `sandbox.product-migration.v1`, one migration DSN binding,
 a no-cache registry and a dedicated one-shot agent socket. It applies and
 verifies the exact schema, closes the pool/registry, then exits; its agent
 permits one authorized resolution, closes its listener and removes its socket.
 The long-running `product serve` command accepts only
-`sandbox-runtime.product-process.v2` and exactly four runtime bindings: TLS
+`sandbox.product-process.v2` and exactly four runtime bindings: TLS
 certificate/private key, runtime DSN and identity key ring. Migration provider,
 binding and DDL credential fields are not part of that schema. Runtime startup
 only verifies its restricted database role and exact schema compatibility; it

@@ -15,14 +15,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const (
-	KeyRingVersion      = "sandbox-runtime-product-access-key-ring-v1"
-	expectedTokenType   = "sandbox-runtime-product-access+jwt"
+	KeyRingVersion      = "sandbox-product-access-key-ring-v1"
+	expectedTokenType   = "sandbox-product-access+jwt"
 	maxKeyRingBytes     = 256 << 10
 	maxCompactTokenSize = 8 << 10
 	maxKeys             = 32

@@ -17,12 +17,12 @@ import (
 
 	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopgateway "github.com/shell-echo/sandbox-runtime/provider/desktop/gateway"
-	desktopreference "github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopgateway "github.com/shell-echo/sandbox/provider/desktop/gateway"
+	desktopreference "github.com/shell-echo/sandbox/provider/desktop/reference"
 )
 
 // This is a local-candidate diagnostic bridge, not the distinct-process

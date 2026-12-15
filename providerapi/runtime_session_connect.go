@@ -13,18 +13,18 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionapplication "github.com/shell-echo/sandbox-runtime/provider/session/application"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
+	"github.com/shell-echo/sandbox/provider/terminal"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const (
-	runtimeSessionHandoffHeader             = "X-Sandbox-Runtime-Session-Handoff"
-	runtimeSessionWebSocketProtocol         = "sandbox-runtime-terminal.v1"
+	runtimeSessionHandoffHeader             = "X-Sandbox-Session-Handoff"
+	runtimeSessionWebSocketProtocol         = "sandbox-terminal.v1"
 	maxRuntimeSessionConnectCarrierBytes    = 5462
 	maxRuntimeSessionConnectDescriptorBytes = 4096
 	maxRuntimeSessionWebSocketMessageBytes  = 64 << 10
@@ -230,11 +230,11 @@ func copyTerminalToWebSocket(ctx context.Context, stream terminal.Stream, connec
 func mapRuntimeSessionConnectError(err error) (int, string, bool) {
 	switch {
 	case errors.Is(err, ErrRuntimeSessionConnectUnknown):
-		return http.StatusNotFound, "SANDBOX_RUNTIME_SESSION_UNAVAILABLE", false
+		return http.StatusNotFound, "SANDBOX_SESSION_UNAVAILABLE", false
 	case errors.Is(err, ErrRuntimeSessionConnectConflict):
 		return http.StatusConflict, "SANDBOX_CONFLICT", false
 	case errors.Is(err, ErrRuntimeSessionConnectGone):
-		return http.StatusGone, "SANDBOX_RUNTIME_SESSION_EXPIRED", false
+		return http.StatusGone, "SANDBOX_SESSION_EXPIRED", false
 	case errors.Is(err, ErrRuntimeSessionConnectUnsupported):
 		return http.StatusUnprocessableEntity, "SANDBOX_CAPABILITY_UNSUPPORTED", false
 	case errors.Is(err, ErrRuntimeSessionConnectCapacity):

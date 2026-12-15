@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
 )
 
 var ErrInvalidConfiguration = errors.New("invalid private downstream-fencing configuration")

@@ -10,7 +10,7 @@ import (
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 func TestBrowserStreamTransfersRFC6455MessagesAndMasksClientFrames(t *testing.T) {

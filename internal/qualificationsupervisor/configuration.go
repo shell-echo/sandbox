@@ -10,7 +10,7 @@ import (
 
 	"github.com/gowebpki/jcs"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 var ErrConfiguration = errors.New("adapter configuration preflight failed")

@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	browserBindingDomain        = "sandbox-runtime/browser-handoff-tenant-binding/v2"
+	browserBindingDomain        = "sandbox/browser-handoff-tenant-binding/v2"
 	maxBrowserBindingGeneration = int64(9_007_199_254_740_991)
 )
 

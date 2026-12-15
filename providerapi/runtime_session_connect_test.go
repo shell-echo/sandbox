@@ -18,11 +18,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	sessionapplication "github.com/shell-echo/sandbox-runtime/provider/session/application"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/provider/admission"
+	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
+	"github.com/shell-echo/sandbox/provider/terminal"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 type runtimeSessionConnectorSpy struct {
@@ -172,7 +172,7 @@ func newRuntimeSessionConnectRequest(t *testing.T, certificate tls.Certificate, 
 	contextValue := newProtectedReleaseContext(protectedReleaseRoute{
 		method: http.MethodGet, path: path, operation: admission.OperationConnectRuntimeSession,
 	})
-	contextValue.RequestContractID = "urn:shell-echo:sandbox-runtime:descriptor:runtime-session-connect:v1"
+	contextValue.RequestContractID = "urn:shell-echo:sandbox:descriptor:runtime-session-connect:v1"
 	contextValue.RequestDigestProfile = admission.DigestProfileFullDocument
 	contextValue.RequestDigest = releaseFullDocumentDigest(t, document)
 	contextValue.DeadlineAt = releaseGateTestTime().Add(2 * time.Minute).Format(time.RFC3339Nano)
@@ -253,7 +253,7 @@ func TestProtectedRuntimeSessionConnectRoundTripsBinaryBytes(t *testing.T) {
 	})
 	contextValue.PolicyDecidedAt = now.Add(-time.Second).Format(time.RFC3339Nano)
 	contextValue.DeadlineAt = now.Add(30 * time.Second).Format(time.RFC3339Nano)
-	contextValue.RequestContractID = "urn:shell-echo:sandbox-runtime:descriptor:runtime-session-connect:v1"
+	contextValue.RequestContractID = "urn:shell-echo:sandbox:descriptor:runtime-session-connect:v1"
 	contextValue.RequestDigestProfile = admission.DigestProfileFullDocument
 	contextValue.RequestDigest = releaseFullDocumentDigest(t, document)
 	contextDigest, err := admission.DigestForAdmissionContext(contextValue)
@@ -319,7 +319,7 @@ func terminalConnectSnapshotForTest() provider.CapabilitySnapshot {
 			{ID: "sandbox.terminal-connect", Versions: []string{"1.0.0"}, Profiles: []string{"terminal-connect-v1"}},
 		},
 		RuntimeProfiles: []provider.RuntimeProfile{{
-			ID: "sandbox-runtime-terminal-connect-v1", IsolationClass: "container",
+			ID: "sandbox-terminal-connect-v1", IsolationClass: "container",
 			CapabilityProfileIDs: []string{"terminal-v1", "terminal-connect-v1"},
 		}},
 	}

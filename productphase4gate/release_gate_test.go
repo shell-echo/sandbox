@@ -21,11 +21,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase4evidence"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productprovider "github.com/shell-echo/sandbox-runtime/product/adapter/provider"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/internal/productphase4evidence"
+	"github.com/shell-echo/sandbox/product"
+	productprovider "github.com/shell-echo/sandbox/product/adapter/provider"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const (
@@ -42,8 +42,8 @@ func TestProductPhase4BrowserReleaseGate(t *testing.T) { //nolint:cyclop
 	defer cancel()
 	started := time.Now().UTC()
 	directory := t.TempDir()
-	postgresName := fmt.Sprintf("sandbox-runtime-phase4-postgres-%d", os.Getpid())
-	valkeyName := fmt.Sprintf("sandbox-runtime-phase4-valkey-%d", os.Getpid())
+	postgresName := fmt.Sprintf("sandbox-phase4-postgres-%d", os.Getpid())
+	valkeyName := fmt.Sprintf("sandbox-phase4-valkey-%d", os.Getpid())
 	dsn, removePostgres := startReleasePostgres(t, ctx, postgresName)
 	redisAddress, removeValkey := startReleaseValkey(t, ctx, valkeyName)
 	containersRemoved := false
@@ -112,7 +112,7 @@ func TestProductPhase4BrowserReleaseGate(t *testing.T) { //nolint:cyclop
 	releaseSetProviderMode(t, config.ProviderAPI, "browser")
 	releaseWaitCapability(t, productBase, "product.browser", "ready")
 
-	putSlot := releaseAPI(t, http.MethodPut, productBase+"/api/v1/workspaces/"+workspace.WorkspaceID+"/slots/browser-main", "Bearer "+releaseOwnerBearer, "release-browser-slot", fmt.Sprintf(`{"expected_workspace_version":%d,"kind":"browser","profile_id":"sandbox-runtime-browser-v1","required_capabilities":[{"capability_id":"sandbox.browser","version":"1.0.0","profile_id":"browser-v1"}],"desired_state":"ready"}`, workspace.Version))
+	putSlot := releaseAPI(t, http.MethodPut, productBase+"/api/v1/workspaces/"+workspace.WorkspaceID+"/slots/browser-main", "Bearer "+releaseOwnerBearer, "release-browser-slot", fmt.Sprintf(`{"expected_workspace_version":%d,"kind":"browser","profile_id":"sandbox-browser-v1","required_capabilities":[{"capability_id":"sandbox.browser","version":"1.0.0","profile_id":"browser-v1"}],"desired_state":"ready"}`, workspace.Version))
 	releaseRequireStatus(t, putSlot, http.StatusAccepted)
 	var slotOperation productapiv1.ProductOperation
 	releaseDecode(t, putSlot, &slotOperation)
@@ -185,16 +185,16 @@ func TestProductPhase4BrowserReleaseGate(t *testing.T) { //nolint:cyclop
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `DROP SCHEMA sandbox_runtime_product CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `DROP SCHEMA sandbox_product CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	var schema *string
-	if err := pool.QueryRow(ctx, `SELECT to_regnamespace('sandbox_runtime_product')::text`).Scan(&schema); err != nil || schema != nil {
+	if err := pool.QueryRow(ctx, `SELECT to_regnamespace('sandbox_product')::text`).Scan(&schema); err != nil || schema != nil {
 		t.Fatalf("Product rows remain: schema=%v err=%v", schema, err)
 	}
 	pool.Close()
 	redisClient := releaseRedisClient(redisAddress)
-	activeKeys, err := redisClient.Keys(ctx, "sandbox-runtime:*:capacity:leases").Result()
+	activeKeys, err := redisClient.Keys(ctx, "sandbox:*:capacity:leases").Result()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,5 +377,5 @@ func (f *releaseProviderFixture) operationRead(writer http.ResponseWriter, reque
 }
 
 func releaseProtected(request *http.Request) bool {
-	return strings.HasPrefix(request.Header.Get("Authorization"), "Bearer ") && request.Header.Get("X-Sandbox-Runtime-Admission-Context") != ""
+	return strings.HasPrefix(request.Header.Get("Authorization"), "Bearer ") && request.Header.Get("X-Sandbox-Admission-Context") != ""
 }

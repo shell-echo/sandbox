@@ -18,20 +18,20 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/product"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
 	"github.com/spf13/cobra"
 )
 
-const guestRevokeFixtureProtocol = "sandbox-runtime.phase6-guest-revoke-fixture.v1"
+const guestRevokeFixtureProtocol = "sandbox.phase6-guest-revoke-fixture.v1"
 const guestRevokeFixtureOperation = "revoke-exact-connected-binding"
 const guestRevokeFixtureReason = "phase6-slice6-live-revocation"
-const guestRevokeFixtureAdmissionProtocol = "sandbox-runtime.phase6-guest-revoke-admission.v1"
+const guestRevokeFixtureAdmissionProtocol = "sandbox.phase6-guest-revoke-admission.v1"
 
 var guestRevokeFixtureCmd = &cobra.Command{
 	Use: "phase6-guest-revoke-fixture", Hidden: true, SilenceUsage: true,
@@ -212,7 +212,7 @@ func guestRevokeFixtureReadBinding(ctx context.Context, pool *pgxpool.Pool,
 	err := pool.QueryRow(ctx, `SELECT tenant_id,workspace_id,slot_key,slot_profile_id,
 slot_generation,binding_generation,guest_id,public_key,credential_digest,
 protocol_version,capabilities,state,COALESCE(connection_nonce,''),expires_at,clock_timestamp()
-FROM sandbox_runtime_product.guest_bindings WHERE tenant_id=$1 AND guest_id=$2`,
+FROM sandbox_product.guest_bindings WHERE tenant_id=$1 AND guest_id=$2`,
 		tenantID, guestID).Scan(&binding.TenantID, &binding.WorkspaceID, &binding.SlotKey,
 		&binding.SlotProfileID, &binding.SlotGeneration, &binding.BindingGeneration,
 		&binding.GuestID, &binding.PublicKey, &binding.CredentialDigest,

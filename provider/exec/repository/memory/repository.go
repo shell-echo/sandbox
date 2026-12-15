@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/exec/repository"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/exec/repository"
 )
 
 type Repository struct {

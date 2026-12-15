@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Sandbox Runtime Interactive Live Workbench Launcher
+# Sandbox Interactive Live Workbench Launcher
 #
 # Starts a real, hardened 30fps cloud computer + full GUI Chromium + PTY terminal:
-#   1. Real `sandbox-runtime serve` (Docker driver) + non-root read-only Coding slot
-#   2. Hardened `sandbox-runtime-workbench:local` container (UID 1000:1000, cap-drop=ALL,
+#   1. Real `sandbox serve` (Docker driver) + non-root read-only Coding slot
+#   2. Hardened `sandbox-workbench:local` container (UID 1000:1000, cap-drop=ALL,
 #      no-new-privileges, custom chromium-seccomp.json) running:
 #        - TigerVNC (Xvnc :99, native 30-60fps RFB + dynamic RandR resize)
 #        - Modern XFCE4 desktop (xfwm4, xfce4-panel, xfdesktop4, mousepad, thunar, terminal)
@@ -17,14 +17,14 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WB_DIR="${REPO_ROOT}/examples/demo/workbench"
-RUNTIME_PORT="${SANDBOX_RUNTIME_WB_API_PORT:-18986}"
-CDP_PORT="${SANDBOX_RUNTIME_WB_CDP_PORT:-19226}"
-VNC_PORT="${SANDBOX_RUNTIME_WB_VNC_PORT:-16080}"
-PTY_PORT="${SANDBOX_RUNTIME_WB_PTY_PORT:-17681}"
-UI_PORT="${SANDBOX_RUNTIME_WB_UI_PORT:-18888}"
+RUNTIME_PORT="${SANDBOX_WB_API_PORT:-18986}"
+CDP_PORT="${SANDBOX_WB_CDP_PORT:-19226}"
+VNC_PORT="${SANDBOX_WB_VNC_PORT:-16080}"
+PTY_PORT="${SANDBOX_WB_PTY_PORT:-17681}"
+UI_PORT="${SANDBOX_WB_UI_PORT:-18888}"
 GO_BIN="${GO_BIN:-go}"
-VOL_NAME="sandbox-runtime-wb-vol-$$"
-WB_CONTAINER="sandbox-runtime-wb-$$"
+VOL_NAME="sandbox-wb-vol-$$"
+WB_CONTAINER="sandbox-wb-$$"
 TMP_DIR="$(mktemp -d)"
 SERVER_PID=""
 CODING_ID=""
@@ -36,7 +36,7 @@ fi
 
 cleanup() {
   echo
-  echo "==> Shutting down Sandbox Runtime Interactive Workbench..."
+  echo "==> Shutting down Sandbox Interactive Workbench..."
   if [[ -n "${CODING_ID}" ]]; then
     curl -fsS -X POST "http://127.0.0.1:${RUNTIME_PORT}/instances/${CODING_ID}/stop" >/dev/null 2>&1 || true
     curl -fsS -X DELETE "http://127.0.0.1:${RUNTIME_PORT}/instances/${CODING_ID}" >/dev/null 2>&1 || true
@@ -53,13 +53,13 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # 1. Ensure images exist (profiles/full -> workbench)
-if ! docker image inspect sandbox-runtime-full:local >/dev/null 2>&1; then
-  echo "==> Building base full image (sandbox-runtime-full:local)..."
-  docker build -t sandbox-runtime-full:local "${REPO_ROOT}/profiles/full"
+if ! docker image inspect sandbox-full:local >/dev/null 2>&1; then
+  echo "==> Building base full image (sandbox-full:local)..."
+  docker build -t sandbox-full:local "${REPO_ROOT}/profiles/full"
 fi
-if ! docker image inspect sandbox-runtime-workbench:local >/dev/null 2>&1; then
+if ! docker image inspect sandbox-workbench:local >/dev/null 2>&1; then
   echo "==> Building XFCE + Full Chromium + TigerVNC + noVNC + xterm.js image..."
-  docker build -t sandbox-runtime-workbench:local -f "${WB_DIR}/Dockerfile.workbench" "${WB_DIR}"
+  docker build -t sandbox-workbench:local -f "${WB_DIR}/Dockerfile.workbench" "${WB_DIR}"
 fi
 
 # 2. Create shared Docker volume (/mnt/user-data) with uid/gid 1000:1000
@@ -68,16 +68,16 @@ docker volume create "${VOL_NAME}" >/dev/null
 docker run --rm -v "${VOL_NAME}:/mnt/user-data" alpine:3.23 sh -c \
   'mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs && chown -R 1000:1000 /mnt/user-data'
 
-# 3. Build & start real sandbox-runtime serve (Docker driver)
-echo "==> Building sandbox-runtime binary..."
-BIN="${TMP_DIR}/sandbox-runtime"
+# 3. Build & start real sandbox serve (Docker driver)
+echo "==> Building sandbox binary..."
+BIN="${TMP_DIR}/sandbox"
 (cd "${REPO_ROOT}" && "${GO_BIN}" build -o "${BIN}" .)
 
 DOCKER_HOST_VAL="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}"
 mkdir -p "${TMP_DIR}/repo"
 cat >"${TMP_DIR}/runtime.toml" <<EOF
 [application]
-name = "sandbox-runtime"
+name = "sandbox"
 mode = "development"
 
 [server.api]
@@ -111,7 +111,7 @@ controller_id = "workbench-coding"
 level = "info"
 EOF
 
-echo "==> Starting sandbox-runtime serve (Docker driver) on 127.0.0.1:${RUNTIME_PORT}..."
+echo "==> Starting sandbox serve (Docker driver) on 127.0.0.1:${RUNTIME_PORT}..."
 "${BIN}" serve --config "${TMP_DIR}/runtime.toml" >"${TMP_DIR}/runtime.log" 2>&1 &
 SERVER_PID=$!
 
@@ -129,8 +129,8 @@ fi
 # 4. Provision & start real Coding instance attached to shared volume
 CODING_ID="$(PYTHONPATH="${REPO_ROOT}/sdk/python" python3 - "http://127.0.0.1:${RUNTIME_PORT}" "${VOL_NAME}" <<'PY'
 import sys
-from sandbox_runtime import SandboxRuntimeClient
-client = SandboxRuntimeClient(endpoint=sys.argv[1])
+from sandbox import SandboxClient
+client = SandboxClient(endpoint=sys.argv[1])
 created = client.create_instance({
     "name": "workbench-coding-slot",
     "workload": "shell",
@@ -167,7 +167,7 @@ docker run -d --name "${WB_CONTAINER}" \
   -v "${WB_DIR}/pty_server.py:/opt/workbench/pty_server.py:ro" \
   -v "${WB_DIR}/vnc_embed.html:/usr/share/novnc/embed.html:ro" \
   --entrypoint /bin/bash \
-  sandbox-runtime-workbench:local -lc '
+  sandbox-workbench:local -lc '
     set -euo pipefail
     mkdir -p /tmp/xdg-runtime /tmp/chrome-profile && chmod 700 /tmp/xdg-runtime
 
@@ -228,7 +228,7 @@ echo "==> Launching shadcn/ui Interactive Workbench at http://127.0.0.1:${UI_POR
 echo "    Press Ctrl+C to stop and cleanly tear down all sandbox containers."
 echo
 
-SANDBOX_RUNTIME_ENDPOINT="http://127.0.0.1:${RUNTIME_PORT}" \
+SANDBOX_ENDPOINT="http://127.0.0.1:${RUNTIME_PORT}" \
 CODING_INSTANCE_ID="${CODING_ID}" \
 WORKBENCH_CONTAINER="${WB_CONTAINER}" \
 BROWSER_CDP_URL="http://127.0.0.1:${CDP_PORT}" \

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
+	"github.com/shell-echo/sandbox/instance"
 )
 
 func TestDriverLifecycle(t *testing.T) {

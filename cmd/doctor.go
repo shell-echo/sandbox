@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
+	"github.com/shell-echo/sandbox/config"
 	"github.com/spf13/cobra"
 )
 
@@ -74,7 +74,7 @@ func runDoctor(cfgPath string, asJSON bool, out io.Writer) error {
 		return enc.Encode(report)
 	}
 
-	_, _ = fmt.Fprintf(out, "sandbox-runtime doctor (%s, %s)\n\n", report.Platform, report.Go)
+	_, _ = fmt.Fprintf(out, "sandbox doctor (%s, %s)\n\n", report.Platform, report.Go)
 	for _, c := range report.Checks {
 		icon := "OK"
 		switch c.Status {
@@ -141,7 +141,7 @@ func checkConfigFile(cfgPath string) doctorCheck {
 				Name:   "configuration",
 				Status: "ok",
 				Detail: "using built-in development defaults (no config.toml present)",
-				Hint:   "Run `sandbox-runtime init --profile dev` to generate an explicit config.toml",
+				Hint:   "Run `sandbox init --profile dev` to generate an explicit config.toml",
 			}
 		}
 	}
@@ -150,7 +150,7 @@ func checkConfigFile(cfgPath string) doctorCheck {
 			Name:   "configuration",
 			Status: "fail",
 			Detail: fmt.Sprintf("failed to load %s: %v", target, err),
-			Hint:   "Run `sandbox-runtime init --profile dev --force` or check missing required fields in docs/deployment.md",
+			Hint:   "Run `sandbox init --profile dev --force` or check missing required fields in docs/deployment.md",
 		}
 	}
 	return doctorCheck{
@@ -167,7 +167,7 @@ func checkTCPPort(addr string) doctorCheck {
 			Name:   "default_api_port",
 			Status: "warn",
 			Detail: fmt.Sprintf("%s is already in use", addr),
-			Hint:   "Override with SANDBOX_RUNTIME_SERVER_API_PORT=<port> or edit [server.api] in config.toml",
+			Hint:   "Override with SANDBOX_SERVER_API_PORT=<port> or edit [server.api] in config.toml",
 		}
 	}
 	_ = ln.Close()

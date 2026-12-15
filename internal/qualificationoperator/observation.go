@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationharness"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationharness"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 var ErrObservationProjection = errors.New("qualification observation projection failed")

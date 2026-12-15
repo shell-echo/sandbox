@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/fdloader"
 )
 
 // VerifySlice6LocalRoleImageInspect is a strict, reusable preflight check for
@@ -53,10 +53,10 @@ func VerifySlice6LocalRoleImageInspect(principal Principal, sourceRevision strin
 		return errors.New("Slice 6 local role image identity differs from profile")
 	}
 	labels := images[0].Config.Labels
-	if labels["io.github.shell-echo.sandbox-runtime.phase6-candidate"] != "local-only-non-release" ||
-		labels["io.github.shell-echo.sandbox-runtime.source-revision"] != sourceRevision ||
-		labels["io.github.shell-echo.sandbox-runtime.role-target"] != target ||
-		labels["io.github.shell-echo.sandbox-runtime.go-version"] != LocalRoleGoVersion(target, principal.ImagePlatform) {
+	if labels["io.github.shell-echo.sandbox.phase6-candidate"] != "local-only-non-release" ||
+		labels["io.github.shell-echo.sandbox.source-revision"] != sourceRevision ||
+		labels["io.github.shell-echo.sandbox.role-target"] != target ||
+		labels["io.github.shell-echo.sandbox.go-version"] != LocalRoleGoVersion(target, principal.ImagePlatform) {
 		return errors.New("Slice 6 local role image labels differ from source target")
 	}
 	return nil

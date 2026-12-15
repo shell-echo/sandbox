@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/artifactscanner"
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/artifactscanner"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
 )
 
 func TestSlice6V2ScannerRuleSourceRequiresExactReviewedRevision(t *testing.T) {

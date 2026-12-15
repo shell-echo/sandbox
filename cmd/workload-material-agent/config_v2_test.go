@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
 )
 
 func TestV2ConfigIsCanonicalAndDoesNotAliasV1(t *testing.T) {

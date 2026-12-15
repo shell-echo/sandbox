@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 func productMigrationPhase6StartupFixture(t *testing.T) []byte {
@@ -28,7 +28,7 @@ func productMigrationPhase6StartupFixture(t *testing.T) []byte {
 mode = "production"
 
 [product_migration]
-schema_version = "sandbox-runtime.product-migration.v2"
+schema_version = "sandbox.product-migration.v2"
 enabled = true
 
 [product_migration.postgres]
@@ -100,7 +100,7 @@ func TestLoadPhase6CoreBytesClosedRoleAndEnvironment(t *testing.T) {
 			}
 		})
 	}
-	t.Setenv("SANDBOX_RUNTIME_PRODUCT_MIGRATION_ENABLED", "false")
+	t.Setenv("SANDBOX_PRODUCT_MIGRATION_ENABLED", "false")
 	if err := LoadPhase6CoreBytes(valid, "product-migration-job"); err == nil {
 		t.Fatal("environment override admitted in Phase 6 core startup")
 	}

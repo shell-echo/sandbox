@@ -6,11 +6,11 @@ import (
 	"math"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/exec/coordinator"
-	"github.com/shell-echo/sandbox-runtime/provider/exec/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/exec/coordinator"
+	"github.com/shell-echo/sandbox/provider/exec/repository"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
 )
 
 var (

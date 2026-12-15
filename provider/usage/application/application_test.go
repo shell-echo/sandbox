@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
-	usagememory "github.com/shell-echo/sandbox-runtime/provider/usage/memory"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	"github.com/shell-echo/sandbox/provider/usage"
+	usagememory "github.com/shell-echo/sandbox/provider/usage/memory"
 )
 
 var usageApplicationTime = time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)

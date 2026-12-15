@@ -27,20 +27,20 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestfiles "github.com/shell-echo/sandbox-runtime/guestagent/files"
-	"github.com/shell-echo/sandbox-runtime/internal/productcontract"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase3evidence"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
-	productguest "github.com/shell-echo/sandbox-runtime/product/adapter/guest"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
-	productprovider "github.com/shell-echo/sandbox-runtime/product/adapter/provider"
-	"github.com/shell-echo/sandbox-runtime/productapi"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
-	"github.com/shell-echo/sandbox-runtime/productweb"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestfiles "github.com/shell-echo/sandbox/guestagent/files"
+	"github.com/shell-echo/sandbox/internal/productcontract"
+	"github.com/shell-echo/sandbox/internal/productphase3evidence"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
+	productguest "github.com/shell-echo/sandbox/product/adapter/guest"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
+	productprovider "github.com/shell-echo/sandbox/product/adapter/provider"
+	"github.com/shell-echo/sandbox/productapi"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
+	"github.com/shell-echo/sandbox/productweb"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const (
@@ -107,7 +107,7 @@ func TestStandalonePhase3ReleaseGate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	started := time.Now().UTC()
-	container := fmt.Sprintf("sandbox-runtime-phase3-gate-%d", os.Getpid())
+	container := fmt.Sprintf("sandbox-phase3-gate-%d", os.Getpid())
 	dsn, removeContainer := startPostgreSQL(t, ctx, container)
 	containerRemoved := false
 	defer func() {
@@ -256,11 +256,11 @@ func TestStandalonePhase3ReleaseGate(t *testing.T) {
 	if !stopAll() {
 		t.Fatal("not all child processes were reaped")
 	}
-	if _, err := pool.Exec(ctx, `DROP SCHEMA sandbox_runtime_product CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `DROP SCHEMA sandbox_product CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	var schema *string
-	if err := pool.QueryRow(ctx, `SELECT to_regnamespace('sandbox_runtime_product')::text`).Scan(&schema); err != nil || schema != nil {
+	if err := pool.QueryRow(ctx, `SELECT to_regnamespace('sandbox_product')::text`).Scan(&schema); err != nil || schema != nil {
 		t.Fatalf("scoped Product rows were not removed: schema=%v err=%v", schema, err)
 	}
 	pool.Close()
@@ -419,7 +419,7 @@ func (r *integratedReadiness) Snapshot(ctx context.Context, principal productapi
 	providerReady := exactProviderReady(ctx, r.providerURL)
 	gatewayReady := healthReady(ctx, r.gatewayURL)
 	var guestReady bool
-	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sandbox_runtime_product.guest_bindings WHERE tenant_id=$1 AND state='connected' AND expires_at>clock_timestamp())`, principal.TenantID).Scan(&guestReady); err != nil {
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.guest_bindings WHERE tenant_id=$1 AND state='connected' AND expires_at>clock_timestamp())`, principal.TenantID).Scan(&guestReady); err != nil {
 		return nil, err
 	}
 	state := func(ready bool) string {
@@ -505,7 +505,7 @@ type postgresResolver struct {
 
 func (r *postgresResolver) Resolve(ctx context.Context, reference string) (gateway.Endpoint, error) {
 	var endpoint gateway.Endpoint
-	err := r.pool.QueryRow(ctx, `SELECT b.sandbox_id,s.session_id,s.protocol_profile,s.provider_connection_generation,s.provider_handoff_expires_at FROM sandbox_runtime_product.runtime_sessions s JOIN sandbox_runtime_product.provider_bindings b ON b.tenant_id=s.tenant_id AND b.workspace_id=s.workspace_id AND b.slot_key=s.slot_key AND b.slot_generation=s.slot_generation AND b.current WHERE s.provider_handoff_reference=$1 AND s.state='ready' AND s.provider_handoff_expires_at>clock_timestamp()`, reference).Scan(&endpoint.SandboxID, &endpoint.RuntimeSessionID, &endpoint.CapabilityProfileID, &endpoint.ConnectionGeneration, &endpoint.ExpiresAt)
+	err := r.pool.QueryRow(ctx, `SELECT b.sandbox_id,s.session_id,s.protocol_profile,s.provider_connection_generation,s.provider_handoff_expires_at FROM sandbox_product.runtime_sessions s JOIN sandbox_product.provider_bindings b ON b.tenant_id=s.tenant_id AND b.workspace_id=s.workspace_id AND b.slot_key=s.slot_key AND b.slot_generation=s.slot_generation AND b.current WHERE s.provider_handoff_reference=$1 AND s.state='ready' AND s.provider_handoff_expires_at>clock_timestamp()`, reference).Scan(&endpoint.SandboxID, &endpoint.RuntimeSessionID, &endpoint.CapabilityProfileID, &endpoint.ConnectionGeneration, &endpoint.ExpiresAt)
 	if err != nil {
 		return gateway.Endpoint{}, gateway.ErrReferenceUnavailable
 	}
@@ -726,7 +726,7 @@ func (f *providerFixture) terminal(writer http.ResponseWriter, request *http.Req
 }
 
 func protected(request *http.Request) bool {
-	return strings.HasPrefix(request.Header.Get("Authorization"), "Bearer ") && request.Header.Get("X-Sandbox-Runtime-Admission-Context") != ""
+	return strings.HasPrefix(request.Header.Get("Authorization"), "Bearer ") && request.Header.Get("X-Sandbox-Admission-Context") != ""
 }
 
 func startNode(t *testing.T, role string, config nodeConfig) *childNode {
@@ -952,7 +952,7 @@ func capabilityState(document productapiv1.CapabilityDocument, id string) string
 
 func guestState(pool *pgxpool.Pool, guestID string) string {
 	var state string
-	_ = pool.QueryRow(context.Background(), `SELECT state FROM sandbox_runtime_product.guest_bindings WHERE guest_id=$1`, guestID).Scan(&state)
+	_ = pool.QueryRow(context.Background(), `SELECT state FROM sandbox_product.guest_bindings WHERE guest_id=$1`, guestID).Scan(&state)
 	return state
 }
 

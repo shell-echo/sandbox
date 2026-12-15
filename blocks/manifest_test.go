@@ -18,7 +18,7 @@ metadata:
   version: 1.0.0
   description: Chromium block
 runtime:
-  runtime_profile: sandbox-runtime-browser-v1
+  runtime_profile: sandbox-browser-v1
   image: registry.example.invalid/runtime/browser@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   command: ["/usr/bin/chromium", "--headless"]
   working_directory: /workspace
@@ -27,7 +27,7 @@ capabilities:
     version: 1.0.0
     profile: browser-v1
 `)
-	jsonDocument := []byte(`{"apiVersion":"sandbox.runtime/v1alpha1","kind":"Block","metadata":{"name":"browser-chrome","version":"1.0.0","description":"Chromium block"},"runtime":{"runtime_profile":"sandbox-runtime-browser-v1","image":"registry.example.invalid/runtime/browser@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":["/usr/bin/chromium","--headless"],"working_directory":"/workspace"},"capabilities":[{"id":"sandbox.browser","version":"1.0.0","profile":"browser-v1"}]}`)
+	jsonDocument := []byte(`{"apiVersion":"sandbox.runtime/v1alpha1","kind":"Block","metadata":{"name":"browser-chrome","version":"1.0.0","description":"Chromium block"},"runtime":{"runtime_profile":"sandbox-browser-v1","image":"registry.example.invalid/runtime/browser@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":["/usr/bin/chromium","--headless"],"working_directory":"/workspace"},"capabilities":[{"id":"sandbox.browser","version":"1.0.0","profile":"browser-v1"}]}`)
 
 	fromYAML, err := Parse(yamlDocument)
 	if err != nil {
@@ -73,7 +73,7 @@ metadata:
   name: shell
   version: 1.0.0
 runtime:
-  runtime_profile: sandbox-runtime-shell-v1
+  runtime_profile: sandbox-shell-v1
   image: registry.example.invalid/runtime/shell@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 capabilities:
   - id: sandbox.exec
@@ -191,7 +191,7 @@ func validManifestNamed(name string) Manifest {
 		Kind:       Kind,
 		Metadata:   Metadata{Name: name, Version: "1.0.0"},
 		Runtime: RuntimeSpec{
-			RuntimeProfile:   "sandbox-runtime-shell-v1",
+			RuntimeProfile:   "sandbox-shell-v1",
 			Image:            "registry.example.invalid/runtime/shell@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			Command:          []string{"/bin/sh"},
 			WorkingDirectory: "/workspace",
@@ -205,11 +205,11 @@ func validManifestYAML() []byte {
 }
 
 func validManifestYAMLNamed(name string) []byte {
-	return []byte("apiVersion: sandbox.runtime/v1alpha1\nkind: Block\nmetadata:\n  name: " + name + "\n  version: 1.0.0\nruntime:\n  runtime_profile: sandbox-runtime-shell-v1\n  image: registry.example.invalid/runtime/shell@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  command: [\"/bin/sh\"]\n  working_directory: /workspace\ncapabilities:\n  - id: sandbox.exec\n    version: 1.0.0\n    profile: exec-v1\n")
+	return []byte("apiVersion: sandbox.runtime/v1alpha1\nkind: Block\nmetadata:\n  name: " + name + "\n  version: 1.0.0\nruntime:\n  runtime_profile: sandbox-shell-v1\n  image: registry.example.invalid/runtime/shell@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  command: [\"/bin/sh\"]\n  working_directory: /workspace\ncapabilities:\n  - id: sandbox.exec\n    version: 1.0.0\n    profile: exec-v1\n")
 }
 
 func validManifestJSON(name string) []byte {
-	return []byte(`{"apiVersion":"sandbox.runtime/v1alpha1","kind":"Block","metadata":{"name":"` + name + `","version":"1.0.0"},"runtime":{"runtime_profile":"sandbox-runtime-shell-v1","image":"registry.example.invalid/runtime/shell@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":["/bin/sh"],"working_directory":"/workspace"},"capabilities":[{"id":"sandbox.exec","version":"1.0.0","profile":"exec-v1"}]}`)
+	return []byte(`{"apiVersion":"sandbox.runtime/v1alpha1","kind":"Block","metadata":{"name":"` + name + `","version":"1.0.0"},"runtime":{"runtime_profile":"sandbox-shell-v1","image":"registry.example.invalid/runtime/shell@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":["/bin/sh"],"working_directory":"/workspace"},"capabilities":[{"id":"sandbox.exec","version":"1.0.0","profile":"exec-v1"}]}`)
 }
 
 func writeManifestFile(t *testing.T, directory, name string, content []byte) {

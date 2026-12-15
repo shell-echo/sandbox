@@ -22,8 +22,8 @@ func TestSlice6DutyClassesCoverEveryReviewedDeployment(t *testing.T) {
 		{"provider-browser-runtime", "provider_browser_runtime"},
 		{"product-migration-agent", "migration_material_agent"},
 		{"product-runtime-agent", "runtime_material_agent"},
-		{"browser-sandbox-runtime", "chromium_sandbox"},
-		{"desktop-sandbox-runtime", "desktop_x11_sandbox"},
+		{"browser-sandbox", "chromium_sandbox"},
+		{"desktop-sandbox", "desktop_x11_sandbox"},
 		{"egress-policy-authority-product", "egress_policy_authority"},
 	} {
 		actual, err := Slice6DesiredDutyClass(item.deployment)

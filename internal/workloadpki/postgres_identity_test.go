@@ -17,7 +17,7 @@ func postgresIdentityFixture() PostgresClientIdentity {
 	return PostgresClientIdentity{
 		OwnerDeployment: "provider-browser-runtime", DatabaseName: "provider_browser",
 		RuntimeRole: "browser_provider_runtime", ServiceName: "postgres",
-		URI:        "spiffe://sandbox-runtime.test/provider-browser-runtime",
+		URI:        "spiffe://sandbox.test/provider-browser-runtime",
 		CommonName: PostgresClientCommonName("browser_provider_runtime"),
 		MaxTTL:     time.Hour,
 	}
@@ -51,7 +51,7 @@ func TestPostgresClientIdentityRejectsCrossOwnerAndCallerChosenName(t *testing.T
 		"database": func(i *PostgresClientIdentity) { i.DatabaseName = "other-db" },
 		"role":     func(i *PostgresClientIdentity) { i.RuntimeRole = "owner*" },
 		"service":  func(i *PostgresClientIdentity) { i.ServiceName = "other" },
-		"URI":      func(i *PostgresClientIdentity) { i.URI = "spiffe://sandbox-runtime.test/provider-desktop-runtime" },
+		"URI":      func(i *PostgresClientIdentity) { i.URI = "spiffe://sandbox.test/provider-desktop-runtime" },
 		"CN":       func(i *PostgresClientIdentity) { i.CommonName = "other_runtime" },
 		"TTL":      func(i *PostgresClientIdentity) { i.MaxTTL = 24 * time.Hour },
 	} {
@@ -74,14 +74,14 @@ func TestPostgresClientIdentityRecognizesOnlyNineSharedPoolOwners(t *testing.T) 
 	} {
 		identity := postgresIdentityFixture()
 		identity.OwnerDeployment = owner
-		identity.URI = "spiffe://sandbox-runtime.test/" + owner
+		identity.URI = "spiffe://sandbox.test/" + owner
 		if err := identity.Validate(); err != nil {
 			t.Fatalf("reviewed pool owner %s denied: %v", owner, err)
 		}
 	}
 	identity := postgresIdentityFixture()
 	identity.OwnerDeployment = "other-migration-job"
-	identity.URI = "spiffe://sandbox-runtime.test/other-migration-job"
+	identity.URI = "spiffe://sandbox.test/other-migration-job"
 	if identity.Validate() == nil {
 		t.Fatal("unreviewed PostgreSQL pool owner accepted")
 	}
@@ -99,7 +99,7 @@ func TestPostgresClientCSRHasOnlyBoundCNAndURISAN(t *testing.T) {
 		dns     []string
 	}{
 		"wrong owner URI": {pkix.Name{CommonName: identity.CommonName},
-			"spiffe://sandbox-runtime.test/provider-desktop-runtime", nil},
+			"spiffe://sandbox.test/provider-desktop-runtime", nil},
 		"wrong CN": {pkix.Name{CommonName: "desktop_provider_runtime"}, identity.URI, nil},
 		"extra DN": {pkix.Name{CommonName: identity.CommonName, Organization: []string{"hidden"}}, identity.URI, nil},
 		"DNS SAN":  {pkix.Name{CommonName: identity.CommonName}, identity.URI, []string{"example.test"}},

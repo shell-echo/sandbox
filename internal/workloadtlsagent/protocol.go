@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	ProtocolID = "sandbox-runtime.workload-tls-agent.v1"
+	ProtocolID = "sandbox.workload-tls-agent.v1"
 
 	SnapshotType = "snapshot"
 	SignType     = "sign"
@@ -175,7 +175,7 @@ func decodeResponse(document []byte, request Request, now time.Time) (Response, 
 func requestDigest(request Request) string {
 	request.RequestDigest = ""
 	document, _ := json.Marshal(request)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/workload-tls-agent/request/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/workload-tls-agent/request/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

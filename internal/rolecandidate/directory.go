@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidDirectory = errors.New("invalid Phase 6 local role candidate directory")
@@ -161,7 +161,7 @@ func MatchProfile(profile securityprofile.Profile, manifests []Manifest, revisio
 	}
 	expected := make(map[roleImageKey]expectedRoleImage)
 	for _, principal := range profile.Principals {
-		if principal.ImageLocation != "local" || principal.Name == "desktop-sandbox-runtime" {
+		if principal.ImageLocation != "local" || principal.Name == "desktop-sandbox" {
 			continue
 		}
 		target, err := securityprofile.Slice6DesiredImageTarget(principal.Name)

@@ -817,7 +817,7 @@ func TestBrowserBootstrapPackageHasNoProviderImplementationDependency(t *testing
 		t.Fatal(err)
 	}
 	for _, dependency := range strings.Fields(string(output)) {
-		if dependency == "github.com/shell-echo/sandbox-runtime" || strings.HasPrefix(dependency, "github.com/shell-echo/sandbox-runtime/") {
+		if dependency == "github.com/shell-echo/sandbox" || strings.HasPrefix(dependency, "github.com/shell-echo/sandbox/") {
 			t.Fatalf("caller imports Provider repository package %q", dependency)
 		}
 	}
@@ -910,7 +910,7 @@ func (p *browserBootstrapProvider) serveHTTP(writer http.ResponseWriter, request
 			SandboxID: p.config.SandboxID, TenantID: p.config.TenantID, WorkOrderID: p.config.WorkOrderID,
 			WorkspaceID: p.config.WorkspaceID, ProviderRevisionID: p.config.ProviderRevisionID,
 			DesiredState: "ready", ObservedState: "ready", Generation: 1, ObservedGeneration: 1,
-			RuntimeProfile: "sandbox-runtime-browser-v1", LeaseExpiresAt: now.Add(10 * time.Minute).Format(time.RFC3339Nano),
+			RuntimeProfile: "sandbox-browser-v1", LeaseExpiresAt: now.Add(10 * time.Minute).Format(time.RFC3339Nano),
 			CreatedAt: now.Add(-time.Minute).Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano), SandboxSlotKey: "browser",
 		})
 	case "open_browser_session":
@@ -1069,9 +1069,9 @@ func newBrowserBootstrapTestMaterial(t *testing.T, controllerSubject string) bro
 		serverCertificate: serverCertificate, clientRoots: roots, jwsPublic: jwsPublic,
 		config: BrowserBootstrapConfig{
 			ProviderBaseURL: "https://127.0.0.1:10443", CAFile: caFile,
-			JWSIssuer:                "https://reference-caller.sandbox-runtime.test",
+			JWSIssuer:                "https://reference-caller.sandbox.test",
 			ProviderRevisionID:       "provider-revision-downstream-v1",
-			ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:downstream-e2e",
+			ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:downstream-e2e",
 			RuntimeImageReference:    "ghcr.io/shell-echo/browser", RuntimeImageDigest: "sha256:" + strings.Repeat("d", 64), RuntimeArchitecture: "arm64",
 			Controller: BrowserBootstrapController{
 				ControllerSubject: controllerSubject, CertificateFile: clientCertificateFile,
@@ -1134,7 +1134,7 @@ func browserBootstrapTestCapabilities(config BrowserBootstrapConfig) Capabilitie
 		ProviderRevisionID: config.ProviderRevisionID, APIVersion: "v1",
 		Capabilities: []Capability{{ID: "sandbox.browser", Versions: []string{"1.0.0"}, Profiles: []string{"browser-v1"}}},
 		RuntimeProfiles: []RuntimeProfile{{
-			ID: "sandbox-runtime-browser-v1", IsolationClass: "container", RuntimeClassName: "sandbox-runtime-browser",
+			ID: "sandbox-browser-v1", IsolationClass: "container", RuntimeClassName: "sandbox-browser",
 			Architecture: []string{config.RuntimeArchitecture}, CapabilityProfileIDs: []string{"browser-v1"},
 		}},
 		SnapshotRestoreProfiles: []SnapshotRestoreProfile{{

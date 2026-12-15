@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 	"golang.org/x/sys/unix"
 )
 
@@ -29,7 +29,7 @@ func (run *slice6ReceiptEvidenceRun) closeV2Incomplete() error {
 		Disposition string `json:"disposition"`
 		RunID       string `json:"run_id"`
 		RecordedUTC string `json:"recorded_utc"`
-	}{"sandbox-runtime.phase6-guest-recovery-evidence.v2", "incomplete", run.id,
+	}{"sandbox.phase6-guest-recovery-evidence.v2", "incomplete", run.id,
 		time.Now().UTC().Format(time.RFC3339Nano)})
 	run.mu.Lock()
 	run.closed = true

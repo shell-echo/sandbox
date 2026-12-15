@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // A formal E readback requires a source/PG proof constructed from the actual
@@ -172,7 +172,7 @@ func slice6ProveGuestOperatorFormalSource(ctx context.Context, target slice6Gues
 	if err := recordRaw("guest-source-container-inventory.stdout", inventoryRaw); err != nil {
 		return slice6GuestOperatorFormalSource{}, err
 	}
-	meta := slice6GuestOperatorSourceMetadata{Protocol: "sandbox-runtime.phase6-guest-source.v1",
+	meta := slice6GuestOperatorSourceMetadata{Protocol: "sandbox.phase6-guest-source.v1",
 		RunID: target.Run.id, PostgresID: target.PostgresID,
 		ProfileDigest: profile.ProfileDigest, ImageRef: target.ImageRef, ImageID: target.ImageID,
 		HBADigest: slice6ReceiptSHA256(hba), SettingsExecID: settings.ExecID,

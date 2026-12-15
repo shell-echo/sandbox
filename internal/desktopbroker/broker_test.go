@@ -32,7 +32,7 @@ func TestReadyDescriptorIsExact(t *testing.T) {
 }
 
 func TestProtocolProbeDescribeAndStrictBounds(t *testing.T) {
-	socketPath := "/tmp/sandbox-runtime-desktop-0123456789abcdef0123456789abcdef.sock"
+	socketPath := "/tmp/sandbox-desktop-0123456789abcdef0123456789abcdef.sock"
 	_ = os.Remove(socketPath)
 	t.Cleanup(func() { _ = os.Remove(socketPath) })
 	ctx, cancel := context.WithCancel(context.Background())
@@ -100,7 +100,7 @@ func TestBridgeProbeRequiresConfiguredV2Authority(t *testing.T) {
 	if err := os.Chmod(directory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	socketPath := "/tmp/sandbox-runtime-desktop-abcdefabcdefabcdefabcdefabcdefab.sock"
+	socketPath := "/tmp/sandbox-desktop-abcdefabcdefabcdefabcdefabcdefab.sock"
 	_ = os.Remove(socketPath)
 	t.Cleanup(func() { _ = os.Remove(socketPath) })
 	ctx, cancel := context.WithCancel(context.Background())

@@ -3,8 +3,8 @@ package main
 import (
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 var errInvalidIssuerGroups = errors.New("invalid finite certificate issuer groups")

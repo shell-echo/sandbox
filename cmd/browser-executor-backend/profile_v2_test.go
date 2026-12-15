@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
 )
 
 func TestBrowserExecutorParseAuthorityAcceptsV4ForProfileV2(t *testing.T) {

@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"golang.org/x/sys/unix"
 )
 
-const slice6GuestStorageDockerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_STORAGE_DOCKER"
+const slice6GuestStorageDockerEnv = "SANDBOX_PHASE6_SLICE6_GUEST_STORAGE_DOCKER"
 
 func slice6GuestStorageVolumeName(run slice6DockerRun, mount securityprofile.Mount) string {
 	return "sr-p6-" + mount.StorageID + "-" + run.id
@@ -30,7 +30,7 @@ func slice6GuestStorageVolumeName(run slice6DockerRun, mount securityprofile.Mou
 
 func slice6GuestStorageArchive(run slice6DockerRun, mount securityprofile.Mount) ([]byte, error) {
 	receipt := securityprofile.Slice6GuestStorageReceipt{
-		Protocol: "sandbox-runtime.guest-storage.v1", Identity: run.id, StorageID: mount.StorageID,
+		Protocol: "sandbox.guest-storage.v1", Identity: run.id, StorageID: mount.StorageID,
 	}
 	if receipt.Validate(run.id, mount.StorageID) != nil {
 		return nil, fmt.Errorf("invalid Guest storage receipt")
@@ -208,7 +208,7 @@ func slice6RunGuestStorageProbe(t *testing.T, ctx context.Context, run slice6Doc
 	seccomp := filepath.Join(root, "profiles", "phase6", "security", "originals", "moby-default-seccomp-836ae4d3.json")
 	script := "set -eu; " +
 		"test \"$(stat -c '%u:%g:%a' /workspace)\" = '" + owner + ":700'; " +
-		"test \"$(stat -c '%u:%g:%a' /var/lib/sandbox-runtime/guest-state)\" = '" + owner + ":700'; " +
+		"test \"$(stat -c '%u:%g:%a' /var/lib/sandbox/guest-state)\" = '" + owner + ":700'; " +
 		"test \"$(stat -c '%u:%g:%a' /inputs)\" = '" + owner + ":500'; " +
 		"test \"$(stat -c '%u:%g:%a' /outputs)\" = '" + owner + ":700'; " +
 		"test \"$(stat -c '%u:%g:%a' /tmp)\" = '" + owner + ":700'; " +
@@ -218,10 +218,10 @@ func slice6RunGuestStorageProbe(t *testing.T, ctx context.Context, run slice6Doc
 		"test \"$(df -B1 /tmp | awk 'NR==2 {print $2}')\" = 8388608; " +
 		"test \"$(cat /inputs/input-manifest.json)\" = '" + securityprofile.Slice6GuestInputsManifest + "'; " +
 		"test -f /workspace/" + guestdevelopment.StorageIdentityFileName + "; " +
-		"test -f /var/lib/sandbox-runtime/guest-state/" + guestdevelopment.StorageIdentityFileName + "; " +
+		"test -f /var/lib/sandbox/guest-state/" + guestdevelopment.StorageIdentityFileName + "; " +
 		"if touch /inputs/denied 2>/dev/null; then exit 1; fi; " +
-		"touch /workspace/probe; rm /workspace/probe; touch /var/lib/sandbox-runtime/guest-state/probe; " +
-		"rm /var/lib/sandbox-runtime/guest-state/probe"
+		"touch /workspace/probe; rm /workspace/probe; touch /var/lib/sandbox/guest-state/probe; " +
+		"rm /var/lib/sandbox/guest-state/probe"
 	name := "sr-p6-guest-storage-probe-" + strconv.Itoa(ordinal) + "-" + run.id
 	tmpfs := func(target string) string {
 		return target + ":rw,noexec,nosuid,nodev,size=8388608,mode=0700,uid=" +

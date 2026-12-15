@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
 )
 
 // V2CredentialAdapter is the only production adapter from the Principal-based

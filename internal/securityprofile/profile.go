@@ -21,12 +21,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 const (
-	ProtocolID = "sandbox-runtime.phase6-security-profile.v1"
+	ProtocolID = "sandbox.phase6-security-profile.v1"
 	Version    = 1
 	maxBytes   = 2 << 20
 )
@@ -101,8 +101,8 @@ var requiredPrincipals = map[string]string{
 	"provider-migration-job":                        "migration_job",
 	"provider-browser-migration-job":                "migration_job",
 	"provider-desktop-migration-job":                "migration_job",
-	"browser-sandbox-runtime":                       "sandbox",
-	"desktop-sandbox-runtime":                       "sandbox",
+	"browser-sandbox":                               "sandbox",
+	"desktop-sandbox":                               "sandbox",
 	"public-ingress-relay":                          "ingress_relay",
 }
 
@@ -177,8 +177,8 @@ var requiredAuthorizationBindings = map[string]principalBinding{
 }
 
 var requiredResourceControllers = map[string]string{
-	"browser-sandbox-runtime": "provider-browser-runtime",
-	"desktop-sandbox-runtime": "provider-desktop-runtime",
+	"browser-sandbox": "provider-browser-runtime",
+	"desktop-sandbox": "provider-desktop-runtime",
 }
 
 var requiredTLSAgentSubjects = map[string]string{
@@ -560,11 +560,11 @@ type CredentialControllerManagedAuthority struct {
 }
 
 func CertificateControllerPublicKeyDigest(publicKey []byte) string {
-	return principalKeyDigest("sandbox-runtime/phase6-certificate-controller-response-key/v1\x00", publicKey)
+	return principalKeyDigest("sandbox/phase6-certificate-controller-response-key/v1\x00", publicKey)
 }
 
 func TLSAgentRequestPublicKeyDigest(publicKey []byte) string {
-	return principalKeyDigest("sandbox-runtime/phase6-tls-agent-request-key/v1\x00", publicKey)
+	return principalKeyDigest("sandbox/phase6-tls-agent-request-key/v1\x00", publicKey)
 }
 
 func principalKeyDigest(domain string, publicKey []byte) string {
@@ -577,7 +577,7 @@ func principalKeyDigest(domain string, publicKey []byte) string {
 
 func (p EgressPolicy) Digest() string {
 	document, _ := json.Marshal(p)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-egress-policy/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-egress-policy/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
@@ -585,7 +585,7 @@ func OperatorPublicKeyDigest(publicKey []byte) string {
 	if len(publicKey) != ed25519.PublicKeySize {
 		return ""
 	}
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-policy-authority-key/v1\x00"), publicKey...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-policy-authority-key/v1\x00"), publicKey...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
@@ -715,9 +715,9 @@ func (p Profile) Validate() error { //nolint:gocyclo
 			return ErrInvalidProfile
 		}
 	}
-	if c := p.Components[0]; c.Name != "desktop-broker" || c.ParentDeployment != "desktop-sandbox-runtime" ||
-		c.Executable != "/usr/local/libexec/sandbox-runtime/desktop-broker" || !digestPattern.MatchString(c.ExecutableDigest) ||
-		!exactStrings(c.Argv, []string{c.Executable, "serve"}) || c.Socket != "/tmp/sandbox-runtime-desktop-broker.sock" ||
+	if c := p.Components[0]; c.Name != "desktop-broker" || c.ParentDeployment != "desktop-sandbox" ||
+		c.Executable != "/usr/local/libexec/sandbox/desktop-broker" || !digestPattern.MatchString(c.ExecutableDigest) ||
+		!exactStrings(c.Argv, []string{c.Executable, "serve"}) || c.Socket != "/tmp/sandbox-desktop-broker.sock" ||
 		c.BrokerProtocol != "sandbox.runtime/desktop-broker/v1" || c.SessionProtocol != "sandbox.runtime/desktop-session.v2" ||
 		principals[c.ParentDeployment].Kind != "sandbox" {
 		return ErrInvalidProfile
@@ -820,7 +820,7 @@ func (p Profile) Validate() error { //nolint:gocyclo
 func (p Profile) Digest() string {
 	p.ProfileDigest = ""
 	document, _ := json.Marshal(p)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-security-profile/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-security-profile/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
@@ -964,7 +964,7 @@ func validatePrincipal(value Principal, registry *securityprincipal.Registry, au
 		len(value.Mounts) > 128 || (value.Kind != "controller" && len(value.Mounts) > 16) || len(value.Listeners) > 16 {
 		return ErrInvalidProfile
 	}
-	if value.Kind == "sandbox" && value.Name != "browser-sandbox-runtime" && value.Name != "desktop-sandbox-runtime" {
+	if value.Kind == "sandbox" && value.Name != "browser-sandbox" && value.Name != "desktop-sandbox" {
 		return ErrInvalidProfile
 	}
 	if value.AuthorizationPrincipal != nil {
@@ -1312,7 +1312,7 @@ func validateExternal(values []ExternalService) (map[string]ExternalService, err
 func (e ExternalService) Digest() string {
 	e.IdentityDigest = ""
 	document, _ := json.Marshal(e)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-external-identity/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-external-identity/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func testBundle(t *testing.T) []byte {
@@ -52,7 +52,7 @@ func testAnchorFile(t *testing.T, document []byte) securityprofile.TrustAnchor {
 	t.Cleanup(func() { _ = os.Chmod(directory, 0o700) })
 	digest := sha256.Sum256(document)
 	return securityprofile.TrustAnchor{ID: "test-root", BundleDigest: "sha256:" + hex.EncodeToString(digest[:]),
-		Purpose: "server_verification", TrustDomain: "sandbox-runtime.test", ArtifactID: "test-root-artifact",
+		Purpose: "server_verification", TrustDomain: "sandbox.test", ArtifactID: "test-root-artifact",
 		StorageID: "test-root-storage", TargetPath: file, WriterAuthority: "operator",
 		OwnerUID: uint32(os.Getuid()), OwnerGID: uint32(os.Getgid()), Consumers: []string{"browser-runtime-role"}}
 }

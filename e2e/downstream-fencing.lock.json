@@ -18,39 +18,39 @@
     }
   },
   "contract": {
-    "namespace": "urn:shell-echo:sandbox-runtime:provider-v1",
-    "revision": "720ad15c343e71f36615dc4499edd5e764178bca",
-    "tree": "343ffde0819207cf99c005096c336735dd33a735",
+    "namespace": "urn:shell-echo:sandbox:provider-v1",
+    "revision": "9243ff9f1822d88364517511faca86b5a898c0a3",
+    "tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
     "suite_id": "sandbox-provider",
     "suite_version": "1.0.0",
-    "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d",
+    "suite_digest": "sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391",
     "suite_digest_profile": "rfc8785-full-document-excluding-suite-digest-v1",
-    "suite_profile": "sandbox-runtime-provider-v1",
+    "suite_profile": "sandbox-provider-v1",
     "suite_cases": 71,
     "remote_suite_id": "sandbox-provider-remote",
     "remote_suite_version": "1.0.0",
-    "remote_suite_digest": "sha256:167922d972229a97a64bf22bc6a36ee20d4de19a023395d9f004f00c54cc49d0",
+    "remote_suite_digest": "sha256:1c5576a9accaaaf1110d764462ea7a44805c8d25545c269d4e0dc88ae3e4f3ac",
     "remote_suite_digest_profile": "rfc8785-full-document-excluding-suite-digest-v1",
-    "remote_suite_profile": "sandbox-runtime-provider-remote-discovery-v1",
+    "remote_suite_profile": "sandbox-provider-remote-discovery-v1",
     "remote_suite_cases": 6,
     "suite_exercised": false,
     "remote_suite_exercised": false,
     "contract_metadata_only": false
   },
   "browser_image": {
-    "repository": "ghcr.io/shell-echo/sandbox-runtime-browser",
+    "repository": "ghcr.io/shell-echo/sandbox-browser",
     "index_digest": "sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f",
     "immutable_tag": "sha-58ed0093816d3daa3000750013b8e5991ef4bcf7",
     "platform_digests": {
       "linux/amd64": "sha256:5e68861696218355998a552800908fd9ef26698435010761f9f7265145a3c746",
       "linux/arm64/v8": "sha256:93ddabde08132c50650d141cf47403263622fe72a5fad1ffaffbf69a94e35591"
     },
-    "runtime_profile_id": "sandbox-runtime-browser-v1",
+    "runtime_profile_id": "sandbox-browser-v1",
     "seccomp_digest": "sha256:3bdf2fd28636409951409621735f616997d0fd4851259851ac4c340dff90e05b",
     "provenance": {
       "established": true,
       "source_commit": "58ed0093816d3daa3000750013b8e5991ef4bcf7",
-      "workflow": "github.com/shell-echo/sandbox-runtime/.github/workflows/browser-image.yml",
+      "workflow": "github.com/shell-echo/sandbox/.github/workflows/browser-image.yml",
       "run_id": 33724368530,
       "attestation_id": 44912296,
       "runner_policy": "deny-self-hosted-runners"
@@ -109,14 +109,16 @@
     }
   },
   "private_wire": {
-    "protocol": "sandbox-runtime.downstream-fencing.v1",
+    "protocol": "sandbox.downstream-fencing.v1",
     "version": 1,
     "resolve_path": "/private/v1/browser/downstream-fence/resolve",
     "connect_path": "/private/v1/browser/downstream-fence/connect",
     "tls_min_version": "1.3",
     "tls_max_version": "1.3",
-    "alpn": ["http/1.1"],
-    "websocket_subprotocol": "sandbox-runtime.downstream-fencing.v1",
+    "alpn": [
+      "http/1.1"
+    ],
+    "websocket_subprotocol": "sandbox.downstream-fencing.v1",
     "mutual_tls_required": true,
     "ingress_uri_identity": "spiffe://downstream-fencing/ingress",
     "gateway_uri_identities": [
@@ -135,13 +137,20 @@
     "activation_message_type": "text",
     "activation_max_bytes": 4096,
     "activation_strict_json": true,
-    "action_message_types": ["text", "binary"],
+    "action_message_types": [
+      "text",
+      "binary"
+    ],
     "action_max_bytes": 65536,
     "complete_message_required": true,
     "action_ack_message_type": "pong",
     "action_ack_payload_sha256": "sha256:54f39ebeee5918fc51dc6db5929995b4400aeb511dd0a77b43ed1b214e996519",
     "action_ack_after_send": true,
-    "error_codes": ["invalid_activation", "downstream_unavailable", "downstream_fence_lost"],
+    "error_codes": [
+      "invalid_activation",
+      "downstream_unavailable",
+      "downstream_fence_lost"
+    ],
     "url_query_allowed": false,
     "url_fragment_allowed": false,
     "url_userinfo_allowed": false,

@@ -6,19 +6,19 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	codingManagedLabel   = "io.github.shell-echo.sandbox-runtime.managed"
-	codingEffectLabel    = "io.github.shell-echo.sandbox-runtime.coding-effect"
-	codingAuthorityLabel = "io.github.shell-echo.sandbox-runtime.coding-authority"
-	codingProfileLabel   = "io.github.shell-echo.sandbox-runtime.coding-profile"
-	codingPlanLabel      = "io.github.shell-echo.sandbox-runtime.coding-plan"
-	codingTemplateLabel  = "io.github.shell-echo.sandbox-runtime.coding-template"
-	codingSlotLabel      = "io.github.shell-echo.sandbox-runtime.coding-slot"
-	codingRoleLabel      = "io.github.shell-echo.sandbox-runtime.coding-role"
+	codingManagedLabel   = "io.github.shell-echo.sandbox.managed"
+	codingEffectLabel    = "io.github.shell-echo.sandbox.coding-effect"
+	codingAuthorityLabel = "io.github.shell-echo.sandbox.coding-authority"
+	codingProfileLabel   = "io.github.shell-echo.sandbox.coding-profile"
+	codingPlanLabel      = "io.github.shell-echo.sandbox.coding-plan"
+	codingTemplateLabel  = "io.github.shell-echo.sandbox.coding-template"
+	codingSlotLabel      = "io.github.shell-echo.sandbox.coding-slot"
+	codingRoleLabel      = "io.github.shell-echo.sandbox.coding-role"
 )
 
 type CodingResourceRole string
@@ -71,8 +71,8 @@ func NewCodingResourceSet(binding CodingReceiptBinding, authority CodingCreateAu
 		profileDigest: binding.ProfileDigest, planDigest: binding.PlanDigest,
 		templateDigest:       binding.Plan.TemplateDigest,
 		slotID:               authority.SlotID,
-		preparationContainer: "sandbox-runtime-coding-prep-" + suffix,
-		runtimeContainer:     "sandbox-runtime-coding-runtime-" + suffix,
+		preparationContainer: "sandbox-coding-prep-" + suffix,
+		runtimeContainer:     "sandbox-coding-runtime-" + suffix,
 		mounts:               slices.Clone(mounts)}, nil
 }
 

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6GuestRecoveryReplayNetwork struct {
@@ -25,7 +25,7 @@ type slice6GuestRecoveryReplayNetwork struct {
 	}
 }
 
-const slice6GuestRecoveryNetworkProjectionFormat = `{{.Id}}|{{.Name}}|{{.Driver}}|{{.Internal}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}|{{index .Labels "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"}}|{{range $id, $member := .Containers}}{{$id}}={{$member.IPv4Address}},{{end}}`
+const slice6GuestRecoveryNetworkProjectionFormat = `{{.Id}}|{{.Name}}|{{.Driver}}|{{.Internal}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}|{{index .Labels "io.github.shell-echo.sandbox.phase6-slice6-run"}}|{{range $id, $member := .Containers}}{{$id}}={{$member.IPv4Address}},{{end}}`
 
 func slice6GuestRecoveryMemberAddress(observed, expected string) bool {
 	prefix, err := netip.ParsePrefix(observed)

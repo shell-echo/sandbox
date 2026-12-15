@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 type fencedResolverFunc func(context.Context, string, gateway.DownstreamFenceSubject, gateway.DownstreamFence) (gateway.Endpoint, error)

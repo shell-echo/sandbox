@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/exec/coordinator"
-	"github.com/shell-echo/sandbox-runtime/provider/exec/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/exec/repository/memory"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/exec/coordinator"
+	"github.com/shell-echo/sandbox/provider/exec/repository"
+	"github.com/shell-echo/sandbox/provider/exec/repository/memory"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
 )
 
 type verticalRuntime struct {
@@ -68,7 +68,7 @@ func (r verticalSandboxReader) GetSandbox(context.Context, string) (lifecycle.Sa
 func verticalSandbox(now time.Time) lifecycle.Sandbox {
 	return lifecycle.Sandbox{
 		ID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-1", WorkspaceID: "workspace-1",
-		ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-runtime-coding-shell-v1", SandboxSlotKey: "slot-1",
+		ProviderRevisionID: "provider-revision-1", RuntimeProfile: "sandbox-coding-shell-v1", SandboxSlotKey: "slot-1",
 		DesiredState: lifecycle.DesiredReady, ObservedState: lifecycle.ObservedReady, Generation: 1, ObservedGeneration: 1,
 		LeaseExpiresAt: now.Add(time.Hour), CreatedAt: now.Add(-time.Minute), UpdatedAt: now,
 	}

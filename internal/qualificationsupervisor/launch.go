@@ -7,7 +7,7 @@ import (
 	"os"
 	"runtime"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 var ErrLaunch = errors.New("adapter launch preparation rejected")

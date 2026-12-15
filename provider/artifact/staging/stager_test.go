@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 var stagerTestTime = time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)

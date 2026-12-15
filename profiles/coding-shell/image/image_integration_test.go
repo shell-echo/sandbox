@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const imageIntegrationEnv = "SANDBOX_RUNTIME_CODING_SHELL_IMAGE_INTEGRATION"
+const imageIntegrationEnv = "SANDBOX_CODING_SHELL_IMAGE_INTEGRATION"
 
 func TestCodingShellImageIntegration(t *testing.T) {
 	if os.Getenv(imageIntegrationEnv) != "1" {
@@ -30,9 +30,9 @@ func TestCodingShellImageIntegration(t *testing.T) {
 	defer cancel()
 
 	suffix := fmt.Sprintf("%s-%d", runtime.GOARCH, time.Now().UnixNano())
-	imageOne := "sandbox-runtime-coding-shell:integration-a-" + suffix
-	imageTwo := "sandbox-runtime-coding-shell:integration-b-" + suffix
-	containerName := "sandbox-runtime-coding-shell-integration-" + suffix
+	imageOne := "sandbox-coding-shell:integration-a-" + suffix
+	imageTwo := "sandbox-coding-shell:integration-b-" + suffix
+	containerName := "sandbox-coding-shell-integration-" + suffix
 	mountRoot, err := os.MkdirTemp(".", ".coding-shell-image-integration-")
 	if err != nil {
 		t.Fatal(err)
@@ -83,8 +83,8 @@ func TestCodingShellImageIntegration(t *testing.T) {
 	}
 
 	run(t, ctx, nil, "docker", "run", "-d", "--name", containerName,
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.namespace=coding-shell-image-integration",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.namespace=coding-shell-image-integration",
 		"--platform", platform,
 		"--read-only", "--cap-drop=ALL", "--security-opt", "no-new-privileges:true",
 		"--network", "none", "--memory", "128m", "--cpus", "0.25", "--pids-limit", "64",
@@ -101,7 +101,7 @@ func TestCodingShellImageIntegration(t *testing.T) {
 		t.Fatalf("artifact mount result = %q, %v", artifact, err)
 	}
 
-	brokerCommand := "set -eu; broker='" + TerminalBrokerPath + "'; socket=/tmp/sandbox-runtime-terminal-0123456789abcdef0123456789abcdef.sock; " +
+	brokerCommand := "set -eu; broker='" + TerminalBrokerPath + "'; socket=/tmp/sandbox-terminal-0123456789abcdef0123456789abcdef.sock; " +
 		"\"$broker\" serve --socket \"$socket\" --shell /bin/sh --working-directory /workspace >/tmp/broker.log 2>&1 & pid=$!; " +
 		"ready=0; for attempt in 1 2 3 4 5 6 7 8 9 10; do if \"$broker\" probe --socket \"$socket\" >/dev/null 2>&1; then ready=1; break; fi; sleep 1; done; " +
 		"test \"$ready\" = 1; (printf '%s\\n' 'printf BROKER-OK' 'sleep 1' 'exit'; sleep 3) | \"$broker\" connect --socket \"$socket\"; wait \"$pid\""
@@ -147,7 +147,7 @@ func inspectImagePolicy(t *testing.T, ctx context.Context, imageRef string, mani
 	if config.User != "65532:65532" || config.WorkingDir != "/workspace" || strings.Join(config.Cmd, "\x00") != strings.Join(manifest.Runtime.Command, "\x00") {
 		t.Fatalf("unsafe image process identity: user=%q workdir=%q command=%v", config.User, config.WorkingDir, config.Cmd)
 	}
-	if config.Labels["io.github.shell-echo.sandbox-runtime.profile"] != ProfileID || config.Labels["io.github.shell-echo.sandbox-runtime.terminal-broker-path"] != TerminalBrokerPath {
+	if config.Labels["io.github.shell-echo.sandbox.profile"] != ProfileID || config.Labels["io.github.shell-echo.sandbox.terminal-broker-path"] != TerminalBrokerPath {
 		t.Fatalf("image labels do not match manifest: %v", config.Labels)
 	}
 }

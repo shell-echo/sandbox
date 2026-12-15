@@ -1,13 +1,13 @@
-# Compact Production Profile for sandbox-runtime (2-4 GiB control-plane footprint).
+# Compact Production Profile for sandbox (2-4 GiB control-plane footprint).
 # Prerequisites:
-#   sandbox-runtime init --profile compact-prod --out ./prod-runtime
+#   sandbox init --profile compact-prod --out ./prod-runtime
 #   # populate ./prod-runtime/secrets/{postgres.dsn,identity-bindings.json,...} (mode 0600)
 #   docker compose -f deploy/docker-compose.prod.yml --env-file ./prod-runtime/.env up -d
 
 services:
   product:
-    image: ${SANDBOX_RUNTIME_IMAGE:-ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1}
-    command: ["product", "serve", "--config", "/etc/sandbox-runtime/config.toml"]
+    image: ${SANDBOX_IMAGE:-ghcr.io/shell-echo/sandbox@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1}
+    command: ["product", "serve", "--config", "/etc/sandbox/config.toml"]
     ports:
       - "127.0.0.1:8443:8443"
     user: "1000:1000"
@@ -22,8 +22,8 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
     volumes:
-      - "${SANDBOX_RUNTIME_CONFIG_FILE:-./config.toml}:/etc/sandbox-runtime/config.toml:ro"
-      - "${SANDBOX_RUNTIME_SECRETS_DIR:-./secrets}:/run/sandbox-runtime/secrets:ro"
+      - "${SANDBOX_CONFIG_FILE:-./config.toml}:/etc/sandbox/config.toml:ro"
+      - "${SANDBOX_SECRETS_DIR:-./secrets}:/run/sandbox/secrets:ro"
     restart: unless-stopped
     depends_on:
       postgres:
@@ -34,15 +34,15 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-sandbox_runtime}
-      POSTGRES_USER: ${POSTGRES_USER:-sandbox_runtime}
+      POSTGRES_DB: ${POSTGRES_DB:-sandbox}
+      POSTGRES_USER: ${POSTGRES_USER:-sandbox}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     mem_limit: 1g
     pids_limit: 256
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sandbox_runtime} -d ${POSTGRES_DB:-sandbox_runtime}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sandbox} -d ${POSTGRES_DB:-sandbox}"]
       interval: 5s
       timeout: 3s
       retries: 20

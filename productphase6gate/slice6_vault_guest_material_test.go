@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6GuestMaterialEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_MATERIAL"
+const slice6GuestMaterialEnv = "SANDBOX_PHASE6_SLICE6_GUEST_MATERIAL"
 
 type slice6GuestPublicMaterial struct {
 	Key    ed25519.PublicKey
@@ -78,7 +78,7 @@ func slice6VaultInstallGuestMaterial(t *testing.T, ctx context.Context, run slic
 		NotAfter      string `json:"not_after"`
 		Material      []byte `json:"material"`
 	}{
-		Schema: "sandbox-runtime.vault-kv-material.v1", BindingDigest: guest.Bindings[0].Digest(),
+		Schema: "sandbox.vault-kv-material.v1", BindingDigest: guest.Bindings[0].Digest(),
 		Version: guest.Bindings[0].Version, Revision: "guest-key-" + run.id,
 		Digest: "sha256:" + hex.EncodeToString(digest[:]), State: string(secretref.KeyActive),
 		NotBefore: now.Add(-time.Minute).Format(time.RFC3339Nano),
@@ -241,7 +241,7 @@ func slice6VaultExecMaterialToken(containerID, tokenFile string, arguments ...st
 	}
 	result := []string{"exec", "-e", "VAULT_ADDR=https://127.0.0.1:8200",
 		"-e", "VAULT_CACERT=/vault/config/server-ca.pem", "-e", "VAULT_CLIENT_CERT=/vault/config/client.pem",
-		"-e", "VAULT_CLIENT_KEY=/vault/config/client-key.pem", "-e", "VAULT_TLS_SERVER_NAME=vault.sandbox-runtime.test",
+		"-e", "VAULT_CLIENT_KEY=/vault/config/client-key.pem", "-e", "VAULT_TLS_SERVER_NAME=vault.sandbox.test",
 		containerID, "sh", "-c", "VAULT_TOKEN=\"$(cat /vault/config/" + tokenFile + ")\" exec vault \"$@\"", "--"}
 	return append(result, arguments...)
 }

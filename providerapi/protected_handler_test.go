@@ -18,11 +18,11 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider/admission"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
-const testAdmissionIssuer = "https://reference-caller.sandbox-runtime.test"
+const testAdmissionIssuer = "https://reference-caller.sandbox.test"
 
 func TestProtectedHandlerRejectsUnverifiedBearerBeforeContext(t *testing.T) {
 	material := newTestMTLSMaterial(t, []string{testAllowedIdentity})
@@ -188,12 +188,12 @@ func TestProtectedHandlerAdmitsV2ContextThenStopsBeforeLifecycle(t *testing.T) {
 		ContextDigestProfile:     admission.AdmissionContextDigestProfile,
 		ControllerSubject:        testAllowedIdentity,
 		ProviderRevisionID:       "provider-revision-1",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:provider-1",
 		TenantID:                 "tenant-1", WorkOrderID: "work-order-1",
 		PolicyDigest: testDigest('a'), PolicyDecidedAt: "2026-08-20T00:00:00Z",
 		Operation: admission.OperationExec, SandboxID: "sandbox-1", OperationID: "operation-1",
 		AttemptID: "attempt-1", FencingToken: 1, DeadlineAt: "2026-08-20T00:05:00Z",
-		RequestContractID:    "urn:shell-echo:sandbox-runtime:request:exec:v1",
+		RequestContractID:    "urn:shell-echo:sandbox:request:exec:v1",
 		RequestDigestProfile: admission.DigestProfileRequestExcludingDigest, RequestDigest: requestDigest,
 		HTTPTarget: admission.AdmissionTarget{Method: http.MethodPost, Path: "/v1/sandboxes/sandbox-1/exec", NormalizedQuery: []admission.AdmissionQuery{}},
 	}
@@ -302,7 +302,7 @@ func TestProtectedHandlerRejectsCallerDocumentsThatAgreeOnNonLocalAuthorityBefor
 		{
 			name: "audience",
 			mutate: func(value *admission.AdmissionContext) {
-				value.ProviderInstanceAudience = "urn:shell-echo:sandbox-runtime:provider-instance:other"
+				value.ProviderInstanceAudience = "urn:shell-echo:sandbox:provider-instance:other"
 			},
 		},
 		{
@@ -438,12 +438,12 @@ func validProtectedContextForTest(t *testing.T, operation admission.Operation, p
 		ContextDigestProfile:     admission.AdmissionContextDigestProfile,
 		ControllerSubject:        testAllowedIdentity,
 		ProviderRevisionID:       "provider-revision-1",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:provider-1",
 		TenantID:                 "tenant-1", WorkOrderID: "work-order-1",
 		PolicyDigest: testDigest('a'), PolicyDecidedAt: "2026-08-20T00:00:00Z",
 		Operation: operation, SandboxID: sandboxID, OperationID: "operation-1",
 		AttemptID: "attempt-1", FencingToken: 1, DeadlineAt: "2026-08-20T00:05:00Z",
-		RequestContractID:    "urn:shell-echo:sandbox-runtime:request:exec:v1",
+		RequestContractID:    "urn:shell-echo:sandbox:request:exec:v1",
 		RequestDigestProfile: admission.DigestProfileRequestExcludingDigest, RequestDigest: testDigest('b'),
 		HTTPTarget: admission.AdmissionTarget{Method: http.MethodPost, Path: path, NormalizedQuery: []admission.AdmissionQuery{}},
 	}
@@ -544,7 +544,7 @@ func mustTestAdmissionAuthority(t *testing.T) admission.AdmissionAuthority {
 	return mustTestAdmissionAuthorityFor(
 		t,
 		"provider-revision-1",
-		"urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+		"urn:shell-echo:sandbox:provider-instance:provider-1",
 	)
 }
 

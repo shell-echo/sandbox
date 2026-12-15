@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	artifactrepository "github.com/shell-echo/sandbox-runtime/provider/artifact/repository"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	artifactrepository "github.com/shell-echo/sandbox/provider/artifact/repository"
 )
 
 const artifactDocument = "artifacts"

@@ -488,7 +488,7 @@ func (r *runner) verifyCapabilities(ctx context.Context) error {
 	if r.config.Profile == ProfileBrowser {
 		wantCapabilities := []Capability{{ID: "sandbox.browser", Versions: []string{"1.0.0"}, Profiles: []string{"browser-v1"}}}
 		wantRuntimeProfiles := []RuntimeProfile{{
-			ID: "sandbox-runtime-browser-v1", IsolationClass: "container", RuntimeClassName: "sandbox-runtime-browser",
+			ID: "sandbox-browser-v1", IsolationClass: "container", RuntimeClassName: "sandbox-browser",
 			Architecture: []string{r.config.RuntimeArchitecture}, CapabilityProfileIDs: []string{"browser-v1"},
 		}}
 		wantSnapshotProfiles := []SnapshotRestoreProfile{{
@@ -518,7 +518,7 @@ func (r *runner) verifyCapabilities(ctx context.Context) error {
 		return fmt.Errorf("capability snapshot differs from lock: %#v", capabilities)
 	}
 	profile := capabilities.RuntimeProfiles[0]
-	if profile.ID != "sandbox-runtime-coding-shell-v1" || !reflect.DeepEqual(profile.Architecture, []string{"amd64"}) || !reflect.DeepEqual(profile.CapabilityProfileIDs, []string{"exec-v1", "terminal-v1", "lifecycle-control-v1", "terminal-control-v1", "terminal-connect-v1"}) {
+	if profile.ID != "sandbox-coding-shell-v1" || !reflect.DeepEqual(profile.Architecture, []string{"amd64"}) || !reflect.DeepEqual(profile.CapabilityProfileIDs, []string{"exec-v1", "terminal-v1", "lifecycle-control-v1", "terminal-control-v1", "terminal-connect-v1"}) {
 		return fmt.Errorf("runtime profile differs from lock: %#v", profile)
 	}
 	return nil
@@ -581,7 +581,7 @@ func (r *runner) prepareCreate() (preparedRequest, error) {
 		"branch_id": "e2e-branch-1", "provider_resolution_id": "e2e-provider-resolution-1",
 		"provider_revision_id": r.config.ProviderRevisionID,
 		"image":                map[string]any{"reference": r.config.RuntimeImageReference, "digest": r.config.RuntimeImageDigest, "architecture": r.config.RuntimeArchitecture},
-		"runtime_profile":      "sandbox-runtime-coding-shell-v1",
+		"runtime_profile":      "sandbox-coding-shell-v1",
 		"resources":            map[string]any{"cpu_millis": 500, "memory_bytes": 268435456, "ephemeral_storage_bytes": 268435456, "pids_limit": 64},
 		"required_capabilities": []any{
 			map[string]any{"id": "sandbox.exec", "version": "1.0.0", "profile": "exec-v1"},

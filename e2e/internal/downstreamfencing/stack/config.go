@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
-	basestack "github.com/shell-echo/sandbox-runtime-e2e/internal/stack"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	"github.com/shell-echo/sandbox-runtime/gateway/cdpfence"
-	"github.com/shell-echo/sandbox-runtime/gateway/edge"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
+	basestack "github.com/shell-echo/sandbox-e2e/internal/stack"
+	"github.com/shell-echo/sandbox/gateway"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	"github.com/shell-echo/sandbox/gateway/cdpfence"
+	"github.com/shell-echo/sandbox/gateway/edge"
 )
 
 const maxConfigBytes = 1 << 20
@@ -442,7 +442,7 @@ func validatePostgresURL(value string) error {
 		return errors.New("PostgreSQL witness URL port is invalid")
 	}
 	password, hasPassword := parsed.User.Password()
-	if parsed.User.Username() != "sandbox_runtime_witness" || !hasPassword || password == "" {
+	if parsed.User.Username() != "sandbox_witness" || !hasPassword || password == "" {
 		return errors.New("PostgreSQL witness URL credentials are incomplete")
 	}
 	if parsed.Hostname() != "localhost" {

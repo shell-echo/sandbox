@@ -11,13 +11,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6GuestOperatorSQLIsFixedReadOnlyAndOutputClosed(t *testing.T) {
 	if !strings.HasPrefix(slice6GuestOperatorSelect, "BEGIN READ ONLY;\n") ||
 		!strings.Contains(slice6GuestOperatorSelect, "SET LOCAL statement_timeout='3000ms';") ||
-		!strings.Contains(slice6GuestOperatorSelect, "FROM sandbox_runtime_product.guest_bindings ") ||
+		!strings.Contains(slice6GuestOperatorSelect, "FROM sandbox_product.guest_bindings ") ||
 		!strings.Contains(slice6GuestOperatorSelect, "current_database()='product'") ||
 		!strings.Contains(slice6GuestOperatorSelect, "current_user='postgres'") ||
 		!strings.Contains(slice6GuestOperatorSelect, "(connection_nonce IS NULL)::text") ||

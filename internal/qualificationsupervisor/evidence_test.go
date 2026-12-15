@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 func TestMatchesAdapterEvidenceRejectsEverySupervisorBindingDrift(t *testing.T) {

@@ -5,13 +5,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/artifactverify"
+	"github.com/shell-echo/sandbox/internal/artifactverify"
 )
 
 const (
-	envArtifactManifest  = "SANDBOX_RUNTIME_ARTIFACT_MANIFEST"
-	envArtifactSignature = "SANDBOX_RUNTIME_ARTIFACT_SIGNATURE"
-	envArtifactPublicKey = "SANDBOX_RUNTIME_ARTIFACT_PUBLIC_KEY"
+	envArtifactManifest  = "SANDBOX_ARTIFACT_MANIFEST"
+	envArtifactSignature = "SANDBOX_ARTIFACT_SIGNATURE"
+	envArtifactPublicKey = "SANDBOX_ARTIFACT_PUBLIC_KEY"
 )
 
 // verifyConfiguredStartupArtifacts enforces fail-closed pre-startup artifact

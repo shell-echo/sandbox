@@ -20,23 +20,23 @@ import (
 	"github.com/distribution/reference"
 	"github.com/opencontainers/go-digest"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
 )
 
 const (
-	CodingShellRuntimeProfile = "sandbox-runtime-coding-shell-v1"
+	CodingShellRuntimeProfile = "sandbox-coding-shell-v1"
 
-	managedLabel        = "io.github.shell-echo.sandbox-runtime.managed"
-	ownerLabel          = "io.github.shell-echo.sandbox-runtime.owner"
-	sandboxLabel        = "io.github.shell-echo.sandbox-runtime.provider-sandbox-id"
-	namespaceLabel      = "io.github.shell-echo.sandbox-runtime.namespace"
-	controllerLabel     = "io.github.shell-echo.sandbox-runtime.controller-id"
-	runtimeProfileLabel = "io.github.shell-echo.sandbox-runtime.runtime-profile"
-	generationLabel     = "io.github.shell-echo.sandbox-runtime.generation"
-	specDigestLabel     = "io.github.shell-echo.sandbox-runtime.provider-spec-digest"
+	managedLabel        = "io.github.shell-echo.sandbox.managed"
+	ownerLabel          = "io.github.shell-echo.sandbox.owner"
+	sandboxLabel        = "io.github.shell-echo.sandbox.provider-sandbox-id"
+	namespaceLabel      = "io.github.shell-echo.sandbox.namespace"
+	controllerLabel     = "io.github.shell-echo.sandbox.controller-id"
+	runtimeProfileLabel = "io.github.shell-echo.sandbox.runtime-profile"
+	generationLabel     = "io.github.shell-echo.sandbox.generation"
+	specDigestLabel     = "io.github.shell-echo.sandbox.provider-spec-digest"
 	providerOwner       = "provider-lifecycle"
-	containerPrefix     = "sandbox-runtime-provider-"
+	containerPrefix     = "sandbox-provider-"
 	connectTimeout      = 10 * time.Second
 )
 

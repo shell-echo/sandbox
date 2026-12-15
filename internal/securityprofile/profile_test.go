@@ -13,13 +13,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 func validProfile() Profile {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	environmentDigest, principalProfileDigest := testDigest("environment"), testDigest("principal-profile")
-	image := "registry.example.test/sandbox-runtime@" + digest
+	image := "registry.example.test/sandbox@" + digest
 	names := make([]string, 0, len(requiredPrincipals)+1)
 	for name := range requiredPrincipals {
 		names = append(names, name)
@@ -319,16 +319,16 @@ func validProfile() Profile {
 			principal.AuthorizationPrincipal = &identity
 			principal.PrincipalDigest = identity.Digest()
 			if name != "public-ingress-relay" {
-				principal.TLS = &TLSIdentity{PrincipalDigest: identity.Digest(), TrustDomain: "sandbox-runtime.test",
-					URI: "spiffe://sandbox-runtime.test/" + name, Usages: []string{"client_auth"}, TTLSeconds: 900,
+				principal.TLS = &TLSIdentity{PrincipalDigest: identity.Digest(), TrustDomain: "sandbox.test",
+					URI: "spiffe://sandbox.test/" + name, Usages: []string{"client_auth"}, TTLSeconds: 900,
 					RotateAfterSeconds: 500, OverlapSeconds: 30, RevocationMaxStalenessSeconds: 30, ConnectionDrainSeconds: 10}
 			}
 			if name == "browser-executor-backend" || name == "desktop-executor-backend" {
 				principal.TLS.Usages = []string{"server_auth"}
-				principal.TLS.DNSNames = []string{name + ".sandbox-runtime.test"}
+				principal.TLS.DNSNames = []string{name + ".sandbox.test"}
 			}
 			if name == "browser-runtime-role" || name == "desktop-runtime-role" {
-				principal.TLS.DNSNames = []string{name + ".sandbox-runtime.test"}
+				principal.TLS.DNSNames = []string{name + ".sandbox.test"}
 				principal.TLS.Usages = []string{"client_auth", "server_auth"}
 				port := 8450
 				if name == "desktop-runtime-role" {
@@ -337,19 +337,19 @@ func validProfile() Profile {
 				principal.Listeners = []Listener{{Name: "attach", Protocol: "tcp", Port: port, Exposure: "trust_edge"}}
 			}
 			if name == "product-runtime" {
-				principal.TLS.DNSNames = []string{"product.sandbox-runtime.test"}
+				principal.TLS.DNSNames = []string{"product.sandbox.test"}
 				principal.TLS.Usages = []string{"client_auth", "server_auth"}
 			}
 			if name == "gateway-runtime" {
-				principal.TLS.DNSNames = []string{"gateway.sandbox-runtime.test"}
+				principal.TLS.DNSNames = []string{"gateway.sandbox.test"}
 				principal.TLS.Usages = []string{"client_auth", "server_auth"}
 			}
 			if name == "browser-action-ingress-runtime" {
-				principal.TLS.DNSNames = []string{"browser-action-ingress.sandbox-runtime.test"}
+				principal.TLS.DNSNames = []string{"browser-action-ingress.sandbox.test"}
 				principal.TLS.Usages = []string{"client_auth", "server_auth"}
 			}
 			if name == "provider-runtime" || name == "provider-browser-runtime" || name == "provider-desktop-runtime" {
-				principal.TLS.DNSNames = []string{name + ".sandbox-runtime.test"}
+				principal.TLS.DNSNames = []string{name + ".sandbox.test"}
 				principal.TLS.Usages = []string{"client_auth", "server_auth"}
 				principal.Listeners = append(principal.Listeners,
 					Listener{Name: "contract", Protocol: "tcp", Port: 8444, Exposure: "trust_edge"},
@@ -359,7 +359,7 @@ func validProfile() Profile {
 				}
 			}
 			if strings.HasPrefix(name, "egress-broker-") && !strings.HasSuffix(name, "-tls-agent") {
-				principal.TLS.DNSNames = []string{name + ".sandbox-runtime.test"}
+				principal.TLS.DNSNames = []string{name + ".sandbox.test"}
 				principal.TLS.Usages = []string{"client_auth", "server_auth"}
 			}
 		} else {
@@ -493,11 +493,11 @@ func validProfile() Profile {
 		principalByName[principal.Name] = principal
 	}
 	external := []ExternalService{
-		{Name: "action-history-postgres", ImageReference: "registry.example.test/postgres@" + digest, ImageDigest: digest, URI: "spiffe://sandbox-runtime.test/external/action-history-postgres", DNSNames: []string{"action-history.sandbox-runtime.test"}, IngressEdges: []string{"browser-action-history-postgres", "egress-browser-action-history-postgres"}},
-		{Name: "capacity-valkey", ImageReference: "registry.example.test/valkey@" + digest, ImageDigest: digest, URI: "spiffe://sandbox-runtime.test/external/capacity-valkey", DNSNames: []string{"capacity.sandbox-runtime.test"}, IngressEdges: []string{"browser-capacity-valkey", "egress-browser-capacity-valkey", "egress-gateway-capacity-valkey", "gateway-capacity-valkey"}},
-		{Name: "dns", ImageReference: "registry.example.test/dns@" + digest, ImageDigest: digest, URI: "spiffe://sandbox-runtime.test/external/dns", DNSNames: []string{"dns.sandbox-runtime.test"}, IngressEdges: []string{"egress-dns", "egress-dns-browser-action-ingress", "egress-dns-gateway", "egress-dns-provider-browser", "egress-dns-provider-desktop"}},
-		{Name: "postgres", ImageReference: "registry.example.test/postgres@" + digest, ImageDigest: digest, URI: "spiffe://sandbox-runtime.test/external/postgres", DNSNames: []string{"postgres.sandbox-runtime.test"}, IngressEdges: []string{"egress-provider-browser-postgres", "egress-provider-desktop-postgres", "product-postgres", "provider-browser-postgres", "provider-desktop-postgres"}},
-		{Name: "vault", ImageReference: "registry.example.test/vault@" + digest, ImageDigest: digest, URI: "spiffe://sandbox-runtime.test/external/vault", DNSNames: []string{"vault.sandbox-runtime.test"}, IngressEdges: []string{"certificate-vault"}},
+		{Name: "action-history-postgres", ImageReference: "registry.example.test/postgres@" + digest, ImageDigest: digest, URI: "spiffe://sandbox.test/external/action-history-postgres", DNSNames: []string{"action-history.sandbox.test"}, IngressEdges: []string{"browser-action-history-postgres", "egress-browser-action-history-postgres"}},
+		{Name: "capacity-valkey", ImageReference: "registry.example.test/valkey@" + digest, ImageDigest: digest, URI: "spiffe://sandbox.test/external/capacity-valkey", DNSNames: []string{"capacity.sandbox.test"}, IngressEdges: []string{"browser-capacity-valkey", "egress-browser-capacity-valkey", "egress-gateway-capacity-valkey", "gateway-capacity-valkey"}},
+		{Name: "dns", ImageReference: "registry.example.test/dns@" + digest, ImageDigest: digest, URI: "spiffe://sandbox.test/external/dns", DNSNames: []string{"dns.sandbox.test"}, IngressEdges: []string{"egress-dns", "egress-dns-browser-action-ingress", "egress-dns-gateway", "egress-dns-provider-browser", "egress-dns-provider-desktop"}},
+		{Name: "postgres", ImageReference: "registry.example.test/postgres@" + digest, ImageDigest: digest, URI: "spiffe://sandbox.test/external/postgres", DNSNames: []string{"postgres.sandbox.test"}, IngressEdges: []string{"egress-provider-browser-postgres", "egress-provider-desktop-postgres", "product-postgres", "provider-browser-postgres", "provider-desktop-postgres"}},
+		{Name: "vault", ImageReference: "registry.example.test/vault@" + digest, ImageDigest: digest, URI: "spiffe://sandbox.test/external/vault", DNSNames: []string{"vault.sandbox.test"}, IngressEdges: []string{"certificate-vault"}},
 	}
 	for index := range external {
 		external[index].ImageLocation = "registry"
@@ -750,20 +750,20 @@ func validProfile() Profile {
 	sort.Slice(edges, func(first, second int) bool { return edges[first].ID < edges[second].ID })
 	anchors := []TrustAnchor{
 		{ID: "external-server-ca", BundleDigest: testDigest("external-server-ca"), Purpose: "server_verification",
-			TrustDomain: "sandbox-runtime.test", ArtifactID: "external-server-ca-artifact", StorageID: "external-server-ca-storage",
+			TrustDomain: "sandbox.test", ArtifactID: "external-server-ca-artifact", StorageID: "external-server-ca-storage",
 			TargetPath: "/run/trust/external-server-ca.pem", WriterAuthority: "operator", Consumers: []string{"browser-action-ingress-runtime", "certificate-controller", "egress-broker-browser-action-ingress", "egress-broker-gateway", "egress-broker-product", "egress-broker-provider-browser", "egress-broker-provider-desktop", "gateway-runtime", "product-runtime", "provider-browser-runtime", "provider-desktop-runtime"}},
 		{ID: "internal-client-ca", BundleDigest: testDigest("internal-client-ca"), Purpose: "client_verification",
-			TrustDomain: "sandbox-runtime.test", ArtifactID: "internal-client-ca-artifact", StorageID: "internal-client-ca-storage",
+			TrustDomain: "sandbox.test", ArtifactID: "internal-client-ca-artifact", StorageID: "internal-client-ca-storage",
 			TargetPath: "/run/trust/internal-client-ca.pem", WriterAuthority: "operator", Consumers: []string{"browser-action-ingress-runtime", "browser-executor-backend", "browser-runtime-role", "desktop-executor-backend", "desktop-runtime-role", "egress-broker-browser-action-ingress", "egress-broker-gateway", "egress-broker-product", "egress-broker-provider-browser", "egress-broker-provider-desktop", "gateway-runtime", "guest-runtime", "product-runtime", "provider-browser-runtime", "provider-desktop-runtime", "provider-runtime"}},
 		{ID: "internal-server-ca", BundleDigest: testDigest("internal-server-ca"), Purpose: "server_verification",
-			TrustDomain: "sandbox-runtime.test", ArtifactID: "internal-server-ca-artifact", StorageID: "internal-server-ca-storage",
+			TrustDomain: "sandbox.test", ArtifactID: "internal-server-ca-artifact", StorageID: "internal-server-ca-storage",
 			TargetPath: "/run/trust/internal-server-ca.pem", WriterAuthority: "operator", Consumers: []string{"browser-action-ingress-runtime", "browser-executor-backend", "browser-runtime-role", "desktop-executor-backend", "desktop-runtime-role", "egress-broker-browser-action-ingress", "egress-broker-gateway", "egress-broker-product", "egress-broker-provider-browser", "egress-broker-provider-desktop", "gateway-runtime", "guest-runtime", "product-runtime", "provider-browser-runtime", "provider-desktop-runtime", "provider-runtime"}},
 		{ID: "postgres-client-ca", BundleDigest: testDigest("postgres-client-ca"), Purpose: "client_verification",
-			TrustDomain: "sandbox-runtime.test", ArtifactID: "postgres-client-ca-artifact", StorageID: "postgres-client-ca-storage",
+			TrustDomain: "sandbox.test", ArtifactID: "postgres-client-ca-artifact", StorageID: "postgres-client-ca-storage",
 			TargetPath: "/run/trust/postgres-client-ca.pem", WriterAuthority: "operator",
 			Consumers: []string{"gateway-runtime", "product-migration-job", "product-runtime", "provider-browser-migration-job", "provider-browser-runtime", "provider-desktop-migration-job", "provider-desktop-runtime", "provider-migration-job", "provider-runtime"}},
 		{ID: "vault-client-ca", BundleDigest: testDigest("vault-client-ca"), Purpose: "client_verification",
-			TrustDomain: "sandbox-runtime.test", ArtifactID: "vault-client-ca-artifact", StorageID: "vault-client-ca-storage",
+			TrustDomain: "sandbox.test", ArtifactID: "vault-client-ca-artifact", StorageID: "vault-client-ca-storage",
 			TargetPath: "/run/trust/vault-client-ca.pem", WriterAuthority: "operator", Consumers: []string{"certificate-controller"}},
 	}
 	ingressBindings := []IngressBinding{
@@ -786,18 +786,18 @@ func validProfile() Profile {
 	profile := Profile{Protocol: ProtocolID, Version: Version, Revision: "slice6-security-1", EnvironmentDigest: environmentDigest,
 		PrincipalProfileDigest: principalProfileDigest, Principals: principals,
 		SandboxIdentitySlots: []SandboxIdentitySlot{
-			{SlotID: "browser-0000", Template: "browser-sandbox-runtime",
-				TemplateDigest:  SandboxTemplateDigest(principalByName["browser-sandbox-runtime"]),
+			{SlotID: "browser-0000", Template: "browser-sandbox",
+				TemplateDigest:  SandboxTemplateDigest(principalByName["browser-sandbox"]),
 				OwnerDeployment: "provider-browser-runtime", OwnerPrincipalDigest: principalByName["provider-browser-runtime"].PrincipalDigest,
 				WorkloadUID: 41000, WorkloadGID: 51000, GatewayUID: 43000, GatewayGID: 53000},
-			{SlotID: "desktop-0000", Template: "desktop-sandbox-runtime",
-				TemplateDigest:  SandboxTemplateDigest(principalByName["desktop-sandbox-runtime"]),
+			{SlotID: "desktop-0000", Template: "desktop-sandbox",
+				TemplateDigest:  SandboxTemplateDigest(principalByName["desktop-sandbox"]),
 				OwnerDeployment: "provider-desktop-runtime", OwnerPrincipalDigest: principalByName["provider-desktop-runtime"].PrincipalDigest,
 				WorkloadUID: 42000, WorkloadGID: 52000, GatewayUID: 44000, GatewayGID: 54000},
 		},
 		ProviderDatabases: []ProviderDatabaseBinding{
 			{OwnerDeployment: "provider-browser-runtime", OwnerPrincipalDigest: principalByName["provider-browser-runtime"].PrincipalDigest,
-				Template: "browser-sandbox-runtime", Namespace: "browser-production", ControllerID: "browser-provider-1",
+				Template: "browser-sandbox", Namespace: "browser-production", ControllerID: "browser-provider-1",
 				ServiceName: "postgres", ServiceIdentityDigest: externalByName["postgres"].IdentityDigest,
 				TrustEdgeID: "provider-browser-postgres", EgressPolicyID: "provider-browser-egress",
 				BrokerDeployment: "egress-broker-provider-browser", BrokerRoleEdgeID: "egress-role-provider-browser",
@@ -806,7 +806,7 @@ func validProfile() Profile {
 				ServerAuthPolicyID:  postgresServerAuthPolicyID,
 				RuntimeDSNBindingID: "browser-provider-runtime-dsn"},
 			{OwnerDeployment: "provider-desktop-runtime", OwnerPrincipalDigest: principalByName["provider-desktop-runtime"].PrincipalDigest,
-				Template: "desktop-sandbox-runtime", Namespace: "desktop-production", ControllerID: "desktop-controller-1",
+				Template: "desktop-sandbox", Namespace: "desktop-production", ControllerID: "desktop-controller-1",
 				ServiceName: "postgres", ServiceIdentityDigest: externalByName["postgres"].IdentityDigest,
 				TrustEdgeID: "provider-desktop-postgres", EgressPolicyID: "provider-desktop-egress",
 				BrokerDeployment: "egress-broker-provider-desktop", BrokerRoleEdgeID: "egress-role-provider-desktop",
@@ -820,10 +820,10 @@ func validProfile() Profile {
 			ServiceIdentityDigest: externalByName["postgres"].IdentityDigest,
 			HBAArtifactID:         "provider-postgres-hba", ClientCAAnchorID: postgresClientIssuerAnchorID,
 			IngressCIDR: "172.17.0.1/32"},
-		Components: []Component{{Name: "desktop-broker", ParentDeployment: "desktop-sandbox-runtime",
-			Executable: "/usr/local/libexec/sandbox-runtime/desktop-broker", ExecutableDigest: testDigest("desktop-broker-executable"),
-			Argv:   []string{"/usr/local/libexec/sandbox-runtime/desktop-broker", "serve"},
-			Socket: "/tmp/sandbox-runtime-desktop-broker.sock", BrokerProtocol: "sandbox.runtime/desktop-broker/v1",
+		Components: []Component{{Name: "desktop-broker", ParentDeployment: "desktop-sandbox",
+			Executable: "/usr/local/libexec/sandbox/desktop-broker", ExecutableDigest: testDigest("desktop-broker-executable"),
+			Argv:   []string{"/usr/local/libexec/sandbox/desktop-broker", "serve"},
+			Socket: "/tmp/sandbox-desktop-broker.sock", BrokerProtocol: "sandbox.runtime/desktop-broker/v1",
 			SessionProtocol: "sandbox.runtime/desktop-session.v2"}},
 		Networks: networks, External: external, TrustEdges: edges, TrustAnchors: anchors,
 		IngressBindings: ingressBindings,
@@ -861,8 +861,8 @@ func validProfile() Profile {
 				CurrentTimeoutMS: 1000, StateMaxAgeSeconds: 5},
 			LeaseSeconds: 60, DNSMaxAnswers: 8,
 			DenyRawIP: true, DenyAlternateDNS: true, DenyProxyEnvironment: true, DenyRedirectAuthority: true, DenyMetadataPrivateRanges: true,
-			Targets: []EgressTarget{{Alias: "action-history", Host: "action-history.sandbox-runtime.test", Port: 5432, Protocol: "postgres"},
-				{Alias: "capacity", Host: "capacity.sandbox-runtime.test", Port: 6379, Protocol: "tls"}}},
+			Targets: []EgressTarget{{Alias: "action-history", Host: "action-history.sandbox.test", Port: 5432, Protocol: "postgres"},
+				{Alias: "capacity", Host: "capacity.sandbox.test", Port: 6379, Protocol: "tls"}}},
 			{ID: "gateway-egress", Revision: "policy-1", Principal: "gateway-runtime", Broker: "egress-broker-gateway",
 				PrincipalDigest: identities["gateway-runtime"].Digest(), BrokerDigest: identities["egress-broker-gateway"].Digest(),
 				Authority: PolicyAuthority{DeploymentName: "egress-policy-authority-gateway", AuthorizationName: "gateway_policy_authority",
@@ -872,7 +872,7 @@ func validProfile() Profile {
 					CurrentTimeoutMS: 1000, StateMaxAgeSeconds: 5},
 				LeaseSeconds: 60, DNSMaxAnswers: 8,
 				DenyRawIP: true, DenyAlternateDNS: true, DenyProxyEnvironment: true, DenyRedirectAuthority: true, DenyMetadataPrivateRanges: true,
-				Targets: []EgressTarget{{Alias: "capacity", Host: "capacity.sandbox-runtime.test", Port: 6379, Protocol: "tls"}}},
+				Targets: []EgressTarget{{Alias: "capacity", Host: "capacity.sandbox.test", Port: 6379, Protocol: "tls"}}},
 			{ID: "product-egress", Revision: "policy-1", Principal: "product-runtime", Broker: "egress-broker-product",
 				PrincipalDigest: identities["product-runtime"].Digest(), BrokerDigest: identities["egress-broker-product"].Digest(),
 				Authority: PolicyAuthority{DeploymentName: "egress-policy-authority-product", AuthorizationName: "product_policy_authority",
@@ -897,7 +897,7 @@ func validProfile() Profile {
 				LedgerStorageID: role + "-authority-ledger", PollMillis: 500, CurrentTimeoutMS: 1000, StateMaxAgeSeconds: 5},
 			LeaseSeconds: 60, DNSMaxAnswers: 8, DenyRawIP: true, DenyAlternateDNS: true,
 			DenyProxyEnvironment: true, DenyRedirectAuthority: true, DenyMetadataPrivateRanges: true,
-			Targets: []EgressTarget{{Alias: "postgres", Host: "postgres.sandbox-runtime.test", Port: 5432, Protocol: "postgres"}},
+			Targets: []EgressTarget{{Alias: "postgres", Host: "postgres.sandbox.test", Port: 5432, Protocol: "postgres"}},
 		})
 	}
 	sort.Slice(profile.EgressPolicies, func(i, j int) bool { return profile.EgressPolicies[i].ID < profile.EgressPolicies[j].ID })
@@ -983,13 +983,13 @@ func TestProfileAcceptsClosedCompleteInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyDigest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-security-profile/v1\x00"), unsignedDocument...))
+	legacyDigest := sha256.Sum256(append([]byte("sandbox/phase6-security-profile/v1\x00"), unsignedDocument...))
 	if profile.ProfileDigest != "sha256:"+hex.EncodeToString(legacyDigest[:]) {
 		t.Fatalf("v1 digest domain drifted: %s", profile.ProfileDigest)
 	}
 	documentHash := sha256.Sum256(document)
-	if hex.EncodeToString(documentHash[:]) != "27c5d37f02b5f0158d1b576f29a0f890bd1a18b1ba7da01fe19a9c229b0087f0" ||
-		profile.ProfileDigest != "sha256:5eb253af1da927bce2810b9c0b208bf5bc7efc7bd39a3886e28ef802769cfb36" {
+	if hex.EncodeToString(documentHash[:]) != "f9f35572d07c3d01d40ea12c798bf30682b2c550779a7f41a843fb6e1ffa7ad8" ||
+		profile.ProfileDigest != "sha256:44a67c4c6e0165218666541ba6d2e5caaad938d3758f17fab1468b74430135fb" {
 		t.Fatalf("frozen pre-v2 v1 sample drifted: %x, %s", documentHash, profile.ProfileDigest)
 	}
 	decoded, err := Decode(document)
@@ -1228,7 +1228,7 @@ func TestProfileRejectsAuthorityAndEnforcementDrift(t *testing.T) {
 			}
 		},
 		"missing authority Unix edge": func(p *Profile) { p.TrustEdges = append(p.TrustEdges[:1], p.TrustEdges[2:]...) },
-		"wrong edge identity":         func(p *Profile) { p.TrustEdges[0].FromURI = "spiffe://sandbox-runtime.test/other" },
+		"wrong edge identity":         func(p *Profile) { p.TrustEdges[0].FromURI = "spiffe://sandbox.test/other" },
 		"missing metadata denial":     func(p *Profile) { p.EgressPolicies[0].DenyMetadataPrivateRanges = false },
 		"extra cleanup class":         func(p *Profile) { p.CleanupClasses = append(p.CleanupClasses, "other") },
 		"principal digest tamper":     func(p *Profile) { p.Principals[0].PrincipalDigest = testDigest("tampered") },
@@ -1264,7 +1264,7 @@ func TestProfileRejectsAuthorityAndEnforcementDrift(t *testing.T) {
 		},
 		"dangling resource controller": func(p *Profile) {
 			for index := range p.Principals {
-				if p.Principals[index].Name == "desktop-sandbox-runtime" {
+				if p.Principals[index].Name == "desktop-sandbox" {
 					p.Principals[index].ControllingPrincipalDigest = testDigest("missing-controller")
 				}
 			}
@@ -1277,7 +1277,7 @@ func TestProfileRejectsAuthorityAndEnforcementDrift(t *testing.T) {
 				}
 			}
 			for index := range p.Principals {
-				if p.Principals[index].Name == "desktop-sandbox-runtime" {
+				if p.Principals[index].Name == "desktop-sandbox" {
 					p.Principals[index].ControllingPrincipalDigest = executorDigest
 				}
 			}
@@ -1290,7 +1290,7 @@ func TestProfileRejectsAuthorityAndEnforcementDrift(t *testing.T) {
 				}
 			}
 			for index := range p.Principals {
-				if p.Principals[index].Name == "browser-sandbox-runtime" {
+				if p.Principals[index].Name == "browser-sandbox" {
 					p.Principals[index].ControllingPrincipalDigest = executorDigest
 				}
 			}
@@ -1303,7 +1303,7 @@ func TestProfileRejectsAuthorityAndEnforcementDrift(t *testing.T) {
 				}
 			}
 			for index := range p.Principals {
-				if p.Principals[index].Name == "desktop-sandbox-runtime" {
+				if p.Principals[index].Name == "desktop-sandbox" {
 					identity := *source.AuthorizationPrincipal
 					p.Principals[index].AuthorizationPrincipal = &identity
 					p.Principals[index].PrincipalDigest = identity.Digest()
@@ -1405,7 +1405,7 @@ func TestDecodeRejectsUnknownDuplicateAndNonCanonicalJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	unknown := append([]byte(`{"unknown":true,`), document[1:]...)
-	duplicate := append([]byte(`{"protocol":"sandbox-runtime.phase6-security-profile.v1",`), document[1:]...)
+	duplicate := append([]byte(`{"protocol":"sandbox.phase6-security-profile.v1",`), document[1:]...)
 	for name, candidate := range map[string][]byte{
 		"unknown": unknown, "duplicate": duplicate, "trailing whitespace": append(document, '\n'),
 	} {

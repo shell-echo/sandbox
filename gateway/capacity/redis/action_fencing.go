@@ -13,7 +13,7 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 const (
@@ -65,7 +65,7 @@ func NewActionFencer(capacity *Capacity) (*ActionFencer, error) {
 		strconv.FormatInt(gateway.MaxDownstreamActionWindow.Milliseconds(), 10),
 	}, "|")
 	policyDigest := sha256.Sum256([]byte(policyInput))
-	prefix := "sandbox-runtime:{" + capacity.keyTag + "}:capacity:action-fence:"
+	prefix := "sandbox:{" + capacity.keyTag + "}:capacity:action-fence:"
 	return &ActionFencer{
 		capacity:        capacity,
 		policyKey:       prefix + "policy",

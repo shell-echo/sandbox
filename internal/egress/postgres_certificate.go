@@ -11,8 +11,8 @@ import (
 	"crypto/x509"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/remotetls"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/remotetls"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // newPostgresClientCertificate checks the second, PostgreSQL-only signer at

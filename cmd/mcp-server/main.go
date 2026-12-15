@@ -1,4 +1,4 @@
-// Command mcp-server exposes sandbox-runtime lifecycle controls as a standard
+// Command mcp-server exposes sandbox lifecycle controls as a standard
 // Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
 package main
 
@@ -57,7 +57,7 @@ func newServer(baseURL, token string, client *http.Client) (*server, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	parsed, err := url.Parse(baseURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, fmt.Errorf("invalid SANDBOX_RUNTIME_URL %q", baseURL)
+		return nil, fmt.Errorf("invalid SANDBOX_URL %q", baseURL)
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
@@ -69,7 +69,7 @@ func (s *server) tools() []toolDefinition {
 	return []toolDefinition{
 		{
 			Name:        "sandbox_health",
-			Description: "Check sandbox-runtime server health.",
+			Description: "Check sandbox server health.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 		},
 		{
@@ -186,7 +186,7 @@ func (s *server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse
 			Result: map[string]any{
 				"protocolVersion": mcpProtocolVersion,
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "sandbox-runtime-mcp", "version": "1.0.0"},
+				"serverInfo":      map[string]any{"name": "sandbox-mcp", "version": "1.0.0"},
 			},
 		}
 	case "tools/list":
@@ -317,11 +317,11 @@ func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) er
 }
 
 func main() {
-	baseURL := os.Getenv("SANDBOX_RUNTIME_URL")
+	baseURL := os.Getenv("SANDBOX_URL")
 	if baseURL == "" {
 		baseURL = "http://127.0.0.1:8080"
 	}
-	srv, err := newServer(baseURL, os.Getenv("SANDBOX_RUNTIME_TOKEN"), nil)
+	srv, err := newServer(baseURL, os.Getenv("SANDBOX_TOKEN"), nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

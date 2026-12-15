@@ -33,7 +33,7 @@ func validTestBundle(t *testing.T) Bundle {
 			{
 				Role:           "product",
 				ImageLocation:  "registry",
-				ImageReference: "ghcr.io/shell-echo/sandbox-runtime@" + indexDigest,
+				ImageReference: "ghcr.io/shell-echo/sandbox@" + indexDigest,
 				IndexDigest:    indexDigest,
 				Platforms: []PlatformArtifact{
 					{
@@ -165,14 +165,14 @@ func TestBundleRejectsMutableTagsLocalImagesAndLicenseGaps(t *testing.T) {
 		{
 			name: "mutable tag latest",
 			mutate: func(b *Bundle) {
-				b.Images[0].ImageReference = "ghcr.io/shell-echo/sandbox-runtime:latest"
+				b.Images[0].ImageReference = "ghcr.io/shell-echo/sandbox:latest"
 			},
 			wantErr: ErrMutableReference,
 		},
 		{
 			name: "tag plus digest rejected",
 			mutate: func(b *Bundle) {
-				b.Images[0].ImageReference = "ghcr.io/shell-echo/sandbox-runtime:v1@" + b.Images[0].IndexDigest
+				b.Images[0].ImageReference = "ghcr.io/shell-echo/sandbox:v1@" + b.Images[0].IndexDigest
 			},
 			wantErr: ErrMutableReference,
 		},
@@ -242,7 +242,7 @@ func TestVerifySBOMAndProvenanceDocuments(t *testing.T) {
 	subjectDigest := sha256Hex("app-index")
 	subjectHex := subjectDigest[len("sha256:"):]
 	commit := "3c4cced261809f882e77d9cd4e5f27d6b16c8b16"
-	prov := []byte(`{"_type":"https://in-toto.io/Statement/v1","predicateType":"https://slsa.dev/provenance/v1","subject":[{"name":"ghcr.io/shell-echo/sandbox-runtime","digest":{"sha256":"` + subjectHex + `"}}],"predicate":{"buildDefinition":{"buildType":"https://github.com/shell-echo/sandbox-runtime/application-image/v1","resolvedDependencies":[{"uri":"git+https://github.com/shell-echo/sandbox-runtime","digest":{"gitCommit":"` + commit + `"}}]}}}`)
+	prov := []byte(`{"_type":"https://in-toto.io/Statement/v1","predicateType":"https://slsa.dev/provenance/v1","subject":[{"name":"ghcr.io/shell-echo/sandbox","digest":{"sha256":"` + subjectHex + `"}}],"predicate":{"buildDefinition":{"buildType":"https://github.com/shell-echo/sandbox/application-image/v1","resolvedDependencies":[{"uri":"git+https://github.com/shell-echo/sandbox","digest":{"gitCommit":"` + commit + `"}}]}}}`)
 	provSum := sha256.Sum256(prov)
 	provDigest := "sha256:" + hex.EncodeToString(provSum[:])
 	if err := VerifyProvenanceDocument(prov, provDigest, commit, subjectDigest); err != nil {

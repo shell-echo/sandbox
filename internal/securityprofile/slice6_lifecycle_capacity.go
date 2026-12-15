@@ -38,7 +38,7 @@ var slice6OneShotMigrationBundles = []struct {
 	{"provider_desktop_migration", "provider-desktop-migration-job", "provider-desktop-migration-agent", "provider-desktop-migration-agent-tls-agent", "provider-desktop-migration-postgres-tls-agent"},
 }
 
-var slice6DynamicSandboxTemplates = []string{"browser-sandbox-runtime", "desktop-sandbox-runtime"}
+var slice6DynamicSandboxTemplates = []string{"browser-sandbox", "desktop-sandbox"}
 
 // Slice6CandidateConcurrencyEnvelopes keeps every steady role in every
 // candidate envelope and adds one real one-shot migration bundle at a time.

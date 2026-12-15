@@ -18,8 +18,8 @@ import (
 // This proves the Unix authority boundary with real distinct-UID containers.
 // The fixture is not the production egress broker or the full Slice 6 gate.
 func TestDockerDistinctUIDPolicyAuthorityAndRevocation(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_POLICY_AUTHORITY_DOCKER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_POLICY_AUTHORITY_DOCKER=1")
+	if os.Getenv("SANDBOX_PHASE6_POLICY_AUTHORITY_DOCKER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_POLICY_AUTHORITY_DOCKER=1")
 	}
 	const image = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

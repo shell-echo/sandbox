@@ -7,13 +7,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/egress"
-	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/egress"
+	"github.com/shell-echo/sandbox/internal/rolematerials"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
 )
 
 type migrationV2Authority struct {

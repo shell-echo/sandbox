@@ -1,4 +1,4 @@
-CREATE TABLE sandbox_runtime_provider.control_state (
+CREATE TABLE sandbox_provider.control_state (
     singleton boolean PRIMARY KEY DEFAULT true,
     revision bigint NOT NULL DEFAULT 0,
     documents jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -8,8 +8,8 @@ CREATE TABLE sandbox_runtime_provider.control_state (
     CONSTRAINT control_state_documents_object CHECK (jsonb_typeof(documents) = 'object')
 );
 
-REVOKE ALL ON TABLE sandbox_runtime_provider.control_state FROM PUBLIC;
+REVOKE ALL ON TABLE sandbox_provider.control_state FROM PUBLIC;
 
-INSERT INTO sandbox_runtime_provider.control_state (singleton)
+INSERT INTO sandbox_provider.control_state (singleton)
 VALUES (true)
 ON CONFLICT (singleton) DO NOTHING;

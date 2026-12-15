@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
 func testCodingTemplateV2(t *testing.T) (CodingRuntimeTemplateV2, codingidentity.Plan) {
@@ -33,7 +33,7 @@ func testCodingTemplateV2(t *testing.T) (CodingRuntimeTemplateV2, codingidentity
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: testCodingTemplateDigest("d"), OwnerDeployment: "provider-runtime",
 		OwnerPrincipalDigest: template.OwnerPrincipalDigest, Namespace: "provider-coding",
-		ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: digest, ImageDigest: template.Image.Descriptor.Digest,
 		ImageConfigDigest: template.Image.ConfigDigest, NetworkMode: "none", Limits: limits,
 		Capacity: codingidentity.LocalCandidateCapacity, Slots: slices.Clone(slots)}

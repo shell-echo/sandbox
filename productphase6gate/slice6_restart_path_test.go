@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6RestartPathEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_RESTART_PATH_DIAGNOSTIC"
+const slice6RestartPathEnv = "SANDBOX_PHASE6_SLICE6_RESTART_PATH_DIAGNOSTIC"
 
 type slice6RestartContainerInspect struct {
 	ID     string `json:"Id"`

@@ -3,14 +3,14 @@ package image
 import "errors"
 
 const (
-	PublishedRepository                = "ghcr.io/shell-echo/sandbox-runtime-coding-shell"
+	PublishedRepository                = "ghcr.io/shell-echo/sandbox-coding-shell"
 	PublishedDigest                    = "sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
 	PublishedAMD64Digest               = "sha256:a3559ade39fd86c9bb04f69a111d8da4e2f31951333b48bf6d59bd752c95aa4e"
 	PublishedARM64V8Digest             = "sha256:a3d9567ee49482582baff67cc3b8679bbe08b79909f7375145004f1c92b4d5f3"
 	PublishedSourceCommit              = "cf1830e9bbfcd08d6f171e60f67d949d839e1069"
 	PublishedTag                       = "sha-cf1830e9bbfcd08d6f171e60f67d949d839e1069"
-	PublishedWorkflow                  = "github.com/shell-echo/sandbox-runtime/.github/workflows/coding-shell-image.yml"
-	PublishedRepositoryName            = "shell-echo/sandbox-runtime"
+	PublishedWorkflow                  = "github.com/shell-echo/sandbox/.github/workflows/coding-shell-image.yml"
+	PublishedRepositoryName            = "shell-echo/sandbox"
 	PublishedRunnerPolicy              = "deny-self-hosted-runners"
 	PublishedRegistryAttestationDigest = "sha256:bf31ce86deb5b7f6d2ba374753042e1e2a95c299bb5e6e025976249ddd4536a0"
 	PublishedRunID                     = int64(35171475925)

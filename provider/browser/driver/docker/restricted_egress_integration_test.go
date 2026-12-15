@@ -26,22 +26,22 @@ import (
 	mobynetwork "github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserdocker "github.com/shell-echo/sandbox-runtime/provider/browser/driver/docker"
-	networkdocker "github.com/shell-echo/sandbox-runtime/provider/browser/network/docker"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/network/gateway"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/provenance/ghcli"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserdocker "github.com/shell-echo/sandbox/provider/browser/driver/docker"
+	networkdocker "github.com/shell-echo/sandbox/provider/browser/network/docker"
+	"github.com/shell-echo/sandbox/provider/browser/network/gateway"
+	"github.com/shell-echo/sandbox/provider/browser/provenance/ghcli"
 )
 
 const (
-	combinedIntegrationEnvironment = "SANDBOX_RUNTIME_BROWSER_NETWORK_INTEGRATION"
-	gatewayImageEnvironment        = "SANDBOX_RUNTIME_BROWSER_GATEWAY_IMAGE"
-	fixtureImageEnvironment        = "SANDBOX_RUNTIME_BROWSER_FIXTURE_IMAGE"
-	managedLabel                   = "io.github.shell-echo.sandbox-runtime.managed"
-	ownerLabel                     = "io.github.shell-echo.sandbox-runtime.owner"
-	namespaceLabel                 = "io.github.shell-echo.sandbox-runtime.namespace"
-	controllerLabel                = "io.github.shell-echo.sandbox-runtime.controller-id"
+	combinedIntegrationEnvironment = "SANDBOX_BROWSER_NETWORK_INTEGRATION"
+	gatewayImageEnvironment        = "SANDBOX_BROWSER_GATEWAY_IMAGE"
+	fixtureImageEnvironment        = "SANDBOX_BROWSER_FIXTURE_IMAGE"
+	managedLabel                   = "io.github.shell-echo.sandbox.managed"
+	ownerLabel                     = "io.github.shell-echo.sandbox.owner"
+	namespaceLabel                 = "io.github.shell-echo.sandbox.namespace"
+	controllerLabel                = "io.github.shell-echo.sandbox.controller-id"
 )
 
 // TestBrowserRestrictedEgressIntegration is single-controller Docker component
@@ -74,7 +74,7 @@ func TestBrowserRestrictedEgressIntegration(t *testing.T) {
 	token := strconv.FormatInt(time.Now().UnixNano(), 36)
 	namespace := "browser-egress-integration-" + token
 	controllerID := "controller-" + token
-	uplinkName := "sandbox-runtime-browser-uplink-" + token
+	uplinkName := "sandbox-browser-uplink-" + token
 	policyReference := "browser-egress-policy-" + token
 	cleanup := func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -263,7 +263,7 @@ func createOwnedUplink(ctx context.Context, apiClient *client.Client, name, name
 }
 
 func startOwnedUpstream(ctx context.Context, apiClient *client.Client, image, uplink, namespace, controller string) error {
-	name := "sandbox-runtime-browser-upstream-" + strings.TrimPrefix(namespace, "browser-egress-integration-")
+	name := "sandbox-browser-upstream-" + strings.TrimPrefix(namespace, "browser-egress-integration-")
 	stopTimeout := 5
 	pidsLimit := int64(32)
 	result, err := apiClient.ContainerCreate(ctx, client.ContainerCreateOptions{
@@ -318,7 +318,7 @@ type dockerTopology struct {
 
 func inspectTopology(ctx context.Context, apiClient *client.Client, request providerbrowser.AllocationRequest, uplink string) (dockerTopology, error) {
 	digest := sha256.Sum256([]byte(request.SandboxID + "\x00" + request.BrowserSessionID))
-	browserName := "sandbox-runtime-browser-" + hex.EncodeToString(digest[:16])
+	browserName := "sandbox-browser-" + hex.EncodeToString(digest[:16])
 	browser, err := apiClient.ContainerInspect(ctx, browserName, client.ContainerInspectOptions{})
 	if err != nil {
 		return dockerTopology{}, err

@@ -17,8 +17,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const baseImageDigest = "sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c"
@@ -187,8 +187,8 @@ func collectSourceInputs(ctx context.Context, sourceRoot, deployment, platform, 
 		SourceRevision: revision, SourceTreeDigest: tree,
 		DockerfileDigest: dockerfileDigest, BuildScriptDigest: scriptDigest,
 		ToolchainDigest: toolchain, BaseImageDigest: baseDigest,
-		DependencyLockDigest:  hashFields("sandbox-runtime/phase6-role-dependency-lock/v1", goMod, goSum),
-		BuildParametersDigest: hashFields("sandbox-runtime/phase6-role-build-parameters/v1", parameterBytes)}, nil
+		DependencyLockDigest:  hashFields("sandbox/phase6-role-dependency-lock/v1", goMod, goSum),
+		BuildParametersDigest: hashFields("sandbox/phase6-role-build-parameters/v1", parameterBytes)}, nil
 }
 
 func gitOutput(ctx context.Context, root string, arguments ...string) (string, error) {
@@ -250,7 +250,7 @@ func GoToolchainDigest(ctx context.Context, wantVersion string) (string, error) 
 		return "", ErrInvalidSourceInputs
 	}
 	parts = append(parts, []byte(stdlibDigest))
-	return hashFields("sandbox-runtime/phase6-role-toolchain/v1", parts...), nil
+	return hashFields("sandbox/phase6-role-toolchain/v1", parts...), nil
 }
 
 func digestToolchainSource(ctx context.Context, root string) (string, error) {
@@ -297,7 +297,7 @@ func digestToolchainSource(ctx context.Context, root string) (string, error) {
 	if err != nil || len(parts) == 0 {
 		return "", ErrInvalidSourceInputs
 	}
-	return hashFields("sandbox-runtime/phase6-role-stdlib-source/v1", parts...), nil
+	return hashFields("sandbox/phase6-role-stdlib-source/v1", parts...), nil
 }
 
 func hashBytes(value []byte) string {

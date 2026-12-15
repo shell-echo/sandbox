@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktoprepository "github.com/shell-echo/sandbox-runtime/provider/desktop/repository"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	desktoprepository "github.com/shell-echo/sandbox/provider/desktop/repository"
 )
 
 // DesktopBoundIdentityRepository is the Provider-owned finite UID authority.

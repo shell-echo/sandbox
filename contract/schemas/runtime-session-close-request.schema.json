@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:runtime-session-close-request:v1",
-  "title": "Sandbox Runtime Terminal Session Close Request",
+  "$id": "urn:shell-echo:sandbox:contract:runtime-session-close-request:v1",
+  "title": "Sandbox Terminal Session Close Request",
   "type": "object",
   "additionalProperties": false,
   "required": ["operation_id", "attempt_id", "fencing_token", "idempotency_key", "request_digest", "deadline_at", "expected_generation", "runtime_session_id", "connection_generation", "reason"],

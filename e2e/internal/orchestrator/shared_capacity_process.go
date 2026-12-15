@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/sharedcapacity/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/sharedcapacity/wire"
 )
 
 const maxSharedCapacityRecordBytes = 64 << 10

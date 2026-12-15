@@ -19,14 +19,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 const (
-	ProtocolID       = "sandbox-runtime.break-glass.v1"
-	LedgerSchema     = "sandbox-runtime.break-glass-ledger.v1"
-	AuditSchema      = "sandbox-runtime.break-glass-audit.v1"
-	CapabilitySchema = "sandbox-runtime.break-glass-capability.v1"
+	ProtocolID       = "sandbox.break-glass.v1"
+	LedgerSchema     = "sandbox.break-glass-ledger.v1"
+	AuditSchema      = "sandbox.break-glass-audit.v1"
+	CapabilitySchema = "sandbox.break-glass-capability.v1"
 
 	ActorRequester = "requester"
 	ActorApprover  = "approver"
@@ -567,7 +567,7 @@ func validateConsume(consume Consume, now time.Time, targetKey, controllerKey ed
 }
 
 func accessRequestDigest(value AccessRequest) string {
-	return digest("sandbox-runtime/break-glass/request/v1", struct {
+	return digest("sandbox/break-glass/request/v1", struct {
 		Protocol            string            `json:"protocol"`
 		RequestID           string            `json:"request_id"`
 		RequesterID         string            `json:"requester_id"`
@@ -586,7 +586,7 @@ func accessRequestDigest(value AccessRequest) string {
 }
 
 func approvalDigest(value Approval) string {
-	return digest("sandbox-runtime/break-glass/approval/v1", struct {
+	return digest("sandbox/break-glass/approval/v1", struct {
 		Protocol      string `json:"protocol"`
 		RequestID     string `json:"request_id"`
 		RequestDigest string `json:"request_digest"`
@@ -597,7 +597,7 @@ func approvalDigest(value Approval) string {
 	}{value.Protocol, value.RequestID, value.RequestDigest, value.Revision, value.ApproverID, value.Deadline, value.JTI})
 }
 func commandDigest(value Command) string {
-	return digest("sandbox-runtime/break-glass/command/v1", struct {
+	return digest("sandbox/break-glass/command/v1", struct {
 		Protocol  string `json:"protocol"`
 		Type      string `json:"type"`
 		RequestID string `json:"request_id"`
@@ -608,7 +608,7 @@ func commandDigest(value Command) string {
 	}{value.Protocol, value.Type, value.RequestID, value.Revision, value.ActorID, value.Deadline, value.JTI})
 }
 func capabilityDigest(value Capability) string {
-	return digest("sandbox-runtime/break-glass/capability/v1", struct {
+	return digest("sandbox/break-glass/capability/v1", struct {
 		Schema        string            `json:"schema"`
 		CapabilityID  string            `json:"capability_id"`
 		RequestID     string            `json:"request_id"`
@@ -626,7 +626,7 @@ func capabilityDigest(value Capability) string {
 	}{value.Schema, value.CapabilityID, value.RequestID, value.RequestDigest, value.TargetAgentID, value.Role, value.Purpose, value.BindingDigest, value.TenantID, value.Operation, value.IssuedAt, value.ExpiresAt, value.MaxUses, value.Revision})
 }
 func consumeDigest(value Consume) string {
-	return digest("sandbox-runtime/break-glass/consume/v1", struct {
+	return digest("sandbox/break-glass/consume/v1", struct {
 		Protocol         string `json:"protocol"`
 		CapabilityDigest string `json:"capability_digest"`
 		TargetAgentID    string `json:"target_agent_id"`
@@ -637,7 +637,7 @@ func consumeDigest(value Consume) string {
 
 func auditDigest(value AuditEntry) string {
 	value.EntryHash = ""
-	return digest("sandbox-runtime/break-glass/audit/v1", value)
+	return digest("sandbox/break-glass/audit/v1", value)
 }
 func digest(domain string, value any) string {
 	document, err := json.Marshal(value)

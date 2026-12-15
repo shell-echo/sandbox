@@ -19,7 +19,7 @@ func testPlan() Plan {
 	return Plan{Protocol: Protocol, Version: Version, ProfileDigest: testDigest("a"),
 		OwnerDeployment: "provider-runtime", OwnerPrincipalDigest: testDigest("b"),
 		Namespace: "provider-coding", ControllerID: "provider-coding-controller",
-		Template: "coding-sandbox-runtime", TemplateDigest: testDigest("c"),
+		Template: "coding-sandbox", TemplateDigest: testDigest("c"),
 		ImageDigest: testDigest("d"), ImageConfigDigest: testDigest("1"), NetworkMode: "none",
 		Limits:   Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},
 		Capacity: LocalCandidateCapacity, Slots: []Slot{
@@ -57,10 +57,10 @@ func TestLocalCodingPlanIsClosedAndCollisionChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*Plan){
-		"v1 protocol":      func(p *Plan) { p.Protocol = "sandbox-runtime.phase6-security-profile.v1" },
+		"v1 protocol":      func(p *Plan) { p.Protocol = "sandbox.phase6-security-profile.v1" },
 		"missing owner":    func(p *Plan) { p.OwnerDeployment = "" },
 		"wrong owner":      func(p *Plan) { p.OwnerDeployment = "provider-browser-runtime" },
-		"wrong template":   func(p *Plan) { p.Template = "browser-sandbox-runtime" },
+		"wrong template":   func(p *Plan) { p.Template = "browser-sandbox" },
 		"wrong image":      func(p *Plan) { p.ImageDigest = testDigest("z") + "bad" },
 		"missing config":   func(p *Plan) { p.ImageConfigDigest = "" },
 		"extra network":    func(p *Plan) { p.NetworkMode = "bridge" },
@@ -126,7 +126,7 @@ func TestGenerationScopedWholeVolumesCannotAlias(t *testing.T) {
 
 func TestAcceptedCreateDerivesStablePrivateAllocationIdentity(t *testing.T) {
 	baseline, err := DeriveAllocationID("revision-1", "tenant-1", "sandbox-1", "operation-1")
-	if err != nil || baseline != "codingalloc-498f082afe3e9de18401b37be27fb9afbb0d5a136f2a2eb7a18678a716ac729d" {
+	if err != nil || baseline != "codingalloc-7776d5fe70244ef0f40fa8dc0a58c8e18f6bf92da1cdd4f07e8b0ba9afb00d24" {
 		t.Fatalf("derived allocation = %q, %v", baseline, err)
 	}
 	again, err := DeriveAllocationID("revision-1", "tenant-1", "sandbox-1", "operation-1")

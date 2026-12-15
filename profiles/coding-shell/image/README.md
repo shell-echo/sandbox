@@ -1,7 +1,7 @@
 # Coding/Shell Runtime Image
 
 This directory defines the repository-owned guest image for the locked
-`sandbox-runtime-coding-shell-v1` Provider profile. It is not a caller, a
+`sandbox-coding-shell-v1` Provider profile. It is not a caller, a
 Provider route, a public Gateway, or qualification evidence by itself.
 
 The image repacks an exact per-platform Alpine manifest and adds only the
@@ -16,7 +16,7 @@ Build one native platform from the repository root:
 ```bash
 profiles/coding-shell/image/build.sh \
   linux/arm64/v8 \
-  sandbox-runtime-coding-shell:dev-arm64 \
+  sandbox-coding-shell:dev-arm64 \
   "$(git rev-parse HEAD)"
 ```
 
@@ -30,7 +30,7 @@ only the two platforms declared in `manifest.json`.
 Run the native integration gate with Docker available:
 
 ```bash
-SANDBOX_RUNTIME_CODING_SHELL_IMAGE_INTEGRATION=1 \
+SANDBOX_CODING_SHELL_IMAGE_INTEGRATION=1 \
   mise exec -- go test -tags=integration -count=1 \
   ./profiles/coding-shell/image
 ```
@@ -56,7 +56,7 @@ The first accepted publication is source
 `cf1830e9bbfcd08d6f171e60f67d949d839e1069`, workflow run `35171475925`, and
 attestation `48073123`:
 
-- image: `ghcr.io/shell-echo/sandbox-runtime-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1`;
+- image: `ghcr.io/shell-echo/sandbox-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1`;
 - linux/amd64: `sha256:a3559ade39fd86c9bb04f69a111d8da4e2f31951333b48bf6d59bd752c95aa4e`;
 - linux/arm64/v8: `sha256:a3d9567ee49482582baff67cc3b8679bbe08b79909f7375145004f1c92b4d5f3`;
 - registry attestation object: `sha256:bf31ce86deb5b7f6d2ba374753042e1e2a95c299bb5e6e025976249ddd4536a0`;

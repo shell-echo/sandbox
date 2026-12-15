@@ -3,7 +3,7 @@ package profilebuilder
 import (
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // bindCredentialIssuerSockets adds the reviewed per-client issuer mounts to

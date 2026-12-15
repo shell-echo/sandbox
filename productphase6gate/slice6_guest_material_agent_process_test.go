@@ -22,9 +22,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6MaterialRunResult struct {
@@ -159,7 +159,7 @@ func slice6RunRuntimeMaterialAgentStartup(t *testing.T, ctx context.Context, run
 		t.Fatal("Guest material-agent fixed service addresses unavailable")
 	}
 	if _, err := run.docker(ctx, "network", "connect", "--ip", vaultIP,
-		"--alias", "vault.sandbox-runtime.test", createdService.NetworkID, serverID); err != nil {
+		"--alias", "vault.sandbox.test", createdService.NetworkID, serverID); err != nil {
 		t.Fatal("connect real Vault to exact Guest material bridge")
 	}
 	serviceWithVault := service

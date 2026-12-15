@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
-	browserreferencememory "github.com/shell-echo/sandbox-runtime/provider/browser/reference/repository/memory"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
+	browserreferencememory "github.com/shell-echo/sandbox/provider/browser/reference/repository/memory"
 )
 
 func TestProductionBrowserShutdownRevokesBeforeExactAllocationCleanup(t *testing.T) {

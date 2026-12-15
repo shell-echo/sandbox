@@ -7,13 +7,13 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/transport"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/adapter"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	gatewaycomposition "github.com/shell-echo/sandbox-runtime/gateway/composition"
-	gatewayedge "github.com/shell-echo/sandbox-runtime/gateway/edge"
-	redisrevocation "github.com/shell-echo/sandbox-runtime/gateway/revocation/redis"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/transport"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/adapter"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	gatewaycomposition "github.com/shell-echo/sandbox/gateway/composition"
+	gatewayedge "github.com/shell-echo/sandbox/gateway/edge"
+	redisrevocation "github.com/shell-echo/sandbox/gateway/revocation/redis"
 )
 
 type Stack struct {

@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/rolecandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/rolecandidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
-	slice6RunLabel  = "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"
-	slice6LedgerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_RESOURCE_LEDGER"
+	slice6RunLabel  = "io.github.shell-echo.sandbox.phase6-slice6-run"
+	slice6LedgerEnv = "SANDBOX_PHASE6_SLICE6_RESOURCE_LEDGER"
 )
 
 // slice6DockerRun owns only resources bearing one unpredictable run label.
@@ -489,8 +489,8 @@ func TestPhase6Slice6DockerResourceLedger(t *testing.T) {
 	if os.Getenv(slice6LedgerEnv) != "1" {
 		t.Skip("set " + slice6LedgerEnv + "=1 for the real Docker ownership component")
 	}
-	image := os.Getenv("SANDBOX_RUNTIME_PHASE6_LOCAL_ROLE_IMAGE")
-	manifestPath := os.Getenv("SANDBOX_RUNTIME_PHASE6_LOCAL_ROLE_MANIFEST")
+	image := os.Getenv("SANDBOX_PHASE6_LOCAL_ROLE_IMAGE")
+	manifestPath := os.Getenv("SANDBOX_PHASE6_LOCAL_ROLE_MANIFEST")
 	if len(image) != 71 || !strings.HasPrefix(image, "sha256:") || !lowerHexSlice6(strings.TrimPrefix(image, "sha256:")) {
 		t.Fatal("exact local role image digest is required")
 	}
@@ -535,9 +535,9 @@ func TestPhase6Slice6DockerResourceLedger(t *testing.T) {
 		} `json:"Config"`
 	}
 	if err != nil || json.Unmarshal(inspect, &images) != nil || len(images) != 1 || images[0].ID != image ||
-		images[0].Config.Labels["io.github.shell-echo.sandbox-runtime.phase6-candidate"] != "local-only-non-release" ||
-		images[0].Config.Labels["io.github.shell-echo.sandbox-runtime.source-revision"] != sourceRevision ||
-		images[0].Config.Labels["io.github.shell-echo.sandbox-runtime.role-target"] != "core" {
+		images[0].Config.Labels["io.github.shell-echo.sandbox.phase6-candidate"] != "local-only-non-release" ||
+		images[0].Config.Labels["io.github.shell-echo.sandbox.source-revision"] != sourceRevision ||
+		images[0].Config.Labels["io.github.shell-echo.sandbox.role-target"] != "core" {
 		t.Fatal("local-only role image is not loaded by exact digest")
 	}
 	var network securityprofile.Network
@@ -570,7 +570,7 @@ func TestPhase6Slice6DockerResourceLedger(t *testing.T) {
 	}
 	containerID := strings.TrimSpace(string(output))
 	output, err = run.docker(ctx, "start", "-a", containerID)
-	if err != nil || !bytes.Contains(output, []byte("sandbox-runtime")) {
+	if err != nil || !bytes.Contains(output, []byte("sandbox")) {
 		t.Fatalf("real role command did not run: %v: %.256s", err, output)
 	}
 	for resource, wanted := range map[string]string{"container": containerID, "network": networkID} {

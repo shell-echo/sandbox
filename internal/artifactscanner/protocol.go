@@ -10,11 +10,11 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 const (
-	ProtocolID        = "sandbox-runtime.private-artifact-scan.v1"
+	ProtocolID        = "sandbox.private-artifact-scan.v1"
 	MaxAuthorityBytes = 4 << 10
 	MaxResponseBytes  = 4 << 10
 	maxAuthorityAge   = 30 * time.Second

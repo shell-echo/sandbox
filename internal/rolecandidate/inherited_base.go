@@ -12,7 +12,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const inheritedDocumentBytes = 1 << 20
@@ -112,7 +112,7 @@ func ReviewInheritedBaseCorrespondence(ctx context.Context, input InheritedBaseI
 	if err != nil {
 		return out, err
 	}
-	work, err := os.MkdirTemp("", "sandbox-runtime-inherited-base-")
+	work, err := os.MkdirTemp("", "sandbox-inherited-base-")
 	if err != nil {
 		return out, err
 	}
@@ -185,7 +185,7 @@ func ReviewInheritedBaseCorrespondence(ctx context.Context, input InheritedBaseI
 		CandidateKind: input.CandidateKind, CandidateDigest: input.CandidateDigest,
 		CandidateSelectedManifestDigest: input.CandidateSelectedManifestDigest, CandidateConfigDigest: input.CandidateConfigDigest,
 		Platform: input.Platform, ArchiveDigest: archiveDigest, ArchiveSize: original.size(), BaseLayers: baseCount, CandidateLayers: candidateCount,
-		CorrespondenceDigest: hashFields("sandbox-runtime/inherited-base-correspondence/v1", []byte(input.Platform),
+		CorrespondenceDigest: hashFields("sandbox/inherited-base-correspondence/v1", []byte(input.Platform),
 			[]byte(input.CandidateKind), []byte(input.CandidateDigest), []byte(archiveDigest),
 			base.Manifest, base.Config, candidate.Index, candidate.Manifest, candidate.Config),
 	}, nil

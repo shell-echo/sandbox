@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 func (s *Store) PutSlot(ctx context.Context, command product.SlotCommand) (product.Operation, bool, error) {
@@ -41,7 +41,7 @@ func (s *Store) PutSlot(ctx context.Context, command product.SlotCommand) (produ
 	var workspaceVersion int64
 	var ownerType, ownerID, workspaceDesiredState string
 	err = tx.QueryRow(opCtx, `SELECT version,owner_actor_type,owner_actor_id,desired_state
-FROM sandbox_runtime_product.workspaces
+FROM sandbox_product.workspaces
 WHERE tenant_id=$1 AND workspace_id=$2 FOR UPDATE`, command.TenantID, command.WorkspaceID).Scan(
 		&workspaceVersion, &ownerType, &ownerID, &workspaceDesiredState,
 	)
@@ -63,8 +63,8 @@ WHERE tenant_id=$1 AND workspace_id=$2 FOR UPDATE`, command.TenantID, command.Wo
 	var currentGeneration int64
 	var currentBinding bool
 	err = tx.QueryRow(opCtx, `SELECT kind,profile_id,required_capabilities,desired_state,observed_state,generation,
-EXISTS(SELECT 1 FROM sandbox_runtime_product.provider_bindings b WHERE b.tenant_id=s.tenant_id AND b.workspace_id=s.workspace_id AND b.slot_key=s.slot_key AND b.current)
-FROM sandbox_runtime_product.workspace_slots s
+EXISTS(SELECT 1 FROM sandbox_product.provider_bindings b WHERE b.tenant_id=s.tenant_id AND b.workspace_id=s.workspace_id AND b.slot_key=s.slot_key AND b.current)
+FROM sandbox_product.workspace_slots s
 WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 FOR UPDATE`, command.TenantID, command.WorkspaceID, command.SlotKey).Scan(
 		&currentKind, &currentProfile, &currentCapabilities, &currentDesired, &currentObserved, &currentGeneration, &currentBinding,
 	)
@@ -89,12 +89,12 @@ WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 FOR UPDATE`, command.Tena
 		switch command.Spec.Kind {
 		case product.BrowserSlotKind:
 			quotaQuery = `SELECT
-    (SELECT count(*) FROM sandbox_runtime_product.workspace_slots WHERE tenant_id=$1 AND kind='browser' AND desired_state <> 'terminated'),
-    COALESCE((SELECT max_browser_slots FROM sandbox_runtime_product.tenant_quotas WHERE tenant_id=$1),4)`
+    (SELECT count(*) FROM sandbox_product.workspace_slots WHERE tenant_id=$1 AND kind='browser' AND desired_state <> 'terminated'),
+    COALESCE((SELECT max_browser_slots FROM sandbox_product.tenant_quotas WHERE tenant_id=$1),4)`
 		case product.DesktopSlotKind:
 			quotaQuery = `SELECT
-    (SELECT count(*) FROM sandbox_runtime_product.workspace_slots WHERE tenant_id=$1 AND kind='desktop' AND desired_state <> 'terminated'),
-    COALESCE((SELECT max_desktop_slots FROM sandbox_runtime_product.tenant_quotas WHERE tenant_id=$1),4)`
+    (SELECT count(*) FROM sandbox_product.workspace_slots WHERE tenant_id=$1 AND kind='desktop' AND desired_state <> 'terminated'),
+    COALESCE((SELECT max_desktop_slots FROM sandbox_product.tenant_quotas WHERE tenant_id=$1),4)`
 		default:
 			return product.Operation{}, false, product.ErrCapabilityUnsupported
 		}
@@ -132,14 +132,14 @@ WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 FOR UPDATE`, command.Tena
 	}
 	if newSlot {
 		generation = 1
-		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.workspace_slots
+		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.workspace_slots
     (tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,
      generation,observed_generation,version,created_at,updated_at)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,1,0,1,$9,$9)`, command.TenantID, command.WorkspaceID, command.SlotKey,
 			command.Spec.Kind, command.Spec.ProfileID, encodedCapabilities, command.Spec.DesiredState, observedState, now); err != nil {
 			return product.Operation{}, false, storeError(ctx, opCtx, err, false)
 		}
-	} else if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_product.workspace_slots
+	} else if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.workspace_slots
 SET desired_state=$1,observed_state=$2,generation=generation+1,version=version+1,updated_at=$3
 WHERE tenant_id=$4 AND workspace_id=$5 AND slot_key=$6`, command.Spec.DesiredState, observedState, now,
 		command.TenantID, command.WorkspaceID, command.SlotKey); err != nil {
@@ -153,7 +153,7 @@ WHERE tenant_id=$4 AND workspace_id=$5 AND slot_key=$6`, command.Spec.DesiredSta
 	operation := product.Operation{ID: command.OperationID, Type: "put_slot", WorkspaceID: command.WorkspaceID,
 		SlotKey: command.SlotKey, SubmittedBy: command.Actor, State: operationState, ReconciliationStatus: reconciliation,
 		Version: 1, AcceptedAt: now, UpdatedAt: now}
-	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.product_operations
+	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.product_operations
     (tenant_id,operation_id,operation_type,workspace_id,slot_key,submitted_actor_type,submitted_actor_id,
      state,reconciliation_status,version,accepted_at,updated_at)
 VALUES($1,$2,'put_slot',$3,$4,$5,$6,$7,$8,1,$9,$9)`, command.TenantID, command.OperationID,
@@ -166,7 +166,7 @@ VALUES($1,$2,'put_slot',$3,$4,$5,$6,$7,$8,1,$9,$9)`, command.TenantID, command.O
 	}
 	attributes, _ := json.Marshal(map[string]any{"slot_key": command.SlotKey, "kind": command.Spec.Kind,
 		"profile_id": command.Spec.ProfileID, "desired_state": command.Spec.DesiredState, "generation": generation, "action": action})
-	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.workspace_events
+	if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.workspace_events
     (tenant_id,workspace_id,sequence,event_id,event_type,subject_type,subject_id,operation_id,
      actor_type,actor_id,occurred_at,attributes)
 VALUES($1,$2,$3,$4,'slot.put_accepted','slot',$5,$6,$7,$8,$9,$10)`, command.TenantID, command.WorkspaceID,
@@ -177,7 +177,7 @@ VALUES($1,$2,$3,$4,'slot.put_accepted','slot',$5,$6,$7,$8,$9,$10)`, command.Tena
 		payload, _ := json.Marshal(map[string]any{"workspace_id": command.WorkspaceID, "operation_id": command.OperationID,
 			"slot_key": command.SlotKey, "generation": generation, "previous_generation": currentGeneration,
 			"desired_state": command.Spec.DesiredState, "action": action})
-		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_runtime_product.outbox
+		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.outbox
     (tenant_id,outbox_id,workspace_id,operation_id,message_type,payload,state,attempt_count,available_at,created_at,updated_at)
 VALUES($1,$2,$3,$4,'slot.reconcile',$5,'pending',0,$6,$6,$6)`, command.TenantID, command.OutboxID,
 			command.WorkspaceID, command.OperationID, payload, now); err != nil {
@@ -204,8 +204,8 @@ func (s *Store) GetSlot(ctx context.Context, tenantID string, actor product.Acto
 	var capabilities []byte
 	err := s.pool.QueryRow(opCtx, `SELECT s.slot_key,s.kind,s.profile_id,s.required_capabilities,s.desired_state,
        s.observed_state,s.generation,s.observed_generation,s.version,s.created_at,s.updated_at
-FROM sandbox_runtime_product.workspace_slots s
-JOIN sandbox_runtime_product.workspaces w ON w.tenant_id=s.tenant_id AND w.workspace_id=s.workspace_id
+FROM sandbox_product.workspace_slots s
+JOIN sandbox_product.workspaces w ON w.tenant_id=s.tenant_id AND w.workspace_id=s.workspace_id
 WHERE s.tenant_id=$1 AND s.workspace_id=$2 AND s.slot_key=$3
   AND w.owner_actor_type=$4 AND w.owner_actor_id=$5`, tenantID, workspaceID, slotKey,
 		string(actor.Type), actor.ID).Scan(&slot.SlotKey, &slot.Kind, &slot.ProfileID, &capabilities, &slot.DesiredState,
@@ -227,7 +227,7 @@ func reserveSlotMutation(ctx context.Context, tx pgx.Tx, command product.SlotCom
 	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		return time.Time{}, false, err
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.mutation_idempotency
+	tag, err := tx.Exec(ctx, `INSERT INTO sandbox_product.mutation_idempotency
     (tenant_id,actor_type,actor_id,method,normalized_path,idempotency_key,request_digest,result_type,result_id,created_at,expires_at)
 VALUES($1,$2,$3,'PUT',$4,$5,$6,'product_operation',$7,$8,$9) ON CONFLICT DO NOTHING`, command.TenantID,
 		string(command.Actor.Type), command.Actor.ID, command.Path, command.IdempotencyKey, command.RequestDigest[:],
@@ -242,8 +242,8 @@ func loadSlotMutationOperation(ctx context.Context, tx pgx.Tx, command product.S
 	err := tx.QueryRow(ctx, `SELECT i.request_digest,o.operation_id,o.operation_type,o.workspace_id,
        COALESCE(o.slot_key,''),o.submitted_actor_type,o.submitted_actor_id,o.state,o.reconciliation_status,
        o.version,o.accepted_at,o.updated_at
-FROM sandbox_runtime_product.mutation_idempotency i
-JOIN sandbox_runtime_product.product_operations o ON o.tenant_id=i.tenant_id AND o.operation_id=i.result_id
+FROM sandbox_product.mutation_idempotency i
+JOIN sandbox_product.product_operations o ON o.tenant_id=i.tenant_id AND o.operation_id=i.result_id
 WHERE i.tenant_id=$1 AND i.actor_type=$2 AND i.actor_id=$3 AND i.method='PUT'
   AND i.normalized_path=$4 AND i.idempotency_key=$5`, command.TenantID, string(command.Actor.Type), command.Actor.ID,
 		command.Path, command.IdempotencyKey).Scan(&digest, &operation.ID, &operation.Type, &operation.WorkspaceID,

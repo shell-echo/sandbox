@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository/memory"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository/memory"
 )
 
 type testCodingBoundRepository struct {
@@ -36,7 +36,7 @@ func (r *testCodingBoundRepository) BeginCodingFirstCreate(ctx context.Context, 
 		return codingidentity.Reservation{}, lifecycle.Operation{}, lifecycle.Sandbox{}, codingidentity.ErrConflict
 	}
 	sandbox, err := r.Repository.GetSandbox(ctx, operation.SandboxID)
-	if err != nil || sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+	if err != nil || sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) {
 		return codingidentity.Reservation{}, lifecycle.Operation{}, lifecycle.Sandbox{}, codingidentity.ErrConflict
 	}
@@ -143,7 +143,7 @@ func newTestCodingCoordinator(t *testing.T, dispatchErr error) (*Coordinator, *t
 
 func codingRequest(now time.Time) lifecycle.CreateRequest {
 	request := validRequest(now)
-	request.Spec.RuntimeProfile = "sandbox-runtime-coding-shell-v1"
+	request.Spec.RuntimeProfile = "sandbox-coding-shell-v1"
 	request.Spec.Network = lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}
 	return request
 }

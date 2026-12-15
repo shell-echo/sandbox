@@ -9,8 +9,8 @@ import (
 
 func TestHTTPMiddlewarePropagatesTraceAndCountsMetrics(t *testing.T) {
 	reg, err := New([]Metric{
-		{Name: "sandbox_runtime_api_requests_total"},
-		{Name: "sandbox_runtime_api_errors_total"},
+		{Name: "sandbox_api_requests_total"},
+		{Name: "sandbox_api_errors_total"},
 	})
 	if err != nil {
 		t.Fatalf("New registry: %v", err)
@@ -18,7 +18,7 @@ func TestHTTPMiddlewarePropagatesTraceAndCountsMetrics(t *testing.T) {
 
 	const incoming = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 	var seen TraceContext
-	handler := HTTPMiddleware(reg, "sandbox_runtime_api_requests_total", "sandbox_runtime_api_errors_total")(
+	handler := HTTPMiddleware(reg, "sandbox_api_requests_total", "sandbox_api_errors_total")(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tc, ok := TraceFromContext(r.Context())
 			if !ok {
@@ -67,8 +67,8 @@ func TestHTTPMiddlewarePropagatesTraceAndCountsMetrics(t *testing.T) {
 		t.Fatalf("metrics status=%d want 200", metricsRec.Code)
 	}
 	body := metricsRec.Body.String()
-	if !strings.Contains(body, "sandbox_runtime_api_requests_total 2\n") ||
-		!strings.Contains(body, "sandbox_runtime_api_errors_total 1\n") {
+	if !strings.Contains(body, "sandbox_api_requests_total 2\n") ||
+		!strings.Contains(body, "sandbox_api_errors_total 1\n") {
 		t.Fatalf("unexpected metrics body:\n%s", body)
 	}
 

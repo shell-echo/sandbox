@@ -15,15 +15,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 const (
-	LegacyProtocolID = "sandbox-runtime.executor.v1"
-	ProtocolID       = "sandbox-runtime.executor.v2"
+	LegacyProtocolID = "sandbox.executor.v1"
+	ProtocolID       = "sandbox.executor.v2"
 	RoleBrowser      = "browser"
 	RoleDesktop      = "desktop"
 	StatusAccepted   = "accepted"
@@ -134,14 +134,14 @@ func (o Open) CalculateAuthorityDigest() string {
 		Domain, Role, Tenant, Provider, Sandbox, Session, Allocation, Reference, Epoch, Fence, AuthorityExpiry, HandoffExpiry string
 		Policy                                                                                                                *desktopmedia.MediaPolicy
 		Generation                                                                                                            int64
-	}{"sandbox-runtime/executor-authority/v2", o.Role, o.TenantBindingDigest, o.ProviderRevisionID, o.SandboxID, o.RuntimeSessionID, o.AllocationReference, o.HandoffReference, o.ConnectionEpoch, o.Fence, o.AuthorityExpiresAt, o.HandoffExpiresAt, o.MediaPolicy, o.ConnectionGeneration}
+	}{"sandbox/executor-authority/v2", o.Role, o.TenantBindingDigest, o.ProviderRevisionID, o.SandboxID, o.RuntimeSessionID, o.AllocationReference, o.HandoffReference, o.ConnectionEpoch, o.Fence, o.AuthorityExpiresAt, o.HandoffExpiresAt, o.MediaPolicy, o.ConnectionGeneration}
 	return digestDocument(value)
 }
 
 func (o Open) CalculateRequestDigest() string {
 	value := struct {
 		Domain, RequestID, Authority, MediaProfile, ControlProfile, Codec, PolicyDigest string
-	}{"sandbox-runtime/executor-request/v2", o.RequestID, o.AuthorityDigest, o.MediaProfileID, o.ControlProfileID, o.Codec, o.MediaPolicyDigest}
+	}{"sandbox/executor-request/v2", o.RequestID, o.AuthorityDigest, o.MediaProfileID, o.ControlProfileID, o.Codec, o.MediaPolicyDigest}
 	return digestDocument(value)
 }
 
@@ -149,7 +149,7 @@ func PolicyDigest(value desktopmedia.MediaPolicy) string {
 	return digestDocument(struct {
 		Domain string
 		Policy desktopmedia.MediaPolicy
-	}{"sandbox-runtime/executor-media-policy/v2", value})
+	}{"sandbox/executor-media-policy/v2", value})
 }
 
 func (r Response) Validate() error {
@@ -290,6 +290,6 @@ func allocationReference(value string) bool {
 
 func digestDocument(value any) string {
 	document, _ := json.Marshal(value)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/executor-digest/v2\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/executor-digest/v2\x00"), document...))
 	return fmt.Sprintf("sha256:%x", digest[:])
 }

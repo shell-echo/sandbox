@@ -16,13 +16,13 @@ import (
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/wire"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/adapter"
-	"github.com/shell-echo/sandbox-runtime/gateway/cdpfence"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/adapter"
+	"github.com/shell-echo/sandbox/gateway/cdpfence"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 func TestResolverAndHandlerKeepResolveReadOnlyAndAcknowledgeCompletedAction(t *testing.T) {

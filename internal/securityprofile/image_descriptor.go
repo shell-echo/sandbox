@@ -63,7 +63,7 @@ func VerifyImageDescriptorDocuments(location, kind, reference, digest, platform,
 		return ImageDescriptorProof{}, ErrInvalidImageDescriptor
 	}
 	hash := sha256.New()
-	_, _ = hash.Write([]byte("sandbox-runtime/phase6-image-descriptor-proof/v1\x00"))
+	_, _ = hash.Write([]byte("sandbox/phase6-image-descriptor-proof/v1\x00"))
 	for _, document := range [][]byte{documents.Index, documents.Manifest, documents.Config} {
 		_, _ = hash.Write([]byte{byte(len(document) >> 24), byte(len(document) >> 16), byte(len(document) >> 8), byte(len(document))})
 		_, _ = hash.Write(document)

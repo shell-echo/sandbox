@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
 )
 
 type controlledPeerClose struct {

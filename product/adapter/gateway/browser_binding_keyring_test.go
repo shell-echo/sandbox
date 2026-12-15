@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 type browserKeySource struct {
@@ -49,7 +49,7 @@ func TestBrowserBindingKeyringRequiresExactCommittedVersionAndWipesMaterial(t *t
 	}
 	versions["v2"] = "changed-after-construction"
 	got, err := keyring.Derive(context.Background(), "v2", browserBindingFixture())
-	if err != nil || got != "hmac-sha256:v2:55c4fb034159f2adbe6afc3cf8d81b1183fd46843c50ae5bcb8473939848cb58" {
+	if err != nil || got != "hmac-sha256:v2:d59be95af2586729986d4952dd546e0c74afa470c6ed2e346793063448d9ae0f" {
 		t.Fatalf("exact version derivation = %q, %v", got, err)
 	}
 	if !bytes.Equal(source.bytes, make([]byte, 32)) {

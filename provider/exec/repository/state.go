@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
 )
 
 var attachmentIdentifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`)

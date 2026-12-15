@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/shell-echo/sandbox-runtime/internal/evidencefiles"
+	"github.com/shell-echo/sandbox/internal/evidencefiles"
 )
 
 type validatorSemantics struct {
@@ -261,7 +261,7 @@ func validateLockedSemantics(actual validatorSemantics, schemaDigest string) err
 	if !reflect.DeepEqual(actual.TranscriptProjectionRules, lockedTranscriptProjectionRules()) {
 		return errors.New("qualification transcript projection rules mismatch")
 	}
-	if actual.FormatVersion != 1 || actual.SemanticsID != "sandbox-runtime-external-caller-coding-shell-report-validator-v1" || actual.SemanticsVersion != "1.0.0" || actual.ReportSchema != (authorityIdentity{Path: ReportSchemaPath, Digest: schemaDigest}) || actual.AdapterProtocol != wantAdapterProtocol || !reflect.DeepEqual(actual.Payloads, wantPayloads) || !reflect.DeepEqual(actual.TrustedInputs, wantTrustedInputs) || !reflect.DeepEqual(actual.ForbiddenMaterialMarkers, forbiddenMaterialMarkers()) || !allRules {
+	if actual.FormatVersion != 1 || actual.SemanticsID != "sandbox-external-caller-coding-shell-report-validator-v1" || actual.SemanticsVersion != "1.0.0" || actual.ReportSchema != (authorityIdentity{Path: ReportSchemaPath, Digest: schemaDigest}) || actual.AdapterProtocol != wantAdapterProtocol || !reflect.DeepEqual(actual.Payloads, wantPayloads) || !reflect.DeepEqual(actual.TrustedInputs, wantTrustedInputs) || !reflect.DeepEqual(actual.ForbiddenMaterialMarkers, forbiddenMaterialMarkers()) || !allRules {
 		return errors.New("qualification validator semantics do not match the locked v1 rules")
 	}
 	return nil

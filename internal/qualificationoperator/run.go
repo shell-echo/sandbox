@@ -15,13 +15,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/providercontract"
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationarchive"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationharness"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationsupervisor"
+	"github.com/shell-echo/sandbox/internal/providercontract"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationarchive"
+	"github.com/shell-echo/sandbox/internal/qualificationharness"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationsupervisor"
 )
 
 var ErrQualificationRun = errors.New("external-caller qualification execution failed")
@@ -330,7 +330,7 @@ func Run(ctx context.Context, configuration RunConfiguration) (_ RunResult, resu
 	if err != nil {
 		return RunResult{}, ErrQualificationRun
 	}
-	contract, err := providercontract.Load(ctx, filepath.Join(configuration.SourceRoot, "compatibility/sandbox-runtime/contract.lock.json"), configuration.SourceRoot)
+	contract, err := providercontract.Load(ctx, filepath.Join(configuration.SourceRoot, "compatibility/sandbox/contract.lock.json"), configuration.SourceRoot)
 	if err != nil {
 		return RunResult{}, qualificationStage("provider-contract-projection", err)
 	}
@@ -374,7 +374,7 @@ func Run(ctx context.Context, configuration RunConfiguration) (_ RunResult, resu
 	}
 	profileID, profileVersion, profileDigest := frozen.ProfileIdentity()
 	checkpoint := ExecutionCheckpoint{
-		FormatVersion: 1, CheckpointType: "sandbox-runtime-external-caller-execution-checkpoint-v1",
+		FormatVersion: 1, CheckpointType: "sandbox-external-caller-execution-checkpoint-v1",
 		ProfileID: profileID, ProfileVersion: profileVersion, ProfileDigest: profileDigest,
 		StaticConfiguration: frozen.Digest(), RuntimeCommitment: prepared.Digest(), Initial: initial,
 		Reconstruction: reconstruction, Observation: observed, Cleanup: cleanup, EvidenceFinalization: finalization,
@@ -582,11 +582,11 @@ func finalAssemblyInput(configuration RunConfiguration, transcript protocol.Tran
 		statement map[string]any
 	}{
 		{id: "external-caller-ownership", source: "external_caller_owner", statement: map[string]any{
-			"repository": "github.com/shell-echo/sandbox-runtime-external-caller", "source_revision": configuration.ExternalSourceRevision,
+			"repository": "github.com/shell-echo/sandbox-external-caller", "source_revision": configuration.ExternalSourceRevision,
 			"external_caller_digest": digests["external_caller"], "qualification_adapter_digest": digests["qualification_adapter"], "caller_gateway_digest": digests["caller_gateway"],
 		}},
 		{id: "source-hosting", source: "external_caller_owner", statement: map[string]any{
-			"repository": "github.com/shell-echo/sandbox-runtime-external-caller", "source_revision": configuration.ExternalSourceRevision,
+			"repository": "github.com/shell-echo/sandbox-external-caller", "source_revision": configuration.ExternalSourceRevision,
 			"source_archive_digest": digests["candidate_source"],
 		}},
 		{id: "build-system", source: "external_caller_owner", statement: map[string]any{

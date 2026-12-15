@@ -18,13 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 const breakGlassV2DockerImage = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 
 func TestBreakGlassV2CrossUIDDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BREAK_GLASS_V2_DOCKER_INTEGRATION") != "1" || os.Getenv("SR_BREAK_GLASS_V2_HELPER") != "" {
+	if os.Getenv("SANDBOX_BREAK_GLASS_V2_DOCKER_INTEGRATION") != "1" || os.Getenv("SR_BREAK_GLASS_V2_HELPER") != "" {
 		t.Skip("explicit Docker integration only")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

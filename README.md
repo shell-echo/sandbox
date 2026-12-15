@@ -1,8 +1,8 @@
-# Sandbox Runtime
+# Sandbox
 
 [中文文档](README.zh-CN.md) · [Documentation Index](docs/README.md) · [Examples & Demos](examples/demo/README.md) · [Benchmarks](docs/benchmarks.md) · [Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Development](docs/development.md)
 
-`sandbox-runtime` is a Go service for managing isolated container-backed sandboxes with strict separation between:
+`sandbox` is a Go service for managing isolated container-backed sandboxes with strict separation between:
 
 - **Provider API** — a repository-owned, contract-locked execution surface for callers that own business truth, desired state, and end-user authorization.
 - **Product Surface** — an integrated workspace, terminal, file, transfer, browser, desktop, and development control plane that composes the Provider and Gateway roles.
@@ -12,7 +12,7 @@
 
 ## Architecture Overview
 
-![Sandbox Runtime System Architecture](docs/assets/architecture.svg)
+![Sandbox System Architecture](docs/assets/architecture.svg)
 
 See [Architecture](docs/architecture.md) for the detailed component and lifecycle diagrams.
 
@@ -20,7 +20,7 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
 
 ## Key Capabilities
 
-- **Contract-Locked Provider Surface**: OpenAPI, JSON Schemas, semantic rules, fixtures, and a Conformance Suite pinned under `contract/` and `compatibility/sandbox-runtime/contract.lock.json`.
+- **Contract-Locked Provider Surface**: OpenAPI, JSON Schemas, semantic rules, fixtures, and a Conformance Suite pinned under `contract/` and `compatibility/sandbox/contract.lock.json`.
 - **Execution Profiles**:
   - **Coding & Remote Shell** — container lifecycle, bounded exec, interactive PTY terminal, and artifact transfer.
   - **Browser Runtime** — Chromium runtime with egress gateway, CDP fencing, shared capacity/revocation controls, and PostgreSQL action-history witness.
@@ -29,7 +29,7 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
 - **Production Operations Tooling**: PostgreSQL 16 and Redis/Valkey 8 adapters, S3-compatible object storage, backup/PITR verification, low-cardinality telemetry/SLO modeling, rollout/canary/DR planning, hardened multi-platform container builds (`linux/amd64`, `linux/arm64/v8`), and Kubernetes Kustomize overlays.
 
 > **Supported Scope & Non-Claims**  
-> `sandbox-runtime` targets authenticated, trusted multi-tenant Linux deployments (Docker and Kubernetes) and bounded single-host macOS Apple Container development. Shared-kernel container isolation does **not** claim VM/microVM-grade hostile-workload kernel isolation (`hostile_workload_isolation`). See [Operations & Supported Scope](docs/operations.md) and [Security](docs/security.md) for details.
+> `sandbox` targets authenticated, trusted multi-tenant Linux deployments (Docker and Kubernetes) and bounded single-host macOS Apple Container development. Shared-kernel container isolation does **not** claim VM/microVM-grade hostile-workload kernel isolation (`hostile_workload_isolation`). See [Operations & Supported Scope](docs/operations.md) and [Security](docs/security.md) for details.
 
 ---
 
@@ -43,10 +43,10 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
 ### Run Locally (10-Second Quickstart)
 
 ```bash
-go build -o sandbox-runtime .
-./sandbox-runtime init --profile dev --out ./local-dev
-./sandbox-runtime doctor --config ./local-dev/config.toml
-./sandbox-runtime serve --config ./local-dev/config.toml
+go build -o sandbox .
+./sandbox init --profile dev --out ./local-dev
+./sandbox doctor --config ./local-dev/config.toml
+./sandbox serve --config ./local-dev/config.toml
 ```
 
 Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (full guide & screenshots in [`examples/demo/README.md`](examples/demo/README.md)):
@@ -60,12 +60,12 @@ go run ./examples/demo/go_composable_demo.go
 
 > **Interactive Workbench Walkthrough (4 Scenes):** `1/4` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/4` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/4` Same-Browser Human-in-the-Loop Approval Takeover → `4/4` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` Volume.
 
-![Sandbox Runtime 4-Scene Interactive Workbench Walkthrough](docs/assets/demos/workbench-demo.gif)
+![Sandbox 4-Scene Interactive Workbench Walkthrough](docs/assets/demos/workbench-demo.gif)
 
 <details>
 <summary>View 16:9 Interactive Workbench HD screenshot &amp; Benchmark highlights</summary>
 
-![Sandbox Runtime Interactive Workbench UI (16:9)](docs/assets/demos/workbench-ui.png)
+![Sandbox Interactive Workbench UI (16:9)](docs/assets/demos/workbench-ui.png)
 
 **Measured Infrastructure Baseline** ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md) · [Full Report](docs/benchmarks.md)):
 - **Cold Start → 1st `/exec`**: p50 **156 ms** · **Warm Pool Checkout**: p50 **24 ms** · **Exec RTT**: p50 **17 ms** (**58 ops/s**)
@@ -90,12 +90,12 @@ See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `
 
 | Command | Role |
 | :--- | :--- |
-| `sandbox-runtime serve` | Local standalone `/instances` management API |
-| `sandbox-runtime product serve` | Product API & Web BFF process |
-| `sandbox-runtime product migrate` | Apply Product PostgreSQL schema migrations |
-| `sandbox-runtime provider serve` | Contract-locked Provider execution process |
-| `sandbox-runtime gateway serve` | Public/private streaming gateway (terminal, browser, desktop) |
-| `sandbox-runtime guest serve` | In-sandbox guest agent (files, development) |
+| `sandbox serve` | Local standalone `/instances` management API |
+| `sandbox product serve` | Product API & Web BFF process |
+| `sandbox product migrate` | Apply Product PostgreSQL schema migrations |
+| `sandbox provider serve` | Contract-locked Provider execution process |
+| `sandbox gateway serve` | Public/private streaming gateway (terminal, browser, desktop) |
+| `sandbox guest serve` | In-sandbox guest agent (files, development) |
 
 Additional operational daemons (PKI/certificate controller, workload credential controller, egress policy authority, break-glass controller, ingress relay) are documented in [Roles & Processes](docs/roles-and-processes.md).
 
@@ -139,7 +139,7 @@ See [Development Guide](docs/development.md) for tagged Docker, PostgreSQL, Valk
 
 ## Referenced Projects & Upstream Attributions
 
-`sandbox-runtime` is designed around unified control-plane governance across Terminal, Browser, Desktop, Files, and Development—emphasizing human takeover, mid-session permission revocation, and fault-safe resource cleanup. Its architectural boundaries were shaped in comparison with related open-source projects operating at adjacent layers:
+`sandbox` is designed around unified control-plane governance across Terminal, Browser, Desktop, Files, and Development—emphasizing human takeover, mid-session permission revocation, and fault-safe resource cleanup. Its architectural boundaries were shaped in comparison with related open-source projects operating at adjacent layers:
 
 - **[Neko](https://github.com/m1k1o/neko)** — WebRTC browser and Linux desktop streaming with multi-user collaboration and member authentication.
 - **[Agent Infra Sandbox](https://github.com/agent-infra/sandbox)** — Unified browser, shell, file, and development sandbox environment with cloud deployment guidance.

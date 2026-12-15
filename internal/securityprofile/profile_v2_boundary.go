@@ -10,7 +10,7 @@ import (
 const (
 	v2DaemonSocketPath        = "/var/run/docker.sock"
 	v2DaemonSocketStorage     = "provider-docker-daemon-socket"
-	v2ReceiptTarget           = "/var/lib/sandbox-runtime/control-receipts"
+	v2ReceiptTarget           = "/var/lib/sandbox/control-receipts"
 	v2ReceiptMaxBytes         = 1 << 30
 	v2ScannerRuleTarget       = "/var/lib/clamav"
 	v2ScannerRuleMaxBytes     = 1 << 30

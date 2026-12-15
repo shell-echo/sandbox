@@ -7,9 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/processobs"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/processobs"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"time"
 )
 
@@ -24,16 +24,16 @@ const MaxFrame = 64 << 10
 var ErrUnavailable = errors.New("held Control delivery unavailable")
 
 type Challenge struct {
-	Protocol           string                           `json:"protocol"`
-	Scope              string                           `json:"scope"`
-	Startup            fdloader.StartupBinding    `json:"startup"`
-	KeyID              string                           `json:"key_id"`
-	ProfileBytesDigest string                           `json:"profile_bytes_digest"`
-	ProfileDigest      string                           `json:"profile_digest"`
-	Deployment         string                           `json:"deployment"`
-	Challenge          string                           `json:"challenge"`
-	IssuedAt           int64                            `json:"issued_at"`
-	ExpiresAt          int64                            `json:"expires_at"`
+	Protocol           string                        `json:"protocol"`
+	Scope              string                        `json:"scope"`
+	Startup            fdloader.StartupBinding       `json:"startup"`
+	KeyID              string                        `json:"key_id"`
+	ProfileBytesDigest string                        `json:"profile_bytes_digest"`
+	ProfileDigest      string                        `json:"profile_digest"`
+	Deployment         string                        `json:"deployment"`
+	Challenge          string                        `json:"challenge"`
+	IssuedAt           int64                         `json:"issued_at"`
+	ExpiresAt          int64                         `json:"expires_at"`
 	Process            processobs.Observation        `json:"process"`
 	Probe              processobs.ProbeObservation   `json:"probe"`
 	Source             *processobs.SourceObservation `json:"source,omitempty"`

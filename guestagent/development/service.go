@@ -18,7 +18,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
+	"github.com/shell-echo/sandbox/guestagent"
 	"golang.org/x/sys/unix"
 )
 
@@ -34,9 +34,9 @@ const (
 	MaxWorkspaceBytes  = int64(1 << 30)
 	// The operator-owned volume identity is not business workspace content.
 	// It survives stage/backup swaps and is never writable through a request.
-	StorageIdentityFileName = ".sandbox-runtime-storage.json"
-	stageName               = ".sandbox-runtime-stage"
-	backupName              = ".sandbox-runtime-backup"
+	StorageIdentityFileName = ".sandbox-storage.json"
+	stageName               = ".sandbox-stage"
+	backupName              = ".sandbox-backup"
 	markerName              = "materialization.json"
 	transactionName         = "materialization-transaction.json"
 	maxStateDocumentBytes   = 8192
@@ -820,7 +820,7 @@ func validPath(value string) bool {
 		return false
 	}
 	first := strings.SplitN(value, "/", 2)[0]
-	return first != stageName && first != backupName && !strings.HasPrefix(first, ".sandbox-runtime-")
+	return first != stageName && first != backupName && !strings.HasPrefix(first, ".sandbox-")
 }
 
 func validID(value string) bool {

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktoprepository "github.com/shell-echo/sandbox-runtime/provider/desktop/repository"
+	"github.com/shell-echo/sandbox/provider/desktop"
+	desktoprepository "github.com/shell-echo/sandbox/provider/desktop/repository"
 )
 
 const desktopDocument = "desktop_sessions"

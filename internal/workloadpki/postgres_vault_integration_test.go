@@ -22,8 +22,8 @@ import (
 )
 
 func TestVaultPostgresClientPurposeIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_POSTGRES_CLIENT_VAULT_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_POSTGRES_CLIENT_VAULT_INTEGRATION=1")
+	if os.Getenv("SANDBOX_POSTGRES_CLIENT_VAULT_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_POSTGRES_CLIENT_VAULT_INTEGRATION=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -113,7 +113,7 @@ path "` + mount + `/revoke" { capabilities = ["update"] }`
 	}
 	for name, candidate := range map[string]struct{ cn, uri string }{
 		"wrong CN":  {"desktop_provider_runtime", identity.URI},
-		"wrong URI": {identity.CommonName, "spiffe://sandbox-runtime.test/provider-desktop-runtime"},
+		"wrong URI": {identity.CommonName, "spiffe://sandbox.test/provider-desktop-runtime"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wrongCSR, _ := testPostgresCSR(t, pkix.Name{CommonName: candidate.cn}, candidate.uri, nil)

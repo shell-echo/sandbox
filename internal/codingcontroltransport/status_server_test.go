@@ -23,10 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingcontrolprotocol"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 type testStatusPeer struct{ ready bool }
@@ -44,7 +44,7 @@ func testStatusConfig() statusServerConfig {
 	return statusServerConfig{TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13,
 		ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: x509.NewCertPool(),
 		Certificates: []tls.Certificate{{}}, VerifyConnection: func(tls.ConnectionState) error { return nil }},
-		ListenAddress: "127.0.0.1:8444", ExpectedProviderURI: "spiffe://sandbox-runtime.test/provider-runtime",
+		ListenAddress: "127.0.0.1:8444", ExpectedProviderURI: "spiffe://sandbox.test/provider-runtime",
 		ProviderPrincipalDigest: statusTestDigest("a"), ProfileDigest: statusTestDigest("b"),
 		ControlPolicyDigest: statusTestDigest("c"), OperationTimeout: 5 * time.Second,
 		Ledger: new(dockercontrol.CodingReceiptLedger), Clock: time.Now}
@@ -115,7 +115,7 @@ func statusTestAuthorities(t *testing.T, at time.Time) (dockercontrol.CodingCrea
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: statusTestDigest("b"), OwnerDeployment: "provider-runtime",
 		OwnerPrincipalDigest: statusTestDigest("a"), Namespace: "provider-coding",
-		ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: statusTestDigest("2"), ImageDigest: statusTestDigest("3"),
 		ImageConfigDigest: statusTestDigest("4"), NetworkMode: "none",
 		Limits:   codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},
@@ -132,7 +132,7 @@ func statusTestAuthorities(t *testing.T, at time.Time) (dockercontrol.CodingCrea
 		Deadline: at.Add(time.Minute), Spec: lifecycle.SandboxSpec{
 			SandboxID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-1",
 			WorkspaceID: "workspace-1", ProviderRevisionID: "revision-1",
-			RuntimeProfile: "sandbox-runtime-coding-shell-v1",
+			RuntimeProfile: "sandbox-coding-shell-v1",
 			Network:        lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone},
 			SandboxSlotKey: "coding/slot-1", LeaseExpiresAt: at.Add(time.Hour)}}
 	sandbox, operation, err := lifecycle.StartCreate(request, at)
@@ -315,7 +315,7 @@ func statusTestTLS(t *testing.T, providerURI string) (*tls.Config, *tls.Config, 
 }
 
 func TestStatusClientRejectsFallbackTransportAndUnboundOrigin(t *testing.T) {
-	_, clientTLS, _ := statusTestTLS(t, "spiffe://sandbox-runtime.test/provider-runtime")
+	_, clientTLS, _ := statusTestTLS(t, "spiffe://sandbox.test/provider-runtime")
 	clientTLS.VerifyConnection = func(tls.ConnectionState) error { return nil } // test-only
 	transport := &http.Transport{TLSClientConfig: clientTLS, DisableKeepAlives: true,
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
@@ -389,7 +389,7 @@ func TestStatusServerRealTLSHandshakeReadOnlyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serverTLS, clientTLS, handshakes := statusTestTLS(t, "spiffe://sandbox-runtime.test/provider-runtime")
+	serverTLS, clientTLS, handshakes := statusTestTLS(t, "spiffe://sandbox.test/provider-runtime")
 	config := testStatusConfig()
 	config.TLSConfig = serverTLS
 	config.ListenAddress = listener.Addr().String()

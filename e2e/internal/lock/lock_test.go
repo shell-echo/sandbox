@@ -11,7 +11,7 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
 )
 
 func TestParentProviderCheckoutMatchesLock(t *testing.T) {
@@ -26,15 +26,15 @@ func TestParentProviderCheckoutMatchesLock(t *testing.T) {
 
 func TestProviderDocumentationPathIsNarrow(t *testing.T) {
 	for path, want := range map[string]bool{
-		"README.md": true,
-		"compatibility/sandbox-runtime/README.md": true,
-		"docs/STATUS.md":        true,
-		"docs/plan/p2.5.md":     true,
-		"README.md/embedded.go": false,
-		"compatibility/sandbox-runtime/README.md/child.go": false,
-		"compatibility/sandbox-runtime/contract.lock.json": false,
-		"cmd/README.md":    false,
-		"provider/code.go": false,
+		"README.md":                                true,
+		"compatibility/sandbox/README.md":          true,
+		"docs/STATUS.md":                           true,
+		"docs/plan/p2.5.md":                        true,
+		"README.md/embedded.go":                    false,
+		"compatibility/sandbox/README.md/child.go": false,
+		"compatibility/sandbox/contract.lock.json": false,
+		"cmd/README.md":                            false,
+		"provider/code.go":                         false,
 	} {
 		if got := providerDocumentationPath(path); got != want {
 			t.Errorf("providerDocumentationPath(%q) = %t, want %t", path, got, want)
@@ -44,9 +44,9 @@ func TestProviderDocumentationPathIsNarrow(t *testing.T) {
 
 func TestProviderChangePathAllowsOnlyHarnessDocumentationAndLockRefresh(t *testing.T) {
 	for path, want := range map[string]bool{
-		"README.md": true,
-		"compatibility/sandbox-runtime/README.md":                    true,
-		"compatibility/sandbox-runtime/contract.lock.json":           true,
+		"README.md":                                                  true,
+		"compatibility/sandbox/README.md":                            true,
+		"compatibility/sandbox/contract.lock.json":                   true,
 		"qualification/external-caller-coding-shell-v1/profile.json": true,
 		"internal/qualificationprofile/profile.go":                   true,
 		"internal/qualification-other/profile.go":                    false,

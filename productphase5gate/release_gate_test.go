@@ -26,14 +26,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
-	"github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/productcontract"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase5evidence"
-	"github.com/shell-echo/sandbox-runtime/product"
-	bloblocal "github.com/shell-echo/sandbox-runtime/product/adapter/blob/local"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
+	"github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/internal/productcontract"
+	"github.com/shell-echo/sandbox/internal/productphase5evidence"
+	"github.com/shell-echo/sandbox/product"
+	bloblocal "github.com/shell-echo/sandbox/product/adapter/blob/local"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
 )
 
 func TestProductPhase5DesktopReleaseGate(t *testing.T) { //nolint:cyclop,maintidx
@@ -44,8 +44,8 @@ func TestProductPhase5DesktopReleaseGate(t *testing.T) { //nolint:cyclop,maintid
 	defer cancel()
 	started := time.Now().UTC()
 	directory := t.TempDir()
-	postgresName := fmt.Sprintf("sandbox-runtime-phase5-postgres-%d", os.Getpid())
-	desktopName := fmt.Sprintf("sandbox-runtime-phase5-desktop-%d", os.Getpid())
+	postgresName := fmt.Sprintf("sandbox-phase5-postgres-%d", os.Getpid())
+	desktopName := fmt.Sprintf("sandbox-phase5-desktop-%d", os.Getpid())
 	dsn, removePostgres := startPostgres(t, ctx, postgresName)
 	containersRemoved := false
 	defer func() {
@@ -114,7 +114,7 @@ func TestProductPhase5DesktopReleaseGate(t *testing.T) { //nolint:cyclop,maintid
 	workspace := waitWorkspace(t, productBase, workspaceOperation.WorkspaceID, "active")
 
 	putSlot := api(t, http.MethodPut, productBase+"/api/v1/workspaces/"+workspace.WorkspaceID+"/slots/desktop-main", "Bearer "+ownerBearer, "phase5-desktop-slot",
-		fmt.Sprintf(`{"expected_workspace_version":%d,"kind":"desktop","profile_id":"sandbox-runtime-desktop-v1","required_capabilities":[{"capability_id":"sandbox.desktop","version":"1.0.0","profile_id":"desktop-v1"}],"desired_state":"ready"}`, workspace.Version))
+		fmt.Sprintf(`{"expected_workspace_version":%d,"kind":"desktop","profile_id":"sandbox-desktop-v1","required_capabilities":[{"capability_id":"sandbox.desktop","version":"1.0.0","profile_id":"desktop-v1"}],"desired_state":"ready"}`, workspace.Version))
 	requireStatus(t, putSlot, http.StatusAccepted)
 	var slotOperation productapiv1.ProductOperation
 	decode(t, putSlot, &slotOperation)
@@ -200,11 +200,11 @@ func TestProductPhase5DesktopReleaseGate(t *testing.T) { //nolint:cyclop,maintid
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `DROP SCHEMA sandbox_runtime_product CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `DROP SCHEMA sandbox_product CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	var schema *string
-	if err := pool.QueryRow(ctx, `SELECT to_regnamespace('sandbox_runtime_product')::text`).Scan(&schema); err != nil || schema != nil {
+	if err := pool.QueryRow(ctx, `SELECT to_regnamespace('sandbox_product')::text`).Scan(&schema); err != nil || schema != nil {
 		t.Fatalf("Product rows remain: schema=%v err=%v", schema, err)
 	}
 	pool.Close()
@@ -644,7 +644,7 @@ func createRevision(t *testing.T, config nodeConfig, workspaceID string, workspa
 	if _, err := transfers.Complete(ctx, releaseTenantID, releaseActor(), fileTransfer.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT version FROM sandbox_runtime_product.workspaces WHERE tenant_id=$1 AND workspace_id=$2`, releaseTenantID, workspaceID).Scan(&workspaceVersion); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT version FROM sandbox_product.workspaces WHERE tenant_id=$1 AND workspace_id=$2`, releaseTenantID, workspaceID).Scan(&workspaceVersion); err != nil {
 		t.Fatal(err)
 	}
 	manifest, _ := json.Marshal(product.RevisionManifest{Entries: []product.RevisionManifestEntry{{Path: "README.md", Type: "file", Mode: 0o644, SizeBytes: int64(len(content)), Digest: fileDigest}}})
@@ -658,7 +658,7 @@ func createRevision(t *testing.T, config nodeConfig, workspaceID string, workspa
 	if _, err := transfers.Complete(ctx, releaseTenantID, releaseActor(), manifestTransfer.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT version FROM sandbox_runtime_product.workspaces WHERE tenant_id=$1 AND workspace_id=$2`, releaseTenantID, workspaceID).Scan(&workspaceVersion); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT version FROM sandbox_product.workspaces WHERE tenant_id=$1 AND workspace_id=$2`, releaseTenantID, workspaceID).Scan(&workspaceVersion); err != nil {
 		t.Fatal(err)
 	}
 	revision, _, err := transfers.CommitRevision(ctx, releaseTenantID, releaseActor(), workspaceID, "phase5-revision-commit-"+suffix, product.CommitRevisionRequest{ExpectedWorkspaceVersion: workspaceVersion, ExpectedHeadRevisionID: expectedHead, UploadTransferID: manifestTransfer.ID})

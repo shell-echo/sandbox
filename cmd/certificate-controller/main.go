@@ -27,18 +27,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/trustanchor"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/trustanchor"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 const (
-	peerCRLConfigProtocol   = "sandbox-runtime.certificate-controller-config.v4"
-	profileV2ConfigProtocol = "sandbox-runtime.certificate-controller-config.v5"
+	peerCRLConfigProtocol   = "sandbox.certificate-controller-config.v4"
+	profileV2ConfigProtocol = "sandbox.certificate-controller-config.v5"
 	maxConfigBytes          = 2 << 20
 	credentialAgentFD       = 3
 	controllerSigningFD     = 4

@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 // This no-issuer drill proves B shutdown and exact removal without claiming
 // the signed E scenario. The formal 29-event journal has no B stop event.
 func TestSlice6GuestRecoveryBStopAndRemovalNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_B_STOP_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_B_STOP_NO_ISSUER=1 for B shutdown drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_B_STOP_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_B_STOP_NO_ISSUER=1 for B shutdown drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()

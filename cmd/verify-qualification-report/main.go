@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 var verifyQualificationReport = qualificationreport.Verify

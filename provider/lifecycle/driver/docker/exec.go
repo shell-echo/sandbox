@@ -14,7 +14,7 @@ import (
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
 )
 
 const (
@@ -107,8 +107,8 @@ func (d *Driver) Start(ctx context.Context, invocation providerexec.Invocation) 
 	}
 
 	token := execToken(request.OperationID)
-	pidFile := "/tmp/sandbox-runtime-exec-" + token + ".pid"
-	command := []string{"/bin/sh", "-c", `pid_file="$1"; shift; "$@" & child=$!; printf '%s\n' "$child" > "$pid_file" || exit 125; wait "$child"; status=$?; rm -f "$pid_file"; exit "$status"`, "sandbox-runtime-exec", pidFile}
+	pidFile := "/tmp/sandbox-exec-" + token + ".pid"
+	command := []string{"/bin/sh", "-c", `pid_file="$1"; shift; "$@" & child=$!; printf '%s\n' "$child" > "$pid_file" || exit 125; wait "$child"; status=$?; rm -f "$pid_file"; exit "$status"`, "sandbox-exec", pidFile}
 	command = append(command, request.Command...)
 	backendExecID, err := backend.execCreate(operationCtx, container.id, execCreateRequest{
 		user: d.options.User, workingDirectory: request.WorkingDirectory, command: command,
@@ -291,7 +291,7 @@ func (d *Driver) Cancel(ctx context.Context, attachment providerexec.ExecutionAt
 	}
 	operationCtx, cancel := d.operationContext(ctx)
 	defer cancel()
-	pidFile := "/tmp/sandbox-runtime-exec-" + execToken(state.OperationID) + ".pid"
+	pidFile := "/tmp/sandbox-exec-" + execToken(state.OperationID) + ".pid"
 	ticker := time.NewTicker(execObservePoll)
 	defer ticker.Stop()
 	for {
@@ -304,7 +304,7 @@ func (d *Driver) Cancel(ctx context.Context, attachment providerexec.ExecutionAt
 		}
 		killID, createErr := backend.execCreate(operationCtx, state.BackendContainerID, execCreateRequest{
 			user: d.options.User, workingDirectory: "/tmp",
-			command: []string{"/bin/sh", "-c", `test -r "$1" || exit 3; pid=$(cat "$1") || exit 4; kill -TERM "$pid"`, "sandbox-runtime-cancel", pidFile},
+			command: []string{"/bin/sh", "-c", `test -r "$1" || exit 3; pid=$(cat "$1") || exit 4; kill -TERM "$pid"`, "sandbox-cancel", pidFile},
 		})
 		if createErr != nil {
 			return errors.Join(providerexec.ErrDispatchUnknown, createErr)

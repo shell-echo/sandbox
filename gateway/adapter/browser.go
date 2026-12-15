@@ -8,8 +8,8 @@ import (
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/gateway"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
 )
 
 // BrowserOptions configure the private post-handshake CDP WebSocket adapter.

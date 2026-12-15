@@ -12,10 +12,10 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/application"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
-	lifecyclefile "github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository/file"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/application"
+	"github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
+	lifecyclefile "github.com/shell-echo/sandbox/provider/lifecycle/repository/file"
 )
 
 func testOptions(t *testing.T) Options {

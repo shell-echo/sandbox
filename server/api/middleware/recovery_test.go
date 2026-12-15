@@ -9,8 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/shell-echo/sandbox-runtime/internal"
-	"github.com/shell-echo/sandbox-runtime/server/api/gonic"
+	"github.com/shell-echo/sandbox/internal"
+	"github.com/shell-echo/sandbox/server/api/gonic"
 )
 
 // servePanic runs a handler that panics through the Recovery and Response

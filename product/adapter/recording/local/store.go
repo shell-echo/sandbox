@@ -22,7 +22,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 type Store struct {
@@ -66,7 +66,7 @@ func (s *Store) CreateKeyReference(ctx context.Context, tenantID, recordingID st
 		return "", product.ErrStoreUnavailable
 	}
 	mac := hmac.New(sha256.New, s.masterKey[:])
-	_, _ = mac.Write(scopeEncoding("sandbox-runtime/local-recording-key/v2", tenantID, recordingID))
+	_, _ = mac.Write(scopeEncoding("sandbox/local-recording-key/v2", tenantID, recordingID))
 	_, _ = mac.Write(randomValue)
 	payload := append(randomValue, mac.Sum(nil)...)
 	return "rkey2:" + base64.RawURLEncoding.EncodeToString(payload), nil
@@ -239,12 +239,12 @@ func (s *Store) segmentPath(tenantID, recordingID, reference string) (string, bo
 }
 
 func (s *Store) recordingDirectory(tenantID, recordingID string) string {
-	sum := sha256.Sum256(scopeEncoding("sandbox-runtime/local-recording-directory/v2", tenantID, recordingID))
+	sum := sha256.Sum256(scopeEncoding("sandbox/local-recording-directory/v2", tenantID, recordingID))
 	return filepath.Join(s.directory, hex.EncodeToString(sum[:]))
 }
 
 func segmentAAD(tenantID, recordingID, keyReference string, sequence int64) []byte {
-	result := scopeEncoding("sandbox-runtime/local-recording-segment-aad/v2", tenantID, recordingID, keyReference)
+	result := scopeEncoding("sandbox/local-recording-segment-aad/v2", tenantID, recordingID, keyReference)
 	buffer := make([]byte, 8)
 	binary.BigEndian.PutUint64(buffer, uint64(sequence))
 	return append(result, buffer...)
@@ -275,7 +275,7 @@ func (s *Store) validKeyReference(tenantID, recordingID, value string) bool {
 		return false
 	}
 	mac := hmac.New(sha256.New, s.masterKey[:])
-	_, _ = mac.Write(scopeEncoding("sandbox-runtime/local-recording-key/v2", tenantID, recordingID))
+	_, _ = mac.Write(scopeEncoding("sandbox/local-recording-key/v2", tenantID, recordingID))
 	_, _ = mac.Write(payload[:32])
 	return hmac.Equal(payload[32:], mac.Sum(nil))
 }

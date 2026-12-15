@@ -22,7 +22,7 @@ if [ -n "$(git -C "$repository_root" status --porcelain --untracked-files=all)" 
 fi
 source_revision=$(git -C "$repository_root" rev-parse HEAD)
 platform_token=$(printf '%s' "$platform" | tr '/:' '--')
-image_tag="sandbox-runtime-desktop-phase6-candidate:${source_revision}-${platform_token}"
+image_tag="sandbox-desktop-phase6-candidate:${source_revision}-${platform_token}"
 
 "$script_dir/build-phase6-locked.sh" "$platform" "$image_tag" "$source_revision" "$accounts_file"
 

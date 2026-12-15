@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func terminalV2Fixture(t *testing.T) (Plan, *fakeRemote, ExternalPostgresRecord, time.Time, *ecdsa.PrivateKey) {
@@ -117,7 +117,7 @@ func TestTerminalV2RequiresExactExternalCertificateAndCRL(t *testing.T) {
 	plan, remote, _, now, _ := terminalV2Fixture(t)
 	receipt, err := Execute(context.Background(), plan, remote, func() time.Time { return now })
 	if err != nil || !receipt.Complete || !receipt.SelfRevoked ||
-		receipt.Protocol != "sandbox-runtime.phase6-terminal-cleanup-receipt.v2" ||
+		receipt.Protocol != "sandbox.phase6-terminal-cleanup-receipt.v2" ||
 		len(receipt.Certificates) != 3 || receipt.Certificates[2].Kind != externalPostgresKind ||
 		!receipt.Certificates[2].Confirmed || remote.certCalls != 3 ||
 		remote.tokenCalls != 2 || remote.selfCalls != 1 || VerifyReceipt(plan, receipt) != nil {
@@ -146,7 +146,7 @@ func TestTerminalV2RequiresExactExternalCertificateAndCRL(t *testing.T) {
 		})
 	}
 	for name, mutate := range map[string]func(*Receipt){
-		"downgrade receipt":            func(r *Receipt) { r.Protocol = "sandbox-runtime.phase6-terminal-cleanup-receipt.v1" },
+		"downgrade receipt":            func(r *Receipt) { r.Protocol = "sandbox.phase6-terminal-cleanup-receipt.v1" },
 		"missing external receipt":     func(r *Receipt) { r.Certificates = r.Certificates[:2] },
 		"duplicate external receipt":   func(r *Receipt) { r.Certificates[2] = r.Certificates[0] },
 		"unconfirmed external receipt": func(r *Receipt) { r.Certificates[2].Confirmed = false },
@@ -170,8 +170,8 @@ func TestTerminalV2RequiresExactExternalCertificateAndCRL(t *testing.T) {
 		"wrong serial":     func(p *Plan) { p.ExternalPostgres.Serial = strings.Repeat("ab:", 7) + "ab" },
 		"wrong issuer":     func(p *Plan) { p.ExternalPostgres.IssuerID = "00000000-0000-0000-0000-000000000002" },
 		"wrong leaf":       func(p *Plan) { p.ExternalPostgres.LeafDigest = "sha256:" + strings.Repeat("a", 64) },
-		"wrong URI":        func(p *Plan) { p.ExternalPostgres.URI = "spiffe://sandbox-runtime.test/external/vault" },
-		"wrong DNS":        func(p *Plan) { p.ExternalPostgres.DNSName = "wrong.sandbox-runtime.test" },
+		"wrong URI":        func(p *Plan) { p.ExternalPostgres.URI = "spiffe://sandbox.test/external/vault" },
+		"wrong DNS":        func(p *Plan) { p.ExternalPostgres.DNSName = "wrong.sandbox.test" },
 		"wrong mount":      func(p *Plan) { p.ExternalPostgres.MountedLeafDigest = "sha256:" + strings.Repeat("b", 64) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -213,8 +213,8 @@ func TestExternalPostgresRecordRejectsResealedSemanticDrift(t *testing.T) {
 		"wrong serial":      func(r *ExternalPostgresRecord) { r.Serial = "01:02:03:04:05:06:07:09" },
 		"wrong leaf digest": func(r *ExternalPostgresRecord) { r.LeafDigest = "sha256:" + strings.Repeat("a", 64) },
 		"wrong mount":       func(r *ExternalPostgresRecord) { r.MountedLeafDigest = "sha256:" + strings.Repeat("a", 64) },
-		"wrong uri":         func(r *ExternalPostgresRecord) { r.URI = "spiffe://sandbox-runtime.test/external/vault" },
-		"wrong dns":         func(r *ExternalPostgresRecord) { r.DNSName = "other.sandbox-runtime.test" },
+		"wrong uri":         func(r *ExternalPostgresRecord) { r.URI = "spiffe://sandbox.test/external/vault" },
+		"wrong dns":         func(r *ExternalPostgresRecord) { r.DNSName = "other.sandbox.test" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := record

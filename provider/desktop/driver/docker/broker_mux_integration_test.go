@@ -25,20 +25,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/executorbackend"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	providerremote "github.com/shell-echo/sandbox-runtime/provider/desktop/driver/remote"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/executorbackend"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	providerremote "github.com/shell-echo/sandbox/provider/desktop/driver/remote"
 )
 
 const (
-	desktopMuxIntegrationEnv       = "SANDBOX_RUNTIME_DESKTOP_MUX_INTEGRATION"
-	desktopMuxCandidateManifestEnv = "SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST"
+	desktopMuxIntegrationEnv       = "SANDBOX_DESKTOP_MUX_INTEGRATION"
+	desktopMuxCandidateManifestEnv = "SANDBOX_DESKTOP_CANDIDATE_MANIFEST"
 )
 
 type realMuxNetwork struct {
@@ -176,7 +176,7 @@ func TestDesktopMuxRealCandidateExecutorChain(t *testing.T) { //nolint:cyclop
 
 	tlsMaterial := writeRealMuxTLS(t, runtimeDirectory)
 	backendAddress := freeRealMuxAddress(t)
-	backend, err := executorbackend.NewDesktop(executorbackend.DesktopConfig{Role: "desktop", ListenAddress: backendAddress, BrokerSocketPath: socket, ExecutorIdentity: "executor-desktop-1", ServerCertificateFile: tlsMaterial.serverCertificate, ServerPrivateKeyFile: tlsMaterial.serverKey, ClientCABundleFile: tlsMaterial.caCertificate, AllowedClientIdentities: []string{"spiffe://sandbox-runtime/provider"}, MaxSessions: 4, OperationTimeout: 10 * time.Second})
+	backend, err := executorbackend.NewDesktop(executorbackend.DesktopConfig{Role: "desktop", ListenAddress: backendAddress, BrokerSocketPath: socket, ExecutorIdentity: "executor-desktop-1", ServerCertificateFile: tlsMaterial.serverCertificate, ServerPrivateKeyFile: tlsMaterial.serverKey, ClientCABundleFile: tlsMaterial.caCertificate, AllowedClientIdentities: []string{"spiffe://sandbox/provider"}, MaxSessions: 4, OperationTimeout: 10 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func writeRealMuxTLS(t *testing.T, directory string) realMuxTLS {
 			template.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
 		} else {
 			template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
-			template.URIs = []*url.URL{{Scheme: "spiffe", Host: "sandbox-runtime", Path: "/provider"}}
+			template.URIs = []*url.URL{{Scheme: "spiffe", Host: "sandbox", Path: "/provider"}}
 			if identity != template.URIs[0].String() {
 				t.Fatal("unexpected test identity")
 			}
@@ -321,7 +321,7 @@ func writeRealMuxTLS(t *testing.T, directory string) realMuxTLS {
 		t.Fatal(err)
 	}
 	serverCertificate, serverKey := writeCertificate("server", 2, true, "")
-	clientCertificate, clientKey := writeCertificate("client", 3, false, "spiffe://sandbox-runtime/provider")
+	clientCertificate, clientKey := writeCertificate("client", 3, false, "spiffe://sandbox/provider")
 	return realMuxTLS{caCertificate: caPath, serverCertificate: serverCertificate, serverKey: serverKey, clientCertificate: clientCertificate, clientKey: clientKey}
 }
 

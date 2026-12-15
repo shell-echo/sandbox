@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 var errUnsupportedCreateCapability = errors.New("requested Provider capability is unsupported")

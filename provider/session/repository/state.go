@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
+	"github.com/shell-echo/sandbox/provider/session"
 )
 
 const (

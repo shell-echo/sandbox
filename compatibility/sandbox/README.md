@@ -1,8 +1,8 @@
 # Provider Contract Compatibility
 
-This directory pins the repository-owned Provider Contract (`contract/`) used by `sandbox-runtime`.
+This directory pins the repository-owned Provider Contract (`contract/`) used by `sandbox`.
 
-- **Lock file**: `compatibility/sandbox-runtime/contract.lock.json`
+- **Lock file**: `compatibility/sandbox/contract.lock.json`
 - **Normative specification**: `contract/specification/provider-calling-standard-v1.md`
 - **OpenAPI, schemas, semantic rules, and fixtures**: `contract/`
 

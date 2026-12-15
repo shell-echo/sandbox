@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // The field order mirrors the production v2 material-agent decoder's closed
@@ -325,7 +325,7 @@ func slice6BuildRuntimeMaterialAgentConfig(composed slice6VaultComposedInputs,
 		return nil, errors.New("material-agent credential binding unavailable")
 	}
 	config := slice6MaterialAgentConfig{
-		Protocol:   "sandbox-runtime.workload-material-agent-config.v2",
+		Protocol:   "sandbox.workload-material-agent-config.v2",
 		SocketPath: material.SocketPath, SocketUID: material.AgentUID, SocketGID: material.OwnerGID,
 		ExpectedClientUID: material.OwnerUID, ExpectedClientGID: material.OwnerGID,
 		Role: access.Role, MaxConnections: material.MaxConnections, MaxResolutions: 0, Migration: migration,
@@ -335,7 +335,7 @@ func slice6BuildRuntimeMaterialAgentConfig(composed slice6VaultComposedInputs,
 		CredentialBackendID: "vault-primary", CredentialTTLSeconds: 600,
 		CredentialBinding: credential,
 		VaultEndpoint:     "https://" + net.JoinHostPort(address, "8200"),
-		VaultServerName:   "vault.sandbox-runtime.test", VaultMount: "kv", VaultReferenceAuthority: "phase6",
+		VaultServerName:   "vault.sandbox.test", VaultMount: "kv", VaultReferenceAuthority: "phase6",
 		OperationTimeoutSeconds: 15, Bindings: slices.Clone(access.Bindings),
 		BreakGlassSocket: delivery.SocketPath, BreakGlassControllerSocket: consume.SocketPath,
 		BreakGlassControllerUID: consume.ServerUID, BreakGlassControllerGID: consume.ServerGID,

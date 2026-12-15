@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // ErrAccessorAbsent may only mean Vault returned its exact documented invalid
@@ -88,9 +88,9 @@ func verifyReceiptAt(plan Plan, receipt Receipt, observedAt time.Time) error {
 		len(receipt.Tokens) != len(plan.Tokens) {
 		return ErrInvalid
 	}
-	wantProtocol := "sandbox-runtime.phase6-terminal-cleanup-receipt.v1"
+	wantProtocol := "sandbox.phase6-terminal-cleanup-receipt.v1"
 	if plan.Protocol == ProtocolV2ID {
-		wantProtocol = "sandbox-runtime.phase6-terminal-cleanup-receipt.v2"
+		wantProtocol = "sandbox.phase6-terminal-cleanup-receipt.v2"
 	}
 	if receipt.Protocol != wantProtocol {
 		return ErrInvalid
@@ -130,10 +130,10 @@ func (p Plan) ValidateAt(observedAt time.Time) error {
 		return ErrInvalid
 	}
 	certificateCount := 2
-	digestDomain := "sandbox-runtime/phase6-terminal-cleanup-plan/v1\x00"
+	digestDomain := "sandbox/phase6-terminal-cleanup-plan/v1\x00"
 	if p.Protocol == ProtocolV2ID {
 		certificateCount = 3
-		digestDomain = "sandbox-runtime/phase6-terminal-cleanup-plan/v2\x00"
+		digestDomain = "sandbox/phase6-terminal-cleanup-plan/v2\x00"
 	} else if p.Protocol != ProtocolID || p.ExternalPostgres != nil {
 		return ErrInvalid
 	}
@@ -203,9 +203,9 @@ func (p Plan) ValidateAt(observedAt time.Time) error {
 }
 
 func Execute(ctx context.Context, plan Plan, remote Remote, now func() time.Time) (Receipt, error) {
-	receiptProtocol := "sandbox-runtime.phase6-terminal-cleanup-receipt.v1"
+	receiptProtocol := "sandbox.phase6-terminal-cleanup-receipt.v1"
 	if plan.Protocol == ProtocolV2ID {
-		receiptProtocol = "sandbox-runtime.phase6-terminal-cleanup-receipt.v2"
+		receiptProtocol = "sandbox.phase6-terminal-cleanup-receipt.v2"
 	}
 	receipt := Receipt{Protocol: receiptProtocol,
 		RunID: plan.RunID, ProfileDigest: plan.ProfileDigest, PlanDigest: plan.Digest,
@@ -311,6 +311,6 @@ func tokenMatches(plan Plan, target TokenTarget, observed TokenObservation) bool
 }
 
 func targetDigest(kind, value string) string {
-	digest := sha256.Sum256([]byte("sandbox-runtime/phase6-terminal-cleanup-target/v1\x00" + kind + "\x00" + value))
+	digest := sha256.Sum256([]byte("sandbox/phase6-terminal-cleanup-target/v1\x00" + kind + "\x00" + value))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }

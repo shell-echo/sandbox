@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/breakglass"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/breakglass"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 func runBreakGlassScenarios(t *testing.T, ctx context.Context, environment *gateEnvironment) {

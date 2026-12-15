@@ -6,9 +6,9 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
-	"github.com/shell-echo/sandbox-runtime/internal"
-	"github.com/shell-echo/sandbox-runtime/server/api/gonic"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal"
+	"github.com/shell-echo/sandbox/server/api/gonic"
 )
 
 type instanceHandler struct {

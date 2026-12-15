@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // This opt-in diagnostic runs one real PostgreSQL 16 instance on all nine
@@ -23,8 +23,8 @@ import (
 // CN and SCRAM behavior, not Vault issuance, SQL grants, command startup or
 // the complete Slice 6 release gate.
 func TestRealSharedPostgresNineSourceHBA(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_SHARED_POSTGRES_HBA_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_SHARED_POSTGRES_HBA_INTEGRATION=1")
+	if os.Getenv("SANDBOX_SHARED_POSTGRES_HBA_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_SHARED_POSTGRES_HBA_INTEGRATION=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -125,8 +125,8 @@ func TestRealSharedPostgresNineSourceHBA(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	clientCA, clientKey, _ := integrationCA(t, now, "postgres-client-ca")
 	serverCA, serverKey, _ := integrationCA(t, now, "postgres-server-ca")
-	serverCert := integrationLeaf(t, now, serverCA, serverKey, "postgres.sandbox-runtime.test", "",
-		"postgres.sandbox-runtime.test", x509.ExtKeyUsageServerAuth)
+	serverCert := integrationLeaf(t, now, serverCA, serverKey, "postgres.sandbox.test", "",
+		"postgres.sandbox.test", x509.ExtKeyUsageServerAuth)
 	clientCABundle := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: clientCA.Raw})
 	serverCABundle := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: serverCA.Raw})
 	serverVolume := stamp + "-server-volume"
@@ -184,7 +184,7 @@ func TestRealSharedPostgresNineSourceHBA(t *testing.T) {
 			"psql", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c",
 			fmt.Sprintf("GRANT CONNECT ON DATABASE %s TO %s", item.Database, item.SQLRole))
 		leaf := integrationLeaf(t, now, clientCA, clientKey, item.SQLRole,
-			"spiffe://sandbox-runtime.test/"+item.Owner, "", x509.ExtKeyUsageClientAuth)
+			"spiffe://sandbox.test/"+item.Owner, "", x509.ExtKeyUsageClientAuth)
 		item.volume = fmt.Sprintf("%s-client-volume-%d", stamp, index)
 		files := map[string][]byte{
 			"client.crt": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Certificate.Certificate[0]}),
@@ -192,14 +192,14 @@ func TestRealSharedPostgresNineSourceHBA(t *testing.T) {
 		}
 		if index == 0 {
 			wrongCN := integrationLeaf(t, now, clientCA, clientKey, "other_role",
-				"spiffe://sandbox-runtime.test/"+item.Owner, "", x509.ExtKeyUsageClientAuth)
+				"spiffe://sandbox.test/"+item.Owner, "", x509.ExtKeyUsageClientAuth)
 			files["wrong-cn.crt"] = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: wrongCN.Certificate.Certificate[0]})
 			files["wrong-cn.key"] = wrongCN.PrivateKeyPEM
 		}
 		makeVolume(item.volume, files)
 		item.container = fmt.Sprintf("%s-client-%d", stamp, index)
 		runPostgresDocker(t, ctx, "run", "-d", "--name", item.container, "--network", item.network,
-			"--ip", item.clientIP, "--add-host", "postgres.sandbox-runtime.test:"+item.serverIP,
+			"--ip", item.clientIP, "--add-host", "postgres.sandbox.test:"+item.serverIP,
 			"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
 			"-u", "postgres", "-v", item.volume+":/pg:ro", postgresClientHBAImage, "sh", "-c", "sleep 120")
 		containerNames = append(containerNames, item.container)
@@ -238,7 +238,7 @@ func TestRealSharedPostgresNineSourceHBA(t *testing.T) {
 		}
 	}
 	connect := func(item endpoint, database, role, password, certificatePath string) (string, error) {
-		connection := "host=postgres.sandbox-runtime.test port=5432 dbname=" + database + " user=" + role +
+		connection := "host=postgres.sandbox.test port=5432 dbname=" + database + " user=" + role +
 			" sslmode=verify-full sslrootcert=/pg/server-ca.crt"
 		if certificatePath != "" {
 			connection += " sslcert=" + certificatePath + " sslkey=" + strings.TrimSuffix(certificatePath, ".crt") + ".key"

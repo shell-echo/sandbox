@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
 )
 
 func TestDriverIsIndependentAndBounded(t *testing.T) {

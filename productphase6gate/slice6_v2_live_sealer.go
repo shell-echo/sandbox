@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/runtimeadmission"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/runtimeadmission"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6V2LiveSealParams struct {

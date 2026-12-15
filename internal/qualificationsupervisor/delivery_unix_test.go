@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 func deliveryInvocationValue(a *PhaseAdmission, maxBytes int64) map[string]any {

@@ -3,7 +3,7 @@ package docker
 import (
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
 
 func TestDesktopWrapperAcceptsOnlyNeutralPolicyDocuments(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 var migrationTestNow = time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 
 func revision(id, image byte) Revision {
-	return Revision{ID: idString(id), CapabilityProfileID: "terminal-v1", RuntimeProfileID: "sandbox-runtime-terminal-v1", ContractNamespace: "urn:shell-echo:sandbox-runtime:provider-v1", ContractVersion: "1.0.0", ImageDigest: digest(image), SecurityPolicyDigest: digest(image + 1)}
+	return Revision{ID: idString(id), CapabilityProfileID: "terminal-v1", RuntimeProfileID: "sandbox-terminal-v1", ContractNamespace: "urn:shell-echo:sandbox:provider-v1", ContractVersion: "1.0.0", ImageDigest: digest(image), SecurityPolicyDigest: digest(image + 1)}
 }
 
 func idString(value byte) string { return string([]byte{'r', 'e', 'v', '-', value}) }

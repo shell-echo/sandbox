@@ -42,7 +42,7 @@ func runInit(profile, outDir string, force bool, out interface{ Write([]byte) (i
 	switch profile {
 	case "dev":
 		configContent = devStarterConfig
-		envContent = "# Local development environment\nSANDBOX_RUNTIME_APPLICATION_MODE=development\n"
+		envContent = "# Local development environment\nSANDBOX_APPLICATION_MODE=development\n"
 	case "compose":
 		configContent = composeStarterConfig
 		envContent = composeStarterEnv
@@ -83,28 +83,28 @@ func runInit(profile, outDir string, force bool, out interface{ Write([]byte) (i
 		return err
 	}
 
-	_, _ = fmt.Fprintf(out, "Initialized sandbox-runtime profile %q in %s\n", profile, outDir)
+	_, _ = fmt.Fprintf(out, "Initialized sandbox profile %q in %s\n", profile, outDir)
 	_, _ = fmt.Fprintf(out, "  - %s (mode 0600)\n", filepath.Join(outDir, "config.toml"))
 	_, _ = fmt.Fprintf(out, "  - %s (mode 0600)\n", filepath.Join(outDir, ".env"))
 	_, _ = fmt.Fprintf(out, "  - %s/ (mode 0700)\n", secretsDir)
 	_, _ = fmt.Fprintf(out, "\nNext steps:\n")
 	switch profile {
 	case "dev":
-		_, _ = fmt.Fprintf(out, "  1. sandbox-runtime doctor --config %s\n", filepath.Join(outDir, "config.toml"))
-		_, _ = fmt.Fprintf(out, "  2. sandbox-runtime serve --config %s\n", filepath.Join(outDir, "config.toml"))
+		_, _ = fmt.Fprintf(out, "  1. sandbox doctor --config %s\n", filepath.Join(outDir, "config.toml"))
+		_, _ = fmt.Fprintf(out, "  2. sandbox serve --config %s\n", filepath.Join(outDir, "config.toml"))
 	case "compose":
 		_, _ = fmt.Fprintf(out, "  1. docker compose -f deploy/docker-compose.yml up -d\n")
 		_, _ = fmt.Fprintf(out, "  2. curl http://127.0.0.1:8080/health\n")
 	case "compact-prod":
 		_, _ = fmt.Fprintf(out, "  1. Populate credentials inside %s/ (mode 0600)\n", secretsDir)
-		_, _ = fmt.Fprintf(out, "  2. sandbox-runtime doctor --config %s\n", filepath.Join(outDir, "config.toml"))
+		_, _ = fmt.Fprintf(out, "  2. sandbox doctor --config %s\n", filepath.Join(outDir, "config.toml"))
 		_, _ = fmt.Fprintf(out, "  3. docker compose -f deploy/docker-compose.prod.yml up -d\n")
 	}
 	return nil
 }
 
 const devStarterConfig = `[application]
-name = "sandbox-runtime"
+name = "sandbox"
 mode = "development"
 
 [server.api]
@@ -125,7 +125,7 @@ level = "info"
 `
 
 const composeStarterConfig = `[application]
-name = "sandbox-runtime"
+name = "sandbox"
 mode = "development"
 
 [server.api]
@@ -148,8 +148,8 @@ level = "info"
 `
 
 const composeStarterEnv = `# Docker Compose local all-in-one defaults
-SANDBOX_RUNTIME_PORT=8080
-POSTGRES_DB=sandbox_runtime
+SANDBOX_PORT=8080
+POSTGRES_DB=sandbox
 POSTGRES_USER=sandbox
 POSTGRES_PASSWORD=change-me-local-dev
 MINIO_ROOT_USER=sandboxadmin
@@ -157,7 +157,7 @@ MINIO_ROOT_PASSWORD=change-me-local-dev
 `
 
 const compactProdStarterConfig = `[application]
-name = "sandbox-runtime"
+name = "sandbox"
 mode = "production"
 
 [deployment]
@@ -181,12 +181,12 @@ host = "0.0.0.0"
 port = 8443
 
 [product_process.postgres]
-dsn_file = "/run/sandbox-runtime/secrets/postgres.dsn"
+dsn_file = "/run/sandbox/secrets/postgres.dsn"
 startup_timeout_seconds = 10
 operation_timeout_seconds = 5
 
 [product_process.identity]
-bindings_file = "/run/sandbox-runtime/secrets/identity-bindings.json"
+bindings_file = "/run/sandbox/secrets/identity-bindings.json"
 
 [logger]
 level = "info"
@@ -194,9 +194,9 @@ level = "info"
 
 const compactProdStarterEnv = `# Compact production profile environment template
 # Fill in required values before starting deploy/docker-compose.prod.yml
-SANDBOX_RUNTIME_IMAGE=ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1
-POSTGRES_DB=sandbox_runtime
-POSTGRES_USER=sandbox_runtime
+SANDBOX_IMAGE=ghcr.io/shell-echo/sandbox@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1
+POSTGRES_DB=sandbox
+POSTGRES_USER=sandbox
 POSTGRES_PASSWORD=replace-with-strong-password
-SANDBOX_RUNTIME_SECRETS_DIR=./secrets
+SANDBOX_SECRETS_DIR=./secrets
 `

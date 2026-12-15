@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/productapi/tokenidentity"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/productapi/tokenidentity"
 )
 
 const slice6ProductIdentityScopeTokenFile = "product-identity-scope-token"
@@ -89,7 +89,7 @@ func slice6VaultInstallProductIdentityMaterial(t *testing.T, ctx context.Context
 	}
 	defer clear(keyRing)
 	if _, err := tokenidentity.LoadMaterial(keyRing, "https://identity.product.example.test",
-		"urn:shell-echo:sandbox-runtime:product-api:production", 20*time.Second, 10*time.Minute); err != nil {
+		"urn:shell-echo:sandbox:product-api:production", 20*time.Second, 10*time.Minute); err != nil {
 		t.Fatal("Product identity key-ring is not admitted by production decoder")
 	}
 	digest := sha256.Sum256(keyRing)
@@ -99,7 +99,7 @@ func slice6VaultInstallProductIdentityMaterial(t *testing.T, ctx context.Context
 		Digest: "sha256:" + hex.EncodeToString(digest[:]), Window: window, Revision: revision}).Validate(now) != nil {
 		t.Fatal("Product key-ring is not valid scoped material")
 	}
-	materialDocument := slice6VaultKVMaterial{Schema: "sandbox-runtime.vault-kv-material.v1", BindingDigest: access.Bindings[0].Digest(),
+	materialDocument := slice6VaultKVMaterial{Schema: "sandbox.vault-kv-material.v1", BindingDigest: access.Bindings[0].Digest(),
 		Version: access.Bindings[0].Version, Revision: revision,
 		Digest: "sha256:" + hex.EncodeToString(digest[:]), State: string(secretref.KeyActive),
 		NotBefore: window.NotBefore.Format(time.RFC3339Nano), NotAfter: window.NotAfter.Format(time.RFC3339Nano),

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 func TestMaterialProviderV2RequiresExplicitCrossUIDDirectoryGroup(t *testing.T) {

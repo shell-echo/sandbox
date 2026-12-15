@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/providercontract"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/internal/providercontract"
+	"github.com/shell-echo/sandbox/provider"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func TestMapCapabilitiesProjectsHonestDocument(t *testing.T) {
@@ -86,7 +86,7 @@ func TestMapCapabilitiesProjectsTerminalAdvertisement(t *testing.T) {
 		len(document.Capabilities[0].Profiles) != 1 || document.Capabilities[0].Profiles[0] != "terminal-v1" {
 		t.Fatalf("terminal capability = %#v", document.Capabilities)
 	}
-	if len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-runtime-terminal-v1" ||
+	if len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-terminal-v1" ||
 		len(document.RuntimeProfiles[0].CapabilityProfileIDs) != 1 || document.RuntimeProfiles[0].CapabilityProfileIDs[0] != "terminal-v1" {
 		t.Fatalf("terminal runtime profile = %#v", document.RuntimeProfiles)
 	}
@@ -98,7 +98,7 @@ func TestMapCapabilitiesProjectsTerminalAdvertisement(t *testing.T) {
 		t.Fatal(err)
 	}
 	sourceRoot := localContractSourceRoot(t)
-	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json"), sourceRoot)
+	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json"), sourceRoot)
 	if err != nil {
 		t.Fatalf("load locked Provider projection: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestMapCapabilitiesProjectsCodingShellTerminalConnectAdvertisement(t *testi
 		t.Fatal(err)
 	}
 	sourceRoot := localContractSourceRoot(t)
-	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox-runtime/contract.lock.json"), sourceRoot)
+	projection, err := providercontract.Load(context.Background(), filepath.Join(sourceRoot, "compatibility/sandbox/contract.lock.json"), sourceRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,12 +183,12 @@ func TestMapCapabilitiesProjectsCodingShellAdvertisement(t *testing.T) {
 	if len(document.Capabilities) != 2 || document.Capabilities[0].ID != providerv1.CapabilityExec || document.Capabilities[1].ID != providerv1.CapabilityTerminal {
 		t.Fatalf("coding/shell capability projection = %#v", document.Capabilities)
 	}
-	if len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-runtime-coding-shell-v1" ||
+	if len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-coding-shell-v1" ||
 		len(document.RuntimeProfiles[0].CapabilityProfileIDs) != 2 {
 		t.Fatalf("coding/shell runtime projection = %#v", document.RuntimeProfiles)
 	}
 
-	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox-runtime/contract.lock.json"), localContractSourceRoot(t))
+	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox/contract.lock.json"), localContractSourceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,12 +253,12 @@ func TestMapCapabilitiesProjectsBrowserAdvertisement(t *testing.T) {
 		!reflect.DeepEqual(document.Capabilities[0].Profiles, []string{"browser-v1"}) {
 		t.Fatalf("browser capability projection = %#v", document.Capabilities)
 	}
-	if len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-runtime-browser-v1" ||
+	if len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-browser-v1" ||
 		!reflect.DeepEqual(document.RuntimeProfiles[0].CapabilityProfileIDs, []string{"browser-v1"}) {
 		t.Fatalf("browser runtime projection = %#v", document.RuntimeProfiles)
 	}
 
-	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox-runtime/contract.lock.json"), localContractSourceRoot(t))
+	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox/contract.lock.json"), localContractSourceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestMapCapabilitiesProjectsBrowserAdvertisement(t *testing.T) {
 }
 
 func TestBrowserCapabilityRejectionFixtures(t *testing.T) {
-	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox-runtime/contract.lock.json"), localContractSourceRoot(t))
+	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox/contract.lock.json"), localContractSourceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestMapCapabilitiesProjectsDesktopAdvertisement(t *testing.T) {
 		!reflect.DeepEqual(document.Capabilities[0].Profiles, []string{"desktop-v1"}) {
 		t.Fatalf("desktop capability projection = %#v", document.Capabilities)
 	}
-	if len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-runtime-desktop-v1" ||
+	if len(document.RuntimeProfiles) != 1 || document.RuntimeProfiles[0].ID != "sandbox-desktop-v1" ||
 		!reflect.DeepEqual(document.RuntimeProfiles[0].CapabilityProfileIDs, []string{"desktop-v1"}) {
 		t.Fatalf("desktop runtime projection = %#v", document.RuntimeProfiles)
 	}
@@ -338,7 +338,7 @@ func TestMapCapabilitiesProjectsDesktopAdvertisement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox-runtime/contract.lock.json"), localContractSourceRoot(t))
+	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox/contract.lock.json"), localContractSourceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +379,7 @@ func TestMapCapabilitiesProjectsDesktopLifecycleControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox-runtime/contract.lock.json"), localContractSourceRoot(t))
+	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox/contract.lock.json"), localContractSourceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestMapCapabilitiesProjectsDesktopLifecycleControl(t *testing.T) {
 }
 
 func TestDesktopCapabilityRejectionFixtures(t *testing.T) {
-	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox-runtime/contract.lock.json"), localContractSourceRoot(t))
+	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox/contract.lock.json"), localContractSourceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestDesktopCapabilityRejectionFixtures(t *testing.T) {
 }
 
 func TestCodingShellCapabilityRejectionFixtures(t *testing.T) {
-	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox-runtime/contract.lock.json"), localContractSourceRoot(t))
+	projection, err := providercontract.Load(context.Background(), filepath.Join(localContractSourceRoot(t), "compatibility/sandbox/contract.lock.json"), localContractSourceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -641,9 +641,9 @@ func providerTerminalAdvertisements() ([]provider.Capability, []provider.Runtime
 			Versions: []string{"1.0.0"},
 			Profiles: []string{"terminal-v1"},
 		}}, []provider.RuntimeProfile{{
-			ID:                   "sandbox-runtime-terminal-v1",
+			ID:                   "sandbox-terminal-v1",
 			IsolationClass:       "container",
-			RuntimeClassName:     "sandbox-runtime-terminal",
+			RuntimeClassName:     "sandbox-terminal",
 			Architecture:         []string{"amd64"},
 			CapabilityProfileIDs: []string{"terminal-v1"},
 		}}
@@ -654,9 +654,9 @@ func providerCodingShellAdvertisements() ([]provider.Capability, []provider.Runt
 			{ID: "sandbox.exec", Versions: []string{"1.0.0"}, Profiles: []string{"exec-v1"}},
 			{ID: "sandbox.terminal", Versions: []string{"1.0.0"}, Profiles: []string{"terminal-v1"}},
 		}, []provider.RuntimeProfile{{
-			ID:                   "sandbox-runtime-coding-shell-v1",
+			ID:                   "sandbox-coding-shell-v1",
 			IsolationClass:       "container",
-			RuntimeClassName:     "sandbox-runtime-coding-shell",
+			RuntimeClassName:     "sandbox-coding-shell",
 			Architecture:         []string{"amd64"},
 			CapabilityProfileIDs: []string{"exec-v1", "terminal-v1"},
 		}}
@@ -666,7 +666,7 @@ func providerBrowserAdvertisements() ([]provider.Capability, []provider.RuntimeP
 	return []provider.Capability{{
 			ID: "sandbox.browser", Versions: []string{"1.0.0"}, Profiles: []string{"browser-v1"},
 		}}, []provider.RuntimeProfile{{
-			ID: "sandbox-runtime-browser-v1", IsolationClass: "container", RuntimeClassName: "sandbox-runtime-browser",
+			ID: "sandbox-browser-v1", IsolationClass: "container", RuntimeClassName: "sandbox-browser",
 			Architecture: []string{"amd64"}, CapabilityProfileIDs: []string{"browser-v1"},
 		}}
 }
@@ -675,7 +675,7 @@ func providerDesktopAdvertisements() ([]provider.Capability, []provider.RuntimeP
 	return []provider.Capability{{
 			ID: "sandbox.desktop", Versions: []string{"1.0.0"}, Profiles: []string{"desktop-v1"},
 		}}, []provider.RuntimeProfile{{
-			ID: "sandbox-runtime-desktop-v1", IsolationClass: "container", RuntimeClassName: "sandbox-runtime-desktop",
+			ID: "sandbox-desktop-v1", IsolationClass: "container", RuntimeClassName: "sandbox-desktop",
 			Architecture: []string{"amd64"}, CapabilityProfileIDs: []string{"desktop-v1"},
 		}}
 }

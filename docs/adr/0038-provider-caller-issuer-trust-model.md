@@ -79,7 +79,7 @@ binding and does not weaken the existing exact URI-SAN selection rules.
 ### Wire profile and rejection classes
 
 Every protected operation carries exactly one
-`X-Sandbox-Runtime-Admission-Context` header field value. Its value is an
+`X-Sandbox-Admission-Context` header field value. Its value is an
 unpadded base64url encoding of the closed Admission Context JSON document and
 is bounded to 16,384 encoded characters and 16,384 decoded bytes. Capability
 discovery does not carry this header.

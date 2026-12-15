@@ -45,11 +45,11 @@ func observe(args []string) error {
 	}
 	serverName := args[1]
 	if len(serverName) < 4 || len(serverName) > 253 || strings.ToLower(serverName) != serverName ||
-		!strings.HasSuffix(serverName, ".sandbox-runtime.test") || strings.ContainsAny(serverName, "/:@\\ ") {
+		!strings.HasSuffix(serverName, ".sandbox.test") || strings.ContainsAny(serverName, "/:@\\ ") {
 		return errors.New("observer server identity")
 	}
 	wantedURI, err := url.Parse(args[2])
-	if err != nil || wantedURI.Scheme != "spiffe" || wantedURI.Host != "sandbox-runtime.test" ||
+	if err != nil || wantedURI.Scheme != "spiffe" || wantedURI.Host != "sandbox.test" ||
 		wantedURI.User != nil || wantedURI.RawQuery != "" || wantedURI.Fragment != "" ||
 		wantedURI.String() != args[2] {
 		return errors.New("observer URI identity")

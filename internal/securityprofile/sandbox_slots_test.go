@@ -49,7 +49,7 @@ func TestSandboxIdentitySlotsRejectAuthorityAndIdentityDrift(t *testing.T) {
 
 func TestSandboxSlotsForCapacityRejectsSilentClampAndCrossOwner(t *testing.T) {
 	profile := validProfile()
-	slots, err := profile.SandboxSlotsForCapacity("desktop-sandbox-runtime", "provider-desktop-runtime", 1)
+	slots, err := profile.SandboxSlotsForCapacity("desktop-sandbox", "provider-desktop-runtime", 1)
 	if err != nil || len(slots) != 1 || slots[0].SlotID != "desktop-0000" {
 		t.Fatalf("bound slot lookup = %+v, %v", slots, err)
 	}
@@ -57,11 +57,11 @@ func TestSandboxSlotsForCapacityRejectsSilentClampAndCrossOwner(t *testing.T) {
 		template, owner string
 		capacity        int
 	}{
-		{"desktop-sandbox-runtime", "provider-desktop-runtime", 2},
-		{"desktop-sandbox-runtime", "provider-browser-runtime", 1},
+		{"desktop-sandbox", "provider-desktop-runtime", 2},
+		{"desktop-sandbox", "provider-browser-runtime", 1},
 		{"unknown", "provider-desktop-runtime", 1},
-		{"desktop-sandbox-runtime", "provider-desktop-runtime", 0},
-		{"desktop-sandbox-runtime", "provider-desktop-runtime", 1001},
+		{"desktop-sandbox", "provider-desktop-runtime", 0},
+		{"desktop-sandbox", "provider-desktop-runtime", 1001},
 	} {
 		if _, err := profile.SandboxSlotsForCapacity(request.template, request.owner, request.capacity); err == nil {
 			t.Fatalf("capacity/owner drift accepted: %+v", request)
@@ -71,7 +71,7 @@ func TestSandboxSlotsForCapacityRejectsSilentClampAndCrossOwner(t *testing.T) {
 
 func TestSandboxPlanProjectionBindsTrustedOwnerDatabaseAndController(t *testing.T) {
 	profile := validProfile()
-	plan, err := profile.ProjectSandboxIdentityPlan("browser-sandbox-runtime", "provider-browser-runtime", 1)
+	plan, err := profile.ProjectSandboxIdentityPlan("browser-sandbox", "provider-browser-runtime", 1)
 	if err != nil || plan.Validate() != nil || plan.ProfileDigest != profile.ProfileDigest ||
 		plan.OwnerDeployment != "provider-browser-runtime" || plan.ControllerID != "browser-provider-1" ||
 		plan.DatabaseName != "provider_browser" || plan.RuntimeRole != "browser_provider_runtime" ||
@@ -87,9 +87,9 @@ func TestSandboxPlanProjectionBindsTrustedOwnerDatabaseAndController(t *testing.
 		template, owner string
 		capacity        int
 	}{
-		{"browser-sandbox-runtime", "browser-executor-backend", 1},
-		{"browser-sandbox-runtime", "provider-browser-runtime", 2},
-		{"desktop-sandbox-runtime", "provider-browser-runtime", 1},
+		{"browser-sandbox", "browser-executor-backend", 1},
+		{"browser-sandbox", "provider-browser-runtime", 2},
+		{"desktop-sandbox", "provider-browser-runtime", 1},
 	} {
 		if _, err := profile.ProjectSandboxIdentityPlan(request.template, request.owner, request.capacity); err == nil {
 			t.Fatalf("invalid owner-local projection accepted: %+v", request)
@@ -104,8 +104,8 @@ func TestSandboxIdentitySlotsExpressConfiguredMaximumWithoutClaimingRuntimeCapac
 		template, owner                                  string
 		workloadUID, workloadGID, gatewayUID, gatewayGID uint32
 	}{
-		{"browser-sandbox-runtime", "provider-browser-runtime", 10000, 12000, 14000, 16000},
-		{"desktop-sandbox-runtime", "provider-desktop-runtime", 40000, 42000, 44000, 46000},
+		{"browser-sandbox", "provider-browser-runtime", 10000, 12000, 14000, 16000},
+		{"desktop-sandbox", "provider-desktop-runtime", 40000, 42000, 44000, 46000},
 	} {
 		var template, owner Principal
 		for _, principal := range profile.Principals {
@@ -132,8 +132,8 @@ func TestSandboxIdentitySlotsExpressConfiguredMaximumWithoutClaimingRuntimeCapac
 		t.Fatalf("bounded 1000+1000 identity plan failed: bytes=%d error=%v", len(encoded), err)
 	}
 	for _, query := range []struct{ template, owner string }{
-		{"browser-sandbox-runtime", "provider-browser-runtime"},
-		{"desktop-sandbox-runtime", "provider-desktop-runtime"},
+		{"browser-sandbox", "provider-browser-runtime"},
+		{"desktop-sandbox", "provider-desktop-runtime"},
 	} {
 		selected, err := profile.SandboxSlotsForCapacity(query.template, query.owner, 1000)
 		if err != nil || len(selected) != 1000 {

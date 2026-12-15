@@ -21,7 +21,7 @@ import (
 
 const testIssuerID = "01234567-89ab-cdef-0123-456789abcdef"
 const testBrokerIssuerID = "fedcba98-7654-3210-fedc-ba9876543210"
-const testVaultURI = "spiffe://sandbox-runtime.test/external/vault"
+const testVaultURI = "spiffe://sandbox.test/external/vault"
 
 func TestObserveTwoFixedIssuersRejectsMutableAliasAndCrossIssuerCRL(t *testing.T) {
 	client, server, generalDER, generalCRL := issuerFixture(t)
@@ -157,7 +157,7 @@ func TestObserveIssuerRejectsBootstrapDrift(t *testing.T) {
 		t.Fatal("noncanonical endpoint accepted")
 	}
 	if _, err := ObserveIssuer(context.Background(), client, server.URL, serverName,
-		"spiffe://sandbox-runtime.test/external/other", []byte("short-lived-operator-token"), now); err == nil {
+		"spiffe://sandbox.test/external/other", []byte("short-lived-operator-token"), now); err == nil {
 		t.Fatal("substituted Vault URI accepted")
 	}
 	unsafe := *client
@@ -171,7 +171,7 @@ func TestObserveIssuerRejectsBootstrapDrift(t *testing.T) {
 	wrongName := *client
 	wrongTransport := client.Transport.(*http.Transport).Clone()
 	wrongTransport.TLSClientConfig = wrongTransport.TLSClientConfig.Clone()
-	wrongTransport.TLSClientConfig.ServerName = "other.sandbox-runtime.test"
+	wrongTransport.TLSClientConfig.ServerName = "other.sandbox.test"
 	wrongName.Transport = wrongTransport
 	if _, err := ObserveIssuer(context.Background(), &wrongName, server.URL, serverName, testVaultURI, []byte("short-lived-operator-token"), now); err == nil {
 		t.Fatal("substituted server identity accepted")
@@ -191,7 +191,7 @@ func TestObserveIssuerRejectsBootstrapDrift(t *testing.T) {
 		t.Fatalf("fixture Vault server identity invalid: %v", err)
 	}
 	other := *serverLeaf
-	wrongURI, _ := url.Parse("spiffe://sandbox-runtime.test/external/other")
+	wrongURI, _ := url.Parse("spiffe://sandbox.test/external/other")
 	other.URIs = []*url.URL{wrongURI}
 	if exactVaultServerIdentity(&other, testVaultURI) {
 		t.Fatal("same-name wrong-URI Vault leaf accepted")
@@ -213,7 +213,7 @@ func issuerFixture(t *testing.T) (*http.Client, *httptest.Server, []byte, []byte
 	if err != nil {
 		t.Fatal(err)
 	}
-	caTemplate := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "sandbox-runtime.test"},
+	caTemplate := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "sandbox.test"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true,
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, SubjectKeyId: []byte{1, 2, 3, 4}}
 	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)

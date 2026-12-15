@@ -31,17 +31,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref/workloadagent"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
 )
 
 const productProcessPostgresImage = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
 
 func TestProductProcessDevelopmentIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PRODUCT_PROCESS_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PRODUCT_PROCESS_INTEGRATION=1 to run")
+	if os.Getenv("SANDBOX_PRODUCT_PROCESS_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_PRODUCT_PROCESS_INTEGRATION=1 to run")
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatal("docker is required")
@@ -49,7 +49,7 @@ func TestProductProcessDevelopmentIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	runID := fmt.Sprintf("phase6-product-%d-%d", time.Now().UnixNano(), os.Getpid())
-	container := "sandbox-runtime-" + runID
+	container := "sandbox-" + runID
 	removeContainer := func() { _ = exec.Command("docker", "rm", "-f", container).Run() }
 	t.Cleanup(removeContainer)
 
@@ -75,11 +75,11 @@ func TestProductProcessDevelopmentIntegration(t *testing.T) {
 	identityPath := filepath.Join(directory, "identities.json")
 	configPath := filepath.Join(directory, "config.toml")
 	logPath := filepath.Join(directory, "product.log")
-	binaryPath := filepath.Join(directory, "sandbox-runtime")
+	binaryPath := filepath.Join(directory, "sandbox")
 	productPort := reserveLoopbackPort(t)
 	token := "phase6-product-process-token-000001"
 	writePrivateIntegrationFile(t, dsnPath, dsn+"\n")
-	identity := fmt.Sprintf(`{"version":"sandbox-runtime-product-static-identities-v1","bindings":[{"token":%q,"tenant_id":"tenant-phase6","actor_type":"human","actor_id":"actor-phase6","role":"owner"}]}`, token)
+	identity := fmt.Sprintf(`{"version":"sandbox-product-static-identities-v1","bindings":[{"token":%q,"tenant_id":"tenant-phase6","actor_type":"human","actor_id":"actor-phase6","role":"owner"}]}`, token)
 	writePrivateIntegrationFile(t, identityPath, identity)
 	configuration := fmt.Sprintf(`[application]
 mode = "development"
@@ -88,7 +88,7 @@ mode = "development"
 level = "error"
 
 [product_process]
-schema_version = "sandbox-runtime.product-process.legacy-development.v1"
+schema_version = "sandbox.product-process.legacy-development.v1"
 enabled = true
 deployment_level = "development"
 
@@ -176,8 +176,8 @@ bindings_file = %q
 }
 
 func TestProductProcessProductionKernelIntegration(t *testing.T) { //nolint:maintidx
-	if os.Getenv("SANDBOX_RUNTIME_PRODUCT_PROCESS_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PRODUCT_PROCESS_INTEGRATION=1 to run")
+	if os.Getenv("SANDBOX_PRODUCT_PROCESS_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_PRODUCT_PROCESS_INTEGRATION=1 to run")
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatal("docker is required")
@@ -185,7 +185,7 @@ func TestProductProcessProductionKernelIntegration(t *testing.T) { //nolint:main
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	runID := fmt.Sprintf("phase6-product-production-%d-%d", time.Now().UnixNano(), os.Getpid())
-	container := "sandbox-runtime-" + runID
+	container := "sandbox-" + runID
 	removeContainer := func() { _ = exec.Command("docker", "rm", "-f", container).Run() }
 	t.Cleanup(removeContainer)
 	output, err := exec.CommandContext(ctx, "docker", "run", "-d", "--name", container,
@@ -220,7 +220,7 @@ func TestProductProcessProductionKernelIntegration(t *testing.T) { //nolint:main
 	migrationConfigPath := filepath.Join(directory, "migration.toml")
 	logPath := filepath.Join(directory, "product.log")
 	migrationLogPath := filepath.Join(directory, "migration.log")
-	binaryPath := filepath.Join(directory, "sandbox-runtime")
+	binaryPath := filepath.Join(directory, "sandbox")
 	fixturePath := filepath.Join(directory, "workload-material-agent-static-fixture")
 	if output, err := exec.CommandContext(ctx, "go", "build", "-o", binaryPath, "..").CombinedOutput(); err != nil {
 		t.Fatalf("build Product process: %v: %s", err, output)
@@ -323,11 +323,11 @@ cache_seconds = 0
 	if _, err := workloadagent.NewProduction(workloadagent.Config{SocketPath: migrationAgentSocket, ExpectedUID: uint32(os.Getuid()), ExpectedGID: uint32(os.Getgid()), Role: secretref.RoleProduct, OperationTimeout: time.Second, Now: time.Now}); !errors.Is(err, secretref.ErrUnavailable) {
 		t.Fatalf("migration agent reconnect error = %v", err)
 	}
-	if _, err := adminPool.Exec(ctx, `GRANT USAGE ON SCHEMA sandbox_runtime_product TO product_runtime;
-GRANT SELECT ON sandbox_runtime_product.schema_migrations TO product_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_runtime_product TO product_runtime;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_runtime_product.schema_migrations FROM product_runtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE product_migrator IN SCHEMA sandbox_runtime_product GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO product_runtime`); err != nil {
+	if _, err := adminPool.Exec(ctx, `GRANT USAGE ON SCHEMA sandbox_product TO product_runtime;
+GRANT SELECT ON sandbox_product.schema_migrations TO product_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA sandbox_product TO product_runtime;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON sandbox_product.schema_migrations FROM product_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE product_migrator IN SCHEMA sandbox_product GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO product_runtime`); err != nil {
 		t.Fatal(err)
 	}
 	assertRuntimeRoleCannotMigrate(t, ctx, runtimeDSN)
@@ -536,10 +536,10 @@ func assertProductProcessDatabaseState(t *testing.T, ctx context.Context, dsn st
 	}
 	defer pool.Close()
 	var migrations, workspaces int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_runtime_product.schema_migrations`).Scan(&migrations); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_product.schema_migrations`).Scan(&migrations); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_runtime_product.workspaces`).Scan(&workspaces); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_product.workspaces`).Scan(&workspaces); err != nil {
 		t.Fatal(err)
 	}
 	if migrations != 13 || workspaces != 0 {
@@ -694,10 +694,10 @@ func assertRuntimeRoleCannotMigrate(t *testing.T, ctx context.Context, dsn strin
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, `CREATE TABLE sandbox_runtime_product.runtime_must_not_create (id bigint)`); err == nil {
+	if _, err := pool.Exec(ctx, `CREATE TABLE sandbox_product.runtime_must_not_create (id bigint)`); err == nil {
 		t.Fatal("runtime database role retained DDL authority")
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO sandbox_runtime_product.schema_migrations(version,digest) VALUES (999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err == nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO sandbox_product.schema_migrations(version,digest) VALUES (999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err == nil {
 		t.Fatal("runtime database role retained migration-ledger write authority")
 	}
 }
@@ -739,13 +739,13 @@ func assertSchemaCompatibilityRejectsNewer(t *testing.T, ctx context.Context, mi
 		t.Fatal(err)
 	}
 	defer runtimePool.Close()
-	if _, err := migrationPool.Exec(ctx, `INSERT INTO sandbox_runtime_product.schema_migrations(version,digest) VALUES (999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err != nil {
+	if _, err := migrationPool.Exec(ctx, `INSERT INTO sandbox_product.schema_migrations(version,digest) VALUES (999,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := productpostgres.VerifySchemaCompatibility(ctx, runtimePool); err == nil {
 		t.Fatal("runtime accepted a newer Product schema")
 	}
-	if _, err := migrationPool.Exec(ctx, `DELETE FROM sandbox_runtime_product.schema_migrations WHERE version=999`); err != nil {
+	if _, err := migrationPool.Exec(ctx, `DELETE FROM sandbox_product.schema_migrations WHERE version=999`); err != nil {
 		t.Fatal(err)
 	}
 	if err := productpostgres.VerifySchemaCompatibility(ctx, runtimePool); err != nil {
@@ -806,7 +806,7 @@ func productionIdentityMaterial(t *testing.T) (*x509.CertPool, ed25519.PrivateKe
 		t.Fatal(err)
 	}
 	keyRing, err := json.Marshal(map[string]any{
-		"version": "sandbox-runtime-product-access-key-ring-v1",
+		"version": "sandbox-product-access-key-ring-v1",
 		"keys": []map[string]any{{"kid": "product-integration-2026-09", "alg": "EdDSA", "public_key": base64.RawURLEncoding.EncodeToString(tokenPublic),
 			"not_before": now.Add(-time.Hour).Format(time.RFC3339), "not_after": now.Add(time.Hour).Format(time.RFC3339)}},
 		"revoked_key_ids": []string{},
@@ -938,7 +938,7 @@ type runningStaticProductAgent struct {
 func startStaticProductMaterialAgent(t *testing.T, parent context.Context, binary, socketPath string, materials []secretref.SecretMaterial, maxResolutions int) *runningStaticProductAgent {
 	t.Helper()
 	input := staticAgentInput{
-		Protocol: "sandbox-runtime.workload-material-static-fixture.v1", SocketPath: socketPath,
+		Protocol: "sandbox.workload-material-static-fixture.v1", SocketPath: socketPath,
 		ExpectedClientUID: uint32(os.Getuid()), ExpectedClientGID: uint32(os.Getgid()), Role: secretref.RoleProduct,
 		MaxConnections: 8, MaxResolutions: maxResolutions, Materials: make([]staticAgentMaterial, 0, len(materials)),
 	}
@@ -1058,7 +1058,7 @@ func shortProductAgentDirectory(t *testing.T) string {
 
 func signProductionToken(t *testing.T, privateKey ed25519.PrivateKey, now time.Time) string {
 	t.Helper()
-	header, _ := json.Marshal(map[string]any{"alg": "EdDSA", "kid": "product-integration-2026-09", "typ": "sandbox-runtime-product-access+jwt"})
+	header, _ := json.Marshal(map[string]any{"alg": "EdDSA", "kid": "product-integration-2026-09", "typ": "sandbox-product-access+jwt"})
 	claims, _ := json.Marshal(map[string]any{
 		"iss": "https://identity.product.example.test", "aud": "https://api.product.example.test", "sub": "actor-production",
 		"tenant_id": "tenant-production", "actor_type": "human", "actor_id": "actor-production", "role": "owner",

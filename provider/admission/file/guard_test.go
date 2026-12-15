@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	admissionfile "github.com/shell-echo/sandbox-runtime/provider/admission/file"
+	"github.com/shell-echo/sandbox/provider/admission"
+	admissionfile "github.com/shell-echo/sandbox/provider/admission/file"
 )
 
 func TestGuardRejectsReplayAndStaleFencingAcrossRestart(t *testing.T) {

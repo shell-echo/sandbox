@@ -9,17 +9,17 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/option"
 	"github.com/spf13/viper"
 )
 
 const (
 	defaultProductProcessAPIHost   = "127.0.0.1"
 	defaultProductProcessAPIPort   = 8082
-	ProductLegacyDevelopmentSchema = "sandbox-runtime.product-process.legacy-development.v1"
-	ProductProductionSchemaV2      = "sandbox-runtime.product-process.v2"
-	ProductProductionSchemaV3      = "sandbox-runtime.product-process.v3"
+	ProductLegacyDevelopmentSchema = "sandbox.product-process.legacy-development.v1"
+	ProductProductionSchemaV2      = "sandbox.product-process.v2"
+	ProductProductionSchemaV3      = "sandbox.product-process.v3"
 	ProductUnixMaterialProviderV1  = UnixWorkloadMaterialProviderV1
 )
 

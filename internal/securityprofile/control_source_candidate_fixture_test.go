@@ -10,7 +10,7 @@ import (
 // Explicitly exported synthetic declaration for cross-package source tests.
 // No image, source capability, issuer or operator approval is established.
 func TestExportControlSourceCandidateProfile(t *testing.T) {
-	directory := os.Getenv("SANDBOX_RUNTIME_CONTROL_SOURCE_PROFILE_OUTPUT")
+	directory := os.Getenv("SANDBOX_CONTROL_SOURCE_PROFILE_OUTPUT")
 	if directory == "" {
 		t.Skip("explicit synthetic declaration export")
 	}

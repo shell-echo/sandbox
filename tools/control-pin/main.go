@@ -4,8 +4,8 @@ package main
 
 import (
 	"fmt"
-	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/controldelivery"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 	"os"
 )
 

@@ -10,7 +10,7 @@ import (
 
 func validArtifact() Artifact {
 	digest := "sha256:" + strings.Repeat("a", 64)
-	return Artifact{ImageReference: "registry.example.test/sandbox-runtime@" + digest, ImageDigest: digest, SBOMDigest: digest, ProvenanceDigest: digest, SignatureDigest: digest, Architectures: []string{"amd64", "arm64"}}
+	return Artifact{ImageReference: "registry.example.test/sandbox@" + digest, ImageDigest: digest, SBOMDigest: digest, ProvenanceDigest: digest, SignatureDigest: digest, Architectures: []string{"amd64", "arm64"}}
 }
 
 func validProfile() Profile {
@@ -31,7 +31,7 @@ func TestProfileValidatesRoleBoundariesAndImmutableArtifacts(t *testing.T) {
 	if err := profile.Validate(); err == nil {
 		t.Fatal("profile content digest mismatch was accepted")
 	}
-	profile.Roles[0].Artifact.ImageReference = "registry.example.test/sandbox-runtime:latest"
+	profile.Roles[0].Artifact.ImageReference = "registry.example.test/sandbox:latest"
 	if err := profile.Validate(); err == nil {
 		t.Fatal("mutable image reference was accepted")
 	}

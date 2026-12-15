@@ -23,13 +23,13 @@ import (
 
 	"github.com/gowebpki/jcs"
 	goredis "github.com/redis/go-redis/v9"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	redisrevocation "github.com/shell-echo/sandbox-runtime/gateway/revocation/redis"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	redisrevocation "github.com/shell-echo/sandbox/gateway/revocation/redis"
 )
 
 const (
 	ProviderCommit   = "59de37d5ee22776305dfaab866c25ea6bd5406bc"
-	ContractNS       = "urn:shell-echo:sandbox-runtime:provider-v1"
+	ContractNS       = "urn:shell-echo:sandbox:provider-v1"
 	ContractRevision = "720ad15c343e71f36615dc4499edd5e764178bca"
 	ContractTree     = "343ffde0819207cf99c005096c336735dd33a735"
 
@@ -37,14 +37,14 @@ const (
 	SuiteVersion       = "1.0.0"
 	SuiteDigest        = "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"
 	SuiteDigestProfile = "rfc8785-full-document-excluding-suite-digest-v1"
-	SuiteProfile       = "sandbox-runtime-provider-v1"
+	SuiteProfile       = "sandbox-provider-v1"
 	SuiteCases         = 71
 
 	RemoteSuiteID            = "sandbox-provider-remote"
 	RemoteSuiteVersion       = "1.0.0"
 	RemoteSuiteDigest        = "sha256:167922d972229a97a64bf22bc6a36ee20d4de19a023395d9f004f00c54cc49d0"
 	RemoteSuiteDigestProfile = "rfc8785-full-document-excluding-suite-digest-v1"
-	RemoteSuiteProfile       = "sandbox-runtime-provider-remote-discovery-v1"
+	RemoteSuiteProfile       = "sandbox-provider-remote-discovery-v1"
 	RemoteSuiteCases         = 6
 
 	SharedCapacityLockPath        = "e2e/shared-capacity.lock.json"
@@ -63,7 +63,7 @@ const (
 		"save \"\"\n" +
 		"maxmemory-policy noeviction\n"
 	SharedCapacityACLTemplate = "user default off\n" +
-		"user e2e on >${PASSWORD} ~sandbox-runtime:{${NAMESPACE_SHA256}}:capacity:* " +
+		"user e2e on >${PASSWORD} ~sandbox:{${NAMESPACE_SHA256}}:capacity:* " +
 		"+ping +type +zcard +set +get +hset +hlen +hget +time +zremrangebyscore " +
 		"+zrange +incr +zadd +pexpireat +zrem +evalsha +eval\n"
 	DurableRevocationServerConfig = "bind 0.0.0.0\n" +
@@ -73,7 +73,7 @@ const (
 		"save \"\"\n" +
 		"maxmemory-policy noeviction\n"
 	DurableRevocationACLTemplate = "user default off\n" +
-		"user e2e on >${PASSWORD} ~sandbox-runtime:{${NAMESPACE_SHA256}}:revocation:* " +
+		"user e2e on >${PASSWORD} ~sandbox:{${NAMESPACE_SHA256}}:revocation:* " +
 		"+ping +type +hset +hlen +hget +time +get +set +pttl +pexpireat +evalsha +eval\n"
 
 	maxLockBytes = 64 << 10
@@ -355,7 +355,7 @@ func Verify(providerRoot string) error {
 	}
 
 	var locked providerLock
-	if err := decodeFile(filepath.Join(root, "compatibility/sandbox-runtime/contract.lock.json"), &locked); err != nil {
+	if err := decodeFile(filepath.Join(root, "compatibility/sandbox/contract.lock.json"), &locked); err != nil {
 		return err
 	}
 	if locked.FormatVersion != 2 || locked.Source.Revision != ContractRevision || locked.Source.ContractTree != ContractTree || locked.Contract.Namespace != ContractNS {
@@ -376,7 +376,7 @@ func verifyE2EProviderLock(providerRoot string) error {
 	if _, err := decodeRequiredStrictFile(lockPath, reflect.TypeOf(e2eProviderLock{}), &locked); err != nil {
 		return err
 	}
-	if locked.SchemaVersion != 2 || locked.Provider.Repository != "github.com/shell-echo/sandbox-runtime" ||
+	if locked.SchemaVersion != 2 || locked.Provider.Repository != "github.com/shell-echo/sandbox" ||
 		locked.Provider.Commit != ProviderCommit || locked.Contract.Namespace != ContractNS ||
 		locked.Contract.Revision != ContractRevision || locked.Contract.Tree != ContractTree ||
 		locked.Contract.SuiteID != SuiteID || locked.Contract.SuiteVersion != SuiteVersion ||
@@ -502,11 +502,11 @@ func computeProviderSuiteDigest(content []byte) (string, error) {
 }
 
 func providerDocumentationPath(path string) bool {
-	return path == "README.md" || path == "README.zh-CN.md" || path == "compatibility/sandbox-runtime/README.md" || strings.HasPrefix(path, "docs/")
+	return path == "README.md" || path == "README.zh-CN.md" || path == "compatibility/sandbox/README.md" || strings.HasPrefix(path, "docs/")
 }
 
 func providerLockRefreshPath(path string) bool {
-	return path == "compatibility/sandbox-runtime/contract.lock.json" ||
+	return path == "compatibility/sandbox/contract.lock.json" ||
 		path == "providerapi/v1/artifact_usage_contract_test.go" ||
 		path == "providerapi/v1/contract_test.go" ||
 		strings.HasPrefix(path, "qualification/external-caller-coding-shell-v1/") ||

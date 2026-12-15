@@ -15,11 +15,11 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
 )
 
 var desktopDriverTestTime = time.Date(2026, 9, 3, 16, 0, 0, 0, time.UTC)
@@ -288,17 +288,17 @@ func validImageInfo(t *testing.T) imageInfo {
 		user: DesktopUser, entrypoint: []string{"/usr/local/bin/desktop-runtime"}, workingDirectory: "/workspace",
 		architecture: "amd64", operatingSystem: "linux",
 		labels: map[string]string{
-			"io.github.shell-echo.sandbox-runtime.profile":                      desktopimage.ProfileID,
-			"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":      desktopimage.BrokerProtocol,
-			"io.github.shell-echo.sandbox-runtime.desktop-broker-path":          desktopimage.BrokerPath,
-			"io.github.shell-echo.sandbox-runtime.package-archive-set-digest":   manifest.Source.Manifests["linux/amd64"].PackageArchiveSetDigest,
-			"io.github.shell-echo.sandbox-runtime.provenance.source-digest":     manifest.Source.Manifests["linux/amd64"].Digest,
-			"io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch": "0",
-			"org.opencontainers.image.base.digest":                              manifest.Source.Manifests["linux/amd64"].Digest,
-			"org.opencontainers.image.base.name":                                desktopimage.SourceRepository,
-			"org.opencontainers.image.revision":                                 publication.SourceCommit,
-			"org.opencontainers.image.source":                                   "https://github.com/shell-echo/sandbox-runtime",
-			"org.opencontainers.image.version":                                  desktopimage.ProfileID,
+			"io.github.shell-echo.sandbox.profile":                      desktopimage.ProfileID,
+			"io.github.shell-echo.sandbox.desktop-broker-protocol":      desktopimage.BrokerProtocol,
+			"io.github.shell-echo.sandbox.desktop-broker-path":          desktopimage.BrokerPath,
+			"io.github.shell-echo.sandbox.package-archive-set-digest":   manifest.Source.Manifests["linux/amd64"].PackageArchiveSetDigest,
+			"io.github.shell-echo.sandbox.provenance.source-digest":     manifest.Source.Manifests["linux/amd64"].Digest,
+			"io.github.shell-echo.sandbox.provenance.source-date-epoch": "0",
+			"org.opencontainers.image.base.digest":                      manifest.Source.Manifests["linux/amd64"].Digest,
+			"org.opencontainers.image.base.name":                        desktopimage.SourceRepository,
+			"org.opencontainers.image.revision":                         publication.SourceCommit,
+			"org.opencontainers.image.source":                           "https://github.com/shell-echo/sandbox",
+			"org.opencontainers.image.version":                          desktopimage.ProfileID,
 		},
 	}
 }
@@ -318,20 +318,20 @@ func validCandidateImageInfo(t *testing.T, candidate desktopcandidate.Manifest) 
 		id: candidate.ImageDigest, user: DesktopUser, entrypoint: []string{"/usr/local/bin/desktop-runtime"}, workingDirectory: "/workspace",
 		architecture: platform.Architecture, variant: variant, operatingSystem: "linux",
 		labels: map[string]string{
-			"io.github.shell-echo.sandbox-runtime.profile":                      candidate.ProfileID,
-			"io.github.shell-echo.sandbox-runtime.candidate-classification":     desktopcandidate.Classification,
-			"io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest":    candidate.APKLockDigest,
-			"io.github.shell-echo.sandbox-runtime.desktop-broker-protocol":      candidate.BrokerProtocol,
-			"io.github.shell-echo.sandbox-runtime.desktop-broker-path":          desktopimage.BrokerPath,
-			"io.github.shell-echo.sandbox-runtime.package-archive-set-digest":   candidate.PackageArchiveSetDigest,
-			"io.github.shell-echo.sandbox-runtime.installed-set-digest":         candidate.InstalledSetDigest,
-			"io.github.shell-echo.sandbox-runtime.provenance.source-digest":     candidate.BaseImageDigest,
-			"io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch": "0",
-			"org.opencontainers.image.base.digest":                              candidate.BaseImageDigest,
-			"org.opencontainers.image.base.name":                                desktopimage.SourceRepository,
-			"org.opencontainers.image.revision":                                 candidate.SourceRevision,
-			"org.opencontainers.image.source":                                   "https://github.com/shell-echo/sandbox-runtime",
-			"org.opencontainers.image.version":                                  candidate.ProfileID,
+			"io.github.shell-echo.sandbox.profile":                      candidate.ProfileID,
+			"io.github.shell-echo.sandbox.candidate-classification":     desktopcandidate.Classification,
+			"io.github.shell-echo.sandbox.candidate-apk-lock-digest":    candidate.APKLockDigest,
+			"io.github.shell-echo.sandbox.desktop-broker-protocol":      candidate.BrokerProtocol,
+			"io.github.shell-echo.sandbox.desktop-broker-path":          desktopimage.BrokerPath,
+			"io.github.shell-echo.sandbox.package-archive-set-digest":   candidate.PackageArchiveSetDigest,
+			"io.github.shell-echo.sandbox.installed-set-digest":         candidate.InstalledSetDigest,
+			"io.github.shell-echo.sandbox.provenance.source-digest":     candidate.BaseImageDigest,
+			"io.github.shell-echo.sandbox.provenance.source-date-epoch": "0",
+			"org.opencontainers.image.base.digest":                      candidate.BaseImageDigest,
+			"org.opencontainers.image.base.name":                        desktopimage.SourceRepository,
+			"org.opencontainers.image.revision":                         candidate.SourceRevision,
+			"org.opencontainers.image.source":                           "https://github.com/shell-echo/sandbox",
+			"org.opencontainers.image.version":                          candidate.ProfileID,
 		},
 	}
 }
@@ -465,13 +465,13 @@ func TestProductionAndCandidateImagesRejectCrossUse(t *testing.T) {
 	}
 	for name, mutate := range map[string]func(*imageInfo){
 		"unexpected candidate identity": func(info *imageInfo) {
-			info.labels["io.github.shell-echo.sandbox-runtime.future"] = "unsafe"
+			info.labels["io.github.shell-echo.sandbox.future"] = "unsafe"
 		},
 		"missing candidate lock": func(info *imageInfo) {
-			delete(info.labels, "io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest")
+			delete(info.labels, "io.github.shell-echo.sandbox.candidate-apk-lock-digest")
 		},
 		"wrong candidate lock": func(info *imageInfo) {
-			info.labels["io.github.shell-echo.sandbox-runtime.candidate-apk-lock-digest"] = "sha256:" + strings.Repeat("0", 64)
+			info.labels["io.github.shell-echo.sandbox.candidate-apk-lock-digest"] = "sha256:" + strings.Repeat("0", 64)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -491,19 +491,19 @@ func TestProductionAndCandidateImagesRejectCrossUse(t *testing.T) {
 	}
 	for name, mutate := range map[string]func(*imageInfo){
 		"unexpected installed-set label": func(info *imageInfo) {
-			info.labels["io.github.shell-echo.sandbox-runtime.installed-set-digest"] = desktopimage.Phase5InstalledSetDigest
+			info.labels["io.github.shell-echo.sandbox.installed-set-digest"] = desktopimage.Phase5InstalledSetDigest
 		},
 		"missing historical custom label": func(info *imageInfo) {
-			delete(info.labels, "io.github.shell-echo.sandbox-runtime.provenance.source-date-epoch")
+			delete(info.labels, "io.github.shell-echo.sandbox.provenance.source-date-epoch")
 		},
 		"unexpected custom label": func(info *imageInfo) {
-			info.labels["io.github.shell-echo.sandbox-runtime.future"] = "unsafe"
+			info.labels["io.github.shell-echo.sandbox.future"] = "unsafe"
 		},
 		"archive drift": func(info *imageInfo) {
-			info.labels["io.github.shell-echo.sandbox-runtime.package-archive-set-digest"] = "sha256:" + strings.Repeat("0", 64)
+			info.labels["io.github.shell-echo.sandbox.package-archive-set-digest"] = "sha256:" + strings.Repeat("0", 64)
 		},
 		"source drift": func(info *imageInfo) {
-			info.labels["io.github.shell-echo.sandbox-runtime.provenance.source-digest"] = "sha256:" + strings.Repeat("0", 64)
+			info.labels["io.github.shell-echo.sandbox.provenance.source-digest"] = "sha256:" + strings.Repeat("0", 64)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -695,7 +695,7 @@ func TestDesktopBoundAuthorityProjectsPureSlotSpecsAndClosesBareAllocate(t *test
 	}
 	authority := sandboxidentity.RuntimeAuthority{
 		PlanDigest: "sha256:" + strings.Repeat("a", 64), OwnerDeployment: "provider-desktop-runtime",
-		Template: "desktop-sandbox-runtime", Namespace: options.Namespace, ControllerID: options.ControllerID,
+		Template: "desktop-sandbox", Namespace: options.Namespace, ControllerID: options.ControllerID,
 		Capacity: 2, Slots: []sandboxidentity.Slot{
 			{ID: "desktop-0000", WorkloadUID: 21000, WorkloadGID: 31000, GatewayUID: 21001, GatewayGID: 31001},
 			{ID: "desktop-0001", WorkloadUID: 21002, WorkloadGID: 31002, GatewayUID: 21003, GatewayGID: 31003},
@@ -731,7 +731,7 @@ func TestDesktopBoundCreatingCompletionIsExactAndReadOnly(t *testing.T) {
 	driver := testDriver(t, backend, network, validOptions(t, t.TempDir(), clock))
 	slot := sandboxidentity.Slot{ID: "desktop-0000", WorkloadUID: 21000, WorkloadGID: 31000, GatewayUID: 21001, GatewayGID: 31001}
 	authority := sandboxidentity.RuntimeAuthority{PlanDigest: "sha256:" + strings.Repeat("a", 64),
-		OwnerDeployment: "provider-desktop-runtime", Template: "desktop-sandbox-runtime",
+		OwnerDeployment: "provider-desktop-runtime", Template: "desktop-sandbox",
 		Namespace: driver.options.Namespace, ControllerID: driver.options.ControllerID,
 		Capacity: 1, Slots: []sandboxidentity.Slot{slot}}
 	driver.bindDesktop(authority)

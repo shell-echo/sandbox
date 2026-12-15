@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/evidencefiles"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/evidencefiles"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 var ErrEvidenceFinalization = errors.New("qualification evidence finalization failed")

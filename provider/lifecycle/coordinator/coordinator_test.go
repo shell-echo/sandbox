@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository/memory"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository/memory"
 )
 
 type testClock struct {

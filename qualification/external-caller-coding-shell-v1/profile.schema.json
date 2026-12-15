@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:qualification:external-caller-coding-shell-profile:v1",
-  "title": "Sandbox Runtime External Caller Coding/Shell Qualification Profile v1",
+  "$id": "urn:shell-echo:sandbox:qualification:external-caller-coding-shell-profile:v1",
+  "title": "Sandbox External Caller Coding/Shell Qualification Profile v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -32,7 +32,7 @@
       "const": 1
     },
     "profile_id": {
-      "const": "sandbox-runtime-external-caller-coding-shell-v1"
+      "const": "sandbox-external-caller-coding-shell-v1"
     },
     "profile_version": {
       "const": "1.0.0"
@@ -261,7 +261,7 @@
         },
         "owner": {
           "enum": [
-            "sandbox_runtime_repository",
+            "sandbox_repository",
             "external_caller_owner",
             "qualification_operator"
           ]
@@ -391,7 +391,7 @@
           "const": "v1"
         },
         "runtime_profile_id": {
-          "const": "sandbox-runtime-coding-shell-v1"
+          "const": "sandbox-coding-shell-v1"
         },
         "capabilities": {
           "type": "array",

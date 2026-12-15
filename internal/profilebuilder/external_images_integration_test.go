@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // These opt-in checks reopen complete pinned OCI archives and every compressed
@@ -25,10 +25,10 @@ func TestPinnedExternalArchiveComponent(t *testing.T) {
 	for _, item := range []struct {
 		name, reference, archiveEnv, selectedEnv string
 	}{
-		{"vault", slice6VaultImage, "SANDBOX_RUNTIME_PHASE6_VAULT_ARCHIVE", "SANDBOX_RUNTIME_PHASE6_VAULT_SELECTED"},
-		{"postgres", slice6PostgresImage, "SANDBOX_RUNTIME_PHASE6_POSTGRES_ARCHIVE", "SANDBOX_RUNTIME_PHASE6_POSTGRES_SELECTED"},
-		{"valkey", slice6ValkeyImage, "SANDBOX_RUNTIME_PHASE6_VALKEY_ARCHIVE", "SANDBOX_RUNTIME_PHASE6_VALKEY_SELECTED"},
-		{"dns", slice6DNSImage, "SANDBOX_RUNTIME_PHASE6_DNS_ARCHIVE", "SANDBOX_RUNTIME_PHASE6_DNS_SELECTED"},
+		{"vault", slice6VaultImage, "SANDBOX_PHASE6_VAULT_ARCHIVE", "SANDBOX_PHASE6_VAULT_SELECTED"},
+		{"postgres", slice6PostgresImage, "SANDBOX_PHASE6_POSTGRES_ARCHIVE", "SANDBOX_PHASE6_POSTGRES_SELECTED"},
+		{"valkey", slice6ValkeyImage, "SANDBOX_PHASE6_VALKEY_ARCHIVE", "SANDBOX_PHASE6_VALKEY_SELECTED"},
+		{"dns", slice6DNSImage, "SANDBOX_PHASE6_DNS_ARCHIVE", "SANDBOX_PHASE6_DNS_SELECTED"},
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			path, selected := os.Getenv(item.archiveEnv), os.Getenv(item.selectedEnv)
@@ -49,8 +49,8 @@ func TestPinnedExternalArchiveComponent(t *testing.T) {
 // This is the complete five-name image-input set (four complete archives),
 // still before the profile, running containers, TLS identities or scenarios.
 func TestFullPinnedExternalImageSupply(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_FULL_EXTERNAL_IMAGE_SUPPLY") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_FULL_EXTERNAL_IMAGE_SUPPLY=1 for all four private archives")
+	if os.Getenv("SANDBOX_PHASE6_FULL_EXTERNAL_IMAGE_SUPPLY") != "1" {
+		t.Skip("set SANDBOX_PHASE6_FULL_EXTERNAL_IMAGE_SUPPLY=1 for all four private archives")
 	}
 	input := externalImageInputsFromEnv(t)
 	supply, err := LoadExternalImageSupply(context.Background(), input)
@@ -74,8 +74,8 @@ func TestFullPinnedExternalImageSupply(t *testing.T) {
 // external archives. The other draft inputs are test-owned synthetic CA and
 // image/resource policy, so it is not a launchable profile or release gate.
 func TestFullPinnedExternalTopologyComponent(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_FULL_EXTERNAL_IMAGE_SUPPLY") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_FULL_EXTERNAL_IMAGE_SUPPLY=1 for all four private archives")
+	if os.Getenv("SANDBOX_PHASE6_FULL_EXTERNAL_IMAGE_SUPPLY") != "1" {
+		t.Skip("set SANDBOX_PHASE6_FULL_EXTERNAL_IMAGE_SUPPLY=1 for all four private archives")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -99,14 +99,14 @@ func externalImageInputsFromEnv(t *testing.T) ExternalImageInputs {
 		t.Fatal(err)
 	}
 	return ExternalImageInputs{SourceRoot: root, Platform: "linux/arm64/v8",
-		Vault: ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_ARCHIVE"),
-			SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_VAULT_SELECTED")},
-		Postgres: ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_POSTGRES_ARCHIVE"),
-			SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_POSTGRES_SELECTED")},
-		Valkey: ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_VALKEY_ARCHIVE"),
-			SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_VALKEY_SELECTED")},
-		DNS: ExternalArchive{Path: os.Getenv("SANDBOX_RUNTIME_PHASE6_DNS_ARCHIVE"),
-			SelectedManifestDigest: os.Getenv("SANDBOX_RUNTIME_PHASE6_DNS_SELECTED")},
+		Vault: ExternalArchive{Path: os.Getenv("SANDBOX_PHASE6_VAULT_ARCHIVE"),
+			SelectedManifestDigest: os.Getenv("SANDBOX_PHASE6_VAULT_SELECTED")},
+		Postgres: ExternalArchive{Path: os.Getenv("SANDBOX_PHASE6_POSTGRES_ARCHIVE"),
+			SelectedManifestDigest: os.Getenv("SANDBOX_PHASE6_POSTGRES_SELECTED")},
+		Valkey: ExternalArchive{Path: os.Getenv("SANDBOX_PHASE6_VALKEY_ARCHIVE"),
+			SelectedManifestDigest: os.Getenv("SANDBOX_PHASE6_VALKEY_SELECTED")},
+		DNS: ExternalArchive{Path: os.Getenv("SANDBOX_PHASE6_DNS_ARCHIVE"),
+			SelectedManifestDigest: os.Getenv("SANDBOX_PHASE6_DNS_SELECTED")},
 	}
 }
 
@@ -114,8 +114,8 @@ func externalImageInputsFromEnv(t *testing.T) ExternalImageInputs {
 // networkless observation containers. It does not start the external services,
 // validate their credentials or admit a Slice 6 deployment.
 func TestDockerPinnedExternalImageSelections(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_DOCKER_EXTERNAL_IMAGE_SELECTION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_DOCKER_EXTERNAL_IMAGE_SELECTION=1 with all four private archives")
+	if os.Getenv("SANDBOX_PHASE6_DOCKER_EXTERNAL_IMAGE_SELECTION") != "1" {
+		t.Skip("set SANDBOX_PHASE6_DOCKER_EXTERNAL_IMAGE_SELECTION=1 with all four private archives")
 	}
 	input := externalImageInputsFromEnv(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)

@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6GuestRecoveryCreatedNetworkFormat = `{{.Id}}|{{.Name}}|{{.Driver}}|{{.Internal}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}|{{index .Labels "io.github.shell-echo.sandbox-runtime.phase6-slice6-run"}}|{{json .Containers}}`
+const slice6GuestRecoveryCreatedNetworkFormat = `{{.Id}}|{{.Name}}|{{.Driver}}|{{.Internal}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}|{{index .Labels "io.github.shell-echo.sandbox.phase6-slice6-run"}}|{{json .Containers}}`
 
 const (
 	slice6GuestRecoveryCreatedProductRaw = "guest-e-created-guest-product.inspect"
@@ -62,7 +62,7 @@ func (run *slice6ReceiptEvidenceRun) createGuestRecoveryFinalNetworks(ctx contex
 	fail := func(cause error) ([]securityprofile.NetworkObservation, string, error) {
 		return nil, "", cleanupFailedSlice6NetworkBootstrap(dockerRun, cause)
 	}
-	created := slice6GuestRecoveryCreatedNetworks{Protocol: "sandbox-runtime.phase6-guest-created-networks.v1",
+	created := slice6GuestRecoveryCreatedNetworks{Protocol: "sandbox.phase6-guest-created-networks.v1",
 		RunID: run.id}
 	for _, observation := range inventory {
 		switch observation.Name {
@@ -105,7 +105,7 @@ func (run *slice6ReceiptEvidenceRun) createGuestRecoveryFinalNetworks(ctx contex
 
 func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryCreatedNetworks(
 	created slice6GuestRecoveryCreatedNetworks, productRaw, runtimeRaw []byte) (string, error) {
-	if run == nil || run.check() != nil || created.Protocol != "sandbox-runtime.phase6-guest-created-networks.v1" ||
+	if run == nil || run.check() != nil || created.Protocol != "sandbox.phase6-guest-created-networks.v1" ||
 		created.RunID != run.id || len(created.GuestProductID) != 64 || !lowerHexSlice6(created.GuestProductID) ||
 		len(created.GuestRuntimeID) != 64 || !lowerHexSlice6(created.GuestRuntimeID) ||
 		created.GuestProductID == created.GuestRuntimeID ||
@@ -144,7 +144,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryCreatedNetworks(
 	}
 	canonical, err := json.Marshal(created)
 	if err != nil || !bytes.Equal(canonical, encoded) || created.RunID != run.id ||
-		created.Protocol != "sandbox-runtime.phase6-guest-created-networks.v1" {
+		created.Protocol != "sandbox.phase6-guest-created-networks.v1" {
 		return guestreceipt.ErrUnavailable
 	}
 	for _, item := range [2]struct{ name, id, digest, file string }{
@@ -177,8 +177,8 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryCreatedNetworks(
 }
 
 func TestSlice6GuestRecoveryOriginalNetworkCreationNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_CREATED_NETWORKS_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_CREATED_NETWORKS_NO_ISSUER=1 for original network creation")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_CREATED_NETWORKS_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_CREATED_NETWORKS_NO_ISSUER=1 for original network creation")
 	}
 	dockerRun, err := newSlice6DockerRun()
 	if err != nil {

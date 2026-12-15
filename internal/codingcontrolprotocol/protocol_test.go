@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 func wireDigest(character string) string { return "sha256:" + strings.Repeat(character, 64) }
@@ -19,7 +19,7 @@ func testWirePlan() codingidentity.Plan {
 	return codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: wireDigest("d"), OwnerDeployment: "provider-runtime",
 		OwnerPrincipalDigest: wireDigest("f"), Namespace: "provider-coding",
-		ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: wireDigest("2"), ImageDigest: wireDigest("3"),
 		ImageConfigDigest: wireDigest("4"), NetworkMode: "none",
 		Limits:   codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},
@@ -42,7 +42,7 @@ func testWireAuthorities(t *testing.T) (dockercontrol.CodingCreateAuthority,
 		Deadline: now.Add(time.Minute), Spec: lifecycle.SandboxSpec{
 			SandboxID: "sandbox-1", TenantID: "tenant-1", WorkOrderID: "work-1",
 			WorkspaceID: "workspace-1", ProviderRevisionID: "revision-1",
-			RuntimeProfile: "sandbox-runtime-coding-shell-v1",
+			RuntimeProfile: "sandbox-coding-shell-v1",
 			Network:        lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone},
 			SandboxSlotKey: "coding/slot-1", LeaseExpiresAt: now.Add(time.Hour)}}
 	sandbox, operation, err := lifecycle.StartCreate(request, now)

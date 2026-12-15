@@ -16,13 +16,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/provider/desktop"
 )
 
 func TestSandboxIdentitySeparateProviderPostgresPools(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_SANDBOX_IDENTITY_POSTGRES_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_SANDBOX_IDENTITY_POSTGRES_INTEGRATION=1")
+	if os.Getenv("SANDBOX_SANDBOX_IDENTITY_POSTGRES_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_SANDBOX_IDENTITY_POSTGRES_INTEGRATION=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -79,9 +79,9 @@ func TestSandboxIdentitySeparateProviderPostgresPools(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, statement := range []string{
-			"GRANT USAGE ON SCHEMA sandbox_runtime_provider TO " + boundary.role,
-			"GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO " + boundary.role,
-			"GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO " + boundary.role,
+			"GRANT USAGE ON SCHEMA sandbox_provider TO " + boundary.role,
+			"GRANT SELECT ON sandbox_provider.schema_migrations TO " + boundary.role,
+			"GRANT SELECT,UPDATE ON sandbox_provider.control_state TO " + boundary.role,
 		} {
 			if _, err := owner.Exec(ctx, statement); err != nil {
 				owner.Close()
@@ -444,7 +444,7 @@ func TestSandboxIdentitySeparateProviderPostgresPools(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	if _, err := admin.Exec(ctx, `UPDATE sandbox_runtime_provider.control_state
+	if _, err := admin.Exec(ctx, `UPDATE sandbox_provider.control_state
 SET documents=documents-'sandbox_identity_browser_state' WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +458,7 @@ func integrationIdentityPlan(role string) sandboxidentity.Plan {
 		TemplateDigest: identityDigest("c"), ServiceName: "postgres", ServiceIdentityDigest: identityDigest("f")}
 	if role == "browser" {
 		plan.Capacity = 2
-		plan.OwnerDeployment, plan.Template, plan.ControllerID = "provider-browser-runtime", "browser-sandbox-runtime", "browser-controller-1"
+		plan.OwnerDeployment, plan.Template, plan.ControllerID = "provider-browser-runtime", "browser-sandbox", "browser-controller-1"
 		plan.Namespace, plan.TrustEdgeID, plan.MaterialBindingID = "browser-production", "provider-browser-postgres", "browser-provider-runtime-dsn"
 		plan.EgressPolicyID, plan.BrokerDeployment = "provider-browser-egress", "egress-broker-provider-browser"
 		plan.BrokerRoleEdgeID, plan.BrokerExternalEdgeID = "egress-role-provider-browser", "egress-provider-browser-postgres"
@@ -469,7 +469,7 @@ func integrationIdentityPlan(role string) sandboxidentity.Plan {
 		}
 	} else {
 		plan.Capacity = 1
-		plan.OwnerDeployment, plan.Template, plan.ControllerID = "provider-desktop-runtime", "desktop-sandbox-runtime", "desktop-controller-1"
+		plan.OwnerDeployment, plan.Template, plan.ControllerID = "provider-desktop-runtime", "desktop-sandbox", "desktop-controller-1"
 		plan.Namespace, plan.TrustEdgeID, plan.MaterialBindingID = "desktop-production", "provider-desktop-postgres", "desktop-provider-runtime-dsn"
 		plan.EgressPolicyID, plan.BrokerDeployment = "provider-desktop-egress", "egress-broker-provider-desktop"
 		plan.BrokerRoleEdgeID, plan.BrokerExternalEdgeID = "egress-role-provider-desktop", "egress-provider-desktop-postgres"

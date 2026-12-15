@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/product"
-	"github.com/shell-echo/sandbox-runtime/productapi"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const (
-	Version          = "sandbox-runtime-product-static-identities-v1"
+	Version          = "sandbox-product-static-identities-v1"
 	maxDocumentBytes = 256 << 10
 	maxBindings      = 128
 )

@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Sandbox Runtime Product API
+  title: Sandbox Product API
   version: 0.1.0
   description: >-
     Phase 1 design authority for the authenticated Product control plane. This

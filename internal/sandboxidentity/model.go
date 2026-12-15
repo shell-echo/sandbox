@@ -99,9 +99,9 @@ func (p Plan) ProjectRuntimeAuthority() (RuntimeAuthority, error) {
 func (a RuntimeAuthority) Validate() error {
 	owner := ""
 	switch a.Template {
-	case "browser-sandbox-runtime":
+	case "browser-sandbox":
 		owner = "provider-browser-runtime"
-	case "desktop-sandbox-runtime":
+	case "desktop-sandbox":
 		owner = "provider-desktop-runtime"
 	}
 	if owner == "" || a.OwnerDeployment != owner || !digest.MatchString(a.PlanDigest) ||
@@ -136,9 +136,9 @@ func (a RuntimeAuthority) Validate() error {
 func (p Plan) Validate() error {
 	owner := ""
 	switch p.Template {
-	case "browser-sandbox-runtime":
+	case "browser-sandbox":
 		owner = "provider-browser-runtime"
-	case "desktop-sandbox-runtime":
+	case "desktop-sandbox":
 		owner = "provider-desktop-runtime"
 	}
 	if owner == "" || p.OwnerDeployment != owner || !digest.MatchString(p.ProfileDigest) ||
@@ -189,7 +189,7 @@ func (p Plan) Digest() (string, error) {
 	if err != nil {
 		return "", ErrInvalidPlan
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-sandbox-identity-plan/v1\x00"), encoded...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-sandbox-identity-plan/v1\x00"), encoded...))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/shell-echo/sandbox-runtime/provider"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const (
@@ -240,15 +240,15 @@ func validateCapabilityAdvertisements(capabilities []providerv1.Capability, runt
 	if lifecycleControlAdvertised {
 		expectedBrowserProfiles++
 	}
-	if browserAdvertised && (runtimeProfiles[0].ID != "sandbox-runtime-browser-v1" || len(runtimeProfiles[0].CapabilityProfileIDs) != expectedBrowserProfiles || runtimeProfiles[0].CapabilityProfileIDs[0] != "browser-v1") {
-		return errors.New("browser capability must map only to runtime profile sandbox-runtime-browser-v1")
+	if browserAdvertised && (runtimeProfiles[0].ID != "sandbox-browser-v1" || len(runtimeProfiles[0].CapabilityProfileIDs) != expectedBrowserProfiles || runtimeProfiles[0].CapabilityProfileIDs[0] != "browser-v1") {
+		return errors.New("browser capability must map only to runtime profile sandbox-browser-v1")
 	}
 	expectedDesktopProfiles := 1
 	if lifecycleControlAdvertised {
 		expectedDesktopProfiles++
 	}
-	if desktopAdvertised && (runtimeProfiles[0].ID != "sandbox-runtime-desktop-v1" || len(runtimeProfiles[0].CapabilityProfileIDs) != expectedDesktopProfiles || runtimeProfiles[0].CapabilityProfileIDs[0] != "desktop-v1") {
-		return errors.New("desktop capability must map only to runtime profile sandbox-runtime-desktop-v1")
+	if desktopAdvertised && (runtimeProfiles[0].ID != "sandbox-desktop-v1" || len(runtimeProfiles[0].CapabilityProfileIDs) != expectedDesktopProfiles || runtimeProfiles[0].CapabilityProfileIDs[0] != "desktop-v1") {
+		return errors.New("desktop capability must map only to runtime profile sandbox-desktop-v1")
 	}
 
 	mappedProfiles := make(map[string]struct{})

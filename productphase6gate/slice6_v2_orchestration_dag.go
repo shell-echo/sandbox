@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // slice6V2StartupWave represents one barrier-synchronized startup tier of the
@@ -179,7 +179,7 @@ func buildSlice6V2ProductionLaunchSpec(
 
 	flags := []string{
 		"--label", slice6V2RunLabelKey + "=" + runID,
-		"--label", "io.github.shell-echo.sandbox-runtime.deployment=" + principal.Name,
+		"--label", "io.github.shell-echo.sandbox.deployment=" + principal.Name,
 		"--name", containerName,
 		"--user", fmt.Sprintf("%d:%d", principal.UID, principal.GID),
 		"--read-only",

@@ -15,16 +15,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/codingcontrolprotocol"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // Real loopback mTLS, test certificates and a fake peer monitor: this does
 // not constitute the Profile-v2 CRL or real Control/Docker release gate.
 func mutationTestClient(t *testing.T, request codingcontrolprotocol.Request, handler http.HandlerFunc) *statusClient {
 	t.Helper()
-	serverTLS, clientTLS, _ := statusTestTLS(t, "spiffe://sandbox-runtime.test/provider-runtime")
+	serverTLS, clientTLS, _ := statusTestTLS(t, "spiffe://sandbox.test/provider-runtime")
 	server := httptest.NewUnstartedServer(handler)
 	server.TLS = serverTLS
 	server.StartTLS()

@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 var ErrEvidence = errors.New("adapter supervisor evidence unavailable or invalid")

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/shell-echo/sandbox-runtime/"
+const modulePath = "github.com/shell-echo/sandbox/"
 
 func TestProductionImportsPreserveProductProviderBoundaries(t *testing.T) {
 	root := repositoryRoot(t)

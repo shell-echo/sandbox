@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 func TestControlScannerTLSDelegationRequiresV2RegistryAndExactSubject(t *testing.T) {
@@ -34,7 +34,7 @@ func TestControlScannerTLSDelegationRequiresV2RegistryAndExactSubject(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			policy.URI = "spiffe://sandbox-runtime.test/" + strings.ReplaceAll(target.name, "_", "-")
+			policy.URI = "spiffe://sandbox.test/" + strings.ReplaceAll(target.name, "_", "-")
 			if err := policy.Validate(); err != nil {
 				t.Fatalf("reviewed v2 delegation rejected: %v", err)
 			}
@@ -55,7 +55,7 @@ func TestControlScannerTLSDelegationRequiresV2RegistryAndExactSubject(t *testing
 			}
 			cross = policy
 			cross.Purpose = PostgresClientPurpose
-			cross.URI = "spiffe://sandbox-runtime.test/product-runtime"
+			cross.URI = "spiffe://sandbox.test/product-runtime"
 			cross.DNSNames, cross.Usages = nil, []string{"client_auth"}
 			cross.Postgres = PostgresClientIdentity{OwnerDeployment: "product-runtime", DatabaseName: "product",
 				RuntimeRole: "product_runtime", ServiceName: "postgres", URI: cross.URI, CommonName: "product_runtime",

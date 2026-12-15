@@ -119,7 +119,7 @@ func TestPublicationWorkflowIsManualPinnedNativeAndAttested(t *testing.T) {
 		"go-version: 1.26.5",
 		manifest.Source.Manifests["linux/amd64"].Digest,
 		manifest.Source.Manifests["linux/arm64/v8"].Digest,
-		"SANDBOX_RUNTIME_CODING_SHELL_IMAGE_INTEGRATION",
+		"SANDBOX_CODING_SHELL_IMAGE_INTEGRATION",
 		"push-by-digest=true",
 		`{"architecture":"arm64","os":"linux","variant":"v8"}`,
 		"sha-${{ github.sha }}",
@@ -132,7 +132,7 @@ func TestPublicationWorkflowIsManualPinnedNativeAndAttested(t *testing.T) {
 			t.Fatalf("publication workflow missing %q", required)
 		}
 	}
-	for _, forbidden := range []string{"\n  push:\n", "\n  pull_request:\n", "sandbox-runtime-coding-shell:latest", "qemu"} {
+	for _, forbidden := range []string{"\n  push:\n", "\n  pull_request:\n", "sandbox-coding-shell:latest", "qemu"} {
 		if strings.Contains(strings.ToLower(text), strings.ToLower(forbidden)) {
 			t.Fatalf("publication workflow contains forbidden trigger or build mode %q", forbidden)
 		}

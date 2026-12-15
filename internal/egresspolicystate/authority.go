@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
-const ledgerSchema = "sandbox-runtime.egress-policy-state-ledger.v1"
+const ledgerSchema = "sandbox.egress-policy-state-ledger.v1"
 
 type AuthorityConfig struct {
 	Binding         Binding
@@ -70,7 +70,7 @@ func InspectRevoked(path string, binding Binding) (RevocationReceipt, error) {
 	if err != nil || ledger.Status != "revoked" {
 		return RevocationReceipt{}, ErrInvalid
 	}
-	return RevocationReceipt{Protocol: "sandbox-runtime.egress-policy-revocation-receipt.v1",
+	return RevocationReceipt{Protocol: "sandbox.egress-policy-revocation-receipt.v1",
 		EnvironmentDigest: ledger.EnvironmentDigest, ProfileDigest: ledger.ProfileDigest,
 		PolicyID: ledger.PolicyID, PolicyRevision: ledger.PolicyRevision, PolicyDigest: ledger.PolicyDigest,
 		PrincipalDigest: ledger.PrincipalDigest, BrokerDigest: ledger.BrokerDigest,
@@ -244,7 +244,7 @@ func (l Ledger) CommittedAtIsZero() bool { return l.CommittedAt == "" }
 func (l Ledger) digest() string {
 	l.LedgerDigest = ""
 	document, _ := json.Marshal(l)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/egress-policy-state-ledger/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/egress-policy-state-ledger/v1\x00"), document...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 

@@ -7,8 +7,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 // An attempt digest is learned from both live canonical PID1 streams, not

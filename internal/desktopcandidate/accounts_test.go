@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func validAccounts() AccountAllowlist {
@@ -34,7 +34,7 @@ func TestAccountAllowlistClosedFiniteIdentity(t *testing.T) {
 		string(group) != "desktop-slot-30000:x:30000:\n"+"desktop-slot-30001:x:30001:\n" {
 		t.Fatalf("non-deterministic or privileged NSS fragments: %q %q %v", passwd, group, err)
 	}
-	slots := []securityprofile.SandboxIdentitySlot{{Template: "desktop-sandbox-runtime", WorkloadUID: 20000, WorkloadGID: 30000}}
+	slots := []securityprofile.SandboxIdentitySlot{{Template: "desktop-sandbox", WorkloadUID: 20000, WorkloadGID: 30000}}
 	if !allowlist.SupportsSlots(slots) {
 		t.Fatal("assigned Desktop identity unsupported")
 	}
@@ -42,7 +42,7 @@ func TestAccountAllowlistClosedFiniteIdentity(t *testing.T) {
 	if allowlist.SupportsSlots(slots) {
 		t.Fatal("UID-only match authorized a mismatched GID")
 	}
-	slots[0].Template = "browser-sandbox-runtime"
+	slots[0].Template = "browser-sandbox"
 	if allowlist.SupportsSlots(slots) {
 		t.Fatal("Desktop image accepted Browser slot")
 	}

@@ -5,9 +5,9 @@ import (
 	"encoding/base64"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 func TestAgentStartupMatchesExactProfileBinding(t *testing.T) {
@@ -71,7 +71,7 @@ func TestAgentStartupMatchesExactProfileBinding(t *testing.T) {
 		})
 	}
 	legacy := config
-	legacy.Protocol = "sandbox-runtime.workload-tls-agent-config.v2"
+	legacy.Protocol = "sandbox.workload-tls-agent-config.v2"
 	legacy.CertificateTTLSeconds = int(subject.TLS.TTLSeconds)
 	if matchesProfileBinding(profile, binding, agent, subject, legacy) {
 		t.Fatal("retired agent configuration accepted")

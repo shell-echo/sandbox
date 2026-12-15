@@ -83,7 +83,7 @@ func buildCompleteV2Fields(t *testing.T) ProfileV2 {
 				break
 			}
 		}
-		candidate.TLS.DNSNames = []string{candidate.Name + ".sandbox-runtime.test"}
+		candidate.TLS.DNSNames = []string{candidate.Name + ".sandbox.test"}
 		switch candidate.Name {
 		case "provider-docker-control":
 			candidate.DockerSocket = true
@@ -233,8 +233,8 @@ func buildCompleteV2Fields(t *testing.T) ProfileV2 {
 	template.Slots[1].WorkloadGID = 57501
 	p.CodingTemplate = template
 	p.SandboxGatewayLimits = map[string]Resources{
-		"browser-sandbox-runtime": {MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16},
-		"desktop-sandbox-runtime": {MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16}}
+		"browser-sandbox": {MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16},
+		"desktop-sandbox": {MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16}}
 	p.ExternalResourceLimits = make(map[string]Resources)
 	for _, service := range slice6DesiredExternalServices {
 		p.ExternalResourceLimits[service.name] = Resources{MemoryBytes: 64 << 20, CPUMillis: 100, PIDs: 16}

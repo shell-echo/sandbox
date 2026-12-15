@@ -31,7 +31,7 @@ func VerifyMigrationRole(ctx context.Context, migrationPool *pgxpool.Pool, migra
 		return errors.New("Product migration database role does not match configuration")
 	}
 	var migrationCanCreate bool
-	if err := migrationPool.QueryRow(ctx, `SELECT has_schema_privilege(current_user, 'sandbox_runtime_product', 'CREATE')`).Scan(&migrationCanCreate); err != nil || !migrationCanCreate {
+	if err := migrationPool.QueryRow(ctx, `SELECT has_schema_privilege(current_user, 'sandbox_product', 'CREATE')`).Scan(&migrationCanCreate); err != nil || !migrationCanCreate {
 		return errors.New("Product migration database role lacks schema authority")
 	}
 	return nil
@@ -67,13 +67,13 @@ func verifyBoundRuntimeRole(ctx context.Context, query productRuntimeQuery, data
 		return errors.New("Product runtime database role does not match configuration")
 	}
 	var runtimeCanUse, runtimeCanCreate bool
-	if err := query.QueryRow(ctx, `SELECT has_schema_privilege(current_user, 'sandbox_runtime_product', 'USAGE'), has_schema_privilege(current_user, 'sandbox_runtime_product', 'CREATE')`).Scan(&runtimeCanUse, &runtimeCanCreate); err != nil || !runtimeCanUse || runtimeCanCreate {
+	if err := query.QueryRow(ctx, `SELECT has_schema_privilege(current_user, 'sandbox_product', 'USAGE'), has_schema_privilege(current_user, 'sandbox_product', 'CREATE')`).Scan(&runtimeCanUse, &runtimeCanCreate); err != nil || !runtimeCanUse || runtimeCanCreate {
 		return errors.New("Product runtime database schema privileges are unsafe")
 	}
 	var ledgerRead, ledgerWrite bool
 	if err := query.QueryRow(ctx, `SELECT
-has_table_privilege(current_user, 'sandbox_runtime_product.schema_migrations', 'SELECT'),
-has_table_privilege(current_user, 'sandbox_runtime_product.schema_migrations', 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')`).Scan(&ledgerRead, &ledgerWrite); err != nil || !ledgerRead || ledgerWrite {
+has_table_privilege(current_user, 'sandbox_product.schema_migrations', 'SELECT'),
+has_table_privilege(current_user, 'sandbox_product.schema_migrations', 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')`).Scan(&ledgerRead, &ledgerWrite); err != nil || !ledgerRead || ledgerWrite {
 		return errors.New("Product runtime migration-ledger privileges are unsafe")
 	}
 	var tableCount int
@@ -86,7 +86,7 @@ has_table_privilege(current_user, format('%I.%I', n.nspname, c.relname), 'DELETE
 ), false)
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-WHERE n.nspname='sandbox_runtime_product' AND c.relkind='r' AND c.relname <> 'schema_migrations'`).Scan(&tableCount, &allDML); err != nil || tableCount < 1 || !allDML {
+WHERE n.nspname='sandbox_product' AND c.relkind='r' AND c.relname <> 'schema_migrations'`).Scan(&tableCount, &allDML); err != nil || tableCount < 1 || !allDML {
 		return errors.New("Product runtime application-table privileges are incomplete")
 	}
 	return nil
@@ -108,8 +108,8 @@ func VerifyBoundGatewayConnection(ctx context.Context, connection *pgx.Conn, dat
 	if err := connection.QueryRow(ctx, `SELECT
     rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls,
     EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=pg_catalog.pg_roles.oid),
-    has_schema_privilege(current_user,'sandbox_runtime_product','USAGE'),
-    has_schema_privilege(current_user,'sandbox_runtime_product','CREATE')
+    has_schema_privilege(current_user,'sandbox_product','USAGE'),
+    has_schema_privilege(current_user,'sandbox_product','CREATE')
 FROM pg_catalog.pg_roles WHERE rolname=current_user`).Scan(&elevated, &member, &canUse, &canCreate); err != nil ||
 		elevated || member || !canUse || canCreate {
 		return errors.New("Gateway database role has unsafe privileges")

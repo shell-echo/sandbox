@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // NewControllerV2 has an explicit, externally pinned v2 admission path. It

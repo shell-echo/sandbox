@@ -16,13 +16,13 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
+	"github.com/shell-echo/sandbox/gateway"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/stack"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
+	"github.com/shell-echo/sandbox-e2e/internal/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	"github.com/shell-echo/sandbox-e2e/internal/stack"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
 )
 
 const (
@@ -172,7 +172,7 @@ func RunBrowser(ctx context.Context, options Options) (_ Result, resultErr error
 		return Result{}, err
 	}
 	providerRevisionID := "provider-revision-browser-e2e-v1"
-	providerAudience := "urn:shell-echo:sandbox-runtime:provider-instance:browser-e2e"
+	providerAudience := "urn:shell-echo:sandbox:provider-instance:browser-e2e"
 	stackConfig := stack.Config{
 		Profile: stack.ProfileBrowser, ProviderAddress: providerAddress, GatewayAddress: gatewayAddress,
 		ProviderCertificateFile: material.ProviderCertificateFile, ProviderPrivateKeyFile: material.ProviderPrivateKeyFile,
@@ -385,7 +385,7 @@ func prepareBrowserGatewayImage(ctx context.Context, apiClient *client.Client, r
 	}
 	const dockerfile = `FROM scratch
 COPY browser-egress-gateway /browser-egress-gateway
-LABEL io.github.shell-echo.sandbox-runtime.component="browser-egress-gateway-v1"
+LABEL io.github.shell-echo.sandbox.component="browser-egress-gateway-v1"
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER 65532:65532
 WORKDIR /
@@ -400,7 +400,7 @@ CMD ["serve"]
 	if err != nil {
 		return "", nil, err
 	}
-	tag := "shell-echo/sandbox-runtime-browser-e2e-gateway:" + token[:16]
+	tag := "shell-echo/sandbox-browser-e2e-gateway:" + token[:16]
 	command := exec.CommandContext(ctx, "docker", "build", "--platform", "linux/"+architecture, "--provenance=false", "--tag", tag, buildRoot)
 	combined, err := command.CombinedOutput()
 	if err != nil {
@@ -433,14 +433,14 @@ func createBrowserUplink(ctx context.Context, apiClient *client.Client, namespac
 	if err != nil {
 		return "", nil, err
 	}
-	name := "sandbox-runtime-browser-e2e-uplink-" + token[:16]
+	name := "sandbox-browser-e2e-uplink-" + token[:16]
 	enableIPv4, enableIPv6 := true, false
 	created, err := apiClient.NetworkCreate(ctx, name, client.NetworkCreateOptions{
 		Driver: "bridge", Scope: "local", EnableIPv4: &enableIPv4, EnableIPv6: &enableIPv6,
 		Labels: map[string]string{
-			"io.github.shell-echo.sandbox-runtime.managed":   "true",
-			"io.github.shell-echo.sandbox-runtime.owner":     "browser-egress-uplink",
-			"io.github.shell-echo.sandbox-runtime.namespace": namespace,
+			"io.github.shell-echo.sandbox.managed":   "true",
+			"io.github.shell-echo.sandbox.owner":     "browser-egress-uplink",
+			"io.github.shell-echo.sandbox.namespace": namespace,
 		},
 	})
 	if err != nil {
@@ -458,8 +458,8 @@ func createBrowserUplink(ctx context.Context, apiClient *client.Client, namespac
 
 func cleanupBrowserResources(ctx context.Context, apiClient *client.Client, namespace string) error {
 	filters := make(client.Filters).
-		Add("label", "io.github.shell-echo.sandbox-runtime.managed=true").
-		Add("label", "io.github.shell-echo.sandbox-runtime.namespace="+namespace)
+		Add("label", "io.github.shell-echo.sandbox.managed=true").
+		Add("label", "io.github.shell-echo.sandbox.namespace="+namespace)
 	containers, err := apiClient.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: filters})
 	if err != nil {
 		return err
@@ -482,9 +482,9 @@ func cleanupBrowserResources(ctx context.Context, apiClient *client.Client, name
 
 func assertBrowserRuntimeResourcesAbsent(ctx context.Context, apiClient *client.Client, namespace, controller string) error {
 	filters := make(client.Filters).
-		Add("label", "io.github.shell-echo.sandbox-runtime.managed=true").
-		Add("label", "io.github.shell-echo.sandbox-runtime.namespace="+namespace).
-		Add("label", "io.github.shell-echo.sandbox-runtime.controller-id="+controller)
+		Add("label", "io.github.shell-echo.sandbox.managed=true").
+		Add("label", "io.github.shell-echo.sandbox.namespace="+namespace).
+		Add("label", "io.github.shell-echo.sandbox.controller-id="+controller)
 	containers, err := apiClient.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: filters})
 	if err != nil {
 		return err
@@ -501,8 +501,8 @@ func assertBrowserRuntimeResourcesAbsent(ctx context.Context, apiClient *client.
 
 func assertBrowserManagedResourcesAbsent(ctx context.Context, apiClient *client.Client, namespace string) error {
 	filters := make(client.Filters).
-		Add("label", "io.github.shell-echo.sandbox-runtime.managed=true").
-		Add("label", "io.github.shell-echo.sandbox-runtime.namespace="+namespace)
+		Add("label", "io.github.shell-echo.sandbox.managed=true").
+		Add("label", "io.github.shell-echo.sandbox.namespace="+namespace)
 	containers, err := apiClient.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: filters})
 	if err != nil {
 		return err

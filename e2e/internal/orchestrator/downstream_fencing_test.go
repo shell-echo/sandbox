@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	downstreamtransport "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/transport"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
-	redisrevocation "github.com/shell-echo/sandbox-runtime/gateway/revocation/redis"
+	downstreamtransport "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/transport"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
+	redisrevocation "github.com/shell-echo/sandbox/gateway/revocation/redis"
 )
 
 func TestDownstreamFencingRunnerRecordsOnlySuccessfulScenarioAsPassed(t *testing.T) {
@@ -447,7 +447,7 @@ func TestDownstreamHighWaterKeyMatchesLockedAdapterDerivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	namespaceDigest := sha256.Sum256([]byte("namespace-a"))
-	want := "sandbox-runtime:{" + hex.EncodeToString(namespaceDigest[:]) +
+	want := "sandbox:{" + hex.EncodeToString(namespaceDigest[:]) +
 		"}:capacity:action-fence:high-water:6f7bf5896b1b5f75a820d6e4f2645bb3d426ac9d031569ae7b861d688f994cdc"
 	if key != want {
 		t.Fatalf("high-water key = %q, want exact locked adapter derivation", key)

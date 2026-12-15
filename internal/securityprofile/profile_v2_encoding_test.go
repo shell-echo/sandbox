@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 // This oracle keeps the old two-encoding policy independent of the production
@@ -27,7 +27,7 @@ func referenceV2Encoding(t *testing.T, p ProfileV2) ([]byte, string, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/phase6-security-profile/v2\x00"), unsigned...))
+	sum := sha256.Sum256(append([]byte("sandbox/phase6-security-profile/v2\x00"), unsigned...))
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 	if len(signed) > maxBytes || expected != digest {
 		return unsigned, digest, ErrInvalidProfile

@@ -4,26 +4,26 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
 )
 
 // v3 binds the reviewed unsigned Coding candidate and a recheckable physical
 // projection. Neither held v1 nor old-image v2 states have a migration path.
-const executionReceiptProtocol = "sandbox-runtime.coding-isolated-receipts.v3"
+const executionReceiptProtocol = "sandbox.coding-isolated-receipts.v3"
 
 // All types in this file are held Control-internal types, not Provider DTOs or
 // a transport authenticator. No current command or public Profile admits them.
 // A new source-bound physical observer and PG/mTLS producer remain required.
 type executionBinding struct {
-	Storage                 controlstorage.Binding                          `json:"storage"`
+	Storage                 controlstorage.Binding                           `json:"storage"`
 	Template                securityprofile.CodingCandidateExecutionTemplate `json:"template"`
-	DaemonDigest            string                                          `json:"daemon_digest"`
-	DaemonEnvironmentDigest string                                          `json:"daemon_environment_digest"`
-	EndpointScopeDigest     string                                          `json:"endpoint_scope_digest"`
-	ControlPolicyDigest     string                                          `json:"control_policy_digest"`
+	DaemonDigest            string                                           `json:"daemon_digest"`
+	DaemonEnvironmentDigest string                                           `json:"daemon_environment_digest"`
+	EndpointScopeDigest     string                                           `json:"endpoint_scope_digest"`
+	ControlPolicyDigest     string                                           `json:"control_policy_digest"`
 }
 
 func (b executionBinding) validate() error {

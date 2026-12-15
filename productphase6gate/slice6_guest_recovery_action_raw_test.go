@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 var slice6GuestRecoveryActionRawNames = [8]string{

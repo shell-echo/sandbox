@@ -15,8 +15,8 @@ import (
 // endpoint scope, inspect containers/volumes or prove daemon quiescence. It
 // performs no Docker mutation and cannot be used as a Slice 6 release gate.
 func TestCodingDaemonInfoObservationRealAPI(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_CODING_DAEMON_INFO_OBSERVATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_CODING_DAEMON_INFO_OBSERVATION=1 for read-only Docker Info component observation")
+	if os.Getenv("SANDBOX_CODING_DAEMON_INFO_OBSERVATION") != "1" {
+		t.Skip("set SANDBOX_CODING_DAEMON_INFO_OBSERVATION=1 for read-only Docker Info component observation")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

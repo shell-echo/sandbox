@@ -24,10 +24,10 @@ import (
 	"github.com/moby/moby/client"
 	ocidigest "github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 func testCodingRawDocuments(t *testing.T) securityprofile.ImageDescriptorDocuments {
@@ -308,7 +308,7 @@ func TestCodingCompletionProjectionTamperingFailsIndependentRecheck(t *testing.T
 					t.Fatal(err)
 				}
 				proof.CompletionDigest = digest(append(
-					[]byte("sandbox-runtime/docker-control-coding-completion/v1\x00"), document...))
+					[]byte("sandbox/docker-control-coding-completion/v1\x00"), document...))
 			}
 			if proof.recheck(fixture.observer.binding, fixture.observer.authority,
 				fixture.observer.template, fixture.observer.documents, fixture.observer.policy) == nil {

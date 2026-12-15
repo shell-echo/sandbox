@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/netpolicy"
+	"github.com/shell-echo/sandbox/internal/netpolicy"
 )
 
 type ServerConfig struct {

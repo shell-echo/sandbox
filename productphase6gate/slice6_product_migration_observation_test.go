@@ -162,8 +162,8 @@ func slice6ObserveProductMigrationDatabase(ctx context.Context, postgresID strin
 }
 
 func slice6FrozenProductMigrationLedger(ctx context.Context) ([]string, error) {
-	sourceRoot, err := filepath.EvalSymlinks(os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT"))
-	revision := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION")
+	sourceRoot, err := filepath.EvalSymlinks(os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT"))
+	revision := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION")
 	if err != nil || !absoluteCleanSlice6Path(sourceRoot) || revision == "" ||
 		verifyCleanSlice6Source(ctx, sourceRoot, revision) != nil {
 		return nil, errors.New("frozen Product migration source unavailable")
@@ -188,17 +188,17 @@ func slice6ProductMigrationCatalogQuery(ctx context.Context, postgresID, kind st
 	case "activity":
 		query = "SELECT count(*) FROM pg_catalog.pg_stat_activity WHERE usename='product_migrator' AND pid<>pg_backend_pid()"
 	case "schema":
-		query = "SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname='sandbox_runtime_product'"
+		query = "SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname='sandbox_product'"
 	case "catalog":
-		query = "SELECT count(*)::text||'|'||count(*) FILTER (WHERE c.relname='schema_migrations')::text||'|'||count(*) FILTER (WHERE c.relname<>'schema_migrations')::text||'|'||count(*) FILTER (WHERE pg_catalog.pg_get_userbyid(c.relowner)<>'product_migrator')::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='sandbox_runtime_product' AND c.relkind='r'"
+		query = "SELECT count(*)::text||'|'||count(*) FILTER (WHERE c.relname='schema_migrations')::text||'|'||count(*) FILTER (WHERE c.relname<>'schema_migrations')::text||'|'||count(*) FILTER (WHERE pg_catalog.pg_get_userbyid(c.relowner)<>'product_migrator')::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='sandbox_product' AND c.relkind='r'"
 	case "ledger-exists":
-		query = "SELECT CASE WHEN to_regclass('sandbox_runtime_product.schema_migrations') IS NULL THEN 0 ELSE 1 END"
+		query = "SELECT CASE WHEN to_regclass('sandbox_product.schema_migrations') IS NULL THEN 0 ELSE 1 END"
 	case "ledger":
-		query = "SELECT version::text||'|'||digest FROM sandbox_runtime_product.schema_migrations ORDER BY version"
+		query = "SELECT version::text||'|'||digest FROM sandbox_product.schema_migrations ORDER BY version"
 	case "table-names":
-		query = "SELECT string_agg(c.relname,',' ORDER BY c.relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='sandbox_runtime_product' AND c.relkind='r' AND c.relname<>'schema_migrations'"
+		query = "SELECT string_agg(c.relname,',' ORDER BY c.relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='sandbox_product' AND c.relkind='r' AND c.relname<>'schema_migrations'"
 	case "runtime-schema-before":
-		query = "SELECT has_schema_privilege('product_runtime','sandbox_runtime_product','USAGE')::text||'|'||has_schema_privilege('product_runtime','sandbox_runtime_product','CREATE')::text"
+		query = "SELECT has_schema_privilege('product_runtime','sandbox_product','USAGE')::text||'|'||has_schema_privilege('product_runtime','sandbox_product','CREATE')::text"
 	case "runtime-grants-after":
 		query = "SELECT (" + slice6ProductRuntimeRightsExpression + ")::text"
 	default:

@@ -5,8 +5,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 // NewPeerCRLGuardV2 requires both independent operator pins. A role document

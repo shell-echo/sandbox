@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 	"github.com/spf13/viper"
 )
 
 const (
-	ProductMigrationSchemaV1 = "sandbox-runtime.product-migration.v1"
-	ProductMigrationSchemaV2 = "sandbox-runtime.product-migration.v2"
+	ProductMigrationSchemaV1 = "sandbox.product-migration.v1"
+	ProductMigrationSchemaV2 = "sandbox.product-migration.v2"
 )
 
 // ProductMigrationConfig is the one-shot Product schema authority. It is

@@ -15,12 +15,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 const (
-	ProtocolID        = "sandbox-runtime.desktop-bridge.v2"
+	ProtocolID        = "sandbox.desktop-bridge.v2"
 	Version           = 2
 	MaxDocumentBytes  = 32 << 10
 	MaxSignatureBytes = 256
@@ -124,7 +124,7 @@ func (s Statement) CalculateBrokerRequestDigest() string {
 		Version                 int                      `json:"version"`
 		ConnectionGeneration    int64                    `json:"connection_generation"`
 		MediaPolicy             desktopmedia.MediaPolicy `json:"media_policy"`
-	}{"sandbox-runtime/desktop-broker-request/v2", s.Protocol, s.ExecutorRole, s.ExecutorIdentity, s.ProviderRevisionID, s.TenantBindingDigest, s.SandboxID, s.RuntimeSessionID, s.HandoffReferenceDigest, s.AllocationReference, s.ConnectionEpoch, s.Fence, s.AuthorityExpiresAt, s.HandoffExpiresAt, s.NotBefore, s.ExecutorAuthorityDigest, s.ExecutorRequestDigest, s.Nonce, s.Version, s.ConnectionGeneration, s.MediaPolicy}
+	}{"sandbox/desktop-broker-request/v2", s.Protocol, s.ExecutorRole, s.ExecutorIdentity, s.ProviderRevisionID, s.TenantBindingDigest, s.SandboxID, s.RuntimeSessionID, s.HandoffReferenceDigest, s.AllocationReference, s.ConnectionEpoch, s.Fence, s.AuthorityExpiresAt, s.HandoffExpiresAt, s.NotBefore, s.ExecutorAuthorityDigest, s.ExecutorRequestDigest, s.Nonce, s.Version, s.ConnectionGeneration, s.MediaPolicy}
 	return digest(value)
 }
 
@@ -134,8 +134,8 @@ func (s Statement) SigningBytes() []byte {
 	document, _ := json.Marshal(struct {
 		Domain string    `json:"domain"`
 		Value  Statement `json:"value"`
-	}{"sandbox-runtime/desktop-bridge-signature/v2", s})
-	return append([]byte("sandbox-runtime/desktop-bridge-signature/v2\x00"), document...)
+	}{"sandbox/desktop-bridge-signature/v2", s})
+	return append([]byte("sandbox/desktop-bridge-signature/v2\x00"), document...)
 }
 
 func Sign(s Statement, privateKey ed25519.PrivateKey) (Envelope, error) {
@@ -191,7 +191,7 @@ func Decode(document []byte, target any) error {
 
 func digest(value any) string {
 	document, _ := json.Marshal(value)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/desktop-bridge-digest/v2\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/desktop-bridge-digest/v2\x00"), document...))
 	return fmt.Sprintf("sha256:%x", sum[:])
 }
 

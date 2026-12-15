@@ -12,12 +12,12 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 const (
-	ProtocolID     = "sandbox-runtime.desktop-handoff.v2"
+	ProtocolID     = "sandbox.desktop-handoff.v2"
 	StatusPrepared = "prepared"
 	StatusStarted  = "started"
 	StatusRejected = "rejected"
@@ -59,7 +59,7 @@ func TransportDigest(o OpenRequest) string {
 		Domain   string                     `json:"domain"`
 		Protocol string                     `json:"protocol"`
 		Open     desktophandoff.OpenRequest `json:"open"`
-	}{"sandbox-runtime/desktop-private-transport/v2", ProtocolID, o.OpenRequest}
+	}{"sandbox/desktop-private-transport/v2", ProtocolID, o.OpenRequest}
 	return digest(projection)
 }
 
@@ -133,7 +133,7 @@ func StartDigest(s Start) string {
 		AuthorityDigest      string `json:"authority_digest"`
 		RequestDigest        string `json:"request_digest"`
 		TransportDigest      string `json:"transport_digest"`
-	}{"sandbox-runtime/desktop-private-start/v2", ProtocolID, s.RequestID, s.DesktopSessionID,
+	}{"sandbox/desktop-private-start/v2", ProtocolID, s.RequestID, s.DesktopSessionID,
 		s.ConnectionGeneration, s.ConnectionEpoch, s.ControllerFence, s.AuthorityDigest,
 		s.RequestDigest, s.TransportDigest}
 	return digest(projection)
@@ -174,6 +174,6 @@ func Decode(document []byte, target any) error {
 
 func digest(value any) string {
 	document, _ := json.Marshal(value)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/desktop-private-activation/v2\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/desktop-private-activation/v2\x00"), document...))
 	return fmt.Sprintf("sha256:%x", sum[:])
 }

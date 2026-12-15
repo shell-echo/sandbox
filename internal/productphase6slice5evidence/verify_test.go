@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 func testDigest(string) string { return "sha256:" + strings.Repeat("a", 64) }
@@ -54,8 +54,8 @@ func validManifest(t *testing.T) Manifest {
 	t.Helper()
 	runtime := validRuntimeGate(t)
 	roleEvidence := RoleMaterialAndCredentials{Harness: RoleMaterialHarness, CommandDigest: testDigest("command"), ConfigDigest: runtime.Identity.ConfigDigest,
-		VaultImage: VaultImage, VaultTLS: true, WorkloadMaterialProtocol: "sandbox-runtime.workload-material.v1", WorkloadCredentialProtocol: "sandbox-runtime.workload-credential.v1",
-		BreakGlassProtocol: "sandbox-runtime.break-glass.v1", ManagementCredentialTransport: "inherited_fd_3", CredentialControllerProcesses: 2,
+		VaultImage: VaultImage, VaultTLS: true, WorkloadMaterialProtocol: "sandbox.workload-material.v1", WorkloadCredentialProtocol: "sandbox.workload-credential.v1",
+		BreakGlassProtocol: "sandbox.break-glass.v1", ManagementCredentialTransport: "inherited_fd_3", CredentialControllerProcesses: 2,
 		WorkloadMaterialAgentProcesses: 10, CredentialTTLSeconds: 30, CredentialOverlapSeconds: 3,
 		BreakGlass: BreakGlassEvidence{ControllerProcesses: 1, PersistentAuthority: true, DistinctApproversRequired: 2, MaxTTLSeconds: 900, MaxUses: 1,
 			RequestRecords: 3, ConsumedRecords: 1, RevokedRecords: 1, ExpiredRecords: 1, AuditEntries: 15, AuditHead: testDigest("head"), LedgerDigest: testDigest("ledger"), AuditDigest: testDigest("audit"),

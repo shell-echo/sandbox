@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
 )
 
 // This is a real current-source verifier reproducibility component, not a
 // complete Slice 6 artifact/bundle or live-topology release gate.
 func TestRealVerifierExecutableRebuild(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_VERIFIER_REBUILD") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_VERIFIER_REBUILD=1 for real clean-source verifier rebuild")
+	if os.Getenv("SANDBOX_PHASE6_VERIFIER_REBUILD") != "1" {
+		t.Skip("set SANDBOX_PHASE6_VERIFIER_REBUILD=1 for real clean-source verifier rebuild")
 	}
 	root, err := filepath.Abs("../..")
 	if err != nil {

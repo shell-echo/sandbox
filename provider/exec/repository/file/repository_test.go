@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	"github.com/shell-echo/sandbox-runtime/provider/exec/repository"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	"github.com/shell-echo/sandbox/provider/exec/repository"
 )
 
 var fileTestTime = time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)

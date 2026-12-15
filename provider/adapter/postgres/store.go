@@ -71,7 +71,7 @@ func readState[T any](ctx context.Context, store *Store, key string, fresh func(
 	opCtx, cancel := context.WithTimeout(ctx, store.operationTimeout)
 	defer cancel()
 	var document []byte
-	if err := store.pool.QueryRow(opCtx, `SELECT documents->$1 FROM sandbox_runtime_provider.control_state WHERE singleton`, key).Scan(&document); err != nil {
+	if err := store.pool.QueryRow(opCtx, `SELECT documents->$1 FROM sandbox_provider.control_state WHERE singleton`, key).Scan(&document); err != nil {
 		return state, stateError(ctx, opCtx, err)
 	}
 	decoded, exists, err := decodeStoredDocument(document)
@@ -105,7 +105,7 @@ func mutateState[T any](ctx context.Context, store *Store, key string, fresh fun
 	}
 	defer rollbackBounded(tx, store.operationTimeout)
 	var document []byte
-	if err := tx.QueryRow(opCtx, `SELECT documents->$1 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`, key).Scan(&document); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT documents->$1 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`, key).Scan(&document); err != nil {
 		return stateError(ctx, opCtx, err)
 	}
 	state := fresh()
@@ -140,7 +140,7 @@ func mutateState[T any](ctx context.Context, store *Store, key string, fresh fun
 	if err := guard.checkWrites(map[string][]byte{key: stored}); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_provider.control_state
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_provider.control_state
 SET documents=jsonb_set(documents,ARRAY[$1]::text[],$2::jsonb,true),revision=revision+1,updated_at=clock_timestamp()
 WHERE singleton`, key, stored); err != nil {
 		return stateError(ctx, opCtx, err)
@@ -174,7 +174,7 @@ func mutateStatePair[A, B any](ctx context.Context, store *Store,
 	}
 	defer rollbackBounded(tx, store.operationTimeout)
 	var firstDocument, secondDocument []byte
-	if err := tx.QueryRow(opCtx, `SELECT documents->$1,documents->$2 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`, firstKey, secondKey).Scan(&firstDocument, &secondDocument); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT documents->$1,documents->$2 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`, firstKey, secondKey).Scan(&firstDocument, &secondDocument); err != nil {
 		return stateError(ctx, opCtx, err)
 	}
 	first, second := freshFirst(), freshSecond()
@@ -207,7 +207,7 @@ func mutateStatePair[A, B any](ctx context.Context, store *Store,
 	if err := guard.checkWrites(map[string][]byte{firstKey: firstStored, secondKey: secondStored}); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_provider.control_state
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_provider.control_state
 SET documents=jsonb_set(jsonb_set(documents,ARRAY[$1]::text[],$3::jsonb,true),ARRAY[$2]::text[],$4::jsonb,true),revision=revision+1,updated_at=clock_timestamp()
 WHERE singleton`, firstKey, secondKey, firstStored, secondStored); err != nil {
 		return stateError(ctx, opCtx, err)
@@ -243,7 +243,7 @@ func mutateStateTriple[A, B, C any](ctx context.Context, store *Store,
 	}
 	defer rollbackBounded(tx, store.operationTimeout)
 	var firstDocument, secondDocument, thirdDocument []byte
-	if err := tx.QueryRow(opCtx, `SELECT documents->$1,documents->$2,documents->$3 FROM sandbox_runtime_provider.control_state WHERE singleton FOR UPDATE`,
+	if err := tx.QueryRow(opCtx, `SELECT documents->$1,documents->$2,documents->$3 FROM sandbox_provider.control_state WHERE singleton FOR UPDATE`,
 		firstKey, secondKey, thirdKey).Scan(&firstDocument, &secondDocument, &thirdDocument); err != nil {
 		return stateError(ctx, opCtx, err)
 	}
@@ -286,7 +286,7 @@ func mutateStateTriple[A, B, C any](ctx context.Context, store *Store,
 	if err := guard.checkWrites(map[string][]byte{firstKey: firstStored, secondKey: secondStored, thirdKey: thirdStored}); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_runtime_provider.control_state
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_provider.control_state
 SET documents=jsonb_set(jsonb_set(jsonb_set(documents,ARRAY[$1]::text[],$4::jsonb,true),ARRAY[$2]::text[],$5::jsonb,true),ARRAY[$3]::text[],$6::jsonb,true),revision=revision+1,updated_at=clock_timestamp()
 WHERE singleton`, firstKey, secondKey, thirdKey, firstStored, secondStored, thirdStored); err != nil {
 		return stateError(ctx, opCtx, err)

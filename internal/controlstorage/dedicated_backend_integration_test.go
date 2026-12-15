@@ -21,14 +21,14 @@ import (
 // production attestation. No test opens a block device or changes propagation.
 func dedicatedLiveFixture(t *testing.T) (string, Binding, DedicatedBackend) {
 	t.Helper()
-	if os.Getenv("SANDBOX_RUNTIME_DEDICATED_BACKEND") != "1" {
+	if os.Getenv("SANDBOX_DEDICATED_BACKEND") != "1" {
 		t.Skip("explicit dedicated Linux filesystem fixture required")
 	}
 	b := testBinding()
-	b.Namespace = os.Getenv("SANDBOX_RUNTIME_BACKEND_NAMESPACE")
+	b.Namespace = os.Getenv("SANDBOX_BACKEND_NAMESPACE")
 	b.StorageID = "control-execution-" + b.Namespace
 	backend := DedicatedBackend{Protocol: DedicatedBackendProtocol, Device: "/dev/loop7", Bytes: DedicatedBackendBytes,
-		BackingFile: os.Getenv("SANDBOX_RUNTIME_BACKEND_FILE")}
+		BackingFile: os.Getenv("SANDBOX_BACKEND_FILE")}
 	if b.Validate() != nil || backend.Validate() != nil || os.Geteuid() != 57010 || os.Getegid() != 57011 {
 		t.Fatal("invalid diagnostic binding or owner")
 	}
@@ -148,7 +148,7 @@ func TestDedicatedBackendRealFilesystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stage := os.Getenv("SANDBOX_RUNTIME_BACKEND_STAGE")
+	stage := os.Getenv("SANDBOX_BACKEND_STAGE")
 	if stage == "write" {
 		if len(entries) != 0 {
 			t.Fatal("raw diagnostic requires a fresh empty filesystem")

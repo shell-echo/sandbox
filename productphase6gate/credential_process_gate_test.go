@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref/workloadagent"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref/workloadagent"
 )
 
-const credentialProcessGateEnv = "SANDBOX_RUNTIME_PHASE6_CREDENTIAL_PROCESS_GATE"
+const credentialProcessGateEnv = "SANDBOX_PHASE6_CREDENTIAL_PROCESS_GATE"
 
 func TestPhase6CredentialAndBreakGlassProcessGate(t *testing.T) {
 	if os.Getenv(credentialProcessGateEnv) != "1" {

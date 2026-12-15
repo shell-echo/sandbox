@@ -51,7 +51,7 @@ func TestCodingCreationPlanBindsAllWriteInputs(t *testing.T) {
 				t.Fatal("unreviewed mount")
 			}
 		}
-		if _, ok := c.Labels["io.github.shell-echo.sandbox-runtime.phase"]; ok {
+		if _, ok := c.Labels["io.github.shell-echo.sandbox.phase"]; ok {
 			t.Fatal("probe-only label leaked")
 		}
 	}

@@ -3,7 +3,7 @@ package securityprofile
 import (
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 func TestIngressBoundaryAcceptsClosedProfile(t *testing.T) {

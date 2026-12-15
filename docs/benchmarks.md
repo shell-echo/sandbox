@@ -2,7 +2,7 @@
 
 English | [简体中文](benchmarks.zh-CN.md)
 
-`sandbox-runtime` ships a reproducible 6-dimension infrastructure benchmark harness ([`benchmarks/run-benchmark.sh`](../benchmarks/run-benchmark.sh)) covering startup latency, warm-pool checkout, command execution RTT, parallel concurrency & memory density, zero-copy shared volume I/O, and security/revocation gates.
+`sandbox` ships a reproducible 6-dimension infrastructure benchmark harness ([`benchmarks/run-benchmark.sh`](../benchmarks/run-benchmark.sh)) covering startup latency, warm-pool checkout, command execution RTT, parallel concurrency & memory density, zero-copy shared volume I/O, and security/revocation gates.
 
 ---
 
@@ -55,7 +55,7 @@ When comparing against public sandbox platforms, always account for the underlyi
 
 | Runtime / Platform | Isolation Layer | Typical Cold Start (p50) | Idle Footprint / Sandbox | Primary Strength |
 | :--- | :--- | :---: | :---: | :--- |
-| **`sandbox-runtime` (Coding + Warm Pool)** | Hardened Linux containers (`1000:1000`, RO rootfs, custom seccomp) | **~156 ms** cold / **~24 ms** warm | **~1.5–2.2 MiB** (Coding slot) | Ultra-fast startup, composable slots, human takeover & 403 live revocation |
+| **`sandbox` (Coding + Warm Pool)** | Hardened Linux containers (`1000:1000`, RO rootfs, custom seccomp) | **~156 ms** cold / **~24 ms** warm | **~1.5–2.2 MiB** (Coding slot) | Ultra-fast startup, composable slots, human takeover & 403 live revocation |
 | **Agent Infra Sandbox** | Single all-in-one container | ~2–5 s (heavy all-in-one boot) | ~600 MiB–1.5 GiB (VS Code + Jupyter + Chrome) | One-container convenience for single-user dev |
 | **E2B** | Firecracker microVM | ~250–700 ms (snapshot-assisted) | Dedicated guest kernel RAM | Hardware microVM isolation for untrusted code |
 | **Daytona** | Containers / Kata | ~740–820 ms (end-to-end API) | Container / Kata dependent | Multi-OS developer workspaces |

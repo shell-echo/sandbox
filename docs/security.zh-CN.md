@@ -18,7 +18,7 @@
 
 - **前置鉴权与输入收敛**：Provider 与 Product API 均在解析请求体之前完成鉴权，并严格限制请求体大小与拒绝未知 JSON 字段（`DisallowUnknownFields()`）。
 - **内部 mTLS / PKI**：服务间通信使用内部证书控制器签发的短时工作负载证书，通过本地 Unix Socket TLS Agent 提供轮换。
-- **CRL 与操作历史见证护栏**：浏览器动作入口与流式网关持续校验吊销状态与租约新鲜度；PostgreSQL 操作历史见证运行角色（`sandbox_runtime_witness`）严格限制仅可 `SELECT` 与按列 `UPDATE`，显式回收 `INSERT`、`CREATE`、`TEMPORARY` 与 `SET ROLE` 权限并在启动期强制校验。
+- **CRL 与操作历史见证护栏**：浏览器动作入口与流式网关持续校验吊销状态与租约新鲜度；PostgreSQL 操作历史见证运行角色（`sandbox_witness`）严格限制仅可 `SELECT` 与按列 `UPDATE`，显式回收 `INSERT`、`CREATE`、`TEMPORARY` 与 `SET ROLE` 权限并在启动期强制校验。
 
 ---
 
@@ -39,7 +39,7 @@
 
 ## 显式非声明边界（Non-Claims）
 
-`sandbox-runtime` 明确**不声明**以下能力：
+`sandbox` 明确**不声明**以下能力：
 
 - **`hostile_workload_isolation`**：共享宿主机 Linux 内核的容器隔离（namespace / cgroup / seccomp / cap-drop）不等价于硬件虚拟化 VM/microVM 对恶意内核攻击负载的硬隔离。
 - **自动云 IAM / HSM 初始化**：首次部署的根 PKI / KMS 引导仍由运维方在各自环境中显式完成。

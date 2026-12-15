@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/artifactverify"
+	"github.com/shell-echo/sandbox/internal/artifactverify"
 )
 
 func TestVerifyConfiguredStartupArtifacts(t *testing.T) {

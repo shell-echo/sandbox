@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/product"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/product"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const (
@@ -501,7 +501,7 @@ func (c *Client) provisionSlot(ctx context.Context, work product.ReconcileWork, 
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	httpRequest.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	httpRequest.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	resp, err := c.httpClient.Do(httpRequest)
 	if err != nil {
 		return product.ProviderOperationEvidence{ProviderRevisionID: c.revisionID, SandboxID: sandboxID, RequestDigest: digest,
@@ -592,7 +592,7 @@ func (c *Client) ObserveOperation(ctx context.Context, work product.ProviderObse
 	headers, err := c.signAdmission(now, admissionSigningInput{PolicyDigest: profile.PolicyDigest, TenantID: work.TenantID,
 		WorkOrderID: work.OperationID, Operation: "read_operation", SandboxID: work.SandboxID, OperationID: work.OperationID,
 		AttemptID: work.AttemptID, FencingToken: work.FencingToken, Deadline: deadline,
-		RequestContractID: "urn:shell-echo:sandbox-runtime:descriptor:operation:v1", RequestDigestProfile: "rfc8785-full-document-v1",
+		RequestContractID: "urn:shell-echo:sandbox:descriptor:operation:v1", RequestDigestProfile: "rfc8785-full-document-v1",
 		RequestDigest: digest, Method: http.MethodGet, Path: path})
 	if err != nil {
 		return product.ProviderOperationEvidence{}, product.ErrStoreUnavailable
@@ -602,7 +602,7 @@ func (c *Client) ObserveOperation(ctx context.Context, work product.ProviderObse
 		return product.ProviderOperationEvidence{}, product.ErrInvalid
 	}
 	request.Header.Set("Authorization", "Bearer "+headers.Bearer)
-	request.Header.Set("X-Sandbox-Runtime-Admission-Context", headers.Context)
+	request.Header.Set("X-Sandbox-Admission-Context", headers.Context)
 	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return product.ProviderOperationEvidence{}, errors.Join(product.ErrStoreUnavailable, err)
@@ -769,7 +769,7 @@ type admissionContext struct {
 func (c *Client) sign(now time.Time, policyDigest string, work product.ReconcileWork, sandboxID string, deadline time.Time, path, requestDigest string) (signedHeaders, error) {
 	return c.signAdmission(now, admissionSigningInput{PolicyDigest: policyDigest, TenantID: work.TenantID, WorkOrderID: work.OperationID,
 		Operation: "create", SandboxID: sandboxID, OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.SlotGeneration,
-		Deadline: deadline, RequestContractID: "urn:shell-echo:sandbox-runtime:request:create-sandbox:v1",
+		Deadline: deadline, RequestContractID: "urn:shell-echo:sandbox:request:create-sandbox:v1",
 		RequestDigestProfile: "rfc8785-request-excluding-request-digest-v1", RequestDigest: requestDigest,
 		Method: http.MethodPost, Path: path})
 }
@@ -784,7 +784,7 @@ type admissionSigningInput struct {
 }
 
 func (c *Client) signAdmission(now time.Time, input admissionSigningInput) (signedHeaders, error) {
-	contextValue := admissionContext{ContextContractID: "urn:shell-echo:sandbox-runtime:admission-context:v1", ContextDigestProfile: "rfc8785-full-document-excluding-context-digest-v1",
+	contextValue := admissionContext{ContextContractID: "urn:shell-echo:sandbox:admission-context:v1", ContextDigestProfile: "rfc8785-full-document-excluding-context-digest-v1",
 		ControllerSubject: c.authority.Subject, ProviderRevisionID: c.revisionID, ProviderInstanceAudience: c.authority.Audience,
 		TenantID: input.TenantID, WorkOrderID: input.WorkOrderID, PolicyDigest: input.PolicyDigest, PolicyDecidedAt: now.Format(time.RFC3339Nano),
 		Operation: input.Operation, SandboxID: input.SandboxID, OperationID: input.OperationID, AttemptID: input.AttemptID, FencingToken: input.FencingToken,

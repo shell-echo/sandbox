@@ -16,17 +16,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	guestdevelopment "github.com/shell-echo/sandbox-runtime/guestagent/development"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/guestagent"
+	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/product"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
 	"github.com/spf13/cobra"
 )
 
-const guestBindingFixtureProtocol = "sandbox-runtime.phase6-guest-binding-fixture.v1"
+const guestBindingFixtureProtocol = "sandbox.phase6-guest-binding-fixture.v1"
 
 // This command exists only in a separately built, digest-bound local gate
 // artifact. It is absent from the ordinary Product image and production CLI.
@@ -199,7 +199,7 @@ func runGuestBindingFixture(command *cobra.Command, _ []string) error {
 	}
 	workspaceID := created.Operation.WorkspaceID
 	var slotGeneration int64
-	if err := pool.QueryRow(ctx, `UPDATE sandbox_runtime_product.workspace_slots
+	if err := pool.QueryRow(ctx, `UPDATE sandbox_product.workspace_slots
 SET observed_state='ready',observed_generation=generation,updated_at=clock_timestamp()
 WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key=$3 AND generation=1
 AND observed_generation=0 AND observed_state='requested' AND desired_state='ready'
@@ -243,7 +243,7 @@ RETURNING generation`, input.TenantID, workspaceID, product.PrimarySlotKey).Scan
 	}
 	var durable, events, audits int
 	publicDigest := sha256.Sum256(input.PublicKey)
-	if pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_runtime_product.guest_bindings
+	if pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_product.guest_bindings
 WHERE tenant_id=$1 AND workspace_id=$2 AND guest_id=$3 AND binding_generation=$4
 AND slot_key=$5 AND slot_profile_id='coding-shell-v1' AND slot_generation=$6
 AND public_key=$7 AND credential_digest=$8 AND protocol_version=$9
@@ -252,11 +252,11 @@ AND expires_at > clock_timestamp() AND expires_at <= clock_timestamp()+interval 
 		input.TenantID, workspaceID, binding.GuestID, binding.BindingGeneration,
 		product.PrimarySlotKey, slotGeneration, input.PublicKey, publicDigest[:],
 		guestagent.ProtocolVersion).Scan(&durable) != nil || durable != 1 ||
-		pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_runtime_product.workspace_events
+		pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_product.workspace_events
 WHERE tenant_id=$1 AND workspace_id=$2 AND event_type='guest.binding.provisioned'
 AND subject_type='guest_binding' AND subject_id=$3 AND actor_type='human' AND actor_id=$4`,
 			input.TenantID, workspaceID, binding.GuestID, actor.ID).Scan(&events) != nil || events != 1 ||
-		pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_runtime_product.security_audit
+		pool.QueryRow(ctx, `SELECT count(*) FROM sandbox_product.security_audit
 WHERE tenant_id=$1 AND actor_type='human' AND actor_id=$2 AND action='guest.provision'
 AND resource_type='guest_binding' AND resource_id=$3 AND outcome='allowed' AND reason_code='authorized'`,
 			input.TenantID, actor.ID, binding.GuestID).Scan(&audits) != nil || audits != 1 {

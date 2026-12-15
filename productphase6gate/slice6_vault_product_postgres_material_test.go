@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 // Store only DSNs made from the two live, independently verified SQL logins.
@@ -79,7 +79,7 @@ func slice6VaultInstallOneProductPostgresMaterial(t *testing.T, ctx context.Cont
 	now := time.Now().UTC()
 	window := secretref.RotationWindow{NotBefore: now.Add(-time.Minute), NotAfter: now.Add(20 * time.Minute), State: secretref.KeyActive}
 	digest := sha256.Sum256(material)
-	document := slice6VaultKVMaterial{Schema: "sandbox-runtime.vault-kv-material.v1",
+	document := slice6VaultKVMaterial{Schema: "sandbox.vault-kv-material.v1",
 		BindingDigest: binding.Digest(), Version: binding.Version, Revision: "product-sql-" + run.id,
 		Digest: "sha256:" + hex.EncodeToString(digest[:]), State: string(secretref.KeyActive),
 		NotBefore: window.NotBefore.Format(time.RFC3339Nano), NotAfter: window.NotAfter.Format(time.RFC3339Nano),

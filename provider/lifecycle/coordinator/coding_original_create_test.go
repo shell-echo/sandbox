@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/repository/memory"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository"
+	"github.com/shell-echo/sandbox/provider/lifecycle/repository/memory"
 )
 
 func originalTestDigest(character string) string { return "sha256:" + strings.Repeat(character, 64) }
@@ -121,7 +121,7 @@ func newOriginalCoordinator(t *testing.T, now time.Time) (*Coordinator,
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: originalTestDigest("d"), OwnerDeployment: "provider-runtime",
 		OwnerPrincipalDigest: originalTestDigest("f"), Namespace: "provider-coding",
-		ControllerID: "provider-coding-controller", Template: "coding-sandbox-runtime",
+		ControllerID: "provider-coding-controller", Template: "coding-sandbox",
 		TemplateDigest: originalTestDigest("2"), ImageDigest: originalTestDigest("3"),
 		ImageConfigDigest: originalTestDigest("4"), NetworkMode: "none",
 		Limits:   codingidentity.Limits{MemoryBytes: 1 << 30, CPUMillis: 1000, PIDs: 64},

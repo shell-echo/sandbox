@@ -15,38 +15,38 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/tlsmaterial"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopapplication "github.com/shell-echo/sandbox-runtime/provider/desktop/application"
-	desktopdocker "github.com/shell-echo/sandbox-runtime/provider/desktop/driver/docker"
-	desktopremote "github.com/shell-echo/sandbox-runtime/provider/desktop/driver/remote"
-	"github.com/shell-echo/sandbox-runtime/provider/desktop/gateway"
-	desktoplifecycle "github.com/shell-echo/sandbox-runtime/provider/desktop/lifecycle"
-	desktopnetworkdocker "github.com/shell-echo/sandbox-runtime/provider/desktop/network/docker"
-	desktopprovenance "github.com/shell-echo/sandbox-runtime/provider/desktop/provenance/ghcli"
-	desktopreference "github.com/shell-echo/sandbox-runtime/provider/desktop/reference"
-	desktopusage "github.com/shell-echo/sandbox-runtime/provider/desktop/usage"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecycleapplication "github.com/shell-echo/sandbox-runtime/provider/lifecycle/application"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
-	"github.com/shell-echo/sandbox-runtime/providerapi"
-	providerprocess "github.com/shell-echo/sandbox-runtime/providerapi/process"
-	"github.com/shell-echo/sandbox-runtime/server"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/tlsmaterial"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	"github.com/shell-echo/sandbox/provider"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopapplication "github.com/shell-echo/sandbox/provider/desktop/application"
+	desktopdocker "github.com/shell-echo/sandbox/provider/desktop/driver/docker"
+	desktopremote "github.com/shell-echo/sandbox/provider/desktop/driver/remote"
+	"github.com/shell-echo/sandbox/provider/desktop/gateway"
+	desktoplifecycle "github.com/shell-echo/sandbox/provider/desktop/lifecycle"
+	desktopnetworkdocker "github.com/shell-echo/sandbox/provider/desktop/network/docker"
+	desktopprovenance "github.com/shell-echo/sandbox/provider/desktop/provenance/ghcli"
+	desktopreference "github.com/shell-echo/sandbox/provider/desktop/reference"
+	desktopusage "github.com/shell-echo/sandbox/provider/desktop/usage"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	"github.com/shell-echo/sandbox/provider/usage"
+	"github.com/shell-echo/sandbox/providerapi"
+	providerprocess "github.com/shell-echo/sandbox/providerapi/process"
+	"github.com/shell-echo/sandbox/server"
 )
 
 func newProductionDesktopProvider(ctx context.Context, cfg *config.ProviderProcessConfig, state *providerpostgres.Store, pool *pgxpool.Pool, registry *secretref.Registry) (*productionProviderComposition, error) { //nolint:cyclop
@@ -127,14 +127,14 @@ func newProductionDesktopProvider(ctx context.Context, cfg *config.ProviderProce
 			if profileErr != nil {
 				return fail(profileErr)
 			}
-			identityPlan, planErr = profile.ProjectSandboxIdentityPlan("desktop-sandbox-runtime", "provider-desktop-runtime",
+			identityPlan, planErr = profile.ProjectSandboxIdentityPlan("desktop-sandbox", "provider-desktop-runtime",
 				dockerConfig.MaxSessionsPerController)
 		} else {
 			profile, profileErr := loadProviderSecurityProfile(cfg)
 			if profileErr != nil {
 				return fail(profileErr)
 			}
-			identityPlan, planErr = profile.ProjectSandboxIdentityPlan("desktop-sandbox-runtime", "provider-desktop-runtime",
+			identityPlan, planErr = profile.ProjectSandboxIdentityPlan("desktop-sandbox", "provider-desktop-runtime",
 				dockerConfig.MaxSessionsPerController)
 		}
 		if planErr != nil {

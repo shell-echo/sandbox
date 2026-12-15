@@ -3,7 +3,7 @@ import json
 import threading
 import unittest
 
-from sandbox_runtime import SandboxManager, normalize_workspace_path
+from sandbox import SandboxManager, normalize_workspace_path
 
 
 class _MockHandler(http.server.BaseHTTPRequestHandler):

@@ -15,8 +15,8 @@ import (
 // bounded SELECT, backend exit and failure path. It is not the source-bound
 // nine-network/HBA Product/Guest PG or a recovery acceptance receipt.
 func TestSlice6GuestOperatorReadbackNoIssuerDocker(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_OPERATOR_READBACK_NO_ISSUER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_OPERATOR_READBACK_NO_ISSUER=1 for isolated PostgreSQL operator drill")
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_OPERATOR_READBACK_NO_ISSUER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_SLICE6_OPERATOR_READBACK_NO_ISSUER=1 for isolated PostgreSQL operator drill")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -95,9 +95,9 @@ func TestSlice6GuestOperatorReadbackNoIssuerDocker(t *testing.T) {
 	if _, err := slice6VerifyGuestOperatorFinalPGSettings(ctx, target); err == nil {
 		t.Fatal("no-issuer PostgreSQL incorrectly passed final TLS/HBA settings")
 	}
-	setup := []byte("CREATE SCHEMA sandbox_runtime_product;\n" +
-		"CREATE TABLE sandbox_runtime_product.guest_bindings (tenant_id text,workspace_id text,slot_key text,slot_profile_id text,slot_generation bigint,guest_id text,binding_generation bigint,state text,connection_nonce text,expires_at timestamptz);\n" +
-		"INSERT INTO sandbox_runtime_product.guest_bindings VALUES('" + target.TenantID + "','" + target.WorkspaceID + "','primary-code','coding-shell-v1',1,'" + target.GuestID + "',1,'connected','old-nonce',clock_timestamp()+interval '10 minutes');\n")
+	setup := []byte("CREATE SCHEMA sandbox_product;\n" +
+		"CREATE TABLE sandbox_product.guest_bindings (tenant_id text,workspace_id text,slot_key text,slot_profile_id text,slot_generation bigint,guest_id text,binding_generation bigint,state text,connection_nonce text,expires_at timestamptz);\n" +
+		"INSERT INTO sandbox_product.guest_bindings VALUES('" + target.TenantID + "','" + target.WorkspaceID + "','primary-code','coding-shell-v1',1,'" + target.GuestID + "',1,'connected','old-nonce',clock_timestamp()+interval '10 minutes');\n")
 	out, commandErr, overflow := slice6DockerBounded(ctx, 128, setup, "exec", "-i", "-u", "70:70", id,
 		"psql", "-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql",
 		"-U", "postgres", "-d", "product", "-f", "-")
@@ -129,7 +129,7 @@ func TestSlice6GuestOperatorReadbackNoIssuerDocker(t *testing.T) {
 			OperationDigest: connected.OperationDigest}) {
 		t.Fatal("real no-issuer SQL invocation journal reference drift")
 	}
-	update := []byte("UPDATE sandbox_runtime_product.guest_bindings SET state='disconnected',connection_nonce=NULL " +
+	update := []byte("UPDATE sandbox_product.guest_bindings SET state='disconnected',connection_nonce=NULL " +
 		"WHERE tenant_id='" + target.TenantID + "' AND guest_id='" + target.GuestID + "';\n")
 	out, commandErr, overflow = slice6DockerBounded(ctx, 128, update, "exec", "-i", "-u", "70:70", id,
 		"psql", "-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql",
@@ -155,7 +155,7 @@ func TestSlice6GuestOperatorReadbackNoIssuerDocker(t *testing.T) {
 		t.Fatal("operator readback accepted a missing exact Guest row")
 	}
 	target.GuestID = "gst_" + strings.Repeat("b", 32)
-	duplicate := []byte("INSERT INTO sandbox_runtime_product.guest_bindings SELECT * FROM sandbox_runtime_product.guest_bindings " +
+	duplicate := []byte("INSERT INTO sandbox_product.guest_bindings SELECT * FROM sandbox_product.guest_bindings " +
 		"WHERE tenant_id='" + target.TenantID + "' AND guest_id='" + target.GuestID + "';\n")
 	out, commandErr, overflow = slice6DockerBounded(ctx, 128, duplicate, "exec", "-i", "-u", "70:70", id,
 		"psql", "-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql",
@@ -168,9 +168,9 @@ func TestSlice6GuestOperatorReadbackNoIssuerDocker(t *testing.T) {
 	if _, err := slice6ReadGuestOperatorPG(ctx, target); err == nil {
 		t.Fatal("operator readback accepted duplicate exact Guest rows")
 	}
-	expire := []byte("DELETE FROM sandbox_runtime_product.guest_bindings WHERE ctid IN " +
-		"(SELECT ctid FROM sandbox_runtime_product.guest_bindings LIMIT 1);\n" +
-		"UPDATE sandbox_runtime_product.guest_bindings SET expires_at=clock_timestamp()-interval '1 second';\n")
+	expire := []byte("DELETE FROM sandbox_product.guest_bindings WHERE ctid IN " +
+		"(SELECT ctid FROM sandbox_product.guest_bindings LIMIT 1);\n" +
+		"UPDATE sandbox_product.guest_bindings SET expires_at=clock_timestamp()-interval '1 second';\n")
 	out, commandErr, overflow = slice6DockerBounded(ctx, 128, expire, "exec", "-i", "-u", "70:70", id,
 		"psql", "-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql",
 		"-U", "postgres", "-d", "product", "-f", "-")
@@ -182,7 +182,7 @@ func TestSlice6GuestOperatorReadbackNoIssuerDocker(t *testing.T) {
 	if _, err := slice6ReadGuestOperatorPG(ctx, target); err == nil {
 		t.Fatal("operator readback accepted an expired exact Guest row")
 	}
-	missingTable := []byte("DROP TABLE sandbox_runtime_product.guest_bindings;\n")
+	missingTable := []byte("DROP TABLE sandbox_product.guest_bindings;\n")
 	out, commandErr, overflow = slice6DockerBounded(ctx, 128, missingTable, "exec", "-i", "-u", "70:70", id,
 		"psql", "-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql",
 		"-U", "postgres", "-d", "product", "-f", "-")

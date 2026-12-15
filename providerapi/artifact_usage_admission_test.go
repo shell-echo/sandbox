@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
+	"github.com/shell-echo/sandbox/provider/admission"
 )
 
 func TestArtifactUsageReadDescriptorsMatchLockedFixture(t *testing.T) {

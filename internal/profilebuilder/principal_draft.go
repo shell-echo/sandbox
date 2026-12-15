@@ -1,6 +1,6 @@
 package profilebuilder
 
-import "github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+import "github.com/shell-echo/sandbox/internal/securityprofile"
 
 // PrincipalDraft is the first deterministic, non-launchable Slice 6 profile
 // layer. Images, resources, TLS artifacts, external services, the remaining

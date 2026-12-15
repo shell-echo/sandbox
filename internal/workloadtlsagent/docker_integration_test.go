@@ -26,8 +26,8 @@ import (
 const dockerTLSImage = "alpine@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9a8c010a0"
 
 func TestDockerDistinctUIDTLSAgentSocket(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_TLS_SOCKET_DOCKER") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_TLS_SOCKET_DOCKER=1")
+	if os.Getenv("SANDBOX_PHASE6_TLS_SOCKET_DOCKER") != "1" {
+		t.Skip("set SANDBOX_PHASE6_TLS_SOCKET_DOCKER=1")
 	}
 	const agentUID, agentGID, roleUID, roleGID = 61001, 61011, 61002, 61012
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -104,7 +104,7 @@ func TestDockerDistinctUIDTLSAgentSocket(t *testing.T) {
 			"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
 			"--security-opt", "seccomp="+policyPath, "--memory", "64m", "--memory-swap", "64m",
 			"--cpus", "0.05", "--pids-limit", "16", "--mount", socketMount, "--mount", binaryMount,
-			"-e", "SANDBOX_RUNTIME_TLS_SOCKET_CHILD=agent", dockerTLSImage, "/probe/fixture", "-test.run", "^TestDockerChildTLSAgent$"); err != nil {
+			"-e", "SANDBOX_TLS_SOCKET_CHILD=agent", dockerTLSImage, "/probe/fixture", "-test.run", "^TestDockerChildTLSAgent$"); err != nil {
 			t.Fatal(err)
 		}
 		agentCreated = true
@@ -164,7 +164,7 @@ func TestDockerDistinctUIDTLSAgentSocket(t *testing.T) {
 	client := func(user, expectation string) error {
 		output, err := dockerTLS(ctx, nil, "run", "--rm", "--network", "none", "--user", user,
 			"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", socketMount+",readonly",
-			"--mount", binaryMount, "-e", "SANDBOX_RUNTIME_TLS_SOCKET_CHILD=client", "-e", "SANDBOX_RUNTIME_TLS_EXPECT="+expectation,
+			"--mount", binaryMount, "-e", "SANDBOX_TLS_SOCKET_CHILD=client", "-e", "SANDBOX_TLS_EXPECT="+expectation,
 			dockerTLSImage, "/probe/fixture", "-test.run", "^TestDockerChildTLSClient$")
 		if err != nil {
 			return fmt.Errorf("TLS client %s: %w: %.2048s", user, err, output)
@@ -215,7 +215,7 @@ func TestDockerDistinctUIDTLSAgentSocket(t *testing.T) {
 }
 
 func TestDockerChildTLSAgent(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_TLS_SOCKET_CHILD") != "agent" {
+	if os.Getenv("SANDBOX_TLS_SOCKET_CHILD") != "agent" {
 		t.Skip("Docker child only")
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -243,7 +243,7 @@ func TestDockerChildTLSAgent(t *testing.T) {
 }
 
 func TestDockerChildTLSClient(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_TLS_SOCKET_CHILD") != "client" {
+	if os.Getenv("SANDBOX_TLS_SOCKET_CHILD") != "client" {
 		t.Skip("Docker child only")
 	}
 	client, err := NewProductionClient(ClientConfig{SocketPath: "/run/agent/agent.sock", ExpectedUID: 61001, ExpectedGID: 61011,
@@ -268,7 +268,7 @@ func TestDockerChildTLSClient(t *testing.T) {
 			snapshot.Destroy()
 		}
 	}
-	switch os.Getenv("SANDBOX_RUNTIME_TLS_EXPECT") {
+	switch os.Getenv("SANDBOX_TLS_EXPECT") {
 	case "allow":
 		if err != nil {
 			t.Fatalf("authorized role denied: %v", err)

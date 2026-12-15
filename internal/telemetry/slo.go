@@ -138,15 +138,15 @@ func FrozenPhase6SLOs() []SLO {
 // registry covering all Slice 10 observability domains.
 func NewPhase6Registry() (*Registry, error) {
 	return New([]Metric{
-		{Name: "sandbox_runtime_api_requests_total", Labels: []string{"role", "outcome"}},
-		{Name: "sandbox_runtime_api_latency_breaches_total", Labels: []string{"role"}},
-		{Name: "sandbox_runtime_saturation_rejections_total", Labels: []string{"role"}},
-		{Name: "sandbox_runtime_reconciliation_failures_total", Labels: []string{"role"}},
-		{Name: "sandbox_runtime_queue_age_breaches_total", Labels: []string{"role"}},
-		{Name: "sandbox_runtime_session_failures_total", Labels: []string{"profile"}},
-		{Name: "sandbox_runtime_recording_failures_total", Labels: []string{"stage"}},
-		{Name: "sandbox_runtime_storage_failures_total", Labels: []string{"backend"}},
-		{Name: "sandbox_runtime_dependency_failures_total", Labels: []string{"dependency"}},
+		{Name: "sandbox_api_requests_total", Labels: []string{"role", "outcome"}},
+		{Name: "sandbox_api_latency_breaches_total", Labels: []string{"role"}},
+		{Name: "sandbox_saturation_rejections_total", Labels: []string{"role"}},
+		{Name: "sandbox_reconciliation_failures_total", Labels: []string{"role"}},
+		{Name: "sandbox_queue_age_breaches_total", Labels: []string{"role"}},
+		{Name: "sandbox_session_failures_total", Labels: []string{"profile"}},
+		{Name: "sandbox_recording_failures_total", Labels: []string{"stage"}},
+		{Name: "sandbox_storage_failures_total", Labels: []string{"backend"}},
+		{Name: "sandbox_dependency_failures_total", Labels: []string{"dependency"}},
 	})
 }
 

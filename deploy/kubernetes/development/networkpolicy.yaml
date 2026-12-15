@@ -1,15 +1,15 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: sandbox-runtime-ingress
+  name: sandbox-ingress
   labels:
-    app.kubernetes.io/name: sandbox-runtime
+    app.kubernetes.io/name: sandbox
     app.kubernetes.io/component: provider
-    app.kubernetes.io/part-of: sandbox-runtime
+    app.kubernetes.io/part-of: sandbox
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: sandbox-runtime
+      app.kubernetes.io/name: sandbox
       app.kubernetes.io/component: provider
   policyTypes:
     - Ingress
@@ -17,7 +17,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              sandbox-runtime.shell-echo.dev/client: "true"
+              sandbox.shell-echo.dev/client: "true"
       ports:
         - port: 8080
           protocol: TCP

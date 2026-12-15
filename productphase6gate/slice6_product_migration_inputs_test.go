@@ -8,11 +8,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6ProductMigrationInputsEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_MIGRATION_INPUTS"
-const slice6ProductMigrationSignersEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_MIGRATION_SIGNERS"
+const slice6ProductMigrationInputsEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_MIGRATION_INPUTS"
+const slice6ProductMigrationSignersEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_MIGRATION_SIGNERS"
 
 // Prepare the migration job's three new Unix listeners independently of the
 // runtime sockets. The fourth private reader is the one-shot job itself.

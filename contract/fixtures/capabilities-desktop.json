@@ -10,9 +10,9 @@
   ],
   "runtime_profiles": [
     {
-      "id": "sandbox-runtime-desktop-v1",
+      "id": "sandbox-desktop-v1",
       "isolation_class": "container",
-      "runtime_class_name": "sandbox-runtime-desktop",
+      "runtime_class_name": "sandbox-desktop",
       "architecture": ["amd64"],
       "capability_profile_ids": ["desktop-v1"]
     }

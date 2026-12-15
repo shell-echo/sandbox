@@ -5,7 +5,7 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
 )
 
 // PeerRevocationMonitor is the Provider transport's view of the shared

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 func bootstrapPolicy(t *testing.T) workloadpki.Policy {
@@ -34,7 +34,7 @@ func bootstrapPolicy(t *testing.T) workloadpki.Policy {
 		t.Fatal(err)
 	}
 	return workloadpki.Policy{ID: "certificate-controller-vault-tls", Registry: registry, Requester: principal, Subject: principal,
-		TrustDomain: "sandbox-runtime.test", URI: "spiffe://sandbox-runtime.test/certificate-controller",
+		TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/certificate-controller",
 		DNSNames: []string{"certificate-controller.internal.test"}, Usages: []string{"client_auth"}, VaultRole: "certificate-controller",
 		MaxTTLSeconds: 3600, PublicKey: publicKey}
 }
@@ -58,7 +58,7 @@ func TestValidateBootstrapCertificateRejectsIdentityTrustUsageTimeAndKeyMismatch
 	policy := bootstrapPolicy(t)
 	tests := map[string]func(*x509.Certificate){
 		"wrong-uri": func(value *x509.Certificate) {
-			value.URIs = []*url.URL{{Scheme: "spiffe", Host: "sandbox-runtime.test", Path: "/other"}}
+			value.URIs = []*url.URL{{Scheme: "spiffe", Host: "sandbox.test", Path: "/other"}}
 		},
 		"wrong-dns":       func(value *x509.Certificate) { value.DNSNames = []string{"other.internal.test"} },
 		"wrong-subject":   func(value *x509.Certificate) { value.Subject = pkix.Name{CommonName: "not-empty"} },

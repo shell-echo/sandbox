@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 const slice6GuestRecoveryRecoveredCloseFile = "guest-e-recovered-close-observed.json"
@@ -32,7 +32,7 @@ type slice6GuestRecoveryRecoveredClose struct {
 func (run *slice6ReceiptEvidenceRun) writeGuestRecoveryRecoveredClose(
 	observation slice6GuestRecoveryRecoveredClose) (string, error) {
 	if run == nil || run.check() != nil || observation.RunID != run.id ||
-		observation.Protocol != "sandbox-runtime.phase6-guest-e-recovered-close.v1" {
+		observation.Protocol != "sandbox.phase6-guest-e-recovered-close.v1" {
 		return "", guestreceipt.ErrUnavailable
 	}
 	raw, err := json.Marshal(observation)
@@ -64,7 +64,7 @@ func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryRecoveredClose(
 	}
 	canonical, err := json.Marshal(observed)
 	if err != nil || !bytes.Equal(raw, canonical) ||
-		observed.Protocol != "sandbox-runtime.phase6-guest-e-recovered-close.v1" ||
+		observed.Protocol != "sandbox.phase6-guest-e-recovered-close.v1" ||
 		observed.RunID != run.id || observed.ProfileDigest != input.Source.profileDigest ||
 		observed.ProductConfigDigest != input.ProductConfigDigest ||
 		observed.GuestConfigDigest != input.GuestConfigDigest ||
@@ -222,7 +222,7 @@ func slice6ObserveGuestRecoveryRecoveredClose(ctx context.Context, dockerRun sli
 				return "", guestreceipt.ErrUnavailable
 			}
 			observed := slice6GuestRecoveryRecoveredClose{
-				Protocol: "sandbox-runtime.phase6-guest-e-recovered-close.v1",
+				Protocol: "sandbox.phase6-guest-e-recovered-close.v1",
 				RunID:    dockerRun.id, ProfileDigest: product.profile,
 				ProductID: product.id, ProductPID: product.pid, ProductStart: product.startedAt,
 				GuestID: guestSealed.ContainerID, GuestPID: guestSealed.PID,

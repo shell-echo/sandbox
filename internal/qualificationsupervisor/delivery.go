@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 
-	protocol "github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	protocol "github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 var ErrDelivery = errors.New("adapter invocation delivery failed")

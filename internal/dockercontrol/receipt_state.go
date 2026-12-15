@@ -7,11 +7,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
 )
 
 const (
-	CodingReceiptSchema  = "sandbox-runtime.docker-control-coding-receipts.v2"
+	CodingReceiptSchema  = "sandbox.docker-control-coding-receipts.v2"
 	CodingReceiptVersion = 2
 	MaxRetainedReceipts  = 4096
 )
@@ -75,7 +75,7 @@ func (b CodingReceiptBinding) specMapDigest() string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-spec-map/v1\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-spec-map/v1\x00"), document...))
 }
 
 func (b CodingReceiptBinding) clone() CodingReceiptBinding {
@@ -341,7 +341,7 @@ func (s CodingReceiptState) digest() string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-receipts/v2\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-receipts/v2\x00"), document...))
 }
 
 // beginUnknown is an in-memory transition only. The durable adapter must

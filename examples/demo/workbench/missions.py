@@ -3,7 +3,7 @@
 
 Agent and Human share the EXACT SAME live full GUI Chromium 156 window running
 inside a real 30-60fps TigerVNC + XFCE4 desktop container (non-root 1000:1000,
-cap-drop=ALL, custom chromium-seccomp.json), alongside a real `sandbox-runtime`
+cap-drop=ALL, custom chromium-seccomp.json), alongside a real `sandbox`
 read-only Coding container sharing `/mnt/user-data`.
 
 Every mission supports instant cancellation (no more 'A mission is already
@@ -298,7 +298,7 @@ repos = []
 try:
     req = urllib.request.Request(
         "https://api.github.com/search/repositories?q={q_enc}&sort=stars&per_page=6",
-        headers={{"User-Agent": "sandbox-runtime-workbench", "Accept": "application/vnd.github+json"}},
+        headers={{"User-Agent": "sandbox-workbench", "Accept": "application/vnd.github+json"}},
     )
     with urllib.request.urlopen(req, timeout=8) as resp:
         gh = json.loads(resp.read().decode("utf-8"))
@@ -349,7 +349,7 @@ PY
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<title>YouTube + GitHub Research Briefing · Sandbox Runtime</title>
+<title>YouTube + GitHub Research Briefing · Sandbox</title>
 <style>
   * { box-sizing: border-box; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Inter","WenQuanYi Zen Hei","DejaVu Sans",sans-serif; background:#fafafa; color:#09090b; padding:24px 30px; }
@@ -391,7 +391,7 @@ PY
   <div class="hdr">
     <div>
       <h1 id="hdr-title">Research Briefing</h1>
-      <div class="sub" id="hdr-sub">Live collected via Chromium CDP + GitHub API inside Sandbox Runtime</div>
+      <div class="sub" id="hdr-sub">Live collected via Chromium CDP + GitHub API inside Sandbox</div>
     </div>
     <span class="pill" id="hdr-time">-</span>
   </div>
@@ -740,12 +740,12 @@ echo " | SERVICE_LIVE=127.0.0.1:18095"
             return f"Chrome E2E + 硬刷新持久化断言通过（{pill}），已导出 outputs/fullstack_e2e_verified.png"
 
         def step4() -> str:
-            self.ctrl.audit("concurrency.stress", "Spawning 3 concurrent isolated Docker sandboxes via sandbox-runtime API")
+            self.ctrl.audit("concurrency.stress", "Spawning 3 concurrent isolated Docker sandboxes via sandbox API")
             from concurrent.futures import ThreadPoolExecutor
-            from sandbox_runtime import SandboxRuntimeClient, SandboxSession
+            from sandbox import SandboxClient, SandboxSession
 
             def run_one(idx: int) -> dict[str, Any]:
-                c = SandboxRuntimeClient(endpoint=self.ctrl.runtime_endpoint, timeout=30.0)
+                c = SandboxClient(endpoint=self.ctrl.runtime_endpoint, timeout=30.0)
                 t0 = time.time()
                 created = c.create_instance({"name": f"wb-parallel-{idx}-{int(time.time())}", "workload": "shell"})
                 sid = created["data"]["id"]
@@ -894,7 +894,7 @@ cd /mnt/user-data/workspace && python3 -m unittest -v test_analyze.py 2>&1 && py
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<title>Q4 Business Analytics · Sandbox Runtime</title>
+<title>Q4 Business Analytics · Sandbox</title>
 <style>
   * { box-sizing: border-box; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Inter","WenQuanYi Zen Hei","DejaVu Sans",sans-serif; background:#fafafa; color:#09090b; padding:26px 32px; }
@@ -1133,7 +1133,7 @@ selectRegion('ALL');
             cmd = r"""set -e
 if [ ! -f /mnt/user-data/workspace/hello_sandbox.py ]; then
 cat > /mnt/user-data/workspace/hello_sandbox.py <<'PY'
-# Sandbox Runtime Interactive Workspace Demo
+# Sandbox Interactive Workspace Demo
 import os, platform
 
 def main():
@@ -1175,8 +1175,8 @@ echo "mousepad=${W_MP:-ok} thunar=${W_TH:-ok} file=${TARGET}"
             self.ctrl.audit("desktop.gui", "Launching XFCE4 Terminal with live workspace status")
             cmd = r"""set -e
 export DISPLAY=:99
-nohup xfce4-terminal --title="Sandbox Runtime Terminal" --geometry=100x16+160+480 \
-  --hold -e "bash -lc 'echo \"=== Sandbox Runtime Live Cloud Desktop (XFCE4 + TigerVNC 30fps) ===\"; id; echo; ls -lh --color=always /mnt/user-data/workspace /mnt/user-data/outputs; echo; exec bash'" >/tmp/xfceterm.log 2>&1 &
+nohup xfce4-terminal --title="Sandbox Terminal" --geometry=100x16+160+480 \
+  --hold -e "bash -lc 'echo \"=== Sandbox Live Cloud Desktop (XFCE4 + TigerVNC 30fps) ===\"; id; echo; ls -lh --color=always /mnt/user-data/workspace /mnt/user-data/outputs; echo; exec bash'" >/tmp/xfceterm.log 2>&1 &
 sleep 1.2
 echo "xfce4-terminal launched (draggable, resizable, interactive)"
 """

@@ -57,8 +57,8 @@ func TestPrepareProducesIndependentlyVerifiableAdmissionJWS(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := Config{
-		JWSIssuer: "https://reference-caller.sandbox-runtime.test", ProviderRevisionID: "provider-revision-e2e-v1",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:e2e",
+		JWSIssuer: "https://reference-caller.sandbox.test", ProviderRevisionID: "provider-revision-e2e-v1",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:e2e",
 	}
 	deadline := time.Now().UTC().Add(time.Minute)
 	body := mutationEnvelope("operation-exec-1", "attempt-exec-1", 2, "exec-idempotency-1", deadline)
@@ -142,8 +142,8 @@ func TestPrepareLifecycleEventReadBindsCursorQuery(t *testing.T) {
 	deadline := time.Now().UTC().Add(time.Minute)
 	prepared, err := prepareAdmission(admissionAuthority{
 		ControllerSubject: "spiffe://reference-caller/controller-a", JWSKeyID: "controller-a-key",
-		JWSIssuer: "https://reference-caller.sandbox-runtime.test", ProviderRevisionID: "provider-revision-e2e-v1",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:e2e",
+		JWSIssuer: "https://reference-caller.sandbox.test", ProviderRevisionID: "provider-revision-e2e-v1",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:e2e",
 	}, private, "GET", "/v1/sandboxes/sandbox-1/events?after_sequence=7", nil, admissionBinding{
 		Operation: "read_events", SandboxID: "sandbox-1", OperationID: "operation-create-1", AttemptID: "attempt-create-1",
 		FencingToken: 1, TenantID: "tenant-1", WorkOrderID: "work-order-1", Deadline: deadline,
@@ -161,7 +161,7 @@ func TestPrepareLifecycleEventReadBindsCursorQuery(t *testing.T) {
 	}
 	if admitted.HTTPTarget.Path != "/v1/sandboxes/sandbox-1/events" || len(admitted.HTTPTarget.NormalizedQuery) != 1 ||
 		admitted.HTTPTarget.NormalizedQuery[0] != (admissionQuery{Name: "after_sequence", Value: "7"}) ||
-		admitted.RequestContractID != "urn:shell-echo:sandbox-runtime:descriptor:events:v1" || admitted.RequestDigestProfile != requestDigestFull {
+		admitted.RequestContractID != "urn:shell-echo:sandbox:descriptor:events:v1" || admitted.RequestDigestProfile != requestDigestFull {
 		t.Fatalf("lifecycle event admission = %#v", admitted)
 	}
 	if prepared.Path != "/v1/sandboxes/sandbox-1/events?after_sequence=7" || prepared.Body != nil {

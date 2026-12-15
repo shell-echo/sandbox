@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/gowebpki/jcs"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 func TestWriteEnvelopeIsCanonicalBoundAndNonOverwriting(t *testing.T) {
@@ -59,8 +59,8 @@ func testEnvelopeInput(t *testing.T) EnvelopeInput {
 		statements[index].SubjectDigest = statementDigest(t, statements[index].Statement)
 	}
 	return EnvelopeInput{
-		ProfileID: "sandbox-runtime-external-caller-coding-shell-v1", ProfileVersion: "1.0.0",
-		ProfileDigest:    "sha256:ed57cfcb72c60d3efe6aca872e50c38033200e0f1cb8d2ae076bf6593a0afce6",
+		ProfileID: "sandbox-external-caller-coding-shell-v1", ProfileVersion: "1.0.0",
+		ProfileDigest:    "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283",
 		ProviderRevision: provider, ExternalRevision: external,
 		CheckpointPath: "/result/execution-checkpoint.json", CheckpointDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		Archive:       Result{Path: "/result/qualification-evidence.tar", Digest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Bytes: 1024, Files: 7},

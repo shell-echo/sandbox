@@ -98,7 +98,7 @@ func (p ProfileV2) verifyPostgresV2Fields() error {
 			continue
 		}
 		count++
-		if service.URI != "spiffe://sandbox-runtime.test/external/postgres" || !slices.Equal(service.DNSNames, []string{"postgres.sandbox-runtime.test"}) ||
+		if service.URI != "spiffe://sandbox.test/external/postgres" || !slices.Equal(service.DNSNames, []string{"postgres.sandbox.test"}) ||
 			!slices.Equal(service.Networks, networkNames) || !slices.Equal(service.IngressEdges, ingress) {
 			return ErrInvalidProfile
 		}

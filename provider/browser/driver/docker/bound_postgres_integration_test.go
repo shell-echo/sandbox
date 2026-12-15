@@ -20,14 +20,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserapplication "github.com/shell-echo/sandbox-runtime/provider/browser/application"
-	browserdocker "github.com/shell-echo/sandbox-runtime/provider/browser/driver/docker"
-	networkdocker "github.com/shell-echo/sandbox-runtime/provider/browser/network/docker"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/network/gateway"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserapplication "github.com/shell-echo/sandbox/provider/browser/application"
+	browserdocker "github.com/shell-echo/sandbox/provider/browser/driver/docker"
+	networkdocker "github.com/shell-echo/sandbox/provider/browser/network/docker"
+	"github.com/shell-echo/sandbox/provider/browser/network/gateway"
 )
 
 const identityPostgresImage = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
@@ -74,8 +74,8 @@ func (r *lostCleanupResponse) CompleteCleanupAuthorized(ctx context.Context, tic
 // PostgreSQL CAS transitions with the actual high-UID Browser/gateway Docker
 // path. It is not the distinct-process TLS/egress/deployment Slice 6 gate.
 func TestBrowserBoundPostgresDockerIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_BROWSER_BOUND_POSTGRES_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_BROWSER_BOUND_POSTGRES_INTEGRATION=1")
+	if os.Getenv("SANDBOX_BROWSER_BOUND_POSTGRES_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_BROWSER_BOUND_POSTGRES_INTEGRATION=1")
 	}
 	gatewayImage := os.Getenv(gatewayImageEnvironment)
 	if !strings.HasPrefix(gatewayImage, "sha256:") || len(gatewayImage) != len("sha256:")+64 {
@@ -154,9 +154,9 @@ func TestBrowserBoundPostgresDockerIntegration(t *testing.T) {
 		`CREATE ROLE browser_provider_runtime LOGIN PASSWORD 'identity-runtime'`,
 		`REVOKE CONNECT ON DATABASE provider_browser FROM PUBLIC`,
 		`GRANT CONNECT ON DATABASE provider_browser TO browser_provider_runtime`,
-		`GRANT USAGE ON SCHEMA sandbox_runtime_provider TO browser_provider_runtime`,
-		`GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO browser_provider_runtime`,
-		`GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO browser_provider_runtime`,
+		`GRANT USAGE ON SCHEMA sandbox_provider TO browser_provider_runtime`,
+		`GRANT SELECT ON sandbox_provider.schema_migrations TO browser_provider_runtime`,
+		`GRANT SELECT,UPDATE ON sandbox_provider.control_state TO browser_provider_runtime`,
 	} {
 		if _, err := admin.Exec(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -182,7 +182,7 @@ func TestBrowserBoundPostgresDockerIntegration(t *testing.T) {
 	}
 	plan := sandboxidentity.Plan{ProfileDigest: testIdentityDigest("a"), OwnerPrincipalDigest: testIdentityDigest("b"),
 		TemplateDigest: testIdentityDigest("c"), ServiceName: "postgres", ServiceIdentityDigest: testIdentityDigest("d"),
-		OwnerDeployment: "provider-browser-runtime", Template: "browser-sandbox-runtime",
+		OwnerDeployment: "provider-browser-runtime", Template: "browser-sandbox",
 		ControllerID: controller, Namespace: namespace, TrustEdgeID: "provider-browser-postgres",
 		MaterialBindingID: "browser-provider-runtime-dsn", EgressPolicyID: "provider-browser-egress",
 		BrokerDeployment: "egress-broker-provider-browser", BrokerRoleEdgeID: "egress-role-provider-browser",

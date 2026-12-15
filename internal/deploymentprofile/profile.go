@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -120,7 +120,7 @@ func (p Profile) CanonicalDigest() string {
 		Roles         []Role `json:"roles"`
 	}{p.Version, p.Revision, p.SourceDigest, p.Configuration, p.Roles}
 	document, _ := json.Marshal(projection)
-	digest := sha256.Sum256(append([]byte("sandbox-runtime/phase6-release-profile/v1\x00"), document...))
+	digest := sha256.Sum256(append([]byte("sandbox/phase6-release-profile/v1\x00"), document...))
 	return fmt.Sprintf("sha256:%x", digest[:])
 }
 

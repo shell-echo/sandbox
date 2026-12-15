@@ -6,10 +6,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
 )
 
 func openProviderCodingV3Postgres(ctx, lifetime context.Context, cfg *config.ProviderProcessConfig,

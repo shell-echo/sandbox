@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredential"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadcredentialv2"
+	"github.com/shell-echo/sandbox/internal/workloadcredential"
+	"github.com/shell-echo/sandbox/internal/workloadcredentialv2"
 )
 
 type legacyCredentialIssuer struct{ client *workloadcredential.Client }

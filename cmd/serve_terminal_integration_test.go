@@ -21,23 +21,23 @@ import (
 	"github.com/coder/websocket"
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/adapter"
-	gatewaycomposition "github.com/shell-echo/sandbox-runtime/gateway/composition"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecycledocker "github.com/shell-echo/sandbox-runtime/provider/lifecycle/driver/docker"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionapplication "github.com/shell-echo/sandbox-runtime/provider/session/application"
-	sessionreference "github.com/shell-echo/sandbox-runtime/provider/session/reference"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/adapter"
+	gatewaycomposition "github.com/shell-echo/sandbox/gateway/composition"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecycledocker "github.com/shell-echo/sandbox/provider/lifecycle/driver/docker"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
+	sessionreference "github.com/shell-echo/sandbox/provider/session/reference"
 )
 
 // TestProviderTerminalVerticalIntegration exercises the development-only
 // terminal composition through durable handoff and a caller-owned test Gateway.
 // It is local single-controller evidence, not an external caller E2E.
 func TestProviderTerminalVerticalIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_DOCKER_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_DOCKER_INTEGRATION=1 to run against Docker Engine")
+	if os.Getenv("SANDBOX_DOCKER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_DOCKER_INTEGRATION=1 to run against Docker Engine")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -151,7 +151,7 @@ func f7TerminalConfig(dataRoot string) config.ProviderTerminalConfig {
 		SessionRepositoryFile: filepath.Join(dataRoot, "terminal-sessions.json"),
 		ReferenceRegistryFile: filepath.Join(dataRoot, "terminal-references.json"),
 		RuntimeProfileID:      lifecycledocker.CodingShellRuntimeProfile, CapabilityProfileID: "terminal-v1",
-		BrokerPath: "/workspace/.sandbox-runtime/bin/terminal-broker", ShellPath: "/bin/sh",
+		BrokerPath: "/workspace/.sandbox/bin/terminal-broker", ShellPath: "/bin/sh",
 		MaxSessionsPerSandbox: 2, MaxSessionsPerController: 4, ShutdownCleanupSeconds: 5,
 	}
 }
@@ -180,7 +180,7 @@ func f7SessionOpenRequest(now time.Time, sandboxID string) session.OpenRequest {
 
 func f7BrokerHostPath(dataRoot, sandboxID string) string {
 	sum := sha256.Sum256([]byte(sandboxID))
-	return filepath.Join(dataRoot, hex.EncodeToString(sum[:]), "workspace", ".sandbox-runtime", "bin", "terminal-broker")
+	return filepath.Join(dataRoot, hex.EncodeToString(sum[:]), "workspace", ".sandbox", "bin", "terminal-broker")
 }
 
 func f7BuildTerminalBroker(ctx context.Context, t *testing.T, destination string) {
@@ -320,7 +320,7 @@ func (r *f7GatewayRecorder) eventsCopy() []gateway.AuditEvent {
 
 func f7IntegrationPinnedImage(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	configured := os.Getenv("SANDBOX_RUNTIME_PROVIDER_DOCKER_TEST_IMAGE")
+	configured := os.Getenv("SANDBOX_PROVIDER_DOCKER_TEST_IMAGE")
 	if configured != "" && f7IsSHA256PinnedImage(configured) {
 		return configured
 	}

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6V2VaultBootstrapConfiguresAllPKIAndMaterialRolesFromRealProfile(t *testing.T) {

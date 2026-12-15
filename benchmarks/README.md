@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-This directory contains the reproducible 6-dimension infrastructure benchmark harness for `sandbox-runtime`.
+This directory contains the reproducible 6-dimension infrastructure benchmark harness for `sandbox`.
 
 ## Quick Run
 

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidStaticDraft = errors.New("invalid Phase 6 Slice 6 static profile draft")
@@ -126,7 +126,7 @@ func bindSlice6StaticDraft(draft CertificateDraft) (StaticDraft, error) {
 	}
 	providerDatabases := []securityprofile.ProviderDatabaseBinding{
 		{OwnerDeployment: "provider-browser-runtime", OwnerPrincipalDigest: byName["provider-browser-runtime"].PrincipalDigest,
-			Template: "browser-sandbox-runtime", Namespace: "browser-production", ControllerID: "browser-provider-1",
+			Template: "browser-sandbox", Namespace: "browser-production", ControllerID: "browser-provider-1",
 			ServiceName: "postgres", ServiceIdentityDigest: postgres.IdentityDigest,
 			TrustEdgeID: "provider-browser-postgres", EgressPolicyID: "provider-browser-egress",
 			BrokerDeployment: "egress-broker-provider-browser", BrokerRoleEdgeID: "egress-role-provider-browser",
@@ -134,7 +134,7 @@ func bindSlice6StaticDraft(draft CertificateDraft) (StaticDraft, error) {
 			RuntimeRole: "browser_provider_runtime", ServerAuthPolicyID: "provider-postgres-auth",
 			RuntimeDSNBindingID: "browser-provider-runtime-dsn"},
 		{OwnerDeployment: "provider-desktop-runtime", OwnerPrincipalDigest: byName["provider-desktop-runtime"].PrincipalDigest,
-			Template: "desktop-sandbox-runtime", Namespace: "desktop-production", ControllerID: "desktop-controller-1",
+			Template: "desktop-sandbox", Namespace: "desktop-production", ControllerID: "desktop-controller-1",
 			ServiceName: "postgres", ServiceIdentityDigest: postgres.IdentityDigest,
 			TrustEdgeID: "provider-desktop-postgres", EgressPolicyID: "provider-desktop-egress",
 			BrokerDeployment: "egress-broker-provider-desktop", BrokerRoleEdgeID: "egress-role-provider-desktop",
@@ -152,12 +152,12 @@ func bindSlice6StaticDraft(draft CertificateDraft) (StaticDraft, error) {
 	hbaDigest := sha256.Sum256(hba)
 	auth.HBADigest = "sha256:" + hex.EncodeToString(hbaDigest[:])
 	slots := []securityprofile.SandboxIdentitySlot{
-		{SlotID: "browser-0000", Template: "browser-sandbox-runtime",
-			TemplateDigest:  securityprofile.SandboxTemplateDigest(byName["browser-sandbox-runtime"]),
+		{SlotID: "browser-0000", Template: "browser-sandbox",
+			TemplateDigest:  securityprofile.SandboxTemplateDigest(byName["browser-sandbox"]),
 			OwnerDeployment: "provider-browser-runtime", OwnerPrincipalDigest: byName["provider-browser-runtime"].PrincipalDigest,
 			WorkloadUID: 41000, WorkloadGID: 51000, GatewayUID: 43000, GatewayGID: 53000},
-		{SlotID: "desktop-0000", Template: "desktop-sandbox-runtime",
-			TemplateDigest:  securityprofile.SandboxTemplateDigest(byName["desktop-sandbox-runtime"]),
+		{SlotID: "desktop-0000", Template: "desktop-sandbox",
+			TemplateDigest:  securityprofile.SandboxTemplateDigest(byName["desktop-sandbox"]),
 			OwnerDeployment: "provider-desktop-runtime", OwnerPrincipalDigest: byName["provider-desktop-runtime"].PrincipalDigest,
 			WorkloadUID: 42000, WorkloadGID: 52000, GatewayUID: 44000, GatewayGID: 54000},
 	}

@@ -5,9 +5,9 @@ package docker
 import (
 	"context"
 
-	desktopdriver "github.com/shell-echo/sandbox-runtime/provider/desktop/driver/docker"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
-	restricteddocker "github.com/shell-echo/sandbox-runtime/provider/network/restricted/docker"
+	desktopdriver "github.com/shell-echo/sandbox/provider/desktop/driver/docker"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
+	restricteddocker "github.com/shell-echo/sandbox/provider/network/restricted/docker"
 )
 
 type Options struct {

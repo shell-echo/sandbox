@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact/staging"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact/staging"
 )
 
 const scanAuthorityHeader = "X-Sandbox-Scan-Authority"

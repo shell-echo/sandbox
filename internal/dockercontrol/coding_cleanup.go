@@ -7,12 +7,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 const (
-	CodingCleanupProtocol = "sandbox-runtime.docker-control-coding-cleanup.v1"
+	CodingCleanupProtocol = "sandbox.docker-control-coding-cleanup.v1"
 	CodingCleanupAction   = "coding.retire"
 	MaxCleanupBytes       = 4 << 10
 )
@@ -89,7 +89,7 @@ func NewCodingCleanupAuthority(ctx context.Context, create CodingCreateAuthority
 		operation.FencingToken < create.Fence || !operation.Deadline.After(now) ||
 		sandbox.Validate() != nil || sandbox.ID != create.SandboxID ||
 		sandbox.ProviderRevisionID != create.ProviderRevisionID ||
-		sandbox.RuntimeProfile != "sandbox-runtime-coding-shell-v1" ||
+		sandbox.RuntimeProfile != "sandbox-coding-shell-v1" ||
 		sandbox.Network != (lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}) ||
 		sandbox.DesiredState != lifecycle.DesiredTerminated ||
 		sandbox.Generation <= create.CreationGeneration ||
@@ -193,7 +193,7 @@ func (a CodingCleanupAuthority) Digest() string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-cleanup-authority/v1\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-cleanup-authority/v1\x00"), document...))
 }
 
 func EncodeCodingCleanupAuthority(a CodingCleanupAuthority) ([]byte, error) {
@@ -218,7 +218,7 @@ func DecodeCodingCleanupAuthority(document []byte, now time.Time) (CodingCleanup
 }
 
 func codingCleanupRequestID(a CodingCleanupAuthority) string {
-	return digest([]byte("sandbox-runtime/docker-control-coding-cleanup-request/v1\x00" +
+	return digest([]byte("sandbox/docker-control-coding-cleanup-request/v1\x00" +
 		a.OriginalAuthorityDigest + "\x00" + a.EffectID + "\x00" + a.ProfileDigest + "\x00" +
 		a.ControlPolicyDigest + "\x00" + a.PeerPrincipalDigest + "\x00" +
 		a.CleanupOperationID + "\x00" + a.CleanupAttemptID + "\x00" +

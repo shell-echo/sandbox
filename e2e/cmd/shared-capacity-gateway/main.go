@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	sharedstack "github.com/shell-echo/sandbox-runtime-e2e/internal/sharedcapacity/stack"
+	sharedstack "github.com/shell-echo/sandbox-e2e/internal/sharedcapacity/stack"
 )
 
 func main() {

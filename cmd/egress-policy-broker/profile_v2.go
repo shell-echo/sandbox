@@ -3,12 +3,12 @@ package main
 import (
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
-const configProtocolV4 = "sandbox-runtime.egress-policy-broker-config.v4"
+const configProtocolV4 = "sandbox.egress-policy-broker-config.v4"
 
 // brokerProfileView holds the validated Profile (v3 protocol) or ProfileV2
 // (v4 protocol) fields without allowing silent fallback from v2 to v1.

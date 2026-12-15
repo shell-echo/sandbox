@@ -24,16 +24,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbridge"
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/sessiontermination"
+	"github.com/shell-echo/sandbox/internal/desktopbridge"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/sessiontermination"
 )
 
 const (
 	SessionProtocolID      = "sandbox.runtime/desktop-session/v1"
 	SessionProtocolV2ID    = "sandbox.runtime/desktop-session.v2"
-	SessionProtocolEnv     = "SANDBOX_RUNTIME_DESKTOP_SESSION_PROTOCOL"
+	SessionProtocolEnv     = "SANDBOX_DESKTOP_SESSION_PROTOCOL"
 	SessionBindingV2       = 2
 	SessionBindingIssuerV2 = "provider-desktop"
 	SessionMethod          = "session"

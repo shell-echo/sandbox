@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	providerterminal "github.com/shell-echo/sandbox-runtime/provider/terminal"
+	providerterminal "github.com/shell-echo/sandbox/provider/terminal"
 )
 
 const (
@@ -574,7 +574,7 @@ func terminalToken(sandboxID, runtimeSessionID string) string {
 }
 
 func terminalSocketPath(token string) string {
-	return "/tmp/sandbox-runtime-terminal-" + token + ".sock"
+	return "/tmp/sandbox-terminal-" + token + ".sock"
 }
 
 func validGuestExecutable(value string) bool {

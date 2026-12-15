@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func testDigest(label string) string {
@@ -17,9 +17,9 @@ func testDigest(label string) string {
 }
 
 func TestRefreezeProfileV2ReplacesAll15RolesAndDesktopPlaceholder(t *testing.T) {
-	basePath := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH")
+	basePath := os.Getenv("SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH")
 	if basePath == "" {
-		t.Skip("set SANDBOX_RUNTIME_PHASE6_SLICE6_PROFILE_V2_PATH to test ProfileV2 refreeze against real frozen profile")
+		t.Skip("set SANDBOX_PHASE6_SLICE6_PROFILE_V2_PATH to test ProfileV2 refreeze against real frozen profile")
 	}
 	base, err := securityprofile.VerifyFileV2(basePath)
 	if err != nil {
@@ -53,7 +53,7 @@ func TestRefreezeProfileV2ReplacesAll15RolesAndDesktopPlaceholder(t *testing.T) 
 		entries = append(entries, imageManifestEntry{
 			Target:         tgt,
 			Class:          "role",
-			Tag:            "sandbox-runtime/phase6-v2-" + tgt + ":06a737c948da",
+			Tag:            "sandbox/phase6-v2-" + tgt + ":06a737c948da",
 			ImageID:        cfg,
 			IndexDigest:    idx,
 			ManifestDigest: man,
@@ -101,13 +101,13 @@ func TestRefreezeProfileV2ReplacesAll15RolesAndDesktopPlaceholder(t *testing.T) 
 	}
 
 	for _, p := range fromDisk.Principals {
-		if p.Name == "desktop-sandbox-runtime" {
+		if p.Name == "desktop-sandbox" {
 			if p.ImageDigest != desktopDigest {
-				t.Fatalf("desktop-sandbox-runtime ImageDigest=%s want %s", p.ImageDigest, desktopDigest)
+				t.Fatalf("desktop-sandbox ImageDigest=%s want %s", p.ImageDigest, desktopDigest)
 			}
 			continue
 		}
-		if p.Name == "browser-sandbox-runtime" {
+		if p.Name == "browser-sandbox" {
 			continue
 		}
 		target, err := securityprofile.Slice6V2ImageTarget(p.Name)

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
 )
 
 type identityMarker struct {

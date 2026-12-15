@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
 )
 
 type staticResolver struct {
@@ -79,8 +79,8 @@ func newBrokerFixtureWithMonitor(t *testing.T, policy Policy, resolver staticRes
 	t.Helper()
 	serverTLS, clientTLS := testTLS(t, policy.Principal.Digest(), policy.Broker.Digest(), policy.Principal.Name, policy.Broker.Name)
 	dialer := &pipeDialer{peers: make(chan net.Conn, 16)}
-	principalURI := "spiffe://sandbox-runtime.test/" + policy.Principal.Name
-	brokerURI := "spiffe://sandbox-runtime.test/" + policy.Broker.Name
+	principalURI := "spiffe://sandbox.test/" + policy.Principal.Name
+	brokerURI := "spiffe://sandbox.test/" + policy.Broker.Name
 	server, err := Listen(ServerConfig{Address: "127.0.0.1:0", TLSConfig: serverTLS, Policy: policy,
 		PrincipalURI: principalURI, PrincipalUsages: []string{"client_auth"}, Resolver: resolver, Dialer: dialer, MaxConnections: maximumConnections,
 		ReplayCapacity: 128, Now: time.Now, PeerRevocation: monitor})
@@ -337,7 +337,7 @@ func TestBrokerRejectsRebindingDNSOutageReplayRevisionAndWrongPrincipal(t *testi
 	if _, err := driftClient.Dial(context.Background(), "packages", time.Second); err == nil {
 		t.Fatal("policy revision drift accepted")
 	}
-	fixture.server.principalURI = "spiffe://sandbox-runtime.test/wrong-principal"
+	fixture.server.principalURI = "spiffe://sandbox.test/wrong-principal"
 	if _, err := fixture.client.Dial(context.Background(), "packages", time.Second); err == nil {
 		t.Fatal("wrong mTLS principal accepted")
 	}
@@ -425,8 +425,8 @@ func testTLS(t *testing.T, principalDigest, brokerDigest, principalName, brokerN
 		der, _ := x509.CreateCertificate(rand.Reader, template, ca, &key.PublicKey, caKey)
 		return tls.Certificate{Certificate: [][]byte{der, caDER}, PrivateKey: key}
 	}
-	clientCertificate := issue(2, "spiffe://sandbox-runtime.test/"+principalName, nil, x509.ExtKeyUsageClientAuth)
-	serverCertificate := issue(3, "spiffe://sandbox-runtime.test/"+brokerName, []string{"broker.internal.test"}, x509.ExtKeyUsageServerAuth)
+	clientCertificate := issue(2, "spiffe://sandbox.test/"+principalName, nil, x509.ExtKeyUsageClientAuth)
+	serverCertificate := issue(3, "spiffe://sandbox.test/"+brokerName, []string{"broker.internal.test"}, x509.ExtKeyUsageServerAuth)
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
 	serverTLS := &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert,
@@ -450,11 +450,11 @@ func TestTLSIdentityDuringVerifyConnectionKeepsPostHandshakeBoundary(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherURI, err := url.Parse("spiffe://sandbox-runtime.test/other")
+	otherURI, err := url.Parse("spiffe://sandbox.test/other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const uri = "spiffe://sandbox-runtime.test/broker"
+	const uri = "spiffe://sandbox.test/broker"
 	state := tls.ConnectionState{Version: tls.VersionTLS13, PeerCertificates: []*x509.Certificate{leaf, issuer},
 		VerifiedChains: [][]*x509.Certificate{{leaf, issuer}}}
 	verify := func(candidate tls.ConnectionState) error {

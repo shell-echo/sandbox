@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
 )
 
 func testCodingExecutionProfile(t *testing.T) ProfileV2 {
@@ -118,7 +118,7 @@ func TestCodingExecutionProfileRejectsSelfConsistentSourceDrift(t *testing.T) {
 		"shared receipt mount": func(p *ProfileV2) {
 			p.Principals[0].Mounts = append(p.Principals[0].Mounts, Mount{StorageID: p.CodingExecution.Receipt.StorageID, Target: "/alias"})
 		},
-		"missing gateway resource":      func(p *ProfileV2) { delete(p.SandboxGatewayLimits, "browser-sandbox-runtime") },
+		"missing gateway resource":      func(p *ProfileV2) { delete(p.SandboxGatewayLimits, "browser-sandbox") },
 		"missing external resource":     func(p *ProfileV2) { delete(p.ExternalResourceLimits, "postgres") },
 		"under-count memory":            func(p *ProfileV2) { p.CodingExecution.Budget.Topology.MemoryBytes-- },
 		"old volume count":              func(p *ProfileV2) { p.CodingExecution.Budget.Topology.CodingWholeVolumeCount = 6 },

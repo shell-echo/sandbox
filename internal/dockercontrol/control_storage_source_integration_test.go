@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
 // Operator-side fixture metadata, not a runtime authorization constructor.

@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 type fakeCertificateClient struct {
@@ -170,7 +170,7 @@ func testManager(t *testing.T, now *time.Time) (*Manager, *fakeCertificateClient
 		t.Fatal(err)
 	}
 	policy := workloadpki.Policy{ID: "product-runtime-tls", Registry: registry, Requester: requester, Subject: subject,
-		TrustDomain: "sandbox-runtime.test", URI: "spiffe://sandbox-runtime.test/product-runtime", DNSNames: []string{"product.example.test"},
+		TrustDomain: "sandbox.test", URI: "spiffe://sandbox.test/product-runtime", DNSNames: []string{"product.example.test"},
 		Usages: []string{"client_auth", "server_auth"}, VaultRole: "product-runtime", MaxTTLSeconds: 360, PublicKey: publicKey}
 	client := newFakeCertificateClient(t, now, policy)
 	manager, err := New(Config{Policy: policy, Client: client, TTL: 6 * time.Minute, RotateAfter: 2 * time.Minute, Overlap: 30 * time.Second,
@@ -203,10 +203,10 @@ func TestManagerUsesSeparatePostgresClientCSRAndSigner(t *testing.T) {
 	}
 	postgres := workloadpki.PostgresClientIdentity{OwnerDeployment: "provider-browser-runtime",
 		DatabaseName: "provider_browser", RuntimeRole: "browser_provider_runtime", ServiceName: "postgres",
-		URI: "spiffe://sandbox-runtime.test/provider-browser-runtime", MaxTTL: 7 * time.Minute}
+		URI: "spiffe://sandbox.test/provider-browser-runtime", MaxTTL: 7 * time.Minute}
 	postgres.CommonName = workloadpki.PostgresClientCommonName(postgres.RuntimeRole)
 	policy := workloadpki.Policy{ID: "provider-browser-postgres-client", Registry: registry,
-		Requester: requester, Subject: subject, TrustDomain: "sandbox-runtime.test",
+		Requester: requester, Subject: subject, TrustDomain: "sandbox.test",
 		URI: postgres.URI, Usages: []string{"client_auth"}, VaultRole: "provider-browser-postgres-client",
 		MaxTTLSeconds: 420, PublicKey: publicKey, Purpose: workloadpki.PostgresClientPurpose, Postgres: postgres}
 	client := newFakeCertificateClient(t, &now, policy)

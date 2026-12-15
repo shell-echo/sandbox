@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
-const EvidenceV3Protocol = "sandbox-runtime.phase6-terminal-cleanup-private-evidence.v3"
+const EvidenceV3Protocol = "sandbox.phase6-terminal-cleanup-private-evidence.v3"
 const MaxEvidenceV3Bytes = 2 << 20
 
 // EvidenceV3 is private operator stdout, never a Provider or public API DTO.

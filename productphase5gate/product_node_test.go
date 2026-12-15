@@ -14,18 +14,18 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
-	"github.com/shell-echo/sandbox-runtime/product"
-	bloblocal "github.com/shell-echo/sandbox-runtime/product/adapter/blob/local"
-	productdevelopment "github.com/shell-echo/sandbox-runtime/product/adapter/development"
-	productguest "github.com/shell-echo/sandbox-runtime/product/adapter/guest"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
-	productprovider "github.com/shell-echo/sandbox-runtime/product/adapter/provider"
-	recordinglocal "github.com/shell-echo/sandbox-runtime/product/adapter/recording/local"
-	"github.com/shell-echo/sandbox-runtime/productapi"
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/guestagent"
+	"github.com/shell-echo/sandbox/product"
+	bloblocal "github.com/shell-echo/sandbox/product/adapter/blob/local"
+	productdevelopment "github.com/shell-echo/sandbox/product/adapter/development"
+	productguest "github.com/shell-echo/sandbox/product/adapter/guest"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
+	productprovider "github.com/shell-echo/sandbox/product/adapter/provider"
+	recordinglocal "github.com/shell-echo/sandbox/product/adapter/recording/local"
+	"github.com/shell-echo/sandbox/productapi"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 func runProductNode(config nodeConfig) error { //nolint:cyclop,maintidx
@@ -252,7 +252,7 @@ type phase5Readiness struct {
 func (r *phase5Readiness) Snapshot(ctx context.Context, principal productapi.Principal) ([]productapiv1.ProductCapability, error) {
 	desktopReady := exactDesktopProviderReady(ctx, r.desktopProviderURL) && healthReady(ctx, http.DefaultClient, r.desktopControlURL+"/healthz") && healthReady(ctx, r.gatewayClient, r.gatewayURL+"/healthz")
 	var guestReady bool
-	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sandbox_runtime_product.guest_bindings WHERE tenant_id=$1 AND state='connected' AND expires_at>clock_timestamp())`, principal.TenantID).Scan(&guestReady); err != nil {
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.guest_bindings WHERE tenant_id=$1 AND state='connected' AND expires_at>clock_timestamp())`, principal.TenantID).Scan(&guestReady); err != nil {
 		return nil, err
 	}
 	state := func(ready bool) string {

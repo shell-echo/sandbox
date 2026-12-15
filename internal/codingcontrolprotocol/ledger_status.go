@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
 )
 
 // ProjectLedgerStatus is the Control-owned read-only status projection. The

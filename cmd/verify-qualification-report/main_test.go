@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 func TestRunVerifiesEvidenceAndPrintsSanitizedResult(t *testing.T) {

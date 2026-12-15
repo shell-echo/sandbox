@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/sandbox-runtime-coding-shell
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/sandbox-coding-shell
 
 jobs:
   build-platform:
@@ -52,7 +52,7 @@ jobs:
 
       - name: Run the native coding/shell image integration gate
         env:
-          SANDBOX_RUNTIME_CODING_SHELL_IMAGE_INTEGRATION: "1"
+          SANDBOX_CODING_SHELL_IMAGE_INTEGRATION: "1"
         run: >-
           go test -tags=integration -count=1
           -run '^TestCodingShellImageIntegration$'

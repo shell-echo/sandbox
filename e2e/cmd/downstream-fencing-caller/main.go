@@ -8,8 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	providercaller "github.com/shell-echo/sandbox-runtime-e2e/internal/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/caller"
+	providercaller "github.com/shell-echo/sandbox-e2e/internal/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/caller"
 )
 
 func main() {

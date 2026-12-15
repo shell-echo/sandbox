@@ -7,7 +7,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidCodingInventory = errors.New("invalid private Coding Docker resource inventory")
@@ -212,5 +212,5 @@ func codingInventoryLabelsDigest(labels map[string]string) string {
 	if err != nil {
 		return ""
 	}
-	return digest(append([]byte("sandbox-runtime/docker-control-coding-labels/v1\x00"), document...))
+	return digest(append([]byte("sandbox/docker-control-coding-labels/v1\x00"), document...))
 }

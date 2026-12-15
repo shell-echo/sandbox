@@ -11,17 +11,17 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
+	"github.com/shell-echo/sandbox/instance"
 )
 
 const (
-	managedLabel    = "io.github.shell-echo.sandbox-runtime.managed"
-	instanceLabel   = "io.github.shell-echo.sandbox-runtime.instance-id"
-	workloadLabel   = "io.github.shell-echo.sandbox-runtime.workload"
-	nameLabel       = "io.github.shell-echo.sandbox-runtime.name"
-	namespaceLabel  = "io.github.shell-echo.sandbox-runtime.namespace"
-	controllerLabel = "io.github.shell-echo.sandbox-runtime.controller-id"
-	containerPrefix = "sandbox-runtime-"
+	managedLabel    = "io.github.shell-echo.sandbox.managed"
+	instanceLabel   = "io.github.shell-echo.sandbox.instance-id"
+	workloadLabel   = "io.github.shell-echo.sandbox.workload"
+	nameLabel       = "io.github.shell-echo.sandbox.name"
+	namespaceLabel  = "io.github.shell-echo.sandbox.namespace"
+	controllerLabel = "io.github.shell-echo.sandbox.controller-id"
+	containerPrefix = "sandbox-"
 	connectTimeout  = 10 * time.Second
 )
 

@@ -29,10 +29,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/contractlock"
-	"github.com/shell-echo/sandbox-runtime/option"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/providerapi"
+	"github.com/shell-echo/sandbox/internal/contractlock"
+	"github.com/shell-echo/sandbox/option"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/providerapi"
 )
 
 const (
@@ -360,7 +360,7 @@ func TestValidateRemoteSuiteRequiresExactOrderedInventory(t *testing.T) {
 	valid := contractlock.VerifiedSuite{
 		ID: "sandbox-provider-remote", Version: "1.0.0", Digest: "sha256:" + strings.Repeat("a", 64),
 		DigestProfile: "rfc8785-full-document-excluding-suite-digest-v1",
-		ProfileID:     "sandbox-runtime-provider-remote-discovery-v1",
+		ProfileID:     "sandbox-provider-remote-discovery-v1",
 		Cases:         append([]string(nil), requiredCases...),
 	}
 	if err := validateRemoteSuite(valid); err != nil {
@@ -638,9 +638,9 @@ func TestRemoteRunnerImportBoundary(t *testing.T) {
 	}
 	for _, dependency := range strings.Fields(string(output)) {
 		for _, forbidden := range []string{
-			"github.com/shell-echo/sandbox-runtime/provider",
-			"github.com/shell-echo/sandbox-runtime/providerapi",
-			"github.com/shell-echo/sandbox-runtime/driver",
+			"github.com/shell-echo/sandbox/provider",
+			"github.com/shell-echo/sandbox/providerapi",
+			"github.com/shell-echo/sandbox/driver",
 		} {
 			if dependency == forbidden || strings.HasPrefix(dependency, forbidden+"/") {
 				t.Fatalf("remote runner imports forbidden implementation dependency %q", dependency)
@@ -918,7 +918,7 @@ func optionsWithRepository(t *testing.T, options *Options) {
 		t.Fatal(err)
 	}
 	options.SourceRoot = sourceRoot
-	options.LockPath = filepath.Join(sourceRoot, "compatibility", "sandbox-runtime", "contract.lock.json")
+	options.LockPath = filepath.Join(sourceRoot, "compatibility", "sandbox", "contract.lock.json")
 }
 
 func testRunnerIdentity() RunnerIdentity {

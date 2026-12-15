@@ -19,18 +19,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
 )
 
 // This reuses an already loaded non-release Desktop candidate and the exact
 // retained Moby source as a diagnostic baseline. It is not an approved
 // Desktop duty policy, a final resource tier, or Slice 6 release evidence.
 func TestDesktopExplicitSeccompBaselineDiagnostic(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_DESKTOP_SECCOMP_DIAGNOSTIC") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_DESKTOP_SECCOMP_DIAGNOSTIC=1")
+	if os.Getenv("SANDBOX_DESKTOP_SECCOMP_DIAGNOSTIC") != "1" {
+		t.Skip("set SANDBOX_DESKTOP_SECCOMP_DIAGNOSTIC=1")
 	}
-	image := os.Getenv("SANDBOX_RUNTIME_DESKTOP_SECCOMP_DIAGNOSTIC_IMAGE")
-	revision := os.Getenv("SANDBOX_RUNTIME_DESKTOP_SECCOMP_DIAGNOSTIC_SOURCE")
+	image := os.Getenv("SANDBOX_DESKTOP_SECCOMP_DIAGNOSTIC_IMAGE")
+	revision := os.Getenv("SANDBOX_DESKTOP_SECCOMP_DIAGNOSTIC_SOURCE")
 	if !validDiagnosticDigest(image) || len(revision) != 40 || !lowerHexDiagnostic(revision) {
 		t.Fatal("an exact retained Desktop candidate digest and source revision are required")
 	}
@@ -46,7 +46,7 @@ func TestDesktopExplicitSeccompBaselineDiagnostic(t *testing.T) {
 	}
 	if json.Unmarshal([]byte(inspect), &loaded) != nil || len(loaded) != 1 || loaded[0].ID != image ||
 		loaded[0].Config.User != "1000:1000" ||
-		loaded[0].Config.Labels["io.github.shell-echo.sandbox-runtime.candidate-classification"] != "local-candidate-non-release" ||
+		loaded[0].Config.Labels["io.github.shell-echo.sandbox.candidate-classification"] != "local-candidate-non-release" ||
 		loaded[0].Config.Labels["org.opencontainers.image.revision"] != revision {
 		t.Fatal("diagnostic image is not the exact retained local candidate")
 	}
@@ -59,22 +59,22 @@ func TestDesktopExplicitSeccompBaselineDiagnostic(t *testing.T) {
 		"sha256:536529b665dd0972c37bfb569f5d4ac8a53592e7b00752bc39ff063ca9864c74" {
 		t.Fatal("pinned Moby diagnostic policy bytes are unavailable")
 	}
-	mode := os.Getenv("SANDBOX_RUNTIME_DESKTOP_SECCOMP_DIAGNOSTIC_MODE")
+	mode := os.Getenv("SANDBOX_DESKTOP_SECCOMP_DIAGNOSTIC_MODE")
 	if mode == "" {
 		mode = "pinned_moby"
 	}
 	if mode != "pinned_moby" && mode != "builtin_control" && mode != "implicit_control" {
 		t.Fatal("unsupported Desktop seccomp diagnostic mode")
 	}
-	identity := os.Getenv("SANDBOX_RUNTIME_DESKTOP_SECCOMP_DIAGNOSTIC_IDENTITY")
+	identity := os.Getenv("SANDBOX_DESKTOP_SECCOMP_DIAGNOSTIC_IDENTITY")
 	if identity == "" {
 		identity = "high_uid"
 	}
 	if identity != "high_uid" && identity != "image_default" {
 		t.Fatal("unsupported Desktop seccomp diagnostic identity")
 	}
-	uid := os.Getenv("SANDBOX_RUNTIME_DESKTOP_SECCOMP_DIAGNOSTIC_UID")
-	gid := os.Getenv("SANDBOX_RUNTIME_DESKTOP_SECCOMP_DIAGNOSTIC_GID")
+	uid := os.Getenv("SANDBOX_DESKTOP_SECCOMP_DIAGNOSTIC_UID")
+	gid := os.Getenv("SANDBOX_DESKTOP_SECCOMP_DIAGNOSTIC_GID")
 	if identity == "image_default" {
 		uid, gid = "1000", "1000"
 	} else {
@@ -98,7 +98,7 @@ func TestDesktopExplicitSeccompBaselineDiagnostic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("sandbox-runtime-desktop-seccomp-diagnostic-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("sandbox-desktop-seccomp-diagnostic-%d", time.Now().UnixNano())
 	removed := false
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
@@ -127,11 +127,11 @@ func TestDesktopExplicitSeccompBaselineDiagnostic(t *testing.T) {
 		}
 	})
 	runArgs := []string{"run", "-d", "--pull=never", "--name", name,
-		"--label", "io.github.shell-echo.sandbox-runtime.managed=true",
-		"--label", "io.github.shell-echo.sandbox-runtime.namespace=desktop-seccomp-diagnostic",
+		"--label", "io.github.shell-echo.sandbox.managed=true",
+		"--label", "io.github.shell-echo.sandbox.namespace=desktop-seccomp-diagnostic",
 		"--user", uid + ":" + gid,
-		"-e", "SANDBOX_RUNTIME_DESKTOP_BRIDGE_PUBLIC_KEY=" + base64.RawStdEncoding.EncodeToString(publicKey),
-		"-e", "SANDBOX_RUNTIME_DESKTOP_BRIDGE_KEY_ID=provider-desktop-v2",
+		"-e", "SANDBOX_DESKTOP_BRIDGE_PUBLIC_KEY=" + base64.RawStdEncoding.EncodeToString(publicKey),
+		"-e", "SANDBOX_DESKTOP_BRIDGE_KEY_ID=provider-desktop-v2",
 		"-e", desktopbroker.SessionProtocolEnv + "=" + desktopbroker.SessionProtocolV2ID,
 		"--platform", nativePlatform(t),
 		"--read-only", "--cap-drop=ALL",

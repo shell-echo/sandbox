@@ -15,9 +15,9 @@
   ],
   "runtime_profiles": [
     {
-      "id": "sandbox-runtime-terminal-connect-v1",
+      "id": "sandbox-terminal-connect-v1",
       "isolation_class": "container",
-      "runtime_class_name": "sandbox-runtime-terminal-connect",
+      "runtime_class_name": "sandbox-terminal-connect",
       "architecture": ["amd64"],
       "capability_profile_ids": ["terminal-v1", "terminal-connect-v1"]
     }

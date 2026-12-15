@@ -9,18 +9,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/instance"
-	instancefile "github.com/shell-echo/sandbox-runtime/instance/file"
+	"github.com/shell-echo/sandbox/instance"
+	instancefile "github.com/shell-echo/sandbox/instance/file"
 )
 
 func TestDockerDriverIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_DOCKER_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_DOCKER_INTEGRATION=1 to run against Docker Engine")
+	if os.Getenv("SANDBOX_DOCKER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_DOCKER_INTEGRATION=1 to run against Docker Engine")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	image := os.Getenv("SANDBOX_RUNTIME_DOCKER_TEST_IMAGE")
+	image := os.Getenv("SANDBOX_DOCKER_TEST_IMAGE")
 	if image == "" {
 		image = "alpine:3.23"
 	}
@@ -71,12 +71,12 @@ func TestDockerDriverIntegration(t *testing.T) {
 }
 
 func TestDockerServiceRestartIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_DOCKER_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_DOCKER_INTEGRATION=1 to run against Docker Engine")
+	if os.Getenv("SANDBOX_DOCKER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_DOCKER_INTEGRATION=1 to run against Docker Engine")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	image := os.Getenv("SANDBOX_RUNTIME_DOCKER_TEST_IMAGE")
+	image := os.Getenv("SANDBOX_DOCKER_TEST_IMAGE")
 	if image == "" {
 		image = "alpine:3.23"
 	}

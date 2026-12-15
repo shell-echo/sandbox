@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 func TestLockedDefinition(t *testing.T) {
@@ -106,9 +106,9 @@ func TestSchemaRejectsHarnessInjectedStartupIdentity(t *testing.T) {
 		"message_type": "startup_identity", "sequence": float64(0),
 		"protocol_schema_digest": ExpectedProtocolSchemaDigest, "protocol_semantics_digest": ExpectedProtocolSemanticsDigest,
 		"caller_release_identity": release, "adapter_release_identity": release,
-		"contract_revision": "98995384c60a924f25ca58d3b7e561207bfa5be8", "contract_tree": "0a627baed11c8a6ddbe8a24bbc1869e4f85edc16",
-		"profile_id": "sandbox-runtime-external-caller-coding-shell-v1", "profile_version": "1.0.0",
-		"profile_digest":                      "sha256:ed57cfcb72c60d3efe6aca872e50c38033200e0f1cb8d2ae076bf6593a0afce6",
+		"contract_revision": "9243ff9f1822d88364517511faca86b5a898c0a3", "contract_tree": "19737971bcc6ee7a717f9ad4898f535a9f9cc168",
+		"profile_id": "sandbox-external-caller-coding-shell-v1", "profile_version": "1.0.0",
+		"profile_digest":                      "sha256:d0f11bb6d7174b651c40031fa3b064770ad60607c5eabebda49d18471f636283",
 		"expected_values_injected_by_harness": true,
 		"credential_channel_requirements": []any{map[string]any{
 			"channel_id": "provider-a", "role": "provider_credentials", "actor": "controller_a",

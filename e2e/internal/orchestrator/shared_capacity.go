@@ -18,10 +18,10 @@ import (
 
 	"github.com/coder/websocket"
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/sharedcapacity/wire"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/testenv"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	"github.com/shell-echo/sandbox-e2e/internal/sharedcapacity/wire"
+	"github.com/shell-echo/sandbox-e2e/internal/testenv"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
 )
 
 const sharedCapacityEvidenceName = "Browser Gateway shared-capacity black-box evidence"
@@ -1167,7 +1167,7 @@ func sharedCapacityFromLock(client *goredis.Client, namespace string, policy loc
 
 func sharedCapacityLeaseKey(namespace string) string {
 	digest := sha256.Sum256([]byte(namespace))
-	return "sandbox-runtime:{" + hex.EncodeToString(digest[:]) + "}:capacity:leases"
+	return "sandbox:{" + hex.EncodeToString(digest[:]) + "}:capacity:leases"
 }
 
 type sharedLeaseRecord struct {

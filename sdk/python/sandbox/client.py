@@ -1,4 +1,4 @@
-"""Zero-dependency HTTP client, session wrapper, and lifecycle manager for sandbox-runtime."""
+"""Zero-dependency HTTP client, session wrapper, and lifecycle manager for sandbox."""
 
 from __future__ import annotations
 
@@ -30,17 +30,17 @@ def normalize_workspace_path(path: str, allowed_roots: tuple[str, ...] = WORKSPA
     return normalized
 
 
-class SandboxRuntimeError(RuntimeError):
-    """Raised when sandbox-runtime rejects or fails an API call."""
+class SandboxError(RuntimeError):
+    """Raised when sandbox rejects or fails an API call."""
 
     def __init__(self, status: int, message: str, payload: Any = None) -> None:
-        super().__init__(f"sandbox-runtime HTTP {status}: {message}")
+        super().__init__(f"sandbox HTTP {status}: {message}")
         self.status = status
         self.payload = payload
 
 
-class SandboxRuntimeClient:
-    """Thin HTTP client for sandbox-runtime APIs."""
+class SandboxClient:
+    """Thin HTTP client for sandbox APIs."""
 
     def __init__(
         self,
@@ -51,7 +51,7 @@ class SandboxRuntimeClient:
         endpoint = endpoint.strip().rstrip("/")
         parsed = urllib.parse.urlparse(endpoint)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ValueError(f"invalid sandbox-runtime endpoint: {endpoint!r}")
+            raise ValueError(f"invalid sandbox endpoint: {endpoint!r}")
         self.endpoint = endpoint
         self.api_token = api_token.strip() if api_token else None
         self.timeout = timeout
@@ -89,7 +89,7 @@ class SandboxRuntimeClient:
                 parsed = json.loads(raw) if raw else None
             except json.JSONDecodeError:
                 parsed = raw
-            raise SandboxRuntimeError(exc.code, raw or exc.reason, payload=parsed) from exc
+            raise SandboxError(exc.code, raw or exc.reason, payload=parsed) from exc
 
     def health(self) -> Any:
         return self._request("GET", "/health")
@@ -126,7 +126,7 @@ class SandboxRuntimeClient:
 class SandboxSession:
     """High-level command and workspace file operations bound to one sandbox instance."""
 
-    def __init__(self, sandbox_id: str, client: SandboxRuntimeClient) -> None:
+    def __init__(self, sandbox_id: str, client: SandboxClient) -> None:
         self.id = sandbox_id
         self._client = client
 
@@ -167,16 +167,16 @@ class SandboxSession:
 
 
 class SandboxManager:
-    """Manages keyed single-use sandbox sessions against sandbox-runtime."""
+    """Manages keyed single-use sandbox sessions against sandbox."""
 
     def __init__(
         self,
         endpoint: str = "http://127.0.0.1:8080",
         api_token: str | None = None,
         timeout: float = 30.0,
-        client: SandboxRuntimeClient | None = None,
+        client: SandboxClient | None = None,
     ) -> None:
-        self._client = client or SandboxRuntimeClient(
+        self._client = client or SandboxClient(
             endpoint=endpoint, api_token=api_token, timeout=timeout
         )
         self._lock = threading.Lock()
@@ -204,7 +204,7 @@ class SandboxManager:
         data = resp.get("data", resp) if isinstance(resp, dict) else {}
         sandbox_id = str(data.get("id") or data.get("sandbox_id") or "")
         if not sandbox_id:
-            raise RuntimeError(f"sandbox-runtime returned no sandbox id: {resp!r}")
+            raise RuntimeError(f"sandbox returned no sandbox id: {resp!r}")
 
         self._client.start_instance(sandbox_id)
 
@@ -237,11 +237,11 @@ class SandboxManager:
                 del self._key_to_sandbox[k]
         try:
             self._client.stop_instance(sandbox_id)
-        except SandboxRuntimeError as exc:
+        except SandboxError as exc:
             if exc.status not in (404, 409):
                 raise
         try:
             self._client.remove_instance(sandbox_id)
-        except SandboxRuntimeError as exc:
+        except SandboxError as exc:
             if exc.status != 404:
                 raise

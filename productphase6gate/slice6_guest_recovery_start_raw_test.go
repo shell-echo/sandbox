@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/internal/guestreceipt"
+	"github.com/shell-echo/sandbox/internal/guestreceipt"
 )
 
 func (run *slice6ReceiptEvidenceRun) verifyGuestRecoveryStartRaw(binding slice6GuestRecoveryRawBinding) error {

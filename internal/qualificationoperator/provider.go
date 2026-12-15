@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	CodingShellImage = "ghcr.io/shell-echo/sandbox-runtime-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
+	CodingShellImage = "ghcr.io/shell-echo/sandbox-coding-shell@sha256:1996e44f8ddc464f22556bd57f1c69079fe6b1a821b65bd9be24f86619c31bb1"
 	ProviderRevision = "qualification-provider-2026-09"
 )
 
@@ -46,7 +46,7 @@ func PrepareProviderConfiguration(configuration ProviderConfiguration) error {
 	path := func(name string) string { return filepath.Join(configuration.StateRoot, name) }
 	keys := configuration.Credentials.ProviderAdmissionPublicKeyFiles
 	document := fmt.Sprintf(`[application]
-name = 'sandbox-runtime-qualification'
+name = 'sandbox-qualification'
 mode = 'development'
 
 [logger]
@@ -86,7 +86,7 @@ profile_id = 'sandbox-snapshot-workspace-v1'
 level = 'workspace'
 suite_id = 'sandbox-provider'
 suite_version = '1.0.0'
-suite_digest = 'sha256:7db1d28d35ca193632c395247cc71eeaaff48b027964b9ea9da247eaad5e3991'
+suite_digest = 'sha256:69e8f0b2a744b40b136a56cdf8617d04cdc67fb7d91528794ac8b74c71fe2391'
 
 [server.provider.protected_admission]
 enabled = true
@@ -140,9 +140,9 @@ enabled = true
 connect_enabled = true
 session_repository_file = %s
 reference_registry_file = %s
-runtime_profile_id = 'sandbox-runtime-coding-shell-v1'
+runtime_profile_id = 'sandbox-coding-shell-v1'
 capability_profile_id = 'terminal-v1'
-broker_path = '/usr/local/libexec/sandbox-runtime/terminal-broker'
+broker_path = '/usr/local/libexec/sandbox/terminal-broker'
 shell_path = '/bin/sh'
 max_sessions_per_sandbox = 4
 max_sessions_per_controller = 64

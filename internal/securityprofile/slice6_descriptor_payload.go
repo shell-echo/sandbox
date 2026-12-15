@@ -8,7 +8,7 @@ import (
 	"regexp"
 )
 
-const Slice6DescriptorPayloadProtocol = "sandbox-runtime.phase6-slice6-descriptor-payload.v1"
+const Slice6DescriptorPayloadProtocol = "sandbox.phase6-slice6-descriptor-payload.v1"
 
 var slice6DescriptorSubjectPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,79}$`)
 

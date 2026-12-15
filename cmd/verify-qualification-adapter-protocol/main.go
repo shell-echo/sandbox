@@ -10,7 +10,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationadapterprotocol"
+	"github.com/shell-echo/sandbox/internal/qualificationadapterprotocol"
 )
 
 var verifyAdapterProtocol = qualificationadapterprotocol.VerifyDefinition

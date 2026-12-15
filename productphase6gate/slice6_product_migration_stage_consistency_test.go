@@ -21,8 +21,8 @@ import (
 // It derives the stage and class sets from the frozen runtime's actual Go
 // declarations before checking the independent bounded observer.
 func TestSlice6FrozenMigrationStagesMatchBoundedObserver(t *testing.T) {
-	root := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_ROOT")
-	revision := os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_SOURCE_REVISION")
+	root := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_ROOT")
+	revision := os.Getenv("SANDBOX_PHASE6_SLICE6_SOURCE_REVISION")
 	if root == "" && revision == "" {
 		t.Skip("set the exact clean runtime source and revision for producer-consumer validation")
 	}

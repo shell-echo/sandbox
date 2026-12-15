@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionapplication "github.com/shell-echo/sandbox-runtime/provider/session/application"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 var runtimeSessionEndpointPattern = regexp.MustCompile(`^ref:session:[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
@@ -47,7 +47,7 @@ func (h *protectedHandler) serveRuntimeSessionHandoff(response http.ResponseWrit
 		return
 	}
 	if !h.now().UTC().Before(handoff.ExpiresAt) {
-		writeStandardError(response, http.StatusGone, "SANDBOX_RUNTIME_SESSION_EXPIRED", false, runtimeSessionErrorMessage("SANDBOX_RUNTIME_SESSION_EXPIRED"))
+		writeStandardError(response, http.StatusGone, "SANDBOX_SESSION_EXPIRED", false, runtimeSessionErrorMessage("SANDBOX_SESSION_EXPIRED"))
 		return
 	}
 	projected, err := runtimeSessionHandoffProjection(handoff)
@@ -224,11 +224,11 @@ func runtimeSessionHandoffProjection(handoff sessionapplication.Handoff) (provid
 func mapRuntimeSessionError(err error) (int, string, bool) {
 	switch {
 	case errors.Is(err, sessionapplication.ErrHandoffPending):
-		return http.StatusServiceUnavailable, "SANDBOX_RUNTIME_SESSION_PENDING", true
+		return http.StatusServiceUnavailable, "SANDBOX_SESSION_PENDING", true
 	case errors.Is(err, session.ErrHandoffExpired):
-		return http.StatusGone, "SANDBOX_RUNTIME_SESSION_EXPIRED", false
+		return http.StatusGone, "SANDBOX_SESSION_EXPIRED", false
 	case errors.Is(err, session.ErrHandoffUnavailable):
-		return http.StatusNotFound, "SANDBOX_RUNTIME_SESSION_UNAVAILABLE", false
+		return http.StatusNotFound, "SANDBOX_SESSION_UNAVAILABLE", false
 	case errors.Is(err, session.ErrNotFound):
 		return http.StatusNotFound, "SANDBOX_NOT_FOUND", false
 	case errors.Is(err, session.ErrIdempotencyConflict):
@@ -254,11 +254,11 @@ func mapRuntimeSessionError(err error) (int, string, bool) {
 
 func runtimeSessionErrorMessage(code string) string {
 	switch code {
-	case "SANDBOX_RUNTIME_SESSION_PENDING":
+	case "SANDBOX_SESSION_PENDING":
 		return "terminal session handoff is not ready"
-	case "SANDBOX_RUNTIME_SESSION_EXPIRED":
+	case "SANDBOX_SESSION_EXPIRED":
 		return "terminal session handoff has expired"
-	case "SANDBOX_RUNTIME_SESSION_UNAVAILABLE":
+	case "SANDBOX_SESSION_UNAVAILABLE":
 		return "terminal session handoff is unavailable"
 	case "SANDBOX_CAPABILITY_UNSUPPORTED":
 		return "terminal session capability or sandbox state is unsupported"

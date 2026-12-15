@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 func TestInvocationLocationsAcceptCanonicalValues(t *testing.T) {
@@ -15,7 +15,7 @@ func TestInvocationLocationsAcceptCanonicalValues(t *testing.T) {
 		value string
 	}{
 		{name: "profile path", field: "profile_path", value: "/run/p27/profile.json"},
-		{name: "state root", field: "caller_state_root", value: "/var/tmp/sandbox-runtime-qualification/state-a"},
+		{name: "state root", field: "caller_state_root", value: "/var/tmp/sandbox-qualification/state-a"},
 		{name: "single-label provider", field: "provider_origin", value: "https://a"},
 		{name: "digit-leading DNS label", field: "provider_origin", value: "https://3scale.example"},
 		{name: "non-numeric hexadecimal prefix", field: "provider_origin", value: "https://provider.0xg"},

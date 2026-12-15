@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/suitedigest"
+	"github.com/shell-echo/sandbox/internal/suitedigest"
 )
 
-const conformanceHelperModeEnv = "SANDBOX_RUNTIME_CONFORMANCE_TEST_HELPER_MODE"
+const conformanceHelperModeEnv = "SANDBOX_CONFORMANCE_TEST_HELPER_MODE"
 
 func TestResolveGoToolchainIgnoresPATHAndRejectsVersionMismatch(t *testing.T) {
 	fakeDirectory := t.TempDir()
@@ -511,7 +511,7 @@ func TestTerminalConnectDefinitionSuiteCasesHaveRunnerMappings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, err := suite.RequiredProfile("sandbox-runtime-provider-v1")
+	profile, err := suite.RequiredProfile("sandbox-provider-v1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -593,17 +593,17 @@ func TestLifecycleSuiteCasesExecuteBehaviorPackages(t *testing.T) {
 }
 
 func TestWithSourceRootEnvReplacesExistingValue(t *testing.T) {
-	const key = "SANDBOX_RUNTIME_CONTRACT_SOURCE_ROOT="
-	original := os.Getenv("SANDBOX_RUNTIME_CONTRACT_SOURCE_ROOT")
-	if err := os.Setenv("SANDBOX_RUNTIME_CONTRACT_SOURCE_ROOT", "/wrong"); err != nil {
+	const key = "SANDBOX_CONTRACT_SOURCE_ROOT="
+	original := os.Getenv("SANDBOX_CONTRACT_SOURCE_ROOT")
+	if err := os.Setenv("SANDBOX_CONTRACT_SOURCE_ROOT", "/wrong"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		if original == "" {
-			_ = os.Unsetenv("SANDBOX_RUNTIME_CONTRACT_SOURCE_ROOT")
+			_ = os.Unsetenv("SANDBOX_CONTRACT_SOURCE_ROOT")
 			return
 		}
-		_ = os.Setenv("SANDBOX_RUNTIME_CONTRACT_SOURCE_ROOT", original)
+		_ = os.Setenv("SANDBOX_CONTRACT_SOURCE_ROOT", original)
 	})
 	for name, value := range map[string]string{
 		"GOENV":       "/unsafe/go/env",

@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
-	slice5evidence "github.com/shell-echo/sandbox-runtime/internal/productphase6slice5evidence"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
+	slice5evidence "github.com/shell-echo/sandbox/internal/productphase6slice5evidence"
 )
 
 type scenarioObservation struct {
@@ -178,7 +178,7 @@ func observedRoles(t *testing.T, environment *gateEnvironment) []productphase6ev
 			FinishedAt:      finishedAt.UTC().Format(time.RFC3339Nano),
 			ExitCode:        0,
 			Ready:           ready,
-			EvidenceDigest:  evidenceDigest("sandbox-runtime/phase6-slice4/role/v1", evidence),
+			EvidenceDigest:  evidenceDigest("sandbox/phase6-slice4/role/v1", evidence),
 		})
 	}
 	return result
@@ -209,7 +209,7 @@ func observedScenarios(t *testing.T, environment *gateEnvironment, roleDigests m
 		}
 		result = append(result, productphase6evidence.Scenario{
 			Name: name, Outcome: "passed", Roles: append([]string(nil), observation.Roles...),
-			EvidenceDigest: evidenceDigest("sandbox-runtime/phase6-slice4/scenario/v1", struct {
+			EvidenceDigest: evidenceDigest("sandbox/phase6-slice4/scenario/v1", struct {
 				Observation scenarioObservation `json:"observation"`
 				Roles       any                 `json:"roles"`
 			}{observation, boundRoles}),
@@ -239,8 +239,8 @@ func cleanGateEnvironment(t *testing.T, environment *gateEnvironment) []productp
 	}
 	waitFor(t, 10*time.Second, "exact Phase 6 teardown", func() bool {
 		return remainingProcessCount(environment) == 0 &&
-			dockerObjectCount("ps", "-aq", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5") == 0 &&
-			dockerObjectCount("network", "ls", "-q", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5") == 0 &&
+			dockerObjectCount("ps", "-aq", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5") == 0 &&
+			dockerObjectCount("network", "ls", "-q", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5") == 0 &&
 			dockerContainerCount(environment.productDB.container, environment.providerDB.container, environment.chromiumName, environment.vaultContainer) == 0 &&
 			dockerImageCount(environment.gatewayImage) == 0 &&
 			pathCount(environment.paths.brokerSocket)+gateAuthoritySocketCount(environment) == 0 &&
@@ -264,8 +264,8 @@ func cleanGateEnvironment(t *testing.T, environment *gateEnvironment) []productp
 	resources := []productphase6evidence.Resource{
 		{Name: "role_processes", Count: remainingRoleProcessCount(environment)},
 		{Name: "executor_backend_processes", Count: remainingDependencyProcessCount(environment)},
-		{Name: "desktop_namespace_containers", Count: dockerObjectCount("ps", "-aq", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5")},
-		{Name: "desktop_namespace_networks", Count: dockerObjectCount("network", "ls", "-q", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5")},
+		{Name: "desktop_namespace_containers", Count: dockerObjectCount("ps", "-aq", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5")},
+		{Name: "desktop_namespace_networks", Count: dockerObjectCount("network", "ls", "-q", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5")},
 		{Name: "postgres_and_chromium_containers", Count: dockerContainerCount(environment.productDB.container, environment.providerDB.container, environment.chromiumName, environment.vaultContainer)},
 		{Name: "desktop_broker_socket", Count: pathCount(environment.paths.brokerSocket) + gateAuthoritySocketCount(environment)},
 		{Name: "browser_gateway_image", Count: dockerImageCount(environment.gatewayImage)},
@@ -294,8 +294,8 @@ func observedSlice5Cleanup(t *testing.T, environment *gateEnvironment) []slice5e
 		{Name: "workload_material_agent_processes", Count: remainingGateProcesses(environment.materialAgentHistory)},
 		{Name: "workload_credential_controller_processes", Count: remainingNamedProcesses(environment.dependencies, "workload-credential-controller")},
 		{Name: "break_glass_controller_processes", Count: remainingNamedProcesses(environment.dependencies, "break-glass-controller")},
-		{Name: "desktop_namespace_containers", Count: dockerObjectCount("ps", "-aq", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5")},
-		{Name: "desktop_namespace_networks", Count: dockerObjectCount("network", "ls", "-q", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5")},
+		{Name: "desktop_namespace_containers", Count: dockerObjectCount("ps", "-aq", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5")},
+		{Name: "desktop_namespace_networks", Count: dockerObjectCount("network", "ls", "-q", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5")},
 		{Name: "postgres_containers", Count: dockerContainerCount(environment.productDB.container, environment.providerDB.container)},
 		{Name: "chromium_containers", Count: dockerContainerCount(environment.chromiumName)},
 		{Name: "vault_containers", Count: dockerContainerCount(environment.vaultContainer)},
@@ -502,7 +502,7 @@ func gateConfigDigest(t *testing.T, environment *gateEnvironment) string {
 	if len(entries) == 0 {
 		t.Fatal("Phase 6 configuration evidence is empty")
 	}
-	return evidenceDigest("sandbox-runtime/phase6-slice4/config/v1", entries)
+	return evidenceDigest("sandbox/phase6-slice4/config/v1", entries)
 }
 
 func sanitizedCommand(environment *gateEnvironment, command string) string {

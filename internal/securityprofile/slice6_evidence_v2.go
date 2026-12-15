@@ -115,7 +115,7 @@ func Slice6EvidenceV2Digest(e Slice6EvidenceV2) string {
 	if err != nil {
 		return ""
 	}
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-slice6/evidence/v5\x00"), document...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-slice6/evidence/v5\x00"), document...))
 	return "sha256:" + hex.EncodeToString(hash[:])
 }
 

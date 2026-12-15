@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 const (
@@ -67,7 +67,7 @@ func (a AccountAllowlist) Digest() (string, error) {
 	if err != nil {
 		return "", ErrInvalidAccounts
 	}
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/desktop-workload-accounts/v1\x00"), encoded...))
+	sum := sha256.Sum256(append([]byte("sandbox/desktop-workload-accounts/v1\x00"), encoded...))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
@@ -90,7 +90,7 @@ func (a AccountAllowlist) SupportsSlots(slots []securityprofile.SandboxIdentityS
 		return false
 	}
 	for _, slot := range slots {
-		if slot.Template != "desktop-sandbox-runtime" || !a.Supports(slot.WorkloadUID, slot.WorkloadGID) {
+		if slot.Template != "desktop-sandbox" || !a.Supports(slot.WorkloadUID, slot.WorkloadGID) {
 			return false
 		}
 	}

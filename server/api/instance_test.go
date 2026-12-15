@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/driver/fake"
-	"github.com/shell-echo/sandbox-runtime/instance"
-	"github.com/shell-echo/sandbox-runtime/instance/memory"
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/driver/fake"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/instance/memory"
+	"github.com/shell-echo/sandbox/option"
 )
 
 type testEnvelope struct {

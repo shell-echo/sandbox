@@ -12,9 +12,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	goredis "github.com/redis/go-redis/v9"
-	downstreamcaller "github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/caller"
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/lock"
-	rediscapacity "github.com/shell-echo/sandbox-runtime/gateway/capacity/redis"
+	downstreamcaller "github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/caller"
+	"github.com/shell-echo/sandbox-e2e/internal/lock"
+	rediscapacity "github.com/shell-echo/sandbox/gateway/capacity/redis"
 )
 
 type downstreamPostgresRestoreScenarioInput struct {

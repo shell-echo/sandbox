@@ -11,12 +11,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/suitedigest"
+	"github.com/shell-echo/sandbox/internal/suitedigest"
 )
 
 const (
 	testOpenAPI           = "openapi: 3.1.1\n"
-	testSemanticRules     = `{"namespace":"urn:shell-echo:sandbox-runtime:provider-v1","version":"1.0.0","rules":[{}]}`
+	testSemanticRules     = `{"namespace":"urn:shell-echo:sandbox:provider-v1","version":"1.0.0","rules":[{}]}`
 	testPlaceholderDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 	testSandboxSuitePath = "contract/conformance/provider-v1/suite.json"
@@ -35,7 +35,7 @@ func TestVerifyAcceptsEquivalentCleanContractTree(t *testing.T) {
 		Version:       "1.0.0",
 		Digest:        lock.SandboxSuite.SuiteDigest,
 		DigestProfile: suitedigest.DigestProfile,
-		ProfileID:     "sandbox-runtime-provider-v1",
+		ProfileID:     "sandbox-provider-v1",
 		Cases:         []string{"contract-metadata", "provider-discovery"},
 	}
 	wantRemote := VerifiedSuite{
@@ -43,7 +43,7 @@ func TestVerifyAcceptsEquivalentCleanContractTree(t *testing.T) {
 		Version:       "1.0.0",
 		Digest:        lock.ProviderRemoteSuite.SuiteDigest,
 		DigestProfile: suitedigest.DigestProfile,
-		ProfileID:     "sandbox-runtime-provider-remote-discovery-v1",
+		ProfileID:     "sandbox-provider-remote-discovery-v1",
 		Cases:         []string{"authenticated-discovery", "get-only-routing"},
 	}
 	if report.ContractTree != lock.Source.ContractTree || report.CheckoutHead != revision ||
@@ -325,7 +325,7 @@ func TestVerifyLockedSuiteRejectsDocumentDigestProfileMismatch(t *testing.T) {
 		SuiteVersion:       "1.0.0",
 		SuiteDigest:        testPlaceholderDigest,
 		SuiteDigestProfile: suitedigest.DigestProfile,
-		RequiredProfile:    "sandbox-runtime-provider-remote-discovery-v1",
+		RequiredProfile:    "sandbox-provider-remote-discovery-v1",
 	}
 	if _, err := verifyLockedSuite(root, "Provider Remote Suite", lock, suitedigest.ExecutionModeRemoteHTTPBlackBox); err == nil || !strings.Contains(err.Error(), "digest profile") {
 		t.Fatalf("verifyLockedSuite = %v", err)
@@ -347,7 +347,7 @@ func TestVerifyLockedSuiteRejectsUnexpectedExecutionMode(t *testing.T) {
 		SuiteVersion:       "1.0.0",
 		SuiteDigest:        suiteDigest(t, document),
 		SuiteDigestProfile: suitedigest.DigestProfile,
-		RequiredProfile:    "sandbox-runtime-provider-remote-discovery-v1",
+		RequiredProfile:    "sandbox-provider-remote-discovery-v1",
 	}
 	if _, err := verifyLockedSuite(root, "Provider Remote Suite", lock, suitedigest.ExecutionModeRemoteHTTPBlackBox); err == nil || !strings.Contains(err.Error(), "execution mode") {
 		t.Fatalf("verifyLockedSuite = %v", err)
@@ -525,7 +525,7 @@ func testLock(revision, tree, openAPIDigest string) Lock {
 		},
 		Contract: Contract{
 			Root:                "contract",
-			Namespace:           "urn:shell-echo:sandbox-runtime:provider-v1",
+			Namespace:           "urn:shell-echo:sandbox:provider-v1",
 			Version:             "1.0.0",
 			License:             "MIT",
 			ManifestPath:        "contract/compatibility/contract-manifest.json",
@@ -542,7 +542,7 @@ func testLock(revision, tree, openAPIDigest string) Lock {
 			SuiteVersion:       "1.0.0",
 			SuiteDigest:        "sha256:" + strings.Repeat("b", 64),
 			SuiteDigestProfile: suitedigest.DigestProfile,
-			RequiredProfile:    "sandbox-runtime-provider-v1",
+			RequiredProfile:    "sandbox-provider-v1",
 		},
 		ProviderRemoteSuite: SuiteLock{
 			Path:               testRemoteSuitePath,
@@ -550,7 +550,7 @@ func testLock(revision, tree, openAPIDigest string) Lock {
 			SuiteVersion:       "1.0.0",
 			SuiteDigest:        "sha256:" + strings.Repeat("c", 64),
 			SuiteDigestProfile: suitedigest.DigestProfile,
-			RequiredProfile:    "sandbox-runtime-provider-remote-discovery-v1",
+			RequiredProfile:    "sandbox-provider-remote-discovery-v1",
 		},
 	}
 }
@@ -578,15 +578,15 @@ func testContractManifest(sandboxKind string, includeRemote bool, remoteKind str
 	if includeRemote {
 		resources += `,{"path":"conformance/provider-remote-v1/suite.json","kind":"` + remoteKind + `","id":"urn:test:remote-suite"}`
 	}
-	return `{"license":"MIT","namespace":"urn:shell-echo:sandbox-runtime:provider-v1","version":"1.0.0","resources":[` + resources + `]}`
+	return `{"license":"MIT","namespace":"urn:shell-echo:sandbox:provider-v1","version":"1.0.0","resources":[` + resources + `]}`
 }
 
 func testSandboxSuiteDocument() string {
-	return `{"suite_id":"sandbox-provider","suite_version":"1.0.0","suite_digest_profile":"` + suitedigest.DigestProfile + `","profiles":[{"profile_id":"sandbox-runtime-provider-v1","execution_mode":"repository-go-test","tests":["contract-metadata","provider-discovery"]}],"suite_digest":"` + testPlaceholderDigest + `"}`
+	return `{"suite_id":"sandbox-provider","suite_version":"1.0.0","suite_digest_profile":"` + suitedigest.DigestProfile + `","profiles":[{"profile_id":"sandbox-provider-v1","execution_mode":"repository-go-test","tests":["contract-metadata","provider-discovery"]}],"suite_digest":"` + testPlaceholderDigest + `"}`
 }
 
 func testRemoteSuiteDocument() string {
-	return `{"suite_id":"sandbox-provider-remote","suite_version":"1.0.0","suite_digest_profile":"` + suitedigest.DigestProfile + `","profiles":[{"profile_id":"sandbox-runtime-provider-remote-discovery-v1","execution_mode":"remote-http-black-box","mutations_performed":false,"tests":["authenticated-discovery","get-only-routing"]}],"suite_digest":"` + testPlaceholderDigest + `"}`
+	return `{"suite_id":"sandbox-provider-remote","suite_version":"1.0.0","suite_digest_profile":"` + suitedigest.DigestProfile + `","profiles":[{"profile_id":"sandbox-provider-remote-discovery-v1","execution_mode":"remote-http-black-box","mutations_performed":false,"tests":["authenticated-discovery","get-only-routing"]}],"suite_digest":"` + testPlaceholderDigest + `"}`
 }
 
 func signSuite(t *testing.T, document string) string {

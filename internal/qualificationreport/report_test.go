@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/evidencefiles"
-	"github.com/shell-echo/sandbox-runtime/internal/jsonschemaecma"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationharness"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationprofile"
+	"github.com/shell-echo/sandbox/internal/evidencefiles"
+	"github.com/shell-echo/sandbox/internal/jsonschemaecma"
+	"github.com/shell-echo/sandbox/internal/qualificationharness"
+	"github.com/shell-echo/sandbox/internal/qualificationprofile"
 )
 
 const testDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -784,7 +784,7 @@ func syntheticPassingReport(profile profileDocument) reportDocument {
 	}
 
 	report := reportDocument{
-		FormatVersion: 1, ReportType: "sandbox-runtime-external-caller-qualification-report", ReportVersion: "1.0.0", ReportID: "synthetic-validator-test",
+		FormatVersion: 1, ReportType: "sandbox-external-caller-qualification-report", ReportVersion: "1.0.0", ReportID: "synthetic-validator-test",
 		Profile:  profileIdentity{ProfileID: qualificationprofile.ProfileID, ProfileVersion: qualificationprofile.ProfileVersion, ProfileDigest: qualificationprofile.ExpectedProfileDigest, SchemaDigest: qualificationprofile.ExpectedSchemaDigest, SchemaDigestProfile: evidencefiles.FileDigestProfile},
 		Contract: contract, Capability: profile.CapabilitySelection, SandboxResources: &sandboxResources{CPUMillis: profile.Limits.SandboxCPUMillis, MemoryBytes: profile.Limits.SandboxMemoryBytes, EphemeralStorageBytes: profile.Limits.SandboxEphemeralStorageBytes, PIDs: profile.Limits.SandboxPIDs}, Topology: topology, Artifacts: artifacts, Configurations: configurations,
 		Invocation: invocation{InvocationID: "synthetic-invocation", RuntimeCommitmentDigest: testDigest, InitialInvocationID: testStringPtr("initial-invocation"), ReconstructionInvocationID: testStringPtr("reconstruction-invocation"), HarnessArtifactDigest: artifactByID["qualification_harness"].Digest, StartupIdentity: &startupIdentity{CallerRelease: artifactByID["external_caller"].Source, AdapterRelease: artifactByID["qualification_adapter"].Source, ContractRevision: contract.Revision, ContractTree: contract.Tree, ProfileID: qualificationprofile.ProfileID, ProfileDigest: qualificationprofile.ExpectedProfileDigest, AdapterProtocolID: AdapterProtocolID, AdapterProtocolVersion: AdapterProtocolVersion, AdapterProtocolSchemaDigest: ExpectedAdapterProtocolSchemaDigest, AdapterProtocolSemanticsDigest: ExpectedAdapterProtocolSemanticsDigest}, InitialProcesses: processes("initial"), ReconstructionProcesses: processes("reconstruction"), RestartedComponents: profile.Reconstruction.RestartComponents, PreservedStores: profile.Reconstruction.PreserveStores, HarnessReinjected: testBoolPtr(false), AdapterTranscript: &adapterTranscript{Digest: testDigest, DigestProfile: "rfc8785-full-document-v1", InvocationIDs: []string{"initial-invocation", "reconstruction-invocation"}, AllowedFields: profile.Reconstruction.AdapterInvocation.AllowedFields, ForbiddenFields: profile.Reconstruction.ReinjectionForbidden, Sanitized: true, ObservedBy: "process_supervisor"}, ShellChallenge: &shellChallenge{Digest: testDigest, DigestProfile: "sha256-raw-challenge-bytes-v1", EstablishedInCase: profile.Reconstruction.ShellChallenge.Established, VerifiedInCase: profile.Reconstruction.ShellChallenge.Verified}},
@@ -903,30 +903,30 @@ func writeSyntheticPayloadsExcept(t *testing.T, root string, report *reportDocum
 	}
 	payloads := map[string]any{
 		"provider-observer.json": providerObserverPayload{
-			FormatVersion: 1, PayloadType: "sandbox-runtime-provider-observer-evidence", PayloadVersion: "1.0.0",
+			FormatVersion: 1, PayloadType: "sandbox-provider-observer-evidence", PayloadVersion: "1.0.0",
 			InvocationID: report.Invocation.InvocationID, RuntimeCommitmentDigest: report.Invocation.RuntimeCommitmentDigest, ObserverArtifactDigest: artifactByID["provider_observer"].Digest, ObserverConfigurationDigest: configurationByID["observer_configuration"].Digest,
 			SandboxResources: report.SandboxResources, Interactions: providerInteractions, Observations: factsBySource["provider_observer"],
 		},
 		"gateway-observer.json": gatewayObserverPayload{
-			FormatVersion: 1, PayloadType: "sandbox-runtime-gateway-observer-evidence", PayloadVersion: "1.0.0",
+			FormatVersion: 1, PayloadType: "sandbox-gateway-observer-evidence", PayloadVersion: "1.0.0",
 			InvocationID: report.Invocation.InvocationID, RuntimeCommitmentDigest: report.Invocation.RuntimeCommitmentDigest, ObserverArtifactDigest: artifactByID["gateway_observer"].Digest, ObserverConfigurationDigest: configurationByID["observer_configuration"].Digest,
 			Interactions: gatewayInteractions, Observations: factsBySource["gateway_observer"], ShellChallenge: report.Invocation.ShellChallenge,
 		},
 		"process-supervisor.json": processSupervisorPayload{
 			AdapterTranscriptProjection: projection,
-			FormatVersion:               1, PayloadType: "sandbox-runtime-process-supervisor-evidence", PayloadVersion: "1.0.0",
+			FormatVersion:               1, PayloadType: "sandbox-process-supervisor-evidence", PayloadVersion: "1.0.0",
 			InvocationID: report.Invocation.InvocationID, RuntimeCommitmentDigest: report.Invocation.RuntimeCommitmentDigest, SupervisorArtifactDigest: artifactByID["process_supervisor"].Digest, SupervisorConfigurationDigest: configurationByID["observer_configuration"].Digest,
 			InitialInvocationID: report.Invocation.InitialInvocationID, ReconstructionInvocationID: report.Invocation.ReconstructionInvocationID, StartupIdentity: report.Invocation.StartupIdentity,
 			ArtifactIdentities: filterArtifacts(report.Artifacts, "process_supervisor"), ConfigurationIdentities: report.Configurations, InitialProcesses: report.Invocation.InitialProcesses, ReconstructionProcesses: report.Invocation.ReconstructionProcesses,
 			AdapterTranscript: report.Invocation.AdapterTranscript, RunTimestamps: report.Timestamps, Phases: report.Phases, ScenarioTimings: projectScenarioTimings(report.ScenarioResults), Observations: factsBySource["process_supervisor"],
 		},
 		"resource-inspector.json": resourceInspectorPayload{
-			FormatVersion: 1, PayloadType: "sandbox-runtime-resource-inspector-evidence", PayloadVersion: "1.0.0",
+			FormatVersion: 1, PayloadType: "sandbox-resource-inspector-evidence", PayloadVersion: "1.0.0",
 			InvocationID: report.Invocation.InvocationID, RuntimeCommitmentDigest: report.Invocation.RuntimeCommitmentDigest, InspectorArtifactDigest: artifactByID["resource_inspector"].Digest, InspectorConfigurationDigest: configurationByID["inspector_configuration"].Digest,
 			TargetIdentity: report.Topology["target_identity"], ArtifactIdentities: filterArtifacts(report.Artifacts, "resource_inspector"), Cleanup: report.Cleanup, CleanupTimestamps: cleanupTimestamps{StartedAt: report.Timestamps.CleanupStartedAt, FinishedAt: report.Timestamps.CleanupFinishedAt}, Observations: factsBySource["resource_inspector"],
 		},
 		"trusted-inputs.json": trustedInputsPayload{
-			FormatVersion: 1, PayloadType: "sandbox-runtime-trusted-input-evidence", PayloadVersion: "1.0.0", InvocationID: report.Invocation.InvocationID, RuntimeCommitmentDigest: report.Invocation.RuntimeCommitmentDigest,
+			FormatVersion: 1, PayloadType: "sandbox-trusted-input-evidence", PayloadVersion: "1.0.0", InvocationID: report.Invocation.InvocationID, RuntimeCommitmentDigest: report.Invocation.RuntimeCommitmentDigest,
 			TrustedInputs: trustedStatements, CallerAssertions: report.Claims.CallerAssertions,
 		},
 	}
@@ -1246,7 +1246,7 @@ func TestValidateSuiteRejectsIdentityMismatch(t *testing.T) {
 		SuiteVersion:       "1.0.0",
 		SuiteDigest:        "sha256:" + strings.Repeat("a", 64),
 		SuiteDigestProfile: "rfc8785-full-document-excluding-suite-digest-v1",
-		ProfileID:          "sandbox-runtime-provider-v1",
+		ProfileID:          "sandbox-provider-v1",
 		CaseCount:          50,
 		Outcome:            "not_executed",
 	}

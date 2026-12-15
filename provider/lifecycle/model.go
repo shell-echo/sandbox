@@ -14,8 +14,8 @@ import (
 const (
 	MaxIdentifierLength   = 200
 	MaxSlotKeyLength      = 128
-	BrowserRuntimeProfile = "sandbox-runtime-browser-v1"
-	DesktopRuntimeProfile = "sandbox-runtime-desktop-v1"
+	BrowserRuntimeProfile = "sandbox-browser-v1"
+	DesktopRuntimeProfile = "sandbox-desktop-v1"
 )
 
 var (

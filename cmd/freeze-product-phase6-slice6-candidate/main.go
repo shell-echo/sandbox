@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const inputSchema = "sandbox-runtime.phase6-slice6-composition.v3"
+const inputSchema = "sandbox.phase6-slice6-composition.v3"
 
 var errInvalidInput = errors.New("invalid Phase 6 Slice 6 candidate input")
 

@@ -2,7 +2,7 @@ package guestreceipt
 
 import (
 	"bytes"
-	"github.com/shell-echo/sandbox-runtime/guestagent"
+	"github.com/shell-echo/sandbox/guestagent"
 )
 
 // VerifyV2 checks one complete private stream. It deliberately never accepts

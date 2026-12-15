@@ -112,19 +112,19 @@ func applyMigrations(ctx context.Context, pool *pgxpool.Pool, createSchema bool)
 		return fmt.Errorf("lock product migration: %w", err)
 	}
 	if createSchema {
-		if _, err := tx.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS sandbox_runtime_product;
-REVOKE ALL ON SCHEMA sandbox_runtime_product FROM PUBLIC;`); err != nil {
+		if _, err := tx.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS sandbox_product;
+REVOKE ALL ON SCHEMA sandbox_product FROM PUBLIC;`); err != nil {
 			return fmt.Errorf("prepare product migration schema: %w", err)
 		}
 	}
-	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS sandbox_runtime_product.schema_migrations (
+	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS sandbox_product.schema_migrations (
     version bigint PRIMARY KEY,
     digest text NOT NULL,
     applied_at timestamp with time zone NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT schema_migrations_version CHECK (version >= 1),
     CONSTRAINT schema_migrations_digest CHECK (digest ~ '^sha256:[0-9a-f]{64}$')
 );
-REVOKE ALL ON TABLE sandbox_runtime_product.schema_migrations FROM PUBLIC;`); err != nil {
+REVOKE ALL ON TABLE sandbox_product.schema_migrations FROM PUBLIC;`); err != nil {
 		return fmt.Errorf("prepare product migration ledger: %w", err)
 	}
 
@@ -132,7 +132,7 @@ REVOKE ALL ON TABLE sandbox_runtime_product.schema_migrations FROM PUBLIC;`); er
 		digestBytes := sha256.Sum256([]byte(item.sql))
 		digest := "sha256:" + hex.EncodeToString(digestBytes[:])
 		var recorded string
-		err = tx.QueryRow(ctx, `SELECT digest FROM sandbox_runtime_product.schema_migrations WHERE version = $1`, item.version).Scan(&recorded)
+		err = tx.QueryRow(ctx, `SELECT digest FROM sandbox_product.schema_migrations WHERE version = $1`, item.version).Scan(&recorded)
 		switch {
 		case err == nil:
 			if recorded != digest {
@@ -142,7 +142,7 @@ REVOKE ALL ON TABLE sandbox_runtime_product.schema_migrations FROM PUBLIC;`); er
 			if _, err := tx.Exec(ctx, item.sql); err != nil {
 				return fmt.Errorf("apply product migration %d (%s): %w", item.version, item.name, err)
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO sandbox_runtime_product.schema_migrations (version, digest) VALUES ($1, $2)`, item.version, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO sandbox_product.schema_migrations (version, digest) VALUES ($1, $2)`, item.version, digest); err != nil {
 				return fmt.Errorf("record product migration %d: %w", item.version, err)
 			}
 		default:
@@ -150,7 +150,7 @@ REVOKE ALL ON TABLE sandbox_runtime_product.schema_migrations FROM PUBLIC;`); er
 		}
 	}
 	var later int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM sandbox_runtime_product.schema_migrations WHERE version > $1`, productMigrations[len(productMigrations)-1].version).Scan(&later); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM sandbox_product.schema_migrations WHERE version > $1`, productMigrations[len(productMigrations)-1].version).Scan(&later); err != nil {
 		return fmt.Errorf("read product migration version: %w", err)
 	}
 	if later != 0 {
@@ -169,7 +169,7 @@ func VerifySchemaCompatibility(ctx context.Context, pool *pgxpool.Pool) error {
 	if ctx == nil || pool == nil {
 		return errors.New("product PostgreSQL schema context and pool are required")
 	}
-	rows, err := pool.Query(ctx, `SELECT version, digest FROM sandbox_runtime_product.schema_migrations ORDER BY version`)
+	rows, err := pool.Query(ctx, `SELECT version, digest FROM sandbox_product.schema_migrations ORDER BY version`)
 	if err != nil {
 		return errors.New("read product schema compatibility ledger")
 	}

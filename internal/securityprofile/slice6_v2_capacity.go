@@ -3,7 +3,7 @@ package securityprofile
 import (
 	"math"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact"
 )
 
 const slice6V2DoubleParseHeadroom = 2 * artifact.MaxArtifactBytes

@@ -111,7 +111,7 @@ func (r *RunStateMachine) ProjectTranscript(initial, reconstruction *TranscriptS
 	}
 	value := map[string]any{
 		"format_version":            1,
-		"transcript_type":           "sandbox-runtime-external-caller-adapter-transcript",
+		"transcript_type":           "sandbox-external-caller-adapter-transcript",
 		"transcript_version":        ProtocolVersion,
 		"protocol_id":               ProtocolID,
 		"protocol_version":          ProtocolVersion,

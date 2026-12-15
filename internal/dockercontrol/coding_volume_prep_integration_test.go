@@ -25,12 +25,12 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/shell-echo/sandbox-runtime/internal/codingidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	codingimage "github.com/shell-echo/sandbox-runtime/profiles/coding-shell/image"
+	"github.com/shell-echo/sandbox/internal/codingidentity"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	codingimage "github.com/shell-echo/sandbox/profiles/coding-shell/image"
 )
 
-const codingPrepProbeEnv = "SANDBOX_RUNTIME_CODING_VOLUME_PREP_PROBE"
+const codingPrepProbeEnv = "SANDBOX_CODING_VOLUME_PREP_PROBE"
 
 // This one-shot mechanism probe is not a production Control service or a
 // release gate. It creates one never-started preparation carrier, removes it,
@@ -137,7 +137,7 @@ func TestCodingVolumePrepArchiveRealDaemon(t *testing.T) {
 	plan := codingidentity.Plan{Protocol: codingidentity.Protocol, Version: codingidentity.Version,
 		ProfileDigest: testControlDigest("d"), OwnerDeployment: template.OwnerDeployment,
 		OwnerPrincipalDigest: template.OwnerPrincipalDigest, Namespace: "coding-volume-prep-probe",
-		ControllerID: "coding-volume-prep-probe", Template: "coding-sandbox-runtime",
+		ControllerID: "coding-volume-prep-probe", Template: "coding-sandbox",
 		TemplateDigest: templateDigest, ImageDigest: template.Image.Descriptor.Digest,
 		ImageConfigDigest: template.Image.ConfigDigest, NetworkMode: template.NetworkMode,
 		Limits: template.Limits, Capacity: codingidentity.LocalCandidateCapacity, Slots: slots}
@@ -156,12 +156,12 @@ func TestCodingVolumePrepArchiveRealDaemon(t *testing.T) {
 	if err != nil || len(mounts) != 3 {
 		t.Fatalf("closed volume mapping: %v", err)
 	}
-	prepName := "sandbox-runtime-coding-prep-probe-" + runID
-	runtimeName := "sandbox-runtime-coding-runtime-probe-" + runID
-	probeLabel := "io.github.shell-echo.sandbox-runtime.coding-prep-probe"
+	prepName := "sandbox-coding-prep-probe-" + runID
+	runtimeName := "sandbox-coding-runtime-probe-" + runID
+	probeLabel := "io.github.shell-echo.sandbox.coding-prep-probe"
 	labels := map[string]string{probeLabel: runID,
-		"io.github.shell-echo.sandbox-runtime.managed":   "true",
-		"io.github.shell-echo.sandbox-runtime.namespace": "coding-volume-prep-probe"}
+		"io.github.shell-echo.sandbox.managed":   "true",
+		"io.github.shell-echo.sandbox.namespace": "coding-volume-prep-probe"}
 	for _, name := range []string{prepName, runtimeName} {
 		if _, err := api.ContainerInspect(ctx, name, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
 			t.Fatalf("probe container name was not absent before allocation: %s, %v", name, err)
@@ -179,14 +179,14 @@ func TestCodingVolumePrepArchiveRealDaemon(t *testing.T) {
 	})
 	for _, item := range mounts {
 		if _, err := api.VolumeCreate(ctx, client.VolumeCreateOptions{Name: item.Name, Driver: "local",
-			Labels: map[string]string{probeLabel: runID, "io.github.shell-echo.sandbox-runtime.target": item.Target}}); err != nil {
+			Labels: map[string]string{probeLabel: runID, "io.github.shell-echo.sandbox.target": item.Target}}); err != nil {
 			t.Fatalf("create exact probe volume %s: %v", item.Target, err)
 		}
 	}
 	for _, item := range mounts {
 		observed, err := api.VolumeInspect(ctx, item.Name, client.VolumeInspectOptions{})
 		if err != nil || observed.Volume.Name != item.Name || observed.Volume.Driver != "local" ||
-			observed.Volume.Labels[probeLabel] != runID || observed.Volume.Labels["io.github.shell-echo.sandbox-runtime.target"] != item.Target {
+			observed.Volume.Labels[probeLabel] != runID || observed.Volume.Labels["io.github.shell-echo.sandbox.target"] != item.Target {
 			t.Fatalf("probe volume identity mismatch for %s: %v", item.Target, err)
 		}
 	}
@@ -342,7 +342,7 @@ func codingProbeInspectStopped(ctx context.Context, api *client.Client, id, name
 		inspected.Container.RestartCount != 0 || len(inspected.Container.ExecIDs) != 0 ||
 		inspected.Container.Name != "/"+name || inspected.Container.Config == nil ||
 		inspected.Container.Config.Labels[probeLabel] != runID ||
-		inspected.Container.Config.Labels["io.github.shell-echo.sandbox-runtime.phase"] != string(phase) {
+		inspected.Container.Config.Labels["io.github.shell-echo.sandbox.phase"] != string(phase) {
 		return fmt.Errorf("%s object is not exclusive, never-started and stopped", phase)
 	}
 	if mismatch := codingProbeContainerMismatch(inspected.Container, template, slot, mounts,
@@ -412,7 +412,7 @@ func codingProbeCreateOptions(template securityprofile.CodingRuntimeTemplateV2,
 	for key, value := range labels {
 		phaseLabels[key] = value
 	}
-	phaseLabels["io.github.shell-echo.sandbox-runtime.phase"] = string(phase)
+	phaseLabels["io.github.shell-echo.sandbox.phase"] = string(phase)
 	pids := template.Limits.PIDs
 	options := client.ContainerCreateOptions{
 		Name: name, Platform: &ocispec.Platform{OS: "linux", Architecture: "arm64", Variant: "v8"},
@@ -484,7 +484,7 @@ func TestCodingProbePhaseProjectionIsClosed(t *testing.T) {
 			template.Slots[0].ID, phase, "closed-test", map[string]string{"owner": "test"}, policy)
 		if err != nil || options.Config == nil || options.HostConfig == nil || len(mounts) != 3 ||
 			len(options.HostConfig.Mounts) != 3 || options.Config.User != "57000:58000" ||
-			options.Config.Labels["io.github.shell-echo.sandbox-runtime.phase"] != string(phase) ||
+			options.Config.Labels["io.github.shell-echo.sandbox.phase"] != string(phase) ||
 			options.HostConfig.NetworkMode != container.NetworkMode("none") ||
 			options.HostConfig.Privileged || !slices.Equal(options.HostConfig.CapDrop, []string{"ALL"}) {
 			t.Fatalf("unsafe %s phase projection: %v", phase, err)
@@ -594,7 +594,7 @@ func cleanupCodingVolumeProbe(t *testing.T, api *client.Client, containerNames [
 		observed, err := api.VolumeInspect(ctx, item.Name, client.VolumeInspectOptions{})
 		if err == nil {
 			if observed.Volume.Name != item.Name || observed.Volume.Labels[probeLabel] != runID ||
-				observed.Volume.Labels["io.github.shell-echo.sandbox-runtime.target"] != item.Target {
+				observed.Volume.Labels["io.github.shell-echo.sandbox.target"] != item.Target {
 				t.Errorf("refusing to remove volume without exact probe ownership: %s", item.Target)
 			} else if _, err := api.VolumeRemove(ctx, item.Name, client.VolumeRemoveOptions{Force: false}); err != nil {
 				t.Errorf("remove exact probe volume %s: %v", item.Target, err)

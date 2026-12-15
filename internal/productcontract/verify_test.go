@@ -13,7 +13,7 @@ func TestVerifyRepositoryProductContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Namespace != "urn:shell-echo:sandbox-runtime:product-v1alpha1" || report.Version != "0.1.0" ||
+	if report.Namespace != "urn:shell-echo:sandbox:product-v1alpha1" || report.Version != "0.1.0" ||
 		report.ResourceCount != 9 || report.OperationCount != 27 || report.ConformanceCases != 3 {
 		t.Fatalf("report = %#v", report)
 	}

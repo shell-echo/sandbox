@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6ProductMigrationJobEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_MIGRATION_JOB"
-const slice6ProductMigrationPreDDLFailureEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_MIGRATION_PRE_DDL_FAILURE"
+const slice6ProductMigrationJobEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_MIGRATION_JOB"
+const slice6ProductMigrationPreDDLFailureEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_MIGRATION_PRE_DDL_FAILURE"
 
 type slice6MigrationNetworkEndpoint struct {
 	NetworkID  string

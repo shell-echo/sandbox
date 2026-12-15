@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/profiles/coding-shell/candidate"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/profiles/coding-shell/candidate"
 )
 
 func TestCandidateOriginalDescriptorIdentityBothPlatforms(t *testing.T) {

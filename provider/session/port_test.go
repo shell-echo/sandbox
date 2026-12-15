@@ -37,7 +37,7 @@ func TestSessionPackageDoesNotImportTransportPersistenceOrRuntimePackages(t *tes
 		}
 		for _, importSpec := range file.Imports {
 			path := strings.Trim(importSpec.Path.Value, "\"")
-			if strings.Contains(path, "github.com/shell-echo/sandbox-runtime/") {
+			if strings.Contains(path, "github.com/shell-echo/sandbox/") {
 				t.Fatalf("%s imports repository package %q", entry.Name(), path)
 			}
 		}

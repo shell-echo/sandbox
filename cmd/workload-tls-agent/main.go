@@ -20,17 +20,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprincipal"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/securityprincipal"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 const (
-	peerCRLConfigProtocol    = "sandbox-runtime.workload-tls-agent-config.v3"
-	postgresConfigProtocol   = "sandbox-runtime.workload-tls-agent-config.v4"
-	profileV2ConfigProtocol  = "sandbox-runtime.workload-tls-agent-config.v5"
-	postgresV2ConfigProtocol = "sandbox-runtime.workload-tls-agent-config.v6"
+	peerCRLConfigProtocol    = "sandbox.workload-tls-agent-config.v3"
+	postgresConfigProtocol   = "sandbox.workload-tls-agent-config.v4"
+	profileV2ConfigProtocol  = "sandbox.workload-tls-agent-config.v5"
+	postgresV2ConfigProtocol = "sandbox.workload-tls-agent-config.v6"
 	maxConfigBytes           = 256 << 10
 	requestSigningFD         = 3
 	maximumPolicyTTL         = 3600

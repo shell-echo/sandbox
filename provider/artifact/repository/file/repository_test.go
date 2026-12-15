@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact/application"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact/repository"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact/application"
+	"github.com/shell-echo/sandbox/provider/artifact/repository"
 )
 
 var fileTestTime = time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)

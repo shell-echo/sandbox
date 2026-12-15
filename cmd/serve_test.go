@@ -15,29 +15,29 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/option"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	admissionfile "github.com/shell-echo/sandbox-runtime/provider/admission/file"
-	artifactfile "github.com/shell-echo/sandbox-runtime/provider/artifact/repository/file"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
-	browserreferencefile "github.com/shell-echo/sandbox-runtime/provider/browser/reference/repository/file"
-	browserreferencememory "github.com/shell-echo/sandbox-runtime/provider/browser/reference/repository/memory"
-	browserfile "github.com/shell-echo/sandbox-runtime/provider/browser/repository/file"
-	execfile "github.com/shell-echo/sandbox-runtime/provider/exec/repository/file"
-	lifecycleapplication "github.com/shell-echo/sandbox-runtime/provider/lifecycle/application"
-	lifecycledocker "github.com/shell-echo/sandbox-runtime/provider/lifecycle/driver/docker"
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionreference "github.com/shell-echo/sandbox-runtime/provider/session/reference"
-	sessionreferencefile "github.com/shell-echo/sandbox-runtime/provider/session/reference/repository/file"
-	sessionreferencememory "github.com/shell-echo/sandbox-runtime/provider/session/reference/repository/memory"
-	sessionfile "github.com/shell-echo/sandbox-runtime/provider/session/repository/file"
-	providerterminal "github.com/shell-echo/sandbox-runtime/provider/terminal"
-	providerusage "github.com/shell-echo/sandbox-runtime/provider/usage"
-	usagememory "github.com/shell-echo/sandbox-runtime/provider/usage/memory"
-	usagefile "github.com/shell-echo/sandbox-runtime/provider/usage/repository/file"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/option"
+	"github.com/shell-echo/sandbox/provider"
+	"github.com/shell-echo/sandbox/provider/admission"
+	admissionfile "github.com/shell-echo/sandbox/provider/admission/file"
+	artifactfile "github.com/shell-echo/sandbox/provider/artifact/repository/file"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
+	browserreferencefile "github.com/shell-echo/sandbox/provider/browser/reference/repository/file"
+	browserreferencememory "github.com/shell-echo/sandbox/provider/browser/reference/repository/memory"
+	browserfile "github.com/shell-echo/sandbox/provider/browser/repository/file"
+	execfile "github.com/shell-echo/sandbox/provider/exec/repository/file"
+	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
+	lifecycledocker "github.com/shell-echo/sandbox/provider/lifecycle/driver/docker"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionreference "github.com/shell-echo/sandbox/provider/session/reference"
+	sessionreferencefile "github.com/shell-echo/sandbox/provider/session/reference/repository/file"
+	sessionreferencememory "github.com/shell-echo/sandbox/provider/session/reference/repository/memory"
+	sessionfile "github.com/shell-echo/sandbox/provider/session/repository/file"
+	providerterminal "github.com/shell-echo/sandbox/provider/terminal"
+	providerusage "github.com/shell-echo/sandbox/provider/usage"
+	usagememory "github.com/shell-echo/sandbox/provider/usage/memory"
+	usagefile "github.com/shell-echo/sandbox/provider/usage/repository/file"
 )
 
 // TestServeCmdRegistered confirms the serve subcommand is wired onto the root
@@ -344,8 +344,8 @@ func TestNewProviderTerminalApplicationRecoversBeforeReturningAndReleasesLocks(t
 	directory := t.TempDir()
 	terminalConfig := config.ProviderTerminalConfig{
 		Enabled: true, SessionRepositoryFile: filepath.Join(directory, "sessions.json"), ReferenceRegistryFile: filepath.Join(directory, "references.json"),
-		RuntimeProfileID: "sandbox-runtime-coding-shell-v1", CapabilityProfileID: "terminal-v1",
-		BrokerPath: "/workspace/.sandbox-runtime/terminal-broker", ShellPath: "/bin/sh",
+		RuntimeProfileID: "sandbox-coding-shell-v1", CapabilityProfileID: "terminal-v1",
+		BrokerPath: "/workspace/.sandbox/terminal-broker", ShellPath: "/bin/sh",
 		MaxSessionsPerSandbox: 2, MaxSessionsPerController: 4, ShutdownCleanupSeconds: 1,
 	}
 	application, closeApplication, err := newProviderTerminalApplication(context.Background(), terminalConfig, &lifecycleapplication.Application{}, driver)
@@ -673,8 +673,8 @@ func TestNewProviderProtectedTransportOptionsIsOptInAndReleasesGuard(t *testing.
 	statePath := filepath.Join(directory, "guard", "admission.json")
 	protected := config.ProviderProtectedAdmissionConfig{
 		Enabled:                  true,
-		Issuer:                   "https://reference-caller.sandbox-runtime.test",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+		Issuer:                   "https://reference-caller.sandbox.test",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:provider-1",
 		GuardStateFile:           statePath,
 		TrustedVerificationKeys: []config.ProviderTrustedVerificationKeyConfig{{
 			ID: "caller-ed25519", Algorithm: "EdDSA", PublicKeyFile: keyPath,
@@ -703,8 +703,8 @@ func TestNewProviderProtectedTransportOptionsFailsClosed(t *testing.T) {
 	clock := fixedAdmissionClock{now: time.Unix(1_000, 0).UTC()}
 	protected := config.ProviderProtectedAdmissionConfig{
 		Enabled:                  true,
-		Issuer:                   "https://reference-caller.sandbox-runtime.test",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:provider-1",
+		Issuer:                   "https://reference-caller.sandbox.test",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:provider-1",
 		GuardStateFile:           filepath.Join(t.TempDir(), "admission.json"),
 		TrustedVerificationKeys: []config.ProviderTrustedVerificationKeyConfig{{
 			ID: "caller-ed25519", Algorithm: "EdDSA", PublicKeyFile: "missing.pem",
@@ -804,8 +804,8 @@ func TestNewProviderCapabilitySourceAdvertisesCanonicalCodingShellAndConnectWhen
 		t.Fatalf("runtime profiles = %#v", snapshot.RuntimeProfiles)
 	}
 	runtimeProfile := snapshot.RuntimeProfiles[0]
-	if runtimeProfile.ID != "sandbox-runtime-coding-shell-v1" || runtimeProfile.IsolationClass != "container" ||
-		runtimeProfile.RuntimeClassName != "sandbox-runtime-coding-shell" || len(runtimeProfile.Architecture) != 1 || runtimeProfile.Architecture[0] != "amd64" ||
+	if runtimeProfile.ID != "sandbox-coding-shell-v1" || runtimeProfile.IsolationClass != "container" ||
+		runtimeProfile.RuntimeClassName != "sandbox-coding-shell" || len(runtimeProfile.Architecture) != 1 || runtimeProfile.Architecture[0] != "amd64" ||
 		len(runtimeProfile.CapabilityProfileIDs) != 5 || runtimeProfile.CapabilityProfileIDs[0] != "exec-v1" || runtimeProfile.CapabilityProfileIDs[1] != "terminal-v1" || runtimeProfile.CapabilityProfileIDs[2] != "lifecycle-control-v1" || runtimeProfile.CapabilityProfileIDs[3] != "terminal-control-v1" || runtimeProfile.CapabilityProfileIDs[4] != "terminal-connect-v1" {
 		t.Fatalf("runtime profile = %#v", runtimeProfile)
 	}
@@ -1060,7 +1060,7 @@ func validProviderConfigForServeTest() config.ProviderConfig {
 			ServerCertificateFile:      "provider.crt",
 			ServerPrivateKeyFile:       "provider.key",
 			ClientCABundleFile:         "client-ca.pem",
-			AllowedClientURIIdentities: []string{"spiffe://reference-caller.sandbox-runtime.test/provider-client"},
+			AllowedClientURIIdentities: []string{"spiffe://reference-caller.sandbox.test/provider-client"},
 		},
 		Capability: config.ProviderCapabilityConfig{
 			ProviderRevisionID: "provider-revision-1",
@@ -1078,8 +1078,8 @@ func validProviderConfigForServeTest() config.ProviderConfig {
 
 func validProtectedAdmissionConfigForServeTest() config.ProviderProtectedAdmissionConfig {
 	return config.ProviderProtectedAdmissionConfig{
-		Enabled: true, Issuer: "https://reference-caller.sandbox-runtime.test",
-		ProviderInstanceAudience: "urn:shell-echo:sandbox-runtime:provider-instance:provider-1", GuardStateFile: "provider-admission.json",
+		Enabled: true, Issuer: "https://reference-caller.sandbox.test",
+		ProviderInstanceAudience: "urn:shell-echo:sandbox:provider-instance:provider-1", GuardStateFile: "provider-admission.json",
 		TrustedVerificationKeys: []config.ProviderTrustedVerificationKeyConfig{{ID: "key-1", Algorithm: "EdDSA", PublicKeyFile: "key.pem"}},
 	}
 }

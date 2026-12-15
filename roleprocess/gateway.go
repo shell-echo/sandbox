@@ -17,17 +17,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/rolematerials"
-	"github.com/shell-echo/sandbox-runtime/internal/secretfile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/telemetry"
-	"github.com/shell-echo/sandbox-runtime/internal/tlsmaterial"
-	"github.com/shell-echo/sandbox-runtime/product"
-	productgateway "github.com/shell-echo/sandbox-runtime/product/adapter/gateway"
-	productpostgres "github.com/shell-echo/sandbox-runtime/product/adapter/postgres"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/rolematerials"
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/telemetry"
+	"github.com/shell-echo/sandbox/internal/tlsmaterial"
+	"github.com/shell-echo/sandbox/product"
+	productgateway "github.com/shell-echo/sandbox/product/adapter/gateway"
+	productpostgres "github.com/shell-echo/sandbox/product/adapter/postgres"
 )
 
 const (
@@ -546,14 +546,14 @@ func newGatewayPublicHandlerWithOptional(terminal http.Handler, optional Gateway
 		}
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(gatewayCapabilityProjection{
-			SchemaVersion: "sandbox-runtime.gateway-capabilities.v1", Terminal: policy.Terminal,
+			SchemaVersion: "sandbox.gateway-capabilities.v1", Terminal: policy.Terminal,
 			BrowserAutomation: policy.BrowserAutomation, BrowserLive: policy.BrowserLive,
 			DesktopLive: policy.DesktopLive, Reason: policy.DeferredAuthorityReason,
 		})
 	})
 	metricsRegistry, err := telemetry.New([]telemetry.Metric{
-		{Name: "sandbox_runtime_gateway_requests_total"},
-		{Name: "sandbox_runtime_gateway_errors_total"},
+		{Name: "sandbox_gateway_requests_total"},
+		{Name: "sandbox_gateway_errors_total"},
 	})
 	if err != nil {
 		return mux
@@ -561,8 +561,8 @@ func newGatewayPublicHandlerWithOptional(terminal http.Handler, optional Gateway
 	mux.Handle("/metrics", telemetry.MetricsHandler(metricsRegistry))
 	return telemetry.HTTPMiddleware(
 		metricsRegistry,
-		"sandbox_runtime_gateway_requests_total",
-		"sandbox_runtime_gateway_errors_total",
+		"sandbox_gateway_requests_total",
+		"sandbox_gateway_errors_total",
 	)(mux)
 }
 

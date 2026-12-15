@@ -6,8 +6,8 @@ import (
 	"os"
 	"slices"
 
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
 )
 
 // NewBound constructs the Phase 6 Browser runtime with a profile-projected
@@ -28,7 +28,7 @@ func NewBound(ctx context.Context, options Options, provenance ProvenanceVerifie
 
 func validateBoundAuthority(options Options, authority sandboxidentity.RuntimeAuthority) error {
 	if authority.Validate() != nil || authority.OwnerDeployment != providerOwner ||
-		authority.Template != "browser-sandbox-runtime" || authority.Namespace != options.Namespace ||
+		authority.Template != "browser-sandbox" || authority.Namespace != options.Namespace ||
 		authority.ControllerID != options.ControllerID || authority.Capacity != options.MaxSessionsPerController {
 		return ErrInvalidOptions
 	}

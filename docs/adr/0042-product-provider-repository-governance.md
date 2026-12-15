@@ -6,7 +6,7 @@
 
 ## Context
 
-ADR 0037 defines `sandbox-runtime` as an independently consumable Provider and
+ADR 0037 defines `sandbox` as an independently consumable Provider and
 assigns tenant, user, desired-state, aggregate-operation, public Gateway,
 Artifact, and billing truth to a generic caller. The repository now needs a
 first-party product control plane for Agent workspaces without weakening that
@@ -245,7 +245,7 @@ accounting after independently validating that evidence.
 
 ### External caller and evidence governance
 
-The independently implemented `sandbox-runtime-external-caller` remains outside
+The independently implemented `sandbox-external-caller` remains outside
 this repository. Its source must not be copied, vendored, embedded, converted
 into a Product adapter, or added as a workspace module.
 

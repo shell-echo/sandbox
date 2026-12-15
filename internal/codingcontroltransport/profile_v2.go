@@ -7,12 +7,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/codingcontrolprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/connectiondrain"
-	"github.com/shell-echo/sandbox-runtime/internal/dockercontrol"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle/codingcontrol"
+	"github.com/shell-echo/sandbox/internal/codingcontrolprotocol"
+	"github.com/shell-echo/sandbox/internal/connectiondrain"
+	"github.com/shell-echo/sandbox/internal/dockercontrol"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/provider/lifecycle/codingcontrol"
 )
 
 // RunStatusV2 opens only the existing, independently initialized Coding receipt
@@ -28,7 +28,7 @@ func RunStatusV2(ctx context.Context, p securityprofile.ProfileV2, a internaltls
 // a substitute for the Profile's image supply/security admission gate.
 type CodingMutationInputs struct {
 	Documents     securityprofile.ImageDescriptorDocuments `json:"documents"`
-	SeccompPolicy []byte                                  `json:"seccomp_policy"`
+	SeccompPolicy []byte                                   `json:"seccomp_policy"`
 }
 
 // RunCodingV2 serves the existing canonical create/cleanup/status protocol.

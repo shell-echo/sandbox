@@ -80,7 +80,7 @@ func Slice6RootFSChainDigest(configDocument []byte) (string, error) {
 	if err != nil {
 		return "", ErrInvalidImageDescriptor
 	}
-	hash := sha256.Sum256(append([]byte("sandbox-runtime/phase6-rootfs-chain/v1\x00"), chain...))
+	hash := sha256.Sum256(append([]byte("sandbox/phase6-rootfs-chain/v1\x00"), chain...))
 	return "sha256:" + hex.EncodeToString(hash[:]), nil
 }
 

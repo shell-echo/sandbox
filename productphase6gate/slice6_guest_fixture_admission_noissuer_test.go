@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-const slice6GuestFixtureAdmissionNoIssuerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_FIXTURE_ADMISSION_NO_ISSUER"
-const slice6GuestFixtureBarrierNoIssuerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_FIXTURE_BARRIER_NO_ISSUER"
+const slice6GuestFixtureAdmissionNoIssuerEnv = "SANDBOX_PHASE6_SLICE6_GUEST_FIXTURE_ADMISSION_NO_ISSUER"
+const slice6GuestFixtureBarrierNoIssuerEnv = "SANDBOX_PHASE6_SLICE6_GUEST_FIXTURE_BARRIER_NO_ISSUER"
 
 // Only tests the finite task's Docker create/inspect admission against the
 // source-bound Profile. The PostgreSQL network peer is a no-secret Alpine

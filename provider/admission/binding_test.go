@@ -21,11 +21,11 @@ func TestValidateTokenBindingRejectsMismatchedContext(t *testing.T) {
 		{name: "caller", mutate: func(binding *TokenBinding) { binding.Caller = "spiffe://provider/other-controller" }},
 		{name: "provider revision", mutate: func(binding *TokenBinding) { binding.ProviderRevisionID = "provider-revision-other" }},
 		{name: "audience", mutate: func(binding *TokenBinding) {
-			binding.Audience = "urn:shell-echo:sandbox-runtime:provider-instance:other"
+			binding.Audience = "urn:shell-echo:sandbox:provider-instance:other"
 		}},
 		{name: "operation", mutate: func(binding *TokenBinding) {
 			binding.Operation = OperationCreate
-			binding.RequestContractID = "urn:shell-echo:sandbox-runtime:request:create:v1"
+			binding.RequestContractID = "urn:shell-echo:sandbox:request:create:v1"
 		}},
 		{name: "sandbox", mutate: func(binding *TokenBinding) { binding.SandboxID = "sandbox-other" }},
 		{name: "operation id", mutate: func(binding *TokenBinding) { binding.OperationID = "operation-other" }},

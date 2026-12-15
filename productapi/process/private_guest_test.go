@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/option"
+	"github.com/shell-echo/sandbox/option"
 )
 
 type guestTestPeer struct {
@@ -120,7 +120,7 @@ func privateGuestTestTLS(t *testing.T) (*tls.Config, *http.Client) {
 			leaf.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
 		} else {
 			leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
-			leaf.URIs = []*url.URL{{Scheme: "spiffe", Host: "sandbox-runtime.test", Path: "/guest"}}
+			leaf.URIs = []*url.URL{{Scheme: "spiffe", Host: "sandbox.test", Path: "/guest"}}
 		}
 		der, err := x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey)
 		if err != nil {
@@ -136,7 +136,7 @@ func privateGuestTestTLS(t *testing.T) (*tls.Config, *http.Client) {
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &serverCertificate, nil },
 		VerifyConnection: func(state tls.ConnectionState) error {
 			if len(state.PeerCertificates) < 1 || len(state.VerifiedChains) != 1 ||
-				len(state.PeerCertificates[0].URIs) != 1 || state.PeerCertificates[0].URIs[0].String() != "spiffe://sandbox-runtime.test/guest" {
+				len(state.PeerCertificates[0].URIs) != 1 || state.PeerCertificates[0].URIs[0].String() != "spiffe://sandbox.test/guest" {
 				return errors.New("wrong Guest peer identity")
 			}
 			return nil

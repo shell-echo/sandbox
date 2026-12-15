@@ -10,9 +10,9 @@
   ],
   "runtime_profiles": [
     {
-      "id": "sandbox-runtime-browser-v1",
+      "id": "sandbox-browser-v1",
       "isolation_class": "container",
-      "runtime_class_name": "sandbox-runtime-browser",
+      "runtime_class_name": "sandbox-browser",
       "architecture": ["amd64"],
       "capability_profile_ids": ["browser-v1"]
     }

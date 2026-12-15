@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/gateway/adapter"
-	"github.com/shell-echo/sandbox-runtime/gateway/edge"
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/gateway/adapter"
+	"github.com/shell-echo/sandbox/gateway/edge"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
 )
 
 // BrowserProviderResolver is the narrow trusted Provider-side Browser

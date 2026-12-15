@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/product"
+	"github.com/shell-echo/sandbox/product"
 )
 
 type allowDesktopSlot struct{}
@@ -32,7 +32,7 @@ func TestIntegrationDesktopAuthorityAtomicIsolationAndRestartReads(t *testing.T)
 	cleanupProductTenant(t, pool, tenantID)
 
 	var migrationCount int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.schema_migrations WHERE version=8`).Scan(&migrationCount); err != nil || migrationCount != 1 {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.schema_migrations WHERE version=8`).Scan(&migrationCount); err != nil || migrationCount != 1 {
 		t.Fatalf("Desktop migration count=%d err=%v", migrationCount, err)
 	}
 	store, err := New(pool, 5*time.Second)
@@ -48,7 +48,7 @@ func TestIntegrationDesktopAuthorityAtomicIsolationAndRestartReads(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`, tenantID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.outbox SET state='delivered' WHERE tenant_id=$1 AND message_type='workspace.reconcile'`, tenantID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,7 +57,7 @@ func TestIntegrationDesktopAuthorityAtomicIsolationAndRestartReads(t *testing.T)
 	if err != nil || replay || putOperation.Type != "put_slot" {
 		t.Fatalf("put=%#v replay=%v err=%v", putOperation, replay, err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.workspace_slots
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.workspace_slots
 SET observed_state='ready',observed_generation=generation
 WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main'`, tenantID, created.Operation.WorkspaceID); err != nil {
 		t.Fatal(err)
@@ -96,12 +96,12 @@ WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main'`, tenantID, c
 	}
 
 	var openType string
-	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_runtime_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, sessionOperation.ID).Scan(&openType); err != nil || openType != "desktop_session.open" {
+	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, sessionOperation.ID).Scan(&openType); err != nil || openType != "desktop_session.open" {
 		t.Fatalf("Desktop open outbox type=%q err=%v", openType, err)
 	}
 	for table, want := range map[string]int{"product_operations": 3, "workspace_events": 3, "outbox": 3, "security_audit": 3} {
 		var count int
-		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.`+table+` WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil || count != want {
+		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.`+table+` WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil || count != want {
 			t.Fatalf("atomic %s count=%d want=%d err=%v", table, count, want, err)
 		}
 	}
@@ -133,14 +133,14 @@ WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main'`, tenantID, c
 		t.Fatalf("Desktop close=%#v replay=%v err=%v", closeOperation, replay, err)
 	}
 	var closeType string
-	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_runtime_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, closeOperation.ID).Scan(&closeType); err != nil || closeType != "desktop_session.close" {
+	if err := pool.QueryRow(context.Background(), `SELECT message_type FROM sandbox_product.outbox WHERE tenant_id=$1 AND operation_id=$2`, tenantID, closeOperation.ID).Scan(&closeType); err != nil || closeType != "desktop_session.close" {
 		t.Fatalf("Desktop close outbox type=%q err=%v", closeType, err)
 	}
 	closedCandidate, err := restartedSessions.Get(context.Background(), tenantID, actor, sessionOperation.SessionID)
 	if err != nil || closedCandidate.State != product.SessionStateDraining || closedCandidate.Version != 2 {
 		t.Fatalf("Desktop draining session=%#v err=%v", closedCandidate, err)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.runtime_sessions SET state='closed' WHERE tenant_id=$1 AND session_id=$2`, tenantID, sessionOperation.SessionID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.runtime_sessions SET state='closed' WHERE tenant_id=$1 AND session_id=$2`, tenantID, sessionOperation.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := restartedSessions.Close(context.Background(), tenantID, actor, sessionOperation.SessionID, "desktop-close-after-terminal", product.CloseSessionRequest{ExpectedVersion: closedCandidate.Version, Reason: "must remain closed"}); !errors.Is(err, product.ErrControlStale) {
@@ -148,19 +148,19 @@ WHERE tenant_id=$1 AND workspace_id=$2 AND slot_key='desktop-main'`, tenantID, c
 	}
 	for table, want := range map[string]int{"product_operations": 4, "workspace_events": 4, "outbox": 4, "security_audit": 4} {
 		var count int
-		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_runtime_product.`+table+` WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil || count != want {
+		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM sandbox_product.`+table+` WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil || count != want {
 			t.Fatalf("failed close changed %s count=%d want=%d err=%v", table, count, want, err)
 		}
 	}
 
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.runtime_sessions
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.runtime_sessions
     (tenant_id,session_id,workspace_id,slot_key,slot_generation,owner_actor_type,owner_actor_id,kind,protocol_profile,state,requires_control_lease,recording_policy,version,expires_at,created_at,updated_at)
 VALUES ($1,'ses-invalid-desktop-profile',$2,'desktop-main',1,'human',$3,'desktop','product-browser-live.v1','requested',true,'disabled',1,clock_timestamp()+interval '5 minutes',clock_timestamp(),clock_timestamp())`, tenantID, workspace.ID, actor.ID); err == nil {
 		t.Fatal("database accepted mismatched Desktop session profile")
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.workspace_slots
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.workspace_slots
     (tenant_id,workspace_id,slot_key,kind,profile_id,required_capabilities,desired_state,observed_state,generation,observed_generation,version,created_at,updated_at)
-VALUES ($1,$2,'desktop-invalid','desktop','sandbox-runtime-browser-v1','[{"capability_id":"sandbox.browser","version":"1.0.0","profile_id":"browser-v1"}]'::jsonb,'ready','requested',1,0,1,clock_timestamp(),clock_timestamp())`, tenantID, workspace.ID); err == nil {
+VALUES ($1,$2,'desktop-invalid','desktop','sandbox-browser-v1','[{"capability_id":"sandbox.browser","version":"1.0.0","profile_id":"browser-v1"}]'::jsonb,'ready','requested',1,0,1,clock_timestamp(),clock_timestamp())`, tenantID, workspace.ID); err == nil {
 		t.Fatal("database accepted mismatched Desktop slot authority")
 	}
 }
@@ -248,7 +248,7 @@ func TestIntegrationDesktopSessionExpectedVersionAndIdempotencyRaces(t *testing.
 			t.Fatal(err)
 		}
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.workspace_slots
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.workspace_slots
 SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND kind='desktop'`, tenantID); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func testDesktopSlotQuotaRace(t *testing.T, pool *pgxpool.Pool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas
     (tenant_id,max_workspaces,max_sessions,max_active_transfers,max_desktop_slots,max_desktop_sessions,updated_at)
 VALUES($1,100,1000,100,1,16,clock_timestamp())`, tenantID); err != nil {
 		t.Fatal(err)
@@ -386,7 +386,7 @@ func testDesktopSessionQuotaRace(t *testing.T, pool *pgxpool.Pool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_runtime_product.tenant_quotas
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sandbox_product.tenant_quotas
     (tenant_id,max_workspaces,max_sessions,max_active_transfers,max_desktop_slots,max_desktop_sessions,updated_at)
 VALUES($1,100,1000,100,2,1,clock_timestamp())`, tenantID); err != nil {
 		t.Fatal(err)
@@ -396,7 +396,7 @@ VALUES($1,100,1000,100,2,1,clock_timestamp())`, tenantID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_runtime_product.workspace_slots
+	if _, err := pool.Exec(context.Background(), `UPDATE sandbox_product.workspace_slots
 SET observed_state='ready',observed_generation=generation WHERE tenant_id=$1 AND kind='desktop'`, tenantID); err != nil {
 		t.Fatal(err)
 	}

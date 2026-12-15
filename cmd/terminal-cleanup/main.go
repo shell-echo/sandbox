@@ -13,14 +13,14 @@ import (
 	"os"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
 )
 
 const (
-	inputProtocol   = "sandbox-runtime.phase6-terminal-cleanup-input.v1"
-	inputProtocolV2 = "sandbox-runtime.phase6-terminal-cleanup-input.v2"
-	inputProtocolV3 = "sandbox-runtime.phase6-terminal-cleanup-input.v3"
+	inputProtocol   = "sandbox.phase6-terminal-cleanup-input.v1"
+	inputProtocolV2 = "sandbox.phase6-terminal-cleanup-input.v2"
+	inputProtocolV3 = "sandbox.phase6-terminal-cleanup-input.v3"
 	// Both canonical controller ledgers are independently bounded at 8 MiB.
 	// Leave a fixed allowance for the full Profile, peer sources and PEMs.
 	maxInputBytes = 18 << 20

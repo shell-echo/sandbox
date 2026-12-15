@@ -11,13 +11,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/guestagent"
+	"github.com/shell-echo/sandbox/guestagent"
 	"golang.org/x/sys/unix"
 )
 
 const (
-	Protocol       = "sandbox-runtime.phase6-guest-receipt.v1"
-	ProtocolV2     = "sandbox-runtime.phase6-guest-receipt.v2"
+	Protocol       = "sandbox.phase6-guest-receipt.v1"
+	ProtocolV2     = "sandbox.phase6-guest-receipt.v2"
 	MaxEvents      = 256
 	MaxQueued      = 64
 	MaxRecordBytes = 512

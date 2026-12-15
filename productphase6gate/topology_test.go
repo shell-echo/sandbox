@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	productapiv1 "github.com/shell-echo/sandbox-runtime/productapi/v1"
+	productapiv1 "github.com/shell-echo/sandbox/productapi/v1"
 )
 
 func startGateTopology(t *testing.T, ctx context.Context, environment *gateEnvironment) {

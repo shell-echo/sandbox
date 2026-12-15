@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 type mutableCredentialResolver struct {
@@ -49,12 +49,12 @@ func testCredentialGuard(t *testing.T) (*CredentialGuard, *mutableCredentialReso
 	now := time.Now().UTC()
 	resolver := &mutableCredentialResolver{material: map[string]secretref.SecretMaterial{
 		"capacity": testCredentialMaterial(secretref.PurposeCapacityValkeyCredentials, "capacity",
-			[]byte(`{"protocol":"sandbox-runtime.capacity-valkey-credentials.v1","username":"ingress_capacity","password":"secret"}`), now),
+			[]byte(`{"protocol":"sandbox.capacity-valkey-credentials.v1","username":"ingress_capacity","password":"secret"}`), now),
 		"witness": testCredentialMaterial(secretref.PurposeActionHistoryWitnessDSN, "witness",
-			[]byte("postgres://ingress_witness:secret@witness.sandbox-runtime.test:5432/action_history?sslmode=verify-full"), now),
+			[]byte("postgres://ingress_witness:secret@witness.sandbox.test:5432/action_history?sslmode=verify-full"), now),
 	}}
 	guard, capacity, witness, err := NewCredentialGuard(context.Background(), resolver, "capacity", "witness",
-		WitnessTarget{Host: "witness.sandbox-runtime.test", Port: 5432, Database: "action_history", User: "ingress_witness"},
+		WitnessTarget{Host: "witness.sandbox.test", Port: 5432, Database: "action_history", User: "ingress_witness"},
 		100*time.Millisecond, func() time.Time { return now })
 	if err != nil || capacity.Username != "ingress_capacity" || witness == nil || witness.ConnConfig.Database != "action_history" {
 		t.Fatalf("credential guard bootstrap = %v, %#v, %#v", err, capacity, witness)
@@ -150,9 +150,9 @@ func TestCredentialGatedAuthorityDeniesAfterRevocation(t *testing.T) {
 func TestCredentialGuardRejectsWrongTargetAndMalformedSecret(t *testing.T) {
 	_, resolver, _ := testCredentialGuard(t)
 	for name, target := range map[string]WitnessTarget{
-		"wrong database": {Host: "witness.sandbox-runtime.test", Port: 5432, Database: "product", User: "ingress_witness"},
-		"wrong user":     {Host: "witness.sandbox-runtime.test", Port: 5432, Database: "action_history", User: "gateway"},
-		"wrong host":     {Host: "other.sandbox-runtime.test", Port: 5432, Database: "action_history", User: "ingress_witness"},
+		"wrong database": {Host: "witness.sandbox.test", Port: 5432, Database: "product", User: "ingress_witness"},
+		"wrong user":     {Host: "witness.sandbox.test", Port: 5432, Database: "action_history", User: "gateway"},
+		"wrong host":     {Host: "other.sandbox.test", Port: 5432, Database: "action_history", User: "ingress_witness"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if guard, _, _, err := NewCredentialGuard(context.Background(), resolver, "capacity", "witness",
@@ -163,13 +163,13 @@ func TestCredentialGuardRejectsWrongTargetAndMalformedSecret(t *testing.T) {
 	}
 	resolver.mu.Lock()
 	invalid := resolver.material["capacity"]
-	invalid.Bytes = []byte(`{"protocol":"sandbox-runtime.capacity-valkey-credentials.v1","username":"default","password":"secret"}`)
+	invalid.Bytes = []byte(`{"protocol":"sandbox.capacity-valkey-credentials.v1","username":"default","password":"secret"}`)
 	digest := sha256.Sum256(invalid.Bytes)
 	invalid.Digest = "sha256:" + hex.EncodeToString(digest[:])
 	resolver.material["capacity"] = invalid
 	resolver.mu.Unlock()
 	if guard, _, _, err := NewCredentialGuard(context.Background(), resolver, "capacity", "witness",
-		WitnessTarget{Host: "witness.sandbox-runtime.test", Port: 5432, Database: "action_history", User: "ingress_witness"},
+		WitnessTarget{Host: "witness.sandbox.test", Port: 5432, Database: "action_history", User: "ingress_witness"},
 		time.Second, time.Now); guard != nil || !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("malformed capacity credential accepted: %v", err)
 	}

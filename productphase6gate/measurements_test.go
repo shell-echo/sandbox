@@ -18,15 +18,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktophandoff"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopmedia"
-	"github.com/shell-echo/sandbox-runtime/internal/productphase6evidence"
-	"github.com/shell-echo/sandbox-runtime/internal/sessiontermination"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
-	"github.com/shell-echo/sandbox-runtime/provider/admission"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopremote "github.com/shell-echo/sandbox-runtime/provider/desktop/driver/remote"
-	providerv1 "github.com/shell-echo/sandbox-runtime/providerapi/v1"
+	"github.com/shell-echo/sandbox/internal/desktophandoff"
+	"github.com/shell-echo/sandbox/internal/desktopmedia"
+	"github.com/shell-echo/sandbox/internal/productphase6evidence"
+	"github.com/shell-echo/sandbox/internal/sessiontermination"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
+	"github.com/shell-echo/sandbox/provider/admission"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopremote "github.com/shell-echo/sandbox/provider/desktop/driver/remote"
+	providerv1 "github.com/shell-echo/sandbox/providerapi/v1"
 )
 
 const (
@@ -390,7 +390,7 @@ func waitForDesktopSessionProcesses(t *testing.T, environment *gateEnvironment, 
 }
 
 func desktopSessionProcessCounts(environment *gateEnvironment) (int, int) {
-	output, err := exec.Command("docker", "ps", "-q", "--filter", "label=io.github.shell-echo.sandbox-runtime.namespace=phase6-slice5").Output()
+	output, err := exec.Command("docker", "ps", "-q", "--filter", "label=io.github.shell-echo.sandbox.namespace=phase6-slice5").Output()
 	if err != nil {
 		return -1, -1
 	}

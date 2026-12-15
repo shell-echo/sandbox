@@ -11,34 +11,34 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/internaltls"
-	"github.com/shell-echo/sandbox-runtime/internal/restrictedunix"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	"github.com/shell-echo/sandbox-runtime/provider"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
-	providerbrowser "github.com/shell-echo/sandbox-runtime/provider/browser"
-	browserapplication "github.com/shell-echo/sandbox-runtime/provider/browser/application"
-	browserdocker "github.com/shell-echo/sandbox-runtime/provider/browser/driver/docker"
-	browserremote "github.com/shell-echo/sandbox-runtime/provider/browser/driver/remote"
-	browsergateway "github.com/shell-echo/sandbox-runtime/provider/browser/gateway"
-	browserlifecycle "github.com/shell-echo/sandbox-runtime/provider/browser/lifecycle"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/mux"
-	browsernetworkdocker "github.com/shell-echo/sandbox-runtime/provider/browser/network/docker"
-	browsernetworkgateway "github.com/shell-echo/sandbox-runtime/provider/browser/network/gateway"
-	browserprovenance "github.com/shell-echo/sandbox-runtime/provider/browser/provenance/ghcli"
-	browserreference "github.com/shell-echo/sandbox-runtime/provider/browser/reference"
-	browserusage "github.com/shell-echo/sandbox-runtime/provider/browser/usage"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
-	lifecycleapplication "github.com/shell-echo/sandbox-runtime/provider/lifecycle/application"
-	provideroperation "github.com/shell-echo/sandbox-runtime/provider/operation"
-	"github.com/shell-echo/sandbox-runtime/provider/usage"
-	"github.com/shell-echo/sandbox-runtime/providerapi"
-	providerprocess "github.com/shell-echo/sandbox-runtime/providerapi/process"
-	"github.com/shell-echo/sandbox-runtime/server"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/internaltls"
+	"github.com/shell-echo/sandbox/internal/restrictedunix"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	"github.com/shell-echo/sandbox/provider"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
+	providerbrowser "github.com/shell-echo/sandbox/provider/browser"
+	browserapplication "github.com/shell-echo/sandbox/provider/browser/application"
+	browserdocker "github.com/shell-echo/sandbox/provider/browser/driver/docker"
+	browserremote "github.com/shell-echo/sandbox/provider/browser/driver/remote"
+	browsergateway "github.com/shell-echo/sandbox/provider/browser/gateway"
+	browserlifecycle "github.com/shell-echo/sandbox/provider/browser/lifecycle"
+	"github.com/shell-echo/sandbox/provider/browser/mux"
+	browsernetworkdocker "github.com/shell-echo/sandbox/provider/browser/network/docker"
+	browsernetworkgateway "github.com/shell-echo/sandbox/provider/browser/network/gateway"
+	browserprovenance "github.com/shell-echo/sandbox/provider/browser/provenance/ghcli"
+	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
+	browserusage "github.com/shell-echo/sandbox/provider/browser/usage"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
+	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
+	provideroperation "github.com/shell-echo/sandbox/provider/operation"
+	"github.com/shell-echo/sandbox/provider/usage"
+	"github.com/shell-echo/sandbox/providerapi"
+	providerprocess "github.com/shell-echo/sandbox/providerapi/process"
+	"github.com/shell-echo/sandbox/server"
 )
 
 // This graph is deliberately not selected by provider serve until the
@@ -107,10 +107,10 @@ func newProductionBrowserProvider(ctx context.Context, cfg *config.ProviderProce
 	dockerConfig := browserConfig.Docker
 	var identityPlan sandboxidentity.Plan
 	if profileV2 != nil {
-		identityPlan, err = profileV2.ProjectSandboxIdentityPlan("browser-sandbox-runtime", "provider-browser-runtime",
+		identityPlan, err = profileV2.ProjectSandboxIdentityPlan("browser-sandbox", "provider-browser-runtime",
 			dockerConfig.MaxSessionsPerController)
 	} else {
-		identityPlan, err = profile.ProjectSandboxIdentityPlan("browser-sandbox-runtime", "provider-browser-runtime",
+		identityPlan, err = profile.ProjectSandboxIdentityPlan("browser-sandbox", "provider-browser-runtime",
 			dockerConfig.MaxSessionsPerController)
 	}
 	if err != nil {

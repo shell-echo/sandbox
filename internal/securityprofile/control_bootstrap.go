@@ -4,21 +4,21 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/fdloader"
 )
 
-const ControlBootstrapProtocol = "sandbox-runtime.control-operator-bootstrap.v1"
-const ControlDeliveryBootstrapProtocol = "sandbox-runtime.control-operator-bootstrap.v2"
-const ControlSourceBootstrapProtocol = "sandbox-runtime.control-operator-bootstrap.v3"
-const ControlTrustBootstrapProtocol = "sandbox-runtime.control-operator-bootstrap.v4"
+const ControlBootstrapProtocol = "sandbox.control-operator-bootstrap.v1"
+const ControlDeliveryBootstrapProtocol = "sandbox.control-operator-bootstrap.v2"
+const ControlSourceBootstrapProtocol = "sandbox.control-operator-bootstrap.v3"
+const ControlTrustBootstrapProtocol = "sandbox.control-operator-bootstrap.v4"
 const ControlTrustTarget = fdloader.ControlTrustTarget
-const ControlTrustObservationProtocol = "sandbox-runtime.control-trust-observation.v1"
+const ControlTrustObservationProtocol = "sandbox.control-trust-observation.v1"
 const ControlSourceTarget = fdloader.ControlSourceTarget
-const ControlSourceObservationProtocol = "sandbox-runtime.control-source-observation.v1"
+const ControlSourceObservationProtocol = "sandbox.control-source-observation.v1"
 const ControlDeliveryTarget = fdloader.ControlDeliveryTarget
-const ControlDeliveryObservationProtocol = "sandbox-runtime.control-process-delivery.v1"
+const ControlDeliveryObservationProtocol = "sandbox.control-process-delivery.v1"
 const ControlBootstrapTarget = "provider-docker-control-bootstrap-v1"
-const ControlOperatorObservationProtocol = "sandbox-runtime.control-operator-observation.v1"
+const ControlOperatorObservationProtocol = "sandbox.control-operator-observation.v1"
 
 // A declaration within the single canonical Profile, never a trust anchor.
 // The public key must ALSO match an independently provisioned executable pin.

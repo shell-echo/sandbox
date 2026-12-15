@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/artifact"
-	"github.com/shell-echo/sandbox-runtime/provider/artifact/repository"
+	"github.com/shell-echo/sandbox/provider/artifact"
+	"github.com/shell-echo/sandbox/provider/artifact/repository"
 )
 
 type Repository struct {

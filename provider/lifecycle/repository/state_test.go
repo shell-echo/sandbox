@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 var repositoryTestTime = time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)

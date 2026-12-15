@@ -11,19 +11,19 @@ identity for `Load`, `Verify`, `AuthorizeAction` and conditional
 ```sql
 -- Run only on a dedicated witness database after reviewing existing users.
 REVOKE CREATE, TEMPORARY ON DATABASE your_database FROM PUBLIC;
-GRANT CONNECT ON DATABASE your_database TO sandbox_runtime_witness;
-GRANT USAGE ON SCHEMA sandbox_runtime TO sandbox_runtime_witness;
-GRANT SELECT ON TABLE sandbox_runtime.action_history_witnesses
-    TO sandbox_runtime_witness;
+GRANT CONNECT ON DATABASE your_database TO sandbox_witness;
+GRANT USAGE ON SCHEMA sandbox TO sandbox_witness;
+GRANT SELECT ON TABLE sandbox.action_history_witnesses
+    TO sandbox_witness;
 GRANT UPDATE (sequence, token, updated_at)
-    ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_runtime_witness;
+    ON TABLE sandbox.action_history_witnesses TO sandbox_witness;
 
 GRANT CONNECT ON DATABASE your_database TO sandbox_witness_provisioner;
-GRANT USAGE ON SCHEMA sandbox_runtime TO sandbox_witness_provisioner;
-GRANT SELECT ON TABLE sandbox_runtime.action_history_witnesses
+GRANT USAGE ON SCHEMA sandbox TO sandbox_witness_provisioner;
+GRANT SELECT ON TABLE sandbox.action_history_witnesses
     TO sandbox_witness_provisioner;
 GRANT INSERT (namespace_fingerprint, policy_fingerprint, format_version, sequence, token)
-    ON TABLE sandbox_runtime.action_history_witnesses TO sandbox_witness_provisioner;
+    ON TABLE sandbox.action_history_witnesses TO sandbox_witness_provisioner;
 ```
 
 When upgrading an earlier grant set, explicitly revoke both table-level and
@@ -31,11 +31,11 @@ column-level `INSERT` from the runtime role before admitting traffic:
 
 ```sql
 REVOKE CREATE, TEMPORARY ON DATABASE your_database
-    FROM sandbox_runtime_witness;
-REVOKE INSERT ON TABLE sandbox_runtime.action_history_witnesses
-    FROM sandbox_runtime_witness;
+    FROM sandbox_witness;
+REVOKE INSERT ON TABLE sandbox.action_history_witnesses
+    FROM sandbox_witness;
 REVOKE INSERT (namespace_fingerprint, policy_fingerprint, format_version, sequence, token)
-    ON TABLE sandbox_runtime.action_history_witnesses FROM sandbox_runtime_witness;
+    ON TABLE sandbox.action_history_witnesses FROM sandbox_witness;
 ```
 
 Inspect role memberships and every applicable direct/inherited table grant;

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/logger"
+	"github.com/shell-echo/sandbox/logger"
 )
 
 // logInfoOnce builds a file-backed logger with the given AddSource setting, logs

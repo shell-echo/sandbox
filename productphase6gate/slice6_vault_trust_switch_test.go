@@ -28,19 +28,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/profilebuilder"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/terminalcleanup"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/profilebuilder"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/terminalcleanup"
 )
 
-const slice6VaultTrustSwitchEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_VAULT_TRUST_SWITCH"
-const slice6ProductPostgresDSNEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_POSTGRES_DSN"
-const slice6ProductObserverRevisionEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_OBSERVER_SOURCE_REVISION"
-const slice6ProductObserverExpectedDigestEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_PRODUCT_OBSERVER_EXPECTED_DIGEST"
-const slice6GuestReceiptEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_RECEIPT"
-const slice6GuestRecoveryEEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_RECOVERY_E"
-const slice6GuestRecoveryEIssuerArmedEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_GUEST_RECOVERY_E_ISSUER_ARMED"
+const slice6VaultTrustSwitchEnv = "SANDBOX_PHASE6_SLICE6_VAULT_TRUST_SWITCH"
+const slice6ProductPostgresDSNEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_POSTGRES_DSN"
+const slice6ProductObserverRevisionEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_OBSERVER_SOURCE_REVISION"
+const slice6ProductObserverExpectedDigestEnv = "SANDBOX_PHASE6_SLICE6_PRODUCT_OBSERVER_EXPECTED_DIGEST"
+const slice6GuestReceiptEnv = "SANDBOX_PHASE6_SLICE6_GUEST_RECEIPT"
+const slice6GuestRecoveryEEnv = "SANDBOX_PHASE6_SLICE6_GUEST_RECOVERY_E"
+const slice6GuestRecoveryEIssuerArmedEnv = "SANDBOX_PHASE6_SLICE6_GUEST_RECOVERY_E_ISSUER_ARMED"
 
 func slice6VaultTemporarySourceRoot(configured string) (string, error) {
 	if configured != "" {
@@ -118,8 +118,8 @@ func slice6GuestRecoveryEPreissuerEnvironment(getenv func(string) string) error 
 	}
 	required := []string{
 		slice6VaultTrustSwitchEnv,
-		"SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE",
-		"SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS",
+		"SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE",
+		"SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS",
 		slice6ControllerPrivateConfigEnv,
 		slice6CredentialProcessEnv,
 		slice6CertificateProcessEnv,
@@ -276,7 +276,7 @@ func TestSlice6FormalEPreissuerAgreesWithSharedModeAndLateDependenciesNoIssuer(t
 		{slice6GuestMaterialEnv, slice6BreakGlassProcessEnv},
 		{slice6ProductTLSSignerEnv, slice6GuestMaterialEnv},
 		{slice6ProductMaterialInputsEnv, slice6ProductTLSSignerEnv},
-		{slice6PostgresServerLeafEnv, "SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS"},
+		{slice6PostgresServerLeafEnv, "SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS"},
 		{slice6PostgresServerLeafEnv, slice6TerminalOperatorEnv},
 		{slice6PostgresServerLeafEnv, slice6ProductMaterialInputsEnv},
 		{slice6PostgresServerLeafEnv, slice6CertificateProcessEnv},
@@ -287,7 +287,7 @@ func TestSlice6FormalEPreissuerAgreesWithSharedModeAndLateDependenciesNoIssuer(t
 		{slice6ProductMigrationJobEnv, slice6ProductPostgresDSNEnv},
 		{slice6ProductRuntimeInputsEnv, slice6ProductMigrationInputsEnv},
 		{slice6ProductRuntimeInputsEnv, slice6ProductMaterialInputsEnv},
-		{slice6ProductRuntimeProcessEnv, "SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE"},
+		{slice6ProductRuntimeProcessEnv, "SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE"},
 		{slice6ProductRuntimeProcessEnv, slice6ControllerPrivateConfigEnv},
 		{slice6ProductRuntimeProcessEnv, slice6CredentialProcessEnv},
 		{slice6ProductRuntimeProcessEnv, slice6CertificateProcessEnv},
@@ -297,15 +297,15 @@ func TestSlice6FormalEPreissuerAgreesWithSharedModeAndLateDependenciesNoIssuer(t
 		{slice6GuestBindingFixtureEnv, slice6ProductRuntimeProcessEnv},
 		{slice6GuestBindingFixtureEnv, slice6GuestMaterialEnv},
 		{slice6GuestRuntimeProcessEnv, slice6GuestBindingFixtureEnv},
-		{slice6ControllerPrivateConfigEnv, "SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE"},
+		{slice6ControllerPrivateConfigEnv, "SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE"},
 		{slice6CredentialProcessEnv, slice6ControllerPrivateConfigEnv},
-		{slice6CredentialProcessEnv, "SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS"},
+		{slice6CredentialProcessEnv, "SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS"},
 		{slice6CertificateProcessEnv, slice6CredentialProcessEnv},
 		{slice6TerminalOperatorEnv, slice6CertificateProcessEnv},
 		{slice6TerminalOperatorEnv, slice6QuiesceProcessEnv},
 		{slice6BreakGlassProcessEnv, slice6ControllerPrivateConfigEnv},
 		{slice6BreakGlassProcessEnv, slice6CertificateProcessEnv},
-		{slice6GuestMaterialEnv, "SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS"},
+		{slice6GuestMaterialEnv, "SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS"},
 	}
 	prerequisites := make(map[string]bool)
 	for _, edge := range edges {
@@ -341,7 +341,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		t.Fatal("Product material-agent inputs require the same-run Product TLS signer")
 	}
 	if os.Getenv(slice6PostgresServerLeafEnv) == "1" &&
-		(os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") != "1" ||
+		(os.Getenv("SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") != "1" ||
 			os.Getenv(slice6TerminalOperatorEnv) != "1" ||
 			os.Getenv(slice6ProductMaterialInputsEnv) != "1" ||
 			os.Getenv(slice6CertificateProcessEnv) != "1" ||
@@ -363,7 +363,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		t.Fatal("Product runtime inputs require the complete migration and runtime material socket supply")
 	}
 	if os.Getenv(slice6ProductRuntimeProcessEnv) == "1" &&
-		(os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE") != "1" ||
+		(os.Getenv("SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE") != "1" ||
 			os.Getenv(slice6ControllerPrivateConfigEnv) != "1" ||
 			os.Getenv(slice6CredentialProcessEnv) != "1" ||
 			os.Getenv(slice6CertificateProcessEnv) != "1" ||
@@ -462,7 +462,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 	var checkCapacityTerminal func() error
 	var capacityMonitorID string
 	static := slice6VaultStaticInputsFromEnvironment()
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
 		sourceRoot, err := filepath.EvalSymlinks(static.sourceRoot)
 		if err != nil {
 			t.Fatal("source-bound Vault composition needs a readable clean source checkout")
@@ -477,7 +477,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		}
 	}
 	budget := 5 * time.Minute
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
 		budget = 20 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
@@ -488,7 +488,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 	}
 	var guestCandidateImage string
 	var verifiedImages profilebuilder.ImageSupply
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
 		external, images, err := slice6VaultLoadStaticInputs(ctx, static)
 		if err != nil {
 			t.Fatalf("pre-issuer static source and complete archive preflight: %v", err)
@@ -840,7 +840,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 	vaultCreateAttempted = true
 	server, createErr := run.docker(ctx, "create", "--pull=never", "--name", vaultName,
 		"--label", run.label(), "--network", created.NetworkID, "--ip", vaultIP,
-		"--network-alias", "vault.sandbox-runtime.test", "--user", user,
+		"--network-alias", "vault.sandbox.test", "--user", user,
 		"--cap-drop=ALL", "--security-opt", "no-new-privileges:true", "--read-only",
 		"--memory=256m", "--cpus=1", "--pids-limit=64",
 		"--mount", "type=bind,source="+configDir+",target=/vault/config,readonly",
@@ -861,7 +861,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		t.Fatalf("non-dev persistent Vault create/start failed; exact container retained for cleanup: %v", err)
 	}
 	if _, err := run.docker(ctx, "network", "connect", "--ip", credentialVaultIP,
-		"--alias", "vault.sandbox-runtime.test", credentialCreated.NetworkID, serverID); err != nil {
+		"--alias", "vault.sandbox.test", credentialCreated.NetworkID, serverID); err != nil {
 		t.Fatal("connect real Vault to exact credential-controller bridge")
 	}
 	credentialEmpty := credentialNetwork
@@ -983,21 +983,21 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		"old-server-denied", "bootstrap-server-ca.pem", "client.pem", "client-key.pem", false, formalE)
 	slice6VaultProbe(t, ctx, run, serverID, created.NetworkID, controllerIP, vaultIP, user, configDir,
 		"after-denials", "server-ca.pem", "client.pem", "client-key.pem", true, formalE)
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_VAULT_POLICY_PROBE") == "1" &&
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") != "1" {
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_VAULT_POLICY_PROBE") == "1" &&
+		os.Getenv("SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") != "1" {
 		slice6VaultScopedPolicyCommandDiagnostic(t, ctx, run, serverID, configDir)
 	}
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") == "1" &&
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE") != "1" {
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") == "1" &&
+		os.Getenv("SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE") != "1" {
 		t.Fatal("real Vault access installation requires same-run source-bound profile composition")
 	}
 	if os.Getenv(slice6ControllerPrivateConfigEnv) == "1" &&
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE") != "1" {
+		os.Getenv("SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE") != "1" {
 		t.Fatal("real controller private-config preparation requires same-run source-bound profile composition")
 	}
 	if os.Getenv(slice6CredentialProcessEnv) == "1" &&
 		(os.Getenv(slice6ControllerPrivateConfigEnv) != "1" ||
-			os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") != "1") {
+			os.Getenv("SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") != "1") {
 		t.Fatal("real credential controller process requires same-run private volumes and scoped Vault access")
 	}
 	if os.Getenv(slice6CertificateProcessEnv) == "1" && os.Getenv(slice6CredentialProcessEnv) != "1" {
@@ -1012,7 +1012,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 		t.Fatal("break-glass v2 process requires complete same-run controller socket and private-volume supply")
 	}
 	if os.Getenv(slice6GuestMaterialEnv) == "1" &&
-		os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") != "1" {
+		os.Getenv("SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") != "1" {
 		t.Fatal("real Guest material requires same-run scoped Vault access")
 	}
 	rootRevoked := false
@@ -1036,7 +1036,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 	var eTerminalBindingDigest, eTerminalOperatorID string
 	var eTerminalAttempted bool
 	var postgresTerminalConfirmed bool
-	if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
+	if os.Getenv("SANDBOX_PHASE6_SLICE6_COMPOSE_PROFILE") == "1" {
 		composed := slice6VaultComposeCandidateProfile(t, ctx, root, run.id, general, broker, static)
 		if formalE {
 			eProfileDigest = composed.Profile.ProfileDigest
@@ -1152,7 +1152,7 @@ func slice6RunVaultPersistentTrustSwitch(t *testing.T, formalE bool) {
 			anchorFiles = slice6PrepareTrustAnchorVolumes(t, ctx, run, composed)
 			t.Logf("same-run trust-anchor allocations=%d; one root-owned read-only file per Profile storage ID, exact digests and non-root bind reads", len(anchorFiles))
 		}
-		if os.Getenv("SANDBOX_RUNTIME_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") == "1" {
+		if os.Getenv("SANDBOX_PHASE6_SLICE6_INSTALL_VAULT_ACCESS") == "1" {
 			management := slice6VaultInstallScopedAccess(t, ctx, run, serverID, configDir, composed.Profile, general, broker)
 			defer clear(management.Token)
 			if os.Getenv(slice6PostgresServerLeafEnv) == "1" {
@@ -1743,11 +1743,11 @@ type slice6VaultRoot struct {
 func slice6VaultGenerateRoot(t *testing.T, ctx context.Context, run slice6DockerRun, serverID string, broker bool) slice6VaultRoot {
 	t.Helper()
 	path := "pki/root/generate/internal"
-	name := "sandbox-runtime general"
+	name := "sandbox general"
 	arguments := []string{"write", "-format=json", path, "common_name=" + name, "ttl=1h", "key_type=ec", "key_bits=256"}
 	if broker {
 		path = "pki/issuers/generate/root/internal"
-		arguments = []string{"write", "-format=json", path, "common_name=sandbox-runtime broker only", "issuer_name=broker-only", "ttl=1h", "key_type=ec", "key_bits=256"}
+		arguments = []string{"write", "-format=json", path, "common_name=sandbox broker only", "issuer_name=broker-only", "ttl=1h", "key_type=ec", "key_bits=256"}
 	}
 	response, err := run.docker(ctx, slice6VaultExec(serverID, true, arguments...)...)
 	var document struct {
@@ -1782,9 +1782,9 @@ func slice6VaultSwitchCSR(t *testing.T, client bool) ([]byte, []byte) {
 	if err != nil {
 		t.Fatal("final Vault leaf key generation failed")
 	}
-	uri := "spiffe://sandbox-runtime.test/external/vault"
+	uri := "spiffe://sandbox.test/external/vault"
 	if client {
-		uri = "spiffe://sandbox-runtime.test/certificate-controller"
+		uri = "spiffe://sandbox.test/certificate-controller"
 	}
 	identity, err := url.Parse(uri)
 	if err != nil {
@@ -1792,7 +1792,7 @@ func slice6VaultSwitchCSR(t *testing.T, client bool) ([]byte, []byte) {
 	}
 	template := &x509.CertificateRequest{URIs: []*url.URL{identity}}
 	if !client {
-		template.DNSNames = []string{"vault.sandbox-runtime.test"}
+		template.DNSNames = []string{"vault.sandbox.test"}
 	}
 	der, err := x509.CreateCertificateRequest(rand.Reader, template, key)
 	if err != nil {
@@ -1809,12 +1809,12 @@ func slice6VaultSignFinalLeaf(t *testing.T, ctx context.Context, run slice6Docke
 	t.Helper()
 	role := "final-vault-server"
 	csr := "final-server.csr"
-	uri := "spiffe://sandbox-runtime.test/external/vault"
-	flags := []string{"client_flag=false", "server_flag=true", "ext_key_usage=ServerAuth", "allowed_domains=vault.sandbox-runtime.test", "allow_bare_domains=true"}
+	uri := "spiffe://sandbox.test/external/vault"
+	flags := []string{"client_flag=false", "server_flag=true", "ext_key_usage=ServerAuth", "allowed_domains=vault.sandbox.test", "allow_bare_domains=true"}
 	if client {
 		role = "final-controller-client"
 		csr = "final-client.csr"
-		uri = "spiffe://sandbox-runtime.test/certificate-controller"
+		uri = "spiffe://sandbox.test/certificate-controller"
 		flags = []string{"client_flag=true", "server_flag=false", "ext_key_usage=ClientAuth"}
 	}
 	roleArguments := append([]string{"write", "pki/roles/" + role,
@@ -1843,14 +1843,14 @@ func slice6VaultSignFinalLeaf(t *testing.T, ctx context.Context, run slice6Docke
 	if !bytes.Equal(issuer.Raw, root.Certificate.Raw) || leaf.CheckSignatureFrom(issuer) != nil {
 		t.Fatal("final Vault leaf did not bind to the general issuer")
 	}
-	wantURI := "spiffe://sandbox-runtime.test/external/vault"
+	wantURI := "spiffe://sandbox.test/external/vault"
 	wantEKU := x509.ExtKeyUsageServerAuth
 	if client {
-		wantURI = "spiffe://sandbox-runtime.test/certificate-controller"
+		wantURI = "spiffe://sandbox.test/certificate-controller"
 		wantEKU = x509.ExtKeyUsageClientAuth
 	}
 	if len(leaf.URIs) != 1 || leaf.URIs[0].String() != wantURI || !reflect.DeepEqual(leaf.ExtKeyUsage, []x509.ExtKeyUsage{wantEKU}) ||
-		(client && len(leaf.DNSNames) != 0) || (!client && !reflect.DeepEqual(leaf.DNSNames, []string{"vault.sandbox-runtime.test"})) {
+		(client && len(leaf.DNSNames) != 0) || (!client && !reflect.DeepEqual(leaf.DNSNames, []string{"vault.sandbox.test"})) {
 		t.Fatal("final Vault leaf identity/EKU does not match its exact role")
 	}
 	if !client {
@@ -1866,7 +1866,7 @@ func slice6VaultSignFinalLeaf(t *testing.T, ctx context.Context, run slice6Docke
 		set(2, reflect.DeepEqual(leaf.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}) && len(leaf.UnknownExtKeyUsage) == 0)
 		set(3, leaf.Subject.String() == "")
 		set(4, len(leaf.URIs) == 1 && leaf.URIs[0] != nil && leaf.URIs[0].String() == wantURI)
-		set(5, reflect.DeepEqual(leaf.DNSNames, []string{"vault.sandbox-runtime.test"}))
+		set(5, reflect.DeepEqual(leaf.DNSNames, []string{"vault.sandbox.test"}))
 		set(6, len(leaf.IPAddresses) == 0 && len(leaf.EmailAddresses) == 0)
 		set(7, leaf.NotBefore.Before(leaf.NotAfter) && !now.Before(leaf.NotBefore) && now.Before(leaf.NotAfter))
 		set(8, leaf.NotAfter.Sub(leaf.NotBefore) <= time.Hour)
@@ -2086,7 +2086,7 @@ func slice6VaultProbe(t *testing.T, ctx context.Context, run slice6DockerRun, se
 			"--mount", "type=bind,source=" + directory + ",target=/probe,readonly",
 			slice6VaultTestImage, "status", "-address=https://" + vaultIP + ":8200",
 			"-ca-cert=/probe/" + serverCA, "-client-cert=/probe/" + clientCert,
-			"-client-key=/probe/" + clientKey, "-tls-server-name=vault.sandbox-runtime.test"}
+			"-client-key=/probe/" + clientKey, "-tls-server-name=vault.sandbox.test"}
 		created, err := run.docker(ctx, arguments...)
 		id := strings.TrimSpace(string(created))
 		if err != nil || len(id) != 64 || !lowerHexSlice6(id) {

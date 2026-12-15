@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
 func TestNewActionFencerRequiresExactSessionCapacity(t *testing.T) {
@@ -40,7 +40,7 @@ func TestActionFencingDescriptorContainsOnlyStableFingerprints(t *testing.T) {
 	}
 	descriptor := fencer.Descriptor()
 	formatted := fmt.Sprintf("%+v", descriptor)
-	for _, forbidden := range []string{options.Namespace, "sandbox-runtime:", capacity.keyTag} {
+	for _, forbidden := range []string{options.Namespace, "sandbox:", capacity.keyTag} {
 		if strings.Contains(formatted, forbidden) {
 			t.Fatalf("Descriptor() exposed private state %q: %s", forbidden, formatted)
 		}

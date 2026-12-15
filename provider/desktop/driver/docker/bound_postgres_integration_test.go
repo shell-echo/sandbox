@@ -21,17 +21,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/sandboxidentity"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
-	providerpostgres "github.com/shell-echo/sandbox-runtime/provider/adapter/postgres"
-	providerdesktop "github.com/shell-echo/sandbox-runtime/provider/desktop"
-	desktopapplication "github.com/shell-echo/sandbox-runtime/provider/desktop/application"
-	desktopdocker "github.com/shell-echo/sandbox-runtime/provider/desktop/driver/docker"
-	networkdocker "github.com/shell-echo/sandbox-runtime/provider/desktop/network/docker"
-	"github.com/shell-echo/sandbox-runtime/provider/network/restricted"
-	restricteddocker "github.com/shell-echo/sandbox-runtime/provider/network/restricted/docker"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/sandboxidentity"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
+	providerpostgres "github.com/shell-echo/sandbox/provider/adapter/postgres"
+	providerdesktop "github.com/shell-echo/sandbox/provider/desktop"
+	desktopapplication "github.com/shell-echo/sandbox/provider/desktop/application"
+	desktopdocker "github.com/shell-echo/sandbox/provider/desktop/driver/docker"
+	networkdocker "github.com/shell-echo/sandbox/provider/desktop/network/docker"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
+	restricteddocker "github.com/shell-echo/sandbox/provider/network/restricted/docker"
 )
 
 const desktopBoundPostgresImage = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
@@ -49,17 +49,17 @@ func (denyDesktopMuxAuthority) Probe(context.Context) (desktopbroker.SessionOpen
 // UID, restricted-egress and Docker lifecycle gate. The media chain and six
 // separate role processes remain distinct, mandatory release gates.
 func TestDesktopBoundPostgresDockerIntegration(t *testing.T) {
-	if os.Getenv("SANDBOX_RUNTIME_DESKTOP_BOUND_POSTGRES_INTEGRATION") != "1" {
-		t.Skip("set SANDBOX_RUNTIME_DESKTOP_BOUND_POSTGRES_INTEGRATION=1")
+	if os.Getenv("SANDBOX_DESKTOP_BOUND_POSTGRES_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_DESKTOP_BOUND_POSTGRES_INTEGRATION=1")
 	}
-	candidatePath := os.Getenv("SANDBOX_RUNTIME_DESKTOP_CANDIDATE_MANIFEST")
+	candidatePath := os.Getenv("SANDBOX_DESKTOP_CANDIDATE_MANIFEST")
 	candidate, err := desktopcandidate.LoadCurrent(candidatePath)
 	if err != nil || candidate.VerifySource("../../../..") != nil {
 		t.Fatalf("load exact Desktop v3 candidate: %v", err)
 	}
-	gatewayImage := os.Getenv("SANDBOX_RUNTIME_GATEWAY_SLOT_IMAGE")
+	gatewayImage := os.Getenv("SANDBOX_GATEWAY_SLOT_IMAGE")
 	if !strings.HasPrefix(gatewayImage, "sha256:") || len(gatewayImage) != 71 {
-		t.Fatal("set SANDBOX_RUNTIME_GATEWAY_SLOT_IMAGE to an immutable local gateway image")
+		t.Fatal("set SANDBOX_GATEWAY_SLOT_IMAGE to an immutable local gateway image")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
@@ -150,9 +150,9 @@ func TestDesktopBoundPostgresDockerIntegration(t *testing.T) {
 		`CREATE ROLE desktop_provider_runtime LOGIN PASSWORD 'identity-runtime'`,
 		`REVOKE CONNECT ON DATABASE provider_desktop FROM PUBLIC`,
 		`GRANT CONNECT ON DATABASE provider_desktop TO desktop_provider_runtime`,
-		`GRANT USAGE ON SCHEMA sandbox_runtime_provider TO desktop_provider_runtime`,
-		`GRANT SELECT ON sandbox_runtime_provider.schema_migrations TO desktop_provider_runtime`,
-		`GRANT SELECT,UPDATE ON sandbox_runtime_provider.control_state TO desktop_provider_runtime`,
+		`GRANT USAGE ON SCHEMA sandbox_provider TO desktop_provider_runtime`,
+		`GRANT SELECT ON sandbox_provider.schema_migrations TO desktop_provider_runtime`,
+		`GRANT SELECT,UPDATE ON sandbox_provider.control_state TO desktop_provider_runtime`,
 	} {
 		if _, err := admin.Exec(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -171,7 +171,7 @@ func TestDesktopBoundPostgresDockerIntegration(t *testing.T) {
 	}
 	plan := sandboxidentity.Plan{ProfileDigest: desktopIdentityDigest("a"), OwnerPrincipalDigest: desktopIdentityDigest("b"),
 		TemplateDigest: desktopIdentityDigest("c"), ServiceName: "postgres", ServiceIdentityDigest: desktopIdentityDigest("d"),
-		OwnerDeployment: "provider-desktop-runtime", Template: "desktop-sandbox-runtime", ControllerID: controller,
+		OwnerDeployment: "provider-desktop-runtime", Template: "desktop-sandbox", ControllerID: controller,
 		Namespace: namespace, TrustEdgeID: "provider-desktop-postgres", MaterialBindingID: "desktop-provider-runtime-dsn",
 		EgressPolicyID: "provider-desktop-egress", BrokerDeployment: "egress-broker-provider-desktop",
 		BrokerRoleEdgeID: "egress-role-provider-desktop", BrokerExternalEdgeID: "egress-provider-desktop-postgres",

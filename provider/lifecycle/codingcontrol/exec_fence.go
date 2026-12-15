@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
 )
 
 var ErrExecFence = errors.New("Coding exec fence unavailable")

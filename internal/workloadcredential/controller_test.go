@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 type testClock struct {
@@ -318,7 +318,7 @@ func TestProtocolRejectsUnknownDuplicateAndNonCanonicalDocuments(t *testing.T) {
 	}
 	for name, candidate := range map[string][]byte{
 		"unknown":      append(append([]byte(nil), document[:len(document)-1]...), []byte(`,"unknown":true}`)...),
-		"duplicate":    bytes.Replace(document, []byte(`"protocol":`), []byte(`"protocol":"sandbox-runtime.workload-credential.v1","protocol":`), 1),
+		"duplicate":    bytes.Replace(document, []byte(`"protocol":`), []byte(`"protocol":"sandbox.workload-credential.v1","protocol":`), 1),
 		"noncanonical": append([]byte(" "), document...),
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const slice6GuestRevokePersistedNoIssuerEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_REVOKE_PERSISTED_NO_ISSUER"
+const slice6GuestRevokePersistedNoIssuerEnv = "SANDBOX_PHASE6_SLICE6_REVOKE_PERSISTED_NO_ISSUER"
 
 // This disposable, networkless PostgreSQL check uses the pinned upstream
 // PostgreSQL index and arm64 platform. It is not E6's exact selected OCI
@@ -88,9 +88,9 @@ func TestSlice6GuestRevokePersistedNoIssuerPostgres(t *testing.T) {
 		}
 	}
 	row := "WHERE tenant_id='tenant-phase6-" + run.id + "' AND guest_id='gst-noissuer'"
-	runSQL("CREATE SCHEMA sandbox_runtime_product;\n" +
-		"CREATE TABLE sandbox_runtime_product.guest_bindings(tenant_id text,guest_id text,state text,connection_nonce text,expires_at timestamptz);\n" +
-		"INSERT INTO sandbox_runtime_product.guest_bindings VALUES('tenant-phase6-" + run.id +
+	runSQL("CREATE SCHEMA sandbox_product;\n" +
+		"CREATE TABLE sandbox_product.guest_bindings(tenant_id text,guest_id text,state text,connection_nonce text,expires_at timestamptz);\n" +
+		"INSERT INTO sandbox_product.guest_bindings VALUES('tenant-phase6-" + run.id +
 		"','gst-noissuer','revoked',NULL,clock_timestamp()+interval '10 minutes');\n")
 	check := func(name string, want bool) {
 		t.Helper()
@@ -102,18 +102,18 @@ func TestSlice6GuestRevokePersistedNoIssuerPostgres(t *testing.T) {
 		})
 	}
 	check("revoked empty nonce before DB expiry", true)
-	runSQL("UPDATE sandbox_runtime_product.guest_bindings SET connection_nonce='nonce' " + row + ";\n")
+	runSQL("UPDATE sandbox_product.guest_bindings SET connection_nonce='nonce' " + row + ";\n")
 	check("nonempty nonce", false)
-	runSQL("UPDATE sandbox_runtime_product.guest_bindings SET state='connected',connection_nonce=NULL " + row + ";\n")
+	runSQL("UPDATE sandbox_product.guest_bindings SET state='connected',connection_nonce=NULL " + row + ";\n")
 	check("unrevoked state", false)
-	runSQL("UPDATE sandbox_runtime_product.guest_bindings SET state='revoked',expires_at=clock_timestamp()-interval '1 minute' " + row + ";\n")
+	runSQL("UPDATE sandbox_product.guest_bindings SET state='revoked',expires_at=clock_timestamp()-interval '1 minute' " + row + ";\n")
 	check("expired by DB clock", false)
-	runSQL("UPDATE sandbox_runtime_product.guest_bindings SET expires_at=clock_timestamp()+interval '10 minutes' " + row + ";\n" +
-		"INSERT INTO sandbox_runtime_product.guest_bindings SELECT * FROM sandbox_runtime_product.guest_bindings " + row + ";\n")
+	runSQL("UPDATE sandbox_product.guest_bindings SET expires_at=clock_timestamp()+interval '10 minutes' " + row + ";\n" +
+		"INSERT INTO sandbox_product.guest_bindings SELECT * FROM sandbox_product.guest_bindings " + row + ";\n")
 	check("duplicate matching rows", false)
-	runSQL("DELETE FROM sandbox_runtime_product.guest_bindings " + row + ";\n")
+	runSQL("DELETE FROM sandbox_product.guest_bindings " + row + ";\n")
 	check("no matching row", false)
-	runSQL("INSERT INTO sandbox_runtime_product.guest_bindings VALUES('tenant-phase6-" + run.id +
+	runSQL("INSERT INTO sandbox_product.guest_bindings VALUES('tenant-phase6-" + run.id +
 		"','gst-noissuer','revoked',repeat('x',200),clock_timestamp()+interval '10 minutes');\n")
 	script := slice6GuestRevokePersistedScript(run.id)
 	out, commandErr, overflow := slice6DockerBounded(ctx, 128, script, "exec", "-i", "-u", "70:70", id,
@@ -125,7 +125,7 @@ func TestSlice6GuestRevokePersistedNoIssuerPostgres(t *testing.T) {
 		t.Fatal("bounded persisted revoke observation did not reject oversized row")
 	}
 	check("oversized output", false)
-	runSQL("DROP TABLE sandbox_runtime_product.guest_bindings;\n")
+	runSQL("DROP TABLE sandbox_product.guest_bindings;\n")
 	check("SQL error", false)
 	if err := run.cleanup(ctx); err != nil {
 		t.Fatalf("no-issuer PostgreSQL exact cleanup: %v", err)

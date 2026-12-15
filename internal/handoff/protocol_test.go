@@ -44,8 +44,8 @@ func TestOpenRequestValidationBindsAllAuthorityFields(t *testing.T) {
 
 func TestCodecRejectsUnknownTrailingAndOversizedDocuments(t *testing.T) {
 	for name, document := range map[string][]byte{
-		"unknown":   []byte(`{"protocol":"sandbox-runtime.handoff.v1","request_id":"x","status":"accepted","extra":true}`),
-		"trailing":  []byte(`{"protocol":"sandbox-runtime.handoff.v1","request_id":"x","status":"accepted"}{}`),
+		"unknown":   []byte(`{"protocol":"sandbox.handoff.v1","request_id":"x","status":"accepted","extra":true}`),
+		"trailing":  []byte(`{"protocol":"sandbox.handoff.v1","request_id":"x","status":"accepted"}{}`),
 		"oversized": []byte(strings.Repeat("x", MaxDocumentBytes+1)),
 	} {
 		t.Run(name, func(t *testing.T) {

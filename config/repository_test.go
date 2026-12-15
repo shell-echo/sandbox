@@ -18,8 +18,8 @@ func TestRepositoryConfigValidate(t *testing.T) {
 func TestRepositoryConfigLoadEnvironment(t *testing.T) {
 	snapshotGlobals(t)
 	chdirTemp(t)
-	t.Setenv("SANDBOX_RUNTIME_REPOSITORY_DRIVER", "file")
-	t.Setenv("SANDBOX_RUNTIME_REPOSITORY_FILE_PATH", "state/test.json")
+	t.Setenv("SANDBOX_REPOSITORY_DRIVER", "file")
+	t.Setenv("SANDBOX_REPOSITORY_FILE_PATH", "state/test.json")
 	if err := Load(""); err != nil {
 		t.Fatalf("Load: %v", err)
 	}

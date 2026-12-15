@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	providerexec "github.com/shell-echo/sandbox-runtime/provider/exec"
-	execrepository "github.com/shell-echo/sandbox-runtime/provider/exec/repository"
+	providerexec "github.com/shell-echo/sandbox/provider/exec"
+	execrepository "github.com/shell-echo/sandbox/provider/exec/repository"
 )
 
 const execDocument = "exec"

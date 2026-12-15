@@ -14,10 +14,10 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-	"github.com/shell-echo/sandbox-runtime/gateway"
+	"github.com/shell-echo/sandbox/gateway"
 )
 
-const integrationRedisURLVariable = "SANDBOX_RUNTIME_SHARED_CAPACITY_REDIS_URL"
+const integrationRedisURLVariable = "SANDBOX_SHARED_CAPACITY_REDIS_URL"
 
 func TestIntegrationProvisionAndAtomicPartitions(t *testing.T) {
 	first := newIntegrationCapacity(t, integrationNamespace(t), 3, 2, 1)
@@ -557,7 +557,7 @@ func assertIntegrationFence(t *testing.T, shared *integrationCapacity, want int6
 
 func assertNoSensitiveCapacityState(t *testing.T, shared *integrationCapacity, forbidden []string) {
 	t.Helper()
-	keys, err := shared.client.Keys(context.Background(), "sandbox-runtime:*").Result()
+	keys, err := shared.client.Keys(context.Background(), "sandbox:*").Result()
 	if err != nil {
 		t.Fatal(err)
 	}

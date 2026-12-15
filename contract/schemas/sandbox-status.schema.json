@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:sandbox-status:v1",
-  "title": "Sandbox Runtime Provider Sandbox Status",
+  "$id": "urn:shell-echo:sandbox:contract:sandbox-status:v1",
+  "title": "Sandbox Provider Sandbox Status",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +24,7 @@
     "runtime_endpoint_reference": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,399}$"},
     "lease_expires_at": {"type": "string", "format": "date-time"},
     "snapshot_reference": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,399}$"},
-    "last_error": {"$ref": "urn:shell-echo:sandbox-runtime:contract:provider-error:v1"},
+    "last_error": {"$ref": "urn:shell-echo:sandbox:contract:provider-error:v1"},
     "created_at": {"type": "string", "format": "date-time"},
     "updated_at": {"type": "string", "format": "date-time"},
     "sandbox_slot_key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9/_-]{0,127}$"},

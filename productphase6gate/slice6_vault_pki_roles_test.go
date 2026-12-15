@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 type slice6VaultPKIRole struct {
@@ -244,7 +244,7 @@ func slice6VaultAssertScopedPKISign(t *testing.T, ctx context.Context, run slice
 			"-e", "VAULT_CACERT=/vault/config/server-ca.pem",
 			"-e", "VAULT_CLIENT_CERT=/vault/config/client.pem",
 			"-e", "VAULT_CLIENT_KEY=/vault/config/client-key.pem",
-			"-e", "VAULT_TLS_SERVER_NAME=vault.sandbox-runtime.test"}
+			"-e", "VAULT_TLS_SERVER_NAME=vault.sandbox.test"}
 		return append(append(result, serverID, "sh", "-c",
 			"VAULT_TOKEN=\"$(cat /vault/config/scope-token-certificate)\" exec vault \"$@\"", "--"), arguments...)
 	}

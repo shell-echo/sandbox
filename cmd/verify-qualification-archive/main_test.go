@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationarchive"
-	"github.com/shell-echo/sandbox-runtime/internal/qualificationreport"
+	"github.com/shell-echo/sandbox/internal/qualificationarchive"
+	"github.com/shell-echo/sandbox/internal/qualificationreport"
 )
 
 func TestRunVerifiesClosedBundle(t *testing.T) {

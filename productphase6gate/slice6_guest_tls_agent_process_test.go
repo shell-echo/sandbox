@@ -20,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/fdloader"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/fdloader"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
-const slice6GuestTLSStackEnv = "SANDBOX_RUNTIME_PHASE6_GUEST_TLS_STACK"
-const slice6GuestTLSCPUContrastEnv = "SANDBOX_RUNTIME_PHASE6_GUEST_TLS_CPU_CONTRAST"
+const slice6GuestTLSStackEnv = "SANDBOX_PHASE6_GUEST_TLS_STACK"
+const slice6GuestTLSCPUContrastEnv = "SANDBOX_PHASE6_GUEST_TLS_CPU_CONTRAST"
 
 type slice6OrdinaryTLSOutcome struct {
 	RunID, ProfileDigest, AgentDeployment, ContainerID, SocketStorageID string
@@ -231,7 +231,7 @@ func slice6RunOrdinaryTLSAgentStartup(t *testing.T, ctx context.Context, run sli
 		t.Fatal("ordinary TLS-agent socket count drift")
 	}
 	if cpuContrast {
-		arguments = append(arguments, "--label", "io.github.shell-echo.sandbox-runtime.cpu-contrast=non-release")
+		arguments = append(arguments, "--label", "io.github.shell-echo.sandbox.cpu-contrast=non-release")
 	}
 	const imageTarget = "workload-tls-agent"
 	arguments = append(arguments, "-e", "SR_PHASE6_FD_RUN_ID="+run.id,
@@ -520,7 +520,7 @@ func slice6GoStackSymbols(output []byte) []string {
 }
 
 func slice6SafeStackSymbol(line string) (string, bool) {
-	if !strings.HasPrefix(line, "github.com/shell-echo/sandbox-runtime/") &&
+	if !strings.HasPrefix(line, "github.com/shell-echo/sandbox/") &&
 		!strings.HasPrefix(line, "main.") && !strings.HasPrefix(line, "runtime.") &&
 		!strings.HasPrefix(line, "syscall.") && !strings.HasPrefix(line, "internal/") {
 		return "", false
@@ -545,11 +545,11 @@ func slice6SafeStackSymbol(line string) (string, bool) {
 func TestSlice6MainGoStackFunctionsRedactsArguments(t *testing.T) {
 	dump := []byte("SIGQUIT: quit\ngoroutine 99 gp=0x0 [runnable]:\n" +
 		"prefix goroutine 1 gp=0x0 [runnable]:\n" +
-		"github.com/shell-echo/sandbox-runtime/internal/securityprofile.(*Profile).Validate({secret-token})\n" +
+		"github.com/shell-echo/sandbox/internal/securityprofile.(*Profile).Validate({secret-token})\n" +
 		"\t/private/source.go:99 +0x123\n" +
 		"main.run({private-key})\n" +
 		"goroutine 2 [sleep]:\nmain.other({secret})\n")
-	want := []string{"github.com/shell-echo/sandbox-runtime/internal/securityprofile.(*Profile).Validate", "main.run"}
+	want := []string{"github.com/shell-echo/sandbox/internal/securityprofile.(*Profile).Validate", "main.run"}
 	if actual := slice6MainGoStackFunctions(dump); !slices.Equal(actual, want) {
 		t.Fatalf("stack symbol redaction drift: %q", actual)
 	}

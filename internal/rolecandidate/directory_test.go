@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestTargetInventoryRequiresOneSourceBoundImagePerReviewedCommand(t *testing.T) {
@@ -44,7 +44,7 @@ func TestTargetInventoryRequiresOneSourceBoundImagePerReviewedCommand(t *testing
 	for name, values := range map[string][]Manifest{
 		"missing target":   manifests[1:],
 		"duplicate target": mutate(func(values []Manifest) { values[0] = values[1] }),
-		"wrong deployment": mutate(func(values []Manifest) { values[0].Source.Deployment = "browser-sandbox-runtime" }),
+		"wrong deployment": mutate(func(values []Manifest) { values[0].Source.Deployment = "browser-sandbox" }),
 		"wrong target":     mutate(func(values []Manifest) { values[0].Source.BuildTarget = "core" }),
 		"revision drift":   mutate(func(values []Manifest) { values[0].Source.SourceRevision = strings.Repeat("c", 40) }),
 		"tree drift":       mutate(func(values []Manifest) { values[0].Source.SourceTreeDigest = "sha256:" + strings.Repeat("d", 64) }),

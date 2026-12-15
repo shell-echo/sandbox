@@ -9,7 +9,7 @@
           {"id": "sandbox.terminal-connect", "versions": ["1.0.0"], "profiles": ["terminal-connect-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-terminal-connect-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-connect-v1"]}
+          {"id": "sandbox-terminal-connect-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-connect-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -27,8 +27,8 @@
           {"id": "sandbox.terminal-connect", "versions": ["1.0.0"], "profiles": ["terminal-connect-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-terminal-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-v1"]},
-          {"id": "sandbox-runtime-terminal-connect-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-connect-v1"]}
+          {"id": "sandbox-terminal-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-v1"]},
+          {"id": "sandbox-terminal-connect-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-connect-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -46,7 +46,7 @@
           {"id": "sandbox.terminal-connect", "versions": ["1.0.0"], "profiles": ["terminal-connect-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-terminal-connect-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-v1"]}
+          {"id": "sandbox-terminal-connect-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -65,7 +65,7 @@
           {"id": "sandbox.terminal-connect", "versions": ["1.0.0"], "profiles": ["terminal-connect-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-coding-shell-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-v1", "terminal-connect-v1"]}
+          {"id": "sandbox-coding-shell-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-v1", "terminal-connect-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -83,7 +83,7 @@
           {"id": "sandbox.terminal-connect", "versions": ["1.1.0"], "profiles": ["terminal-connect-v2"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-terminal-connect-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-v1", "terminal-connect-v2"]}
+          {"id": "sandbox-terminal-connect-v1", "isolation_class": "container", "capability_profile_ids": ["terminal-v1", "terminal-connect-v2"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -103,7 +103,7 @@
           {"id": "sandbox.browser", "versions": ["1.0.0"], "profiles": ["browser-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-coding-shell-v1", "isolation_class": "container", "capability_profile_ids": ["exec-v1", "terminal-v1", "terminal-connect-v1", "browser-v1"]}
+          {"id": "sandbox-coding-shell-v1", "isolation_class": "container", "capability_profile_ids": ["exec-v1", "terminal-v1", "terminal-connect-v1", "browser-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}

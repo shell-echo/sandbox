@@ -62,7 +62,7 @@ function capabilityReady(capabilityId) {
 
 async function loadCapabilities() {
   const document = await callProduct("getProductCapabilities");
-  if (document.contract_namespace !== "urn:shell-echo:sandbox-runtime:product-v1alpha1" || document.contract_version !== "0.1.0" || !Array.isArray(document.capabilities)) throw new Error("Product 能力文档不兼容");
+  if (document.contract_namespace !== "urn:shell-echo:sandbox:product-v1alpha1" || document.contract_version !== "0.1.0" || !Array.isArray(document.capabilities)) throw new Error("Product 能力文档不兼容");
   const capabilities = new Map();
   for (const capability of document.capabilities) {
     if (!capability?.capability_id || capabilities.has(capability.capability_id)) throw new Error("Product 能力文档包含重复或无效条目");
@@ -153,7 +153,7 @@ async function putBrowserSlot(desiredState) {
   await callProduct("putWorkspaceSlot", {
     path: { workspace_id: state.workspace.workspace_id, slot_key: "browser-main" }, headers: mutationHeaders("browser-slot"),
     body: {
-      expected_workspace_version: state.workspace.version, kind: "browser", profile_id: "sandbox-runtime-browser-v1",
+      expected_workspace_version: state.workspace.version, kind: "browser", profile_id: "sandbox-browser-v1",
       required_capabilities: [{ capability_id: "sandbox.browser", version: "1.0.0", profile_id: "browser-v1" }], desired_state: desiredState,
     },
   });
@@ -182,7 +182,7 @@ async function putDesktopSlot(desiredState) {
   await callProduct("putWorkspaceSlot", {
     path: { workspace_id: state.workspace.workspace_id, slot_key: "desktop-main" }, headers: mutationHeaders("desktop-slot"),
     body: {
-      expected_workspace_version: state.workspace.version, kind: "desktop", profile_id: "sandbox-runtime-desktop-v1",
+      expected_workspace_version: state.workspace.version, kind: "desktop", profile_id: "sandbox-desktop-v1",
       required_capabilities: [{ capability_id: "sandbox.desktop", version: "1.0.0", profile_id: "desktop-v1" }], desired_state: desiredState,
     },
   });

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
@@ -71,7 +71,7 @@ func TestSlice6GuestSourceRawReconstructsNineNetworkProof(t *testing.T) {
 			productRaw := []byte(productID + "|/sr-p6-product-runtime-" + runID + "|" + coreImage + "|" +
 				coreImage + "|" + runID + "|true|0|0|123|" + stamp(4) + "\n")
 			profile := securityprofile.Profile{ProfileDigest: profileDigest}
-			meta := slice6GuestOperatorSourceMetadata{Protocol: "sandbox-runtime.phase6-guest-source.v1",
+			meta := slice6GuestOperatorSourceMetadata{Protocol: "sandbox.phase6-guest-source.v1",
 				RunID: runID, PostgresID: pgID, ProfileDigest: profileDigest,
 				ImageRef: pgRef, ImageID: pgImage,
 				HBADigest: slice6ReceiptSHA256(hba), SettingsExecID: settingsID,

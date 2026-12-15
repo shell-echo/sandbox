@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	testAdmissionIssuer  = "https://caller.example.invalid/sandbox-runtime"
+	testAdmissionIssuer  = "https://caller.example.invalid/sandbox"
 	testProviderRevision = "provider-revision-1"
-	testProviderAudience = "urn:shell-echo:sandbox-runtime:provider-instance:provider-1"
+	testProviderAudience = "urn:shell-echo:sandbox:provider-instance:provider-1"
 )
 
 func TestVerifyCompactJWSSucceedsForLockedAlgorithms(t *testing.T) {
@@ -84,8 +84,8 @@ func TestVerifyCompactJWSRejectsClosedClaimFailures(t *testing.T) {
 		name    string
 		payload any
 	}{
-		{name: "unknown claim", payload: map[string]any{"jti": "jti-1", "iss": testAdmissionIssuer, "sub": "spiffe://provider/controller", "aud": testProviderAudience, "iat": 1, "nbf": 1, "exp": 2, "operation": OperationExec, "provider_revision_id": testProviderRevision, "sandbox_id": "sandbox-1", "operation_id": "operation-1", "attempt_id": "attempt-1", "fencing_token": 1, "tenant_id": "tenant-1", "work_order_id": "work-order-1", "policy_digest": validDigest('a'), "request_contract_id": "urn:shell-echo:sandbox-runtime:request:exec:v1", "request_digest_profile": DigestProfileRequestExcludingDigest, "request_digest": validDigest('b'), "deadline_at": "2026-08-19T16:00:00Z", "extra": true}},
-		{name: "duplicate claim", payload: `{"jti":"jti-1","jti":"jti-2","iss":"https://caller.example.invalid/sandbox-runtime","sub":"spiffe://provider/controller","aud":"urn:shell-echo:sandbox-runtime:provider-instance:provider-1","iat":1,"nbf":1,"exp":2,"operation":"exec","provider_revision_id":"provider-revision-1","sandbox_id":"sandbox-1","operation_id":"operation-1","attempt_id":"attempt-1","fencing_token":1,"tenant_id":"tenant-1","work_order_id":"work-order-1","policy_digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","request_contract_id":"urn:shell-echo:sandbox-runtime:request:exec:v1","request_digest_profile":"rfc8785-request-excluding-request-digest-v1","request_digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","deadline_at":"2026-08-19T16:00:00Z"}`},
+		{name: "unknown claim", payload: map[string]any{"jti": "jti-1", "iss": testAdmissionIssuer, "sub": "spiffe://provider/controller", "aud": testProviderAudience, "iat": 1, "nbf": 1, "exp": 2, "operation": OperationExec, "provider_revision_id": testProviderRevision, "sandbox_id": "sandbox-1", "operation_id": "operation-1", "attempt_id": "attempt-1", "fencing_token": 1, "tenant_id": "tenant-1", "work_order_id": "work-order-1", "policy_digest": validDigest('a'), "request_contract_id": "urn:shell-echo:sandbox:request:exec:v1", "request_digest_profile": DigestProfileRequestExcludingDigest, "request_digest": validDigest('b'), "deadline_at": "2026-08-19T16:00:00Z", "extra": true}},
+		{name: "duplicate claim", payload: `{"jti":"jti-1","jti":"jti-2","iss":"https://caller.example.invalid/sandbox","sub":"spiffe://provider/controller","aud":"urn:shell-echo:sandbox:provider-instance:provider-1","iat":1,"nbf":1,"exp":2,"operation":"exec","provider_revision_id":"provider-revision-1","sandbox_id":"sandbox-1","operation_id":"operation-1","attempt_id":"attempt-1","fencing_token":1,"tenant_id":"tenant-1","work_order_id":"work-order-1","policy_digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","request_contract_id":"urn:shell-echo:sandbox:request:exec:v1","request_digest_profile":"rfc8785-request-excluding-request-digest-v1","request_digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","deadline_at":"2026-08-19T16:00:00Z"}`},
 		{name: "unsupported operation", payload: mutateClaims(func(claims *TokenClaims) { claims.Operation = "undeclared" })},
 		{name: "missing issued at", payload: tokenClaimsWithout(t, "iat")},
 		{name: "null issued at", payload: tokenClaimsWith(t, "iat", nil)},
@@ -104,7 +104,7 @@ func TestVerifyCompactJWSRejectsClosedClaimFailures(t *testing.T) {
 		{name: "oversized tenant id", payload: mutateClaims(func(claims *TokenClaims) { claims.TenantID = strings.Repeat("t", 201) })},
 		{name: "oversized work order id", payload: mutateClaims(func(claims *TokenClaims) { claims.WorkOrderID = strings.Repeat("w", 201) })},
 		{name: "wrong operation contract", payload: mutateClaims(func(claims *TokenClaims) {
-			claims.RequestContractID = "urn:shell-echo:sandbox-runtime:request:create:v1"
+			claims.RequestContractID = "urn:shell-echo:sandbox:request:create:v1"
 		})},
 		{name: "wrong digest profile", payload: mutateClaims(func(claims *TokenClaims) { claims.RequestDigestProfile = DigestProfileFullDocument })},
 	}
@@ -126,7 +126,7 @@ func TestVerifyCompactJWSRejectsClosedClaimFailures(t *testing.T) {
 func TestVerifyCompactJWSRejectsTrustedIssuerSubstitution(t *testing.T) {
 	fixture := newEdDSAFixture(t)
 	claims := validTokenClaims()
-	claims.Issuer = "https://other-caller.example.invalid/sandbox-runtime"
+	claims.Issuer = "https://other-caller.example.invalid/sandbox"
 	token := fixture.token(t, JWSHeader{Algorithm: fixture.algorithm, KeyID: fixture.keyID, Type: expectedJWSType}, claims)
 
 	_, err := VerifyCompactJWS(context.Background(), token, fixture.keys, validAdmissionAuthorityForTest())
@@ -292,7 +292,7 @@ func validTokenClaims() TokenClaims {
 		WorkOrderID:                   "work-order-1",
 		PolicyDigest:                  validDigest('a'),
 		PolicyDecidedAt:               time.Unix(105, 0).UTC().Format(time.RFC3339Nano),
-		RequestContractID:             "urn:shell-echo:sandbox-runtime:request:exec:v1",
+		RequestContractID:             "urn:shell-echo:sandbox:request:exec:v1",
 		RequestDigestProfile:          DigestProfileRequestExcludingDigest,
 		RequestDigest:                 validDigest('b'),
 		DeadlineAt:                    "2026-08-19T16:00:00Z",

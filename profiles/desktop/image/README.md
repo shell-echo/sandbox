@@ -38,7 +38,7 @@ Supported native platforms are exactly `linux/amd64` and `linux/arm64/v8`.
 Build one with:
 
 ```bash
-./build.sh linux/arm64/v8 sandbox-runtime-desktop:dev "$(git rev-parse HEAD)"
+./build.sh linux/arm64/v8 sandbox-desktop:dev "$(git rev-parse HEAD)"
 ```
 
 The build compiles the broker with Go 1.26.5, `CGO_ENABLED=0`, `-trimpath`, no
@@ -66,7 +66,7 @@ example `{"schema":"sandbox.runtime/desktop-phase6-workload-accounts/v1","accoun
 The list is an immutable image capability, not a Provider allocation grant:
 
 ```bash
-SANDBOX_RUNTIME_DESKTOP_APK_CACHE=/absolute/private/apk-cache \
+SANDBOX_DESKTOP_APK_CACHE=/absolute/private/apk-cache \
   mise exec go@1.26.8 -- ./build-phase6-candidate.sh \
   linux/arm64/v8 /absolute/private/desktop-phase6-candidate.json \
   /absolute/private/workload-accounts.json
@@ -103,8 +103,8 @@ container as allowlisted `20000:30000` with owner-matched private tmpfs and
 checks effective identity, the broker socket, and real v2 VP8 media/input:
 
 ```bash
-SANDBOX_RUNTIME_DESKTOP_IMAGE_INTEGRATION=1 \
-SANDBOX_RUNTIME_DESKTOP_PLATFORM=linux/arm64/v8 \
+SANDBOX_DESKTOP_IMAGE_INTEGRATION=1 \
+SANDBOX_DESKTOP_PLATFORM=linux/arm64/v8 \
 go test -tags=integration -count=1 -run '^TestDesktopImageNativeIntegration$' \
   ./profiles/desktop/image
 ```
@@ -128,7 +128,7 @@ first accepted publication is source
 `e4a940bda6c5172a78d0dbe40963ca1a99911976`, workflow run `35447651328`, and
 attestation `48643717`:
 
-- image: `ghcr.io/shell-echo/sandbox-runtime-desktop@sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300`;
+- image: `ghcr.io/shell-echo/sandbox-desktop@sha256:638e97c694ad4c9b9d750ae30dc6088ff5011af570ba1b12fdf3f0e35ffa0300`;
 - linux/amd64: `sha256:ae1b71855f879066caf73f1056039d52b796d936a19f4b34a58a5565dd89609b`;
 - linux/arm64/v8: `sha256:e5d01e272f87df8dc693ba81d85bce2a154ae541ac0166177a9290a005928505`;
 - registry attestation object: `sha256:2abf3a1c0304bac70f3118d4b16c193cc1cf2abaa83c144efdd15a365998faf8`;

@@ -10,9 +10,9 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/shell-echo/sandbox-runtime/config"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"github.com/spf13/viper"
 )
 
@@ -127,7 +127,7 @@ min_connections = 1
 
 [product_process.identity]
 issuer = "https://identity.product.example.test"
-audience = "urn:shell-echo:sandbox-runtime:product-api:production"
+audience = "urn:shell-echo:sandbox:product-api:production"
 key_ring_binding_id = %q
 clock_skew_seconds = 20
 max_token_lifetime_seconds = 600
@@ -162,7 +162,7 @@ document = %q
 		runtimeID, string(runtimeDocument)))
 	if len(document) == 0 || len(document) > 64<<10 ||
 		bytes.Contains(document, []byte("postgres://")) || bytes.Contains(document, []byte("PRIVATE KEY")) ||
-		strings.Contains(string(document), "SANDBOX_RUNTIME_") {
+		strings.Contains(string(document), "SANDBOX_") {
 		clear(document)
 		return nil, errors.New("Product runtime config is oversized or contains secret material")
 	}

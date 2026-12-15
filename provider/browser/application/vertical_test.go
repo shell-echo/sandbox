@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/browser"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/repository"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/repository/file"
-	"github.com/shell-echo/sandbox-runtime/provider/browser/repository/memory"
-	"github.com/shell-echo/sandbox-runtime/provider/lifecycle"
+	"github.com/shell-echo/sandbox/provider/browser"
+	"github.com/shell-echo/sandbox/provider/browser/repository"
+	"github.com/shell-echo/sandbox/provider/browser/repository/file"
+	"github.com/shell-echo/sandbox/provider/browser/repository/memory"
+	"github.com/shell-echo/sandbox/provider/lifecycle"
 )
 
 type testClock struct {
@@ -104,7 +104,7 @@ func browserRequest(now time.Time) browser.OpenRequest {
 	return browser.OpenRequest{SandboxID: "sandbox-1", ProviderRevisionID: "revision-1", OperationID: "operation-1", AttemptID: "attempt-1", FencingToken: 1, IdempotencyKey: "key-1", RequestDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Deadline: now.Add(10 * time.Minute), ExpectedGeneration: 1, BrowserSessionID: "browser-session-1", CapabilityProfileID: browser.CapabilityProfileID, ExpiresAt: now.Add(5 * time.Minute)}
 }
 func browserProfile() BrowserProfile {
-	return BrowserProfile{RuntimeProfileID: "sandbox-runtime-browser-v1", CapabilityProfileID: browser.CapabilityProfileID}
+	return BrowserProfile{RuntimeProfileID: "sandbox-browser-v1", CapabilityProfileID: browser.CapabilityProfileID}
 }
 
 func TestVerticalOpenReplaysWithoutDuplicateAllocation(t *testing.T) {

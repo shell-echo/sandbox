@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func TestCandidateBindsCurrentSourceAndRoundTripsCanonically(t *testing.T) {
@@ -259,7 +259,7 @@ func currentCandidateArchiveWithNSS(t *testing.T, path string, passwd, group []b
 		t.Fatal(err)
 	}
 	config, err := json.Marshal(map[string]any{"architecture": "amd64", "os": "linux",
-		"config": map[string]any{"Labels": map[string]string{"io.github.shell-echo.sandbox-runtime.workload-account-digest": accountDigest}},
+		"config": map[string]any{"Labels": map[string]string{"io.github.shell-echo.sandbox.workload-account-digest": accountDigest}},
 		"rootfs": map[string]any{"type": "layers", "diff_ids": []string{testHash(layer)}}})
 	if err != nil {
 		t.Fatal(err)

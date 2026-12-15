@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/net/netutil"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/downstreamfencing/transport"
+	"github.com/shell-echo/sandbox-e2e/internal/downstreamfencing/transport"
 )
 
 const (

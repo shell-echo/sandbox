@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:shell-echo:sandbox-runtime:contract:lifecycle-event-page:v1",
+  "$id": "urn:shell-echo:sandbox:contract:lifecycle-event-page:v1",
   "title": "Sandbox Lifecycle Event Page",
   "type": "object",
   "additionalProperties": false,

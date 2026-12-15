@@ -23,7 +23,7 @@
 ### 启动顺序
 
 1. 核心数据底座：PostgreSQL、Valkey/Redis、S3 兼容对象存储与 Vault/KMS。
-2. 数据库迁移：`sandbox-runtime product migrate`。
+2. 数据库迁移：`sandbox product migrate`。
 3. PKI 与策略控制面（Strict 模式）：`certificate-controller`、`workload-credential-controller`、`egress-policy-state-authority`。
 4. 本地代理（Strict 模式）：`workload-tls-agent`、`workload-material-agent`。
 5. 业务与流式网关：`provider serve`、`gateway serve`、`browser-action-ingress`、`product serve`。

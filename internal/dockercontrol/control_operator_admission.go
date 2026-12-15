@@ -8,16 +8,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 	"golang.org/x/sys/unix"
 	"os"
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/controlstorage"
+	"github.com/shell-echo/sandbox/internal/controlstorage"
 )
 
-const controlOperatorProtocol = "sandbox-runtime.control-operator-observation.v1"
+const controlOperatorProtocol = "sandbox.control-operator-observation.v1"
 
 // Deployment bootstrap commitment; deliberately EMPTY in normal builds. Neither
 // a Profile, key file nor operator statement may supply its own trust anchor.

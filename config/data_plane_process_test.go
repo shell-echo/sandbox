@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/secretref"
 )
 
 func TestDataPlaneProcessValidatesRoleSpecificAuthority(t *testing.T) {
@@ -93,10 +93,10 @@ func TestDataPlaneProductionV2RequiresRoleScopedMaterialBindings(t *testing.T) {
 		CertificateBindingID: "browser-server-certificate", PrivateKeyBindingID: "browser-server-key",
 		ClientCABundleBindingID: "browser-ca", ClientCertificateBindingID: "browser-client-certificate",
 		ClientPrivateKeyBindingID: "browser-client-key", ExpectedServerName: "browser.example.test",
-		AllowedClientIdentity: []string{"spiffe://sandbox-runtime/provider"},
+		AllowedClientIdentity: []string{"spiffe://sandbox/provider"},
 	}
 	candidate.Materials.Provider = RoleMaterialProviderConfig{
-		Type: UnixWorkloadMaterialProviderV1, Alias: "browser-material-agent", SocketPath: "/tmp/sandbox-runtime-browser-material-agent.sock",
+		Type: UnixWorkloadMaterialProviderV1, Alias: "browser-material-agent", SocketPath: "/tmp/sandbox-browser-material-agent.sock",
 		ExpectedUID: 501, ExpectedGID: 20, OperationTimeoutSeconds: 3, CacheSeconds: 30,
 	}
 	bindings := []struct {
@@ -381,7 +381,7 @@ func TestRecordingAuthorityGuestV3ExactSentinel(t *testing.T) {
 		"old fake key":     func(c *DataPlaneProcessConfig) { c.Authority.RecordingKeyRef = "kms://recording/phase6/guest" },
 		"fake secret key":  func(c *DataPlaneProcessConfig) { c.Authority.RecordingKeyRef = "secret://guest/no-recording" },
 		"fake file key":    func(c *DataPlaneProcessConfig) { c.Authority.RecordingKeyRef = "file:///tmp/guest/no-recording" },
-		"arbitrary URN":    func(c *DataPlaneProcessConfig) { c.Authority.RecordingKeyRef = "urn:sandbox-runtime:guest:recording" },
+		"arbitrary URN":    func(c *DataPlaneProcessConfig) { c.Authority.RecordingKeyRef = "urn:sandbox:guest:recording" },
 		"sentinel variant": func(c *DataPlaneProcessConfig) { c.Authority.RecordingKeyRef += "/" },
 		"wrong role":       func(c *DataPlaneProcessConfig) { c.Role = DataPlaneGateway },
 		"wrong schema":     func(c *DataPlaneProcessConfig) { c.SchemaVersion = DataPlaneProductionSchemaV2 },

@@ -10,7 +10,7 @@
           {"id": "sandbox.terminal", "versions": ["1.0.0"], "profiles": ["terminal-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-desktop-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-v1", "terminal-v1"]}
+          {"id": "sandbox-desktop-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-v1", "terminal-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -27,7 +27,7 @@
           {"id": "sandbox.desktop", "versions": [], "profiles": ["desktop-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-desktop-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-v1"]}
+          {"id": "sandbox-desktop-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -44,7 +44,7 @@
           {"id": "sandbox.desktop", "versions": ["2.0.0"], "profiles": ["desktop-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-desktop-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-v1"]}
+          {"id": "sandbox-desktop-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -61,7 +61,7 @@
           {"id": "sandbox.desktop", "versions": ["1.0.0"], "profiles": ["desktop-experimental"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-desktop-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-experimental"]}
+          {"id": "sandbox-desktop-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-experimental"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}
@@ -78,7 +78,7 @@
           {"id": "sandbox.desktop", "versions": ["1.0.0"], "profiles": ["desktop-v1"]}
         ],
         "runtime_profiles": [
-          {"id": "sandbox-runtime-browser-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-v1"]}
+          {"id": "sandbox-browser-v1", "isolation_class": "container", "architecture": ["amd64"], "capability_profile_ids": ["desktop-v1"]}
         ],
         "snapshot_restore_profiles": [
           {"profile_id": "sandbox-snapshot-workspace-v1", "level": "workspace", "suite_id": "sandbox-provider", "suite_version": "1.0.0", "suite_digest": "sha256:78e01cc5eb176083896baf8507c551d2ee88e56b93197321702748a88949e89d"}

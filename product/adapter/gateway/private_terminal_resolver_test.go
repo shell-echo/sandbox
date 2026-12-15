@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/gateway"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
-	"github.com/shell-echo/sandbox-runtime/provider/session/reference"
-	"github.com/shell-echo/sandbox-runtime/provider/terminal"
-	terminalgateway "github.com/shell-echo/sandbox-runtime/provider/terminal/gateway"
+	"github.com/shell-echo/sandbox/gateway"
+	"github.com/shell-echo/sandbox/internal/handoff"
+	"github.com/shell-echo/sandbox/provider/session/reference"
+	"github.com/shell-echo/sandbox/provider/terminal"
+	terminalgateway "github.com/shell-echo/sandbox/provider/terminal/gateway"
 )
 
 type privateTerminalTestStream struct {

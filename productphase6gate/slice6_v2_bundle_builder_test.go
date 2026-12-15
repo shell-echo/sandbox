@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopcandidate"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/runtimeadmission"
+	"github.com/shell-echo/sandbox/internal/desktopcandidate"
+	"github.com/shell-echo/sandbox/internal/runtimeadmission"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 func deterministicHex64(seed string) string {
@@ -87,8 +87,8 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 				if args[i] == "--name" {
 					name = args[i+1]
 				}
-				if args[i] == "--label" && strings.HasPrefix(args[i+1], "io.github.shell-echo.sandbox-runtime.deployment=") {
-					dep = strings.TrimPrefix(args[i+1], "io.github.shell-echo.sandbox-runtime.deployment=")
+				if args[i] == "--label" && strings.HasPrefix(args[i+1], "io.github.shell-echo.sandbox.deployment=") {
+					dep = strings.TrimPrefix(args[i+1], "io.github.shell-echo.sandbox.deployment=")
 				}
 			}
 			seqByName[name]++
@@ -132,8 +132,8 @@ func TestSlice6V2CompleteBundleBuilderSealsAndVerifiesRealProfileOffline(t *test
 				},
 				"Config": map[string]any{
 					"Labels": map[string]string{
-						slice6V2RunLabelKey: runID,
-						"io.github.shell-echo.sandbox-runtime.deployment": dep,
+						slice6V2RunLabelKey:                       runID,
+						"io.github.shell-echo.sandbox.deployment": dep,
 					},
 				},
 			}}

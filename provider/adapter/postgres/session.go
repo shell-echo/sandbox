@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/provider/session"
-	sessionrepository "github.com/shell-echo/sandbox-runtime/provider/session/repository"
+	"github.com/shell-echo/sandbox/provider/session"
+	sessionrepository "github.com/shell-echo/sandbox/provider/session/repository"
 )
 
 const sessionDocument = "terminal_sessions"

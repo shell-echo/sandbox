@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 const (
-	operatorVaultHost = "vault.sandbox-runtime.test"
-	operatorVaultURI  = "spiffe://sandbox-runtime.test/phase6-terminal-cleanup"
+	operatorVaultHost = "vault.sandbox.test"
+	operatorVaultURI  = "spiffe://sandbox.test/phase6-terminal-cleanup"
 	operatorVaultPort = "8200"
 	maxVaultReply     = 512 << 10
 )

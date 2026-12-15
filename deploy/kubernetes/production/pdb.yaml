@@ -1,14 +1,14 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: sandbox-runtime-product
+  name: sandbox-product
   labels:
-    app.kubernetes.io/name: sandbox-runtime
+    app.kubernetes.io/name: sandbox
     app.kubernetes.io/component: product
-    app.kubernetes.io/part-of: sandbox-runtime
+    app.kubernetes.io/part-of: sandbox
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: sandbox-runtime
+      app.kubernetes.io/name: sandbox
       app.kubernetes.io/component: product

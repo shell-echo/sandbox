@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/shell-echo/sandbox-runtime/internal/workloadtlsagent"
+	"github.com/shell-echo/sandbox/internal/workloadtlsagent"
 )
 
 // PeerCRLFailureClass is an in-process startup diagnostic, never a wire field.

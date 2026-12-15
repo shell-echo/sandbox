@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
 var ErrInvalidCandidateProfile = errors.New("invalid Phase 6 Slice 6 candidate profile")
@@ -103,11 +103,11 @@ func buildSlice6CandidateProfile(draft KeyedStaticDraft) (securityprofile.Profil
 	}
 	brokerHash := sha256.Sum256(broker)
 	clear(broker)
-	component := securityprofile.Component{Name: "desktop-broker", ParentDeployment: "desktop-sandbox-runtime",
-		Executable:       "/usr/local/libexec/sandbox-runtime/desktop-broker",
+	component := securityprofile.Component{Name: "desktop-broker", ParentDeployment: "desktop-sandbox",
+		Executable:       "/usr/local/libexec/sandbox/desktop-broker",
 		ExecutableDigest: "sha256:" + hex.EncodeToString(brokerHash[:]),
-		Argv:             []string{"/usr/local/libexec/sandbox-runtime/desktop-broker", "serve"},
-		Socket:           "/tmp/sandbox-runtime-desktop-broker.sock", BrokerProtocol: "sandbox.runtime/desktop-broker/v1",
+		Argv:             []string{"/usr/local/libexec/sandbox/desktop-broker", "serve"},
+		Socket:           "/tmp/sandbox-desktop-broker.sock", BrokerProtocol: "sandbox.runtime/desktop-broker/v1",
 		SessionProtocol: "sandbox.runtime/desktop-session.v2"}
 	if len(draft.Principals) == 0 || draft.Principals[0].AuthorizationPrincipal == nil ||
 		len(draft.ImageSupply.RuntimeRevision) != 40 {

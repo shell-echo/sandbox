@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/warmpool"
+	"github.com/shell-echo/sandbox/internal/warmpool"
 )
 
 func TestDockerWarmPoolBackendLifecycleWithFakeEngine(t *testing.T) {

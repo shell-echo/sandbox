@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime-e2e/internal/durablerevocation/revoker"
+	"github.com/shell-echo/sandbox-e2e/internal/durablerevocation/revoker"
 )
 
 func main() {

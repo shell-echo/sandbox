@@ -10,8 +10,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	"github.com/shell-echo/sandbox-runtime/internal/workloadpki"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	"github.com/shell-echo/sandbox/internal/workloadpki"
 )
 
 // Build only the reviewed Product migration PostgreSQL-purpose v4 signer. An
@@ -94,7 +94,7 @@ func slice6BuildProductPostgresSignerConfig(composed slice6VaultComposedInputs, 
 		return nil, errors.New("Product migration PostgreSQL signer lifetime invalid")
 	}
 	config := slice6TLSAgentConfig{
-		Protocol: "sandbox-runtime.workload-tls-agent-config.v4",
+		Protocol: "sandbox.workload-tls-agent-config.v4",
 		Purpose:  workloadpki.PostgresClientPurpose,
 		Postgres: &slice6TLSAgentPostgres{OwnerDeployment: target.SubjectDeployment,
 			DatabaseName: target.DatabaseName, RuntimeRole: target.SQLRole,

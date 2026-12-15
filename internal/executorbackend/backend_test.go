@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/executorprotocol"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/executorprotocol"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 func TestBrowserBackendValidatesAuthorityAndRelaysCDP(t *testing.T) {
@@ -50,7 +50,7 @@ func TestBrowserBackendValidatesAuthorityAndRelaysCDP(t *testing.T) {
 	backend, err := New(Config{
 		Role: executorprotocol.RoleBrowser, ListenAddress: listener, UpstreamURL: "ws" + strings.TrimPrefix(upstream.URL, "http") + "/cdp",
 		ServerCertificateFile: material.serverCertificate, ServerPrivateKeyFile: material.serverKey, ClientCABundleFile: material.ca,
-		AllowedClientIdentities: []string{"spiffe://sandbox-runtime/browser-role"}, MaxSessions: 2, OperationTimeout: time.Second,
+		AllowedClientIdentities: []string{"spiffe://sandbox/browser-role"}, MaxSessions: 2, OperationTimeout: time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func writeTLSMaterial(t *testing.T, directory string) tlsMaterial {
 		return certPath, keyPath, certificate
 	}
 	serverCertificate, serverKey, _ := issue("server", "", []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, true)
-	_, _, client := issue("client", "spiffe://sandbox-runtime/browser-role", []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, false)
+	_, _, client := issue("client", "spiffe://sandbox/browser-role", []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, false)
 	return tlsMaterial{ca: caPath, serverCertificate: serverCertificate, serverKey: serverKey, client: client, pool: pool}
 }
 

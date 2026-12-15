@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/contractlock"
-	"github.com/shell-echo/sandbox-runtime/internal/providercontract"
+	"github.com/shell-echo/sandbox/internal/contractlock"
+	"github.com/shell-echo/sandbox/internal/providercontract"
 )
 
 const (
 	ReportSchemaVersion = 2
 	EvidenceName        = "Sandbox Provider remote discovery conformance"
-	runnerMainPath      = "github.com/shell-echo/sandbox-runtime/cmd/run-remote-conformance"
+	runnerMainPath      = "github.com/shell-echo/sandbox/cmd/run-remote-conformance"
 )
 
 var requiredCases = []string{

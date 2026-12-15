@@ -4,7 +4,7 @@ package controloperator
 
 import (
 	"encoding/json"
-	"github.com/shell-echo/sandbox-runtime/internal/controldelivery"
+	"github.com/shell-echo/sandbox/internal/controldelivery"
 	"os"
 	"reflect"
 	"testing"

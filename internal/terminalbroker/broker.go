@@ -41,7 +41,7 @@ var (
 	ErrAlreadyRunning   = errors.New("terminal broker is already running")
 	ErrUnavailable      = errors.New("terminal broker is unavailable")
 
-	socketPattern           = regexp.MustCompile(`^/tmp/sandbox-runtime-terminal-[0-9a-f]{32}\.sock$`)
+	socketPattern           = regexp.MustCompile(`^/tmp/sandbox-terminal-[0-9a-f]{32}\.sock$`)
 	shellPattern            = regexp.MustCompile(`^/(bin|usr/bin|usr/local/bin)/[A-Za-z0-9._-]+$`)
 	workingDirectoryPattern = regexp.MustCompile(`^/(workspace|tmp)(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$`)
 )

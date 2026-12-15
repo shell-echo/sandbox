@@ -263,8 +263,8 @@ func TestSlice6ExternalIdentityCannotBeRewrittenWithMatchingDigests(t *testing.T
 		if profile.External[index].Name != "vault" {
 			continue
 		}
-		profile.External[index].URI = "spiffe://sandbox-runtime.test/external/alternate-vault"
-		profile.External[index].DNSNames = []string{"alternate-vault.sandbox-runtime.test"}
+		profile.External[index].URI = "spiffe://sandbox.test/external/alternate-vault"
+		profile.External[index].DNSNames = []string{"alternate-vault.sandbox.test"}
 		profile.External[index].IdentityDigest = profile.External[index].Digest()
 		for edgeIndex := range profile.TrustEdges {
 			if profile.TrustEdges[edgeIndex].To == "vault" {
@@ -328,7 +328,7 @@ func TestSlice6TrustAnchorArtifactCannotBeSubstituted(t *testing.T) {
 func TestSlice6TLSIdentityCannotBeReissuedWithBroaderSANOrLifetime(t *testing.T) {
 	for name, mutate := range map[string]func(*TLSIdentity){
 		"server SAN": func(identity *TLSIdentity) {
-			identity.DNSNames = []string{"unreviewed.sandbox-runtime.test"}
+			identity.DNSNames = []string{"unreviewed.sandbox.test"}
 		},
 		"rotation lifetime": func(identity *TLSIdentity) {
 			identity.TTLSeconds = 901

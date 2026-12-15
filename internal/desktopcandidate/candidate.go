@@ -20,9 +20,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/shell-echo/sandbox-runtime/internal/desktopbroker"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
+	"github.com/shell-echo/sandbox/internal/desktopbroker"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
 )
 
 const (
@@ -306,7 +306,7 @@ func (m Manifest) VerifyArchive(archivePath string) error {
 		} `json:"config"`
 	}
 	if json.Unmarshal(documents.Config, &config) != nil ||
-		config.Config.Labels["io.github.shell-echo.sandbox-runtime.workload-account-digest"] != m.WorkloadAccountDigest {
+		config.Config.Labels["io.github.shell-echo.sandbox.workload-account-digest"] != m.WorkloadAccountDigest {
 		return ErrInvalidCandidate
 	}
 	var accounts AccountAllowlist

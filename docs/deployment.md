@@ -2,7 +2,7 @@
 
 [中文文档](deployment.zh-CN.md)
 
-`sandbox-runtime` supports three deployment profiles:
+`sandbox` supports three deployment profiles:
 
 | Profile | Target Use Case | Guide |
 | :--- | :--- | :--- |
@@ -18,7 +18,7 @@ The root `Dockerfile` builds a static, reproducible multi-platform binary (`linu
 
 - Runs as non-root `1000:1000`
 - Compatible with read-only root filesystems and `--cap-drop ALL`
-- Multi-platform release images are published to GitHub Container Registry (`ghcr.io/shell-echo/sandbox-runtime`) via `.github/workflows/application-image.yml`
+- Multi-platform release images are published to GitHub Container Registry (`ghcr.io/shell-echo/sandbox`) via `.github/workflows/application-image.yml`
 
 ---
 

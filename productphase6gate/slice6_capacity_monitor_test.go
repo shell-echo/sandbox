@@ -23,9 +23,9 @@ import (
 
 var errSlice6CapacityMonitorClosed = errors.New("Slice 6 capacity monitor closed")
 
-const slice6CapacityMonitorDiagnosticEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CAPACITY_MONITOR_DIAGNOSTIC"
-const slice6CapacityStopDiagnosticEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CAPACITY_STOP_DIAGNOSTIC"
-const slice6CapacityPerturbationDiagnosticEnv = "SANDBOX_RUNTIME_PHASE6_SLICE6_CAPACITY_PERTURBATION_DIAGNOSTIC"
+const slice6CapacityMonitorDiagnosticEnv = "SANDBOX_PHASE6_SLICE6_CAPACITY_MONITOR_DIAGNOSTIC"
+const slice6CapacityStopDiagnosticEnv = "SANDBOX_PHASE6_SLICE6_CAPACITY_STOP_DIAGNOSTIC"
+const slice6CapacityPerturbationDiagnosticEnv = "SANDBOX_PHASE6_SLICE6_CAPACITY_PERTURBATION_DIAGNOSTIC"
 
 type slice6CapacityClass string
 

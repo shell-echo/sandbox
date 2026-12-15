@@ -1,11 +1,11 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: sandbox-runtime
+  name: sandbox
   labels:
-    app.kubernetes.io/name: sandbox-runtime
+    app.kubernetes.io/name: sandbox
     app.kubernetes.io/component: provider
-    app.kubernetes.io/part-of: sandbox-runtime
+    app.kubernetes.io/part-of: sandbox
 spec:
   replicas: 1
   revisionHistoryLimit: 2
@@ -14,14 +14,14 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: sandbox-runtime
+      app.kubernetes.io/name: sandbox
       app.kubernetes.io/component: provider
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: sandbox-runtime
+        app.kubernetes.io/name: sandbox
         app.kubernetes.io/component: provider
-        app.kubernetes.io/part-of: sandbox-runtime
+        app.kubernetes.io/part-of: sandbox
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 20
@@ -33,14 +33,14 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: sandbox-runtime
-          image: sandbox-runtime:local
+        - name: sandbox
+          image: sandbox:local
           imagePullPolicy: Never
           args:
             - serve
           envFrom:
             - configMapRef:
-                name: sandbox-runtime
+                name: sandbox
           ports:
             - name: http
               containerPort: 8080

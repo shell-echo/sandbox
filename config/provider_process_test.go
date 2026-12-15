@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shell-echo/sandbox-runtime/internal/secretref"
-	"github.com/shell-echo/sandbox-runtime/internal/securityprofile"
-	browserimage "github.com/shell-echo/sandbox-runtime/profiles/browser/image"
-	desktopimage "github.com/shell-echo/sandbox-runtime/profiles/desktop/image"
+	"github.com/shell-echo/sandbox/internal/secretref"
+	"github.com/shell-echo/sandbox/internal/securityprofile"
+	browserimage "github.com/shell-echo/sandbox/profiles/browser/image"
+	desktopimage "github.com/shell-echo/sandbox/profiles/desktop/image"
 )
 
 func TestProviderProcessV3BrowserProductionClosedMatrix(t *testing.T) {
@@ -25,7 +25,7 @@ func TestProviderProcessV3BrowserProductionClosedMatrix(t *testing.T) {
 	candidate.Transport.ServerCertificateFile = ""
 	candidate.Transport.ServerPrivateKeyFile = ""
 	candidate.Transport.ClientCABundleFile = ""
-	candidate.Transport.AllowedClientURIIdentities = []string{"spiffe://sandbox-runtime.test/product-runtime"}
+	candidate.Transport.AllowedClientURIIdentities = []string{"spiffe://sandbox.test/product-runtime"}
 	candidate.Transport.SecurityProfilePath = path("security-profile.json")
 	candidate.Transport.SecurityProfileDigest = "sha256:" + strings.Repeat("a", 64)
 	candidate.Transport.PeerCRLRoleFile = path("peer-crl-role.json")
@@ -36,7 +36,7 @@ func TestProviderProcessV3BrowserProductionClosedMatrix(t *testing.T) {
 	candidate.Transport.OperationTimeoutMillis = 3000
 	candidate.Transport.Private = ProviderPrivateTransportConfig{
 		Enabled: true, Address: providerDefaultHTTP("127.0.0.1", 8448),
-		AllowedClientURIIdentities: []string{"spiffe://sandbox-runtime.test/browser-action-ingress-runtime"},
+		AllowedClientURIIdentities: []string{"spiffe://sandbox.test/browser-action-ingress-runtime"},
 		RoutePolicy:                []string{ProviderPrivateRouteBrowser}, ReadHeaderTimeoutMillis: 5000,
 		ReadTimeoutMillis: 30000, WriteTimeoutMillis: 30000, IdleTimeoutMillis: 60000,
 		MaxHeaderBytes: 32 << 10, MaxBodyBytes: 256 << 10,
@@ -104,7 +104,7 @@ func TestProviderProcessV3BrowserProductionClosedMatrix(t *testing.T) {
 			value.Transport.Private.RoutePolicy = []string{ProviderPrivateRouteTerminal}
 		},
 		"direct Gateway peer": func(value *ProviderProcessConfig) {
-			value.Transport.Private.AllowedClientURIIdentities = []string{"spiffe://sandbox-runtime.test/gateway-runtime"}
+			value.Transport.Private.AllowedClientURIIdentities = []string{"spiffe://sandbox.test/gateway-runtime"}
 		},
 		"extra route": func(value *ProviderProcessConfig) {
 			value.Transport.Private.RoutePolicy = []string{ProviderPrivateRouteBrowser, ProviderPrivateRouteDesktop}
@@ -192,7 +192,7 @@ func TestProviderProcessProductionV2RejectsRuntimeMigrationAndRawAuthority(t *te
 	candidate.ProtectedAdmission.TrustedVerificationKeys[0].PublicKeyFile = ""
 	candidate.ProtectedAdmission.TrustedVerificationKeys[0].PublicKeyBindingID = "provider-admission-key"
 	candidate.Materials.Provider = RoleMaterialProviderConfig{
-		Type: UnixWorkloadMaterialProviderV1, Alias: "provider-agent", SocketPath: "/tmp/sandbox-runtime-provider-agent.sock",
+		Type: UnixWorkloadMaterialProviderV1, Alias: "provider-agent", SocketPath: "/tmp/sandbox-provider-agent.sock",
 		ExpectedUID: 501, ExpectedGID: 20, OperationTimeoutSeconds: 3, CacheSeconds: 30,
 	}
 	for _, item := range []struct {
@@ -257,7 +257,7 @@ func TestProviderProcessV3RequiresTwoLiveListenersAndOnlyNonTLSMaterials(t *test
 	candidate.Transport.ServerCertificateFile = ""
 	candidate.Transport.ServerPrivateKeyFile = ""
 	candidate.Transport.ClientCABundleFile = ""
-	candidate.Transport.AllowedClientURIIdentities = []string{"spiffe://sandbox-runtime.test/product-runtime"}
+	candidate.Transport.AllowedClientURIIdentities = []string{"spiffe://sandbox.test/product-runtime"}
 	candidate.Transport.SecurityProfilePath = filepath.Join(t.TempDir(), "profile.json")
 	candidate.Transport.SecurityProfileDigest = "sha256:" + strings.Repeat("a", 64)
 	candidate.Transport.PeerCRLRoleFile = filepath.Join(filepath.Dir(candidate.Transport.SecurityProfilePath), "peer-crl-role.json")
@@ -268,7 +268,7 @@ func TestProviderProcessV3RequiresTwoLiveListenersAndOnlyNonTLSMaterials(t *test
 	candidate.Transport.OperationTimeoutMillis = 3000
 	candidate.Transport.Private = ProviderPrivateTransportConfig{
 		Enabled: true, Address: providerDefaultHTTP("127.0.0.1", 8448),
-		AllowedClientURIIdentities: []string{"spiffe://sandbox-runtime.test/gateway-runtime"},
+		AllowedClientURIIdentities: []string{"spiffe://sandbox.test/gateway-runtime"},
 		RoutePolicy:                []string{ProviderPrivateRouteTerminal}, ReadHeaderTimeoutMillis: 5000,
 		ReadTimeoutMillis: 30000, WriteTimeoutMillis: 30000, IdleTimeoutMillis: 60000,
 		MaxHeaderBytes: 32 << 10, MaxBodyBytes: 256 << 10,
@@ -476,7 +476,7 @@ func TestProviderProcessV3DesktopCandidateClosedMatrix(t *testing.T) {
 	candidate.Transport.ServerCertificateFile = ""
 	candidate.Transport.ServerPrivateKeyFile = ""
 	candidate.Transport.ClientCABundleFile = ""
-	candidate.Transport.AllowedClientURIIdentities = []string{"spiffe://sandbox-runtime.test/product-runtime"}
+	candidate.Transport.AllowedClientURIIdentities = []string{"spiffe://sandbox.test/product-runtime"}
 	candidate.Transport.SecurityProfilePath = path("security-profile.json")
 	candidate.Transport.SecurityProfileDigest = "sha256:" + strings.Repeat("a", 64)
 	candidate.Transport.PeerCRLRoleFile = path("peer-crl-role.json")
@@ -487,7 +487,7 @@ func TestProviderProcessV3DesktopCandidateClosedMatrix(t *testing.T) {
 	candidate.Transport.OperationTimeoutMillis = 3000
 	candidate.Transport.Private = ProviderPrivateTransportConfig{
 		Enabled: true, Address: providerDefaultHTTP("127.0.0.1", 8448),
-		AllowedClientURIIdentities: []string{"spiffe://sandbox-runtime.test/gateway-runtime"},
+		AllowedClientURIIdentities: []string{"spiffe://sandbox.test/gateway-runtime"},
 		RoutePolicy:                []string{ProviderPrivateRouteDesktop}, ReadHeaderTimeoutMillis: 5000,
 		ReadTimeoutMillis: 30000, WriteTimeoutMillis: 30000, IdleTimeoutMillis: 60000,
 		MaxHeaderBytes: 32 << 10, MaxBodyBytes: 256 << 10,
@@ -638,7 +638,7 @@ func validProviderProcessConfig(t *testing.T) *ProviderProcessConfig {
 	candidate.Capability.Limits = ProviderLimitsConfig{MaxCPUMillis: 1000, MaxMemoryBytes: 1 << 30, MaxEphemeralStorageBytes: 1 << 30, MaxLeaseSeconds: 3600, MaxExecSeconds: 300}
 	candidate.Capability.SnapshotRestoreProfiles = []ProviderCompatibilityProfile{{ProfileID: "snapshot-v1", Level: "workspace", SuiteID: "sandbox-provider", SuiteVersion: "1.0.0", SuiteDigest: "sha256:" + strings.Repeat("a", 64)}}
 	candidate.ProtectedAdmission.Issuer = "https://caller.example.test"
-	candidate.ProtectedAdmission.ProviderInstanceAudience = "urn:shell-echo:sandbox-runtime:provider-instance:production-1"
+	candidate.ProtectedAdmission.ProviderInstanceAudience = "urn:shell-echo:sandbox:provider-instance:production-1"
 	candidate.ProtectedAdmission.TrustedVerificationKeys = []ProviderTrustedVerificationKeyConfig{{ID: "caller-1", Algorithm: "EdDSA", PublicKeyFile: path("caller.pem")}}
 	candidate.Postgres.MigrationDSNFile = path("migration.dsn")
 	candidate.Postgres.RuntimeDSNFile = path("runtime.dsn")
@@ -658,7 +658,7 @@ func TestProviderProcessV3CodingUnmarshalTOML(t *testing.T) {
 	v := newViper()
 	v.SetConfigType("toml")
 	raw := `[provider_process]
-schema_version = "sandbox-runtime.provider-process.v3"
+schema_version = "sandbox.provider-process.v3"
 enabled = true
 [provider_process.coding.private_services]
 control_address = "10.16.0.10:8444"

@@ -103,7 +103,7 @@ func TestControlSourceProfileCompleteReviewAndHold(t *testing.T) {
 			}
 		},
 		"source alias other role": func(v *ProfileV2) {
-			v.Principals[0].Mounts = append(v.Principals[0].Mounts, Mount{Target: "/var/lib/sandbox-runtime/control-source/child", Kind: "trust_anchor", ReadOnly: true, StorageID: "alias"})
+			v.Principals[0].Mounts = append(v.Principals[0].Mounts, Mount{Target: "/var/lib/sandbox/control-source/child", Kind: "trust_anchor", ReadOnly: true, StorageID: "alias"})
 		},
 		"overlap": func(v *ProfileV2) {
 			for i := range v.Principals {

@@ -14,12 +14,12 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/internal/browserbinding"
-	"github.com/shell-echo/sandbox-runtime/internal/handoff"
+	"github.com/shell-echo/sandbox/internal/browserbinding"
+	"github.com/shell-echo/sandbox/internal/handoff"
 )
 
 const (
-	ProtocolID          = "sandbox-runtime.browser-handoff.v2"
+	ProtocolID          = "sandbox.browser-handoff.v2"
 	PrivatePath         = "/private/browser"
 	BindingVersion      = 2
 	BindingIssuer       = "browser-action-ingress"
@@ -122,9 +122,9 @@ func ExecutorFence(authorityDigest string) (string, error) {
 	}
 	projection := struct {
 		Domain, Authority, Role, Media, Control string
-	}{"sandbox-runtime/browser-executor-fence/v2", authorityDigest, ResourceBrowser, MediaProfileID, ControlProfileID}
+	}{"sandbox/browser-executor-fence/v2", authorityDigest, ResourceBrowser, MediaProfileID, ControlProfileID}
 	document, _ := json.Marshal(projection)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/browser-executor-fence/v2\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/browser-executor-fence/v2\x00"), document...))
 	return hex.EncodeToString(sum[:]), nil
 }
 
@@ -135,7 +135,7 @@ func AuthorityDigest(r OpenRequest) string {
 	value := struct {
 		Domain, Issuer, Tenant, Provider, Sandbox, Session, Profile, Reference, ReferenceDigest, Epoch, LeaseDigest, AuthorityExpiry, HandoffExpiry string
 		Generation, ControlFence                                                                                                                    int64
-	}{"sandbox-runtime/browser-private-authority/v2", r.BindingIssuer, r.TenantBindingDigest, r.ProviderRevisionID,
+	}{"sandbox/browser-private-authority/v2", r.BindingIssuer, r.TenantBindingDigest, r.ProviderRevisionID,
 		r.SandboxID, r.BrowserSessionID, r.CapabilityProfileID, r.HandoffReference, r.HandoffDigest,
 		r.ConnectionEpoch, r.ControlLeaseDigest, r.AuthorityExpiresAt, r.HandoffExpiresAt,
 		r.ConnectionGeneration, r.ControlFence}
@@ -145,14 +145,14 @@ func AuthorityDigest(r OpenRequest) string {
 func RequestDigest(r OpenRequest) string {
 	value := struct {
 		Domain, RequestID, Authority, Resource, Media, Control string
-	}{"sandbox-runtime/browser-private-request/v2", r.RequestID, r.AuthorityDigest,
+	}{"sandbox/browser-private-request/v2", r.RequestID, r.AuthorityDigest,
 		r.Resource, r.MediaProfileID, r.ControlProfileID}
 	return digest(value)
 }
 
 func digest(value any) string {
 	document, _ := json.Marshal(value)
-	sum := sha256.Sum256(append([]byte("sandbox-runtime/browser-private-digest/v2\x00"), document...))
+	sum := sha256.Sum256(append([]byte("sandbox/browser-private-digest/v2\x00"), document...))
 	return fmt.Sprintf("sha256:%x", sum[:])
 }
 

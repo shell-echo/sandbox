@@ -28,10 +28,10 @@ HTTP routes, the caller-owned Gateway, or capability advertisement.
 The adapter binds the exact publication from run `33724368530`:
 
 - image
-  `ghcr.io/shell-echo/sandbox-runtime-browser@sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f`;
+  `ghcr.io/shell-echo/sandbox-browser@sha256:87d3216c22ada0fea74b375a3ee5c2ddf021d3e1913569e2aeb4a316ed3b5c2f`;
 - source `58ed0093816d3daa3000750013b8e5991ef4bcf7`;
 - signer workflow
-  `github.com/shell-echo/sandbox-runtime/.github/workflows/browser-image.yml`;
+  `github.com/shell-echo/sandbox/.github/workflows/browser-image.yml`;
 - hosted-runner-only verification and attestation `44912296`; and
 - exactly `linux/amd64` and `linux/arm64/v8`.
 

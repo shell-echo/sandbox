@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/shell-echo/sandbox-runtime/logger"
+	"github.com/shell-echo/sandbox/logger"
 )
 
 // shutdownTimeout bounds how long graceful shutdown of all servers may take.
