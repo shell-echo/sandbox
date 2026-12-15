@@ -2,13 +2,13 @@
 
 ## 实时进度表
 
-最后核对时间：2026-12-15 09:33（北京时间）。分支为
+最后核对时间：2026-12-15 09:36（北京时间）。分支为
 `codex/product-v1-phase-6-hardening`（已基于 PR #69 `16f731f3` 与 PR #70 `3d858560` 合并后的 `origin/main` 续办），定时任务关闭。
 
 | 范围 | 正式状态 | 已确认结果 | 下一项可执行门禁 |
 | --- | --- | --- | --- |
-| **当前工作项（实时）** | **2026-12-15 09:33 北京时间 · Slice 9 已正式验收通过（正式进度升至 `9 / 15`）！下一步进入 Slice 10（可观测性、指标、追踪、SLO 与告警控制）** | ① `internal/backup` 全部 `-race -shuffle=on -count=1` 单测通过（`1.39s`）：冻结调度策略（`BaseBackupInterval=24h`、`WALArchiveMaxLag=5m`、`Retention=30d`、`MaxAllowedRTO=30m`、`ObjectVersioningRequired=true`、`EncryptionKeyEscrowVerified=true`）、隔离目标与固定恢复顺序、制品完整性校验、`RestoreDrillReceipt` 篡改/RTO/RPO/顺序拦截；② 本地 Docker 真实隔离 PostgreSQL 16 限时 PITR 演练全通（零云成本、零残留容器）：`pg_basebackup` 耗时 `6,190 ms`（`sha256:d4229bf2...`）、WAL 归档 `4` 段（`000000010000000000000004`）、1 字节备份篡改拒绝通过、隔离目标容器回放至命名恢复点 `slice9_pitr_target` 耗时 **RTO = `1,934 ms`**，恢复后权威行校验确认目标前 2 行完整保留（**RPO = 0**）且目标后误写行被严格排除（`AUTH_DIGEST=sha256:cbdb2ffc...`）；③ 阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **8/15 升至 9/15** | 推进 **Slice 10**（可观测性、指标/追踪/安全日志、SLO 与告警控制门禁） |
-| Phase 6 总体 | **9/15 已接受** | Slice 1–9 已接受（Slice 6 run `f9140f7c65407dfa156c0fb12b32569b`；Slice 7 run `49315441078`；Slice 8 全套真实存储与完整业务图通过；Slice 9 隔离 PG 16 PITR 演练 RTO `1.93s` / RPO=0 通过） | 完成 Slice 10 完整验收后推进至 10/15 |
+| **当前工作项（实时）** | **2026-12-15 09:36 北京时间 · Slice 10 已正式验收通过（正式进度升至 `10 / 15`）！下一步进入 Slice 11（Docker、Apple Container 与 Kubernetes 部署配置与烟测）** | ① 在 `internal/telemetry` 补齐 W3C `traceparent` 跨边界追踪连续性（`trace.go`）与 SLI 看板计算 / 初始无声明观测窗口收据（`window.go`、`MeasurementWindowReceipt` 强制非空 `NonClaims`）；② `internal/telemetry` 全部 7 项 `-race -shuffle=on -count=1` 门禁测试通过（`1.35s`）：固定低基数 Prometheus 指标、敏感字段脱敏与控制字符剥离、冻结 Phase 6 SLO 与多窗口 burn-rate 告警注入（5% 故障注入触发 `AlertPage` 且剩余预算归零）、W3C 追踪连续性与初始无声明窗口校验；③ 阿里云计费资源保持 **0 实例 / 0 云盘**。正式计数由 **9/15 升至 10/15** | 推进 **Slice 11**（Docker 不可变镜像烟测、Apple Container 范围门禁与 Kubernetes 生产 overlay 校验） |
+| Phase 6 总体 | **10/15 已接受** | Slice 1–10 已接受（Slice 6–10 全部独立门禁通过） | 完成 Slice 11 完整验收后推进至 11/15 |
 | Slice 6 step 1 | **已关闭** | Product/PostgreSQL/Guest 有界恢复 run `550dba360065dce4f46fa14476225ce5` 已接受 | 已纳入 Slice 6 完整验收基线 |
 | Slice 6 step 2 · Control C2 | **已通过并纳入 82/82 正式封存** | 真实 `provider-docker-control` v6 + 2-slot `CodingReceiptBinding` 在 ARM64 实机单 run 中完成启动与 `ExitCode=0` 优雅收口 | 已随 Slice 6 关闭 |
 | Slice 6 step 2 · Scanner | **已通过并纳入 82/82 正式封存** | `alpine:edge` `ClamAV 1.4.7` 复合镜像在无网络只读非 root 容器中实测监听并经 `SIGTERM` `ExitCode=0` 收口 | 已随 Slice 6 关闭 |
@@ -22,8 +22,8 @@
 | Slice 7 | **已正式验收（run `49315441078` 4/4 全绿）** | GHCR 不可变双架构 OCI index `ghcr.io/shell-echo/sandbox-runtime@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1`、双架构冷缓存逐字节可复现、CycloneDX 1.5 SBOM、SLSA v1 provenance、84 项许可证合规（`distribution_ready=true`）、Ed25519 独立验签与 1 字节篡改拒绝全通 | 已完成 |
 | Slice 8 | **已正式验收（真实 PG 16 + Valkey 8 + S3 + 完整业务图全通）** | `guestagent/files` 已接入生产 `roleprocess/guest.go`；`product/adapter/postgres`（`6.02s`）、`provider/adapter/postgres`（`30.08s`）、`gateway/revocation/redis`（`4.33s`）、`gateway/capacity/redis`（`1.85s`）、`product/adapter/blob/s3`、`productweb`、`cmd` Slice 8 全套 `-race -shuffle=on` 通过 | 已完成 |
 | Slice 9 | **已正式验收（隔离 PG 16 PITR RTO `1,934 ms` / RPO=0）** | `internal/backup` `-race` 全通；真实隔离 PostgreSQL 16 `pg_basebackup`（`6,190 ms`）+ WAL 4 段归档 + 1 字节篡改拒绝 + 命名恢复点 `slice9_pitr_target` PITR（RTO `1,934 ms`、RPO=0、误写行严格排除）通过 | 已完成 |
-| Slice 10 | **当前排队（下一项）** | Slice 9 已通过，解除前置依赖；`internal/telemetry` 已有基线 | 指标、日志、追踪、SLO 和告警窗口 |
-| Slice 11 | **排队** | 依赖 Slice 10 | Docker、Apple Container、Kubernetes 部署配置和烟测 |
+| Slice 10 | **已正式验收（可观测性、追踪连续性、SLO 与告警注入全通）** | `internal/telemetry` 7/7 `-race` 通过：低基数指标、隐私/凭据脱敏、冻结 SLO 多窗口 burn-rate 告警注入、W3C `traceparent` 追踪连续性与初始无声明观测窗口收据 | 已完成 |
+| Slice 11 | **当前排队（下一项）** | Slice 10 已通过，解除前置依赖；`scripts/docker-smoke.sh`、`deploy/kubernetes/` 与 `k8s_production_overlay_test.go` 已有基线 | Docker、Apple Container、Kubernetes 部署配置和烟测 |
 | Slice 12 | **排队** | 依赖 Slice 11 | 升级、迁移、canary、回滚和灾难恢复 |
 | Slice 13 | **排队** | 依赖 Slice 12 | hostile-input、租户隔离、资源耗尽和恢复矩阵 |
 | Slice 14 | **排队** | 依赖 Slice 13 | 独立部署的 release candidate 和黑盒验收 |

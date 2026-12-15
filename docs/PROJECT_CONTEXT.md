@@ -4,13 +4,26 @@ Updated: 2026-12-15
 
 ## Phase 6 handoff — 2026-12-15
 
-**9/15 accepted. Slices 1–9 are formally closed and accepted; Slice 10 is next.** The next
+**10/15 accepted. Slices 1–10 are formally closed and accepted; Slice 11 is next.** The next
 implementation session should start with the real-time progress table and
 evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
 prompt and DeepSeek Harness notes are in
 [the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
 delivery order, review requirements and release gates remain in the
 [Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+
+- On 2026-12-15 09:36 Beijing time, **Slice 10 was formally accepted (`9/15 → 10/15`)**
+  with zero cloud spend:
+  - Added W3C `traceparent` boundary trace continuity (`internal/telemetry/trace.go`)
+    and deterministic SLI dashboard calculation + initial non-claiming
+    measurement window receipt (`internal/telemetry/window.go`, fail-closed on
+    missing `NonClaims`).
+  - Passed all 7 `internal/telemetry` `-race -shuffle=on -count=1` tests (`1.35s`)
+    covering fixed low-cardinality Prometheus metrics, privacy/secret redaction,
+    frozen Phase 6 SLOs, multi-window burn-rate alert injection (`AlertPage` on
+    5% error fault), W3C trace continuity, and non-claiming window verification.
+  - **Next active slice**: **Slice 11** (Docker, Apple Container, and Kubernetes
+    deployment profiles and smoke gates). Cloud resources remain **0 / all released**.
 
 - On 2026-12-15 09:33 Beijing time, **Slice 9 was formally accepted (`8/15 → 9/15`)**
   with zero cloud spend:
