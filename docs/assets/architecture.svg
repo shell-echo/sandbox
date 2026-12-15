@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 632" width="1080" height="632" role="img" aria-label="Sandbox Runtime System Architecture">
+  <defs>
+    <style>
+      .title { font: 700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #64748B; }
+      .layer-label { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .card-title { font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .card-sub { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; opacity: 0.85; }
+      .arrow-label { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #64748B; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-h" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+    <marker id="arrow-h-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect x="0" y="0" width="1080" height="632" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="title">Sandbox Runtime · System Architecture</text>
+  <text x="1052" y="34" text-anchor="end" class="subtitle">Contract-Locked · Composable Hot-Attach Slots · Non-Root / RO Rootfs / Custom Seccomp</text>
+
+  <!-- ==================== LAYER 1: CLIENTS ==================== -->
+  <g>
+    <rect x="28" y="50" width="1024" height="90" rx="12" fill="#F8FAFF" stroke="#818CF8" stroke-width="1.5"/>
+    <text x="48" y="71" class="layer-label" fill="#312E81">1. Clients &amp; Agent Ecosystem</text>
+
+    <rect x="48" y="82" width="234" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
+    <text x="165" y="102" text-anchor="middle" class="card-title" fill="#1E1B4B">Web UI</text>
+    <text x="165" y="119" text-anchor="middle" class="card-sub" fill="#3730A3">productweb Console &amp; Live Takeover</text>
+
+    <rect x="298" y="82" width="234" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
+    <text x="415" y="102" text-anchor="middle" class="card-title" fill="#1E1B4B">External Platform Caller</text>
+    <text x="415" y="119" text-anchor="middle" class="card-sub" fill="#3730A3">Provider Contract Client</text>
+
+    <rect x="548" y="82" width="234" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
+    <text x="665" y="102" text-anchor="middle" class="card-title" fill="#1E1B4B">MCP Server</text>
+    <text x="665" y="119" text-anchor="middle" class="card-sub" fill="#3730A3">cmd/mcp-server (JSON-RPC stdio)</text>
+
+    <rect x="798" y="82" width="234" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
+    <text x="915" y="102" text-anchor="middle" class="card-title" fill="#1E1B4B">Python / TypeScript SDK</text>
+    <text x="915" y="119" text-anchor="middle" class="card-sub" fill="#3730A3">sdk/python · sdk/typescript</text>
+  </g>
+
+  <!-- Connector 1 -> 2 -->
+  <line x1="540" y1="140" x2="540" y2="160" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- ==================== LAYER 2: CONTROL SURFACES ==================== -->
+  <g>
+    <rect x="28" y="164" width="1024" height="90" rx="12" fill="#F0F9FF" stroke="#38BDF8" stroke-width="1.5"/>
+    <text x="48" y="185" class="layer-label" fill="#075985">2. Three Decoupled Control Surfaces</text>
+
+    <rect x="48" y="196" width="310" height="46" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+    <text x="203" y="216" text-anchor="middle" class="card-title" fill="#0C4A6E">Product API &amp; Web BFF</text>
+    <text x="203" y="233" text-anchor="middle" class="card-sub" fill="#0369A1">Workspaces · Grants · Files · Recordings</text>
+
+    <line x1="358" y1="219" x2="381" y2="219" stroke="#0284C7" stroke-width="1.6" marker-end="url(#arrow-h)"/>
+
+    <rect x="385" y="196" width="310" height="46" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+    <text x="540" y="216" text-anchor="middle" class="card-title" fill="#0C4A6E">Contract-Locked Provider API</text>
+    <text x="540" y="233" text-anchor="middle" class="card-sub" fill="#0369A1">contract/ · Execution · Async Lifecycle</text>
+
+    <rect x="722" y="196" width="310" height="46" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+    <text x="877" y="216" text-anchor="middle" class="card-title" fill="#0C4A6E">Local Management API (serve)</text>
+    <text x="877" y="233" text-anchor="middle" class="card-sub" fill="#0369A1">/instances · /exec · /metrics · traceparent</text>
+  </g>
+
+  <!-- Connector 2 -> 3 -->
+  <line x1="540" y1="254" x2="540" y2="274" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- ==================== LAYER 3: ORCHESTRATION & GATEWAY ==================== -->
+  <g>
+    <rect x="28" y="278" width="1024" height="90" rx="12" fill="#FAF5FF" stroke="#A78BFA" stroke-width="1.5"/>
+    <text x="48" y="299" class="layer-label" fill="#5B21B6">3. Composable Orchestration &amp; Streaming Gateway</text>
+
+    <rect x="48" y="310" width="310" height="46" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
+    <text x="203" y="330" text-anchor="middle" class="card-title" fill="#3B0764">Composable Workspace Manager</text>
+    <text x="203" y="347" text-anchor="middle" class="card-sub" fill="#6D28D9">internal/composable · Hot-Attach / Lazy-Attach</text>
+
+    <line x1="358" y1="333" x2="381" y2="333" stroke="#7C3AED" stroke-width="1.6" marker-end="url(#arrow-h-purple)"/>
+
+    <rect x="385" y="310" width="310" height="46" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
+    <text x="540" y="330" text-anchor="middle" class="card-title" fill="#3B0764">Warm Pool</text>
+    <text x="540" y="347" text-anchor="middle" class="card-sub" fill="#6D28D9">internal/warmpool · Network-Isolated · Single-Use</text>
+
+    <rect x="722" y="310" width="310" height="46" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
+    <text x="877" y="330" text-anchor="middle" class="card-title" fill="#3B0764">Streaming Gateway</text>
+    <text x="877" y="347" text-anchor="middle" class="card-sub" fill="#6D28D9">PTY · CDP Fence · WebRTC GUI (STUN/TURN)</text>
+  </g>
+
+  <!-- Connector 3 -> 4 -->
+  <line x1="540" y1="368" x2="540" y2="388" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- ==================== LAYER 4: HARDENED RUNTIME ==================== -->
+  <g>
+    <rect x="28" y="392" width="1024" height="106" rx="12" fill="#F0FDF4" stroke="#4ADE80" stroke-width="1.5"/>
+    <text x="48" y="413" class="layer-label" fill="#166534">4. Hardened Container Runtime · Docker / Apple Container (Non-Root 1000:1000 · RO Rootfs · Custom Seccomp)</text>
+
+    <rect x="48" y="424" width="234" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="165" y="443" text-anchor="middle" class="card-title" fill="#14532D">Coding Slot</text>
+    <text x="165" y="459" text-anchor="middle" class="card-sub" fill="#15803D">Alpine · Shell · Guest Agent</text>
+
+    <rect x="298" y="424" width="234" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="415" y="443" text-anchor="middle" class="card-title" fill="#14532D">Browser Slot</text>
+    <text x="415" y="459" text-anchor="middle" class="card-sub" fill="#15803D">Chromium CDP · Egress Proxy</text>
+
+    <rect x="548" y="424" width="234" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="665" y="443" text-anchor="middle" class="card-title" fill="#14532D">Desktop Slot</text>
+    <text x="665" y="459" text-anchor="middle" class="card-sub" fill="#15803D">Xvfb · Openbox · FFmpeg</text>
+
+    <rect x="798" y="424" width="234" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="915" y="443" text-anchor="middle" class="card-title" fill="#14532D">Optional Full Slot</text>
+    <text x="915" y="459" text-anchor="middle" class="card-sub" fill="#15803D">profiles/full (Python + Node + GUI)</text>
+
+    <!-- Shared Workspace Volume Strip -->
+    <rect x="48" y="474" width="984" height="18" rx="6" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.2"/>
+    <text x="540" y="487" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11" font-weight="600" fill="#134E4A">Shared Workspace Volume (/mnt/user-data/workspace · uploads · outputs) — Zero-Copy Cross-Slot Sharing</text>
+  </g>
+
+  <!-- Connector 4 -> 5 -->
+  <line x1="540" y1="498" x2="540" y2="518" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+  <text x="552" y="512" class="arrow-label">State / Revocation / Internal mTLS / Telemetry</text>
+
+  <!-- ==================== LAYER 5: SECURITY & PERSISTENCE ==================== -->
+  <g>
+    <rect x="28" y="522" width="1024" height="90" rx="12" fill="#FFFBEB" stroke="#FBBF24" stroke-width="1.5"/>
+    <text x="48" y="543" class="layer-label" fill="#92400E">5. Security, Persistence &amp; Observability Foundation</text>
+
+    <rect x="48" y="554" width="234" height="46" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
+    <text x="165" y="574" text-anchor="middle" class="card-title" fill="#78350F">PostgreSQL 16</text>
+    <text x="165" y="591" text-anchor="middle" class="card-sub" fill="#92400E">State + Least-Privilege Witness</text>
+
+    <rect x="298" y="554" width="234" height="46" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
+    <text x="415" y="574" text-anchor="middle" class="card-title" fill="#78350F">Valkey / Redis 8</text>
+    <text x="415" y="591" text-anchor="middle" class="card-sub" fill="#92400E">Capacity + Real-Time Revocation</text>
+
+    <rect x="548" y="554" width="234" height="46" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
+    <text x="665" y="574" text-anchor="middle" class="card-title" fill="#78350F">S3 / MinIO &amp; Vault / KMS</text>
+    <text x="665" y="591" text-anchor="middle" class="card-sub" fill="#92400E">Blob Storage · Scoped Secrets</text>
+
+    <rect x="798" y="554" width="234" height="46" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
+    <text x="915" y="574" text-anchor="middle" class="card-title" fill="#78350F">Internal mTLS &amp; Telemetry</text>
+    <text x="915" y="591" text-anchor="middle" class="card-sub" fill="#92400E">PKI / CRL · W3C Trace · PITR / SLO</text>
+  </g>
+</svg>
