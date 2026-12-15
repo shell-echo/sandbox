@@ -4,13 +4,12 @@ Updated: 2026-12-15
 
 ## Phase 6 handoff — 2026-12-15
 
-**14/15 accepted. Slices 1–14 are formally closed and accepted; Slice 15 (final production release gate) is next.** The next
-implementation session should start with the real-time progress table and
-evidence map in [STATUS](STATUS.md#实时进度表). The Chinese continuation
-prompt and DeepSeek Harness notes are in
-[the handoff guide](plan/product-v1-phase-6-deepseek-handoff.md). The fixed
-delivery order, review requirements and release gates remain in the
-[Phase 6 delivery plan](plan/product-v1-phase-6-delivery-and-handoff.md#slice6-closure-routing-2026-10-30).
+**15/15 accepted. Product Phase 6 is formally complete (Slices 1–15 all closed and accepted).** The final production release gate audit, supported-scope statement, explicit non-claims, and full Slice 1–15 evidence ledger are recorded in [product-phase-6-final-release-gate.md](audits/product-phase-6-final-release-gate.md). The real-time progress table and evidence map are in [STATUS](STATUS.md#实时进度表).
+
+- On 2026-12-15 10:02 Beijing time, **Slice 15 was formally accepted (`14/15 → 15/15`, Product Phase 6 Complete)** with zero cloud spend:
+  - Passed full-repository `go test -race -shuffle=on -count=1 -p=6 ./...` (`4m 07s`, 0 failures), `go vet ./...`, `go vet -tags phase6slice6gate ./productphase6gate/...`, `cmd/verify-contract`, `cmd/verify-product-contract`, and `cmd/verify-product-phase6-slice14-rc` (`run=slice14-rc-20261215`, `digest=sha256:48ea2109...`, `exit 0`).
+  - Published final release gate audit and explicit supported-scope / non-claims statement in `docs/audits/product-phase-6-final-release-gate.md`, accepted by named operator `@shell-echo`.
+  - Cloud resources remain **0 instances / 0 disks**; final PR ready to merge into `main`.
 
 - On 2026-12-15 09:53 Beijing time, **Slice 14 was formally accepted (`13/15 → 14/15`)**
   with zero cloud spend:
