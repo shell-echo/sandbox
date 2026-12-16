@@ -25,7 +25,7 @@ import (
 const (
 	// MuxerVersion identifies the WebM container/validation format for cache keys.
 	// Bump whenever output or frame-validation semantics change.
-	MuxerVersion = "v3"
+	MuxerVersion = "v4"
 
 	DefaultWidth           = 1280
 	DefaultHeight          = 720
@@ -192,6 +192,13 @@ func RemuxSegments(ctx context.Context, segments [][]byte, dst io.Writer, opts O
 	return sm.Finish()
 }
 
+type ssrcState struct {
+	hasEmitted   bool
+	lastStartSeq uint16
+	lastEndSeq   uint16
+	lastRTPTS    uint32
+}
+
 type vp8WebMMuxer struct {
 	dst *limitedWriter
 	cfg Options
@@ -213,10 +220,24 @@ type vp8WebMMuxer struct {
 
 	hasStreamSSRC     bool
 	streamSSRC        uint32
+	recentSSRCs       map[uint32]ssrcState
+	recentSSRCOrder   []uint32
 	hasLastFrameSeq   bool
 	lastFrameEndSeq   uint16
 	hasLastEmittedSeq bool
 	lastEmittedSeq    uint16
+
+	ignoringDup     bool
+	ignoringDupSSRC uint32
+	ignoringDupTS   uint32
+
+	candInFrame  bool
+	candSSRC     uint32
+	candStartSeq uint16
+	candSeq      uint16
+	candTS       uint32
+	candTime     time.Time
+	candBuf      bytes.Buffer
 
 	inFrame       bool
 	frameSSRC     uint32
@@ -231,6 +252,23 @@ type vp8WebMMuxer struct {
 	frames        int
 	keyframes     int
 	droppedFrames int
+}
+
+const maxRecentSSRCs = 16
+
+func (m *vp8WebMMuxer) recordSSRCState(ssrc uint32, st ssrcState) {
+	if m.recentSSRCs == nil {
+		m.recentSSRCs = make(map[uint32]ssrcState, 4)
+	}
+	if _, exists := m.recentSSRCs[ssrc]; !exists {
+		if len(m.recentSSRCOrder) >= maxRecentSSRCs {
+			evict := m.recentSSRCOrder[0]
+			m.recentSSRCOrder = m.recentSSRCOrder[1:]
+			delete(m.recentSSRCs, evict)
+		}
+		m.recentSSRCOrder = append(m.recentSSRCOrder, ssrc)
+	}
+	m.recentSSRCs[ssrc] = st
 }
 
 func (m *vp8WebMMuxer) stats(bytesWritten int64) Stats {
@@ -283,40 +321,80 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 		return nil
 	}
 
-	if vp8.S == 1 && vp8.PID == 0 {
+	isStart := vp8.S == 1 && vp8.PID == 0
+
+	// Skip continuation packets of an already-dropped duplicate/retransmitted frame
+	// without disturbing the active stream's reference chain or sequence tracking.
+	if !isStart && m.ignoringDup && pkt.SSRC == m.ignoringDupSSRC && pkt.Timestamp == m.ignoringDupTS {
+		if pkt.Marker {
+			m.ignoringDup = false
+		}
+		return nil
+	}
+
+	if isStart {
+		if st, seen := m.recentSSRCs[pkt.SSRC]; seen && st.hasEmitted {
+			if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
+				// Reject retransmitted or older keyframes from a previously seen
+				// inactive SSRC so they cannot hijack the active stream.
+				if int32(pkt.Timestamp-st.lastRTPTS) <= 0 {
+					m.droppedFrames++
+					if !pkt.Marker {
+						m.ignoringDup = true
+						m.ignoringDupSSRC = pkt.SSRC
+						m.ignoringDupTS = pkt.Timestamp
+					}
+					return nil
+				}
+			} else if pkt.Timestamp == st.lastRTPTS && pkt.SequenceNumber == st.lastStartSeq {
+				// Exact duplicate retransmission of the last emitted frame on the
+				// active stream: drop cleanly while preserving lastFrameEndSeq and
+				// needKeyframe so the next valid inter-frame is not disrupted.
+				m.droppedFrames++
+				if !pkt.Marker {
+					m.ignoringDup = true
+					m.ignoringDupSSRC = pkt.SSRC
+					m.ignoringDupTS = pkt.Timestamp
+				}
+				return nil
+			}
+		}
+
 		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
-			// Only allow switching active SSRC on a VP8 keyframe start packet so
-			// legal source switch-back (e.g. A -> B -> A) works cleanly while
-			// delayed inter-frames from an old SSRC never disrupt the active stream.
+			// Assemble a foreign-SSRC switch candidate separately and commit the
+			// switch ONLY after the keyframe completes and passes VP8 validation.
 			if (payload[0] & 0x01) != 0 {
 				m.droppedFrames++
 				return nil
 			}
-			if m.inFrame {
-				m.droppedFrames++
-			}
-			m.hasBaseTS = false
-			m.hasLastFrameSeq = false
-			m.hasLastEmittedSeq = false
-			m.baseTSMSOffset = m.lastTSMS
+			m.candBuf.Reset()
+			m.candInFrame = true
+			m.candSSRC = pkt.SSRC
+			m.candStartSeq = pkt.SequenceNumber
+			m.candSeq = pkt.SequenceNumber
+			m.candTS = pkt.Timestamp
+			m.candTime = at
+			return m.appendCandidatePayload(payload, pkt.Marker)
+		}
+
+		if m.candInFrame {
+			m.candInFrame = false
+			m.candBuf.Reset()
+		}
+		if m.inFrame {
+			// Previous frame never saw its RTP Marker packet; drop it and wait
+			// for a clean keyframe so inter-frames do not reference missing data.
+			m.droppedFrames++
 			m.needKeyframe = true
+		}
+		if !m.hasStreamSSRC {
+			m.hasStreamSSRC = true
 			m.streamSSRC = pkt.SSRC
-		} else {
-			if m.inFrame {
-				// Previous frame never saw its RTP Marker packet; drop it and wait
-				// for a clean keyframe so inter-frames do not reference missing data.
-				m.droppedFrames++
-				m.needKeyframe = true
-			}
-			if !m.hasStreamSSRC {
-				m.hasStreamSSRC = true
-				m.streamSSRC = pkt.SSRC
-			} else if m.hasLastFrameSeq && pkt.SequenceNumber != m.lastFrameEndSeq+1 {
-				// Cross-frame RTP sequence gap detected (one or more packets or an entire
-				// reference frame was lost); require a validated keyframe before emitting
-				// any subsequent inter-frames.
-				m.needKeyframe = true
-			}
+		} else if m.hasLastFrameSeq && pkt.SequenceNumber != m.lastFrameEndSeq+1 {
+			// Cross-frame RTP sequence gap detected (one or more packets or an entire
+			// reference frame was lost); require a validated keyframe before emitting
+			// any subsequent inter-frames.
+			m.needKeyframe = true
 		}
 		m.frameBuf.Reset()
 		m.inFrame = true
@@ -326,6 +404,16 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 		m.frameTS = pkt.Timestamp
 		m.frameTime = at
 	} else {
+		if m.candInFrame && pkt.SSRC == m.candSSRC {
+			if pkt.Timestamp != m.candTS || pkt.SequenceNumber != m.candSeq+1 {
+				m.candInFrame = false
+				m.candBuf.Reset()
+				m.droppedFrames++
+				return nil
+			}
+			m.candSeq = pkt.SequenceNumber
+			return m.appendCandidatePayload(payload, pkt.Marker)
+		}
 		// Delayed continuation/tail packets from a foreign SSRC are ignored
 		// without disrupting the active stream's in-flight frame or reference chain.
 		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
@@ -370,6 +458,43 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 	}
 	err = m.emitFrame(frame, m.frameTS, m.frameTime)
 	m.frameBuf.Reset()
+	return err
+}
+
+func (m *vp8WebMMuxer) appendCandidatePayload(payload []byte, marker bool) error {
+	if m.candBuf.Len()+len(payload) > m.cfg.MaxFrameBytes {
+		m.candInFrame = false
+		m.candBuf.Reset()
+		m.droppedFrames++
+		return nil
+	}
+	_, _ = m.candBuf.Write(payload)
+	if !marker {
+		return nil
+	}
+	candFrame := m.candBuf.Bytes()
+	m.candInFrame = false
+	if _, _, ok := parseVP8KeyframeDimensions(candFrame); !ok {
+		m.candBuf.Reset()
+		m.droppedFrames++
+		return nil
+	}
+	// Candidate keyframe is complete and validated: commit SSRC switch.
+	if m.inFrame {
+		m.droppedFrames++
+		m.inFrame = false
+		m.frameBuf.Reset()
+	}
+	m.streamSSRC = m.candSSRC
+	m.hasBaseTS = false
+	m.hasLastFrameSeq = true
+	m.lastFrameEndSeq = m.candSeq
+	m.frameStartSeq = m.candStartSeq
+	m.hasLastEmittedSeq = false
+	m.baseTSMSOffset = m.lastTSMS
+	m.needKeyframe = false
+	err := m.emitFrame(candFrame, m.candTS, m.candTime)
+	m.candBuf.Reset()
 	return err
 }
 
@@ -439,6 +564,12 @@ func (m *vp8WebMMuxer) emitFrame(frame []byte, rtpTS uint32, at time.Time) error
 	}
 	m.hasLastEmittedSeq = true
 	m.lastEmittedSeq = m.frameStartSeq
+	m.recordSSRCState(m.streamSSRC, ssrcState{
+		hasEmitted:   true,
+		lastStartSeq: m.frameStartSeq,
+		lastEndSeq:   m.lastFrameEndSeq,
+		lastRTPTS:    rtpTS,
+	})
 	return nil
 }
 

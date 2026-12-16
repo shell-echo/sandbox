@@ -674,16 +674,19 @@ class DeerFlowSandboxProvider(SandboxProvider):
     def shutdown(self) -> None:
         with self._lock:
             self._shutdown_called = True
-            active_ids = list(self._sandboxes.keys())
+            # Atomically move all active sandboxes into _releasing_instances so
+            # every physical instance — including ones concurrently grabbed by
+            # another thread's release() — goes through the unified wait_inflight
+            # drain and retry path.
+            for sid, sb in list(self._sandboxes.items()):
+                self._sandboxes.pop(sid, None)
+                scope = self._id_to_scope.pop(sid, None)
+                if scope is not None and self._scope_to_id.get(scope) == sid:
+                    self._scope_to_id.pop(scope, None)
+                self._releasing_instances[sb.instance_id] = (sid, scope)
             releasing_iids = list(self._releasing_instances.keys())
             orphans = list(self._orphan_instances)
         failed = 0
-        for sid in active_ids:
-            try:
-                self.release(sid)
-            except Exception as exc:
-                failed += 1
-                logger.warning("Error releasing sandbox %s during shutdown: %s", sid, exc)
         for iid in releasing_iids:
             if not self._destroy_instance_singleflight(iid, track_as_orphan=False, wait_inflight=True):
                 failed += 1

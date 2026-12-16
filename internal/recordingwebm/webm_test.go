@@ -382,19 +382,72 @@ func TestRemuxSegmentsSSRCSwitchBackLateTailIsolationAndDuplicateFirstFrame(t *t
 		t.Fatalf("late tail stats = %+v, want 3 frames and 1 dropped", tailStats)
 	}
 
-	// 3. Duplicate first keyframe with identical RTP TS & seq and advancing wall-clock MUST be dropped.
-	seqDup := uint16(7)
-	firstPkts := packetizeVP8WithSSRC(0xCCC, &seqDup, 90000, makeVP8Keyframe(640, 360, 60), 100)
-	var dupSeg bytes.Buffer
-	dupSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": firstPkts[0]}))
-	dupSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(50 * time.Millisecond), "payload": firstPkts[0]}))
-	out.Reset()
-	dupStats, err := RemuxSegments(context.Background(), [][]byte{dupSeg.Bytes()}, &out, Options{})
-	if err != nil {
-		t.Fatalf("dup first frame RemuxSegments: %v", err)
+	// 3. Duplicate first keyframe (single-packet AND multi-packet) with identical RTP TS & seq
+	//    and advancing wall-clock MUST be dropped WITHOUT breaking subsequent valid inter-frames (N-P2-01).
+	for _, tc := range []struct {
+		name     string
+		maxChunk int
+	}{
+		{name: "single_packet_keyframe", maxChunk: 200},
+		{name: "multi_packet_keyframe", maxChunk: 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			seqDup := uint16(42)
+			firstPkts := packetizeVP8WithSSRC(0xCCC, &seqDup, 9000, makeVP8Keyframe(640, 360, 70), tc.maxChunk)
+			i1Pkts := packetizeVP8WithSSRC(0xCCC, &seqDup, 12000, makeVP8Interframe(50), tc.maxChunk)
+			i2Pkts := packetizeVP8WithSSRC(0xCCC, &seqDup, 15000, makeVP8Interframe(50), tc.maxChunk)
+			var dupSeg bytes.Buffer
+			for _, raw := range firstPkts {
+				dupSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+			}
+			for _, raw := range firstPkts {
+				dupSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(20 * time.Millisecond), "payload": raw}))
+			}
+			for _, raw := range i1Pkts {
+				dupSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+			}
+			for _, raw := range i2Pkts {
+				dupSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+			}
+			out.Reset()
+			dupStats, err := RemuxSegments(context.Background(), [][]byte{dupSeg.Bytes()}, &out, Options{})
+			if err != nil {
+				t.Fatalf("dup keyframe + inter-frames RemuxSegments: %v", err)
+			}
+			if dupStats.FramesWritten != 3 || dupStats.Keyframes != 1 || dupStats.DroppedFrames != 1 {
+				t.Fatalf("dup keyframe stats = %+v, want 3 frames, 1 keyframe, 1 dropped", dupStats)
+			}
+		})
 	}
-	if dupStats.FramesWritten != 1 || dupStats.DroppedFrames != 1 {
-		t.Fatalf("dup first frame stats = %+v, want 1 frame and 1 dropped", dupStats)
+
+	// 4. Retransmission of old SSRC A's exact original keyframe after switching to B MUST NOT
+	//    hijack active stream B or disrupt B's subsequent inter-frame (N-P2-02).
+	seqA, seqB = uint16(1), uint16(100)
+	aKeyOrig := packetizeVP8WithSSRC(0xAAA, &seqA, 90000, makeVP8Keyframe(640, 360, 60), 40)
+	bKey := packetizeVP8WithSSRC(0xBBB, &seqB, 180000, makeVP8Keyframe(640, 360, 60), 40)
+	bInter := packetizeVP8WithSSRC(0xBBB, &seqB, 183000, makeVP8Interframe(50), 40)
+	var hijackSeg bytes.Buffer
+	for _, raw := range aKeyOrig {
+		hijackSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	for _, raw := range bKey {
+		hijackSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+	}
+	// Exact retransmission of A's old keyframe arrives while B is active.
+	for _, raw := range aKeyOrig {
+		hijackSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(40 * time.Millisecond), "payload": raw}))
+	}
+	// B's continuous inter-frame MUST still be accepted cleanly!
+	for _, raw := range bInter {
+		hijackSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+	}
+	out.Reset()
+	hijackStats, err := RemuxSegments(context.Background(), [][]byte{hijackSeg.Bytes()}, &out, Options{})
+	if err != nil {
+		t.Fatalf("old SSRC retransmit RemuxSegments: %v", err)
+	}
+	if hijackStats.FramesWritten != 3 || hijackStats.Keyframes != 2 || hijackStats.DroppedFrames != 1 {
+		t.Fatalf("old SSRC retransmit stats = %+v, want 3 frames, 2 keyframes, 1 dropped", hijackStats)
 	}
 }
 

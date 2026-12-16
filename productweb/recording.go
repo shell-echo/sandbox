@@ -439,53 +439,64 @@ func (s *Server) writeWebMExportError(writer http.ResponseWriter, streamWriter *
 
 // ifNoneMatchMatches implements RFC 9110 §13.1.2 weak ETag comparison across
 // comma-separated If-None-Match lists and wildcard "*", respecting quoted
-// opaque-tag boundaries so commas inside quotes (e.g. `"a,*,b"`) are never split.
+// opaque-tag boundaries and rejecting malformed trailing tokens or missing
+// separators (e.g. `"ok"junk` or `"x""ok"`).
 func ifNoneMatchMatches(headers []string, currentETag string) bool {
 	target := strings.TrimPrefix(strings.TrimSpace(currentETag), "W/")
 	if target == "" {
 		return false
 	}
 	for _, header := range headers {
-		rest := strings.TrimSpace(header)
-		if rest == "*" {
+		if matched, valid := matchIfNoneMatchHeader(header, target); valid && matched {
 			return true
-		}
-		for len(rest) > 0 {
-			rest = strings.TrimLeft(rest, " \t,")
-			if len(rest) == 0 {
-				break
-			}
-			if rest[0] == '*' {
-				next := strings.TrimLeft(rest[1:], " \t")
-				if len(next) == 0 || next[0] == ',' {
-					return true
-				}
-				return false
-			}
-			if strings.HasPrefix(rest, "W/") {
-				rest = rest[2:]
-			}
-			if len(rest) == 0 || rest[0] != '"' {
-				// Malformed entity-tag; skip until next comma.
-				idx := strings.IndexByte(rest, ',')
-				if idx < 0 {
-					break
-				}
-				rest = rest[idx+1:]
-				continue
-			}
-			end := strings.IndexByte(rest[1:], '"')
-			if end < 0 {
-				break
-			}
-			tag := rest[:end+2]
-			if tag == target {
-				return true
-			}
-			rest = rest[end+2:]
 		}
 	}
 	return false
+}
+
+func matchIfNoneMatchHeader(header, target string) (matched bool, valid bool) {
+	rest := strings.TrimSpace(header)
+	if rest == "" {
+		return false, false
+	}
+	if rest == "*" {
+		return true, true
+	}
+	seenTag := false
+	for len(rest) > 0 {
+		rest = strings.TrimLeft(rest, " \t")
+		if len(rest) == 0 {
+			break
+		}
+		if rest[0] == ',' {
+			rest = rest[1:]
+			continue
+		}
+		if strings.HasPrefix(rest, "W/") {
+			rest = rest[2:]
+		}
+		if len(rest) == 0 || rest[0] != '"' {
+			return false, false
+		}
+		end := strings.IndexByte(rest[1:], '"')
+		if end < 0 {
+			return false, false
+		}
+		tag := rest[:end+2]
+		rest = strings.TrimLeft(rest[end+2:], " \t")
+		if len(rest) > 0 {
+			if rest[0] != ',' {
+				// Reject malformed trailing characters or adjacent tags missing a comma.
+				return false, false
+			}
+			rest = rest[1:]
+		}
+		seenTag = true
+		if tag == target {
+			matched = true
+		}
+	}
+	return matched, seenTag
 }
 
 type lazyWebMResponseWriter struct {

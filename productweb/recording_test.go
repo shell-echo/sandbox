@@ -469,6 +469,15 @@ func TestIfNoneMatchRespectsQuotedCommas(t *testing.T) {
 	if ifNoneMatchMatches([]string{`"a,*,b"`}, `"ok"`) {
 		t.Fatal("quoted comma opaque-tag falsely matched wildcard")
 	}
+	if ifNoneMatchMatches([]string{`"ok"junk`}, `"ok"`) {
+		t.Fatal("malformed trailing suffix falsely matched")
+	}
+	if ifNoneMatchMatches([]string{`"x""ok"`}, `"ok"`) {
+		t.Fatal("missing comma separator falsely matched")
+	}
+	if ifNoneMatchMatches([]string{`"ok", "bad"junk`}, `"ok"`) {
+		t.Fatal("malformed list element falsely matched")
+	}
 }
 
 type singleSummaryCatalogSpy struct {
@@ -590,8 +599,8 @@ func TestRecordingWebMFullExportQueriesSummaryExactlyOnce(t *testing.T) {
 		t.Fatalf("calls summary=%d page=%d reads=%d; want 1, 1, 1", cat.summaryCalls.Load(), cat.pageCalls.Load(), content.reads.Load())
 	}
 	etag := rec.Header().Get("ETag")
-	if !strings.HasPrefix(etag, `"webm-v3-`) {
-		t.Fatalf("etag=%q; want v3 muxer prefix", etag)
+	if !strings.HasPrefix(etag, `"webm-v4-`) {
+		t.Fatalf("etag=%q; want v4 muxer prefix", etag)
 	}
 
 	// 304 calls GetRecordingSummary once more (total 2), zero page loads, zero content reads.

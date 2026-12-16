@@ -649,6 +649,89 @@ class TestDeerFlowProvider(unittest.TestCase):
             allow_remove.set()
             provider3.shutdown()
 
+        # 4. N-P3-02: shutdown() snapshots A & B while active; while A is blocked, another
+        #    thread calls release(B) which blocks and fails once. shutdown() MUST wait for
+        #    B's in-flight release AND retry B before returning!
+        _DeerFlowMockServer.instances.clear()
+        client4 = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_remove4 = client4.remove_instance
+        a_entered = threading.Event()
+        a_release = threading.Event()
+        b_entered = threading.Event()
+        b_release = threading.Event()
+        b_attempts = 0
+        b_lock = threading.Lock()
+        iids_seen: dict[str, str] = {}
+
+        def coordinated_remove(iid: str):
+            nonlocal b_attempts
+            if iid == iids_seen["A"]:
+                a_entered.set()
+                a_release.wait(timeout=5.0)
+                return orig_remove4(iid)
+            if iid == iids_seen["B"]:
+                with b_lock:
+                    b_attempts += 1
+                    attempt = b_attempts
+                if attempt == 1:
+                    b_entered.set()
+                    b_release.wait(timeout=5.0)
+                    raise SandboxError(500, "first B remove failed")
+                return orig_remove4(iid)
+            return orig_remove4(iid)
+
+        client4.remove_instance = coordinated_remove  # type: ignore[method-assign]
+        provider4 = self.df_mod.DeerFlowSandboxProvider(client=client4, replicas=2)
+        try:
+            sid_a = provider4.acquire("t-a", user_id="u-1")
+            sid_b = provider4.acquire("t-b", user_id="u-1")
+            sb_a = provider4.get(sid_a)
+            sb_b = provider4.get(sid_b)
+            assert sb_a is not None and sb_b is not None
+            iids_seen["A"] = sb_a.instance_id
+            iids_seen["B"] = sb_b.instance_id
+
+            sd4_done = threading.Event()
+
+            def run_sd4():
+                provider4.shutdown()
+                sd4_done.set()
+
+            t_sd4 = threading.Thread(target=run_sd4)
+            t_sd4.start()
+            self.assertTrue(a_entered.wait(timeout=5.0))
+
+            # Concurrently release B while shutdown is blocked on A.
+            b_errors: list[BaseException] = []
+
+            def run_rel_b():
+                try:
+                    provider4.release(sid_b)
+                except BaseException as exc:  # noqa: BLE001
+                    b_errors.append(exc)
+
+            t_rel_b = threading.Thread(target=run_rel_b)
+            t_rel_b.start()
+            self.assertTrue(b_entered.wait(timeout=5.0))
+
+            # Let A finish while B is still blocked: shutdown MUST stay blocked waiting on B!
+            a_release.set()
+            self.assertFalse(sd4_done.wait(timeout=0.05))
+
+            # Unblock B (attempt 1 fails): shutdown MUST retry B (attempt 2 succeeds)!
+            b_release.set()
+            t_rel_b.join(timeout=5.0)
+            t_sd4.join(timeout=5.0)
+            self.assertTrue(sd4_done.is_set())
+            self.assertEqual(len(b_errors), 1)
+            self.assertEqual(b_attempts, 2)
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+            self.assertEqual(provider4._releasing_instances, {})
+        finally:
+            a_release.set()
+            b_release.set()
+            provider4.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

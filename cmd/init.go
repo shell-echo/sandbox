@@ -53,7 +53,11 @@ func runInit(profile, outDir string, force bool, out interface{ Write([]byte) (i
 			return fmt.Errorf("resolve output directory: %w", err)
 		}
 		absOut = filepath.ToSlash(filepath.Clean(absOut))
-		envContent = fmt.Sprintf(compactProdStarterEnvTemplate, absOut+"/config.toml", absOut+"/secrets")
+		envContent = fmt.Sprintf(
+			compactProdStarterEnvTemplate,
+			encodeComposeDotenvValue(absOut+"/config.toml"),
+			encodeComposeDotenvValue(absOut+"/secrets"),
+		)
 	default:
 		return fmt.Errorf("unsupported profile %q (expected dev, compose, or compact-prod)", profile)
 	}
@@ -106,6 +110,30 @@ func runInit(profile, outDir string, force bool, out interface{ Write([]byte) (i
 		_, _ = fmt.Fprintf(out, "  3. docker compose -f deploy/docker-compose.prod.yml --env-file %s up -d\n", filepath.Join(outDir, ".env"))
 	}
 	return nil
+}
+
+// encodeComposeDotenvValue encodes a literal value for Docker Compose .env files
+// so paths containing '$', whitespace, quotes, backslashes, or '#' are preserved
+// literally without Compose environment variable interpolation.
+func encodeComposeDotenvValue(value string) string {
+	if !strings.ContainsAny(value, " \t\r\n'\"\\#$") {
+		return value
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range value {
+		switch r {
+		case '\\', '"':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case '$':
+			b.WriteString("$$")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 const devStarterConfig = `[application]

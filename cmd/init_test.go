@@ -102,4 +102,27 @@ func TestRunInitCompactProdRelativeOutWritesAbsoluteComposePaths(t *testing.T) {
 	if err := config.Load(filepath.Join(absRuntime, "config.toml")); err != nil {
 		t.Fatalf("config.Load(relative compact-prod): %v", err)
 	}
+
+	// N-P3-01: Directory containing literal '$' and spaces MUST be dotenv-escaped so Compose
+	// never interpolates $GATE_SAMPLE into an unrelated path.
+	specialDir := filepath.Join(work, "work-$GATE_SAMPLE space")
+	if err := os.MkdirAll(specialDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(specialDir)
+	if err := runInit("compact-prod", "./prod-runtime", false, &buf); err != nil {
+		t.Fatalf("runInit special compact-prod: %v", err)
+	}
+	specialAbs, err := filepath.Abs("./prod-runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	specialEnv, err := os.ReadFile(filepath.Join(specialAbs, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEscapedCfg := encodeComposeDotenvValue(filepath.ToSlash(filepath.Join(specialAbs, "config.toml")))
+	if !strings.Contains(wantEscapedCfg, "$$GATE_SAMPLE") || !strings.Contains(string(specialEnv), "SANDBOX_CONFIG_FILE="+wantEscapedCfg+"\n") {
+		t.Fatalf("expected escaped SANDBOX_CONFIG_FILE=%s in .env, got:\n%s", wantEscapedCfg, specialEnv)
+	}
 }
