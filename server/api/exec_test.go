@@ -52,7 +52,7 @@ func TestServerInstanceCreateStartExecAndWorkspaceVolume(t *testing.T) {
 	}
 
 	execRec := httptest.NewRecorder()
-	execReq := httptest.NewRequest(http.MethodPost, "/instances/"+env.Data.ID+"/exec", bytes.NewBufferString(`{"command":"echo hello","cwd":"/mnt/user-data/workspace"}`))
+	execReq := httptest.NewRequest(http.MethodPost, "/instances/"+env.Data.ID+"/exec", bytes.NewBufferString(`{"command":"echo hello","cwd":"/mnt/user-data/workspace","env":{"TOKEN_ID":"abc"}}`))
 	execReq.Header.Set("Content-Type", "application/json")
 	srv.http.Handler.ServeHTTP(execRec, execReq)
 	if execRec.Code != http.StatusOK {
@@ -60,5 +60,14 @@ func TestServerInstanceCreateStartExecAndWorkspaceVolume(t *testing.T) {
 	}
 	if !strings.Contains(execRec.Body.String(), "fake-exec: echo hello") {
 		t.Fatalf("unexpected exec response: %s", execRec.Body.String())
+	}
+
+	// 4. Invalid env key must fail closed.
+	badEnvRec := httptest.NewRecorder()
+	badEnvReq := httptest.NewRequest(http.MethodPost, "/instances/"+env.Data.ID+"/exec", bytes.NewBufferString(`{"command":"echo hello","env":{"BAD-KEY":"x"}}`))
+	badEnvReq.Header.Set("Content-Type", "application/json")
+	srv.http.Handler.ServeHTTP(badEnvRec, badEnvReq)
+	if badEnvRec.Code == http.StatusOK {
+		t.Fatalf("expected invalid env key to be rejected, got 200: %s", badEnvRec.Body.String())
 	}
 }

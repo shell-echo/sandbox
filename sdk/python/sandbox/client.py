@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
+import errno
 import hashlib
 import json
 import posixpath
@@ -19,6 +21,13 @@ WORKSPACE_ROOTS = (
     "/mnt/user-data/outputs",
 )
 
+# Local /instances/:id/exec bounds (instance/exec.go):
+# MaxExecCommandBytes = 32 KiB, MaxExecOutputBytes = 256 KiB, MaxExecTimeout = 300s.
+MAX_EXEC_TIMEOUT_SECONDS = 300
+_WRITE_CHUNK_RAW_BYTES = 16 * 1024  # 16 KiB raw -> ~21.8 KiB base64 (< 32 KiB command limit)
+_READ_CHUNK_RAW_BYTES = 128 * 1024  # 128 KiB raw -> ~171 KiB base64 (< 256 KiB stdout limit)
+DEFAULT_MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+
 
 def normalize_workspace_path(path: str, allowed_roots: tuple[str, ...] = WORKSPACE_ROOTS) -> str:
     """Resolve and confine a sandbox workspace path under allowed_roots."""
@@ -28,6 +37,15 @@ def normalize_workspace_path(path: str, allowed_roots: tuple[str, ...] = WORKSPA
     if not any(normalized == root or normalized.startswith(root + "/") for root in allowed_roots):
         raise ValueError(f"path {path!r} escapes allowed workspace roots {allowed_roots}")
     return normalized
+
+
+@dataclasses.dataclass(frozen=True)
+class ExecResult:
+    """Structured output of one bounded command execution."""
+
+    stdout: str
+    stderr: str
+    exit_code: int
 
 
 class SandboxError(RuntimeError):
@@ -112,10 +130,21 @@ class SandboxClient:
     def remove_instance(self, instance_id: str) -> Any:
         return self._request("DELETE", f"/instances/{urllib.parse.quote(instance_id, safe='')}")
 
-    def exec_command(self, instance_id: str, command: str, cwd: str | None = None) -> Any:
+    def exec_command(
+        self,
+        instance_id: str,
+        command: str,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_seconds: int | None = None,
+    ) -> Any:
         payload: dict[str, Any] = {"command": command}
         if cwd:
             payload["cwd"] = cwd
+        if env:
+            payload["env"] = dict(env)
+        if timeout_seconds is not None:
+            payload["timeout_seconds"] = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
         return self._request(
             "POST",
             f"/instances/{urllib.parse.quote(instance_id, safe='')}/exec",
@@ -129,35 +158,135 @@ class SandboxSession:
     def __init__(self, sandbox_id: str, client: SandboxClient) -> None:
         self.id = sandbox_id
         self._client = client
+        self._io_lock = threading.Lock()
 
-    def execute_command(self, command: str, cwd: str | None = None) -> str:
-        res = self._client.exec_command(self.id, command, cwd=cwd)
+    def exec_raw(
+        self,
+        command: str,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_seconds: int | None = None,
+    ) -> ExecResult:
+        res = self._client.exec_command(
+            self.id,
+            command,
+            cwd=cwd,
+            env=env,
+            timeout_seconds=timeout_seconds,
+        )
         if isinstance(res, dict):
             data = res.get("data", res)
             if isinstance(data, dict):
-                stdout = data.get("stdout", "")
-                stderr = data.get("stderr", "")
-                return f"{stdout}{stderr}"
-        return str(res)
+                return ExecResult(
+                    stdout=str(data.get("stdout", "")),
+                    stderr=str(data.get("stderr", "")),
+                    exit_code=int(data.get("exit_code", 0)),
+                )
+        return ExecResult(stdout=str(res), stderr="", exit_code=0)
+
+    def execute_command(
+        self,
+        command: str,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_seconds: int | None = None,
+    ) -> str:
+        result = self.exec_raw(
+            command,
+            cwd=cwd,
+            env=env,
+            timeout_seconds=timeout_seconds,
+        )
+        return f"{result.stdout}{result.stderr}"
+
+    def _read_bytes_unchecked(self, target: str, *, max_bytes: int | None) -> bytes:
+        quoted = shlex.quote(target)
+        probe_cmd = (
+            f"if [ ! -e {quoted} ]; then echo MISSING; exit 0; fi; "
+            f"if [ -d {quoted} ]; then echo ISDIR; exit 0; fi; "
+            f"if [ ! -r {quoted} ]; then echo NOREAD; exit 0; fi; "
+            f"wc -c < {quoted}"
+        )
+        probe = self.exec_raw(probe_cmd)
+        if probe.exit_code != 0:
+            raise OSError(f"failed to stat {target!r}: {probe.stderr.strip() or f'exit {probe.exit_code}'}")
+        status = probe.stdout.strip()
+        if status == "MISSING":
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", target)
+        if status == "ISDIR":
+            raise IsADirectoryError(errno.EISDIR, "Is a directory", target)
+        if status == "NOREAD":
+            raise PermissionError(errno.EACCES, "Permission denied", target)
+        size = int(status)
+        if max_bytes is not None and size > max_bytes:
+            raise OSError(errno.EFBIG, f"file exceeds limit of {max_bytes} bytes ({size} bytes)", target)
+        if size == 0:
+            return b""
+
+        chunks: list[bytes] = []
+        offset = 0
+        while offset < size:
+            to_read = min(_READ_CHUNK_RAW_BYTES, size - offset)
+            skip_blocks = offset // 4096
+            count_blocks = (to_read + 4095) // 4096
+            cmd = (
+                f"dd if={quoted} bs=4096 skip={skip_blocks} count={count_blocks} 2>/dev/null "
+                f"| base64 | tr -d '\\n'"
+            )
+            res = self.exec_raw(cmd)
+            if res.exit_code != 0:
+                raise OSError(f"failed to read {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+            raw = base64.b64decode(res.stdout.encode("ascii"))
+            if not raw:
+                break
+            part = raw[:to_read]
+            chunks.append(part)
+            offset += len(part)
+        return b"".join(chunks)[:size]
+
+    def _write_bytes_unchecked(self, target: str, data: bytes, *, append: bool) -> None:
+        parent = posixpath.dirname(target)
+        quoted_parent = shlex.quote(parent)
+        quoted_target = shlex.quote(target)
+        with self._io_lock:
+            if not data:
+                op = ">>" if append else ">"
+                res = self.exec_raw(f"mkdir -p -- {quoted_parent} && : {op} {quoted_target}")
+                if res.exit_code != 0:
+                    raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+                return
+
+            first = True
+            for offset in range(0, len(data), _WRITE_CHUNK_RAW_BYTES):
+                chunk = data[offset : offset + _WRITE_CHUNK_RAW_BYTES]
+                encoded = base64.b64encode(chunk).decode("ascii")
+                op = ">>" if (append or not first) else ">"
+                prefix = f"mkdir -p -- {quoted_parent} && " if first else ""
+                cmd = f"{prefix}printf %s {shlex.quote(encoded)} | base64 -d {op} {quoted_target}"
+                res = self.exec_raw(cmd)
+                if res.exit_code != 0:
+                    raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+                first = False
+
+    def download_file(self, path: str, *, max_bytes: int | None = DEFAULT_MAX_DOWNLOAD_BYTES) -> bytes:
+        if max_bytes is not None and (isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0):
+            raise ValueError("max_bytes must be a non-negative integer or None")
+        target = normalize_workspace_path(path)
+        return self._read_bytes_unchecked(target, max_bytes=max_bytes)
 
     def read_file(self, path: str) -> str:
         target = normalize_workspace_path(path)
-        return self.execute_command(f"cat -- {shlex.quote(target)}")
+        return self._read_bytes_unchecked(target, max_bytes=DEFAULT_MAX_DOWNLOAD_BYTES).decode(
+            "utf-8", errors="replace"
+        )
 
     def write_file(self, path: str, content: str, append: bool = False) -> None:
         target = normalize_workspace_path(path)
-        encoded = base64.b64encode(content.encode("utf-8")).decode("ascii")
-        op = ">>" if append else ">"
-        parent = posixpath.dirname(target)
-        cmd = f"mkdir -p -- {shlex.quote(parent)} && printf %s {shlex.quote(encoded)} | base64 -d {op} {shlex.quote(target)}"
-        self.execute_command(cmd)
+        self._write_bytes_unchecked(target, content.encode("utf-8"), append=append)
 
     def update_file(self, path: str, content: bytes) -> None:
         target = normalize_workspace_path(path)
-        encoded = base64.b64encode(content).decode("ascii")
-        parent = posixpath.dirname(target)
-        cmd = f"mkdir -p -- {shlex.quote(parent)} && printf %s {shlex.quote(encoded)} | base64 -d > {shlex.quote(target)}"
-        self.execute_command(cmd)
+        self._write_bytes_unchecked(target, content, append=False)
 
     def list_dir(self, path: str, max_depth: int = 2) -> list[str]:
         target = normalize_workspace_path(path)

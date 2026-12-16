@@ -62,6 +62,20 @@ func TestDockerDriverIntegration(t *testing.T) {
 	if state, err := driver.Inspect(ctx, id); err != nil || state.State != instance.RuntimeRunning {
 		t.Fatalf("Inspect running = %+v, %v", state, err)
 	}
+	execRes, err := driver.Exec(ctx, id, instance.ExecRequest{
+		Command: `printf '%s|%s' "$SANDBOX_ENV_TEST" "$SECOND_VAR"`,
+		Env: map[string]string{
+			"SANDBOX_ENV_TEST": "hello env",
+			"SECOND_VAR":       "value'with$chars",
+		},
+		TimeoutSeconds: 15,
+	})
+	if err != nil {
+		t.Fatalf("Exec with env: %v", err)
+	}
+	if execRes.ExitCode != 0 || execRes.Stdout != "hello env|value'with$chars" {
+		t.Fatalf("Exec result = %+v", execRes)
+	}
 	if err := driver.Stop(ctx, id); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}

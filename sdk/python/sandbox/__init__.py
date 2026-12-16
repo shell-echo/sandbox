@@ -1,14 +1,16 @@
 """Zero-dependency Python SDK for sandbox."""
 
 from .client import (
-    SandboxManager,
+    ExecResult,
     SandboxClient,
     SandboxError,
+    SandboxManager,
     SandboxSession,
     normalize_workspace_path,
 )
 
 __all__ = [
+    "ExecResult",
     "SandboxManager",
     "SandboxClient",
     "SandboxError",

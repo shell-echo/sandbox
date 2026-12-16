@@ -63,6 +63,7 @@ func (e *mobyEngine) exec(ctx context.Context, containerID, user string, req ins
 		AttachStderr: true,
 		User:         user,
 		WorkingDir:   req.Cwd,
+		Env:          req.SortedEnv(),
 		Cmd:          []string{"/bin/sh", "-c", req.Command},
 	})
 	if err != nil {

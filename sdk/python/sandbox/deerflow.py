@@ -1,0 +1,555 @@
+"""DeerFlow ``Sandbox`` and ``SandboxProvider`` adapter backed by shell-echo/sandbox.
+
+Configure in DeerFlow's ``config.yaml``::
+
+    sandbox:
+      use: sandbox.deerflow:DeerFlowSandboxProvider
+      endpoint: http://127.0.0.1:8080
+      bash_command_timeout: 120
+"""
+
+from __future__ import annotations
+
+import atexit
+import hashlib
+import logging
+import math
+import os
+import posixpath
+import re
+import shlex
+import threading
+import uuid
+from typing import Any
+
+try:
+    from deerflow.config import get_app_config
+    from deerflow.config.paths import VIRTUAL_PATH_PREFIX
+    from deerflow.sandbox.download import DEFAULT_DOWNLOAD_LIMIT, download_limit
+    from deerflow.sandbox.exceptions import SandboxCapacityExceededError
+    from deerflow.sandbox.identity import derive_sandbox_scope_token
+    from deerflow.sandbox.read_failure import ReadFailureText
+    from deerflow.sandbox.read_file_contract import split_file_lines
+    from deerflow.sandbox.remote_list_dir import parse_remote_list_dir_output, remote_list_dir_command
+    from deerflow.sandbox.remote_search import parse_remote_search_output, remote_search_command
+    from deerflow.sandbox.sandbox import CommandOutput, Sandbox, _validate_extra_env
+    from deerflow.sandbox.sandbox_provider import SandboxProvider
+    from deerflow.sandbox.search import (
+        GrepMatch,
+        is_user_data_path,
+        path_matches,
+        should_ignore_path_under_root,
+        truncate_line,
+    )
+except ImportError as exc:  # pragma: no cover - requires deerflow-harness
+    raise ImportError(
+        "sandbox.deerflow requires DeerFlow's harness package ('deerflow-harness') to be installed."
+    ) from exc
+
+from .client import MAX_EXEC_TIMEOUT_SECONDS, SandboxClient, SandboxError, SandboxSession
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_ENDPOINT = "http://127.0.0.1:8080"
+DEFAULT_REQUEST_TIMEOUT = 60.0
+DEFAULT_COMMAND_TIMEOUT = 120.0
+DEFAULT_VOLUME_PREFIX = "df-ws-"
+_BOOTSTRAP_COMMAND = (
+    "mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs"
+)
+_VOLUME_PREFIX_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+
+
+def _resolve_abs_path(path: str) -> str:
+    if not isinstance(path, str) or not path or "\x00" in path:
+        raise ValueError("path must be a non-empty string without null bytes")
+    normalized = path.replace("\\", "/")
+    if not normalized.startswith("/"):
+        raise ValueError(f"path must be absolute: '{path}'")
+    if any(segment == ".." for segment in normalized.split("/")):
+        raise PermissionError(f"Access denied: path traversal detected in '{path}'")
+    return posixpath.normpath(normalized)
+
+
+def _resolve_download_path(path: str) -> str:
+    normalized = _resolve_abs_path(path)
+    allowed = VIRTUAL_PATH_PREFIX.rstrip("/")
+    if normalized != allowed and not normalized.startswith(f"{allowed}/"):
+        raise PermissionError(f"Access denied: path must be under '{VIRTUAL_PATH_PREFIX}': '{path}'")
+    return normalized
+
+
+class DeerFlowSandbox(Sandbox):
+    """DeerFlow :class:`Sandbox` backed by one running shell-echo/sandbox instance."""
+
+    artifact_root = VIRTUAL_PATH_PREFIX
+    persistent_shell_sessions = False
+    lark_cli_broker = False
+    marks_read_failures = True
+
+    def __init__(
+        self,
+        id: str,
+        instance_id: str,
+        client: SandboxClient,
+        *,
+        default_env: dict[str, str] | None = None,
+        default_cwd: str = "/mnt/user-data/workspace",
+        default_timeout: float = DEFAULT_COMMAND_TIMEOUT,
+        prefer_bash: bool = True,
+    ) -> None:
+        super().__init__(id)
+        self.instance_id = instance_id
+        self._session = SandboxSession(instance_id, client)
+        self._default_env = dict(default_env or {})
+        self._default_cwd = default_cwd
+        self._default_timeout = float(default_timeout)
+        self._prefer_bash = prefer_bash
+
+    def _timeout_seconds(self, timeout: float | None) -> int:
+        eff = self._default_timeout if timeout is None else float(timeout)
+        if not math.isfinite(eff) or eff <= 0:
+            raise ValueError(f"timeout must be positive, got {timeout}")
+        return max(1, min(int(math.ceil(eff)), MAX_EXEC_TIMEOUT_SECONDS))
+
+    def execute_command(
+        self,
+        command: str,
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> str:
+        _validate_extra_env(env)
+        merged_env = {**self._default_env, **(env or {})} or None
+        timeout_seconds = self._timeout_seconds(timeout)
+
+        # Prefer bash when present in the runtime image (e.g. sandbox-full) so
+        # bashisms work, while gracefully falling back to POSIX /bin/sh.
+        if self._prefer_bash:
+            wrapped = (
+                f"if [ -x /bin/bash ]; then exec /bin/bash -c {shlex.quote(command)}; "
+                f"else exec /bin/sh -c {shlex.quote(command)}; fi"
+            )
+        else:
+            wrapped = command
+
+        try:
+            res = self._session.exec_raw(
+                wrapped,
+                cwd=self._default_cwd,
+                env=merged_env,
+                timeout_seconds=timeout_seconds,
+            )
+        except Exception as exc:
+            logger.error("Failed to execute command in sandbox %s (%s): %s", self.id, self.instance_id, exc)
+            return CommandOutput(f"Error: {exc}", exit_code=1)
+
+        output = res.stdout
+        if res.stderr:
+            if output and not output.endswith("\n"):
+                output += "\n"
+            output += res.stderr
+        if res.exit_code != 0:
+            output = (
+                f"{output}\nExit Code: {res.exit_code}"
+                if output
+                else f"Command exited with code {res.exit_code}"
+            )
+        return CommandOutput(output if output else "(no output)", exit_code=res.exit_code)
+
+    def read_file(
+        self,
+        path: str,
+        start_line: int | None = None,
+        end_line: int | None = None,
+    ) -> str:
+        resolved = _resolve_abs_path(path)
+        try:
+            raw = self._session._read_bytes_unchecked(resolved, max_bytes=DEFAULT_DOWNLOAD_LIMIT)
+            content = raw.decode("utf-8", errors="replace")
+        except FileNotFoundError:
+            raise
+        except Exception as exc:
+            logger.error("Failed to read file %s in sandbox %s: %s", resolved, self.id, exc)
+            return ReadFailureText(f"Error: {exc}")
+
+        if start_line is None and end_line is None:
+            return content
+        lines = split_file_lines(content)
+        start = max(start_line or 1, 1)
+        end = max(end_line, 0) if end_line is not None else len(lines)
+        return "\n".join(lines[start - 1 : end])
+
+    def download_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+        limit = download_limit(max_bytes, DEFAULT_DOWNLOAD_LIMIT)
+        resolved = _resolve_download_path(path)
+        try:
+            return self._session._read_bytes_unchecked(resolved, max_bytes=limit)
+        except OSError:
+            raise
+        except Exception as exc:
+            raise OSError(f"cannot read '{path}' from sandbox: {exc}") from exc
+
+    def write_file(self, path: str, content: str, append: bool = False) -> None:
+        resolved = _resolve_abs_path(path)
+        self._session._write_bytes_unchecked(resolved, content.encode("utf-8"), append=append)
+
+    def update_file(self, path: str, content: bytes) -> None:
+        resolved = _resolve_abs_path(path)
+        self._session._write_bytes_unchecked(resolved, content, append=False)
+
+    def list_dir(self, path: str, max_depth: int = 2) -> list[str]:
+        depth = int(max_depth)
+        if depth < 0:
+            raise ValueError("max_depth must be non-negative")
+        resolved = _resolve_abs_path(path)
+        user_data = is_user_data_path(resolved)
+        res = self._session.exec_raw(remote_list_dir_command(resolved, depth, user_data=user_data))
+        return parse_remote_list_dir_output(
+            res.stdout,
+            resolved,
+            pipeline_exit_code=res.exit_code,
+            user_data=user_data,
+        )
+
+    def glob(
+        self,
+        path: str,
+        pattern: str,
+        *,
+        include_dirs: bool = False,
+        max_results: int = 200,
+    ) -> tuple[list[str], bool]:
+        if max_results <= 0:
+            raise ValueError("max_results must be positive")
+        resolved = _resolve_abs_path(path)
+        types = ("f", "d") if include_dirs else ("f",)
+        type_expr = " -o ".join(f"-type {entry_type}" for entry_type in types)
+        hard_limit = max(max_results * 4, max_results + 50)
+        search = f"find -H {shlex.quote(resolved)} \\( {type_expr} \\) -print 2>/dev/null"
+        res = self._session.exec_raw(remote_search_command(search, resolved, limit=hard_limit))
+        output = parse_remote_search_output(res.stdout, resolved, tool="find", limit=hard_limit)
+
+        matches: list[str] = []
+        root = resolved.rstrip("/") or "/"
+        root_prefix = root if root == "/" else f"{root}/"
+        user_data = is_user_data_path(root)
+        for entry in output.text.split("\n"):
+            if (
+                not entry
+                or (entry != root and not entry.startswith(root_prefix))
+                or should_ignore_path_under_root(entry, root, glob=pattern, user_data=user_data)
+            ):
+                continue
+            relative = entry[len(root) :].lstrip("/")
+            if relative and path_matches(pattern, relative):
+                matches.append(entry)
+                if len(matches) > max_results:
+                    return matches[:max_results], True
+        return matches, output.truncated
+
+    def grep(
+        self,
+        path: str,
+        pattern: str,
+        *,
+        glob: str | None = None,
+        literal: bool = False,
+        case_sensitive: bool = False,
+        max_results: int = 100,
+    ) -> tuple[list[GrepMatch], bool]:
+        if max_results <= 0:
+            raise ValueError("max_results must be positive")
+        if not literal:
+            re.compile(pattern, 0 if case_sensitive else re.IGNORECASE)
+        resolved = _resolve_abs_path(path)
+        flags = ["-r", "-H", "-n", "-I"]
+        if not case_sensitive:
+            flags.append("-i")
+        flags.append("-F" if literal else "-E")
+        portable_flags = list(flags)
+        if glob is not None:
+            include_pattern = glob.split("/")[-1] or glob
+            flags.append(shlex.quote(f"--include={include_pattern}"))
+        per_file_cap = max(max_results + 1, 50)
+        flags.append(f"-m{per_file_cap}")
+        hard_limit = max(max_results * 4, max_results + 50)
+        arguments = f" -e {shlex.quote(pattern)} {shlex.quote(resolved)} 2>/dev/null"
+        primary = "grep " + " ".join(flags) + arguments
+        fallback = "grep " + " ".join(portable_flags) + arguments
+        search = f'{primary}; status=$?; if [ "$status" -eq 2 ]; then {fallback}; status=$?; fi; (exit "$status")'
+        res = self._session.exec_raw(remote_search_command(search, resolved, limit=hard_limit))
+        output = parse_remote_search_output(res.stdout, resolved, tool="grep", limit=hard_limit)
+
+        root = resolved.rstrip("/") or "/"
+        root_prefix = root if root == "/" else f"{root}/"
+        user_data = is_user_data_path(root)
+        matches: list[GrepMatch] = []
+        seen_positions: set[tuple[str, int]] = set()
+        for raw in output.text.split("\n"):
+            try:
+                file_path, line_number_text, line = raw.split(":", 2)
+                line_number = int(line_number_text)
+            except ValueError:
+                continue
+            if should_ignore_path_under_root(file_path, root, glob=glob, user_data=user_data):
+                continue
+            if glob is not None:
+                if file_path != root and not file_path.startswith(root_prefix):
+                    continue
+                relative = posixpath.basename(file_path) if file_path == root else file_path[len(root) :].lstrip("/")
+                if not path_matches(glob, relative):
+                    continue
+            position = (file_path, line_number)
+            if position in seen_positions:
+                continue
+            seen_positions.add(position)
+            matches.append(GrepMatch(path=file_path, line_number=line_number, line=truncate_line(line)))
+            if len(matches) > max_results:
+                return matches[:max_results], True
+        return matches, output.truncated
+
+
+class DeerFlowSandboxProvider(SandboxProvider):
+    """DeerFlow :class:`SandboxProvider` backed by the shell-echo/sandbox HTTP API."""
+
+    uses_thread_data_mounts = False
+    supports_instance_recovery = False
+    needs_upload_permission_adjustment = False
+
+    def __init__(
+        self,
+        endpoint: str | None = None,
+        api_token: str | None = None,
+        request_timeout: float | None = None,
+        command_timeout: float | None = None,
+        default_env: dict[str, str] | None = None,
+        use_workspace_volume: bool | None = None,
+        volume_prefix: str | None = None,
+        prefer_bash: bool | None = None,
+        replicas: int | None = None,
+        client: SandboxClient | None = None,
+    ) -> None:
+        cfg = self._load_sandbox_config()
+        resolved_endpoint = (
+            endpoint
+            or getattr(cfg, "endpoint", None)
+            or os.environ.get("SANDBOX_URL")
+            or DEFAULT_ENDPOINT
+        )
+        resolved_token = (
+            api_token
+            if api_token is not None
+            else getattr(cfg, "api_token", None) or os.environ.get("SANDBOX_TOKEN")
+        )
+        resolved_req_timeout = float(
+            request_timeout
+            if request_timeout is not None
+            else getattr(cfg, "request_timeout", None) or DEFAULT_REQUEST_TIMEOUT
+        )
+        raw_cmd_timeout = (
+            command_timeout
+            if command_timeout is not None
+            else getattr(cfg, "bash_command_timeout", None) or DEFAULT_COMMAND_TIMEOUT
+        )
+        resolved_cmd_timeout = min(float(raw_cmd_timeout), float(MAX_EXEC_TIMEOUT_SECONDS))
+        if resolved_req_timeout <= 0 or resolved_cmd_timeout <= 0:
+            raise ValueError("timeouts must be positive")
+
+        resolved_env = dict(
+            default_env if default_env is not None else (getattr(cfg, "environment", None) or {})
+        )
+        _validate_extra_env(resolved_env)
+
+        resolved_use_volume = (
+            bool(use_workspace_volume)
+            if use_workspace_volume is not None
+            else bool(getattr(cfg, "use_workspace_volume", True))
+        )
+        resolved_prefix = (
+            volume_prefix
+            if volume_prefix is not None
+            else str(getattr(cfg, "volume_prefix", DEFAULT_VOLUME_PREFIX))
+        )
+        if not _VOLUME_PREFIX_RE.fullmatch(resolved_prefix):
+            raise ValueError(f"invalid volume_prefix: {resolved_prefix!r}")
+
+        resolved_prefer_bash = (
+            bool(prefer_bash)
+            if prefer_bash is not None
+            else bool(getattr(cfg, "prefer_bash", True))
+        )
+        resolved_replicas = (
+            replicas if replicas is not None else getattr(cfg, "replicas", None)
+        )
+        if resolved_replicas is not None and int(resolved_replicas) <= 0:
+            raise ValueError("replicas must be positive")
+
+        self._client = client or SandboxClient(
+            endpoint=resolved_endpoint,
+            api_token=resolved_token,
+            timeout=resolved_req_timeout,
+        )
+        self._command_timeout = resolved_cmd_timeout
+        self._default_env = resolved_env
+        self._use_workspace_volume = resolved_use_volume
+        self._volume_prefix = resolved_prefix
+        self._prefer_bash = resolved_prefer_bash
+        self._replicas = int(resolved_replicas) if resolved_replicas is not None else None
+
+        self._lock = threading.Lock()
+        self._sandboxes: dict[str, DeerFlowSandbox] = {}
+        self._scope_to_id: dict[tuple[str, str], str] = {}
+        self._id_to_scope: dict[str, tuple[str, str]] = {}
+        self._shutdown_called = False
+        atexit.register(self.shutdown)
+
+    @staticmethod
+    def _load_sandbox_config() -> Any:
+        try:
+            return get_app_config().sandbox
+        except Exception:
+            return None
+
+    def sandbox_network_mode(self) -> str:
+        # Local Docker runtime enforces NetworkMode="none".
+        return "isolated"
+
+    def acquire(self, thread_id: str | None = None, *, user_id: str | None = None) -> str:
+        scope_key = (user_id or "", thread_id) if thread_id is not None else None
+        with self._lock:
+            if self._shutdown_called:
+                raise RuntimeError("DeerFlowSandboxProvider has been shut down")
+            if scope_key is not None:
+                existing_id = self._scope_to_id.get(scope_key)
+                if existing_id is not None and existing_id in self._sandboxes:
+                    return existing_id
+            if self._replicas is not None and len(self._sandboxes) >= self._replicas:
+                raise SandboxCapacityExceededError(
+                    f"All {self._replicas} sandbox capacity slots are in use",
+                    active=len(self._sandboxes),
+                    warm=0,
+                    reserved=0,
+                    transitioning=0,
+                    replicas=self._replicas,
+                    retry_after_seconds=30.0,
+                )
+
+        if thread_id is not None:
+            sandbox_id = derive_sandbox_scope_token(user_id=user_id or "", thread_id=thread_id)
+        else:
+            sandbox_id = uuid.uuid4().hex[:12]
+
+        suffix = uuid.uuid4().hex[:6]
+        name = f"df-{sandbox_id[:20]}-{suffix}"
+        spec: dict[str, Any] = {
+            "name": name,
+            "workload": "shell",
+        }
+        if self._use_workspace_volume:
+            vol_digest = hashlib.sha256(f"{user_id or ''}:{thread_id or suffix}".encode("utf-8")).hexdigest()[:16]
+            spec["workspace_volume"] = f"{self._volume_prefix}{vol_digest}"
+
+        resp = self._client.create_instance(spec)
+        data = resp.get("data", resp) if isinstance(resp, dict) else {}
+        instance_id = str(data.get("id") or "")
+        if not instance_id:
+            raise RuntimeError(f"sandbox returned no instance id: {resp!r}")
+
+        try:
+            self._client.start_instance(instance_id)
+            sb = DeerFlowSandbox(
+                id=sandbox_id,
+                instance_id=instance_id,
+                client=self._client,
+                default_env=self._default_env,
+                default_timeout=self._command_timeout,
+                prefer_bash=self._prefer_bash,
+            )
+            bootstrap = sb._session.exec_raw(_BOOTSTRAP_COMMAND, cwd="/", timeout_seconds=15)
+            if bootstrap.exit_code != 0:
+                detail = bootstrap.stderr.strip() or bootstrap.stdout.strip() or f"exit {bootstrap.exit_code}"
+                raise RuntimeError(
+                    f"workspace bootstrap failed ({detail}); ensure the configured Docker image pre-creates /mnt/user-data owned by runtime.docker.user"
+                )
+        except BaseException:
+            self._destroy_instance_quietly(instance_id)
+            raise
+
+        with self._lock:
+            if self._shutdown_called:
+                self._destroy_instance_quietly(instance_id)
+                raise RuntimeError("DeerFlowSandboxProvider shut down during acquire")
+            if scope_key is not None and scope_key in self._scope_to_id:
+                existing_id = self._scope_to_id[scope_key]
+                if existing_id in self._sandboxes:
+                    self._destroy_instance_quietly(instance_id)
+                    return existing_id
+            self._sandboxes[sandbox_id] = sb
+            if scope_key is not None:
+                self._scope_to_id[scope_key] = sandbox_id
+                self._id_to_scope[sandbox_id] = scope_key
+        return sandbox_id
+
+    def _destroy_instance_quietly(self, instance_id: str) -> None:
+        try:
+            self._client.stop_instance(instance_id)
+        except Exception:
+            pass
+        try:
+            self._client.remove_instance(instance_id)
+        except Exception:
+            pass
+
+    def get(self, sandbox_id: str) -> Sandbox | None:
+        with self._lock:
+            return self._sandboxes.get(sandbox_id)
+
+    def get_scoped(self, sandbox_id: str, *, thread_id: str, user_id: str) -> Sandbox | None:
+        with self._lock:
+            if self._scope_to_id.get((user_id, thread_id)) != sandbox_id:
+                return None
+            return self._sandboxes.get(sandbox_id)
+
+    def release(self, sandbox_id: str) -> None:
+        with self._lock:
+            sb = self._sandboxes.pop(sandbox_id, None)
+            scope = self._id_to_scope.pop(sandbox_id, None)
+            if scope is not None and self._scope_to_id.get(scope) == sandbox_id:
+                self._scope_to_id.pop(scope, None)
+        if sb is None:
+            return
+        try:
+            self._client.stop_instance(sb.instance_id)
+        except SandboxError as exc:
+            if exc.status not in (404, 409):
+                raise
+        try:
+            self._client.remove_instance(sb.instance_id)
+        except SandboxError as exc:
+            if exc.status != 404:
+                raise
+
+    def reset(self) -> None:
+        self.shutdown()
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._shutdown_called = True
+            ids = list(self._sandboxes.keys())
+        for sid in ids:
+            try:
+                self.release(sid)
+            except Exception as exc:
+                logger.warning("Error releasing sandbox %s during shutdown: %s", sid, exc)
+
+
+# Friendly aliases
+ShellEchoSandbox = DeerFlowSandbox
+ShellEchoSandboxProvider = DeerFlowSandboxProvider
+
+__all__ = [
+    "DeerFlowSandbox",
+    "DeerFlowSandboxProvider",
+    "ShellEchoSandbox",
+    "ShellEchoSandboxProvider",
+]

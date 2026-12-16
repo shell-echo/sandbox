@@ -58,6 +58,7 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
   - **Browser Runtime** — Chromium runtime with egress gateway, CDP fencing, shared capacity/revocation controls, and PostgreSQL action-history witness.
   - **Desktop Runtime** — isolated desktop environment with brokered session handoff and recording support.
 - **Security & Isolation Baseline**: Non-root execution (`1000:1000`), read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, seccomp profiles, internal mTLS/PKI with witness/CRL revocation guards, scoped secret/KMS registries, and fail-closed startup validation.
+- **Agent Framework Ready (MCP & DeerFlow)**: Built-in stdio MCP Server (`cmd/mcp-server`), zero-dependency Python/TypeScript SDKs (`sdk/`), and a drop-in **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`** (`sandbox.deerflow:DeerFlowSandboxProvider`) so `sandbox` can serve directly as DeerFlow's isolated container sandbox without modifying DeerFlow ([DeerFlow Integration Guide](docs/deerflow-integration.md)).
 - **Production Operations Tooling**: PostgreSQL 16 and Redis/Valkey 8 adapters, S3-compatible object storage, backup/PITR verification, low-cardinality telemetry/SLO modeling, rollout/canary/DR planning, hardened multi-platform container builds (`linux/amd64`, `linux/arm64/v8`), and Kubernetes Kustomize overlays.
 
 > **Supported Scope & Non-Claims**  
@@ -111,7 +112,7 @@ docker compose -f deploy/docker-compose.yml up -d
 ./examples/curl-quickstart.sh
 ```
 
-See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server` and Python/TypeScript SDKs).
+See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server` and Python/TypeScript SDKs) and the [DeerFlow Sandbox Integration Guide](docs/deerflow-integration.md) (ready-to-run configs under [`examples/deerflow/`](examples/deerflow/)).
 
 ---
 
@@ -148,7 +149,7 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `full`) |
 | `examples/` | Interactive 30fps Live Workbench, real 4-profile Docker demos, MCP config, and quickstart scripts ([Examples & Demos](examples/demo/README.md)) |
 | `benchmarks/` | Reproducible 6-dimension infrastructure benchmark suite ([Benchmarks](docs/benchmarks.md)) |
-| `sdk/` | Zero-dependency Python (`sdk/python/`) and TypeScript (`sdk/typescript/`) SDKs |
+| `sdk/` | Zero-dependency Python (`sdk/python/`, including `sandbox.deerflow` for DeerFlow) and TypeScript (`sdk/typescript/`) SDKs |
 | `docs/` | Architecture, security, deployment, operations, development, and ADRs |
 
 ---

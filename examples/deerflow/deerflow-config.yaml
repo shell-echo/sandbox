@@ -1,0 +1,16 @@
+# DeerFlow sandbox configuration snippet (merge into DeerFlow's config.yaml).
+# Install the zero-dependency Python SDK into DeerFlow's Python environment first:
+#   pip install -e ./sdk/python
+
+sandbox:
+  use: sandbox.deerflow:DeerFlowSandboxProvider
+  endpoint: http://127.0.0.1:8080
+  # api_token: $SANDBOX_TOKEN   # Optional bearer token if server auth is enabled
+  request_timeout: 60
+  bash_command_timeout: 120     # Clamped to /instances/:id/exec max (300s)
+  use_workspace_volume: true    # Persists /mnt/user-data per (user_id, thread_id)
+  volume_prefix: df-ws-
+  prefer_bash: true
+  replicas: 8
+  environment:
+    PYTHONUNBUFFERED: "1"

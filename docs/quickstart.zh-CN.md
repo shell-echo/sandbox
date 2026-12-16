@@ -59,7 +59,7 @@ SANDBOX_URL=http://127.0.0.1:8080 go run ./cmd/mcp-server
 
 ## 5. 使用零依赖 Python / TypeScript SDK
 
-- **Python SDK**：`pip install -e ./sdk/python`（提供 `SandboxClient`、`SandboxSession` 与 `SandboxManager`）
+- **Python SDK**：`pip install -e ./sdk/python`（提供 `SandboxClient`、`SandboxSession`、`SandboxManager`，以及可选的 [DeerFlow 沙箱适配器](deerflow-integration.zh-CN.md) `sandbox.deerflow:DeerFlowSandboxProvider`）
 - **TypeScript SDK**：位于 `sdk/typescript/`（`@shell-echo/sandbox-sdk`，零第三方运行时依赖）
 
 ---

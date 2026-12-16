@@ -59,7 +59,7 @@ Drop [`examples/mcp-client/mcp-config.json`](../examples/mcp-client/mcp-config.j
 
 ## 5. Use Python & TypeScript SDKs
 
-- **Python SDK**: `pip install -e ./sdk/python` (provides `SandboxClient`, `SandboxSession`, and `SandboxManager`)
+- **Python SDK**: `pip install -e ./sdk/python` (provides `SandboxClient`, `SandboxSession`, `SandboxManager`, and the optional [DeerFlow SandboxProvider](deerflow-integration.md) at `sandbox.deerflow:DeerFlowSandboxProvider`)
 - **TypeScript SDK**: `@shell-echo/sandbox-sdk` in `sdk/typescript/`
 
 ---

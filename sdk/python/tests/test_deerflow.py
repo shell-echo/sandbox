@@ -1,0 +1,363 @@
+"""Unit tests for the DeerFlow SandboxProvider adapter (sandbox.deerflow).
+
+Runs cleanly both with the real ``deerflow-harness`` installed and in a
+zero-dependency environment (via minimal contract-matching stubs).
+"""
+
+from __future__ import annotations
+
+import base64
+import errno
+import http.server
+import importlib
+import json
+import re
+import sys
+import threading
+import types
+import unittest
+from abc import ABC, abstractmethod
+
+
+def _install_deerflow_stubs_if_missing() -> list[str]:
+    """Install minimal DeerFlow contract stubs only when deerflow is absent."""
+    try:
+        import deerflow.sandbox.sandbox  # noqa: F401
+        return []
+    except ImportError:
+        pass
+
+    installed: list[str] = []
+
+    def add_mod(name: str) -> types.ModuleType:
+        mod = types.ModuleType(name)
+        sys.modules[name] = mod
+        installed.append(name)
+        return mod
+
+    for pkg in ("deerflow", "deerflow.config", "deerflow.sandbox"):
+        m = add_mod(pkg)
+        m.__path__ = []  # type: ignore[attr-defined]
+
+    cfg_mod = sys.modules["deerflow.config"]
+    cfg_mod.get_app_config = lambda: types.SimpleNamespace(sandbox=None)  # type: ignore[attr-defined]
+
+    paths_mod = add_mod("deerflow.config.paths")
+    paths_mod.VIRTUAL_PATH_PREFIX = "/mnt/user-data"  # type: ignore[attr-defined]
+
+    dl_mod = add_mod("deerflow.sandbox.download")
+    dl_mod.DEFAULT_DOWNLOAD_LIMIT = 50 * 1024 * 1024  # type: ignore[attr-defined]
+
+    def _download_limit(max_bytes, default_limit):
+        if max_bytes is None:
+            return default_limit
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0:
+            raise ValueError("max_bytes must be a non-negative integer or None")
+        return min(max_bytes, default_limit)
+
+    dl_mod.download_limit = _download_limit  # type: ignore[attr-defined]
+
+    exc_mod = add_mod("deerflow.sandbox.exceptions")
+
+    class SandboxCapacityExceededError(RuntimeError):
+        def __init__(self, msg, **kwargs):
+            super().__init__(msg)
+            self.details = kwargs
+
+    exc_mod.SandboxCapacityExceededError = SandboxCapacityExceededError  # type: ignore[attr-defined]
+
+    id_mod = add_mod("deerflow.sandbox.identity")
+    id_mod.derive_sandbox_scope_token = lambda *, user_id, thread_id: f"tok-{user_id}-{thread_id}"  # type: ignore[attr-defined]
+
+    rf_mod = add_mod("deerflow.sandbox.read_failure")
+
+    class ReadFailureText(str):
+        pass
+
+    rf_mod.ReadFailureText = ReadFailureText  # type: ignore[attr-defined]
+
+    rfc_mod = add_mod("deerflow.sandbox.read_file_contract")
+    rfc_mod.split_file_lines = lambda content: content.splitlines()  # type: ignore[attr-defined]
+
+    rld_mod = add_mod("deerflow.sandbox.remote_list_dir")
+    rld_mod.remote_list_dir_command = lambda path, depth, *, user_data=False: f"LIST_DIR {path} {depth}"  # type: ignore[attr-defined]
+
+    def _parse_list_dir(stdout, resolved, *, pipeline_exit_code=None, user_data=False):
+        if stdout.strip() == "MISSING":
+            raise FileNotFoundError(resolved)
+        return [line for line in stdout.splitlines() if line.strip()]
+
+    rld_mod.parse_remote_list_dir_output = _parse_list_dir  # type: ignore[attr-defined]
+
+    rs_mod = add_mod("deerflow.sandbox.remote_search")
+    rs_mod.remote_search_command = lambda search, root, *, limit: f"SEARCH {root} {search}"  # type: ignore[attr-defined]
+    rs_mod.parse_remote_search_output = lambda stdout, root, *, tool, limit: types.SimpleNamespace(text=stdout, truncated=False)  # type: ignore[attr-defined]
+
+    search_mod = add_mod("deerflow.sandbox.search")
+
+    class GrepMatch:
+        def __init__(self, path: str, line_number: int, line: str):
+            self.path = path
+            self.line_number = line_number
+            self.line = line
+
+    search_mod.GrepMatch = GrepMatch  # type: ignore[attr-defined]
+    search_mod.is_user_data_path = lambda p: p.startswith("/mnt/user-data")  # type: ignore[attr-defined]
+    search_mod.path_matches = lambda pattern, rel: rel.endswith(".py") if "*.py" in pattern else True  # type: ignore[attr-defined]
+    search_mod.should_ignore_path_under_root = lambda entry, root, *, glob=None, user_data=False: "node_modules" in entry  # type: ignore[attr-defined]
+    search_mod.truncate_line = lambda line: line  # type: ignore[attr-defined]
+
+    sb_mod = add_mod("deerflow.sandbox.sandbox")
+    _env_pat = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+    def _validate_extra_env(extra_env):
+        if not extra_env:
+            return
+        for key in extra_env:
+            if not isinstance(key, str) or not _env_pat.fullmatch(key):
+                raise ValueError(f"invalid env key: {key!r}")
+
+    class CommandOutput(str):
+        exit_code: int
+
+        def __new__(cls, output: str, exit_code: int):
+            obj = super().__new__(cls, output)
+            obj.exit_code = exit_code
+            return obj
+
+    class Sandbox(ABC):
+        def __init__(self, id: str):
+            self._id = id
+
+        @property
+        def id(self) -> str:
+            return self._id
+
+        @abstractmethod
+        def execute_command(self, command: str, env=None, timeout=None) -> str: ...
+        @abstractmethod
+        def read_file(self, path: str, start_line=None, end_line=None) -> str: ...
+        @abstractmethod
+        def download_file(self, path: str, *, max_bytes=None) -> bytes: ...
+        @abstractmethod
+        def list_dir(self, path: str, max_depth=2) -> list[str]: ...
+        @abstractmethod
+        def write_file(self, path: str, content: str, append: bool = False) -> None: ...
+        @abstractmethod
+        def glob(self, path: str, pattern: str, *, include_dirs: bool = False, max_results: int = 200): ...
+        @abstractmethod
+        def grep(self, path: str, pattern: str, *, glob=None, literal=False, case_sensitive=False, max_results=100): ...
+        @abstractmethod
+        def update_file(self, path: str, content: bytes) -> None: ...
+
+    sb_mod._validate_extra_env = _validate_extra_env  # type: ignore[attr-defined]
+    sb_mod.CommandOutput = CommandOutput  # type: ignore[attr-defined]
+    sb_mod.Sandbox = Sandbox  # type: ignore[attr-defined]
+
+    sp_mod = add_mod("deerflow.sandbox.sandbox_provider")
+
+    class SandboxProvider(ABC):
+        @abstractmethod
+        def acquire(self, thread_id=None, *, user_id=None) -> str: ...
+        @abstractmethod
+        def get(self, sandbox_id: str): ...
+        @abstractmethod
+        def release(self, sandbox_id: str) -> None: ...
+
+    sp_mod.SandboxProvider = SandboxProvider  # type: ignore[attr-defined]
+    return installed
+
+
+class _DeerFlowMockServer(http.server.BaseHTTPRequestHandler):
+    instances: dict[str, dict] = {}
+    exec_calls: list[dict] = []
+    files: dict[str, bytes] = {}
+    bootstrap_fail = False
+
+    def log_message(self, format, *args):  # noqa: A002
+        return
+
+    def _send(self, code, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _handle_exec(self, body: dict) -> dict:
+        cmd = body.get("command", "")
+        if "mkdir -p /mnt/user-data/workspace" in cmd:
+            if self.bootstrap_fail:
+                return {"stdout": "", "stderr": "Permission denied", "exit_code": 1}
+            return {"stdout": "", "stderr": "", "exit_code": 0}
+        if "FAIL_CMD" in cmd:
+            return {"stdout": "", "stderr": "boom\n", "exit_code": 7}
+        if "ECHO_ENV" in cmd:
+            env = body.get("env") or {}
+            return {"stdout": f"{env.get('DEFAULT_K', '')}|{env.get('CALL_K', '')}", "stderr": "", "exit_code": 0}
+        write_match = re.search(r"printf %s '?([A-Za-z0-9+/=]+)'? \| base64 -d (>>|>) '?([^'\s]+)'?$", cmd)
+        if write_match:
+            chunk = base64.b64decode(write_match.group(1).encode("ascii"))
+            op, path = write_match.group(2), write_match.group(3)
+            self.files[path] = self.files.get(path, b"") + chunk if op == ">>" else chunk
+            return {"stdout": "", "stderr": "", "exit_code": 0}
+        if "echo MISSING" in cmd and "wc -c <" in cmd:
+            m = re.search(r"wc -c < '?([^'\s]+)'?$", cmd)
+            assert m is not None
+            path = m.group(1)
+            if path not in self.files:
+                return {"stdout": "MISSING\n", "stderr": "", "exit_code": 0}
+            return {"stdout": f"{len(self.files[path])}\n", "stderr": "", "exit_code": 0}
+        dd_match = re.search(r"dd if='?([^'\s]+)'? bs=4096 skip=(\d+) count=(\d+)", cmd)
+        if dd_match:
+            path = dd_match.group(1)
+            skip = int(dd_match.group(2)) * 4096
+            count = int(dd_match.group(3)) * 4096
+            encoded = base64.b64encode(self.files[path][skip : skip + count]).decode("ascii")
+            return {"stdout": encoded, "stderr": "", "exit_code": 0}
+        if cmd.startswith("LIST_DIR "):
+            return {"stdout": "/mnt/user-data/workspace\n/mnt/user-data/workspace/a.py\n", "stderr": "", "exit_code": 0}
+        if cmd.startswith("SEARCH "):
+            if "grep " in cmd:
+                return {"stdout": "/mnt/user-data/workspace/a.py:1:hello world\n", "stderr": "", "exit_code": 0}
+            return {"stdout": "/mnt/user-data/workspace/a.py\n/mnt/user-data/workspace/node_modules/x.py\n", "stderr": "", "exit_code": 0}
+        return {"stdout": "ok\n", "stderr": "", "exit_code": 0}
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+        if self.path == "/instances":
+            iid = f"inst-{len(self.instances) + 1}"
+            self.instances[iid] = body
+            self._send(200, {"success": True, "data": {"id": iid}})
+            return
+        if self.path.endswith("/start"):
+            self._send(200, {"success": True, "data": {"state": "running"}})
+            return
+        if self.path.endswith("/stop"):
+            self._send(200, {"success": True, "data": {"state": "stopped"}})
+            return
+        if self.path.endswith("/exec"):
+            self.exec_calls.append(body)
+            self._send(200, {"success": True, "data": self._handle_exec(body)})
+            return
+        self._send(404, {"error": "not found"})
+
+    def do_DELETE(self):
+        if self.path.startswith("/instances/"):
+            iid = self.path.split("/", 2)[2]
+            self.instances.pop(iid, None)
+            self._send(200, {"success": True, "data": {"id": iid}})
+            return
+        self._send(404, {"error": "not found"})
+
+
+class TestDeerFlowProvider(unittest.TestCase):
+    _stubbed_modules: list[str] = []
+
+    @classmethod
+    def setUpClass(cls):
+        cls._stubbed_modules = _install_deerflow_stubs_if_missing()
+        sys.modules.pop("sandbox.deerflow", None)
+        cls.df_mod = importlib.import_module("sandbox.deerflow")
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DeerFlowMockServer)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        sys.modules.pop("sandbox.deerflow", None)
+        for name in cls._stubbed_modules:
+            sys.modules.pop(name, None)
+
+    def setUp(self):
+        _DeerFlowMockServer.instances.clear()
+        _DeerFlowMockServer.exec_calls.clear()
+        _DeerFlowMockServer.files.clear()
+        _DeerFlowMockServer.bootstrap_fail = False
+
+    def test_lifecycle_exec_env_files_and_capacity(self):
+        provider = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            default_env={"DEFAULT_K": "dval"},
+            replicas=1,
+        )
+        try:
+            self.assertEqual(provider.sandbox_network_mode(), "isolated")
+            sid = provider.acquire("t-1", user_id="u-1")
+            # Reuses existing sandbox for same (user, thread)
+            self.assertEqual(provider.acquire("t-1", user_id="u-1"), sid)
+
+            # Enforces replicas capacity on a second scope
+            with self.assertRaises(Exception) as cap_ctx:
+                provider.acquire("t-2", user_id="u-1")
+            self.assertIn("capacity", str(cap_ctx.exception).lower())
+
+            sb = provider.get(sid)
+            self.assertIsNotNone(sb)
+            assert sb is not None
+            self.assertIs(provider.get_scoped(sid, thread_id="t-1", user_id="u-1"), sb)
+            self.assertIsNone(provider.get_scoped(sid, thread_id="t-2", user_id="u-1"))
+            self.assertFalse(sb.persistent_shell_sessions)
+            self.assertTrue(sb.marks_read_failures)
+
+            # Structured env forwarding + invalid key rejection
+            out = sb.execute_command("ECHO_ENV", env={"CALL_K": "cval"}, timeout=30)
+            self.assertEqual(str(out), "dval|cval")
+            self.assertEqual(out.exit_code, 0)
+            with self.assertRaises(ValueError):
+                sb.execute_command("true", env={"BAD-KEY": "1"})
+
+            # Non-zero exit code preserved on CommandOutput
+            err_out = sb.execute_command("FAIL_CMD")
+            self.assertEqual(err_out.exit_code, 7)
+            self.assertIn("Exit Code: 7", err_out)
+
+            # File read/write/slice/download guards
+            sb.write_file("/mnt/user-data/workspace/note.txt", "l1\nl2\nl3\n")
+            self.assertEqual(sb.read_file("/mnt/user-data/workspace/note.txt", start_line=2, end_line=2), "l2")
+            with self.assertRaises(FileNotFoundError):
+                sb.read_file("/mnt/user-data/workspace/missing.txt")
+            with self.assertRaises(PermissionError):
+                sb.download_file("/etc/passwd")
+            with self.assertRaises(PermissionError):
+                sb.download_file("/mnt/user-data/../etc/passwd")
+            with self.assertRaises(OSError) as big_ctx:
+                sb.download_file("/mnt/user-data/workspace/note.txt", max_bytes=2)
+            self.assertEqual(big_ctx.exception.errno, errno.EFBIG)
+
+            # Search hooks (when using stubs, exercises wiring cleanly)
+            if self._stubbed_modules:
+                self.assertIn("/mnt/user-data/workspace/a.py", sb.list_dir("/mnt/user-data/workspace"))
+                paths, trunc = sb.glob("/mnt/user-data/workspace", "**/*.py")
+                self.assertFalse(trunc)
+                self.assertEqual(paths, ["/mnt/user-data/workspace/a.py"])
+                matches, gtrunc = sb.grep("/mnt/user-data/workspace", "hello")
+                self.assertFalse(gtrunc)
+                self.assertEqual(len(matches), 1)
+                self.assertEqual(matches[0].line_number, 1)
+
+            provider.release(sid)
+            self.assertIsNone(provider.get(sid))
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+        finally:
+            provider.shutdown()
+
+    def test_bootstrap_failure_rolls_back_instance(self):
+        _DeerFlowMockServer.bootstrap_fail = True
+        provider = self.df_mod.DeerFlowSandboxProvider(endpoint=f"http://127.0.0.1:{self.port}")
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                provider.acquire("t-fail", user_id="u-1")
+            self.assertIn("workspace bootstrap failed", str(ctx.exception))
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+        finally:
+            provider.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,43 @@
+# Starter sandbox serve configuration for DeerFlow integration.
+# Build the full composite image first:
+#   docker build -t sandbox-full:local profiles/full
+#
+# Run:
+#   ./sandbox serve --config examples/deerflow/sandbox-config.toml
+#
+# On macOS with Docker Desktop, export DOCKER_HOST if needed:
+#   DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" ./sandbox serve --config examples/deerflow/sandbox-config.toml
+
+[application]
+name = "sandbox"
+mode = "development"
+
+[server.api]
+host = "127.0.0.1"
+port = 8080
+
+[repository]
+driver = "file"
+
+[repository.file]
+path = "data/deerflow-instances.json"
+
+[runtime]
+driver = "docker"
+
+[runtime.docker]
+image = "sandbox-full:local"
+pull_policy = "never"
+memory_bytes = 1073741824
+nano_cpus = 2000000000
+pids_limit = 256
+operation_timeout_seconds = 30
+pull_timeout_seconds = 120
+stop_timeout_seconds = 5
+user = "1000:1000"
+command = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"]
+namespace = "deerflow"
+controller_id = "deerflow-local"
+
+[logger]
+level = "info"

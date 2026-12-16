@@ -1,0 +1,111 @@
+# DeerFlow Sandbox Integration
+
+[简体中文](deerflow-integration.zh-CN.md)
+
+`sandbox` can serve directly as an isolated execution backend for **[DeerFlow](https://github.com/bytedance/deer-flow)** without modifying DeerFlow's source code. DeerFlow's `SandboxConfig` dynamically loads custom `SandboxProvider` classes via `sandbox.use`, and the `sandbox-sdk` Python package ships a drop-in adapter at `sandbox.deerflow:DeerFlowSandboxProvider`.
+
+---
+
+## Architecture Mapping
+
+| DeerFlow Abstraction | `sandbox` Implementation |
+| :--- | :--- |
+| `SandboxProvider.acquire` / `release` | `POST /instances` + `start` / `stop` + `DELETE /instances/:id` |
+| Thread workspace (`/mnt/user-data/{workspace,uploads,outputs}`) | Per-scope Docker named volume (`workspace_volume`) mounted at `/mnt/user-data` |
+| `Sandbox.execute_command(..., env=..., timeout=...)` | `POST /instances/:id/exec` with structured POSIX `env` pass-through (Docker `ExecCreateOptions.Env`, zero shell splicing) and `CommandOutput(exit_code=...)` |
+| `Sandbox.write_file` / `update_file` / `read_file` / `download_file` | Chunked base64/`dd` I/O safely operating across `/instances/:id/exec` bounds (`32 KiB` command / `256 KiB` stdout), enforcing `FileNotFoundError`, `PermissionError`, and `errno.EFBIG` |
+| `Sandbox.list_dir` / `glob` / `grep` | Native DeerFlow `remote_list_dir_command` & `remote_search_command` contracts |
+| Isolation baseline | Non-root user (`1000:1000`), read-only rootfs, `--cap-drop ALL`, `no-new-privileges`, `NetworkMode=none` (`sandbox_network_mode() == "isolated"`) |
+
+---
+
+## Quick Start
+
+### 1. Build the `sandbox-full:local` Runtime Image
+
+DeerFlow agents expect `bash`, `python3`, GNU `find`/`grep`, and a writable `/mnt/user-data/{workspace,uploads,outputs}` directory owned by the container's non-root user. Build the composite profile image:
+
+```bash
+docker build -t sandbox-full:local profiles/full
+```
+
+> [!IMPORTANT]
+> Do **not** pair `workspace_volume` with stock `alpine:3.23` + `user = "65532:65532"`. Because stock Alpine does not pre-create `/mnt/user-data` owned by `65532:65532`, Docker initializes the named volume as `root:root (0755)` and non-root writes fail with `Permission denied`. `profiles/full` pre-creates `/mnt/user-data/{workspace,uploads,outputs}` owned by `1000:1000`, so Docker copies that ownership onto every newly created thread volume automatically.
+
+### 2. Start `sandbox serve` with the Docker Driver
+
+```bash
+go build -o sandbox .
+./sandbox serve --config examples/deerflow/sandbox-config.toml
+```
+
+On macOS with Docker Desktop, point `DOCKER_HOST` to your user Docker socket if `/var/run/docker.sock` is absent:
+
+```bash
+DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" \
+  ./sandbox serve --config examples/deerflow/sandbox-config.toml
+```
+
+Verify health:
+
+```bash
+curl http://127.0.0.1:8080/health
+```
+
+### 3. Install `sandbox-sdk` into DeerFlow's Environment
+
+Install the zero-dependency Python SDK into the same Python virtual environment that runs DeerFlow:
+
+```bash
+pip install -e ./sdk/python
+```
+
+### 4. Configure DeerFlow (`config.yaml`)
+
+Merge [`examples/deerflow/deerflow-config.yaml`](../examples/deerflow/deerflow-config.yaml) into your DeerFlow `config.yaml`:
+
+```yaml
+sandbox:
+  use: sandbox.deerflow:DeerFlowSandboxProvider
+  endpoint: http://127.0.0.1:8080
+  request_timeout: 60
+  bash_command_timeout: 120
+  use_workspace_volume: true
+  volume_prefix: df-ws-
+  prefer_bash: true
+  replicas: 8
+  environment:
+    PYTHONUNBUFFERED: "1"
+```
+
+---
+
+## Configuration Options
+
+All options are placed under `sandbox:` in DeerFlow's `config.yaml`:
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `use` | — | Must be `sandbox.deerflow:DeerFlowSandboxProvider` (or alias `sandbox.deerflow:ShellEchoSandboxProvider`). |
+| `endpoint` | `$SANDBOX_URL` or `http://127.0.0.1:8080` | Base URL of `sandbox serve`. |
+| `api_token` | `$SANDBOX_TOKEN` or unset | Optional bearer token sent via `Authorization: Bearer ...`. |
+| `request_timeout` | `60` | HTTP request timeout in seconds. |
+| `bash_command_timeout` | `120` | Per-command timeout in seconds (clamped to `/instances/:id/exec` max `300`). |
+| `environment` | `{}` | Default POSIX environment variables injected into every command execution. |
+| `use_workspace_volume` | `true` | Mounts a deterministic per-`(user_id, thread_id)` Docker named volume at `/mnt/user-data`, preserving files across container release/re-acquire. |
+| `volume_prefix` | `df-ws-` | Prefix for named workspace volumes (`[A-Za-z0-9._-]{1,32}`). |
+| `prefer_bash` | `true` | Runs commands via `/bin/bash -c` when present in the image, falling back to `/bin/sh -c`. |
+| `replicas` | unset | Optional maximum concurrent active sandboxes tracked by this provider process. |
+
+---
+
+## Known Boundaries & Notes
+
+- **Air-gapped network (`NetworkMode=none`)**: The local Docker driver enforces `NetworkMode=none`, and `DeerFlowSandboxProvider.sandbox_network_mode()` advertises `"isolated"`. Commands inside the container cannot make outbound internet requests (such as `pip install` or `curl` to external hosts). For controlled outbound browser/agent access, deploy the full Product/Provider stack with the Egress Gateway.
+- **Exec bounds**: `/instances/:id/exec` enforces `32 KiB` max command bytes, `256 KiB` max captured stdout/stderr bytes, `64` max env vars (`32 KiB` total), and `300s` max timeout. File transfers (`write_file`, `update_file`, `read_file`, `download_file`) automatically chunk payloads to operate smoothly beyond those limits.
+- **Named volume cleanup**: Releasing a sandbox stops and removes its container while intentionally preserving its named workspace volume so resumed DeerFlow threads keep `/mnt/user-data`. Periodically prune obsolete `df-ws-*` volumes according to your retention policy.
+- **Verification**: Run the Python SDK unit tests (zero external dependencies required):
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest discover -v -s sdk/python/tests
+```

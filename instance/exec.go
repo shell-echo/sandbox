@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
 
 const (
-	MaxExecCommandBytes = 32 << 10
-	MaxExecOutputBytes  = 256 << 10
-	DefaultExecTimeout  = 30 * time.Second
-	MaxExecTimeout      = 300 * time.Second
+	MaxExecCommandBytes  = 32 << 10
+	MaxExecOutputBytes   = 256 << 10
+	MaxExecEnvVars       = 64
+	MaxExecEnvKeyBytes   = 128
+	MaxExecEnvValueBytes = 8 << 10
+	MaxExecEnvTotalBytes = 32 << 10
+	DefaultExecTimeout   = 30 * time.Second
+	MaxExecTimeout       = 300 * time.Second
 )
 
 // ErrExecUnsupported is returned when the configured runtime driver does not
@@ -21,12 +26,14 @@ var ErrExecUnsupported = errors.New("instance exec is not supported by the activ
 
 // ExecRequest specifies one bounded command execution inside a running instance.
 type ExecRequest struct {
-	Command        string `json:"command"`
-	Cwd            string `json:"cwd,omitempty"`
-	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	Command        string            `json:"command"`
+	Cwd            string            `json:"cwd,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
+	TimeoutSeconds int               `json:"timeout_seconds,omitempty"`
 }
 
-// Validate enforces bounded command length, clean working directory, and timeout.
+// Validate enforces bounded command length, clean working directory, valid
+// POSIX environment variables, and bounded timeout.
 func (r ExecRequest) Validate() error {
 	if strings.TrimSpace(r.Command) == "" {
 		return fmt.Errorf("%w: command is required", ErrInvalidSpec)
@@ -42,10 +49,65 @@ func (r ExecRequest) Validate() error {
 			return fmt.Errorf("%w: cwd must be a clean absolute path", ErrInvalidSpec)
 		}
 	}
+	if len(r.Env) > MaxExecEnvVars {
+		return fmt.Errorf("%w: env exceeds %d variables", ErrInvalidSpec, MaxExecEnvVars)
+	}
+	totalEnvBytes := 0
+	for key, val := range r.Env {
+		if !isValidExecEnvKey(key) {
+			return fmt.Errorf("%w: invalid env variable name %q", ErrInvalidSpec, key)
+		}
+		if len(val) > MaxExecEnvValueBytes {
+			return fmt.Errorf("%w: env variable %q exceeds %d bytes", ErrInvalidSpec, key, MaxExecEnvValueBytes)
+		}
+		if strings.ContainsRune(val, 0) {
+			return fmt.Errorf("%w: env variable %q contains NUL byte", ErrInvalidSpec, key)
+		}
+		totalEnvBytes += len(key) + len(val) + 1
+		if totalEnvBytes > MaxExecEnvTotalBytes {
+			return fmt.Errorf("%w: total env size exceeds %d bytes", ErrInvalidSpec, MaxExecEnvTotalBytes)
+		}
+	}
 	if r.TimeoutSeconds < 0 || time.Duration(r.TimeoutSeconds)*time.Second > MaxExecTimeout {
 		return fmt.Errorf("%w: timeout_seconds must be between 0 and %d", ErrInvalidSpec, int(MaxExecTimeout.Seconds()))
 	}
 	return nil
+}
+
+// SortedEnv returns the request's environment variables in deterministic
+// KEY=VALUE form for container exec APIs.
+func (r ExecRequest) SortedEnv() []string {
+	if len(r.Env) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(r.Env))
+	for k := range r.Env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, k+"="+r.Env[k])
+	}
+	return out
+}
+
+func isValidExecEnvKey(key string) bool {
+	if len(key) == 0 || len(key) > MaxExecEnvKeyBytes {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isLetter {
+			return false
+		}
+		if !isLetter && !isDigit {
+			return false
+		}
+	}
+	return true
 }
 
 // Timeout returns the effective bounded timeout duration.
