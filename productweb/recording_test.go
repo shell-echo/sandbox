@@ -478,6 +478,25 @@ func TestIfNoneMatchRespectsQuotedCommas(t *testing.T) {
 	if ifNoneMatchMatches([]string{`"ok", "bad"junk`}, `"ok"`) {
 		t.Fatal("malformed list element falsely matched")
 	}
+	// F5-P3-01: RFC 9110 combined multi-header validation, standalone wildcard, and etagc character rules.
+	if ifNoneMatchMatches([]string{`"ok"`, `"bad"junk`}, `"ok"`) {
+		t.Fatal("multi-header with malformed second line falsely matched")
+	}
+	if ifNoneMatchMatches([]string{`"ok", "bad tag"`}, `"ok"`) {
+		t.Fatal("opaque-tag containing illegal space (non-etagc) falsely matched")
+	}
+	if ifNoneMatchMatches([]string{`*`, `"ok"`}, `"ok"`) {
+		t.Fatal("multi-header combining wildcard and entity-tag falsely matched")
+	}
+	if ifNoneMatchMatches([]string{"\"ok\", \"bad\x7ftag\""}, `"ok"`) {
+		t.Fatal("opaque-tag containing DEL control byte falsely matched")
+	}
+	if ifNoneMatchMatches([]string{`w/"ok"`}, `"ok"`) {
+		t.Fatal("lowercase weak prefix w/ falsely matched")
+	}
+	if !ifNoneMatchMatches([]string{`"x"`, `W/"ok"`}, `"ok"`) {
+		t.Fatal("expected valid multi-header list to match")
+	}
 }
 
 type singleSummaryCatalogSpy struct {
@@ -599,8 +618,8 @@ func TestRecordingWebMFullExportQueriesSummaryExactlyOnce(t *testing.T) {
 		t.Fatalf("calls summary=%d page=%d reads=%d; want 1, 1, 1", cat.summaryCalls.Load(), cat.pageCalls.Load(), content.reads.Load())
 	}
 	etag := rec.Header().Get("ETag")
-	if !strings.HasPrefix(etag, `"webm-v4-`) {
-		t.Fatalf("etag=%q; want v4 muxer prefix", etag)
+	if !strings.HasPrefix(etag, `"webm-v5-`) {
+		t.Fatalf("etag=%q; want v5 muxer prefix", etag)
 	}
 
 	// 304 calls GetRecordingSummary once more (total 2), zero page loads, zero content reads.

@@ -25,7 +25,7 @@ import (
 const (
 	// MuxerVersion identifies the WebM container/validation format for cache keys.
 	// Bump whenever output or frame-validation semantics change.
-	MuxerVersion = "v4"
+	MuxerVersion = "v5"
 
 	DefaultWidth           = 1280
 	DefaultHeight          = 720
@@ -346,10 +346,11 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 					}
 					return nil
 				}
-			} else if pkt.Timestamp == st.lastRTPTS && pkt.SequenceNumber == st.lastStartSeq {
-				// Exact duplicate retransmission of the last emitted frame on the
-				// active stream: drop cleanly while preserving lastFrameEndSeq and
-				// needKeyframe so the next valid inter-frame is not disrupted.
+			} else if int32(pkt.Timestamp-st.lastRTPTS) <= 0 && int16(pkt.SequenceNumber-st.lastEndSeq) <= 0 {
+				// Duplicate or delayed retransmission of an already-emitted frame on the
+				// active stream (both RTP timestamp and sequence are at-or-before the
+				// last emitted frame): drop cleanly while preserving lastFrameEndSeq,
+				// needKeyframe, and any in-flight frame so subsequent inter-frames stay intact.
 				m.droppedFrames++
 				if !pkt.Marker {
 					m.ignoringDup = true
@@ -359,6 +360,7 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 				return nil
 			}
 		}
+		m.ignoringDup = false
 
 		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
 			// Assemble a foreign-SSRC switch candidate separately and commit the
@@ -417,6 +419,16 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 		// Delayed continuation/tail packets from a foreign SSRC are ignored
 		// without disrupting the active stream's in-flight frame or reference chain.
 		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
+			m.droppedFrames++
+			return nil
+		}
+		// Stale/retransmitted continuation packets belonging to an already-emitted
+		// frame on the active SSRC are dropped without poisoning needKeyframe
+		// or aborting an unrelated in-flight frame.
+		if st, seen := m.recentSSRCs[pkt.SSRC]; seen && st.hasEmitted &&
+			(!m.inFrame || pkt.Timestamp != m.frameTS) &&
+			int32(pkt.Timestamp-st.lastRTPTS) <= 0 &&
+			int16(pkt.SequenceNumber-st.lastEndSeq) <= 0 {
 			m.droppedFrames++
 			return nil
 		}

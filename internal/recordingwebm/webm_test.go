@@ -451,6 +451,112 @@ func TestRemuxSegmentsSSRCSwitchBackLateTailIsolationAndDuplicateFirstFrame(t *t
 	}
 }
 
+func TestRemuxSegmentsDelayedKeyframeRetransmitPreservesActiveReferenceChain(t *testing.T) {
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name     string
+		maxChunk int
+		wantPkts int
+	}{
+		{name: "single_packet_keyframe", maxChunk: 200, wantPkts: 1},
+		{name: "three_packet_keyframe", maxChunk: 30, wantPkts: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			seq := uint16(42)
+			kPkts := packetizeVP8WithSSRC(0xDDD, &seq, 9000, makeVP8Keyframe(640, 360, 70), tc.maxChunk)
+			if len(kPkts) != tc.wantPkts {
+				t.Fatalf("expected %d keyframe packets, got %d", tc.wantPkts, len(kPkts))
+			}
+			i1Pkts := packetizeVP8WithSSRC(0xDDD, &seq, 12000, makeVP8Interframe(50), 200)
+			i2Pkts := packetizeVP8WithSSRC(0xDDD, &seq, 15000, makeVP8Interframe(50), 200)
+
+			// Sequence: K -> I1 -> delayed retransmit K -> I2 (F5-P2-01).
+			var seg bytes.Buffer
+			for _, raw := range kPkts {
+				seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+			}
+			for _, raw := range i1Pkts {
+				seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+			}
+			for _, raw := range kPkts {
+				seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(45 * time.Millisecond), "payload": raw}))
+			}
+			for _, raw := range i2Pkts {
+				seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+			}
+
+			var out bytes.Buffer
+			stats, err := RemuxSegments(context.Background(), [][]byte{seg.Bytes()}, &out, Options{})
+			if err != nil {
+				t.Fatalf("RemuxSegments: %v", err)
+			}
+			if stats.FramesWritten != 3 || stats.Keyframes != 1 || stats.DroppedFrames != 1 {
+				t.Fatalf("delayed retransmit stats = %+v, want 3 frames, 1 keyframe, 1 dropped", stats)
+			}
+		})
+	}
+
+	t.Run("stray_delayed_continuation_packet", func(t *testing.T) {
+		seq := uint16(42)
+		kPkts := packetizeVP8WithSSRC(0xDDD, &seq, 9000, makeVP8Keyframe(640, 360, 70), 30)
+		i1Pkts := packetizeVP8WithSSRC(0xDDD, &seq, 12000, makeVP8Interframe(50), 200)
+		i2Pkts := packetizeVP8WithSSRC(0xDDD, &seq, 15000, makeVP8Interframe(50), 200)
+
+		var seg bytes.Buffer
+		for _, raw := range kPkts {
+			seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+		}
+		for _, raw := range i1Pkts {
+			seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+		}
+		// Stray middle continuation packet (seq=43) of earlier K arrives without start packet.
+		seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(45 * time.Millisecond), "payload": kPkts[1]}))
+		for _, raw := range i2Pkts {
+			seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+		}
+
+		var out bytes.Buffer
+		stats, err := RemuxSegments(context.Background(), [][]byte{seg.Bytes()}, &out, Options{})
+		if err != nil {
+			t.Fatalf("RemuxSegments: %v", err)
+		}
+		if stats.FramesWritten != 3 || stats.Keyframes != 1 || stats.DroppedFrames != 1 {
+			t.Fatalf("stray continuation stats = %+v, want 3 frames, 1 keyframe, 1 dropped", stats)
+		}
+	})
+
+	t.Run("wraparound_seq_and_rtp_ts_delayed_retransmit", func(t *testing.T) {
+		seq := uint16(65535)
+		kPkts := packetizeVP8WithSSRC(0xEEE, &seq, 0xFFFFF000, makeVP8Keyframe(640, 360, 60), 200)
+		i1Pkts := packetizeVP8WithSSRC(0xEEE, &seq, 0x00000770, makeVP8Interframe(50), 200)
+		i2Pkts := packetizeVP8WithSSRC(0xEEE, &seq, 0x00001328, makeVP8Interframe(50), 200)
+
+		var seg bytes.Buffer
+		for _, raw := range kPkts {
+			seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+		}
+		for _, raw := range i1Pkts {
+			seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+		}
+		for _, raw := range kPkts {
+			seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(45 * time.Millisecond), "payload": raw}))
+		}
+		for _, raw := range i2Pkts {
+			seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+		}
+
+		var out bytes.Buffer
+		stats, err := RemuxSegments(context.Background(), [][]byte{seg.Bytes()}, &out, Options{})
+		if err != nil {
+			t.Fatalf("RemuxSegments: %v", err)
+		}
+		if stats.FramesWritten != 3 || stats.Keyframes != 1 || stats.DroppedFrames != 1 {
+			t.Fatalf("wraparound delayed retransmit stats = %+v, want 3 frames, 1 keyframe, 1 dropped", stats)
+		}
+	})
+}
+
 func BenchmarkRemuxSegments30FPS(b *testing.B) {
 	// Simulate 10 seconds of 30fps VP8 video (300 frames, ~4 KiB/frame => ~1.2 MiB).
 	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)

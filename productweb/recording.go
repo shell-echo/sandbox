@@ -438,24 +438,34 @@ func (s *Server) writeWebMExportError(writer http.ResponseWriter, streamWriter *
 }
 
 // ifNoneMatchMatches implements RFC 9110 §13.1.2 weak ETag comparison across
-// comma-separated If-None-Match lists and wildcard "*", respecting quoted
-// opaque-tag boundaries and rejecting malformed trailing tokens or missing
-// separators (e.g. `"ok"junk` or `"x""ok"`).
+// combined If-None-Match header lines, enforcing standalone wildcard "*",
+// strict quoted opaque-tag boundaries and RFC 9110 §8.8.3 etagc character rules.
 func ifNoneMatchMatches(headers []string, currentETag string) bool {
-	target := strings.TrimPrefix(strings.TrimSpace(currentETag), "W/")
-	if target == "" {
+	target := strings.TrimPrefix(strings.Trim(currentETag, " \t"), "W/")
+	if !isValidOpaqueTag(target) || len(headers) == 0 {
 		return false
 	}
-	for _, header := range headers {
-		if matched, valid := matchIfNoneMatchHeader(header, target); valid && matched {
-			return true
+	combined := strings.Join(headers, ", ")
+	matched, valid := matchIfNoneMatchHeader(combined, target)
+	return valid && matched
+}
+
+func isValidOpaqueTag(tag string) bool {
+	if len(tag) < 2 || tag[0] != '"' || tag[len(tag)-1] != '"' {
+		return false
+	}
+	for i := 1; i < len(tag)-1; i++ {
+		b := tag[i]
+		// RFC 9110 §8.8.3: etagc = %x21 / %x23-7E / obs-text (%x80-FF)
+		if b != 0x21 && !(b >= 0x23 && b <= 0x7E) && b < 0x80 {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 func matchIfNoneMatchHeader(header, target string) (matched bool, valid bool) {
-	rest := strings.TrimSpace(header)
+	rest := strings.Trim(header, " \t")
 	if rest == "" {
 		return false, false
 	}
@@ -483,6 +493,9 @@ func matchIfNoneMatchHeader(header, target string) (matched bool, valid bool) {
 			return false, false
 		}
 		tag := rest[:end+2]
+		if !isValidOpaqueTag(tag) {
+			return false, false
+		}
 		rest = strings.TrimLeft(rest[end+2:], " \t")
 		if len(rest) > 0 {
 			if rest[0] != ',' {
