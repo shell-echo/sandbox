@@ -2,8 +2,8 @@
   "schema_version": 2,
   "evidence_profile": "browser-downstream-fencing-e2e-v1",
   "sources": {
-    "provider_revision": "e3f6e387aab97539222f0544d78ae9f89870534b",
-    "harness_baseline": "e3f6e387aab97539222f0544d78ae9f89870534b",
+    "provider_revision": "0c496771089685975ea7deda5de3b522432fbf96",
+    "harness_baseline": "0c496771089685975ea7deda5de3b522432fbf96",
     "gateway_component": {
       "path": "gateway/composition/browser.go",
       "revision": "b4d41c9a32b4ccf39edaba3fb8bf5ad239c1f945"

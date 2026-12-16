@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	ProviderCommit   = "e3f6e387aab97539222f0544d78ae9f89870534b"
+	ProviderCommit   = "0c496771089685975ea7deda5de3b522432fbf96"
 	ContractNS       = "urn:shell-echo:sandbox:provider-v1"
 	ContractRevision = "c836637dc6a923f06a0d5346d42c3f95af5208ff"
 	ContractTree     = "3b89227388128e1ef37206dcee7a583973588380"
