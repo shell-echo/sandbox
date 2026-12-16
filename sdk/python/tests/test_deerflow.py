@@ -732,6 +732,116 @@ class TestDeerFlowProvider(unittest.TestCase):
             b_release.set()
             provider4.shutdown()
 
+    def test_workspace_key_v2_empty_thread_busy_retry_and_protected_remove(self):
+        from sandbox.client import SandboxClient, SandboxError
+
+        # 1. v2 volume key encoding eliminates ':' delimiter ambiguity, and anonymous
+        #    sessions derive workspace identity from full UUIDv4 rather than the 6-char display suffix
+        #    (verified with deterministic UUIDs sharing identical first 6 hex chars for both v1 and v2).
+        import uuid as _uuid_mod
+        from unittest.mock import patch
+
+        for key_ver in ("v1", "v2"):
+            p_ver = self.df_mod.DeerFlowSandboxProvider(
+                client=SandboxClient(endpoint=f"http://127.0.0.1:{self.port}"),
+                volume_key_version=key_ver,
+            )
+            try:
+                if key_ver == "v2":
+                    _, spec_a = p_ver._prepare_instance_spec("c", "a:b")
+                    _, spec_b = p_ver._prepare_instance_spec("b:c", "a")
+                    self.assertNotEqual(spec_a["workspace_volume"], spec_b["workspace_volume"])
+                    self.assertEqual(len(spec_a["workspace_volume"]), len("df-ws-") + 32)
+
+                # Two anonymous calls whose UUIDs have identical 6-char prefix ("deadbe")
+                # must produce identical display suffix yet distinct workspace_volume!
+                u_id1 = _uuid_mod.UUID("11111111-1111-4111-8111-111111111111")
+                u_ws1 = _uuid_mod.UUID("deadbe00-0000-4000-8000-000000000001")
+                u_id2 = _uuid_mod.UUID("22222222-2222-4222-8222-222222222222")
+                u_ws2 = _uuid_mod.UUID("deadbeff-ffff-4fff-8fff-ffffffffffff")
+                with patch.object(self.df_mod.uuid, "uuid4", side_effect=[u_id1, u_ws1, u_id2, u_ws2]):
+                    _, anon1 = p_ver._prepare_instance_spec(None, "u1")
+                    _, anon2 = p_ver._prepare_instance_spec(None, "u1")
+                self.assertEqual(anon1["name"].rsplit("-", 1)[-1], "deadbe")
+                self.assertEqual(anon2["name"].rsplit("-", 1)[-1], "deadbe")
+                self.assertNotEqual(anon1["workspace_volume"], anon2["workspace_volume"])
+            finally:
+                p_ver.shutdown()
+
+        # 2. Empty thread_id="" behaves consistently as unscoped (not colliding with scope_key).
+        p_empty = self.df_mod.DeerFlowSandboxProvider(
+            client=SandboxClient(endpoint=f"http://127.0.0.1:{self.port}"),
+        )
+        try:
+            sid1 = p_empty.acquire("", user_id="u-1")
+            sid2 = p_empty.acquire("", user_id="u-1")
+            self.assertNotEqual(sid1, sid2)
+            p_empty.release(sid1)
+            p_empty.release(sid2)
+        finally:
+            p_empty.shutdown()
+
+        # 3. Transient 409 instance.workspace_busy is retried with bounded backoff.
+        _DeerFlowMockServer.instances.clear()
+        client_busy = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_create = client_busy.create_instance
+        busy_remaining = {"n": 2}
+
+        def flaky_create(spec):
+            if busy_remaining["n"] > 0:
+                busy_remaining["n"] -= 1
+                raise SandboxError(
+                    409,
+                    "workspace busy",
+                    {"code": "instance.workspace_busy", "message": "workspace is attached to another instance"},
+                )
+            return orig_create(spec)
+
+        client_busy.create_instance = flaky_create  # type: ignore[method-assign]
+        p_busy = self.df_mod.DeerFlowSandboxProvider(
+            client=client_busy,
+            workspace_busy_retries=3,
+            workspace_busy_backoff=0.01,
+        )
+        try:
+            sid = p_busy.acquire("t-busy", user_id="u-1")
+            self.assertIsNotNone(p_busy.get(sid))
+            self.assertEqual(busy_remaining["n"], 0)
+            p_busy.release(sid)
+        finally:
+            p_busy.shutdown()
+
+        # 4. 409 instance.workspace_protected on remove preserves unreleased tracking and surfaces error.
+        _DeerFlowMockServer.instances.clear()
+        client_prot = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_remove = client_prot.remove_instance
+        protect_flag = {"on": True}
+
+        def protected_remove(iid: str):
+            if protect_flag["on"]:
+                raise SandboxError(
+                    409,
+                    "workspace protected",
+                    {"code": "instance.workspace_protected", "message": "uncommitted data"},
+                )
+            return orig_remove(iid)
+
+        client_prot.remove_instance = protected_remove  # type: ignore[method-assign]
+        p_prot = self.df_mod.DeerFlowSandboxProvider(client=client_prot, replicas=1)
+        try:
+            sid = p_prot.acquire("t-prot", user_id="u-1")
+            with self.assertRaises(SandboxError) as ctx_err:
+                p_prot.release(sid)
+            self.assertEqual(ctx_err.exception.status, 409)
+            self.assertEqual(len(p_prot._releasing_instances), 1)
+            # Once protection clears, shutdown cleans it up.
+            protect_flag["on"] = False
+            p_prot.shutdown()
+            self.assertEqual(p_prot._releasing_instances, {})
+        finally:
+            protect_flag["on"] = False
+            p_prot.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/s3client"
 	"github.com/shell-echo/sandbox/internal/secretfile"
 	"github.com/shell-echo/sandbox/product"
 	blobs3 "github.com/shell-echo/sandbox/product/adapter/blob/s3"
@@ -23,8 +24,9 @@ const (
 )
 
 type productObjectStorageCredentials struct {
-	AccessKeyID string `json:"access_key_id"`
-	SecretKey   string `json:"secret_key"`
+	AccessKeyID  string `json:"access_key_id"`
+	SecretKey    string `json:"secret_key"`
+	SessionToken string `json:"session_token,omitempty"`
 }
 
 // buildProductProductionObjectStorage loads the private 0600 credentials file
@@ -68,15 +70,17 @@ func buildProductProductionObjectStorage(cfg config.ProductObjectStorageConfig) 
 	}
 	timeout := time.Duration(cfg.RequestTimeoutSeconds) * time.Second
 	store, err := blobs3.New(blobs3.Config{
-		Endpoint:       cfg.Endpoint,
-		Bucket:         cfg.Bucket,
-		Region:         cfg.Region,
-		KeyPrefix:      cfg.KeyPrefix,
-		AccessKeyID:    creds.AccessKeyID,
-		SecretKey:      creds.SecretKey,
-		TLSConfig:      tlsCfg,
-		RequestTimeout: timeout,
-		MaxObjectBytes: cfg.MaxObjectBytes,
+		Endpoint:        cfg.Endpoint,
+		Bucket:          cfg.Bucket,
+		Region:          cfg.Region,
+		AddressingStyle: s3client.AddressingStyle(cfg.AddressingStyle),
+		KeyPrefix:       cfg.KeyPrefix,
+		AccessKeyID:     creds.AccessKeyID,
+		SecretKey:       creds.SecretKey,
+		SessionToken:    creds.SessionToken,
+		TLSConfig:       tlsCfg,
+		RequestTimeout:  timeout,
+		MaxObjectBytes:  cfg.MaxObjectBytes,
 	})
 	if err != nil {
 		return nil, errors.New("construct product object storage adapter: invalid configuration")

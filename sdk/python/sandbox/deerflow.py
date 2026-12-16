@@ -19,6 +19,7 @@ import posixpath
 import re
 import shlex
 import threading
+import time
 import uuid
 from typing import Any
 
@@ -54,10 +55,14 @@ DEFAULT_ENDPOINT = "http://127.0.0.1:8080"
 DEFAULT_REQUEST_TIMEOUT = 60.0
 DEFAULT_COMMAND_TIMEOUT = 120.0
 DEFAULT_VOLUME_PREFIX = "df-ws-"
+DEFAULT_VOLUME_KEY_VERSION = "v1"
+DEFAULT_WORKSPACE_BUSY_RETRIES = 3
+DEFAULT_WORKSPACE_BUSY_BACKOFF = 0.5
 _BOOTSTRAP_COMMAND = (
     "mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs"
 )
 _VOLUME_PREFIX_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+_VALID_VOLUME_KEY_VERSIONS = frozenset({"v1", "v2"})
 
 
 def _resolve_abs_path(path: str) -> str:
@@ -325,6 +330,9 @@ class DeerFlowSandboxProvider(SandboxProvider):
         default_env: dict[str, str] | None = None,
         use_workspace_volume: bool | None = None,
         volume_prefix: str | None = None,
+        volume_key_version: str | None = None,
+        workspace_busy_retries: int | None = None,
+        workspace_busy_backoff: float | None = None,
         prefer_bash: bool | None = None,
         replicas: int | None = None,
         client: SandboxClient | None = None,
@@ -372,6 +380,25 @@ class DeerFlowSandboxProvider(SandboxProvider):
         )
         if not _VOLUME_PREFIX_RE.fullmatch(resolved_prefix):
             raise ValueError(f"invalid volume_prefix: {resolved_prefix!r}")
+        resolved_key_version = str(
+            volume_key_version
+            if volume_key_version is not None
+            else getattr(cfg, "volume_key_version", DEFAULT_VOLUME_KEY_VERSION)
+        )
+        if resolved_key_version not in _VALID_VOLUME_KEY_VERSIONS:
+            raise ValueError(f"invalid volume_key_version: {resolved_key_version!r}")
+        resolved_busy_retries = int(
+            workspace_busy_retries
+            if workspace_busy_retries is not None
+            else getattr(cfg, "workspace_busy_retries", DEFAULT_WORKSPACE_BUSY_RETRIES)
+        )
+        resolved_busy_backoff = float(
+            workspace_busy_backoff
+            if workspace_busy_backoff is not None
+            else getattr(cfg, "workspace_busy_backoff", DEFAULT_WORKSPACE_BUSY_BACKOFF)
+        )
+        if resolved_busy_retries < 0 or resolved_busy_backoff < 0:
+            raise ValueError("workspace_busy_retries and workspace_busy_backoff must be non-negative")
 
         resolved_prefer_bash = (
             bool(prefer_bash)
@@ -393,6 +420,9 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._default_env = resolved_env
         self._use_workspace_volume = resolved_use_volume
         self._volume_prefix = resolved_prefix
+        self._volume_key_version = resolved_key_version
+        self._workspace_busy_retries = resolved_busy_retries
+        self._workspace_busy_backoff = resolved_busy_backoff
         self._prefer_bash = resolved_prefer_bash
         self._replicas = int(resolved_replicas) if resolved_replicas is not None else None
 
@@ -424,29 +454,64 @@ class DeerFlowSandboxProvider(SandboxProvider):
     def _prepare_instance_spec(
         self, thread_id: str | None, user_id: str | None
     ) -> tuple[str, dict[str, Any]]:
-        if thread_id is not None:
-            sandbox_id = derive_sandbox_scope_token(user_id=user_id or "", thread_id=thread_id)
+        normalized_thread_id = thread_id if (thread_id is not None and thread_id != "") else None
+        uid = user_id or ""
+        if normalized_thread_id is not None:
+            sandbox_id = derive_sandbox_scope_token(user_id=uid, thread_id=normalized_thread_id)
         else:
             sandbox_id = uuid.uuid4().hex[:12]
 
-        suffix = uuid.uuid4().hex[:6]
+        anonymous_workspace_id = uuid.uuid4().hex
+        suffix = anonymous_workspace_id[:6]
         name = f"df-{sandbox_id[:20]}-{suffix}"
         spec: dict[str, Any] = {
             "name": name,
             "workload": "shell",
         }
         if self._use_workspace_volume:
-            vol_digest = hashlib.sha256(
-                f"{user_id or ''}:{thread_id or suffix}".encode("utf-8")
-            ).hexdigest()[:16]
+            # Use full 128-bit randomness for anonymous (no thread_id) workspaces
+            # instead of the 24-bit display suffix so persisted volumes do not collide.
+            tid = normalized_thread_id if normalized_thread_id is not None else anonymous_workspace_id
+            if self._volume_key_version == "v2":
+                # Length-prefixed 128-bit digest eliminates ':' delimiter ambiguity.
+                key_material = f"v2:{len(uid)}:{uid}:{len(tid)}:{tid}"
+                vol_digest = hashlib.sha256(key_material.encode("utf-8")).hexdigest()[:32]
+            else:
+                vol_digest = hashlib.sha256(f"{uid}:{tid}".encode("utf-8")).hexdigest()[:16]
             spec["workspace_volume"] = f"{self._volume_prefix}{vol_digest}"
         return sandbox_id, spec
 
+    @staticmethod
+    def _is_workspace_busy_error(exc: SandboxError) -> bool:
+        if exc.status != 409:
+            return False
+        payload = exc.payload
+        if isinstance(payload, dict):
+            code = payload.get("code")
+            if code == "instance.workspace_busy":
+                return True
+            err_obj = payload.get("error")
+            if isinstance(err_obj, dict) and err_obj.get("code") == "instance.workspace_busy":
+                return True
+        return "workspace_busy" in str(exc)
+
+    def _create_instance_with_busy_retry(self, spec: dict[str, Any]) -> Any:
+        attempts = self._workspace_busy_retries + 1
+        for attempt in range(attempts):
+            try:
+                return self._client.create_instance(spec)
+            except SandboxError as exc:
+                if not self._is_workspace_busy_error(exc) or attempt + 1 >= attempts:
+                    raise
+                if self._workspace_busy_backoff > 0:
+                    time.sleep(self._workspace_busy_backoff * (attempt + 1))
+
     def acquire(self, thread_id: str | None = None, *, user_id: str | None = None) -> str:
-        scope_key = (user_id or "", thread_id) if thread_id is not None else None
+        normalized_thread_id = thread_id if (thread_id is not None and thread_id != "") else None
+        scope_key = (user_id or "", normalized_thread_id) if normalized_thread_id is not None else None
         # Perform all fallible identity/spec preparation BEFORE taking any capacity
         # reservation so malformed inputs or UTF-8 errors can never leak _reserved.
-        sandbox_id, spec = self._prepare_instance_spec(thread_id, user_id)
+        sandbox_id, spec = self._prepare_instance_spec(normalized_thread_id, user_id)
 
         pending: _PendingAcquire | None = None
         while True:
@@ -495,7 +560,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         instance_id = ""
         destroy_after_unlock = False
         try:
-            resp = self._client.create_instance(spec)
+            resp = self._create_instance_with_busy_retry(spec)
             data = resp.get("data", resp) if isinstance(resp, dict) else {}
             instance_id = str(data.get("id") or "")
             if not instance_id:

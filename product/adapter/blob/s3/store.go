@@ -1,7 +1,10 @@
+// Package s3 provides a bounded, TLS-authenticated, content-addressed
+// S3-compatible object storage adapter implementing product.BlobStore and
+// product.WorkspaceContentSource on top of internal/s3client. No credentials,
+// raw endpoints, or backend diagnostics cross the adapter error boundary.
 package s3
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -9,76 +12,42 @@ import (
 	"errors"
 	"hash"
 	"io"
-	"net/http"
-	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/shell-echo/sandbox/internal/s3client"
 	"github.com/shell-echo/sandbox/product"
-)
-
-var (
-	bucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
-	regionPattern = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
-	prefixPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]{0,128}$`)
-)
-
-const (
-	defaultRequestTimeout = 30 * time.Second
-	emptySHA256Hex        = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 )
 
 // Config configures the production S3-compatible BlobStore adapter.
 // Plaintext HTTP endpoints are rejected; TLS 1.3 is enforced on the transport.
 type Config struct {
-	Endpoint       string
-	Bucket         string
-	Region         string
-	KeyPrefix      string
-	AccessKeyID    string
-	SecretKey      string
-	TLSConfig      *tls.Config
-	RequestTimeout time.Duration
-	MaxObjectBytes int64
-	Now            func() time.Time
+	Endpoint        string
+	Bucket          string
+	Region          string
+	AddressingStyle s3client.AddressingStyle
+	KeyPrefix       string
+	AccessKeyID     string
+	SecretKey       string
+	SessionToken    string
+	TLSConfig       *tls.Config
+	RequestTimeout  time.Duration
+	MaxObjectBytes  int64
+	Now             func() time.Time
 }
 
 // Store implements product.BlobStore and product.WorkspaceContentSource against
-// an S3-compatible object store using path-style HTTPS requests with SigV4
-// authentication and strict content-hash verification.
+// an S3-compatible object store using path-style (default) or virtual-hosted-style
+// HTTPS requests with SigV4 authentication and strict content-hash verification.
 type Store struct {
-	endpoint       *url.URL
-	bucket         string
-	region         string
-	keyPrefix      string
-	accessKeyID    string
-	secretKey      string
-	client         *http.Client
+	client         *s3client.Client
 	maxObjectBytes int64
-	now            func() time.Time
 
 	stagingMu sync.Mutex
 }
 
 func New(cfg Config) (*Store, error) {
-	parsed, err := url.Parse(strings.TrimSpace(cfg.Endpoint))
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, product.ErrInvalid
-	}
-	if !bucketPattern.MatchString(cfg.Bucket) || !regionPattern.MatchString(cfg.Region) {
-		return nil, product.ErrInvalid
-	}
-	prefix := strings.Trim(cfg.KeyPrefix, "/")
-	if !prefixPattern.MatchString(prefix) || strings.Contains(prefix, "..") {
-		return nil, product.ErrInvalid
-	}
-	if strings.TrimSpace(cfg.AccessKeyID) == "" || strings.TrimSpace(cfg.SecretKey) == "" ||
-		strings.ContainsAny(cfg.AccessKeyID, "\r\n\x00") || strings.ContainsAny(cfg.SecretKey, "\r\n\x00") {
-		return nil, product.ErrInvalid
-	}
 	maxBytes := cfg.MaxObjectBytes
 	if maxBytes <= 0 {
 		maxBytes = product.MaxTransferBytes
@@ -86,50 +55,27 @@ func New(cfg Config) (*Store, error) {
 	if maxBytes > product.MaxTransferBytes {
 		return nil, product.ErrInvalid
 	}
-	timeout := cfg.RequestTimeout
-	if timeout <= 0 {
-		timeout = defaultRequestTimeout
-	}
-	var tlsCfg *tls.Config
-	if cfg.TLSConfig != nil {
-		tlsCfg = cfg.TLSConfig.Clone()
-	} else {
-		tlsCfg = &tls.Config{}
-	}
-	if tlsCfg.InsecureSkipVerify {
+	client, err := s3client.New(s3client.Config{
+		Endpoint:        cfg.Endpoint,
+		Bucket:          cfg.Bucket,
+		Region:          cfg.Region,
+		AddressingStyle: cfg.AddressingStyle,
+		KeyPrefix:       cfg.KeyPrefix,
+		Credentials: s3client.Credentials{
+			AccessKeyID:  cfg.AccessKeyID,
+			SecretKey:    cfg.SecretKey,
+			SessionToken: cfg.SessionToken,
+		},
+		TLSConfig:      cfg.TLSConfig,
+		RequestTimeout: cfg.RequestTimeout,
+		Now:            cfg.Now,
+	})
+	if err != nil {
 		return nil, product.ErrInvalid
 	}
-	tlsCfg.MinVersion = tls.VersionTLS13
-
-	transport := &http.Transport{
-		TLSClientConfig:     tlsCfg,
-		MaxIdleConns:        16,
-		MaxIdleConnsPerHost: 8,
-		IdleConnTimeout:     60 * time.Second,
-		ForceAttemptHTTP2:   true,
-	}
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-		// Never follow redirects so SigV4 credentials cannot leak off-origin.
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	nowFn := cfg.Now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
 	return &Store{
-		endpoint:       parsed,
-		bucket:         cfg.Bucket,
-		region:         cfg.Region,
-		keyPrefix:      prefix,
-		accessKeyID:    cfg.AccessKeyID,
-		secretKey:      cfg.SecretKey,
 		client:         client,
 		maxObjectBytes: maxBytes,
-		now:            nowFn,
 	}, nil
 }
 
@@ -144,14 +90,15 @@ func (s *Store) EnsureStaging(ctx context.Context, reference string) error {
 	s.stagingMu.Lock()
 	defer s.stagingMu.Unlock()
 
-	exists, _, err := s.headObject(ctx, key)
-	if err != nil {
-		return err
-	}
-	if exists {
+	_, err := s.client.HeadObject(ctx, key)
+	if err == nil {
 		return nil
 	}
-	return s.putObject(ctx, key, nil)
+	if !errors.Is(err, s3client.ErrNotFound) {
+		return mapClientError(ctx, err)
+	}
+	_, err = s.client.PutObject(ctx, key, nil, s3client.PutOptions{})
+	return mapClientError(ctx, err)
 }
 
 func (s *Store) Append(ctx context.Context, reference string, offset int64, chunk []byte) (int64, error) {
@@ -171,9 +118,9 @@ func (s *Store) Append(ctx context.Context, reference string, offset int64, chun
 	s.stagingMu.Lock()
 	defer s.stagingMu.Unlock()
 
-	existing, err := s.getObjectBounded(ctx, key, s.maxObjectBytes)
+	existing, _, err := s.client.GetObjectBounded(ctx, key, s.maxObjectBytes)
 	if err != nil {
-		return 0, err
+		return 0, mapClientError(ctx, err)
 	}
 	if int64(len(existing)) != offset {
 		return 0, product.ErrVersionConflict
@@ -181,8 +128,8 @@ func (s *Store) Append(ctx context.Context, reference string, offset int64, chun
 	updated := make([]byte, len(existing)+len(chunk))
 	copy(updated, existing)
 	copy(updated[len(existing):], chunk)
-	if err := s.putObject(ctx, key, updated); err != nil {
-		return 0, err
+	if _, err := s.client.PutObject(ctx, key, updated, s3client.PutOptions{}); err != nil {
+		return 0, mapClientError(ctx, err)
 	}
 	return int64(len(updated)), nil
 }
@@ -195,9 +142,9 @@ func (s *Store) Inspect(ctx context.Context, reference string) (int64, string, e
 	if !ok {
 		return 0, "", product.ErrInvalid
 	}
-	data, err := s.getObjectBounded(ctx, key, s.maxObjectBytes)
+	data, _, err := s.client.GetObjectBounded(ctx, key, s.maxObjectBytes)
 	if err != nil {
-		return 0, "", err
+		return 0, "", mapClientError(ctx, err)
 	}
 	return int64(len(data)), "sha256:" + sha256Hex(data), nil
 }
@@ -222,32 +169,32 @@ func (s *Store) Commit(ctx context.Context, stagingReference, digest string, siz
 	s.stagingMu.Lock()
 	defer s.stagingMu.Unlock()
 
-	data, err := s.getObjectBounded(ctx, stagingKey, s.maxObjectBytes)
+	data, _, err := s.client.GetObjectBounded(ctx, stagingKey, s.maxObjectBytes)
 	if err != nil {
 		return "", product.ErrInvalid
 	}
 	if int64(len(data)) != size || "sha256:"+sha256Hex(data) != digest {
 		return "", product.ErrInvalid
 	}
-	exists, existingSize, err := s.headObject(ctx, objectKey)
-	if err != nil {
-		return "", err
+	meta, err := s.client.HeadObject(ctx, objectKey)
+	if err != nil && !errors.Is(err, s3client.ErrNotFound) {
+		return "", mapClientError(ctx, err)
 	}
-	if exists {
-		if existingSize != size {
+	if err == nil {
+		if meta.Size != size {
 			return "", product.ErrStoreUnavailable
 		}
-		existingData, err := s.getObjectBounded(ctx, objectKey, s.maxObjectBytes)
+		existingData, _, err := s.client.GetObjectBounded(ctx, objectKey, s.maxObjectBytes)
 		if err != nil || int64(len(existingData)) != size || "sha256:"+sha256Hex(existingData) != digest {
 			return "", product.ErrStoreUnavailable
 		}
 	} else {
-		if err := s.putObject(ctx, objectKey, data); err != nil {
-			return "", err
+		if _, err := s.client.PutObject(ctx, objectKey, data, s3client.PutOptions{}); err != nil {
+			return "", mapClientError(ctx, err)
 		}
 	}
-	if err := s.deleteObject(ctx, stagingKey); err != nil {
-		return "", err
+	if err := s.client.DeleteObject(ctx, stagingKey); err != nil {
+		return "", mapClientError(ctx, err)
 	}
 	return finalReference, nil
 }
@@ -263,9 +210,9 @@ func (s *Store) Read(ctx context.Context, reference string, offset int64, limit 
 	if !ok {
 		return nil, false, product.ErrInvalid
 	}
-	data, err := s.getObjectBounded(ctx, key, s.maxObjectBytes)
+	data, _, err := s.client.GetObjectBounded(ctx, key, s.maxObjectBytes)
 	if err != nil {
-		return nil, false, err
+		return nil, false, mapClientError(ctx, err)
 	}
 	if offset >= int64(len(data)) {
 		return []byte{}, true, nil
@@ -294,28 +241,16 @@ func (s *Store) Open(ctx context.Context, tenantID, workspaceID, revisionID, dig
 	if !ok {
 		return nil, product.ErrInvalid
 	}
-	req, err := s.newSignedRequest(ctx, http.MethodGet, key, nil, emptySHA256Hex)
+	body, meta, err := s.client.OpenObject(ctx, key)
 	if err != nil {
-		return nil, product.ErrStoreUnavailable
+		return nil, mapClientError(ctx, err)
 	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, product.ErrStoreUnavailable
-	}
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-		return nil, product.ErrStoreUnavailable
-	}
-	if resp.ContentLength >= 0 && resp.ContentLength != size {
-		_ = resp.Body.Close()
+	if meta.Size >= 0 && meta.Size != size {
+		_ = body.Close()
 		return nil, product.ErrStoreUnavailable
 	}
 	return &verifiedReadCloser{
-		body:           resp.Body,
+		body:           body,
 		expectedSize:   size,
 		expectedDigest: strings.TrimPrefix(digest, "sha256:"),
 		hasher:         sha256.New(),
@@ -332,7 +267,7 @@ func (s *Store) Delete(ctx context.Context, reference string) error {
 	}
 	s.stagingMu.Lock()
 	defer s.stagingMu.Unlock()
-	return s.deleteObject(ctx, key)
+	return mapClientError(ctx, s.client.DeleteObject(ctx, key))
 }
 
 type verifiedReadCloser struct {
@@ -374,7 +309,7 @@ func (s *Store) stagingKey(reference string) (string, bool) {
 	if !strings.HasPrefix(reference, "staging:xfer_") || len(reference) > 256 || strings.ContainsAny(reference, "/\\\x00") {
 		return "", false
 	}
-	return s.withPrefix("staging/" + sha256Hex([]byte(reference)) + ".part"), true
+	return s.client.WithPrefix("staging/" + sha256Hex([]byte(reference)) + ".part"), true
 }
 
 func (s *Store) objectKey(reference string) (string, bool) {
@@ -385,7 +320,7 @@ func (s *Store) objectKey(reference string) (string, bool) {
 	if _, err := hex.DecodeString(digest); err != nil {
 		return "", false
 	}
-	return s.withPrefix("objects/" + digest + ".blob"), true
+	return s.client.WithPrefix("objects/" + digest + ".blob"), true
 }
 
 func (s *Store) referenceKey(reference string) (string, bool) {
@@ -395,140 +330,25 @@ func (s *Store) referenceKey(reference string) (string, bool) {
 	return s.objectKey(reference)
 }
 
-func (s *Store) withPrefix(rel string) string {
-	if s.keyPrefix == "" {
-		return rel
+func mapClientError(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
 	}
-	return s.keyPrefix + "/" + rel
-}
-
-func (s *Store) objectURL(key string) string {
-	u := *s.endpoint
-	basePath := strings.TrimRight(u.Path, "/")
-	u.Path = basePath + "/" + s.bucket + "/" + key
-	return u.String()
-}
-
-func (s *Store) newSignedRequest(ctx context.Context, method, key string, body []byte, payloadSHA string) (*http.Request, error) {
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	req, err := http.NewRequestWithContext(ctx, method, s.objectURL(key), reader)
-	if err != nil {
-		return nil, err
-	}
-	if body != nil {
-		req.ContentLength = int64(len(body))
-	}
-	signRequestV4(req, s.accessKeyID, s.secretKey, s.region, payloadSHA, s.now())
-	return req, nil
-}
-
-func (s *Store) headObject(ctx context.Context, key string) (bool, int64, error) {
-	req, err := s.newSignedRequest(ctx, http.MethodHead, key, nil, emptySHA256Hex)
-	if err != nil {
-		return false, 0, product.ErrStoreUnavailable
-	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return false, 0, ctx.Err()
-		}
-		return false, 0, product.ErrStoreUnavailable
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	switch resp.StatusCode {
-	case http.StatusOK:
-		sz, err := strconv.ParseInt(resp.Header.Get("Content-Length"), 10, 64)
-		if err != nil || sz < 0 {
-			sz = resp.ContentLength
-		}
-		if sz < 0 {
-			return false, 0, product.ErrStoreUnavailable
-		}
-		return true, sz, nil
-	case http.StatusNotFound:
-		return false, 0, nil
+	switch {
+	case errors.Is(err, s3client.ErrQuotaExceeded):
+		return product.ErrQuotaExceeded
+	case errors.Is(err, s3client.ErrInvalidConfig), errors.Is(err, s3client.ErrInvalidKey):
+		return product.ErrInvalid
 	default:
-		return false, 0, product.ErrStoreUnavailable
+		return product.ErrStoreUnavailable
 	}
 }
 
-func (s *Store) putObject(ctx context.Context, key string, data []byte) error {
-	if data == nil {
-		data = []byte{}
-	}
-	payloadSHA := sha256Hex(data)
-	req, err := s.newSignedRequest(ctx, http.MethodPut, key, data, payloadSHA)
-	if err != nil {
-		return product.ErrStoreUnavailable
-	}
-	req.Header.Set("Content-Type", "application/octet-stream")
-	resp, err := s.client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return product.ErrStoreUnavailable
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent {
-		return product.ErrStoreUnavailable
-	}
-	return nil
-}
-
-func (s *Store) getObjectBounded(ctx context.Context, key string, limit int64) ([]byte, error) {
-	req, err := s.newSignedRequest(ctx, http.MethodGet, key, nil, emptySHA256Hex)
-	if err != nil {
-		return nil, product.ErrStoreUnavailable
-	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, product.ErrStoreUnavailable
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return nil, product.ErrStoreUnavailable
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, product.ErrStoreUnavailable
-	}
-	if int64(len(data)) > limit {
-		return nil, product.ErrQuotaExceeded
-	}
-	return data, nil
-}
-
-func (s *Store) deleteObject(ctx context.Context, key string) error {
-	req, err := s.newSignedRequest(ctx, http.MethodDelete, key, nil, emptySHA256Hex)
-	if err != nil {
-		return product.ErrStoreUnavailable
-	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return product.ErrStoreUnavailable
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
-		return product.ErrStoreUnavailable
-	}
-	return nil
+func sha256Hex(data []byte) string {
+	return s3client.SHA256Hex(data)
 }
 
 func validDigest(value string) bool {

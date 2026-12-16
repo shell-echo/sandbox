@@ -27,6 +27,13 @@ func TestValidateStorageAndCapabilities(t *testing.T) {
 		t.Fatalf("valid config rejected: %v", err)
 	}
 
+	// Virtual-hosted addressing style with clean DNS endpoint succeeds.
+	vhCfg := validBase()
+	vhCfg.ObjectStorage.AddressingStyle = "virtual-hosted"
+	if err := vhCfg.validateStorageAndCapabilities(); err != nil {
+		t.Fatalf("valid virtual-hosted config rejected: %v", err)
+	}
+
 	// Default disabled config must pass.
 	if err := (&ProductProcessConfig{}).validateStorageAndCapabilities(); err != nil {
 		t.Fatalf("disabled default rejected: %v", err)
@@ -49,6 +56,17 @@ func TestValidateStorageAndCapabilities(t *testing.T) {
 		{
 			name:   "invalid bucket",
 			mutate: func(c *ProductProcessConfig) { c.ObjectStorage.Bucket = "BAD_BUCKET" },
+		},
+		{
+			name:   "unknown addressing style",
+			mutate: func(c *ProductProcessConfig) { c.ObjectStorage.AddressingStyle = "invalid" },
+		},
+		{
+			name: "virtual-hosted with ip endpoint",
+			mutate: func(c *ProductProcessConfig) {
+				c.ObjectStorage.AddressingStyle = "virtual-hosted"
+				c.ObjectStorage.Endpoint = "https://127.0.0.1:9000"
+			},
 		},
 		{
 			name:   "traversal key prefix",

@@ -1,0 +1,17 @@
+# Reference RWX PersistentVolumeClaim for NFS / Aliyun NAS / AWS EFS CSI.
+# Cluster administrators must configure export permissions and UID/GID mapping
+# (avoid disabling root_squash or widening directories to 0777).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sandbox-workspaces-nfs
+  labels:
+    app.kubernetes.io/name: sandbox
+    app.kubernetes.io/component: workspace-storage
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-rwx-placeholder
+  resources:
+    requests:
+      storage: 100Gi

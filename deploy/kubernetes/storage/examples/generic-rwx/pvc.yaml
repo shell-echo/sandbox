@@ -1,0 +1,13 @@
+# Example: Generic RWX PersistentVolumeClaim (Aliyun NAS / AWS EFS / CephFS / NFSv4).
+# Replace storageClassName with an existing cluster RWX StorageClass.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sandbox-workspaces-rwx
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: generic-rwx-sc-placeholder
+  resources:
+    requests:
+      storage: 100Gi

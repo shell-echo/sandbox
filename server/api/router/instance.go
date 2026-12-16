@@ -117,6 +117,10 @@ func mapInstanceError(err error) error {
 		return internal.ErrInstanceInvalidState.Wrap(err)
 	case errors.Is(err, instance.ErrLimitExceeded):
 		return internal.ErrInstanceLimitExceeded.Wrap(err)
+	case errors.Is(err, instance.ErrWorkspaceBusy):
+		return internal.ErrInstanceWorkspaceBusy.Wrap(err)
+	case errors.Is(err, instance.ErrWorkspaceProtected):
+		return internal.ErrInstanceWorkspaceProtected.Wrap(err)
 	default:
 		return internal.ErrSystem.Wrap(err)
 	}

@@ -1,0 +1,34 @@
+# Example: Tencent Cloud TKE CFS Turbo static PV + RWX PVC.
+# Replace placeholders with cluster-admin-provisioned CFS Turbo filesystem ID,
+# fsid, and Lustre/Turbo mount target address.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: sandbox-workspaces-tke-cfs-turbo-pv
+spec:
+  capacity:
+    storage: 500Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  csi:
+    driver: com.tencent.cloud.csi.cfs
+    volumeHandle: cfsturbo-placeholder-id
+    volumeAttributes:
+      host: 10.0.0.20@tcp0
+      fsid: turbo-fsid-placeholder
+      path: /sandbox-workspaces
+      proto: lustre
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sandbox-workspaces-tke-cfs-turbo
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: sandbox-workspaces-tke-cfs-turbo-pv
+  resources:
+    requests:
+      storage: 500Gi

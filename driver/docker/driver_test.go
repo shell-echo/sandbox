@@ -117,14 +117,14 @@ func TestDriverNeverMutatesForeignContainer(t *testing.T) {
 		t.Fatalf("newDriver: %v", err)
 	}
 
-	if _, err := driver.Inspect(context.Background(), "instance-one"); !errors.Is(err, instance.ErrNotFound) {
-		t.Fatalf("Inspect foreign = %v, want ErrNotFound", err)
+	if _, err := driver.Inspect(context.Background(), "instance-one"); !errors.Is(err, instance.ErrNotFound) || !errors.Is(err, instance.ErrOwnershipMismatch) {
+		t.Fatalf("Inspect foreign = %v, want ErrNotFound+ErrOwnershipMismatch", err)
 	}
-	if err := driver.Start(context.Background(), "instance-one"); !errors.Is(err, instance.ErrNotFound) {
-		t.Fatalf("Start foreign = %v, want ErrNotFound", err)
+	if err := driver.Start(context.Background(), "instance-one"); !errors.Is(err, instance.ErrNotFound) || !errors.Is(err, instance.ErrOwnershipMismatch) {
+		t.Fatalf("Start foreign = %v, want ErrNotFound+ErrOwnershipMismatch", err)
 	}
-	if err := driver.Remove(context.Background(), "instance-one"); err != nil {
-		t.Fatalf("Remove foreign metadata: %v", err)
+	if err := driver.Remove(context.Background(), "instance-one"); !errors.Is(err, instance.ErrOwnershipMismatch) {
+		t.Fatalf("Remove foreign = %v, want ErrOwnershipMismatch", err)
 	}
 	if _, exists := engine.containers[name]; !exists || engine.removeCalls != 0 {
 		t.Fatal("foreign container was removed")
@@ -260,7 +260,16 @@ func (e *fakeEngine) create(_ context.Context, request createRequest) (string, e
 	}
 	e.lastCreate = request
 	id := "docker-" + request.name
-	e.containers[request.name] = containerInfo{id: id, labels: request.labels, status: "created"}
+	var mounts []containerMount
+	if request.workspaceMount != nil {
+		mounts = append(mounts, containerMount{
+			kind:        request.workspaceMount.Kind,
+			source:      request.workspaceMount.Source,
+			destination: request.workspaceMount.Target,
+			rw:          true,
+		})
+	}
+	e.containers[request.name] = containerInfo{id: id, labels: request.labels, mounts: mounts, status: "created"}
 	return id, nil
 }
 
@@ -340,5 +349,53 @@ func TestDriverAppliesOperationDeadlines(t *testing.T) {
 	}
 	if !engine.ensureHasDeadline || !engine.listHasDeadline {
 		t.Fatalf("deadline propagation: pull=%v operation=%v", engine.ensureHasDeadline, engine.listHasDeadline)
+	}
+}
+
+func TestDriverCreateWithWorkspaceAndInspectMountEvidence(t *testing.T) {
+	engine := newFakeEngine()
+	driver, err := newDriver(engine, testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	spec := instance.Spec{Name: "ws-shell", Workload: instance.WorkloadShell, WorkspaceVolume: "df-ws-abc"}
+
+	// Reject labels outside the reserved workspace prefix.
+	badPlan := instance.WorkspaceMountPlan{
+		Kind:   instance.WorkspaceMountBind,
+		Source: "/srv/sandbox/ws1",
+		Target: instance.WorkspaceTargetPath,
+		Labels: map[string]string{controllerLabel: "hijacked"},
+	}
+	if err := driver.CreateWithWorkspace(ctx, "inst-ws", spec, badPlan); !errors.Is(err, instance.ErrInvalidSpec) {
+		t.Fatalf("expected ErrInvalidSpec for non-workspace label, got %v", err)
+	}
+
+	// Valid bind mount plan persists workspace recovery labels and reports mount evidence.
+	plan := instance.WorkspaceMountPlan{
+		Kind:   instance.WorkspaceMountBind,
+		Source: "/srv/sandbox/ws1",
+		Target: instance.WorkspaceTargetPath,
+		Labels: map[string]string{
+			workspaceLabelPrefix + "binding-id": "att-123",
+			workspaceLabelPrefix + "backend":    "posix",
+		},
+	}
+	if err := driver.CreateWithWorkspace(ctx, "inst-ws", spec, plan); err != nil {
+		t.Fatalf("CreateWithWorkspace: %v", err)
+	}
+	ev, err := driver.InspectWorkspaceMount(ctx, "inst-ws")
+	if err != nil {
+		t.Fatalf("InspectWorkspaceMount: %v", err)
+	}
+	if !ev.Present || ev.Kind != instance.WorkspaceMountBind || ev.Source != "/srv/sandbox/ws1" || ev.Target != instance.WorkspaceTargetPath {
+		t.Fatalf("unexpected mount evidence: %+v", ev)
+	}
+	if ev.Labels[workspaceLabelPrefix+"binding-id"] != "att-123" || ev.Labels[workspaceLabelPrefix+"backend"] != "posix" {
+		t.Fatalf("unexpected workspace labels: %+v", ev.Labels)
+	}
+	if _, leaked := ev.Labels[controllerLabel]; leaked {
+		t.Fatalf("non-workspace label leaked into mount evidence: %+v", ev.Labels)
 	}
 }

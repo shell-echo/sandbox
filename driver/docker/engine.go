@@ -3,12 +3,15 @@ package docker
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
+
+	"github.com/shell-echo/sandbox/instance"
 )
 
 type engine interface {
@@ -37,11 +40,20 @@ type createRequest struct {
 	readonly        bool
 	tmpfs           map[string]string
 	workspaceVolume string
+	workspaceMount  *instance.WorkspaceMountPlan
+}
+
+type containerMount struct {
+	kind        instance.WorkspaceMountKind
+	source      string
+	destination string
+	rw          bool
 }
 
 type containerInfo struct {
 	id         string
 	labels     map[string]string
+	mounts     []containerMount
 	status     string
 	running    bool
 	paused     bool
@@ -118,11 +130,29 @@ func (e *mobyEngine) ensureImage(ctx context.Context, image string, policy PullP
 func (e *mobyEngine) create(ctx context.Context, request createRequest) (string, error) {
 	pidsLimit := request.pidsLimit
 	var mounts []mount.Mount
-	if request.workspaceVolume != "" {
+	if request.workspaceMount != nil {
+		switch request.workspaceMount.Kind {
+		case instance.WorkspaceMountBind:
+			mounts = append(mounts, mount.Mount{
+				Type:        mount.TypeBind,
+				Source:      request.workspaceMount.Source,
+				Target:      request.workspaceMount.Target,
+				BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
+			})
+		case instance.WorkspaceMountVolume:
+			mounts = append(mounts, mount.Mount{
+				Type:   mount.TypeVolume,
+				Source: request.workspaceMount.Source,
+				Target: request.workspaceMount.Target,
+			})
+		default:
+			return "", fmt.Errorf("unsupported workspace mount kind %q", request.workspaceMount.Kind)
+		}
+	} else if request.workspaceVolume != "" {
 		mounts = append(mounts, mount.Mount{
 			Type:   mount.TypeVolume,
 			Source: request.workspaceVolume,
-			Target: "/mnt/user-data",
+			Target: instance.WorkspaceTargetPath,
 		})
 	}
 	result, err := e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
@@ -170,9 +200,37 @@ func (e *mobyEngine) inspect(ctx context.Context, id string) (containerInfo, err
 	if response.State == nil || response.Config == nil {
 		return containerInfo{}, fmt.Errorf("docker inspect returned incomplete container data")
 	}
+	var observedMounts []containerMount
+	for _, m := range response.Mounts {
+		var kind instance.WorkspaceMountKind
+		switch m.Type {
+		case mount.TypeBind:
+			kind = instance.WorkspaceMountBind
+		case mount.TypeVolume:
+			kind = instance.WorkspaceMountVolume
+		default:
+			// Preserve other mount types (such as tmpfs) under /mnt/user-data so
+			// mount evidence inspection rejects unexpected nested mounts (P1-R4).
+			if m.Destination != instance.WorkspaceTargetPath && !strings.HasPrefix(m.Destination, instance.WorkspaceTargetPath+"/") {
+				continue
+			}
+			kind = instance.WorkspaceMountKind(string(m.Type))
+		}
+		source := m.Source
+		if m.Type == mount.TypeVolume && m.Name != "" {
+			source = m.Name
+		}
+		observedMounts = append(observedMounts, containerMount{
+			kind:        kind,
+			source:      source,
+			destination: m.Destination,
+			rw:          m.RW,
+		})
+	}
 	return containerInfo{
 		id:         response.ID,
 		labels:     response.Config.Labels,
+		mounts:     observedMounts,
 		status:     string(response.State.Status),
 		running:    response.State.Running,
 		paused:     response.State.Paused,

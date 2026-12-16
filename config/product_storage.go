@@ -3,14 +3,9 @@ package config
 import (
 	"errors"
 	"net/url"
-	"regexp"
 	"strings"
-)
 
-var (
-	objectStorageBucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
-	objectStorageRegionPattern = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
-	objectStoragePrefixPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]{0,128}$`)
+	"github.com/shell-echo/sandbox/internal/s3client"
 )
 
 const maxProductObjectStorageBytes int64 = 16 << 20
@@ -23,6 +18,7 @@ type ProductObjectStorageConfig struct {
 	Endpoint              string `mapstructure:"endpoint"`
 	Bucket                string `mapstructure:"bucket"`
 	Region                string `mapstructure:"region"`
+	AddressingStyle       string `mapstructure:"addressing_style"`
 	KeyPrefix             string `mapstructure:"key_prefix"`
 	CredentialsFile       string `mapstructure:"credentials_file"`
 	CAFile                string `mapstructure:"ca_file"`
@@ -55,7 +51,7 @@ func (c ProductWebConfig) isZero() bool {
 
 func (c ProductObjectStorageConfig) isZero() bool {
 	return !c.Enabled && c.Endpoint == "" && c.Bucket == "" && c.Region == "" &&
-		c.KeyPrefix == "" && c.CredentialsFile == "" && c.CAFile == "" &&
+		c.AddressingStyle == "" && c.KeyPrefix == "" && c.CredentialsFile == "" && c.CAFile == "" &&
 		c.RequestTimeoutSeconds == 0 && c.MaxObjectBytes == 0
 }
 
@@ -69,18 +65,17 @@ func (c *ProductProcessConfig) validateStorageAndCapabilities() error {
 			return errors.New("product_process.object_storage fields require object_storage.enabled=true")
 		}
 	} else {
-		parsed, err := url.Parse(strings.TrimSpace(c.ObjectStorage.Endpoint))
-		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-			return errors.New("product_process.object_storage.endpoint must be a clean https URL")
+		style, err := s3client.NormalizeAddressingStyle(s3client.AddressingStyle(c.ObjectStorage.AddressingStyle))
+		if err != nil {
+			return errors.New("product_process.object_storage.addressing_style must be path or virtual-hosted")
 		}
-		if !objectStorageBucketPattern.MatchString(c.ObjectStorage.Bucket) {
-			return errors.New("product_process.object_storage.bucket is invalid")
+		if _, err := s3client.ValidateEndpoint(c.ObjectStorage.Endpoint, c.ObjectStorage.Bucket, style); err != nil {
+			return errors.New("product_process.object_storage endpoint or bucket is invalid for addressing_style")
 		}
-		if !objectStorageRegionPattern.MatchString(c.ObjectStorage.Region) {
+		if err := s3client.ValidateRegion(c.ObjectStorage.Region); err != nil {
 			return errors.New("product_process.object_storage.region is invalid")
 		}
-		prefix := strings.Trim(c.ObjectStorage.KeyPrefix, "/")
-		if !objectStoragePrefixPattern.MatchString(prefix) || strings.Contains(prefix, "..") {
+		if _, err := s3client.ValidateKeyPrefix(c.ObjectStorage.KeyPrefix); err != nil {
 			return errors.New("product_process.object_storage.key_prefix is invalid")
 		}
 		if err := validateAbsoluteSecretPath("product_process.object_storage.credentials_file", c.ObjectStorage.CredentialsFile); err != nil {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -161,5 +162,84 @@ func TestDockerServiceRestartIntegration(t *testing.T) {
 	}
 	if err := restarted.Remove(ctx, created.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDockerWorkspaceBindMountIntegration(t *testing.T) {
+	if os.Getenv("SANDBOX_DOCKER_INTEGRATION") != "1" {
+		t.Skip("set SANDBOX_DOCKER_INTEGRATION=1 to run against Docker Engine")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	image := os.Getenv("SANDBOX_DOCKER_TEST_IMAGE")
+	if image == "" {
+		image = "alpine:3.23"
+	}
+	hostDir := t.TempDir()
+	// Verify real non-0777 ownership permissions by aligning container uid:gid
+	// with the host controller user owning the 0750 directory.
+	if err := os.Chmod(hostDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	userSpec := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+	id := fmt.Sprintf("wsbind-%d", time.Now().UnixNano())
+	driver, err := New(ctx, Options{
+		Host: os.Getenv("DOCKER_HOST"), Image: image, PullPolicy: PullIfNotPresent,
+		MemoryBytes: 128 << 20, NanoCPUs: 250_000_000, PidsLimit: 64,
+		OperationTimeoutSeconds: 30, PullTimeoutSeconds: 90, StopTimeoutSeconds: 5,
+		User: userSpec, Command: []string{"/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"},
+		Namespace: "integration-test", ControllerID: id,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer driver.Close()
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cleanupCancel()
+		_ = driver.Remove(cleanupCtx, id)
+	})
+
+	plan := instance.WorkspaceMountPlan{
+		Kind:   instance.WorkspaceMountBind,
+		Source: hostDir,
+		Target: instance.WorkspaceTargetPath,
+		Labels: map[string]string{
+			workspaceLabelPrefix + "binding-id": "att-integration-1",
+			workspaceLabelPrefix + "backend":    "posix",
+		},
+	}
+	if err := driver.CreateWithWorkspace(ctx, id, instance.Spec{Name: "ws-bind", Workload: instance.WorkloadShell, WorkspaceVolume: "df-ws-int"}, plan); err != nil {
+		t.Fatalf("CreateWithWorkspace: %v", err)
+	}
+	ev, err := driver.InspectWorkspaceMount(ctx, id)
+	if err != nil {
+		t.Fatalf("InspectWorkspaceMount: %v", err)
+	}
+	if !ev.Present || ev.Kind != instance.WorkspaceMountBind || ev.Target != instance.WorkspaceTargetPath {
+		t.Fatalf("unexpected mount evidence: %+v", ev)
+	}
+	if ev.Labels[workspaceLabelPrefix+"binding-id"] != "att-integration-1" || ev.Labels[workspaceLabelPrefix+"backend"] != "posix" {
+		t.Fatalf("unexpected workspace labels: %+v", ev.Labels)
+	}
+	if err := driver.Start(ctx, id); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	res, err := driver.Exec(ctx, id, instance.ExecRequest{
+		Command:        `printf 'persisted-from-container' > /mnt/user-data/hello.txt`,
+		TimeoutSeconds: 15,
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("Exec write: res=%+v err=%v", res, err)
+	}
+	if err := driver.Stop(ctx, id); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if err := driver.Remove(ctx, id); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(hostDir, "hello.txt"))
+	if err != nil || string(got) != "persisted-from-container" {
+		t.Fatalf("host persisted file = (%q, %v)", string(got), err)
 	}
 }

@@ -141,10 +141,13 @@ func ValidateVolumeName(name string) error {
 }
 
 var (
-	ErrInvalidSpec       = errors.New("invalid instance spec")
-	ErrNotFound          = errors.New("instance not found")
-	ErrAlreadyExists     = errors.New("instance already exists")
-	ErrInvalidTransition = errors.New("invalid instance state transition")
-	ErrLimitExceeded     = errors.New("instance limit exceeded")
-	ErrInvalidRuntime    = errors.New("invalid runtime state")
+	ErrInvalidSpec        = errors.New("invalid instance spec")
+	ErrNotFound           = errors.New("instance not found")
+	ErrAlreadyExists      = errors.New("instance already exists")
+	ErrInvalidTransition  = errors.New("invalid instance state transition")
+	ErrLimitExceeded      = errors.New("instance limit exceeded")
+	ErrInvalidRuntime     = errors.New("invalid runtime state")
+	ErrOwnershipMismatch  = errors.New("runtime resource is owned by another controller or namespace")
+	ErrWorkspaceBusy      = errors.New("workspace is already attached to another instance")
+	ErrWorkspaceProtected = errors.New("workspace has uncommitted or protected state")
 )

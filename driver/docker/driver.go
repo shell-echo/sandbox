@@ -15,14 +15,15 @@ import (
 )
 
 const (
-	managedLabel    = "io.github.shell-echo.sandbox.managed"
-	instanceLabel   = "io.github.shell-echo.sandbox.instance-id"
-	workloadLabel   = "io.github.shell-echo.sandbox.workload"
-	nameLabel       = "io.github.shell-echo.sandbox.name"
-	namespaceLabel  = "io.github.shell-echo.sandbox.namespace"
-	controllerLabel = "io.github.shell-echo.sandbox.controller-id"
-	containerPrefix = "sandbox-"
-	connectTimeout  = 10 * time.Second
+	managedLabel         = "io.github.shell-echo.sandbox.managed"
+	instanceLabel        = "io.github.shell-echo.sandbox.instance-id"
+	workloadLabel        = "io.github.shell-echo.sandbox.workload"
+	nameLabel            = "io.github.shell-echo.sandbox.name"
+	namespaceLabel       = "io.github.shell-echo.sandbox.namespace"
+	controllerLabel      = "io.github.shell-echo.sandbox.controller-id"
+	workspaceLabelPrefix = "io.github.shell-echo.sandbox.workspace."
+	containerPrefix      = "sandbox-"
+	connectTimeout       = 10 * time.Second
 )
 
 // PullPolicy controls when the configured runtime image is pulled.
@@ -131,6 +132,28 @@ func newDriver(engine engine, options Options) (*Driver, error) {
 }
 
 func (d *Driver) Create(ctx context.Context, id string, spec instance.Spec) error {
+	return d.createInternal(ctx, id, spec, nil)
+}
+
+// CreateWithWorkspace creates a container with a server-validated workspace
+// mount plan (named volume or bind mount) and private workspace recovery labels.
+func (d *Driver) CreateWithWorkspace(ctx context.Context, id string, spec instance.Spec, mountPlan instance.WorkspaceMountPlan) error {
+	if mountPlan.Target != instance.WorkspaceTargetPath || mountPlan.Source == "" {
+		return fmt.Errorf("%w: invalid workspace mount plan", instance.ErrInvalidSpec)
+	}
+	if mountPlan.Kind != instance.WorkspaceMountVolume && mountPlan.Kind != instance.WorkspaceMountBind {
+		return fmt.Errorf("%w: unsupported workspace mount kind %q", instance.ErrInvalidSpec, mountPlan.Kind)
+	}
+	for k := range mountPlan.Labels {
+		if !strings.HasPrefix(k, workspaceLabelPrefix) {
+			return fmt.Errorf("%w: workspace mount label %q outside reserved prefix", instance.ErrInvalidSpec, k)
+		}
+	}
+	planCopy := mountPlan
+	return d.createInternal(ctx, id, spec, &planCopy)
+}
+
+func (d *Driver) createInternal(ctx context.Context, id string, spec instance.Spec, mountPlan *instance.WorkspaceMountPlan) error {
 	if err := instance.ValidateID(id); err != nil {
 		return err
 	}
@@ -139,6 +162,21 @@ func (d *Driver) Create(ctx context.Context, id string, spec instance.Spec) erro
 	pullCancel()
 	if err != nil {
 		return fmt.Errorf("prepare docker image %q: %w", d.options.Image, err)
+	}
+	labels := map[string]string{
+		managedLabel:    "true",
+		instanceLabel:   id,
+		workloadLabel:   string(spec.Workload),
+		nameLabel:       spec.Name,
+		namespaceLabel:  d.options.Namespace,
+		controllerLabel: d.options.ControllerID,
+	}
+	if mountPlan != nil {
+		for k, v := range mountPlan.Labels {
+			if strings.HasPrefix(k, workspaceLabelPrefix) {
+				labels[k] = v
+			}
+		}
 	}
 	init := true
 	request := createRequest{
@@ -154,14 +192,8 @@ func (d *Driver) Create(ctx context.Context, id string, spec instance.Spec) erro
 		readonly:        true,
 		tmpfs:           map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"},
 		workspaceVolume: spec.WorkspaceVolume,
-		labels: map[string]string{
-			managedLabel:    "true",
-			instanceLabel:   id,
-			workloadLabel:   string(spec.Workload),
-			nameLabel:       spec.Name,
-			namespaceLabel:  d.options.Namespace,
-			controllerLabel: d.options.ControllerID,
-		},
+		workspaceMount:  mountPlan,
+		labels:          labels,
 	}
 	operationCtx, cancel := d.operationContext(ctx)
 	defer cancel()
@@ -169,6 +201,42 @@ func (d *Driver) Create(ctx context.Context, id string, spec instance.Spec) erro
 		return fmt.Errorf("create docker container: %w", err)
 	}
 	return nil
+}
+
+// InspectWorkspaceMount returns the observed workspace mount and private
+// workspace recovery labels for an owned container.
+func (d *Driver) InspectWorkspaceMount(ctx context.Context, id string) (instance.WorkspaceMountEvidence, error) {
+	operationCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	info, err := d.inspectOwned(operationCtx, id)
+	if err != nil {
+		return instance.WorkspaceMountEvidence{}, err
+	}
+	evidence := instance.WorkspaceMountEvidence{
+		Labels: make(map[string]string),
+	}
+	for k, v := range info.labels {
+		if strings.HasPrefix(k, workspaceLabelPrefix) {
+			evidence.Labels[k] = v
+		}
+	}
+	workspacePrefix := instance.WorkspaceTargetPath + "/"
+	for _, m := range info.mounts {
+		if m.destination == instance.WorkspaceTargetPath {
+			if !evidence.Present {
+				evidence.Present = true
+				evidence.Kind = m.kind
+				evidence.Source = m.source
+				evidence.Target = m.destination
+				evidence.ReadWrite = m.rw
+			} else {
+				evidence.ExtraWorkspaceMounts++
+			}
+		} else if strings.HasPrefix(m.destination, workspacePrefix) {
+			evidence.ExtraWorkspaceMounts++
+		}
+	}
+	return evidence, nil
 }
 
 func (d *Driver) List(ctx context.Context) ([]instance.RuntimeResource, error) {
@@ -260,6 +328,9 @@ func (d *Driver) Remove(ctx context.Context, id string) error {
 	operationCtx, cancel := d.operationContext(ctx)
 	defer cancel()
 	info, err := d.inspectOwned(operationCtx, id)
+	if errors.Is(err, instance.ErrOwnershipMismatch) {
+		return err
+	}
 	if errors.Is(err, instance.ErrNotFound) {
 		return nil
 	}
@@ -291,7 +362,7 @@ func (d *Driver) inspectOwned(ctx context.Context, id string) (containerInfo, er
 	}
 	if info.labels[managedLabel] != "true" || info.labels[instanceLabel] != id ||
 		info.labels[namespaceLabel] != d.options.Namespace || info.labels[controllerLabel] != d.options.ControllerID {
-		return containerInfo{}, fmt.Errorf("%w: docker container %q is not owned by this instance", instance.ErrNotFound, containerName(id))
+		return containerInfo{}, fmt.Errorf("%w: docker container %q is not owned by this instance", errors.Join(instance.ErrNotFound, instance.ErrOwnershipMismatch), containerName(id))
 	}
 	return info, nil
 }
@@ -322,3 +393,4 @@ func containerName(id string) string {
 }
 
 var _ instance.Driver = (*Driver)(nil)
+var _ instance.WorkspaceMountDriver = (*Driver)(nil)

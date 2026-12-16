@@ -30,6 +30,7 @@ type Service interface {
 type service struct {
 	repository   Repository
 	driver       Driver
+	workspace    WorkspaceCoordinator
 	newID        func() (string, error)
 	now          func() time.Time
 	maxInstances int
@@ -74,6 +75,14 @@ func WithMaxInstances(limit int) ServiceOption {
 	}
 }
 
+// WithWorkspaceCoordinator attaches a server-side workspace storage coordinator
+// that owns exclusive attachment, hydration, commit-on-stop, and removal guards.
+func WithWorkspaceCoordinator(coordinator WorkspaceCoordinator) ServiceOption {
+	return func(s *service) {
+		s.workspace = coordinator
+	}
+}
+
 // NewService creates an instance service backed by repository and driver.
 func NewService(repository Repository, driver Driver, options ...ServiceOption) (Service, error) {
 	if repository == nil {
@@ -107,6 +116,35 @@ func (s *service) Create(ctx context.Context, spec Spec) (*Instance, error) {
 		return nil, err
 	}
 	defer release()
+
+	var mountPlan *WorkspaceMountPlan
+	if s.workspace != nil && spec.WorkspaceVolume != "" {
+		mountDriver, ok := s.driver.(WorkspaceMountDriver)
+		if !ok {
+			s.cleanupAbortedCreate(ctx, inst.ID, false)
+			return nil, fmt.Errorf("%w: runtime driver does not support managed workspace mounts", ErrInvalidRuntime)
+		}
+		plan, err := s.workspace.PrepareCreate(ctx, inst.ID, spec)
+		if err != nil {
+			s.cleanupAbortedCreate(ctx, inst.ID, true)
+			return nil, err
+		}
+		mountPlan = plan
+		if mountPlan != nil {
+			if err := mountDriver.CreateWithWorkspace(ctx, inst.ID, spec, *mountPlan); err != nil {
+				if recErr := s.recoverOperation(ctx, inst, StateStopped, "create", err); recErr != nil {
+					s.abortCreateIfMissing(ctx, inst.ID)
+					return nil, recErr
+				}
+				return clone(inst), nil
+			}
+			if err := s.finishOperation(ctx, inst, RuntimeStopped, StateStopped, "create"); err != nil {
+				return nil, err
+			}
+			return clone(inst), nil
+		}
+	}
+
 	if err := s.driver.Create(ctx, inst.ID, spec); err != nil {
 		if err := s.recoverOperation(ctx, inst, StateStopped, "create", err); err != nil {
 			return nil, err
@@ -117,6 +155,30 @@ func (s *service) Create(ctx context.Context, spec Spec) (*Instance, error) {
 		return nil, err
 	}
 	return clone(inst), nil
+}
+
+func (s *service) cleanupAbortedCreate(ctx context.Context, id string, abortWorkspace bool) {
+	recoveryCtx, cancel := s.recoveryContext(ctx)
+	defer cancel()
+	if abortWorkspace && s.workspace != nil {
+		if err := s.workspace.AbortCreate(recoveryCtx, id); err != nil {
+			// Retain repository record if workspace binding could not be released
+			// so Recover() can reconcile it rather than creating an orphan.
+			return
+		}
+	}
+	_ = s.repository.Delete(recoveryCtx, id)
+}
+
+func (s *service) abortCreateIfMissing(ctx context.Context, id string) {
+	if s.workspace == nil {
+		return
+	}
+	recoveryCtx, cancel := s.recoveryContext(ctx)
+	defer cancel()
+	if _, err := s.driver.Inspect(recoveryCtx, id); errors.Is(err, ErrNotFound) && !errors.Is(err, ErrOwnershipMismatch) {
+		_ = s.workspace.AbortCreate(recoveryCtx, id)
+	}
 }
 
 func (s *service) reserve(ctx context.Context, spec Spec) (*Instance, func(), error) {
@@ -225,6 +287,15 @@ func (s *service) Recover(ctx context.Context) error {
 			recoveryErrors = append(recoveryErrors, fmt.Errorf("recover instance %s: %w", snapshot.ID, err))
 		}
 	}
+	if s.workspace != nil {
+		knownIDs := make(map[string]struct{}, len(known))
+		for id := range known {
+			knownIDs[id] = struct{}{}
+		}
+		if err := s.workspace.CheckOrphanBindings(ctx, knownIDs); err != nil {
+			recoveryErrors = append(recoveryErrors, fmt.Errorf("reconcile workspace bindings: %w", err))
+		}
+	}
 	return errors.Join(recoveryErrors...)
 }
 
@@ -264,14 +335,24 @@ func (s *service) recoverInstance(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if inst.State != StateRemoving {
-		_, err = s.load(ctx, id)
+	if inst.State == StateRemoving {
+		return s.removeLocked(ctx, inst)
+	}
+	inst, err = s.load(ctx, id)
+	if err != nil {
 		return err
 	}
-	if err := s.driver.Remove(ctx, id); err != nil {
-		return fmt.Errorf("finish runtime removal: %w", err)
+	if s.workspace == nil {
+		return nil
 	}
-	return s.repository.Delete(ctx, id)
+	presence, runtimeState, evidence, inspectErr := s.inspectRuntimeAndMount(ctx, id)
+	if inspectErr != nil {
+		return inspectErr
+	}
+	if err := s.workspace.ReconcileInstance(ctx, id, presence, runtimeState, evidence); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *service) Inspect(ctx context.Context, id string) (*Instance, error) {
@@ -297,14 +378,58 @@ func (s *service) Start(ctx context.Context, id string) (*Instance, error) {
 	if err := s.move(ctx, inst, StateStarting); err != nil {
 		return nil, err
 	}
-	if err := s.driver.Start(ctx, id); err != nil {
-		if err := s.recoverOperation(ctx, inst, StateRunning, "start", err); err != nil {
+	if s.workspace != nil {
+		evidence, evErr := s.inspectMountEvidence(ctx, id)
+		if evErr != nil {
+			recoveryCtx, cancel := s.recoveryContext(ctx)
+			_ = s.reconcile(recoveryCtx, inst)
+			cancel()
+			return nil, fmt.Errorf("inspect workspace mount: %w", evErr)
+		}
+		if err := s.workspace.PrepareStart(ctx, id, evidence); err != nil {
+			recoveryCtx, cancel := s.recoveryContext(ctx)
+			if errors.Is(err, ErrWorkspaceProtected) {
+				_ = s.fail(recoveryCtx, inst, "workspace state requires recovery before start")
+			} else {
+				_ = s.reconcile(recoveryCtx, inst)
+			}
+			cancel()
 			return nil, err
+		}
+	}
+	if err := s.driver.Start(ctx, id); err != nil {
+		recErr := s.recoverOperation(ctx, inst, StateRunning, "start", err)
+		if s.workspace != nil {
+			recoveryCtx, cancel := s.recoveryContext(ctx)
+			confirmErr := s.workspace.ConfirmStart(recoveryCtx, id, recErr == nil && inst.State == StateRunning, recErr)
+			cancel()
+			if recErr != nil {
+				return nil, errors.Join(recErr, confirmErr)
+			}
+			if confirmErr != nil {
+				return nil, confirmErr
+			}
+		} else if recErr != nil {
+			return nil, recErr
 		}
 		return clone(inst), nil
 	}
 	if err := s.finishOperation(ctx, inst, RuntimeRunning, StateRunning, "start"); err != nil {
+		if s.workspace != nil {
+			recoveryCtx, cancel := s.recoveryContext(ctx)
+			confirmErr := s.workspace.ConfirmStart(recoveryCtx, id, inst.State == StateRunning, err)
+			cancel()
+			return nil, errors.Join(err, confirmErr)
+		}
 		return nil, err
+	}
+	if s.workspace != nil {
+		recoveryCtx, cancel := s.recoveryContext(ctx)
+		confirmErr := s.workspace.ConfirmStart(recoveryCtx, id, true, nil)
+		cancel()
+		if confirmErr != nil {
+			return nil, confirmErr
+		}
 	}
 	return clone(inst), nil
 }
@@ -320,19 +445,110 @@ func (s *service) Stop(ctx context.Context, id string) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
+	wasRunningBeforeStop := inst.State == StateRunning
+	if !inst.State.CanTransition(StateStopping) {
+		return nil, fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, inst.State, StateStopping)
+	}
+	if s.workspace != nil {
+		// P0-T1: Durably persist external-running write eligibility (and fail
+		// closed on illegal Running × Binding states, PendingCommit while
+		// running, foreign ownership, or mount evidence mismatch) BEFORE
+		// stopping the container so a crash after driver.Stop() can never leave
+		// a previously Committed binding with WritePossible=false and drop writes.
+		presence, runtimeState, evidence, inspectErr := s.inspectRuntimeAndMount(ctx, id)
+		if inspectErr != nil {
+			return nil, fmt.Errorf("inspect runtime before stop: %w", inspectErr)
+		}
+		effectiveRuntimeState := runtimeState
+		if presence == RuntimePresent && runtimeState == RuntimeStopped && wasRunningBeforeStop {
+			effectiveRuntimeState = RuntimeRunning
+		}
+		if err := s.workspace.ReconcileInstance(ctx, id, presence, effectiveRuntimeState, evidence); err != nil {
+			if errors.Is(err, ErrWorkspaceProtected) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("%w: %v", ErrWorkspaceProtected, err)
+		}
+	}
 	if err := s.move(ctx, inst, StateStopping); err != nil {
 		return nil, err
 	}
-	if err := s.driver.Stop(ctx, id); err != nil {
-		if err := s.recoverOperation(ctx, inst, StateStopped, "stop", err); err != nil {
+
+	stopErr := s.driver.Stop(ctx, id)
+	if s.workspace == nil {
+		if stopErr != nil {
+			if err := s.recoverOperation(ctx, inst, StateStopped, "stop", stopErr); err != nil {
+				return nil, err
+			}
+			return clone(inst), nil
+		}
+		if err := s.finishOperation(ctx, inst, RuntimeStopped, StateStopped, "stop"); err != nil {
 			return nil, err
 		}
 		return clone(inst), nil
 	}
-	if err := s.finishOperation(ctx, inst, RuntimeStopped, StateStopped, "stop"); err != nil {
+
+	// With a WorkspaceCoordinator, RuntimeStopped MUST NOT be conflated with
+	// WorkspaceCommitted: confirm the runtime stopped first, inspect mount
+	// evidence, then commit the workspace before transitioning to StateStopped.
+	if err := s.confirmRuntimeStoppedForCommit(ctx, inst, stopErr); err != nil {
 		return nil, err
 	}
+	evidence, evErr := s.inspectMountEvidence(ctx, id)
+	if evErr != nil {
+		persistCtx, cancel := s.recoveryContext(ctx)
+		_ = s.fail(persistCtx, inst, "workspace mount verification failed")
+		cancel()
+		return nil, fmt.Errorf("inspect workspace mount before commit: %w", evErr)
+	}
+	if err := s.workspace.CommitOnStop(ctx, id, evidence, wasRunningBeforeStop); err != nil {
+		failure := "workspace commit failed"
+		if errors.Is(err, ErrWorkspaceProtected) {
+			failure = "workspace commit conflict"
+		}
+		persistCtx, cancel := s.recoveryContext(ctx)
+		persistErr := s.fail(persistCtx, inst, failure)
+		cancel()
+		if persistErr != nil {
+			return nil, errors.Join(err, persistErr)
+		}
+		return nil, err
+	}
+	if err := s.move(ctx, inst, StateStopped); err != nil {
+		return nil, fmt.Errorf("persist stopped state: %w", err)
+	}
 	return clone(inst), nil
+}
+
+func (s *service) confirmRuntimeStoppedForCommit(ctx context.Context, inst *Instance, stopErr error) error {
+	recoveryCtx, cancel := s.recoveryContext(ctx)
+	observation, inspectErr := s.driver.Inspect(recoveryCtx, inst.ID)
+	cancel()
+	if inspectErr != nil {
+		if errors.Is(inspectErr, ErrNotFound) {
+			persistCtx, persistCancel := s.recoveryContext(ctx)
+			_ = s.fail(persistCtx, inst, "stop completed but runtime resource is missing")
+			persistCancel()
+		}
+		if stopErr != nil {
+			return fmt.Errorf("stop runtime: %w", errors.Join(stopErr, inspectErr))
+		}
+		return fmt.Errorf("confirm stop runtime: %w", inspectErr)
+	}
+	if err := validateObservation(observation); err != nil {
+		return err
+	}
+	if observation.State != RuntimeStopped {
+		// Runtime is still running — do NOT flush or mark stopped.
+		persistCtx, persistCancel := s.recoveryContext(ctx)
+		_ = s.move(persistCtx, inst, StateRunning)
+		persistCancel()
+		if stopErr != nil {
+			return fmt.Errorf("stop runtime: %w", stopErr)
+		}
+		return fmt.Errorf("stop completed but runtime is %s", observation.State)
+	}
+	return nil
 }
 
 func (s *service) Remove(ctx context.Context, id string) error {
@@ -346,10 +562,29 @@ func (s *service) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	return s.removeLocked(ctx, inst)
+}
+
+func (s *service) removeLocked(ctx context.Context, inst *Instance) error {
+	id := inst.ID
 	if inst.State != StateRemoving {
 		if inst.State != StateStopped && inst.State != StateFailed {
 			return fmt.Errorf("%w: cannot remove instance in %s", ErrInvalidTransition, inst.State)
 		}
+	}
+	if s.workspace != nil {
+		presence, runtimeState, evidence, inspectErr := s.inspectRuntimeAndMount(ctx, id)
+		if inspectErr != nil {
+			return fmt.Errorf("inspect runtime before remove: %w", inspectErr)
+		}
+		if presence == RuntimePresent && runtimeState == RuntimeRunning {
+			return fmt.Errorf("%w: cannot remove running instance", ErrInvalidTransition)
+		}
+		if err := s.workspace.BeforeRemove(ctx, id, presence, runtimeState, evidence); err != nil {
+			return err
+		}
+	}
+	if inst.State != StateRemoving {
 		if err := s.move(ctx, inst, StateRemoving); err != nil {
 			return err
 		}
@@ -359,7 +594,51 @@ func (s *service) Remove(ctx context.Context, id string) error {
 	}
 	recoveryCtx, cancel := s.recoveryContext(ctx)
 	defer cancel()
+	if s.workspace != nil {
+		if err := s.workspace.AfterRemove(recoveryCtx, id); err != nil {
+			return fmt.Errorf("finalize workspace removal: %w", err)
+		}
+	}
 	return s.repository.Delete(recoveryCtx, id)
+}
+
+func (s *service) inspectMountEvidence(ctx context.Context, id string) (WorkspaceMountEvidence, error) {
+	mountDriver, ok := s.driver.(WorkspaceMountDriver)
+	if !ok {
+		return WorkspaceMountEvidence{}, nil
+	}
+	evidence, err := mountDriver.InspectWorkspaceMount(ctx, id)
+	if errors.Is(err, ErrOwnershipMismatch) {
+		return WorkspaceMountEvidence{}, err
+	}
+	if errors.Is(err, ErrNotFound) {
+		return WorkspaceMountEvidence{}, nil
+	}
+	return evidence, err
+}
+
+func (s *service) inspectRuntimeAndMount(ctx context.Context, id string) (RuntimePresence, RuntimeState, WorkspaceMountEvidence, error) {
+	obs, err := s.driver.Inspect(ctx, id)
+	if errors.Is(err, ErrOwnershipMismatch) {
+		return RuntimeForeignOwner, "", WorkspaceMountEvidence{}, nil
+	}
+	if errors.Is(err, ErrNotFound) {
+		return RuntimeAbsent, "", WorkspaceMountEvidence{}, nil
+	}
+	if err != nil {
+		return "", "", WorkspaceMountEvidence{}, err
+	}
+	if err := validateObservation(obs); err != nil {
+		return "", "", WorkspaceMountEvidence{}, err
+	}
+	evidence, evErr := s.inspectMountEvidence(ctx, id)
+	if evErr != nil {
+		if errors.Is(evErr, ErrOwnershipMismatch) {
+			return RuntimeForeignOwner, "", WorkspaceMountEvidence{}, nil
+		}
+		return "", "", WorkspaceMountEvidence{}, evErr
+	}
+	return RuntimePresent, obs.State, evidence, nil
 }
 
 func (s *service) move(ctx context.Context, inst *Instance, next State) error {
@@ -452,8 +731,22 @@ func (s *service) recoverOperation(ctx context.Context, inst *Instance, target S
 func (s *service) reconcile(ctx context.Context, inst *Instance) error {
 	observation, inspectErr := s.driver.Inspect(ctx, inst.ID)
 	if inspectErr != nil {
+		if errors.Is(inspectErr, ErrOwnershipMismatch) {
+			if s.workspace != nil {
+				quarantineErr := s.workspace.ReconcileInstance(ctx, inst.ID, RuntimeForeignOwner, "", WorkspaceMountEvidence{})
+				return errors.Join(ErrWorkspaceProtected, fmt.Errorf("inspect runtime: %w", inspectErr), quarantineErr)
+			}
+			return fmt.Errorf("inspect runtime: %w", inspectErr)
+		}
 		if !errors.Is(inspectErr, ErrNotFound) {
 			return fmt.Errorf("inspect runtime: %w", inspectErr)
+		}
+		if s.workspace != nil && inst.State == StateRunning {
+			// P0-T1: Container vanished after being observed Running; durably
+			// protect uncommitted local workspace data before failing the instance.
+			if err := s.workspace.ReconcileInstance(ctx, inst.ID, RuntimeAbsent, RuntimeRunning, WorkspaceMountEvidence{}); err != nil {
+				return err
+			}
 		}
 		return s.fail(ctx, inst, "runtime resource is missing")
 	}
@@ -476,10 +769,64 @@ func (s *service) reconcile(ctx context.Context, inst *Instance) error {
 		}
 	case StateStopped:
 		if observation.State == RuntimeRunning {
+			if s.workspace != nil {
+				// P0-T1: Record observed Running in BOTH Instance Repository and
+				// Workspace Registry. If persisting to Instance Repository fails
+				// (e.g., EACCES or cancelled caller ctx), STILL durably establish
+				// workspace write protection via a bounded recoveryContext so a
+				// subsequent container exit can never leave stale Committed state.
+				persistErr := s.persistState(ctx, inst, StateRunning, "")
+				wsCtx := ctx
+				var cancel context.CancelFunc
+				if persistErr != nil {
+					wsCtx, cancel = s.recoveryContext(ctx)
+				}
+				evidence, evErr := s.inspectMountEvidence(wsCtx, inst.ID)
+				if evErr != nil {
+					presence := RuntimePresent
+					if errors.Is(evErr, ErrOwnershipMismatch) {
+						presence = RuntimeForeignOwner
+					}
+					quarantineErr := s.workspace.ReconcileInstance(wsCtx, inst.ID, presence, RuntimeRunning, WorkspaceMountEvidence{})
+					if cancel != nil {
+						cancel()
+					}
+					return errors.Join(persistErr, fmt.Errorf("inspect workspace mount on observed running: %w", evErr), quarantineErr)
+				}
+				wsErr := s.workspace.ReconcileInstance(wsCtx, inst.ID, RuntimePresent, RuntimeRunning, evidence)
+				if cancel != nil {
+					cancel()
+				}
+				if wsErr != nil {
+					return errors.Join(persistErr, wsErr)
+				}
+				return persistErr
+			}
 			return s.persistState(ctx, inst, StateRunning, "")
 		}
 	case StateRunning:
 		if observation.State == RuntimeStopped {
+			if s.workspace != nil {
+				// P0-T1: Instance was previously observed Running and stopped
+				// outside Stop()/CommitOnStop(). Durably establish workspace
+				// write protection (CommitPending or Quarantined) BEFORE moving
+				// the instance to removable StateFailed.
+				evidence, evErr := s.inspectMountEvidence(ctx, inst.ID)
+				if evErr != nil {
+					presence := RuntimePresent
+					if errors.Is(evErr, ErrOwnershipMismatch) {
+						presence = RuntimeForeignOwner
+					}
+					quarantineErr := s.workspace.ReconcileInstance(ctx, inst.ID, presence, RuntimeRunning, WorkspaceMountEvidence{})
+					return errors.Join(fmt.Errorf("inspect workspace mount on unexpected stop: %w", evErr), quarantineErr)
+				}
+				if err := s.workspace.ReconcileInstance(ctx, inst.ID, RuntimePresent, RuntimeRunning, evidence); err != nil {
+					return err
+				}
+				if err := s.workspace.ReconcileInstance(ctx, inst.ID, RuntimePresent, RuntimeStopped, evidence); err != nil {
+					return err
+				}
+			}
 			failure := "runtime stopped unexpectedly"
 			if detail := observationFailure(observation); detail != "" {
 				failure += ": " + detail

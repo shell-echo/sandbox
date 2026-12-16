@@ -27,6 +27,7 @@
 ## 部署指南
 
 - [部署概览](deployment.zh-CN.md)（[English](deployment.md)）
+- [本地工作区持久化存储](workspace-storage.zh-CN.md)（[English](workspace-storage.md)） — 可插拔 `docker_volume`、预挂载 `posix`（CFS/NAS/EFS/JuiceFS/NFS）与带 HEAD CAS 的 `s3` 快照后端，以及 S3 `addressing_style`。
 - [Docker 指南](docker.zh-CN.md)（[English](docker.md)）
 - [Kubernetes 指南](kubernetes.zh-CN.md)（[English](kubernetes.md)） · [Kubernetes 清单说明](../deploy/kubernetes/README.zh-CN.md)
 - [Apple Container (macOS)](apple-container.zh-CN.md)（[English](apple-container.md)）

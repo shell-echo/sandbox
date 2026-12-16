@@ -1,0 +1,14 @@
+# Example: JuiceFS CSI RWX PersistentVolumeClaim.
+# Requires the JuiceFS CSI driver and a pre-configured StorageClass pointing to
+# your metadata engine (Redis/PostgreSQL/TiKV) and object storage bucket.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sandbox-workspaces-juicefs
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: juicefs-sc-placeholder
+  resources:
+    requests:
+      storage: 200Gi

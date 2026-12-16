@@ -1,0 +1,463 @@
+package workspace
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/shell-echo/sandbox/internal/s3client"
+)
+
+const (
+	registryFormatVersion = 1
+	maxRegistryFileSize   = 16 << 20
+)
+
+type registrySnapshot struct {
+	Version    int                `json:"version"`
+	Bindings   []*Binding         `json:"bindings"`
+	Workspaces []*WorkspaceRecord `json:"workspaces"`
+}
+
+// Registry persists private workspace bindings and workspace initialization
+// records atomically with exclusive process-level locking and cross-record
+// integrity verification on load.
+type Registry struct {
+	mu         sync.RWMutex
+	path       string
+	lockFile   *os.File
+	bindings   map[string]*Binding
+	workspaces map[string]*WorkspaceRecord
+}
+
+// OpenRegistry opens (or creates on first write) a file-backed Registry.
+// When path is empty, an ephemeral in-memory Registry is returned (for tests).
+func OpenRegistry(path string) (*Registry, error) {
+	r := &Registry{
+		bindings:   make(map[string]*Binding),
+		workspaces: make(map[string]*WorkspaceRecord),
+	}
+	if strings.TrimSpace(path) == "" {
+		return r, nil
+	}
+	cleanPath := filepath.Clean(path)
+	lockFile, err := acquireFileLock(cleanPath + ".lock")
+	if err != nil {
+		return nil, fmt.Errorf("lock workspace registry: %w", err)
+	}
+	r.path = cleanPath
+	r.lockFile = lockFile
+	if err := r.load(); err != nil {
+		_ = releaseFileLock(lockFile)
+		return nil, err
+	}
+	return r, nil
+}
+
+// Close releases the exclusive process lock if file-backed.
+func (r *Registry) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lockFile == nil {
+		return nil
+	}
+	err := releaseFileLock(r.lockFile)
+	r.lockFile = nil
+	return err
+}
+
+// GetBinding returns a deep copy of the binding for instanceID.
+func (r *Registry) GetBinding(instanceID string) (Binding, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	b, ok := r.bindings[instanceID]
+	if !ok {
+		return Binding{}, false
+	}
+	return *cloneBinding(b), true
+}
+
+// GetWorkspace returns a copy of the workspace record for workspaceID.
+func (r *Registry) GetWorkspace(workspaceID string) (WorkspaceRecord, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	w, ok := r.workspaces[workspaceID]
+	if !ok {
+		return WorkspaceRecord{}, false
+	}
+	return *w, true
+}
+
+// ListBindings returns deterministic copies of all persisted bindings.
+func (r *Registry) ListBindings() []Binding {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]Binding, 0, len(r.bindings))
+	for _, b := range r.bindings {
+		out = append(out, *cloneBinding(b))
+	}
+	slices.SortFunc(out, func(a, b Binding) int { return strings.Compare(a.InstanceID, b.InstanceID) })
+	return out
+}
+
+// ListWorkspaces returns deterministic copies of all persisted workspace records.
+func (r *Registry) ListWorkspaces() []WorkspaceRecord {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]WorkspaceRecord, 0, len(r.workspaces))
+	for _, w := range r.workspaces {
+		out = append(out, *w)
+	}
+	slices.SortFunc(out, func(a, b WorkspaceRecord) int { return strings.Compare(a.WorkspaceID, b.WorkspaceID) })
+	return out
+}
+
+// Transact executes fn under exclusive registry lock and atomically persists
+// mutations to disk. If fn returns an error or persistence fails before rename,
+// in-memory state is rolled back cleanly.
+func (r *Registry) Transact(ctx context.Context, fn func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	prevBindings := cloneBindingsMap(r.bindings)
+	prevWorkspaces := cloneWorkspacesMap(r.workspaces)
+
+	if err := fn(r.bindings, r.workspaces); err != nil {
+		r.bindings = prevBindings
+		r.workspaces = prevWorkspaces
+		return err
+	}
+	if err := ValidateRegistrySnapshot(r.bindings, r.workspaces); err != nil {
+		r.bindings = prevBindings
+		r.workspaces = prevWorkspaces
+		return fmt.Errorf("workspace registry invariant violation: %w", err)
+	}
+	if r.path == "" {
+		return nil
+	}
+	committed, err := r.persist(ctx)
+	if err != nil {
+		if !committed {
+			r.bindings = prevBindings
+			r.workspaces = prevWorkspaces
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *Registry) load() error {
+	file, err := os.Open(r.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open workspace registry: %w", err)
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("stat workspace registry: %w", err)
+	}
+	if info.Size() > maxRegistryFileSize {
+		return fmt.Errorf("workspace registry exceeds %d bytes", maxRegistryFileSize)
+	}
+	dec := json.NewDecoder(io.LimitReader(file, maxRegistryFileSize+1))
+	dec.DisallowUnknownFields()
+	var data registrySnapshot
+	if err := dec.Decode(&data); err != nil {
+		return fmt.Errorf("decode workspace registry: %w", err)
+	}
+	var extra any
+	if !errors.Is(dec.Decode(&extra), io.EOF) {
+		return errors.New("workspace registry contains trailing JSON data")
+	}
+	if data.Version != registryFormatVersion {
+		return fmt.Errorf("unsupported workspace registry version %d", data.Version)
+	}
+
+	// First pass: load WorkspaceRecords and check duplicates.
+	loadedWorkspaces := make(map[string]*WorkspaceRecord, len(data.Workspaces))
+	for _, w := range data.Workspaces {
+		if w == nil || w.WorkspaceID == "" {
+			return errors.New("invalid persisted workspace record")
+		}
+		if _, dup := loadedWorkspaces[w.WorkspaceID]; dup {
+			return fmt.Errorf("duplicate persisted workspace record %q", w.WorkspaceID)
+		}
+		cp := *w
+		loadedWorkspaces[w.WorkspaceID] = &cp
+	}
+
+	// Second pass: load Bindings and check duplicates.
+	loadedBindings := make(map[string]*Binding, len(data.Bindings))
+	for _, b := range data.Bindings {
+		if b == nil || b.InstanceID == "" {
+			return errors.New("invalid persisted workspace binding")
+		}
+		if _, dup := loadedBindings[b.InstanceID]; dup {
+			return fmt.Errorf("duplicate persisted workspace binding for %q", b.InstanceID)
+		}
+		loadedBindings[b.InstanceID] = cloneBinding(b)
+	}
+
+	if err := ValidateRegistrySnapshot(loadedBindings, loadedWorkspaces); err != nil {
+		return err
+	}
+	r.workspaces = loadedWorkspaces
+	r.bindings = loadedBindings
+	return nil
+}
+
+// ValidateRegistrySnapshot enforces full cross-record and state-machine
+// invariants across persisted bindings and workspace records (P1-N5).
+func ValidateRegistrySnapshot(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord) error {
+	for wsID, w := range workspaces {
+		if w == nil || w.WorkspaceID == "" || w.WorkspaceID != wsID || w.Namespace == "" || !IsValidBackendKind(w.Backend) {
+			return errors.New("invalid persisted workspace record")
+		}
+		if w.VolumeName != "" && DeriveWorkspaceID(w.Namespace, w.VolumeName) != w.WorkspaceID {
+			return fmt.Errorf("persisted workspace record %q hash does not match namespace/volume", w.WorkspaceID)
+		}
+		if w.Backend == BackendS3 && w.Initialized {
+			if w.LastCommitID == "" {
+				return fmt.Errorf("initialized S3 workspace record %q is missing last_commit_id", w.WorkspaceID)
+			}
+			if w.LastETag != "" {
+				if err := s3client.ValidateStrongETag(w.LastETag); err != nil {
+					return fmt.Errorf("initialized S3 workspace record %q has invalid last_etag", w.WorkspaceID)
+				}
+			}
+		}
+		// Reverse pointer integrity: ActiveInstanceID and ActiveBindingID must be
+		// both empty or both set, and when set must point to a live matching Binding.
+		if (w.ActiveInstanceID == "") != (w.ActiveBindingID == "") {
+			return fmt.Errorf("workspace %q must have both active_instance_id and active_binding_id set or both empty", w.WorkspaceID)
+		}
+		if w.ActiveInstanceID != "" {
+			b, exists := bindings[w.ActiveInstanceID]
+			if !exists {
+				return fmt.Errorf("workspace %q active_instance_id %q points to missing binding", w.WorkspaceID, w.ActiveInstanceID)
+			}
+			if b.WorkspaceID != w.WorkspaceID || b.AttachmentID != w.ActiveBindingID || b.State == BindingDetached {
+				return fmt.Errorf("workspace %q active pointer disagrees with binding %q", w.WorkspaceID, w.ActiveInstanceID)
+			}
+			if b.State != BindingQuarantined && (b.Generation != w.Generation || b.Fence != w.Fence) {
+				return fmt.Errorf("workspace %q generation/fence (%d/%d) disagrees with binding %q (%d/%d)",
+					w.WorkspaceID, w.Generation, w.Fence, b.InstanceID, b.Generation, b.Fence)
+			}
+		}
+	}
+
+	activeByWorkspace := make(map[string]string)
+	for instID, b := range bindings {
+		if b == nil || b.InstanceID == "" || b.InstanceID != instID || b.WorkspaceID == "" || b.AttachmentID == "" {
+			return errors.New("invalid persisted workspace binding")
+		}
+		if !IsValidBackendKind(b.Backend) || !IsValidBindingState(b.State) || b.FormatVersion != FormatVersionV1 {
+			return fmt.Errorf("persisted binding %q has invalid backend/state/format", b.InstanceID)
+		}
+		if b.VolumeName != "" && b.Namespace != "" && !strings.HasPrefix(b.WorkspaceID, "unknown-") {
+			if DeriveWorkspaceID(b.Namespace, b.VolumeName) != b.WorkspaceID {
+				return fmt.Errorf("persisted binding %q workspace hash mismatch", b.InstanceID)
+			}
+		}
+		// Full state × flag × PendingCommit consistency matrix (P1-T1).
+		// Protected states (Conflict, Fenced, Quarantined) preserve abnormal
+		// forensic flags so quarantining/fencing transitions never fail validation.
+		switch b.State {
+		case BindingReserved, BindingHydrating, BindingRestoreFailed:
+			if b.MaterializationComplete || b.WritePossible || b.PendingCommit != nil {
+				return fmt.Errorf("binding %q in state %s requires MaterializationComplete=false, WritePossible=false, and no pending_commit", b.InstanceID, b.State)
+			}
+		case BindingPrepared:
+			if !b.MaterializationComplete || b.WritePossible || b.PendingCommit != nil {
+				return fmt.Errorf("binding %q in state prepared requires MaterializationComplete=true, WritePossible=false, and no pending_commit", b.InstanceID)
+			}
+		case BindingActive, BindingOutcomeUnknown:
+			if !b.MaterializationComplete || !b.WritePossible || b.PendingCommit != nil {
+				return fmt.Errorf("binding %q in state %s requires MaterializationComplete=true, WritePossible=true, and no pending_commit", b.InstanceID, b.State)
+			}
+		case BindingQuiesced, BindingCommitting, BindingCommitPending:
+			if !b.MaterializationComplete || !b.WritePossible {
+				return fmt.Errorf("binding %q in state %s requires MaterializationComplete=true and WritePossible=true", b.InstanceID, b.State)
+			}
+		case BindingCommitted:
+			if !b.MaterializationComplete || b.WritePossible || b.PendingCommit != nil {
+				return fmt.Errorf("binding %q in state committed requires MaterializationComplete=true, WritePossible=false, and no pending_commit", b.InstanceID)
+			}
+		case BindingDetached:
+			if b.WritePossible || b.PendingCommit != nil {
+				return fmt.Errorf("binding %q in state detached requires WritePossible=false and no pending_commit", b.InstanceID)
+			}
+		}
+		if b.PendingCommit != nil {
+			if b.Backend != BackendS3 {
+				return fmt.Errorf("binding %q with non-S3 backend %s must not carry pending_commit", b.InstanceID, b.Backend)
+			}
+			pc := b.PendingCommit
+			if pc.CommitID == "" || strings.ContainsAny(pc.CommitID, "/\\\x00.") ||
+				pc.ManifestKey == "" || strings.Contains(pc.ManifestKey, "..") || strings.Contains(pc.ManifestKey, "//") ||
+				!isValidSHA256Prefixed(pc.ArchiveDigest) {
+				return fmt.Errorf("binding %q has malformed pending_commit", b.InstanceID)
+			}
+			expectedSuffix := DeriveScopeHash(b.Namespace) + "/" + b.WorkspaceID + "/manifests/" + pc.CommitID + ".json"
+			if pc.ManifestKey != expectedSuffix && !strings.HasSuffix(pc.ManifestKey, "/"+expectedSuffix) {
+				return fmt.Errorf("binding %q pending_commit manifest_key is outside workspace scope", b.InstanceID)
+			}
+			if pc.ExpectedBaseETag != "" {
+				if err := s3client.ValidateStrongETag(pc.ExpectedBaseETag); err != nil {
+					return fmt.Errorf("binding %q pending_commit has invalid expected_base_etag", b.InstanceID)
+				}
+			}
+			if pc.ExpectedBaseETag != b.BaseETag {
+				return fmt.Errorf("binding %q pending_commit expected_base_etag disagrees with binding base_etag", b.InstanceID)
+			}
+		}
+		if b.State != BindingDetached && b.State != BindingQuarantined {
+			rec, hasWS := workspaces[b.WorkspaceID]
+			if !hasWS {
+				return fmt.Errorf("persisted binding %q references missing workspace record %q", b.InstanceID, b.WorkspaceID)
+			}
+			if rec.Backend != b.Backend || rec.Namespace != b.Namespace || rec.StorageProfileID != b.StorageProfileID {
+				return fmt.Errorf("persisted binding %q conflicts with workspace record %q backend/namespace/profile", b.InstanceID, b.WorkspaceID)
+			}
+			if rec.Generation != b.Generation || rec.Fence != b.Fence {
+				return fmt.Errorf("persisted binding %q generation/fence (%d/%d) disagrees with workspace record %q (%d/%d)",
+					b.InstanceID, b.Generation, b.Fence, b.WorkspaceID, rec.Generation, rec.Fence)
+			}
+			if prevInst, exists := activeByWorkspace[b.WorkspaceID]; exists {
+				return fmt.Errorf("workspace %q has multiple active bindings (%q and %q)", b.WorkspaceID, prevInst, b.InstanceID)
+			}
+			activeByWorkspace[b.WorkspaceID] = b.InstanceID
+			if rec.ActiveInstanceID != b.InstanceID || rec.ActiveBindingID != b.AttachmentID {
+				return fmt.Errorf("workspace %q active pointer (%q/%q) disagrees with binding (%q/%q)",
+					b.WorkspaceID, rec.ActiveInstanceID, rec.ActiveBindingID, b.InstanceID, b.AttachmentID)
+			}
+		}
+	}
+	return nil
+}
+
+func isValidSHA256Prefixed(v string) bool {
+	if len(v) != 71 || !strings.HasPrefix(v, "sha256:") {
+		return false
+	}
+	_, err := hex.DecodeString(strings.TrimPrefix(v, "sha256:"))
+	return err == nil
+}
+
+func (r *Registry) persist(ctx context.Context) (committed bool, result error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	dir := filepath.Dir(r.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, fmt.Errorf("create workspace registry directory: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".workspace-bindings-*.tmp")
+	if err != nil {
+		return false, fmt.Errorf("create workspace registry temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return false, fmt.Errorf("chmod workspace registry temp file: %w", err)
+	}
+
+	bindings := make([]*Binding, 0, len(r.bindings))
+	for _, b := range r.bindings {
+		bindings = append(bindings, cloneBinding(b))
+	}
+	slices.SortFunc(bindings, func(a, b *Binding) int { return strings.Compare(a.InstanceID, b.InstanceID) })
+
+	workspaces := make([]*WorkspaceRecord, 0, len(r.workspaces))
+	for _, w := range r.workspaces {
+		cp := *w
+		workspaces = append(workspaces, &cp)
+	}
+	slices.SortFunc(workspaces, func(a, b *WorkspaceRecord) int { return strings.Compare(a.WorkspaceID, b.WorkspaceID) })
+
+	enc := json.NewEncoder(tmp)
+	if err := enc.Encode(registrySnapshot{
+		Version:    registryFormatVersion,
+		Bindings:   bindings,
+		Workspaces: workspaces,
+	}); err != nil {
+		_ = tmp.Close()
+		return false, fmt.Errorf("encode workspace registry: %w", err)
+	}
+	info, err := tmp.Stat()
+	if err != nil {
+		_ = tmp.Close()
+		return false, fmt.Errorf("stat workspace registry temp file: %w", err)
+	}
+	if info.Size() > maxRegistryFileSize {
+		_ = tmp.Close()
+		return false, fmt.Errorf("workspace registry exceeds %d bytes", maxRegistryFileSize)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return false, fmt.Errorf("sync workspace registry: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return false, fmt.Errorf("close workspace registry: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := os.Rename(tmpPath, r.path); err != nil {
+		return false, fmt.Errorf("replace workspace registry: %w", err)
+	}
+	committed = true
+
+	dirFile, err := os.Open(dir)
+	if err != nil {
+		return true, fmt.Errorf("open workspace registry directory: %w", err)
+	}
+	syncErr := dirFile.Sync()
+	closeErr := dirFile.Close()
+	if syncErr != nil || closeErr != nil {
+		return true, fmt.Errorf("sync workspace registry directory: %w", errors.Join(syncErr, closeErr))
+	}
+	return true, nil
+}
+
+func cloneBinding(in *Binding) *Binding {
+	cp := *in
+	if in.PendingCommit != nil {
+		pc := *in.PendingCommit
+		cp.PendingCommit = &pc
+	}
+	return &cp
+}
+
+func cloneBindingsMap(in map[string]*Binding) map[string]*Binding {
+	out := make(map[string]*Binding, len(in))
+	for k, v := range in {
+		out[k] = cloneBinding(v)
+	}
+	return out
+}
+
+func cloneWorkspacesMap(in map[string]*WorkspaceRecord) map[string]*WorkspaceRecord {
+	out := make(map[string]*WorkspaceRecord, len(in))
+	for k, v := range in {
+		cp := *v
+		out[k] = &cp
+	}
+	return out
+}

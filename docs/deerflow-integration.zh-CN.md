@@ -94,6 +94,9 @@ sandbox:
 | `environment` | `{}` | 注入到每次命令执行的默认 POSIX 环境变量。 |
 | `use_workspace_volume` | `true` | 为每个 `(user_id, thread_id)` 挂载确定性 Docker 命名卷至 `/mnt/user-data`，容器释放后重建仍保留线程文件。 |
 | `volume_prefix` | `df-ws-` | 线程工作区命名卷前缀（须匹配 `[A-Za-z0-9._-]{1,32}`）。 |
+| `volume_key_version` | `v1` | `v1` 保持旧版 64 位 `user_id:thread_id` 卷名向后兼容（标识可能含 `:` 时不推荐）；`v2` 采用长度前缀编码加 128 位截断摘要消除分隔符歧义（新部署推荐，存量环境请勿未迁移直接切换）。匿名会话（无 `thread_id`）始终使用完整 UUIDv4（122 位随机熵）而非 6 位显示后缀作为哈希输入（`v1` 输出 64 位、`v2` 输出 128 位摘要）。 |
+| `workspace_busy_retries` | `3` | 遇到服务端 `409 instance.workspace_busy`（如前序释放仍在 Flush）时的有界重试次数。 |
+| `workspace_busy_backoff` | `0.5` | `workspace_busy` 重试基础退避时间（秒）。 |
 | `prefer_bash` | `true` | 镜像存在 `/bin/bash` 时优先使用 `bash -c`，否则自动回退到 `/bin/sh -c`。 |
 | `replicas` | 不限 | 可选单进程最大并发活跃沙箱上限，超限时抛出 `SandboxCapacityExceededError`。 |
 
@@ -104,7 +107,7 @@ sandbox:
 - **默认断网隔离（`NetworkMode=none`）**：本地 Docker 驱动强制启用 `NetworkMode=none`，`DeerFlowSandboxProvider.sandbox_network_mode()` 返回 `"isolated"`。容器内无法直接访问公网（例如在线 `pip install` 或外部 HTTP 请求）；若需受控联网，请部署完整 Product/Provider 控制面并启用 Egress Gateway。
 - **单次执行边界与超时语义**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 在 SDK 层自动分片处理：读操作对照初始 `wc -c` 长度逐块校验精确字节数（前提为无外部并发修改同一路径）；非追加写先写入同目录临时文件、检查目标非已有目录（前提为无外部并发目录替换），非空写校验总字节数后执行 `mv -f` 原子替换（替换 inode，文件权限按容器默认 umask 生成）。命令超时时服务端会立即结束调用方等待并分离附加流；容器内残留子进程仍受容器 `PidsLimit`/CPU/内存配额约束，并在容器停止/释放时一并回收。
 - **本地 `/instances` 信任边界**：本地管理面（`sandbox serve`）默认绑定 `127.0.0.1:8080` 面向本机可信调用方，不内置 Bearer 校验中间件。如需跨机暴露，请前置 mTLS/Bearer 鉴权反向代理，或直接部署完整鉴权的 Product/Provider 控制面。
-- **命名卷清理**：`release()` 会停止并删除容器，但会刻意保留对应的命名卷以便 DeerFlow 恢复历史线程时继续访问 `/mnt/user-data`。建议按业务保留周期定期清理不再使用的 `df-ws-*` 卷。
+- **工作区清理与多后端持久化存储**：`release()` 会停止并删除容器，但会按服务端配置的后端（`docker_volume`、`posix` 或 `s3`）保留 `/mnt/user-data` 数据。使用 `s3` 快照模式时请适当调高 `request_timeout` 以覆盖 hydrate/flush 耗时，并参阅[本地工作区持久化存储](workspace-storage.zh-CN.md)了解符号链接限制、CAS 冲突删除保护（`409 instance.workspace_protected`）与数据回收策略。
 - **本地单元测试**（无需安装第三方依赖即可执行）：
 
 ```bash

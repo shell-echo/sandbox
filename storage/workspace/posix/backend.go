@@ -1,0 +1,347 @@
+// Package posix implements a pre-mounted shared POSIX workspace backend
+// (such as host-mounted CFS, NAS, EFS, JuiceFS, CephFS, or NFS) with
+// kernel-bounded directory operations (os.OpenRoot), mount-point verification,
+// workload UID/GID verification, and single-controller persistence semantics.
+package posix
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/storage/workspace"
+)
+
+const (
+	// StorageIDMarkerFile is the optional administrator-provisioned identity
+	// marker placed at <posix.root>/.sandbox-storage-id to prove the mounted
+	// filesystem matches the configured storage_id (P1-N3).
+	StorageIDMarkerFile     = ".sandbox-storage-id"
+	maxStorageIDMarkerBytes = 128
+)
+
+// Config configures the POSIX shared directory backend.
+type Config struct {
+	Root         string
+	RequireMount bool
+	StorageID    string
+	WorkloadUser string
+	// MountChecker optionally overrides workspace.IsMountPoint (for tests).
+	MountChecker func(path string) (bool, error)
+}
+
+// Backend maps logical workspaces onto versioned, fixed-length directories
+// under a controlled administrator-mounted POSIX root:
+//
+//	<root>/v1/<scope-hash>/<workspace-hash>
+type Backend struct {
+	root         string
+	requireMount bool
+	storageID    string
+	profileID    string
+	leafDirPerm  os.FileMode
+	mountChecker func(path string) (bool, error)
+}
+
+// New validates the POSIX root directory, mount state, workload UID/GID access,
+// and real write access before accepting traffic. It never weakens permissions
+// to 0777 or runs privileged recursive chown.
+func New(cfg Config) (*Backend, error) {
+	if cfg.Root == "" || !filepath.IsAbs(cfg.Root) || filepath.Clean(cfg.Root) != cfg.Root || cfg.Root == "/" {
+		return nil, errors.New("posix workspace root must be a clean non-root absolute path")
+	}
+	leafPerm, err := workspace.VerifyWorkloadDirectoryAccess(cfg.WorkloadUser)
+	if err != nil {
+		return nil, err
+	}
+	checker := cfg.MountChecker
+	if checker == nil {
+		checker = workspace.IsMountPoint
+	}
+	b := &Backend{
+		root:         cfg.Root,
+		requireMount: cfg.RequireMount,
+		storageID:    cfg.StorageID,
+		profileID:    workspace.DeriveStorageProfileID(workspace.BackendPOSIX, cfg.Root, cfg.StorageID),
+		leafDirPerm:  leafPerm,
+		mountChecker: checker,
+	}
+	if err := b.preflight(); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (b *Backend) preflight() error {
+	if err := b.verifyRootAndMount(); err != nil {
+		return err
+	}
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return fmt.Errorf("open posix workspace root: %w", err)
+	}
+	defer rootFS.Close()
+
+	if err := ensureDirInRoot(rootFS, "v1", 0o755); err != nil {
+		return fmt.Errorf("prepare posix v1 directory: %w", err)
+	}
+	// Use a randomized exclusive probe filename so an interrupted preflight
+	// never wedges future startups (P2-08).
+	probeName := "v1/.sandbox-preflight-" + randomHex8()
+	f, err := rootFS.OpenFile(probeName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("posix root write preflight failed (check export permissions and UID/GID mapping): %w", err)
+	}
+	closeErr := f.Close()
+	removeErr := rootFS.Remove(probeName)
+	if closeErr != nil || removeErr != nil {
+		return fmt.Errorf("posix root write preflight cleanup failed: %w", errors.Join(closeErr, removeErr))
+	}
+	return nil
+}
+
+func (b *Backend) Kind() workspace.BackendKind {
+	return workspace.BackendPOSIX
+}
+
+func (b *Backend) StorageProfileID() string {
+	return b.profileID
+}
+
+func (b *Backend) PrepareMount(ctx context.Context, binding workspace.Binding) (instance.WorkspaceMountPlan, error) {
+	if err := ctx.Err(); err != nil {
+		return instance.WorkspaceMountPlan{}, err
+	}
+	if err := b.verifyRootAndMount(); err != nil {
+		return instance.WorkspaceMountPlan{}, err
+	}
+	relScope, relWorkspace, err := relativeWorkspaceDirs(binding)
+	if err != nil {
+		return instance.WorkspaceMountPlan{}, err
+	}
+
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return instance.WorkspaceMountPlan{}, fmt.Errorf("open posix root: %w", err)
+	}
+	defer rootFS.Close()
+
+	if err := ensureDirInRoot(rootFS, "v1", 0o755); err != nil {
+		return instance.WorkspaceMountPlan{}, err
+	}
+	if err := ensureDirInRoot(rootFS, relScope, 0o755); err != nil {
+		return instance.WorkspaceMountPlan{}, err
+	}
+	if err := ensureDirInRoot(rootFS, relWorkspace, b.leafDirPerm); err != nil {
+		return instance.WorkspaceMountPlan{}, err
+	}
+
+	hostDir := filepath.Join(b.root, filepath.FromSlash(relWorkspace))
+	return instance.WorkspaceMountPlan{
+		Kind:   instance.WorkspaceMountBind,
+		Source: hostDir,
+		Target: instance.WorkspaceTargetPath,
+		Labels: binding.RecoveryLabels(),
+	}, nil
+}
+
+func (b *Backend) ValidateMountEvidence(ctx context.Context, binding workspace.Binding, evidence instance.WorkspaceMountEvidence) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := b.verifyRootAndMount(); err != nil {
+		return fmt.Errorf("%w: %v", workspace.ErrQuarantined, err)
+	}
+	_, relWorkspace, err := relativeWorkspaceDirs(binding)
+	if err != nil {
+		return err
+	}
+	expectedHost := filepath.Join(b.root, filepath.FromSlash(relWorkspace))
+	if !evidence.Present || evidence.Kind != instance.WorkspaceMountBind || filepath.Clean(evidence.Source) != expectedHost {
+		return fmt.Errorf("posix bind mount source mismatch")
+	}
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return fmt.Errorf("open posix root: %w", err)
+	}
+	defer rootFS.Close()
+
+	info, err := rootFS.Lstat(relWorkspace)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("posix workspace leaf directory missing or replaced")
+	}
+	return nil
+}
+
+func (b *Backend) Hydrate(ctx context.Context, binding *workspace.Binding, _ *workspace.WorkspaceRecord, _ workspace.HydrateHooks) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := b.verifyRootAndMount(); err != nil {
+		return fmt.Errorf("%w: %v", workspace.ErrQuarantined, err)
+	}
+	_, relWorkspace, err := relativeWorkspaceDirs(*binding)
+	if err != nil {
+		return err
+	}
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return fmt.Errorf("open posix root: %w", err)
+	}
+	defer rootFS.Close()
+
+	info, err := rootFS.Lstat(relWorkspace)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: posix workspace directory missing or symlinked", workspace.ErrQuarantined)
+	}
+	return nil
+}
+
+func (b *Backend) Commit(ctx context.Context, binding *workspace.Binding, record *workspace.WorkspaceRecord, _ workspace.CommitHooks) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := b.verifyRootAndMount(); err != nil {
+		return fmt.Errorf("%w: %v", workspace.ErrQuarantined, err)
+	}
+	_, relWorkspace, err := relativeWorkspaceDirs(*binding)
+	if err != nil {
+		return err
+	}
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return fmt.Errorf("open posix root: %w", err)
+	}
+	defer rootFS.Close()
+
+	info, err := rootFS.Lstat(relWorkspace)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: posix workspace directory missing or symlinked", workspace.ErrQuarantined)
+	}
+	record.Initialized = true
+	return nil
+}
+
+func (b *Backend) CleanupOnAbort(_ context.Context, _ workspace.Binding) error {
+	// Never delete shared POSIX workspace directories on instance creation abort.
+	return nil
+}
+
+func (b *Backend) CleanupAfterRemove(_ context.Context, _ workspace.Binding) error {
+	// Remove(instance) MUST preserve shared POSIX workspace directories.
+	return nil
+}
+
+func (b *Backend) verifyRootAndMount() error {
+	info, err := os.Lstat(b.root)
+	if err != nil {
+		return fmt.Errorf("stat posix root: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return errors.New("posix root must be a real directory, not a symlink")
+	}
+	if b.requireMount {
+		mounted, err := b.mountChecker(b.root)
+		if err != nil {
+			return fmt.Errorf("verify posix mount: %w", err)
+		}
+		if !mounted {
+			return errors.New("posix root is not an active mount point (refusing to write to local fallback directory)")
+		}
+	}
+	if b.storageID != "" {
+		if err := b.verifyStorageIDMarker(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *Backend) verifyStorageIDMarker() error {
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return fmt.Errorf("open posix root for storage_id verification: %w", err)
+	}
+	defer rootFS.Close()
+
+	info, err := rootFS.Lstat(StorageIDMarkerFile)
+	if err != nil {
+		return fmt.Errorf("posix storage_id marker %q missing or unreadable: %w", StorageIDMarkerFile, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > maxStorageIDMarkerBytes {
+		return fmt.Errorf("posix storage_id marker %q must be a bounded regular non-symlink file", StorageIDMarkerFile)
+	}
+	f, err := rootFS.Open(StorageIDMarkerFile)
+	if err != nil {
+		return fmt.Errorf("open posix storage_id marker: %w", err)
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxStorageIDMarkerBytes+1))
+	if err != nil || int64(len(raw)) > maxStorageIDMarkerBytes {
+		return errors.New("read posix storage_id marker failed")
+	}
+	got := strings.TrimSpace(string(raw))
+	if got != b.storageID {
+		return fmt.Errorf("posix mounted storage_id mismatch: marker has %q, configured %q", got, b.storageID)
+	}
+	return nil
+}
+
+func ensureDirInRoot(rootFS *os.Root, rel string, perm os.FileMode) error {
+	info, err := rootFS.Lstat(rel)
+	if err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("posix path %q exists but is not a real directory", rel)
+		}
+		return nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := rootFS.Mkdir(rel, perm); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	info, err = rootFS.Lstat(rel)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("posix path %q could not be verified as a directory", rel)
+	}
+	return nil
+}
+
+func relativeWorkspaceDirs(binding workspace.Binding) (string, string, error) {
+	if binding.Namespace == "" || !isLowerHex64(binding.WorkspaceID) {
+		return "", "", errors.New("invalid posix workspace binding identity")
+	}
+	scopeHash := workspace.DeriveScopeHash(binding.Namespace)
+	relScope := "v1/" + scopeHash
+	relWorkspace := relScope + "/" + binding.WorkspaceID
+	return relScope, relWorkspace, nil
+}
+
+func isLowerHex64(v string) bool {
+	if len(v) != 64 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return !strings.Contains(v, "/")
+}
+
+func randomHex8() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+var _ workspace.Backend = (*Backend)(nil)

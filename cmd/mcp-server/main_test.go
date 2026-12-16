@@ -23,6 +23,18 @@ func TestMCPServerInitializeListAndToolCall(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/instances":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/instances":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if body["workspace_volume"] != "df-ws-0123456789abcdef" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":"inst-1","name":"demo","workload":"shell","state":"stopped"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -39,6 +51,7 @@ func TestMCPServerInitializeListAndToolCall(t *testing.T) {
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sandbox_health","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"sandbox_list","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"sandbox_create","arguments":{"name":"demo","workload":"shell","workspace_volume":"df-ws-0123456789abcdef"}}}`,
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
@@ -46,8 +59,8 @@ func TestMCPServerInitializeListAndToolCall(t *testing.T) {
 		t.Fatalf("serveStdio: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("got %d responses, want 4:\n%s", len(lines), out.String())
+	if len(lines) != 5 {
+		t.Fatalf("got %d responses, want 5:\n%s", len(lines), out.String())
 	}
 	var resp rpcResponse
 	if err := json.Unmarshal([]byte(lines[2]), &resp); err != nil || resp.Error != nil {
@@ -55,5 +68,8 @@ func TestMCPServerInitializeListAndToolCall(t *testing.T) {
 	}
 	if !strings.Contains(lines[2], `\"status\":\"ok\"`) {
 		t.Fatalf("health response missing status ok: %s", lines[2])
+	}
+	if !strings.Contains(lines[4], `\"id\":\"inst-1\"`) {
+		t.Fatalf("create response missing inst-1: %s", lines[4])
 	}
 }

@@ -1,0 +1,17 @@
+# Reference RWX PersistentVolumeClaim for JuiceFS CSI.
+# Cluster administrators must pre-configure the JuiceFS StorageClass,
+# metadata engine credentials, and object storage bucket.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sandbox-workspaces-juicefs
+  labels:
+    app.kubernetes.io/name: sandbox
+    app.kubernetes.io/component: workspace-storage
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: juicefs-rwx-placeholder
+  resources:
+    requests:
+      storage: 100Gi

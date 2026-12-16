@@ -643,3 +643,39 @@ user = '65532:65532'             # numeric non-root uid:gid inside the runtime i
 namespace = 'default'             # isolates managed resources on a shared Docker daemon
 controller_id = ''                # required for Docker; stable and unique across deployments
 command = ['/bin/sh', '-c', "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"]
+
+# Local /instances persistent workspace storage for /mnt/user-data (strictly decoded).
+# Modes: 'docker_volume' (default) | 'posix' | 's3'
+# Only fields matching the selected mode are allowed; unknown fields fail startup closed.
+[runtime.docker.workspace_storage]
+mode = 'docker_volume'
+# namespace = 'deerflow-prod'     # optional trusted caller domain; defaults to runtime.docker.namespace
+
+# Example: pre-mounted shared POSIX root (CFS / NAS / EFS / JuiceFS / CephFS / NFS)
+# [runtime.docker.workspace_storage.posix]
+# root = '/srv/sandbox/workspaces'
+# require_mount = true            # fail closed if root is not an active mount point (required in production)
+# storage_id = 'cfs-example-01'   # optional operator-declared storage identity for drift detection
+
+# Example: S3 snapshot backend (local scratch + immutable snapshots + conditional HEAD CAS)
+# Credentials MUST be stored in a private mode-0600 JSON file (never inline in TOML).
+# [runtime.docker.workspace_storage.s3]
+# endpoint = 'https://cos.ap-guangzhou.myqcloud.com'
+# bucket = 'sandbox-workspaces-1250000000'
+# region = 'ap-guangzhou'
+# addressing_style = 'virtual-hosted'   # 'path' (default) | 'virtual-hosted'
+# key_prefix = 'local-workspaces/v1'
+# credentials_file = '/run/sandbox/private/workspace-s3.json'
+# ca_file = ''
+# allowed_hosts = []
+# scratch_root = '/var/lib/sandbox/workspace-scratch'
+# request_timeout_seconds = 60
+# hydrate_timeout_seconds = 300
+# flush_timeout_seconds = 300
+# max_archive_bytes = 536870912
+# max_expanded_bytes = 1073741824
+# max_file_bytes = 268435456
+# max_entries = 50000
+# max_path_depth = 64
+# max_path_bytes = 4096
+# max_concurrent_transfers = 2

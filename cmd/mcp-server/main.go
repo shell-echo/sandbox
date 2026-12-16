@@ -81,12 +81,14 @@ func (s *server) tools() []toolDefinition {
 			Name:        "sandbox_create",
 			Description: "Create a new sandbox instance.",
 			InputSchema: map[string]any{
-				"type": "object",
+				"type":     "object",
+				"required": []string{"name", "workload"},
 				"properties": map[string]any{
-					"name":  map[string]any{"type": "string", "description": "Optional sandbox name"},
-					"image": map[string]any{"type": "string", "description": "Container image reference"},
+					"name":             map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Sandbox instance name"},
+					"workload":         map[string]any{"type": "string", "enum": []string{"shell"}, "description": "Workload type (shell)"},
+					"workspace_volume": map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "description": "Optional logical persistent workspace volume name mounted at /mnt/user-data"},
 				},
-				"additionalProperties": true,
+				"additionalProperties": false,
 			},
 		},
 		{

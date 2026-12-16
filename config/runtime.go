@@ -44,19 +44,20 @@ const (
 // instances. Per-instance policy belongs in the instance model once the API
 // exposes resource customization.
 type RuntimeDockerConfig struct {
-	Host                    string           `mapstructure:"host"`
-	Image                   string           `mapstructure:"image"`
-	PullPolicy              DockerPullPolicy `mapstructure:"pull_policy"`
-	MemoryBytes             int64            `mapstructure:"memory_bytes"`
-	NanoCPUs                int64            `mapstructure:"nano_cpus"`
-	PidsLimit               int64            `mapstructure:"pids_limit"`
-	OperationTimeoutSeconds int              `mapstructure:"operation_timeout_seconds"`
-	PullTimeoutSeconds      int              `mapstructure:"pull_timeout_seconds"`
-	StopTimeoutSeconds      int              `mapstructure:"stop_timeout_seconds"`
-	User                    string           `mapstructure:"user"`
-	Command                 []string         `mapstructure:"command"`
-	Namespace               string           `mapstructure:"namespace"`
-	ControllerID            string           `mapstructure:"controller_id"`
+	Host                    string                 `mapstructure:"host"`
+	Image                   string                 `mapstructure:"image"`
+	PullPolicy              DockerPullPolicy       `mapstructure:"pull_policy"`
+	MemoryBytes             int64                  `mapstructure:"memory_bytes"`
+	NanoCPUs                int64                  `mapstructure:"nano_cpus"`
+	PidsLimit               int64                  `mapstructure:"pids_limit"`
+	OperationTimeoutSeconds int                    `mapstructure:"operation_timeout_seconds"`
+	PullTimeoutSeconds      int                    `mapstructure:"pull_timeout_seconds"`
+	StopTimeoutSeconds      int                    `mapstructure:"stop_timeout_seconds"`
+	User                    string                 `mapstructure:"user"`
+	Command                 []string               `mapstructure:"command"`
+	Namespace               string                 `mapstructure:"namespace"`
+	ControllerID            string                 `mapstructure:"controller_id"`
+	WorkspaceStorage        WorkspaceStorageConfig `mapstructure:"workspace_storage"`
 }
 
 // RuntimeConfig selects the runtime backend and configures its implementation.
@@ -112,6 +113,9 @@ func (c *RuntimeConfig) validate() error {
 	if c.Docker.ControllerID == "" {
 		return errors.New("runtime.docker.controller_id is required")
 	}
+	if err := c.Docker.WorkspaceStorage.validate(c.Docker.Namespace); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -125,6 +129,15 @@ func (c *RuntimeConfig) load(v *viper.Viper) error {
 	}
 	if err := v.Unmarshal(&wrap); err != nil {
 		return fmt.Errorf("parse config %q: %w", "runtime", err)
+	}
+	if wsSection := v.Sub("runtime.docker.workspace_storage"); wsSection != nil {
+		// Validate strictly against unknown fields in file/sub-section config
+		// WITHOUT overwriting the env-bound values decoded into wrap above
+		// (Viper v1.21 Sub() does not inherit parent BindEnv registrations).
+		var strictCheck WorkspaceStorageConfig
+		if err := wsSection.UnmarshalExact(&strictCheck); err != nil {
+			return fmt.Errorf("parse config %q: %w", "runtime.docker.workspace_storage", err)
+		}
 	}
 	*c = wrap.Runtime
 	return c.validate()
@@ -145,6 +158,7 @@ func defaultRuntimeConfig() *RuntimeConfig {
 			User:                    defaultRuntimeDockerUser,
 			Command:                 append([]string(nil), defaultRuntimeDockerCommand...),
 			Namespace:               defaultRuntimeDockerNamespace,
+			WorkspaceStorage:        defaultWorkspaceStorageConfig(),
 		},
 	}
 }

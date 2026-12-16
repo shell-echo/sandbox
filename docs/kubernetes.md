@@ -8,7 +8,8 @@ does not implement Kubernetes as a sandbox execution backend.
 The repository provides two Kustomize overlays under `deploy/kubernetes/`:
 
 - `deploy/kubernetes/development`: single-replica development profile using the in-memory fake runtime and local `/instances` API.
-- `deploy/kubernetes/production`: hardened multi-replica production overlay (`replicas: 2`, `PodDisruptionBudget`, zone spread, digest-pinned OCI image, read-only secret mount, and restrictive `NetworkPolicy`). See [`deploy/kubernetes/README.md`](../deploy/kubernetes/README.md).
+- `deploy/kubernetes/production`: hardened multi-replica production overlay (`replicas: 2`, `PodDisruptionBudget`, zone spread, digest-pinned OCI image, read-only secret mount, and restrictive `NetworkPolicy`) running `sandbox product serve`. See [`deploy/kubernetes/README.md`](../deploy/kubernetes/README.md).
+- `deploy/kubernetes/storage`: standalone storage resource components and reference examples (RWX PVC templates for CFS/JuiceFS/NFS, compliant `0600` Secret staging initContainer, and scoped S3 egress NetworkPolicy). See [`deploy/kubernetes/storage/README.md`](../deploy/kubernetes/storage/README.md) and [Local Workspace Storage](workspace-storage.md). Do not overlay these directly onto `deploy/kubernetes/production`.
 
 See [Application Deployment](deployment.md) for the cross-platform boundary.
 

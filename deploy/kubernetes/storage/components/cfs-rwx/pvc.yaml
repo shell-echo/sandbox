@@ -1,0 +1,16 @@
+# Reference RWX PersistentVolumeClaim for Tencent Cloud CFS / CFS Turbo CSI.
+# Cluster administrators must pre-create the StorageClass and CFS filesystem.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sandbox-workspaces-cfs
+  labels:
+    app.kubernetes.io/name: sandbox
+    app.kubernetes.io/component: workspace-storage
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: cbs-cfs-rwx-placeholder
+  resources:
+    requests:
+      storage: 100Gi

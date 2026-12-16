@@ -105,7 +105,17 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if closer, ok := repository.(interface{ Close() error }); ok {
 		defer func() { result = errors.Join(result, closer.Close()) }()
 	}
-	instances, err := instance.NewService(repository, runtimeDriver)
+	workspaceCoordinator, closeWorkspace, err := newWorkspaceCoordinator(config.Application, config.Runtime, config.Repository)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, closeWorkspace()) }()
+
+	var serviceOptions []instance.ServiceOption
+	if workspaceCoordinator != nil {
+		serviceOptions = append(serviceOptions, instance.WithWorkspaceCoordinator(workspaceCoordinator))
+	}
+	instances, err := instance.NewService(repository, runtimeDriver, serviceOptions...)
 	if err != nil {
 		return err
 	}
@@ -1221,6 +1231,9 @@ func validateServeConfiguration(application *config.ApplicationConfig, serverCon
 	}
 	if runtimeConfig.Driver == config.RuntimeDockerDriver && repositoryConfig.Driver == config.RepositoryMemoryDriver {
 		return errors.New("docker runtime requires a persistent repository")
+	}
+	if err := validateWorkspaceStorageTopology(application, runtimeConfig, repositoryConfig); err != nil {
+		return err
 	}
 	if application.Mode == config.ApplicationProductionMode {
 		if !isLoopbackHost(serverConfig.API.Host) {
