@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -41,6 +43,8 @@ func TestMobyEngineExecForwardsSortedEnvAndCapturesOutput(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"Id":"exec-1"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1.55/exec/exec-1/start":
+			_, _ = io.Copy(io.Discard, r.Body)
+			_ = r.Body.Close()
 			hj, ok := w.(http.Hijacker)
 			if !ok {
 				t.Errorf("response writer does not support hijacking")
@@ -58,6 +62,9 @@ func TestMobyEngineExecForwardsSortedEnvAndCapturesOutput(t *testing.T) {
 			_, _ = rw.WriteString("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
 			_, _ = rw.Write(body.Bytes())
 			_ = rw.Flush()
+			if tcpConn, ok := conn.(*net.TCPConn); ok {
+				_ = tcpConn.CloseWrite()
+			}
 		case r.Method == http.MethodGet && r.URL.Path == "/v1.55/exec/exec-1/json":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ID":"exec-1","Running":false,"ExitCode":7}`))

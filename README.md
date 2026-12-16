@@ -11,10 +11,10 @@
 
 <p align="center">
   <a href="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml"><img src="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Go-1.26%2B-18181B?logo=go&logoColor=00ADD8" alt="Go 1.26+" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-18181B" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-18181B" alt="Runtime" />
-  <img src="https://img.shields.io/badge/MCP-Native-18181B" alt="MCP Native" />
+  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-2496ED" alt="Runtime" />
+  <img src="https://img.shields.io/badge/MCP-Native-7C3AED" alt="MCP Native" />
 </p>
 
 <p align="center">
