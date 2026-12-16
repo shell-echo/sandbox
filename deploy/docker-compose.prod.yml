@@ -1,4 +1,6 @@
-# Compact Production Profile for sandbox (2-4 GiB control-plane footprint).
+# Compact Production Control-Plane Starter for sandbox (Product + PostgreSQL + Valkey).
+# Note: Provider, Gateway, and Egress roles are deployed/wired separately and
+# referenced from config.toml; this compose file runs the core Product control plane.
 # Prerequisites:
 #   sandbox init --profile compact-prod --out ./prod-runtime
 #   # populate ./prod-runtime/secrets/{postgres.dsn,identity-bindings.json,...} (mode 0600)

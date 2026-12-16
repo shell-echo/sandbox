@@ -14,10 +14,11 @@ type authoritySource struct {
 	store        product.ConnectionGrantStore
 	binding      product.GatewayBinding
 	pollInterval time.Duration
+	onRevoked    func()
 }
 
 func (s *authoritySource) Watch(ctx context.Context, subject gateway.RevocationSubject) (gateway.RevocationWatch, error) {
-	watch := &authorityWatch{done: make(chan struct{})}
+	watch := &authorityWatch{done: make(chan struct{}), onRevoked: s.onRevoked}
 	if subject.GrantID != s.binding.ConnectionID || !subject.ExpiresAt.Equal(minTime(s.binding.ExpiresAt, s.binding.HandoffExpiresAt)) {
 		watch.finish(gateway.ErrRevoked)
 		return watch, nil
@@ -58,10 +59,11 @@ func authorityError(err error) error {
 }
 
 type authorityWatch struct {
-	once sync.Once
-	mu   sync.RWMutex
-	done chan struct{}
-	err  error
+	once      sync.Once
+	mu        sync.RWMutex
+	done      chan struct{}
+	err       error
+	onRevoked func()
 }
 
 func (w *authorityWatch) Done() <-chan struct{} { return w.done }
@@ -74,6 +76,9 @@ func (w *authorityWatch) Err() error {
 
 func (w *authorityWatch) finish(err error) {
 	w.once.Do(func() {
+		if errors.Is(err, gateway.ErrRevoked) && w.onRevoked != nil {
+			w.onRevoked()
+		}
 		w.mu.Lock()
 		w.err = err
 		w.mu.Unlock()

@@ -2,7 +2,13 @@
 
 [简体中文](streaming-and-recording.zh-CN.md)
 
-`sandbox` provides production-grade live visual observation (`DesktopLive` and `BrowserLive` over WebRTC) and standard `.webm` recording export designed specifically for **minimal control-plane CPU and memory overhead**.
+`sandbox` provides live visual observation (`DesktopLive` and `BrowserLive` over WebRTC), lightweight Coding PTY streaming (`product-terminal.v1`), and zero-transcode `.webm` recording export designed for **minimal control-plane CPU and memory overhead**.
+
+> [!IMPORTANT]
+> **Production Wiring & Capability Matrix**:
+> - **Implemented & verified in packages**: Gateway live handlers (`product/adapter/gateway`), encrypted `RecordingService` (`product`), pure-Go streaming muxer (`internal/recordingwebm`), Web BFF recording routes (`productweb` `GET /web/recordings/{id}/video.webm`), and `@shell-echo/sandbox-sdk` (`SandboxViewer`).
+> - **Standalone CLI boundary**: `sandbox product serve` intentionally fails closed when `capabilities.recording = true` in production configuration until your host deployment explicitly composes the recording catalog, KMS/S3 content store, redactor, and Gateway recorder into `productweb.Options.Recordings`.
+> - **Browser playback note**: `.webm` output uses streaming unknown-size EBML `Segment`/`Cluster` blocks (VP8 `V_VP8`, no pre-computed `Cues`/`Duration` seek index). Verify target browser/player seeking behavior (e.g., Chromium, Firefox, Safari, VLC) before relying on random seek bars.
 
 ---
 
@@ -10,13 +16,14 @@
 
 1. **Zero Server-Side Transcoding (Live & Export)**
    - **Live streaming**: The Gateway (`product/adapter/gateway/`) forwards already-encoded **VP8 RTP** video tracks directly over Pion WebRTC v4 to the viewer's browser `<video>` element (hardware/software decoded on the client). The Gateway performs zero pixel decoding or re-encoding.
-   - **Recording export**: `GET /web/recordings/{id}/video.webm` uses a pure-Go streaming container remuxer (`internal/recordingwebm`) to reassemble recorded VP8 RTP packets (`video.rtp` / `media.rtp`) into standard EBML/Matroska `video/webm`. No `ffmpeg` subprocess, no decoding, and no re-encoding.
-2. **O(1) Streaming Memory & Hard Backpressure**
-   - WebM clusters and `SimpleBlock` frames stream directly to the HTTP response with only a single VP8 frame buffered at a time (`MaxFrameBytes = 4 MiB`), never loading an entire recording video into memory.
+   - **Recording export**: `GET /web/recordings/{id}/video.webm` uses a pure-Go streaming container remuxer (`internal/recordingwebm`) to reassemble recorded VP8 RTP packets (`video.rtp` / `media.rtp`) into standard EBML/Matroska `video/webm`. No `ffmpeg` subprocess, no decoding, and no re-encoding. The muxer enforces per-frame RTP SSRC & sequence continuity, RFC 6386 keyframe sync validation, and late-frame dropping so corrupted frames never enter the container.
+2. **End-to-End O(1) Streaming Memory, Hard Backpressure & Abort Semantics**
+   - `productweb` streams segments incrementally via `RecordingService.StreamSegments` directly into `recordingwebm.StreamMuxer`, decrypting one segment (`<= 64 KiB`) and buffering at most one VP8 frame (`MaxFrameBytes = 4 MiB`) at a time instead of loading the entire recording into RAM.
    - `productweb` enforces a hard concurrency semaphore (`Options.MaxConcurrentWebMExports`, default `4`, max `32`). Saturated bursts fail closed immediately with `503 Service Unavailable` + `Retry-After: 5` instead of starving live API or WebRTC sessions.
-   - Export respects `context.Context` cancellation (closing the browser tab stops muxing immediately) and enforces `Options.MaxWebMExportBytes` (default `64 MiB`).
-3. **Immutable Cache & Conditional `304 Not Modified`**
-   - Finalized recordings emit deterministic `ETag` headers and `Cache-Control: private, max-age=3600, immutable`. Repeated playback in the UI hits browser/proxy cache or returns `304 Not Modified` with zero muxing work.
+   - Export respects `context.Context` cancellation, enforces `Options.MaxWebMExportBytes` (default `64 MiB`), and explicitly aborts the HTTP stream (`http.ErrAbortHandler`) if an error occurs after HTTP 200 headers are committed so clients never mistake a truncated stream for a valid completed file.
+3. **Metadata-First `304 Not Modified` & Revocation-Safe Caching**
+   - `handleRecordingWebM` authorizes the actor and inspects recording metadata (`InspectRecording`) *before* reading or decrypting any segments. Matching `If-None-Match` requests return `304 Not Modified` with **zero KMS decryption and zero object-storage reads**.
+   - Responses emit `Cache-Control: private, no-cache, must-revalidate` and `Vary: Cookie` (never `immutable`), ensuring browsers revalidate current authorization on every playback while preserving `304` bandwidth savings.
 4. **Gateway-Side Bypass Recording**
    - Recording runs on the Gateway rather than inside the sandbox container, so it never competes for the agent's CPU/memory/PID quota and preserves frames up to the moment a container crashes or is revoked.
 
@@ -46,11 +53,13 @@ const viewer = SandboxViewer.fromGrant(grant, {
   videoElement: videoEl,      // used automatically for Desktop / Browser
   terminalElement: termEl,    // used automatically for Coding (or use onTerminalData for xterm.js)
   // onTerminalData: (text) => xterm.write(text),
-  onStateChange: (state, detail) => {
-    console.log("viewer state:", state, detail);
+  onStateChange: (state, detail, reason) => {
+    console.log("viewer state:", state, detail, reason);
   },
   onRevoked: (reason) => {
-    // Triggered immediately on 401/403 denial or mid-session revocation
+    // Triggered on signaling 401/403 denial or Terminal WebSocket 1008/4401/4403 revocation.
+    // Note: mid-session WebRTC peer drops surface as state="disconnected" (reason="network");
+    // request a fresh single-use ConnectionGrant to reconnect or check session authority.
     console.warn("session revoked:", reason);
   },
 });
@@ -103,6 +112,7 @@ go test -race -v -count=1 ./internal/recordingwebm
 # Product Web BFF video.webm export, ETag 304, and concurrency backpressure tests
 go test -race -v -count=1 ./productweb
 
-# Zero-dependency TypeScript SDK & SandboxViewer tests (Node 22.6+ / 24)
+# Zero-dependency TypeScript SDK strict typecheck & SandboxViewer tests (Node 22.6+ / 24)
+npx -p typescript tsc -p sdk/typescript/tsconfig.json --noEmit
 node --test sdk/typescript/tests/sdk.test.mjs
 ```

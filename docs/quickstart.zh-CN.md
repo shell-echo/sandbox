@@ -32,9 +32,9 @@ curl http://127.0.0.1:8080/health
 
 ---
 
-## 3. 精简生产模式（Compact Profile，2–4 GiB 控制面）
+## 3. 精简生产模式（Compact Profile，Product 控制面核心）
 
-面向中小规模集群，保留非 root、只读根、seccomp、PG 见证与吊销安全边界，无需 82 容器全量 sidecar 底噪：
+面向中小规模集群，保留非 root、只读根、seccomp、PG 见证与吊销安全边界（`deploy/docker-compose.prod.yml` 启动 `product`、`postgres`、`valkey` 三容器控制面核心；Provider、Gateway 与 Egress 角色按配置独立部署与接入）：
 
 ```bash
 ./sandbox init --profile compact-prod --out ./prod-runtime

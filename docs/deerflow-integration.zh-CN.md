@@ -68,7 +68,7 @@ pip install -e ./sdk/python
 sandbox:
   use: sandbox.deerflow:DeerFlowSandboxProvider
   endpoint: http://127.0.0.1:8080
-  request_timeout: 60
+  request_timeout: 150
   bash_command_timeout: 120
   use_workspace_volume: true
   volume_prefix: df-ws-
@@ -88,8 +88,8 @@ sandbox:
 | :--- | :--- | :--- |
 | `use` | — | 设为 `sandbox.deerflow:DeerFlowSandboxProvider`（或别名 `sandbox.deerflow:ShellEchoSandboxProvider`）。 |
 | `endpoint` | `$SANDBOX_URL` 或 `http://127.0.0.1:8080` | `sandbox serve` 的 HTTP 地址。 |
-| `api_token` | `$SANDBOX_TOKEN` 或空 | 可选 Bearer Token（通过 `Authorization: Bearer ...` 传递）。 |
-| `request_timeout` | `60` | HTTP 请求超时（秒）。 |
+| `api_token` | `$SANDBOX_TOKEN` 或空 | 可选 Bearer Token（通过 `Authorization: Bearer ...` 传递），适用于前置鉴权反向代理或开启认证的服务端；本地 `sandbox serve` 默认仅监听 `127.0.0.1` 供本机可信调用方访问，本身不内置 Bearer 中间件。 |
+| `request_timeout` | `60` | 基础 HTTP 请求超时（秒）；建议保持 `>= bash_command_timeout + 15`（SDK 也会在 `exec_command` 时自动拉高单次 HTTP 超时）。 |
 | `bash_command_timeout` | `120` | 单条命令超时（秒），自动收敛至 `/instances/:id/exec` 最大上限 `300`。 |
 | `environment` | `{}` | 注入到每次命令执行的默认 POSIX 环境变量。 |
 | `use_workspace_volume` | `true` | 为每个 `(user_id, thread_id)` 挂载确定性 Docker 命名卷至 `/mnt/user-data`，容器释放后重建仍保留线程文件。 |
@@ -102,7 +102,8 @@ sandbox:
 ## 边界说明与运维提示
 
 - **默认断网隔离（`NetworkMode=none`）**：本地 Docker 驱动强制启用 `NetworkMode=none`，`DeerFlowSandboxProvider.sandbox_network_mode()` 返回 `"isolated"`。容器内无法直接访问公网（例如在线 `pip install` 或外部 HTTP 请求）；若需受控联网，请部署完整 Product/Provider 控制面并启用 Egress Gateway。
-- **单次执行边界**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 已在 SDK 层自动分片处理，可稳定读写超过上述阈值的文件。
+- **单次执行边界与超时语义**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 在 SDK 层自动分片处理，读操作严格校验分片与总长度，非追加写通过同目录临时文件 + 原子重命名避免半成品损坏。命令超时时服务端会立即结束调用方等待并分离附加流；容器内残留子进程仍受容器 `PidsLimit`/CPU/内存配额约束，并在容器停止/释放时一并回收。
+- **本地 `/instances` 信任边界**：本地管理面（`sandbox serve`）默认绑定 `127.0.0.1:8080` 面向本机可信调用方，不内置 Bearer 校验中间件。如需跨机暴露，请前置 mTLS/Bearer 鉴权反向代理，或直接部署完整鉴权的 Product/Provider 控制面。
 - **命名卷清理**：`release()` 会停止并删除容器，但会刻意保留对应的命名卷以便 DeerFlow 恢复历史线程时继续访问 `/mnt/user-data`。建议按业务保留周期定期清理不再使用的 `df-ws-*` 卷。
 - **本地单元测试**（无需安装第三方依赖即可执行）：
 

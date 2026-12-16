@@ -123,7 +123,13 @@ func (h *BrowserAutomationHandler) ServeHTTP(writer http.ResponseWriter, request
 	}
 	binding, err := h.grants.ConsumeConnectionGrant(request.Context(), ticket)
 	ticket = ""
-	if err != nil || binding.ProtocolProfile != BrowserAutomationSubprotocol || binding.AccessMode != product.GrantAccessControl || binding.ControlLeaseID == "" || binding.ControlFence < 1 {
+	if err != nil {
+		writer.Header().Set("WWW-Authenticate", "Ticket")
+		http.Error(writer, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		return
+	}
+	defer closeConsumedGatewayConnection(h.grants, binding)
+	if binding.ProtocolProfile != BrowserAutomationSubprotocol || binding.AccessMode != product.GrantAccessControl || binding.ControlLeaseID == "" || binding.ControlFence < 1 {
 		writer.Header().Set("WWW-Authenticate", "Ticket")
 		http.Error(writer, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return

@@ -5,7 +5,7 @@ export {
   type CreateInstanceSpec,
   type ExecCommandOptions,
   type ExecResult,
-} from "./client.ts";
+} from "./client.js";
 
 export {
   BROWSER_CONTROL_CHANNEL,
@@ -26,7 +26,8 @@ export {
   type TerminalElementLike,
   type VideoElementLike,
   type ViewerAccessMode,
+  type ViewerDisconnectReason,
   type ViewerMode,
   type ViewerState,
   type WebSocketLike,
-} from "./viewer.ts";
+} from "./viewer.js";

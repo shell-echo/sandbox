@@ -196,6 +196,25 @@ class _DeerFlowMockServer(http.server.BaseHTTPRequestHandler):
         if "ECHO_ENV" in cmd:
             env = body.get("env") or {}
             return {"stdout": f"{env.get('DEFAULT_K', '')}|{env.get('CALL_K', '')}", "stderr": "", "exit_code": 0}
+        empty_mv = re.search(r": > '?([^'\s]+)'? && mv -f -- '?([^'\s]+)'? '?([^'\s]+)'?$", cmd)
+        if empty_mv:
+            self.files[empty_mv.group(3)] = b""
+            return {"stdout": "", "stderr": "", "exit_code": 0}
+        commit_mv = re.search(
+            r'test "\$\(wc -c < \'?([^\'\s]+)\'?\)" -eq (\d+) && mv -f -- \'?([^\'\s]+)\'? \'?([^\'\s]+)\'?$',
+            cmd,
+        )
+        if commit_mv:
+            tmp_path, expected_len, target_path = commit_mv.group(1), int(commit_mv.group(2)), commit_mv.group(4)
+            data = self.files.get(tmp_path)
+            if data is None or len(data) != expected_len:
+                return {"stdout": "", "stderr": "size mismatch", "exit_code": 1}
+            self.files[target_path] = self.files.pop(tmp_path)
+            return {"stdout": "", "stderr": "", "exit_code": 0}
+        rm_match = re.search(r"^rm -f -- '?([^'\s]+)'?$", cmd)
+        if rm_match:
+            self.files.pop(rm_match.group(1), None)
+            return {"stdout": "", "stderr": "", "exit_code": 0}
         write_match = re.search(r"printf %s '?([A-Za-z0-9+/=]+)'? \| base64 -d (>>|>) '?([^'\s]+)'?$", cmd)
         if write_match:
             chunk = base64.b64decode(write_match.group(1).encode("ascii"))
@@ -356,6 +375,95 @@ class TestDeerFlowProvider(unittest.TestCase):
             self.assertIn("workspace bootstrap failed", str(ctx.exception))
             self.assertEqual(_DeerFlowMockServer.instances, {})
         finally:
+            provider.shutdown()
+
+    def test_concurrent_acquire_enforces_replicas_and_deduplicates_same_scope(self):
+        from sandbox import SandboxClient
+
+        entered_create = threading.Event()
+        allow_create = threading.Event()
+        client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_create = client.create_instance
+        create_calls = 0
+        create_lock = threading.Lock()
+
+        def slow_create(spec=None):
+            nonlocal create_calls
+            with create_lock:
+                create_calls += 1
+            entered_create.set()
+            allow_create.wait(timeout=5.0)
+            return orig_create(spec)
+
+        client.create_instance = slow_create  # type: ignore[method-assign]
+        provider = self.df_mod.DeerFlowSandboxProvider(client=client, replicas=1)
+        try:
+            results: list[str] = []
+            errors: list[BaseException] = []
+
+            def worker(tid: str) -> None:
+                try:
+                    results.append(provider.acquire(tid, user_id="u-1"))
+                except BaseException as exc:  # noqa: BLE001
+                    errors.append(exc)
+
+            # Thread 1 starts creating t-1 and pauses inside create_instance.
+            t1 = threading.Thread(target=worker, args=("t-1",))
+            t1.start()
+            self.assertTrue(entered_create.wait(timeout=5.0))
+
+            # Thread 2 asks for DIFFERENT scope t-2 while replicas=1 is reserved -> must fail immediately!
+            t2 = threading.Thread(target=worker, args=("t-2",))
+            t2.start()
+            t2.join(timeout=5.0)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("capacity", str(errors[0]).lower())
+
+            # Thread 3 asks for SAME scope t-1 -> waits on in-flight creation and reuses the single instance!
+            t3 = threading.Thread(target=worker, args=("t-1",))
+            t3.start()
+            allow_create.set()
+            t1.join(timeout=5.0)
+            t3.join(timeout=5.0)
+
+            self.assertEqual(len(results), 2)
+            self.assertEqual(results[0], results[1])
+            self.assertEqual(create_calls, 1)
+            self.assertEqual(len(_DeerFlowMockServer.instances), 1)
+        finally:
+            allow_create.set()
+            provider.shutdown()
+
+    def test_release_failure_retains_tracking_for_shutdown_retry(self):
+        from sandbox import SandboxClient, SandboxError
+
+        client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_remove = client.remove_instance
+        fail_remove = True
+
+        def flaky_remove(iid: str):
+            if fail_remove:
+                raise SandboxError(500, "transient delete error")
+            return orig_remove(iid)
+
+        client.remove_instance = flaky_remove  # type: ignore[method-assign]
+        provider = self.df_mod.DeerFlowSandboxProvider(client=client, replicas=1)
+        try:
+            sid = provider.acquire("t-rel", user_id="u-1")
+            with self.assertRaises(SandboxError):
+                provider.release(sid)
+            # Capacity slot remains occupied while release is incomplete!
+            with self.assertRaises(Exception) as cap_ctx:
+                provider.acquire("t-other", user_id="u-1")
+            self.assertIn("capacity", str(cap_ctx.exception).lower())
+            self.assertEqual(len(_DeerFlowMockServer.instances), 1)
+
+            # Once server recovers, shutdown() retries releasing and deletes the instance!
+            fail_remove = False
+            provider.shutdown()
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+        finally:
+            fail_remove = False
             provider.shutdown()
 
 

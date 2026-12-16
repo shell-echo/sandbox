@@ -243,17 +243,6 @@ func (r *GrantRepository) ConsumeConnectionGrant(ctx context.Context, ticket str
 	binding.Actor.Type = product.ActorType(actorType)
 	binding.ControlLeaseID = controlLeaseID
 	binding.ControlFence = controlFence
-	gatewayLeaseExpiry := any(nil)
-	if binding.ProtocolProfile == product.SessionProfileDesktop {
-		leaseExpiry := now.Add(desktopGatewayLease)
-		if binding.ExpiresAt.Before(leaseExpiry) {
-			leaseExpiry = binding.ExpiresAt
-		}
-		gatewayLeaseExpiry = leaseExpiry
-	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.connection_grants SET state='consumed',consumed_at=$1,gateway_lease_expires_at=$2 WHERE connection_id=$3`, now, gatewayLeaseExpiry, binding.ConnectionID); err != nil {
-		return product.GatewayBinding{}, storeError(ctx, opCtx, err, false)
-	}
 	valid := grantState == "issued" && binding.ExpiresAt.After(now) && (state == "ready" || state == "active") && binding.HandoffReference != "" && binding.ConnectionGeneration >= 1 && binding.HandoffExpiresAt.After(now)
 	if valid && r.browserV2Audience != "" && (binding.ProtocolProfile == product.SessionProfileBrowserAutomation || binding.ProtocolProfile == product.SessionProfileBrowserLive) {
 		// The current Product session operation uses the same ID for the
@@ -278,13 +267,61 @@ WHERE tenant_id=$1 AND product_session_id=$2 AND provider_instance_audience=$3 A
 		err = tx.QueryRow(opCtx, `SELECT EXISTS(SELECT 1 FROM sandbox_product.control_leases WHERE tenant_id=$1 AND lease_id=$2 AND state='active' AND fence=$3 AND controller_actor_type=$4 AND controller_actor_id=$5 AND expires_at>$6)`, binding.TenantID, binding.ControlLeaseID, binding.ControlFence, string(binding.Actor.Type), binding.Actor.ID, now).Scan(&active)
 		valid = err == nil && active
 	}
+	nextState, shouldUpdate := classifyGrantConsumptionTransition(grantState, valid, !binding.ExpiresAt.After(now))
+	if !shouldUpdate {
+		// Terminal states (revoked, expired) and already-consumed grants are never
+		// overwritten during ticket consumption.
+		return product.GatewayBinding{}, product.ErrControlStale
+	}
+	if nextState == "consumed" {
+		gatewayLeaseExpiry := any(nil)
+		if binding.ProtocolProfile == product.SessionProfileDesktop {
+			leaseExpiry := now.Add(desktopGatewayLease)
+			if binding.ExpiresAt.Before(leaseExpiry) {
+				leaseExpiry = binding.ExpiresAt
+			}
+			gatewayLeaseExpiry = leaseExpiry
+		}
+		tag, err := tx.Exec(opCtx, `UPDATE sandbox_product.connection_grants SET state='consumed',consumed_at=$1,gateway_lease_expires_at=$2 WHERE tenant_id=$3 AND connection_id=$4 AND state='issued'`, now, gatewayLeaseExpiry, binding.TenantID, binding.ConnectionID)
+		if err != nil {
+			return product.GatewayBinding{}, storeError(ctx, opCtx, err, false)
+		}
+		if tag.RowsAffected() != 1 {
+			return product.GatewayBinding{}, product.ErrControlStale
+		}
+		if err := tx.Commit(opCtx); err != nil {
+			return product.GatewayBinding{}, storeError(ctx, opCtx, err, true)
+		}
+		return binding, nil
+	}
+	// Transition invalid issued grants monotonically to a terminal state (expired/revoked)
+	// so the single-use ticket cannot be retried and any controller/quota slot is freed.
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.connection_grants SET state=$1 WHERE tenant_id=$2 AND connection_id=$3 AND state='issued'`, nextState, binding.TenantID, binding.ConnectionID); err != nil {
+		return product.GatewayBinding{}, storeError(ctx, opCtx, err, false)
+	}
 	if err := tx.Commit(opCtx); err != nil {
 		return product.GatewayBinding{}, storeError(ctx, opCtx, err, true)
 	}
-	if !valid {
-		return product.GatewayBinding{}, product.ErrControlStale
+	return product.GatewayBinding{}, product.ErrControlStale
+}
+
+// classifyGrantConsumptionTransition enforces a strict monotonic state machine
+// for connection_grants:
+//   - "issued" + valid -> ("consumed", true)
+//   - "issued" + invalid + expired -> ("expired", true)
+//   - "issued" + invalid + not expired -> ("revoked", true)
+//   - "consumed", "revoked", "expired", or unknown -> ("", false) (immutable / no overwrite)
+func classifyGrantConsumptionTransition(currentState string, valid, expired bool) (string, bool) {
+	if currentState != "issued" {
+		return "", false
 	}
-	return binding, nil
+	if valid {
+		return "consumed", true
+	}
+	if expired {
+		return "expired", true
+	}
+	return "revoked", true
 }
 
 func (r *GrantRepository) CheckGatewayAuthority(ctx context.Context, binding product.GatewayBinding) error {

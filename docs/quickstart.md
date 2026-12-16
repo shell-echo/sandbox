@@ -32,9 +32,9 @@ curl http://127.0.0.1:8080/health
 
 ---
 
-## 3. Compact Production Profile (2–4 GiB Control Plane)
+## 3. Compact Production Profile (Product Control-Plane Starter)
 
-For small-to-medium production clusters without the 82-container strict sidecar footprint:
+For small-to-medium production clusters without the full per-role sidecar footprint (`deploy/docker-compose.prod.yml` starts the 3-container Product control plane — `product`, `postgres`, and `valkey`; Provider, Gateway, and Egress roles are configured and deployed separately):
 
 ```bash
 ./sandbox init --profile compact-prod --out ./prod-runtime

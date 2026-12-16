@@ -318,7 +318,23 @@ func (h *BrowserLiveHandler) ServeHTTP(writer http.ResponseWriter, request *http
 	}
 	binding, err := h.grants.ConsumeConnectionGrant(request.Context(), ticket)
 	ticket = ""
-	if err != nil || binding.ProtocolProfile != product.SessionProfileBrowserLive || (binding.AccessMode != product.GrantAccessView && binding.AccessMode != product.GrantAccessControl) ||
+	if err != nil {
+		writer.Header().Set("WWW-Authenticate", "Ticket")
+		http.Error(writer, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		return
+	}
+	handedOff := false
+	reserved := false
+	defer func() {
+		if handedOff {
+			return
+		}
+		closeConsumedGatewayConnection(h.grants, binding)
+		if reserved {
+			h.release(binding.SessionID)
+		}
+	}()
+	if binding.ProtocolProfile != product.SessionProfileBrowserLive || (binding.AccessMode != product.GrantAccessView && binding.AccessMode != product.GrantAccessControl) ||
 		(binding.AccessMode == product.GrantAccessControl && (binding.ControlLeaseID == "" || binding.ControlFence < 1)) ||
 		(binding.AccessMode == product.GrantAccessView && (binding.ControlLeaseID != "" || signal.ControlDataChannel)) {
 		writer.Header().Set("WWW-Authenticate", "Ticket")
@@ -329,44 +345,38 @@ func (h *BrowserLiveHandler) ServeHTTP(writer http.ResponseWriter, request *http
 		http.Error(writer, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
+	reserved = true
 	if binding.RecordingPolicy != "disabled" && binding.RecordingPolicy != "metadata_only" && binding.RecordingPolicy != "required" {
-		h.release(binding.SessionID)
 		http.Error(writer, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
 	if h.recordLiveAudit(request.Context(), binding, gateway.AuditAuthorized, "") != nil {
-		h.release(binding.SessionID)
 		http.Error(writer, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
 	policy, err := h.policy.CurrentBrowserPolicy(request.Context(), binding)
 	if err != nil || policy.Validate() != nil {
-		h.release(binding.SessionID)
 		http.Error(writer, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
 	var recording BrowserLiveRecordingSession
 	if binding.RecordingPolicy == "required" {
 		if nilInterface(h.recorder) || !validBrowserConsentReference(signal.RecordingConsentReference) {
-			h.release(binding.SessionID)
 			http.Error(writer, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 			return
 		}
 		recording, err = h.recorder.Start(request.Context(), binding, signal.RecordingConsentReference, signal.Video)
 		if err != nil || nilInterface(recording) {
-			h.release(binding.SessionID)
 			http.Error(writer, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 			return
 		}
 	} else if signal.RecordingConsentReference != "" {
-		h.release(binding.SessionID)
 		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
 	media, err := h.media.Open(request.Context(), binding, signal.Video)
 	if err != nil {
 		closeBrowserLiveRecording(recording, true)
-		h.release(binding.SessionID)
 		http.Error(writer, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
@@ -374,11 +384,11 @@ func (h *BrowserLiveHandler) ServeHTTP(writer http.ResponseWriter, request *http
 	if err != nil {
 		closeBrowserLiveRecording(recording, true)
 		_ = media.Close()
-		h.release(binding.SessionID)
 		http.Error(writer, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
 	state := newBrowserLivePeer(h, peer, media, recording, binding, signal.Video, policy)
+	handedOff = true
 	if signal.ControlDataChannel {
 		state.installControlChannel()
 	} else {

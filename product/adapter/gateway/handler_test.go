@@ -115,8 +115,12 @@ func TestHandlerRevokesActiveConnectionWhenProductAuthorityIsLost(t *testing.T) 
 	store.revoke()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, _, err := connection.Read(ctx); err == nil {
+	_, _, err = connection.Read(ctx)
+	if err == nil {
 		t.Fatal("Read() succeeded after Product authority revocation")
+	}
+	if status := websocket.CloseStatus(err); status != websocket.StatusPolicyViolation {
+		t.Fatalf("CloseStatus(err) = %v (err=%v); want StatusPolicyViolation", status, err)
 	}
 }
 
@@ -153,6 +157,7 @@ type grantStoreSpy struct {
 	active       bool
 	consumed     bool
 	consumeCalls int
+	closeCalls   int
 }
 
 func (*grantStoreSpy) MintConnectionGrant(context.Context, product.ConnectionGrantCommand) (product.ConnectionGrant, bool, error) {
@@ -175,6 +180,17 @@ func (s *grantStoreSpy) CheckGatewayAuthority(context.Context, product.GatewayBi
 		return product.ErrControlStale
 	}
 	return nil
+}
+func (s *grantStoreSpy) CloseGatewayConnection(context.Context, product.GatewayBinding) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closeCalls++
+	return nil
+}
+func (s *grantStoreSpy) closedCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closeCalls
 }
 func (s *grantStoreSpy) revoke() { s.mu.Lock(); s.active = false; s.mu.Unlock() }
 

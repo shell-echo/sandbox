@@ -1042,3 +1042,53 @@ func (w *desktopBlockingRTPWriter) WriteRTP(*rtp.Packet) error {
 var _ product.DesktopPolicySource = (*desktopPolicySourceSpy)(nil)
 var _ DesktopLiveMediaSource = (*desktopLiveMediaSourceSpy)(nil)
 var _ DesktopLiveMediaSession = (*desktopLiveMediaSessionSpy)(nil)
+
+func TestDesktopLiveHandlerClosesConsumedGrantOnPrePeerFailure(t *testing.T) {
+	binding := testDesktopLiveBinding(product.GrantAccessControl)
+	binding.RecordingPolicy = "required"
+	store := &grantStoreSpy{ticket: strings.Repeat("f", 43), binding: binding, active: true}
+	source := &desktopLiveMediaSourceSpy{opened: make(chan struct{}), session: newDesktopLiveMediaSessionSpy()}
+	authority := &desktopPolicySourceSpy{policy: testDesktopPolicy()}
+	handler, err := NewDesktopLiveHandler(DesktopLiveOptions{
+		Grants:                      store,
+		Media:                       source,
+		Policy:                      authority,
+		Transfers:                   denyDesktopTransferAuthority{},
+		Audit:                       &auditStoreSpy{},
+		Recorder:                    &desktopLiveRecorderSpy{err: errors.New("recorder unavailable")},
+		AllowedOrigins:              []string{"https://app.example"},
+		AllowHostCandidatesForTests: true,
+		AuthorityPollInterval:       10 * time.Millisecond,
+		MaxPeers:                    1,
+		MaxPeersPerSession:          1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	client, _, offer := newDesktopLiveClientOffer(t, true, false)
+	defer client.Close()
+	body := encodeDesktopLiveOfferWithConsent(t, offer, true, false, "consent-ref-1")
+	req, err := http.NewRequest(http.MethodPost, server.URL, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", "https://app.example")
+	req.Header.Set("Authorization", "Ticket "+store.ticket)
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d; want 503", resp.StatusCode)
+	}
+	if store.closedCount() != 1 {
+		t.Fatalf("CloseGatewayConnection calls = %d; want 1", store.closedCount())
+	}
+	if !handler.reserve(binding.SessionID) {
+		t.Fatal("local capacity was leaked after pre-peer failure")
+	}
+	handler.release(binding.SessionID)
+}

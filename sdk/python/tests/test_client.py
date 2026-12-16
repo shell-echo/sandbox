@@ -15,6 +15,9 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
     instances: dict[str, dict] = {}
     exec_requests: list[dict] = []
     files: dict[str, bytes] = {}
+    fail_on_write_chunk: int | None = None
+    write_chunk_count: int = 0
+    simulate_empty_read_for: set[str] = set()
 
     def log_message(self, format, *args):  # noqa: A002
         return
@@ -28,9 +31,39 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _simulate_exec(self, command: str) -> dict:
+        # Simulate empty atomic write: mkdir -p -- ... && : > <tmp> && mv -f -- <tmp> <target>
+        empty_mv = re.search(r": > '?([^'\s]+)'? && mv -f -- '?([^'\s]+)'? '?([^'\s]+)'?$", command)
+        if empty_mv:
+            self.files[empty_mv.group(3)] = b""
+            return {"stdout": "", "stderr": "", "exit_code": 0}
+
+        # Simulate atomic verify + rename: test "$(wc -c < <tmp>)" -eq <N> && mv -f -- <tmp> <target>
+        commit_mv = re.search(
+            r'test "\$\(wc -c < \'?([^\'\s]+)\'?\)" -eq (\d+) && mv -f -- \'?([^\'\s]+)\'? \'?([^\'\s]+)\'?$',
+            command,
+        )
+        if commit_mv:
+            tmp_path = commit_mv.group(1)
+            expected_len = int(commit_mv.group(2))
+            target_path = commit_mv.group(4)
+            data = self.files.get(tmp_path)
+            if data is None or len(data) != expected_len:
+                return {"stdout": "", "stderr": "size mismatch", "exit_code": 1}
+            self.files[target_path] = self.files.pop(tmp_path)
+            return {"stdout": "", "stderr": "", "exit_code": 0}
+
+        # Simulate temp file cleanup: rm -f -- <tmp>
+        rm_match = re.search(r"^rm -f -- '?([^'\s]+)'?$", command)
+        if rm_match:
+            self.files.pop(rm_match.group(1), None)
+            return {"stdout": "", "stderr": "", "exit_code": 0}
+
         # Simulate chunked base64 write: printf %s '<b64>' | base64 -d >|>> '<path>'
         write_match = re.search(r"printf %s '?([A-Za-z0-9+/=]+)'? \| base64 -d (>>|>) '?([^'\s]+)'?$", command)
         if write_match:
+            _MockHandler.write_chunk_count += 1
+            if _MockHandler.fail_on_write_chunk is not None and _MockHandler.write_chunk_count == _MockHandler.fail_on_write_chunk:
+                return {"stdout": "", "stderr": "disk full", "exit_code": 1}
             chunk = base64.b64decode(write_match.group(1).encode("ascii"))
             op = write_match.group(2)
             path = write_match.group(3)
@@ -53,6 +86,8 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
         dd_match = re.search(r"dd if='?([^'\s]+)'? bs=4096 skip=(\d+) count=(\d+)", command)
         if dd_match:
             path = dd_match.group(1)
+            if path in self.simulate_empty_read_for:
+                return {"stdout": "", "stderr": "", "exit_code": 0}
             skip = int(dd_match.group(2)) * 4096
             count = int(dd_match.group(3)) * 4096
             data = self.files[path][skip : skip + count]
@@ -118,6 +153,9 @@ class TestPythonSDK(unittest.TestCase):
     def setUp(self):
         _MockHandler.exec_requests.clear()
         _MockHandler.files.clear()
+        _MockHandler.fail_on_write_chunk = None
+        _MockHandler.write_chunk_count = 0
+        _MockHandler.simulate_empty_read_for.clear()
 
     def test_workspace_path_confinement(self):
         self.assertEqual(
@@ -181,6 +219,52 @@ class TestPythonSDK(unittest.TestCase):
                 session.download_file("/mnt/user-data/outputs/missing.bin")
         finally:
             manager.release(sid)
+
+    def test_short_read_raises_oserror_and_atomic_write_preserves_target_on_chunk_failure(self):
+        manager = SandboxManager(endpoint=f"http://127.0.0.1:{self.port}")
+        sid = manager.acquire(session_key="session-integrity")
+        try:
+            session = manager.get(sid)
+            assert session is not None
+
+            # P1-09: Probe reports 1024 bytes, dd returns empty -> MUST raise OSError (never silent b"").
+            short_path = "/mnt/user-data/outputs/truncated.bin"
+            _MockHandler.files[short_path] = b"x" * 1024
+            _MockHandler.simulate_empty_read_for.add(short_path)
+            with self.assertRaises(OSError):
+                session.download_file(short_path)
+
+            # P2-07: Multi-chunk non-append write failing on chunk 2 MUST keep original target untouched
+            # and clean up its temporary staging file.
+            target = "/mnt/user-data/workspace/important.bin"
+            original = b"original-intact-content"
+            session.update_file(target, original)
+            _MockHandler.write_chunk_count = 0
+            _MockHandler.fail_on_write_chunk = 2
+            with self.assertRaises(OSError):
+                session.update_file(target, b"Z" * (48 * 1024))
+            _MockHandler.fail_on_write_chunk = None
+            self.assertEqual(_MockHandler.files[target], original)
+            tmp_leftovers = [p for p in _MockHandler.files if ".sandbox-tmp-" in p]
+            self.assertEqual(tmp_leftovers, [])
+        finally:
+            manager.release(sid)
+
+    def test_exec_command_raises_http_timeout_above_command_timeout(self):
+        from sandbox import SandboxClient
+
+        captured_timeouts: list[float | None] = []
+        client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}", timeout=30.0)
+        orig_request = client._request
+
+        def spy_request(method, path, body=None, headers=None, timeout=None):
+            captured_timeouts.append(timeout)
+            return orig_request(method, path, body=body, headers=headers, timeout=timeout)
+
+        client._request = spy_request  # type: ignore[method-assign]
+        client.exec_command("sb-1", "sleep 1", timeout_seconds=120)
+        self.assertIsNotNone(captured_timeouts[-1])
+        self.assertGreaterEqual(captured_timeouts[-1], 135.0)
 
 
 if __name__ == "__main__":

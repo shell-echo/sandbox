@@ -1,4 +1,4 @@
-import { SandboxError } from "./client.ts";
+import { SandboxError } from "./client.js";
 
 export type ViewerMode = "desktop" | "browser" | "terminal";
 export type ViewerAccessMode = "view" | "control";
@@ -9,6 +9,12 @@ export type ViewerState =
   | "disconnected"
   | "revoked"
   | "failed";
+export type ViewerDisconnectReason =
+  | "normal"
+  | "revoked"
+  | "expired"
+  | "network"
+  | "unavailable";
 
 export const PROTOCOL_DESKTOP = "product-desktop.v1";
 export const PROTOCOL_BROWSER_LIVE = "product-browser-live.v1";
@@ -122,8 +128,15 @@ export interface SandboxViewerOptions {
   /** Max time to wait for ICE gathering before posting SDP Offer (default: 5000ms). */
   iceGatheringTimeoutMs?: number;
   /** Called whenever viewer connection state transitions. */
-  onStateChange?: (state: ViewerState, detail?: string) => void;
-  /** Called when Gateway rejects (401/403) or severs a revoked session. */
+  onStateChange?: (state: ViewerState, detail?: string, reason?: ViewerDisconnectReason) => void;
+  /**
+   * Called when Gateway explicitly rejects signaling (HTTP 401/403) or closes a
+   * Terminal WebSocket with a policy-violation revocation code (1008/4401/4403).
+   * Note: mid-session WebRTC peer teardown surfaces as `disconnected` with
+   * reason `"network"` because ICE/DTLS teardown alone cannot distinguish
+   * network loss from server-side revocation; request a fresh ConnectionGrant
+   * to reconnect or verify authority.
+   */
   onRevoked?: (reason: string) => void;
   /** Called when a control acknowledgement arrives on the DataChannel. */
   onControlAck?: (ack: { type: string; sequence: number; ok: boolean; text?: string }) => void;
@@ -173,7 +186,11 @@ export class SandboxViewer {
   private readonly browserVideo: BrowserVideoOptions;
   private readonly recordingConsentReference?: string;
   private readonly iceGatheringTimeoutMs: number;
-  private readonly onStateChange?: (state: ViewerState, detail?: string) => void;
+  private readonly onStateChange?: (
+    state: ViewerState,
+    detail?: string,
+    reason?: ViewerDisconnectReason
+  ) => void;
   private readonly onRevoked?: (reason: string) => void;
   private readonly onControlAck?: (ack: { type: string; sequence: number; ok: boolean; text?: string }) => void;
   private readonly fetchFn: typeof fetch;
@@ -185,6 +202,9 @@ export class SandboxViewer {
   private controlChannel: DataChannelLike | null = null;
   private ws: WebSocketLike | null = null;
   private textDecoder: TextDecoder | null = null;
+  private signalingAbort: AbortController | null = null;
+  private pendingTerminalReject: ((err: Error) => void) | null = null;
+  private generation = 0;
   private state: ViewerState = "idle";
   private sequence = 0;
 
@@ -282,47 +302,75 @@ export class SandboxViewer {
     return this.state;
   }
 
-  private setState(next: ViewerState, detail?: string): void {
+  private setState(next: ViewerState, detail?: string, reason?: ViewerDisconnectReason): void {
     this.state = next;
-    this.onStateChange?.(next, detail);
+    this.onStateChange?.(next, detail, reason);
   }
 
   /**
    * Establish the live stream against the Gateway:
    *   - Desktop / Browser -> WebRTC SDP Offer/Answer + VP8 `<video>` track
    *   - Coding / Terminal -> PTY WebSocket (`product-terminal.v1`)
+   *
+   * Each ConnectionGrant ticket is single-use and consumed synchronously before
+   * async signaling starts; reconnecting requires requesting a fresh grant.
    */
   async connect(): Promise<SandboxViewerSession> {
     if (!this.ticket) {
       throw new Error("connectionTicket was already consumed; obtain a fresh ConnectionGrant");
     }
-    if (this.pc || this.ws) {
+    const ticket = this.ticket;
+    this.ticket = null;
+    if (this.pc || this.ws || this.signalingAbort) {
       this.disconnect();
     }
+    const gen = ++this.generation;
     if (this.mode === "terminal") {
-      return this.connectTerminal();
+      return this.connectTerminal(ticket, gen);
     }
-    return this.connectWebRTC();
+    return this.connectWebRTC(ticket, gen);
   }
 
-  private connectTerminal(): Promise<SandboxViewerSession> {
+  private connectTerminal(ticket: string, gen: number): Promise<SandboxViewerSession> {
     this.setState("connecting");
-    const ticket = this.ticket!;
-    this.ticket = null;
     this.textDecoder = new TextDecoder("utf-8", { fatal: false });
 
-    const ws = this.wsFactory(this.gatewayURI, [
-      PROTOCOL_TERMINAL,
-      `${TERMINAL_TICKET_SUBPROTOCOL_PREFIX}${ticket}`,
-    ]);
-    ws.binaryType = "arraybuffer";
-    this.ws = ws;
+    let ws: WebSocketLike;
+    try {
+      ws = this.wsFactory(this.gatewayURI, [
+        PROTOCOL_TERMINAL,
+        `${TERMINAL_TICKET_SUBPROTOCOL_PREFIX}${ticket}`,
+      ]);
+      ws.binaryType = "arraybuffer";
+      this.ws = ws;
+    } catch (err) {
+      this.cleanupTransport();
+      const msg = err instanceof Error ? err.message : String(err);
+      this.setState("failed", msg, "unavailable");
+      return Promise.reject(err);
+    }
 
     return new Promise<SandboxViewerSession>((resolve, reject) => {
       let settled = false;
+      this.pendingTerminalReject = (err: Error) => {
+        if (!settled) {
+          settled = true;
+          this.pendingTerminalReject = null;
+          reject(err);
+        }
+      };
 
       ws.onopen = () => {
+        if (gen !== this.generation) {
+          try {
+            ws.close(1000, "stale connection");
+          } catch {
+            // ignore
+          }
+          return;
+        }
         settled = true;
+        this.pendingTerminalReject = null;
         this.setState("connected");
         resolve({
           mode: "terminal",
@@ -333,6 +381,9 @@ export class SandboxViewer {
       };
 
       ws.onmessage = (event) => {
+        if (gen !== this.generation) {
+          return;
+        }
         let rawBytes: Uint8Array;
         let text: string;
         if (event.data instanceof ArrayBuffer) {
@@ -355,151 +406,214 @@ export class SandboxViewer {
       };
 
       ws.onclose = (event) => {
-        const code = event?.code ?? 1000;
-        const reason = event?.reason || `ws close ${code}`;
-        this.ws = null;
-        if (!settled) {
-          settled = true;
-          if (code === 1008 || code === 4401 || code === 4403) {
-            this.setState("revoked", reason);
-            this.onRevoked?.(reason);
-          } else {
-            this.setState("failed", reason);
-          }
-          reject(new SandboxError(code === 1008 ? 403 : 503, reason));
+        if (gen !== this.generation) {
           return;
         }
-        if (code === 1008 || code === 4401 || code === 4403) {
-          this.setState("revoked", reason);
-          this.onRevoked?.(reason);
+        const code = event?.code ?? 1000;
+        const reasonText = event?.reason || `ws close ${code}`;
+        this.ws = null;
+        this.pendingTerminalReject = null;
+        const isRevoked = code === 1008 || code === 4401 || code === 4403;
+        if (!settled) {
+          settled = true;
+          if (isRevoked) {
+            this.setState("revoked", reasonText, "revoked");
+            this.onRevoked?.(reasonText);
+          } else {
+            this.setState("failed", reasonText, "unavailable");
+          }
+          reject(new SandboxError(isRevoked ? 403 : 503, reasonText));
+          return;
+        }
+        if (isRevoked) {
+          this.setState("revoked", reasonText, "revoked");
+          this.onRevoked?.(reasonText);
         } else if (this.state === "connected") {
-          this.setState("disconnected", reason);
+          const closeReason: ViewerDisconnectReason = code === 1000 ? "normal" : "network";
+          this.setState("disconnected", reasonText, closeReason);
         }
       };
 
       ws.onerror = () => {
+        if (gen !== this.generation) {
+          return;
+        }
         if (!settled) {
           settled = true;
-          this.ws = null;
-          this.setState("failed", "terminal websocket error");
+          this.pendingTerminalReject = null;
+          this.cleanupTransport();
+          this.setState("failed", "terminal websocket error", "network");
           reject(new SandboxError(503, "terminal websocket error"));
         }
       };
     });
   }
 
-  private async connectWebRTC(): Promise<SandboxViewerSession> {
+  private async connectWebRTC(ticket: string, gen: number): Promise<SandboxViewerSession> {
     this.setState("connecting");
 
-    const pc = this.pcFactory(this.iceServers ? { iceServers: this.iceServers } : {});
-    this.pc = pc;
+    let pc: PeerConnectionLike | null = null;
+    const abortController = new AbortController();
+    this.signalingAbort = abortController;
 
-    pc.addTransceiver("video", { direction: "recvonly" });
-    const wantAudio = this.mode === "desktop" && Boolean(this.desktopMedia.audioCodec);
-    if (wantAudio) {
-      pc.addTransceiver("audio", { direction: "recvonly" });
-    }
+    try {
+      pc = this.pcFactory(this.iceServers ? { iceServers: this.iceServers } : {});
+      this.pc = pc;
 
-    const wantControl = this.accessMode === "control";
-    if (wantControl) {
-      const label = this.mode === "desktop" ? DESKTOP_CONTROL_CHANNEL : BROWSER_CONTROL_CHANNEL;
-      const dc = pc.createDataChannel(label, { ordered: true });
-      dc.onmessage = (event) => {
-        try {
-          const ack = JSON.parse(event.data);
-          if (ack && typeof ack.sequence === "number") {
-            this.onControlAck?.(ack);
+      pc.addTransceiver("video", { direction: "recvonly" });
+      const wantAudio = this.mode === "desktop" && Boolean(this.desktopMedia.audioCodec);
+      if (wantAudio) {
+        pc.addTransceiver("audio", { direction: "recvonly" });
+      }
+
+      const wantControl = this.accessMode === "control";
+      if (wantControl) {
+        const label = this.mode === "desktop" ? DESKTOP_CONTROL_CHANNEL : BROWSER_CONTROL_CHANNEL;
+        const dc = pc.createDataChannel(label, { ordered: true });
+        dc.onmessage = (event) => {
+          if (gen !== this.generation) {
+            return;
           }
-        } catch {
-          // Ignore malformed control frames.
+          try {
+            const ack = JSON.parse(event.data);
+            if (ack && typeof ack.sequence === "number") {
+              this.onControlAck?.(ack);
+            }
+          } catch {
+            // Ignore malformed control frames.
+          }
+        };
+        this.controlChannel = dc;
+      }
+
+      pc.ontrack = (event) => {
+        if (gen !== this.generation || !this.videoElement) {
+          return;
+        }
+        let stream = event.streams?.[0];
+        if (!stream && event.track) {
+          const MediaStreamCtor = (globalThis as unknown as { MediaStream?: new (tracks: unknown[]) => unknown })
+            .MediaStream;
+          if (MediaStreamCtor) {
+            stream = new MediaStreamCtor([event.track]);
+          }
+        }
+        if (stream) {
+          this.videoElement.srcObject = stream;
+          this.videoElement.autoplay = true;
+          this.videoElement.playsInline = true;
+          this.videoElement.muted = !wantAudio;
+          void this.videoElement.play?.();
         }
       };
-      this.controlChannel = dc;
-    }
 
-    pc.ontrack = (event) => {
-      if (!this.videoElement) {
-        return;
+      pc.onconnectionstatechange = () => {
+        if (gen !== this.generation || !pc) {
+          return;
+        }
+        const cs = pc.connectionState;
+        if (cs === "connected") {
+          this.setState("connected");
+        } else if (cs === "failed") {
+          this.setState("failed", "webrtc peer failed", "network");
+        } else if (cs === "closed" || cs === "disconnected") {
+          if (this.state === "connected") {
+            this.setState("disconnected", cs, "network");
+          }
+        }
+      };
+
+      const offer = await pc.createOffer();
+      if (gen !== this.generation) {
+        throw new SandboxError(499, "connection aborted by client");
       }
-      let stream = event.streams?.[0];
-      if (!stream && event.track) {
-        const MediaStreamCtor = (globalThis as unknown as { MediaStream?: new (tracks: unknown[]) => unknown })
-          .MediaStream;
-        if (MediaStreamCtor) {
-          stream = new MediaStreamCtor([event.track]);
+      await pc.setLocalDescription(offer);
+      if (gen !== this.generation) {
+        throw new SandboxError(499, "connection aborted by client");
+      }
+      await this.waitForICEGathering(pc);
+      if (gen !== this.generation) {
+        throw new SandboxError(499, "connection aborted by client");
+      }
+
+      const localOffer = pc.localDescription ?? offer;
+      const payload = this.buildSignalingPayload(localOffer, wantControl);
+
+      const resp = await this.fetchFn(this.gatewayURI, {
+        method: "POST",
+        credentials: "omit",
+        signal: abortController.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Ticket ${ticket}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (gen !== this.generation) {
+        throw new SandboxError(499, "connection aborted by client");
+      }
+
+      const text = await resp.text();
+      if (gen !== this.generation) {
+        throw new SandboxError(499, "connection aborted by client");
+      }
+      if (!resp.ok) {
+        this.cleanupTransport();
+        if (resp.status === 401 || resp.status === 403) {
+          const reason = `HTTP ${resp.status}: access denied or session revoked`;
+          this.setState("revoked", reason, "revoked");
+          this.onRevoked?.(reason);
+        } else {
+          this.setState("failed", `HTTP ${resp.status}`, "unavailable");
+        }
+        throw new SandboxError(resp.status, text || resp.statusText);
+      }
+
+      const answerDoc = JSON.parse(text) as {
+        answer?: { type?: string; sdp?: string };
+        connection_id?: string;
+        access_mode?: string;
+        recording_mode?: string;
+      };
+      if (!answerDoc || !answerDoc.answer || typeof answerDoc.answer.sdp !== "string" || !answerDoc.answer.type) {
+        throw new SandboxError(502, "invalid signaling answer from gateway");
+      }
+      await pc.setRemoteDescription({ type: answerDoc.answer.type, sdp: answerDoc.answer.sdp });
+      if (gen !== this.generation) {
+        throw new SandboxError(499, "connection aborted by client");
+      }
+      if (this.signalingAbort === abortController) {
+        this.signalingAbort = null;
+      }
+
+      return {
+        mode: this.mode,
+        connectionId: answerDoc.connection_id ?? this.grantConnectionId,
+        accessMode: answerDoc.access_mode ?? this.accessMode,
+        recordingMode: answerDoc.recording_mode ?? "disabled",
+      };
+    } catch (err) {
+      if (this.signalingAbort === abortController) {
+        this.signalingAbort = null;
+      }
+      if (gen === this.generation) {
+        this.cleanupTransport();
+        if (this.state !== "revoked" && this.state !== "disconnected" && this.state !== "failed") {
+          const detail = err instanceof Error ? err.message : String(err);
+          const reason: ViewerDisconnectReason =
+            err instanceof SandboxError && err.status >= 500 ? "unavailable" : "network";
+          this.setState("failed", detail, reason);
+        }
+      } else if (pc) {
+        try {
+          pc.close();
+        } catch {
+          // ignore
         }
       }
-      if (stream) {
-        this.videoElement.srcObject = stream;
-        this.videoElement.autoplay = true;
-        this.videoElement.playsInline = true;
-        this.videoElement.muted = !wantAudio;
-        void this.videoElement.play?.();
-      }
-    };
-
-    pc.onconnectionstatechange = () => {
-      const cs = pc.connectionState;
-      if (cs === "connected") {
-        this.setState("connected");
-      } else if (cs === "failed") {
-        this.setState("failed", "webrtc peer failed");
-      } else if (cs === "closed" || cs === "disconnected") {
-        if (this.state === "connected") {
-          this.setState("disconnected", cs);
-        }
-      }
-    };
-
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await this.waitForICEGathering(pc);
-
-    const localOffer = pc.localDescription ?? offer;
-    const payload = this.buildSignalingPayload(localOffer, wantControl);
-
-    // Consume single-use ticket immediately before network call.
-    const ticket = this.ticket!;
-    this.ticket = null;
-
-    const resp = await this.fetchFn(this.gatewayURI, {
-      method: "POST",
-      credentials: "omit",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        Authorization: `Ticket ${ticket}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const text = await resp.text();
-    if (!resp.ok) {
-      this.cleanupTransport();
-      if (resp.status === 401 || resp.status === 403) {
-        const reason = `HTTP ${resp.status}: access denied or session revoked`;
-        this.setState("revoked", reason);
-        this.onRevoked?.(reason);
-      } else {
-        this.setState("failed", `HTTP ${resp.status}`);
-      }
-      throw new SandboxError(resp.status, text || resp.statusText);
+      throw err;
     }
-
-    const answerDoc = JSON.parse(text) as {
-      answer: { type: string; sdp: string };
-      connection_id: string;
-      access_mode: string;
-      recording_mode: string;
-    };
-    await pc.setRemoteDescription(answerDoc.answer);
-
-    return {
-      mode: this.mode,
-      connectionId: answerDoc.connection_id,
-      accessMode: answerDoc.access_mode,
-      recordingMode: answerDoc.recording_mode,
-    };
   }
 
   /** Send keyboard/shell bytes to an active Coding/Terminal PTY WebSocket. */
@@ -543,8 +657,18 @@ export class SandboxViewer {
 
   /** Cleanly close the active WebRTC peer or Terminal WebSocket and detach elements. */
   disconnect(): void {
+    this.generation += 1;
+    if (this.signalingAbort) {
+      this.signalingAbort.abort();
+      this.signalingAbort = null;
+    }
+    if (this.pendingTerminalReject) {
+      const rej = this.pendingTerminalReject;
+      this.pendingTerminalReject = null;
+      rej(new SandboxError(499, "connection aborted by client"));
+    }
     this.cleanupTransport();
-    this.setState("disconnected", "client closed");
+    this.setState("disconnected", "client closed", "normal");
   }
 
   /**

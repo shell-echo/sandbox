@@ -127,6 +127,7 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
 	}
+	defer closeConsumedGatewayConnection(h.grants, binding)
 
 	connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{
 		Subprotocols: []string{Subprotocol}, OriginPatterns: append([]string(nil), h.originPatterns...),
@@ -144,8 +145,13 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	requestBinding, grant := gatewayValues(binding)
 	proxy, err := gateway.New(gateway.Options{
 		Authorizer: &oneShotAuthorizer{grant: grant}, Resolver: h.resolver, BoundResolver: h.boundResolver,
-		Revocations: &authoritySource{store: h.grants, binding: binding, pollInterval: h.pollInterval},
-		Recorder:    &bindingRecorder{store: h.audit, binding: binding}, Clock: h.clock,
+		Revocations: &authoritySource{
+			store:        h.grants,
+			binding:      binding,
+			pollInterval: h.pollInterval,
+			onRevoked:    func() { stream.closeRevoked() },
+		},
+		Recorder: &bindingRecorder{store: h.audit, binding: binding}, Clock: h.clock,
 		MaxReconnects: h.maxReconnects, ReconnectBackoff: h.reconnectBackoff,
 		Capacity: h.capacity,
 	})
@@ -154,6 +160,14 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	_ = proxy.Connect(request.Context(), requestBinding, stream)
+}
+
+func closeConsumedGatewayConnection(grants product.ConnectionGrantStore, binding product.GatewayBinding) {
+	if closer, ok := grants.(product.GatewayConnectionCloser); ok {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = closer.CloseGatewayConnection(closeCtx, binding)
+		closeCancel()
+	}
 }
 
 func gatewayValues(binding product.GatewayBinding) (gateway.ConnectRequest, gateway.Grant) {

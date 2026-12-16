@@ -704,3 +704,52 @@ func (w *blockingRTPWriter) WriteRTP(*rtp.Packet) error {
 	<-w.release
 	return nil
 }
+
+func TestBrowserLiveHandlerClosesConsumedGrantOnPrePeerFailure(t *testing.T) {
+	binding := testBrowserLiveBinding(product.GrantAccessControl)
+	binding.RecordingPolicy = "required"
+	store := &grantStoreSpy{ticket: strings.Repeat("g", 43), binding: binding, active: true}
+	source := &browserLiveMediaSourceSpy{opened: make(chan struct{}), session: newBrowserLiveMediaSessionSpy()}
+	handler, err := NewBrowserLiveHandler(BrowserLiveOptions{
+		Grants:                      store,
+		Media:                       source,
+		Policy:                      &browserPolicySourceSpy{policy: testGatewayBrowserPolicy()},
+		Transfers:                   denyBrowserTransferAuthority{},
+		Audit:                       &auditStoreSpy{},
+		Recorder:                    &browserLiveRecorderSpy{err: errors.New("recorder unavailable")},
+		AllowedOrigins:              []string{"https://app.example"},
+		AllowHostCandidatesForTests: true,
+		AuthorityPollInterval:       10 * time.Millisecond,
+		MaxPeers:                    1,
+		MaxPeersPerSession:          1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	client, _, offer := newBrowserLiveClientOffer(t, true)
+	defer client.Close()
+	body := encodeBrowserLiveOfferWithConsent(t, offer, true, "consent-ref-1")
+	req, err := http.NewRequest(http.MethodPost, server.URL, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", "https://app.example")
+	req.Header.Set("Authorization", "Ticket "+store.ticket)
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d; want 503", resp.StatusCode)
+	}
+	if store.closedCount() != 1 {
+		t.Fatalf("CloseGatewayConnection calls = %d; want 1", store.closedCount())
+	}
+	if !handler.reserve(binding.SessionID) {
+		t.Fatal("local capacity was leaked after pre-peer failure")
+	}
+	handler.release(binding.SessionID)
+}

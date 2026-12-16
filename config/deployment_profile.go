@@ -50,10 +50,11 @@ func init() {
 }
 
 const (
-	// DeploymentModeCompact runs Product, Provider, Gateway, and Egress in a
-	// consolidated 4-service topology (2-4 GiB control-plane footprint) while
-	// preserving non-root, read-only rootfs, seccomp, revocation, and PG witness
-	// boundaries.
+	// DeploymentModeCompact targets a compact control-plane deployment profile
+	// (2-4 GiB control-plane footprint; deploy/docker-compose.prod.yml starts
+	// Product, PostgreSQL, and Valkey while Provider, Gateway, and Egress run as
+	// separately composed roles) while preserving non-root, read-only rootfs,
+	// seccomp, revocation, and PG witness boundaries.
 	DeploymentModeCompact = "compact"
 	// DeploymentModeStrict separates every control-plane role and per-role TLS
 	// sidecar into dedicated containers for maximum isolation granularity.

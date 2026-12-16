@@ -260,31 +260,68 @@ func (s *RecordingService) Fail(ctx context.Context, tenantID string, actor Acto
 	return s.store.FailRecording(ctx, tenantID, actor, recordingID, s.clock().UTC())
 }
 
-func (s *RecordingService) Replay(ctx context.Context, tenantID string, actor ActorRef, recordingID string) ([][]byte, error) {
+// InspectRecording returns authorized recording metadata and segment count
+// without reading or decrypting any segment content from object storage.
+func (s *RecordingService) InspectRecording(ctx context.Context, tenantID string, actor ActorRef, recordingID string) (Recording, int, error) {
+	if s == nil || ctx == nil || !validIdentifier(tenantID) || actor.Validate() != nil || !validIdentifier(recordingID) {
+		return Recording{}, 0, ErrInvalid
+	}
 	record, err := s.store.GetRecording(ctx, tenantID, actor, recordingID)
 	if err != nil {
-		return nil, err
+		return Recording{}, 0, err
+	}
+	return record.Recording, len(record.Segments), nil
+}
+
+// StreamSegments decrypts, verifies the chained digest of, and yields each
+// recording segment sequentially to fn so callers process recordings with O(1)
+// in-flight segment memory instead of buffering the entire recording.
+func (s *RecordingService) StreamSegments(ctx context.Context, tenantID string, actor ActorRef, recordingID string, fn func([]byte) error) error {
+	if s == nil || ctx == nil || fn == nil || !validIdentifier(tenantID) || actor.Validate() != nil || !validIdentifier(recordingID) {
+		return ErrInvalid
+	}
+	record, err := s.store.GetRecording(ctx, tenantID, actor, recordingID)
+	if err != nil {
+		return err
 	}
 	if record.State != "available" || len(record.Segments) == 0 {
-		return nil, ErrControlStale
+		return ErrControlStale
 	}
-	result := make([][]byte, 0, len(record.Segments))
+	if record.SizeBytes > MaxRecordingBytes || len(record.Segments) > MaxRecordingSegments {
+		return ErrStoreUnavailable
+	}
 	previous := ""
 	var total int64
 	for _, segment := range record.Segments {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		payload, err := s.content.ReadSegment(ctx, tenantID, recordingID, record.KeyReference, segment.Sequence, segment.ObjectReference)
 		if err != nil || int64(len(payload)) != segment.SizeBytes || segment.PreviousDigest != previous || chainedRecordingDigest(previous, payload) != segment.Digest {
-			return nil, ErrStoreUnavailable
+			return ErrStoreUnavailable
 		}
 		total += int64(len(payload))
 		if total > MaxRecordingBytes {
-			return nil, ErrStoreUnavailable
+			return ErrStoreUnavailable
 		}
-		result = append(result, payload)
+		if err := fn(payload); err != nil {
+			return err
+		}
 		previous = segment.Digest
 	}
 	if previous != record.Digest || total != record.SizeBytes {
-		return nil, ErrStoreUnavailable
+		return ErrStoreUnavailable
+	}
+	return nil
+}
+
+func (s *RecordingService) Replay(ctx context.Context, tenantID string, actor ActorRef, recordingID string) ([][]byte, error) {
+	var result [][]byte
+	if err := s.StreamSegments(ctx, tenantID, actor, recordingID, func(payload []byte) error {
+		result = append(result, payload)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return result, nil
 }

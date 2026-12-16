@@ -102,6 +102,13 @@ func TestIntegrationDesktopGrantAuthorityFencingQuotasAndRevocation(t *testing.T
 	if err := grantRepository.CloseGatewayConnection(context.Background(), viewBinding); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := grantRepository.ConsumeConnectionGrant(context.Background(), viewGrant.Ticket); !errors.Is(err, product.ErrControlStale) {
+		t.Fatalf("revoked Desktop ticket replay err=%v", err)
+	}
+	var viewStateAfterReplay string
+	if err := pool.QueryRow(context.Background(), `SELECT state FROM sandbox_product.connection_grants WHERE tenant_id=$1 AND connection_id=$2`, tenantID, viewGrant.ID).Scan(&viewStateAfterReplay); err != nil || viewStateAfterReplay != "revoked" {
+		t.Fatalf("revoked Desktop grant state after replay=%q err=%v; want revoked", viewStateAfterReplay, err)
+	}
 	if err := grantRepository.CheckGatewayAuthority(context.Background(), viewBinding); !errors.Is(err, product.ErrControlStale) {
 		t.Fatalf("closed Desktop viewer authority err=%v", err)
 	}

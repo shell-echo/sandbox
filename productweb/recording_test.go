@@ -6,9 +6,12 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,8 +248,8 @@ func TestRecordingWebMExportCachingNoVideoAndBackpressure(t *testing.T) {
 		t.Fatalf("response is not valid VP8 WebM (%d bytes)", rec.Body.Len())
 	}
 	etag := rec.Header().Get("ETag")
-	if etag == "" || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
-		t.Fatalf("missing ETag or immutable Cache-Control: etag=%q cc=%q", etag, rec.Header().Get("Cache-Control"))
+	if etag == "" || rec.Header().Get("Cache-Control") != "private, no-cache, must-revalidate" || rec.Header().Get("Vary") != "Cookie" {
+		t.Fatalf("unexpected cache headers: etag=%q cc=%q vary=%q", etag, rec.Header().Get("Cache-Control"), rec.Header().Get("Vary"))
 	}
 
 	// 2. Conditional GET with matching ETag returns 304 Not Modified without re-muxing.
@@ -256,8 +259,8 @@ func TestRecordingWebMExportCachingNoVideoAndBackpressure(t *testing.T) {
 	req304.Header.Set("If-None-Match", etag)
 	rec304 := httptest.NewRecorder()
 	server.ServeHTTP(rec304, req304)
-	if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 {
-		t.Fatalf("304 check status=%d len=%d", rec304.Code, rec304.Body.Len())
+	if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 || rec304.Header().Get("Cache-Control") != "private, no-cache, must-revalidate" {
+		t.Fatalf("304 check status=%d len=%d cc=%q", rec304.Code, rec304.Body.Len(), rec304.Header().Get("Cache-Control"))
 	}
 
 	// 3. Metadata-only recording fails cleanly with 422 before committing video headers.
@@ -293,5 +296,155 @@ func TestRecordingWebMExportCachingNoVideoAndBackpressure(t *testing.T) {
 	}
 	if busyRec.Code != http.StatusServiceUnavailable || busyRec.Header().Get("Retry-After") != "5" {
 		t.Fatalf("busy export status=%d retry-after=%q, want 503 + Retry-After=5", busyRec.Code, busyRec.Header().Get("Retry-After"))
+	}
+}
+
+type streamingStubRecordingService struct {
+	stubRecordingService
+	inspectFn func(context.Context, string, product.ActorRef, string) (product.Recording, int, error)
+	streamFn  func(context.Context, string, product.ActorRef, string, func([]byte) error) error
+}
+
+func (s *streamingStubRecordingService) InspectRecording(ctx context.Context, tenantID string, actor product.ActorRef, recordingID string) (product.Recording, int, error) {
+	return s.inspectFn(ctx, tenantID, actor, recordingID)
+}
+
+func (s *streamingStubRecordingService) StreamSegments(ctx context.Context, tenantID string, actor product.ActorRef, recordingID string, fn func([]byte) error) error {
+	return s.streamFn(ctx, tenantID, actor, recordingID, fn)
+}
+
+func TestRecordingWebMStreamingMetadata304SkipsDecryptionAndAbortsOnMidStreamError(t *testing.T) {
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	videoSeg := makeTestVP8RecordingSegment(t, now)
+	var streamCalls atomic.Int32
+
+	recSvc := &streamingStubRecordingService{
+		inspectFn: func(_ context.Context, _ string, _ product.ActorRef, recordingID string) (product.Recording, int, error) {
+			switch recordingID {
+			case "rec_stream":
+				return product.Recording{
+					ID:        "rec_stream",
+					State:     "available",
+					Digest:    "sha256:" + strings.Repeat("a", 64),
+					SizeBytes: int64(len(videoSeg)),
+				}, 1, nil
+			case "rec_abort":
+				return product.Recording{
+					ID:        "rec_abort",
+					State:     "available",
+					Digest:    "sha256:" + strings.Repeat("c", 64),
+					SizeBytes: int64(len(videoSeg) * 2),
+				}, 2, nil
+			default:
+				return product.Recording{}, 0, product.ErrNotFound
+			}
+		},
+		streamFn: func(_ context.Context, _ string, _ product.ActorRef, recordingID string, fn func([]byte) error) error {
+			streamCalls.Add(1)
+			if recordingID == "rec_abort" {
+				// Emit first valid segment (commits HTTP 200 + WebM header + first frame),
+				// then simulate storage/decryption failure on the second segment.
+				if err := fn(videoSeg); err != nil {
+					return err
+				}
+				return errors.New("segment decryption failed mid-stream")
+			}
+			return fn(videoSeg)
+		},
+	}
+
+	var tlsServer *httptest.Server
+	// Placeholder server to discover TLS URL before constructing Server with matching PublicOrigin.
+	var handler http.Handler
+	tlsServer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r)
+	}))
+	defer tlsServer.Close()
+
+	server, err := New(Options{
+		ProductAPI:           http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
+		Authenticator:        devTestAuthenticator{tokens: map[string]string{"good-token": "tenant-a"}},
+		Recordings:           recSvc,
+		SessionEncryptionKey: bytes.Repeat([]byte{0x42}, 32),
+		PublicOrigin:         tlsServer.URL,
+		Clock:                func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("New(): %v", err)
+	}
+	handler = server
+
+	// Login against the real TLS server to obtain a valid session cookie.
+	loginReq, _ := http.NewRequest(http.MethodPost, tlsServer.URL+"/web/session", nil)
+	loginReq.Header.Set("Origin", tlsServer.URL)
+	loginReq.Header.Set("Authorization", "Bearer good-token")
+	loginResp, err := tlsServer.Client().Do(loginReq)
+	if err != nil {
+		t.Fatalf("login failed: %v", err)
+	}
+	_ = loginResp.Body.Close()
+	if (loginResp.StatusCode != http.StatusCreated && loginResp.StatusCode != http.StatusOK) || len(loginResp.Cookies()) == 0 {
+		t.Fatalf("login status=%d cookies=%d", loginResp.StatusCode, len(loginResp.Cookies()))
+	}
+	var cookie *http.Cookie
+	for _, c := range loginResp.Cookies() {
+		if c.Name == sessionCookieName {
+			cookie = c
+			break
+		}
+	}
+	if cookie == nil {
+		t.Fatal("missing session cookie from login")
+	}
+
+	// 1. Initial streaming export streams 1 time and returns ETag + revocable Cache-Control.
+	req1, _ := http.NewRequest(http.MethodGet, tlsServer.URL+"/web/recordings/rec_stream/video.webm", nil)
+	req1.AddCookie(cookie)
+	req1.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp1, err := tlsServer.Client().Do(req1)
+	if err != nil {
+		t.Fatalf("GET video.webm failed: %v", err)
+	}
+	body1, err := io.ReadAll(resp1.Body)
+	_ = resp1.Body.Close()
+	if err != nil || resp1.StatusCode != http.StatusOK || !bytes.HasPrefix(body1, []byte{0x1A, 0x45, 0xDF, 0xA3}) {
+		t.Fatalf("initial stream status=%d len=%d err=%v", resp1.StatusCode, len(body1), err)
+	}
+	if streamCalls.Load() != 1 {
+		t.Fatalf("streamCalls = %d; want 1", streamCalls.Load())
+	}
+	etag := resp1.Header.Get("ETag")
+	if etag == "" || resp1.Header.Get("Cache-Control") != "private, no-cache, must-revalidate" {
+		t.Fatalf("unexpected headers: etag=%q cc=%q", etag, resp1.Header.Get("Cache-Control"))
+	}
+
+	// 2. Conditional GET with matching ETag returns 304 WITHOUT calling StreamSegments (zero decryption!).
+	req2, _ := http.NewRequest(http.MethodGet, tlsServer.URL+"/web/recordings/rec_stream/video.webm", nil)
+	req2.AddCookie(cookie)
+	req2.Header.Set("Sec-Fetch-Site", "same-origin")
+	req2.Header.Set("If-None-Match", etag)
+	resp2, err := tlsServer.Client().Do(req2)
+	if err != nil {
+		t.Fatalf("conditional GET failed: %v", err)
+	}
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotModified {
+		t.Fatalf("conditional GET status=%d; want 304", resp2.StatusCode)
+	}
+	if streamCalls.Load() != 1 {
+		t.Fatalf("304 triggered segment decryption: streamCalls=%d; want 1", streamCalls.Load())
+	}
+
+	// 3. Mid-stream failure after HTTP 200 MUST abort the HTTP transfer so client detects truncation!
+	req3, _ := http.NewRequest(http.MethodGet, tlsServer.URL+"/web/recordings/rec_abort/video.webm", nil)
+	req3.AddCookie(cookie)
+	req3.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp3, err := tlsServer.Client().Do(req3)
+	if err == nil {
+		_, readErr := io.ReadAll(resp3.Body)
+		_ = resp3.Body.Close()
+		if readErr == nil {
+			t.Fatal("client received clean EOF on mid-stream aborted WebM export; want transport/EOF error")
+		}
 	}
 }

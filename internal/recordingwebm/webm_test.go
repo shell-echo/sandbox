@@ -170,7 +170,7 @@ func TestRemuxSegmentsRejectsEmptyAndEnforcesLimitsAndContext(t *testing.T) {
 	}
 }
 
-func TestRemuxSegmentsHandlesOutOfOrderRTPTimestampsWithoutWrapJump(t *testing.T) {
+func TestRemuxSegmentsDropsLateFramesAndHandlesUint32WrapAround(t *testing.T) {
 	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	seq := uint16(1)
 	var seg bytes.Buffer
@@ -178,7 +178,7 @@ func TestRemuxSegmentsHandlesOutOfOrderRTPTimestampsWithoutWrapJump(t *testing.T
 	for _, raw := range packetizeVP8(&seq, 90000, makeVP8Keyframe(640, 360, 40), 100) {
 		seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
 	}
-	// Out-of-order Frame 2 with slightly earlier RTP TS 87000 (-33ms) must NOT wrap to +13h!
+	// Late/out-of-order Frame 2 with earlier RTP TS 87000 (-33ms) must be dropped instead of emitted forward in time.
 	for _, raw := range packetizeVP8(&seq, 87000, makeVP8Interframe(40), 100) {
 		seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
 	}
@@ -192,8 +192,78 @@ func TestRemuxSegmentsHandlesOutOfOrderRTPTimestampsWithoutWrapJump(t *testing.T
 	if err != nil {
 		t.Fatalf("RemuxSegments: %v", err)
 	}
-	if stats.FramesWritten != 3 || stats.DurationMS != 33 {
-		t.Fatalf("stats = %+v, want 3 frames and DurationMS=33", stats)
+	if stats.FramesWritten != 2 || stats.DroppedFrames != 1 || stats.DurationMS != 33 {
+		t.Fatalf("stats = %+v, want 2 frames, 1 dropped, DurationMS=33", stats)
+	}
+
+	// Genuine uint32 timestamp wrap across 0xFFFFFFFF -> 0x00000000 (6000 ticks = 66ms).
+	var wrapSeg bytes.Buffer
+	wrapSeq := uint16(65534) // Also verify uint16 sequence number wrap 65535 -> 0
+	for _, raw := range packetizeVP8(&wrapSeq, 0xFFFFF000, makeVP8Keyframe(640, 360, 120), 45) {
+		wrapSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	for _, raw := range packetizeVP8(&wrapSeq, 0x00000770, makeVP8Interframe(60), 40) {
+		wrapSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+	}
+	out.Reset()
+	wrapStats, err := RemuxSegments(context.Background(), [][]byte{wrapSeg.Bytes()}, &out, Options{})
+	if err != nil {
+		t.Fatalf("wrap RemuxSegments: %v", err)
+	}
+	if wrapStats.FramesWritten != 2 || wrapStats.DurationMS != 66 {
+		t.Fatalf("wrap stats = %+v, want 2 frames and DurationMS=66", wrapStats)
+	}
+}
+
+func TestRemuxSegmentsDropsIntraFramePacketLossAndRejectsCorruptKeyframes(t *testing.T) {
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+	// 1. Corrupt keyframe (missing RFC 6386 0x9d 0x01 0x2a sync code) must never initialize WebM.
+	badKey := make([]byte, 32)
+	badKey[0] = 0x10 // claims keyframe, but sync code is 0x00 0x00 0x00
+	seq := uint16(1)
+	var badSeg bytes.Buffer
+	for _, raw := range packetizeVP8(&seq, 90000, badKey, 64) {
+		badSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	for _, raw := range packetizeVP8(&seq, 93000, makeVP8Interframe(40), 64) {
+		badSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+	}
+	var out bytes.Buffer
+	if _, err := RemuxSegments(context.Background(), [][]byte{badSeg.Bytes()}, &out, Options{}); !errors.Is(err, ErrNoVideoFrames) {
+		t.Fatalf("corrupt keyframe err = %v, want ErrNoVideoFrames", err)
+	}
+
+	// 2. Intra-frame missing RTP sequence number drops corrupted frame + subsequent inter-frames until next valid keyframe.
+	seq = 10
+	var lossSeg bytes.Buffer
+	// Frame 1: valid keyframe.
+	for _, raw := range packetizeVP8(&seq, 90000, makeVP8Keyframe(640, 360, 100), 40) {
+		lossSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	// Frame 2: 3 packets, drop middle packet (seq gap!).
+	lossPkts := packetizeVP8(&seq, 93000, makeVP8Interframe(100), 40)
+	if len(lossPkts) < 3 {
+		t.Fatalf("expected >=3 packets, got %d", len(lossPkts))
+	}
+	lossSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": lossPkts[0]}))
+	lossSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": lossPkts[2]}))
+	// Frame 3: inter-frame right after packet loss must be skipped while awaiting recovery keyframe.
+	for _, raw := range packetizeVP8(&seq, 96000, makeVP8Interframe(60), 40) {
+		lossSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+	}
+	// Frame 4: recovery keyframe restores output.
+	for _, raw := range packetizeVP8(&seq, 99000, makeVP8Keyframe(640, 360, 80), 40) {
+		lossSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(99 * time.Millisecond), "payload": raw}))
+	}
+
+	out.Reset()
+	stats, err := RemuxSegments(context.Background(), [][]byte{lossSeg.Bytes()}, &out, Options{})
+	if err != nil {
+		t.Fatalf("loss recovery RemuxSegments: %v", err)
+	}
+	if stats.FramesWritten != 2 || stats.Keyframes != 2 || stats.DroppedFrames < 2 {
+		t.Fatalf("loss recovery stats = %+v, want 2 frames, 2 keyframes, >=2 dropped", stats)
 	}
 }
 

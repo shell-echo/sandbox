@@ -23,6 +23,9 @@ import (
 )
 
 const (
+	// MuxerVersion identifies the WebM container/validation format for cache keys.
+	MuxerVersion = "v2"
+
 	DefaultWidth           = 1280
 	DefaultHeight          = 720
 	DefaultMaxFrameBytes   = 4 << 20  // 4 MiB per assembled VP8 frame
@@ -68,6 +71,7 @@ func (o Options) normalized() Options {
 type Stats struct {
 	FramesWritten int
 	Keyframes     int
+	DroppedFrames int
 	Width         int
 	Height        int
 	DurationMS    uint64
@@ -87,6 +91,87 @@ type mediaDimPolicy struct {
 	Height int `json:"height"`
 }
 
+// StreamMuxer incrementally remuxes Product recording segments into a VP8 WebM
+// stream with O(1) in-flight frame memory.
+type StreamMuxer struct {
+	lw         *limitedWriter
+	m          *vp8WebMMuxer
+	scannerBuf []byte
+}
+
+// NewStreamMuxer initializes a streaming VP8 RTP-to-WebM muxer writing to dst.
+func NewStreamMuxer(dst io.Writer, opts Options) (*StreamMuxer, error) {
+	if dst == nil {
+		return nil, errors.New("destination writer is required")
+	}
+	cfg := opts.normalized()
+	lw := &limitedWriter{w: dst, max: cfg.MaxOutputBytes}
+	m := &vp8WebMMuxer{
+		dst:          lw,
+		cfg:          cfg,
+		width:        DefaultWidth,
+		height:       DefaultHeight,
+		needKeyframe: true,
+	}
+	return &StreamMuxer{
+		lw:         lw,
+		m:          m,
+		scannerBuf: make([]byte, 0, 64<<10),
+	}, nil
+}
+
+// WriteSegment processes one NDJSON recording segment and writes any completed
+// WebM clusters/frames directly to the destination writer.
+func (s *StreamMuxer) WriteSegment(ctx context.Context, seg []byte) error {
+	if ctx == nil {
+		return errors.New("context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(seg) == 0 {
+		return nil
+	}
+	scanner := bufio.NewScanner(bytes.NewReader(seg))
+	scanner.Buffer(s.scannerBuf, 2<<20)
+	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var ev recordedEventEnvelope
+		if err := json.Unmarshal(line, &ev); err != nil {
+			// Skip non-JSON or corrupted lines safely instead of crashing export.
+			continue
+		}
+		if err := s.m.handleEvent(ev); err != nil {
+			return err
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("scan recording segment: %w", err)
+	}
+	return nil
+}
+
+// Stats returns the current muxer statistics.
+func (s *StreamMuxer) Stats() Stats {
+	return s.m.stats(s.lw.written)
+}
+
+// Finish completes the stream and returns ErrNoVideoFrames if no valid VP8
+// frames were emitted.
+func (s *StreamMuxer) Finish() (Stats, error) {
+	stats := s.m.stats(s.lw.written)
+	if s.m.frames == 0 {
+		return stats, ErrNoVideoFrames
+	}
+	return stats, nil
+}
+
 // RemuxSegments streams Product recording segments (NDJSON lines containing
 // DesktopLive `video.rtp` or BrowserLive `media.rtp` events) into a standard
 // VP8 WebM container written directly to dst with O(1) frame memory.
@@ -94,57 +179,20 @@ func RemuxSegments(ctx context.Context, segments [][]byte, dst io.Writer, opts O
 	if ctx == nil {
 		return Stats{}, errors.New("context is required")
 	}
-	if dst == nil {
-		return Stats{}, errors.New("destination writer is required")
+	sm, err := NewStreamMuxer(dst, opts)
+	if err != nil {
+		return Stats{}, err
 	}
-	cfg := opts.normalized()
-	lw := &limitedWriter{w: dst, max: cfg.MaxOutputBytes}
-	m := &vp8WebMMuxer{
-		dst:    lw,
-		cfg:    cfg,
-		width:  DefaultWidth,
-		height: DefaultHeight,
-	}
-
 	for _, seg := range segments {
-		if err := ctx.Err(); err != nil {
-			return m.stats(lw.written), err
-		}
-		if len(seg) == 0 {
-			continue
-		}
-		scanner := bufio.NewScanner(bytes.NewReader(seg))
-		scanner.Buffer(make([]byte, 0, 64<<10), 2<<20)
-		for scanner.Scan() {
-			if err := ctx.Err(); err != nil {
-				return m.stats(lw.written), err
-			}
-			line := bytes.TrimSpace(scanner.Bytes())
-			if len(line) == 0 {
-				continue
-			}
-			var ev recordedEventEnvelope
-			if err := json.Unmarshal(line, &ev); err != nil {
-				// Skip non-JSON or corrupted lines safely instead of crashing export.
-				continue
-			}
-			if err := m.handleEvent(ev); err != nil {
-				return m.stats(lw.written), err
-			}
-		}
-		if err := scanner.Err(); err != nil {
-			return m.stats(lw.written), fmt.Errorf("scan recording segment: %w", err)
+		if err := sm.WriteSegment(ctx, seg); err != nil {
+			return sm.Stats(), err
 		}
 	}
-
-	if m.frames == 0 {
-		return m.stats(lw.written), ErrNoVideoFrames
-	}
-	return m.stats(lw.written), nil
+	return sm.Finish()
 }
 
 type vp8WebMMuxer struct {
-	dst io.Writer
+	dst *limitedWriter
 	cfg Options
 
 	width  int
@@ -154,26 +202,35 @@ type vp8WebMMuxer struct {
 	hasCluster    bool
 	clusterTS     uint64
 
-	hasBaseTS     bool
-	prevRTPTS     uint32
-	accumTicks    uint64
-	baseEventTime time.Time
-	lastTSMS      uint64
+	hasBaseTS      bool
+	prevRTPTS      uint32
+	accumTicks     uint64
+	baseTSMSOffset uint64
+	baseEventTime  time.Time
+	lastTSMS       uint64
+
+	hasStreamSSRC bool
+	streamSSRC    uint32
 
 	inFrame   bool
+	frameSSRC uint32
+	frameSeq  uint16
 	frameTS   uint32
 	frameTime time.Time
 	frameBuf  bytes.Buffer
 
-	seenKeyframe bool
-	frames       int
-	keyframes    int
+	seenKeyframe  bool
+	needKeyframe  bool
+	frames        int
+	keyframes     int
+	droppedFrames int
 }
 
 func (m *vp8WebMMuxer) stats(bytesWritten int64) Stats {
 	return Stats{
 		FramesWritten: m.frames,
 		Keyframes:     m.keyframes,
+		DroppedFrames: m.droppedFrames,
 		Width:         m.width,
 		Height:        m.height,
 		DurationMS:    m.lastTSMS,
@@ -220,21 +277,50 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 	}
 
 	if vp8.S == 1 && vp8.PID == 0 {
+		if m.inFrame {
+			// Previous frame never saw its RTP Marker packet; drop it and wait
+			// for a clean keyframe so inter-frames do not reference missing data.
+			m.droppedFrames++
+			m.needKeyframe = true
+		}
+		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
+			// Encoder/SSRC switched mid-recording: reset RTP clock baseline while
+			// keeping WebM timestamps monotonic and require a validated keyframe.
+			m.hasBaseTS = false
+			m.baseTSMSOffset = m.lastTSMS
+			m.needKeyframe = true
+			m.streamSSRC = pkt.SSRC
+		} else if !m.hasStreamSSRC {
+			m.hasStreamSSRC = true
+			m.streamSSRC = pkt.SSRC
+		}
 		m.frameBuf.Reset()
 		m.inFrame = true
+		m.frameSSRC = pkt.SSRC
+		m.frameSeq = pkt.SequenceNumber
 		m.frameTS = pkt.Timestamp
 		m.frameTime = at
-	} else if !m.inFrame || pkt.Timestamp != m.frameTS {
-		// Drop orphaned continuation packets until the next clean frame start.
-		m.inFrame = false
-		m.frameBuf.Reset()
-		return nil
+	} else {
+		// Enforce strict per-frame SSRC, timestamp, and uint16 RTP sequence continuity
+		// so packet loss, duplicates, or intra-frame reordering never emit corrupt VP8.
+		if !m.inFrame || pkt.SSRC != m.frameSSRC || pkt.Timestamp != m.frameTS || pkt.SequenceNumber != m.frameSeq+1 {
+			if m.inFrame {
+				m.droppedFrames++
+				m.needKeyframe = true
+			}
+			m.inFrame = false
+			m.frameBuf.Reset()
+			return nil
+		}
+		m.frameSeq = pkt.SequenceNumber
 	}
 
 	if m.frameBuf.Len()+len(payload) > m.cfg.MaxFrameBytes {
 		// Drop oversized frame to protect memory.
 		m.inFrame = false
 		m.frameBuf.Reset()
+		m.droppedFrames++
+		m.needKeyframe = true
 		return nil
 	}
 	_, _ = m.frameBuf.Write(payload)
@@ -246,6 +332,8 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 	frame := m.frameBuf.Bytes()
 	m.inFrame = false
 	if len(frame) < 3 {
+		m.droppedFrames++
+		m.needKeyframe = true
 		m.frameBuf.Reset()
 		return nil
 	}
@@ -256,22 +344,40 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 
 func (m *vp8WebMMuxer) emitFrame(frame []byte, rtpTS uint32, at time.Time) error {
 	isKeyframe := (frame[0] & 0x01) == 0
-	if !m.seenKeyframe {
-		if !isKeyframe {
-			// Skip leading inter-frames so playback begins cleanly on a keyframe.
+	if isKeyframe {
+		w, h, ok := parseVP8KeyframeDimensions(frame)
+		if !ok {
+			// Reject corrupt or truncated keyframes (missing RFC 6386 sync code / dimensions)
+			// instead of letting them initialize the WebM header or reset the reference chain.
+			m.droppedFrames++
+			m.needKeyframe = true
 			return nil
 		}
-		if w, h, ok := parseVP8KeyframeDimensions(frame); ok {
+		if !m.headerWritten {
 			m.width, m.height = w, h
 		}
+	} else if !m.seenKeyframe || m.needKeyframe {
+		// Skip leading or post-corruption inter-frames until a validated keyframe arrives.
+		m.droppedFrames++
+		return nil
+	}
+
+	tsMS, ok := m.computeTimestampMS(rtpTS, at)
+	if !ok {
+		// Drop late/out-of-order frames instead of writing older pixels forward in time.
+		m.droppedFrames++
+		return nil
+	}
+
+	if isKeyframe {
 		m.seenKeyframe = true
+		m.needKeyframe = false
 	}
 
 	if m.frames >= m.cfg.MaxFrames {
 		return ErrFrameLimitExceeded
 	}
 
-	tsMS := m.computeTimestampMS(rtpTS, at)
 	if !m.headerWritten {
 		if err := writeWebMHeader(m.dst, uint64(m.width), uint64(m.height)); err != nil {
 			return err
@@ -303,31 +409,39 @@ func (m *vp8WebMMuxer) emitFrame(frame []byte, rtpTS uint32, at time.Time) error
 	return nil
 }
 
-func (m *vp8WebMMuxer) computeTimestampMS(rtpTS uint32, at time.Time) uint64 {
+func (m *vp8WebMMuxer) computeTimestampMS(rtpTS uint32, at time.Time) (uint64, bool) {
 	if !m.hasBaseTS {
 		m.hasBaseTS = true
 		m.prevRTPTS = rtpTS
 		m.accumTicks = 0
 		m.baseEventTime = at
-		m.lastTSMS = 0
-		return 0
+		tsMS := m.baseTSMSOffset
+		if tsMS < m.lastTSMS {
+			tsMS = m.lastTSMS
+		}
+		m.lastTSMS = tsMS
+		return tsMS, true
 	}
-	// Signed 32-bit delta handles both 32-bit wrap-around and out-of-order
-	// packets safely (a slightly older packet never causes a 13-hour wrap jump).
-	if delta := int32(rtpTS - m.prevRTPTS); delta > 0 {
+	// Signed 32-bit delta handles genuine uint32 wrap-around (0xFFFFFFFF -> 0x00000000)
+	// as positive deltas while identifying late/out-of-order frames as negative deltas.
+	delta := int32(rtpTS - m.prevRTPTS)
+	if delta < 0 {
+		return 0, false
+	}
+	if delta > 0 {
 		m.accumTicks += uint64(delta)
 		m.prevRTPTS = rtpTS
 	}
-	tsMS := m.accumTicks * 1000 / vp8ClockHz
+	tsMS := m.baseTSMSOffset + m.accumTicks*1000/vp8ClockHz
 	// If RTP timestamps stayed flat (e.g. synthetic tests), fall back to event timestamps.
-	if tsMS == 0 && !at.IsZero() && !m.baseEventTime.IsZero() && at.After(m.baseEventTime) {
-		tsMS = uint64(at.Sub(m.baseEventTime).Milliseconds())
+	if m.accumTicks == 0 && !at.IsZero() && !m.baseEventTime.IsZero() && at.After(m.baseEventTime) {
+		tsMS = m.baseTSMSOffset + uint64(at.Sub(m.baseEventTime).Milliseconds())
 	}
 	if tsMS < m.lastTSMS {
 		tsMS = m.lastTSMS
 	}
 	m.lastTSMS = tsMS
-	return tsMS
+	return tsMS, true
 }
 
 // parseVP8KeyframeDimensions extracts width and height from an RFC 6386 VP8
@@ -400,7 +514,7 @@ func writeClusterHeader(w io.Writer, timestampMS uint64) error {
 	return err
 }
 
-func writeSimpleBlock(w io.Writer, trackNum uint8, relTimestamp int16, keyframe bool, payload []byte) error {
+func writeSimpleBlock(w *limitedWriter, trackNum uint8, relTimestamp int16, keyframe bool, payload []byte) error {
 	blockSize := uint64(4 + len(payload))
 	var header [16]byte
 	n := 0
@@ -417,6 +531,11 @@ func writeSimpleBlock(w io.Writer, trackNum uint8, relTimestamp int16, keyframe 
 		header[n] = 0x00
 	}
 	n++
+	// Atomically verify byte budget before emitting SimpleBlock header so a limit
+	// hit never leaves an incomplete SimpleBlock without its payload.
+	if w.written+int64(n+len(payload)) > w.max {
+		return ErrOutputLimitExceeded
+	}
 	if _, err := w.Write(header[:n]); err != nil {
 		return err
 	}

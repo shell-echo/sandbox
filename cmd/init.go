@@ -22,7 +22,7 @@ var initCmd = &cobra.Command{
 	Long: `Generate a ready-to-use configuration profile:
   - dev          : Zero-dependency local development (/instances on 127.0.0.1:8080)
   - compose      : All-in-one Docker Compose starter (Coding + Browser + Desktop)
-  - compact-prod : Consolidated 4-service production profile (2-4 GiB control plane)`,
+  - compact-prod : Compact production Product control-plane starter (Product + Postgres + Valkey; Provider/Gateway/Egress configured separately)`,
 	PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return runInit(initProfile, initOutDir, initForce, cmd.OutOrStdout())

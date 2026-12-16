@@ -30,6 +30,15 @@ type ProductRecordingService interface {
 	Replay(context.Context, string, product.ActorRef, string) ([][]byte, error)
 }
 
+// ProductRecordingStreamService is an optional capability interface implemented
+// by *product.RecordingService that enables metadata-first conditional 304
+// checks and O(1)-memory segment-by-segment streaming export without buffering
+// the full recording in memory.
+type ProductRecordingStreamService interface {
+	InspectRecording(context.Context, string, product.ActorRef, string) (product.Recording, int, error)
+	StreamSegments(context.Context, string, product.ActorRef, string, func([]byte) error) error
+}
+
 type recordingStartRequestDTO struct {
 	SessionID        string `json:"session_id"`
 	RecordingType    string `json:"recording_type"`
@@ -160,6 +169,26 @@ func (s *Server) handleRecordingFinalize(writer http.ResponseWriter, request *ht
 }
 
 func (s *Server) handleRecordingReplay(writer http.ResponseWriter, request *http.Request, session browserSession, recordingID string) {
+	if streamer, ok := s.recordings.(ProductRecordingStreamService); ok {
+		rec, segCount, err := streamer.InspectRecording(
+			request.Context(),
+			session.principal.TenantID,
+			session.principal.Actor,
+			recordingID,
+		)
+		if err != nil {
+			writeDevelopmentError(writer, err)
+			return
+		}
+		if rec.State != "available" || segCount == 0 {
+			writeDevelopmentError(writer, product.ErrControlStale)
+			return
+		}
+		if segCount > maxRecordingReplaySegments {
+			writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording replay exceeds limit")
+			return
+		}
+	}
 	segments, err := s.recordings.Replay(
 		request.Context(),
 		session.principal.TenantID,
@@ -190,6 +219,12 @@ func (s *Server) handleRecordingWebM(writer http.ResponseWriter, request *http.R
 		writeWebError(writer, http.StatusBadRequest, "WEB_INVALID_REQUEST", "invalid recording id")
 		return
 	}
+
+	if streamer, ok := s.recordings.(ProductRecordingStreamService); ok {
+		s.handleRecordingWebMStreaming(writer, request, session, recordingID, streamer)
+		return
+	}
+
 	select {
 	case s.webmExportSem <- struct{}{}:
 		defer func() { <-s.webmExportSem }()
@@ -209,16 +244,14 @@ func (s *Server) handleRecordingWebM(writer http.ResponseWriter, request *http.R
 		writeDevelopmentError(writer, err)
 		return
 	}
-	if len(segments) > maxRecordingReplaySegments {
+	if len(segments) > product.MaxRecordingSegments {
 		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording replay exceeds limit")
 		return
 	}
 
-	etag := recordingWebMETag(recordingID, segments)
+	etag := recordingWebMETag(session.principal.TenantID, recordingID, segments)
 	if strings.TrimSpace(request.Header.Get("If-None-Match")) == etag {
-		writer.Header().Set("ETag", etag)
-		writer.Header().Set("Cache-Control", "private, max-age=3600, immutable")
-		writer.WriteHeader(http.StatusNotModified)
+		writeWebMNotModified(writer, etag)
 		return
 	}
 
@@ -230,19 +263,109 @@ func (s *Server) handleRecordingWebM(writer http.ResponseWriter, request *http.R
 	_, err = recordingwebm.RemuxSegments(request.Context(), segments, streamWriter, recordingwebm.Options{
 		MaxOutputBytes: s.maxWebMExportBytes,
 	})
+	writeWebMExportError(writer, streamWriter, err)
+}
+
+func (s *Server) handleRecordingWebMStreaming(
+	writer http.ResponseWriter,
+	request *http.Request,
+	session browserSession,
+	recordingID string,
+	streamer ProductRecordingStreamService,
+) {
+	// Authorize tenant + actor and inspect recording metadata BEFORE reading or
+	// decrypting any segment content, so 304 and bound checks cost zero KMS/S3 I/O.
+	rec, segCount, err := streamer.InspectRecording(
+		request.Context(),
+		session.principal.TenantID,
+		session.principal.Actor,
+		recordingID,
+	)
 	if err != nil {
-		if streamWriter.started {
-			// Headers already committed; stop streaming cleanly without writing JSON into WebM.
-			return
-		}
-		switch {
-		case errors.Is(err, recordingwebm.ErrNoVideoFrames):
-			writeWebError(writer, http.StatusUnprocessableEntity, "WEB_RECORDING_NO_VIDEO", "recording contains no playable video frames")
-		case errors.Is(err, recordingwebm.ErrOutputLimitExceeded), errors.Is(err, recordingwebm.ErrFrameLimitExceeded):
-			writeWebError(writer, http.StatusRequestEntityTooLarge, "WEB_RECORDING_TOO_LARGE", "recording exceeds video export limit")
-		default:
-			writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "video export failed")
-		}
+		writeDevelopmentError(writer, err)
+		return
+	}
+	if rec.State != "available" || segCount == 0 {
+		writeDevelopmentError(writer, product.ErrControlStale)
+		return
+	}
+	if segCount > product.MaxRecordingSegments || rec.SizeBytes > product.MaxRecordingBytes {
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording exceeds export bounds")
+		return
+	}
+
+	etag := recordingWebMMetadataETag(session.principal.TenantID, recordingID, rec.Digest)
+	if strings.TrimSpace(request.Header.Get("If-None-Match")) == etag {
+		writeWebMNotModified(writer, etag)
+		return
+	}
+
+	select {
+	case s.webmExportSem <- struct{}{}:
+		defer func() { <-s.webmExportSem }()
+	default:
+		writer.Header().Set("Retry-After", "5")
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_BUSY", "too many concurrent video exports; retry shortly")
+		return
+	}
+
+	streamWriter := &lazyWebMResponseWriter{
+		w:           writer,
+		recordingID: recordingID,
+		etag:        etag,
+	}
+	muxer, err := recordingwebm.NewStreamMuxer(streamWriter, recordingwebm.Options{
+		MaxOutputBytes: s.maxWebMExportBytes,
+	})
+	if err != nil {
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "video export failed")
+		return
+	}
+
+	streamErr := streamer.StreamSegments(
+		request.Context(),
+		session.principal.TenantID,
+		session.principal.Actor,
+		recordingID,
+		func(seg []byte) error {
+			return muxer.WriteSegment(request.Context(), seg)
+		},
+	)
+	if streamErr != nil {
+		writeWebMExportError(writer, streamWriter, streamErr)
+		return
+	}
+	_, finishErr := muxer.Finish()
+	writeWebMExportError(writer, streamWriter, finishErr)
+}
+
+func writeWebMNotModified(writer http.ResponseWriter, etag string) {
+	h := writer.Header()
+	h.Set("ETag", etag)
+	h.Set("Cache-Control", "private, no-cache, must-revalidate")
+	h.Set("Vary", "Cookie")
+	writer.WriteHeader(http.StatusNotModified)
+}
+
+func writeWebMExportError(writer http.ResponseWriter, streamWriter *lazyWebMResponseWriter, err error) {
+	if err == nil {
+		return
+	}
+	if streamWriter.started {
+		// Headers and partial WebM bytes were already committed; abort the HTTP
+		// stream explicitly so HTTP/1.1 & HTTP/2 clients detect a truncated
+		// transfer instead of treating it as a valid completed video file.
+		panic(http.ErrAbortHandler)
+	}
+	switch {
+	case errors.Is(err, recordingwebm.ErrNoVideoFrames):
+		writeWebError(writer, http.StatusUnprocessableEntity, "WEB_RECORDING_NO_VIDEO", "recording contains no playable video frames")
+	case errors.Is(err, recordingwebm.ErrOutputLimitExceeded), errors.Is(err, recordingwebm.ErrFrameLimitExceeded):
+		writeWebError(writer, http.StatusRequestEntityTooLarge, "WEB_RECORDING_TOO_LARGE", "recording exceeds video export limit")
+	case errors.Is(err, product.ErrNotFound), errors.Is(err, product.ErrForbidden), errors.Is(err, product.ErrControlStale), errors.Is(err, product.ErrInvalid):
+		writeDevelopmentError(writer, err)
+	default:
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "video export failed")
 	}
 }
 
@@ -259,21 +382,40 @@ func (l *lazyWebMResponseWriter) Write(p []byte) (int, error) {
 		h := l.w.Header()
 		h.Set("Content-Type", "video/webm")
 		h.Set("Content-Disposition", `inline; filename="recording-`+l.recordingID+`.webm"`)
-		h.Set("Cache-Control", "private, max-age=3600, immutable")
+		// Require revalidation on every playback so mid-session authorization
+		// revocation or logout is enforced immediately while retaining 304 bandwidth savings.
+		h.Set("Cache-Control", "private, no-cache, must-revalidate")
+		h.Set("Vary", "Cookie")
 		h.Set("ETag", l.etag)
 		l.w.WriteHeader(http.StatusOK)
 	}
 	return l.w.Write(p)
 }
 
-func recordingWebMETag(recordingID string, segments [][]byte) string {
+func recordingWebMMetadataETag(tenantID, recordingID, digest string) string {
 	h := sha256.New()
+	_, _ = h.Write([]byte(recordingwebm.MuxerVersion))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(tenantID))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(recordingID))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(digest))
+	return `"webm-` + recordingwebm.MuxerVersion + `-` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+}
+
+func recordingWebMETag(tenantID, recordingID string, segments [][]byte) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte(recordingwebm.MuxerVersion))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(tenantID))
+	_, _ = h.Write([]byte{0})
 	_, _ = h.Write([]byte(recordingID))
 	for _, seg := range segments {
 		_, _ = h.Write([]byte{0})
 		_, _ = h.Write(seg)
 	}
-	return `"webm-` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+	return `"webm-` + recordingwebm.MuxerVersion + `-` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
 }
 
 func safeRecordingFilenameID(id string) bool {
@@ -291,3 +433,4 @@ func safeRecordingFilenameID(id string) bool {
 }
 
 var _ ProductRecordingService = (*product.RecordingService)(nil)
+var _ ProductRecordingStreamService = (*product.RecordingService)(nil)

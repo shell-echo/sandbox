@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import dataclasses
 import errno
 import hashlib
@@ -13,6 +14,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
 
 WORKSPACE_ROOTS = (
@@ -80,6 +82,7 @@ class SandboxClient:
         path: str,
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
+        timeout: float | None = None,
     ) -> Any:
         data: bytes | None = None
         req_headers = {"Accept": "application/json"}
@@ -97,8 +100,9 @@ class SandboxClient:
             headers=req_headers,
             method=method,
         )
+        effective_timeout = self.timeout if timeout is None else timeout
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
                 raw = resp.read().decode("utf-8")
                 return json.loads(raw) if raw else None
         except urllib.error.HTTPError as exc:
@@ -143,12 +147,18 @@ class SandboxClient:
             payload["cwd"] = cwd
         if env:
             payload["env"] = dict(env)
+        http_timeout: float | None = None
         if timeout_seconds is not None:
-            payload["timeout_seconds"] = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+            clamped = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+            payload["timeout_seconds"] = clamped
+            # Ensure HTTP socket read timeout exceeds server-side command timeout
+            # with headroom for result serialization and network transit.
+            http_timeout = max(self.timeout, float(clamped) + 15.0)
         return self._request(
             "POST",
             f"/instances/{urllib.parse.quote(instance_id, safe='')}/exec",
             body=payload,
+            timeout=http_timeout,
         )
 
 
@@ -236,37 +246,89 @@ class SandboxSession:
             res = self.exec_raw(cmd)
             if res.exit_code != 0:
                 raise OSError(f"failed to read {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
-            raw = base64.b64decode(res.stdout.encode("ascii"))
-            if not raw:
-                break
+            try:
+                raw = base64.b64decode(res.stdout.encode("ascii"), validate=True)
+            except (UnicodeEncodeError, binascii.Error, ValueError) as exc:
+                raise OSError(f"invalid base64 chunk while reading {target!r} at offset {offset}: {exc}") from exc
+            if len(raw) < to_read:
+                raise OSError(
+                    f"short read on {target!r} at offset {offset}: expected {to_read} bytes, got {len(raw)}"
+                )
             part = raw[:to_read]
             chunks.append(part)
             offset += len(part)
-        return b"".join(chunks)[:size]
+        result = b"".join(chunks)
+        if len(result) != size:
+            raise OSError(f"incomplete read on {target!r}: expected {size} bytes, got {len(result)}")
+        return result
 
     def _write_bytes_unchecked(self, target: str, data: bytes, *, append: bool) -> None:
         parent = posixpath.dirname(target)
         quoted_parent = shlex.quote(parent)
         quoted_target = shlex.quote(target)
         with self._io_lock:
-            if not data:
-                op = ">>" if append else ">"
-                res = self.exec_raw(f"mkdir -p -- {quoted_parent} && : {op} {quoted_target}")
-                if res.exit_code != 0:
-                    raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+            if append:
+                if not data:
+                    res = self.exec_raw(f"mkdir -p -- {quoted_parent} && : >> {quoted_target}")
+                    if res.exit_code != 0:
+                        raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+                    return
+                first = True
+                for offset in range(0, len(data), _WRITE_CHUNK_RAW_BYTES):
+                    chunk = data[offset : offset + _WRITE_CHUNK_RAW_BYTES]
+                    encoded = base64.b64encode(chunk).decode("ascii")
+                    prefix = f"mkdir -p -- {quoted_parent} && " if first else ""
+                    cmd = f"{prefix}printf %s {shlex.quote(encoded)} | base64 -d >> {quoted_target}"
+                    res = self.exec_raw(cmd)
+                    if res.exit_code != 0:
+                        raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+                    first = False
                 return
 
-            first = True
-            for offset in range(0, len(data), _WRITE_CHUNK_RAW_BYTES):
-                chunk = data[offset : offset + _WRITE_CHUNK_RAW_BYTES]
-                encoded = base64.b64encode(chunk).decode("ascii")
-                op = ">>" if (append or not first) else ">"
-                prefix = f"mkdir -p -- {quoted_parent} && " if first else ""
-                cmd = f"{prefix}printf %s {shlex.quote(encoded)} | base64 -d {op} {quoted_target}"
-                res = self.exec_raw(cmd)
-                if res.exit_code != 0:
-                    raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
-                first = False
+            # Non-append writes stage into a sibling temporary file, verify total
+            # byte count, and atomically rename onto target so partial chunk
+            # failures never corrupt an existing file.
+            tmp_target = posixpath.join(parent, f".sandbox-tmp-{uuid.uuid4().hex[:12]}")
+            quoted_tmp = shlex.quote(tmp_target)
+            created_tmp = False
+            try:
+                if not data:
+                    res = self.exec_raw(
+                        f"mkdir -p -- {quoted_parent} && : > {quoted_tmp} && mv -f -- {quoted_tmp} {quoted_target}"
+                    )
+                    if res.exit_code != 0:
+                        created_tmp = True
+                        raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+                    return
+
+                first = True
+                for offset in range(0, len(data), _WRITE_CHUNK_RAW_BYTES):
+                    chunk = data[offset : offset + _WRITE_CHUNK_RAW_BYTES]
+                    encoded = base64.b64encode(chunk).decode("ascii")
+                    op = ">" if first else ">>"
+                    prefix = f"mkdir -p -- {quoted_parent} && " if first else ""
+                    cmd = f"{prefix}printf %s {shlex.quote(encoded)} | base64 -d {op} {quoted_tmp}"
+                    created_tmp = True
+                    res = self.exec_raw(cmd)
+                    if res.exit_code != 0:
+                        raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+                    first = False
+
+                commit = self.exec_raw(
+                    f'test "$(wc -c < {quoted_tmp})" -eq {len(data)} && mv -f -- {quoted_tmp} {quoted_target}'
+                )
+                if commit.exit_code != 0:
+                    raise OSError(
+                        f"failed to commit write to {target!r}: {commit.stderr.strip() or f'exit {commit.exit_code}'}"
+                    )
+                created_tmp = False
+            except BaseException:
+                if created_tmp:
+                    try:
+                        self.exec_raw(f"rm -f -- {quoted_tmp}")
+                    except Exception:
+                        pass
+                raise
 
     def download_file(self, path: str, *, max_bytes: int | None = DEFAULT_MAX_DOWNLOAD_BYTES) -> bytes:
         if max_bytes is not None and (isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0):

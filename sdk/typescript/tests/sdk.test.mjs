@@ -10,7 +10,7 @@ import {
   SandboxError,
   SandboxViewer,
   TERMINAL_TICKET_SUBPROTOCOL_PREFIX,
-} from "../src/index.ts";
+} from "../dist/index.js";
 
 function makeFakePeerConnection() {
   const transceivers = [];
@@ -242,4 +242,141 @@ test("SandboxViewer.fromGrant auto-dispatches desktop, browser, and coding termi
   assert.equal(new TextDecoder().decode(sentBytes[0]), "ls -la\n");
   viewer.disconnect();
   assert.equal(viewer.currentState, "disconnected");
+});
+
+test("SandboxViewer cleans up PeerConnection on WebRTC exceptions, concurrent connect, and mid-signaling disconnect", async () => {
+  // 1. setRemoteDescription error cleans up PeerConnection and transitions to failed.
+  const { pc: pcFail } = makeFakePeerConnection();
+  pcFail.setRemoteDescription = async () => {
+    throw new Error("SDP mismatch");
+  };
+  const viewerFail = new SandboxViewer({
+    gatewayURI: "https://gateway.example.test/desktop/live",
+    connectionTicket: "ticket-sdp-fail",
+    mode: "desktop",
+    peerConnectionFactory: () => pcFail,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          answer: { type: "answer", sdp: "v=0\r\n" },
+          connection_id: "conn-fail",
+          access_mode: "view",
+          recording_mode: "disabled",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      ),
+  });
+  await assert.rejects(() => viewerFail.connect(), /SDP mismatch/);
+  assert.equal(pcFail.closed, true);
+  assert.equal(viewerFail.currentState, "failed");
+
+  // 2. Concurrent connect() consumes ticket synchronously so second call fails immediately;
+  //    disconnect() aborts in-flight fetch signal and suppresses stale callbacks.
+  const { pc: pcAbort } = makeFakePeerConnection();
+  let observedSignal = null;
+  let releaseFetch = null;
+  const states = [];
+  const viewerAbort = new SandboxViewer({
+    gatewayURI: "https://gateway.example.test/desktop/live",
+    connectionTicket: "ticket-abort",
+    mode: "desktop",
+    onStateChange: (s, _d, r) => states.push({ s, r }),
+    peerConnectionFactory: () => pcAbort,
+    fetchImpl: async (_url, init) => {
+      observedSignal = init.signal;
+      await new Promise((resolve) => {
+        releaseFetch = resolve;
+      });
+      return new Response("{}", { status: 200 });
+    },
+  });
+
+  const p1 = viewerAbort.connect();
+  await assert.rejects(() => viewerAbort.connect(), /already consumed/);
+  await new Promise((r) => setTimeout(r, 5));
+  viewerAbort.disconnect();
+  assert.equal(observedSignal?.aborted, true);
+  assert.equal(pcAbort.closed, true);
+  assert.equal(viewerAbort.currentState, "disconnected");
+  releaseFetch?.();
+  await assert.rejects(() => p1, /aborted/);
+  // Stale callback after disconnect must be ignored.
+  pcAbort.connectionState = "connected";
+  pcAbort.onconnectionstatechange?.();
+  assert.equal(viewerAbort.currentState, "disconnected");
+});
+
+test("SandboxViewer distinguishes Terminal 1008 revocation from WebRTC peer disconnect", async () => {
+  // 1. Mid-session Terminal WS 1008 close triggers revoked + onRevoked.
+  let activeWs = null;
+  let revokedReason = "";
+  const termViewer = SandboxViewer.fromGrant(
+    {
+      connection_id: "conn-term-rev",
+      protocol_profile: PROTOCOL_TERMINAL,
+      access_mode: "control",
+      gateway_uri: "wss://app.example.test/terminal",
+      connection_ticket: "ticket-term-rev-123456789012345678901234567890",
+    },
+    {
+      onRevoked: (r) => {
+        revokedReason = r;
+      },
+      webSocketFactory: () => {
+        activeWs = {
+          readyState: 1,
+          binaryType: "",
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+          send() {},
+          close() {
+            this.readyState = 3;
+          },
+        };
+        queueMicrotask(() => activeWs.onopen?.());
+        return activeWs;
+      },
+    }
+  );
+  await termViewer.connect();
+  assert.equal(termViewer.currentState, "connected");
+  activeWs.onclose?.({ code: 1008, reason: "authority revoked" });
+  assert.equal(termViewer.currentState, "revoked");
+  assert.equal(revokedReason, "authority revoked");
+
+  // 2. Mid-session WebRTC peer teardown surfaces as disconnected (reason="network") without fabricating onRevoked.
+  const { pc } = makeFakePeerConnection();
+  let rtcRevoked = false;
+  let lastReason = undefined;
+  const rtcViewer = new SandboxViewer({
+    gatewayURI: "https://gateway.example.test/desktop/live",
+    connectionTicket: "ticket-rtc-drop",
+    mode: "desktop",
+    onRevoked: () => {
+      rtcRevoked = true;
+    },
+    onStateChange: (_s, _d, r) => {
+      lastReason = r;
+    },
+    peerConnectionFactory: () => pc,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          answer: { type: "answer", sdp: "v=0\r\n" },
+          connection_id: "conn-rtc",
+          access_mode: "view",
+          recording_mode: "disabled",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      ),
+  });
+  await rtcViewer.connect();
+  assert.equal(rtcViewer.currentState, "connected");
+  pc.connectionState = "disconnected";
+  pc.onconnectionstatechange?.();
+  assert.equal(rtcViewer.currentState, "disconnected");
+  assert.equal(lastReason, "network");
+  assert.equal(rtcRevoked, false);
 });

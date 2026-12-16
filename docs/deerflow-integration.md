@@ -68,7 +68,7 @@ Merge [`examples/deerflow/deerflow-config.yaml`](../examples/deerflow/deerflow-c
 sandbox:
   use: sandbox.deerflow:DeerFlowSandboxProvider
   endpoint: http://127.0.0.1:8080
-  request_timeout: 60
+  request_timeout: 150
   bash_command_timeout: 120
   use_workspace_volume: true
   volume_prefix: df-ws-
@@ -88,8 +88,8 @@ All options are placed under `sandbox:` in DeerFlow's `config.yaml`:
 | :--- | :--- | :--- |
 | `use` | — | Must be `sandbox.deerflow:DeerFlowSandboxProvider` (or alias `sandbox.deerflow:ShellEchoSandboxProvider`). |
 | `endpoint` | `$SANDBOX_URL` or `http://127.0.0.1:8080` | Base URL of `sandbox serve`. |
-| `api_token` | `$SANDBOX_TOKEN` or unset | Optional bearer token sent via `Authorization: Bearer ...`. |
-| `request_timeout` | `60` | HTTP request timeout in seconds. |
+| `api_token` | `$SANDBOX_TOKEN` or unset | Optional bearer token sent via `Authorization: Bearer ...` when talking through an authenticating reverse proxy or auth-enabled endpoint (local `sandbox serve` binds `127.0.0.1` for trusted local callers without built-in bearer middleware). |
+| `request_timeout` | `60` | Base HTTP request timeout in seconds (keep `>= bash_command_timeout + 15`; `SandboxClient.exec_command` also raises per-exec HTTP timeout automatically). |
 | `bash_command_timeout` | `120` | Per-command timeout in seconds (clamped to `/instances/:id/exec` max `300`). |
 | `environment` | `{}` | Default POSIX environment variables injected into every command execution. |
 | `use_workspace_volume` | `true` | Mounts a deterministic per-`(user_id, thread_id)` Docker named volume at `/mnt/user-data`, preserving files across container release/re-acquire. |
@@ -102,7 +102,8 @@ All options are placed under `sandbox:` in DeerFlow's `config.yaml`:
 ## Known Boundaries & Notes
 
 - **Air-gapped network (`NetworkMode=none`)**: The local Docker driver enforces `NetworkMode=none`, and `DeerFlowSandboxProvider.sandbox_network_mode()` advertises `"isolated"`. Commands inside the container cannot make outbound internet requests (such as `pip install` or `curl` to external hosts). For controlled outbound browser/agent access, deploy the full Product/Provider stack with the Egress Gateway.
-- **Exec bounds**: `/instances/:id/exec` enforces `32 KiB` max command bytes, `256 KiB` max captured stdout/stderr bytes, `64` max env vars (`32 KiB` total), and `300s` max timeout. File transfers (`write_file`, `update_file`, `read_file`, `download_file`) automatically chunk payloads to operate smoothly beyond those limits.
+- **Exec bounds & timeout semantics**: `/instances/:id/exec` enforces `32 KiB` max command bytes, `256 KiB` max captured stdout/stderr bytes, `64` max env vars (`32 KiB` total), and `300s` max timeout. File transfers (`write_file`, `update_file`, `read_file`, `download_file`) automatically chunk payloads with strict read length checks and atomic temp-file renames on non-append writes. When an exec request times out, the server cancels the caller wait and detaches the exec stream; any residual background child processes remain bounded by the container's `PidsLimit`/CPU/memory quotas and are terminated when the container is stopped or released.
+- **Local `/instances` trust boundary**: The local management API (`sandbox serve`) binds `127.0.0.1:8080` by default for trusted local callers and does not enforce bearer token authentication on its own. If you expose it across hosts, place it behind an authenticating mTLS/Bearer reverse proxy (or use the authenticated Product/Provider control plane).
 - **Named volume cleanup**: Releasing a sandbox stops and removes its container while intentionally preserving its named workspace volume so resumed DeerFlow threads keep `/mnt/user-data`. Periodically prune obsolete `df-ws-*` volumes according to your retention policy.
 - **Verification**: Run the Python SDK unit tests (zero external dependencies required):
 

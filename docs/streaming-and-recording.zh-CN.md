@@ -2,7 +2,13 @@
 
 [English](streaming-and-recording.md)
 
-`sandbox` 提供生产级的实时画面流（基于 WebRTC 的 `DesktopLive` 与 `BrowserLive`）以及标准 `.webm` 录屏导出能力，整体围绕 **极低服务端 CPU/内存开销** 设计，方便外部平台（如 DeerFlow 或自研 Agent 控制台）开箱即用嵌入。
+`sandbox` 提供实时画面流（基于 WebRTC 的 `DesktopLive` 与 `BrowserLive`）、轻量级 Coding 终端流（`product-terminal.v1`）以及零转码 `.webm` 录屏导出能力，整体围绕 **极低服务端 CPU/内存开销** 设计，方便外部平台（如 DeerFlow 或自研 Agent 控制台）开箱即用嵌入。
+
+> [!IMPORTANT]
+> **生产装配与能力就绪边界**：
+> - **已完成代码实现与竞态验证的模块**：Gateway 实时处理器（`product/adapter/gateway`）、加密 `RecordingService`（`product`）、纯 Go 流式封装器（`internal/recordingwebm`）、Web BFF 录屏路由（`productweb` `GET /web/recordings/{id}/video.webm`）及 `@shell-echo/sandbox-sdk`（`SandboxViewer`）。
+> - **独立 CLI 入口边界**：当前独立运行的 `sandbox product serve` 生产入口在 `capabilities.recording = true` 时会刻意 fail-closed 拒绝启动（`cmd/product_serve.go` / `cmd/product_composition.go`），直到宿主应用或生产部署显式将录屏 Catalog、KMS/S3 加密内容存储、Redactor 与 Gateway Recorder 组合接入 `productweb.Options.Recordings`。
+> - **播放器拖动说明**：流式 `.webm` 输出采用未知长度的 EBML `Segment`/`Cluster`（VP8 `V_VP8`，不含预计算的 `Cues`/`Duration` 索引）；若业务强依赖任意进度条拖动，请在目标浏览器/播放器（Chromium、Firefox、Safari、VLC）上进行实播验证。
 
 ---
 
@@ -10,13 +16,14 @@
 
 1. **全程零转码（直播与录屏导出均不编解码）**
    - **实时画面**：Gateway（`product/adapter/gateway/`）通过 Pion WebRTC v4 直接透传已编码的 **VP8 RTP** 视频轨道到浏览器原生 `<video>` 标签解码播放，服务端不做任何像素解码、画布渲染或 MJPEG 重编码。
-   - **录屏导出**：`GET /web/recordings/{id}/video.webm` 内置纯 Go 流式封装器（`internal/recordingwebm`），将已落盘的加密 VP8 RTP 包（`video.rtp` / `media.rtp`）直接重组并封装（remux）为标准 EBML/Matroska `video/webm`，**不调用 `ffmpeg`、不做任何视频重编码**，CPU 开销接近内存拷贝级别。
-2. **O(1) 流式内存与严格并发背压**
-   - WebM Cluster 与 `SimpleBlock` 逐帧直接写入 HTTP 响应，内存中同一时刻仅保留单帧 VP8 缓冲（上限 `4 MiB`），不会把整段视频读进内存。
+   - **录屏导出**：`GET /web/recordings/{id}/video.webm` 内置纯 Go 流式封装器（`internal/recordingwebm`），将已落盘的加密 VP8 RTP 包（`video.rtp` / `media.rtp`）直接重组并封装（remux）为标准 EBML/Matroska `video/webm`，**不调用 `ffmpeg`、不做任何视频重编码**。封装器严格校验帧内 RTP SSRC 与序列号连续性、RFC 6386 关键帧同步头并丢弃乱序迟到帧，避免损坏帧写入容器。
+2. **端到端 O(1) 流式内存、严格并发背压与异常中止**
+   - `productweb` 通过 `RecordingService.StreamSegments` 逐分段解密并直接送入 `recordingwebm.StreamMuxer`，内存中同一时刻仅保留单个分段（`<= 64 KiB`）和单帧 VP8 缓冲（上限 `4 MiB`），不再把整段录屏读入内存。
    - `productweb` 对 `.webm` 导出实施硬并发信号量保护（`Options.MaxConcurrentWebMExports`，默认 `4`，上限 `32`）；并发打满时立即返回 `503 Service Unavailable` + `Retry-After: 5`，避免导出洪峰拖垮实时控制面或 WebRTC 会话。
-   - 全程感知 `context.Context` 取消（用户关掉页面即刻中止封装），并强制执行单次导出字节上限（`Options.MaxWebMExportBytes`，默认 `64 MiB`）。
-3. **不可变缓存与 `304 Not Modified`**
-   - 已定稿的录屏输出确定性 `ETag` 与 `Cache-Control: private, max-age=3600, immutable`；前端重复回放直接命中浏览器/代理缓存或返回 `304`，服务端零重复封装消耗。
+   - 全程感知 `context.Context` 取消、强制执行单次导出字节上限（`Options.MaxWebMExportBytes`，默认 `64 MiB`），且在已提交 HTTP 200 后如遇流内错误会显式中止 HTTP 传输（`http.ErrAbortHandler`），避免客户端将截断文件误判为完整视频。
+3. **元数据前置 `304 Not Modified` 与支持即时吊销的缓存策略**
+   - `handleRecordingWebM` 先执行 Actor 鉴权并仅读取录屏元数据（`InspectRecording`）计算 `ETag`，命中 `If-None-Match` 时直接返回 `304 Not Modified`，**零 KMS 解密、零对象存储读取**。
+   - 响应使用 `Cache-Control: private, no-cache, must-revalidate` 与 `Vary: Cookie`（不使用 `immutable`），确保每次回放都向服务端重新校验当前授权与吊销状态，同时保留 `304` 的带宽节省收益。
 4. **Gateway 侧旁路录制**
    - 录制发生在 Gateway 侧而非沙箱容器内部：不抢占 Agent 的 CPU/内存/PID 配额，即便沙箱容器 OOM 或崩溃，崩溃前的关键帧也已安全落盘或写入 S3。
 
@@ -46,11 +53,13 @@ const viewer = SandboxViewer.fromGrant(grant, {
   videoElement: videoEl,      // Desktop / Browser 模式自动挂载实时视频
   terminalElement: termEl,    // Coding 模式自动渲染终端文本（接 xterm.js 可改用 onTerminalData）
   // onTerminalData: (text) => xterm.write(text),
-  onStateChange: (state, detail) => {
-    console.log("viewer state:", state, detail);
+  onStateChange: (state, detail, reason) => {
+    console.log("viewer state:", state, detail, reason);
   },
   onRevoked: (reason) => {
-    // 401/403 拒绝或会话期内实时吊销时立即触发
+    // 信令阶段 401/403 拒绝或 Terminal WebSocket 收到 1008/4401/4403 策略关闭码时触发。
+    // 注：WebRTC 会话期内断连表现为 state="disconnected"（reason="network"），
+    // 单次票据不可自动重连，重连或核验权限请向业务后端重新申请 ConnectionGrant。
     console.warn("session revoked:", reason);
   },
 });
@@ -103,6 +112,7 @@ go test -race -v -count=1 ./internal/recordingwebm
 # Product Web BFF 的 video.webm 导出、ETag 304 与并发背压测试
 go test -race -v -count=1 ./productweb
 
-# 零依赖 TypeScript SDK 与 SandboxViewer 单元测试（Node 22.6+ / 24）
+# 零依赖 TypeScript SDK 严格类型检查与 SandboxViewer 单元测试（Node 22.6+ / 24）
+npx -p typescript tsc -p sdk/typescript/tsconfig.json --noEmit
 node --test sdk/typescript/tests/sdk.test.mjs
 ```

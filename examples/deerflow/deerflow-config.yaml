@@ -5,8 +5,8 @@
 sandbox:
   use: sandbox.deerflow:DeerFlowSandboxProvider
   endpoint: http://127.0.0.1:8080
-  # api_token: $SANDBOX_TOKEN   # Optional bearer token if server auth is enabled
-  request_timeout: 60
+  # api_token: $SANDBOX_TOKEN   # Optional Bearer token for an authenticating reverse proxy (local /instances binds 127.0.0.1 for trusted local callers)
+  request_timeout: 150          # Keep >= bash_command_timeout + 15s (SDK also raises per-exec HTTP timeout automatically)
   bash_command_timeout: 120     # Clamped to /instances/:id/exec max (300s)
   use_workspace_volume: true    # Persists /mnt/user-data per (user_id, thread_id)
   volume_prefix: df-ws-
