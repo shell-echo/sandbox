@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "evidence_profile": "browser-durable-revocation-e2e-v1",
-  "provider_commit": "92dbf745f2f02d51c3f2d0193671742858d85437",
+  "provider_commit": "2e52bb22d644f83d9e48ada987636d20df6cdc59",
   "contract": {
     "namespace": "urn:shell-echo:sandbox:provider-v1",
     "revision": "c836637dc6a923f06a0d5346d42c3f95af5208ff",

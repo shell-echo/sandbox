@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "evidence_profile": "browser-shared-capacity-e2e-v1",
-  "provider_commit": "92dbf745f2f02d51c3f2d0193671742858d85437",
+  "provider_commit": "2e52bb22d644f83d9e48ada987636d20df6cdc59",
   "valkey": {
     "image": "ghcr.io/valkey-io/valkey",
     "index_digest": "sha256:ccfa19b0d743e48927e1c8c14e39e0acb97b5cea347fef0bfe340247fea920cd",
