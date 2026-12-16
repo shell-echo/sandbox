@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shell-echo/sandbox/internal/recordingwebm"
 	"github.com/shell-echo/sandbox/product"
 	"github.com/shell-echo/sandbox/productapi"
 )
@@ -40,19 +41,21 @@ var assets embed.FS
 //go:generate go run ../internal/cmd/productweb-client-gen -openapi ../product-contract/openapi/sandbox-product-v1alpha1.yaml -output assets/client.generated.js
 
 type Options struct {
-	ProductAPI           http.Handler
-	Authenticator        productapi.Authenticator
-	Files                *product.FileService
-	Transfers            ProductTransferService
-	Development          ProductDevelopmentService
-	Recordings           ProductRecordingService
-	SessionEncryptionKey []byte
-	PublicOrigin         string
-	SessionTTL           time.Duration
-	IdleTTL              time.Duration
-	MaxSessions          int
-	Clock                func() time.Time
-	Random               io.Reader
+	ProductAPI               http.Handler
+	Authenticator            productapi.Authenticator
+	Files                    *product.FileService
+	Transfers                ProductTransferService
+	Development              ProductDevelopmentService
+	Recordings               ProductRecordingService
+	SessionEncryptionKey     []byte
+	PublicOrigin             string
+	SessionTTL               time.Duration
+	IdleTTL                  time.Duration
+	MaxSessions              int
+	MaxConcurrentWebMExports int
+	MaxWebMExportBytes       int64
+	Clock                    func() time.Time
+	Random                   io.Reader
 }
 
 // ProductTransferService is the narrow Product data-plane port exposed by the
@@ -70,19 +73,21 @@ type ProductTransferService interface {
 type BrowserTransferService = ProductTransferService
 
 type Server struct {
-	productAPI    http.Handler
-	authenticator productapi.Authenticator
-	files         *product.FileService
-	transfers     ProductTransferService
-	development   ProductDevelopmentService
-	recordings    ProductRecordingService
-	origin        string
-	clock         func() time.Time
-	sessionTTL    time.Duration
-	random        io.Reader
-	aead          cipher.AEAD
-	sessions      *sessionStore
-	static        http.Handler
+	productAPI         http.Handler
+	authenticator      productapi.Authenticator
+	files              *product.FileService
+	transfers          ProductTransferService
+	development        ProductDevelopmentService
+	recordings         ProductRecordingService
+	origin             string
+	clock              func() time.Time
+	sessionTTL         time.Duration
+	random             io.Reader
+	aead               cipher.AEAD
+	sessions           *sessionStore
+	static             http.Handler
+	webmExportSem      chan struct{}
+	maxWebMExportBytes int64
 }
 
 type browserSession struct {
@@ -145,12 +150,28 @@ func New(options Options) (*Server, error) {
 	if err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
+	maxExports := options.MaxConcurrentWebMExports
+	if maxExports == 0 {
+		maxExports = defaultMaxConcurrentWebMExports
+	}
+	if maxExports < 1 || maxExports > maxAllowedConcurrentWebMExports {
+		return nil, product.ErrInvalid
+	}
+	maxExportBytes := options.MaxWebMExportBytes
+	if maxExportBytes == 0 {
+		maxExportBytes = recordingwebm.DefaultMaxOutputBytes
+	}
+	if maxExportBytes < 1024 || maxExportBytes > 256<<20 {
+		return nil, product.ErrInvalid
+	}
 	return &Server{
 		productAPI: options.ProductAPI, authenticator: options.Authenticator, files: options.Files, transfers: options.Transfers, development: options.Development, recordings: options.Recordings,
 		origin: strings.TrimSuffix(options.PublicOrigin, "/"), clock: clock, random: randomSource,
 		sessionTTL: sessionTTL,
 		aead:       aead, sessions: &sessionStore{records: make(map[[32]byte]browserSession), maximum: maximum, idleTTL: idleTTL, clock: clock},
-		static: http.FileServer(http.FS(staticFS)),
+		static:             http.FileServer(http.FS(staticFS)),
+		webmExportSem:      make(chan struct{}, maxExports),
+		maxWebMExportBytes: maxExportBytes,
 	}, nil
 }
 

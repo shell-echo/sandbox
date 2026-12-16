@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  DESKTOP_CONTROL_CHANNEL,
+  PROTOCOL_BROWSER_LIVE,
+  PROTOCOL_DESKTOP,
+  PROTOCOL_TERMINAL,
+  SandboxClient,
+  SandboxError,
+  SandboxViewer,
+  TERMINAL_TICKET_SUBPROTOCOL_PREFIX,
+} from "../src/index.ts";
+
+function makeFakePeerConnection() {
+  const transceivers = [];
+  const channels = [];
+  const sent = [];
+  const pc = {
+    connectionState: "new",
+    iceGatheringState: "complete",
+    localDescription: null,
+    remoteDescription: null,
+    ontrack: null,
+    onconnectionstatechange: null,
+    onicegatheringstatechange: null,
+    closed: false,
+    addTransceiver(kind, init) {
+      transceivers.push({ kind, init });
+    },
+    createDataChannel(label, init) {
+      const dc = {
+        label,
+        init,
+        readyState: "open",
+        onmessage: null,
+        onclose: null,
+        send(data) {
+          sent.push(JSON.parse(data));
+        },
+        close() {
+          dc.readyState = "closed";
+        },
+      };
+      channels.push(dc);
+      return dc;
+    },
+    async createOffer() {
+      return { type: "offer", sdp: "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=rtpmap:96 VP8/90000\r\na=recvonly\r\n" };
+    },
+    async setLocalDescription(desc) {
+      pc.localDescription = desc;
+    },
+    async setRemoteDescription(desc) {
+      pc.remoteDescription = desc;
+      pc.connectionState = "connected";
+      pc.onconnectionstatechange?.();
+      pc.ontrack?.({ streams: [{ id: "live-stream-1" }] });
+    },
+    close() {
+      pc.closed = true;
+    },
+  };
+  return { pc, transceivers, channels, sent };
+}
+
+test("SandboxClient execCommand forwards structured env and timeout", async () => {
+  let captured = null;
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok-1",
+    fetchImpl: async (url, init) => {
+      captured = { url, init, body: JSON.parse(init.body) };
+      return new Response(JSON.stringify({ success: true, data: { stdout: "ok\n", stderr: "", exit_code: 0 } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  });
+
+  const res = await client.execCommand("inst-1", {
+    command: "echo $FOO",
+    cwd: "/mnt/user-data/workspace",
+    env: { FOO: "bar" },
+    timeout_seconds: 30,
+  });
+  assert.equal(captured.url, "http://127.0.0.1:8080/instances/inst-1/exec");
+  assert.equal(captured.init.headers.Authorization, "Bearer tok-1");
+  assert.deepEqual(captured.body.env, { FOO: "bar" });
+  assert.equal(res.data.exit_code, 0);
+});
+
+test("SandboxViewer desktop control connects, binds video, sends input, and cleans up", async () => {
+  const { pc, transceivers, channels, sent } = makeFakePeerConnection();
+  const videoEl = { srcObject: null, played: false, play() { this.played = true; } };
+  const states = [];
+  let capturedReq = null;
+
+  const viewer = new SandboxViewer({
+    gatewayURI: "https://gateway.example.test/desktop/live",
+    connectionTicket: "ticket-xyz",
+    mode: "desktop",
+    accessMode: "control",
+    videoElement: videoEl,
+    desktopMedia: { width: 1280, height: 720, maxFPS: 30, maxVideoBitrateKbps: 2000 },
+    recordingConsentReference: "consent-01",
+    onStateChange: (s) => states.push(s),
+    peerConnectionFactory: () => pc,
+    fetchImpl: async (url, init) => {
+      capturedReq = { url, headers: init.headers, body: JSON.parse(init.body) };
+      return new Response(
+        JSON.stringify({
+          answer: { type: "answer", sdp: "v=0\r\n" },
+          connection_id: "conn-1",
+          access_mode: "control",
+          recording_mode: "required",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    },
+  });
+
+  const session = await viewer.connect();
+  assert.equal(session.connectionId, "conn-1");
+  assert.equal(session.recordingMode, "required");
+  assert.equal(capturedReq.headers.Authorization, "Ticket ticket-xyz");
+  assert.equal(capturedReq.body.media.video_codec, "video/VP8");
+  assert.equal(capturedReq.body.control_data_channel, true);
+  assert.equal(capturedReq.body.recording_consent_reference, "consent-01");
+  assert.equal(transceivers[0].kind, "video");
+  assert.equal(channels[0].label, DESKTOP_CONTROL_CHANNEL);
+  assert.deepEqual(videoEl.srcObject, { id: "live-stream-1" });
+  assert.equal(videoEl.played, true);
+  assert.equal(viewer.currentState, "connected");
+
+  const seq1 = viewer.sendControlAction({ kind: "pointer", event: "move", x: 100, y: 200 });
+  const seq2 = viewer.requestResync();
+  assert.equal(seq1, 1);
+  assert.equal(seq2, 2);
+  assert.equal(sent[0].type, "input");
+  assert.equal(sent[1].type, "stream.resync");
+
+  // Single-use ticket cannot be reused.
+  await assert.rejects(() => viewer.connect(), /already consumed/);
+
+  viewer.disconnect();
+  assert.equal(pc.closed, true);
+  assert.equal(videoEl.srcObject, null);
+  assert.ok(states.includes("connected"));
+  assert.ok(states.includes("disconnected"));
+});
+
+test("SandboxViewer surfaces 403 revocation and attaches .webm recordings", async () => {
+  const { pc } = makeFakePeerConnection();
+  let revokedReason = "";
+
+  const viewer = new SandboxViewer({
+    gatewayURI: "https://gateway.example.test/browser/live",
+    connectionTicket: "ticket-revoked",
+    mode: "browser",
+    accessMode: "view",
+    onRevoked: (r) => { revokedReason = r; },
+    peerConnectionFactory: () => pc,
+    fetchImpl: async () => new Response("revoked", { status: 403 }),
+  });
+
+  await assert.rejects(() => viewer.connect(), (err) => err instanceof SandboxError && err.status === 403);
+  assert.equal(viewer.currentState, "revoked");
+  assert.match(revokedReason, /403/);
+  assert.equal(pc.closed, true);
+
+  const recVideo = { srcObject: "old", src: "", controls: false, playsInline: false };
+  SandboxViewer.attachRecording(recVideo, "/web/recordings/rec_01/video.webm");
+  assert.equal(recVideo.srcObject, null);
+  assert.equal(recVideo.src, "/web/recordings/rec_01/video.webm");
+  assert.equal(recVideo.controls, true);
+});
+
+test("SandboxViewer.fromGrant auto-dispatches desktop, browser, and coding terminal grants", async () => {
+  assert.equal(SandboxViewer.modeFromProfile(PROTOCOL_DESKTOP), "desktop");
+  assert.equal(SandboxViewer.modeFromProfile(PROTOCOL_BROWSER_LIVE), "browser");
+  assert.equal(SandboxViewer.modeFromProfile(PROTOCOL_TERMINAL), "terminal");
+  assert.throws(() => SandboxViewer.modeFromProfile("unknown-profile"), /Unsupported/);
+
+  let wsCaptured = null;
+  const sentBytes = [];
+  const termChunks = [];
+  const termEl = { textContent: "", scrollTop: 0, scrollHeight: 120 };
+
+  const viewer = SandboxViewer.fromGrant(
+    {
+      connection_id: "conn-term-1",
+      protocol_profile: PROTOCOL_TERMINAL,
+      access_mode: "control",
+      gateway_uri: "wss://app.example.test/terminal",
+      connection_ticket: "ticket-coding-123456789012345678901234567890",
+    },
+    {
+      terminalElement: termEl,
+      onTerminalData: (text) => termChunks.push(text),
+      webSocketFactory: (url, protocols) => {
+        wsCaptured = { url, protocols };
+        const ws = {
+          readyState: 1,
+          binaryType: "",
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+          send(data) {
+            sentBytes.push(data);
+          },
+          close() {
+            ws.readyState = 3;
+          },
+        };
+        queueMicrotask(() => {
+          ws.onopen?.();
+          ws.onmessage?.({ data: new TextEncoder().encode("hello coding\n").buffer });
+        });
+        return ws;
+      },
+    }
+  );
+
+  assert.equal(viewer.mode, "terminal");
+  const session = await viewer.connect();
+  assert.equal(session.mode, "terminal");
+  assert.equal(session.connectionId, "conn-term-1");
+  assert.equal(wsCaptured.url, "wss://app.example.test/terminal");
+  assert.deepEqual(wsCaptured.protocols, [
+    PROTOCOL_TERMINAL,
+    `${TERMINAL_TICKET_SUBPROTOCOL_PREFIX}ticket-coding-123456789012345678901234567890`,
+  ]);
+
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(termChunks.join(""), "hello coding\n");
+  assert.equal(termEl.textContent, "hello coding\n");
+  assert.equal(termEl.scrollTop, 120);
+
+  viewer.sendTerminalInput("ls -la\n");
+  assert.equal(new TextDecoder().decode(sentBytes[0]), "ls -la\n");
+  viewer.disconnect();
+  assert.equal(viewer.currentState, "disconnected");
+});

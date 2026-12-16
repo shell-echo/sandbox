@@ -1,0 +1,227 @@
+package recordingwebm
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/pion/rtp"
+)
+
+func makeVP8Keyframe(width, height int, payloadLen int) []byte {
+	frame := make([]byte, 10+payloadLen)
+	frame[0] = 0x10 // bit 0 == 0 => keyframe, show_frame=1
+	frame[1] = 0x00
+	frame[2] = 0x00
+	frame[3] = 0x9d
+	frame[4] = 0x01
+	frame[5] = 0x2a
+	binary.LittleEndian.PutUint16(frame[6:8], uint16(width&0x3fff))
+	binary.LittleEndian.PutUint16(frame[8:10], uint16(height&0x3fff))
+	for i := 10; i < len(frame); i++ {
+		frame[i] = byte(i % 251)
+	}
+	return frame
+}
+
+func makeVP8Interframe(payloadLen int) []byte {
+	frame := make([]byte, 4+payloadLen)
+	frame[0] = 0x11 // bit 0 == 1 => inter-frame
+	for i := 4; i < len(frame); i++ {
+		frame[i] = byte((i * 7) % 251)
+	}
+	return frame
+}
+
+func packetizeVP8(seq *uint16, ts uint32, frame []byte, maxChunk int) [][]byte {
+	var packets [][]byte
+	for offset := 0; offset < len(frame); offset += maxChunk {
+		end := offset + maxChunk
+		if end > len(frame) {
+			end = len(frame)
+		}
+		desc := byte(0x00)
+		if offset == 0 {
+			desc = 0x10 // S=1, PID=0
+		}
+		payload := append([]byte{desc}, frame[offset:end]...)
+		pkt := rtp.Packet{
+			Header: rtp.Header{
+				Version:        2,
+				PayloadType:    96,
+				SequenceNumber: *seq,
+				Timestamp:      ts,
+				SSRC:           0x12345678,
+				Marker:         end == len(frame),
+			},
+			Payload: payload,
+		}
+		*seq++
+		raw, err := pkt.Marshal()
+		if err != nil {
+			panic(err)
+		}
+		packets = append(packets, raw)
+	}
+	return packets
+}
+
+func ndjsonLine(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+	return append(b, '\n')
+}
+
+func TestRemuxSegmentsDesktopLiveAndBrowserLive(t *testing.T) {
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name      string
+		eventType string
+		startKey  string
+	}{
+		{name: "desktop_live", eventType: "video.rtp", startKey: "media"},
+		{name: "browser_live", eventType: "media.rtp", startKey: "video"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var seg1, seg2 bytes.Buffer
+			seg1.Write(ndjsonLine(t, map[string]any{
+				"type":      "stream.start",
+				"at":        t0,
+				tc.startKey: map[string]int{"width": 1280, "height": 720},
+			}))
+
+			seq := uint16(1)
+			// Leading delta frame before first keyframe must be skipped cleanly.
+			for _, raw := range packetizeVP8(&seq, 90000, makeVP8Interframe(64), 32) {
+				seg1.Write(ndjsonLine(t, map[string]any{"type": tc.eventType, "at": t0, "payload": raw}))
+			}
+			// Keyframe split across multiple RTP packets (dimension 640x360 overrides default).
+			for _, raw := range packetizeVP8(&seq, 93000, makeVP8Keyframe(640, 360, 120), 40) {
+				seg1.Write(ndjsonLine(t, map[string]any{"type": tc.eventType, "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+			}
+			// Delta frame at +33ms (3000 ticks at 90kHz).
+			for _, raw := range packetizeVP8(&seq, 96000, makeVP8Interframe(80), 40) {
+				seg2.Write(ndjsonLine(t, map[string]any{"type": tc.eventType, "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+			}
+			// Second keyframe at +1000ms (90000 ticks later) starts a new Cluster.
+			for _, raw := range packetizeVP8(&seq, 183000, makeVP8Keyframe(640, 360, 90), 50) {
+				seg2.Write(ndjsonLine(t, map[string]any{"type": tc.eventType, "at": t0.Add(time.Second), "payload": raw}))
+			}
+
+			var out bytes.Buffer
+			stats, err := RemuxSegments(context.Background(), [][]byte{seg1.Bytes(), seg2.Bytes()}, &out, Options{})
+			if err != nil {
+				t.Fatalf("RemuxSegments: %v", err)
+			}
+			if stats.FramesWritten != 3 || stats.Keyframes != 2 {
+				t.Fatalf("stats = %+v, want 3 frames and 2 keyframes", stats)
+			}
+			if stats.Width != 640 || stats.Height != 360 {
+				t.Fatalf("dimensions = %dx%d, want 640x360", stats.Width, stats.Height)
+			}
+			if stats.DurationMS != 1000 {
+				t.Fatalf("DurationMS = %d, want 1000", stats.DurationMS)
+			}
+			data := out.Bytes()
+			if !bytes.HasPrefix(data, []byte{0x1A, 0x45, 0xDF, 0xA3}) {
+				t.Fatalf("missing EBML header magic")
+			}
+			if !bytes.Contains(data, []byte("webm")) || !bytes.Contains(data, []byte("V_VP8")) {
+				t.Fatalf("missing webm DocType or V_VP8 CodecID")
+			}
+			if count := bytes.Count(data, []byte{0x1F, 0x43, 0xB6, 0x75}); count != 2 {
+				t.Fatalf("cluster count = %d, want 2", count)
+			}
+		})
+	}
+}
+
+func TestRemuxSegmentsRejectsEmptyAndEnforcesLimitsAndContext(t *testing.T) {
+	var out bytes.Buffer
+	if _, err := RemuxSegments(context.Background(), [][]byte{[]byte(`{"type":"input","action_kind":"pointer"}` + "\n")}, &out, Options{}); !errors.Is(err, ErrNoVideoFrames) {
+		t.Fatalf("no video err = %v, want ErrNoVideoFrames", err)
+	}
+
+	seq := uint16(1)
+	var seg bytes.Buffer
+	for _, raw := range packetizeVP8(&seq, 90000, makeVP8Keyframe(320, 240, 200), 100) {
+		seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": time.Now().UTC(), "payload": raw}))
+	}
+
+	out.Reset()
+	if _, err := RemuxSegments(context.Background(), [][]byte{seg.Bytes()}, &out, Options{MaxOutputBytes: 64}); !errors.Is(err, ErrOutputLimitExceeded) {
+		t.Fatalf("output limit err = %v, want ErrOutputLimitExceeded", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out.Reset()
+	if _, err := RemuxSegments(ctx, [][]byte{seg.Bytes()}, &out, Options{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled err = %v, want context.Canceled", err)
+	}
+}
+
+func TestRemuxSegmentsHandlesOutOfOrderRTPTimestampsWithoutWrapJump(t *testing.T) {
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	seq := uint16(1)
+	var seg bytes.Buffer
+	// Frame 1 at RTP TS 90000 (keyframe)
+	for _, raw := range packetizeVP8(&seq, 90000, makeVP8Keyframe(640, 360, 40), 100) {
+		seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	// Out-of-order Frame 2 with slightly earlier RTP TS 87000 (-33ms) must NOT wrap to +13h!
+	for _, raw := range packetizeVP8(&seq, 87000, makeVP8Interframe(40), 100) {
+		seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	// Frame 3 at RTP TS 93000 (+33ms)
+	for _, raw := range packetizeVP8(&seq, 93000, makeVP8Interframe(40), 100) {
+		seg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+	}
+
+	var out bytes.Buffer
+	stats, err := RemuxSegments(context.Background(), [][]byte{seg.Bytes()}, &out, Options{})
+	if err != nil {
+		t.Fatalf("RemuxSegments: %v", err)
+	}
+	if stats.FramesWritten != 3 || stats.DurationMS != 33 {
+		t.Fatalf("stats = %+v, want 3 frames and DurationMS=33", stats)
+	}
+}
+
+func BenchmarkRemuxSegments30FPS(b *testing.B) {
+	// Simulate 10 seconds of 30fps VP8 video (300 frames, ~4 KiB/frame => ~1.2 MiB).
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	var seg bytes.Buffer
+	seq := uint16(1)
+	for i := 0; i < 300; i++ {
+		var frame []byte
+		if i%60 == 0 {
+			frame = makeVP8Keyframe(1280, 720, 4096)
+		} else {
+			frame = makeVP8Interframe(4096)
+		}
+		for _, raw := range packetizeVP8(&seq, uint32(90000+i*3000), frame, 1200) {
+			line, _ := json.Marshal(map[string]any{"type": "video.rtp", "at": t0.Add(time.Duration(i*33) * time.Millisecond), "payload": raw})
+			seg.Write(line)
+			seg.WriteByte('\n')
+		}
+	}
+	segments := [][]byte{seg.Bytes()}
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := RemuxSegments(context.Background(), segments, io.Discard, Options{}); err != nil {
+			b.Fatalf("RemuxSegments: %v", err)
+		}
+	}
+}

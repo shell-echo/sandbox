@@ -1,97 +1,32 @@
-export interface ClientOptions {
-  endpoint?: string;
-  apiToken?: string;
-  fetchImpl?: typeof fetch;
-}
+export {
+  SandboxClient,
+  SandboxError,
+  type ClientOptions,
+  type CreateInstanceSpec,
+  type ExecCommandOptions,
+  type ExecResult,
+} from "./client.ts";
 
-export interface CreateInstanceSpec {
-  name?: string;
-  image?: string;
-  labels?: Record<string, string>;
-  [key: string]: unknown;
-}
-
-export class SandboxError extends Error {
-  readonly status: number;
-  readonly payload: unknown;
-
-  constructor(status: number, message: string, payload?: unknown) {
-    super(`sandbox HTTP ${status}: ${message}`);
-    this.name = "SandboxError";
-    this.status = status;
-    this.payload = payload;
-  }
-}
-
-export class SandboxClient {
-  private readonly endpoint: string;
-  private readonly apiToken?: string;
-  private readonly fetchFn: typeof fetch;
-
-  constructor(options: ClientOptions = {}) {
-    const raw = (options.endpoint ?? "http://127.0.0.1:8080").trim().replace(/\/+$/, "");
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error(`Invalid sandbox endpoint: ${raw}`);
-    }
-    this.endpoint = raw;
-    this.apiToken = options.apiToken?.trim() || undefined;
-    this.fetchFn = options.fetchImpl ?? fetch;
-  }
-
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (this.apiToken) {
-      headers.Authorization = `Bearer ${this.apiToken}`;
-    }
-    if (body !== undefined) {
-      headers["Content-Type"] = "application/json";
-    }
-    const resp = await this.fetchFn(`${this.endpoint}${path}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const text = await resp.text();
-    let parsed: unknown = null;
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = text;
-      }
-    }
-    if (!resp.ok) {
-      throw new SandboxError(resp.status, text || resp.statusText, parsed);
-    }
-    return parsed as T;
-  }
-
-  health<T = unknown>(): Promise<T> {
-    return this.request<T>("GET", "/health");
-  }
-
-  createInstance<T = unknown>(spec: CreateInstanceSpec = {}): Promise<T> {
-    return this.request<T>("POST", "/instances", spec);
-  }
-
-  listInstances<T = unknown>(): Promise<T> {
-    return this.request<T>("GET", "/instances");
-  }
-
-  inspectInstance<T = unknown>(id: string): Promise<T> {
-    return this.request<T>("GET", `/instances/${encodeURIComponent(id)}`);
-  }
-
-  startInstance<T = unknown>(id: string): Promise<T> {
-    return this.request<T>("POST", `/instances/${encodeURIComponent(id)}/start`);
-  }
-
-  stopInstance<T = unknown>(id: string): Promise<T> {
-    return this.request<T>("POST", `/instances/${encodeURIComponent(id)}/stop`);
-  }
-
-  removeInstance<T = unknown>(id: string): Promise<T> {
-    return this.request<T>("DELETE", `/instances/${encodeURIComponent(id)}`);
-  }
-}
+export {
+  BROWSER_CONTROL_CHANNEL,
+  DESKTOP_CONTROL_CHANNEL,
+  PROTOCOL_BROWSER_LIVE,
+  PROTOCOL_DESKTOP,
+  PROTOCOL_TERMINAL,
+  SandboxViewer,
+  TERMINAL_TICKET_SUBPROTOCOL_PREFIX,
+  type BrowserVideoOptions,
+  type ConnectionGrantLike,
+  type DataChannelLike,
+  type DesktopMediaOptions,
+  type FromGrantViewerOptions,
+  type PeerConnectionLike,
+  type SandboxViewerOptions,
+  type SandboxViewerSession,
+  type TerminalElementLike,
+  type VideoElementLike,
+  type ViewerAccessMode,
+  type ViewerMode,
+  type ViewerState,
+  type WebSocketLike,
+} from "./viewer.ts";

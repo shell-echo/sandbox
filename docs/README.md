@@ -17,6 +17,7 @@
 ## Integration & Contracts
 
 - [DeerFlow Sandbox Integration](deerflow-integration.md) ([中文](deerflow-integration.zh-CN.md)) — Drop-in `DeerFlowSandboxProvider` adapter (`sandbox.deerflow`) and starter configs.
+- [Live Video Streaming & Zero-Transcode Recording](streaming-and-recording.md) ([中文](streaming-and-recording.zh-CN.md)) — Zero-dependency `SandboxViewer` WebRTC player and backpressure-protected `.webm` recording export.
 - [Provider Integration Profile](platform-integration-profile.md) ([中文](platform-integration-profile.zh-CN.md)) — Non-normative guide for external services integrating with the Provider Contract.
 - [End-to-End Verification Module](../e2e/README.md) ([中文](../e2e/README.zh-CN.md)) — E2E harness suites for Provider, Gateway, and Browser profiles.
 - [External Caller Qualification](qualification/external-caller-coding-shell-v1.md) — External caller qualification protocol for Coding/Shell.

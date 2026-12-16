@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/rtp"
 	"github.com/shell-echo/sandbox/product"
 )
 
@@ -165,5 +167,131 @@ func TestRecordingRouteUnavailableWhenServiceNil(t *testing.T) {
 	server.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("nil recording service status=%d, want 503", rec.Code)
+	}
+}
+
+func makeTestVP8RecordingSegment(t *testing.T, ts time.Time) []byte {
+	t.Helper()
+	frame := make([]byte, 32)
+	frame[0] = 0x10 // VP8 keyframe
+	frame[3], frame[4], frame[5] = 0x9d, 0x01, 0x2a
+	binary.LittleEndian.PutUint16(frame[6:8], 640)
+	binary.LittleEndian.PutUint16(frame[8:10], 360)
+	pkt := rtp.Packet{
+		Header:  rtp.Header{Version: 2, PayloadType: 96, SequenceNumber: 1, Timestamp: 90000, SSRC: 1, Marker: true},
+		Payload: append([]byte{0x10}, frame...),
+	}
+	raw, err := pkt.Marshal()
+	if err != nil {
+		t.Fatalf("marshal rtp: %v", err)
+	}
+	line, err := json.Marshal(map[string]any{"type": "video.rtp", "at": ts, "payload": raw})
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+	return append(line, '\n')
+}
+
+func TestRecordingWebMExportCachingNoVideoAndBackpressure(t *testing.T) {
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	videoSeg := makeTestVP8RecordingSegment(t, now)
+	inFlight := make(chan struct{})
+	releaseInFlight := make(chan struct{})
+
+	recSvc := &stubRecordingService{
+		replayFn: func(_ context.Context, _ string, _ product.ActorRef, recordingID string) ([][]byte, error) {
+			switch recordingID {
+			case "rec_video":
+				return [][]byte{videoSeg}, nil
+			case "rec_slow":
+				close(inFlight)
+				<-releaseInFlight
+				return [][]byte{videoSeg}, nil
+			case "rec_events_only":
+				return [][]byte{[]byte(`{"type":"input","action_kind":"pointer"}` + "\n")}, nil
+			default:
+				return nil, product.ErrNotFound
+			}
+		},
+	}
+
+	server, err := New(Options{
+		ProductAPI:               http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
+		Authenticator:            devTestAuthenticator{tokens: map[string]string{"good-token": "tenant-a"}},
+		Recordings:               recSvc,
+		SessionEncryptionKey:     bytes.Repeat([]byte{0x42}, 32),
+		PublicOrigin:             "https://product.example.test",
+		MaxConcurrentWebMExports: 1,
+		Clock:                    func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("New(): %v", err)
+	}
+	cookie, _ := loginDevelopmentWebSession(t, server, "good-token")
+
+	// 1. Valid VP8 recording exports as standard video/webm with ETag + immutable Cache-Control.
+	req := httptest.NewRequest(http.MethodGet, "https://product.example.test/web/recordings/rec_video/video.webm", nil)
+	req.AddCookie(cookie)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("video.webm status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "video/webm" {
+		t.Fatalf("Content-Type = %q, want video/webm", ct)
+	}
+	if !bytes.HasPrefix(rec.Body.Bytes(), []byte{0x1A, 0x45, 0xDF, 0xA3}) || !bytes.Contains(rec.Body.Bytes(), []byte("V_VP8")) {
+		t.Fatalf("response is not valid VP8 WebM (%d bytes)", rec.Body.Len())
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("missing ETag or immutable Cache-Control: etag=%q cc=%q", etag, rec.Header().Get("Cache-Control"))
+	}
+
+	// 2. Conditional GET with matching ETag returns 304 Not Modified without re-muxing.
+	req304 := httptest.NewRequest(http.MethodGet, "https://product.example.test/web/recordings/rec_video/video.webm", nil)
+	req304.AddCookie(cookie)
+	req304.Header.Set("Sec-Fetch-Site", "same-origin")
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	server.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 {
+		t.Fatalf("304 check status=%d len=%d", rec304.Code, rec304.Body.Len())
+	}
+
+	// 3. Metadata-only recording fails cleanly with 422 before committing video headers.
+	reqNoVid := httptest.NewRequest(http.MethodGet, "https://product.example.test/web/recordings/rec_events_only/video.webm", nil)
+	reqNoVid.AddCookie(cookie)
+	reqNoVid.Header.Set("Sec-Fetch-Site", "same-origin")
+	recNoVid := httptest.NewRecorder()
+	server.ServeHTTP(recNoVid, reqNoVid)
+	if recNoVid.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("no-video status=%d, want 422", recNoVid.Code)
+	}
+
+	// 4. Concurrency semaphore fails closed with 503 + Retry-After when saturated.
+	done := make(chan int, 1)
+	go func() {
+		slowReq := httptest.NewRequest(http.MethodGet, "https://product.example.test/web/recordings/rec_slow/video.webm", nil)
+		slowReq.AddCookie(cookie)
+		slowReq.Header.Set("Sec-Fetch-Site", "same-origin")
+		slowRec := httptest.NewRecorder()
+		server.ServeHTTP(slowRec, slowReq)
+		done <- slowRec.Code
+	}()
+	<-inFlight
+
+	busyReq := httptest.NewRequest(http.MethodGet, "https://product.example.test/web/recordings/rec_video/video.webm", nil)
+	busyReq.AddCookie(cookie)
+	busyReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	busyRec := httptest.NewRecorder()
+	server.ServeHTTP(busyRec, busyReq)
+	close(releaseInFlight)
+	if slowStatus := <-done; slowStatus != http.StatusOK {
+		t.Fatalf("in-flight export status=%d, want 200", slowStatus)
+	}
+	if busyRec.Code != http.StatusServiceUnavailable || busyRec.Header().Get("Retry-After") != "5" {
+		t.Fatalf("busy export status=%d retry-after=%q, want 503 + Retry-After=5", busyRec.Code, busyRec.Header().Get("Retry-After"))
 	}
 }

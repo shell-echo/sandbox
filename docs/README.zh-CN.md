@@ -17,6 +17,7 @@
 ## 集成与契约
 
 - [DeerFlow 沙箱接入指南](deerflow-integration.zh-CN.md)（[English](deerflow-integration.md)） — 开箱即用的 `DeerFlowSandboxProvider` 适配器（`sandbox.deerflow`）与配置模板。
+- [实时视频流与零转码录屏接入指南](streaming-and-recording.zh-CN.md)（[English](streaming-and-recording.md)） — 零依赖 `SandboxViewer` WebRTC 播放器与低负载 `.webm` 录屏流式导出。
 - [Provider 集成指南](platform-integration-profile.zh-CN.md)（[English](platform-integration-profile.md)） — 外部调用方对接 Provider 契约的非规范指南。
 - [端到端验证模块（`e2e/`）](../e2e/README.zh-CN.md)（[English](../e2e/README.md)） — Provider、Gateway 与 Browser 端到端验证套件说明。
 - [外部调用方认证规范](qualification/external-caller-coding-shell-v1.md) — Coding/Shell 外部调用方认证协议（英文规范）。

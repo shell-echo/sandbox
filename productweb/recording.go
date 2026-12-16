@@ -2,17 +2,23 @@ package productweb
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/shell-echo/sandbox/internal/recordingwebm"
 	"github.com/shell-echo/sandbox/product"
 )
 
 const (
-	maxRecordingRequestBodyBytes int64 = 16 << 10
-	maxRecordingReplaySegments   int   = 1024
+	maxRecordingRequestBodyBytes    int64 = 16 << 10
+	maxRecordingReplaySegments      int   = 1024
+	defaultMaxConcurrentWebMExports int   = 4
+	maxAllowedConcurrentWebMExports int   = 32
 )
 
 // ProductRecordingService is the narrow Product Recording port exposed by the
@@ -98,6 +104,12 @@ func (s *Server) recordingRoute(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 		s.handleRecordingReplay(writer, request, session, parts[0])
+	case request.Method == http.MethodGet && len(parts) == 2 && parts[0] != "" && parts[1] == "video.webm":
+		_, session, ok := s.requireSession(writer, request)
+		if !ok || !s.safeFetch(writer, request) {
+			return
+		}
+		s.handleRecordingWebM(writer, request, session, parts[0])
 	default:
 		writeWebError(writer, http.StatusNotFound, "WEB_NOT_FOUND", "resource not found")
 	}
@@ -171,6 +183,111 @@ func (s *Server) handleRecordingReplay(writer http.ResponseWriter, request *http
 		SegmentCount: len(encoded),
 		Segments:     encoded,
 	})
+}
+
+func (s *Server) handleRecordingWebM(writer http.ResponseWriter, request *http.Request, session browserSession, recordingID string) {
+	if !safeRecordingFilenameID(recordingID) {
+		writeWebError(writer, http.StatusBadRequest, "WEB_INVALID_REQUEST", "invalid recording id")
+		return
+	}
+	select {
+	case s.webmExportSem <- struct{}{}:
+		defer func() { <-s.webmExportSem }()
+	default:
+		writer.Header().Set("Retry-After", "5")
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_BUSY", "too many concurrent video exports; retry shortly")
+		return
+	}
+
+	segments, err := s.recordings.Replay(
+		request.Context(),
+		session.principal.TenantID,
+		session.principal.Actor,
+		recordingID,
+	)
+	if err != nil {
+		writeDevelopmentError(writer, err)
+		return
+	}
+	if len(segments) > maxRecordingReplaySegments {
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording replay exceeds limit")
+		return
+	}
+
+	etag := recordingWebMETag(recordingID, segments)
+	if strings.TrimSpace(request.Header.Get("If-None-Match")) == etag {
+		writer.Header().Set("ETag", etag)
+		writer.Header().Set("Cache-Control", "private, max-age=3600, immutable")
+		writer.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	streamWriter := &lazyWebMResponseWriter{
+		w:           writer,
+		recordingID: recordingID,
+		etag:        etag,
+	}
+	_, err = recordingwebm.RemuxSegments(request.Context(), segments, streamWriter, recordingwebm.Options{
+		MaxOutputBytes: s.maxWebMExportBytes,
+	})
+	if err != nil {
+		if streamWriter.started {
+			// Headers already committed; stop streaming cleanly without writing JSON into WebM.
+			return
+		}
+		switch {
+		case errors.Is(err, recordingwebm.ErrNoVideoFrames):
+			writeWebError(writer, http.StatusUnprocessableEntity, "WEB_RECORDING_NO_VIDEO", "recording contains no playable video frames")
+		case errors.Is(err, recordingwebm.ErrOutputLimitExceeded), errors.Is(err, recordingwebm.ErrFrameLimitExceeded):
+			writeWebError(writer, http.StatusRequestEntityTooLarge, "WEB_RECORDING_TOO_LARGE", "recording exceeds video export limit")
+		default:
+			writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "video export failed")
+		}
+	}
+}
+
+type lazyWebMResponseWriter struct {
+	w           http.ResponseWriter
+	recordingID string
+	etag        string
+	started     bool
+}
+
+func (l *lazyWebMResponseWriter) Write(p []byte) (int, error) {
+	if !l.started {
+		l.started = true
+		h := l.w.Header()
+		h.Set("Content-Type", "video/webm")
+		h.Set("Content-Disposition", `inline; filename="recording-`+l.recordingID+`.webm"`)
+		h.Set("Cache-Control", "private, max-age=3600, immutable")
+		h.Set("ETag", l.etag)
+		l.w.WriteHeader(http.StatusOK)
+	}
+	return l.w.Write(p)
+}
+
+func recordingWebMETag(recordingID string, segments [][]byte) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte(recordingID))
+	for _, seg := range segments {
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write(seg)
+	}
+	return `"webm-` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+}
+
+func safeRecordingFilenameID(id string) bool {
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'
+		if !ok {
+			return false
+		}
+	}
+	return !strings.Contains(id, "..")
 }
 
 var _ ProductRecordingService = (*product.RecordingService)(nil)
