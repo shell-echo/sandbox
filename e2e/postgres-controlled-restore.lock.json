@@ -2,8 +2,8 @@
   "schema_version": 2,
   "evidence_profile": "browser-postgres-controlled-restore-e2e-v1",
   "sources": {
-    "provider_revision": "d87e116201aeb8f0724bbacffba637e479b552da",
-    "harness_baseline": "d87e116201aeb8f0724bbacffba637e479b552da",
+    "provider_revision": "8073cbff2b7e803931c070ac4cc4b9e1bc51cba4",
+    "harness_baseline": "8073cbff2b7e803931c070ac4cc4b9e1bc51cba4",
     "gateway_component": {
       "path": "gateway/composition/browser.go",
       "revision": "b4d41c9a32b4ccf39edaba3fb8bf5ad239c1f945"
@@ -23,7 +23,7 @@
   },
   "base_lock": {
     "path": "e2e/downstream-fencing-v2.lock.json",
-    "sha256": "sha256:f9502862c86cba27369f08ed39fd3d7ded8043dfef01d5064e1b4c4d4d088a29",
+    "sha256": "sha256:3b5fdf0457eb82df83dd5eca54de582d475bc222f4ea3aab294efa46393d52d4",
     "evidence_profile": "browser-downstream-fencing-e2e-v2"
   },
   "contract": {

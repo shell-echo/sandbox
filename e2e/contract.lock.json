@@ -2,7 +2,7 @@
   "schema_version": 2,
   "provider": {
     "repository": "github.com/shell-echo/sandbox",
-    "commit": "d87e116201aeb8f0724bbacffba637e479b552da"
+    "commit": "8073cbff2b7e803931c070ac4cc4b9e1bc51cba4"
   },
   "contract": {
     "namespace": "urn:shell-echo:sandbox:provider-v1",
