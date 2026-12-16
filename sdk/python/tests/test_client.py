@@ -18,6 +18,7 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
     fail_on_write_chunk: int | None = None
     write_chunk_count: int = 0
     simulate_empty_read_for: set[str] = set()
+    simulate_oversized_read_for: dict[str, bytes] = {}
 
     def log_message(self, format, *args):  # noqa: A002
         return
@@ -88,6 +89,8 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
             path = dd_match.group(1)
             if path in self.simulate_empty_read_for:
                 return {"stdout": "", "stderr": "", "exit_code": 0}
+            if path in self.simulate_oversized_read_for:
+                return {"stdout": base64.b64encode(self.simulate_oversized_read_for[path]).decode("ascii"), "stderr": "", "exit_code": 0}
             skip = int(dd_match.group(2)) * 4096
             count = int(dd_match.group(3)) * 4096
             data = self.files[path][skip : skip + count]
@@ -156,6 +159,7 @@ class TestPythonSDK(unittest.TestCase):
         _MockHandler.fail_on_write_chunk = None
         _MockHandler.write_chunk_count = 0
         _MockHandler.simulate_empty_read_for.clear()
+        _MockHandler.simulate_oversized_read_for.clear()
 
     def test_workspace_path_confinement(self):
         self.assertEqual(
@@ -234,6 +238,34 @@ class TestPythonSDK(unittest.TestCase):
             with self.assertRaises(OSError):
                 session.download_file(short_path)
 
+            # N-P2-04: Probe reports 1 byte, dd returns 2 bytes -> MUST raise OSError (never silently crop).
+            over_path = "/mnt/user-data/outputs/oversized.bin"
+            _MockHandler.files[over_path] = b"A"
+            _MockHandler.simulate_oversized_read_for[over_path] = b"AB"
+            with self.assertRaises(OSError):
+                session.download_file(over_path)
+
+            # N-P2-04: Empty-file write raising transport exception still attempts temp file cleanup.
+            cleanup_cmds: list[str] = []
+            orig_exec = session.exec_raw
+            calls = 0
+
+            def failing_empty_exec(cmd, **kw):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise TimeoutError("transient timeout")
+                cleanup_cmds.append(cmd)
+                return orig_exec(cmd, **kw)
+
+            session.exec_raw = failing_empty_exec  # type: ignore[method-assign]
+            try:
+                with self.assertRaises(TimeoutError):
+                    session.update_file("/mnt/user-data/workspace/empty.txt", b"")
+                self.assertTrue(any(c.startswith("rm -f -- ") and ".sandbox-tmp-" in c for c in cleanup_cmds))
+            finally:
+                session.exec_raw = orig_exec  # type: ignore[method-assign]
+
             # P2-07: Multi-chunk non-append write failing on chunk 2 MUST keep original target untouched
             # and clean up its temporary staging file.
             target = "/mnt/user-data/workspace/important.bin"
@@ -265,6 +297,10 @@ class TestPythonSDK(unittest.TestCase):
         client.exec_command("sb-1", "sleep 1", timeout_seconds=120)
         self.assertIsNotNone(captured_timeouts[-1])
         self.assertGreaterEqual(captured_timeouts[-1], 135.0)
+        # N-P3-01: Default server exec timeout (30s) also gets >= 15s HTTP headroom when omitted.
+        client.exec_command("sb-1", "echo hi")
+        self.assertIsNotNone(captured_timeouts[-1])
+        self.assertGreaterEqual(captured_timeouts[-1], 45.0)
 
 
 if __name__ == "__main__":

@@ -95,11 +95,16 @@ func TestHandlerRejectsAmbiguousBrowserCredentialsBeforeConsume(t *testing.T) {
 func TestHandlerRevokesActiveConnectionWhenProductAuthorityIsLost(t *testing.T) {
 	now := time.Now().UTC()
 	store := &grantStoreSpy{ticket: strings.Repeat("r", 43), active: true, binding: testBinding(now)}
-	handler, err := NewHandler(Options{Grants: store, Resolver: &echoResolver{}, Audit: &auditStoreSpy{}, AuthorityPollInterval: 10 * time.Millisecond})
+	audit := &auditStoreSpy{}
+	handler, err := NewHandler(Options{Grants: store, Resolver: &echoResolver{}, Audit: audit, AuthorityPollInterval: 10 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(handler)
+	serverDone := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(serverDone)
+		handler.ServeHTTP(w, r)
+	}))
 	defer server.Close()
 	address := "ws" + strings.TrimPrefix(server.URL, "http")
 	connection, _, err := websocket.Dial(context.Background(), address, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Ticket " + store.ticket}}, Subprotocols: []string{Subprotocol}})
@@ -121,6 +126,82 @@ func TestHandlerRevokesActiveConnectionWhenProductAuthorityIsLost(t *testing.T) 
 	}
 	if status := websocket.CloseStatus(err); status != websocket.StatusPolicyViolation {
 		t.Fatalf("CloseStatus(err) = %v (err=%v); want StatusPolicyViolation", status, err)
+	}
+	select {
+	case <-serverDone:
+	case <-time.After(time.Second):
+		t.Fatal("handler did not finish after revocation")
+	}
+	if got := audit.count(gateway.AuditRevoked); got != 1 {
+		t.Fatalf("AuditRevoked count = %d; want 1", got)
+	}
+	if got := audit.count(gateway.AuditClientClosed); got != 0 {
+		t.Fatalf("AuditClientClosed count = %d; want 0 (revocation must not be misattributed as client close)", got)
+	}
+}
+
+func TestHandlerRevokesSilentSlowClientWithinBoundedDeadline(t *testing.T) {
+	now := time.Now().UTC()
+	store := &grantStoreSpy{ticket: strings.Repeat("s", 43), active: true, binding: testBinding(now)}
+	audit := &auditStoreSpy{}
+	handler, err := NewHandler(Options{Grants: store, Resolver: &echoResolver{}, Audit: audit, AuthorityPollInterval: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverDone := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(serverDone)
+		handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	address := "ws" + strings.TrimPrefix(server.URL, "http")
+	// Dial and intentionally stop calling Read() so the client never echoes the close frame.
+	connection, _, err := websocket.Dial(context.Background(), address, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Ticket " + store.ticket}}, Subprotocols: []string{Subprotocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.CloseNow()
+	if err := connection.Write(context.Background(), websocket.MessageBinary, []byte("ready")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := connection.Read(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	store.revoke()
+	select {
+	case <-serverDone:
+		elapsed := time.Since(start)
+		if elapsed > 1200*time.Millisecond {
+			t.Fatalf("silent client revocation took %v; expected bounded teardown near %v", elapsed, revokedCloseGraceTimeout)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler stalled waiting for silent client close handshake")
+	}
+	if got := audit.count(gateway.AuditRevoked); got != 1 || audit.count(gateway.AuditClientClosed) != 0 {
+		t.Fatalf("audit revoked=%d clientClosed=%d; want 1, 0", got, audit.count(gateway.AuditClientClosed))
+	}
+}
+
+func TestHandlerRejectsWrongProtocolProfileGrantAndClosesBinding(t *testing.T) {
+	now := time.Now().UTC()
+	binding := testBinding(now)
+	binding.ProtocolProfile = product.SessionProfileDesktop
+	store := &grantStoreSpy{ticket: strings.Repeat("w", 43), active: true, binding: binding}
+	handler, err := NewHandler(Options{Grants: store, Resolver: &echoResolver{}, Audit: &auditStoreSpy{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "https://gateway.example.test/connect", nil)
+	req.Header.Set("Authorization", "Ticket "+store.ticket)
+	req.Header.Set("Sec-WebSocket-Protocol", Subprotocol)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d; want 401", rec.Code)
+	}
+	if store.closedCount() != 1 {
+		t.Fatalf("CloseGatewayConnection calls = %d; want 1", store.closedCount())
 	}
 }
 

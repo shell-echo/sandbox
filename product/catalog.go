@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	MaxCatalogPageSize       = 200
-	MaxRecordingSegmentBytes = 64 << 10
-	MaxRecordingSegments     = 10000
-	MaxRecordingBytes        = int64(256 << 20)
+	MaxCatalogPageSize             = 200
+	MaxRecordingSegmentBytes       = 64 << 10
+	MaxRecordingSegments           = 10000
+	MaxRecordingBytes              = int64(256 << 20)
+	recordingSegmentStreamPageSize = 128
 )
 
 type Artifact struct {
@@ -260,11 +261,28 @@ func (s *RecordingService) Fail(ctx context.Context, tenantID string, actor Acto
 	return s.store.FailRecording(ctx, tenantID, actor, recordingID, s.clock().UTC())
 }
 
+// RecordingStreamingCatalogStore is an optional capability interface on
+// CatalogStore that avoids loading all recording segment metadata rows into
+// memory at once during conditional 304 checks and streaming WebM export.
+type RecordingStreamingCatalogStore interface {
+	GetRecordingSummary(ctx context.Context, tenantID string, actor ActorRef, recordingID string) (RecordingRecord, int, error)
+	ListRecordingSegmentsAfter(ctx context.Context, tenantID, recordingID string, afterSequence int64, limit int) ([]RecordingSegment, error)
+}
+
 // InspectRecording returns authorized recording metadata and segment count
 // without reading or decrypting any segment content from object storage.
+// When the underlying store implements RecordingStreamingCatalogStore, this
+// also avoids loading segment metadata rows (O(1) memory).
 func (s *RecordingService) InspectRecording(ctx context.Context, tenantID string, actor ActorRef, recordingID string) (Recording, int, error) {
 	if s == nil || ctx == nil || !validIdentifier(tenantID) || actor.Validate() != nil || !validIdentifier(recordingID) {
 		return Recording{}, 0, ErrInvalid
+	}
+	if streamStore, ok := s.store.(RecordingStreamingCatalogStore); ok {
+		record, count, err := streamStore.GetRecordingSummary(ctx, tenantID, actor, recordingID)
+		if err != nil {
+			return Recording{}, 0, err
+		}
+		return record.Recording, count, nil
 	}
 	record, err := s.store.GetRecording(ctx, tenantID, actor, recordingID)
 	if err != nil {
@@ -275,11 +293,74 @@ func (s *RecordingService) InspectRecording(ctx context.Context, tenantID string
 
 // StreamSegments decrypts, verifies the chained digest of, and yields each
 // recording segment sequentially to fn so callers process recordings with O(1)
-// in-flight segment memory instead of buffering the entire recording.
+// in-flight segment memory instead of buffering the entire recording. When the
+// underlying store implements RecordingStreamingCatalogStore, segment metadata
+// is also fetched in bounded pages (O(1) metadata memory).
 func (s *RecordingService) StreamSegments(ctx context.Context, tenantID string, actor ActorRef, recordingID string, fn func([]byte) error) error {
 	if s == nil || ctx == nil || fn == nil || !validIdentifier(tenantID) || actor.Validate() != nil || !validIdentifier(recordingID) {
 		return ErrInvalid
 	}
+	if streamStore, ok := s.store.(RecordingStreamingCatalogStore); ok {
+		record, segCount, err := streamStore.GetRecordingSummary(ctx, tenantID, actor, recordingID)
+		if err != nil {
+			return err
+		}
+		if record.State != "available" || segCount == 0 {
+			return ErrControlStale
+		}
+		if record.SizeBytes > MaxRecordingBytes || segCount > MaxRecordingSegments {
+			return ErrStoreUnavailable
+		}
+		previous := ""
+		var total int64
+		var processed int
+		var afterSequence int64
+		for {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			page, err := streamStore.ListRecordingSegmentsAfter(ctx, tenantID, recordingID, afterSequence, recordingSegmentStreamPageSize)
+			if err != nil {
+				return err
+			}
+			if len(page) == 0 {
+				break
+			}
+			for _, segment := range page {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if segment.Sequence <= afterSequence {
+					return ErrStoreUnavailable
+				}
+				processed++
+				if processed > MaxRecordingSegments {
+					return ErrStoreUnavailable
+				}
+				payload, err := s.content.ReadSegment(ctx, tenantID, recordingID, record.KeyReference, segment.Sequence, segment.ObjectReference)
+				if err != nil || int64(len(payload)) != segment.SizeBytes || segment.PreviousDigest != previous || chainedRecordingDigest(previous, payload) != segment.Digest {
+					return ErrStoreUnavailable
+				}
+				total += int64(len(payload))
+				if total > MaxRecordingBytes {
+					return ErrStoreUnavailable
+				}
+				if err := fn(payload); err != nil {
+					return err
+				}
+				previous = segment.Digest
+				afterSequence = segment.Sequence
+			}
+			if len(page) < recordingSegmentStreamPageSize {
+				break
+			}
+		}
+		if processed != segCount || previous != record.Digest || total != record.SizeBytes {
+			return ErrStoreUnavailable
+		}
+		return nil
+	}
+
 	record, err := s.store.GetRecording(ctx, tenantID, actor, recordingID)
 	if err != nil {
 		return err

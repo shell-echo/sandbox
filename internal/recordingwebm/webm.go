@@ -207,10 +207,14 @@ type vp8WebMMuxer struct {
 	accumTicks     uint64
 	baseTSMSOffset uint64
 	baseEventTime  time.Time
+	lastEventTime  time.Time
 	lastTSMS       uint64
 
-	hasStreamSSRC bool
-	streamSSRC    uint32
+	hasStreamSSRC   bool
+	streamSSRC      uint32
+	retiredSSRCs    map[uint32]struct{}
+	hasLastFrameSeq bool
+	lastFrameEndSeq uint16
 
 	inFrame   bool
 	frameSSRC uint32
@@ -277,6 +281,13 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 	}
 
 	if vp8.S == 1 && vp8.PID == 0 {
+		if m.retiredSSRCs != nil {
+			if _, retired := m.retiredSSRCs[pkt.SSRC]; retired {
+				// Ignore delayed packets arriving from a retired pre-switch SSRC.
+				m.droppedFrames++
+				return nil
+			}
+		}
 		if m.inFrame {
 			// Previous frame never saw its RTP Marker packet; drop it and wait
 			// for a clean keyframe so inter-frames do not reference missing data.
@@ -284,15 +295,27 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 			m.needKeyframe = true
 		}
 		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
-			// Encoder/SSRC switched mid-recording: reset RTP clock baseline while
-			// keeping WebM timestamps monotonic and require a validated keyframe.
+			// Encoder/SSRC switched mid-recording: retire old SSRC, reset RTP clock
+			// baseline while keeping WebM timestamps monotonic, and require a validated keyframe.
+			if m.retiredSSRCs == nil {
+				m.retiredSSRCs = make(map[uint32]struct{}, 4)
+			}
+			if len(m.retiredSSRCs) < 16 {
+				m.retiredSSRCs[m.streamSSRC] = struct{}{}
+			}
 			m.hasBaseTS = false
+			m.hasLastFrameSeq = false
 			m.baseTSMSOffset = m.lastTSMS
 			m.needKeyframe = true
 			m.streamSSRC = pkt.SSRC
 		} else if !m.hasStreamSSRC {
 			m.hasStreamSSRC = true
 			m.streamSSRC = pkt.SSRC
+		} else if m.hasLastFrameSeq && pkt.SequenceNumber != m.lastFrameEndSeq+1 {
+			// Cross-frame RTP sequence gap detected (one or more packets or an entire
+			// reference frame was lost); require a validated keyframe before emitting
+			// any subsequent inter-frames.
+			m.needKeyframe = true
 		}
 		m.frameBuf.Reset()
 		m.inFrame = true
@@ -304,10 +327,8 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 		// Enforce strict per-frame SSRC, timestamp, and uint16 RTP sequence continuity
 		// so packet loss, duplicates, or intra-frame reordering never emit corrupt VP8.
 		if !m.inFrame || pkt.SSRC != m.frameSSRC || pkt.Timestamp != m.frameTS || pkt.SequenceNumber != m.frameSeq+1 {
-			if m.inFrame {
-				m.droppedFrames++
-				m.needKeyframe = true
-			}
+			m.droppedFrames++
+			m.needKeyframe = true
 			m.inFrame = false
 			m.frameBuf.Reset()
 			return nil
@@ -331,6 +352,8 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 
 	frame := m.frameBuf.Bytes()
 	m.inFrame = false
+	m.hasLastFrameSeq = true
+	m.lastFrameEndSeq = m.frameSeq
 	if len(frame) < 3 {
 		m.droppedFrames++
 		m.needKeyframe = true
@@ -415,6 +438,7 @@ func (m *vp8WebMMuxer) computeTimestampMS(rtpTS uint32, at time.Time) (uint64, b
 		m.prevRTPTS = rtpTS
 		m.accumTicks = 0
 		m.baseEventTime = at
+		m.lastEventTime = at
 		tsMS := m.baseTSMSOffset
 		if tsMS < m.lastTSMS {
 			tsMS = m.lastTSMS
@@ -427,6 +451,13 @@ func (m *vp8WebMMuxer) computeTimestampMS(rtpTS uint32, at time.Time) (uint64, b
 	delta := int32(rtpTS - m.prevRTPTS)
 	if delta < 0 {
 		return 0, false
+	}
+	if delta == 0 {
+		// Drop duplicate frames sharing the same RTP timestamp unless this is a
+		// synthetic flat-RTP stream with strictly advancing event wall-clock timestamps.
+		if m.accumTicks > 0 || at.IsZero() || m.lastEventTime.IsZero() || !at.After(m.lastEventTime) {
+			return 0, false
+		}
 	}
 	if delta > 0 {
 		m.accumTicks += uint64(delta)
@@ -441,6 +472,9 @@ func (m *vp8WebMMuxer) computeTimestampMS(rtpTS uint32, at time.Time) (uint64, b
 		tsMS = m.lastTSMS
 	}
 	m.lastTSMS = tsMS
+	if !at.IsZero() {
+		m.lastEventTime = at
+	}
 	return tsMS, true
 }
 

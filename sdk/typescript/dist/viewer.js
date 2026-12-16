@@ -162,6 +162,9 @@ export class SandboxViewer {
     }
     connectTerminal(ticket, gen) {
         this.setState("connecting");
+        if (gen !== this.generation) {
+            return Promise.reject(new SandboxError(499, "connection aborted by client"));
+        }
         this.textDecoder = new TextDecoder("utf-8", { fatal: false });
         let ws;
         try {
@@ -173,10 +176,20 @@ export class SandboxViewer {
             this.ws = ws;
         }
         catch (err) {
+            this.generation += 1;
             this.cleanupTransport();
             const msg = err instanceof Error ? err.message : String(err);
             this.setState("failed", msg, "unavailable");
             return Promise.reject(err);
+        }
+        if (gen !== this.generation) {
+            try {
+                ws.close(1000, "stale connection");
+            }
+            catch {
+                // ignore
+            }
+            return Promise.reject(new SandboxError(499, "connection aborted by client"));
         }
         return new Promise((resolve, reject) => {
             let settled = false;
@@ -195,11 +208,21 @@ export class SandboxViewer {
                     catch {
                         // ignore
                     }
+                    if (!settled) {
+                        settled = true;
+                        this.pendingTerminalReject = null;
+                        reject(new SandboxError(499, "connection aborted by client"));
+                    }
                     return;
                 }
                 settled = true;
                 this.pendingTerminalReject = null;
                 this.setState("connected");
+                // Re-check generation in case onStateChange("connected") synchronously called disconnect().
+                if (gen !== this.generation) {
+                    reject(new SandboxError(499, "connection aborted by client"));
+                    return;
+                }
                 resolve({
                     mode: "terminal",
                     connectionId: this.grantConnectionId,
@@ -237,6 +260,7 @@ export class SandboxViewer {
                 if (gen !== this.generation) {
                     return;
                 }
+                this.generation += 1;
                 const code = event?.code ?? 1000;
                 const reasonText = event?.reason || `ws close ${code}`;
                 this.ws = null;
@@ -269,6 +293,7 @@ export class SandboxViewer {
                 }
                 if (!settled) {
                     settled = true;
+                    this.generation += 1;
                     this.pendingTerminalReject = null;
                     this.cleanupTransport();
                     this.setState("failed", "terminal websocket error", "network");
@@ -279,6 +304,9 @@ export class SandboxViewer {
     }
     async connectWebRTC(ticket, gen) {
         this.setState("connecting");
+        if (gen !== this.generation) {
+            throw new SandboxError(499, "connection aborted by client");
+        }
         let pc = null;
         const abortController = new AbortController();
         this.signalingAbort = abortController;
@@ -355,7 +383,7 @@ export class SandboxViewer {
             if (gen !== this.generation) {
                 throw new SandboxError(499, "connection aborted by client");
             }
-            await this.waitForICEGathering(pc);
+            await this.waitForICEGathering(pc, abortController.signal);
             if (gen !== this.generation) {
                 throw new SandboxError(499, "connection aborted by client");
             }
@@ -414,6 +442,9 @@ export class SandboxViewer {
                 this.signalingAbort = null;
             }
             if (gen === this.generation) {
+                // Advance generation so delayed PeerConnection callbacks (e.g. a late
+                // "connected" event) can never resurrect a failed or revoked session.
+                this.generation += 1;
                 this.cleanupTransport();
                 if (this.state !== "revoked" && this.state !== "disconnected" && this.state !== "failed") {
                     const detail = err instanceof Error ? err.message : String(err);
@@ -533,18 +564,28 @@ export class SandboxViewer {
         }
         return req;
     }
-    waitForICEGathering(pc) {
-        if (pc.iceGatheringState === "complete") {
+    waitForICEGathering(pc, signal) {
+        if (pc.iceGatheringState === "complete" || signal.aborted) {
             return Promise.resolve();
         }
         return new Promise((resolve) => {
-            const timer = setTimeout(resolve, this.iceGatheringTimeoutMs);
+            let done = false;
+            const finish = () => {
+                if (done) {
+                    return;
+                }
+                done = true;
+                clearTimeout(timer);
+                signal.removeEventListener("abort", finish);
+                resolve();
+            };
+            const timer = setTimeout(finish, this.iceGatheringTimeoutMs);
+            signal.addEventListener("abort", finish, { once: true });
             const prev = pc.onicegatheringstatechange;
             pc.onicegatheringstatechange = () => {
                 prev?.();
                 if (pc.iceGatheringState === "complete") {
-                    clearTimeout(timer);
-                    resolve();
+                    finish();
                 }
             };
         });

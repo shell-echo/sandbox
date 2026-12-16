@@ -38,7 +38,7 @@ curl http://127.0.0.1:8080/health
 
 ```bash
 ./sandbox init --profile compact-prod --out ./prod-runtime
-# 在 ./prod-runtime/secrets/ 中放入 postgres.dsn 与 identity-bindings.json（权限 0600）
+# 按实际环境填写 ./prod-runtime/config.toml（sandbox.product-process.v2）并在 ./prod-runtime/secrets/ 挂载 role-material-agent socket
 ./sandbox doctor --config ./prod-runtime/config.toml
 docker compose -f deploy/docker-compose.prod.yml --env-file ./prod-runtime/.env up -d
 ```

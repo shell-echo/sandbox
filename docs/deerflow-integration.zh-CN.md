@@ -102,7 +102,7 @@ sandbox:
 ## 边界说明与运维提示
 
 - **默认断网隔离（`NetworkMode=none`）**：本地 Docker 驱动强制启用 `NetworkMode=none`，`DeerFlowSandboxProvider.sandbox_network_mode()` 返回 `"isolated"`。容器内无法直接访问公网（例如在线 `pip install` 或外部 HTTP 请求）；若需受控联网，请部署完整 Product/Provider 控制面并启用 Egress Gateway。
-- **单次执行边界与超时语义**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 在 SDK 层自动分片处理，读操作严格校验分片与总长度，非追加写通过同目录临时文件 + 原子重命名避免半成品损坏。命令超时时服务端会立即结束调用方等待并分离附加流；容器内残留子进程仍受容器 `PidsLimit`/CPU/内存配额约束，并在容器停止/释放时一并回收。
+- **单次执行边界与超时语义**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 在 SDK 层自动分片处理：读操作对照初始 `wc -c` 长度逐块校验精确字节数（前提为无外部并发修改同一文件）；非追加写先写入同目录临时文件、校验目标非目录且长度匹配后再执行 `mv -f` 原子替换（替换 inode，文件权限按容器默认 umask 生成）。命令超时时服务端会立即结束调用方等待并分离附加流；容器内残留子进程仍受容器 `PidsLimit`/CPU/内存配额约束，并在容器停止/释放时一并回收。
 - **本地 `/instances` 信任边界**：本地管理面（`sandbox serve`）默认绑定 `127.0.0.1:8080` 面向本机可信调用方，不内置 Bearer 校验中间件。如需跨机暴露，请前置 mTLS/Bearer 鉴权反向代理，或直接部署完整鉴权的 Product/Provider 控制面。
 - **命名卷清理**：`release()` 会停止并删除容器，但会刻意保留对应的命名卷以便 DeerFlow 恢复历史线程时继续访问 `/mnt/user-data`。建议按业务保留周期定期清理不再使用的 `df-ws-*` 卷。
 - **本地单元测试**（无需安装第三方依赖即可执行）：

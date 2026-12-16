@@ -17,13 +17,13 @@
 1. **全程零转码（直播与录屏导出均不编解码）**
    - **实时画面**：Gateway（`product/adapter/gateway/`）通过 Pion WebRTC v4 直接透传已编码的 **VP8 RTP** 视频轨道到浏览器原生 `<video>` 标签解码播放，服务端不做任何像素解码、画布渲染或 MJPEG 重编码。
    - **录屏导出**：`GET /web/recordings/{id}/video.webm` 内置纯 Go 流式封装器（`internal/recordingwebm`），将已落盘的加密 VP8 RTP 包（`video.rtp` / `media.rtp`）直接重组并封装（remux）为标准 EBML/Matroska `video/webm`，**不调用 `ffmpeg`、不做任何视频重编码**。封装器严格校验帧内 RTP SSRC 与序列号连续性、RFC 6386 关键帧同步头并丢弃乱序迟到帧，避免损坏帧写入容器。
-2. **端到端 O(1) 流式内存、严格并发背压与异常中止**
-   - `productweb` 通过 `RecordingService.StreamSegments` 逐分段解密并直接送入 `recordingwebm.StreamMuxer`，内存中同一时刻仅保留单个分段（`<= 64 KiB`）和单帧 VP8 缓冲（上限 `4 MiB`），不再把整段录屏读入内存。
+2. **端到端有界 O(1) 流式内存、严格并发背压与异常中止**
+   - `productweb` 通过 `RecordingService.StreamSegments` 逐分段解密并直接送入 `recordingwebm.StreamMuxer`；在 PostgreSQL 存储实现 `RecordingStreamingCatalogStore` 下，分段元数据也按固定页大小（每页 `128` 条）分页拉取，内存中同一时刻仅保留单个分段（`<= 64 KiB`）与单帧 VP8 缓冲（上限 `4 MiB`）。
    - `productweb` 对 `.webm` 导出实施硬并发信号量保护（`Options.MaxConcurrentWebMExports`，默认 `4`，上限 `32`）；并发打满时立即返回 `503 Service Unavailable` + `Retry-After: 5`，避免导出洪峰拖垮实时控制面或 WebRTC 会话。
-   - 全程感知 `context.Context` 取消、强制执行单次导出字节上限（`Options.MaxWebMExportBytes`，默认 `64 MiB`），且在已提交 HTTP 200 后如遇流内错误会显式中止 HTTP 传输（`http.ErrAbortHandler`），避免客户端将截断文件误判为完整视频。
-3. **元数据前置 `304 Not Modified` 与支持即时吊销的缓存策略**
-   - `handleRecordingWebM` 先执行 Actor 鉴权并仅读取录屏元数据（`InspectRecording`）计算 `ETag`，命中 `If-None-Match` 时直接返回 `304 Not Modified`，**零 KMS 解密、零对象存储读取**。
-   - 响应使用 `Cache-Control: private, no-cache, must-revalidate` 与 `Vary: Cookie`（不使用 `immutable`），确保每次回放都向服务端重新校验当前授权与吊销状态，同时保留 `304` 的带宽节省收益。
+   - 全程感知 `context.Context` 取消、强制执行单次导出字节上限（`Options.MaxWebMExportBytes`，默认 `64 MiB`），且在已提交 HTTP 200 后如遇流内错误会记录 `WebMExportAbortedCount()` 并显式中止 HTTP 传输（`http.ErrAbortHandler`），避免客户端将截断文件误判为完整视频。
+3. **元数据前置 `304 Not Modified` 与支持再校验的缓存策略**
+   - `handleRecordingWebM` 先执行 Actor 鉴权并仅读取录屏头与分段计数（`GetRecordingSummary` 单次 `SELECT` + `COUNT(*)`）计算 `ETag`，命中 `If-None-Match`（支持 RFC 9110 列表与 `W/` 弱校验器）时直接返回 `304 Not Modified`，**零 KMS 解密、零对象存储读取、零分段列表加载**。
+   - 响应使用 `Cache-Control: private, no-cache, must-revalidate` 与 `Vary: Cookie`（不使用 `immutable`），确保每次回放都向服务端重新校验当前 BFF 会话与录屏属主，同时保留 `304` 带宽收益。注：若上游身份凭据被吊销，需同步失效对应的 BFF 浏览器会话（默认 8 小时 TTL）以使既有 Cookie 立即失效。
 4. **Gateway 侧旁路录制**
    - 录制发生在 Gateway 侧而非沙箱容器内部：不抢占 Agent 的 CPU/内存/PID 配额，即便沙箱容器 OOM 或崩溃，崩溃前的关键帧也已安全落盘或写入 S3。
 
@@ -35,11 +35,11 @@
 
 | `grant.protocol_profile` | 沙箱形态 | 自动选择的通道 | 服务端开销 |
 | :--- | :--- | :--- | :--- |
-| `product-terminal.v1` | Coding / Shell | PTY WebSocket 文本流（不编视频，清晰可复制） | ~KB/s，近 0% CPU |
+| `product-terminal.v1` | Coding / Shell | PTY WebSocket 二进制帧（SDK 解码为 UTF-8 文本，无视频编码） | ~KB/s，近 0% CPU |
 | `product-browser-live.v1` | 云浏览器 | 按需 WebRTC VP8 `<video>` | 零转码 |
 | `product-desktop.v1` | 实时云桌面 | 按需 WebRTC VP8 `<video>`（+ 可选 Opus） | 零转码 |
 
-1. 业务后端调用 Product API 创建会话（`POST /api/v1/workspaces/{id}/sessions`）并签发一次性短效连接票据（`POST /api/v1/workspaces/{id}/sessions/{sid}/connections`，纯旁观使用 `access_mode: "view"`，人工接管使用 `access_mode: "control"` 并附带 `ControlLease`）。
+1. 业务后端调用 Product API 创建会话（`POST /api/v1/workspaces/{id}/sessions`）并签发一次性短效连接票据（`POST /api/v1/sessions/{sid}/connections`，纯旁观使用 `access_mode: "view"`，人工接管使用 `access_mode: "control"` 并附带 `ControlLease`）。
 2. 通过反向代理/Ingress 将 Gateway 信令与 WebSocket 路径暴露在与前端**相同的 HTTPS 站点域名**下（与 `productweb` 自身边缘拓扑一致），并在 Gateway 的 `AllowedOrigins` 中登记该 Origin，从而无需额外 CORS 预检。
 3. 前端直接把后端返回的 `grant` 交给 `SandboxViewer.fromGrant`：
 

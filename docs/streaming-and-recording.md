@@ -17,13 +17,13 @@
 1. **Zero Server-Side Transcoding (Live & Export)**
    - **Live streaming**: The Gateway (`product/adapter/gateway/`) forwards already-encoded **VP8 RTP** video tracks directly over Pion WebRTC v4 to the viewer's browser `<video>` element (hardware/software decoded on the client). The Gateway performs zero pixel decoding or re-encoding.
    - **Recording export**: `GET /web/recordings/{id}/video.webm` uses a pure-Go streaming container remuxer (`internal/recordingwebm`) to reassemble recorded VP8 RTP packets (`video.rtp` / `media.rtp`) into standard EBML/Matroska `video/webm`. No `ffmpeg` subprocess, no decoding, and no re-encoding. The muxer enforces per-frame RTP SSRC & sequence continuity, RFC 6386 keyframe sync validation, and late-frame dropping so corrupted frames never enter the container.
-2. **End-to-End O(1) Streaming Memory, Hard Backpressure & Abort Semantics**
-   - `productweb` streams segments incrementally via `RecordingService.StreamSegments` directly into `recordingwebm.StreamMuxer`, decrypting one segment (`<= 64 KiB`) and buffering at most one VP8 frame (`MaxFrameBytes = 4 MiB`) at a time instead of loading the entire recording into RAM.
+2. **End-to-End Bounded O(1) Streaming Memory, Hard Backpressure & Abort Semantics**
+   - `productweb` streams segments incrementally via `RecordingService.StreamSegments` directly into `recordingwebm.StreamMuxer`. With `RecordingStreamingCatalogStore` (implemented by the PostgreSQL store), segment metadata is fetched in bounded pages (`128` rows/page) while only one segment (`<= 64 KiB`) and at most one VP8 frame (`MaxFrameBytes = 4 MiB`) are held in RAM at a time.
    - `productweb` enforces a hard concurrency semaphore (`Options.MaxConcurrentWebMExports`, default `4`, max `32`). Saturated bursts fail closed immediately with `503 Service Unavailable` + `Retry-After: 5` instead of starving live API or WebRTC sessions.
-   - Export respects `context.Context` cancellation, enforces `Options.MaxWebMExportBytes` (default `64 MiB`), and explicitly aborts the HTTP stream (`http.ErrAbortHandler`) if an error occurs after HTTP 200 headers are committed so clients never mistake a truncated stream for a valid completed file.
+   - Export respects `context.Context` cancellation, enforces `Options.MaxWebMExportBytes` (default `64 MiB`), and explicitly aborts the HTTP stream (`http.ErrAbortHandler`, incrementing `WebMExportAbortedCount()`) if an error occurs after HTTP 200 headers are committed so clients never mistake a truncated stream for a valid completed file.
 3. **Metadata-First `304 Not Modified` & Revocation-Safe Caching**
-   - `handleRecordingWebM` authorizes the actor and inspects recording metadata (`InspectRecording`) *before* reading or decrypting any segments. Matching `If-None-Match` requests return `304 Not Modified` with **zero KMS decryption and zero object-storage reads**.
-   - Responses emit `Cache-Control: private, no-cache, must-revalidate` and `Vary: Cookie` (never `immutable`), ensuring browsers revalidate current authorization on every playback while preserving `304` bandwidth savings.
+   - `handleRecordingWebM` authorizes the actor and inspects recording metadata (`InspectRecording` via `GetRecordingSummary` `SELECT` + `COUNT(*)`) *before* reading or decrypting any segments. Matching `If-None-Match` requests (including RFC 9110 comma lists and weak `W/` validators) return `304 Not Modified` with **zero KMS decryption, zero object-storage reads, and zero segment-row loads**.
+   - Responses emit `Cache-Control: private, no-cache, must-revalidate` and `Vary: Cookie` (never `immutable`), ensuring browsers revalidate the active BFF session and recording owner on every playback while preserving `304` bandwidth savings. Note: upstream IdP credential revocation requires invalidating/expiring the corresponding BFF browser session (default 8h TTL) to take effect immediately on existing cookies.
 4. **Gateway-Side Bypass Recording**
    - Recording runs on the Gateway rather than inside the sandbox container, so it never competes for the agent's CPU/memory/PID quota and preserves frames up to the moment a container crashes or is revoked.
 
@@ -35,11 +35,11 @@ Use the zero-dependency `@shell-echo/sandbox-sdk` (`sdk/typescript/`) in any web
 
 | `grant.protocol_profile` | Sandbox Type | Transport Selected | Server Overhead |
 | :--- | :--- | :--- | :--- |
-| `product-terminal.v1` | Coding / Shell | PTY WebSocket text stream (no video encoding!) | ~KB/s, ~0% CPU |
+| `product-terminal.v1` | Coding / Shell | PTY WebSocket binary frames decoded to UTF-8 text by SDK (no video encoding!) | ~KB/s, ~0% CPU |
 | `product-browser-live.v1` | Cloud Browser | On-demand WebRTC VP8 `<video>` | Zero transcoding |
 | `product-desktop.v1` | Live Cloud Desktop | On-demand WebRTC VP8 `<video>` (+ optional Opus) | Zero transcoding |
 
-1. Your backend calls the Product API to create a session (`POST /api/v1/workspaces/{id}/sessions`) and mint a single-use, short-lived `ConnectionGrant` (`POST /api/v1/workspaces/{id}/sessions/{sid}/connections`, with `access_mode: "view"` for read-only watching or `"control"` with a `ControlLease` for human takeover).
+1. Your backend calls the Product API to create a session (`POST /api/v1/workspaces/{id}/sessions`) and mint a single-use, short-lived `ConnectionGrant` (`POST /api/v1/sessions/{sid}/connections`, with `access_mode: "view"` for read-only watching or `"control"` with a `ControlLease` for human takeover).
 2. Expose the Gateway signaling/WebSocket endpoints behind the **same HTTPS origin** as your web app (via your reverse proxy/ingress, matching `productweb`'s own edge topology) and register that origin in the Gateway's `AllowedOrigins`, so browser signaling requires no CORS preflight.
 3. Pass `grant` directly to `SandboxViewer.fromGrant` in the browser:
 

@@ -380,3 +380,96 @@ test("SandboxViewer distinguishes Terminal 1008 revocation from WebRTC peer disc
   assert.equal(lastReason, "network");
   assert.equal(rtcRevoked, false);
 });
+
+test("SandboxViewer settles re-entrant disconnect callbacks and blocks late events after failure", async () => {
+  // 1. Re-entrant disconnect() inside onStateChange("connecting") rejects immediately (never hangs).
+  let wsConstructed = false;
+  let reentrantViewer = null;
+  reentrantViewer = SandboxViewer.fromGrant(
+    {
+      connection_id: "conn-re1",
+      protocol_profile: PROTOCOL_TERMINAL,
+      access_mode: "control",
+      gateway_uri: "wss://app.example.test/terminal",
+      connection_ticket: "ticket-re1-12345678901234567890123456789012",
+    },
+    {
+      onStateChange: (s) => {
+        if (s === "connecting") {
+          reentrantViewer.disconnect();
+        }
+      },
+      webSocketFactory: () => {
+        wsConstructed = true;
+        throw new Error("should not construct ws after re-entrant disconnect");
+      },
+    }
+  );
+  await assert.rejects(() => reentrantViewer.connect(), /aborted/);
+  assert.equal(wsConstructed, false);
+  assert.equal(reentrantViewer.currentState, "disconnected");
+
+  // 2. Re-entrant disconnect() inside onStateChange("connected") rejects instead of resolving disconnected session.
+  let reentrantViewer2 = null;
+  reentrantViewer2 = SandboxViewer.fromGrant(
+    {
+      connection_id: "conn-re2",
+      protocol_profile: PROTOCOL_TERMINAL,
+      access_mode: "control",
+      gateway_uri: "wss://app.example.test/terminal",
+      connection_ticket: "ticket-re2-12345678901234567890123456789012",
+    },
+    {
+      onStateChange: (s) => {
+        if (s === "connected") {
+          reentrantViewer2.disconnect();
+        }
+      },
+      webSocketFactory: () => {
+        const ws = {
+          readyState: 1,
+          binaryType: "",
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+          send() {},
+          close() {
+            ws.readyState = 3;
+          },
+        };
+        queueMicrotask(() => ws.onopen?.());
+        return ws;
+      },
+    }
+  );
+  await assert.rejects(() => reentrantViewer2.connect(), /aborted/);
+  assert.equal(reentrantViewer2.currentState, "disconnected");
+
+  // 3. Late PeerConnection "connected" event after failure MUST NOT resurrect failed state.
+  const { pc: pcLate } = makeFakePeerConnection();
+  pcLate.setRemoteDescription = async () => {
+    throw new Error("boom");
+  };
+  const lateViewer = new SandboxViewer({
+    gatewayURI: "https://gateway.example.test/desktop/live",
+    connectionTicket: "ticket-late",
+    mode: "desktop",
+    peerConnectionFactory: () => pcLate,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          answer: { type: "answer", sdp: "v=0\r\n" },
+          connection_id: "conn-late",
+          access_mode: "view",
+          recording_mode: "disabled",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      ),
+  });
+  await assert.rejects(() => lateViewer.connect(), /boom/);
+  assert.equal(lateViewer.currentState, "failed");
+  pcLate.connectionState = "connected";
+  pcLate.onconnectionstatechange?.();
+  assert.equal(lateViewer.currentState, "failed");
+});

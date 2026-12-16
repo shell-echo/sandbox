@@ -38,7 +38,7 @@ For small-to-medium production clusters without the full per-role sidecar footpr
 
 ```bash
 ./sandbox init --profile compact-prod --out ./prod-runtime
-# Populate ./prod-runtime/secrets/{postgres.dsn,identity-bindings.json} (mode 0600)
+# Update placeholders in ./prod-runtime/config.toml (sandbox.product-process.v2) and provide the material-agent socket in ./prod-runtime/secrets/
 ./sandbox doctor --config ./prod-runtime/config.toml
 docker compose -f deploy/docker-compose.prod.yml --env-file ./prod-runtime/.env up -d
 ```

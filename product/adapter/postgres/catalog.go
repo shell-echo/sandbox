@@ -192,6 +192,51 @@ func (s *Store) GetRecording(ctx context.Context, tenantID string, actor product
 	return record, err
 }
 
+// GetRecordingSummary returns the authorized recording header and segment count
+// without loading individual segment rows into memory.
+func (s *Store) GetRecordingSummary(ctx context.Context, tenantID string, actor product.ActorRef, recordingID string) (product.RecordingRecord, int, error) {
+	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	record, err := scanRecording(s.pool.QueryRow(opCtx, recordingSelect+` WHERE r.tenant_id=$1 AND r.recording_id=$2 AND w.owner_actor_type=$3 AND w.owner_actor_id=$4`, tenantID, recordingID, string(actor.Type), actor.ID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return product.RecordingRecord{}, 0, product.ErrNotFound
+	}
+	if err != nil {
+		return product.RecordingRecord{}, 0, storeError(ctx, opCtx, err, false)
+	}
+	var segCount int
+	if err := s.pool.QueryRow(opCtx, `SELECT count(*) FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID).Scan(&segCount); err != nil {
+		return product.RecordingRecord{}, 0, storeError(ctx, opCtx, err, false)
+	}
+	return record, segCount, nil
+}
+
+// ListRecordingSegmentsAfter returns at most limit segment metadata rows with
+// sequence > afterSequence ordered by sequence for bounded O(1) streaming.
+func (s *Store) ListRecordingSegmentsAfter(ctx context.Context, tenantID, recordingID string, afterSequence int64, limit int) ([]product.RecordingSegment, error) {
+	if limit < 1 || limit > product.MaxCatalogPageSize {
+		return nil, product.ErrInvalid
+	}
+	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	rows, err := s.pool.Query(opCtx, `SELECT sequence,object_reference,digest,COALESCE(previous_digest,''),size_bytes,started_at,completed_at FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2 AND sequence>$3 ORDER BY sequence LIMIT $4`, tenantID, recordingID, afterSequence, limit)
+	if err != nil {
+		return nil, storeError(ctx, opCtx, err, false)
+	}
+	defer rows.Close()
+	result := make([]product.RecordingSegment, 0, limit)
+	for rows.Next() {
+		var item product.RecordingSegment
+		if err := rows.Scan(&item.Sequence, &item.ObjectReference, &item.Digest, &item.PreviousDigest, &item.SizeBytes, &item.StartedAt, &item.CompletedAt); err != nil {
+			return nil, product.ErrStoreUnavailable
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+var _ product.RecordingStreamingCatalogStore = (*Store)(nil)
+
 func (s *Store) ListRecordings(ctx context.Context, tenantID string, actor product.ActorRef, workspaceID, cursor string, limit int) (product.RecordingPage, error) {
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()

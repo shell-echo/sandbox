@@ -3,7 +3,7 @@
 # referenced from config.toml; this compose file runs the core Product control plane.
 # Prerequisites:
 #   sandbox init --profile compact-prod --out ./prod-runtime
-#   # populate ./prod-runtime/secrets/{postgres.dsn,identity-bindings.json,...} (mode 0600)
+#   # update placeholders in ./prod-runtime/config.toml & mount role-material-agent socket in ./prod-runtime/secrets
 #   docker compose -f deploy/docker-compose.prod.yml --env-file ./prod-runtime/.env up -d
 
 services:

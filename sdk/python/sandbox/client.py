@@ -147,13 +147,16 @@ class SandboxClient:
             payload["cwd"] = cwd
         if env:
             payload["env"] = dict(env)
-        http_timeout: float | None = None
+        http_timeout: float
         if timeout_seconds is not None:
             clamped = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
             payload["timeout_seconds"] = clamped
             # Ensure HTTP socket read timeout exceeds server-side command timeout
             # with headroom for result serialization and network transit.
             http_timeout = max(self.timeout, float(clamped) + 15.0)
+        else:
+            # Server defaults to 30s exec timeout; always keep >= 15s HTTP headroom.
+            http_timeout = max(self.timeout, 45.0)
         return self._request(
             "POST",
             f"/instances/{urllib.parse.quote(instance_id, safe='')}/exec",
@@ -250,13 +253,12 @@ class SandboxSession:
                 raw = base64.b64decode(res.stdout.encode("ascii"), validate=True)
             except (UnicodeEncodeError, binascii.Error, ValueError) as exc:
                 raise OSError(f"invalid base64 chunk while reading {target!r} at offset {offset}: {exc}") from exc
-            if len(raw) < to_read:
+            if len(raw) != to_read:
                 raise OSError(
-                    f"short read on {target!r} at offset {offset}: expected {to_read} bytes, got {len(raw)}"
+                    f"chunk length mismatch on {target!r} at offset {offset}: expected {to_read} bytes, got {len(raw)}"
                 )
-            part = raw[:to_read]
-            chunks.append(part)
-            offset += len(part)
+            chunks.append(raw)
+            offset += len(raw)
         result = b"".join(chunks)
         if len(result) != size:
             raise OSError(f"incomplete read on {target!r}: expected {size} bytes, got {len(result)}")
@@ -269,7 +271,11 @@ class SandboxSession:
         with self._io_lock:
             if append:
                 if not data:
-                    res = self.exec_raw(f"mkdir -p -- {quoted_parent} && : >> {quoted_target}")
+                    res = self.exec_raw(
+                        f"if [ -d {quoted_target} ]; then exit 21; fi; mkdir -p -- {quoted_parent} && : >> {quoted_target}"
+                    )
+                    if res.exit_code == 21:
+                        raise IsADirectoryError(errno.EISDIR, "Is a directory", target)
                     if res.exit_code != 0:
                         raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
                     return
@@ -277,28 +283,39 @@ class SandboxSession:
                 for offset in range(0, len(data), _WRITE_CHUNK_RAW_BYTES):
                     chunk = data[offset : offset + _WRITE_CHUNK_RAW_BYTES]
                     encoded = base64.b64encode(chunk).decode("ascii")
-                    prefix = f"mkdir -p -- {quoted_parent} && " if first else ""
+                    prefix = (
+                        f"if [ -d {quoted_target} ]; then exit 21; fi; mkdir -p -- {quoted_parent} && "
+                        if first
+                        else ""
+                    )
                     cmd = f"{prefix}printf %s {shlex.quote(encoded)} | base64 -d >> {quoted_target}"
                     res = self.exec_raw(cmd)
+                    if res.exit_code == 21:
+                        raise IsADirectoryError(errno.EISDIR, "Is a directory", target)
                     if res.exit_code != 0:
                         raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
                     first = False
                 return
 
             # Non-append writes stage into a sibling temporary file, verify total
-            # byte count, and atomically rename onto target so partial chunk
-            # failures never corrupt an existing file.
+            # byte count, verify target is not a directory, and atomically rename
+            # onto target so partial chunk failures never corrupt an existing file.
             tmp_target = posixpath.join(parent, f".sandbox-tmp-{uuid.uuid4().hex[:12]}")
             quoted_tmp = shlex.quote(tmp_target)
             created_tmp = False
             try:
                 if not data:
+                    created_tmp = True
                     res = self.exec_raw(
+                        f"if [ -d {quoted_target} ]; then exit 21; fi; "
                         f"mkdir -p -- {quoted_parent} && : > {quoted_tmp} && mv -f -- {quoted_tmp} {quoted_target}"
                     )
+                    if res.exit_code == 21:
+                        created_tmp = False
+                        raise IsADirectoryError(errno.EISDIR, "Is a directory", target)
                     if res.exit_code != 0:
-                        created_tmp = True
                         raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+                    created_tmp = False
                     return
 
                 first = True
@@ -306,17 +323,27 @@ class SandboxSession:
                     chunk = data[offset : offset + _WRITE_CHUNK_RAW_BYTES]
                     encoded = base64.b64encode(chunk).decode("ascii")
                     op = ">" if first else ">>"
-                    prefix = f"mkdir -p -- {quoted_parent} && " if first else ""
+                    prefix = (
+                        f"if [ -d {quoted_target} ]; then exit 21; fi; mkdir -p -- {quoted_parent} && "
+                        if first
+                        else ""
+                    )
                     cmd = f"{prefix}printf %s {shlex.quote(encoded)} | base64 -d {op} {quoted_tmp}"
                     created_tmp = True
                     res = self.exec_raw(cmd)
+                    if res.exit_code == 21:
+                        created_tmp = False
+                        raise IsADirectoryError(errno.EISDIR, "Is a directory", target)
                     if res.exit_code != 0:
                         raise OSError(f"failed to write {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
                     first = False
 
                 commit = self.exec_raw(
+                    f'if [ -d {quoted_target} ]; then exit 21; fi; '
                     f'test "$(wc -c < {quoted_tmp})" -eq {len(data)} && mv -f -- {quoted_tmp} {quoted_target}'
                 )
+                if commit.exit_code == 21:
+                    raise IsADirectoryError(errno.EISDIR, "Is a directory", target)
                 if commit.exit_code != 0:
                     raise OSError(
                         f"failed to commit write to {target!r}: {commit.stderr.strip() or f'exit {commit.exit_code}'}"

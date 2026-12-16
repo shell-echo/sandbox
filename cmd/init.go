@@ -48,7 +48,11 @@ func runInit(profile, outDir string, force bool, out interface{ Write([]byte) (i
 		envContent = composeStarterEnv
 	case "compact-prod":
 		configContent = compactProdStarterConfig
-		envContent = compactProdStarterEnv
+		cleanOut := filepath.ToSlash(filepath.Clean(outDir))
+		if !strings.HasPrefix(cleanOut, "/") && !strings.HasPrefix(cleanOut, "./") && !strings.HasPrefix(cleanOut, "../") {
+			cleanOut = "./" + cleanOut
+		}
+		envContent = fmt.Sprintf(compactProdStarterEnvTemplate, cleanOut+"/config.toml", cleanOut+"/secrets")
 	default:
 		return fmt.Errorf("unsupported profile %q (expected dev, compose, or compact-prod)", profile)
 	}
@@ -96,9 +100,9 @@ func runInit(profile, outDir string, force bool, out interface{ Write([]byte) (i
 		_, _ = fmt.Fprintf(out, "  1. docker compose -f deploy/docker-compose.yml up -d\n")
 		_, _ = fmt.Fprintf(out, "  2. curl http://127.0.0.1:8080/health\n")
 	case "compact-prod":
-		_, _ = fmt.Fprintf(out, "  1. Populate credentials inside %s/ (mode 0600)\n", secretsDir)
+		_, _ = fmt.Fprintf(out, "  1. Mount/provide the role material agent socket inside %s/ (mode 0700) and update placeholders in config.toml\n", secretsDir)
 		_, _ = fmt.Fprintf(out, "  2. sandbox doctor --config %s\n", filepath.Join(outDir, "config.toml"))
-		_, _ = fmt.Fprintf(out, "  3. docker compose -f deploy/docker-compose.prod.yml up -d\n")
+		_, _ = fmt.Fprintf(out, "  3. docker compose -f deploy/docker-compose.prod.yml --env-file %s up -d\n", filepath.Join(outDir, ".env"))
 	}
 	return nil
 }
@@ -174,29 +178,73 @@ desktop_max_idle = 2
 idle_max_age_seconds = 600
 
 [product_process]
+schema_version = "sandbox.product-process.v2"
 enabled = true
+deployment_level = "production"
 
 [product_process.api]
 host = "0.0.0.0"
 port = 8443
 
+[product_process.tls]
+certificate_binding_id = "product-tls-certificate"
+private_key_binding_id = "product-tls-private-key"
+expected_server_name = "product.example.internal"
+
 [product_process.postgres]
-dsn_file = "/run/sandbox/secrets/postgres.dsn"
+runtime_dsn_binding_id = "product-runtime-dsn"
+runtime_role = "product_runtime"
 startup_timeout_seconds = 10
 operation_timeout_seconds = 5
+max_connections = 12
+min_connections = 2
 
 [product_process.identity]
-bindings_file = "/run/sandbox/secrets/identity-bindings.json"
+issuer = "https://identity.example.internal"
+audience = "urn:shell-echo:sandbox:product-api:production"
+key_ring_binding_id = "product-identity-key-ring"
+clock_skew_seconds = 30
+max_token_lifetime_seconds = 900
+
+[product_process.materials.provider]
+type = "unix-workload-material.v1"
+alias = "role-material-agent"
+socket_path = "/run/sandbox/secrets/material-agent.sock"
+expected_uid = 1000
+expected_gid = 1000
+operation_timeout_seconds = 3
+cache_seconds = 30
+
+[[product_process.materials.bindings]]
+id = "product-tls-certificate"
+provider = "role-material-agent"
+document = '{"schema":"sandbox.secret-binding.v1","kind":"secret","reference":"secret://vault/kv/product-tls-certificate","version":"v1","key_id":"","purpose":"tls_certificate","tenant_id":"_system","role":"product"}'
+
+[[product_process.materials.bindings]]
+id = "product-tls-private-key"
+provider = "role-material-agent"
+document = '{"schema":"sandbox.secret-binding.v1","kind":"secret","reference":"secret://vault/kv/product-tls-private-key","version":"v1","key_id":"","purpose":"tls_private_key","tenant_id":"_system","role":"product"}'
+
+[[product_process.materials.bindings]]
+id = "product-runtime-dsn"
+provider = "role-material-agent"
+document = '{"schema":"sandbox.secret-binding.v1","kind":"secret","reference":"secret://vault/kv/product-runtime-dsn","version":"v1","key_id":"","purpose":"postgres_runtime_dsn","tenant_id":"_system","role":"product"}'
+
+[[product_process.materials.bindings]]
+id = "product-identity-key-ring"
+provider = "role-material-agent"
+document = '{"schema":"sandbox.secret-binding.v1","kind":"secret","reference":"secret://vault/kv/product-identity-key-ring","version":"v1","key_id":"","purpose":"identity_key_ring","tenant_id":"_system","role":"product"}'
 
 [logger]
 level = "info"
 `
 
-const compactProdStarterEnv = `# Compact production profile environment template
+const compactProdStarterEnvTemplate = `# Compact production profile environment template
 # Fill in required values before starting deploy/docker-compose.prod.yml
 SANDBOX_IMAGE=ghcr.io/shell-echo/sandbox@sha256:2021404844aee0a234c071bd0b9379b74b1aa1b1f239bedb00cd60650b5e8ab1
+SANDBOX_CONFIG_FILE=%s
+SANDBOX_SECRETS_DIR=%s
 POSTGRES_DB=sandbox
 POSTGRES_USER=sandbox
 POSTGRES_PASSWORD=replace-with-strong-password
-SANDBOX_SECRETS_DIR=./secrets
 `

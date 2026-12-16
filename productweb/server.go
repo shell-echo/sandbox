@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shell-echo/sandbox/internal/recordingwebm"
@@ -88,6 +89,7 @@ type Server struct {
 	static             http.Handler
 	webmExportSem      chan struct{}
 	maxWebMExportBytes int64
+	webmExportAborted  atomic.Int64
 }
 
 type browserSession struct {

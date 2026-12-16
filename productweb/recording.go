@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -250,7 +251,7 @@ func (s *Server) handleRecordingWebM(writer http.ResponseWriter, request *http.R
 	}
 
 	etag := recordingWebMETag(session.principal.TenantID, recordingID, segments)
-	if strings.TrimSpace(request.Header.Get("If-None-Match")) == etag {
+	if ifNoneMatchMatches(request.Header.Values("If-None-Match"), etag) {
 		writeWebMNotModified(writer, etag)
 		return
 	}
@@ -263,7 +264,7 @@ func (s *Server) handleRecordingWebM(writer http.ResponseWriter, request *http.R
 	_, err = recordingwebm.RemuxSegments(request.Context(), segments, streamWriter, recordingwebm.Options{
 		MaxOutputBytes: s.maxWebMExportBytes,
 	})
-	writeWebMExportError(writer, streamWriter, err)
+	s.writeWebMExportError(writer, streamWriter, recordingID, err)
 }
 
 func (s *Server) handleRecordingWebMStreaming(
@@ -295,7 +296,7 @@ func (s *Server) handleRecordingWebMStreaming(
 	}
 
 	etag := recordingWebMMetadataETag(session.principal.TenantID, recordingID, rec.Digest)
-	if strings.TrimSpace(request.Header.Get("If-None-Match")) == etag {
+	if ifNoneMatchMatches(request.Header.Values("If-None-Match"), etag) {
 		writeWebMNotModified(writer, etag)
 		return
 	}
@@ -332,11 +333,17 @@ func (s *Server) handleRecordingWebMStreaming(
 		},
 	)
 	if streamErr != nil {
-		writeWebMExportError(writer, streamWriter, streamErr)
+		s.writeWebMExportError(writer, streamWriter, recordingID, streamErr)
 		return
 	}
 	_, finishErr := muxer.Finish()
-	writeWebMExportError(writer, streamWriter, finishErr)
+	s.writeWebMExportError(writer, streamWriter, recordingID, finishErr)
+}
+
+// WebMExportAbortedCount returns the number of WebM exports aborted mid-stream
+// after HTTP 200 headers were already committed.
+func (s *Server) WebMExportAbortedCount() int64 {
+	return s.webmExportAborted.Load()
 }
 
 func writeWebMNotModified(writer http.ResponseWriter, etag string) {
@@ -347,11 +354,22 @@ func writeWebMNotModified(writer http.ResponseWriter, etag string) {
 	writer.WriteHeader(http.StatusNotModified)
 }
 
-func writeWebMExportError(writer http.ResponseWriter, streamWriter *lazyWebMResponseWriter, err error) {
+func (s *Server) writeWebMExportError(writer http.ResponseWriter, streamWriter *lazyWebMResponseWriter, recordingID string, err error) {
 	if err == nil {
 		return
 	}
 	if streamWriter.started {
+		s.webmExportAborted.Add(1)
+		reason := "stream_error"
+		switch {
+		case errors.Is(err, recordingwebm.ErrOutputLimitExceeded):
+			reason = "output_limit_exceeded"
+		case errors.Is(err, recordingwebm.ErrFrameLimitExceeded):
+			reason = "frame_limit_exceeded"
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			reason = "context_canceled"
+		}
+		log.Printf("productweb webm_export_aborted recording_id=%s reason=%s", recordingID, reason)
 		// Headers and partial WebM bytes were already committed; abort the HTTP
 		// stream explicitly so HTTP/1.1 & HTTP/2 clients detect a truncated
 		// transfer instead of treating it as a valid completed video file.
@@ -367,6 +385,27 @@ func writeWebMExportError(writer http.ResponseWriter, streamWriter *lazyWebMResp
 	default:
 		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "video export failed")
 	}
+}
+
+// ifNoneMatchMatches implements RFC 9110 §13.1.2 weak ETag comparison across
+// comma-separated If-None-Match lists and wildcard "*".
+func ifNoneMatchMatches(headers []string, currentETag string) bool {
+	target := strings.TrimPrefix(strings.TrimSpace(currentETag), "W/")
+	if target == "" {
+		return false
+	}
+	for _, header := range headers {
+		for _, candidate := range strings.Split(header, ",") {
+			token := strings.TrimSpace(candidate)
+			if token == "*" {
+				return true
+			}
+			if strings.TrimPrefix(token, "W/") == target {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type lazyWebMResponseWriter struct {

@@ -466,6 +466,97 @@ class TestDeerFlowProvider(unittest.TestCase):
             fail_remove = False
             provider.shutdown()
 
+    def test_spec_preparation_error_never_leaks_reservation(self):
+        provider = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            replicas=1,
+        )
+        try:
+            # Unencodable UTF-8 surrogate must fail BEFORE reserving capacity or pending scope.
+            with self.assertRaises(UnicodeEncodeError):
+                provider.acquire("\ud800", user_id="u-1")
+            self.assertEqual(provider._reserved, 0)
+            self.assertEqual(provider._pending_scopes, {})
+            # Subsequent normal acquire still succeeds with replicas=1.
+            sid = provider.acquire("t-clean", user_id="u-1")
+            self.assertIsNotNone(provider.get(sid))
+        finally:
+            provider.shutdown()
+
+    def test_failed_releases_and_orphans_conserve_physical_replicas_capacity(self):
+        from sandbox import SandboxClient, SandboxError
+
+        # Part A (N-P1-04): Same-scope repeated failed releases keep BOTH physical instance_ids
+        # tracked without overwriting, block capacity at replicas=2, and clean up both on shutdown.
+        client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_remove = client.remove_instance
+        fail_remove = True
+
+        def flaky_remove(iid: str):
+            if fail_remove:
+                raise SandboxError(500, "delete down")
+            return orig_remove(iid)
+
+        client.remove_instance = flaky_remove  # type: ignore[method-assign]
+        provider = self.df_mod.DeerFlowSandboxProvider(client=client, replicas=2)
+        try:
+            sid1 = provider.acquire("t-same", user_id="u-1")
+            with self.assertRaises(SandboxError):
+                provider.release(sid1)
+            sid2 = provider.acquire("t-same", user_id="u-1")
+            self.assertEqual(sid1, sid2)
+            with self.assertRaises(SandboxError):
+                provider.release(sid2)
+            # Two unreleased physical instances now occupy all 2 replicas!
+            self.assertEqual(len(provider._releasing_instances), 2)
+            with self.assertRaises(Exception) as cap_ctx:
+                provider.acquire("t-same", user_id="u-1")
+            self.assertIn("capacity", str(cap_ctx.exception).lower())
+
+            fail_remove = False
+            provider.shutdown()
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+            self.assertEqual(provider._releasing_instances, {})
+        finally:
+            fail_remove = False
+            provider.shutdown()
+
+        # Part B (N-P1-04): Start failure + remove failure produces orphan that STILL counts toward replicas=1.
+        _DeerFlowMockServer.instances.clear()
+        client2 = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_remove2 = client2.remove_instance
+        fail_remove2 = True
+
+        def fail_start(_iid: str):
+            raise SandboxError(500, "start down")
+
+        def flaky_remove2(iid: str):
+            if fail_remove2:
+                raise SandboxError(500, "delete down")
+            return orig_remove2(iid)
+
+        client2.start_instance = fail_start  # type: ignore[method-assign]
+        client2.remove_instance = flaky_remove2  # type: ignore[method-assign]
+        provider2 = self.df_mod.DeerFlowSandboxProvider(client=client2, replicas=1)
+        try:
+            with self.assertRaises(SandboxError):
+                provider2.acquire("t-orphan-1", user_id="u-1")
+            self.assertEqual(len(provider2._orphan_instances), 1)
+            self.assertEqual(provider2._reserved, 0)
+            # Second acquire MUST be blocked by capacity because the orphan still consumes the 1 replica!
+            with self.assertRaises(Exception) as cap_ctx2:
+                provider2.acquire("t-orphan-2", user_id="u-1")
+            self.assertIn("capacity", str(cap_ctx2.exception).lower())
+            self.assertEqual(len(_DeerFlowMockServer.instances), 1)
+
+            fail_remove2 = False
+            provider2.shutdown()
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+            self.assertEqual(provider2._orphan_instances, set())
+        finally:
+            fail_remove2 = False
+            provider2.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -418,11 +418,11 @@ func TestRecordingWebMStreamingMetadata304SkipsDecryptionAndAbortsOnMidStreamErr
 		t.Fatalf("unexpected headers: etag=%q cc=%q", etag, resp1.Header.Get("Cache-Control"))
 	}
 
-	// 2. Conditional GET with matching ETag returns 304 WITHOUT calling StreamSegments (zero decryption!).
+	// 2. Conditional GET with RFC If-None-Match list & weak ETag returns 304 WITHOUT calling StreamSegments (zero decryption!).
 	req2, _ := http.NewRequest(http.MethodGet, tlsServer.URL+"/web/recordings/rec_stream/video.webm", nil)
 	req2.AddCookie(cookie)
 	req2.Header.Set("Sec-Fetch-Site", "same-origin")
-	req2.Header.Set("If-None-Match", etag)
+	req2.Header.Set("If-None-Match", `"other-tag", W/`+etag)
 	resp2, err := tlsServer.Client().Do(req2)
 	if err != nil {
 		t.Fatalf("conditional GET failed: %v", err)
@@ -435,7 +435,8 @@ func TestRecordingWebMStreamingMetadata304SkipsDecryptionAndAbortsOnMidStreamErr
 		t.Fatalf("304 triggered segment decryption: streamCalls=%d; want 1", streamCalls.Load())
 	}
 
-	// 3. Mid-stream failure after HTTP 200 MUST abort the HTTP transfer so client detects truncation!
+	// 3. Mid-stream failure after HTTP 200 MUST abort the HTTP transfer so client detects truncation
+	//    and increment the abort counter.
 	req3, _ := http.NewRequest(http.MethodGet, tlsServer.URL+"/web/recordings/rec_abort/video.webm", nil)
 	req3.AddCookie(cookie)
 	req3.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -446,5 +447,8 @@ func TestRecordingWebMStreamingMetadata304SkipsDecryptionAndAbortsOnMidStreamErr
 		if readErr == nil {
 			t.Fatal("client received clean EOF on mid-stream aborted WebM export; want transport/EOF error")
 		}
+	}
+	if got := server.WebMExportAbortedCount(); got < 1 {
+		t.Fatalf("WebMExportAbortedCount() = %d; want >= 1", got)
 	}
 }

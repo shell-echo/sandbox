@@ -398,8 +398,11 @@ class DeerFlowSandboxProvider(SandboxProvider):
 
         self._lock = threading.Lock()
         self._sandboxes: dict[str, DeerFlowSandbox] = {}
-        self._releasing: dict[str, DeerFlowSandbox] = {}
+        # Keyed by immutable physical instance_id so repeated release failures
+        # for the same scope never overwrite earlier unreleased containers.
+        self._releasing_instances: dict[str, tuple[str, tuple[str, str] | None]] = {}
         self._orphan_instances: set[str] = set()
+        self._destroying_instances: set[str] = set()
         self._reserved: int = 0
         self._pending_scopes: dict[tuple[str, str], _PendingAcquire] = {}
         self._scope_to_id: dict[tuple[str, str], str] = {}
@@ -418,8 +421,33 @@ class DeerFlowSandboxProvider(SandboxProvider):
         # Local Docker runtime enforces NetworkMode="none".
         return "isolated"
 
+    def _prepare_instance_spec(
+        self, thread_id: str | None, user_id: str | None
+    ) -> tuple[str, dict[str, Any]]:
+        if thread_id is not None:
+            sandbox_id = derive_sandbox_scope_token(user_id=user_id or "", thread_id=thread_id)
+        else:
+            sandbox_id = uuid.uuid4().hex[:12]
+
+        suffix = uuid.uuid4().hex[:6]
+        name = f"df-{sandbox_id[:20]}-{suffix}"
+        spec: dict[str, Any] = {
+            "name": name,
+            "workload": "shell",
+        }
+        if self._use_workspace_volume:
+            vol_digest = hashlib.sha256(
+                f"{user_id or ''}:{thread_id or suffix}".encode("utf-8")
+            ).hexdigest()[:16]
+            spec["workspace_volume"] = f"{self._volume_prefix}{vol_digest}"
+        return sandbox_id, spec
+
     def acquire(self, thread_id: str | None = None, *, user_id: str | None = None) -> str:
         scope_key = (user_id or "", thread_id) if thread_id is not None else None
+        # Perform all fallible identity/spec preparation BEFORE taking any capacity
+        # reservation so malformed inputs or UTF-8 errors can never leak _reserved.
+        sandbox_id, spec = self._prepare_instance_spec(thread_id, user_id)
+
         pending: _PendingAcquire | None = None
         while True:
             with self._lock:
@@ -429,18 +457,14 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     existing_id = self._scope_to_id.get(scope_key)
                     if existing_id is not None and existing_id in self._sandboxes:
                         return existing_id
-                    inflight = self._pending_scopes.get(scope_key)
-                    if inflight is not None:
-                        waiter = inflight
-                    else:
-                        waiter = None
+                    waiter = self._pending_scopes.get(scope_key)
                 else:
                     waiter = None
 
                 if waiter is None:
                     active = len(self._sandboxes)
                     reserved = self._reserved
-                    transitioning = len(self._releasing)
+                    transitioning = len(self._releasing_instances) + len(self._orphan_instances)
                     if self._replicas is not None and (active + reserved + transitioning) >= self._replicas:
                         raise SandboxCapacityExceededError(
                             f"All {self._replicas} sandbox capacity slots are in use",
@@ -466,22 +490,10 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     if waiter.sandbox_id in self._sandboxes:
                         return waiter.sandbox_id
 
-        if thread_id is not None:
-            sandbox_id = derive_sandbox_scope_token(user_id=user_id or "", thread_id=thread_id)
-        else:
-            sandbox_id = uuid.uuid4().hex[:12]
-
-        suffix = uuid.uuid4().hex[:6]
-        name = f"df-{sandbox_id[:20]}-{suffix}"
-        spec: dict[str, Any] = {
-            "name": name,
-            "workload": "shell",
-        }
-        if self._use_workspace_volume:
-            vol_digest = hashlib.sha256(f"{user_id or ''}:{thread_id or suffix}".encode("utf-8")).hexdigest()[:16]
-            spec["workspace_volume"] = f"{self._volume_prefix}{vol_digest}"
-
+        # From this point forward, reservation_held is strictly protected by try/finally.
+        reservation_held = True
         instance_id = ""
+        destroy_after_unlock = False
         try:
             resp = self._client.create_instance(spec)
             data = resp.get("data", resp) if isinstance(resp, dict) else {}
@@ -504,22 +516,10 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 raise RuntimeError(
                     f"workspace bootstrap failed ({detail}); ensure the configured Docker image pre-creates /mnt/user-data owned by runtime.docker.user"
                 )
-        except BaseException as exc:
-            if instance_id:
-                self._destroy_instance_or_track_orphan(instance_id)
-            with self._lock:
-                self._reserved -= 1
-                if scope_key is not None and self._pending_scopes.get(scope_key) is pending:
-                    self._pending_scopes.pop(scope_key, None)
-            if pending is not None:
-                pending.error = exc
-                pending.event.set()
-            raise
 
-        destroy_after_unlock = False
-        try:
             with self._lock:
                 self._reserved -= 1
+                reservation_held = False
                 if scope_key is not None and self._pending_scopes.get(scope_key) is pending:
                     self._pending_scopes.pop(scope_key, None)
                 if self._shutdown_called:
@@ -537,32 +537,61 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 pending.sandbox_id = sandbox_id
                 pending.event.set()
             return sandbox_id
+        except BaseException as exc:
+            if instance_id and not destroy_after_unlock:
+                self._destroy_instance_singleflight(instance_id, track_as_orphan=True)
+            if reservation_held:
+                with self._lock:
+                    self._reserved -= 1
+                    reservation_held = False
+                    if scope_key is not None and self._pending_scopes.get(scope_key) is pending:
+                        self._pending_scopes.pop(scope_key, None)
+                if pending is not None and not pending.event.is_set():
+                    pending.error = exc
+                    pending.event.set()
+            raise
         finally:
-            if destroy_after_unlock:
-                self._destroy_instance_or_track_orphan(instance_id)
+            if destroy_after_unlock and instance_id:
+                self._destroy_instance_singleflight(instance_id, track_as_orphan=True)
 
-    def _destroy_instance_or_track_orphan(self, instance_id: str) -> bool:
-        ok = True
-        try:
-            self._client.stop_instance(instance_id)
-        except SandboxError as exc:
-            if exc.status not in (404, 409):
-                ok = False
-        except Exception:
-            ok = False
-        try:
-            self._client.remove_instance(instance_id)
-        except SandboxError as exc:
-            if exc.status != 404:
-                ok = False
-        except Exception:
-            ok = False
+    def _destroy_instance_singleflight(
+        self, instance_id: str, *, track_as_orphan: bool, raise_on_error: bool = False
+    ) -> bool:
         with self._lock:
-            if ok:
-                self._orphan_instances.discard(instance_id)
-            else:
-                self._orphan_instances.add(instance_id)
-        return ok
+            if instance_id in self._destroying_instances:
+                return False
+            self._destroying_instances.add(instance_id)
+
+        first_err: Exception | None = None
+        try:
+            try:
+                self._client.stop_instance(instance_id)
+            except SandboxError as exc:
+                if exc.status not in (404, 409):
+                    first_err = exc
+            except Exception as exc:
+                first_err = exc
+            try:
+                self._client.remove_instance(instance_id)
+            except SandboxError as exc:
+                if exc.status != 404:
+                    first_err = first_err or exc
+            except Exception as exc:
+                first_err = first_err or exc
+        finally:
+            with self._lock:
+                self._destroying_instances.discard(instance_id)
+                if first_err is None:
+                    self._releasing_instances.pop(instance_id, None)
+                    self._orphan_instances.discard(instance_id)
+                elif track_as_orphan:
+                    self._orphan_instances.add(instance_id)
+
+        if first_err is not None:
+            if raise_on_error:
+                raise first_err
+            return False
+        return True
 
     def get(self, sandbox_id: str) -> Sandbox | None:
         with self._lock:
@@ -575,29 +604,32 @@ class DeerFlowSandboxProvider(SandboxProvider):
             return self._sandboxes.get(sandbox_id)
 
     def release(self, sandbox_id: str) -> None:
+        targets: list[str] = []
         with self._lock:
             sb = self._sandboxes.pop(sandbox_id, None)
             scope = self._id_to_scope.pop(sandbox_id, None)
             if scope is not None and self._scope_to_id.get(scope) == sandbox_id:
                 self._scope_to_id.pop(scope, None)
             if sb is not None:
-                self._releasing[sandbox_id] = sb
+                self._releasing_instances[sb.instance_id] = (sandbox_id, scope)
+                targets.append(sb.instance_id)
             else:
-                sb = self._releasing.get(sandbox_id)
-        if sb is None:
-            return
-        try:
-            self._client.stop_instance(sb.instance_id)
-        except SandboxError as exc:
-            if exc.status not in (404, 409):
-                raise
-        try:
-            self._client.remove_instance(sb.instance_id)
-        except SandboxError as exc:
-            if exc.status != 404:
-                raise
-        with self._lock:
-            self._releasing.pop(sandbox_id, None)
+                targets.extend(
+                    iid
+                    for iid, (sid, _sc) in self._releasing_instances.items()
+                    if sid == sandbox_id
+                )
+        first_err: Exception | None = None
+        for iid in targets:
+            try:
+                self._destroy_instance_singleflight(
+                    iid, track_as_orphan=False, raise_on_error=True
+                )
+            except Exception as exc:
+                if first_err is None:
+                    first_err = exc
+        if first_err is not None:
+            raise first_err
 
     def reset(self) -> None:
         self.shutdown()
@@ -605,17 +637,22 @@ class DeerFlowSandboxProvider(SandboxProvider):
     def shutdown(self) -> None:
         with self._lock:
             self._shutdown_called = True
-            ids = list(dict.fromkeys([*self._sandboxes.keys(), *self._releasing.keys()]))
+            active_ids = list(self._sandboxes.keys())
+            releasing_iids = list(self._releasing_instances.keys())
             orphans = list(self._orphan_instances)
         failed = 0
-        for sid in ids:
+        for sid in active_ids:
             try:
                 self.release(sid)
             except Exception as exc:
                 failed += 1
                 logger.warning("Error releasing sandbox %s during shutdown: %s", sid, exc)
+        for iid in releasing_iids:
+            if not self._destroy_instance_singleflight(iid, track_as_orphan=False):
+                failed += 1
+                logger.warning("Error cleaning up releasing instance %s during shutdown", iid)
         for iid in orphans:
-            if not self._destroy_instance_or_track_orphan(iid):
+            if not self._destroy_instance_singleflight(iid, track_as_orphan=True):
                 failed += 1
                 logger.warning("Error cleaning up orphan instance %s during shutdown", iid)
         if failed:

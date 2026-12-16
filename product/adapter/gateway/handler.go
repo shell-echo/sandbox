@@ -128,8 +128,14 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	defer closeConsumedGatewayConnection(h.grants, binding)
+	if binding.ProtocolProfile != Subprotocol {
+		writer.Header().Set("WWW-Authenticate", "Ticket")
+		http.Error(writer, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		return
+	}
 
-	connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{
+	hijackWriter := &hijackCapturingResponseWriter{ResponseWriter: writer}
+	connection, err := websocket.Accept(hijackWriter, request, &websocket.AcceptOptions{
 		Subprotocols: []string{Subprotocol}, OriginPatterns: append([]string(nil), h.originPatterns...),
 		CompressionMode: websocket.CompressionDisabled,
 	})
@@ -141,7 +147,8 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	connection.SetReadLimit(h.maxFrameBytes)
-	stream := &webSocketStream{connection: connection, maxFrameBytes: h.maxFrameBytes}
+	stream := newWebSocketStream(connection, hijackWriter.conn, h.maxFrameBytes)
+	defer func() { _ = stream.Close(context.Background()) }()
 	requestBinding, grant := gatewayValues(binding)
 	proxy, err := gateway.New(gateway.Options{
 		Authorizer: &oneShotAuthorizer{grant: grant}, Resolver: h.resolver, BoundResolver: h.boundResolver,
@@ -149,14 +156,13 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			store:        h.grants,
 			binding:      binding,
 			pollInterval: h.pollInterval,
-			onRevoked:    func() { stream.closeRevoked() },
+			onRevoked:    func() { stream.markRevoked() },
 		},
 		Recorder: &bindingRecorder{store: h.audit, binding: binding}, Clock: h.clock,
 		MaxReconnects: h.maxReconnects, ReconnectBackoff: h.reconnectBackoff,
 		Capacity: h.capacity,
 	})
 	if err != nil {
-		_ = stream.Close(context.Background())
 		return
 	}
 	_ = proxy.Connect(request.Context(), requestBinding, stream)

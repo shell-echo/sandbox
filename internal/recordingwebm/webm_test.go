@@ -265,6 +265,37 @@ func TestRemuxSegmentsDropsIntraFramePacketLossAndRejectsCorruptKeyframes(t *tes
 	if stats.FramesWritten != 2 || stats.Keyframes != 2 || stats.DroppedFrames < 2 {
 		t.Fatalf("loss recovery stats = %+v, want 2 frames, 2 keyframes, >=2 dropped", stats)
 	}
+
+	// 3. Whole-frame cross-frame sequence gap drops subsequent inter-frame until next keyframe,
+	//    and duplicate RTP timestamp frame is dropped cleanly.
+	seq = 100
+	var gapSeg bytes.Buffer
+	// Keyframe (seq 100..101)
+	for _, raw := range packetizeVP8(&seq, 90000, makeVP8Keyframe(640, 360, 60), 40) {
+		gapSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	// Duplicate frame with identical RTP TS 90000 -> must be dropped!
+	for _, raw := range packetizeVP8(&seq, 90000, makeVP8Interframe(40), 100) {
+		gapSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	// Simulate an entire reference frame dropped on the wire (advance seq by 2 without emitting!).
+	seq += 2
+	// Inter-frame after whole-frame gap -> must be dropped while awaiting keyframe!
+	for _, raw := range packetizeVP8(&seq, 96000, makeVP8Interframe(60), 40) {
+		gapSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+	}
+	// Recovery keyframe restores output.
+	for _, raw := range packetizeVP8(&seq, 99000, makeVP8Keyframe(640, 360, 60), 40) {
+		gapSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(99 * time.Millisecond), "payload": raw}))
+	}
+	out.Reset()
+	gapStats, err := RemuxSegments(context.Background(), [][]byte{gapSeg.Bytes()}, &out, Options{})
+	if err != nil {
+		t.Fatalf("cross-frame gap RemuxSegments: %v", err)
+	}
+	if gapStats.FramesWritten != 2 || gapStats.Keyframes != 2 || gapStats.DroppedFrames != 2 {
+		t.Fatalf("cross-frame gap stats = %+v, want 2 frames, 2 keyframes, 2 dropped", gapStats)
+	}
 }
 
 func BenchmarkRemuxSegments30FPS(b *testing.B) {
