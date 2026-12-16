@@ -298,6 +298,106 @@ func TestRemuxSegmentsDropsIntraFramePacketLossAndRejectsCorruptKeyframes(t *tes
 	}
 }
 
+func packetizeVP8WithSSRC(ssrc uint32, seq *uint16, ts uint32, frame []byte, maxChunk int) [][]byte {
+	var packets [][]byte
+	for offset := 0; offset < len(frame); offset += maxChunk {
+		end := offset + maxChunk
+		if end > len(frame) {
+			end = len(frame)
+		}
+		desc := byte(0x00)
+		if offset == 0 {
+			desc = 0x10 // S=1, PID=0
+		}
+		payload := append([]byte{desc}, frame[offset:end]...)
+		pkt := rtp.Packet{
+			Header: rtp.Header{
+				Version:        2,
+				PayloadType:    96,
+				SequenceNumber: *seq,
+				Timestamp:      ts,
+				SSRC:           ssrc,
+				Marker:         end == len(frame),
+			},
+			Payload: payload,
+		}
+		*seq++
+		raw, err := pkt.Marshal()
+		if err != nil {
+			panic(err)
+		}
+		packets = append(packets, raw)
+	}
+	return packets
+}
+
+func TestRemuxSegmentsSSRCSwitchBackLateTailIsolationAndDuplicateFirstFrame(t *testing.T) {
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+	// 1. Legal SSRC switch-back: A keyframe -> B keyframe -> A new keyframe must emit all 3 keyframes.
+	seqA, seqB := uint16(1), uint16(100)
+	var switchBack bytes.Buffer
+	for _, raw := range packetizeVP8WithSSRC(0xAAA, &seqA, 90000, makeVP8Keyframe(640, 360, 60), 100) {
+		switchBack.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	for _, raw := range packetizeVP8WithSSRC(0xBBB, &seqB, 180000, makeVP8Keyframe(640, 360, 60), 100) {
+		switchBack.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+	}
+	for _, raw := range packetizeVP8WithSSRC(0xAAA, &seqA, 99000, makeVP8Keyframe(640, 360, 60), 100) {
+		switchBack.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+	}
+	var out bytes.Buffer
+	sbStats, err := RemuxSegments(context.Background(), [][]byte{switchBack.Bytes()}, &out, Options{})
+	if err != nil {
+		t.Fatalf("switch-back RemuxSegments: %v", err)
+	}
+	if sbStats.FramesWritten != 3 || sbStats.Keyframes != 3 || sbStats.DroppedFrames != 0 {
+		t.Fatalf("switch-back stats = %+v, want 3 frames, 3 keyframes, 0 dropped", sbStats)
+	}
+
+	// 2. Late continuation/tail packet from old SSRC A MUST NOT disrupt established stream B.
+	seqA, seqB = uint16(1), uint16(50)
+	var tailSeg bytes.Buffer
+	for _, raw := range packetizeVP8WithSSRC(0xAAA, &seqA, 90000, makeVP8Keyframe(640, 360, 60), 100) {
+		tailSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": raw}))
+	}
+	// Prepare a multi-packet frame on A and hold back its tail packet.
+	aMulti := packetizeVP8WithSSRC(0xAAA, &seqA, 93000, makeVP8Interframe(80), 40)
+	// Switch to B with keyframe.
+	for _, raw := range packetizeVP8WithSSRC(0xBBB, &seqB, 180000, makeVP8Keyframe(640, 360, 60), 100) {
+		tailSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(33 * time.Millisecond), "payload": raw}))
+	}
+	// Delayed tail packet from A arrives now.
+	tailSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(40 * time.Millisecond), "payload": aMulti[len(aMulti)-1]}))
+	// Continuous inter-frame on B MUST still be emitted cleanly!
+	for _, raw := range packetizeVP8WithSSRC(0xBBB, &seqB, 183000, makeVP8Interframe(60), 100) {
+		tailSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(66 * time.Millisecond), "payload": raw}))
+	}
+	out.Reset()
+	tailStats, err := RemuxSegments(context.Background(), [][]byte{tailSeg.Bytes()}, &out, Options{})
+	if err != nil {
+		t.Fatalf("late tail RemuxSegments: %v", err)
+	}
+	if tailStats.FramesWritten != 3 || tailStats.DroppedFrames != 1 {
+		t.Fatalf("late tail stats = %+v, want 3 frames and 1 dropped", tailStats)
+	}
+
+	// 3. Duplicate first keyframe with identical RTP TS & seq and advancing wall-clock MUST be dropped.
+	seqDup := uint16(7)
+	firstPkts := packetizeVP8WithSSRC(0xCCC, &seqDup, 90000, makeVP8Keyframe(640, 360, 60), 100)
+	var dupSeg bytes.Buffer
+	dupSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0, "payload": firstPkts[0]}))
+	dupSeg.Write(ndjsonLine(t, map[string]any{"type": "video.rtp", "at": t0.Add(50 * time.Millisecond), "payload": firstPkts[0]}))
+	out.Reset()
+	dupStats, err := RemuxSegments(context.Background(), [][]byte{dupSeg.Bytes()}, &out, Options{})
+	if err != nil {
+		t.Fatalf("dup first frame RemuxSegments: %v", err)
+	}
+	if dupStats.FramesWritten != 1 || dupStats.DroppedFrames != 1 {
+		t.Fatalf("dup first frame stats = %+v, want 1 frame and 1 dropped", dupStats)
+	}
+}
+
 func BenchmarkRemuxSegments30FPS(b *testing.B) {
 	// Simulate 10 seconds of 30fps VP8 video (300 frames, ~4 KiB/frame => ~1.2 MiB).
 	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)

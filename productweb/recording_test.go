@@ -3,8 +3,10 @@ package productweb
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/pion/rtp"
 	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 type stubRecordingService struct {
@@ -77,7 +80,7 @@ func TestRecordingRoutesEnforceAuthCSRFAndReplaySafely(t *testing.T) {
 
 	server, err := New(Options{
 		ProductAPI:           http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
-		Authenticator:        devTestAuthenticator{tokens: map[string]string{"good-token": "tenant-a"}},
+		Authenticator:        humanTestAuthenticator{tokens: map[string]string{"good-token": "tenant-a"}},
 		Recordings:           recSvc,
 		SessionEncryptionKey: bytes.Repeat([]byte{0x42}, 32),
 		PublicOrigin:         "https://product.example.test",
@@ -363,7 +366,7 @@ func TestRecordingWebMStreamingMetadata304SkipsDecryptionAndAbortsOnMidStreamErr
 
 	server, err := New(Options{
 		ProductAPI:           http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
-		Authenticator:        devTestAuthenticator{tokens: map[string]string{"good-token": "tenant-a"}},
+		Authenticator:        humanTestAuthenticator{tokens: map[string]string{"good-token": "tenant-a"}},
 		Recordings:           recSvc,
 		SessionEncryptionKey: bytes.Repeat([]byte{0x42}, 32),
 		PublicOrigin:         tlsServer.URL,
@@ -450,5 +453,158 @@ func TestRecordingWebMStreamingMetadata304SkipsDecryptionAndAbortsOnMidStreamErr
 	}
 	if got := server.WebMExportAbortedCount(); got < 1 {
 		t.Fatalf("WebMExportAbortedCount() = %d; want >= 1", got)
+	}
+}
+
+func TestIfNoneMatchRespectsQuotedCommas(t *testing.T) {
+	if !ifNoneMatchMatches([]string{`"x", W/"ok"`}, `"ok"`) {
+		t.Fatal("expected weak tag list match")
+	}
+	if !ifNoneMatchMatches([]string{`*`}, `"ok"`) {
+		t.Fatal("expected wildcard match")
+	}
+	if ifNoneMatchMatches([]string{`"bad"`}, `"ok"`) {
+		t.Fatal("unexpected mismatch hit")
+	}
+	if ifNoneMatchMatches([]string{`"a,*,b"`}, `"ok"`) {
+		t.Fatal("quoted comma opaque-tag falsely matched wildcard")
+	}
+}
+
+type singleSummaryCatalogSpy struct {
+	product.CatalogStore
+	record       product.RecordingRecord
+	summaryCalls atomic.Int32
+	pageCalls    atomic.Int32
+}
+
+func (s *singleSummaryCatalogSpy) GetRecordingSummary(_ context.Context, _ string, _ product.ActorRef, _ string) (product.RecordingRecord, int, error) {
+	s.summaryCalls.Add(1)
+	header := s.record
+	header.Segments = nil
+	return header, len(s.record.Segments), nil
+}
+
+func (s *singleSummaryCatalogSpy) ListRecordingSegmentsAfter(_ context.Context, _, _ string, afterSequence int64, limit int) ([]product.RecordingSegment, error) {
+	s.pageCalls.Add(1)
+	var out []product.RecordingSegment
+	for _, seg := range s.record.Segments {
+		if seg.Sequence > afterSequence {
+			out = append(out, seg)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+type staticSegmentContentSpy struct {
+	product.RecordingContentStore
+	payloads map[string][]byte
+	reads    atomic.Int32
+}
+
+func (c *staticSegmentContentSpy) ReadSegment(_ context.Context, _, _, _ string, _ int64, ref string) ([]byte, error) {
+	c.reads.Add(1)
+	return append([]byte(nil), c.payloads[ref]...), nil
+}
+
+type passthroughRedactor struct{}
+
+func (passthroughRedactor) Redact(_ context.Context, in []byte) ([]byte, error) { return in, nil }
+
+type humanTestAuthenticator struct {
+	tokens map[string]string
+}
+
+func (a humanTestAuthenticator) Authenticate(_ context.Context, token string) (productapi.Principal, error) {
+	tenant, ok := a.tokens[token]
+	if !ok {
+		return productapi.Principal{}, product.ErrForbidden
+	}
+	return productapi.Principal{
+		TenantID: tenant,
+		Actor:    product.ActorRef{Type: product.ActorHuman, ID: "actor-1"},
+	}, nil
+}
+
+func TestRecordingWebMFullExportQueriesSummaryExactlyOnce(t *testing.T) {
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	seg := makeTestVP8RecordingSegment(t, now)
+	// Compute exact chained digest matching product.RecordingService verification.
+	h := sha256.New()
+	_, _ = h.Write([]byte(""))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(seg)
+	segDigest := "sha256:" + hex.EncodeToString(h.Sum(nil))
+
+	cat := &singleSummaryCatalogSpy{
+		record: product.RecordingRecord{
+			Recording: product.Recording{
+				ID:        "rec-once",
+				State:     "available",
+				Digest:    segDigest,
+				SizeBytes: int64(len(seg)),
+			},
+			TenantID:     "tenant-a",
+			KeyReference: "key-1",
+			Segments: []product.RecordingSegment{{
+				Sequence:        1,
+				ObjectReference: "obj-1",
+				Digest:          segDigest,
+				PreviousDigest:  "",
+				SizeBytes:       int64(len(seg)),
+			}},
+		},
+	}
+	content := &staticSegmentContentSpy{payloads: map[string][]byte{"obj-1": seg}}
+	recSvc, err := product.NewRecordingService(cat, content, passthroughRedactor{}, product.CryptoIDGenerator{}, func() time.Time { return now })
+	if err != nil {
+		t.Fatalf("NewRecordingService: %v", err)
+	}
+
+	server, err := New(Options{
+		ProductAPI:           http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
+		Authenticator:        humanTestAuthenticator{tokens: map[string]string{"good-token": "tenant-a"}},
+		Recordings:           recSvc,
+		SessionEncryptionKey: bytes.Repeat([]byte{0x42}, 32),
+		PublicOrigin:         "https://product.example.test",
+		Clock:                func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("New(): %v", err)
+	}
+	cookie, _ := loginDevelopmentWebSession(t, server, "good-token")
+
+	// Full export MUST call GetRecordingSummary exactly ONCE (never twice!).
+	req := httptest.NewRequest(http.MethodGet, "https://product.example.test/web/recordings/rec-once/video.webm", nil)
+	req.AddCookie(cookie)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if cat.summaryCalls.Load() != 1 || cat.pageCalls.Load() != 1 || content.reads.Load() != 1 {
+		t.Fatalf("calls summary=%d page=%d reads=%d; want 1, 1, 1", cat.summaryCalls.Load(), cat.pageCalls.Load(), content.reads.Load())
+	}
+	etag := rec.Header().Get("ETag")
+	if !strings.HasPrefix(etag, `"webm-v3-`) {
+		t.Fatalf("etag=%q; want v3 muxer prefix", etag)
+	}
+
+	// 304 calls GetRecordingSummary once more (total 2), zero page loads, zero content reads.
+	req304 := httptest.NewRequest(http.MethodGet, "https://product.example.test/web/recordings/rec-once/video.webm", nil)
+	req304.AddCookie(cookie)
+	req304.Header.Set("Sec-Fetch-Site", "same-origin")
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	server.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("304 status=%d", rec304.Code)
+	}
+	if cat.summaryCalls.Load() != 2 || cat.pageCalls.Load() != 1 || content.reads.Load() != 1 {
+		t.Fatalf("after 304 calls summary=%d page=%d reads=%d; want 2, 1, 1", cat.summaryCalls.Load(), cat.pageCalls.Load(), content.reads.Load())
 	}
 }

@@ -70,3 +70,36 @@ func TestRunInitGeneratesProfilesAndRefusesOverwriteWithoutForce(t *testing.T) {
 		t.Fatal("expected error for unknown profile")
 	}
 }
+
+func TestRunInitCompactProdRelativeOutWritesAbsoluteComposePaths(t *testing.T) {
+	origApp, origServer, origDeployment, origProduct := config.Application, config.Server, config.Deployment, config.ProductProcess
+	t.Cleanup(func() {
+		config.Application, config.Server, config.Deployment, config.ProductProcess = origApp, origServer, origDeployment, origProduct
+	})
+
+	work := t.TempDir()
+	t.Chdir(work)
+	var buf bytes.Buffer
+	if err := runInit("compact-prod", "./prod-runtime", false, &buf); err != nil {
+		t.Fatalf("runInit relative compact-prod: %v", err)
+	}
+	absRuntime, err := filepath.Abs("./prod-runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCfg := filepath.ToSlash(filepath.Join(absRuntime, "config.toml"))
+	wantSec := filepath.ToSlash(filepath.Join(absRuntime, "secrets"))
+	envRaw, err := os.ReadFile(filepath.Join(absRuntime, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(envRaw), "SANDBOX_CONFIG_FILE="+wantCfg+"\n") {
+		t.Fatalf("expected absolute SANDBOX_CONFIG_FILE=%s in .env, got:\n%s", wantCfg, envRaw)
+	}
+	if !strings.Contains(string(envRaw), "SANDBOX_SECRETS_DIR="+wantSec+"\n") {
+		t.Fatalf("expected absolute SANDBOX_SECRETS_DIR=%s in .env, got:\n%s", wantSec, envRaw)
+	}
+	if err := config.Load(filepath.Join(absRuntime, "config.toml")); err != nil {
+		t.Fatalf("config.Load(relative compact-prod): %v", err)
+	}
+}

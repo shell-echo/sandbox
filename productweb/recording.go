@@ -40,6 +40,13 @@ type ProductRecordingStreamService interface {
 	StreamSegments(context.Context, string, product.ActorRef, string, func([]byte) error) error
 }
 
+// ProductRecordingStreamOpener is an optional capability interface implemented
+// by *product.RecordingService that authorizes and loads recording metadata
+// once for both conditional 304 checks and subsequent paginated streaming.
+type ProductRecordingStreamOpener interface {
+	OpenRecordingStream(context.Context, string, product.ActorRef, string) (*product.RecordingStream, error)
+}
+
 type recordingStartRequestDTO struct {
 	SessionID        string `json:"session_id"`
 	RecordingType    string `json:"recording_type"`
@@ -221,6 +228,11 @@ func (s *Server) handleRecordingWebM(writer http.ResponseWriter, request *http.R
 		return
 	}
 
+	if opener, ok := s.recordings.(ProductRecordingStreamOpener); ok {
+		s.handleRecordingWebMOpened(writer, request, session, recordingID, opener)
+		return
+	}
+
 	if streamer, ok := s.recordings.(ProductRecordingStreamService); ok {
 		s.handleRecordingWebMStreaming(writer, request, session, recordingID, streamer)
 		return
@@ -267,6 +279,32 @@ func (s *Server) handleRecordingWebM(writer http.ResponseWriter, request *http.R
 	s.writeWebMExportError(writer, streamWriter, recordingID, err)
 }
 
+func (s *Server) handleRecordingWebMOpened(
+	writer http.ResponseWriter,
+	request *http.Request,
+	session browserSession,
+	recordingID string,
+	opener ProductRecordingStreamOpener,
+) {
+	// Authorize tenant + actor and load recording summary ONCE for both 304
+	// checks and subsequent paginated segment streaming.
+	stream, err := opener.OpenRecordingStream(
+		request.Context(),
+		session.principal.TenantID,
+		session.principal.Actor,
+		recordingID,
+	)
+	if err != nil {
+		writeDevelopmentError(writer, err)
+		return
+	}
+	rec := stream.Recording()
+	segCount := stream.SegmentCount()
+	s.serveWebMFromSummary(writer, request, session, recordingID, rec, segCount, func(fn func([]byte) error) error {
+		return stream.Stream(request.Context(), fn)
+	})
+}
+
 func (s *Server) handleRecordingWebMStreaming(
 	writer http.ResponseWriter,
 	request *http.Request,
@@ -274,8 +312,6 @@ func (s *Server) handleRecordingWebMStreaming(
 	recordingID string,
 	streamer ProductRecordingStreamService,
 ) {
-	// Authorize tenant + actor and inspect recording metadata BEFORE reading or
-	// decrypting any segment content, so 304 and bound checks cost zero KMS/S3 I/O.
 	rec, segCount, err := streamer.InspectRecording(
 		request.Context(),
 		session.principal.TenantID,
@@ -286,6 +322,26 @@ func (s *Server) handleRecordingWebMStreaming(
 		writeDevelopmentError(writer, err)
 		return
 	}
+	s.serveWebMFromSummary(writer, request, session, recordingID, rec, segCount, func(fn func([]byte) error) error {
+		return streamer.StreamSegments(
+			request.Context(),
+			session.principal.TenantID,
+			session.principal.Actor,
+			recordingID,
+			fn,
+		)
+	})
+}
+
+func (s *Server) serveWebMFromSummary(
+	writer http.ResponseWriter,
+	request *http.Request,
+	session browserSession,
+	recordingID string,
+	rec product.Recording,
+	segCount int,
+	streamFn func(func([]byte) error) error,
+) {
 	if rec.State != "available" || segCount == 0 {
 		writeDevelopmentError(writer, product.ErrControlStale)
 		return
@@ -323,15 +379,9 @@ func (s *Server) handleRecordingWebMStreaming(
 		return
 	}
 
-	streamErr := streamer.StreamSegments(
-		request.Context(),
-		session.principal.TenantID,
-		session.principal.Actor,
-		recordingID,
-		func(seg []byte) error {
-			return muxer.WriteSegment(request.Context(), seg)
-		},
-	)
+	streamErr := streamFn(func(seg []byte) error {
+		return muxer.WriteSegment(request.Context(), seg)
+	})
 	if streamErr != nil {
 		s.writeWebMExportError(writer, streamWriter, recordingID, streamErr)
 		return
@@ -388,21 +438,51 @@ func (s *Server) writeWebMExportError(writer http.ResponseWriter, streamWriter *
 }
 
 // ifNoneMatchMatches implements RFC 9110 §13.1.2 weak ETag comparison across
-// comma-separated If-None-Match lists and wildcard "*".
+// comma-separated If-None-Match lists and wildcard "*", respecting quoted
+// opaque-tag boundaries so commas inside quotes (e.g. `"a,*,b"`) are never split.
 func ifNoneMatchMatches(headers []string, currentETag string) bool {
 	target := strings.TrimPrefix(strings.TrimSpace(currentETag), "W/")
 	if target == "" {
 		return false
 	}
 	for _, header := range headers {
-		for _, candidate := range strings.Split(header, ",") {
-			token := strings.TrimSpace(candidate)
-			if token == "*" {
+		rest := strings.TrimSpace(header)
+		if rest == "*" {
+			return true
+		}
+		for len(rest) > 0 {
+			rest = strings.TrimLeft(rest, " \t,")
+			if len(rest) == 0 {
+				break
+			}
+			if rest[0] == '*' {
+				next := strings.TrimLeft(rest[1:], " \t")
+				if len(next) == 0 || next[0] == ',' {
+					return true
+				}
+				return false
+			}
+			if strings.HasPrefix(rest, "W/") {
+				rest = rest[2:]
+			}
+			if len(rest) == 0 || rest[0] != '"' {
+				// Malformed entity-tag; skip until next comma.
+				idx := strings.IndexByte(rest, ',')
+				if idx < 0 {
+					break
+				}
+				rest = rest[idx+1:]
+				continue
+			}
+			end := strings.IndexByte(rest[1:], '"')
+			if end < 0 {
+				break
+			}
+			tag := rest[:end+2]
+			if tag == target {
 				return true
 			}
-			if strings.TrimPrefix(token, "W/") == target {
-				return true
-			}
+			rest = rest[end+2:]
 		}
 	}
 	return false
@@ -473,3 +553,4 @@ func safeRecordingFilenameID(id string) bool {
 
 var _ ProductRecordingService = (*product.RecordingService)(nil)
 var _ ProductRecordingStreamService = (*product.RecordingService)(nil)
+var _ ProductRecordingStreamOpener = (*product.RecordingService)(nil)

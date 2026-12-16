@@ -24,7 +24,8 @@ import (
 
 const (
 	// MuxerVersion identifies the WebM container/validation format for cache keys.
-	MuxerVersion = "v2"
+	// Bump whenever output or frame-validation semantics change.
+	MuxerVersion = "v3"
 
 	DefaultWidth           = 1280
 	DefaultHeight          = 720
@@ -210,18 +211,20 @@ type vp8WebMMuxer struct {
 	lastEventTime  time.Time
 	lastTSMS       uint64
 
-	hasStreamSSRC   bool
-	streamSSRC      uint32
-	retiredSSRCs    map[uint32]struct{}
-	hasLastFrameSeq bool
-	lastFrameEndSeq uint16
+	hasStreamSSRC     bool
+	streamSSRC        uint32
+	hasLastFrameSeq   bool
+	lastFrameEndSeq   uint16
+	hasLastEmittedSeq bool
+	lastEmittedSeq    uint16
 
-	inFrame   bool
-	frameSSRC uint32
-	frameSeq  uint16
-	frameTS   uint32
-	frameTime time.Time
-	frameBuf  bytes.Buffer
+	inFrame       bool
+	frameSSRC     uint32
+	frameStartSeq uint16
+	frameSeq      uint16
+	frameTS       uint32
+	frameTime     time.Time
+	frameBuf      bytes.Buffer
 
 	seenKeyframe  bool
 	needKeyframe  bool
@@ -281,49 +284,54 @@ func (m *vp8WebMMuxer) handleRTP(raw []byte, at time.Time) error {
 	}
 
 	if vp8.S == 1 && vp8.PID == 0 {
-		if m.retiredSSRCs != nil {
-			if _, retired := m.retiredSSRCs[pkt.SSRC]; retired {
-				// Ignore delayed packets arriving from a retired pre-switch SSRC.
+		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
+			// Only allow switching active SSRC on a VP8 keyframe start packet so
+			// legal source switch-back (e.g. A -> B -> A) works cleanly while
+			// delayed inter-frames from an old SSRC never disrupt the active stream.
+			if (payload[0] & 0x01) != 0 {
 				m.droppedFrames++
 				return nil
 			}
-		}
-		if m.inFrame {
-			// Previous frame never saw its RTP Marker packet; drop it and wait
-			// for a clean keyframe so inter-frames do not reference missing data.
-			m.droppedFrames++
-			m.needKeyframe = true
-		}
-		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
-			// Encoder/SSRC switched mid-recording: retire old SSRC, reset RTP clock
-			// baseline while keeping WebM timestamps monotonic, and require a validated keyframe.
-			if m.retiredSSRCs == nil {
-				m.retiredSSRCs = make(map[uint32]struct{}, 4)
-			}
-			if len(m.retiredSSRCs) < 16 {
-				m.retiredSSRCs[m.streamSSRC] = struct{}{}
+			if m.inFrame {
+				m.droppedFrames++
 			}
 			m.hasBaseTS = false
 			m.hasLastFrameSeq = false
+			m.hasLastEmittedSeq = false
 			m.baseTSMSOffset = m.lastTSMS
 			m.needKeyframe = true
 			m.streamSSRC = pkt.SSRC
-		} else if !m.hasStreamSSRC {
-			m.hasStreamSSRC = true
-			m.streamSSRC = pkt.SSRC
-		} else if m.hasLastFrameSeq && pkt.SequenceNumber != m.lastFrameEndSeq+1 {
-			// Cross-frame RTP sequence gap detected (one or more packets or an entire
-			// reference frame was lost); require a validated keyframe before emitting
-			// any subsequent inter-frames.
-			m.needKeyframe = true
+		} else {
+			if m.inFrame {
+				// Previous frame never saw its RTP Marker packet; drop it and wait
+				// for a clean keyframe so inter-frames do not reference missing data.
+				m.droppedFrames++
+				m.needKeyframe = true
+			}
+			if !m.hasStreamSSRC {
+				m.hasStreamSSRC = true
+				m.streamSSRC = pkt.SSRC
+			} else if m.hasLastFrameSeq && pkt.SequenceNumber != m.lastFrameEndSeq+1 {
+				// Cross-frame RTP sequence gap detected (one or more packets or an entire
+				// reference frame was lost); require a validated keyframe before emitting
+				// any subsequent inter-frames.
+				m.needKeyframe = true
+			}
 		}
 		m.frameBuf.Reset()
 		m.inFrame = true
 		m.frameSSRC = pkt.SSRC
+		m.frameStartSeq = pkt.SequenceNumber
 		m.frameSeq = pkt.SequenceNumber
 		m.frameTS = pkt.Timestamp
 		m.frameTime = at
 	} else {
+		// Delayed continuation/tail packets from a foreign SSRC are ignored
+		// without disrupting the active stream's in-flight frame or reference chain.
+		if m.hasStreamSSRC && pkt.SSRC != m.streamSSRC {
+			m.droppedFrames++
+			return nil
+		}
 		// Enforce strict per-frame SSRC, timestamp, and uint16 RTP sequence continuity
 		// so packet loss, duplicates, or intra-frame reordering never emit corrupt VP8.
 		if !m.inFrame || pkt.SSRC != m.frameSSRC || pkt.Timestamp != m.frameTS || pkt.SequenceNumber != m.frameSeq+1 {
@@ -429,6 +437,8 @@ func (m *vp8WebMMuxer) emitFrame(frame []byte, rtpTS uint32, at time.Time) error
 	if isKeyframe {
 		m.keyframes++
 	}
+	m.hasLastEmittedSeq = true
+	m.lastEmittedSeq = m.frameStartSeq
 	return nil
 }
 
@@ -453,8 +463,11 @@ func (m *vp8WebMMuxer) computeTimestampMS(rtpTS uint32, at time.Time) (uint64, b
 		return 0, false
 	}
 	if delta == 0 {
-		// Drop duplicate frames sharing the same RTP timestamp unless this is a
-		// synthetic flat-RTP stream with strictly advancing event wall-clock timestamps.
+		// Drop duplicate retransmitted frames (identical RTP TS and start sequence,
+		// even if event wall-clock increased) as well as same-TS frames on active clocks.
+		if m.hasLastEmittedSeq && m.frameStartSeq == m.lastEmittedSeq {
+			return 0, false
+		}
 		if m.accumTicks > 0 || at.IsZero() || m.lastEventTime.IsZero() || !at.After(m.lastEventTime) {
 			return 0, false
 		}

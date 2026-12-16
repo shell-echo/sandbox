@@ -172,7 +172,7 @@ func TestHandlerRevokesSilentSlowClientWithinBoundedDeadline(t *testing.T) {
 	select {
 	case <-serverDone:
 		elapsed := time.Since(start)
-		if elapsed > 1200*time.Millisecond {
+		if elapsed > 800*time.Millisecond {
 			t.Fatalf("silent client revocation took %v; expected bounded teardown near %v", elapsed, revokedCloseGraceTimeout)
 		}
 	case <-time.After(2 * time.Second):

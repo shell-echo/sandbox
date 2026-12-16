@@ -557,6 +557,98 @@ class TestDeerFlowProvider(unittest.TestCase):
             fail_remove2 = False
             provider2.shutdown()
 
+    def test_release_interrupt_stop_timeout_and_shutdown_wait_conserve_capacity(self):
+        from sandbox import SandboxClient, SandboxError
+
+        # 1. P1-01: KeyboardInterrupt during remove_instance MUST keep physical instance tracked.
+        client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_remove = client.remove_instance
+        interrupt_once = True
+
+        def interrupting_remove(iid: str):
+            nonlocal interrupt_once
+            if interrupt_once:
+                interrupt_once = False
+                raise KeyboardInterrupt("simulated interrupt during remove")
+            return orig_remove(iid)
+
+        client.remove_instance = interrupting_remove  # type: ignore[method-assign]
+        provider = self.df_mod.DeerFlowSandboxProvider(client=client, replicas=1)
+        try:
+            sid = provider.acquire("t-int", user_id="u-1")
+            with self.assertRaises(KeyboardInterrupt):
+                provider.release(sid)
+            self.assertEqual(len(provider._releasing_instances), 1)
+            self.assertEqual(len(_DeerFlowMockServer.instances), 1)
+            with self.assertRaises(Exception) as cap_ctx:
+                provider.acquire("t-int-2", user_id="u-1")
+            self.assertIn("capacity", str(cap_ctx.exception).lower())
+            provider.shutdown()
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+            self.assertEqual(provider._releasing_instances, {})
+        finally:
+            provider.shutdown()
+
+        # 2. P2-05: stop_instance timeout followed by successful remove_instance releases capacity immediately.
+        _DeerFlowMockServer.instances.clear()
+        client2 = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+
+        def timeout_stop(_iid: str):
+            raise TimeoutError("stop response timeout")
+
+        client2.stop_instance = timeout_stop  # type: ignore[method-assign]
+        provider2 = self.df_mod.DeerFlowSandboxProvider(client=client2, replicas=1)
+        try:
+            sid1 = provider2.acquire("t-stop-to", user_id="u-1")
+            provider2.release(sid1)
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+            self.assertEqual(provider2._releasing_instances, {})
+            # Capacity MUST be free now for a new acquire!
+            sid2 = provider2.acquire("t-stop-to-2", user_id="u-1")
+            self.assertIsNotNone(provider2.get(sid2))
+        finally:
+            provider2.shutdown()
+
+        # 3. P3-02: Concurrent shutdown() waits for in-flight release to complete before returning.
+        _DeerFlowMockServer.instances.clear()
+        client3 = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_remove3 = client3.remove_instance
+        entered_remove = threading.Event()
+        allow_remove = threading.Event()
+
+        def blocking_remove(iid: str):
+            entered_remove.set()
+            allow_remove.wait(timeout=5.0)
+            return orig_remove3(iid)
+
+        client3.remove_instance = blocking_remove  # type: ignore[method-assign]
+        provider3 = self.df_mod.DeerFlowSandboxProvider(client=client3, replicas=1)
+        try:
+            sid = provider3.acquire("t-drain", user_id="u-1")
+            rel_thread = threading.Thread(target=provider3.release, args=(sid,))
+            rel_thread.start()
+            self.assertTrue(entered_remove.wait(timeout=5.0))
+
+            shutdown_done = threading.Event()
+
+            def run_shutdown():
+                provider3.shutdown()
+                shutdown_done.set()
+
+            sd_thread = threading.Thread(target=run_shutdown)
+            sd_thread.start()
+            # shutdown() must NOT return while in-flight remove is still blocked.
+            self.assertFalse(shutdown_done.wait(timeout=0.05))
+            allow_remove.set()
+            rel_thread.join(timeout=5.0)
+            sd_thread.join(timeout=5.0)
+            self.assertTrue(shutdown_done.is_set())
+            self.assertEqual(_DeerFlowMockServer.instances, {})
+            self.assertEqual(provider3._releasing_instances, {})
+        finally:
+            allow_remove.set()
+            provider3.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

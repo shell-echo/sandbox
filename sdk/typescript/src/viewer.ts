@@ -543,6 +543,14 @@ export class SandboxViewer {
         if (cs === "connected") {
           this.setState("connected");
         } else if (cs === "failed") {
+          // Advance generation, abort any pending signaling, and tear down transport
+          // so delayed PeerConnection events can never resurrect a failed session.
+          this.generation += 1;
+          if (this.signalingAbort) {
+            this.signalingAbort.abort();
+            this.signalingAbort = null;
+          }
+          this.cleanupTransport();
           this.setState("failed", "webrtc peer failed", "network");
         } else if (cs === "closed" || cs === "disconnected") {
           if (this.state === "connected") {

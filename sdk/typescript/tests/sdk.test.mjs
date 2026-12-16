@@ -472,4 +472,33 @@ test("SandboxViewer settles re-entrant disconnect callbacks and blocks late even
   pcLate.connectionState = "connected";
   pcLate.onconnectionstatechange?.();
   assert.equal(lateViewer.currentState, "failed");
+
+  // 4. Native PeerConnection "failed" event tears down transport and cannot be resurrected by late "connected".
+  const { pc: pcNativeFail } = makeFakePeerConnection();
+  const nativeFailViewer = new SandboxViewer({
+    gatewayURI: "https://gateway.example.test/desktop/live",
+    connectionTicket: "ticket-native-fail",
+    mode: "desktop",
+    peerConnectionFactory: () => pcNativeFail,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          answer: { type: "answer", sdp: "v=0\r\n" },
+          connection_id: "conn-nf",
+          access_mode: "view",
+          recording_mode: "disabled",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      ),
+  });
+  await nativeFailViewer.connect();
+  assert.equal(nativeFailViewer.currentState, "connected");
+  pcNativeFail.connectionState = "failed";
+  pcNativeFail.onconnectionstatechange?.();
+  assert.equal(nativeFailViewer.currentState, "failed");
+  assert.equal(pcNativeFail.closed, true);
+  // Late connected event MUST be ignored.
+  pcNativeFail.connectionState = "connected";
+  pcNativeFail.onconnectionstatechange?.();
+  assert.equal(nativeFailViewer.currentState, "failed");
 });

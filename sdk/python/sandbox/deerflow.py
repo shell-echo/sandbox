@@ -402,7 +402,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         # for the same scope never overwrite earlier unreleased containers.
         self._releasing_instances: dict[str, tuple[str, tuple[str, str] | None]] = {}
         self._orphan_instances: set[str] = set()
-        self._destroying_instances: set[str] = set()
+        self._destroying_events: dict[str, threading.Event] = {}
         self._reserved: int = 0
         self._pending_scopes: dict[tuple[str, str], _PendingAcquire] = {}
         self._scope_to_id: dict[tuple[str, str], str] = {}
@@ -555,43 +555,80 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 self._destroy_instance_singleflight(instance_id, track_as_orphan=True)
 
     def _destroy_instance_singleflight(
-        self, instance_id: str, *, track_as_orphan: bool, raise_on_error: bool = False
+        self,
+        instance_id: str,
+        *,
+        track_as_orphan: bool,
+        raise_on_error: bool = False,
+        wait_inflight: bool = False,
     ) -> bool:
-        with self._lock:
-            if instance_id in self._destroying_instances:
-                return False
-            self._destroying_instances.add(instance_id)
+        while True:
+            with self._lock:
+                inflight = self._destroying_events.get(instance_id)
+                if inflight is not None:
+                    if not wait_inflight:
+                        return False
+                else:
+                    done_event = threading.Event()
+                    self._destroying_events[instance_id] = done_event
+                    break
+            inflight.wait()
+            with self._lock:
+                still_tracked = (
+                    instance_id in self._releasing_instances
+                    or instance_id in self._orphan_instances
+                )
+            if not still_tracked:
+                return True
 
-        first_err: Exception | None = None
+        stop_err: Exception | None = None
+        remove_err: Exception | None = None
+        removed_confirmed = False
         try:
             try:
                 self._client.stop_instance(instance_id)
             except SandboxError as exc:
                 if exc.status not in (404, 409):
-                    first_err = exc
+                    stop_err = exc
             except Exception as exc:
-                first_err = exc
+                stop_err = exc
             try:
                 self._client.remove_instance(instance_id)
+                removed_confirmed = True
             except SandboxError as exc:
-                if exc.status != 404:
-                    first_err = first_err or exc
+                if exc.status == 404:
+                    removed_confirmed = True
+                else:
+                    remove_err = exc
             except Exception as exc:
-                first_err = first_err or exc
+                remove_err = exc
         finally:
+            # Only release physical capacity tracking once removal is explicitly
+            # confirmed (HTTP 2xx or 404). BaseException interruptions (such as
+            # KeyboardInterrupt or SystemExit) leave removed_confirmed=False so
+            # physical instances are never silently dropped from capacity accounting.
             with self._lock:
-                self._destroying_instances.discard(instance_id)
-                if first_err is None:
+                self._destroying_events.pop(instance_id, None)
+                if removed_confirmed:
                     self._releasing_instances.pop(instance_id, None)
                     self._orphan_instances.discard(instance_id)
                 elif track_as_orphan:
                     self._orphan_instances.add(instance_id)
+            done_event.set()
 
-        if first_err is not None:
-            if raise_on_error:
-                raise first_err
-            return False
-        return True
+        if removed_confirmed:
+            if stop_err is not None:
+                logger.warning(
+                    "stop_instance failed for %s before successful remove_instance: %s",
+                    instance_id,
+                    stop_err,
+                )
+            return True
+
+        err = remove_err or stop_err
+        if err is not None and raise_on_error:
+            raise err
+        return False
 
     def get(self, sandbox_id: str) -> Sandbox | None:
         with self._lock:
@@ -648,11 +685,11 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 failed += 1
                 logger.warning("Error releasing sandbox %s during shutdown: %s", sid, exc)
         for iid in releasing_iids:
-            if not self._destroy_instance_singleflight(iid, track_as_orphan=False):
+            if not self._destroy_instance_singleflight(iid, track_as_orphan=False, wait_inflight=True):
                 failed += 1
                 logger.warning("Error cleaning up releasing instance %s during shutdown", iid)
         for iid in orphans:
-            if not self._destroy_instance_singleflight(iid, track_as_orphan=True):
+            if not self._destroy_instance_singleflight(iid, track_as_orphan=True, wait_inflight=True):
                 failed += 1
                 logger.warning("Error cleaning up orphan instance %s during shutdown", iid)
         if failed:

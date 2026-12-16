@@ -48,11 +48,12 @@ func runInit(profile, outDir string, force bool, out interface{ Write([]byte) (i
 		envContent = composeStarterEnv
 	case "compact-prod":
 		configContent = compactProdStarterConfig
-		cleanOut := filepath.ToSlash(filepath.Clean(outDir))
-		if !strings.HasPrefix(cleanOut, "/") && !strings.HasPrefix(cleanOut, "./") && !strings.HasPrefix(cleanOut, "../") {
-			cleanOut = "./" + cleanOut
+		absOut, err := filepath.Abs(outDir)
+		if err != nil {
+			return fmt.Errorf("resolve output directory: %w", err)
 		}
-		envContent = fmt.Sprintf(compactProdStarterEnvTemplate, cleanOut+"/config.toml", cleanOut+"/secrets")
+		absOut = filepath.ToSlash(filepath.Clean(absOut))
+		envContent = fmt.Sprintf(compactProdStarterEnvTemplate, absOut+"/config.toml", absOut+"/secrets")
 	default:
 		return fmt.Errorf("unsupported profile %q (expected dev, compose, or compact-prod)", profile)
 	}
