@@ -530,7 +530,7 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
                 self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
 
             # 2. ALL POST routes (/api/slots/grant, /api/coding/exec, etc.) reject missing token,
-            #    cross-site/null origins (403), and non-JSON Content-Type (415).
+            #    cross-site/null/foreign origins (403), and non-JSON Content-Type (415).
             for endpoint, payload in (
                 ("/api/slots/grant", b'{"capability":"vscode"}'),
                 ("/api/coding/exec", b'{"command":"id"}'),
@@ -538,8 +538,10 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
                 for hdrs, expected_code in (
                     ({"Content-Type": "application/json"}, 403),
                     ({"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token, "Origin": "null"}, 403),
+                    ({"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token, "Origin": "http://evil.example:9999"}, 403),
                     ({"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token, "Sec-Fetch-Site": "cross-site"}, 403),
                     ({"Content-Type": "text/plain", "X-Workbench-Token": ctrl.workbench_token}, 415),
+                    ({"Content-Type": "application/json-evil", "X-Workbench-Token": ctrl.workbench_token}, 415),
                 ):
                     req = urllib.request.Request(
                         f"http://127.0.0.1:{wb_port}{endpoint}",
@@ -551,8 +553,12 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
                         urllib.request.urlopen(req)
                     self.assertEqual(ctx.exception.code, expected_code)
 
-            # 3. Valid X-Workbench-Token can issue a grant, revoke globally, and takeover MUST NOT un-revoke!
-            valid_hdrs = {"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token}
+            # 3. Valid X-Workbench-Token + matching Origin + JSON charset parameter succeeds.
+            valid_hdrs = {
+                "Content-Type": "application/json; charset=utf-8",
+                "Origin": f"http://127.0.0.1:{wb_port}",
+                "X-Workbench-Token": ctrl.workbench_token,
+            }
             req_grant = urllib.request.Request(
                 f"http://127.0.0.1:{wb_port}/api/slots/grant",
                 data=b'{"capability":"vscode"}',
@@ -598,6 +604,28 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
         finally:
             wb_httpd.shutdown()
             wb_httpd.server_close()
+
+    def test_stale_lease_revocation_never_revokes_grants_from_newer_lease(self):
+        bridge = ComposableBridge(
+            shared_volume="sandbox-wb-vol-1",
+            coding_instance_id="sb-coding-1",
+            composable_endpoint=f"http://127.0.0.1:{self.port}",
+            api_token=_FakeComposableServer.token,
+            workspace_id="ws-lease-iso",
+        )
+        bridge.attach("vscode")
+        old_grant = bridge.issue_grant("vscode")["grant_id"]
+        revoked_ver = bridge.mark_revoked()
+        # Operator resets lease and issues a brand-new grant BEFORE the old revoke finishes!
+        bridge.reset_lease()
+        new_grant = bridge.issue_grant("vscode")["grant_id"]
+
+        report = bridge.revoke_all_grants(mark_revoked=False, max_lease_version=revoked_ver)
+        self.assertFalse(report["partial_failure"])
+        self.assertEqual(report["revoked"], [old_grant])
+        self.assertNotIn(new_grant, report["revoked"])
+        self.assertEqual([g["grant_id"] for g in bridge.snapshot()["active_grants"]], [new_grant])
+        bridge.close()
 
 
 if __name__ == "__main__":

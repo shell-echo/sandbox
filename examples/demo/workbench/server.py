@@ -102,9 +102,10 @@ class ComposableBridge:
         self._lock = threading.RLock()
         self._cond = threading.Condition(self._lock)
         self._active_grants: dict[str, dict[str, str]] = {}
+        self._grant_versions: dict[str, int] = {}
         self._revoked: bool = False
         self._lease_version: int = 1
-        self._inflight_issues: int = 0
+        self._inflight_by_version: dict[int, int] = {}
         self._revoke_pool: concurrent.futures.ThreadPoolExecutor | None = (
             concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="wb-revoke")
             if self.live_enabled
@@ -408,6 +409,7 @@ class ComposableBridge:
             stale = [gid for gid, meta in self._active_grants.items() if meta.get("capability") == cap]
             for gid in stale:
                 self._active_grants.pop(gid, None)
+                self._grant_versions.pop(gid, None)
         return {"ok": True, "workspace_id": res.workspace_id, "capability": res.capability}
 
     def issue_grant(self, capability: str) -> dict[str, Any]:
@@ -420,7 +422,7 @@ class ComposableBridge:
             if self._revoked:
                 raise SessionRevokedError("会话已实时吊销（403 SESSION_REVOKED），请先点击「重置会话」")
             lease_version = self._lease_version
-            self._inflight_issues += 1
+            self._inflight_by_version[lease_version] = self._inflight_by_version.get(lease_version, 0) + 1
 
         try:
             grant = self._client.issue_slot_grant(self.workspace_id, cap)
@@ -439,6 +441,7 @@ class ComposableBridge:
                 else:
                     # Never persist one-time grant_token in polling state snapshots.
                     self._active_grants[grant.grant_id] = grant_meta
+                    self._grant_versions[grant.grant_id] = lease_version
 
             if invalidated:
                 # Compensating revocation: lease was revoked/rotated while issuance was in flight.
@@ -453,6 +456,7 @@ class ComposableBridge:
                 if not compensated:
                     with self._lock:
                         self._active_grants[grant.grant_id] = grant_meta
+                        self._grant_versions[grant.grant_id] = lease_version
                     raise SessionRevokedError(
                         f"会话在签发期间已被吊销，但补偿吊销 Grant {grant.grant_id} 失败，请在能力槽位面板重试吊销"
                     )
@@ -468,7 +472,11 @@ class ComposableBridge:
             }
         finally:
             with self._lock:
-                self._inflight_issues -= 1
+                cur = self._inflight_by_version.get(lease_version, 0)
+                if cur <= 1:
+                    self._inflight_by_version.pop(lease_version, None)
+                else:
+                    self._inflight_by_version[lease_version] = cur - 1
                 self._cond.notify_all()
 
     def revoke_grant(self, grant_id: str) -> dict[str, Any]:
@@ -482,21 +490,39 @@ class ComposableBridge:
             raise RuntimeError(f"gateway did not confirm revocation for grant {gid}")
         with self._lock:
             self._active_grants.pop(gid, None)
+            self._grant_versions.pop(gid, None)
         return {"ok": True, "grant_id": res.grant_id, "revoked": True}
 
-    def revoke_all_grants(self, timeout_seconds: float = 5.0, *, mark_revoked: bool = True) -> dict[str, Any]:
+    def revoke_all_grants(
+        self,
+        timeout_seconds: float = 5.0,
+        *,
+        mark_revoked: bool = True,
+        max_lease_version: int | None = None,
+    ) -> dict[str, Any]:
         deadline = time.monotonic() + max(0.05, float(timeout_seconds))
         with self._lock:
             if mark_revoked:
                 self._revoked = True
                 self._lease_version += 1
-            while self._inflight_issues > 0:
+                target_version = self._lease_version
+            else:
+                target_version = self._lease_version if max_lease_version is None else max_lease_version
+
+            def _has_matching_inflight() -> bool:
+                return any(ver <= target_version and cnt > 0 for ver, cnt in self._inflight_by_version.items())
+
+            while _has_matching_inflight():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
                 self._cond.wait(timeout=remaining)
-            inflight_remaining = self._inflight_issues > 0
-            grant_ids = list(self._active_grants.keys())
+            inflight_remaining = _has_matching_inflight()
+            grant_ids = [
+                gid
+                for gid in self._active_grants
+                if self._grant_versions.get(gid, 0) <= target_version
+            ]
 
         if not self.live_enabled or self._client is None:
             return {"revoked": [], "failed": [], "partial_failure": False}
@@ -546,7 +572,9 @@ class ComposableBridge:
 
         with self._lock:
             for gid in revoked:
-                self._active_grants.pop(gid, None)
+                if self._grant_versions.get(gid, 0) <= target_version:
+                    self._active_grants.pop(gid, None)
+                    self._grant_versions.pop(gid, None)
         return {
             "revoked": sorted(revoked),
             "failed": sorted(failed, key=lambda item: item["grant_id"]),
@@ -644,6 +672,7 @@ class WorkbenchController:
                 self.audit_log = self.audit_log[:80]
 
     def set_control_mode(self, mode: str, reason: str = "") -> dict[str, Any]:
+        revoked_version: int | None = None
         with self._lock:
             if self.control_mode == "REVOKED" and mode in ("HUMAN", "AGENT"):
                 raise SessionRevokedError("会话已吊销（403 SESSION_REVOKED），请先点击「重置会话」签发新租约")
@@ -656,12 +685,15 @@ class WorkbenchController:
                 if self._cancel_event is not None:
                     self._cancel_event.set()
                 self.control_banner = reason or "会话租约已实时吊销（403 SESSION_REVOKED）— 桌面已锁定只读，Agent 动作立即阻断"
-                # Update Bridge revoked state atomically under self._lock so concurrent
-                # reset/revoke cannot desynchronize Controller and Bridge leases.
-                self.composable.mark_revoked()
+                # Update Bridge revoked state atomically under self._lock and capture the
+                # exact lease version so stale revocations never touch grants from a newer lease.
+                revoked_version = self.composable.mark_revoked()
         grant_report = {"revoked": [], "failed": [], "partial_failure": False}
         if mode == "REVOKED":
-            grant_report = self.composable.revoke_all_grants(mark_revoked=False)
+            grant_report = self.composable.revoke_all_grants(
+                mark_revoked=False,
+                max_lease_version=revoked_version,
+            )
             if grant_report["revoked"]:
                 self.audit(
                     "composable.grants_revoked",
@@ -1124,12 +1156,30 @@ def make_handler(ctrl: WorkbenchController):
         def _require_workbench_auth(self) -> bool:
             token = self.headers.get("X-Workbench-Token", "")
             fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
-            origin = (self.headers.get("Origin") or "").strip().lower()
-            content_type = (self.headers.get("Content-Type") or "").strip().lower()
-            if fetch_site == "cross-site" or origin == "null":
-                self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "cross-site or sandboxed origin blocked"})
+            origin = (self.headers.get("Origin") or "").strip()
+            host = (self.headers.get("Host") or "").strip().lower()
+            raw_ct = (self.headers.get("Content-Type") or "").strip()
+            media_type = raw_ct.split(";", 1)[0].strip().lower()
+
+            if fetch_site == "cross-site":
+                self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "cross-site request blocked"})
                 return False
-            if not content_type.startswith("application/json"):
+            if origin:
+                parsed_origin = urlparse(origin)
+                if (
+                    origin.lower() == "null"
+                    or parsed_origin.scheme.lower() not in ("http", "https")
+                    or not parsed_origin.netloc
+                    or parsed_origin.path not in ("", "/")
+                    or parsed_origin.params
+                    or parsed_origin.query
+                    or parsed_origin.fragment
+                    or not host
+                    or parsed_origin.netloc.lower() != host
+                ):
+                    self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "origin does not match workbench host"})
+                    return False
+            if media_type != "application/json":
                 self._send_json(415, {"ok": False, "code": "UNSUPPORTED_MEDIA_TYPE", "error": "Content-Type must be application/json"})
                 return False
             if not secrets.compare_digest(token, ctrl.workbench_token):
