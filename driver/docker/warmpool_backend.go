@@ -10,7 +10,6 @@ import (
 
 	"github.com/moby/moby/client"
 
-	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 )
 
@@ -18,11 +17,15 @@ import (
 // sandbox profile while keeping non-root, read-only rootfs, cap-drop ALL, and
 // network-none standby invariants.
 type WarmPoolProfileSpec struct {
-	Image       string
-	Command     []string
-	MemoryBytes int64
-	NanoCPUs    int64
-	PidsLimit   int64
+	Image            string
+	Command          []string
+	WorkingDirectory string
+	User             string
+	MemoryBytes      int64
+	NanoCPUs         int64
+	PidsLimit        int64
+	Tmpfs            map[string]string
+	SpecDigest       string
 }
 
 type networkConnector interface {
@@ -91,35 +94,49 @@ func (b *WarmPoolBackend) CreateIdle(ctx context.Context, profile string) (warmp
 		cmd = b.driver.options.Command
 	}
 
+	user := spec.User
+	if user == "" {
+		user = b.driver.options.User
+	}
+	tmpfs := applyWorkloadTmpfsOwnership(spec.Tmpfs, user)
+	if len(tmpfs) == 0 {
+		tmpfs = map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"}
+	}
+
 	initProc := true
 	opCtx, cancel := b.driver.operationContext(ctx)
 	defer cancel()
+	labels := map[string]string{
+		managedLabel:                "true",
+		resourceKindLabel:           ResourceKindWarmIdle,
+		LabelComposableSlotID:       id,
+		LabelComposableCapabilityID: profile,
+		namespaceLabel:              b.driver.options.Namespace,
+		controllerLabel:             b.driver.options.ControllerID,
+	}
+	if spec.SpecDigest != "" {
+		labels[LabelComposableSpecDigest] = spec.SpecDigest
+	}
 	_, err = b.driver.engine.create(opCtx, createRequest{
 		name:        containerName(id),
 		image:       spec.Image,
 		command:     append([]string(nil), cmd...),
+		workingDir:  spec.WorkingDirectory,
 		memoryBytes: mem,
 		nanoCPUs:    cpus,
 		pidsLimit:   pids,
 		stopTimeout: b.driver.options.StopTimeoutSeconds,
 		init:        &initProc,
-		user:        b.driver.options.User,
+		user:        user,
 		readonly:    true,
-		tmpfs:       map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"},
-		labels: map[string]string{
-			managedLabel:    "true",
-			instanceLabel:   id,
-			workloadLabel:   string(instance.WorkloadShell),
-			nameLabel:       "warm-" + profile,
-			namespaceLabel:  b.driver.options.Namespace,
-			controllerLabel: b.driver.options.ControllerID,
-		},
+		tmpfs:       tmpfs,
+		labels:      labels,
 	})
 	if err != nil {
 		return warmpool.IdleSlot{}, fmt.Errorf("create warm container: %w", err)
 	}
-	if err := b.driver.Start(ctx, id); err != nil {
-		_ = b.driver.Remove(ctx, id)
+	if err := b.driver.startResourceByKind(ctx, id, ResourceKindWarmIdle); err != nil {
+		_ = b.driver.removeResourceByKind(ctx, id, ResourceKindWarmIdle)
 		return warmpool.IdleSlot{}, fmt.Errorf("start warm container: %w", err)
 	}
 	return warmpool.IdleSlot{
@@ -134,7 +151,7 @@ func (b *WarmPoolBackend) CreateIdle(ctx context.Context, profile string) (warmp
 // AttachTenant verifies ownership and optionally attaches the claimed container
 // to a tenant-scoped restricted Docker network.
 func (b *WarmPoolBackend) AttachTenant(ctx context.Context, slot warmpool.IdleSlot, binding warmpool.TenantBinding) error {
-	info, err := b.driver.inspectOwned(ctx, slot.ID)
+	info, err := b.driver.inspectResourceByKind(ctx, slot.ID, ResourceKindWarmIdle)
 	if err != nil {
 		return err
 	}
@@ -157,7 +174,7 @@ func (b *WarmPoolBackend) AttachTenant(ctx context.Context, slot warmpool.IdleSl
 
 // Destroy forcefully tears down a warm or claimed container idempotently.
 func (b *WarmPoolBackend) Destroy(ctx context.Context, id string) error {
-	return b.driver.Remove(ctx, id)
+	return b.driver.removeResourceByKind(ctx, id, ResourceKindWarmIdle)
 }
 
 func randomWarmID(profile string) (string, error) {

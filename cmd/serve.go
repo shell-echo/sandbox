@@ -122,11 +122,40 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if err := instances.Recover(cmd.Context()); err != nil {
 		return fmt.Errorf("recover instances: %w", err)
 	}
-	apiServer, err := api.NewServer(config.Application.IsDevelopment(), config.Server.API, instances)
+	composableRT, closeComposable, err := newComposableRuntime(
+		cmd.Context(),
+		config.Application,
+		config.Server,
+		config.Runtime,
+		config.Repository,
+		config.Deployment,
+		config.DeploymentWarmPoolExplicit,
+		config.CloneCapabilities(),
+		config.Composable,
+		runtimeDriver,
+		workspaceCoordinator,
+	)
 	if err != nil {
 		return err
 	}
-	return server.RunE(enabledServers(apiServer, providerServer))
+	defer func() { result = errors.Join(result, closeComposable()) }()
+
+	var apiOpts []api.ServerOption
+	if composableRT.auth != nil {
+		apiOpts = append(apiOpts, api.WithLocalAuthenticator(composableRT.auth))
+	}
+	if composableRT.deps != nil {
+		apiOpts = append(apiOpts, api.WithComposableAPI(composableRT.deps))
+	}
+	apiServer, err := api.NewServer(config.Application.IsDevelopment(), config.Server.API, instances, apiOpts...)
+	if err != nil {
+		return err
+	}
+	servers := enabledServers(apiServer, providerServer)
+	if composableRT.gateway != nil {
+		servers["composable-gateway"] = composableRT.gateway
+	}
+	return server.RunE(servers)
 }
 
 func enabledServers(apiServer, providerServer server.Server) map[string]server.Server {

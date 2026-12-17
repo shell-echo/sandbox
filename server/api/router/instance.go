@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal"
@@ -30,6 +31,10 @@ func (h instanceHandler) create(c *gonic.Context) {
 			return
 		}
 		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	if strings.HasPrefix(strings.ToLower(request.WorkspaceVolume), "sbx-ws-") {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("workspace_volume prefix \"sbx-ws-\" is reserved for composable workspaces")))
 		return
 	}
 	spec := instance.Spec{

@@ -165,7 +165,7 @@ func (b *Backend) ValidateMountEvidence(ctx context.Context, binding workspace.B
 	}
 	expectedHost := filepath.Join(b.root, filepath.FromSlash(relWorkspace))
 	if !evidence.Present || evidence.Kind != instance.WorkspaceMountBind || filepath.Clean(evidence.Source) != expectedHost {
-		return fmt.Errorf("posix bind mount source mismatch")
+		return fmt.Errorf("%w: posix bind mount source mismatch", instance.ErrOwnershipMismatch)
 	}
 	rootFS, err := os.OpenRoot(b.root)
 	if err != nil {
@@ -174,8 +174,14 @@ func (b *Backend) ValidateMountEvidence(ctx context.Context, binding workspace.B
 	defer rootFS.Close()
 
 	info, err := rootFS.Lstat(relWorkspace)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("posix workspace leaf directory missing or replaced")
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: posix workspace leaf directory missing", instance.ErrOwnershipMismatch)
+		}
+		return fmt.Errorf("lstat posix workspace leaf directory: %w", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: posix workspace leaf directory replaced", instance.ErrOwnershipMismatch)
 	}
 	return nil
 }

@@ -8,12 +8,19 @@ import (
 
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/server/api/gonic"
+	"github.com/shell-echo/sandbox/server/api/middleware"
 )
 
 // Init wires all routes and the not-found / method-not-allowed handlers onto
 // engine. Application handlers return their payload (or an error) through the
 // uniform response envelope via Context.Resp; add them here.
 func Init(engine *gonic.Engine, instances instance.Service) {
+	InitWithComposable(engine, instances, nil)
+}
+
+// InitWithComposable wires the Local /instances routes and, when composableDeps
+// is non-nil, the authenticated Local /composable routes.
+func InitWithComposable(engine *gonic.Engine, instances instance.Service, composableDeps *ComposableDeps) {
 	// Unknown route / method: return only the status code with an empty body so
 	// the browser shows its own default page.
 	engine.NoRoute(func(c *gonic.Context) { c.AbortWithStatus(http.StatusNotFound) })
@@ -24,11 +31,32 @@ func Init(engine *gonic.Engine, instances instance.Service) {
 	})
 
 	h := instanceHandler{service: instances}
-	engine.POST("/instances", h.create)
-	engine.GET("/instances", h.list)
-	engine.GET("/instances/:id", h.inspect)
-	engine.POST("/instances/:id/start", h.start)
-	engine.POST("/instances/:id/stop", h.stop)
-	engine.POST("/instances/:id/exec", h.exec)
-	engine.DELETE("/instances/:id", h.remove)
+	instScope := middleware.RequireScope(middleware.ScopeInstancesAdmin)
+	engine.POST("/instances", instScope, h.create)
+	engine.GET("/instances", instScope, h.list)
+	engine.GET("/instances/:id", instScope, h.inspect)
+	engine.POST("/instances/:id/start", instScope, h.start)
+	engine.POST("/instances/:id/stop", instScope, h.stop)
+	engine.POST("/instances/:id/exec", instScope, h.exec)
+	engine.DELETE("/instances/:id", instScope, h.remove)
+
+	if composableDeps != nil && composableDeps.Manager != nil {
+		ch := composableHandler{
+			manager: composableDeps.Manager,
+			grants:  composableDeps.Grants,
+		}
+		rd := middleware.RequireScope(middleware.ScopeComposableRd)
+		rw := middleware.RequireScope(middleware.ScopeComposableRW)
+		grt := middleware.RequireScope(middleware.ScopeComposableGrt)
+
+		engine.GET("/composable/capabilities", rd, ch.listCapabilities)
+		engine.POST("/composable/workspaces", rw, ch.createWorkspace)
+		engine.GET("/composable/workspaces", rd, ch.listWorkspaces)
+		engine.GET("/composable/workspaces/:id", rd, ch.inspectWorkspace)
+		engine.POST("/composable/workspaces/:id/slots", rw, ch.attachSlot)
+		engine.DELETE("/composable/workspaces/:id/slots/:slot", rw, ch.detachSlot)
+		engine.POST("/composable/workspaces/:id/slots/:slot/grants", grt, ch.issueGrant)
+		engine.DELETE("/composable/grants/:id", grt, ch.revokeGrant)
+		engine.DELETE("/composable/workspaces/:id", rw, ch.destroyWorkspace)
+	}
 }

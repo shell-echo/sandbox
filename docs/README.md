@@ -28,6 +28,7 @@
 
 - [Deployment Overview](deployment.md) ([中文](deployment.zh-CN.md))
 - [Local Workspace Storage](workspace-storage.md) ([中文](workspace-storage.zh-CN.md)) — Pluggable `docker_volume`, pre-mounted `posix` (CFS/NAS/EFS/JuiceFS/NFS), and `s3` snapshot storage with HEAD CAS and S3 `addressing_style`.
+- [Composable Optional Capabilities (`vscode` & `jupyter`)](composable-capabilities.md) ([中文](composable-capabilities.zh-CN.md)) — Startup-compiled declarative Capability Registry, Workspace Sessions, hardened Linux UDS Web Gateway, and real-time WebSocket revocation.
 - [Docker](docker.md) ([中文](docker.zh-CN.md))
 - [Kubernetes](kubernetes.md) ([中文](kubernetes.zh-CN.md)) · [Kubernetes Manifests](../deploy/kubernetes/README.md)
 - [Apple Container (macOS)](apple-container.md) ([中文](apple-container.zh-CN.md))

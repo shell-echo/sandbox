@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/shell-echo/sandbox/config"
 	"github.com/shell-echo/sandbox/internal/composable"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 )
@@ -70,7 +71,19 @@ func main() {
 	pool.ReplenishOnce(ctx)
 	fmt.Printf("1) Warm pool ready counts: %v\n", pool.Stats().ReadyByProfile)
 
-	mgr, err := composable.NewManager(pool)
+	enabled := true
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			composable.PresetCoding:  {Enabled: &enabled},
+			composable.PresetBrowser: {Enabled: &enabled},
+			composable.PresetDesktop: {Enabled: &enabled},
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mgr, err := composable.NewManager(pool, composable.WithRegistry(reg))
 	if err != nil {
 		log.Fatal(err)
 	}

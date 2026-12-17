@@ -1,0 +1,447 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/mount"
+
+	"github.com/shell-echo/sandbox/instance"
+)
+
+// SocketContainerTargetDir is the fixed container mount target for per-slot
+// host-controlled Unix Domain Socket directories.
+const SocketContainerTargetDir = "/run/sandbox-cap"
+
+// SlotCreatePlan is a compiled, server-validated execution plan for one
+// Composable capability slot container. It never exposes arbitrary Docker
+// HostConfig fields to callers.
+type SlotCreatePlan struct {
+	SlotID           string
+	WorkspaceKeyHash string
+	SessionID        string
+	SlotGeneration   uint64
+	CapabilityID     string
+	SpecDigest       string
+	Image            string
+	Command          []string
+	WorkingDirectory string
+	User             string
+	MemoryBytes      int64
+	NanoCPUs         int64
+	PidsLimit        int64
+	Tmpfs            map[string]string
+	WorkspaceMount   *instance.WorkspaceMountPlan
+	SocketHostDir    string
+}
+
+// SlotObservation captures the runtime status, PID, ownership labels, and
+// workspace mount evidence of a Composable slot container.
+type SlotObservation struct {
+	SlotID            string
+	Present           bool
+	Running           bool
+	Status            string
+	ContainerPID      int
+	ExitCode          int
+	OOMKilled         bool
+	Labels            map[string]string
+	WorkspaceEvidence instance.WorkspaceMountEvidence
+}
+
+// ManagedSlotResource represents one discovered Composable or WarmIdle container.
+type ManagedSlotResource struct {
+	SlotID           string
+	ResourceKind     string
+	Running          bool
+	WorkspaceKeyHash string
+	SessionID        string
+	SlotGeneration   uint64
+	CapabilityID     string
+	SpecDigest       string
+	CreatedAt        time.Time
+	Labels           map[string]string
+}
+
+func (p SlotCreatePlan) validate() error {
+	if err := instance.ValidateID(p.SlotID); err != nil {
+		return fmt.Errorf("invalid slot_id: %w", err)
+	}
+	if p.CapabilityID == "" || p.SpecDigest == "" || p.SlotGeneration == 0 {
+		return errors.New("capability_id, spec_digest, and positive slot_generation are required")
+	}
+	if p.Image == "" || len(p.Command) == 0 {
+		return errors.New("image and command are required")
+	}
+	if p.User == "" {
+		return errors.New("non-root numeric user is required")
+	}
+	if p.MemoryBytes <= 0 || p.NanoCPUs <= 0 || p.PidsLimit <= 0 {
+		return errors.New("positive memory, CPU, and PID limits are required")
+	}
+	if p.WorkspaceMount != nil {
+		if p.WorkspaceMount.Target != instance.WorkspaceTargetPath || p.WorkspaceMount.Source == "" {
+			return errors.New("invalid workspace mount plan")
+		}
+		if p.WorkspaceMount.Kind != instance.WorkspaceMountVolume && p.WorkspaceMount.Kind != instance.WorkspaceMountBind {
+			return fmt.Errorf("unsupported workspace mount kind %q", p.WorkspaceMount.Kind)
+		}
+		for k := range p.WorkspaceMount.Labels {
+			if !strings.HasPrefix(k, workspaceLabelPrefix) {
+				return fmt.Errorf("workspace mount label %q outside reserved prefix", k)
+			}
+		}
+	}
+	if p.SocketHostDir != "" {
+		if !filepath.IsAbs(p.SocketHostDir) || filepath.Clean(p.SocketHostDir) != p.SocketHostDir || p.SocketHostDir == "/" {
+			return errors.New("socket_host_dir must be a clean non-root absolute path")
+		}
+	}
+	return nil
+}
+
+// InspectPlatformInfo queries Docker Engine OS and security options for
+// startup platform boundary checks (P0-04).
+func (d *Driver) InspectPlatformInfo(ctx context.Context) (PlatformInfo, error) {
+	querier, ok := d.engine.(platformInfoEngine)
+	if !ok {
+		return PlatformInfo{}, errors.New("docker engine does not support platform info inspection")
+	}
+	opCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	return querier.info(opCtx)
+}
+
+// CreateComposableSlot prepares the capability image (respecting pull policy),
+// creates an isolated read-only/cap-drop-ALL/network-none container with
+// private composable-slot ownership labels, and starts it.
+func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) error {
+	if err := plan.validate(); err != nil {
+		return fmt.Errorf("%w: %v", instance.ErrInvalidSpec, err)
+	}
+
+	pullCtx, pullCancel := context.WithTimeout(ctx, time.Duration(d.options.PullTimeoutSeconds)*time.Second)
+	err := d.engine.ensureImage(pullCtx, plan.Image, d.options.PullPolicy)
+	pullCancel()
+	if err != nil {
+		return fmt.Errorf("prepare capability image %q: %w", plan.Image, err)
+	}
+
+	labels := map[string]string{
+		managedLabel:                "true",
+		resourceKindLabel:           ResourceKindComposableSlot,
+		namespaceLabel:              d.options.Namespace,
+		controllerLabel:             d.options.ControllerID,
+		LabelComposableSlotID:       plan.SlotID,
+		LabelComposableSlotGen:      strconv.FormatUint(plan.SlotGeneration, 10),
+		LabelComposableCapabilityID: plan.CapabilityID,
+		LabelComposableSpecDigest:   plan.SpecDigest,
+	}
+	if plan.WorkspaceKeyHash != "" {
+		labels[LabelComposableWorkspaceHash] = plan.WorkspaceKeyHash
+	}
+	if plan.SessionID != "" {
+		labels[LabelComposableSessionID] = plan.SessionID
+	}
+	var mountCopy *instance.WorkspaceMountPlan
+	if plan.WorkspaceMount != nil {
+		cp := *plan.WorkspaceMount
+		mountCopy = &cp
+		for k, v := range plan.WorkspaceMount.Labels {
+			if strings.HasPrefix(k, workspaceLabelPrefix) {
+				labels[k] = v
+			}
+		}
+	}
+
+	var extraMounts []mount.Mount
+	if plan.SocketHostDir != "" {
+		extraMounts = append(extraMounts, mount.Mount{
+			Type:        mount.TypeBind,
+			Source:      plan.SocketHostDir,
+			Target:      SocketContainerTargetDir,
+			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
+		})
+	}
+
+	tmpfsCopy := applyWorkloadTmpfsOwnership(plan.Tmpfs, plan.User)
+	if len(tmpfsCopy) == 0 {
+		tmpfsCopy = map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"}
+	}
+
+	initProc := true
+	opCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	_, err = d.engine.create(opCtx, createRequest{
+		name:           containerName(plan.SlotID),
+		image:          plan.Image,
+		command:        append([]string(nil), plan.Command...),
+		workingDir:     plan.WorkingDirectory,
+		memoryBytes:    plan.MemoryBytes,
+		nanoCPUs:       plan.NanoCPUs,
+		pidsLimit:      plan.PidsLimit,
+		stopTimeout:    d.options.StopTimeoutSeconds,
+		init:           &initProc,
+		user:           plan.User,
+		readonly:       true,
+		tmpfs:          tmpfsCopy,
+		workspaceMount: mountCopy,
+		extraMounts:    extraMounts,
+		labels:         labels,
+	})
+	if err != nil {
+		return fmt.Errorf("create composable slot container: %w", err)
+	}
+
+	if err := d.startResourceByKind(ctx, plan.SlotID, ResourceKindComposableSlot); err != nil {
+		_ = d.removeResourceByKind(context.WithoutCancel(ctx), plan.SlotID, ResourceKindComposableSlot)
+		return fmt.Errorf("start composable slot container: %w", err)
+	}
+	return nil
+}
+
+// InspectComposableSlot inspects a composable-slot container verifying exact
+// controller, namespace, resource-kind, and slot-id ownership.
+func (d *Driver) InspectComposableSlot(ctx context.Context, slotID string) (SlotObservation, error) {
+	return d.InspectSlotByKind(ctx, slotID, ResourceKindComposableSlot)
+}
+
+// InspectSlotByKind inspects either a composable-slot or warm-idle container
+// verifying controller, namespace, resource-kind, and slot-id ownership (P0-7).
+func (d *Driver) InspectSlotByKind(ctx context.Context, slotID, resourceKind string) (SlotObservation, error) {
+	if resourceKind != ResourceKindComposableSlot && resourceKind != ResourceKindWarmIdle {
+		return SlotObservation{}, fmt.Errorf("%w: unsupported slot resource kind %q", instance.ErrInvalidSpec, resourceKind)
+	}
+	operationCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	info, err := d.inspectResourceByKind(operationCtx, slotID, resourceKind)
+	if errors.Is(err, instance.ErrNotFound) && !errors.Is(err, instance.ErrOwnershipMismatch) {
+		return SlotObservation{SlotID: slotID, Present: false}, nil
+	}
+	if err != nil {
+		return SlotObservation{}, err
+	}
+
+	labelsCopy := make(map[string]string, len(info.labels))
+	for k, v := range info.labels {
+		labelsCopy[k] = v
+	}
+
+	evidence := instance.WorkspaceMountEvidence{
+		Labels: make(map[string]string),
+	}
+	for k, v := range info.labels {
+		if strings.HasPrefix(k, workspaceLabelPrefix) {
+			evidence.Labels[k] = v
+		}
+	}
+	workspacePrefix := instance.WorkspaceTargetPath + "/"
+	for _, m := range info.mounts {
+		if m.destination == instance.WorkspaceTargetPath {
+			if !evidence.Present {
+				evidence.Present = true
+				evidence.Kind = m.kind
+				evidence.Source = m.source
+				evidence.Target = m.destination
+				evidence.ReadWrite = m.rw
+			} else {
+				evidence.ExtraWorkspaceMounts++
+			}
+		} else if strings.HasPrefix(m.destination, workspacePrefix) {
+			evidence.ExtraWorkspaceMounts++
+		}
+	}
+
+	return SlotObservation{
+		SlotID:            slotID,
+		Present:           true,
+		Running:           info.running && info.status == "running",
+		Status:            info.status,
+		ContainerPID:      info.pid,
+		ExitCode:          info.exitCode,
+		OOMKilled:         info.oomKilled,
+		Labels:            labelsCopy,
+		WorkspaceEvidence: evidence,
+	}, nil
+}
+
+// StopAndRemoveComposableSlot gracefully stops (best effort) and forcefully
+// removes an owned composable-slot container idempotently.
+func (d *Driver) StopAndRemoveComposableSlot(ctx context.Context, slotID string) error {
+	return d.StopAndRemoveSlotByKind(ctx, slotID, ResourceKindComposableSlot)
+}
+
+// StopAndRemoveSlotByKind stops and removes either a composable-slot or
+// warm-idle container verifying exact resource-kind ownership (P0-7).
+func (d *Driver) StopAndRemoveSlotByKind(ctx context.Context, slotID, resourceKind string) error {
+	if resourceKind != ResourceKindComposableSlot && resourceKind != ResourceKindWarmIdle {
+		return fmt.Errorf("%w: unsupported slot resource kind %q", instance.ErrInvalidSpec, resourceKind)
+	}
+	stopDuration := time.Duration(d.options.StopTimeoutSeconds+d.options.OperationTimeoutSeconds) * time.Second
+	opCtx, cancel := context.WithTimeout(ctx, stopDuration)
+	defer cancel()
+
+	info, err := d.inspectResourceByKind(opCtx, slotID, resourceKind)
+	if errors.Is(err, instance.ErrOwnershipMismatch) {
+		return err
+	}
+	if errors.Is(err, instance.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.running {
+		_ = d.engine.stop(opCtx, info.id, d.options.StopTimeoutSeconds)
+	}
+	if err := d.engine.remove(opCtx, info.id); err != nil && !cerrdefs.IsNotFound(err) {
+		return fmt.Errorf("remove %s container: %w", resourceKind, err)
+	}
+	return nil
+}
+
+// applyWorkloadTmpfsOwnership ensures non-sticky user-private tmpfs mounts
+// (such as /home/sandbox/.config, .local, .cache, .jupyter, .ipython) receive
+// explicit uid=<uid>,gid=<gid> options derived from the validated numeric
+// workload User so non-root processes can write under ReadonlyRootfs=true (P0-11).
+func applyWorkloadTmpfsOwnership(in map[string]string, user string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	uid, gid, hasNumeric := parseNumericUIDGID(user)
+	out := make(map[string]string, len(in))
+	for mountPath, opts := range in {
+		if hasNumeric && !strings.Contains(opts, "mode=1777") && !strings.Contains(opts, "uid=") && !strings.Contains(opts, "gid=") {
+			if opts != "" {
+				opts = opts + ","
+			}
+			opts = fmt.Sprintf("%suid=%d,gid=%d", opts, uid, gid)
+		}
+		out[mountPath] = opts
+	}
+	return out
+}
+
+func parseNumericUIDGID(user string) (uint64, uint64, bool) {
+	parts := strings.Split(user, ":")
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	uid, err1 := strconv.ParseUint(parts[0], 10, 32)
+	gid, err2 := strconv.ParseUint(parts[1], 10, 32)
+	if err1 != nil || err2 != nil || uid == 0 || gid == 0 {
+		return 0, 0, false
+	}
+	return uid, gid, true
+}
+
+// ListComposableSlots returns all containers managed by this controller with
+// resource-kind == composable-slot.
+func (d *Driver) ListComposableSlots(ctx context.Context) ([]ManagedSlotResource, error) {
+	return d.listResourcesByKind(ctx, ResourceKindComposableSlot)
+}
+
+// ListWarmIdleSlots returns all containers managed by this controller with
+// resource-kind == warm-idle.
+func (d *Driver) ListWarmIdleSlots(ctx context.Context) ([]ManagedSlotResource, error) {
+	return d.listResourcesByKind(ctx, ResourceKindWarmIdle)
+}
+
+func (d *Driver) listResourcesByKind(ctx context.Context, kind string) ([]ManagedSlotResource, error) {
+	opCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	containers, err := d.engine.listManaged(opCtx, d.options.Namespace, d.options.ControllerID)
+	if err != nil {
+		return nil, fmt.Errorf("list managed docker containers (%s): %w", kind, err)
+	}
+	out := make([]ManagedSlotResource, 0)
+	for _, c := range containers {
+		if c.labels[resourceKindLabel] != kind {
+			continue
+		}
+		slotID := c.labels[LabelComposableSlotID]
+		if slotID == "" {
+			// P0-04: Never silently omit a managed composable/warm container lacking
+			// its slot ID label; report an incomplete inventory so startup recovery
+			// refuses to release orphaned WorkspaceSessions.
+			return nil, fmt.Errorf("incomplete managed %s container inventory: missing %s label", kind, LabelComposableSlotID)
+		}
+		gen, _ := strconv.ParseUint(c.labels[LabelComposableSlotGen], 10, 64)
+		cpLabels := make(map[string]string, len(c.labels))
+		for k, v := range c.labels {
+			cpLabels[k] = v
+		}
+		out = append(out, ManagedSlotResource{
+			SlotID:           slotID,
+			ResourceKind:     kind,
+			Running:          c.running,
+			WorkspaceKeyHash: c.labels[LabelComposableWorkspaceHash],
+			SessionID:        c.labels[LabelComposableSessionID],
+			SlotGeneration:   gen,
+			CapabilityID:     c.labels[LabelComposableCapabilityID],
+			SpecDigest:       c.labels[LabelComposableSpecDigest],
+			CreatedAt:        c.createdAt,
+			Labels:           cpLabels,
+		})
+	}
+	slices.SortFunc(out, func(a, b ManagedSlotResource) int { return strings.Compare(a.SlotID, b.SlotID) })
+	return out, nil
+}
+
+func (d *Driver) inspectResourceByKind(ctx context.Context, id, expectedKind string) (containerInfo, error) {
+	if err := instance.ValidateID(id); err != nil {
+		return containerInfo{}, err
+	}
+	info, err := d.engine.inspect(ctx, containerName(id))
+	if err != nil {
+		return containerInfo{}, translateNotFound("inspect docker container", err)
+	}
+	if info.labels[managedLabel] != "true" ||
+		info.labels[resourceKindLabel] != expectedKind ||
+		info.labels[LabelComposableSlotID] != id ||
+		info.labels[namespaceLabel] != d.options.Namespace ||
+		info.labels[controllerLabel] != d.options.ControllerID {
+		return containerInfo{}, fmt.Errorf("%w: docker container %q is not owned as %s",
+			errors.Join(instance.ErrNotFound, instance.ErrOwnershipMismatch), containerName(id), expectedKind)
+	}
+	return info, nil
+}
+
+func (d *Driver) startResourceByKind(ctx context.Context, id, expectedKind string) error {
+	opCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	info, err := d.inspectResourceByKind(opCtx, id, expectedKind)
+	if err != nil {
+		return err
+	}
+	if err := d.engine.start(opCtx, info.id); err != nil {
+		return translateNotFound("start docker container", err)
+	}
+	return nil
+}
+
+func (d *Driver) removeResourceByKind(ctx context.Context, id, expectedKind string) error {
+	opCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	info, err := d.inspectResourceByKind(opCtx, id, expectedKind)
+	if errors.Is(err, instance.ErrOwnershipMismatch) {
+		return err
+	}
+	if errors.Is(err, instance.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := d.engine.remove(opCtx, info.id); err != nil && !cerrdefs.IsNotFound(err) {
+		return fmt.Errorf("remove docker container: %w", err)
+	}
+	return nil
+}

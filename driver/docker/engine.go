@@ -30,6 +30,7 @@ type createRequest struct {
 	name            string
 	image           string
 	command         []string
+	workingDir      string
 	labels          map[string]string
 	memoryBytes     int64
 	nanoCPUs        int64
@@ -41,6 +42,7 @@ type createRequest struct {
 	tmpfs           map[string]string
 	workspaceVolume string
 	workspaceMount  *instance.WorkspaceMountPlan
+	extraMounts     []mount.Mount
 }
 
 type containerMount struct {
@@ -59,6 +61,7 @@ type containerInfo struct {
 	paused     bool
 	restarting bool
 	dead       bool
+	pid        int
 	exitCode   int
 	oomKilled  bool
 	error      string
@@ -67,6 +70,7 @@ type containerInfo struct {
 type managedContainer struct {
 	labels    map[string]string
 	createdAt time.Time
+	running   bool
 }
 
 type mobyEngine struct {
@@ -137,13 +141,15 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 				Type:        mount.TypeBind,
 				Source:      request.workspaceMount.Source,
 				Target:      request.workspaceMount.Target,
+				ReadOnly:    request.workspaceMount.ReadOnly,
 				BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
 			})
 		case instance.WorkspaceMountVolume:
 			mounts = append(mounts, mount.Mount{
-				Type:   mount.TypeVolume,
-				Source: request.workspaceMount.Source,
-				Target: request.workspaceMount.Target,
+				Type:     mount.TypeVolume,
+				Source:   request.workspaceMount.Source,
+				Target:   request.workspaceMount.Target,
+				ReadOnly: request.workspaceMount.ReadOnly,
 			})
 		default:
 			return "", fmt.Errorf("unsupported workspace mount kind %q", request.workspaceMount.Kind)
@@ -155,11 +161,15 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			Target: instance.WorkspaceTargetPath,
 		})
 	}
+	if len(request.extraMounts) > 0 {
+		mounts = append(mounts, request.extraMounts...)
+	}
 	result, err := e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: request.name,
 		Config: &container.Config{
 			Image:       request.image,
 			Cmd:         request.command,
+			WorkingDir:  request.workingDir,
 			Labels:      request.labels,
 			StopTimeout: &request.stopTimeout,
 			User:        request.user,
@@ -236,6 +246,7 @@ func (e *mobyEngine) inspect(ctx context.Context, id string) (containerInfo, err
 		paused:     response.State.Paused,
 		restarting: response.State.Restarting,
 		dead:       response.State.Dead,
+		pid:        response.State.Pid,
 		exitCode:   response.State.ExitCode,
 		oomKilled:  response.State.OOMKilled,
 		error:      response.State.Error,
@@ -254,7 +265,9 @@ func (e *mobyEngine) listManaged(ctx context.Context, namespace, controllerID st
 	containers := make([]managedContainer, 0, len(result.Items))
 	for _, item := range result.Items {
 		containers = append(containers, managedContainer{
-			labels: item.Labels, createdAt: time.Unix(item.Created, 0).UTC(),
+			labels:    item.Labels,
+			createdAt: time.Unix(item.Created, 0).UTC(),
+			running:   strings.EqualFold(string(item.State), "running"),
 		})
 	}
 	return containers, nil
@@ -273,6 +286,30 @@ func (e *mobyEngine) stop(ctx context.Context, id string, timeout int) error {
 func (e *mobyEngine) remove(ctx context.Context, id string) error {
 	_, err := e.client.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	return err
+}
+
+type platformInfoEngine interface {
+	info(ctx context.Context) (PlatformInfo, error)
+}
+
+// PlatformInfo exposes the non-sensitive subset of Docker Engine Info needed
+// to enforce Phase 1 native Linux local Docker boundaries for UDS capabilities.
+type PlatformInfo struct {
+	OSType          string
+	OperatingSystem string
+	SecurityOptions []string
+}
+
+func (e *mobyEngine) info(ctx context.Context) (PlatformInfo, error) {
+	res, err := e.client.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return PlatformInfo{}, err
+	}
+	return PlatformInfo{
+		OSType:          res.Info.OSType,
+		OperatingSystem: res.Info.OperatingSystem,
+		SecurityOptions: append([]string(nil), res.Info.SecurityOptions...),
+	}, nil
 }
 
 func (e *mobyEngine) close() error {

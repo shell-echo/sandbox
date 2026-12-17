@@ -45,10 +45,10 @@ func (b *Backend) PrepareMount(_ context.Context, binding workspace.Binding) (in
 
 func (b *Backend) ValidateMountEvidence(_ context.Context, binding workspace.Binding, evidence instance.WorkspaceMountEvidence) error {
 	if !evidence.Present {
-		return fmt.Errorf("expected docker volume mount at %s", instance.WorkspaceTargetPath)
+		return fmt.Errorf("%w: expected docker volume mount at %s", instance.ErrOwnershipMismatch, instance.WorkspaceTargetPath)
 	}
 	if evidence.Kind != instance.WorkspaceMountVolume || evidence.Source != binding.VolumeName {
-		return fmt.Errorf("docker volume mount mismatch")
+		return fmt.Errorf("%w: docker volume mount mismatch", instance.ErrOwnershipMismatch)
 	}
 	return nil
 }

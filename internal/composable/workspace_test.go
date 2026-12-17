@@ -2,12 +2,14 @@ package composable
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/shell-echo/sandbox/config"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 )
 
@@ -56,6 +58,7 @@ func TestComposableWorkspaceHotAttachLazyRoutingAndFullMode(t *testing.T) {
 			{Profile: "browser", MinReady: 1, MaxIdle: 2, MaxAge: 5 * time.Minute},
 			{Profile: "desktop", MinReady: 0, MaxIdle: 1, MaxAge: 5 * time.Minute},
 			{Profile: "full", MinReady: 1, MaxIdle: 1, MaxAge: 5 * time.Minute},
+			{Profile: "python-ml", MinReady: 0, MaxIdle: 1, MaxAge: 5 * time.Minute},
 		},
 		ReplenishInterval: time.Hour,
 	}, backend)
@@ -65,7 +68,24 @@ func TestComposableWorkspaceHotAttachLazyRoutingAndFullMode(t *testing.T) {
 	defer func() { _ = pool.Close(context.Background()) }()
 	pool.ReplenishOnce(context.Background())
 
-	mgr, err := NewManager(pool)
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetCoding:  {Enabled: boolPtr(true)},
+			PresetBrowser: {Enabled: boolPtr(true)},
+			PresetDesktop: {Enabled: boolPtr(true)},
+			PresetFull:    {Enabled: boolPtr(true)},
+			"python-ml": {
+				Enabled: boolPtr(true),
+				Image:   "python:3.12-slim",
+				Command: []string{"/bin/sh", "-c", "sleep 3600"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	mgr, err := NewManager(pool, WithRegistry(reg))
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -99,6 +119,23 @@ func TestComposableWorkspaceHotAttachLazyRoutingAndFullMode(t *testing.T) {
 		t.Fatalf("shared volume mismatch: coding=%q browser=%q", codingVol, browserVol)
 	}
 
+	// 2b. Declarative custom capability works without any hardcoded enum changes.
+	mlSlot, err := mgr.AttachSlot(context.Background(), "ws-alpha", Capability("python-ml"))
+	if err != nil {
+		t.Fatalf("AttachSlot custom python-ml: %v", err)
+	}
+	if mlSlot.Capability != Capability("python-ml") {
+		t.Fatalf("unexpected custom slot: %+v", mlSlot)
+	}
+
+	// 2c. Disabled vscode capability is strictly rejected via Attach and ResolveForAction.
+	if _, err := mgr.AttachSlot(context.Background(), "ws-alpha", CapabilityVSCode); !errors.Is(err, ErrCapabilityDisabled) {
+		t.Fatalf("expected ErrCapabilityDisabled for disabled vscode attach, got %v", err)
+	}
+	if _, err := mgr.ResolveForAction(context.Background(), "ws-alpha", CapabilityVSCode, true); !errors.Is(err, ErrCapabilityDisabled) {
+		t.Fatalf("expected ErrCapabilityDisabled for disabled vscode resolve, got %v", err)
+	}
+
 	// 3. Hot-detach browser to reclaim RAM while coding stays alive.
 	if err := mgr.DetachSlot(context.Background(), "ws-alpha", CapabilityBrowser); err != nil {
 		t.Fatalf("DetachSlot browser: %v", err)
@@ -122,6 +159,10 @@ func TestComposableWorkspaceHotAttachLazyRoutingAndFullMode(t *testing.T) {
 		if err != nil || resolved.SlotID != fullID {
 			t.Fatalf("full workspace resolve(%s) = (%+v, %v), want slot %q", capName, resolved, err, fullID)
 		}
+	}
+	// Disabled vscode is NOT routed through composite "full".
+	if _, err := mgr.ResolveForAction(context.Background(), "ws-full", CapabilityVSCode, false); !errors.Is(err, ErrCapabilityDisabled) {
+		t.Fatalf("full workspace must reject disabled vscode, got %v", err)
 	}
 
 	// 5. Destroy both workspaces -> zero active containers left.

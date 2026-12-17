@@ -24,6 +24,13 @@ compress = true         # gzip rotated files
 host = '127.0.0.1' # explicitly change only behind a trusted network boundary
 port = 8080
 
+# Local API Bearer authentication (optional for legacy /instances dev; REQUIRED
+# when composable.enabled = true so /instances and /composable share one closed
+# auth boundary). Credentials file must be mode 0600 JSON with sha256 token hashes.
+[server.api_auth]
+mode = 'none' # 'none' | 'bearer_file'
+credentials_file = ''
+
 # This checked-in template is the explicit development profile. Start it with
 # `sandbox product serve -c /absolute/config.toml`. Development uses
 # distinct absolute mode-0600 dsn_file/bindings_file paths and is loopback-only.
@@ -679,3 +686,60 @@ mode = 'docker_volume'
 # max_path_depth = 64
 # max_path_bytes = 4096
 # max_concurrent_transfers = 2
+
+# Local Composable optional capability framework (strictly decoded; disabled by default).
+# Enabling composable requires [server.api_auth] mode = 'bearer_file' and stays
+# fail-closed in application.mode = 'production'.
+[composable]
+enabled = false
+default_workload_user = '1000:1000'
+max_total_slots = 32
+max_total_memory_bytes = 17179869184      # 16 GiB
+max_workspace_slots = 8
+max_workspace_memory_bytes = 8589934592   # 8 GiB
+# blocks_dir = '/etc/sandbox/blocks'      # optional validated internal block manifests (default-disabled)
+# require_pinned_images = false           # set true to enforce @sha256 digest pinning on enabled capabilities
+
+[composable.uds]
+# Host-controlled socket root for Web IDE UDS mounts (native Linux local Docker only;
+# must be <= 64 bytes and must not overlap repository, posix.root, or s3.scratch_root).
+socket_root = ''
+
+[composable.gateway]
+# Dedicated origin-isolated HTTP/WebSocket gateway (<slot-alias>.localhost:<port>).
+enabled = false
+host = '127.0.0.1'
+port = 8085
+base_domain = 'localhost'
+grant_ttl_seconds = 60
+session_ttl_seconds = 3600
+max_request_body_bytes = 33554432         # 32 MiB
+max_connections_per_slot = 32
+idle_timeout_seconds = 120
+
+# Declarative optional capabilities (startup-compiled, runtime-immutable).
+# Both vscode and jupyter are DISABLED by default (0/0 warm pool -> zero resident
+# containers, zero background goroutines, zero image pulls unless explicitly enabled).
+#
+# [capabilities.vscode]
+# enabled = false
+# adapter = 'web-vscode'
+# image = 'sandbox/vscode:local'
+# workspace_mount_mode = 'rw'
+# memory_bytes = 2147483648
+# nano_cpus = 2000000000
+# pids_limit = 512
+# warm_min_ready = 0
+# warm_max_idle = 0
+#
+# [capabilities.jupyter]
+# enabled = false
+# adapter = 'web-jupyter'
+# image = 'sandbox/jupyter:local'
+# workspace_mount_mode = 'rw'
+# memory_bytes = 2147483648
+# nano_cpus = 2000000000
+# pids_limit = 512
+# warm_min_ready = 0
+# warm_max_idle = 0
+

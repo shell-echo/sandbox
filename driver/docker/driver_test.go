@@ -266,7 +266,7 @@ func (e *fakeEngine) create(_ context.Context, request createRequest) (string, e
 			kind:        request.workspaceMount.Kind,
 			source:      request.workspaceMount.Source,
 			destination: request.workspaceMount.Target,
-			rw:          true,
+			rw:          !request.workspaceMount.ReadOnly,
 		})
 	}
 	e.containers[request.name] = containerInfo{id: id, labels: request.labels, mounts: mounts, status: "created"}
@@ -286,7 +286,7 @@ func (e *fakeEngine) listManaged(ctx context.Context, namespace, controllerID st
 	containers := make([]managedContainer, 0, len(e.containers))
 	for _, info := range e.containers {
 		if info.labels[managedLabel] == "true" && info.labels[namespaceLabel] == namespace && info.labels[controllerLabel] == controllerID {
-			containers = append(containers, managedContainer{labels: info.labels})
+			containers = append(containers, managedContainer{labels: info.labels, running: info.running})
 		}
 	}
 	return containers, nil

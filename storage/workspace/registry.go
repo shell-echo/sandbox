@@ -17,25 +17,28 @@ import (
 )
 
 const (
-	registryFormatVersion = 1
-	maxRegistryFileSize   = 16 << 20
+	registryFormatVersion   = 1
+	registryFormatVersionV2 = 2
+	maxRegistryFileSize     = 16 << 20
 )
 
 type registrySnapshot struct {
-	Version    int                `json:"version"`
-	Bindings   []*Binding         `json:"bindings"`
-	Workspaces []*WorkspaceRecord `json:"workspaces"`
+	Version    int                 `json:"version"`
+	Bindings   []*Binding          `json:"bindings"`
+	Workspaces []*WorkspaceRecord  `json:"workspaces"`
+	Sessions   []*WorkspaceSession `json:"sessions,omitempty"`
 }
 
-// Registry persists private workspace bindings and workspace initialization
-// records atomically with exclusive process-level locking and cross-record
-// integrity verification on load.
+// Registry persists private workspace bindings, multi-slot workspace sessions,
+// and workspace initialization records atomically with exclusive process-level
+// locking and cross-record integrity verification on load.
 type Registry struct {
 	mu         sync.RWMutex
 	path       string
 	lockFile   *os.File
 	bindings   map[string]*Binding
 	workspaces map[string]*WorkspaceRecord
+	sessions   map[string]*WorkspaceSession
 }
 
 // OpenRegistry opens (or creates on first write) a file-backed Registry.
@@ -44,6 +47,7 @@ func OpenRegistry(path string) (*Registry, error) {
 	r := &Registry{
 		bindings:   make(map[string]*Binding),
 		workspaces: make(map[string]*WorkspaceRecord),
+		sessions:   make(map[string]*WorkspaceSession),
 	}
 	if strings.TrimSpace(path) == "" {
 		return r, nil
@@ -120,10 +124,42 @@ func (r *Registry) ListWorkspaces() []WorkspaceRecord {
 	return out
 }
 
+// GetSession returns a deep copy of the WorkspaceSession for sessionID.
+func (r *Registry) GetSession(sessionID string) (WorkspaceSession, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	s, ok := r.sessions[sessionID]
+	if !ok {
+		return WorkspaceSession{}, false
+	}
+	return *cloneSession(s), true
+}
+
+// ListSessions returns deterministic deep copies of all persisted sessions.
+func (r *Registry) ListSessions() []WorkspaceSession {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]WorkspaceSession, 0, len(r.sessions))
+	for _, s := range r.sessions {
+		out = append(out, *cloneSession(s))
+	}
+	slices.SortFunc(out, func(a, b WorkspaceSession) int { return strings.Compare(a.SessionID, b.SessionID) })
+	return out
+}
+
 // Transact executes fn under exclusive registry lock and atomically persists
 // mutations to disk. If fn returns an error or persistence fails before rename,
 // in-memory state is rolled back cleanly.
 func (r *Registry) Transact(ctx context.Context, fn func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord) error) error {
+	return r.TransactFull(ctx, func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, _ map[string]*WorkspaceSession) error {
+		return fn(bindings, workspaces)
+	})
+}
+
+// TransactFull executes fn with access to bindings, workspaces, and multi-slot
+// sessions under exclusive lock, validating all cross-record invariants before
+// atomic persistence.
+func (r *Registry) TransactFull(ctx context.Context, fn func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -132,15 +168,18 @@ func (r *Registry) Transact(ctx context.Context, fn func(bindings map[string]*Bi
 
 	prevBindings := cloneBindingsMap(r.bindings)
 	prevWorkspaces := cloneWorkspacesMap(r.workspaces)
+	prevSessions := cloneSessionsMap(r.sessions)
 
-	if err := fn(r.bindings, r.workspaces); err != nil {
+	if err := fn(r.bindings, r.workspaces, r.sessions); err != nil {
 		r.bindings = prevBindings
 		r.workspaces = prevWorkspaces
+		r.sessions = prevSessions
 		return err
 	}
-	if err := ValidateRegistrySnapshot(r.bindings, r.workspaces); err != nil {
+	if err := ValidateRegistrySnapshotWithSessions(r.bindings, r.workspaces, r.sessions); err != nil {
 		r.bindings = prevBindings
 		r.workspaces = prevWorkspaces
+		r.sessions = prevSessions
 		return fmt.Errorf("workspace registry invariant violation: %w", err)
 	}
 	if r.path == "" {
@@ -151,6 +190,7 @@ func (r *Registry) Transact(ctx context.Context, fn func(bindings map[string]*Bi
 		if !committed {
 			r.bindings = prevBindings
 			r.workspaces = prevWorkspaces
+			r.sessions = prevSessions
 		}
 		return err
 	}
@@ -184,8 +224,11 @@ func (r *Registry) load() error {
 	if !errors.Is(dec.Decode(&extra), io.EOF) {
 		return errors.New("workspace registry contains trailing JSON data")
 	}
-	if data.Version != registryFormatVersion {
+	if data.Version != registryFormatVersion && data.Version != registryFormatVersionV2 {
 		return fmt.Errorf("unsupported workspace registry version %d", data.Version)
+	}
+	if data.Version == registryFormatVersion && len(data.Sessions) > 0 {
+		return errors.New("workspace registry v1 snapshot must not contain sessions")
 	}
 
 	// First pass: load WorkspaceRecords and check duplicates.
@@ -213,17 +256,37 @@ func (r *Registry) load() error {
 		loadedBindings[b.InstanceID] = cloneBinding(b)
 	}
 
-	if err := ValidateRegistrySnapshot(loadedBindings, loadedWorkspaces); err != nil {
+	// Third pass: load Sessions and check duplicates.
+	loadedSessions := make(map[string]*WorkspaceSession, len(data.Sessions))
+	for _, s := range data.Sessions {
+		if s == nil || s.SessionID == "" {
+			return errors.New("invalid persisted workspace session")
+		}
+		if _, dup := loadedSessions[s.SessionID]; dup {
+			return fmt.Errorf("duplicate persisted workspace session %q", s.SessionID)
+		}
+		loadedSessions[s.SessionID] = cloneSession(s)
+	}
+
+	if err := ValidateRegistrySnapshotWithSessions(loadedBindings, loadedWorkspaces, loadedSessions); err != nil {
 		return err
 	}
 	r.workspaces = loadedWorkspaces
 	r.bindings = loadedBindings
+	r.sessions = loadedSessions
 	return nil
 }
 
 // ValidateRegistrySnapshot enforces full cross-record and state-machine
 // invariants across persisted bindings and workspace records (P1-N5).
 func ValidateRegistrySnapshot(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord) error {
+	return ValidateRegistrySnapshotWithSessions(bindings, workspaces, nil)
+}
+
+// ValidateRegistrySnapshotWithSessions enforces all binding, workspace, and
+// multi-slot WorkspaceSession invariants (including strict exclusivity between
+// ActiveInstanceID and ActiveSessionID, and S3 session prohibition).
+func ValidateRegistrySnapshotWithSessions(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
 	for wsID, w := range workspaces {
 		if w == nil || w.WorkspaceID == "" || w.WorkspaceID != wsID || w.Namespace == "" || !IsValidBackendKind(w.Backend) {
 			return errors.New("invalid persisted workspace record")
@@ -242,9 +305,13 @@ func ValidateRegistrySnapshot(bindings map[string]*Binding, workspaces map[strin
 			}
 		}
 		// Reverse pointer integrity: ActiveInstanceID and ActiveBindingID must be
-		// both empty or both set, and when set must point to a live matching Binding.
+		// both empty or both set, and ActiveInstanceID is strictly mutually
+		// exclusive with ActiveSessionID (P0-01).
 		if (w.ActiveInstanceID == "") != (w.ActiveBindingID == "") {
 			return fmt.Errorf("workspace %q must have both active_instance_id and active_binding_id set or both empty", w.WorkspaceID)
+		}
+		if w.ActiveInstanceID != "" && w.ActiveSessionID != "" {
+			return fmt.Errorf("workspace %q cannot simultaneously have active_instance_id %q and active_session_id %q", w.WorkspaceID, w.ActiveInstanceID, w.ActiveSessionID)
 		}
 		if w.ActiveInstanceID != "" {
 			b, exists := bindings[w.ActiveInstanceID]
@@ -257,6 +324,19 @@ func ValidateRegistrySnapshot(bindings map[string]*Binding, workspaces map[strin
 			if b.State != BindingQuarantined && (b.Generation != w.Generation || b.Fence != w.Fence) {
 				return fmt.Errorf("workspace %q generation/fence (%d/%d) disagrees with binding %q (%d/%d)",
 					w.WorkspaceID, w.Generation, w.Fence, b.InstanceID, b.Generation, b.Fence)
+			}
+		}
+		if w.ActiveSessionID != "" {
+			s, exists := sessions[w.ActiveSessionID]
+			if !exists {
+				return fmt.Errorf("workspace %q active_session_id %q points to missing session", w.WorkspaceID, w.ActiveSessionID)
+			}
+			if s.WorkspaceID != w.WorkspaceID || s.State == SessionReleased {
+				return fmt.Errorf("workspace %q active_session_id %q disagrees with session state", w.WorkspaceID, w.ActiveSessionID)
+			}
+			if s.State != SessionQuarantined && (s.Generation != w.Generation || s.Fence != w.Fence) {
+				return fmt.Errorf("workspace %q generation/fence (%d/%d) disagrees with session %q (%d/%d)",
+					w.WorkspaceID, w.Generation, w.Fence, s.SessionID, s.Generation, s.Fence)
 			}
 		}
 	}
@@ -348,6 +428,50 @@ func ValidateRegistrySnapshot(bindings map[string]*Binding, workspaces map[strin
 			}
 		}
 	}
+
+	activeSessionByWorkspace := make(map[string]string)
+	for sessID, s := range sessions {
+		if s == nil || s.SessionID == "" || s.SessionID != sessID || s.WorkspaceID == "" || s.Namespace == "" || s.VolumeName == "" || s.TenantID == "" {
+			return errors.New("invalid persisted workspace session")
+		}
+		if s.Backend != BackendDockerVolume && s.Backend != BackendPOSIX {
+			return fmt.Errorf("persisted session %q uses unsupported multi-slot backend %q", s.SessionID, s.Backend)
+		}
+		if !IsValidSessionState(s.State) || s.FormatVersion != FormatVersionV1 {
+			return fmt.Errorf("persisted session %q has invalid state/format", s.SessionID)
+		}
+		if DeriveWorkspaceID(s.Namespace, s.VolumeName) != s.WorkspaceID {
+			return fmt.Errorf("persisted session %q workspace hash mismatch", s.SessionID)
+		}
+		for memberKey, mem := range s.Members {
+			if mem == nil || mem.SlotID == "" || mem.SlotID != memberKey || mem.CapabilityID == "" || mem.SlotGeneration == 0 || !IsValidSessionMemberState(mem.State) {
+				return fmt.Errorf("persisted session %q has invalid member %q", s.SessionID, memberKey)
+			}
+			if s.State == SessionReleased && mem.State != MemberRemoved {
+				return fmt.Errorf("released session %q still has non-removed member %q (%s)", s.SessionID, mem.SlotID, mem.State)
+			}
+		}
+		if s.State != SessionReleased && s.State != SessionQuarantined {
+			rec, hasWS := workspaces[s.WorkspaceID]
+			if !hasWS {
+				return fmt.Errorf("persisted session %q references missing workspace record %q", s.SessionID, s.WorkspaceID)
+			}
+			if rec.Backend != s.Backend || rec.Namespace != s.Namespace || rec.StorageProfileID != s.StorageProfileID {
+				return fmt.Errorf("persisted session %q conflicts with workspace record %q backend/namespace/profile", s.SessionID, s.WorkspaceID)
+			}
+			if rec.Generation != s.Generation || rec.Fence != s.Fence {
+				return fmt.Errorf("persisted session %q generation/fence (%d/%d) disagrees with workspace record %q (%d/%d)",
+					s.SessionID, s.Generation, s.Fence, s.WorkspaceID, rec.Generation, rec.Fence)
+			}
+			if prevSess, exists := activeSessionByWorkspace[s.WorkspaceID]; exists {
+				return fmt.Errorf("workspace %q has multiple active sessions (%q and %q)", s.WorkspaceID, prevSess, s.SessionID)
+			}
+			activeSessionByWorkspace[s.WorkspaceID] = s.SessionID
+			if rec.ActiveSessionID != s.SessionID || rec.ActiveInstanceID != "" {
+				return fmt.Errorf("workspace %q active owner disagrees with session %q", s.WorkspaceID, s.SessionID)
+			}
+		}
+	}
 	return nil
 }
 
@@ -391,11 +515,23 @@ func (r *Registry) persist(ctx context.Context) (committed bool, result error) {
 	}
 	slices.SortFunc(workspaces, func(a, b *WorkspaceRecord) int { return strings.Compare(a.WorkspaceID, b.WorkspaceID) })
 
+	sessions := make([]*WorkspaceSession, 0, len(r.sessions))
+	for _, s := range r.sessions {
+		sessions = append(sessions, cloneSession(s))
+	}
+	slices.SortFunc(sessions, func(a, b *WorkspaceSession) int { return strings.Compare(a.SessionID, b.SessionID) })
+
+	formatVer := registryFormatVersion
+	if len(sessions) > 0 {
+		formatVer = registryFormatVersionV2
+	}
+
 	enc := json.NewEncoder(tmp)
 	if err := enc.Encode(registrySnapshot{
-		Version:    registryFormatVersion,
+		Version:    formatVer,
 		Bindings:   bindings,
 		Workspaces: workspaces,
+		Sessions:   sessions,
 	}); err != nil {
 		_ = tmp.Close()
 		return false, fmt.Errorf("encode workspace registry: %w", err)
@@ -458,6 +594,29 @@ func cloneWorkspacesMap(in map[string]*WorkspaceRecord) map[string]*WorkspaceRec
 	for k, v := range in {
 		cp := *v
 		out[k] = &cp
+	}
+	return out
+}
+
+func cloneSession(in *WorkspaceSession) *WorkspaceSession {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	cp.Members = make(map[string]*SessionMember, len(in.Members))
+	for k, v := range in.Members {
+		if v != nil {
+			mv := *v
+			cp.Members[k] = &mv
+		}
+	}
+	return &cp
+}
+
+func cloneSessionsMap(in map[string]*WorkspaceSession) map[string]*WorkspaceSession {
+	out := make(map[string]*WorkspaceSession, len(in))
+	for k, v := range in {
+		out[k] = cloneSession(v)
 	}
 	return out
 }

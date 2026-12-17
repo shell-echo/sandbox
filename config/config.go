@@ -40,14 +40,20 @@ type commit func() error
 // loader parses and validates one config section, returning its commit.
 type loader func(v *viper.Viper) (commit, error)
 
+// rawLoader parses and validates one config section with access to the exact
+// raw TOML document bytes (nil when no config file was loaded) so strict
+// schema, key-casing, and type checks cannot be weakened by Viper normalization.
+type rawLoader func(v *viper.Viper, rawTOML []byte) (commit, error)
+
 // Default locations for the config file and its template.
 const (
 	DefaultPath         = "config.toml"
 	DefaultTemplatePath = "config.tpl.toml"
+	maxConfigFileBytes  = 4 << 20
 )
 
 // loaders holds every registered section loader, populated by package inits.
-var loaders []loader
+var loaders []rawLoader
 
 var phase6CoreStartup struct {
 	sync.RWMutex
@@ -73,6 +79,13 @@ func clearPhase6CoreStartup() {
 
 // register adds a section loader; it is called from each section's init.
 func register(l loader) {
+	loaders = append(loaders, func(v *viper.Viper, _ []byte) (commit, error) {
+		return l(v)
+	})
+}
+
+// registerWithRaw adds a section loader that receives the raw TOML bytes.
+func registerWithRaw(l rawLoader) {
 	loaders = append(loaders, l)
 }
 
@@ -100,17 +113,26 @@ func Load(path string) error {
 	if !explicit {
 		path = DefaultPath
 	}
-	v.SetConfigFile(path)
-
-	if err := v.ReadInConfig(); err != nil {
+	var rawTOML []byte
+	data, err := os.ReadFile(path)
+	if err != nil {
 		// A missing default file is fine; an explicitly requested file that is
-		// missing, or any parse error, is fatal.
+		// missing, or any read error, is fatal.
 		if explicit || !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("read config: %w", err)
+		}
+	} else {
+		if len(data) > maxConfigFileBytes {
+			return fmt.Errorf("read config: file exceeds %d bytes", maxConfigFileBytes)
+		}
+		rawTOML = data
+		v.SetConfigType("toml")
+		if err := v.ReadConfig(bytes.NewReader(data)); err != nil {
 			return fmt.Errorf("read config: %w", err)
 		}
 	}
 
-	return loadViper(v)
+	return loadViperWithRaw(v, rawTOML)
 }
 
 var phase6CoreSections = map[string]string{
@@ -177,7 +199,7 @@ func LoadPhase6CoreBytes(document []byte, deployment string) error {
 		v.GetString(section+".schema_version") != version || !v.GetBool(section+".enabled") {
 		return errors.New("Phase 6 core role schema or application mode is invalid")
 	}
-	if err := loadViper(v); err != nil {
+	if err := loadViperWithRaw(v, document); err != nil {
 		return err
 	}
 	sum := sha256.Sum256(document)
@@ -189,11 +211,15 @@ func LoadPhase6CoreBytes(document []byte, deployment string) error {
 }
 
 func loadViper(v *viper.Viper) error {
+	return loadViperWithRaw(v, nil)
+}
+
+func loadViperWithRaw(v *viper.Viper, rawTOML []byte) error {
 	// Parse and validate every section first; only if all succeed do we apply
 	// the commits.
 	commits := make([]commit, 0, len(loaders))
 	for _, l := range loaders {
-		commit, err := l(v)
+		commit, err := l(v, rawTOML)
 		if err != nil {
 			return err
 		}

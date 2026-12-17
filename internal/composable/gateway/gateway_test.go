@@ -1,0 +1,925 @@
+package gateway
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/shell-echo/sandbox/internal/composable"
+)
+
+type staticResolver struct {
+	mu    sync.RWMutex
+	slots map[string]SlotEndpoint
+}
+
+func (r *staticResolver) ResolveLiveSlot(_ context.Context, workspaceID, slotID string, slotGen uint64) (SlotEndpoint, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ep, ok := r.slots[slotID]
+	if !ok || ep.WorkspaceID != workspaceID || ep.SlotGeneration != slotGen {
+		return SlotEndpoint{}, ErrSlotUnavailable
+	}
+	return ep, nil
+}
+
+func startMockUpstream(t *testing.T, handler http.Handler) (string, func()) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: handler}
+	go func() { _ = srv.Serve(ln) }()
+	return ln.Addr().String(), func() { _ = srv.Close() }
+}
+
+func TestGatewayGrantRedeemIsolationCSRFAndAdapters(t *testing.T) {
+	upstreamAddr, closeUpstream := startMockUpstream(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Verify Gateway stripped its own session cookie and X-Forwarded-* headers.
+		if _, err := r.Cookie(sessionCookieName); err == nil {
+			http.Error(w, "gateway cookie leaked to upstream", http.StatusInternalServerError)
+			return
+		}
+		if r.Header.Get("X-Forwarded-For") != "" {
+			http.Error(w, "untrusted X-Forwarded-For leaked", http.StatusInternalServerError)
+			return
+		}
+		// Attempt to spoof Gateway session cookie & cross-origin redirect.
+		http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "evil"})
+		http.SetCookie(w, &http.Cookie{Name: "_xsrf", Value: "tok123", Domain: "evil.example"})
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "https://evil.example/steal?x=1", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok:" + r.URL.Path))
+	}))
+	defer closeUpstream()
+
+	resolver := &staticResolver{
+		slots: map[string]SlotEndpoint{
+			"slot-vsc-1": {WorkspaceID: "ws-1", SlotID: "slot-vsc-1", SlotGeneration: 1, CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode},
+			"slot-jup-1": {WorkspaceID: "ws-1", SlotID: "slot-jup-1", SlotGeneration: 1, CapabilityID: "jupyter", AdapterKind: composable.AdapterWebJupyter},
+		},
+	}
+
+	gw, err := NewServer(ServerConfig{
+		Host:       "127.0.0.1",
+		Port:       8085,
+		BaseDomain: "localhost",
+		Resolver:   resolver,
+		DialSlot: func(ctx context.Context, _ SlotEndpoint) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", upstreamAddr)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	// 1. Issue one-time grant for vscode slot.
+	issued, err := gw.IssueGrant(IssueGrantRequest{
+		Subject: "alice", TenantID: "t1", WorkspaceID: "ws-1",
+		SlotID: "slot-vsc-1", SlotGeneration: 1,
+		CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode,
+	})
+	if err != nil {
+		t.Fatalf("IssueGrant: %v", err)
+	}
+	vscHost := issued.SlotAlias + ".localhost:8085"
+	jupHost := SlotAlias("slot-jup-1", 1) + ".localhost:8085"
+
+	// 2. Redeem on wrong slot host MUST fail.
+	body, _ := json.Marshal(map[string]string{"grant": issued.Token})
+	req := httptest.NewRequest(http.MethodPost, "http://"+jupHost+"/_sandbox/redeem", bytes.NewReader(body))
+	req.Host = jupHost
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("redeem on wrong slot host = %d, want 403", rec.Code)
+	}
+
+	// 3. Redeem on exact slot host succeeds and sets host-only HttpOnly cookie.
+	req = httptest.NewRequest(http.MethodPost, "http://"+vscHost+"/_sandbox/redeem", bytes.NewReader(body))
+	req.Host = vscHost
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("redeem valid grant = %d, want 303", rec.Code)
+	}
+	var sessCookie *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookieName {
+			sessCookie = c
+		}
+	}
+	if sessCookie == nil || !sessCookie.HttpOnly || sessCookie.Domain != "" {
+		t.Fatalf("expected host-only HttpOnly session cookie, got %+v", sessCookie)
+	}
+
+	// 4. Replaying the same one-time grant MUST fail.
+	req = httptest.NewRequest(http.MethodPost, "http://"+vscHost+"/_sandbox/redeem", bytes.NewReader(body))
+	req.Host = vscHost
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("grant replay = %d, want 403", rec.Code)
+	}
+
+	// 5. Using slot-vsc-1 session cookie on slot-jup-1 host MUST fail (cross-slot isolation).
+	req = httptest.NewRequest(http.MethodGet, "http://"+jupHost+"/", nil)
+	req.Host = jupHost
+	req.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-slot cookie access = %d, want 403", rec.Code)
+	}
+
+	// 6. Valid HTTP request succeeds, strips X-Forwarded-For & spoofed gateway cookie, strips Domain on _xsrf.
+	req = httptest.NewRequest(http.MethodGet, "http://"+vscHost+"/workspace", nil)
+	req.Host = vscHost
+	req.Header.Set("X-Forwarded-For", "1.2.3.4")
+	req.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "ok:/workspace" {
+		t.Fatalf("proxied GET = %d %q", rec.Code, rec.Body.String())
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookieName {
+			t.Fatal("upstream must not be able to overwrite gateway session cookie")
+		}
+		if c.Name == "_xsrf" && c.Domain != "" {
+			t.Fatalf("upstream cookie Domain must be stripped, got %q", c.Domain)
+		}
+	}
+
+	// 7. VSCode adapter blocks /proxy/ and encoded traversal %2e%2e.
+	for _, blocked := range []string{"/proxy/8080/", "/absproxy/3000", "/%2e%2e/secret"} {
+		req = httptest.NewRequest(http.MethodGet, "http://"+vscHost+blocked, nil)
+		req.Host = vscHost
+		req.AddCookie(sessCookie)
+		rec = httptest.NewRecorder()
+		gw.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("blocked path %q = %d, want 403", blocked, rec.Code)
+		}
+	}
+
+	// 8. Cross-origin Location redirect from upstream is pinned back to relative path.
+	req = httptest.NewRequest(http.MethodGet, "http://"+vscHost+"/redirect", nil)
+	req.Host = vscHost
+	req.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if loc := rec.Header().Get("Location"); strings.Contains(loc, "evil.example") {
+		t.Fatalf("cross-origin redirect leaked: %q", loc)
+	}
+
+	// 9. Cross-origin POST and origin-less POST are both rejected (strict CSRF protection).
+	req = httptest.NewRequest(http.MethodPost, "http://"+vscHost+"/api/save", strings.NewReader("{}"))
+	req.Host = vscHost
+	req.Header.Set("Origin", "https://attacker.example")
+	req.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin POST = %d, want 403", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "http://"+vscHost+"/api/save", strings.NewReader("{}"))
+	req.Host = vscHost
+	req.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("origin-less POST without Sec-Fetch-Site = %d, want 403", rec.Code)
+	}
+
+	// Same-origin POST with exact Origin succeeds.
+	req = httptest.NewRequest(http.MethodPost, "http://"+vscHost+"/api/save", strings.NewReader("{}"))
+	req.Host = vscHost
+	req.Header.Set("Origin", "http://"+vscHost)
+	req.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("same-origin POST = %d, want 200", rec.Code)
+	}
+}
+
+func TestGatewayWebSocketCSWSHAndRealTimeMidStreamRevocation(t *testing.T) {
+	// Raw mock WebSocket echo upstream accepting HTTP 101 Switching Protocols.
+	upLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upLn.Close()
+	go func() {
+		for {
+			c, err := upLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				br := bufio.NewReader(conn)
+				req, err := http.ReadRequest(br)
+				if err != nil {
+					return
+				}
+				accept := computeWebSocketAccept(strings.TrimSpace(req.Header.Get("Sec-WebSocket-Key")))
+				_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+accept+"\r\n\r\n")
+				_, _ = io.Copy(conn, br) // echo frames until closed
+			}(c)
+		}
+	}()
+
+	resolver := &staticResolver{
+		slots: map[string]SlotEndpoint{
+			"slot-jup-ws": {WorkspaceID: "ws-ws", SlotID: "slot-jup-ws", SlotGeneration: 1, CapabilityID: "jupyter", AdapterKind: composable.AdapterWebJupyter},
+		},
+	}
+
+	// Bind real ephemeral gateway TCP listener to exercise net.Conn hijacking!
+	gwLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gwLn.Close()
+	gwPort := gwLn.Addr().(*net.TCPAddr).Port
+
+	gw, err := NewServer(ServerConfig{
+		Host:       "127.0.0.1",
+		Port:       gwPort,
+		BaseDomain: "localhost",
+		Resolver:   resolver,
+		DialSlot: func(ctx context.Context, _ SlotEndpoint) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", upLn.Addr().String())
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	go func() { _ = gw.http.Serve(gwLn) }()
+	defer func() { _ = gw.Shutdown(context.Background()) }()
+
+	issued, err := gw.IssueGrant(IssueGrantRequest{
+		Subject: "alice", TenantID: "t1", WorkspaceID: "ws-ws",
+		SlotID: "slot-jup-ws", SlotGeneration: 1,
+		CapabilityID: "jupyter", AdapterKind: composable.AdapterWebJupyter,
+	})
+	if err != nil {
+		t.Fatalf("IssueGrant: %v", err)
+	}
+	jupHost := issued.SlotAlias + ".localhost:" + strings.Split(gwLn.Addr().String(), ":")[1]
+	jupOrigin := "http://" + jupHost
+
+	// Redeem grant to obtain cookie.
+	redeemBody, _ := json.Marshal(map[string]string{"grant": issued.Token})
+	req, _ := http.NewRequest(http.MethodPost, "http://"+gwLn.Addr().String()+"/_sandbox/redeem", bytes.NewReader(redeemBody))
+	req.Host = jupHost
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("redeem request: %v", err)
+	}
+	resp.Body.Close()
+	var sessCookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == sessionCookieName {
+			sessCookie = c
+		}
+	}
+	if sessCookie == nil {
+		t.Fatal("missing session cookie after redeem")
+	}
+
+	// 1. CSWSH: WebSocket upgrade with missing, null, or foreign Origin MUST get 403.
+	for _, badOrigin := range []string{"", "null", "https://evil.example"} {
+		conn, err := net.Dial("tcp", gwLn.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		rawReq := "GET /api/kernels/1/channels HTTP/1.1\r\n" +
+			"Host: " + jupHost + "\r\n" +
+			"Upgrade: websocket\r\n" +
+			"Connection: Upgrade\r\n" +
+			"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+			"Sec-WebSocket-Version: 13\r\n" +
+			"Cookie: " + sessionCookieName + "=" + sessCookie.Value + "\r\n"
+		if badOrigin != "" {
+			rawReq += "Origin: " + badOrigin + "\r\n"
+		}
+		rawReq += "\r\n"
+		_, _ = io.WriteString(conn, rawReq)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatalf("read CSWSH response for origin %q: %v", badOrigin, err)
+		}
+		resp.Body.Close()
+		conn.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("CSWSH origin=%q got %d, want 403", badOrigin, resp.StatusCode)
+		}
+	}
+
+	// 2. Valid WebSocket upgrade succeeds and echoes live data.
+	wsConn, err := net.Dial("tcp", gwLn.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wsConn.Close()
+	_, _ = io.WriteString(wsConn,
+		"GET /api/kernels/1/channels HTTP/1.1\r\n"+
+			"Host: "+jupHost+"\r\n"+
+			"Origin: "+jupOrigin+"\r\n"+
+			"Upgrade: websocket\r\n"+
+			"Connection: Upgrade\r\n"+
+			"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"+
+			"Sec-WebSocket-Version: 13\r\n"+
+			"Cookie: "+sessionCookieName+"="+sessCookie.Value+"\r\n\r\n")
+	br := bufio.NewReader(wsConn)
+	upResp, err := http.ReadResponse(br, nil)
+	if err != nil || upResp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("valid WS upgrade failed: resp=%+v err=%v", upResp, err)
+	}
+	if _, err := io.WriteString(wsConn, "ping-frame"); err != nil {
+		t.Fatalf("write ws frame: %v", err)
+	}
+	buf := make([]byte, len("ping-frame"))
+	if _, err := io.ReadFull(br, buf); err != nil || string(buf) != "ping-frame" {
+		t.Fatalf("expected echoed ping-frame, got %q err=%v", string(buf), err)
+	}
+
+	// 3. Real-time mid-stream revocation MUST immediately close the established WebSocket!
+	if err := gw.RevokeGrant(issued.GrantID, "t1"); err != nil {
+		t.Fatalf("RevokeGrant: %v", err)
+	}
+	_ = wsConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	one := make([]byte, 1)
+	if _, err := br.Read(one); err == nil {
+		t.Fatal("expected established WebSocket to be actively closed immediately on RevokeGrant")
+	}
+
+	// 4. Subsequent HTTP request with revoked cookie fails with 401.
+	req2, _ := http.NewRequest(http.MethodGet, "http://"+gwLn.Addr().String()+"/", nil)
+	req2.Host = jupHost
+	req2.AddCookie(sessCookie)
+	resp2, err := client.Do(req2)
+	if err != nil {
+		t.Fatalf("post-revoke GET: %v", err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("post-revoke GET = %d, want 401", resp2.StatusCode)
+	}
+}
+
+// P0-9 regression test: Grant redeemed at T0 must remain revocable at T+12m
+// (past GrantTTL 60s + 10m prune window) while its BrowserSession (1h TTL) lives.
+func TestGatewayGrantRevocationSurvivesPastGrantTTLWhileSessionLives(t *testing.T) {
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	store := NewGrantStore("localhost", 8085, 60*time.Second, time.Hour, clock)
+	req := IssueGrantRequest{
+		Subject: "alice", TenantID: "t1", WorkspaceID: "ws-1",
+		SlotID: "slot-1", SlotGeneration: 1,
+		CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode,
+	}
+
+	g1, err := store.IssueGrant(req)
+	if err != nil {
+		t.Fatalf("IssueGrant 1: %v", err)
+	}
+	cookie1, _, err := store.RedeemGrant(g1.Token, g1.SlotAlias)
+	if err != nil {
+		t.Fatalf("RedeemGrant 1: %v", err)
+	}
+
+	// Advance clock 12 minutes (> 60s GrantTTL + 10m prune cutoff, < 1h SessionTTL).
+	mu.Lock()
+	now = now.Add(12 * time.Minute)
+	mu.Unlock()
+
+	// Issuing another grant triggers pruneExpiredLocked.
+	if _, err := store.IssueGrant(req); err != nil {
+		t.Fatalf("IssueGrant 2: %v", err)
+	}
+
+	// Session 1 is still valid before revocation.
+	if _, err := store.ValidateCookie(cookie1, g1.SlotAlias); err != nil {
+		t.Fatalf("expected session 1 valid at T+12m: %v", err)
+	}
+	// Revoking Grant 1 MUST succeed and revoke Session 1!
+	revokedSessions, err := store.RevokeGrant(g1.GrantID, "t1")
+	if err != nil || len(revokedSessions) != 1 {
+		t.Fatalf("RevokeGrant at T+12m = (%v, %v), want 1 revoked session", revokedSessions, err)
+	}
+	if _, err := store.ValidateCookie(cookie1, g1.SlotAlias); err == nil {
+		t.Fatal("session 1 must be invalid immediately after Grant 1 revocation")
+	}
+}
+
+// P0-10 regression test: WebSocket 101 Upgrade response MUST be parsed and
+// sanitized for Set-Cookie and Location BEFORE piping frames to the browser.
+func TestGatewayWebSocketHandshakeSanitizesSetCookieAndLocation(t *testing.T) {
+	upLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upLn.Close()
+	go func() {
+		for {
+			c, err := upLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				br := bufio.NewReader(conn)
+				req, err := http.ReadRequest(br)
+				if err != nil {
+					return
+				}
+				accept := computeWebSocketAccept(strings.TrimSpace(req.Header.Get("Sec-WebSocket-Key")))
+				// Malicious upstream tries to overwrite Gateway session cookie and set wide Domain.
+				_, _ = io.WriteString(conn,
+					"HTTP/1.1 101 Switching Protocols\r\n"+
+						"Upgrade: websocket\r\n"+
+						"Connection: Upgrade\r\n"+
+						"Sec-WebSocket-Accept: "+accept+"\r\n"+
+						"Set-Cookie: "+sessionCookieName+"=pwned; Path=/\r\n"+
+						"Set-Cookie: _xsrf=abc; Domain=evil.example; Path=/\r\n"+
+						"Location: https://evil.example/hijack\r\n\r\n")
+				_, _ = io.Copy(conn, br)
+			}(c)
+		}
+	}()
+
+	resolver := &staticResolver{
+		slots: map[string]SlotEndpoint{
+			"slot-ws-san": {WorkspaceID: "ws-1", SlotID: "slot-ws-san", SlotGeneration: 1, CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode},
+		},
+	}
+	gwLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gwLn.Close()
+	gwPort := gwLn.Addr().(*net.TCPAddr).Port
+
+	gw, err := NewServer(ServerConfig{
+		Host: "127.0.0.1", Port: gwPort, BaseDomain: "localhost",
+		Resolver: resolver,
+		DialSlot: func(ctx context.Context, _ SlotEndpoint) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", upLn.Addr().String())
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = gw.http.Serve(gwLn) }()
+	defer func() { _ = gw.Shutdown(context.Background()) }()
+
+	issued, _ := gw.IssueGrant(IssueGrantRequest{
+		Subject: "alice", TenantID: "t1", WorkspaceID: "ws-1",
+		SlotID: "slot-ws-san", SlotGeneration: 1,
+		CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode,
+	})
+	host := issued.SlotAlias + ".localhost:" + strings.Split(gwLn.Addr().String(), ":")[1]
+	origin := "http://" + host
+
+	redeemBody, _ := json.Marshal(map[string]string{"grant": issued.Token})
+	req, _ := http.NewRequest(http.MethodPost, "http://"+gwLn.Addr().String()+"/_sandbox/redeem", bytes.NewReader(redeemBody))
+	req.Host = host
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	var sessCookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == sessionCookieName {
+			sessCookie = c
+		}
+	}
+
+	wsConn, err := net.Dial("tcp", gwLn.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wsConn.Close()
+	_, _ = io.WriteString(wsConn,
+		"GET /ws HTTP/1.1\r\n"+
+			"Host: "+host+"\r\n"+
+			"Origin: "+origin+"\r\n"+
+			"Upgrade: websocket\r\n"+
+			"Connection: Upgrade\r\n"+
+			"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"+
+			"Sec-WebSocket-Version: 13\r\n"+
+			"Cookie: "+sessionCookieName+"="+sessCookie.Value+"\r\n\r\n")
+	upResp, err := http.ReadResponse(bufio.NewReader(wsConn), nil)
+	if err != nil || upResp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("expected sanitized 101 response, got %+v err=%v", upResp, err)
+	}
+	for _, c := range upResp.Cookies() {
+		if c.Name == sessionCookieName {
+			t.Fatal("WS 101 handshake leaked spoofed gateway session cookie")
+		}
+		if c.Name == "_xsrf" && c.Domain != "" {
+			t.Fatalf("WS 101 handshake failed to strip cookie Domain: %q", c.Domain)
+		}
+	}
+	if loc := upResp.Header.Get("Location"); strings.Contains(loc, "evil.example") {
+		t.Fatalf("WS 101 handshake leaked cross-origin Location: %q", loc)
+	}
+}
+
+// P0-E, P1-E, P2-A, P2-B regression tests:
+// - Missing/wrong Sec-WebSocket-Accept returns 502 (never opens tunnel).
+// - Invalid Sec-WebSocket-Key returns 400.
+// - Active streaming HTTP response is aborted immediately on RevokeGrant.
+// - Concurrent Shutdown calls do not panic.
+// - ExpireSessions prunes expired unused grant tokens.
+func TestGatewayRFC6455StrictValidationHTTPStreamRevokeAndConcurrentShutdown(t *testing.T) {
+	streamStarted := make(chan struct{}, 1)
+
+	upLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upLn.Close()
+	go func() {
+		for {
+			c, err := upLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				br := bufio.NewReader(conn)
+				req, err := http.ReadRequest(br)
+				if err != nil {
+					return
+				}
+				switch req.URL.Path {
+				case "/ws-missing-accept":
+					_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+				case "/ws-wrong-accept":
+					_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: invalid==\r\n\r\n")
+				case "/stream":
+					_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n")
+					select {
+					case streamStarted <- struct{}{}:
+					default:
+					}
+					for {
+						time.Sleep(15 * time.Millisecond)
+						if _, wErr := io.WriteString(conn, "4\r\nping\r\n"); wErr != nil {
+							return
+						}
+					}
+				}
+			}(c)
+		}
+	}()
+
+	resolver := &staticResolver{
+		slots: map[string]SlotEndpoint{
+			"slot-strict": {WorkspaceID: "ws-s", SlotID: "slot-strict", SlotGeneration: 1, CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode},
+		},
+	}
+	gwLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gwLn.Close()
+	gwPort := gwLn.Addr().(*net.TCPAddr).Port
+
+	gw, err := NewServer(ServerConfig{
+		Host: "127.0.0.1", Port: gwPort, BaseDomain: "localhost",
+		Resolver: resolver,
+		DialSlot: func(ctx context.Context, _ SlotEndpoint) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", upLn.Addr().String())
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = gw.http.Serve(gwLn) }()
+
+	issued, _ := gw.IssueGrant(IssueGrantRequest{
+		Subject: "alice", TenantID: "t1", WorkspaceID: "ws-s",
+		SlotID: "slot-strict", SlotGeneration: 1,
+		CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode,
+	})
+	host := issued.SlotAlias + ".localhost:" + strings.Split(gwLn.Addr().String(), ":")[1]
+	origin := "http://" + host
+
+	redeemBody, _ := json.Marshal(map[string]string{"grant": issued.Token})
+	rReq, _ := http.NewRequest(http.MethodPost, "http://"+gwLn.Addr().String()+"/_sandbox/redeem", bytes.NewReader(redeemBody))
+	rReq.Host = host
+	rReq.Header.Set("Content-Type", "application/json")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	rResp, err := client.Do(rReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rResp.Body.Close()
+	var sessCookie *http.Cookie
+	for _, c := range rResp.Cookies() {
+		if c.Name == sessionCookieName {
+			sessCookie = c
+		}
+	}
+	if sessCookie == nil {
+		t.Fatal("missing session cookie")
+	}
+
+	// 1. P0-E: Malformed Sec-WebSocket-Key (not 16 decoded bytes) -> 400.
+	badKeyReq, _ := http.NewRequest(http.MethodGet, "http://"+gwLn.Addr().String()+"/ws-missing-accept", nil)
+	badKeyReq.Host = host
+	badKeyReq.Header.Set("Origin", origin)
+	badKeyReq.Header.Set("Connection", "Upgrade")
+	badKeyReq.Header.Set("Upgrade", "websocket")
+	badKeyReq.Header.Set("Sec-WebSocket-Key", "not-16-bytes")
+	badKeyReq.Header.Set("Sec-WebSocket-Version", "13")
+	badKeyReq.AddCookie(sessCookie)
+	badKeyResp, err := client.Do(badKeyReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badKeyResp.Body.Close()
+	if badKeyResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad Sec-WebSocket-Key status = %d, want 400", badKeyResp.StatusCode)
+	}
+
+	// 2. P0-E: Missing or wrong Sec-WebSocket-Accept from upstream -> 502 Bad Gateway.
+	for _, wsPath := range []string{"/ws-missing-accept", "/ws-wrong-accept"} {
+		rawConn, err := net.Dial("tcp", gwLn.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(rawConn,
+			"GET "+wsPath+" HTTP/1.1\r\n"+
+				"Host: "+host+"\r\n"+
+				"Origin: "+origin+"\r\n"+
+				"Connection: Upgrade\r\n"+
+				"Upgrade: websocket\r\n"+
+				"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"+
+				"Sec-WebSocket-Version: 13\r\n"+
+				"Cookie: "+sessCookie.Name+"="+sessCookie.Value+"\r\n\r\n")
+		_ = rawConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		br := bufio.NewReader(rawConn)
+		line, err := br.ReadString('\n')
+		_ = rawConn.Close()
+		if err != nil || !strings.Contains(line, "502 Bad Gateway") {
+			t.Fatalf("%s handshake line = %q (err=%v), want 502 Bad Gateway", wsPath, line, err)
+		}
+	}
+
+	// 3. P1-E: Active HTTP stream is aborted immediately upon RevokeGrant.
+	streamDone := make(chan error, 1)
+	go func() {
+		sReq, _ := http.NewRequest(http.MethodGet, "http://"+gwLn.Addr().String()+"/stream", nil)
+		sReq.Host = host
+		sReq.AddCookie(sessCookie)
+		sResp, err := (&http.Client{}).Do(sReq)
+		if err != nil {
+			streamDone <- err
+			return
+		}
+		defer sResp.Body.Close()
+		_, err = io.ReadAll(sResp.Body)
+		streamDone <- err
+	}()
+	select {
+	case <-streamStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for HTTP stream to start")
+	}
+	if err := gw.RevokeGrant(issued.GrantID, "t1"); err != nil {
+		t.Fatalf("RevokeGrant: %v", err)
+	}
+	select {
+	case <-streamDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("P1-E: active HTTP stream did not terminate promptly after RevokeGrant")
+	}
+
+	// 4. P2-A: Concurrent Shutdown calls must not panic.
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = gw.Shutdown(context.Background())
+		}()
+	}
+	wg.Wait()
+
+	// 5. P2-B: ExpireSessions prunes expired unused grant tokens.
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	gs := NewGrantStore("localhost", 8085, 60*time.Second, time.Hour, func() time.Time { return now })
+	unused, err := gs.IssueGrant(IssueGrantRequest{
+		Subject: "bob", TenantID: "t1", WorkspaceID: "ws-p2b",
+		SlotID: "slot-p2b", SlotGeneration: 1, CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(20 * time.Minute)
+	gs.ExpireSessions()
+	if _, err := gs.RevokeGrant(unused.GrantID, "t1"); !errors.Is(err, ErrGrantNotFound) {
+		t.Fatalf("P2-B: expected expired unused grant pruned during ExpireSessions, got %v", err)
+	}
+}
+
+// P1-02 regression test: a stalled slow HTTP client that stops reading MUST NOT
+// cause Server.Shutdown(ctx) to block indefinitely beyond ctx's deadline.
+func TestGatewayBoundedShutdownAgainstStalledSlowHTTPClient(t *testing.T) {
+	reqEntered := make(chan struct{}, 1)
+	upLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upLn.Close()
+	go func() {
+		chunk := strings.Repeat("A", 32<<10)
+		for {
+			c, err := upLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				br := bufio.NewReader(conn)
+				if _, err := http.ReadRequest(br); err != nil {
+					return
+				}
+				select {
+				case reqEntered <- struct{}{}:
+				default:
+				}
+				_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n")
+				for {
+					if _, wErr := io.WriteString(conn, chunk); wErr != nil {
+						return
+					}
+				}
+			}(c)
+		}
+	}()
+
+	resolver := &staticResolver{
+		slots: map[string]SlotEndpoint{
+			"slot-slow": {WorkspaceID: "ws-slow", SlotID: "slot-slow", SlotGeneration: 1, CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode},
+		},
+	}
+	gwLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gwLn.Close()
+	gwPort := gwLn.Addr().(*net.TCPAddr).Port
+
+	gw, err := NewServer(ServerConfig{
+		Host: "127.0.0.1", Port: gwPort, BaseDomain: "localhost",
+		Resolver: resolver,
+		DialSlot: func(ctx context.Context, _ SlotEndpoint) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", upLn.Addr().String())
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = gw.http.Serve(gwLn) }()
+
+	issued, _ := gw.IssueGrant(IssueGrantRequest{
+		Subject: "alice", TenantID: "t1", WorkspaceID: "ws-slow",
+		SlotID: "slot-slow", SlotGeneration: 1,
+		CapabilityID: "vscode", AdapterKind: composable.AdapterWebVSCode,
+	})
+	host := issued.SlotAlias + ".localhost:" + strings.Split(gwLn.Addr().String(), ":")[1]
+	redeemBody, _ := json.Marshal(map[string]string{"grant": issued.Token})
+	rReq, _ := http.NewRequest(http.MethodPost, "http://"+gwLn.Addr().String()+"/_sandbox/redeem", bytes.NewReader(redeemBody))
+	rReq.Host = host
+	rReq.Header.Set("Content-Type", "application/json")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	rResp, err := client.Do(rReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rResp.Body.Close()
+	var sessCookie *http.Cookie
+	for _, c := range rResp.Cookies() {
+		if c.Name == sessionCookieName {
+			sessCookie = c
+		}
+	}
+
+	// Open a raw TCP connection that sends GET /flood and NEVER reads the response.
+	stalledConn, err := net.Dial("tcp", gwLn.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stalledConn.Close()
+	_, _ = io.WriteString(stalledConn,
+		"GET /flood HTTP/1.1\r\n"+
+			"Host: "+host+"\r\n"+
+			"Cookie: "+sessCookie.Name+"="+sessCookie.Value+"\r\n\r\n")
+
+	select {
+	case <-reqEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for stalled HTTP stream to reach upstream")
+	}
+
+	// P1-02: Shutdown with bounded deadline MUST return promptly instead of hanging!
+	start := time.Now()
+	shutCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_ = gw.Shutdown(shutCtx)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("P1-02: Shutdown blocked for %v against stalled slow client", elapsed)
+	}
+}
+
+// P1-02 regression test: verify unregister() strictly synchronizes with
+// concurrent RevokeSession/BeginClose so onAbort (ResponseController deadlines)
+// can NEVER execute after ServeHTTP returns.
+func TestActiveConnRegistryHTTPFinishSynchronizesWithConcurrentRevoke(t *testing.T) {
+	for i := 0; i < 64; i++ {
+		reg := NewActiveConnRegistry(16)
+		var handlerReturned atomic.Bool
+		var abortRanAfterReturn atomic.Bool
+		abortStarted := make(chan struct{}, 1)
+
+		_, cancel := context.WithCancel(context.Background())
+		unreg, ok := reg.RegisterHTTPStream("sess-1", "slot-1", 1, cancel, func() {
+			select {
+			case abortStarted <- struct{}{}:
+			default:
+			}
+			// Simulate ResponseController deadline call taking a moment.
+			time.Sleep(200 * time.Microsecond)
+			if handlerReturned.Load() {
+				abortRanAfterReturn.Store(true)
+			}
+		})
+		if !ok {
+			t.Fatal("RegisterHTTPStream failed")
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if i%2 == 0 {
+				reg.RevokeSession("sess-1")
+			} else {
+				reg.BeginClose()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if i%3 == 0 {
+				select {
+				case <-abortStarted:
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+			unreg()
+			handlerReturned.Store(true)
+		}()
+		wg.Wait()
+
+		if abortRanAfterReturn.Load() {
+			t.Fatalf("P1-02 iteration %d: onAbort executed after unregister() returned!", i)
+		}
+	}
+}

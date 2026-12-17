@@ -27,9 +27,10 @@ const (
 // WorkspaceCoordinator to a WorkspaceMountDriver. Callers never construct this
 // type directly from API input.
 type WorkspaceMountPlan struct {
-	Kind   WorkspaceMountKind
-	Source string
-	Target string
+	Kind     WorkspaceMountKind
+	Source   string
+	Target   string
+	ReadOnly bool
 	// Labels carries non-sensitive recovery clues (such as binding ID, backend
 	// kind, workspace key hash, generation, and format version). Host paths,
 	// S3 endpoints, and credentials must never be placed in Labels.

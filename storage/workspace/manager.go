@@ -152,9 +152,12 @@ func (m *Manager) PrepareCreate(ctx context.Context, instanceID string, spec ins
 			if err := m.checkProfileMatch(rec.Backend, rec.Namespace, rec.StorageProfileID); err != nil {
 				return err
 			}
-			// Enforce single-writer exclusivity (P0-02).
+			// Enforce single-writer exclusivity across both /instances and Composable Sessions (P0-01 / P0-02).
 			if rec.ActiveInstanceID != "" && rec.ActiveInstanceID != instanceID {
 				return fmt.Errorf("%w: workspace is currently attached to instance %s", instance.ErrWorkspaceBusy, rec.ActiveInstanceID)
+			}
+			if rec.ActiveSessionID != "" {
+				return fmt.Errorf("%w: workspace is currently owned by active composable session %s", instance.ErrWorkspaceBusy, rec.ActiveSessionID)
 			}
 		} else {
 			rec = &WorkspaceRecord{
@@ -977,25 +980,30 @@ func (m *Manager) checkProfileMatch(backend BackendKind, namespace, profileID st
 // verifyEvidence strictly checks ALL recovery labels (unless LegacyAdopted),
 // ReadWrite status, absence of extra nested mounts, and backend-specific mount source (P1-R4).
 func (m *Manager) verifyEvidence(ctx context.Context, b Binding, evidence instance.WorkspaceMountEvidence) error {
+	return m.verifyEvidenceWithMode(ctx, b, evidence, false)
+}
+
+func (m *Manager) verifyEvidenceWithMode(ctx context.Context, b Binding, evidence instance.WorkspaceMountEvidence, expectedReadOnly bool) error {
 	if evidence.ExtraWorkspaceMounts > 0 {
-		return fmt.Errorf("unexpected extra/nested mounts (%d) under %s", evidence.ExtraWorkspaceMounts, instance.WorkspaceTargetPath)
+		return fmt.Errorf("%w: unexpected extra/nested mounts (%d) under %s", instance.ErrOwnershipMismatch, evidence.ExtraWorkspaceMounts, instance.WorkspaceTargetPath)
 	}
-	if !evidence.Present || !evidence.ReadWrite || evidence.Target != instance.WorkspaceTargetPath {
-		return fmt.Errorf("workspace mount missing, read-only, or wrong target")
+	wantRW := !expectedReadOnly
+	if !evidence.Present || evidence.ReadWrite != wantRW || evidence.Target != instance.WorkspaceTargetPath {
+		return fmt.Errorf("%w: workspace mount missing, wrong access mode (rw=%t want %t), or wrong target", instance.ErrOwnershipMismatch, evidence.ReadWrite, wantRW)
 	}
 	if !b.LegacyAdopted {
 		wantLabels := b.RecoveryLabels()
 		for k, want := range wantLabels {
 			got, ok := evidence.Labels[k]
 			if !ok || got != want {
-				return fmt.Errorf("workspace recovery label %q missing or mismatched (got %q, want %q)", k, got, want)
+				return fmt.Errorf("%w: workspace recovery label %q missing or mismatched (got %q, want %q)", instance.ErrOwnershipMismatch, k, got, want)
 			}
 		}
 		if gotGen, err := strconv.ParseUint(evidence.Labels[LabelGeneration], 10, 64); err != nil || gotGen != b.Generation {
-			return fmt.Errorf("workspace generation label invalid")
+			return fmt.Errorf("%w: workspace generation label invalid", instance.ErrOwnershipMismatch)
 		}
 		if gotFmt, err := strconv.ParseUint(evidence.Labels[LabelFormat], 10, 32); err != nil || uint32(gotFmt) != b.FormatVersion {
-			return fmt.Errorf("workspace format label invalid")
+			return fmt.Errorf("%w: workspace format label invalid", instance.ErrOwnershipMismatch)
 		}
 	}
 	return m.backend.ValidateMountEvidence(ctx, b, evidence)

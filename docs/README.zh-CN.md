@@ -28,6 +28,7 @@
 
 - [部署概览](deployment.zh-CN.md)（[English](deployment.md)）
 - [本地工作区持久化存储](workspace-storage.zh-CN.md)（[English](workspace-storage.md)） — 可插拔 `docker_volume`、预挂载 `posix`（CFS/NAS/EFS/JuiceFS/NFS）与带 HEAD CAS 的 `s3` 快照后端，以及 S3 `addressing_style`。
+- [Composable 可选能力框架（`vscode` 与 `jupyter`）](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 声明式启动期编译 Capability Registry、Workspace Session、原生 Linux UDS Web Gateway 与实时 WebSocket 吊销。
 - [Docker 指南](docker.zh-CN.md)（[English](docker.md)）
 - [Kubernetes 指南](kubernetes.zh-CN.md)（[English](kubernetes.md)） · [Kubernetes 清单说明](../deploy/kubernetes/README.zh-CN.md)
 - [Apple Container (macOS)](apple-container.zh-CN.md)（[English](apple-container.md)）

@@ -1,0 +1,139 @@
+# Composable 可选能力框架（`vscode` 与 `jupyter`）
+
+[English](composable-capabilities.md)
+
+Local Composable 可选能力框架提供启动期编译、运行期不可变的声明式 **Capability Registry**、持久化 Workspace/Slot 状态机与启动恢复、多 Slot 共享的 **Local Workspace Session**，以及面向 `vscode`（`code-server`）与 `jupyter`（`JupyterLab`）的独立 Origin **Unix Domain Socket（UDS）Web Gateway**。
+
+> **职责与契约边界**
+> 本框架仅属于本地 `sandbox serve` 控制面，不修改已锁定的 Provider 契约（`contract/`）、Product 契约（`product-contract/`）或生产 Kubernetes 清单（`deploy/kubernetes/production/`）。在 `application.mode = "production"` 下，Local Composable 与 Web IDE 保持 fail-closed 拒绝启动。
+
+---
+
+## 零常驻资源验收语义
+
+| 能力状态 | 镜像准备 | 空闲容器 | 能力进程 | WarmPool 后台协程 |
+| :--- | :--- | :---: | :---: | :---: |
+| **Disabled**（`vscode`、`jupyter`、`browser`、`desktop`、`full` 默认禁用） | 禁止（含 `doctor`、健康检查与启动探测） | `0` | `0` | `0` |
+| **Enabled + 按需**（`warm_min_ready = 0`，`warm_max_idle = 0`） | 仅首次显式创建/Attach 时 | `0` | 未使用时为 `0` | `0` |
+| **Enabled + 预热**（仅限 `workspace_mount_mode = "none"` 且非 UDS） | 受限预热池 | 受限 | 受限 | 仅对可预热能力启动 |
+| **Detached** | 不拉取 | `0` | `0`（容器与 UDS 目录已清理） | `0` |
+
+新增普通命令型能力（`adapter = "exec"`）只需在 `config.toml` 中声明 `[capabilities.<id>]`（或导入受检内部 `blocks/` 清单），无需修改核心编排代码。
+
+---
+
+## 存储所有权模型（Local Workspace Session）
+
+多 Slot 共享工作区通过持久化 **Workspace Session** 与原有 `/instances` 单实例绑定统一协调：
+
+| 工作区存储后端 | 一期多 Slot 支持 | 行为说明 |
+| :--- | :--- | :--- |
+| `docker_volume` | 支持 | 同一 `WorkspaceSession` 内多个 Slot 共享由服务端派生的受控卷（`sbx-ws-<hash>`）。 |
+| `posix` | 支持 | 同一 `WorkspaceSession` 内多个 Slot 共享 `<posix.root>/v1/...` 下的受控目录。 |
+| `s3` | 保持单实例排他 | Composable 多 Slot 请求在创建任何 Docker 容器前直接拒绝；原有 `/instances` S3 提交与 CAS 语义不变。 |
+| `none`（`workspace_mount_mode = "none"`） | 支持 | 独立运行，不参与工作区存储生命周期。 |
+
+关键不变量：
+
+- 同一物理工作区同时最多由一个 `/instances` 绑定 **或** 一个 `WorkspaceSession` 持有（严格互斥）。
+- 只读（`workspace_mount_mode = "ro"`）与读写（`"rw"`）挂载在进入 `ready` 前都会经 Docker 实际挂载证据端到端核验。
+- 任意成员处于 `reserved`、`active`、`removing` 或 `outcome_unknown` 时，禁止释放 Session 所有权。
+- 共享工作区的所有 Slot 统一使用非 root 数字 `uid:gid`（默认 `1000:1000`）。
+
+---
+
+## 安全与平台边界
+
+1. **Local 控制面鉴权闭环（`[server.api_auth]`）**：
+   - 开启 `[composable]` 强制要求 `server.api_auth.mode = "bearer_file"`，通过 mode `0600` JSON 文件配置令牌的 SHA-256 摘要、主体、租户与作用域（宿主机管理员专用的 `instances:admin`，以及租户级 `composable:read`、`composable:rw`、`composable:grant`）。
+   - 鉴权中间件同时保护 `/instances/*` 与 `/composable/*`，杜绝经由旧管理入口绕过授权，且 `/instances` 创建入口保留并拒绝 `sbx-ws-*` Composable 物理卷前缀。
+2. **Docker 资源分类隔离**：
+   - 受管容器统一携带 `io.github.shell-echo.sandbox.resource-kind = instance | warm-idle | composable-slot`。
+   - `/instances` 的列表、检查、执行与启动恢复严格排除 `warm-idle` 与 `composable-slot`，防止重启误接管。
+3. **原生 Linux 本地 Docker UDS 边界**：
+   - `vscode` 与 `jupyter` 均以 `NetworkMode=none`、只读根文件系统、`--cap-drop ALL`、`no-new-privileges:true`、Docker 默认 seccomp 及每 Slot 代次独立的 `/run/sandbox-cap` UDS 目录运行。
+   - 一期 Web IDE 的 UDS 传输仅支持**原生 Linux 本地 `unix://` Docker Engine**（macOS/Windows Docker Desktop、远程 Docker daemon 及未验证的 rootless / userns-remap 环境在启动时 fail-closed 拒绝）。
+   - 宿主代理采用 `openat(O_DIRECTORY|O_NOFOLLOW)` + `openat(O_PATH|O_NOFOLLOW)` + `fstat(S_IFSOCK, uid)` + `SO_PEERCRED` + 容器 PID Namespace 一致性校验，彻底防范符号链接替换与 TOCTOU 路径竞争。
+4. **独立 Origin Web Gateway 与实时 WebSocket 吊销**：
+   - 浏览器访问由独立原生 `net/http` 监听端口（`[composable.gateway]`，默认 `127.0.0.1:8085`）提供，按 Slot 代次分配独立回环 Origin（`http://<slot-alias>.localhost:8085`），隔离管理面与跨 Slot 的 Origin 及 host-only `HttpOnly` Cookie。
+   - 控制面 `POST /composable/workspaces/:id/slots/:slot/grants` 签发短时一次性 Grant（服务端仅保存 SHA-256 摘要），浏览器在 `POST /_sandbox/redeem` 原子兑换。
+   - WebSocket Upgrade 强制精确 `Origin` 校验（防 CSWSH），状态变更 HTTP 请求强制 CSRF 校验，每个 `(slot_id, generation)` 独享上游 `http.Transport`。
+   - 调用 `DELETE /composable/grants/:id`、`DELETE /composable/workspaces/:id/slots/:slot` 或 `DELETE /composable/workspaces/:id` 时，**立即主动关闭全部已建立的 WebSocket 连接**并清理上游连接池。
+
+---
+
+## 快速配置示例（原生 Linux 本地 Docker）
+
+1. 按需构建所需的可选镜像（未启用时不拉取、不构建）：
+
+```bash
+docker build -t sandbox/vscode:local profiles/vscode/image
+docker build -t sandbox/jupyter:local profiles/jupyter/image
+```
+
+2. 创建 mode `0600` 的 Local API 凭证文件（`/run/sandbox/local-auth.json`）：
+
+```json
+{
+  "version": 1,
+  "principals": [
+    {
+      "subject": "dev-alice",
+      "tenant_id": "tenant-local",
+      "token_sha256": "<Bearer令牌的小写sha256十六进制>",
+      "scopes": ["instances:admin", "composable:read", "composable:rw", "composable:grant"]
+    }
+  ]
+}
+```
+
+3. 在 `config.toml` 中仅启用所需能力：
+
+```toml
+[server.api]
+host = "127.0.0.1"
+port = 8080
+
+[server.api_auth]
+mode = "bearer_file"
+credentials_file = "/run/sandbox/local-auth.json"
+
+[composable]
+enabled = true
+default_workload_user = "1000:1000"
+
+[composable.uds]
+socket_root = "/run/sandbox-uds"
+
+[composable.gateway]
+enabled = true
+host = "127.0.0.1"
+port = 8085
+base_domain = "localhost"
+
+[capabilities.vscode]
+enabled = true
+warm_min_ready = 0
+warm_max_idle = 0
+
+[capabilities.jupyter]
+enabled = false
+```
+
+---
+
+## Local API 与 MCP 工具清单
+
+| 方法 | 路径 | 所需作用域 | 用途 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/composable/capabilities` | `composable:read` | 查询当前主体可用能力 |
+| `POST` | `/composable/workspaces` | `composable:rw` | 创建工作区及初始槽位 |
+| `GET` | `/composable/workspaces` | `composable:read` | 列出当前租户工作区 |
+| `GET` | `/composable/workspaces/:id` | `composable:read` | 查看工作区与槽位状态 |
+| `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | 按需 Attach 可选能力槽位 |
+| `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | 实时吊销并销毁单个槽位 |
+| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` | 为 Web 槽位签发一次性浏览器 Grant |
+| `DELETE` | `/composable/grants/:id` | `composable:grant` | 立即吊销 Grant 并断开活跃 WebSocket |
+| `DELETE` | `/composable/workspaces/:id` | `composable:rw` | 受控销毁工作区并释放存储 Session |
+
+stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 5 个参数化工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_slot_detach`）的 Schema；发现失败或未启用时自动隐藏（fail closed），且绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。

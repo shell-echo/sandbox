@@ -38,12 +38,46 @@ type Server struct {
 	http *http.Server
 }
 
+// ServerOption configures optional Local API server components such as
+// Bearer authentication and Composable workspace routes.
+type ServerOption func(*serverOptions)
+
+type serverOptions struct {
+	auth       *middleware.LocalAuthenticator
+	composable *router.ComposableDeps
+}
+
+// WithLocalAuthenticator installs mandatory Bearer authentication across the
+// Local HTTP control plane (/instances and /composable).
+func WithLocalAuthenticator(auth *middleware.LocalAuthenticator) ServerOption {
+	return func(o *serverOptions) {
+		o.auth = auth
+	}
+}
+
+// WithComposableAPI mounts the Local /composable routes. Enabling Composable
+// routes without a LocalAuthenticator is rejected fail-closed (P0-03).
+func WithComposableAPI(deps *router.ComposableDeps) ServerOption {
+	return func(o *serverOptions) {
+		o.composable = deps
+	}
+}
+
 // NewServer builds the API server with its process-scoped dependencies. The
 // composition root owns dependency construction; the API layer never chooses a
 // runtime backend.
-func NewServer(debug bool, opts option.HTTP, instances instance.Service) (*Server, error) {
+func NewServer(debug bool, opts option.HTTP, instances instance.Service, serverOpts ...ServerOption) (*Server, error) {
 	if instances == nil {
 		return nil, errors.New("instance service is required")
+	}
+	var cfg serverOptions
+	for _, opt := range serverOpts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	if cfg.composable != nil && cfg.auth == nil {
+		return nil, errors.New("composable API requires local bearer authentication to be enabled")
 	}
 
 	if debug {
@@ -58,6 +92,9 @@ func NewServer(debug bool, opts option.HTTP, instances instance.Service) (*Serve
 	engine.Use(middleware.RequestID())
 	engine.Use(middleware.BodyLimit(maxRequestBodyBytes))
 	engine.Use(middleware.AccessLog())
+	if cfg.auth != nil {
+		engine.Use(middleware.RequireLocalAuth(cfg.auth))
+	}
 	engine.Use(middleware.Response(debug))
 
 	// Trust no proxies by default; client IPs are taken from the direct peer.
@@ -74,7 +111,7 @@ func NewServer(debug bool, opts option.HTTP, instances instance.Service) (*Serve
 		return nil, fmt.Errorf("init telemetry registry: %w", err)
 	}
 
-	router.Init(engine, instances)
+	router.InitWithComposable(engine, instances, cfg.composable)
 	metricsHandler := telemetry.MetricsHandler(metricsRegistry)
 	engine.GET("/metrics", func(c *gonic.Context) {
 		metricsHandler.ServeHTTP(c.Writer, c.Request)

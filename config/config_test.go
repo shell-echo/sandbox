@@ -22,6 +22,10 @@ func snapshotGlobals(t *testing.T) {
 	providerMigration := ProviderMigration
 	runtimeConfig := Runtime
 	repository := Repository
+	deployment := Deployment
+	deploymentExplicit := DeploymentWarmPoolExplicit
+	capabilities := Capabilities
+	composable := Composable
 	loc := time.Local
 	t.Cleanup(func() {
 		Application = app
@@ -33,6 +37,10 @@ func snapshotGlobals(t *testing.T) {
 		ProviderMigration = providerMigration
 		Runtime = runtimeConfig
 		Repository = repository
+		Deployment = deployment
+		DeploymentWarmPoolExplicit = deploymentExplicit
+		Capabilities = capabilities
+		Composable = composable
 		time.Local = loc
 	})
 }

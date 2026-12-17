@@ -21,7 +21,7 @@ func AccessLog() gin.HandlerFunc {
 			logger.String("request_id", gonic.Wrap(c).RequestID()),
 			logger.String("method", c.Request.Method),
 			logger.String("path", c.Request.URL.Path),
-			logger.String("query", c.Request.URL.RawQuery),
+			logger.Any("has_query", c.Request.URL.RawQuery != ""),
 			logger.String("client_ip", c.ClientIP()),
 			logger.Any("status", c.Writer.Status()),
 			logger.Any("latency_ms", time.Since(start).Milliseconds()),

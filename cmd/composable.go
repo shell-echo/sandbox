@@ -1,0 +1,746 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/shell-echo/sandbox/blocks"
+	"github.com/shell-echo/sandbox/config"
+	dockerdriver "github.com/shell-echo/sandbox/driver/docker"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/composable"
+	"github.com/shell-echo/sandbox/internal/composable/gateway"
+	"github.com/shell-echo/sandbox/internal/composable/uds"
+	"github.com/shell-echo/sandbox/internal/warmpool"
+	"github.com/shell-echo/sandbox/server"
+	"github.com/shell-echo/sandbox/server/api/middleware"
+	"github.com/shell-echo/sandbox/server/api/router"
+	"github.com/shell-echo/sandbox/storage/workspace"
+)
+
+type composableAssembly struct {
+	auth    *middleware.LocalAuthenticator
+	deps    *router.ComposableDeps
+	gateway server.Server
+}
+
+func noOpComposableClose() error { return nil }
+
+func newComposableRuntime(
+	ctx context.Context,
+	appCfg *config.ApplicationConfig,
+	serverCfg *config.ServerConfig,
+	runtimeCfg *config.RuntimeConfig,
+	repoCfg *config.RepositoryConfig,
+	deployCfg *config.DeploymentConfig,
+	deployExplicit map[string]bool,
+	capsCfg map[string]config.CapabilityConfig,
+	compCfg *config.ComposableConfig,
+	runtimeDriver instance.Driver,
+	wsCoordinator instance.WorkspaceCoordinator,
+) (*composableAssembly, func() error, error) {
+	var localAuth *middleware.LocalAuthenticator
+	if serverCfg != nil && serverCfg.APIAuth.Mode == config.LocalAPIAuthBearerFile {
+		auth, err := middleware.LoadLocalAuthenticator(serverCfg.APIAuth.CredentialsFile)
+		if err != nil {
+			return nil, noOpComposableClose, err
+		}
+		localAuth = auth
+	}
+
+	storePath := ""
+	if repoCfg != nil && repoCfg.Driver == config.RepositoryFileDriver && repoCfg.File.Path != "" {
+		storePath = filepath.Clean(repoCfg.File.Path) + ".composable-state.json"
+	}
+
+	// Phase 1 fail-closed production guard (P1-G, P0-01): evaluate BEFORE any
+	// historical recovery so production mode never performs unapproved Local
+	// Composable container/filesystem mutations at startup. Use Lstat and ONLY
+	// treat os.ErrNotExist as provably absent (any symlink or stat error fails closed).
+	if appCfg != nil && appCfg.Mode == config.ApplicationProductionMode {
+		if compCfg != nil && compCfg.Enabled {
+			return nil, noOpComposableClose, errors.New("production mode rejects Local Composable / Web IDE runtime until production release gates pass")
+		}
+		if storePath != "" {
+			exists, probeErr := probeComposableStateFile(storePath)
+			if probeErr != nil {
+				return nil, noOpComposableClose, fmt.Errorf("production mode failed to verify absence of local composable state: %w", probeErr)
+			}
+			if exists {
+				return nil, noOpComposableClose, errors.New("production mode detected persisted local composable state; clean up outside production before startup")
+			}
+		}
+		return &composableAssembly{auth: localAuth}, noOpComposableClose, nil
+	}
+
+	if compCfg == nil || !compCfg.Enabled {
+		// P0-6 / P0-01: Even when Composable is disabled across a restart, probe
+		// strictly with Lstat; any non-ErrNotExist/symlink error fails closed, and
+		// any present historical store runs controlled recovery & teardown.
+		if storePath != "" {
+			exists, probeErr := probeComposableStateFile(storePath)
+			if probeErr != nil {
+				return nil, noOpComposableClose, fmt.Errorf("probe historical composable state while disabled: %w", probeErr)
+			}
+			if exists {
+				if err := recoverDisabledComposableState(ctx, storePath, compCfg, runtimeDriver, wsCoordinator); err != nil {
+					return nil, noOpComposableClose, fmt.Errorf("recover historical composable state while disabled: %w", err)
+				}
+			}
+		}
+		return &composableAssembly{auth: localAuth}, noOpComposableClose, nil
+	}
+
+	// P0-03: Enabling Composable or Web IDE requires full Local control-plane auth
+	// covering both /instances and /composable.
+	if localAuth == nil {
+		return nil, noOpComposableClose, errors.New("composable.enabled requires server.api_auth.mode=\"bearer_file\" with a valid credentials_file")
+	}
+
+	// P1-05: When POSIX workspace storage is active, verify Composable's unified
+	// workload user matches runtime.docker.user so directory initialization aligns.
+	if runtimeCfg != nil && runtimeCfg.Driver == config.RuntimeDockerDriver &&
+		runtimeCfg.Docker.WorkspaceStorage.EffectiveMode() == config.WorkspaceStoragePOSIX &&
+		compCfg.DefaultWorkloadUser != runtimeCfg.Docker.User {
+		return nil, noOpComposableClose, fmt.Errorf("composable.default_workload_user %q must match runtime.docker.user %q when workspace_storage.mode=\"posix\"",
+			compCfg.DefaultWorkloadUser, runtimeCfg.Docker.User)
+	}
+
+	var blockReg *blocks.Registry
+	if compCfg.BlocksDir != "" {
+		loaded, err := blocks.LoadDir(ctx, compCfg.BlocksDir)
+		if err != nil {
+			return nil, noOpComposableClose, fmt.Errorf("load composable blocks_dir: %w", err)
+		}
+		blockReg = loaded
+	}
+
+	var legacyWP config.WarmPoolConfig
+	if deployCfg != nil {
+		legacyWP = deployCfg.WarmPool
+	}
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides:              capsCfg,
+		LegacyWarmPool:         legacyWP,
+		LegacyWarmPoolExplicit: deployExplicit,
+		Blocks:                 blockReg,
+		Policy:                 composable.PolicyFromConfig(compCfg),
+	})
+	if err != nil {
+		return nil, noOpComposableClose, fmt.Errorf("compile capability registry: %w", err)
+	}
+
+	needWeb := reg.HasEnabledWebCapabilities() || compCfg.Gateway.Enabled
+	needUDS := reg.HasEnabledUDSCapabilities() || compCfg.Gateway.Enabled
+
+	if reg.HasEnabledWebCapabilities() && !compCfg.Gateway.Enabled {
+		return nil, noOpComposableClose, errors.New("enabled web capabilities (vscode/jupyter) require composable.gateway.enabled=true")
+	}
+
+	dockerDrv, isDocker := runtimeDriver.(*dockerdriver.Driver)
+	var udsMgr *uds.DirManager
+
+	if needUDS {
+		if serverCfg != nil {
+			if compCfg.Gateway.Port == serverCfg.API.Port {
+				return nil, noOpComposableClose, errors.New("composable.gateway.port must differ from server.api.port for origin isolation")
+			}
+			if serverCfg.Provider.Transport.Enabled && compCfg.Gateway.Port == serverCfg.Provider.Transport.Address.Port {
+				return nil, noOpComposableClose, errors.New("composable.gateway.port must differ from server.provider port")
+			}
+		}
+		if compCfg.UDS.SocketRoot == "" {
+			return nil, noOpComposableClose, errors.New("composable.uds.socket_root is required when web/UDS capabilities are enabled")
+		}
+		if err := validateSocketRootNonOverlap(compCfg.UDS.SocketRoot, repoCfg, runtimeCfg); err != nil {
+			return nil, noOpComposableClose, err
+		}
+		if !isDocker {
+			return nil, noOpComposableClose, errors.New("composable UDS web capabilities require runtime.driver=\"docker\" on native Linux")
+		}
+		pInfo, err := dockerDrv.InspectPlatformInfo(ctx)
+		if err != nil {
+			return nil, noOpComposableClose, fmt.Errorf("inspect Docker platform info for UDS boundary: %w", err)
+		}
+		if err := uds.CheckPlatformSupport(runtimeCfg.Docker.Host, uds.DockerEnginePlatformInfo{
+			OSType:          pInfo.OSType,
+			OperatingSystem: pInfo.OperatingSystem,
+			SecurityOptions: pInfo.SecurityOptions,
+		}); err != nil {
+			return nil, noOpComposableClose, err
+		}
+		udsMgr, err = uds.NewDirManager(compCfg.UDS.SocketRoot, compCfg.DefaultWorkloadUser)
+		if err != nil {
+			return nil, noOpComposableClose, err
+		}
+	} else if compCfg.UDS.SocketRoot != "" {
+		// P0-6: When Web/Gateway are disabled across a restart but socket_root is
+		// still configured, initialize DirManager solely so Recover can cleanly
+		// delete any historical SocketRelDir without panicking or leaking.
+		if err := validateSocketRootNonOverlap(compCfg.UDS.SocketRoot, repoCfg, runtimeCfg); err != nil {
+			return nil, noOpComposableClose, err
+		}
+		udsMgr, err = uds.NewDirManager(compCfg.UDS.SocketRoot, compCfg.DefaultWorkloadUser)
+		if err != nil {
+			return nil, noOpComposableClose, err
+		}
+	}
+
+	var directDriver composable.DirectSlotDriver
+	var warmFactory composable.WarmPoolFactory
+	if isDocker {
+		directDriver = &dockerSlotDriverAdapter{drv: dockerDrv}
+		warmFactory = func(specs []composable.CapabilitySpec) (*warmpool.Pool, error) {
+			profiles := make(map[string]dockerdriver.WarmPoolProfileSpec, len(specs))
+			poolConfigs := make([]warmpool.ProfileConfig, 0, len(specs))
+			for _, s := range specs {
+				profiles[s.ID] = dockerdriver.WarmPoolProfileSpec{
+					Image:            s.Image,
+					Command:          append([]string(nil), s.Command...),
+					WorkingDirectory: s.WorkingDirectory,
+					User:             s.User,
+					MemoryBytes:      s.MemoryBytes,
+					NanoCPUs:         s.NanoCPUs,
+					PidsLimit:        s.PidsLimit,
+					Tmpfs:            s.Clone().Tmpfs,
+					SpecDigest:       s.SpecDigest,
+				}
+				poolConfigs = append(poolConfigs, warmpool.ProfileConfig{
+					Profile:  s.ID,
+					MinReady: s.WarmMinReady,
+					MaxIdle:  s.WarmMaxIdle,
+					MaxAge:   s.WarmMaxAge,
+				})
+			}
+			backend, err := dockerdriver.NewWarmPoolBackend(dockerDrv, profiles)
+			if err != nil {
+				return nil, err
+			}
+			return warmpool.New(warmpool.Config{Profiles: poolConfigs}, backend)
+		}
+	} else {
+		directDriver = newMemoryDirectSlotDriver()
+	}
+
+	var (
+		sessionHook    composable.WorkspaceSessionHook
+		sessionMembers composable.SessionMemberCoordinator
+	)
+	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
+		sessionHook = &workspaceSessionHookAdapter{mgr: wsMgr}
+		sessionMembers = wsMgr
+	}
+
+	// P0-6: Avoid Go typed-nil interface bug! Only assign concrete *uds.DirManager
+	// to interface fields when udsMgr != nil.
+	var socketDirs composable.SocketDirProvisioner
+	var webProber composable.WebReadinessProber
+	if udsMgr != nil {
+		socketDirs = udsMgr
+		if needUDS {
+			webProber = &udsWebProber{mgr: udsMgr}
+		}
+	}
+
+	allocator, err := composable.NewDualSlotAllocator(composable.DualSlotAllocatorConfig{
+		Registry:        reg,
+		DirectDriver:    directDriver,
+		SessionMembers:  sessionMembers,
+		SocketDirs:      socketDirs,
+		WebProber:       webProber,
+		WarmPoolFactory: warmFactory,
+	})
+	if err != nil {
+		return nil, noOpComposableClose, err
+	}
+
+	store, err := composable.OpenStore(storePath)
+	if err != nil {
+		_ = allocator.Close(context.Background())
+		return nil, noOpComposableClose, fmt.Errorf("open composable state store: %w", err)
+	}
+	// P0-03: Never allow an in-memory/fake runtime driver to reconcile or clear
+	// persisted historical workspaces or quarantined Docker container records.
+	if !isDocker && (len(store.ListWorkspaces()) > 0 || len(store.ListQuarantined()) > 0) {
+		_ = store.Close()
+		_ = allocator.Close(context.Background())
+		return nil, noOpComposableClose, errors.New("persisted composable state cannot be reconciled without Docker runtime driver")
+	}
+
+	var gwServer *gateway.Server
+	var revokeHook composable.SlotRevokeFunc
+	if needWeb && compCfg.Gateway.Enabled {
+		resolver := &managerGatewayResolver{direct: directDriver}
+		gw, err := gateway.NewServer(gateway.ServerConfig{
+			Host:                  compCfg.Gateway.Host,
+			Port:                  compCfg.Gateway.Port,
+			BaseDomain:            compCfg.Gateway.BaseDomain,
+			GrantTTL:              time.Duration(compCfg.Gateway.GrantTTLSeconds) * time.Second,
+			SessionTTL:            time.Duration(compCfg.Gateway.SessionTTLSeconds) * time.Second,
+			MaxRequestBodyBytes:   compCfg.Gateway.MaxRequestBodyBytes,
+			MaxConnectionsPerSlot: compCfg.Gateway.MaxConnectionsPerSlot,
+			IdleTimeout:           time.Duration(compCfg.Gateway.IdleTimeoutSeconds) * time.Second,
+			Resolver:              resolver,
+			DialSlot: func(dCtx context.Context, ep gateway.SlotEndpoint) (net.Conn, error) {
+				return uds.SafeDial(dCtx, uds.DialTarget{
+					SocketRoot:           udsMgr.Root(),
+					RelDir:               ep.SocketRelDir,
+					ExpectedUID:          ep.ExpectedUID,
+					ExpectedGID:          ep.ExpectedGID,
+					ExpectedContainerPID: ep.ContainerPID,
+				})
+			},
+		})
+		if err != nil {
+			_ = store.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, err
+		}
+		gwServer = gw
+		revokeHook = func(_, slotID string, slotGen uint64) {
+			gw.RevokeSlot(slotID, slotGen)
+		}
+
+		mgr, err := composable.NewManager(nil,
+			composable.WithRegistry(reg),
+			composable.WithStore(store),
+			composable.WithRichAllocator(allocator),
+			composable.WithRuntimeReconciler(allocator),
+			composable.WithSessionHook(sessionHook),
+			composable.WithOnSlotRevoke(revokeHook),
+			composable.WithRequireRecovery(true),
+		)
+		if err != nil {
+			_ = store.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, err
+		}
+		resolver.manager = mgr
+
+		if err := mgr.Recover(ctx); err != nil {
+			_ = store.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
+		}
+		return &composableAssembly{
+				auth:    localAuth,
+				deps:    &router.ComposableDeps{Manager: mgr, Grants: gwServer},
+				gateway: gwServer,
+			}, func() error {
+				return errors.Join(allocator.Close(context.Background()), store.Close())
+			}, nil
+	}
+
+	mgr, err := composable.NewManager(nil,
+		composable.WithRegistry(reg),
+		composable.WithStore(store),
+		composable.WithRichAllocator(allocator),
+		composable.WithRuntimeReconciler(allocator),
+		composable.WithSessionHook(sessionHook),
+		composable.WithRequireRecovery(true),
+	)
+	if err != nil {
+		_ = store.Close()
+		_ = allocator.Close(context.Background())
+		return nil, noOpComposableClose, err
+	}
+	if err := mgr.Recover(ctx); err != nil {
+		_ = store.Close()
+		_ = allocator.Close(context.Background())
+		return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
+	}
+
+	return &composableAssembly{
+			auth: localAuth,
+			deps: &router.ComposableDeps{Manager: mgr},
+		}, func() error {
+			return errors.Join(allocator.Close(context.Background()), store.Close())
+		}, nil
+}
+
+// recoverDisabledComposableState cleans up historical containers, sessions, and
+// UDS dirs persisted before composable.enabled was turned off (P0-6).
+func recoverDisabledComposableState(
+	ctx context.Context,
+	storePath string,
+	compCfg *config.ComposableConfig,
+	runtimeDriver instance.Driver,
+	wsCoordinator instance.WorkspaceCoordinator,
+) error {
+	disabled := false
+	// Compile an all-disabled registry so Recover tears down every historical slot.
+	overrides := make(map[string]config.CapabilityConfig)
+	for _, id := range []string{
+		composable.PresetCoding,
+		composable.PresetBrowser,
+		composable.PresetDesktop,
+		composable.PresetFull,
+		composable.PresetVSCode,
+		composable.PresetJupyter,
+	} {
+		overrides[id] = config.CapabilityConfig{Enabled: &disabled}
+	}
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: overrides,
+		Policy:    composable.PolicyFromConfig(compCfg),
+	})
+	if err != nil {
+		return err
+	}
+
+	store, err := composable.OpenStore(storePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = store.Close() }()
+
+	// P0-C / P0-03: Never fall back to an empty in-memory driver when historical
+	// workspaces OR quarantined container records exist on disk — doing so could
+	// falsely delete container or quarantine evidence.
+	var directDriver composable.DirectSlotDriver
+	if dockerDrv, ok := runtimeDriver.(*dockerdriver.Driver); ok {
+		directDriver = &dockerSlotDriverAdapter{drv: dockerDrv}
+	} else if len(store.ListWorkspaces()) > 0 || len(store.ListQuarantined()) > 0 {
+		return errors.New("historical composable state cannot be cleaned up without Docker runtime driver")
+	} else {
+		directDriver = newMemoryDirectSlotDriver()
+	}
+
+	var (
+		sessionHook    composable.WorkspaceSessionHook
+		sessionMembers composable.SessionMemberCoordinator
+	)
+	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
+		sessionHook = &workspaceSessionHookAdapter{mgr: wsMgr}
+		sessionMembers = wsMgr
+	}
+
+	var socketDirs composable.SocketDirProvisioner
+	if compCfg != nil && compCfg.UDS.SocketRoot != "" {
+		user := compCfg.DefaultWorkloadUser
+		if user == "" {
+			user = "1000:1000"
+		}
+		dm, dmErr := uds.NewDirManager(compCfg.UDS.SocketRoot, user)
+		if dmErr != nil {
+			return fmt.Errorf("initialize UDS directory cleaner for disabled composable recovery: %w", dmErr)
+		}
+		socketDirs = dm
+	}
+
+	allocator, err := composable.NewDualSlotAllocator(composable.DualSlotAllocatorConfig{
+		Registry:       reg,
+		DirectDriver:   directDriver,
+		SessionMembers: sessionMembers,
+		SocketDirs:     socketDirs,
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = allocator.Close(context.Background()) }()
+
+	mgr, err := composable.NewManager(nil,
+		composable.WithRegistry(reg),
+		composable.WithStore(store),
+		composable.WithRichAllocator(allocator),
+		composable.WithRuntimeReconciler(allocator),
+		composable.WithSessionHook(sessionHook),
+		composable.WithRequireRecovery(true),
+	)
+	if err != nil {
+		return err
+	}
+	if err := mgr.Recover(ctx); err != nil {
+		return err
+	}
+	// Release any remaining empty historical workspaces & WorkspaceSessions now
+	// that all disabled slots have been torn down cleanly.
+	for _, ws := range store.ListWorkspaces() {
+		if err := mgr.DestroyWorkspaceForTenant(ctx, ws.TenantID, ws.ID, ws.Generation); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func probeComposableStateFile(storePath string) (exists bool, err error) {
+	info, statErr := os.Lstat(storePath)
+	if statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, statErr
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return true, errors.New("composable state path must not be a symlink")
+	}
+	return true, nil
+}
+
+func validateSocketRootNonOverlap(socketRoot string, repoCfg *config.RepositoryConfig, runtimeCfg *config.RuntimeConfig) error {
+	if repoCfg != nil && repoCfg.Driver == config.RepositoryFileDriver && repoCfg.File.Path != "" {
+		repoPath, err := filepath.Abs(repoCfg.File.Path)
+		if err == nil && dirOverlaps(socketRoot, filepath.Dir(repoPath)) {
+			return errors.New("composable.uds.socket_root must not overlap with repository.file.path directory")
+		}
+	}
+	if runtimeCfg != nil && runtimeCfg.Driver == config.RuntimeDockerDriver {
+		ws := runtimeCfg.Docker.WorkspaceStorage
+		if ws.POSIX.Root != "" && dirOverlaps(socketRoot, ws.POSIX.Root) {
+			return errors.New("composable.uds.socket_root must not overlap with workspace_storage.posix.root")
+		}
+		if ws.S3.ScratchRoot != "" && dirOverlaps(socketRoot, ws.S3.ScratchRoot) {
+			return errors.New("composable.uds.socket_root must not overlap with workspace_storage.s3.scratch_root")
+		}
+	}
+	return nil
+}
+
+// --- Thin composition adapters (keeping inner packages decoupled) ---
+
+type udsWebProber struct {
+	mgr *uds.DirManager
+}
+
+func (p *udsWebProber) ProbeReady(ctx context.Context, relDir, workloadUser string, containerPID int) error {
+	return p.mgr.ProbeHTTPReady(ctx, relDir, workloadUser, containerPID)
+}
+
+type workspaceSessionHookAdapter struct {
+	mgr *workspace.Manager
+}
+
+func (a *workspaceSessionHookAdapter) OpenSession(ctx context.Context, workspaceID, ownerSubject, tenantID string) (string, string, error) {
+	sess, err := a.mgr.OpenSession(ctx, workspaceID, ownerSubject, tenantID)
+	if err != nil {
+		return "", "", err
+	}
+	return sess.SessionID, sess.VolumeName, nil
+}
+
+func (a *workspaceSessionHookAdapter) CloseSession(ctx context.Context, sessionID string) error {
+	return a.mgr.CloseSession(ctx, sessionID)
+}
+
+func (a *workspaceSessionHookAdapter) ListActiveSessions() []composable.WorkspaceSessionSummary {
+	all := a.mgr.Registry().ListSessions()
+	out := make([]composable.WorkspaceSessionSummary, 0, len(all))
+	for _, s := range all {
+		if s.State == workspace.SessionReleased {
+			continue
+		}
+		activeCount := 0
+		for _, mem := range s.Members {
+			if mem.State != workspace.MemberRemoved {
+				activeCount++
+			}
+		}
+		out = append(out, composable.WorkspaceSessionSummary{
+			SessionID:         s.SessionID,
+			LogicalID:         s.LogicalID,
+			TenantID:          s.TenantID,
+			ActiveMemberCount: activeCount,
+		})
+	}
+	return out
+}
+
+type dockerSlotDriverAdapter struct {
+	drv *dockerdriver.Driver
+}
+
+func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable.DirectSlotCreateRequest) error {
+	return a.drv.CreateComposableSlot(ctx, dockerdriver.SlotCreatePlan{
+		SlotID:           req.SlotID,
+		WorkspaceKeyHash: req.WorkspaceKeyHash,
+		SessionID:        req.SessionID,
+		SlotGeneration:   req.SlotGeneration,
+		CapabilityID:     req.CapabilityID,
+		SpecDigest:       req.SpecDigest,
+		Image:            req.Image,
+		Command:          req.Command,
+		WorkingDirectory: req.WorkingDirectory,
+		User:             req.User,
+		MemoryBytes:      req.MemoryBytes,
+		NanoCPUs:         req.NanoCPUs,
+		PidsLimit:        req.PidsLimit,
+		Tmpfs:            req.Tmpfs,
+		WorkspaceMount:   req.WorkspaceMount,
+		SocketHostDir:    req.SocketHostDir,
+	})
+}
+
+func (a *dockerSlotDriverAdapter) InspectSlot(ctx context.Context, slotID string) (composable.DirectSlotObservation, error) {
+	return a.InspectSlotByKind(ctx, slotID, composable.ResourceKindComposableSlot)
+}
+
+func (a *dockerSlotDriverAdapter) InspectSlotByKind(ctx context.Context, slotID, resourceKind string) (composable.DirectSlotObservation, error) {
+	obs, err := a.drv.InspectSlotByKind(ctx, slotID, resourceKind)
+	if err != nil {
+		return composable.DirectSlotObservation{}, err
+	}
+	slotGen, _ := strconv.ParseUint(obs.Labels[dockerdriver.LabelComposableSlotGen], 10, 64)
+	return composable.DirectSlotObservation{
+		SlotID:            obs.SlotID,
+		ResourceKind:      resourceKind,
+		Present:           obs.Present,
+		Running:           obs.Running,
+		ContainerPID:      obs.ContainerPID,
+		WorkspaceKeyHash:  obs.Labels[dockerdriver.LabelComposableWorkspaceHash],
+		SessionID:         obs.Labels[dockerdriver.LabelComposableSessionID],
+		SlotGeneration:    slotGen,
+		CapabilityID:      obs.Labels[dockerdriver.LabelComposableCapabilityID],
+		SpecDigest:        obs.Labels[dockerdriver.LabelComposableSpecDigest],
+		WorkspaceEvidence: obs.WorkspaceEvidence,
+	}, nil
+}
+
+func (a *dockerSlotDriverAdapter) StopAndRemoveSlot(ctx context.Context, slotID string) error {
+	return a.StopAndRemoveSlotByKind(ctx, slotID, composable.ResourceKindComposableSlot)
+}
+
+func (a *dockerSlotDriverAdapter) StopAndRemoveSlotByKind(ctx context.Context, slotID, resourceKind string) error {
+	return a.drv.StopAndRemoveSlotByKind(ctx, slotID, resourceKind)
+}
+
+func (a *dockerSlotDriverAdapter) ListSlots(ctx context.Context) ([]composable.RuntimeSlotInfo, error) {
+	compList, err := a.drv.ListComposableSlots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	warmList, err := a.drv.ListWarmIdleSlots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]composable.RuntimeSlotInfo, 0, len(compList)+len(warmList))
+	for _, item := range append(compList, warmList...) {
+		out = append(out, composable.RuntimeSlotInfo{
+			SlotID:           item.SlotID,
+			ResourceKind:     item.ResourceKind,
+			Present:          true,
+			Running:          item.Running,
+			WorkspaceKeyHash: item.WorkspaceKeyHash,
+			SessionID:        item.SessionID,
+			SlotGeneration:   item.SlotGeneration,
+			CapabilityID:     item.CapabilityID,
+			SpecDigest:       item.SpecDigest,
+		})
+	}
+	return out, nil
+}
+
+type managerGatewayResolver struct {
+	manager *composable.Manager
+	direct  composable.DirectSlotDriver
+}
+
+func (r *managerGatewayResolver) ResolveLiveSlot(ctx context.Context, workspaceID, slotID string, slotGen uint64) (gateway.SlotEndpoint, error) {
+	if r.manager == nil {
+		return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
+	}
+	ws, err := r.manager.Snapshot(workspaceID)
+	if err != nil || ws.State != composable.WorkspaceReady {
+		return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
+	}
+	for _, slot := range ws.Slots {
+		if slot.SlotID == slotID && slot.SlotGeneration == slotGen && slot.State == composable.SlotReady {
+			spec, err := r.manager.Registry().GetEnabled(string(slot.Capability))
+			if err != nil || !spec.Adapter.IsWeb() {
+				return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
+			}
+			uid, gid, err := uds.ParseNumericUser(spec.User)
+			if err != nil {
+				return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
+			}
+			obs, err := r.direct.InspectSlot(ctx, slotID)
+			if err != nil || !obs.Present || !obs.Running || obs.ContainerPID <= 0 {
+				return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
+			}
+			return gateway.SlotEndpoint{
+				WorkspaceID:    workspaceID,
+				SlotID:         slot.SlotID,
+				SlotGeneration: slot.SlotGeneration,
+				CapabilityID:   spec.ID,
+				AdapterKind:    spec.Adapter,
+				SocketRelDir:   slot.SocketRelDir,
+				ExpectedUID:    uid,
+				ExpectedGID:    gid,
+				ContainerPID:   obs.ContainerPID,
+			}, nil
+		}
+	}
+	return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
+}
+
+type memoryDirectSlotDriver struct {
+	mu    sync.Mutex
+	slots map[string]composable.DirectSlotCreateRequest
+}
+
+func newMemoryDirectSlotDriver() *memoryDirectSlotDriver {
+	return &memoryDirectSlotDriver{slots: make(map[string]composable.DirectSlotCreateRequest)}
+}
+
+func (d *memoryDirectSlotDriver) CreateSlot(_ context.Context, req composable.DirectSlotCreateRequest) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.slots[req.SlotID] = req
+	return nil
+}
+
+func (d *memoryDirectSlotDriver) InspectSlot(_ context.Context, slotID string) (composable.DirectSlotObservation, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	req, ok := d.slots[slotID]
+	if !ok {
+		return composable.DirectSlotObservation{SlotID: slotID, Present: false}, nil
+	}
+	return composable.DirectSlotObservation{
+		SlotID:         req.SlotID,
+		ResourceKind:   composable.ResourceKindComposableSlot,
+		Present:        true,
+		Running:        true,
+		SessionID:      req.SessionID,
+		SlotGeneration: req.SlotGeneration,
+		CapabilityID:   req.CapabilityID,
+		SpecDigest:     req.SpecDigest,
+	}, nil
+}
+
+func (d *memoryDirectSlotDriver) StopAndRemoveSlot(_ context.Context, slotID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.slots, slotID)
+	return nil
+}
+
+func (d *memoryDirectSlotDriver) ListSlots(_ context.Context) ([]composable.RuntimeSlotInfo, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]composable.RuntimeSlotInfo, 0, len(d.slots))
+	for _, req := range d.slots {
+		out = append(out, composable.RuntimeSlotInfo{
+			SlotID:         req.SlotID,
+			ResourceKind:   composable.ResourceKindComposableSlot,
+			Present:        true,
+			Running:        true,
+			SessionID:      req.SessionID,
+			SlotGeneration: req.SlotGeneration,
+			CapabilityID:   req.CapabilityID,
+			SpecDigest:     req.SpecDigest,
+		})
+	}
+	return out, nil
+}
+
+var (
+	_ composable.TypedDirectSlotDriver      = (*dockerSlotDriverAdapter)(nil)
+	_ composable.WorkspaceSessionReconciler = (*workspaceSessionHookAdapter)(nil)
+)

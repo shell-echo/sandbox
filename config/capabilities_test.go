@@ -1,0 +1,184 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseCapabilitiesTOMLStrict(t *testing.T) {
+	validTOML := []byte(`
+[capabilities.vscode]
+enabled = false
+adapter = "web-vscode"
+image = "sandbox/vscode:local"
+workspace_mount_mode = "rw"
+memory_bytes = 2147483648
+nano_cpus = 2000000000
+pids_limit = 512
+warm_min_ready = 0
+warm_max_idle = 0
+
+[capabilities.vscode.tmpfs]
+"/tmp" = "rw,nosuid,nodev,size=128m,mode=1777"
+
+[capabilities.python-ml]
+enabled = true
+adapter = "exec"
+image = "python:3.12-slim"
+command = ["/bin/sh", "-c", "sleep 3600"]
+workspace_mount_mode = "ro"
+user = "1000:1000"
+`)
+	parsed, err := ParseCapabilitiesTOML(validTOML)
+	if err != nil {
+		t.Fatalf("ParseCapabilitiesTOML valid failed: %v", err)
+	}
+	if len(parsed) != 2 {
+		t.Fatalf("expected 2 entries, got %d", len(parsed))
+	}
+	if parsed["vscode"].Enabled == nil || *parsed["vscode"].Enabled {
+		t.Fatalf("expected vscode.enabled=false, got %+v", parsed["vscode"].Enabled)
+	}
+	if parsed["python-ml"].Enabled == nil || !*parsed["python-ml"].Enabled {
+		t.Fatalf("expected python-ml.enabled=true")
+	}
+
+	invalidCases := map[string]string{
+		"unknown_field": `
+[capabilities.coding]
+enabled = true
+bogus_flag = 1
+`,
+		"uppercase_key": `
+[capabilities.VSCode]
+enabled = false
+`,
+		"case_collision": `
+[capabilities.vscode]
+enabled = false
+[capabilities.VSCODE]
+enabled = true
+`,
+		"weak_typed_bool": `
+[capabilities.coding]
+enabled = "true"
+`,
+		"weak_typed_int": `
+[capabilities.coding]
+memory_bytes = "512"
+`,
+		"root_user": `
+[capabilities.coding]
+user = "0:0"
+`,
+		"named_user": `
+[capabilities.coding]
+user = "sandbox:sandbox"
+`,
+		"bad_mount_mode": `
+[capabilities.coding]
+workspace_mount_mode = "rwx"
+`,
+		"bad_adapter": `
+[capabilities.coding]
+adapter = "arbitrary-root-shell"
+`,
+		"zero_memory": `
+[capabilities.coding]
+memory_bytes = 0
+`,
+		"unexpected_nested_table": `
+[capabilities.coding.extra]
+foo = "bar"
+`,
+		"uppercase_section": `
+[Capabilities.coding]
+enabled = true
+`,
+		"uppercase_field_casing": `
+[capabilities.coding]
+Enabled = true
+`,
+	}
+
+	for name, body := range invalidCases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseCapabilitiesTOML([]byte(body)); err == nil {
+				t.Fatalf("expected error for invalid TOML case %s", name)
+			}
+		})
+	}
+}
+
+func TestComposableConfigStrictLoadAndValidation(t *testing.T) {
+	snapshotGlobals(t)
+
+	valid := validConfig + `
+[composable]
+enabled = true
+default_workload_user = "1000:1000"
+max_total_slots = 16
+max_total_memory_bytes = 8589934592
+max_workspace_slots = 4
+max_workspace_memory_bytes = 4294967296
+
+[composable.uds]
+socket_root = "/tmp/sbx-uds"
+
+[composable.gateway]
+enabled = true
+host = "127.0.0.1"
+port = 8085
+base_domain = "localhost"
+grant_ttl_seconds = 60
+session_ttl_seconds = 1800
+max_request_body_bytes = 33554432
+max_connections_per_slot = 16
+idle_timeout_seconds = 120
+`
+	if err := Load(writeConfig(t, valid)); err != nil {
+		t.Fatalf("Load valid composable config: %v", err)
+	}
+	if !Composable.Enabled || !Composable.Gateway.Enabled || Composable.Gateway.Port != 8085 {
+		t.Fatalf("unexpected Composable config: %+v", Composable)
+	}
+
+	invalidCases := map[string]string{
+		"unknown_composable_field": validConfig + `
+[composable]
+enabled = true
+unknown_key = true
+`,
+		"gateway_without_composable": validConfig + `
+[composable]
+enabled = false
+[composable.gateway]
+enabled = true
+`,
+		"gateway_non_loopback": validConfig + `
+[composable]
+enabled = true
+[composable.gateway]
+enabled = true
+host = "0.0.0.0"
+`,
+		"uds_root_too_long": validConfig + `
+[composable]
+enabled = true
+[composable.uds]
+socket_root = "/tmp/` + strings.Repeat("a", 70) + `"
+`,
+		"deployment_unknown_field": validConfig + `
+[deployment]
+mode = "compact"
+bogus = 123
+`,
+	}
+	for name, body := range invalidCases {
+		t.Run(name, func(t *testing.T) {
+			if err := Load(writeConfig(t, body)); err == nil {
+				t.Fatalf("expected Load error for %s", name)
+			}
+		})
+	}
+}

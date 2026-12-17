@@ -1,0 +1,228 @@
+package middleware
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/shell-echo/sandbox/internal/secretfile"
+	"github.com/shell-echo/sandbox/server/api/gonic"
+)
+
+const (
+	maxLocalAuthFileBytes = 64 << 10
+	principalContextKey   = "sandbox.local.principal"
+
+	ScopeInstancesAdmin = "instances:admin"
+	ScopeComposableRd   = "composable:read"
+	ScopeComposableRW   = "composable:rw"
+	ScopeComposableGrt  = "composable:grant"
+)
+
+// Principal represents an authenticated Local control-plane caller.
+type Principal struct {
+	Subject  string
+	TenantID string
+	Scopes   map[string]bool
+}
+
+// HasScope reports whether p holds the required scope.
+func (p Principal) HasScope(scope string) bool {
+	return p.Scopes != nil && p.Scopes[scope]
+}
+
+type authCredentialsFile struct {
+	Version    int                   `json:"version"`
+	Principals []authPrincipalRecord `json:"principals"`
+}
+
+type authPrincipalRecord struct {
+	Subject     string   `json:"subject"`
+	TenantID    string   `json:"tenant_id"`
+	TokenSHA256 string   `json:"token_sha256"`
+	Scopes      []string `json:"scopes"`
+}
+
+type storedPrincipal struct {
+	tokenHash [32]byte
+	principal Principal
+}
+
+// LocalAuthenticator verifies Bearer tokens against SHA-256 hashes loaded from
+// a mode-0600 credentials file using constant-time comparison.
+type LocalAuthenticator struct {
+	entries []storedPrincipal
+}
+
+// LoadLocalAuthenticator strictly reads and validates a mode-0600 credentials file.
+func LoadLocalAuthenticator(path string) (*LocalAuthenticator, error) {
+	raw, err := secretfile.Read(path, maxLocalAuthFileBytes)
+	if err != nil {
+		return nil, errors.New("load local api auth credentials: invalid or unreadable private mode-0600 file")
+	}
+	return ParseLocalAuthenticator(raw)
+}
+
+// ParseLocalAuthenticator decodes and validates credentials JSON bytes.
+func ParseLocalAuthenticator(raw []byte) (*LocalAuthenticator, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var doc authCredentialsFile
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("parse local api auth credentials: %w", err)
+	}
+	var extra any
+	if !errors.Is(dec.Decode(&extra), io.EOF) {
+		return nil, errors.New("parse local api auth credentials: unexpected trailing data")
+	}
+	if doc.Version != 1 {
+		return nil, fmt.Errorf("unsupported local api auth credentials version %d", doc.Version)
+	}
+	if len(doc.Principals) == 0 || len(doc.Principals) > 256 {
+		return nil, errors.New("local api auth credentials must contain between 1 and 256 principals")
+	}
+
+	entries := make([]storedPrincipal, 0, len(doc.Principals))
+	seenHashes := make(map[[32]byte]struct{}, len(doc.Principals))
+	for i, rec := range doc.Principals {
+		if strings.TrimSpace(rec.Subject) == "" || strings.TrimSpace(rec.TenantID) == "" {
+			return nil, fmt.Errorf("principal[%d]: subject and tenant_id are required", i)
+		}
+		if len(rec.TokenSHA256) != 64 {
+			return nil, fmt.Errorf("principal[%d]: token_sha256 must be 64 lowercase hex characters", i)
+		}
+		decoded, err := hex.DecodeString(strings.ToLower(rec.TokenSHA256))
+		if err != nil || len(decoded) != 32 || rec.TokenSHA256 != strings.ToLower(rec.TokenSHA256) {
+			return nil, fmt.Errorf("principal[%d]: token_sha256 must be valid lowercase sha256 hex", i)
+		}
+		var hash [32]byte
+		copy(hash[:], decoded)
+		if _, dup := seenHashes[hash]; dup {
+			return nil, fmt.Errorf("principal[%d]: duplicate token_sha256", i)
+		}
+		seenHashes[hash] = struct{}{}
+
+		if len(rec.Scopes) == 0 {
+			return nil, fmt.Errorf("principal[%d]: at least one scope is required", i)
+		}
+		scopes := make(map[string]bool, len(rec.Scopes))
+		for _, sc := range rec.Scopes {
+			switch sc {
+			case ScopeInstancesAdmin, ScopeComposableRd, ScopeComposableRW, ScopeComposableGrt:
+				scopes[sc] = true
+			default:
+				return nil, fmt.Errorf("principal[%d]: unsupported scope %q", i, sc)
+			}
+		}
+		entries = append(entries, storedPrincipal{
+			tokenHash: hash,
+			principal: Principal{
+				Subject:  rec.Subject,
+				TenantID: rec.TenantID,
+				Scopes:   scopes,
+			},
+		})
+	}
+	return &LocalAuthenticator{entries: entries}, nil
+}
+
+// Authenticate validates an HTTP Authorization header containing a Bearer token.
+func (a *LocalAuthenticator) Authenticate(authHeader string) (Principal, bool) {
+	if a == nil {
+		return Principal{}, false
+	}
+	const prefix = "Bearer "
+	if !strings.HasPrefix(authHeader, prefix) {
+		return Principal{}, false
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(authHeader, prefix))
+	if token == "" {
+		return Principal{}, false
+	}
+	sum := sha256.Sum256([]byte(token))
+
+	var matched *Principal
+	for i := range a.entries {
+		if subtle.ConstantTimeCompare(a.entries[i].tokenHash[:], sum[:]) == 1 {
+			p := a.entries[i].principal
+			matched = &p
+		}
+	}
+	if matched == nil {
+		return Principal{}, false
+	}
+	scopesCopy := make(map[string]bool, len(matched.Scopes))
+	for k, v := range matched.Scopes {
+		scopesCopy[k] = v
+	}
+	return Principal{
+		Subject:  matched.Subject,
+		TenantID: matched.TenantID,
+		Scopes:   scopesCopy,
+	}, true
+}
+
+// RequireLocalAuth enforces Bearer authentication across every non-exempt
+// route (/health remains exempt for liveness probes).
+func RequireLocalAuth(auth *LocalAuthenticator) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.URL.Path == "/health" && c.Request.Method == http.MethodGet {
+			c.Next()
+			return
+		}
+		principal, ok := auth.Authenticate(c.GetHeader("Authorization"))
+		if !ok {
+			c.Header("WWW-Authenticate", `Bearer realm="sandbox-local"`)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{
+				"code":    "unauthorized",
+				"message": "valid bearer authentication is required",
+			})
+			return
+		}
+		c.Set(principalContextKey, principal)
+		c.Next()
+	}
+}
+
+// RequireScope enforces that the authenticated principal possesses scope.
+func RequireScope(scope string) gonic.HandlerFunc {
+	return func(c *gonic.Context) {
+		p, ok := PrincipalFromContext(c)
+		if !ok {
+			// When LocalAuthenticator is not installed (composable disabled,
+			// legacy dev mode), no principal is set and /instances stays open.
+			c.Next()
+			return
+		}
+		if !p.HasScope(scope) {
+			c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
+				"code":    "forbidden",
+				"message": "caller lacks required scope",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
+// PrincipalFromContext retrieves the authenticated Principal if present.
+func PrincipalFromContext(c *gonic.Context) (Principal, bool) {
+	if c == nil {
+		return Principal{}, false
+	}
+	val, exists := c.Get(principalContextKey)
+	if !exists {
+		return Principal{}, false
+	}
+	p, ok := val.(Principal)
+	return p, ok
+}

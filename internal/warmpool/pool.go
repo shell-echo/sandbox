@@ -115,9 +115,16 @@ func New(cfg Config, backend Backend) (*Pool, error) {
 	}
 
 	profiles := make(map[string]*profileState, len(cfg.Profiles))
+	hasWarmProfile := false
 	for _, pc := range cfg.Profiles {
-		if pc.Profile == "" || pc.MinReady < 0 || pc.MaxIdle < pc.MinReady || pc.MaxIdle == 0 || pc.MaxAge <= 0 {
+		if pc.Profile == "" || pc.MinReady < 0 || pc.MaxIdle < pc.MinReady {
 			return nil, fmt.Errorf("%w: invalid profile %q", ErrInvalidConfig, pc.Profile)
+		}
+		if pc.MaxIdle > 0 {
+			if pc.MaxAge <= 0 {
+				return nil, fmt.Errorf("%w: invalid profile %q max_age", ErrInvalidConfig, pc.Profile)
+			}
+			hasWarmProfile = true
 		}
 		if _, dup := profiles[pc.Profile]; dup {
 			return nil, fmt.Errorf("%w: duplicate profile %q", ErrInvalidConfig, pc.Profile)
@@ -131,8 +138,10 @@ func New(cfg Config, backend Backend) (*Pool, error) {
 		profiles: profiles,
 		stopCh:   make(chan struct{}),
 	}
-	p.wg.Add(1)
-	go p.replenishLoop(interval)
+	if hasWarmProfile {
+		p.wg.Add(1)
+		go p.replenishLoop(interval)
+	}
 	return p, nil
 }
 

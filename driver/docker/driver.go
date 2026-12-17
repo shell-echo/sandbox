@@ -21,9 +21,23 @@ const (
 	nameLabel            = "io.github.shell-echo.sandbox.name"
 	namespaceLabel       = "io.github.shell-echo.sandbox.namespace"
 	controllerLabel      = "io.github.shell-echo.sandbox.controller-id"
+	resourceKindLabel    = "io.github.shell-echo.sandbox.resource-kind"
 	workspaceLabelPrefix = "io.github.shell-echo.sandbox.workspace."
 	containerPrefix      = "sandbox-"
 	connectTimeout       = 10 * time.Second
+
+	// Private Docker resource-kind classification (P0-02).
+	ResourceKindInstance       = "instance"
+	ResourceKindWarmIdle       = "warm-idle"
+	ResourceKindComposableSlot = "composable-slot"
+
+	// Private Composable recovery labels (never host paths, raw endpoints, or secrets).
+	LabelComposableWorkspaceHash = "io.github.shell-echo.sandbox.workspace-key-hash"
+	LabelComposableSessionID     = "io.github.shell-echo.sandbox.session-id"
+	LabelComposableSlotID        = "io.github.shell-echo.sandbox.slot-id"
+	LabelComposableSlotGen       = "io.github.shell-echo.sandbox.slot-generation"
+	LabelComposableCapabilityID  = "io.github.shell-echo.sandbox.capability-id"
+	LabelComposableSpecDigest    = "io.github.shell-echo.sandbox.spec-digest"
 )
 
 // PullPolicy controls when the configured runtime image is pulled.
@@ -164,12 +178,13 @@ func (d *Driver) createInternal(ctx context.Context, id string, spec instance.Sp
 		return fmt.Errorf("prepare docker image %q: %w", d.options.Image, err)
 	}
 	labels := map[string]string{
-		managedLabel:    "true",
-		instanceLabel:   id,
-		workloadLabel:   string(spec.Workload),
-		nameLabel:       spec.Name,
-		namespaceLabel:  d.options.Namespace,
-		controllerLabel: d.options.ControllerID,
+		managedLabel:      "true",
+		resourceKindLabel: ResourceKindInstance,
+		instanceLabel:     id,
+		workloadLabel:     string(spec.Workload),
+		nameLabel:         spec.Name,
+		namespaceLabel:    d.options.Namespace,
+		controllerLabel:   d.options.ControllerID,
 	}
 	if mountPlan != nil {
 		for k, v := range mountPlan.Labels {
@@ -249,6 +264,11 @@ func (d *Driver) List(ctx context.Context) ([]instance.RuntimeResource, error) {
 	resources := make([]instance.RuntimeResource, 0, len(containers))
 	seen := make(map[string]struct{}, len(containers))
 	for _, container := range containers {
+		if !isInstanceContainer(container.labels) {
+			// Skip warm-idle, composable-slot, and unrecognized resource kinds so
+			// ordinary /instances recovery never adopts or mutates them (P0-02).
+			continue
+		}
 		id := container.labels[instanceLabel]
 		spec := instance.Spec{
 			Name: container.labels[nameLabel], Workload: instance.WorkloadType(container.labels[workloadLabel]),
@@ -361,10 +381,29 @@ func (d *Driver) inspectOwned(ctx context.Context, id string) (containerInfo, er
 		return containerInfo{}, translateNotFound("inspect docker container", err)
 	}
 	if info.labels[managedLabel] != "true" || info.labels[instanceLabel] != id ||
-		info.labels[namespaceLabel] != d.options.Namespace || info.labels[controllerLabel] != d.options.ControllerID {
+		info.labels[namespaceLabel] != d.options.Namespace || info.labels[controllerLabel] != d.options.ControllerID ||
+		!isInstanceContainer(info.labels) {
 		return containerInfo{}, fmt.Errorf("%w: docker container %q is not owned by this instance", errors.Join(instance.ErrNotFound, instance.ErrOwnershipMismatch), containerName(id))
 	}
 	return info, nil
+}
+
+// isInstanceContainer classifies whether a managed container belongs to the
+// /instances domain. Containers carrying resource-kind != "instance" (such as
+// warm-idle, composable-slot, or unknown values) are strictly excluded. Legacy
+// containers without resource-kind remain compatible only if they carry no
+// warm-idle or composable indicators.
+func isInstanceContainer(labels map[string]string) bool {
+	if kind := labels[resourceKindLabel]; kind != "" {
+		return kind == ResourceKindInstance
+	}
+	if labels[LabelComposableSlotID] != "" || labels[LabelComposableSessionID] != "" || labels[LabelComposableCapabilityID] != "" {
+		return false
+	}
+	if strings.HasPrefix(labels[instanceLabel], "warm-") {
+		return false
+	}
+	return true
 }
 
 func validOwnershipValue(value string) bool {

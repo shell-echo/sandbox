@@ -22,11 +22,51 @@ const (
 	defaultServerAPIPort = 8080
 )
 
+// LocalAPIAuthMode selects the authentication policy for the Local HTTP API.
+type LocalAPIAuthMode string
+
+const (
+	LocalAPIAuthNone       LocalAPIAuthMode = "none"
+	LocalAPIAuthBearerFile LocalAPIAuthMode = "bearer_file"
+)
+
+// LocalAPIAuthConfig configures authentication for the Local /instances and
+// /composable HTTP control plane. When Composable or Web IDE capabilities are
+// enabled, mode="bearer_file" is mandatory so no management route can bypass auth.
+type LocalAPIAuthConfig struct {
+	Mode            LocalAPIAuthMode `mapstructure:"mode" toml:"mode"`
+	CredentialsFile string           `mapstructure:"credentials_file" toml:"credentials_file"`
+}
+
+// Validate checks LocalAPIAuthConfig fail-closed.
+func (c LocalAPIAuthConfig) Validate() error {
+	mode := c.Mode
+	if mode == "" {
+		mode = LocalAPIAuthNone
+	}
+	switch mode {
+	case LocalAPIAuthNone:
+		if strings.TrimSpace(c.CredentialsFile) != "" {
+			return errors.New("credentials_file requires server.api_auth.mode=\"bearer_file\"")
+		}
+		return nil
+	case LocalAPIAuthBearerFile:
+		p := strings.TrimSpace(c.CredentialsFile)
+		if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" {
+			return errors.New("credentials_file must be a clean non-root absolute path when mode=\"bearer_file\"")
+		}
+		return nil
+	default:
+		return fmt.Errorf("mode %q invalid (%s|%s)", c.Mode, LocalAPIAuthNone, LocalAPIAuthBearerFile)
+	}
+}
+
 // ServerConfig is the parsed server section. The local API and Provider API are
 // independent sibling listeners.
 type ServerConfig struct {
-	API      option.HTTP    `mapstructure:"api"`
-	Provider ProviderConfig `mapstructure:"provider"`
+	API      option.HTTP        `mapstructure:"api"`
+	APIAuth  LocalAPIAuthConfig `mapstructure:"api_auth"`
+	Provider ProviderConfig     `mapstructure:"provider"`
 }
 
 // ProviderConfig keeps the Provider listener transport separate from the
@@ -368,6 +408,9 @@ func (c *ServerConfig) load(v *viper.Viper) error {
 
 	if err := c.API.Validate(); err != nil {
 		return fmt.Errorf("server.api %w", err)
+	}
+	if err := c.APIAuth.Validate(); err != nil {
+		return fmt.Errorf("server.api_auth %w", err)
 	}
 	if err := c.Provider.Validate(); err != nil {
 		return fmt.Errorf("server.provider %w", err)

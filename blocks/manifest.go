@@ -286,6 +286,26 @@ func (r *Registry) List() []Manifest {
 	return manifests
 }
 
+// ValidateNoCapabilityConflicts checks that no two manifests in the registry
+// declare the same capability identifier. Callers importing manifests into a
+// composable Capability Registry must invoke this before compilation.
+func (r *Registry) ValidateNoCapabilityConflicts() error {
+	if r == nil {
+		return nil
+	}
+	owners := make(map[string]string)
+	for _, name := range r.names {
+		manifest := r.manifests[name]
+		for _, capDecl := range manifest.Capabilities {
+			if prev, exists := owners[capDecl.ID]; exists {
+				return fmt.Errorf("%w: capability %q declared by multiple blocks (%q and %q)", ErrInvalidRegistry, capDecl.ID, prev, name)
+			}
+			owners[capDecl.ID] = name
+		}
+	}
+	return nil
+}
+
 func validatePinnedImage(value string) error {
 	if !utf8.ValidString(value) || strings.TrimSpace(value) != value || value == "" {
 		return errors.New("image reference is blank or invalid UTF-8")

@@ -1,0 +1,461 @@
+package composable
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/warmpool"
+)
+
+const defaultWebReadinessTimeout = 20 * time.Second
+
+// DirectSlotCreateRequest is the runtime-neutral plan handed to the concrete
+// container runtime driver (e.g., driver/docker) by DualSlotAllocator.
+type DirectSlotCreateRequest struct {
+	SlotID           string
+	WorkspaceKeyHash string
+	SessionID        string
+	SlotGeneration   uint64
+	CapabilityID     string
+	SpecDigest       string
+	Image            string
+	Command          []string
+	WorkingDirectory string
+	User             string
+	MemoryBytes      int64
+	NanoCPUs         int64
+	PidsLimit        int64
+	Tmpfs            map[string]string
+	WorkspaceMount   *instance.WorkspaceMountPlan
+	SocketHostDir    string
+}
+
+// DirectSlotObservation is returned by DirectSlotDriver.InspectSlot for mount
+// evidence verification, readiness checks, and startup recovery.
+type DirectSlotObservation struct {
+	SlotID            string
+	ResourceKind      string
+	Present           bool
+	Running           bool
+	ContainerPID      int
+	WorkspaceKeyHash  string
+	SessionID         string
+	SlotGeneration    uint64
+	CapabilityID      string
+	SpecDigest        string
+	WorkspaceEvidence instance.WorkspaceMountEvidence
+}
+
+// DirectSlotDriver abstracts focused Docker slot lifecycle operations across
+// both composable-slot and warm-idle resource kinds (P0-7).
+type DirectSlotDriver interface {
+	CreateSlot(ctx context.Context, req DirectSlotCreateRequest) error
+	InspectSlot(ctx context.Context, slotID string) (DirectSlotObservation, error)
+	StopAndRemoveSlot(ctx context.Context, slotID string) error
+	ListSlots(ctx context.Context) ([]RuntimeSlotInfo, error)
+}
+
+// TypedDirectSlotDriver optionally supports resource-kind-aware inspect and
+// teardown so warm-idle slots recovered across restart work even when the
+// warm pool is disabled (P0-7).
+type TypedDirectSlotDriver interface {
+	InspectSlotByKind(ctx context.Context, slotID, resourceKind string) (DirectSlotObservation, error)
+	StopAndRemoveSlotByKind(ctx context.Context, slotID, resourceKind string) error
+}
+
+// SessionMemberCoordinator coordinates per-slot workspace mount planning and
+// mount evidence verification against a persistent WorkspaceSession.
+type SessionMemberCoordinator interface {
+	AttachSessionMember(ctx context.Context, sessionID, slotID, capabilityID string, slotGen uint64, readOnly bool) (instance.WorkspaceMountPlan, error)
+	ConfirmSessionMemberActive(ctx context.Context, sessionID, slotID string, evidence instance.WorkspaceMountEvidence) error
+	MarkSessionMemberUnknown(ctx context.Context, sessionID, slotID string) error
+	DetachSessionMember(ctx context.Context, sessionID, slotID string) error
+}
+
+// SocketDirProvisioner manages host-controlled per-slot-generation UDS
+// directories.
+type SocketDirProvisioner interface {
+	PrepareSlotDir(slotID string, slotGen uint64) (hostDir string, relDir string, err error)
+	CleanupSlotDir(relDir string) error
+}
+
+// WebReadinessProber verifies that a newly started UDS Web capability is
+// genuinely listening on its pinned UDS with expected peer identity and PID
+// namespace before the slot can be marked Ready (P0-11).
+type WebReadinessProber interface {
+	ProbeReady(ctx context.Context, relDir string, workloadUser string, containerPID int) error
+}
+
+// WarmPoolFactory optionally constructs a warmpool.Pool ONLY when one or more
+// enabled capabilities in the Registry are eligible for stateless warm pooling.
+type WarmPoolFactory func(specs []CapabilitySpec) (*warmpool.Pool, error)
+
+// DualSlotAllocatorConfig wires the Direct and optional Warm allocation paths.
+type DualSlotAllocatorConfig struct {
+	Registry         *Registry
+	DirectDriver     DirectSlotDriver
+	SessionMembers   SessionMemberCoordinator
+	SocketDirs       SocketDirProvisioner
+	WebProber        WebReadinessProber
+	ReadinessTimeout time.Duration
+	WarmPoolFactory  WarmPoolFactory
+}
+
+// DualSlotAllocator separates direct on-demand allocation from optional
+// stateless warm-pool allocation.
+type DualSlotAllocator struct {
+	registry         *Registry
+	direct           DirectSlotDriver
+	sessionMembers   SessionMemberCoordinator
+	socketDirs       SocketDirProvisioner
+	webProber        WebReadinessProber
+	readinessTimeout time.Duration
+	warmPool         *warmpool.Pool
+}
+
+// NewDualSlotAllocator builds a DualSlotAllocator from a compiled Registry.
+func NewDualSlotAllocator(cfg DualSlotAllocatorConfig) (*DualSlotAllocator, error) {
+	if cfg.Registry == nil {
+		return nil, errors.New("capability registry is required")
+	}
+	if cfg.DirectDriver == nil {
+		return nil, errors.New("direct slot driver is required")
+	}
+
+	var warmEligible []CapabilitySpec
+	for _, spec := range cfg.Registry.ListEnabled() {
+		if spec.CanWarmPool() {
+			warmEligible = append(warmEligible, spec)
+		}
+	}
+
+	var pool *warmpool.Pool
+	if len(warmEligible) > 0 && cfg.WarmPoolFactory != nil {
+		var err error
+		pool, err = cfg.WarmPoolFactory(warmEligible)
+		if err != nil {
+			return nil, fmt.Errorf("initialize warm pool: %w", err)
+		}
+	}
+	timeout := cfg.ReadinessTimeout
+	if timeout <= 0 {
+		timeout = defaultWebReadinessTimeout
+	}
+
+	return &DualSlotAllocator{
+		registry:         cfg.Registry,
+		direct:           cfg.DirectDriver,
+		sessionMembers:   cfg.SessionMembers,
+		socketDirs:       cfg.SocketDirs,
+		webProber:        cfg.WebProber,
+		readinessTimeout: timeout,
+		warmPool:         pool,
+	}, nil
+}
+
+// HasWarmPool reports whether any background warm pool was constructed.
+func (a *DualSlotAllocator) HasWarmPool() bool {
+	return a.warmPool != nil
+}
+
+// Close shuts down the optional warm pool (if one was created).
+func (a *DualSlotAllocator) Close(ctx context.Context) error {
+	if a.warmPool == nil {
+		return nil
+	}
+	return a.warmPool.Close(ctx)
+}
+
+// Allocate routes eligible stateless capabilities to the Warm Pool and all
+// mounted, UDS, or pure on-demand (0/0) capabilities straight to DirectDriver.
+func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest) (AllocationResult, error) {
+	spec, err := a.registry.GetEnabled(req.Spec.ID)
+	if err != nil {
+		return AllocationResult{}, err
+	}
+
+	// Path A: Stateless tenant-free warm pool (mount=none, !RequiresUDS, max_idle>0).
+	if spec.CanWarmPool() && a.warmPool != nil {
+		claimed, err := a.warmPool.Claim(ctx, spec.ID, warmpool.TenantBinding{
+			TenantID:  req.TenantID,
+			SandboxID: req.SlotID,
+			NetworkID: req.NetworkID,
+		})
+		if err != nil {
+			return AllocationResult{}, err
+		}
+		return AllocationResult{
+			SlotID:       claimed.ID,
+			ResourceKind: ResourceKindWarmIdle,
+			WarmHit:      claimed.WarmHit,
+		}, nil
+	}
+
+	// Path B: Direct on-demand allocation with creation-time Workspace & UDS mount plans.
+	var mountPlan *instance.WorkspaceMountPlan
+	attachedSession := false
+	if spec.WorkspaceMountMode != MountNone {
+		if a.sessionMembers == nil || req.SessionID == "" {
+			return AllocationResult{}, errors.New("workspace session coordinator is required for mounted capabilities")
+		}
+		plan, err := a.sessionMembers.AttachSessionMember(
+			ctx,
+			req.SessionID,
+			req.SlotID,
+			spec.ID,
+			req.SlotGeneration,
+			spec.WorkspaceMountMode == MountRO,
+		)
+		if err != nil {
+			return AllocationResult{}, fmt.Errorf("prepare workspace session mount: %w", err)
+		}
+		mountPlan = &plan
+		attachedSession = true
+	}
+
+	var hostSocketDir, relSocketDir string
+	if spec.RequiresUDS {
+		if a.socketDirs == nil {
+			if attachedSession {
+				_ = a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, req.SlotID)
+			}
+			return AllocationResult{}, errors.New("UDS socket directory provisioner is required for web capabilities")
+		}
+		hostDir, relDir, err := a.socketDirs.PrepareSlotDir(req.SlotID, req.SlotGeneration)
+		if err != nil {
+			if attachedSession {
+				_ = a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, req.SlotID)
+			}
+			return AllocationResult{}, fmt.Errorf("prepare UDS slot directory: %w", err)
+		}
+		hostSocketDir = hostDir
+		relSocketDir = relDir
+	}
+
+	createErr := a.direct.CreateSlot(ctx, DirectSlotCreateRequest{
+		SlotID:           req.SlotID,
+		WorkspaceKeyHash: req.WorkspaceKeyHash,
+		SessionID:        req.SessionID,
+		SlotGeneration:   req.SlotGeneration,
+		CapabilityID:     spec.ID,
+		SpecDigest:       spec.SpecDigest,
+		Image:            spec.Image,
+		Command:          append([]string(nil), spec.Command...),
+		WorkingDirectory: spec.WorkingDirectory,
+		User:             spec.User,
+		MemoryBytes:      spec.MemoryBytes,
+		NanoCPUs:         spec.NanoCPUs,
+		PidsLimit:        spec.PidsLimit,
+		Tmpfs:            spec.Clone().Tmpfs,
+		WorkspaceMount:   mountPlan,
+		SocketHostDir:    hostSocketDir,
+	})
+	if createErr != nil {
+		a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir)
+		return AllocationResult{}, createErr
+	}
+
+	// P0-11: Always inspect container to verify it is genuinely Present & Running
+	// (preventing false Ready when an entrypoint exits immediately!).
+	obs, err := a.direct.InspectSlot(ctx, req.SlotID)
+	if err != nil || !obs.Present || !obs.Running {
+		a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir)
+		if err != nil {
+			return AllocationResult{}, fmt.Errorf("inspect started slot: %w", err)
+		}
+		return AllocationResult{}, errors.New("slot container exited before reaching ready state")
+	}
+
+	if attachedSession {
+		if err := a.sessionMembers.ConfirmSessionMemberActive(ctx, req.SessionID, req.SlotID, obs.WorkspaceEvidence); err != nil {
+			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir)
+			return AllocationResult{}, fmt.Errorf("verify slot workspace mount evidence: %w", err)
+		}
+	}
+
+	// P0-11 / P1-D: For Web/UDS capabilities, a WebReadinessProber MUST be wired
+	// so we verify real UDS socket + peer identity + app readiness before
+	// promoting the slot to Ready (never silently skip readiness checks).
+	if spec.RequiresUDS {
+		if a.webProber == nil {
+			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir)
+			return AllocationResult{}, errors.New("web capability readiness prober is required for UDS capabilities")
+		}
+		if err := a.waitForWebReady(ctx, req.SlotID, relSocketDir, spec.User); err != nil {
+			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir)
+			return AllocationResult{}, fmt.Errorf("web capability readiness check failed: %w", err)
+		}
+	}
+
+	return AllocationResult{
+		SlotID:       req.SlotID,
+		ResourceKind: ResourceKindComposableSlot,
+		WarmHit:      false,
+		SocketRelDir: relSocketDir,
+	}, nil
+}
+
+func (a *DualSlotAllocator) waitForWebReady(ctx context.Context, slotID, relDir, workloadUser string) error {
+	probeCtx, cancel := context.WithTimeout(ctx, a.readinessTimeout)
+	defer cancel()
+
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	var lastErr error
+	for {
+		obs, err := a.direct.InspectSlot(probeCtx, slotID)
+		if err != nil {
+			return err
+		}
+		if !obs.Present || !obs.Running {
+			return errors.New("web capability container exited during startup")
+		}
+		if err := a.webProber.ProbeReady(probeCtx, relDir, workloadUser, obs.ContainerPID); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		select {
+		case <-probeCtx.Done():
+			if lastErr != nil {
+				return fmt.Errorf("timed out waiting for web slot UDS readiness: %w", lastErr)
+			}
+			return probeCtx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func (a *DualSlotAllocator) compensateFailedDirectCreate(ctx context.Context, sessionID, slotID string, attachedSession bool, relSocketDir string) {
+	compCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+
+	removeErr := a.direct.StopAndRemoveSlot(compCtx, slotID)
+	if attachedSession && a.sessionMembers != nil {
+		if removeErr != nil {
+			_ = a.sessionMembers.MarkSessionMemberUnknown(compCtx, sessionID, slotID)
+		} else {
+			_ = a.sessionMembers.DetachSessionMember(compCtx, sessionID, slotID)
+		}
+	}
+	if removeErr == nil && relSocketDir != "" && a.socketDirs != nil {
+		_ = a.socketDirs.CleanupSlotDir(relSocketDir)
+	}
+}
+
+// DestroySlot stops and removes the container using its persisted ResourceKind
+// (handling warm-idle even when warmPool == nil, P0-7), detaches session
+// membership (or marks unknown on failure), and cleans up the UDS directory.
+func (a *DualSlotAllocator) DestroySlot(ctx context.Context, slotID string, req DestroySlotRequest) error {
+	kind := req.ResourceKind
+	if kind == "" {
+		if strings.HasPrefix(slotID, "warm-") {
+			kind = ResourceKindWarmIdle
+		} else {
+			kind = ResourceKindComposableSlot
+		}
+	}
+
+	var removeErr error
+	if kind == ResourceKindWarmIdle {
+		if a.warmPool != nil {
+			removeErr = a.warmPool.Destroy(ctx, slotID)
+		} else if typed, ok := a.direct.(TypedDirectSlotDriver); ok {
+			removeErr = typed.StopAndRemoveSlotByKind(ctx, slotID, ResourceKindWarmIdle)
+		} else {
+			removeErr = a.direct.StopAndRemoveSlot(ctx, slotID)
+		}
+	} else {
+		if typed, ok := a.direct.(TypedDirectSlotDriver); ok {
+			removeErr = typed.StopAndRemoveSlotByKind(ctx, slotID, ResourceKindComposableSlot)
+		} else {
+			removeErr = a.direct.StopAndRemoveSlot(ctx, slotID)
+		}
+	}
+
+	if removeErr != nil {
+		if a.sessionMembers != nil && req.SessionID != "" {
+			_ = a.sessionMembers.MarkSessionMemberUnknown(context.WithoutCancel(ctx), req.SessionID, slotID)
+		}
+		return removeErr
+	}
+
+	var errs []error
+	if a.sessionMembers != nil && req.SessionID != "" {
+		if err := a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, slotID); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if req.SocketRelDir != "" {
+		if a.socketDirs == nil {
+			errs = append(errs, errors.New("UDS directory cleaner unavailable for slot with socket_rel_dir"))
+		} else if err := a.socketDirs.CleanupSlotDir(req.SocketRelDir); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// VerifyMountedSlot re-validates observed mount evidence against the active
+// WorkspaceSession during startup recovery (P0-8, P0-A). Fails closed when the
+// session coordinator or session ID is missing.
+func (a *DualSlotAllocator) VerifyMountedSlot(ctx context.Context, sessionID, slotID string, evidence instance.WorkspaceMountEvidence) error {
+	if a.sessionMembers == nil {
+		return errors.New("workspace session coordinator unavailable for mounted slot verification")
+	}
+	if sessionID == "" {
+		return fmt.Errorf("%w: missing workspace session id for mounted slot %q", instance.ErrOwnershipMismatch, slotID)
+	}
+	return a.sessionMembers.ConfirmSessionMemberActive(ctx, sessionID, slotID, evidence)
+}
+
+// ListLiveSlots delegates to DirectSlotDriver for startup recovery (includes
+// both composable-slot and warm-idle containers, P0-7).
+func (a *DualSlotAllocator) ListLiveSlots(ctx context.Context) ([]RuntimeSlotInfo, error) {
+	return a.direct.ListSlots(ctx)
+}
+
+// InspectLiveSlot delegates to DirectSlotDriver for startup recovery.
+func (a *DualSlotAllocator) InspectLiveSlot(ctx context.Context, slotID string) (RuntimeSlotInfo, error) {
+	return a.InspectLiveSlotByKind(ctx, slotID, ResourceKindComposableSlot)
+}
+
+// InspectLiveSlotByKind inspects a slot using its persisted ResourceKind (P0-7).
+func (a *DualSlotAllocator) InspectLiveSlotByKind(ctx context.Context, slotID, resourceKind string) (RuntimeSlotInfo, error) {
+	var (
+		obs DirectSlotObservation
+		err error
+	)
+	if typed, ok := a.direct.(TypedDirectSlotDriver); ok && resourceKind != "" {
+		obs, err = typed.InspectSlotByKind(ctx, slotID, resourceKind)
+	} else {
+		obs, err = a.direct.InspectSlot(ctx, slotID)
+	}
+	if err != nil {
+		return RuntimeSlotInfo{}, err
+	}
+	return RuntimeSlotInfo{
+		SlotID:            obs.SlotID,
+		ResourceKind:      obs.ResourceKind,
+		Present:           obs.Present,
+		Running:           obs.Running,
+		WorkspaceKeyHash:  obs.WorkspaceKeyHash,
+		SessionID:         obs.SessionID,
+		SlotGeneration:    obs.SlotGeneration,
+		CapabilityID:      obs.CapabilityID,
+		SpecDigest:        obs.SpecDigest,
+		WorkspaceEvidence: obs.WorkspaceEvidence,
+	}, nil
+}
+
+var (
+	_ RichSlotAllocator      = (*DualSlotAllocator)(nil)
+	_ RuntimeReconciler      = (*DualSlotAllocator)(nil)
+	_ TypedRuntimeReconciler = (*DualSlotAllocator)(nil)
+	_ MountedSlotVerifier    = (*DualSlotAllocator)(nil)
+)

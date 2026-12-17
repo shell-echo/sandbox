@@ -1,15 +1,23 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
+	toml "github.com/pelletier/go-toml/v2"
 	"github.com/spf13/viper"
 )
 
 // Deployment is the committed deployment & warm pool configuration.
 var Deployment = defaultDeploymentConfig()
+
+// DeploymentWarmPoolExplicit records which legacy [deployment.warm_pool] keys
+// were explicitly specified in TOML or environment so the Capability Compiler
+// can detect conflicts against [capabilities.*] deterministically.
+var DeploymentWarmPoolExplicit = map[string]bool{}
 
 func defaultDeploymentConfig() *DeploymentConfig {
 	return &DeploymentConfig{
@@ -28,9 +36,27 @@ func defaultDeploymentConfig() *DeploymentConfig {
 }
 
 func init() {
-	register(func(v *viper.Viper) (commit, error) {
+	registerWithRaw(func(v *viper.Viper, rawTOML []byte) (commit, error) {
 		if err := bindEnvDefaults(v, "deployment", defaultDeploymentConfig()); err != nil {
 			return nil, fmt.Errorf("bind config %q: %w", "deployment", err)
+		}
+		explicit := make(map[string]bool)
+		if len(rawTOML) > 0 {
+			if err := validateStrictDeploymentTOML(rawTOML, explicit); err != nil {
+				return nil, err
+			}
+		}
+		// P1-02: Also track explicit environment overrides for legacy warm_pool keys.
+		for _, k := range []string{
+			"enabled",
+			"coding_min_ready", "coding_max_idle",
+			"browser_min_ready", "browser_max_idle",
+			"desktop_min_ready", "desktop_max_idle",
+			"idle_max_age_seconds",
+		} {
+			if _, ok := os.LookupEnv("SANDBOX_DEPLOYMENT_WARM_POOL_" + strings.ToUpper(k)); ok {
+				explicit[k] = true
+			}
 		}
 		var wrap struct {
 			Deployment DeploymentConfig `mapstructure:"deployment"`
@@ -44,9 +70,63 @@ func init() {
 		}
 		return func() error {
 			Deployment = &cfg
+			DeploymentWarmPoolExplicit = explicit
 			return nil
 		}, nil
 	})
+}
+
+func validateStrictDeploymentTOML(rawTOML []byte, explicit map[string]bool) error {
+	var top map[string]any
+	if err := toml.Unmarshal(rawTOML, &top); err != nil {
+		return fmt.Errorf("parse config %q: %w", "deployment", err)
+	}
+	rawSection, present := top["deployment"]
+	if !present {
+		return nil
+	}
+	sectionMap, ok := rawSection.(map[string]any)
+	if !ok {
+		return errors.New(`parse config "deployment": section must be a TOML table`)
+	}
+	if err := validateExactTOMLKeys("deployment", sectionMap, map[string]struct{}{
+		"mode":      {},
+		"warm_pool": {},
+	}); err != nil {
+		return err
+	}
+	if rawWP, ok := sectionMap["warm_pool"]; ok {
+		wpMap, ok := rawWP.(map[string]any)
+		if !ok {
+			return errors.New(`parse config "deployment.warm_pool": must be a TOML table`)
+		}
+		if err := validateExactTOMLKeys("deployment.warm_pool", wpMap, map[string]struct{}{
+			"enabled":              {},
+			"coding_min_ready":     {},
+			"coding_max_idle":      {},
+			"browser_min_ready":    {},
+			"browser_max_idle":     {},
+			"desktop_min_ready":    {},
+			"desktop_max_idle":     {},
+			"idle_max_age_seconds": {},
+		}); err != nil {
+			return err
+		}
+		for k := range wpMap {
+			explicit[k] = true
+		}
+	}
+	encoded, err := toml.Marshal(sectionMap)
+	if err != nil {
+		return fmt.Errorf("parse config %q: %w", "deployment", err)
+	}
+	var strict DeploymentConfig
+	dec := toml.NewDecoder(bytes.NewReader(encoded))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&strict); err != nil {
+		return fmt.Errorf("parse config %q: %w", "deployment", err)
+	}
+	return nil
 }
 
 const (

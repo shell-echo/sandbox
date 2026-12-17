@@ -1,0 +1,227 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/shell-echo/sandbox/instance"
+)
+
+func TestResourceKindIsolatesInstancesFromWarmAndComposableContainers(t *testing.T) {
+	eng := newFakeEngine()
+	drv, err := newDriver(eng, testOptions())
+	if err != nil {
+		t.Fatalf("newDriver: %v", err)
+	}
+	ctx := context.Background()
+
+	// 1. Create an ordinary /instances container.
+	if err := drv.Create(ctx, "inst-1", instance.Spec{Name: "shell-1", Workload: instance.WorkloadShell}); err != nil {
+		t.Fatalf("Create instance: %v", err)
+	}
+	if got := eng.containers[containerName("inst-1")].labels[resourceKindLabel]; got != ResourceKindInstance {
+		t.Fatalf("instance resource-kind = %q, want %q", got, ResourceKindInstance)
+	}
+
+	// 2. Create a Composable slot container.
+	if err := drv.CreateComposableSlot(ctx, SlotCreatePlan{
+		SlotID:           "slot-vscode-1",
+		WorkspaceKeyHash: "a1b2c3d4",
+		SessionID:        "sess-1",
+		SlotGeneration:   1,
+		CapabilityID:     "vscode",
+		SpecDigest:       "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+		Image:            "sandbox/vscode:local",
+		Command:          []string{"/usr/local/bin/sandbox-vscode-entrypoint"},
+		WorkingDirectory: "/mnt/user-data",
+		User:             "1000:1000",
+		MemoryBytes:      1 << 30,
+		NanoCPUs:         1_000_000_000,
+		PidsLimit:        256,
+		SocketHostDir:    "/tmp/sbx-uds/abc/1",
+	}); err != nil {
+		t.Fatalf("CreateComposableSlot: %v", err)
+	}
+
+	// 3. Create a WarmPool idle container.
+	wpBackend, err := NewWarmPoolBackend(drv, map[string]WarmPoolProfileSpec{
+		"coding": {Image: "alpine:3.23", MemoryBytes: 128 << 20, NanoCPUs: 500_000_000, PidsLimit: 64},
+	})
+	if err != nil {
+		t.Fatalf("NewWarmPoolBackend: %v", err)
+	}
+	idle, err := wpBackend.CreateIdle(ctx, "coding")
+	if err != nil {
+		t.Fatalf("CreateIdle: %v", err)
+	}
+
+	// 4. Plant an unknown resource-kind container (must be ignored/quarantined, not adopted).
+	eng.containers[containerName("mystery-1")] = containerInfo{
+		id:      "mystery-docker-id",
+		status:  "running",
+		running: true,
+		labels: map[string]string{
+			managedLabel:      "true",
+			resourceKindLabel: "future-unknown-kind",
+			instanceLabel:     "mystery-1",
+			workloadLabel:     string(instance.WorkloadShell),
+			nameLabel:         "mystery",
+			namespaceLabel:    testOptions().Namespace,
+			controllerLabel:   testOptions().ControllerID,
+		},
+	}
+
+	// 5. Plant a legacy pre-resource-kind /instances container (must remain compatible).
+	eng.containers[containerName("legacy-inst")] = containerInfo{
+		id:      "legacy-docker-id",
+		status:  "running",
+		running: true,
+		labels: map[string]string{
+			managedLabel:    "true",
+			instanceLabel:   "legacy-inst",
+			workloadLabel:   string(instance.WorkloadShell),
+			nameLabel:       "legacy",
+			namespaceLabel:  testOptions().Namespace,
+			controllerLabel: testOptions().ControllerID,
+		},
+	}
+
+	// instance.Driver.List MUST return ONLY inst-1 and legacy-inst.
+	resources, err := drv.List(ctx)
+	if err != nil {
+		t.Fatalf("Driver.List: %v", err)
+	}
+	if len(resources) != 2 || resources[0].ID != "inst-1" || resources[1].ID != "legacy-inst" {
+		t.Fatalf("Driver.List leaked non-instance containers: %+v", resources)
+	}
+
+	// instance.Driver operations MUST reject composable-slot, warm-idle, and unknown containers.
+	for _, forbiddenID := range []string{"slot-vscode-1", idle.ID, "mystery-1"} {
+		if _, err := drv.Inspect(ctx, forbiddenID); !errors.Is(err, instance.ErrOwnershipMismatch) {
+			t.Fatalf("Driver.Inspect(%q) = %v, want ErrOwnershipMismatch", forbiddenID, err)
+		}
+		if err := drv.Start(ctx, forbiddenID); !errors.Is(err, instance.ErrOwnershipMismatch) {
+			t.Fatalf("Driver.Start(%q) = %v, want ErrOwnershipMismatch", forbiddenID, err)
+		}
+		if err := drv.Stop(ctx, forbiddenID); !errors.Is(err, instance.ErrOwnershipMismatch) {
+			t.Fatalf("Driver.Stop(%q) = %v, want ErrOwnershipMismatch", forbiddenID, err)
+		}
+		if err := drv.Remove(ctx, forbiddenID); !errors.Is(err, instance.ErrOwnershipMismatch) {
+			t.Fatalf("Driver.Remove(%q) = %v, want ErrOwnershipMismatch", forbiddenID, err)
+		}
+	}
+
+	// Composable inspection and listing see ONLY slot-vscode-1.
+	slots, err := drv.ListComposableSlots(ctx)
+	if err != nil || len(slots) != 1 || slots[0].SlotID != "slot-vscode-1" || slots[0].CapabilityID != "vscode" {
+		t.Fatalf("ListComposableSlots = %+v, err=%v", slots, err)
+	}
+	obs, err := drv.InspectComposableSlot(ctx, "slot-vscode-1")
+	if err != nil || !obs.Present || !obs.Running {
+		t.Fatalf("InspectComposableSlot = %+v, err=%v", obs, err)
+	}
+	// Composable inspection rejects ordinary instance.
+	if _, err := drv.InspectComposableSlot(ctx, "inst-1"); !errors.Is(err, instance.ErrOwnershipMismatch) {
+		t.Fatalf("InspectComposableSlot(inst-1) = %v, want ErrOwnershipMismatch", err)
+	}
+
+	// WarmIdle listing sees ONLY idle.ID.
+	warmSlots, err := drv.ListWarmIdleSlots(ctx)
+	if err != nil || len(warmSlots) != 1 || warmSlots[0].SlotID != idle.ID {
+		t.Fatalf("ListWarmIdleSlots = %+v, err=%v", warmSlots, err)
+	}
+
+	// StopAndRemoveComposableSlot cleans up cleanly and idempotently.
+	if err := drv.StopAndRemoveComposableSlot(ctx, "slot-vscode-1"); err != nil {
+		t.Fatalf("StopAndRemoveComposableSlot: %v", err)
+	}
+	if err := drv.StopAndRemoveComposableSlot(ctx, "slot-vscode-1"); err != nil {
+		t.Fatalf("idempotent StopAndRemoveComposableSlot: %v", err)
+	}
+	obsAfter, err := drv.InspectComposableSlot(ctx, "slot-vscode-1")
+	if err != nil || obsAfter.Present {
+		t.Fatalf("expected absent after remove, got %+v err=%v", obsAfter, err)
+	}
+
+	// P0-7: InspectSlotByKind and StopAndRemoveSlotByKind handle warm-idle slots even when WarmPool is disabled.
+	warmObs, err := drv.InspectSlotByKind(ctx, idle.ID, ResourceKindWarmIdle)
+	if err != nil || !warmObs.Present || !warmObs.Running {
+		t.Fatalf("InspectSlotByKind(warm-idle) = %+v, err=%v", warmObs, err)
+	}
+	if _, err := drv.InspectSlotByKind(ctx, idle.ID, ResourceKindComposableSlot); !errors.Is(err, instance.ErrOwnershipMismatch) {
+		t.Fatalf("InspectSlotByKind(wrong kind) = %v, want ErrOwnershipMismatch", err)
+	}
+	if err := drv.StopAndRemoveSlotByKind(ctx, idle.ID, ResourceKindWarmIdle); err != nil {
+		t.Fatalf("StopAndRemoveSlotByKind(warm-idle): %v", err)
+	}
+	if afterWarm, err := drv.InspectSlotByKind(ctx, idle.ID, ResourceKindWarmIdle); err != nil || afterWarm.Present {
+		t.Fatalf("expected warm-idle slot removed, got %+v err=%v", afterWarm, err)
+	}
+}
+
+func TestComposableSlotTmpfsOwnershipInjection(t *testing.T) {
+	eng := newFakeEngine()
+	drv, err := newDriver(eng, testOptions())
+	if err != nil {
+		t.Fatalf("newDriver: %v", err)
+	}
+	if err := drv.CreateComposableSlot(context.Background(), SlotCreatePlan{
+		SlotID:           "slot-ide-tmpfs",
+		WorkspaceKeyHash: "a1b2c3d4",
+		SessionID:        "sess-1",
+		SlotGeneration:   1,
+		CapabilityID:     "vscode",
+		SpecDigest:       "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+		Image:            "sandbox/vscode:local",
+		Command:          []string{"/usr/local/bin/sandbox-vscode-entrypoint"},
+		WorkingDirectory: "/mnt/user-data",
+		User:             "1000:1000",
+		MemoryBytes:      1 << 30,
+		NanoCPUs:         1_000_000_000,
+		PidsLimit:        256,
+		Tmpfs: map[string]string{
+			"/tmp":                  "rw,noexec,nosuid,nodev,size=128m,mode=1777",
+			"/home/sandbox/.config": "rw,nosuid,nodev,size=64m,mode=0700",
+		},
+	}); err != nil {
+		t.Fatalf("CreateComposableSlot: %v", err)
+	}
+
+	gotTmp := eng.lastCreate.tmpfs["/tmp"]
+	if strings.Contains(gotTmp, "uid=1000") {
+		t.Fatalf("sticky /tmp should not be rewritten with workload uid: %q", gotTmp)
+	}
+	gotCfg := eng.lastCreate.tmpfs["/home/sandbox/.config"]
+	if !strings.Contains(gotCfg, "uid=1000") || !strings.Contains(gotCfg, "gid=1000") {
+		t.Fatalf("expected workload uid/gid injected into non-sticky tmpfs mount, got %q", gotCfg)
+	}
+}
+
+// P0-04 regression test: a managed composable/warm container lacking its slot
+// ID label MUST cause ListComposableSlots to return an incomplete-inventory error
+// rather than silently skipping it.
+func TestListComposableSlotsFailsClosedOnMissingSlotIDLabel(t *testing.T) {
+	eng := newFakeEngine()
+	drv, err := newDriver(eng, testOptions())
+	if err != nil {
+		t.Fatalf("newDriver: %v", err)
+	}
+	eng.containers["sandbox-broken-slot"] = containerInfo{
+		id:      "docker-broken-1",
+		status:  "running",
+		running: true,
+		labels: map[string]string{
+			managedLabel:             "true",
+			resourceKindLabel:        ResourceKindComposableSlot,
+			LabelComposableSessionID: "sess-occupied",
+			namespaceLabel:           testOptions().Namespace,
+			controllerLabel:          testOptions().ControllerID,
+			// LabelComposableSlotID intentionally omitted!
+		},
+	}
+	if _, err := drv.ListComposableSlots(context.Background()); err == nil {
+		t.Fatal("P0-04: expected ListComposableSlots error when a managed composable container lacks slot ID label")
+	}
+}

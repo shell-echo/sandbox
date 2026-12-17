@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,8 +57,9 @@ type server struct {
 func newServer(baseURL, token string, client *http.Client) (*server, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	parsed, err := url.Parse(baseURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, fmt.Errorf("invalid SANDBOX_URL %q", baseURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
+		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, errors.New("invalid SANDBOX_URL: must be an http(s) origin without credentials, query, or fragment")
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
@@ -176,6 +178,113 @@ func (s *server) callBackend(ctx context.Context, method, path string, body []by
 	return resp.StatusCode, string(raw), nil
 }
 
+func (s *server) discoverComposableCapabilities(ctx context.Context) ([]string, bool) {
+	status, body, err := s.callBackend(ctx, http.MethodGet, "/composable/capabilities", nil)
+	if err != nil || status != http.StatusOK {
+		return nil, false
+	}
+	var envelope struct {
+		Success bool `json:"success"`
+		Data    []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &envelope); err != nil || !envelope.Success {
+		return nil, false
+	}
+	caps := make([]string, 0, len(envelope.Data))
+	for _, item := range envelope.Data {
+		if id := strings.TrimSpace(item.ID); id != "" {
+			caps = append(caps, id)
+		}
+	}
+	if len(caps) == 0 {
+		return nil, false
+	}
+	return caps, true
+}
+
+func containsString(list []string, target string) bool {
+	for _, v := range list {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *server) composableTools(enabledCaps []string) []toolDefinition {
+	capItemSchema := map[string]any{
+		"type":        "string",
+		"enum":        enabledCaps,
+		"description": "Enabled capability identifier from server discovery",
+	}
+	return []toolDefinition{
+		{
+			Name:        "sandbox_capabilities_list",
+			Description: "List composable capabilities enabled and authorized for the current caller.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+		},
+		{
+			Name:        "sandbox_workspace_create",
+			Description: "Create a composable workspace with one or more enabled capabilities.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "capabilities"},
+				"properties": map[string]any{
+					"id":           map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Workspace identifier"},
+					"capabilities": map[string]any{"type": "array", "minItems": 1, "items": capItemSchema, "description": "Initial enabled capabilities to attach"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_workspace_inspect",
+			Description: "Inspect an existing composable workspace and its attached slots.",
+			InputSchema: map[string]any{
+				"type":                 "object",
+				"required":             []string{"id"},
+				"properties":           map[string]any{"id": map[string]any{"type": "string"}},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_slot_attach",
+			Description: "Attach an enabled capability slot to an existing composable workspace.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id", "capability"},
+				"properties": map[string]any{
+					"workspace_id": map[string]any{"type": "string"},
+					"capability":   capItemSchema,
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_slot_detach",
+			Description: "Detach and destroy a capability slot from a composable workspace.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id", "capability"},
+				"properties": map[string]any{
+					"workspace_id": map[string]any{"type": "string"},
+					"capability":   capItemSchema,
+				},
+				"additionalProperties": false,
+			},
+		},
+	}
+}
+
+func (s *server) listTools(ctx context.Context) []toolDefinition {
+	tools := s.tools()
+	if caps, ok := s.discoverComposableCapabilities(ctx); ok {
+		tools = append(tools, s.composableTools(caps)...)
+	}
+	return tools
+}
+
 func (s *server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse {
 	if req.Method == "notifications/initialized" {
 		return nil
@@ -195,7 +304,7 @@ func (s *server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse
 		return &rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
-			Result:  map[string]any{"tools": s.tools()},
+			Result:  map[string]any{"tools": s.listTools(ctx)},
 		}
 	case "tools/call":
 		var params struct {
@@ -286,13 +395,164 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			return idErr.Error(), true
 		}
 		status, body, err = s.callBackend(ctx, http.MethodDelete, "/instances/"+id, nil)
+	case "sandbox_capabilities_list":
+		caps, ok := s.discoverComposableCapabilities(ctx)
+		if !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		payload, _ := json.Marshal(map[string]any{"capabilities": caps})
+		return string(payload), false
+	case "sandbox_workspace_create":
+		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
+		if !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			ID           string   `json:"id"`
+			Capabilities []string `json:"capabilities"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || len(a.Capabilities) == 0 {
+			return "missing required arguments: id and capabilities", true
+		}
+		for _, reqCap := range a.Capabilities {
+			if !containsString(enabledCaps, strings.TrimSpace(reqCap)) {
+				return fmt.Sprintf("capability %q is not enabled or authorized", reqCap), true
+			}
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"id":           strings.TrimSpace(a.ID),
+			"capabilities": a.Capabilities,
+		})
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces", payload)
+	case "sandbox_workspace_inspect":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		id, idErr := extractID()
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodGet, "/composable/workspaces/"+id, nil)
+	case "sandbox_slot_attach":
+		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
+		if !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID string `json:"workspace_id"`
+			Capability  string `json:"capability"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
+			return "missing required arguments: workspace_id and capability", true
+		}
+		capID := strings.TrimSpace(a.Capability)
+		if !containsString(enabledCaps, capID) {
+			return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
+		}
+		payload, _ := json.Marshal(map[string]any{"capability": capID})
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(strings.TrimSpace(a.WorkspaceID))+"/slots", payload)
+	case "sandbox_slot_detach":
+		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
+		if !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID string `json:"workspace_id"`
+			Capability  string `json:"capability"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
+			return "missing required arguments: workspace_id and capability", true
+		}
+		capID := strings.TrimSpace(a.Capability)
+		if !containsString(enabledCaps, capID) {
+			return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(strings.TrimSpace(a.WorkspaceID))+"/slots/"+url.PathEscape(capID), nil)
 	default:
 		return fmt.Sprintf("unknown tool %q", name), true
 	}
 	if err != nil {
-		return fmt.Sprintf("backend request failed: %v", err), true
+		return "backend request failed", true
 	}
-	return fmt.Sprintf("HTTP %d\n%s", status, body), status >= 400
+	if status >= 400 {
+		return sanitizeBackendError(status, body), true
+	}
+	return fmt.Sprintf("HTTP %d\n%s", status, body), false
+}
+
+// sanitizeBackendError maps backend HTTP error responses strictly through an
+// allow-listed scalar error code and HTTP status table so arbitrary upstream
+// error messages, stack traces, paths, or credentials can never leak (P1-F, P1-05).
+func sanitizeBackendError(status int, body string) string {
+	var env struct {
+		Code json.RawMessage `json:"code"`
+	}
+	if err := json.Unmarshal([]byte(body), &env); err == nil && len(env.Code) > 0 {
+		var strCode string
+		if json.Unmarshal(env.Code, &strCode) == nil {
+			if msg, ok := allowedMCPErrorCodeMessage(strCode); ok {
+				return fmt.Sprintf("HTTP %d (%s): %s", status, strCode, msg)
+			}
+		}
+		var intCode int
+		if json.Unmarshal(env.Code, &intCode) == nil {
+			if msg, ok := allowedMCPIntCodeMessage(intCode); ok {
+				return fmt.Sprintf("HTTP %d (%d): %s", status, intCode, msg)
+			}
+		}
+	}
+	switch status {
+	case http.StatusBadRequest:
+		return "HTTP 400: invalid request"
+	case http.StatusUnauthorized:
+		return "HTTP 401: unauthorized"
+	case http.StatusForbidden:
+		return "HTTP 403: forbidden"
+	case http.StatusNotFound:
+		return "HTTP 404: resource not found"
+	case http.StatusConflict:
+		return "HTTP 409: resource conflict or stale generation"
+	case http.StatusRequestEntityTooLarge:
+		return "HTTP 413: request payload too large"
+	case http.StatusServiceUnavailable:
+		return "HTTP 503: service unavailable"
+	default:
+		return fmt.Sprintf("HTTP %d: backend request rejected", status)
+	}
+}
+
+func allowedMCPErrorCodeMessage(code string) (string, bool) {
+	switch code {
+	case "unauthorized":
+		return "authentication required", true
+	case "forbidden":
+		return "insufficient scope or permission", true
+	case "gateway_unavailable":
+		return "web gateway unavailable", true
+	case "capability_disabled":
+		return "capability is disabled", true
+	case "not_found":
+		return "resource not found", true
+	case "conflict":
+		return "resource conflict", true
+	default:
+		return "", false
+	}
+}
+
+func allowedMCPIntCodeMessage(code int) (string, bool) {
+	switch code {
+	case 40001:
+		return "invalid request specification", true
+	case 40401:
+		return "resource not found", true
+	case 40901:
+		return "resource conflict or busy", true
+	case 41301:
+		return "payload too large", true
+	default:
+		return "", false
+	}
 }
 
 func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) error {

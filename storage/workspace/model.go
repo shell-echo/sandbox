@@ -92,7 +92,100 @@ var (
 	// ErrRemoteMissing indicates a previously initialized or observed workspace
 	// lost its remote HEAD.
 	ErrRemoteMissing = errors.New("initialized remote workspace head is missing")
+	// ErrMultiSlotUnsupported indicates the active workspace storage backend
+	// (e.g., s3 in Phase 1) does not support multi-slot WorkspaceSession sharing.
+	ErrMultiSlotUnsupported = errors.New("workspace storage backend does not support multi-slot session sharing")
+	// ErrSessionActiveMembers indicates a WorkspaceSession cannot be released
+	// while any slot member is still active, removing, or in outcome_unknown.
+	ErrSessionActiveMembers = errors.New("workspace session still has active or unknown-state members")
 )
+
+// SessionState tracks durable storage ownership of a Local Workspace Session
+// shared across multiple Composable capability slots (P0-01).
+type SessionState string
+
+const (
+	SessionActive      SessionState = "active"
+	SessionDraining    SessionState = "draining"
+	SessionReleased    SessionState = "released"
+	SessionQuarantined SessionState = "quarantined"
+)
+
+// IsValidSessionState reports whether s is a known WorkspaceSession state.
+func IsValidSessionState(s SessionState) bool {
+	switch s {
+	case SessionActive, SessionDraining, SessionReleased, SessionQuarantined:
+		return true
+	default:
+		return false
+	}
+}
+
+// SessionMemberState tracks one Composable slot's membership in a WorkspaceSession.
+type SessionMemberState string
+
+const (
+	MemberReserved       SessionMemberState = "reserved"
+	MemberActive         SessionMemberState = "active"
+	MemberRemoving       SessionMemberState = "removing"
+	MemberRemoved        SessionMemberState = "removed"
+	MemberOutcomeUnknown SessionMemberState = "outcome_unknown"
+)
+
+// IsValidSessionMemberState reports whether s is a known member state.
+func IsValidSessionMemberState(s SessionMemberState) bool {
+	switch s {
+	case MemberReserved, MemberActive, MemberRemoving, MemberRemoved, MemberOutcomeUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// SessionMember records durable per-slot attachment state and mount verification
+// evidence inside a WorkspaceSession.
+type SessionMember struct {
+	SlotID                string             `json:"slot_id"`
+	CapabilityID          string             `json:"capability_id"`
+	SlotGeneration        uint64             `json:"slot_generation"`
+	ReadOnly              bool               `json:"read_only,omitempty"`
+	State                 SessionMemberState `json:"state"`
+	MountEvidenceVerified bool               `json:"mount_evidence_verified"`
+	UpdatedAt             time.Time          `json:"updated_at"`
+}
+
+// WorkspaceSession owns storage access for a multi-slot Composable Workspace on
+// docker_volume or posix backends. At most one active owner (ActiveInstanceID
+// XOR ActiveSessionID) may hold a physical WorkspaceRecord at any time.
+type WorkspaceSession struct {
+	SessionID        string                    `json:"session_id"`
+	WorkspaceID      string                    `json:"workspace_id"`
+	LogicalID        string                    `json:"logical_id"`
+	OwnerSubject     string                    `json:"owner_subject,omitempty"`
+	TenantID         string                    `json:"tenant_id"`
+	Namespace        string                    `json:"namespace"`
+	VolumeName       string                    `json:"volume_name"`
+	Backend          BackendKind               `json:"backend"`
+	StorageProfileID string                    `json:"storage_profile_id"`
+	FormatVersion    uint32                    `json:"format_version"`
+	Generation       uint64                    `json:"generation"`
+	Fence            uint64                    `json:"fence"`
+	State            SessionState              `json:"state"`
+	Members          map[string]*SessionMember `json:"members"`
+	CreatedAt        time.Time                 `json:"created_at"`
+	UpdatedAt        time.Time                 `json:"updated_at"`
+}
+
+// RecoveryLabels builds the non-sensitive Docker recovery labels for members of s.
+func (s WorkspaceSession) RecoveryLabels() map[string]string {
+	return map[string]string{
+		LabelBindingID:  s.SessionID,
+		LabelBackend:    string(s.Backend),
+		LabelKeyHash:    s.WorkspaceID,
+		LabelGeneration: strconv.FormatUint(s.Generation, 10),
+		LabelFormat:     strconv.FormatUint(uint64(s.FormatVersion), 10),
+	}
+}
 
 // PendingCommit durably records an in-flight commit identity BEFORE the remote
 // HEAD conditional write so process crashes or lost replies can idempotently
@@ -153,6 +246,7 @@ type WorkspaceRecord struct {
 	LastETag         string      `json:"last_etag,omitempty"`
 	ActiveInstanceID string      `json:"active_instance_id,omitempty"`
 	ActiveBindingID  string      `json:"active_binding_id,omitempty"`
+	ActiveSessionID  string      `json:"active_session_id,omitempty"`
 	Generation       uint64      `json:"generation"`
 	Fence            uint64      `json:"fence"`
 	CreatedAt        time.Time   `json:"created_at"`
@@ -214,4 +308,15 @@ func DeriveStorageProfileID(backend BackendKind, parts ...string) string {
 		_, _ = fmt.Fprintf(h, ":%d:%s", len(p), p)
 	}
 	return "prof-" + hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// DeriveComposableVolumeName computes a deterministic, server-controlled
+// physical volume identifier (39 chars, <= 64-char Docker limit) bound to the
+// controller namespace, tenant, and logical Composable workspace ID so callers
+// cannot specify arbitrary physical Docker volumes or hijack another tenant's data.
+func DeriveComposableVolumeName(namespace, tenantID, logicalWorkspaceID string) string {
+	encoded := fmt.Sprintf("composable-v1:%d:%s:%d:%s:%d:%s",
+		len(namespace), namespace, len(tenantID), tenantID, len(logicalWorkspaceID), logicalWorkspaceID)
+	sum := sha256.Sum256([]byte(encoded))
+	return "sbx-ws-" + hex.EncodeToString(sum[:16])
 }

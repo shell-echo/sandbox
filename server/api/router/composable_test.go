@@ -1,0 +1,296 @@
+package router
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/driver/fake"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/instance/memory"
+	"github.com/shell-echo/sandbox/internal/composable"
+	"github.com/shell-echo/sandbox/internal/composable/gateway"
+	"github.com/shell-echo/sandbox/server/api/gonic"
+	"github.com/shell-echo/sandbox/server/api/middleware"
+)
+
+type stubRichAllocator struct{}
+
+func (stubRichAllocator) Allocate(_ context.Context, req composable.AllocationRequest) (composable.AllocationResult, error) {
+	return composable.AllocationResult{SlotID: req.SlotID}, nil
+}
+
+func (stubRichAllocator) DestroySlot(_ context.Context, _ string, _ composable.DestroySlotRequest) error {
+	return nil
+}
+
+func shaHex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func boolP(v bool) *bool { return &v }
+
+func TestComposableRouterStrictDTOsCrossTenantIsolationAndGrants(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			composable.PresetVSCode: {Enabled: boolP(true)},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	mgr, err := composable.NewManager(nil, composable.WithRegistry(reg), composable.WithRichAllocator(stubRichAllocator{}))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	grantStore := gateway.NewGrantStore("localhost", 8085, 0, 0, nil)
+	grantAuth := struct {
+		*gateway.GrantStore
+	}{grantStore}
+	_ = grantAuth
+
+	// Wrap GrantStore to satisfy ComposableGrantAuthority cleanly.
+	grants := &grantStoreAdapter{store: grantStore}
+
+	tokenA := "token-tenant-a-secret"
+	tokenB := "token-tenant-b-secret"
+	credJSON, _ := json.Marshal(map[string]any{
+		"version": 1,
+		"principals": []map[string]any{
+			{
+				"subject":      "alice",
+				"tenant_id":    "tenant-a",
+				"token_sha256": shaHex(tokenA),
+				"scopes":       []string{middleware.ScopeInstancesAdmin, middleware.ScopeComposableRd, middleware.ScopeComposableRW, middleware.ScopeComposableGrt},
+			},
+			{
+				"subject":      "bob",
+				"tenant_id":    "tenant-b",
+				"token_sha256": shaHex(tokenB),
+				"scopes":       []string{middleware.ScopeComposableRd, middleware.ScopeComposableRW, middleware.ScopeComposableGrt},
+			},
+		},
+	})
+	auth, err := middleware.ParseLocalAuthenticator(credJSON)
+	if err != nil {
+		t.Fatalf("ParseLocalAuthenticator: %v", err)
+	}
+
+	instSvc, err := instance.NewService(memory.NewRepository(), fake.NewDriver())
+	if err != nil {
+		t.Fatalf("instance.NewService: %v", err)
+	}
+	engine := gonic.New()
+	engine.Use(middleware.RequireLocalAuth(auth))
+	engine.Use(middleware.Response(false))
+	InitWithComposable(engine, instSvc, &ComposableDeps{Manager: mgr, Grants: grants})
+
+	doReq := func(method, path, token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Capabilities discovery returns ONLY enabled capabilities (coding + vscode, NOT jupyter).
+	rec := doReq(http.MethodGet, "/composable/capabilities", tokenA, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"vscode"`) || strings.Contains(rec.Body.String(), `"jupyter"`) {
+		t.Fatalf("GET /composable/capabilities = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Reject unknown/forbidden fields like shared_volume, tenant_id, or image.
+	for _, badBody := range []string{
+		`{"id":"ws-1","capabilities":["coding"],"shared_volume":"evil-vol"}`,
+		`{"id":"ws-1","capabilities":["coding"],"tenant_id":"tenant-b"}`,
+		`{"id":"ws-1","capabilities":["coding"],"image":"evil:latest"}`,
+	} {
+		rec = doReq(http.MethodPost, "/composable/workspaces", tokenA, badBody)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for forbidden field %s, got %d %s", badBody, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 3. Create workspace as tenant-a; verify DTO leaks no internal volume/session/socket fields.
+	rec = doReq(http.MethodPost, "/composable/workspaces", tokenA, `{"id":"ws-a","capabilities":["coding","vscode"]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create workspace = %d %s", rec.Code, rec.Body.String())
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("shared_volume")) || bytes.Contains(rec.Body.Bytes(), []byte("session_id")) || bytes.Contains(rec.Body.Bytes(), []byte("socket")) {
+		t.Fatalf("workspace DTO leaked internal fields: %s", rec.Body.String())
+	}
+
+	// 4. Cross-tenant isolation: tenant-b MUST get 404 on inspect, attach, grant, and delete of ws-a.
+	if rec := doReq(http.MethodGet, "/composable/workspaces/ws-a", tokenB, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant inspect = %d, want 404", rec.Code)
+	}
+	if rec := doReq(http.MethodPost, "/composable/workspaces/ws-a/slots/vscode/grants", tokenB, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant grant = %d, want 404", rec.Code)
+	}
+	if rec := doReq(http.MethodDelete, "/composable/workspaces/ws-a", tokenB, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant delete = %d, want 404", rec.Code)
+	}
+
+	// 5. Issue and revoke Web IDE grant as tenant-a.
+	rec = doReq(http.MethodPost, "/composable/workspaces/ws-a/slots/vscode/grants", tokenA, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"grant_token"`) {
+		t.Fatalf("issue vscode grant = %d %s", rec.Code, rec.Body.String())
+	}
+	// Non-web coding slot refuses grant issuance.
+	if rec := doReq(http.MethodPost, "/composable/workspaces/ws-a/slots/coding/grants", tokenA, ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("grant for non-web coding slot = %d, want 400", rec.Code)
+	}
+	// Disabled jupyter attach fails with 400.
+	if rec := doReq(http.MethodPost, "/composable/workspaces/ws-a/slots", tokenA, `{"capability":"jupyter"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("attach disabled jupyter = %d, want 400", rec.Code)
+	}
+
+	// P0-1: /instances MUST reject reserved "sbx-ws-*" Composable physical volume prefix,
+	// AND tenant-b without instances:admin MUST receive 403 on /instances.
+	if rec := doReq(http.MethodPost, "/instances", tokenA, `{"name":"steal","workload":"shell","workspace_volume":"sbx-ws-0123456789abcdef"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("POST /instances with reserved sbx-ws- volume = %d, want 400", rec.Code)
+	}
+	if rec := doReq(http.MethodGet, "/instances", tokenB, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("tenant-b GET /instances without instances:admin = %d, want 403", rec.Code)
+	}
+}
+
+type grantStoreAdapter struct {
+	store *gateway.GrantStore
+}
+
+func (g *grantStoreAdapter) IssueGrant(req gateway.IssueGrantRequest) (gateway.IssuedGrant, error) {
+	return g.store.IssueGrant(req)
+}
+
+func (g *grantStoreAdapter) RevokeGrant(grantID, tenantID string) error {
+	_, err := g.store.RevokeGrant(grantID, tenantID)
+	return err
+}
+
+// P1-A regression test: same-tenant stale write requests carrying If-Match or
+// expected_generation for a deleted generation MUST be rejected with 409 Conflict.
+func TestComposableRouterGenerationPreconditionRejectsStaleSameTenantRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			composable.PresetVSCode: {Enabled: boolP(true)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := composable.NewManager(nil, composable.WithRegistry(reg), composable.WithRichAllocator(stubRichAllocator{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenA := "token-gen-a-secret"
+	credJSON, _ := json.Marshal(map[string]any{
+		"version": 1,
+		"principals": []map[string]any{
+			{
+				"subject":      "alice",
+				"tenant_id":    "t1",
+				"token_sha256": shaHex(tokenA),
+				"scopes":       []string{middleware.ScopeComposableRd, middleware.ScopeComposableRW},
+			},
+		},
+	})
+	auth, err := middleware.ParseLocalAuthenticator(credJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instSvc, err := instance.NewService(memory.NewRepository(), fake.NewDriver())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := gonic.New()
+	engine.Use(middleware.RequireLocalAuth(auth))
+	engine.Use(middleware.Response(false))
+	InitWithComposable(engine, instSvc, &ComposableDeps{Manager: mgr})
+
+	doReq := func(method, path, body, ifMatch string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tokenA)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if ifMatch != "" {
+			req.Header.Set("If-Match", ifMatch)
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		return w
+	}
+
+	// Create gen 1 -> destroy gen 1 -> recreate gen 2 under same tenant & ID.
+	if w := doReq(http.MethodPost, "/composable/workspaces", `{"id":"ws-gen","capabilities":["coding"]}`, ""); w.Code != http.StatusOK || w.Header().Get("ETag") != `"1"` {
+		t.Fatalf("create gen1 = %d etag=%q body=%s", w.Code, w.Header().Get("ETag"), w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen", "", `"1"`); w.Code != http.StatusOK {
+		t.Fatalf("destroy gen1 = %d body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces", `{"id":"ws-gen","capabilities":["coding"]}`, ""); w.Code != http.StatusOK || w.Header().Get("ETag") != `"2"` {
+		t.Fatalf("create gen2 = %d etag=%q body=%s", w.Code, w.Header().Get("ETag"), w.Body.String())
+	}
+
+	// Stale gen 1 Attach / Detach / Destroy MUST return 409 Conflict!
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-gen/slots", `{"capability":"vscode","expected_generation":1}`, ""); w.Code != http.StatusConflict {
+		t.Fatalf("stale Attach gen1 = %d, want 409 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen/slots/coding", "", `"1"`); w.Code != http.StatusConflict {
+		t.Fatalf("stale Detach gen1 = %d, want 409 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen", "", `"1"`); w.Code != http.StatusConflict {
+		t.Fatalf("stale Destroy gen1 = %d, want 409 body=%s", w.Code, w.Body.String())
+	}
+
+	// P1-04: Explicit 0 in JSON, unbalanced quotes, conflicting If-Match + query,
+	// and conflicting repeated query parameters MUST all return 400 Bad Request.
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-gen/slots", `{"capability":"vscode","expected_generation":0}`, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("P1-04 explicit zero expected_generation = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen", "", `"2`); w.Code != http.StatusBadRequest {
+		t.Fatalf("P1-04 unbalanced quote If-Match = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen?expected_generation=1", "", `"2"`); w.Code != http.StatusBadRequest {
+		t.Fatalf("P1-04 conflicting If-Match + query = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen?expected_generation=2&expected_generation=1", "", ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("P1-04 conflicting repeated query params = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen?expected_generation=%ZZ", "", ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("P1-04 malformed percent-encoded query = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen?expected_generation=1;invalid", "", ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("P1-04 semicolon query = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-gen/slots", `{"capability":"vscode","expected_generation":1,"expected_generation":2}`, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("P1-04 duplicate JSON expected_generation = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-gen/slots", `{"capability":"vscode","expected_generation":null}`, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("P1-04 explicit null expected_generation = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+
+	// Current gen 2 Destroy succeeds.
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen", "", `"2"`); w.Code != http.StatusOK {
+		t.Fatalf("valid Destroy gen2 = %d body=%s", w.Code, w.Body.String())
+	}
+}
