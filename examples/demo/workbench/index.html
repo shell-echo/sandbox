@@ -349,6 +349,39 @@
   .badge-mini { font-size: 10.5px; padding: 0 5px; border-radius: 999px; background: var(--surface-muted); border: 1px solid var(--border); color: var(--fg-secondary); font-variant-numeric: tabular-nums; }
   .badge-mini.err { background: var(--red-bg); color: var(--red-fg); border-color: var(--red-bd); }
 
+  /* Capability Slots Panel */
+  .slots-summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+  }
+  .slots-note {
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--surface-muted); color: var(--fg-secondary); font-size: 12px; line-height: 1.55;
+  }
+  .slots-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px; overflow-y: auto; padding-bottom: 4px;
+  }
+  .slot-card {
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+    padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .slot-card.active { border-color: var(--emerald-bd); }
+  .slot-card-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .slot-name { font-weight: 600; font-size: 13.5px; font-family: ui-monospace, Menlo, monospace; }
+  .slot-desc { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .slot-meta { display: flex; flex-wrap: wrap; gap: 5px; font-size: 11px; color: var(--fg-secondary); }
+  .slot-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+  .grant-box {
+    border: 1px solid var(--amber-bd); background: var(--amber-bg); color: var(--amber-fg);
+    border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.5;
+  }
+  .grant-code {
+    margin-top: 6px; padding: 8px; border-radius: 6px; background: var(--surface);
+    color: var(--fg); border: 1px solid var(--border); font-family: ui-monospace, Menlo, monospace;
+    font-size: 11.5px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+  }
+
   /* Toast */
   .toast {
     position: fixed; bottom: 18px; right: 18px; z-index: 999;
@@ -436,6 +469,11 @@
           <button class="tab-btn" data-tab="files" onclick="switchTab('files')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             <span data-i18n="tab_files">文件与审计</span>
+          </button>
+          <button class="tab-btn" data-tab="slots" onclick="switchTab('slots')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span data-i18n="tab_slots">能力槽位</span>
+            <span class="badge-mini" id="slots-tab-badge">3/5</span>
           </button>
         </div>
 
@@ -624,6 +662,23 @@
           </div>
         </div>
       </div>
+
+      <!-- Tab 4: Unified Composable Capability Slots -->
+      <div class="pane" id="pane-slots">
+        <div class="slots-summary">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="pill" id="slots-mode-pill"><span class="dot live"></span><span id="slots-mode-text">Workbench Local</span></span>
+            <span class="pill" id="slots-ws-pill">workspace</span>
+            <span class="pill" id="slots-gen-pill" style="display:none;">gen</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn sm" data-i18n="refresh" onclick="refreshSlots()">刷新</button>
+          </div>
+        </div>
+        <div class="slots-note" id="slots-note"></div>
+        <div class="grant-box" id="slots-grant-box" style="display:none;"></div>
+        <div class="slots-grid" id="slots-grid"></div>
+      </div>
     </section>
   </main>
 </div>
@@ -651,6 +706,8 @@ let selectedNetId = null;
 let consoleFilter = '';
 let domNodesCache = [];
 let selectedSrcId = null;
+let slotsCache = null;
+let lastIssuedGrant = null;
 let uiLang = (() => {
   const q = new URLSearchParams(window.location.search).get('lang');
   if (q === 'en' || q === 'zh') return q;
@@ -664,7 +721,15 @@ const I18N = {
   zh: {
     takeover: '接管控制', handback: '交还 Agent', revoke: '实时吊销', reset: '重置会话',
     missions_title: '端到端真实任务', stop_mission: '中止任务', timeline_title: '实时执行步骤',
-    tab_desktop: '桌面 & Chrome', tab_terminal: 'PTY 终端', tab_files: '文件与审计',
+    tab_desktop: '桌面 & Chrome', tab_terminal: 'PTY 终端', tab_files: '文件与审计', tab_slots: '能力槽位',
+    slots_mode_local: '本地工作台模式（macOS / Linux 开箱即用）',
+    slots_mode_live: 'Live Composable 实连模式（/composable/*）',
+    slots_note_local: '统一可组合能力层：以 coding 轻量底座共享 /mnt/user-data 工作区，平级按需挂载 browser / desktop / vscode / jupyter 及自定义能力。未启用的 vscode / jupyter 默认严格 0/0 零常驻；在原生 Linux 启用 [composable] 后，设置 SANDBOX_COMPOSABLE_TOKEN 即可在此直接热插拔并签发/实时吊销独立 Origin Grant（Provider/Product 契约面保持独立锁定）。',
+    slots_note_live: '已实连本地 /composable/* 控制面：所有 Attach / Detach 均携带 ETag / If-Match 与 expected_generation 乐观并发校验；签发的一次性 Web Gateway Grant 可随时单条吊销，或点击顶部「实时吊销」一次性中断全部活跃流。',
+    slot_attach: '按需 Attach', slot_detach: '卸载 Detach', slot_issue_grant: '签发一次性 Grant',
+    slot_revoke_grant: '吊销 Grant', slot_open_desktop: '切到桌面', slot_open_pty: '切到终端',
+    slot_state_ready: '运行中', slot_state_available: '0/0 按需可用', slot_state_disabled: '0/0 默认禁用',
+    slot_role_base: '底座', slot_role_capability: '平级能力', slot_role_optional: '按需扩展',
     app_terminal: '桌面终端', app_editor: '编辑器', app_files: '文件管理', fullscreen: '全屏',
     go: '前往', quick_portal: '审批系统', quick_dashboard: '数据看板',
     dt_official: '官方完整 DevTools（全 10 面板）', dt_redacted: '安全脱敏审计 (Tier 1)',
@@ -686,7 +751,15 @@ const I18N = {
   en: {
     takeover: 'Take Over', handback: 'Hand Back', revoke: 'Revoke', reset: 'Reset',
     missions_title: 'End-to-End Missions', stop_mission: 'Stop', timeline_title: 'Live Execution Steps',
-    tab_desktop: 'Desktop & Chrome', tab_terminal: 'PTY Terminal', tab_files: 'Files & Audit',
+    tab_desktop: 'Desktop & Chrome', tab_terminal: 'PTY Terminal', tab_files: 'Files & Audit', tab_slots: 'Capability Slots',
+    slots_mode_local: 'Local Workbench Mode (macOS / Linux Out-of-the-Box)',
+    slots_mode_live: 'Live Composable Bridge (/composable/*)',
+    slots_note_local: 'Unified Composable Capability Layer: coding serves as the lightweight base sharing /mnt/user-data with peer on-demand slots (browser, desktop, vscode, jupyter, and custom declarative exec capabilities). Disabled vscode/jupyter stay strictly 0/0 zero-resident; on native Linux with [composable] enabled, set SANDBOX_COMPOSABLE_TOKEN to hot-attach/detach slots and issue/revoke isolated Web Gateway Grants live here (Provider/Product contract surfaces remain separately locked).',
+    slots_note_live: 'Connected live to Local /composable/*: every Attach/Detach uses ETag / If-Match and expected_generation preconditions; one-time Web Gateway Grants can be revoked individually below or terminated immediately via Revoke in the header.',
+    slot_attach: 'Attach Slot', slot_detach: 'Detach Slot', slot_issue_grant: 'Issue One-Time Grant',
+    slot_revoke_grant: 'Revoke Grant', slot_open_desktop: 'Open Desktop', slot_open_pty: 'Open PTY',
+    slot_state_ready: 'Active', slot_state_available: '0/0 On-Demand', slot_state_disabled: '0/0 Disabled',
+    slot_role_base: 'Base', slot_role_capability: 'Peer Capability', slot_role_optional: 'On-Demand',
     app_terminal: 'Terminal', app_editor: 'Editor', app_files: 'Files', fullscreen: 'Fullscreen',
     go: 'Go', quick_portal: 'Approval Portal', quick_dashboard: 'Dashboard',
     dt_official: 'Official Chrome DevTools (All 10 Panels)', dt_redacted: 'Tier 1 Redacted Audit',
@@ -767,6 +840,7 @@ function applyLang() {
   const reopenBtn = document.getElementById('dt-reopen-btn');
   if (reopenBtn) reopenBtn.textContent = t('reopen_chrome');
   if (lastStateSnapshot) renderState(lastStateSnapshot);
+  if (slotsCache) renderSlots(slotsCache);
 }
 
 function toggleLang() {
@@ -801,6 +875,8 @@ function switchTab(tab) {
     if (currentDtTab === 'elements') refreshDom();
   } else if (tab === 'files') {
     refreshFiles();
+  } else if (tab === 'slots') {
+    refreshSlots();
   }
 }
 
@@ -1422,6 +1498,159 @@ function renderState(st) {
   `).join('');
 }
 
+async function refreshSlots() {
+  try {
+    slotsCache = await api('/api/slots');
+    renderSlots(slotsCache);
+  } catch (err) {
+    showToast((uiLang === 'zh' ? '槽位查询失败：' : 'Failed to load slots: ') + err.message);
+  }
+}
+
+function renderSlots(data) {
+  if (!data) return;
+  const badge = document.getElementById('slots-tab-badge');
+  if (badge) badge.textContent = `${data.active_count}/${data.total_count}`;
+  const modeText = document.getElementById('slots-mode-text');
+  if (modeText) modeText.textContent = data.live_composable ? t('slots_mode_live') : t('slots_mode_local');
+  const wsPill = document.getElementById('slots-ws-pill');
+  if (wsPill) wsPill.textContent = `workspace: ${data.workspace_id}`;
+  const genPill = document.getElementById('slots-gen-pill');
+  if (genPill) {
+    if (data.generation !== null && data.generation !== undefined) {
+      genPill.style.display = 'inline-flex';
+      genPill.textContent = `gen=${data.generation}${data.etag ? ' · ETag ' + data.etag : ''}`;
+    } else {
+      genPill.style.display = 'none';
+    }
+  }
+  const noteEl = document.getElementById('slots-note');
+  if (noteEl) {
+    noteEl.textContent = data.error
+      ? `${t('slots_note_live')} — ${data.error}`
+      : (data.live_composable ? t('slots_note_live') : t('slots_note_local'));
+  }
+
+  const grantBox = document.getElementById('slots-grant-box');
+  if (grantBox) {
+    const activeGrants = data.active_grants || [];
+    if (lastIssuedGrant || activeGrants.length) {
+      let html = '';
+      if (lastIssuedGrant) {
+        const g = lastIssuedGrant;
+        const redeemCmd = `curl -fsS -X POST "${g.redeem_url}" -H "Content-Type: application/json" -d '{"grant":"${g.grant_token}"}'`;
+        html += `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <b>One-Time Grant Issued (${escapeHtml(g.grant_id)}) · ${escapeHtml(g.origin)}</b>
+          <div style="display:flex;gap:6px;">
+            <a class="btn sm" href="${escapeHtml(g.origin)}" target="_blank" rel="noopener">Open Origin</a>
+            <button class="btn sm destructive" onclick="revokeSlotGrant('${escapeHtml(g.grant_id)}')">${escapeHtml(t('slot_revoke_grant'))}</button>
+          </div>
+        </div>
+        <div class="grant-code">${escapeHtml(redeemCmd)}</div>`;
+      }
+      if (activeGrants.length) {
+        html += `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <span>Active Grants:</span>
+          ${activeGrants.map(g => `<button class="btn sm destructive" onclick="revokeSlotGrant('${escapeHtml(g.grant_id)}')">${escapeHtml(t('slot_revoke_grant'))}: ${escapeHtml(g.capability)} (${escapeHtml(g.grant_id)})</button>`).join('')}
+        </div>`;
+      }
+      grantBox.innerHTML = html;
+      grantBox.style.display = 'block';
+    } else {
+      grantBox.style.display = 'none';
+    }
+  }
+
+  const grid = document.getElementById('slots-grid');
+  if (!grid) return;
+  grid.innerHTML = (data.slots || []).map(s => {
+    const stateLabel = s.active ? t('slot_state_ready') : (s.enabled ? t('slot_state_available') : t('slot_state_disabled'));
+    const stateCls = s.active ? 'st-2xx' : (s.enabled ? 'st-3xx' : 'st-3xx');
+    const roleLabel = s.role === 'base' ? t('slot_role_base') : (s.role === 'optional' ? t('slot_role_optional') : t('slot_role_capability'));
+    let actions = '';
+    if (data.live_composable) {
+      if (s.can_attach) {
+        actions += `<button class="btn sm primary" onclick="attachComposableSlot('${escapeHtml(s.capability)}')">${escapeHtml(t('slot_attach'))}</button>`;
+      }
+      if (s.can_grant) {
+        actions += `<button class="btn sm emerald" onclick="issueComposableGrant('${escapeHtml(s.capability)}')">${escapeHtml(t('slot_issue_grant'))}</button>`;
+      }
+      if (s.can_detach) {
+        actions += `<button class="btn sm destructive" onclick="detachComposableSlot('${escapeHtml(s.capability)}')">${escapeHtml(t('slot_detach'))}</button>`;
+      }
+    } else if (s.active) {
+      if (s.capability === 'coding') {
+        actions += `<button class="btn sm" onclick="switchTab('terminal')">${escapeHtml(t('slot_open_pty'))}</button>`;
+      } else {
+        actions += `<button class="btn sm" onclick="switchTab('desktop')">${escapeHtml(t('slot_open_desktop'))}</button>`;
+      }
+    }
+    return `
+      <div class="slot-card ${s.active ? 'active' : ''}">
+        <div class="slot-card-hdr">
+          <span class="slot-name">${escapeHtml(s.capability)}</span>
+          <span class="st-pill ${stateCls}">${escapeHtml(stateLabel)}</span>
+        </div>
+        <div class="slot-desc">${escapeHtml(s.description || '')}</div>
+        <div class="slot-meta">
+          <span class="mtag">${escapeHtml(roleLabel)}</span>
+          <span class="mtag">adapter:${escapeHtml(s.adapter)}</span>
+          <span class="mtag">mount:${escapeHtml(s.mount_mode)}</span>
+          ${s.web_accessible ? '<span class="mtag">web-gateway</span>' : ''}
+        </div>
+        <div style="font-size:11px;color:var(--muted);font-family:ui-monospace,Menlo,monospace;">${escapeHtml(s.managed_by || '')}${s.slot_id ? ' · ' + escapeHtml(s.slot_id) : ''}</div>
+        ${actions ? `<div class="slot-actions">${actions}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+async function attachComposableSlot(capability) {
+  try {
+    await api('/api/slots/attach', { method: 'POST', body: JSON.stringify({ capability }) });
+    showToast(`Attached slot: ${capability}`);
+    await refreshSlots();
+    pollState();
+  } catch (err) {
+    showToast(`Attach failed: ${err.message}`);
+  }
+}
+
+async function detachComposableSlot(capability) {
+  try {
+    await api('/api/slots/detach', { method: 'POST', body: JSON.stringify({ capability }) });
+    lastIssuedGrant = null;
+    showToast(`Detached slot: ${capability}`);
+    await refreshSlots();
+    pollState();
+  } catch (err) {
+    showToast(`Detach failed: ${err.message}`);
+  }
+}
+
+async function issueComposableGrant(capability) {
+  try {
+    lastIssuedGrant = await api('/api/slots/grant', { method: 'POST', body: JSON.stringify({ capability }) });
+    showToast(`Issued one-time grant for ${capability}`);
+    await refreshSlots();
+    pollState();
+  } catch (err) {
+    showToast(`Grant failed: ${err.message}`);
+  }
+}
+
+async function revokeSlotGrant(grantId) {
+  try {
+    await api('/api/slots/grant/revoke', { method: 'POST', body: JSON.stringify({ grant_id: grantId }) });
+    if (lastIssuedGrant && lastIssuedGrant.grant_id === grantId) lastIssuedGrant = null;
+    showToast(`Revoked grant ${grantId}`);
+    await refreshSlots();
+    pollState();
+  } catch (err) {
+    showToast(`Revoke failed: ${err.message}`);
+  }
+}
+
 async function pollState() {
   try {
     renderState(await api('/api/state'));
@@ -1430,8 +1659,10 @@ async function pollState() {
 
 applyLang();
 pollState();
+refreshSlots();
 setInterval(pollState, 900);
 setInterval(() => refreshInspect(false), 1500);
+setInterval(() => { if (currentTab === 'slots') refreshSlots(); }, 2500);
 </script>
 </body>
 </html>

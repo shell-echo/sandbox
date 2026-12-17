@@ -38,7 +38,7 @@ from missions import (  # noqa: E402
     MissionRunner,
     SessionRevokedError,
 )
-from sandbox import SandboxClient, SandboxSession  # noqa: E402
+from sandbox import SandboxClient, SandboxError, SandboxSession  # noqa: E402
 
 XTERM_ASSETS = {
     "/assets/xterm/xterm.js": (
@@ -56,6 +56,376 @@ XTERM_ASSETS = {
 }
 
 
+class ComposableBridge:
+    """Unified capability-slot view with optional live /composable/* orchestration.
+
+    Default mode (`workbench-local`) requires zero extra config and works identically
+    on macOS Docker Desktop and Linux: it presents the active Workbench slots
+    (`coding` base + `browser` + `desktop`) alongside default-disabled `0/0` optional
+    capabilities (`vscode`, `jupyter`).
+
+    When `api_token` is supplied (opt-in on native Linux with `[composable]` enabled),
+    it uses `SandboxClient`'s `/composable/*` methods for real capability discovery,
+    optimistic `ETag`/`If-Match` slot attach/detach, one-time Web Gateway Grant
+    issuance, and immediate revocation.
+    """
+
+    _DEFAULT_DESCRIPTIONS = {
+        "coding": "Lightweight Linux coding & shell baseline (RO rootfs, 1000:1000)",
+        "browser": "Chromium runtime with live CDP and tiered inspection fencing",
+        "desktop": "Isolated 30fps XFCE4 cloud desktop (TigerVNC + noVNC)",
+        "vscode": "On-demand code-server Web IDE over isolated Linux UDS (0/0 default)",
+        "jupyter": "On-demand JupyterLab over isolated Linux UDS (0/0 default)",
+    }
+
+    def __init__(
+        self,
+        *,
+        shared_volume: str,
+        coding_instance_id: str,
+        composable_endpoint: str | None = None,
+        api_token: str | None = None,
+        workspace_id: str = "ws-workbench",
+        client: SandboxClient | None = None,
+    ) -> None:
+        self.shared_volume = shared_volume
+        self.coding_instance_id = coding_instance_id
+        self.workspace_id = (workspace_id or "ws-workbench").strip() or "ws-workbench"
+        token = (api_token or "").strip() or None
+        self.live_enabled = bool(token or client is not None)
+        self.composable_endpoint = (composable_endpoint or "").strip() or None
+        self._client: SandboxClient | None = client
+        if self._client is None and token and self.composable_endpoint:
+            self._client = SandboxClient(endpoint=self.composable_endpoint, api_token=token, timeout=30.0)
+        self._lock = threading.RLock()
+        self._active_grants: dict[str, dict[str, str]] = {}
+
+    def _default_slots(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "capability": "coding",
+                "role": "base",
+                "adapter": "exec",
+                "state": "ready",
+                "active": True,
+                "enabled": True,
+                "mount_mode": "rw",
+                "web_accessible": False,
+                "slot_id": self.coding_instance_id,
+                "description": self._DEFAULT_DESCRIPTIONS["coding"],
+                "managed_by": "sandbox serve (/instances)",
+                "can_attach": False,
+                "can_detach": False,
+                "can_grant": False,
+            },
+            {
+                "capability": "browser",
+                "role": "capability",
+                "adapter": "cdp",
+                "state": "ready",
+                "active": True,
+                "enabled": True,
+                "mount_mode": "rw",
+                "web_accessible": False,
+                "slot_id": "workbench-chromium-cdp",
+                "description": self._DEFAULT_DESCRIPTIONS["browser"],
+                "managed_by": "workbench (Chromium CDP)",
+                "can_attach": False,
+                "can_detach": False,
+                "can_grant": False,
+            },
+            {
+                "capability": "desktop",
+                "role": "capability",
+                "adapter": "desktop",
+                "state": "ready",
+                "active": True,
+                "enabled": True,
+                "mount_mode": "rw",
+                "web_accessible": False,
+                "slot_id": "workbench-xfce-rfb",
+                "description": self._DEFAULT_DESCRIPTIONS["desktop"],
+                "managed_by": "workbench (30fps XFCE/RFB)",
+                "can_attach": False,
+                "can_detach": False,
+                "can_grant": False,
+            },
+            {
+                "capability": "vscode",
+                "role": "optional",
+                "adapter": "web-vscode",
+                "state": "disabled",
+                "active": False,
+                "enabled": False,
+                "mount_mode": "rw",
+                "web_accessible": False,
+                "slot_id": "",
+                "description": self._DEFAULT_DESCRIPTIONS["vscode"],
+                "managed_by": "composable (0/0 on-demand · native Linux UDS)",
+                "can_attach": False,
+                "can_detach": False,
+                "can_grant": False,
+            },
+            {
+                "capability": "jupyter",
+                "role": "optional",
+                "adapter": "web-jupyter",
+                "state": "disabled",
+                "active": False,
+                "enabled": False,
+                "mount_mode": "rw",
+                "web_accessible": False,
+                "slot_id": "",
+                "description": self._DEFAULT_DESCRIPTIONS["jupyter"],
+                "managed_by": "composable (0/0 on-demand · native Linux UDS)",
+                "can_attach": False,
+                "can_detach": False,
+                "can_grant": False,
+            },
+        ]
+
+    def snapshot(self) -> dict[str, Any]:
+        if not self.live_enabled or self._client is None:
+            slots = self._default_slots()
+            active_count = sum(1 for s in slots if s["active"])
+            return {
+                "mode": "workbench-local",
+                "live_composable": False,
+                "workspace_id": f"local:{self.shared_volume}",
+                "workspace_exists": True,
+                "generation": None,
+                "etag": None,
+                "active_count": active_count,
+                "total_count": len(slots),
+                "slots": slots,
+                "active_grants": [],
+                "error": "",
+            }
+
+        try:
+            enabled_caps = self._client.list_capabilities()
+            ws = None
+            try:
+                ws = self._client.inspect_workspace(self.workspace_id)
+            except SandboxError as exc:
+                if exc.status != 404:
+                    raise
+
+            attached_by_cap = {s.capability: s for s in (ws.slots if ws is not None else ())}
+            enabled_by_id = {c.id: c for c in enabled_caps}
+            ordered_ids: list[str] = []
+            for preset in ("coding", "browser", "desktop", "vscode", "jupyter"):
+                if preset in enabled_by_id or preset in attached_by_cap or preset in ("coding", "vscode", "jupyter"):
+                    ordered_ids.append(preset)
+            for cap in enabled_caps:
+                if cap.id not in ordered_ids:
+                    ordered_ids.append(cap.id)
+            for cap_id in attached_by_cap:
+                if cap_id not in ordered_ids:
+                    ordered_ids.append(cap_id)
+
+            slots: list[dict[str, Any]] = []
+            for cap_id in ordered_ids:
+                spec = enabled_by_id.get(cap_id)
+                attached = attached_by_cap.get(cap_id)
+                role = "base" if cap_id == "coding" else ("optional" if cap_id in ("vscode", "jupyter") else "capability")
+                if attached is not None:
+                    slots.append(
+                        {
+                            "capability": cap_id,
+                            "role": role,
+                            "adapter": spec.adapter if spec else ("web-" + cap_id if attached.web_accessible else "exec"),
+                            "state": attached.state,
+                            "active": True,
+                            "enabled": True,
+                            "mount_mode": spec.workspace_mount_mode if spec else "rw",
+                            "web_accessible": attached.web_accessible,
+                            "slot_id": attached.slot_id,
+                            "description": (spec.description if spec and spec.description else self._DEFAULT_DESCRIPTIONS.get(cap_id, "Declarative composable capability")),
+                            "managed_by": "sandbox serve (/composable)",
+                            "can_attach": False,
+                            "can_detach": True,
+                            "can_grant": attached.web_accessible and attached.state == "ready",
+                        }
+                    )
+                elif spec is not None:
+                    slots.append(
+                        {
+                            "capability": cap_id,
+                            "role": role,
+                            "adapter": spec.adapter,
+                            "state": "available",
+                            "active": False,
+                            "enabled": True,
+                            "mount_mode": spec.workspace_mount_mode,
+                            "web_accessible": spec.web_accessible,
+                            "slot_id": "",
+                            "description": spec.description or self._DEFAULT_DESCRIPTIONS.get(cap_id, "Declarative composable capability"),
+                            "managed_by": "sandbox serve (/composable · 0/0 on-demand)",
+                            "can_attach": True,
+                            "can_detach": False,
+                            "can_grant": False,
+                        }
+                    )
+                else:
+                    slots.append(
+                        {
+                            "capability": cap_id,
+                            "role": role,
+                            "adapter": "web-" + cap_id if cap_id in ("vscode", "jupyter") else "exec",
+                            "state": "disabled",
+                            "active": False,
+                            "enabled": False,
+                            "mount_mode": "rw",
+                            "web_accessible": False,
+                            "slot_id": "",
+                            "description": self._DEFAULT_DESCRIPTIONS.get(cap_id, "Disabled capability"),
+                            "managed_by": "composable (disabled in config.toml)",
+                            "can_attach": False,
+                            "can_detach": False,
+                            "can_grant": False,
+                        }
+                    )
+
+            with self._lock:
+                grants = list(self._active_grants.values())
+
+            return {
+                "mode": "composable-live",
+                "live_composable": True,
+                "workspace_id": self.workspace_id,
+                "workspace_exists": ws is not None,
+                "generation": ws.generation if ws is not None else None,
+                "etag": ws.etag if ws is not None else None,
+                "active_count": sum(1 for s in slots if s["active"]),
+                "total_count": len(slots),
+                "slots": slots,
+                "active_grants": grants,
+                "error": "",
+            }
+        except Exception as exc:
+            slots = self._default_slots()
+            return {
+                "mode": "composable-live",
+                "live_composable": True,
+                "workspace_id": self.workspace_id,
+                "workspace_exists": False,
+                "generation": None,
+                "etag": None,
+                "active_count": sum(1 for s in slots if s["active"]),
+                "total_count": len(slots),
+                "slots": slots,
+                "active_grants": [],
+                "error": str(exc),
+            }
+
+    def attach(self, capability: str) -> dict[str, Any]:
+        if not self.live_enabled or self._client is None:
+            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_TOKEN)")
+        cap = capability.strip()
+        if not cap:
+            raise ValueError("capability is required")
+        try:
+            ws = self._client.inspect_workspace(self.workspace_id)
+        except SandboxError as exc:
+            if exc.status != 404:
+                raise
+            initial = ["coding"] if cap == "coding" else ["coding", cap]
+            ws = self._client.create_workspace(self.workspace_id, initial)
+            return {"ok": True, "workspace_id": ws.id, "generation": ws.generation, "etag": ws.etag, "capability": cap}
+
+        slot = self._client.attach_slot(
+            self.workspace_id,
+            cap,
+            expected_generation=ws.generation,
+            if_match=ws.etag or ws.generation,
+        )
+        return {
+            "ok": True,
+            "workspace_id": self.workspace_id,
+            "generation": ws.generation,
+            "capability": slot.capability,
+            "slot_id": slot.slot_id,
+            "state": slot.state,
+            "web_accessible": slot.web_accessible,
+        }
+
+    def detach(self, capability: str) -> dict[str, Any]:
+        if not self.live_enabled or self._client is None:
+            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_TOKEN)")
+        cap = capability.strip()
+        if not cap:
+            raise ValueError("capability is required")
+        ws = self._client.inspect_workspace(self.workspace_id)
+        res = self._client.detach_slot(
+            self.workspace_id,
+            cap,
+            expected_generation=ws.generation,
+            if_match=ws.etag or ws.generation,
+        )
+        with self._lock:
+            stale = [gid for gid, meta in self._active_grants.items() if meta.get("capability") == cap]
+            for gid in stale:
+                self._active_grants.pop(gid, None)
+        return {"ok": True, "workspace_id": res.workspace_id, "capability": res.capability}
+
+    def issue_grant(self, capability: str) -> dict[str, Any]:
+        if not self.live_enabled or self._client is None:
+            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_TOKEN)")
+        cap = capability.strip()
+        if not cap:
+            raise ValueError("capability is required")
+        grant = self._client.issue_slot_grant(self.workspace_id, cap)
+        with self._lock:
+            # Never persist one-time grant_token in polling state snapshots.
+            self._active_grants[grant.grant_id] = {
+                "grant_id": grant.grant_id,
+                "capability": cap,
+                "origin": grant.origin,
+                "redeem_url": grant.redeem_url,
+                "expires_at": grant.expires_at,
+            }
+        return {
+            "ok": True,
+            "grant_id": grant.grant_id,
+            "grant_token": grant.grant_token,
+            "origin": grant.origin,
+            "redeem_url": grant.redeem_url,
+            "expires_at": grant.expires_at,
+        }
+
+    def revoke_grant(self, grant_id: str) -> dict[str, Any]:
+        if not self.live_enabled or self._client is None:
+            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_TOKEN)")
+        gid = grant_id.strip()
+        if not gid:
+            raise ValueError("grant_id is required")
+        res = self._client.revoke_grant(gid)
+        with self._lock:
+            self._active_grants.pop(gid, None)
+        return {"ok": True, "grant_id": res.grant_id, "revoked": res.revoked}
+
+    def revoke_all_grants(self) -> list[str]:
+        if not self.live_enabled or self._client is None:
+            return []
+        with self._lock:
+            grant_ids = list(self._active_grants.keys())
+        revoked: list[str] = []
+        for gid in grant_ids:
+            try:
+                self._client.revoke_grant(gid)
+                revoked.append(gid)
+            except SandboxError as exc:
+                if exc.status == 404:
+                    revoked.append(gid)
+            except Exception:
+                continue
+        with self._lock:
+            for gid in revoked:
+                self._active_grants.pop(gid, None)
+        return revoked
+
+
 class WorkbenchController:
     """Coordinates Coding, 30fps Desktop/Chrome, PTY, Files, and Governance."""
 
@@ -68,6 +438,9 @@ class WorkbenchController:
         vnc_embed_url: str,
         pty_ws_url: str,
         shared_volume: str,
+        composable_endpoint: str | None = None,
+        composable_token: str | None = None,
+        composable_workspace_id: str = "ws-workbench",
     ) -> None:
         self.runtime_endpoint = runtime_endpoint
         self.coding_instance_id = coding_instance_id
@@ -78,6 +451,13 @@ class WorkbenchController:
 
         self.client = SandboxClient(endpoint=runtime_endpoint, timeout=30.0)
         self.coding_session = SandboxSession(coding_instance_id, self.client)
+        self.composable = ComposableBridge(
+            shared_volume=shared_volume,
+            coding_instance_id=coding_instance_id,
+            composable_endpoint=composable_endpoint or runtime_endpoint,
+            api_token=composable_token,
+            workspace_id=composable_workspace_id,
+        )
         self.cdp = CDPSession(cdp_url, width=1280, height=720)
         self.cdp.connect(deadline=30.0)
 
@@ -145,6 +525,10 @@ class WorkbenchController:
                 if self._cancel_event is not None:
                     self._cancel_event.set()
                 self.control_banner = reason or "会话租约已实时吊销（403 SESSION_REVOKED）— 桌面已锁定只读，Agent 动作立即阻断"
+        if mode == "REVOKED":
+            revoked_grants = self.composable.revoke_all_grants()
+            if revoked_grants:
+                self.audit("composable.grants_revoked", f"Revoked live Web Gateway grants: {', '.join(revoked_grants)}")
         self.audit(f"control.{mode.lower()}", self.control_banner)
 
     def reset_session(self) -> None:
@@ -449,7 +833,34 @@ PY"""
                 "mission_error": self.mission_error,
                 "mission_steps": list(self.mission_steps),
                 "audit_log": list(self.audit_log[:30]),
+                "composable_mode": "composable-live" if self.composable.live_enabled else "workbench-local",
             }
+
+    def slots_snapshot(self) -> dict[str, Any]:
+        return self.composable.snapshot()
+
+    def attach_slot(self, capability: str) -> dict[str, Any]:
+        self._ensure_not_revoked("composable.attach")
+        res = self.composable.attach(capability)
+        self.audit("composable.attach", f"Attached capability slot '{capability}' on {res.get('workspace_id')}")
+        return res
+
+    def detach_slot(self, capability: str) -> dict[str, Any]:
+        self._ensure_not_revoked("composable.detach")
+        res = self.composable.detach(capability)
+        self.audit("composable.detach", f"Detached capability slot '{capability}' on {res.get('workspace_id')}")
+        return res
+
+    def issue_slot_grant(self, capability: str) -> dict[str, Any]:
+        self._ensure_not_revoked("composable.grant.issue")
+        res = self.composable.issue_grant(capability)
+        self.audit("composable.grant.issue", f"Issued one-time grant {res['grant_id']} for '{capability}' ({res['origin']})")
+        return res
+
+    def revoke_slot_grant(self, grant_id: str) -> dict[str, Any]:
+        res = self.composable.revoke_grant(grant_id)
+        self.audit("composable.grant.revoke", f"Revoked grant {res['grant_id']} (active WS/HTTP streams terminated)")
+        return res
 
 
 def make_handler(ctrl: WorkbenchController):
@@ -504,6 +915,10 @@ def make_handler(ctrl: WorkbenchController):
 
                 if path == "/api/state":
                     self._send_json(200, ctrl.state_snapshot())
+                    return
+
+                if path == "/api/slots":
+                    self._send_json(200, ctrl.slots_snapshot())
                     return
 
                 if path == "/api/inspect/summary":
@@ -620,9 +1035,29 @@ def make_handler(ctrl: WorkbenchController):
                     self._send_json(200, {"ok": True, "output": out, "duration_ms": ms})
                     return
 
+                if path == "/api/slots/attach":
+                    self._send_json(200, ctrl.attach_slot(str(body.get("capability", ""))))
+                    return
+
+                if path == "/api/slots/detach":
+                    self._send_json(200, ctrl.detach_slot(str(body.get("capability", ""))))
+                    return
+
+                if path == "/api/slots/grant":
+                    self._send_json(200, ctrl.issue_slot_grant(str(body.get("capability", ""))))
+                    return
+
+                if path == "/api/slots/grant/revoke":
+                    self._send_json(200, ctrl.revoke_slot_grant(str(body.get("grant_id", ""))))
+                    return
+
                 self.send_error(404, "Not found")
             except SessionRevokedError as err:
                 self._send_json(403, {"ok": False, "code": "SESSION_REVOKED", "error": str(err)})
+            except SandboxError as err:
+                self._send_json(err.status, {"ok": False, "code": err.code or "SANDBOX_ERROR", "error": str(err)})
+            except ValueError as err:
+                self._send_json(400, {"ok": False, "error": str(err)})
             except Exception as err:
                 self._send_json(500, {"ok": False, "error": str(err)})
 
@@ -639,6 +1074,9 @@ def main() -> None:
         vnc_embed_url=os.environ["VNC_EMBED_URL"],
         pty_ws_url=os.environ["PTY_WS_URL"],
         shared_volume=os.environ["SHARED_VOLUME"],
+        composable_endpoint=os.environ.get("SANDBOX_COMPOSABLE_ENDPOINT") or os.environ["SANDBOX_ENDPOINT"],
+        composable_token=os.environ.get("SANDBOX_COMPOSABLE_TOKEN"),
+        composable_workspace_id=os.environ.get("SANDBOX_COMPOSABLE_WORKSPACE_ID", "ws-workbench"),
     )
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ctrl))
     print(f"WORKBENCH_READY http://127.0.0.1:{port}", flush=True)
