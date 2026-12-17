@@ -271,7 +271,7 @@ class SandboxClient:
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
-        allow_redirects: bool = True,
+        allow_redirects: bool = False,
     ) -> tuple[Any, dict[str, str]]:
         data: bytes | None = None
         req_headers = {"Accept": "application/json"}
@@ -311,7 +311,7 @@ class SandboxClient:
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
-        allow_redirects: bool = True,
+        allow_redirects: bool = False,
     ) -> Any:
         payload, _ = self._request_with_headers(
             method,
