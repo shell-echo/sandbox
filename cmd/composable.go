@@ -201,9 +201,14 @@ func newComposableRuntime(
 			profiles := make(map[string]dockerdriver.WarmPoolProfileSpec, len(specs))
 			poolConfigs := make([]warmpool.ProfileConfig, 0, len(specs))
 			for _, s := range specs {
+				defaultMode := s.DefaultAccessMode
+				if !defaultMode.IsValid() {
+					defaultMode = composable.AccessModeControl
+				}
 				profiles[s.ID] = dockerdriver.WarmPoolProfileSpec{
 					Image:            s.Image,
 					Command:          append([]string(nil), s.Command...),
+					Env:              []string{"SANDBOX_ACCESS_MODE=" + string(defaultMode)},
 					WorkingDirectory: s.WorkingDirectory,
 					User:             s.User,
 					MemoryBytes:      s.MemoryBytes,
@@ -566,6 +571,7 @@ func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable
 		SpecDigest:       req.SpecDigest,
 		Image:            req.Image,
 		Command:          req.Command,
+		Env:              req.Env,
 		WorkingDirectory: req.WorkingDirectory,
 		User:             req.User,
 		MemoryBytes:      req.MemoryBytes,

@@ -129,7 +129,13 @@ func (s *Server) IssueGrant(req IssueGrantRequest) (IssuedGrant, error) {
 // RevokeGrant immediately revokes a Grant, invalidates its browser sessions,
 // and actively closes all live WebSocket connections minted from it.
 func (s *Server) RevokeGrant(grantID, tenantID string) error {
-	sessIDs, err := s.grants.RevokeGrant(grantID, tenantID)
+	return s.RevokeGrantScoped(grantID, tenantID, false)
+}
+
+// RevokeGrantScoped revokes a Grant while optionally enforcing view-only scope
+// restrictions (onlyView=true blocks revoking control-mode grants).
+func (s *Server) RevokeGrantScoped(grantID, tenantID string, onlyView bool) error {
+	sessIDs, err := s.grants.RevokeGrantScoped(grantID, tenantID, onlyView)
 	if err != nil {
 		return err
 	}
@@ -278,6 +284,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "path blocked by protocol adapter", http.StatusForbidden)
 		return
 	}
+	if sess.AccessMode == composable.AccessModeView {
+		if err := enforceViewPolicy(r, isWS, sess.ViewPolicy); err != nil {
+			http.Error(w, "operation forbidden in read-only view mode", http.StatusForbidden)
+			return
+		}
+	}
 
 	// Re-verify live slot readiness & generation with control plane before dialing.
 	ep, err := s.cfg.Resolver.ResolveLiveSlot(r.Context(), sess.WorkspaceID, sess.SlotID, sess.SlotGeneration)
@@ -396,9 +408,30 @@ func (s *Server) proxyHTTP(w http.ResponseWriter, r *http.Request, sess BrowserS
 			pr.Out.Header.Del("Upgrade")
 			pr.Out.Header.Del("Connection")
 			adapter.SanitizeUpstreamRequest(pr.Out, r.Host)
+			mode := sess.AccessMode
+			if !mode.IsValid() {
+				mode = composable.AccessModeControl
+			}
+			pr.Out.Header.Set(accessModeHeaderName, string(mode))
+			if mode == composable.AccessModeView && sess.ViewPolicy.InjectReadOnlyBanner {
+				// Request uncompressed upstream HTML so the read-only badge can
+				// be injected cleanly without decompressing arbitrary payloads.
+				// Paired with DisableCompression: true on the upstream Transport,
+				// any upstream that still returns gzip retains Content-Encoding
+				// so injectReadOnlyBanner safely skips it.
+				pr.Out.Header.Set("Accept-Encoding", "identity")
+			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
-			return adapter.SanitizeUpstreamResponse(resp, slotOrigin)
+			if err := adapter.SanitizeUpstreamResponse(resp, slotOrigin); err != nil {
+				return err
+			}
+			if sess.AccessMode == composable.AccessModeView && sess.ViewPolicy.InjectReadOnlyBanner {
+				if err := injectReadOnlyBanner(resp); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 		ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, _ error) {
 			if reqCtx.Err() != nil {
@@ -462,6 +495,11 @@ func (s *Server) proxyWebSocket(w http.ResponseWriter, r *http.Request, sess Bro
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
 	adapter.SanitizeUpstreamRequest(outReq, r.Host)
+	wsMode := sess.AccessMode
+	if !wsMode.IsValid() {
+		wsMode = composable.AccessModeControl
+	}
+	outReq.Header.Set(accessModeHeaderName, string(wsMode))
 	if err := outReq.Write(upstreamConn); err != nil {
 		return
 	}

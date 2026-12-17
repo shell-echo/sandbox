@@ -3,6 +3,7 @@ export {
   SandboxError,
   type AttachComposableSlotOptions,
   type ClientOptions,
+  type ComposableAccessMode,
   type ComposableCapability,
   type ComposableGenerationPrecondition,
   type ComposableGrant,
@@ -15,6 +16,7 @@ export {
   type CreateInstanceSpec,
   type ExecCommandOptions,
   type ExecResult,
+  type IssueComposableGrantOptions,
 } from "./client.js";
 
 export {

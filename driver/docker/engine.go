@@ -30,6 +30,7 @@ type createRequest struct {
 	name            string
 	image           string
 	command         []string
+	env             []string
 	workingDir      string
 	labels          map[string]string
 	memoryBytes     int64
@@ -169,6 +170,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 		Config: &container.Config{
 			Image:       request.image,
 			Cmd:         request.command,
+			Env:         request.env,
 			WorkingDir:  request.workingDir,
 			Labels:      request.labels,
 			StopTimeout: &request.stopTimeout,

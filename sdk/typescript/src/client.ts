@@ -24,11 +24,15 @@ export interface ExecResult {
   exit_code: number;
 }
 
+export type ComposableAccessMode = "view" | "control";
+
 export interface ComposableCapability {
   id: string;
   adapter: string;
   description?: string;
   workspace_mount_mode: string;
+  supported_access_modes?: ComposableAccessMode[];
+  default_access_mode?: ComposableAccessMode;
   web_accessible: boolean;
   composite_provides?: string[];
 }
@@ -36,6 +40,7 @@ export interface ComposableCapability {
 export interface ComposableSlot {
   capability: string;
   slot_id: string;
+  access_mode?: ComposableAccessMode;
   state: string;
   web_accessible: boolean;
   created_at: string;
@@ -56,6 +61,7 @@ export interface ComposableGrant {
   grant_token: string;
   origin: string;
   redeem_url: string;
+  access_mode?: ComposableAccessMode;
   expires_at: string;
 }
 
@@ -85,10 +91,25 @@ export interface ComposableGenerationPrecondition {
 
 export interface AttachComposableSlotOptions extends ComposableGenerationPrecondition {
   capability: string;
+  accessMode?: ComposableAccessMode;
+}
+
+export interface IssueComposableGrantOptions {
+  accessMode?: ComposableAccessMode;
 }
 
 const CAPABILITY_ID_RE = /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+
+function validateAccessMode(value: ComposableAccessMode | undefined): ComposableAccessMode | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value !== "view" && value !== "control") {
+    throw new Error(`accessMode must be 'view' or 'control', got ${String(value)}`);
+  }
+  return value;
+}
 
 function unwrapEnvelope<T>(payload: unknown, status = 200): T {
   if (payload && typeof payload === "object") {
@@ -368,6 +389,7 @@ export class SandboxClient {
   ): Promise<ComposableSlot> {
     const id = assertSafePathSegment(workspaceId, "workspaceId");
     const capability = assertValidCapabilityId(options.capability, "capability");
+    const accessMode = validateAccessMode(options.accessMode);
     const expectedGeneration = validatePositiveGeneration(
       options.expectedGeneration,
       "expectedGeneration"
@@ -375,6 +397,9 @@ export class SandboxClient {
     const ifMatch = formatIfMatch(options.ifMatch);
 
     const body: Record<string, unknown> = { capability };
+    if (accessMode !== undefined) {
+      body.access_mode = accessMode;
+    }
     if (expectedGeneration !== undefined) {
       body.expected_generation = expectedGeneration;
     }
@@ -390,7 +415,13 @@ export class SandboxClient {
     if (!slot || typeof slot !== "object" || Array.isArray(slot)) {
       throw new Error("sandbox returned invalid slot payload");
     }
-    return slot as ComposableSlot;
+    const typed = slot as ComposableSlot;
+    if (accessMode !== undefined && typed.access_mode !== accessMode) {
+      throw new Error(
+        `sandbox slot access_mode mismatch: requested ${accessMode}, got ${String(typed.access_mode)}`
+      );
+    }
+    return typed;
   }
 
   async detachSlot(
@@ -465,13 +496,19 @@ export class SandboxClient {
     return { id };
   }
 
-  async issueSlotGrant(workspaceId: string, capability: string): Promise<ComposableGrant> {
+  async issueSlotGrant(
+    workspaceId: string,
+    capability: string,
+    options: IssueComposableGrantOptions = {}
+  ): Promise<ComposableGrant> {
     const id = assertSafePathSegment(workspaceId, "workspaceId");
     const cap = assertValidCapabilityId(capability, "capability");
+    const accessMode = validateAccessMode(options.accessMode);
+    const body = accessMode !== undefined ? { access_mode: accessMode } : undefined;
     const { data: payload, status } = await this.requestWithMeta<unknown>(
       "POST",
       `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}/grants`,
-      undefined,
+      body,
       undefined,
       "manual"
     );
@@ -479,7 +516,20 @@ export class SandboxClient {
     if (!grant || typeof grant !== "object" || Array.isArray(grant)) {
       throw new Error("sandbox returned invalid grant payload");
     }
-    return grant as ComposableGrant;
+    const typed = grant as ComposableGrant;
+    if (accessMode !== undefined && typed.access_mode !== accessMode) {
+      if (typeof typed.grant_id === "string" && typed.grant_id.length > 0) {
+        try {
+          await this.revokeGrant(typed.grant_id);
+        } catch {
+          // best-effort compensating revocation
+        }
+      }
+      throw new Error(
+        `sandbox grant access_mode mismatch: requested ${accessMode}, got ${String(typed.access_mode)}`
+      );
+    }
+    return typed;
   }
 
   async revokeGrant(grantId: string): Promise<ComposableGrantRevokeResult> {

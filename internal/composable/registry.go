@@ -41,6 +41,7 @@ const (
 	AdapterExec       AdapterKind = "exec"
 	AdapterWebVSCode  AdapterKind = "web-vscode"
 	AdapterWebJupyter AdapterKind = "web-jupyter"
+	AdapterWebHTTP    AdapterKind = "web-http"
 	AdapterCDP        AdapterKind = "cdp"
 	AdapterDesktop    AdapterKind = "desktop"
 )
@@ -48,7 +49,7 @@ const (
 // IsValid reports whether a is a reviewed adapter kind.
 func (a AdapterKind) IsValid() bool {
 	switch a {
-	case AdapterExec, AdapterWebVSCode, AdapterWebJupyter, AdapterCDP, AdapterDesktop:
+	case AdapterExec, AdapterWebVSCode, AdapterWebJupyter, AdapterWebHTTP, AdapterCDP, AdapterDesktop:
 		return true
 	default:
 		return false
@@ -58,7 +59,85 @@ func (a AdapterKind) IsValid() bool {
 // IsWeb reports whether the adapter serves a browser-facing HTTP/WebSocket UI
 // behind the dedicated Composable Web Gateway.
 func (a AdapterKind) IsWeb() bool {
-	return a == AdapterWebVSCode || a == AdapterWebJupyter
+	return a == AdapterWebVSCode || a == AdapterWebJupyter || a == AdapterWebHTTP
+}
+
+// AccessMode controls whether a composable slot or browser Grant permits
+// read-only observation ("view") or full interactive control ("control").
+type AccessMode string
+
+const (
+	AccessModeView    AccessMode = "view"
+	AccessModeControl AccessMode = "control"
+)
+
+// IsValid reports whether m is a supported composable access mode.
+func (m AccessMode) IsValid() bool {
+	return m == AccessModeView || m == AccessModeControl
+}
+
+// ViewAccessPolicy defines declarative read-only enforcement rules applied
+// automatically by the Composable Web Gateway and container runtime whenever
+// a capability is accessed in AccessModeView.
+type ViewAccessPolicy struct {
+	AllowMethods         []string `json:"allow_methods,omitempty"`
+	AllowWebSocket       bool     `json:"allow_websocket"`
+	DenyPathPrefixes     []string `json:"deny_path_prefixes,omitempty"`
+	RequireReadOnlyMount bool     `json:"require_readonly_mount"`
+	InjectReadOnlyBanner bool     `json:"inject_readonly_banner"`
+}
+
+// Clone returns a deep defensive copy of p.
+func (p ViewAccessPolicy) Clone() ViewAccessPolicy {
+	cp := p
+	cp.AllowMethods = append([]string(nil), p.AllowMethods...)
+	cp.DenyPathPrefixes = append([]string(nil), p.DenyPathPrefixes...)
+	return cp
+}
+
+// DefaultViewPolicyForAdapter returns the audited baseline read-only policy
+// for adapterKind so every built-in and future Web extension automatically
+// inherits fail-closed read-only rules.
+func DefaultViewPolicyForAdapter(kind AdapterKind) ViewAccessPolicy {
+	switch kind {
+	case AdapterWebVSCode:
+		// In view mode, profiles/vscode/image starts a dedicated zero-WS,
+		// GET/HEAD-only VS Code-styled read-only code viewer on a read-only
+		// /mnt/user-data mount (interactive code-server never starts in view mode).
+		return ViewAccessPolicy{
+			AllowMethods:         []string{"GET", "HEAD", "OPTIONS"},
+			AllowWebSocket:       false,
+			DenyPathPrefixes:     []string{"/proxy", "/absproxy"},
+			RequireReadOnlyMount: true,
+			InjectReadOnlyBanner: false,
+		}
+	case AdapterWebJupyter:
+		// JupyterLab separates read routes (GET /lab, GET /api/contents) from
+		// mutation/execution routes (PUT/POST/DELETE /api/contents, /api/kernels,
+		// /api/sessions, /api/terminals), so the Gateway can enforce protocol-level
+		// read-only even on an rw slot while also supporting ro slots.
+		return ViewAccessPolicy{
+			AllowMethods:         []string{"GET", "HEAD", "OPTIONS"},
+			AllowWebSocket:       false,
+			DenyPathPrefixes:     []string{"/api/kernels", "/api/sessions", "/api/terminals", "/terminals/"},
+			RequireReadOnlyMount: false,
+			InjectReadOnlyBanner: true,
+		}
+	case AdapterWebHTTP:
+		// Generic declarative Web extensions fail closed in view mode: safe HTTP
+		// methods only, no WebSocket upgrades, required read-only slot mount by
+		// default, and a best-effort read-only banner.
+		return ViewAccessPolicy{
+			AllowMethods:         []string{"GET", "HEAD", "OPTIONS"},
+			AllowWebSocket:       false,
+			RequireReadOnlyMount: true,
+			InjectReadOnlyBanner: true,
+		}
+	default:
+		return ViewAccessPolicy{
+			RequireReadOnlyMount: true,
+		}
+	}
 }
 
 // RequiresUDS reports whether the adapter requires a per-slot host Unix Domain
@@ -200,27 +279,30 @@ func (p RuntimePolicy) Validate() error {
 // CapabilitySpec is the compiled, validated, immutable execution specification
 // for a single composable capability.
 type CapabilitySpec struct {
-	ID                 string            `json:"id"`
-	Enabled            bool              `json:"enabled"`
-	Adapter            AdapterKind       `json:"adapter"`
-	Description        string            `json:"description,omitempty"`
-	Image              string            `json:"image"`
-	Command            []string          `json:"command"`
-	WorkingDirectory   string            `json:"working_directory,omitempty"`
-	User               string            `json:"user"`
-	MemoryBytes        int64             `json:"memory_bytes"`
-	NanoCPUs           int64             `json:"nano_cpus"`
-	PidsLimit          int64             `json:"pids_limit"`
-	Tmpfs              map[string]string `json:"tmpfs,omitempty"`
-	WorkspaceMountMode MountMode         `json:"workspace_mount_mode"`
-	WarmMinReady       int               `json:"warm_min_ready"`
-	WarmMaxIdle        int               `json:"warm_max_idle"`
-	WarmMaxAge         time.Duration     `json:"warm_max_age"`
-	MaxLifetime        time.Duration     `json:"max_lifetime"`
-	IdleDetachTTL      time.Duration     `json:"idle_detach_ttl"`
-	CompositeProvides  []string          `json:"composite_provides,omitempty"`
-	RequiresUDS        bool              `json:"requires_uds"`
-	SpecDigest         string            `json:"spec_digest"`
+	ID                   string            `json:"id"`
+	Enabled              bool              `json:"enabled"`
+	Adapter              AdapterKind       `json:"adapter"`
+	Description          string            `json:"description,omitempty"`
+	Image                string            `json:"image"`
+	Command              []string          `json:"command"`
+	WorkingDirectory     string            `json:"working_directory,omitempty"`
+	User                 string            `json:"user"`
+	MemoryBytes          int64             `json:"memory_bytes"`
+	NanoCPUs             int64             `json:"nano_cpus"`
+	PidsLimit            int64             `json:"pids_limit"`
+	Tmpfs                map[string]string `json:"tmpfs,omitempty"`
+	WorkspaceMountMode   MountMode         `json:"workspace_mount_mode"`
+	SupportedAccessModes []AccessMode      `json:"supported_access_modes,omitempty"`
+	DefaultAccessMode    AccessMode        `json:"default_access_mode,omitempty"`
+	ViewPolicy           ViewAccessPolicy  `json:"view_policy"`
+	WarmMinReady         int               `json:"warm_min_ready"`
+	WarmMaxIdle          int               `json:"warm_max_idle"`
+	WarmMaxAge           time.Duration     `json:"warm_max_age"`
+	MaxLifetime          time.Duration     `json:"max_lifetime"`
+	IdleDetachTTL        time.Duration     `json:"idle_detach_ttl"`
+	CompositeProvides    []string          `json:"composite_provides,omitempty"`
+	RequiresUDS          bool              `json:"requires_uds"`
+	SpecDigest           string            `json:"spec_digest"`
 }
 
 // Clone returns a deep defensive copy of s.
@@ -228,6 +310,8 @@ func (s CapabilitySpec) Clone() CapabilitySpec {
 	cp := s
 	cp.Command = append([]string(nil), s.Command...)
 	cp.CompositeProvides = append([]string(nil), s.CompositeProvides...)
+	cp.SupportedAccessModes = append([]AccessMode(nil), s.SupportedAccessModes...)
+	cp.ViewPolicy = s.ViewPolicy.Clone()
 	if s.Tmpfs != nil {
 		cp.Tmpfs = make(map[string]string, len(s.Tmpfs))
 		for k, v := range s.Tmpfs {
@@ -235,6 +319,11 @@ func (s CapabilitySpec) Clone() CapabilitySpec {
 		}
 	}
 	return cp
+}
+
+// SupportsAccessMode reports whether s permits mode.
+func (s CapabilitySpec) SupportsAccessMode(mode AccessMode) bool {
+	return slices.Contains(s.SupportedAccessModes, mode)
 }
 
 // CanWarmPool reports whether this capability is eligible for tenant-free
@@ -533,6 +622,21 @@ func Compile(input CompileInput) (*Registry, error) {
 		if ov.WorkspaceMountMode != "" {
 			spec.WorkspaceMountMode = MountMode(ov.WorkspaceMountMode)
 		}
+		if ov.SupportedAccessModes != nil {
+			if len(ov.SupportedAccessModes) == 0 {
+				return nil, fmt.Errorf("%w: capabilities.%s.supported_access_modes must not be empty", ErrInvalidRegistry, id)
+			}
+			spec.SupportedAccessModes = make([]AccessMode, 0, len(ov.SupportedAccessModes))
+			for _, m := range ov.SupportedAccessModes {
+				mode := AccessMode(m)
+				if !slices.Contains(spec.SupportedAccessModes, mode) {
+					spec.SupportedAccessModes = append(spec.SupportedAccessModes, mode)
+				}
+			}
+		}
+		if ov.DefaultAccessMode != "" {
+			spec.DefaultAccessMode = AccessMode(ov.DefaultAccessMode)
+		}
 		if ov.WarmMinReady != nil {
 			spec.WarmMinReady = *ov.WarmMinReady
 		}
@@ -592,6 +696,71 @@ func Compile(input CompileInput) (*Registry, error) {
 		if spec.WorkspaceMountMode == "" {
 			spec.WorkspaceMountMode = MountRW
 		}
+		// Derive and merge unified AccessMode / ViewAccessPolicy defaults so
+		// built-in and future declarative extensions inherit permissions automatically.
+		if len(spec.SupportedAccessModes) == 0 {
+			if spec.WorkspaceMountMode == MountRO {
+				spec.SupportedAccessModes = []AccessMode{AccessModeView}
+			} else {
+				spec.SupportedAccessModes = []AccessMode{AccessModeView, AccessModeControl}
+			}
+		}
+		if spec.DefaultAccessMode == "" {
+			if spec.Adapter == AdapterWebHTTP {
+				spec.DefaultAccessMode = AccessModeView
+			} else if spec.SupportsAccessMode(AccessModeControl) {
+				spec.DefaultAccessMode = AccessModeControl
+			} else {
+				spec.DefaultAccessMode = spec.SupportedAccessModes[0]
+			}
+		}
+		vp := DefaultViewPolicyForAdapter(spec.Adapter)
+		if ov, hasOv := input.Overrides[id]; hasOv && ov.ViewPolicy != nil {
+			if ov.ViewPolicy.AllowMethods != nil {
+				if len(ov.ViewPolicy.AllowMethods) == 0 {
+					return nil, fmt.Errorf("%w: capabilities.%s.view_policy.allow_methods must not be empty", ErrInvalidRegistry, id)
+				}
+				methods := make([]string, 0, len(ov.ViewPolicy.AllowMethods))
+				for _, m := range ov.ViewPolicy.AllowMethods {
+					upper := strings.ToUpper(strings.TrimSpace(m))
+					if !slices.Contains(methods, upper) {
+						methods = append(methods, upper)
+					}
+				}
+				vp.AllowMethods = methods
+			}
+			if ov.ViewPolicy.AllowWebSocket != nil {
+				vp.AllowWebSocket = *ov.ViewPolicy.AllowWebSocket
+			}
+			if ov.ViewPolicy.DenyPathPrefixes != nil {
+				vp.DenyPathPrefixes = append([]string(nil), ov.ViewPolicy.DenyPathPrefixes...)
+			}
+			if ov.ViewPolicy.RequireReadOnlyMount != nil {
+				vp.RequireReadOnlyMount = *ov.ViewPolicy.RequireReadOnlyMount
+			}
+			if ov.ViewPolicy.InjectReadOnlyBanner != nil {
+				vp.InjectReadOnlyBanner = *ov.ViewPolicy.InjectReadOnlyBanner
+			}
+		}
+		// Non-relaxable security invariant for built-in VS Code adapter: view mode
+		// runs the dedicated GET/HEAD-only viewer on a read-only mount and MUST NOT
+		// allow config overrides to re-enable WebSockets or permit view grants on
+		// a writable code-server control slot.
+		if spec.Adapter == AdapterWebVSCode {
+			if vp.AllowWebSocket {
+				return nil, fmt.Errorf("%w: capabilities.%s.view_policy.allow_websocket cannot be enabled for adapter %q", ErrPolicyCeilingExceeds, id, AdapterWebVSCode)
+			}
+			if !vp.RequireReadOnlyMount {
+				return nil, fmt.Errorf("%w: capabilities.%s.view_policy.require_readonly_mount cannot be disabled for adapter %q", ErrPolicyCeilingExceeds, id, AdapterWebVSCode)
+			}
+		}
+		// Security invariant: any mounted Web capability that allows WebSocket
+		// upgrades in view mode MUST require a read-only workspace mount so a
+		// multiplexed WS protocol cannot mutate /mnt/user-data in view mode.
+		if spec.Adapter.IsWeb() && vp.AllowWebSocket && spec.WorkspaceMountMode != MountNone {
+			vp.RequireReadOnlyMount = true
+		}
+		spec.ViewPolicy = vp
 		if err := validateCompiledSpec(spec, policy); err != nil {
 			return nil, err
 		}
@@ -692,6 +861,32 @@ func validateCompiledSpec(spec CapabilitySpec, policy RuntimePolicy) error {
 	}
 	if !spec.WorkspaceMountMode.IsValid() {
 		return fmt.Errorf("%w: capabilities.%s has invalid workspace_mount_mode %q", ErrInvalidRegistry, spec.ID, spec.WorkspaceMountMode)
+	}
+	if len(spec.SupportedAccessModes) == 0 {
+		return fmt.Errorf("%w: capabilities.%s must support at least one access_mode", ErrInvalidRegistry, spec.ID)
+	}
+	for _, m := range spec.SupportedAccessModes {
+		if !m.IsValid() {
+			return fmt.Errorf("%w: capabilities.%s has invalid supported_access_mode %q", ErrInvalidRegistry, spec.ID, m)
+		}
+		if spec.WorkspaceMountMode == MountRO && m == AccessModeControl {
+			return fmt.Errorf("%w: capabilities.%s cannot allow access_mode=control when workspace_mount_mode=ro", ErrPolicyCeilingExceeds, spec.ID)
+		}
+	}
+	if !spec.DefaultAccessMode.IsValid() || !spec.SupportsAccessMode(spec.DefaultAccessMode) {
+		return fmt.Errorf("%w: capabilities.%s default_access_mode %q must be included in supported_access_modes", ErrInvalidRegistry, spec.ID, spec.DefaultAccessMode)
+	}
+	if spec.Adapter.IsWeb() && spec.SupportsAccessMode(AccessModeView) {
+		if len(spec.ViewPolicy.AllowMethods) == 0 {
+			return fmt.Errorf("%w: capabilities.%s view_policy.allow_methods must not be empty", ErrInvalidRegistry, spec.ID)
+		}
+		for _, m := range spec.ViewPolicy.AllowMethods {
+			switch m {
+			case "GET", "HEAD", "OPTIONS":
+			default:
+				return fmt.Errorf("%w: capabilities.%s view_policy.allow_methods forbids mutating method %q", ErrPolicyCeilingExceeds, spec.ID, m)
+			}
+		}
 	}
 	if !isNumericNonRootUser(spec.User) {
 		return fmt.Errorf("%w: capabilities.%s.user must be numeric non-root uid:gid, got %q", ErrInvalidRegistry, spec.ID, spec.User)

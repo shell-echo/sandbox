@@ -30,6 +30,12 @@ type ComposableGrantAuthority interface {
 	RevokeGrant(grantID, tenantID string) error
 }
 
+// ScopedComposableGrantRevoker is optionally implemented by ComposableGrantAuthority
+// backends to restrict view-only principals from revoking control-mode grants.
+type ScopedComposableGrantRevoker interface {
+	RevokeGrantScoped(grantID, tenantID string, onlyView bool) error
+}
+
 // ComposableDeps wires the Local Composable API routes.
 type ComposableDeps struct {
 	Manager *composable.Manager
@@ -40,12 +46,14 @@ type ComposableDeps struct {
 // socket paths, network IDs, or credentials) ---
 
 type capabilitySummaryDTO struct {
-	ID                 string   `json:"id"`
-	Adapter            string   `json:"adapter"`
-	Description        string   `json:"description,omitempty"`
-	WorkspaceMountMode string   `json:"workspace_mount_mode"`
-	WebAccessible      bool     `json:"web_accessible"`
-	CompositeProvides  []string `json:"composite_provides,omitempty"`
+	ID                   string   `json:"id"`
+	Adapter              string   `json:"adapter"`
+	Description          string   `json:"description,omitempty"`
+	WorkspaceMountMode   string   `json:"workspace_mount_mode"`
+	SupportedAccessModes []string `json:"supported_access_modes,omitempty"`
+	DefaultAccessMode    string   `json:"default_access_mode,omitempty"`
+	WebAccessible        bool     `json:"web_accessible"`
+	CompositeProvides    []string `json:"composite_provides,omitempty"`
 }
 
 type createComposableWorkspaceRequest struct {
@@ -55,12 +63,18 @@ type createComposableWorkspaceRequest struct {
 
 type attachComposableSlotRequest struct {
 	Capability         string  `json:"capability"`
+	AccessMode         string  `json:"access_mode,omitempty"`
 	ExpectedGeneration *uint64 `json:"expected_generation,omitempty"`
+}
+
+type issueGrantRequestDTO struct {
+	AccessMode string `json:"access_mode,omitempty"`
 }
 
 type composableSlotDTO struct {
 	Capability    string    `json:"capability"`
 	SlotID        string    `json:"slot_id"`
+	AccessMode    string    `json:"access_mode,omitempty"`
 	State         string    `json:"state"`
 	WebAccessible bool      `json:"web_accessible"`
 	CreatedAt     time.Time `json:"created_at"`
@@ -80,6 +94,7 @@ type issueGrantResponseDTO struct {
 	GrantToken string    `json:"grant_token"`
 	Origin     string    `json:"origin"`
 	RedeemURL  string    `json:"redeem_url"`
+	AccessMode string    `json:"access_mode"`
 	ExpiresAt  time.Time `json:"expires_at"`
 }
 
@@ -96,13 +111,19 @@ func (h composableHandler) listCapabilities(c *gonic.Context) {
 	enabled := h.manager.Registry().ListEnabled()
 	out := make([]capabilitySummaryDTO, 0, len(enabled))
 	for _, spec := range enabled {
+		modes := make([]string, 0, len(spec.SupportedAccessModes))
+		for _, m := range spec.SupportedAccessModes {
+			modes = append(modes, string(m))
+		}
 		out = append(out, capabilitySummaryDTO{
-			ID:                 spec.ID,
-			Adapter:            string(spec.Adapter),
-			Description:        spec.Description,
-			WorkspaceMountMode: string(spec.WorkspaceMountMode),
-			WebAccessible:      spec.Adapter.IsWeb() && h.grants != nil,
-			CompositeProvides:  append([]string(nil), spec.CompositeProvides...),
+			ID:                   spec.ID,
+			Adapter:              string(spec.Adapter),
+			Description:          spec.Description,
+			WorkspaceMountMode:   string(spec.WorkspaceMountMode),
+			SupportedAccessModes: modes,
+			DefaultAccessMode:    string(spec.DefaultAccessMode),
+			WebAccessible:        spec.Adapter.IsWeb() && h.grants != nil,
+			CompositeProvides:    append([]string(nil), spec.CompositeProvides...),
 		})
 	}
 	c.Resp(out)
@@ -199,7 +220,14 @@ func (h composableHandler) attachSlot(c *gonic.Context) {
 		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(genErr))
 		return
 	}
-	slot, err := h.manager.AttachSlotForTenant(c.Request.Context(), principal.TenantID, c.Param("id"), expectedGen, composable.Capability(req.Capability))
+	slot, err := h.manager.AttachSlotWithAccessMode(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		expectedGen,
+		composable.Capability(req.Capability),
+		composable.AccessMode(req.AccessMode),
+	)
 	if err != nil {
 		c.Resp(mapComposableError(err))
 		return
@@ -257,6 +285,63 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 		c.Resp(mapComposableError(composable.ErrSlotMissing))
 		return
 	}
+	grantReq, reqErr := decodeOptionalIssueGrantRequest(c)
+	if reqErr != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(reqErr, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
+			return
+		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(reqErr))
+		return
+	}
+
+	canGrantControl := principal.HasScope(middleware.ScopeComposableGrt)
+	requestedMode := composable.AccessMode(strings.TrimSpace(grantReq.AccessMode))
+	if requestedMode == "" {
+		if !canGrantControl {
+			requestedMode = composable.AccessModeView
+		} else if slot.AccessMode.IsValid() {
+			requestedMode = slot.AccessMode
+		} else {
+			requestedMode = spec.DefaultAccessMode
+		}
+	}
+	if !requestedMode.IsValid() {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(fmt.Errorf("invalid access_mode %q (must be view or control)", requestedMode)))
+		return
+	}
+	if requestedMode == composable.AccessModeControl && !canGrantControl {
+		c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
+			"code":    "forbidden",
+			"message": "caller lacks composable:grant scope required for access_mode=control",
+		})
+		return
+	}
+	if !spec.SupportsAccessMode(requestedMode) {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(fmt.Errorf("capability %q does not support access_mode %q", spec.ID, requestedMode)))
+		return
+	}
+	slotMode := slot.AccessMode
+	if !slotMode.IsValid() {
+		slotMode = composable.AccessModeControl
+	}
+	if slotMode == composable.AccessModeView && requestedMode == composable.AccessModeControl {
+		c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
+			"code":    "forbidden",
+			"message": "cannot issue control grant for a read-only view slot",
+		})
+		return
+	}
+	if requestedMode == composable.AccessModeView && spec.ViewPolicy.RequireReadOnlyMount && slotMode != composable.AccessModeView {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(fmt.Errorf("capability %q requires attaching slot with access_mode=view before issuing a read-only view grant", spec.ID)))
+		return
+	}
+
+	grantedScope := middleware.ScopeComposableGrt
+	if requestedMode == composable.AccessModeView && !canGrantControl {
+		grantedScope = middleware.ScopeComposableGrtView
+	}
 	issued, err := h.grants.IssueGrant(gateway.IssueGrantRequest{
 		Subject:        principal.Subject,
 		TenantID:       principal.TenantID,
@@ -266,7 +351,9 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 		SlotGeneration: slot.SlotGeneration,
 		CapabilityID:   spec.ID,
 		AdapterKind:    spec.Adapter,
-		AllowedScope:   middleware.ScopeComposableGrt,
+		AccessMode:     requestedMode,
+		ViewPolicy:     spec.ViewPolicy.Clone(),
+		AllowedScope:   grantedScope,
 	})
 	if err != nil {
 		c.Resp(mapComposableError(err))
@@ -277,6 +364,7 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 		GrantToken: issued.Token,
 		Origin:     issued.Origin,
 		RedeemURL:  issued.RedeemURL,
+		AccessMode: string(issued.AccessMode),
 		ExpiresAt:  issued.ExpiresAt,
 	})
 }
@@ -292,7 +380,27 @@ func (h composableHandler) revokeGrant(c *gonic.Context) {
 		return
 	}
 	grantID := c.Param("id")
-	if err := h.grants.RevokeGrant(grantID, principal.TenantID); err != nil {
+	onlyView := !principal.HasScope(middleware.ScopeComposableGrt)
+	var err error
+	if scoped, ok := h.grants.(ScopedComposableGrantRevoker); ok {
+		err = scoped.RevokeGrantScoped(grantID, principal.TenantID, onlyView)
+	} else if onlyView {
+		c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
+			"code":    "forbidden",
+			"message": "caller lacks composable:grant scope",
+		})
+		return
+	} else {
+		err = h.grants.RevokeGrant(grantID, principal.TenantID)
+	}
+	if err != nil {
+		if errors.Is(err, gateway.ErrForbiddenOrigin) {
+			c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
+				"code":    "forbidden",
+				"message": "view-only caller cannot revoke a control grant",
+			})
+			return
+		}
 		if errors.Is(err, gateway.ErrGrantNotFound) {
 			c.Resp(internal.ErrInstanceNotFound.Wrap(err))
 			return
@@ -436,6 +544,24 @@ func decodeAttachSlotRequest(c *gonic.Context) (attachComposableSlotRequest, err
 				return out, errors.New("capability must be a string")
 			}
 			out.Capability = capVal
+		case "access_mode":
+			var rawVal json.RawMessage
+			if err := dec.Decode(&rawVal); err != nil {
+				return out, errors.New("access_mode must be a string")
+			}
+			trimmed := strings.TrimSpace(string(rawVal))
+			if trimmed == "" || trimmed == "null" {
+				return out, errors.New("access_mode must be \"view\" or \"control\", not null")
+			}
+			var modeVal string
+			if err := json.Unmarshal(rawVal, &modeVal); err != nil {
+				return out, errors.New("access_mode must be a string")
+			}
+			modeVal = strings.TrimSpace(modeVal)
+			if modeVal == "" {
+				return out, errors.New("access_mode must be \"view\" or \"control\"")
+			}
+			out.AccessMode = modeVal
 		case "expected_generation":
 			var rawVal json.RawMessage
 			if err := dec.Decode(&rawVal); err != nil {
@@ -450,6 +576,80 @@ func decodeAttachSlotRequest(c *gonic.Context) (attachComposableSlotRequest, err
 				return out, errors.New("expected_generation must be an unsigned integer")
 			}
 			out.ExpectedGeneration = &gen
+		default:
+			return out, fmt.Errorf("unknown JSON field %q", key)
+		}
+	}
+	endTok, err := dec.Token()
+	if err != nil {
+		return out, err
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return out, errors.New("malformed JSON object")
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return out, errors.New("unexpected trailing JSON content")
+	}
+	return out, nil
+}
+
+// decodeOptionalIssueGrantRequest parses an optional JSON body on Grant
+// issuance (empty body remains valid for backwards compatibility; non-empty
+// bodies strictly reject duplicate keys, unknown fields, and null access_mode).
+func decodeOptionalIssueGrantRequest(c *gonic.Context) (issueGrantRequestDTO, error) {
+	var out issueGrantRequestDTO
+	if c.Request.Body == nil {
+		return out, nil
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		return out, err
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return out, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return out, err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return out, errors.New("request body must be a JSON object")
+	}
+	seen := make(map[string]struct{}, 1)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return out, err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return out, errors.New("expected JSON object key")
+		}
+		if _, dup := seen[key]; dup {
+			return out, fmt.Errorf("duplicate JSON field %q", key)
+		}
+		seen[key] = struct{}{}
+		switch key {
+		case "access_mode":
+			var rawVal json.RawMessage
+			if err := dec.Decode(&rawVal); err != nil {
+				return out, errors.New("access_mode must be a string")
+			}
+			trimmed := strings.TrimSpace(string(rawVal))
+			if trimmed == "" || trimmed == "null" {
+				return out, errors.New("access_mode must be \"view\" or \"control\", not null")
+			}
+			var modeVal string
+			if err := json.Unmarshal(rawVal, &modeVal); err != nil {
+				return out, errors.New("access_mode must be a string")
+			}
+			modeVal = strings.TrimSpace(modeVal)
+			if modeVal == "" {
+				return out, errors.New("access_mode must be \"view\" or \"control\"")
+			}
+			out.AccessMode = modeVal
 		default:
 			return out, fmt.Errorf("unknown JSON field %q", key)
 		}
@@ -511,6 +711,7 @@ func (h composableHandler) toSlotDTO(s composable.Slot) composableSlotDTO {
 	return composableSlotDTO{
 		Capability:    string(s.Capability),
 		SlotID:        s.SlotID,
+		AccessMode:    string(s.AccessMode),
 		State:         string(s.State),
 		WebAccessible: webAccessible,
 		CreatedAt:     s.CreatedAt,

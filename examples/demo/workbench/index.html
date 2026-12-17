@@ -742,7 +742,8 @@ const I18N = {
     slots_mode_live: 'Live Composable 实连模式（/composable/*）',
     slots_note_local: '统一可组合能力层：以 coding 轻量底座共享 /mnt/user-data 工作区，平级按需挂载 browser / desktop / vscode / jupyter 及自定义能力。未启用的 vscode / jupyter 默认严格 0/0 零常驻；在原生 Linux 独立启动已启用 [composable] 的 sandbox serve 后，同时设置 SANDBOX_COMPOSABLE_ENDPOINT 与 SANDBOX_COMPOSABLE_TOKEN 即可在此直接热插拔并签发/实时吊销独立 Origin Grant（Provider/Product 契约面保持独立锁定）。',
     slots_note_live: '已实连本地 /composable/* 控制面：所有 Attach / Detach 均携带 ETag / If-Match 与 expected_generation 乐观并发校验；签发的一次性 Web Gateway Grant 可随时单条吊销，或点击顶部「实时吊销」一次性中断全部活跃流。',
-    slot_attach: '按需 Attach', slot_detach: '卸载 Detach', slot_issue_grant: '签发一次性 Grant',
+    slot_attach: '按需 Attach', slot_attach_view: '只读 Attach (view)', slot_detach: '卸载 Detach',
+    slot_issue_grant: '签发交互 Grant', slot_issue_view_grant: '签发只读 Grant',
     slot_revoke_grant: '吊销 Grant', slot_open_desktop: '切到桌面', slot_open_pty: '切到终端',
     slot_state_ready: '运行中', slot_state_available: '0/0 按需可用', slot_state_disabled: '0/0 默认禁用',
     slot_role_base: '底座', slot_role_capability: '平级能力', slot_role_optional: '按需扩展',
@@ -773,7 +774,8 @@ const I18N = {
     slots_mode_live: 'Live Composable Bridge (/composable/*)',
     slots_note_local: 'Unified Composable Capability Layer: coding serves as the lightweight base sharing /mnt/user-data with peer on-demand slots (browser, desktop, vscode, jupyter, and custom declarative exec capabilities). Disabled vscode/jupyter stay strictly 0/0 zero-resident; on native Linux, run a separate [composable]-enabled sandbox serve and pass both SANDBOX_COMPOSABLE_ENDPOINT and SANDBOX_COMPOSABLE_TOKEN to hot-attach/detach slots and issue/revoke isolated Web Gateway Grants live here (Provider/Product contract surfaces remain separately locked).',
     slots_note_live: 'Connected live to Local /composable/*: every Attach/Detach uses ETag / If-Match and expected_generation preconditions; one-time Web Gateway Grants can be revoked individually below or terminated immediately via Revoke in the header.',
-    slot_attach: 'Attach Slot', slot_detach: 'Detach Slot', slot_issue_grant: 'Issue One-Time Grant',
+    slot_attach: 'Attach (Control)', slot_attach_view: 'Attach (Read-Only)', slot_detach: 'Detach Slot',
+    slot_issue_grant: 'Issue Control Grant', slot_issue_view_grant: 'Issue View Grant',
     slot_revoke_grant: 'Revoke Grant', slot_open_desktop: 'Open Desktop', slot_open_pty: 'Open PTY',
     slot_state_ready: 'Active', slot_state_available: '0/0 On-Demand', slot_state_disabled: '0/0 Disabled',
     slot_role_base: 'Base', slot_role_capability: 'Peer Capability', slot_role_optional: 'On-Demand',
@@ -1775,6 +1777,7 @@ function renderSlots(data) {
     const metaEl = document.createElement('div');
     metaEl.className = 'slot-meta';
     const tags = [roleLabel, `adapter:${s.adapter}`, `mount:${s.mount_mode}`];
+    if (s.access_mode) tags.push(`mode:${s.access_mode}`);
     if (s.web_accessible) tags.push('web-gateway');
     for (const tagText of tags) {
       const tag = document.createElement('span');
@@ -1792,19 +1795,42 @@ function renderSlots(data) {
     const actionsEl = document.createElement('div');
     actionsEl.className = 'slot-actions';
     if (data.live_composable) {
+      const supportedModes = Array.isArray(s.supported_access_modes) && s.supported_access_modes.length
+        ? s.supported_access_modes
+        : ['view', 'control'];
       if (s.can_attach) {
-        const b = document.createElement('button');
-        b.className = 'btn sm primary';
-        b.textContent = t('slot_attach');
-        b.addEventListener('click', () => attachComposableSlot(s.capability));
-        actionsEl.appendChild(b);
+        const allowInitialView = Boolean(data.workspace_exists) || s.capability !== 'coding';
+        if (allowInitialView && supportedModes.includes('view')) {
+          const bv = document.createElement('button');
+          bv.className = 'btn sm amber';
+          bv.textContent = t('slot_attach_view');
+          bv.addEventListener('click', () => attachComposableSlot(s.capability, 'view'));
+          actionsEl.appendChild(bv);
+        }
+        if (supportedModes.includes('control')) {
+          const bc = document.createElement('button');
+          bc.className = 'btn sm primary';
+          bc.textContent = t('slot_attach');
+          bc.addEventListener('click', () => attachComposableSlot(s.capability, 'control'));
+          actionsEl.appendChild(bc);
+        }
       }
       if (s.can_grant) {
-        const b = document.createElement('button');
-        b.className = 'btn sm emerald';
-        b.textContent = t('slot_issue_grant');
-        b.addEventListener('click', () => issueComposableGrant(s.capability));
-        actionsEl.appendChild(b);
+        const slotMode = s.access_mode || '';
+        if (slotMode === 'view' || (slotMode === 'control' && s.adapter === 'web-jupyter' && supportedModes.includes('view'))) {
+          const bv = document.createElement('button');
+          bv.className = 'btn sm amber';
+          bv.textContent = t('slot_issue_view_grant');
+          bv.addEventListener('click', () => issueComposableGrant(s.capability, 'view'));
+          actionsEl.appendChild(bv);
+        }
+        if (slotMode === 'control' && supportedModes.includes('control')) {
+          const bc = document.createElement('button');
+          bc.className = 'btn sm emerald';
+          bc.textContent = t('slot_issue_grant');
+          bc.addEventListener('click', () => issueComposableGrant(s.capability, 'control'));
+          actionsEl.appendChild(bc);
+        }
       }
       if (s.can_detach) {
         const b = document.createElement('button');
@@ -1832,10 +1858,11 @@ function renderSlots(data) {
   }
 }
 
-async function attachComposableSlot(capability) {
+async function attachComposableSlot(capability, accessMode) {
   try {
-    await api('/api/slots/attach', { method: 'POST', body: JSON.stringify({ capability }) });
-    showToast(`Attached slot: ${capability}`);
+    const payload = accessMode ? { capability, access_mode: accessMode } : { capability };
+    await api('/api/slots/attach', { method: 'POST', body: JSON.stringify(payload) });
+    showToast(`Attached slot: ${capability}${accessMode ? ' (' + accessMode + ')' : ''}`);
     await refreshSlots();
     pollState();
   } catch (err) {
@@ -1855,10 +1882,11 @@ async function detachComposableSlot(capability) {
   }
 }
 
-async function issueComposableGrant(capability) {
+async function issueComposableGrant(capability, accessMode) {
   try {
-    lastIssuedGrant = await api('/api/slots/grant', { method: 'POST', body: JSON.stringify({ capability }) });
-    showToast(`Issued one-time grant for ${capability}`);
+    const payload = accessMode ? { capability, access_mode: accessMode } : { capability };
+    lastIssuedGrant = await api('/api/slots/grant', { method: 'POST', body: JSON.stringify(payload) });
+    showToast(`Issued one-time ${accessMode || ''} grant for ${capability}`.replace(/\s+/g, ' '));
     await refreshSlots();
     pollState();
   } catch (err) {

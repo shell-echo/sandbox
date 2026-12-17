@@ -24,6 +24,7 @@ type DirectSlotCreateRequest struct {
 	SpecDigest       string
 	Image            string
 	Command          []string
+	Env              []string
 	WorkingDirectory string
 	User             string
 	MemoryBytes      int64
@@ -178,8 +179,22 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 		return AllocationResult{}, err
 	}
 
+	effectiveMode := req.AccessMode
+	if !effectiveMode.IsValid() {
+		effectiveMode = spec.DefaultAccessMode
+		if !effectiveMode.IsValid() {
+			effectiveMode = AccessModeControl
+		}
+	}
+
 	// Path A: Stateless tenant-free warm pool (mount=none, !RequiresUDS, max_idle>0).
-	if spec.CanWarmPool() && a.warmPool != nil {
+	// Warm containers are pre-created with the capability's DefaultAccessMode, so
+	// bypass the warm pool whenever a caller requests a different access mode.
+	defaultMode := spec.DefaultAccessMode
+	if !defaultMode.IsValid() {
+		defaultMode = AccessModeControl
+	}
+	if spec.CanWarmPool() && a.warmPool != nil && effectiveMode == defaultMode {
 		claimed, err := a.warmPool.Claim(ctx, spec.ID, warmpool.TenantBinding{
 			TenantID:  req.TenantID,
 			SandboxID: req.SlotID,
@@ -195,6 +210,8 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 		}, nil
 	}
 
+	readOnlyMount := spec.WorkspaceMountMode == MountRO || effectiveMode == AccessModeView
+
 	// Path B: Direct on-demand allocation with creation-time Workspace & UDS mount plans.
 	var mountPlan *instance.WorkspaceMountPlan
 	attachedSession := false
@@ -208,7 +225,7 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 			req.SlotID,
 			spec.ID,
 			req.SlotGeneration,
-			spec.WorkspaceMountMode == MountRO,
+			readOnlyMount,
 		)
 		if err != nil {
 			return AllocationResult{}, fmt.Errorf("prepare workspace session mount: %w", err)
@@ -245,6 +262,7 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 		SpecDigest:       spec.SpecDigest,
 		Image:            spec.Image,
 		Command:          append([]string(nil), spec.Command...),
+		Env:              []string{"SANDBOX_ACCESS_MODE=" + string(effectiveMode)},
 		WorkingDirectory: spec.WorkingDirectory,
 		User:             spec.User,
 		MemoryBytes:      spec.MemoryBytes,

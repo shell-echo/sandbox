@@ -225,7 +225,7 @@ func (r *ActiveConnRegistry) TransportForSlot(slotID string, slotGen uint64, idl
 		MaxIdleConnsPerHost:   16,
 		IdleConnTimeout:       idleTimeout,
 		ResponseHeaderTimeout: 30 * time.Second,
-		DisableCompression:    false,
+		DisableCompression:    true,
 	}
 	r.transports[sk] = tr
 	return tr, nil

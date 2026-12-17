@@ -99,6 +99,7 @@ class _FakeComposableServer(http.server.BaseHTTPRequestHandler):
                         "capability": c,
                         "slot_id": f"{ws_id}-{c}-{gen}",
                         "state": "ready",
+                        "access_mode": "control",
                         "web_accessible": c == "vscode",
                         "created_at": "2026-12-17T00:00:00Z",
                     }
@@ -118,6 +119,7 @@ class _FakeComposableServer(http.server.BaseHTTPRequestHandler):
                 "capability": body["capability"],
                 "slot_id": f"{ws['id']}-{body['capability']}-{ws['generation']}",
                 "state": "ready",
+                "access_mode": body.get("access_mode") or "control",
                 "web_accessible": body["capability"] == "vscode",
                 "created_at": "2026-12-17T00:00:01Z",
             }
@@ -136,6 +138,7 @@ class _FakeComposableServer(http.server.BaseHTTPRequestHandler):
                 "grant_token": f"secret-once-{gid}",
                 "origin": "http://vscode-slot.localhost:8085",
                 "redeem_url": "http://vscode-slot.localhost:8085/_sandbox/redeem",
+                "access_mode": body.get("access_mode") or "control",
                 "expires_at": "2026-12-17T00:05:00Z",
             }
             self.grants[gid] = grant
@@ -656,6 +659,33 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
         self.assertEqual(report["revoked"], [old_grant])
         self.assertNotIn(new_grant, report["revoked"])
         self.assertEqual([g["grant_id"] for g in bridge.snapshot()["active_grants"]], [new_grant])
+        bridge.close()
+
+    def test_view_mode_attach_and_grant_enforces_honest_modes(self):
+        bridge = ComposableBridge(
+            shared_volume="sandbox-wb-vol-1",
+            coding_instance_id="sb-coding-1",
+            composable_endpoint=f"http://127.0.0.1:{self.port}",
+            api_token=_FakeComposableServer.token,
+            workspace_id="ws-view-honest",
+        )
+        # M6: Attaching base 'coding' with explicit access_mode="view" before
+        # workspace creation MUST fail closed instead of fabricating a view result,
+        # while explicit access_mode="control" succeeds cleanly on initial creation.
+        with self.assertRaises(ValueError):
+            bridge.attach("coding", access_mode="view")
+        coding_res = bridge.attach("coding", access_mode="control")
+        self.assertTrue(coding_res["ok"])
+        self.assertEqual(coding_res["access_mode"], "control")
+
+        # Attaching 'vscode' with access_mode="view" attaches vscode in view mode
+        # and reports server-confirmed access_mode.
+        res = bridge.attach("vscode", access_mode="view")
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["access_mode"], "view")
+
+        grant = bridge.issue_grant("vscode", access_mode="view")
+        self.assertEqual(grant["access_mode"], "view")
         bridge.close()
 
 

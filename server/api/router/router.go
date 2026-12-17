@@ -47,7 +47,7 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 		}
 		rd := middleware.RequireScope(middleware.ScopeComposableRd)
 		rw := middleware.RequireScope(middleware.ScopeComposableRW)
-		grt := middleware.RequireScope(middleware.ScopeComposableGrt)
+		grt := middleware.RequireAnyScope(middleware.ScopeComposableGrt, middleware.ScopeComposableGrtView)
 
 		engine.GET("/composable/capabilities", rd, ch.listCapabilities)
 		engine.POST("/composable/workspaces", rw, ch.createWorkspace)

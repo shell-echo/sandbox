@@ -212,6 +212,7 @@ class _ComposableMockHandler(http.server.BaseHTTPRequestHandler):
                 "capability": cap,
                 "slot_id": f"{ws_id}-{cap}-{ws['generation']}",
                 "state": "ready",
+                "access_mode": body.get("access_mode") or "control",
                 "web_accessible": cap in ("vscode", "jupyter") and self.gateway_enabled,
                 "created_at": "2026-12-17T00:00:02Z",
             }
@@ -237,6 +238,7 @@ class _ComposableMockHandler(http.server.BaseHTTPRequestHandler):
                 "grant_token": f"secret-token-{grant_id}",
                 "origin": f"http://{cap}-slot.localhost:8085",
                 "redeem_url": f"http://{cap}-slot.localhost:8085/_sandbox/redeem",
+                "access_mode": body.get("access_mode") or "control",
                 "expires_at": "2026-12-17T00:05:00Z",
             }
             self.grants[grant_id] = grant
@@ -432,6 +434,16 @@ class TestPythonComposableSDK(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.client.attach_slot("ws-1", "vscode", expected_generation=0)
         with self.assertRaises(ValueError):
+            self.client.attach_slot("ws-1", "vscode", access_mode="admin")
+        with self.assertRaises(ValueError):
+            self.client.issue_slot_grant("ws-1", "vscode", access_mode="readonly")
+        ws = self.client.create_workspace("ws-view-sdk", ["coding"])
+        self.client.attach_slot("ws-view-sdk", "vscode", access_mode="view", expected_generation=ws.generation)
+        self.assertEqual(_ComposableMockHandler.last_requests[-1]["body"]["access_mode"], "view")
+        vgrant = self.client.issue_slot_grant("ws-view-sdk", "vscode", access_mode="view")
+        self.assertEqual(vgrant.access_mode, "view")
+        self.assertEqual(_ComposableMockHandler.last_requests[-1]["body"]["access_mode"], "view")
+        with self.assertRaises(ValueError):
             self.client.attach_slot("ws-1", "vscode", expected_generation=-3)
         with self.assertRaises(ValueError):
             self.client.attach_slot("ws-1", "vscode", expected_generation=True)  # type: ignore[arg-type]
@@ -485,6 +497,36 @@ class TestPythonComposableSDK(unittest.TestCase):
             self.client._request = lambda *a, **kw: {"success": True, "data": {"id": "other-ws"}}  # type: ignore[method-assign]
             with self.assertRaises(RuntimeError):
                 self.client.destroy_workspace("ws-1")
+
+            # H2: Explicit access_mode="view" MUST fail closed if server omits or mismatches
+            # access_mode, and issue_slot_grant MUST perform compensating revocation!
+            revoked_ids: list[str] = []
+
+            def _old_server_req(method, path, **kw):
+                if method == "POST" and path.endswith("/slots"):
+                    return {"success": True, "data": {"capability": "vscode", "slot_id": "s1", "state": "ready"}}
+                if method == "POST" and path.endswith("/grants"):
+                    return {
+                        "success": True,
+                        "data": {
+                            "grant_id": "grt-old-99",
+                            "grant_token": "tok-danger",
+                            "origin": "http://s1.localhost:8085",
+                            "redeem_url": "http://s1.localhost:8085/_sandbox/redeem",
+                            "expires_at": "2026-12-17T00:05:00Z",
+                        },
+                    }
+                if method == "DELETE" and path.startswith("/composable/grants/"):
+                    revoked_ids.append(path.rsplit("/", 1)[-1])
+                    return {"success": True, "data": {"grant_id": "grt-old-99", "revoked": True}}
+                raise AssertionError(f"unexpected call: {method} {path}")
+
+            self.client._request = _old_server_req  # type: ignore[method-assign]
+            with self.assertRaises(RuntimeError):
+                self.client.attach_slot("ws-1", "vscode", access_mode="view")
+            with self.assertRaises(RuntimeError):
+                self.client.issue_slot_grant("ws-1", "vscode", access_mode="view")
+            self.assertEqual(revoked_ids, ["grt-old-99"])
         finally:
             self.client._request = orig_req  # type: ignore[method-assign]
 

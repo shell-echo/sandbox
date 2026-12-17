@@ -45,7 +45,7 @@ Local 可组合能力层提供启动期编译、运行期不可变的声明式 *
 ## 安全与平台边界
 
 1. **Local 控制面鉴权闭环（`[server.api_auth]`）**：
-   - 开启 `[composable]` 强制要求 `server.api_auth.mode = "bearer_file"`，通过 mode `0600` JSON 文件配置令牌的 SHA-256 摘要、主体、租户与作用域（宿主机管理员专用的 `instances:admin`，以及租户级 `composable:read`、`composable:rw`、`composable:grant`）。
+   - 开启 `[composable]` 强制要求 `server.api_auth.mode = "bearer_file"`，通过 mode `0600` JSON 文件配置令牌的 SHA-256 摘要、主体、租户与作用域（宿主机管理员专用的 `instances:admin`，以及租户级 `composable:read`、`composable:rw`、`composable:grant` 与只读观察 `composable:grant:view`）。
    - 鉴权中间件同时保护 `/instances/*` 与 `/composable/*`，杜绝经由旧管理入口绕过授权，且 `/instances` 创建入口保留并拒绝 `sbx-ws-*` Composable 物理卷前缀。
 2. **Docker 资源分类隔离**：
    - 受管容器统一携带 `io.github.shell-echo.sandbox.resource-kind = instance | warm-idle | composable-slot`。
@@ -132,8 +132,8 @@ enabled = false
 | `GET` | `/composable/workspaces/:id` | `composable:read` | 查看工作区与槽位状态 |
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | 按需 Attach 可选能力槽位 |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | 实时吊销并销毁单个槽位 |
-| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` | 为 Web 槽位签发一次性浏览器 Grant |
-| `DELETE` | `/composable/grants/:id` | `composable:grant` | 立即吊销 Grant 并断开活跃 WebSocket / HTTP 流 |
+| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` 或 `composable:grant:view` | 为 Web 槽位签发一次性浏览器 Grant（`composable:grant:view` 仅允许 `view`） |
+| `DELETE` | `/composable/grants/:id` | `composable:grant` 或 `composable:grant:view` | 立即吊销 Grant 并断开活跃 WebSocket / HTTP 流（`composable:grant:view` 仅可吊销 `view` Grant） |
 | `DELETE` | `/composable/workspaces/:id` | `composable:rw` | 受控销毁工作区并释放存储 Session |
 
 创建与查询工作区会返回单调递增的 `generation` 字段与 `ETag: "<generation>"` 响应头。写接口的代际乐观并发前置条件在旧代际时返回 `409 Conflict`，畸形或冲突参数返回 `400 Bad Request`，各接口支持方式如下：
@@ -150,9 +150,52 @@ stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabi
 
 ---
 
+## 统一访问权限模型（`view` 只读 vs `control` 可交互，覆盖 VS Code / Jupyter 与未来所有扩展）
+
+所有可组合能力——包括内置能力（`vscode`、`jupyter`、`coding` 等）以及未来任何自定义扩展（`adapter = "web-http"` 或 `"exec"`）——均自动继承与 Product/Viewer 一致的两级访问权限（`view` = 只读查看，`control` = 完整交互控制）：
+
+| 控制层级 | `view`（只读查看）强制机制 | `control`（可交互控制） |
+| :--- | :--- | :--- |
+| **控制面 Scope** | 仅持有 `composable:grant:view` 的主体只能签发/吊销 `view` Grant，申请 `control` 直接返回 `403`。 | 需持有 `composable:grant`。 |
+| **Origin 与 Cookie 隔离** | `view` Grant 按 `(slot_id, generation, view)` 派生独立浏览器 Origin（`SlotAliasForMode`），与同一槽位上的 `control` 会话彻底隔离 Cookie 与前端存储。 | 使用该槽位 `(slot_id, generation)` 专属 Origin。 |
+| **槽位挂载与容器环境** | `POST .../slots` 传入 `{"capability":"vscode","access_mode":"view"}` 时，强制将 `/mnt/user-data` 以 **`ro`** 只读挂载（启动与崩溃恢复均做核验）并注入 `SANDBOX_ACCESS_MODE=view`（同一工作区的 `coding` 底座仍可保持 `rw`）。 | 按能力配置挂载（如 `rw`），注入 `SANDBOX_ACCESS_MODE=control`。 |
+| **VS Code（`web-vscode`）** | Fail-Closed：`view` Grant 必须绑定在 `view`（`ro`）槽位上且 Gateway 禁止 WebSocket；`entrypoint.sh` 通过 `/proc/self/mountinfo` 校验 `/mnt/user-data` 确实只读后，直接启动专用 GET/HEAD 只读代码浏览器（`readonly_viewer.mjs`），**不启动 `code-server`**（零终端、零扩展宿主、零 Shell 攻击面）。 | 启动完整 `code-server`，支持交互式编辑与内置终端。 |
+| **JupyterLab（`web-jupyter`）** | Gateway 在协议层拦截全部写操作（仅放行 `GET/HEAD/OPTIONS`，`403` 拦截 `PUT/POST/DELETE`、`/api/kernels`、`/api/sessions`、`/api/terminals` 及 WebSocket）并附加尽力而为的零脚本 `READ-ONLY VIEW` 标识；`view` 槽位还会通过 `/proc/self/mountinfo` 校验只读挂载并禁用终端插件。 | 完整 Notebook 编辑、Kernel 执行与终端。 |
+| **未来新 Web 扩展（`web-http`）** | Fail-Closed 默认值：`default_access_mode = "view"`、`require_readonly_mount = true`，自动拦截非只读 HTTP 方法与 WebSocket、剥离客户端伪造头、注入可信头 `X-Sandbox-Access-Mode: view`，并对内联 `200 OK` HTML 响应附加尽力而为的零脚本 `READ-ONLY VIEW` 徽标。 | 透传 `X-Sandbox-Access-Mode: control`，放行完整 HTTP/WS 交互。 |
+
+### 新增自定义 Web 扩展（零代码自动获得只读/交互权限）
+
+未来接入任何浏览器可视化工具（如 TensorBoard、Streamlit、Grafana 等），只需在 TOML 中声明 `adapter = "web-http"` 与可选 `view_policy`，无需改动 Gateway Go 代码即可自动继承完整权限控制：
+
+```toml
+[capabilities.tensorboard]
+enabled = true
+adapter = "web-http"
+image = "my-registry/tensorboard-uds:1.0"
+command = ["/usr/local/bin/tensorboard-uds-entrypoint"]
+workspace_mount_mode = "rw"
+supported_access_modes = ["view", "control"]
+default_access_mode = "view"
+
+[capabilities.tensorboard.view_policy]
+allow_methods = ["GET", "HEAD", "OPTIONS"]
+allow_websocket = false
+deny_path_prefixes = ["/admin", "/api/delete"]
+require_readonly_mount = true
+inject_readonly_banner = true
+```
+
+> **编译器不变量与升级说明（Fail-Closed）**：
+> - 对于内置 `adapter = "web-vscode"`，`view_policy.allow_websocket = false` 与 `view_policy.require_readonly_mount = true` 为不可放宽的编译不变量（若 TOML 配置尝试放宽任一项，启动时直接 fail-closed 拒绝）。
+> - 对于所有挂载工作区的 Web 能力（`workspace_mount_mode != "none"`），只要在 `view_policy` 中开启 `allow_websocket = true`，能力编译器就会自动强制 `require_readonly_mount = true`，防止复用 WebSocket 协议绕过 HTTP 写拦截修改 `/mnt/user-data`。
+> - 注入的 `READ-ONLY VIEW` HTML 徽标属于尽力而为的 UI 提示（仅作用于未压缩的 `200 OK` 内联 `text/html` GET 响应）；真正的安全强制执行依赖 Gateway HTTP/WebSocket 过滤、按模式隔离的浏览器 Origin 以及内核级 `ro` 工作区挂载。
+> - `supported_access_modes`、`default_access_mode` 与 `view_policy` 已纳入能力的 `SpecDigest`；若从早期版本原地升级且存在旧的持久化运行中槽位，启动恢复阶段会自动销毁 digest 不匹配的旧容器并移除对应槽位记录（若销毁失败则标记为 `outcome_unknown`），升级后重新 Attach 对应槽位即可。
+
+---
+
 ## Python & TypeScript SDK 调用示例（零第三方运行时依赖）
 
-仓库内置的零依赖 Python SDK（`sdk/python/`）与 TypeScript SDK（`sdk/typescript/`）均已完整支持 `/composable/*` 能力发现、带 `ETag` / `If-Match` / `expected_generation` 的 Workspace/Slot 生命周期以及 Grant 签发与实时吊销：
+仓库内置的零依赖 Python SDK（`sdk/python/`）与 TypeScript SDK（`sdk/typescript/`）均已完整支持 `/composable/*` 能力发现、`access_mode`（`"view"` / `"control"`）、带 `ETag` / `If-Match` / `expected_generation` 的 Workspace/Slot 生命周期以及 Grant 签发与实时吊销：
 
 ### Python SDK
 
@@ -164,23 +207,24 @@ client = SandboxClient(
     api_token="<bearer-token>",
 )
 
-# 1. 发现当前主体可用的声明式能力
+# 1. 发现当前主体可用的声明式能力（含 supported_access_modes）
 caps = client.list_capabilities()
 
 # 2. 创建包含 coding 底座的工作区并获取 generation / ETag
 ws = client.create_workspace("ws-dev-1", ["coding"])
 
-# 3. 携带代际乐观锁按需 Attach 能力槽位
+# 3. 携带代际乐观锁以只读 UI 模式（view）按需 Attach VS Code，底座 coding 仍可读写
 slot = client.attach_slot(
     ws.id,
     "vscode",
+    access_mode="view",
     expected_generation=ws.generation,
     if_match=ws.etag,
 )
 
-# 4. 签发一次性浏览器 Grant，使用后立即吊销
-grant = client.issue_slot_grant(ws.id, "vscode")
-print(grant.origin, grant.redeem_url)
+# 4. 签发一次性只读浏览器 Grant，使用后立即吊销
+grant = client.issue_slot_grant(ws.id, "vscode", access_mode="view")
+print(grant.access_mode, grant.origin, grant.redeem_url)
 client.revoke_grant(grant.grant_id)
 
 # 5. 卸载槽位并销毁工作区
@@ -203,12 +247,13 @@ const ws = await client.createWorkspace({ id: "ws-dev-1", capabilities: ["coding
 
 await client.attachSlot(ws.id, {
   capability: "vscode",
+  accessMode: "view",
   expectedGeneration: ws.generation,
   ifMatch: ws.etag,
 });
 
-const grant = await client.issueSlotGrant(ws.id, "vscode");
-console.log(grant.origin, grant.redeem_url);
+const grant = await client.issueSlotGrant(ws.id, "vscode", { accessMode: "view" });
+console.log(grant.access_mode, grant.origin, grant.redeem_url);
 
 await client.revokeGrant(grant.grant_id);
 await client.detachSlot(ws.id, "vscode", { ifMatch: ws.etag });

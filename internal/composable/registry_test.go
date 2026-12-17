@@ -333,3 +333,137 @@ func TestCompileBlocksImportAndPolicyCeilings(t *testing.T) {
 		t.Fatalf("expected ErrInvalidRegistry on cross-manifest capability conflict, got %v", err)
 	}
 }
+
+func TestCompileUnifiedAccessModesAndWebHTTPExtensionPolicy(t *testing.T) {
+	trueVal := true
+	falseVal := false
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetVSCode:  {Enabled: &trueVal},
+			PresetJupyter: {Enabled: &trueVal},
+			"tensorboard": {
+				Enabled:     &trueVal,
+				Adapter:     "web-http",
+				Description: "Custom Web UI extension",
+				Image:       "registry.example.invalid/tb:1.0",
+				Command:     []string{"/usr/local/bin/tb-entrypoint"},
+			},
+			"ws-viewer": {
+				Enabled: &trueVal,
+				Adapter: "web-http",
+				Image:   "registry.example.invalid/ws-viewer:1.0",
+				Command: []string{"/usr/local/bin/ws-viewer"},
+				ViewPolicy: &config.CapabilityViewPolicyConfig{
+					AllowWebSocket:       &trueVal,
+					RequireReadOnlyMount: &falseVal, // MUST be overridden fail-closed to true!
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	vsc, _ := reg.GetEnabled(PresetVSCode)
+	if vsc.ViewPolicy.AllowWebSocket || !vsc.ViewPolicy.RequireReadOnlyMount {
+		t.Fatalf("vscode view policy unexpected (must disable WS and require RO mount): %+v", vsc.ViewPolicy)
+	}
+
+	jup, _ := reg.GetEnabled(PresetJupyter)
+	if jup.ViewPolicy.AllowWebSocket || jup.ViewPolicy.RequireReadOnlyMount || !jup.ViewPolicy.InjectReadOnlyBanner {
+		t.Fatalf("jupyter view policy unexpected: %+v", jup.ViewPolicy)
+	}
+
+	tb, err := reg.GetEnabled("tensorboard")
+	if err != nil {
+		t.Fatalf("GetEnabled tensorboard: %v", err)
+	}
+	if tb.DefaultAccessMode != AccessModeView || !tb.SupportsAccessMode(AccessModeView) || !tb.SupportsAccessMode(AccessModeControl) {
+		t.Fatalf("web-http extension should default to view and support view+control, got default=%q supported=%v", tb.DefaultAccessMode, tb.SupportedAccessModes)
+	}
+	if tb.ViewPolicy.AllowWebSocket || !tb.ViewPolicy.RequireReadOnlyMount || !tb.ViewPolicy.InjectReadOnlyBanner {
+		t.Fatalf("web-http default view policy unexpected (must default RequireReadOnlyMount=true): %+v", tb.ViewPolicy)
+	}
+
+	wsv, _ := reg.GetEnabled("ws-viewer")
+	if !wsv.ViewPolicy.RequireReadOnlyMount {
+		t.Fatal("expected AllowWebSocket=true in view_policy to force RequireReadOnlyMount=true fail-closed")
+	}
+
+	// Explicit empty supported_access_modes=[] and view_policy.allow_methods=[] MUST fail closed.
+	_, err = Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"empty-modes": {
+				Enabled:              &trueVal,
+				Adapter:              "exec",
+				Image:                "registry.example.invalid/empty:1.0",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				SupportedAccessModes: []string{},
+			},
+		},
+	})
+	if !errors.Is(err, ErrInvalidRegistry) {
+		t.Fatalf("expected ErrInvalidRegistry for explicit empty supported_access_modes=[], got %v", err)
+	}
+	_, err = Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"empty-methods": {
+				Enabled: &trueVal,
+				Adapter: "web-http",
+				Image:   "registry.example.invalid/empty-m:1.0",
+				Command: []string{"/usr/local/bin/app"},
+				ViewPolicy: &config.CapabilityViewPolicyConfig{
+					AllowMethods: []string{},
+				},
+			},
+		},
+	})
+	if !errors.Is(err, ErrInvalidRegistry) {
+		t.Fatalf("expected ErrInvalidRegistry for explicit empty view_policy.allow_methods=[], got %v", err)
+	}
+
+	// Non-relaxable VS Code invariants: cannot enable allow_websocket or disable require_readonly_mount.
+	_, err = Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetVSCode: {
+				Enabled: &trueVal,
+				ViewPolicy: &config.CapabilityViewPolicyConfig{
+					AllowWebSocket: &trueVal,
+				},
+			},
+		},
+	})
+	if !errors.Is(err, ErrPolicyCeilingExceeds) {
+		t.Fatalf("expected ErrPolicyCeilingExceeds when overriding vscode allow_websocket=true, got %v", err)
+	}
+	_, err = Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetVSCode: {
+				Enabled: &trueVal,
+				ViewPolicy: &config.CapabilityViewPolicyConfig{
+					RequireReadOnlyMount: &falseVal,
+				},
+			},
+		},
+	})
+	if !errors.Is(err, ErrPolicyCeilingExceeds) {
+		t.Fatalf("expected ErrPolicyCeilingExceeds when overriding vscode require_readonly_mount=false, got %v", err)
+	}
+
+	// Permanently ro capability MUST reject supported_access_modes containing control.
+	_, err = Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"ro-tool": {
+				Enabled:              &trueVal,
+				Adapter:              "exec",
+				Image:                "registry.example.invalid/ro:1.0",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				WorkspaceMountMode:   "ro",
+				SupportedAccessModes: []string{"view", "control"},
+			},
+		},
+	})
+	if !errors.Is(err, ErrPolicyCeilingExceeds) {
+		t.Fatalf("expected ErrPolicyCeilingExceeds for ro capability allowing control, got %v", err)
+	}
+}

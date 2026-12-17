@@ -268,10 +268,12 @@ class ComposableBridge:
                             "role": role,
                             "adapter": spec.adapter if spec else ("web-" + cap_id if attached.web_accessible else "exec"),
                             "state": attached.state,
+                            "access_mode": attached.access_mode,
+                            "supported_access_modes": list(spec.supported_access_modes) if spec and spec.supported_access_modes else ["view", "control"],
                             "active": is_ready,
                             "attached": True,
                             "enabled": True,
-                            "mount_mode": spec.workspace_mount_mode if spec else "rw",
+                            "mount_mode": "ro" if attached.access_mode == "view" else (spec.workspace_mount_mode if spec else "rw"),
                             "web_accessible": attached.web_accessible,
                             "slot_id": attached.slot_id,
                             "description": (spec.description if spec and spec.description else self._DEFAULT_DESCRIPTIONS.get(cap_id, "Declarative composable capability")),
@@ -288,6 +290,8 @@ class ComposableBridge:
                             "role": role,
                             "adapter": spec.adapter,
                             "state": "available",
+                            "access_mode": "",
+                            "supported_access_modes": list(spec.supported_access_modes) if spec.supported_access_modes else ["view", "control"],
                             "active": False,
                             "attached": False,
                             "enabled": True,
@@ -361,24 +365,49 @@ class ComposableBridge:
                 "error": str(exc),
             }
 
-    def attach(self, capability: str) -> dict[str, Any]:
+    def attach(self, capability: str, access_mode: str | None = None) -> dict[str, Any]:
         if not self.live_enabled or self._client is None:
             raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_ENDPOINT and SANDBOX_COMPOSABLE_TOKEN)")
         cap = capability.strip()
         if not cap:
             raise ValueError("capability is required")
+        mode = (access_mode or "").strip() or None
         try:
             ws = self._client.inspect_workspace(self.workspace_id)
         except SandboxError as exc:
             if exc.status != 404:
                 raise
-            initial = ["coding"] if cap == "coding" else ["coding", cap]
-            ws = self._client.create_workspace(self.workspace_id, initial)
-            return {"ok": True, "workspace_id": ws.id, "generation": ws.generation, "etag": ws.etag, "capability": cap}
+            if mode == "view" and cap == "coding":
+                raise ValueError(
+                    "cannot attach base 'coding' capability with access_mode='view' before workspace creation"
+                )
+            if mode is not None and cap != "coding":
+                ws = self._client.create_workspace(self.workspace_id, ["coding"])
+            else:
+                initial = ["coding"] if cap == "coding" else ["coding", cap]
+                ws = self._client.create_workspace(self.workspace_id, initial)
+                created = next((s for s in ws.slots if s.capability == cap), None)
+                actual_mode = created.access_mode if created is not None else ""
+                if mode is not None and actual_mode != mode:
+                    raise RuntimeError(
+                        f"workspace creation returned access_mode={actual_mode!r} for '{cap}', expected {mode!r}"
+                    )
+                return {
+                    "ok": True,
+                    "workspace_id": ws.id,
+                    "generation": ws.generation,
+                    "etag": ws.etag,
+                    "capability": cap,
+                    "slot_id": created.slot_id if created is not None else "",
+                    "access_mode": actual_mode,
+                    "state": created.state if created is not None else "",
+                    "web_accessible": created.web_accessible if created is not None else False,
+                }
 
         slot = self._client.attach_slot(
             self.workspace_id,
             cap,
+            access_mode=mode,
             expected_generation=ws.generation,
             if_match=ws.etag or ws.generation,
         )
@@ -388,6 +417,7 @@ class ComposableBridge:
             "generation": ws.generation,
             "capability": slot.capability,
             "slot_id": slot.slot_id,
+            "access_mode": slot.access_mode,
             "state": slot.state,
             "web_accessible": slot.web_accessible,
         }
@@ -412,12 +442,13 @@ class ComposableBridge:
                 self._grant_versions.pop(gid, None)
         return {"ok": True, "workspace_id": res.workspace_id, "capability": res.capability}
 
-    def issue_grant(self, capability: str) -> dict[str, Any]:
+    def issue_grant(self, capability: str, access_mode: str | None = None) -> dict[str, Any]:
         if not self.live_enabled or self._client is None:
             raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_ENDPOINT and SANDBOX_COMPOSABLE_TOKEN)")
         cap = capability.strip()
         if not cap:
             raise ValueError("capability is required")
+        mode = (access_mode or "").strip() or None
         with self._lock:
             if self._revoked:
                 raise SessionRevokedError("会话已实时吊销（403 SESSION_REVOKED），请先点击「重置会话」")
@@ -425,10 +456,11 @@ class ComposableBridge:
             self._inflight_by_version[lease_version] = self._inflight_by_version.get(lease_version, 0) + 1
 
         try:
-            grant = self._client.issue_slot_grant(self.workspace_id, cap)
+            grant = self._client.issue_slot_grant(self.workspace_id, cap, access_mode=mode)
             grant_meta = {
                 "grant_id": grant.grant_id,
                 "capability": cap,
+                "access_mode": grant.access_mode,
                 "origin": grant.origin,
                 "redeem_url": grant.redeem_url,
                 "expires_at": grant.expires_at,
@@ -466,6 +498,7 @@ class ComposableBridge:
                 "ok": True,
                 "grant_id": grant.grant_id,
                 "grant_token": grant.grant_token,
+                "access_mode": grant_meta["access_mode"],
                 "origin": grant.origin,
                 "redeem_url": grant.redeem_url,
                 "expires_at": grant.expires_at,
@@ -1021,10 +1054,10 @@ PY"""
     def slots_snapshot(self) -> dict[str, Any]:
         return self.composable.snapshot()
 
-    def attach_slot(self, capability: str) -> dict[str, Any]:
+    def attach_slot(self, capability: str, access_mode: str | None = None) -> dict[str, Any]:
         self._ensure_not_revoked("composable.attach")
-        res = self.composable.attach(capability)
-        self.audit("composable.attach", f"Attached capability slot '{capability}' on {res.get('workspace_id')}")
+        res = self.composable.attach(capability, access_mode=access_mode)
+        self.audit("composable.attach", f"Attached capability slot '{capability}' ({res.get('access_mode') or 'default'}) on {res.get('workspace_id')}")
         return res
 
     def detach_slot(self, capability: str) -> dict[str, Any]:
@@ -1033,10 +1066,10 @@ PY"""
         self.audit("composable.detach", f"Detached capability slot '{capability}' on {res.get('workspace_id')}")
         return res
 
-    def issue_slot_grant(self, capability: str) -> dict[str, Any]:
+    def issue_slot_grant(self, capability: str, access_mode: str | None = None) -> dict[str, Any]:
         self._ensure_not_revoked("composable.grant.issue")
-        res = self.composable.issue_grant(capability)
-        self.audit("composable.grant.issue", f"Issued one-time grant {res['grant_id']} for '{capability}' ({res['origin']})")
+        res = self.composable.issue_grant(capability, access_mode=access_mode)
+        self.audit("composable.grant.issue", f"Issued one-time {res.get('access_mode') or 'unknown'} grant {res['grant_id']} for '{capability}' ({res['origin']})")
         return res
 
     def revoke_slot_grant(self, grant_id: str) -> dict[str, Any]:
@@ -1285,7 +1318,8 @@ def make_handler(ctrl: WorkbenchController):
                     return
 
                 if path == "/api/slots/attach":
-                    self._send_json(200, ctrl.attach_slot(str(body.get("capability", ""))))
+                    raw_mode = body.get("access_mode")
+                    self._send_json(200, ctrl.attach_slot(str(body.get("capability", "")), str(raw_mode) if raw_mode is not None else None))
                     return
 
                 if path == "/api/slots/detach":
@@ -1293,7 +1327,8 @@ def make_handler(ctrl: WorkbenchController):
                     return
 
                 if path == "/api/slots/grant":
-                    self._send_json(200, ctrl.issue_slot_grant(str(body.get("capability", ""))))
+                    raw_mode = body.get("access_mode")
+                    self._send_json(200, ctrl.issue_slot_grant(str(body.get("capability", "")), str(raw_mode) if raw_mode is not None else None))
                     return
 
                 if path == "/api/slots/grant/revoke":

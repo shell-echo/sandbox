@@ -62,10 +62,13 @@ class ComposableCapability:
     web_accessible: bool
     description: str = ""
     composite_provides: tuple[str, ...] = ()
+    supported_access_modes: tuple[str, ...] = ()
+    default_access_mode: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ComposableCapability:
         provides = data.get("composite_provides") or ()
+        modes = data.get("supported_access_modes") or ()
         return cls(
             id=str(data.get("id", "")),
             adapter=str(data.get("adapter", "")),
@@ -73,6 +76,8 @@ class ComposableCapability:
             web_accessible=bool(data.get("web_accessible", False)),
             description=str(data.get("description", "")),
             composite_provides=tuple(str(item) for item in provides),
+            supported_access_modes=tuple(str(item) for item in modes),
+            default_access_mode=str(data.get("default_access_mode", "")),
         )
 
 
@@ -85,6 +90,7 @@ class ComposableSlot:
     state: str
     web_accessible: bool
     created_at: str
+    access_mode: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ComposableSlot:
@@ -94,6 +100,7 @@ class ComposableSlot:
             state=str(data.get("state", "")),
             web_accessible=bool(data.get("web_accessible", False)),
             created_at=str(data.get("created_at", "")),
+            access_mode=str(data.get("access_mode", "")),
         )
 
 
@@ -132,6 +139,7 @@ class ComposableGrant:
     origin: str
     redeem_url: str
     expires_at: str
+    access_mode: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ComposableGrant:
@@ -141,6 +149,7 @@ class ComposableGrant:
             origin=str(data.get("origin", "")),
             redeem_url=str(data.get("redeem_url", "")),
             expires_at=str(data.get("expires_at", "")),
+            access_mode=str(data.get("access_mode", "")),
         )
 
 
@@ -169,6 +178,15 @@ class ComposableGrantRevokeResult:
 
 _CAPABILITY_ID_RE = re.compile(r"\A[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")
 _SAFE_SEGMENT_RE = re.compile(r"\A[A-Za-z0-9._-]+\Z")
+_VALID_ACCESS_MODES = ("view", "control")
+
+
+def _validate_access_mode(access_mode: str | None) -> str | None:
+    if access_mode is None:
+        return None
+    if not isinstance(access_mode, str) or access_mode not in _VALID_ACCESS_MODES:
+        raise ValueError(f"access_mode must be 'view' or 'control', got {access_mode!r}")
+    return access_mode
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -431,16 +449,20 @@ class SandboxClient:
         workspace_id: str,
         capability: str,
         *,
+        access_mode: str | None = None,
         expected_generation: int | None = None,
         if_match: str | int | None = None,
     ) -> ComposableSlot:
         """On-demand attach a capability slot to an existing workspace."""
         ws_id = _validate_path_segment(workspace_id, "workspace_id")
         cap = _validate_capability_id(capability)
+        mode = _validate_access_mode(access_mode)
         gen = _validate_positive_generation(expected_generation, "expected_generation")
         if_match_hdr = _format_if_match(if_match)
 
         body: dict[str, Any] = {"capability": cap}
+        if mode is not None:
+            body["access_mode"] = mode
         if gen is not None:
             body["expected_generation"] = gen
         headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
@@ -455,7 +477,12 @@ class SandboxClient:
         data = _unwrap_envelope(payload)
         if not isinstance(data, dict):
             raise RuntimeError(f"sandbox returned invalid slot payload: {payload!r}")
-        return ComposableSlot.from_dict(data)
+        slot = ComposableSlot.from_dict(data)
+        if mode is not None and slot.access_mode != mode:
+            raise RuntimeError(
+                f"sandbox slot access_mode mismatch: requested {mode!r}, got {slot.access_mode!r}"
+            )
+        return slot
 
     def detach_slot(
         self,
@@ -514,20 +541,39 @@ class SandboxClient:
             raise RuntimeError(f"sandbox destroy confirmation mismatch for {ws_id!r}: {payload!r}")
         return ComposableWorkspaceDeleteResult(id=ws_id)
 
-    def issue_slot_grant(self, workspace_id: str, capability: str) -> ComposableGrant:
+    def issue_slot_grant(
+        self,
+        workspace_id: str,
+        capability: str,
+        *,
+        access_mode: str | None = None,
+    ) -> ComposableGrant:
         """Issue a short-lived one-time browser grant for a web-accessible slot."""
         ws_id = _validate_path_segment(workspace_id, "workspace_id")
         cap = _validate_capability_id(capability)
+        mode = _validate_access_mode(access_mode)
+        body: dict[str, Any] | None = {"access_mode": mode} if mode is not None else None
         payload = self._request(
             "POST",
             f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
             f"/slots/{urllib.parse.quote(cap, safe='')}/grants",
+            body=body,
             allow_redirects=False,
         )
         data = _unwrap_envelope(payload)
         if not isinstance(data, dict):
             raise RuntimeError(f"sandbox returned invalid grant payload: {payload!r}")
-        return ComposableGrant.from_dict(data)
+        grant = ComposableGrant.from_dict(data)
+        if mode is not None and grant.access_mode != mode:
+            if grant.grant_id:
+                try:
+                    self.revoke_grant(grant.grant_id)
+                except Exception:
+                    pass
+            raise RuntimeError(
+                f"sandbox grant access_mode mismatch: requested {mode!r}, got {grant.access_mode!r}"
+            )
+        return grant
 
     def revoke_grant(self, grant_id: str) -> ComposableGrantRevokeResult:
         """Immediately revoke a browser grant and close active WebSockets/streams."""

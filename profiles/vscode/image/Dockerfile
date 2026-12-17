@@ -49,7 +49,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chown -R 1000:1000 /mnt/user-data /run/sandbox-cap /home/sandbox
 
 COPY entrypoint.sh /usr/local/bin/sandbox-vscode-entrypoint
-RUN chmod 0755 /usr/local/bin/sandbox-vscode-entrypoint
+COPY readonly_viewer.mjs /usr/local/lib/sandbox-vscode-readonly/readonly_viewer.mjs
+RUN chmod 0755 /usr/local/bin/sandbox-vscode-entrypoint \
+    && chmod 0644 /usr/local/lib/sandbox-vscode-readonly/readonly_viewer.mjs
 
 USER 1000:1000
 WORKDIR /mnt/user-data

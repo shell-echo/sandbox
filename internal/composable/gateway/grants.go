@@ -39,18 +39,21 @@ type IssueGrantRequest struct {
 	SlotGeneration uint64
 	CapabilityID   string
 	AdapterKind    composable.AdapterKind
+	AccessMode     composable.AccessMode
+	ViewPolicy     composable.ViewAccessPolicy
 	AllowedScope   string
 }
 
 // IssuedGrant is returned ONCE to the authenticated control-plane caller.
 // Only the SHA-256 digest of Token is retained on the server.
 type IssuedGrant struct {
-	GrantID   string
-	Token     string
-	SlotAlias string
-	Origin    string
-	RedeemURL string
-	ExpiresAt time.Time
+	GrantID    string
+	Token      string
+	SlotAlias  string
+	Origin     string
+	RedeemURL  string
+	AccessMode composable.AccessMode
+	ExpiresAt  time.Time
 }
 
 type storedGrant struct {
@@ -64,6 +67,8 @@ type storedGrant struct {
 	slotGeneration uint64
 	capabilityID   string
 	adapterKind    composable.AdapterKind
+	accessMode     composable.AccessMode
+	viewPolicy     composable.ViewAccessPolicy
 	allowedScope   string
 	slotAlias      string
 	issuedAt       time.Time
@@ -84,6 +89,8 @@ type BrowserSession struct {
 	SlotGeneration uint64
 	CapabilityID   string
 	AdapterKind    composable.AdapterKind
+	AccessMode     composable.AccessMode
+	ViewPolicy     composable.ViewAccessPolicy
 	SlotAlias      string
 	ExpiresAt      time.Time
 }
@@ -95,11 +102,24 @@ type storedSession struct {
 }
 
 // SlotAlias computes a deterministic, DNS-label-safe 16-hex host label for one
-// (slotID, slotGeneration) pair so every slot generation gets its own browser
-// Origin and host-only Cookie jar (<alias>.<base_domain>:<port>).
+// (slotID, slotGeneration) pair in control mode so every slot generation gets
+// its own browser Origin and host-only Cookie jar (<alias>.<base_domain>:<port>).
 func SlotAlias(slotID string, slotGen uint64) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("slot-origin-v1:%s:%d", slotID, slotGen)))
 	return "s" + hex.EncodeToString(sum[:8]) // 17 chars, starts with letter, valid DNS label
+}
+
+// SlotAliasForMode derives an isolated browser Origin alias per
+// (slotID, slotGeneration, accessMode). Control grants retain SlotAlias(slotID, slotGen)
+// for backwards compatibility, while view grants receive a distinct DNS label
+// so view and control sessions on the same slot never share a browser Origin
+// or host-only Cookie jar.
+func SlotAliasForMode(slotID string, slotGen uint64, mode composable.AccessMode) string {
+	if mode == "" || mode == composable.AccessModeControl {
+		return SlotAlias(slotID, slotGen)
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("slot-origin-v1:%s:%d:%s", slotID, slotGen, mode)))
+	return "s" + hex.EncodeToString(sum[:8])
 }
 
 // GrantStore manages hashed one-time Grants and redeemed BrowserSessions.
@@ -150,6 +170,17 @@ func (s *GrantStore) IssueGrant(req IssueGrantRequest) (IssuedGrant, error) {
 	if req.Subject == "" || req.TenantID == "" || req.WorkspaceID == "" || req.SlotID == "" || req.SlotGeneration == 0 || !req.AdapterKind.IsWeb() {
 		return IssuedGrant{}, ErrInvalidGrant
 	}
+	accessMode := req.AccessMode
+	if accessMode == "" {
+		accessMode = composable.AccessModeControl
+	}
+	if !accessMode.IsValid() {
+		return IssuedGrant{}, ErrInvalidGrant
+	}
+	viewPolicy := req.ViewPolicy.Clone()
+	if len(viewPolicy.AllowMethods) == 0 {
+		viewPolicy = composable.DefaultViewPolicyForAdapter(req.AdapterKind)
+	}
 	rawToken, err := randomOpaqueToken(32)
 	if err != nil {
 		return IssuedGrant{}, err
@@ -161,7 +192,7 @@ func (s *GrantStore) IssueGrant(req IssueGrantRequest) (IssuedGrant, error) {
 	hash := sha256.Sum256([]byte(rawToken))
 	now := s.clock()
 	exp := now.Add(s.grantTTL)
-	alias := SlotAlias(req.SlotID, req.SlotGeneration)
+	alias := SlotAliasForMode(req.SlotID, req.SlotGeneration, accessMode)
 
 	rec := &storedGrant{
 		grantID:        grantID,
@@ -174,6 +205,8 @@ func (s *GrantStore) IssueGrant(req IssueGrantRequest) (IssuedGrant, error) {
 		slotGeneration: req.SlotGeneration,
 		capabilityID:   req.CapabilityID,
 		adapterKind:    req.AdapterKind,
+		accessMode:     accessMode,
+		viewPolicy:     viewPolicy,
 		allowedScope:   req.AllowedScope,
 		slotAlias:      alias,
 		issuedAt:       now,
@@ -188,12 +221,13 @@ func (s *GrantStore) IssueGrant(req IssueGrantRequest) (IssuedGrant, error) {
 
 	origin := s.SlotOrigin(alias)
 	return IssuedGrant{
-		GrantID:   grantID,
-		Token:     rawToken,
-		SlotAlias: alias,
-		Origin:    origin,
-		RedeemURL: origin + "/_sandbox/redeem",
-		ExpiresAt: exp,
+		GrantID:    grantID,
+		Token:      rawToken,
+		SlotAlias:  alias,
+		Origin:     origin,
+		RedeemURL:  origin + "/_sandbox/redeem",
+		AccessMode: accessMode,
+		ExpiresAt:  exp,
 	}, nil
 }
 
@@ -249,6 +283,8 @@ func (s *GrantStore) RedeemGrant(rawToken, hostAlias string) (cookieToken string
 		SlotGeneration: rec.slotGeneration,
 		CapabilityID:   rec.capabilityID,
 		AdapterKind:    rec.adapterKind,
+		AccessMode:     rec.accessMode,
+		ViewPolicy:     rec.viewPolicy.Clone(),
 		SlotAlias:      rec.slotAlias,
 		ExpiresAt:      now.Add(s.sessionTTL),
 	}
@@ -287,10 +323,16 @@ func (s *GrantStore) ValidateCookie(rawCookie, hostAlias string) (BrowserSession
 	return ss.session, nil
 }
 
-// RevokeGrant revokes a Grant (verifying caller tenant/subject ownership when
-// provided) and returns all BrowserSession IDs minted from it so active
-// WebSocket connections can be closed immediately.
+// RevokeGrant revokes a Grant (verifying caller tenant ownership when provided)
+// and returns all BrowserSession IDs minted from it so active WebSocket
+// connections can be closed immediately.
 func (s *GrantStore) RevokeGrant(grantID, tenantID string) ([]string, error) {
+	return s.RevokeGrantScoped(grantID, tenantID, false)
+}
+
+// RevokeGrantScoped revokes a Grant while optionally restricting view-only
+// principals (onlyView=true) so they cannot revoke control-mode grants.
+func (s *GrantStore) RevokeGrantScoped(grantID, tenantID string, onlyView bool) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -300,6 +342,9 @@ func (s *GrantStore) RevokeGrant(grantID, tenantID string) ([]string, error) {
 	}
 	if tenantID != "" && rec.tenantID != tenantID {
 		return nil, ErrGrantNotFound
+	}
+	if onlyView && rec.accessMode != composable.AccessModeView {
+		return nil, ErrForbiddenOrigin
 	}
 	rec.revoked = true
 	var revokedSessions []string

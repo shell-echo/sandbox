@@ -32,6 +32,7 @@ type SlotCreatePlan struct {
 	SpecDigest       string
 	Image            string
 	Command          []string
+	Env              []string
 	WorkingDirectory string
 	User             string
 	MemoryBytes      int64
@@ -183,6 +184,7 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 		name:           containerName(plan.SlotID),
 		image:          plan.Image,
 		command:        append([]string(nil), plan.Command...),
+		env:            append([]string(nil), plan.Env...),
 		workingDir:     plan.WorkingDirectory,
 		memoryBytes:    plan.MemoryBytes,
 		nanoCPUs:       plan.NanoCPUs,

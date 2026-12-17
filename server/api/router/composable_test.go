@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -185,6 +186,11 @@ func (g *grantStoreAdapter) RevokeGrant(grantID, tenantID string) error {
 	return err
 }
 
+func (g *grantStoreAdapter) RevokeGrantScoped(grantID, tenantID string, onlyView bool) error {
+	_, err := g.store.RevokeGrantScoped(grantID, tenantID, onlyView)
+	return err
+}
+
 // P1-A regression test: same-tenant stale write requests carrying If-Match or
 // expected_generation for a deleted generation MUST be rejected with 409 Conflict.
 func TestComposableRouterGenerationPreconditionRejectsStaleSameTenantRequest(t *testing.T) {
@@ -292,5 +298,149 @@ func TestComposableRouterGenerationPreconditionRejectsStaleSameTenantRequest(t *
 	// Current gen 2 Destroy succeeds.
 	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-gen", "", `"2"`); w.Code != http.StatusOK {
 		t.Fatalf("valid Destroy gen2 = %d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestComposableRouterAccessModeGrantsAndViewOnlyScope(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			composable.PresetVSCode:  {Enabled: boolP(true)},
+			composable.PresetJupyter: {Enabled: boolP(true)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := composable.NewManager(nil, composable.WithRegistry(reg), composable.WithRichAllocator(stubRichAllocator{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := gateway.NewGrantStore("localhost", 8085, time.Minute, time.Hour, nil)
+
+	adminTok := "admin-grant-secret"
+	viewerTok := "viewer-grant-secret"
+	credJSON, _ := json.Marshal(map[string]any{
+		"version": 1,
+		"principals": []map[string]any{
+			{
+				"subject":      "admin",
+				"tenant_id":    "t1",
+				"token_sha256": shaHex(adminTok),
+				"scopes":       []string{middleware.ScopeComposableRd, middleware.ScopeComposableRW, middleware.ScopeComposableGrt},
+			},
+			{
+				"subject":      "viewer",
+				"tenant_id":    "t1",
+				"token_sha256": shaHex(viewerTok),
+				"scopes":       []string{middleware.ScopeComposableRd, middleware.ScopeComposableGrtView},
+			},
+		},
+	})
+	auth, err := middleware.ParseLocalAuthenticator(credJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instSvc, err := instance.NewService(memory.NewRepository(), fake.NewDriver())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := gonic.New()
+	engine.Use(middleware.RequireLocalAuth(auth))
+	engine.Use(middleware.Response(false))
+	InitWithComposable(engine, instSvc, &ComposableDeps{Manager: mgr, Grants: &grantStoreAdapter{store: gs}})
+
+	doReq := func(method, path, token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		return w
+	}
+
+	if w := doReq(http.MethodPost, "/composable/workspaces", adminTok, `{"id":"ws-perm","capabilities":["coding"]}`); w.Code != http.StatusOK {
+		t.Fatalf("create ws = %d body=%s", w.Code, w.Body.String())
+	}
+
+	// 1. Attach vscode in default control mode: view grant MUST fail closed (requires ro/view slot).
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots", adminTok, `{"capability":"vscode","access_mode":"control"}`); w.Code != http.StatusOK {
+		t.Fatalf("attach vscode control = %d body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/vscode/grants", viewerTok, `{"access_mode":"view"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("vscode view grant on rw control slot = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	// Switching attached vscode slot from control -> view without detach MUST return 409.
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots", adminTok, `{"capability":"vscode","access_mode":"view"}`); w.Code != http.StatusConflict {
+		t.Fatalf("attach vscode view while control attached = %d, want 409 body=%s", w.Code, w.Body.String())
+	}
+
+	// Detach vscode control -> re-attach vscode view -> view grant succeeds, control grant returns 403!
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-perm/slots/vscode", adminTok, ""); w.Code != http.StatusOK {
+		t.Fatalf("detach vscode = %d", w.Code)
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots", adminTok, `{"capability":"vscode","access_mode":"view"}`); w.Code != http.StatusOK {
+		t.Fatalf("attach vscode view = %d body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/vscode/grants", adminTok, `{"access_mode":"control"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("control grant on view vscode slot = %d, want 403 body=%s", w.Code, w.Body.String())
+	}
+	wView := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/vscode/grants", viewerTok, "")
+	if wView.Code != http.StatusOK || !strings.Contains(wView.Body.String(), `"access_mode":"view"`) {
+		t.Fatalf("viewer default grant on view vscode slot = %d body=%s", wView.Code, wView.Body.String())
+	}
+
+	// 2. Attach jupyter in control mode: BOTH admin control grant AND viewer view grant succeed,
+	// while viewer requesting control grant or revoking admin's control grant gets 403!
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots", adminTok, `{"capability":"jupyter","access_mode":"control"}`); w.Code != http.StatusOK {
+		t.Fatalf("attach jupyter control = %d body=%s", w.Code, w.Body.String())
+	}
+	wCtrl := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", adminTok, `{"access_mode":"control"}`)
+	if wCtrl.Code != http.StatusOK {
+		t.Fatalf("admin jupyter control grant = %d body=%s", wCtrl.Code, wCtrl.Body.String())
+	}
+	var ctrlEnv struct {
+		Data struct {
+			GrantID string `json:"grant_id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wCtrl.Body.Bytes(), &ctrlEnv)
+
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", viewerTok, `{"access_mode":"control"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer requesting jupyter control grant = %d, want 403 body=%s", w.Code, w.Body.String())
+	}
+	wJupView := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", viewerTok, `{"access_mode":"view"}`)
+	if wJupView.Code != http.StatusOK || !strings.Contains(wJupView.Body.String(), `"access_mode":"view"`) {
+		t.Fatalf("viewer jupyter view grant = %d body=%s", wJupView.Code, wJupView.Body.String())
+	}
+	var viewEnv struct {
+		Data struct {
+			GrantID string `json:"grant_id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wJupView.Body.Bytes(), &viewEnv)
+
+	// Explicit empty/blank access_mode MUST fail with 400 (never fall back to control).
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots", adminTok, `{"capability":"vscode","access_mode":""}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("attach empty access_mode = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots", adminTok, `{"capability":"vscode","access_mode":"   "}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("attach whitespace access_mode = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", adminTok, `{"access_mode":""}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("grant empty access_mode = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", adminTok, `{"access_mode":"  "}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("grant whitespace access_mode = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+
+	// Viewer cannot revoke admin's control grant, but CAN revoke its own view grant.
+	if w := doReq(http.MethodDelete, "/composable/grants/"+ctrlEnv.Data.GrantID, viewerTok, ""); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer revoking control grant = %d, want 403 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/grants/"+viewEnv.Data.GrantID, viewerTok, ""); w.Code != http.StatusOK {
+		t.Fatalf("viewer revoking view grant = %d, want 200 body=%s", w.Code, w.Body.String())
 	}
 }

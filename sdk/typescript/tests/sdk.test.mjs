@@ -217,6 +217,7 @@ test("SandboxClient composable discovery, workspace/slot lifecycle, ETag/If-Matc
           capability: body.capability,
           slot_id: `${ws.id}-${body.capability}-${ws.generation}`,
           state: "ready",
+          access_mode: body.access_mode ?? "control",
           web_accessible: body.capability === "vscode" && gatewayEnabled,
           created_at: "2026-12-17T00:00:02Z",
         };
@@ -246,6 +247,7 @@ test("SandboxClient composable discovery, workspace/slot lifecycle, ETag/If-Matc
               grant_token: "tok-once-1",
               origin: `http://${cap}-slot.localhost:8085`,
               redeem_url: `http://${cap}-slot.localhost:8085/_sandbox/redeem`,
+              access_mode: body?.access_mode ?? "control",
               expires_at: "2026-12-17T00:05:00Z",
             },
           }),
@@ -351,9 +353,15 @@ test("SandboxClient composable discovery, workspace/slot lifecycle, ETag/If-Matc
   assert.equal(ws2.generation, 2);
   assert.equal(ws2.etag, '"2"');
 
-  // Omit expected_generation completely when not supplied.
-  await client.attachSlot("ws-ts", { capability: "vscode" });
-  assert.deepEqual(calls.at(-1).body, { capability: "vscode" });
+  // Omit expected_generation completely when not supplied; forward access_mode when specified.
+  await client.attachSlot("ws-ts", { capability: "vscode", accessMode: "view" });
+  assert.deepEqual(calls.at(-1).body, { capability: "vscode", access_mode: "view" });
+
+  await client.issueSlotGrant("ws-ts", "vscode", { accessMode: "view" });
+  assert.deepEqual(calls.at(-1).body, { access_mode: "view" });
+
+  await assert.rejects(() => client.attachSlot("ws-ts", { capability: "vscode", accessMode: "admin" }), /accessMode/);
+  await assert.rejects(() => client.issueSlotGrant("ws-ts", "vscode", { accessMode: "rw" }), /accessMode/);
 
   await assert.rejects(
     () => client.attachSlot("ws-ts", { capability: "vscode", expectedGeneration: 1 }),
@@ -424,6 +432,50 @@ test("SandboxClient rejects HTTP 200 success:false, missing confirmation fields,
   // Mismatched workspace_id/id confirmation throws.
   nextResponse = () => new Response(JSON.stringify({ success: true, data: { id: "wrong-ws" } }), { status: 200 });
   await assert.rejects(() => client.destroyWorkspace("ws-1"), /mismatch/);
+
+  // H2: Explicit accessMode:"view" fails closed if server omits or mismatches
+  // access_mode, and issueSlotGrant performs compensating revokeGrant!
+  const revokedGrants = [];
+  const strictClient = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      const method = (init.method || "GET").toUpperCase();
+      if (method === "POST" && u.pathname.endsWith("/slots")) {
+        return new Response(
+          JSON.stringify({ success: true, data: { capability: "vscode", slot_id: "s1", state: "ready" } }),
+          { status: 200 }
+        );
+      }
+      if (method === "POST" && u.pathname.endsWith("/grants")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              grant_id: "grt-old-ts",
+              grant_token: "tok-danger",
+              origin: "http://s1.localhost:8085",
+              redeem_url: "http://s1.localhost:8085/_sandbox/redeem",
+              expires_at: "2026-12-17T00:05:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (method === "DELETE" && u.pathname.startsWith("/composable/grants/")) {
+        revokedGrants.push(u.pathname.split("/").pop());
+        return new Response(
+          JSON.stringify({ success: true, data: { grant_id: "grt-old-ts", revoked: true } }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+  await assert.rejects(() => strictClient.attachSlot("ws-1", { capability: "vscode", accessMode: "view" }), /access_mode mismatch/);
+  await assert.rejects(() => strictClient.issueSlotGrant("ws-1", "vscode", { accessMode: "view" }), /access_mode mismatch/);
+  assert.deepEqual(revokedGrants, ["grt-old-ts"]);
 
   // Ordinary management routes explicitly disable HTTP redirects (redirect: "error").
   nextResponse = () => new Response(JSON.stringify({ success: true, data: { exit_code: 0, stdout: "", stderr: "" } }), { status: 200 });

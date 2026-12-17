@@ -76,6 +76,7 @@ type PersistedSlot struct {
 	SlotGeneration      uint64             `json:"slot_generation"`
 	SessionID           string             `json:"session_id,omitempty"`
 	SpecDigest          string             `json:"spec_digest"`
+	AccessMode          AccessMode         `json:"access_mode,omitempty"`
 	State               SlotLifecycleState `json:"state"`
 	WarmHit             bool               `json:"warm_hit"`
 	MemoryBytes         int64              `json:"memory_bytes"`
@@ -83,6 +84,15 @@ type PersistedSlot struct {
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
 	LastErrorCode       string             `json:"last_error_code,omitempty"`
+}
+
+// EffectiveAccessMode returns the slot's access mode, defaulting to
+// AccessModeControl for pre-existing persisted records.
+func (s PersistedSlot) EffectiveAccessMode() AccessMode {
+	if s.AccessMode.IsValid() {
+		return s.AccessMode
+	}
+	return AccessModeControl
 }
 
 // EffectiveResourceKind returns the container resource-kind owning this slot.
@@ -368,6 +378,9 @@ func validateStoreState(workspaces map[string]*PersistedWorkspace) error {
 			}
 			if !isValidSlotState(slot.State) {
 				return fmt.Errorf("workspace %q slot %q has invalid state %q", ws.ID, capKey, slot.State)
+			}
+			if slot.AccessMode != "" && !slot.AccessMode.IsValid() {
+				return fmt.Errorf("workspace %q slot %q has invalid access_mode %q", ws.ID, capKey, slot.AccessMode)
 			}
 			if prevWS, dup := seenSlotIDs[slot.SlotID]; dup {
 				return fmt.Errorf("duplicate slot_id %q across workspaces %q and %q", slot.SlotID, prevWS, ws.ID)

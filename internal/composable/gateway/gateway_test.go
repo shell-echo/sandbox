@@ -996,3 +996,280 @@ func TestActiveConnRegistryPrunesExpiredRevocationTombstones(t *testing.T) {
 		t.Fatalf("expected burst tombstones pruned down to 1 trigger entry, got %d", afterBurst)
 	}
 }
+
+func TestGatewayEnforcesViewModePolicyAndReadOnlyBannerForJupyterAndWebHTTP(t *testing.T) {
+	var seenAccessMode atomic.Value
+	var seenAcceptEncoding atomic.Value
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAccessMode.Store(r.Header.Get(accessModeHeaderName))
+		seenAcceptEncoding.Store(r.Header.Get("Accept-Encoding"))
+		if r.URL.Path == "/gzip" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Encoding", "gzip")
+			_, _ = w.Write([]byte("fake-gzip-bytes-</html>"))
+			return
+		}
+		if r.URL.Path == "/lab" || r.URL.Path == "/" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, "<html><body><h1>Demo UI</h1></body></html>")
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer upstream.Close()
+
+	resolver := &staticResolver{
+		slots: map[string]SlotEndpoint{
+			"slot-jup-1": {WorkspaceID: "ws-1", SlotID: "slot-jup-1", SlotGeneration: 1, CapabilityID: "jupyter", AdapterKind: composable.AdapterWebJupyter},
+			"slot-ext-1": {WorkspaceID: "ws-1", SlotID: "slot-ext-1", SlotGeneration: 1, CapabilityID: "tensorboard", AdapterKind: composable.AdapterWebHTTP},
+		},
+	}
+	gw, err := NewServer(ServerConfig{
+		Host: "127.0.0.1", Port: 8085, BaseDomain: "localhost",
+		Resolver: resolver,
+		DialSlot: func(ctx context.Context, _ SlotEndpoint) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", strings.TrimPrefix(upstream.URL, "http://"))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	redeemCookie := func(issued IssuedGrant) (*http.Cookie, string) {
+		host := issued.SlotAlias + ".localhost:8085"
+		body, _ := json.Marshal(map[string]string{"grant": issued.Token})
+		req := httptest.NewRequest(http.MethodPost, "http://"+host+"/_sandbox/redeem", bytes.NewReader(body))
+		req.Host = host
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		gw.ServeHTTP(rec, req)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("redeem status = %d, want 303", rec.Code)
+		}
+		for _, ck := range rec.Result().Cookies() {
+			if ck.Name == sessionCookieName {
+				return ck, host
+			}
+		}
+		t.Fatal("missing session cookie")
+		return nil, ""
+	}
+
+	// 1. Jupyter view grant: GET /lab injects READ-ONLY badge and strips forged control header;
+	// mutating HTTP, kernel/terminal paths, and WebSocket upgrades are blocked with 403.
+	jupView, err := gw.IssueGrant(IssueGrantRequest{
+		Subject: "viewer", TenantID: "t1", WorkspaceID: "ws-1",
+		SlotID: "slot-jup-1", SlotGeneration: 1,
+		CapabilityID: "jupyter", AdapterKind: composable.AdapterWebJupyter,
+		AccessMode: composable.AccessModeView,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ckJup, hostJup := redeemCookie(jupView)
+
+	reqLab := httptest.NewRequest(http.MethodGet, "http://"+hostJup+"/lab", nil)
+	reqLab.Host = hostJup
+	reqLab.AddCookie(ckJup)
+	reqLab.Header.Set(accessModeHeaderName, "control") // forged header MUST be stripped!
+	recLab := httptest.NewRecorder()
+	gw.ServeHTTP(recLab, reqLab)
+	if recLab.Code != http.StatusOK {
+		t.Fatalf("GET /lab in view mode = %d, want 200", recLab.Code)
+	}
+	if !strings.Contains(recLab.Body.String(), "READ-ONLY VIEW") {
+		t.Fatalf("expected READ-ONLY VIEW badge injected into HTML, got %q", recLab.Body.String())
+	}
+	if got, _ := seenAccessMode.Load().(string); got != "view" {
+		t.Fatalf("upstream saw X-Sandbox-Access-Mode=%q, want view", got)
+	}
+	if got, _ := seenAcceptEncoding.Load().(string); got != "identity" {
+		t.Fatalf("upstream saw Accept-Encoding=%q, want identity", got)
+	}
+
+	// If upstream still returns Content-Encoding: gzip despite Accept-Encoding: identity,
+	// DisableCompression: true preserves the header so banner injection skips it untouched.
+	reqGzip := httptest.NewRequest(http.MethodGet, "http://"+hostJup+"/gzip", nil)
+	reqGzip.Host = hostJup
+	reqGzip.AddCookie(ckJup)
+	recGzip := httptest.NewRecorder()
+	gw.ServeHTTP(recGzip, reqGzip)
+	if recGzip.Code != http.StatusOK || recGzip.Header().Get("Content-Encoding") != "gzip" || recGzip.Body.String() != "fake-gzip-bytes-</html>" {
+		t.Fatalf("gzip upstream response altered unexpectedly: status=%d ce=%q body=%q", recGzip.Code, recGzip.Header().Get("Content-Encoding"), recGzip.Body.String())
+	}
+
+	for _, tc := range []struct {
+		method string
+		path   string
+		ws     bool
+	}{
+		{http.MethodPut, "/api/contents/notebook.ipynb", false},
+		{http.MethodPost, "/api/kernels", false},
+		{http.MethodGet, "/api/terminals", false},
+		{http.MethodGet, "/api/kernels/k1/channels", true},
+	} {
+		req := httptest.NewRequest(tc.method, "http://"+hostJup+tc.path, nil)
+		req.Host = hostJup
+		req.AddCookie(ckJup)
+		req.Header.Set("Origin", "http://"+hostJup)
+		if tc.ws {
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+		}
+		rec := httptest.NewRecorder()
+		gw.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("view mode %s %s (ws=%v) = %d, want 403", tc.method, tc.path, tc.ws, rec.Code)
+		}
+	}
+
+	// 2. Generic custom web-http extension automatically inherits view vs control enforcement!
+	extView, err := gw.IssueGrant(IssueGrantRequest{
+		Subject: "viewer", TenantID: "t1", WorkspaceID: "ws-1",
+		SlotID: "slot-ext-1", SlotGeneration: 1,
+		CapabilityID: "tensorboard", AdapterKind: composable.AdapterWebHTTP,
+		AccessMode: composable.AccessModeView,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ckExtView, hostExt := redeemCookie(extView)
+
+	reqExtPost := httptest.NewRequest(http.MethodPost, "http://"+hostExt+"/api/mutate", strings.NewReader("{}"))
+	reqExtPost.Host = hostExt
+	reqExtPost.AddCookie(ckExtView)
+	reqExtPost.Header.Set("Origin", "http://"+hostExt)
+	recExtPost := httptest.NewRecorder()
+	gw.ServeHTTP(recExtPost, reqExtPost)
+	if recExtPost.Code != http.StatusForbidden {
+		t.Fatalf("web-http view POST = %d, want 403", recExtPost.Code)
+	}
+
+	extCtrl, err := gw.IssueGrant(IssueGrantRequest{
+		Subject: "admin", TenantID: "t1", WorkspaceID: "ws-1",
+		SlotID: "slot-ext-1", SlotGeneration: 1,
+		CapabilityID: "tensorboard", AdapterKind: composable.AdapterWebHTTP,
+		AccessMode: composable.AccessModeControl,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ckExtCtrl, hostExtCtrl := redeemCookie(extCtrl)
+
+	// Per-mode Origin isolation: view and control grants on the same slot MUST
+	// get distinct browser Origins and reject cross-mode cookies.
+	if extView.SlotAlias == extCtrl.SlotAlias || extView.Origin == extCtrl.Origin {
+		t.Fatalf("expected distinct view/control origins for same slot, got view=%q control=%q", extView.Origin, extCtrl.Origin)
+	}
+	reqCross := httptest.NewRequest(http.MethodGet, "http://"+hostExtCtrl+"/", nil)
+	reqCross.Host = hostExtCtrl
+	reqCross.AddCookie(ckExtView)
+	recCross := httptest.NewRecorder()
+	gw.ServeHTTP(recCross, reqCross)
+	if recCross.Code != http.StatusForbidden {
+		t.Fatalf("view cookie on control origin = %d, want 403", recCross.Code)
+	}
+
+	reqExtCtrlGet := httptest.NewRequest(http.MethodGet, "http://"+hostExtCtrl+"/", nil)
+	reqExtCtrlGet.Host = hostExtCtrl
+	reqExtCtrlGet.AddCookie(ckExtCtrl)
+	recExtCtrlGet := httptest.NewRecorder()
+	gw.ServeHTTP(recExtCtrlGet, reqExtCtrlGet)
+	if recExtCtrlGet.Code != http.StatusOK || strings.Contains(recExtCtrlGet.Body.String(), "READ-ONLY VIEW") {
+		t.Fatalf("web-http control GET should not inject read-only badge: status=%d body=%q", recExtCtrlGet.Code, recExtCtrlGet.Body.String())
+	}
+	if got, _ := seenAccessMode.Load().(string); got != "control" {
+		t.Fatalf("upstream saw X-Sandbox-Access-Mode=%q, want control", got)
+	}
+
+	// 3. View-only revocation cannot revoke a control grant, but can revoke a view grant.
+	if err := gw.RevokeGrantScoped(extCtrl.GrantID, "t1", true); !errors.Is(err, ErrForbiddenOrigin) {
+		t.Fatalf("RevokeGrantScoped(control, onlyView=true) = %v, want ErrForbiddenOrigin", err)
+	}
+	if err := gw.RevokeGrantScoped(extView.GrantID, "t1", true); err != nil {
+		t.Fatalf("RevokeGrantScoped(view, onlyView=true) = %v, want nil", err)
+	}
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("upstream reset") }
+func (failingReader) Close() error             { return nil }
+
+func TestInjectReadOnlyBannerEdgeCases(t *testing.T) {
+	// 1. Multi-byte Unicode characters (e.g. Turkish 'İ', whose lowercase expands
+	// byte length in Unicode folding) must NOT shift </body> injection offsets.
+	html := "<html><body><p>İstanbul 只读测试</p></BODY></html>"
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Request:    httptest.NewRequest(http.MethodGet, "http://slot.localhost:8085/", nil),
+		Header:     http.Header{"Content-Type": []string{"text/html; charset=utf-8"}},
+		Body:       io.NopCloser(strings.NewReader(html)),
+	}
+	if err := injectReadOnlyBanner(resp); err != nil {
+		t.Fatalf("injectReadOnlyBanner unicode: %v", err)
+	}
+	gotBytes, _ := io.ReadAll(resp.Body)
+	got := string(gotBytes)
+	want := "<html><body><p>İstanbul 只读测试</p>" + readOnlyBannerMarkupString + "</BODY></html>"
+	if got != want {
+		t.Fatalf("unicode banner injection corrupted HTML:\ngot:  %q\nwant: %q", got, want)
+	}
+
+	// 2. HEAD, 206 Partial Content, and Content-Disposition: attachment are skipped untouched.
+	for _, tc := range []struct {
+		name string
+		resp *http.Response
+	}{
+		{
+			name: "HEAD",
+			resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Request:    httptest.NewRequest(http.MethodHead, "http://slot.localhost:8085/", nil),
+				Header:     http.Header{"Content-Type": []string{"text/html"}},
+				Body:       http.NoBody,
+			},
+		},
+		{
+			name: "206 Partial Content",
+			resp: &http.Response{
+				StatusCode: http.StatusPartialContent,
+				Request:    httptest.NewRequest(http.MethodGet, "http://slot.localhost:8085/", nil),
+				Header:     http.Header{"Content-Type": []string{"text/html"}},
+				Body:       io.NopCloser(strings.NewReader("<html><body>part</body></html>")),
+			},
+		},
+		{
+			name: "Attachment Download",
+			resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Request:    httptest.NewRequest(http.MethodGet, "http://slot.localhost:8085/export.html", nil),
+				Header: http.Header{
+					"Content-Type":        []string{"text/html"},
+					"Content-Disposition": []string{"attachment; filename=\"export.html\""},
+				},
+				Body: io.NopCloser(strings.NewReader("<html><body>download</body></html>")),
+			},
+		},
+	} {
+		if err := injectReadOnlyBanner(tc.resp); err != nil {
+			t.Fatalf("%s returned unexpected err: %v", tc.name, err)
+		}
+		b, _ := io.ReadAll(tc.resp.Body)
+		if strings.Contains(string(b), "READ-ONLY VIEW") {
+			t.Fatalf("%s should NOT have injected read-only banner, got %q", tc.name, string(b))
+		}
+	}
+
+	// 3. Body read error is propagated cleanly instead of silently truncating.
+	errResp := &http.Response{
+		StatusCode: http.StatusOK,
+		Request:    httptest.NewRequest(http.MethodGet, "http://slot.localhost:8085/", nil),
+		Header:     http.Header{"Content-Type": []string{"text/html"}},
+		Body:       failingReader{},
+	}
+	if err := injectReadOnlyBanner(errResp); err == nil {
+		t.Fatal("expected read error propagated from injectReadOnlyBanner")
+	}
+}

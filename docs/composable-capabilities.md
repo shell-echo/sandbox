@@ -45,7 +45,7 @@ Core invariants:
 ## Security & Platform Boundaries
 
 1. **Closed Local Control-Plane Auth (`[server.api_auth]`)**:
-   - Enabling `[composable]` requires `server.api_auth.mode = "bearer_file"` pointing to a private mode-`0600` JSON file containing SHA-256 token digests, subjects, tenants, and scopes (`instances:admin` for host-level `/instances` operators only, plus tenant-scoped `composable:read`, `composable:rw`, `composable:grant`).
+   - Enabling `[composable]` requires `server.api_auth.mode = "bearer_file"` pointing to a private mode-`0600` JSON file containing SHA-256 token digests, subjects, tenants, and scopes (`instances:admin` for host-level `/instances` operators only, plus tenant-scoped `composable:read`, `composable:rw`, `composable:grant`, and view-only `composable:grant:view`).
    - Authentication applies uniformly to both `/instances/*` and `/composable/*`, closing unauthenticated bypass paths, and `/instances` rejects the reserved `sbx-ws-*` physical volume prefix.
 2. **Resource Classification Isolation**:
    - Managed Docker containers carry `io.github.shell-echo.sandbox.resource-kind = instance | warm-idle | composable-slot`.
@@ -132,8 +132,8 @@ enabled = false
 | `GET` | `/composable/workspaces/:id` | `composable:read` | Inspect Workspace & slots |
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | On-demand attach a capability slot |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | Revoke access & destroy a single slot |
-| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` | Issue one-time browser Grant for a Web slot |
-| `DELETE` | `/composable/grants/:id` | `composable:grant` | Immediately revoke Grant & close active WebSockets / HTTP streams |
+| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` or `composable:grant:view` | Issue one-time browser Grant for a Web slot (`composable:grant:view` restricted to `view`) |
+| `DELETE` | `/composable/grants/:id` | `composable:grant` or `composable:grant:view` | Immediately revoke Grant & close active WebSockets / HTTP streams (`composable:grant:view` restricted to `view` grants) |
 | `DELETE` | `/composable/workspaces/:id` | `composable:rw` | Destroy Workspace & release storage Session |
 
 Workspace creation and inspection return a monotonic `generation` field and matching `ETag: "<generation>"` header. Optimistic generation preconditions reject stale generations with `409 Conflict` and malformed or conflicting values with `400 Bad Request`:
@@ -150,9 +150,52 @@ The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabili
 
 ---
 
+## Unified Access Permissions (`view` vs `control`) for VS Code, Jupyter & Custom Extensions
+
+Every composable capability—both built-in (`vscode`, `jupyter`, `coding`, etc.) and any future custom extension (`adapter = "web-http"` or `"exec"`)—automatically inherits a unified two-tier access model matching the Product/Viewer surface (`view` = read-only observation, `control` = full interactive control):
+
+| Layer | `view` (Read-Only) Enforcement | `control` (Interactive) |
+| :--- | :--- | :--- |
+| **Control-Plane Scope** | Principals with `composable:grant:view` can only issue and revoke `view` grants (`control` returns `403`). | Requires `composable:grant`. |
+| **Origin & Cookie Isolation** | `view` grants derive a distinct per-`(slot_id, generation, view)` browser Origin (`SlotAliasForMode`), isolating cookies and storage from `control` sessions on the same slot. | Uses the slot's `(slot_id, generation)` Origin. |
+| **Slot Attachment & Container** | `POST .../slots` with `{"capability":"vscode","access_mode":"view"}` forces `/mnt/user-data` to mount **`ro`** (verified on startup & recovery) and injects `SANDBOX_ACCESS_MODE=view`. | Mounts according to capability policy (`rw`) with `SANDBOX_ACCESS_MODE=control`. |
+| **VS Code (`web-vscode`)** | Fail-closed: `view` grants require a `view` (`ro`) slot and block WebSockets at the Gateway. `entrypoint.sh` verifies `/mnt/user-data` is mounted `ro` via `/proc/self/mountinfo` and launches a dedicated GET/HEAD-only VS Code Dark Modern Read-Only Viewer (`readonly_viewer.mjs`) instead of `code-server` (zero terminal, zero task/extension host, zero shell surface). | Launches full `code-server` with interactive editing & terminal in `/mnt/user-data`. |
+| **JupyterLab (`web-jupyter`)** | Gateway enforces protocol-level read-only (`GET/HEAD/OPTIONS` only, blocks `PUT/POST/DELETE`, `/api/kernels`, `/api/sessions`, `/api/terminals`, WebSockets) + injects a best-effort zero-script `READ-ONLY VIEW` badge; `view` slots additionally verify `ro` mount via `/proc/self/mountinfo` and disable terminals. | Full interactive notebook execution & terminals. |
+| **Future Web Extensions (`web-http`)** | Fail-closed defaults: `default_access_mode = "view"`, `require_readonly_mount = true`, blocks mutating HTTP methods & WebSockets, strips forged client headers, injects trusted `X-Sandbox-Access-Mode: view`, and renders a best-effort zero-script `READ-ONLY VIEW` badge on inline `200 OK` HTML responses. | Passes `X-Sandbox-Access-Mode: control` with full HTTP/WS access. |
+
+### Declaring a New Web Extension with Automatic Permissions
+
+Add any custom browser-facing tool via TOML—no Go Gateway code changes required:
+
+```toml
+[capabilities.tensorboard]
+enabled = true
+adapter = "web-http"
+image = "my-registry/tensorboard-uds:1.0"
+command = ["/usr/local/bin/tensorboard-uds-entrypoint"]
+workspace_mount_mode = "rw"
+supported_access_modes = ["view", "control"]
+default_access_mode = "view"
+
+[capabilities.tensorboard.view_policy]
+allow_methods = ["GET", "HEAD", "OPTIONS"]
+allow_websocket = false
+deny_path_prefixes = ["/admin", "/api/delete"]
+require_readonly_mount = true
+inject_readonly_banner = true
+```
+
+> **Fail-Closed Compiler & Upgrade Notes**:
+> - For `adapter = "web-vscode"`, `view_policy.allow_websocket = false` and `view_policy.require_readonly_mount = true` are non-relaxable compiler invariants (TOML overrides attempting to weaken either fail closed at startup).
+> - For any mounted Web capability (`workspace_mount_mode != "none"`), enabling `allow_websocket = true` inside `view_policy` automatically forces `require_readonly_mount = true` so multiplexed WebSocket protocols cannot bypass HTTP write checks against `/mnt/user-data`.
+> - The injected `READ-ONLY VIEW` HTML badge is a best-effort UI cue (applied only to uncompressed `200 OK` inline `text/html` GET responses); actual security enforcement lives in Gateway HTTP/WebSocket filtering, per-mode Origin isolation, and kernel `ro` workspace mounts.
+> - Because `supported_access_modes`, `default_access_mode`, and `view_policy` are included in each capability's `SpecDigest`, upgrading from a pre-access-mode binary causes startup recovery to tear down previously persisted running slots whose digest no longer matches and remove their slot records (or mark `outcome_unknown` if container teardown fails)—re-attach those slots after upgrading.
+
+---
+
 ## Python & TypeScript SDK Usage (Zero Dependencies)
 
-Both zero-dependency SDKs (`sdk/python/` and `sdk/typescript/`) expose typed `/composable/*` methods with `ETag` / `If-Match` / `expected_generation` optimistic concurrency control and Grant issuance/revocation:
+Both zero-dependency SDKs (`sdk/python/` and `sdk/typescript/`) expose typed `/composable/*` methods with `ETag` / `If-Match` / `expected_generation` optimistic concurrency control, `access_mode` (`"view"` / `"control"`), and Grant issuance/revocation:
 
 ### Python SDK
 
@@ -164,23 +207,24 @@ client = SandboxClient(
     api_token="<bearer-token>",
 )
 
-# 1. Discover enabled capabilities
+# 1. Discover enabled capabilities (including supported_access_modes)
 caps = client.list_capabilities()
 
 # 2. Create a Workspace with the coding baseline and capture its generation/ETag
 ws = client.create_workspace("ws-dev-1", ["coding"])
 
-# 3. Hot-attach an optional capability slot with optimistic generation guard
+# 3. Hot-attach VS Code in read-only UI mode ("view") while coding remains rw
 slot = client.attach_slot(
     ws.id,
     "vscode",
+    access_mode="view",
     expected_generation=ws.generation,
     if_match=ws.etag,
 )
 
-# 4. Issue a one-time browser Grant, then revoke it immediately when done
-grant = client.issue_slot_grant(ws.id, "vscode")
-print(grant.origin, grant.redeem_url)
+# 4. Issue a one-time read-only browser Grant, then revoke it immediately when done
+grant = client.issue_slot_grant(ws.id, "vscode", access_mode="view")
+print(grant.access_mode, grant.origin, grant.redeem_url)
 client.revoke_grant(grant.grant_id)
 
 # 5. Detach slot and destroy workspace cleanly
@@ -203,12 +247,13 @@ const ws = await client.createWorkspace({ id: "ws-dev-1", capabilities: ["coding
 
 await client.attachSlot(ws.id, {
   capability: "vscode",
+  accessMode: "view",
   expectedGeneration: ws.generation,
   ifMatch: ws.etag,
 });
 
-const grant = await client.issueSlotGrant(ws.id, "vscode");
-console.log(grant.origin, grant.redeem_url);
+const grant = await client.issueSlotGrant(ws.id, "vscode", { accessMode: "view" });
+console.log(grant.access_mode, grant.origin, grant.redeem_url);
 
 await client.revokeGrant(grant.grant_id);
 await client.detachSlot(ws.id, "vscode", { ifMatch: ws.etag });

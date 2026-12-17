@@ -20,17 +20,21 @@ export interface ExecResult {
     stderr: string;
     exit_code: number;
 }
+export type ComposableAccessMode = "view" | "control";
 export interface ComposableCapability {
     id: string;
     adapter: string;
     description?: string;
     workspace_mount_mode: string;
+    supported_access_modes?: ComposableAccessMode[];
+    default_access_mode?: ComposableAccessMode;
     web_accessible: boolean;
     composite_provides?: string[];
 }
 export interface ComposableSlot {
     capability: string;
     slot_id: string;
+    access_mode?: ComposableAccessMode;
     state: string;
     web_accessible: boolean;
     created_at: string;
@@ -49,6 +53,7 @@ export interface ComposableGrant {
     grant_token: string;
     origin: string;
     redeem_url: string;
+    access_mode?: ComposableAccessMode;
     expires_at: string;
 }
 export interface ComposableSlotDetachResult {
@@ -72,6 +77,10 @@ export interface ComposableGenerationPrecondition {
 }
 export interface AttachComposableSlotOptions extends ComposableGenerationPrecondition {
     capability: string;
+    accessMode?: ComposableAccessMode;
+}
+export interface IssueComposableGrantOptions {
+    accessMode?: ComposableAccessMode;
 }
 export declare class SandboxError extends Error {
     readonly status: number;
@@ -104,6 +113,6 @@ export declare class SandboxClient {
     attachSlot(workspaceId: string, options: AttachComposableSlotOptions): Promise<ComposableSlot>;
     detachSlot(workspaceId: string, capability: string, options?: ComposableGenerationPrecondition): Promise<ComposableSlotDetachResult>;
     destroyWorkspace(workspaceId: string, options?: ComposableGenerationPrecondition): Promise<ComposableWorkspaceDeleteResult>;
-    issueSlotGrant(workspaceId: string, capability: string): Promise<ComposableGrant>;
+    issueSlotGrant(workspaceId: string, capability: string, options?: IssueComposableGrantOptions): Promise<ComposableGrant>;
     revokeGrant(grantId: string): Promise<ComposableGrantRevokeResult>;
 }

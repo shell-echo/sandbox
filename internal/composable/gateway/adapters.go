@@ -1,18 +1,30 @@
 package gateway
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/shell-echo/sandbox/internal/composable"
 )
 
-const sessionCookieName = "sbx_slot_sess"
+const (
+	sessionCookieName          = "sbx_slot_sess"
+	accessModeHeaderName       = "X-Sandbox-Access-Mode"
+	maxBannerInjectHTMLBytes   = 4 << 20
+	readOnlyBannerMarkupString = `<div id="sbx-readonly-badge" role="status" aria-live="polite" style="position:fixed;top:10px;right:14px;z-index:2147483647;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;font-size:11px;font-weight:700;letter-spacing:0.04em;padding:4px 10px;border-radius:999px;background:rgba(24,24,27,0.9);color:#fcd34d;border:1px solid rgba(245,158,11,0.55);box-shadow:0 2px 8px rgba(0,0,0,0.25);">READ-ONLY VIEW</div>`
+)
 
-var ErrBlockedUpstreamPath = errors.New("request path is blocked by capability protocol adapter")
+var (
+	ErrBlockedUpstreamPath = errors.New("request path is blocked by capability protocol adapter")
+	ErrViewModeForbidden   = errors.New("operation is forbidden in read-only view mode")
+)
 
 // ProtocolAdapter encapsulates capability-specific HTTP/WebSocket hardening
 // (path sanitization, redirect/cookie rewriting, header filtering).
@@ -29,6 +41,8 @@ func AdapterFor(kind composable.AdapterKind) (ProtocolAdapter, bool) {
 		return vscodeAdapter{}, true
 	case composable.AdapterWebJupyter:
 		return jupyterAdapter{}, true
+	case composable.AdapterWebHTTP:
+		return webHTTPAdapter{}, true
 	default:
 		return nil, false
 	}
@@ -63,9 +77,132 @@ func stripUntrustedForwardHeaders(h http.Header) {
 		"X-Forwarded-Port",
 		"X-Real-Ip",
 		"Forwarded",
+		accessModeHeaderName,
 	} {
 		h.Del(key)
 	}
+}
+
+// enforceViewPolicy applies the compiled declarative ViewAccessPolicy uniformly
+// across built-in and future Web capability extensions whenever a browser
+// session is in AccessModeView.
+func enforceViewPolicy(r *http.Request, isWS bool, policy composable.ViewAccessPolicy) error {
+	if isWS && !policy.AllowWebSocket {
+		return ErrViewModeForbidden
+	}
+	method := strings.ToUpper(strings.TrimSpace(r.Method))
+	allowedMethods := policy.AllowMethods
+	if len(allowedMethods) == 0 {
+		allowedMethods = []string{"GET", "HEAD", "OPTIONS"}
+	}
+	if !slices.Contains(allowedMethods, method) {
+		return ErrViewModeForbidden
+	}
+	cleaned := path.Clean(r.URL.Path)
+	for _, rawPrefix := range policy.DenyPathPrefixes {
+		prefix := strings.TrimSpace(rawPrefix)
+		if prefix == "" {
+			continue
+		}
+		normPrefix := path.Clean(prefix)
+		if cleaned == normPrefix || strings.HasPrefix(cleaned, normPrefix+"/") ||
+			(strings.HasSuffix(prefix, "/") && strings.HasPrefix(r.URL.Path, prefix)) {
+			return ErrViewModeForbidden
+		}
+	}
+	return nil
+}
+
+// injectReadOnlyBanner appends a zero-script, CSP-safe read-only status badge
+// to uncompressed 200 OK inline HTML documents served to view-mode sessions.
+// It skips HEAD requests, non-200 responses (such as 206 Partial Content),
+// attachment downloads, compressed payloads, and oversized bodies.
+func injectReadOnlyBanner(resp *http.Response) error {
+	if resp == nil || resp.Body == nil || resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	if resp.Request != nil && strings.EqualFold(resp.Request.Method, http.MethodHead) {
+		return nil
+	}
+	ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
+	if !strings.HasPrefix(ct, "text/html") {
+		return nil
+	}
+	if disp := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Disposition"))); strings.HasPrefix(disp, "attachment") {
+		return nil
+	}
+	if enc := strings.TrimSpace(resp.Header.Get("Content-Encoding")); enc != "" && !strings.EqualFold(enc, "identity") {
+		return nil
+	}
+	if resp.ContentLength > maxBannerInjectHTMLBytes {
+		return nil
+	}
+	limited := io.LimitReader(resp.Body, maxBannerInjectHTMLBytes+1)
+	raw, err := io.ReadAll(limited)
+	if err != nil {
+		return err
+	}
+	if int64(len(raw)) > maxBannerInjectHTMLBytes {
+		// Restore original stream without altering oversized HTML bodies.
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{
+			Reader: io.MultiReader(bytes.NewReader(raw), resp.Body),
+			Closer: resp.Body,
+		}
+		return nil
+	}
+	_ = resp.Body.Close()
+
+	badge := []byte(readOnlyBannerMarkupString)
+	var out []byte
+	if idx := lastIndexASCIIFold(raw, []byte("</body>")); idx >= 0 {
+		out = make([]byte, 0, len(raw)+len(badge))
+		out = append(out, raw[:idx]...)
+		out = append(out, badge...)
+		out = append(out, raw[idx:]...)
+	} else if idx := lastIndexASCIIFold(raw, []byte("</html>")); idx >= 0 {
+		out = make([]byte, 0, len(raw)+len(badge))
+		out = append(out, raw[:idx]...)
+		out = append(out, badge...)
+		out = append(out, raw[idx:]...)
+	} else {
+		out = append(raw, badge...)
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(out))
+	resp.ContentLength = int64(len(out))
+	resp.TransferEncoding = nil
+	resp.Header.Set("Content-Length", strconv.Itoa(len(out)))
+	resp.Header.Del("ETag")
+	return nil
+}
+
+// lastIndexASCIIFold finds the last occurrence of an ASCII lowercase needle in
+// haystack using byte-for-byte ASCII case folding so multi-byte UTF-8 runes
+// never shift byte offsets.
+func lastIndexASCIIFold(haystack, lowerNeedle []byte) int {
+	nLen := len(lowerNeedle)
+	if nLen == 0 || len(haystack) < nLen {
+		return -1
+	}
+	for i := len(haystack) - nLen; i >= 0; i-- {
+		match := true
+		for j := 0; j < nLen; j++ {
+			b := haystack[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != lowerNeedle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return i
+		}
+	}
+	return -1
 }
 
 func sanitizeSetCookiesAndLocation(resp *http.Response, slotOrigin string) {
@@ -174,6 +311,26 @@ func (jupyterAdapter) SanitizeUpstreamRequest(outReq *http.Request, slotHost str
 }
 
 func (jupyterAdapter) SanitizeUpstreamResponse(resp *http.Response, slotOrigin string) error {
+	sanitizeSetCookiesAndLocation(resp, slotOrigin)
+	return nil
+}
+
+// webHTTPAdapter is the generic reviewed protocol adapter for declarative
+// custom Web extensions (adapter = "web-http"), automatically inheriting
+// path sanitization, cookie/redirect hardening, and ViewAccessPolicy rules.
+type webHTTPAdapter struct{}
+
+func (webHTTPAdapter) ValidatePath(rawPath, escapedPath string) error {
+	return validateCleanURLPath(rawPath, escapedPath)
+}
+
+func (webHTTPAdapter) SanitizeUpstreamRequest(outReq *http.Request, slotHost string) {
+	stripUntrustedForwardHeaders(outReq.Header)
+	stripGatewayCookie(outReq)
+	outReq.Host = slotHost
+}
+
+func (webHTTPAdapter) SanitizeUpstreamResponse(resp *http.Response, slotOrigin string) error {
 	sanitizeSetCookiesAndLocation(resp, slotOrigin)
 	return nil
 }

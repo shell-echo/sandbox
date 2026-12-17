@@ -3,7 +3,9 @@ package composable
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1243,5 +1245,103 @@ func TestPostCommitDirSyncFailureFailsClosedUntilRecover(t *testing.T) {
 	}
 	if _, leaked := snap.Slots["stateless-warm"]; leaked {
 		t.Fatalf("expected failed post-commit warm slot cleaned up, got %+v", snap.Slots)
+	}
+}
+
+func TestRecoverFailsClosedWhenViewSlotObservedReadWriteAndRejectsInvalidStoreMode(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "composable-ro-recovery.json")
+	alloc := newControllableAllocator()
+
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetVSCode: {Enabled: boolPtr(true)},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	store1, err := OpenStore(storePath)
+	if err != nil {
+		t.Fatalf("OpenStore 1: %v", err)
+	}
+	hook := newFakeSessionHook()
+	mgr1, err := NewManager(nil, WithRegistry(reg), WithStore(store1), WithRichAllocator(alloc), WithSessionHook(hook))
+	if err != nil {
+		t.Fatalf("NewManager 1: %v", err)
+	}
+	if _, err := mgr1.CreateWorkspace(context.Background(), WorkspaceSpec{
+		ID: "ws-ro-rec", TenantID: "t1", Capabilities: []Capability{CapabilityCoding},
+	}); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	vscSlot, err := mgr1.AttachSlotWithAccessMode(context.Background(), "t1", "ws-ro-rec", 0, CapabilityVSCode, AccessModeView)
+	if err != nil {
+		t.Fatalf("AttachSlotWithAccessMode(view): %v", err)
+	}
+	if vscSlot.AccessMode != AccessModeView {
+		t.Fatalf("expected persisted view mode, got %q", vscSlot.AccessMode)
+	}
+	_ = store1.Close()
+
+	// Simulate tampered/unexpected writable mount on the persisted view slot before restart.
+	alloc.mu.Lock()
+	liveInfo := alloc.live[vscSlot.SlotID]
+	liveInfo.WorkspaceEvidence.ReadWrite = true
+	alloc.live[vscSlot.SlotID] = liveInfo
+	alloc.mu.Unlock()
+
+	store2, err := OpenStore(storePath)
+	if err != nil {
+		t.Fatalf("OpenStore 2: %v", err)
+	}
+	defer func() { _ = store2.Close() }()
+	mgr2, err := NewManager(nil,
+		WithRegistry(reg),
+		WithStore(store2),
+		WithRichAllocator(alloc),
+		WithRuntimeReconciler(alloc),
+		WithSessionHook(hook),
+		WithRequireRecovery(true),
+	)
+	if err != nil {
+		t.Fatalf("NewManager 2: %v", err)
+	}
+	if err := mgr2.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	snap, err := mgr2.Snapshot("ws-ro-rec")
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	gotSlot, ok := snap.Slots[CapabilityVSCode]
+	if !ok || gotSlot.State != SlotFailed {
+		t.Fatalf("expected view slot with observed RW mount to fail closed as SlotFailed, got ok=%v slot=%+v", ok, gotSlot)
+	}
+	if _, err := mgr2.ResolveForAction(context.Background(), "ws-ro-rec", CapabilityVSCode, false); !errors.Is(err, ErrSlotMissing) {
+		t.Fatalf("ResolveForAction on failed view slot = %v, want ErrSlotMissing", err)
+	}
+
+	// Corrupted persisted access_mode value MUST be rejected by store validation.
+	// First verify the exact same snapshot with access_mode="view" loads cleanly
+	// so the failure below is strictly caused by the invalid access_mode.
+	makeStoreJSON := func(mode string) string {
+		return `{"version":1,"workspaces":[{"id":"ws-check","tenant_id":"t1","generation":1,"state":"ready","next_slot_gen":2,"slots":{"coding":{"slot_id":"slot-1","capability_id":"coding","workspace_id":"ws-check","workspace_generation":1,"slot_generation":1,"spec_digest":"sha256:abc","access_mode":"` + mode + `","state":"ready"}}}]}`
+	}
+	validPath := filepath.Join(t.TempDir(), "valid-mode.json")
+	if err := os.WriteFile(validPath, []byte(makeStoreJSON("view")), 0o600); err != nil {
+		t.Fatalf("WriteFile valid: %v", err)
+	}
+	validStore, err := OpenStore(validPath)
+	if err != nil {
+		t.Fatalf("expected valid access_mode store to open, got %v", err)
+	}
+	_ = validStore.Close()
+
+	corruptPath := filepath.Join(t.TempDir(), "corrupt-mode.json")
+	if err := os.WriteFile(corruptPath, []byte(makeStoreJSON("bogus")), 0o600); err != nil {
+		t.Fatalf("WriteFile corrupt: %v", err)
+	}
+	if _, err := OpenStore(corruptPath); err == nil || !strings.Contains(err.Error(), "invalid access_mode") {
+		t.Fatalf("expected OpenStore to reject invalid persisted slot access_mode, got %v", err)
 	}
 }

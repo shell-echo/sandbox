@@ -1,5 +1,14 @@
 const CAPABILITY_ID_RE = /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+function validateAccessMode(value) {
+    if (value === undefined) {
+        return undefined;
+    }
+    if (value !== "view" && value !== "control") {
+        throw new Error(`accessMode must be 'view' or 'control', got ${String(value)}`);
+    }
+    return value;
+}
 function unwrapEnvelope(payload, status = 200) {
     if (payload && typeof payload === "object") {
         const obj = payload;
@@ -205,9 +214,13 @@ export class SandboxClient {
     async attachSlot(workspaceId, options) {
         const id = assertSafePathSegment(workspaceId, "workspaceId");
         const capability = assertValidCapabilityId(options.capability, "capability");
+        const accessMode = validateAccessMode(options.accessMode);
         const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
         const ifMatch = formatIfMatch(options.ifMatch);
         const body = { capability };
+        if (accessMode !== undefined) {
+            body.access_mode = accessMode;
+        }
         if (expectedGeneration !== undefined) {
             body.expected_generation = expectedGeneration;
         }
@@ -217,7 +230,11 @@ export class SandboxClient {
         if (!slot || typeof slot !== "object" || Array.isArray(slot)) {
             throw new Error("sandbox returned invalid slot payload");
         }
-        return slot;
+        const typed = slot;
+        if (accessMode !== undefined && typed.access_mode !== accessMode) {
+            throw new Error(`sandbox slot access_mode mismatch: requested ${accessMode}, got ${String(typed.access_mode)}`);
+        }
+        return typed;
     }
     async detachSlot(workspaceId, capability, options = {}) {
         const id = assertSafePathSegment(workspaceId, "workspaceId");
@@ -260,15 +277,29 @@ export class SandboxClient {
         }
         return { id };
     }
-    async issueSlotGrant(workspaceId, capability) {
+    async issueSlotGrant(workspaceId, capability, options = {}) {
         const id = assertSafePathSegment(workspaceId, "workspaceId");
         const cap = assertValidCapabilityId(capability, "capability");
-        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}/grants`, undefined, undefined, "manual");
+        const accessMode = validateAccessMode(options.accessMode);
+        const body = accessMode !== undefined ? { access_mode: accessMode } : undefined;
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}/grants`, body, undefined, "manual");
         const grant = unwrapEnvelope(payload, status);
         if (!grant || typeof grant !== "object" || Array.isArray(grant)) {
             throw new Error("sandbox returned invalid grant payload");
         }
-        return grant;
+        const typed = grant;
+        if (accessMode !== undefined && typed.access_mode !== accessMode) {
+            if (typeof typed.grant_id === "string" && typed.grant_id.length > 0) {
+                try {
+                    await this.revokeGrant(typed.grant_id);
+                }
+                catch {
+                    // best-effort compensating revocation
+                }
+            }
+            throw new Error(`sandbox grant access_mode mismatch: requested ${accessMode}, got ${String(typed.access_mode)}`);
+        }
+        return typed;
     }
     async revokeGrant(grantId) {
         const id = assertSafePathSegment(grantId, "grantId");

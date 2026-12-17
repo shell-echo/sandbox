@@ -67,6 +67,8 @@ warm_max_idle = 0
 enabled = true
 image = "sandbox/vscode:local"
 workspace_mount_mode = "rw"
+supported_access_modes = ["view", "control"]
+default_access_mode = "control"
 warm_min_ready = 0
 warm_max_idle = 0
 
@@ -74,5 +76,23 @@ warm_max_idle = 0
 enabled = true
 image = "sandbox/jupyter:local"
 workspace_mount_mode = "rw"
+supported_access_modes = ["view", "control"]
+default_access_mode = "control"
 warm_min_ready = 0
 warm_max_idle = 0
+
+# Future custom Web extensions automatically inherit Gateway read-only ("view")
+# and interactive ("control") enforcement via adapter = "web-http":
+# [capabilities.tensorboard]
+# enabled = true
+# adapter = "web-http"
+# image = "my-registry/tensorboard-uds:local"
+# command = ["/usr/local/bin/tensorboard-uds-entrypoint"]
+# workspace_mount_mode = "rw"
+# supported_access_modes = ["view", "control"]
+# default_access_mode = "view"
+# [capabilities.tensorboard.view_policy]
+# allow_methods = ["GET", "HEAD", "OPTIONS"]
+# allow_websocket = false
+# deny_path_prefixes = ["/admin"]
+# inject_readonly_banner = true

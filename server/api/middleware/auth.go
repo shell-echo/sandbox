@@ -22,10 +22,11 @@ const (
 	maxLocalAuthFileBytes = 64 << 10
 	principalContextKey   = "sandbox.local.principal"
 
-	ScopeInstancesAdmin = "instances:admin"
-	ScopeComposableRd   = "composable:read"
-	ScopeComposableRW   = "composable:rw"
-	ScopeComposableGrt  = "composable:grant"
+	ScopeInstancesAdmin    = "instances:admin"
+	ScopeComposableRd      = "composable:read"
+	ScopeComposableRW      = "composable:rw"
+	ScopeComposableGrt     = "composable:grant"
+	ScopeComposableGrtView = "composable:grant:view"
 )
 
 // Principal represents an authenticated Local control-plane caller.
@@ -117,7 +118,7 @@ func ParseLocalAuthenticator(raw []byte) (*LocalAuthenticator, error) {
 		scopes := make(map[string]bool, len(rec.Scopes))
 		for _, sc := range rec.Scopes {
 			switch sc {
-			case ScopeInstancesAdmin, ScopeComposableRd, ScopeComposableRW, ScopeComposableGrt:
+			case ScopeInstancesAdmin, ScopeComposableRd, ScopeComposableRW, ScopeComposableGrt, ScopeComposableGrtView:
 				scopes[sc] = true
 			default:
 				return nil, fmt.Errorf("principal[%d]: unsupported scope %q", i, sc)
@@ -195,6 +196,12 @@ func RequireLocalAuth(auth *LocalAuthenticator) gin.HandlerFunc {
 
 // RequireScope enforces that the authenticated principal possesses scope.
 func RequireScope(scope string) gonic.HandlerFunc {
+	return RequireAnyScope(scope)
+}
+
+// RequireAnyScope enforces that the authenticated principal possesses at least
+// one of the listed scopes.
+func RequireAnyScope(scopes ...string) gonic.HandlerFunc {
 	return func(c *gonic.Context) {
 		p, ok := PrincipalFromContext(c)
 		if !ok {
@@ -203,14 +210,16 @@ func RequireScope(scope string) gonic.HandlerFunc {
 			c.Next()
 			return
 		}
-		if !p.HasScope(scope) {
-			c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
-				"code":    "forbidden",
-				"message": "caller lacks required scope",
-			})
-			return
+		for _, scope := range scopes {
+			if p.HasScope(scope) {
+				c.Next()
+				return
+			}
 		}
-		c.Next()
+		c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
+			"code":    "forbidden",
+			"message": "caller lacks required scope",
+		})
 	}
 }
 

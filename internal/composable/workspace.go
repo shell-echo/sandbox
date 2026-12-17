@@ -99,6 +99,7 @@ type Slot struct {
 	SlotID         string
 	ResourceKind   string
 	SlotGeneration uint64
+	AccessMode     AccessMode
 	State          SlotLifecycleState
 	WarmHit        bool
 	SpecDigest     string
@@ -140,6 +141,7 @@ type AllocationRequest struct {
 	SharedVolume        string
 	NetworkID           string
 	SocketRelDir        string
+	AccessMode          AccessMode
 	Spec                CapabilitySpec
 }
 
@@ -696,6 +698,10 @@ func (m *Manager) Recover(ctx context.Context) error {
 									}
 									continue
 								}
+							} else if slot.EffectiveAccessMode() == AccessModeView && info.WorkspaceEvidence.ReadWrite {
+								// Fail-closed: a persisted read-only view slot MUST NOT recover if
+								// the observed runtime mount is writable.
+								identityValid = false
 							}
 						}
 
@@ -878,7 +884,7 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 
 	// Step 3: Allocate every initial slot.
 	for _, capSpec := range uniqueSpecs {
-		if _, err := m.allocateSlotForWorkspace(ctx, spec.TenantID, spec.ID, wsGen, capSpec, true); err != nil {
+		if _, err := m.allocateSlotForWorkspace(ctx, spec.TenantID, spec.ID, wsGen, capSpec, capSpec.DefaultAccessMode, true); err != nil {
 			compErr := m.rollbackCreatingWorkspace(ctx, spec.ID, wsGen)
 			return WorkspaceState{}, errors.Join(fmt.Errorf("attach initial %s slot: %w", capSpec.ID, err), compErr)
 		}
@@ -1063,12 +1069,34 @@ func (m *Manager) AttachSlot(ctx context.Context, workspaceID string, capName Ca
 // AttachSlotForTenant enforces tenant ownership and optional expected Workspace
 // generation atomically inside the Store transaction (P0-2).
 func (m *Manager) AttachSlotForTenant(ctx context.Context, tenantID, workspaceID string, expectedWSGen uint64, capName Capability) (Slot, error) {
+	return m.AttachSlotWithAccessMode(ctx, tenantID, workspaceID, expectedWSGen, capName, "")
+}
+
+// AttachSlotWithAccessMode attaches capName using the requested accessMode
+// ("view" or "control", or empty to inherit the capability's default_access_mode).
+// When accessMode is "view", the container mounts /mnt/user-data read-only and
+// receives SANDBOX_ACCESS_MODE=view automatically.
+func (m *Manager) AttachSlotWithAccessMode(ctx context.Context, tenantID, workspaceID string, expectedWSGen uint64, capName Capability, requestedMode AccessMode) (Slot, error) {
 	if err := m.checkRecovered(); err != nil {
 		return Slot{}, err
 	}
 	capSpec, err := m.registry.GetEnabled(string(capName))
 	if err != nil {
 		return Slot{}, err
+	}
+
+	resolvedMode := requestedMode
+	if resolvedMode == "" {
+		resolvedMode = capSpec.DefaultAccessMode
+		if !resolvedMode.IsValid() {
+			resolvedMode = AccessModeControl
+		}
+	}
+	if !resolvedMode.IsValid() {
+		return Slot{}, fmt.Errorf("%w: invalid access_mode %q (must be view or control)", ErrInvalidWorkspace, resolvedMode)
+	}
+	if !capSpec.SupportsAccessMode(resolvedMode) {
+		return Slot{}, fmt.Errorf("%w: capability %q does not support access_mode %q", ErrInvalidWorkspace, capSpec.ID, resolvedMode)
 	}
 
 	ws, exists, err := m.store.GetWorkspaceIfHealthy(workspaceID)
@@ -1085,6 +1113,9 @@ func (m *Manager) AttachSlotForTenant(ctx context.Context, tenantID, workspaceID
 		return Slot{}, fmt.Errorf("%w: workspace %q is %s", ErrWorkspaceBusy, workspaceID, ws.State)
 	}
 	if existing, ok := ws.Slots[capSpec.ID]; ok && existing.State == SlotReady {
+		if existing.EffectiveAccessMode() != resolvedMode {
+			return Slot{}, fmt.Errorf("%w: slot %q is already attached in access_mode=%s (detach before switching to %s)", ErrWorkspaceBusy, capSpec.ID, existing.EffectiveAccessMode(), resolvedMode)
+		}
 		return slotFromPersisted(existing), nil
 	}
 
@@ -1098,6 +1129,9 @@ func (m *Manager) AttachSlotForTenant(ctx context.Context, tenantID, workspaceID
 		case <-ctx.Done():
 			return Slot{}, ctx.Err()
 		case <-flight.done:
+			if flight.err == nil && flight.slot.AccessMode != resolvedMode {
+				return Slot{}, fmt.Errorf("%w: slot %q attached concurrently in access_mode=%s", ErrWorkspaceBusy, capSpec.ID, flight.slot.AccessMode)
+			}
 			return flight.slot, flight.err
 		}
 	}
@@ -1113,7 +1147,7 @@ func (m *Manager) AttachSlotForTenant(ctx context.Context, tenantID, workspaceID
 		}
 	}
 	if attachErr == nil {
-		slot, attachErr = m.allocateSlotForWorkspace(ctx, tenantID, workspaceID, targetGen, capSpec, false)
+		slot, attachErr = m.allocateSlotForWorkspace(ctx, tenantID, workspaceID, targetGen, capSpec, resolvedMode, false)
 	}
 
 	m.mu.Lock()
@@ -1126,7 +1160,13 @@ func (m *Manager) AttachSlotForTenant(ctx context.Context, tenantID, workspaceID
 	return slot, attachErr
 }
 
-func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, workspaceID string, expectedWSGen uint64, capSpec CapabilitySpec, allowCreatingWS bool) (Slot, error) {
+func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, workspaceID string, expectedWSGen uint64, capSpec CapabilitySpec, accessMode AccessMode, allowCreatingWS bool) (Slot, error) {
+	if !accessMode.IsValid() {
+		accessMode = capSpec.DefaultAccessMode
+		if !accessMode.IsValid() {
+			accessMode = AccessModeControl
+		}
+	}
 	slotID, err := randomSlotID()
 	if err != nil {
 		return Slot{}, fmt.Errorf("generate slot id: %w", err)
@@ -1164,6 +1204,9 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		}
 		if cur, exists := ws.Slots[capSpec.ID]; exists {
 			if cur.State == SlotReady {
+				if cur.EffectiveAccessMode() != accessMode {
+					return fmt.Errorf("%w: slot %q is already attached in access_mode=%s (detach before switching to %s)", ErrWorkspaceBusy, capSpec.ID, cur.EffectiveAccessMode(), accessMode)
+				}
 				existingSlot = cloneSlot(cur)
 				return nil
 			}
@@ -1209,6 +1252,7 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 			SlotGeneration:      slotGen,
 			SessionID:           sessionID,
 			SpecDigest:          capSpec.SpecDigest,
+			AccessMode:          accessMode,
 			State:               SlotCreating,
 			MemoryBytes:         capSpec.MemoryBytes,
 			SocketRelDir:        socketRelDir,
@@ -1239,6 +1283,7 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		SharedVolume:        sharedVolume,
 		NetworkID:           networkID,
 		SocketRelDir:        socketRelDir,
+		AccessMode:          accessMode,
 		Spec:                capSpec.Clone(),
 	})
 	if allocErr != nil {
@@ -1708,6 +1753,7 @@ func slotFromPersisted(p *PersistedSlot) Slot {
 		SlotID:         p.SlotID,
 		ResourceKind:   p.EffectiveResourceKind(),
 		SlotGeneration: p.SlotGeneration,
+		AccessMode:     p.EffectiveAccessMode(),
 		State:          p.State,
 		WarmHit:        p.WarmHit,
 		SpecDigest:     p.SpecDigest,

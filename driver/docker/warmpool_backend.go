@@ -19,6 +19,7 @@ import (
 type WarmPoolProfileSpec struct {
 	Image            string
 	Command          []string
+	Env              []string
 	WorkingDirectory string
 	User             string
 	MemoryBytes      int64
@@ -121,6 +122,7 @@ func (b *WarmPoolBackend) CreateIdle(ctx context.Context, profile string) (warmp
 		name:        containerName(id),
 		image:       spec.Image,
 		command:     append([]string(nil), cmd...),
+		env:         append([]string(nil), spec.Env...),
 		workingDir:  spec.WorkingDirectory,
 		memoryBytes: mem,
 		nanoCPUs:    cpus,
