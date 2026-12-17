@@ -2,14 +2,17 @@
 
 [简体中文](README.zh-CN.md)
 
-Ready-to-run demos, starter configurations, and integration examples for `sandbox`.
+Ready-to-run demos, zero-dependency SDK walkthroughs, AI agent integrations, streaming viewer, and starter configurations for `sandbox`.
 
 ## Layout
 
-| Path | Purpose |
-| :--- | :--- |
-| [`demo/`](demo/) | Flagship **30fps Interactive Live Workbench** (with unified Capability Slots panel + opt-in live `/composable/*` bridge), real 4-profile Docker demo, 5-second zero-Docker demo, and Go composable slot demo. See [`demo/README.md`](demo/README.md). |
-| [`composable/`](composable/) | Native Linux local Docker `config.example.toml` and end-to-end `curl` walkthrough for `/composable/*` (`coding` + `vscode` / `jupyter`, `If-Match`, one-time Grants, and instant revocation). See [`composable/README.md`](composable/README.md). |
-| [`deerflow/`](deerflow/) | Starter `deerflow-config.yaml` and `sandbox-config.toml` for running `sandbox` as a drop-in DeerFlow `SandboxProvider`. See [`docs/deerflow-integration.md`](../docs/deerflow-integration.md). |
-| [`mcp-client/`](mcp-client/) | Sample stdio MCP client configuration (`mcp-config.json`) pointing at `cmd/mcp-server`. |
-| [`curl-quickstart.sh`](curl-quickstart.sh) | Minimal `/health`, `/instances`, and `/metrics` lifecycle script for local `sandbox serve`. |
+| Path | Purpose | Quick Try |
+| :--- | :--- | :--- |
+| [`demo/`](demo/README.md) | Flagship **30fps Interactive Live Workbench** (with unified Capability Slots panel + opt-in live `/composable/*` bridge), real 4-profile Docker demo, 5-second zero-Docker demo, and Go composable slot demo. | `./examples/demo/run-workbench.sh` |
+| [`sdk-quickstart/`](sdk-quickstart/README.md) | Minimal zero-dependency Python & TypeScript SDK quickstarts (exec, chunked file I/O, path-traversal guard, teardown). | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
+| [`composable/`](composable/README.md) | Native Linux local Docker `config.example.toml` plus Python, TypeScript, and `curl` `/composable/*` walkthroughs (`ETag`/`If-Match`, `409` stale generation protection, one-time Grants, and instant revocation). | `python3 examples/composable/python_composable_walkthrough.py --mock` |
+| [`agent-integrations/`](agent-integrations/README.md) | OpenAI-compatible tool-calling agent, LangChain `BaseTool` / LangGraph adapter, and Browser (CDP) + Coding `site_to_markdown` pipeline. | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
+| [`streaming-viewer/`](streaming-viewer/README.md) | Standalone zero-dependency `SandboxViewer` WebRTC live player (Desktop / Browser / Terminal `fromGrant()`, `403` revocation, and `.webm` zero-transcode playback). | `python3 examples/streaming-viewer/serve.py` |
+| [`mcp-client/`](mcp-client/README.md) | Native stdio MCP config (`mcp-config.json`) and runnable JSON-RPC 2.0 client (`mcp_stdio_demo.py`) demonstrating dynamic `/composable/capabilities` discovery against `cmd/mcp-server`. | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
+| [`deerflow/`](deerflow/) | Starter `deerflow-config.yaml` and `sandbox-config.toml` for running `sandbox` as a drop-in DeerFlow `SandboxProvider`. See [`docs/deerflow-integration.md`](../docs/deerflow-integration.md). | See guide |
+| [`curl-quickstart.sh`](curl-quickstart.sh) | Minimal `/health`, `/instances`, and `/metrics` lifecycle script for local `sandbox serve`. | `./examples/curl-quickstart.sh` |

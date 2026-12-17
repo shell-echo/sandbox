@@ -5,8 +5,8 @@
 <h1 align="center">Sandbox</h1>
 
 <p align="center">
-  <strong>Composable AI Agent Infrastructure — zero-trust Linux sandboxes for coding, browsers, and 30fps cloud desktops.</strong><br/>
-  Contract-locked Provider API · On-demand hot-attach capability layers · Same-screen human takeover &amp; instant 403 revocation
+  <strong>Composable AI Agent Infrastructure — zero-trust Linux sandboxes for coding, browsers, 30fps cloud desktops, and on-demand VS Code / Jupyter.</strong><br/>
+  Contract-locked Provider API · Unified on-demand capability slots (`0/0` zero-resident) · Same-screen human takeover &amp; instant 403 revocation
 </p>
 
 <p align="center">
@@ -32,7 +32,15 @@
   <img src="docs/assets/demos/workbench-demo.gif" alt="Sandbox 4-Scene Interactive Workbench Walkthrough" width="100%" />
 </p>
 
-> **Interactive Workbench Walkthrough (4 Scenes):** `1/4` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/4` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/4` Same-Browser Human-in-the-Loop Approval Takeover → `4/4` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` Volume.
+> **Interactive Workbench Walkthrough:** `1/4` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/4` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/4` Same-Browser Human-in-the-Loop Approval Takeover → `4/4` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` Volume — plus the **Unified Capability Slots** tab below (`coding` base + peer `browser` / `desktop` / `vscode` / `jupyter` / custom slots with `ETag`/`If-Match` & one-time Web Gateway Grants).
+
+<details>
+<summary><strong>Preview: Unified Composable Capability Slots Panel (Live `/composable/*` Bridge)</strong></summary>
+<br/>
+<p align="center">
+  <img src="docs/assets/demos/capability-slots.png" alt="Sandbox Workbench Unified Composable Capability Slots Panel" width="100%" />
+</p>
+</details>
 
 `sandbox` is a Go service for managing isolated container-backed sandboxes with strict separation between three control-plane surfaces:
 
@@ -82,14 +90,40 @@ go build -o sandbox .
 ./sandbox serve --config ./local-dev/config.toml
 ```
 
-Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (full guide & screenshots in [`examples/demo/README.md`](examples/demo/README.md)):
+Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (full gallery in [`examples/README.md`](examples/README.md)):
 
 ```bash
-./examples/demo/run-workbench.sh            # Live interactive Web UI (30fps XFCE + full GUI Chrome + PTY + Human Takeover)
-./examples/demo/run-real-demo.sh all        # or: coding | browser | desktop | full
-./examples/demo/run-demo.sh                 # 5-second zero-Docker quick demo
-go run ./examples/demo/go_composable_demo.go
+./examples/demo/run-workbench.sh                                          # Live interactive Web UI (Desktop + Chrome + PTY + Capability Slots)
+./examples/demo/run-real-demo.sh all                                      # Real Docker 4-profile demo: coding | browser | desktop | full
+python3 examples/sdk-quickstart/python_quickstart.py --mock               # Zero-Docker Python SDK quickstart
+node examples/composable/ts_composable_walkthrough.mjs --mock             # Zero-Docker TypeScript /composable/* walkthrough
+python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend              # Real Go cmd/mcp-server stdio discovery demo
 ```
+
+#### Zero-Dependency SDK Preview (Python & TypeScript)
+
+```python
+from sandbox import SandboxClient
+
+client = SandboxClient(endpoint="http://127.0.0.1:8080", api_token="<bearer-token>")
+ws = client.create_workspace("ws-agent-1", ["coding"])
+client.attach_slot(ws.id, "vscode", expected_generation=ws.generation, if_match=ws.etag)
+grant = client.issue_slot_grant(ws.id, "vscode")   # isolated loopback origin
+client.revoke_grant(grant.grant_id)                # immediately closes active WS/HTTP streams
+client.destroy_workspace(ws.id, if_match=ws.etag)
+```
+
+#### Examples Gallery
+
+| Example | What It Showcases | Quick Command |
+| :--- | :--- | :--- |
+| [`examples/demo/`](examples/demo/README.md) | 30fps Interactive Workbench (Desktop + Chrome + DevTools + PTY + Capability Slots), 4-profile Docker demo, Go composable demo | `./examples/demo/run-workbench.sh` |
+| [`examples/sdk-quickstart/`](examples/sdk-quickstart/README.md) | Minimal Python & TypeScript SDK quickstarts (exec, chunked file I/O, path-traversal guard) | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
+| [`examples/composable/`](examples/composable/README.md) | Python, TypeScript & `curl` `/composable/*` walkthroughs (`ETag`/`If-Match`, `409` conflict, Grant revoke) | `python3 examples/composable/python_composable_walkthrough.py --mock` |
+| [`examples/agent-integrations/`](examples/agent-integrations/README.md) | OpenAI tool-calling agent, LangChain `BaseTool` adapter, and Browser+Coding `site_to_markdown` | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
+| [`examples/streaming-viewer/`](examples/streaming-viewer/README.md) | Zero-dependency `SandboxViewer` WebRTC live player, `403` revocation, and `.webm` recording playback | `python3 examples/streaming-viewer/serve.py` |
+| [`examples/mcp-client/`](examples/mcp-client/README.md) | Native stdio MCP client exercising `cmd/mcp-server` dynamic `/composable/capabilities` discovery | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
+| [`examples/deerflow/`](examples/deerflow/) | Drop-in DeerFlow `SandboxProvider` starter configs ([Guide](docs/deerflow-integration.md)) | See [`docs/deerflow-integration.md`](docs/deerflow-integration.md) |
 
 #### Measured Infrastructure Baseline (Same-Host Cloud Linux Benchmark)
 

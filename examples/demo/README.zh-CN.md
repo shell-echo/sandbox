@@ -20,9 +20,11 @@
 # 然后在浏览器打开 http://127.0.0.1:18888
 ```
 
-### 实拍效果预览（4 场景工作台动图 & 真实任务产物）
+### 实拍效果预览（交互工作台动图、统一能力槽位面板 & 真实任务产物）
 
 ![30fps 实时工作台 4 场景交互演示](../../docs/assets/demos/workbench-demo.zh-CN.gif)
+
+![统一可组合能力槽位面板实拍](../../docs/assets/demos/capability-slots.zh-CN.png)
 
 | 真实 Chrome 公网采集 YouTube | 自动生成 YouTube + GitHub 图文简报 |
 | :---: | :---: |

@@ -5,8 +5,8 @@
 <h1 align="center">Sandbox</h1>
 
 <p align="center">
-  <strong>可组合 AI Agent 基础设施 — 面向代码、浏览器与 30fps 云桌面的零信任 Linux 容器沙箱。</strong><br/>
-  契约锁定 Provider API · 按需热插拔能力层 · 同屏人工接管与 403 会话期内实时吊销
+  <strong>可组合 AI Agent 基础设施 — 面向代码、浏览器、30fps 云桌面与按需 VS Code / Jupyter 的零信任 Linux 容器沙箱。</strong><br/>
+  契约锁定 Provider API · 统一按需能力槽位（`0/0` 零常驻） · 同屏人工接管与 403 会话期内实时吊销
 </p>
 
 <p align="center">
@@ -32,7 +32,15 @@
   <img src="docs/assets/demos/workbench-demo.zh-CN.gif" alt="Sandbox 交互式工作台 4 场景演示" width="100%" />
 </p>
 
-> **交互式工作台 4 场景实拍导览**：`1/4` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/4` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/4` 同屏人工接管审批门禁（Human Takeover）→ `4/4` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷。
+> **交互式工作台实拍导览**：`1/4` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/4` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/4` 同屏人工接管审批门禁（Human Takeover）→ `4/4` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷，以及下方新增的**统一能力槽位（Capability Slots）**面板（`coding` 底座 + `browser` / `desktop` / `vscode` / `jupyter` / 自定义能力，支持 `ETag`/`If-Match` 与一次性 Grant 实时吊销）。
+
+<details>
+<summary><strong>实拍预览：统一可组合能力槽位面板（Live `/composable/*` 桥接）</strong></summary>
+<br/>
+<p align="center">
+  <img src="docs/assets/demos/capability-slots.zh-CN.png" alt="Sandbox 工作台统一可组合能力槽位面板" width="100%" />
+</p>
+</details>
 
 `sandbox` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个控制面边界：
 
@@ -82,14 +90,40 @@ go build -o sandbox .
 ./sandbox serve --config ./local-dev/config.toml
 ```
 
-或一条命令启动 **30fps 交互式实时工作台** / 真实 Docker 四形态端到端 Demo（完整演示与截图见 [`examples/demo/README.zh-CN.md`](examples/demo/README.zh-CN.md)）：
+或一条命令启动 **30fps 交互式实时工作台**、零依赖 SDK 示例与 MCP 客户端演示（完整目录见 [`examples/README.zh-CN.md`](examples/README.zh-CN.md)）：
 
 ```bash
-./examples/demo/run-workbench.sh            # 交互式实时体验工作台（30fps 云桌面 + 图形 Chrome + 真 PTY + 人工接管/吊销，推荐）
-./examples/demo/run-real-demo.sh all        # 或单跑: coding | browser | desktop | full
-./examples/demo/run-demo.sh                 # 无需 Docker 的 5 秒快速演示
-go run ./examples/demo/go_composable_demo.go
+./examples/demo/run-workbench.sh                                          # 交互式实时工作台（桌面 + Chrome + PTY + 能力槽位，推荐）
+./examples/demo/run-real-demo.sh all                                      # 真实 Docker 四形态端到端演示：coding | browser | desktop | full
+python3 examples/sdk-quickstart/python_quickstart.py --mock               # 零 Docker 跑通 Python SDK 极简上手
+node examples/composable/ts_composable_walkthrough.mjs --mock             # 零 Docker 跑通 TypeScript /composable/* 全链路
+python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend              # 真实 Go cmd/mcp-server stdio 动态能力发现演示
 ```
+
+#### 零依赖 SDK 极简预览（Python / TypeScript）
+
+```python
+from sandbox import SandboxClient
+
+client = SandboxClient(endpoint="http://127.0.0.1:8080", api_token="<bearer-token>")
+ws = client.create_workspace("ws-agent-1", ["coding"])
+client.attach_slot(ws.id, "vscode", expected_generation=ws.generation, if_match=ws.etag)
+grant = client.issue_slot_grant(ws.id, "vscode")   # 独立回环 Origin 一次性授权
+client.revoke_grant(grant.grant_id)                # 立即断开活跃 WebSocket / HTTP 流
+client.destroy_workspace(ws.id, if_match=ws.etag)
+```
+
+#### 示例全景矩阵（Examples Gallery）
+
+| 示例目录 | 展示能力 | 一键体验命令 |
+| :--- | :--- | :--- |
+| [`examples/demo/`](examples/demo/README.zh-CN.md) | 30fps 交互工作台（桌面 + Chrome + DevTools + PTY + 能力槽位）、四形态 Docker 演示、Go 槽位编排 | `./examples/demo/run-workbench.sh` |
+| [`examples/sdk-quickstart/`](examples/sdk-quickstart/README.zh-CN.md) | Python & TypeScript 零依赖极简上手（命令执行、分块文件读写、路径穿越拦截） | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
+| [`examples/composable/`](examples/composable/README.zh-CN.md) | Python、TypeScript 与 `curl` `/composable/*` 全链路（`ETag`/`If-Match`、`409` 冲突、Grant 实时吊销） | `python3 examples/composable/python_composable_walkthrough.py --mock` |
+| [`examples/agent-integrations/`](examples/agent-integrations/README.zh-CN.md) | OpenAI Tool-Calling Agent、LangChain `BaseTool` 适配器与 Browser+Coding `site_to_markdown` | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
+| [`examples/streaming-viewer/`](examples/streaming-viewer/README.zh-CN.md) | 零依赖 `SandboxViewer` WebRTC 实时播放器、`403` 实时吊销与 `.webm` 零转码录屏回放 | `python3 examples/streaming-viewer/serve.py` |
+| [`examples/mcp-client/`](examples/mcp-client/README.zh-CN.md) | 原生 stdio MCP 客户端，实测 `cmd/mcp-server` 动态发现 `/composable/capabilities` | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
+| [`examples/deerflow/`](examples/deerflow/) | DeerFlow `SandboxProvider` 开箱即用配置模板（[接入指南](docs/deerflow-integration.zh-CN.md)） | 见 [`docs/deerflow-integration.zh-CN.md`](docs/deerflow-integration.zh-CN.md) |
 
 #### 基础设施实测基线（独立 Linux 云主机同机实测）
 
