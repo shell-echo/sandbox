@@ -216,6 +216,14 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
         self.assertFalse(by_cap["vscode"]["active"])
         self.assertEqual(by_cap["vscode"]["state"], "disabled")
         self.assertFalse(by_cap["jupyter"]["active"])
+        # Token without explicit endpoint MUST NOT enable live mode (never send token to default runtime).
+        token_only = ComposableBridge(
+            shared_volume="sandbox-wb-vol-1",
+            coding_instance_id="sb-coding-1",
+            api_token="secret-should-not-activate",
+        )
+        self.assertFalse(token_only.live_enabled)
+        self.assertEqual(token_only.snapshot()["mode"], "workbench-local")
         with self.assertRaises(RuntimeError):
             bridge.attach("vscode")
 
@@ -297,17 +305,150 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
         t.start()
         self.assertTrue(entered.wait(timeout=3.0), "grant issuance did not enter server")
 
-        # Global revoke happens while grant issuance is still in flight.
-        report = bridge.revoke_all_grants()
-        self.assertFalse(report["partial_failure"])
+        # Global revoke happens while grant issuance is still in flight; revoke_all_grants
+        # waits for in-flight issuance to finish compensating revocation before returning.
+        revoke_holder: dict[str, object] = {}
+
+        def _revoke_worker():
+            revoke_holder["report"] = bridge.revoke_all_grants(timeout_seconds=3.0)
+
+        rt = threading.Thread(target=_revoke_worker)
+        rt.start()
+        time.sleep(0.05)
         release.set()
         t.join(timeout=5.0)
+        rt.join(timeout=5.0)
 
         # In-flight issuance MUST raise SessionRevokedError, NEVER return token, and compensate-revoke grt-1.
         self.assertNotIn("grant", result_holder)
         self.assertIsInstance(result_holder.get("error"), SessionRevokedError)
         self.assertIn("grt-1", _FakeComposableServer.revoked_calls)
+        self.assertFalse(revoke_holder["report"]["partial_failure"])  # type: ignore[index]
         self.assertEqual(bridge.snapshot()["active_grants"], [])
+        bridge.close()
+
+    def test_in_flight_compensating_revoke_failure_surfaces_partial_failure(self):
+        bridge = ComposableBridge(
+            shared_volume="sandbox-wb-vol-1",
+            coding_instance_id="sb-coding-1",
+            composable_endpoint=f"http://127.0.0.1:{self.port}",
+            api_token=_FakeComposableServer.token,
+            workspace_id="ws-race-fail",
+        )
+        bridge.attach("vscode")
+
+        entered = threading.Event()
+        release = threading.Event()
+        _FakeComposableServer.grant_entered_event = entered
+        _FakeComposableServer.grant_release_event = release
+        _FakeComposableServer.revoke_failures["grt-1"] = (503, {"code": "gateway_unavailable", "message": "down"})
+
+        issue_holder: dict[str, object] = {}
+
+        def _issue():
+            try:
+                issue_holder["grant"] = bridge.issue_grant("vscode")
+            except Exception as exc:  # noqa: BLE001
+                issue_holder["error"] = exc
+
+        it = threading.Thread(target=_issue)
+        it.start()
+        self.assertTrue(entered.wait(timeout=3.0))
+
+        revoke_holder: dict[str, object] = {}
+
+        def _revoke():
+            revoke_holder["report"] = bridge.revoke_all_grants(timeout_seconds=3.0)
+
+        rt = threading.Thread(target=_revoke)
+        rt.start()
+        time.sleep(0.05)
+        release.set()
+        it.join(timeout=5.0)
+        rt.join(timeout=5.0)
+
+        self.assertIsInstance(issue_holder.get("error"), SessionRevokedError)
+        report = revoke_holder["report"]
+        self.assertTrue(report["partial_failure"])  # type: ignore[index]
+        self.assertEqual([f["grant_id"] for f in report["failed"]], ["grt-1"])  # type: ignore[index]
+        self.assertEqual([g["grant_id"] for g in bridge.snapshot()["active_grants"]], ["grt-1"])
+        bridge.close()
+
+    def test_live_snapshot_outage_preserves_active_grants_and_no_fake_ready_slots(self):
+        bridge = ComposableBridge(
+            shared_volume="sandbox-wb-vol-1",
+            coding_instance_id="sb-coding-1",
+            composable_endpoint=f"http://127.0.0.1:{self.port}",
+            api_token=_FakeComposableServer.token,
+            workspace_id="ws-outage",
+        )
+        bridge.attach("vscode")
+        g = bridge.issue_grant("vscode")
+
+        # Simulate remote API outage on list_capabilities().
+        orig_list = bridge._client.list_capabilities  # type: ignore[union-attr]
+        bridge._client.list_capabilities = lambda: (_ for _ in ()).throw(RuntimeError("connection refused"))  # type: ignore[union-attr,method-assign]
+        try:
+            snap = bridge.snapshot()
+            self.assertEqual(snap["slots"], [])
+            self.assertEqual(snap["ready_count"], 0)
+            self.assertEqual(snap["total_count"], 0)
+            self.assertIn("connection refused", snap["error"])
+            self.assertEqual([item["grant_id"] for item in snap["active_grants"]], [g["grant_id"]])
+        finally:
+            bridge._client.list_capabilities = orig_list  # type: ignore[union-attr,method-assign]
+            bridge.close()
+
+    def test_concurrent_start_mission_cannot_overwrite_revoked_state(self):
+        ctrl = WorkbenchController.__new__(WorkbenchController)
+        ctrl._lock = threading.RLock()
+        ctrl.control_mode = "AGENT"
+        ctrl.control_banner = "ready"
+        ctrl.lease_id = "lease-initial"
+        ctrl.active_mission_id = "old"
+        ctrl.mission_status = "running"
+        ctrl.mission_error = ""
+        ctrl.mission_steps = []
+        ctrl.interactive_gate = True
+        ctrl.audit_log = []
+        ctrl.composable = ComposableBridge(shared_volume="vol-1", coding_instance_id="sb-1")
+
+        # Simulate an existing mission thread that exits slightly after cancel so revoke lands during join.
+        draining = threading.Event()
+        finish_old = threading.Event()
+        ctrl._cancel_event = threading.Event()
+
+        def _old_worker():
+            ctrl._cancel_event.wait(timeout=3.0)
+            draining.set()
+            finish_old.wait(timeout=3.0)
+
+        old_thread = threading.Thread(target=_old_worker)
+        old_thread.start()
+        ctrl._worker_thread = old_thread
+
+        start_holder: dict[str, object] = {}
+
+        def _start_new():
+            try:
+                start_holder["res"] = ctrl.start_mission("new-mission")
+            except Exception as exc:  # noqa: BLE001
+                start_holder["error"] = exc
+
+        st = threading.Thread(target=_start_new)
+        st.start()
+        self.assertTrue(draining.wait(timeout=3.0))
+
+        # Revoke occurs while start_mission is waiting for old_thread.join()!
+        ctrl.set_control_mode("REVOKED")
+        finish_old.set()
+        st.join(timeout=5.0)
+        old_thread.join(timeout=5.0)
+
+        self.assertNotIn("res", start_holder)
+        self.assertIsInstance(start_holder.get("error"), SessionRevokedError)
+        self.assertEqual(ctrl.control_mode, "REVOKED")
+        self.assertTrue(ctrl.composable._revoked)
 
     def test_global_revoke_surfaces_partial_failures_and_preserves_unrevoked_grants(self):
         bridge = ComposableBridge(
@@ -388,21 +529,27 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
                 self.assertEqual(resp.headers.get("Content-Security-Policy"), "sandbox allow-scripts")
                 self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
 
-            # 2. /api/slots/grant without X-Workbench-Token or with Origin: null MUST return 403.
-            for hdrs in (
-                {"Content-Type": "application/json"},
-                {"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token, "Origin": "null"},
-                {"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token, "Sec-Fetch-Site": "cross-site"},
+            # 2. ALL POST routes (/api/slots/grant, /api/coding/exec, etc.) reject missing token,
+            #    cross-site/null origins (403), and non-JSON Content-Type (415).
+            for endpoint, payload in (
+                ("/api/slots/grant", b'{"capability":"vscode"}'),
+                ("/api/coding/exec", b'{"command":"id"}'),
             ):
-                req = urllib.request.Request(
-                    f"http://127.0.0.1:{wb_port}/api/slots/grant",
-                    data=b'{"capability":"vscode"}',
-                    headers=hdrs,
-                    method="POST",
-                )
-                with self.assertRaises(urllib.error.HTTPError) as ctx:
-                    urllib.request.urlopen(req)
-                self.assertEqual(ctx.exception.code, 403)
+                for hdrs, expected_code in (
+                    ({"Content-Type": "application/json"}, 403),
+                    ({"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token, "Origin": "null"}, 403),
+                    ({"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token, "Sec-Fetch-Site": "cross-site"}, 403),
+                    ({"Content-Type": "text/plain", "X-Workbench-Token": ctrl.workbench_token}, 415),
+                ):
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{wb_port}{endpoint}",
+                        data=payload,
+                        headers=hdrs,
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req)
+                    self.assertEqual(ctx.exception.code, expected_code)
 
             # 3. Valid X-Workbench-Token can issue a grant, revoke globally, and takeover MUST NOT un-revoke!
             valid_hdrs = {"Content-Type": "application/json", "X-Workbench-Token": ctrl.workbench_token}

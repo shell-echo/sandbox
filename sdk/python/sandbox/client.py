@@ -167,8 +167,8 @@ class ComposableGrantRevokeResult:
     revoked: bool
 
 
-_CAPABILITY_ID_RE = re.compile(r"^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$")
-_SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_CAPABILITY_ID_RE = re.compile(r"\A[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")
+_SAFE_SEGMENT_RE = re.compile(r"\A[A-Za-z0-9._-]+\Z")
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -180,13 +180,13 @@ _NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler)
 
 
 def _validate_path_segment(value: str, field_name: str) -> str:
-    if not isinstance(value, str) or not value or value in (".", "..") or not _SAFE_SEGMENT_RE.match(value):
+    if not isinstance(value, str) or not value or value in (".", "..") or not _SAFE_SEGMENT_RE.fullmatch(value):
         raise ValueError(f"{field_name} must be a safe single path segment (not '.', '..', or containing slashes)")
     return value
 
 
 def _validate_capability_id(value: str, field_name: str = "capability") -> str:
-    if not isinstance(value, str) or not _CAPABILITY_ID_RE.match(value):
+    if not isinstance(value, str) or not _CAPABILITY_ID_RE.fullmatch(value):
         raise ValueError(f"{field_name} must match ^[a-z](?:[a-z0-9-]{{0,30}}[a-z0-9])?$")
     return value
 

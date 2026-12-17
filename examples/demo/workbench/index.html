@@ -1685,9 +1685,17 @@ function renderSlots(data) {
 
         const code = document.createElement('div');
         code.className = 'grant-code';
-        const redeemTarget = safeRedeem || g.redeem_url || '';
-        const payloadJson = JSON.stringify({ grant: g.grant_token });
-        code.textContent = `curl -fsS -i -c /tmp/sbx-slot.cookies -X POST "${redeemTarget}" -H "Content-Type: application/json" -d '${payloadJson}'`;
+        const redeemMatchesOrigin = Boolean(
+          safeOrigin && safeRedeem && new URL(safeRedeem).origin === new URL(safeOrigin).origin
+        );
+        if (redeemMatchesOrigin) {
+          const payloadJson = JSON.stringify({ grant: g.grant_token });
+          code.textContent = `curl -fsS -i -c /tmp/sbx-slot.cookies -X POST "${safeRedeem}" -H "Content-Type: application/json" -d '${payloadJson}'`;
+        } else {
+          code.textContent = uiLang === 'zh'
+            ? '已拦截：redeem_url 未通过回环 Origin 一致性校验，不生成兑换命令。'
+            : 'Blocked: redeem_url failed loopback origin verification; refusing to render redeem command.';
+        }
         grantBox.appendChild(code);
       }
 

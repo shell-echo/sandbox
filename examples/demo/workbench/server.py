@@ -94,20 +94,38 @@ class ComposableBridge:
         self.coding_instance_id = coding_instance_id
         self.workspace_id = (workspace_id or "ws-workbench").strip() or "ws-workbench"
         token = (api_token or "").strip() or None
-        self.live_enabled = bool(token or client is not None)
         self.composable_endpoint = (composable_endpoint or "").strip() or None
+        self.live_enabled = bool(client is not None or (token and self.composable_endpoint))
         self._client: SandboxClient | None = client
-        if self._client is None and token and self.composable_endpoint:
+        if self._client is None and self.live_enabled and token and self.composable_endpoint:
             self._client = SandboxClient(endpoint=self.composable_endpoint, api_token=token, timeout=30.0)
         self._lock = threading.RLock()
+        self._cond = threading.Condition(self._lock)
         self._active_grants: dict[str, dict[str, str]] = {}
         self._revoked: bool = False
         self._lease_version: int = 1
+        self._inflight_issues: int = 0
+        self._revoke_pool: concurrent.futures.ThreadPoolExecutor | None = (
+            concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="wb-revoke")
+            if self.live_enabled
+            else None
+        )
 
-    def reset_lease(self) -> None:
+    def mark_revoked(self) -> int:
+        with self._lock:
+            self._revoked = True
+            self._lease_version += 1
+            return self._lease_version
+
+    def reset_lease(self) -> int:
         with self._lock:
             self._revoked = False
             self._lease_version += 1
+            return self._lease_version
+
+    def close(self) -> None:
+        if self._revoke_pool is not None:
+            self._revoke_pool.shutdown(wait=False, cancel_futures=True)
 
     def _default_slots(self) -> list[dict[str, Any]]:
         return [
@@ -324,8 +342,8 @@ class ComposableBridge:
                 "error": "",
             }
         except Exception as exc:
-            slots = self._default_slots()
-            ready_count = sum(1 for s in slots if s["state"] == "ready")
+            with self._lock:
+                grants = list(self._active_grants.values())
             return {
                 "mode": "composable-live",
                 "live_composable": True,
@@ -333,18 +351,18 @@ class ComposableBridge:
                 "workspace_exists": False,
                 "generation": None,
                 "etag": None,
-                "ready_count": ready_count,
-                "attached_count": ready_count,
-                "active_count": ready_count,
-                "total_count": len(slots),
-                "slots": slots,
-                "active_grants": [],
+                "ready_count": 0,
+                "attached_count": 0,
+                "active_count": 0,
+                "total_count": 0,
+                "slots": [],
+                "active_grants": grants,
                 "error": str(exc),
             }
 
     def attach(self, capability: str) -> dict[str, Any]:
         if not self.live_enabled or self._client is None:
-            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_TOKEN)")
+            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_ENDPOINT and SANDBOX_COMPOSABLE_TOKEN)")
         cap = capability.strip()
         if not cap:
             raise ValueError("capability is required")
@@ -375,7 +393,7 @@ class ComposableBridge:
 
     def detach(self, capability: str) -> dict[str, Any]:
         if not self.live_enabled or self._client is None:
-            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_TOKEN)")
+            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_ENDPOINT and SANDBOX_COMPOSABLE_TOKEN)")
         cap = capability.strip()
         if not cap:
             raise ValueError("capability is required")
@@ -394,7 +412,7 @@ class ComposableBridge:
 
     def issue_grant(self, capability: str) -> dict[str, Any]:
         if not self.live_enabled or self._client is None:
-            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_TOKEN)")
+            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_ENDPOINT and SANDBOX_COMPOSABLE_TOKEN)")
         cap = capability.strip()
         if not cap:
             raise ValueError("capability is required")
@@ -402,51 +420,60 @@ class ComposableBridge:
             if self._revoked:
                 raise SessionRevokedError("会话已实时吊销（403 SESSION_REVOKED），请先点击「重置会话」")
             lease_version = self._lease_version
+            self._inflight_issues += 1
 
-        grant = self._client.issue_slot_grant(self.workspace_id, cap)
-        grant_meta = {
-            "grant_id": grant.grant_id,
-            "capability": cap,
-            "origin": grant.origin,
-            "redeem_url": grant.redeem_url,
-            "expires_at": grant.expires_at,
-        }
+        try:
+            grant = self._client.issue_slot_grant(self.workspace_id, cap)
+            grant_meta = {
+                "grant_id": grant.grant_id,
+                "capability": cap,
+                "origin": grant.origin,
+                "redeem_url": grant.redeem_url,
+                "expires_at": grant.expires_at,
+            }
 
-        invalidated = False
-        with self._lock:
-            if self._revoked or self._lease_version != lease_version:
-                invalidated = True
-            else:
-                # Never persist one-time grant_token in polling state snapshots.
-                self._active_grants[grant.grant_id] = grant_meta
-
-        if invalidated:
-            # Compensating revocation: lease was revoked/rotated while issuance was in flight.
-            compensated = False
-            try:
-                res = self._client.revoke_grant(grant.grant_id)
-                compensated = bool(res.revoked)
-            except SandboxError as exc:
-                compensated = exc.status == 404
-            except Exception:
-                compensated = False
-            if not compensated:
-                with self._lock:
+            invalidated = False
+            with self._lock:
+                if self._revoked or self._lease_version != lease_version:
+                    invalidated = True
+                else:
+                    # Never persist one-time grant_token in polling state snapshots.
                     self._active_grants[grant.grant_id] = grant_meta
-            raise SessionRevokedError("会话在签发期间已被实时吊销（403 SESSION_REVOKED），一次性令牌已作废")
 
-        return {
-            "ok": True,
-            "grant_id": grant.grant_id,
-            "grant_token": grant.grant_token,
-            "origin": grant.origin,
-            "redeem_url": grant.redeem_url,
-            "expires_at": grant.expires_at,
-        }
+            if invalidated:
+                # Compensating revocation: lease was revoked/rotated while issuance was in flight.
+                compensated = False
+                try:
+                    res = self._client.revoke_grant(grant.grant_id)
+                    compensated = bool(res.revoked)
+                except SandboxError as exc:
+                    compensated = exc.status == 404
+                except Exception:
+                    compensated = False
+                if not compensated:
+                    with self._lock:
+                        self._active_grants[grant.grant_id] = grant_meta
+                    raise SessionRevokedError(
+                        f"会话在签发期间已被吊销，但补偿吊销 Grant {grant.grant_id} 失败，请在能力槽位面板重试吊销"
+                    )
+                raise SessionRevokedError("会话在签发期间已被实时吊销（403 SESSION_REVOKED），一次性令牌已补偿作废")
+
+            return {
+                "ok": True,
+                "grant_id": grant.grant_id,
+                "grant_token": grant.grant_token,
+                "origin": grant.origin,
+                "redeem_url": grant.redeem_url,
+                "expires_at": grant.expires_at,
+            }
+        finally:
+            with self._lock:
+                self._inflight_issues -= 1
+                self._cond.notify_all()
 
     def revoke_grant(self, grant_id: str) -> dict[str, Any]:
         if not self.live_enabled or self._client is None:
-            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_TOKEN)")
+            raise RuntimeError("Live /composable/* bridge is not configured (set SANDBOX_COMPOSABLE_ENDPOINT and SANDBOX_COMPOSABLE_TOKEN)")
         gid = grant_id.strip()
         if not gid:
             raise ValueError("grant_id is required")
@@ -457,14 +484,33 @@ class ComposableBridge:
             self._active_grants.pop(gid, None)
         return {"ok": True, "grant_id": res.grant_id, "revoked": True}
 
-    def revoke_all_grants(self, timeout_seconds: float = 5.0) -> dict[str, Any]:
+    def revoke_all_grants(self, timeout_seconds: float = 5.0, *, mark_revoked: bool = True) -> dict[str, Any]:
+        deadline = time.monotonic() + max(0.05, float(timeout_seconds))
         with self._lock:
-            self._revoked = True
-            self._lease_version += 1
+            if mark_revoked:
+                self._revoked = True
+                self._lease_version += 1
+            while self._inflight_issues > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self._cond.wait(timeout=remaining)
+            inflight_remaining = self._inflight_issues > 0
             grant_ids = list(self._active_grants.keys())
 
-        if not self.live_enabled or self._client is None or not grant_ids:
+        if not self.live_enabled or self._client is None:
             return {"revoked": [], "failed": [], "partial_failure": False}
+
+        failed: list[dict[str, str]] = []
+        if inflight_remaining:
+            failed.append(
+                {
+                    "grant_id": "<in-flight>",
+                    "error": f"in-flight grant issuance still draining after {timeout_seconds:.1f}s",
+                }
+            )
+        if not grant_ids:
+            return {"revoked": [], "failed": failed, "partial_failure": bool(failed)}
 
         def _revoke_one(gid: str) -> tuple[str, bool, str]:
             try:
@@ -480,23 +526,23 @@ class ComposableBridge:
                 return gid, False, str(exc)
 
         revoked: list[str] = []
-        failed: list[dict[str, str]] = []
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(grant_ids)))
+        pool = self._revoke_pool
+        if pool is None:
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="wb-revoke")
+            self._revoke_pool = pool
         future_map = {pool.submit(_revoke_one, gid): gid for gid in grant_ids}
-        try:
-            done, not_done = concurrent.futures.wait(future_map.keys(), timeout=timeout_seconds)
-            for fut in done:
-                gid, ok, err_msg = fut.result()
-                if ok:
-                    revoked.append(gid)
-                else:
-                    failed.append({"grant_id": gid, "error": err_msg})
-            for fut in not_done:
-                gid = future_map[fut]
-                fut.cancel()
-                failed.append({"grant_id": gid, "error": f"revoke timed out after {timeout_seconds:.1f}s"})
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+        remaining_wait = max(0.05, deadline - time.monotonic())
+        done, not_done = concurrent.futures.wait(future_map.keys(), timeout=remaining_wait)
+        for fut in done:
+            gid, ok, err_msg = fut.result()
+            if ok:
+                revoked.append(gid)
+            else:
+                failed.append({"grant_id": gid, "error": err_msg})
+        for fut in not_done:
+            gid = future_map[fut]
+            fut.cancel()
+            failed.append({"grant_id": gid, "error": f"revoke timed out after {timeout_seconds:.1f}s"})
 
         with self._lock:
             for gid in revoked:
@@ -537,7 +583,7 @@ class WorkbenchController:
         self.composable = ComposableBridge(
             shared_volume=shared_volume,
             coding_instance_id=coding_instance_id,
-            composable_endpoint=composable_endpoint or runtime_endpoint,
+            composable_endpoint=composable_endpoint,
             api_token=composable_token,
             workspace_id=composable_workspace_id,
         )
@@ -610,9 +656,12 @@ class WorkbenchController:
                 if self._cancel_event is not None:
                     self._cancel_event.set()
                 self.control_banner = reason or "会话租约已实时吊销（403 SESSION_REVOKED）— 桌面已锁定只读，Agent 动作立即阻断"
+                # Update Bridge revoked state atomically under self._lock so concurrent
+                # reset/revoke cannot desynchronize Controller and Bridge leases.
+                self.composable.mark_revoked()
         grant_report = {"revoked": [], "failed": [], "partial_failure": False}
         if mode == "REVOKED":
-            grant_report = self.composable.revoke_all_grants()
+            grant_report = self.composable.revoke_all_grants(mark_revoked=False)
             if grant_report["revoked"]:
                 self.audit(
                     "composable.grants_revoked",
@@ -629,13 +678,13 @@ class WorkbenchController:
 
     def reset_session(self) -> None:
         with self._lock:
-            self.lease_id = f"lease-{int(time.time())}"
+            self.lease_id = f"lease-{int(time.time())}-{secrets.token_hex(3)}"
             self.control_mode = "AGENT"
             self.control_banner = f"已签发新租约 {self.lease_id} — 30fps 云桌面与 Agent 恢复就绪"
             if self.mission_status in ("revoked", "cancelled", "failed"):
                 self.mission_status = "idle"
                 self.mission_error = ""
-        self.composable.reset_lease()
+            self.composable.reset_lease()
         self.audit("session.reset", f"Issued fresh session lease {self.lease_id}")
 
     # ------------------------------------------------------------------
@@ -855,6 +904,7 @@ PY"""
                 self.audit("fencing.blocked", f"Rejected start_mission({mission_id}): 403 SESSION_REVOKED")
                 raise SessionRevokedError("会话已被实时吊销（403 SESSION_REVOKED），请先点击右上角「重置会话」")
 
+            start_lease_id = self.lease_id
             # Seamlessly cancel any previously running or paused mission!
             prev_cancel = self._cancel_event
             prev_thread = self._worker_thread
@@ -866,6 +916,9 @@ PY"""
 
         cancel_ev = threading.Event()
         with self._lock:
+            if self.control_mode == "REVOKED" or self.lease_id != start_lease_id:
+                self.audit("fencing.blocked", f"Rejected start_mission({mission_id}) after drain: 403 SESSION_REVOKED")
+                raise SessionRevokedError("会话在任务切换期间已被吊销或重置（403 SESSION_REVOKED），请先确认会话状态")
             self._cancel_event = cancel_ev
             self.active_mission_id = mission_id
             self.mission_status = "running"
@@ -1072,8 +1125,12 @@ def make_handler(ctrl: WorkbenchController):
             token = self.headers.get("X-Workbench-Token", "")
             fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             origin = (self.headers.get("Origin") or "").strip().lower()
+            content_type = (self.headers.get("Content-Type") or "").strip().lower()
             if fetch_site == "cross-site" or origin == "null":
                 self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "cross-site or sandboxed origin blocked"})
+                return False
+            if not content_type.startswith("application/json"):
+                self._send_json(415, {"ok": False, "code": "UNSUPPORTED_MEDIA_TYPE", "error": "Content-Type must be application/json"})
                 return False
             if not secrets.compare_digest(token, ctrl.workbench_token):
                 self._send_json(403, {"ok": False, "code": "FORBIDDEN_CSRF", "error": "missing or invalid X-Workbench-Token"})
@@ -1085,9 +1142,8 @@ def make_handler(ctrl: WorkbenchController):
             path = parsed.path
 
             try:
-                if path.startswith("/api/slots/") or path.startswith("/api/control/"):
-                    if not self._require_workbench_auth():
-                        return
+                if not self._require_workbench_auth():
+                    return
                 body = self._read_json()
 
                 if path == "/api/mission/start":
@@ -1201,7 +1257,7 @@ def main() -> None:
         vnc_embed_url=os.environ["VNC_EMBED_URL"],
         pty_ws_url=os.environ["PTY_WS_URL"],
         shared_volume=os.environ["SHARED_VOLUME"],
-        composable_endpoint=os.environ.get("SANDBOX_COMPOSABLE_ENDPOINT") or os.environ["SANDBOX_ENDPOINT"],
+        composable_endpoint=os.environ.get("SANDBOX_COMPOSABLE_ENDPOINT"),
         composable_token=os.environ.get("SANDBOX_COMPOSABLE_TOKEN"),
         composable_workspace_id=os.environ.get("SANDBOX_COMPOSABLE_WORKSPACE_ID", "ws-workbench"),
     )
@@ -1212,6 +1268,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        ctrl.composable.close()
         ctrl.cdp.close()
 
 

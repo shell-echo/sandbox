@@ -450,15 +450,15 @@ class TestPythonComposableSDK(unittest.TestCase):
         self.assertEqual(ctx_auth.exception.code, "unauthorized")
 
     def test_rejects_path_traversal_segments_and_protocol_mismatches(self):
-        # P1-1: Never allow '.', '..', slashes, or invalid capability IDs in path segments.
-        for bad_cap in ("..", ".", "a/b", "VSCode", "-bad", "bad-", "a..b"):
+        # P1-1: Never allow '.', '..', trailing newlines, slashes, or invalid capability IDs in path segments.
+        for bad_cap in ("..", ".", "a/b", "VSCode", "-bad", "bad-", "a..b", "coding\n", "vscode\r\n"):
             with self.assertRaises(ValueError):
                 self.client.detach_slot("ws-1", bad_cap)
             with self.assertRaises(ValueError):
                 self.client.attach_slot("ws-1", bad_cap)
             with self.assertRaises(ValueError):
                 self.client.issue_slot_grant("ws-1", bad_cap)
-        for bad_id in ("..", ".", "ws/1", "ws\\1", "ws?x=1", "ws#frag", "ws 1"):
+        for bad_id in ("..", ".", "..\n", "ws-1\n", "ws/1", "ws\\1", "ws?x=1", "ws#frag", "ws 1"):
             with self.assertRaises(ValueError):
                 self.client.inspect_workspace(bad_id)
             with self.assertRaises(ValueError):
