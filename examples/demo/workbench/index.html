@@ -744,6 +744,7 @@ const I18N = {
     run_btn: '运行', running_btn: '运行中', query_ph: '输入任意 YouTube 采集主题...',
     url_ph: '输入任意 URL 在桌面 Chrome 中打开...', filter_url_ph: '过滤 URL...',
     reopen_chrome: '重新打开 Chrome',
+    timeline_empty_hint: '右侧现在就是一台真实运行中的 30fps Linux 云电脑（XFCE4 + 完整图形 Chrome），你可以直接把鼠标移进去浏览网页、拖拽窗口，或切到「能力槽位」查看与热插拔 Composable 能力。点击上方任意任务即可体验 Agent 同屏协作。',
     revoked_title: '403 SESSION_REVOKED · DevTools 已实时围栏断链',
     revoked_sub: '点击右上角「重置会话」签发新租约后自动恢复检查器',
     closed_title: '沙箱内 Chrome 当前未打开（云桌面正常运行中）',
@@ -774,6 +775,7 @@ const I18N = {
     run_btn: 'Run', running_btn: 'Running', query_ph: 'Enter any YouTube research topic...',
     url_ph: 'Enter any URL to open in live sandbox Chrome...', filter_url_ph: 'Filter URL...',
     reopen_chrome: 'Reopen Chrome',
+    timeline_empty_hint: 'The right stage is a live 30fps Linux cloud desktop (XFCE4 + full GUI Chrome). Interact directly, switch to Capability Slots to inspect or hot-attach composable capabilities, or run any mission above to watch live Agent + Human collaboration.',
     revoked_title: '403 SESSION_REVOKED · DevTools Fenced in Real Time',
     revoked_sub: 'Click Reset in the top bar to issue a fresh lease and reconnect DevTools',
     closed_title: 'Sandbox Chrome is Closed (Cloud Desktop Still Live)',
@@ -841,6 +843,8 @@ function applyLang() {
   if (netFilter) netFilter.placeholder = t('filter_url_ph');
   const reopenBtn = document.getElementById('dt-reopen-btn');
   if (reopenBtn) reopenBtn.textContent = t('reopen_chrome');
+  const emptyHint = document.getElementById('timeline-empty-hint');
+  if (emptyHint) emptyHint.textContent = t('timeline_empty_hint');
   if (lastStateSnapshot) renderState(lastStateSnapshot);
   if (slotsCache) renderSlots(slotsCache);
 }
@@ -1867,6 +1871,10 @@ async function pollState() {
 }
 
 applyLang();
+const initialTab = new URLSearchParams(window.location.search).get('tab');
+if (initialTab === 'desktop' || initialTab === 'terminal' || initialTab === 'files' || initialTab === 'slots') {
+  switchTab(initialTab);
+}
 pollState();
 refreshSlots();
 setInterval(pollState, 900);
