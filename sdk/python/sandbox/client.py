@@ -15,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 WORKSPACE_ROOTS = (
@@ -50,6 +51,160 @@ class ExecResult:
     exit_code: int
 
 
+@dataclasses.dataclass(frozen=True)
+class ComposableCapability:
+    """Declarative capability exposed by GET /composable/capabilities."""
+
+    id: str
+    adapter: str
+    workspace_mount_mode: str
+    web_accessible: bool
+    description: str = ""
+    composite_provides: tuple[str, ...] = ()
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComposableCapability:
+        provides = data.get("composite_provides") or ()
+        return cls(
+            id=str(data.get("id", "")),
+            adapter=str(data.get("adapter", "")),
+            workspace_mount_mode=str(data.get("workspace_mount_mode", "")),
+            web_accessible=bool(data.get("web_accessible", False)),
+            description=str(data.get("description", "")),
+            composite_provides=tuple(str(item) for item in provides),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableSlot:
+    """State of a single capability slot attached to a composable workspace."""
+
+    capability: str
+    slot_id: str
+    state: str
+    web_accessible: bool
+    created_at: str
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComposableSlot:
+        return cls(
+            capability=str(data.get("capability", "")),
+            slot_id=str(data.get("slot_id", "")),
+            state=str(data.get("state", "")),
+            web_accessible=bool(data.get("web_accessible", False)),
+            created_at=str(data.get("created_at", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableWorkspace:
+    """Composable workspace snapshot with monotonic generation and optional ETag."""
+
+    id: str
+    generation: int
+    state: str
+    slots: tuple[ComposableSlot, ...]
+    created_at: str
+    updated_at: str
+    etag: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], *, etag: str | None = None) -> ComposableWorkspace:
+        raw_slots = data.get("slots") or ()
+        return cls(
+            id=str(data.get("id", "")),
+            generation=int(data.get("generation", 0)),
+            state=str(data.get("state", "")),
+            slots=tuple(ComposableSlot.from_dict(slot) for slot in raw_slots if isinstance(slot, dict)),
+            created_at=str(data.get("created_at", "")),
+            updated_at=str(data.get("updated_at", "")),
+            etag=etag,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableGrant:
+    """Short-lived one-time browser grant issued for a web-accessible slot."""
+
+    grant_id: str
+    grant_token: str
+    origin: str
+    redeem_url: str
+    expires_at: str
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComposableGrant:
+        return cls(
+            grant_id=str(data.get("grant_id", "")),
+            grant_token=str(data.get("grant_token", "")),
+            origin=str(data.get("origin", "")),
+            redeem_url=str(data.get("redeem_url", "")),
+            expires_at=str(data.get("expires_at", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableSlotDetachResult:
+    """Confirmation payload returned when detaching a workspace slot."""
+
+    workspace_id: str
+    capability: str
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableWorkspaceDeleteResult:
+    """Confirmation payload returned when destroying a workspace."""
+
+    id: str
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableGrantRevokeResult:
+    """Confirmation payload returned when revoking a browser grant."""
+
+    grant_id: str
+    revoked: bool
+
+
+def _unwrap_envelope(payload: Any) -> Any:
+    if isinstance(payload, dict) and "data" in payload:
+        if isinstance(payload.get("success"), bool) or set(payload.keys()) <= {
+            "code",
+            "message",
+            "success",
+            "data",
+            "time",
+            "latency",
+        }:
+            return payload["data"]
+    return payload
+
+
+def _validate_positive_generation(value: int | None, field_name: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{field_name} must be a positive integer")
+    return value
+
+
+def _format_if_match(value: str | int | None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError("if_match must be a non-empty ETag string or positive integer")
+    if isinstance(value, int):
+        if value <= 0:
+            raise ValueError("if_match generation must be a positive integer")
+        return f'"{value}"'
+    if isinstance(value, str):
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("if_match must be a non-empty string")
+        return trimmed
+    raise ValueError("if_match must be a non-empty ETag string or positive integer")
+
+
 class SandboxError(RuntimeError):
     """Raised when sandbox rejects or fails an API call."""
 
@@ -57,6 +212,14 @@ class SandboxError(RuntimeError):
         super().__init__(f"sandbox HTTP {status}: {message}")
         self.status = status
         self.payload = payload
+
+    @property
+    def code(self) -> str | None:
+        if isinstance(self.payload, dict):
+            code = self.payload.get("code")
+            if isinstance(code, str) and code:
+                return code
+        return None
 
 
 class SandboxClient:
@@ -76,14 +239,14 @@ class SandboxClient:
         self.api_token = api_token.strip() if api_token else None
         self.timeout = timeout
 
-    def _request(
+    def _request_with_headers(
         self,
         method: str,
         path: str,
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
-    ) -> Any:
+    ) -> tuple[Any, dict[str, str]]:
         data: bytes | None = None
         req_headers = {"Accept": "application/json"}
         if self.api_token:
@@ -104,7 +267,8 @@ class SandboxClient:
         try:
             with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
                 raw = resp.read().decode("utf-8")
-                return json.loads(raw) if raw else None
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                return (json.loads(raw) if raw else None), resp_headers
         except urllib.error.HTTPError as exc:
             raw = exc.read().decode("utf-8", errors="replace")
             try:
@@ -112,6 +276,23 @@ class SandboxClient:
             except json.JSONDecodeError:
                 parsed = raw
             raise SandboxError(exc.code, raw or exc.reason, payload=parsed) from exc
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        payload, _ = self._request_with_headers(
+            method,
+            path,
+            body=body,
+            headers=headers,
+            timeout=timeout,
+        )
+        return payload
 
     def health(self) -> Any:
         return self._request("GET", "/health")
@@ -162,6 +343,181 @@ class SandboxClient:
             f"/instances/{urllib.parse.quote(instance_id, safe='')}/exec",
             body=payload,
             timeout=http_timeout,
+        )
+
+    # ------------------------------------------------------------------
+    # Local Composable Capabilities (/composable/*)
+    # ------------------------------------------------------------------
+
+    def list_capabilities(self) -> list[ComposableCapability]:
+        """Discover enabled declarative capabilities via GET /composable/capabilities."""
+        payload = self._request("GET", "/composable/capabilities")
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, list):
+            return []
+        return [ComposableCapability.from_dict(item) for item in data if isinstance(item, dict)]
+
+    def create_workspace(
+        self,
+        workspace_id: str,
+        capabilities: Sequence[str],
+    ) -> ComposableWorkspace:
+        """Create a composable workspace with initial capability slots."""
+        if not isinstance(workspace_id, str) or not workspace_id.strip():
+            raise ValueError("workspace_id must be a non-empty string")
+        cap_list = [str(cap) for cap in capabilities]
+        payload, resp_headers = self._request_with_headers(
+            "POST",
+            "/composable/workspaces",
+            body={"id": workspace_id, "capabilities": cap_list},
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace payload: {payload!r}")
+        return ComposableWorkspace.from_dict(data, etag=resp_headers.get("etag"))
+
+    def list_workspaces(self) -> list[ComposableWorkspace]:
+        """List caller-tenant composable workspaces."""
+        payload = self._request("GET", "/composable/workspaces")
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, list):
+            return []
+        return [ComposableWorkspace.from_dict(item) for item in data if isinstance(item, dict)]
+
+    def inspect_workspace(self, workspace_id: str) -> ComposableWorkspace:
+        """Inspect a composable workspace and capture its current ETag."""
+        if not isinstance(workspace_id, str) or not workspace_id.strip():
+            raise ValueError("workspace_id must be a non-empty string")
+        payload, resp_headers = self._request_with_headers(
+            "GET",
+            f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}",
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace payload: {payload!r}")
+        return ComposableWorkspace.from_dict(data, etag=resp_headers.get("etag"))
+
+    def attach_slot(
+        self,
+        workspace_id: str,
+        capability: str,
+        *,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableSlot:
+        """On-demand attach a capability slot to an existing workspace."""
+        if not isinstance(workspace_id, str) or not workspace_id.strip():
+            raise ValueError("workspace_id must be a non-empty string")
+        if not isinstance(capability, str) or not capability.strip():
+            raise ValueError("capability must be a non-empty string")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+
+        body: dict[str, Any] = {"capability": capability}
+        if gen is not None:
+            body["expected_generation"] = gen
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+
+        payload = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}/slots",
+            body=body,
+            headers=headers,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid slot payload: {payload!r}")
+        return ComposableSlot.from_dict(data)
+
+    def detach_slot(
+        self,
+        workspace_id: str,
+        capability: str,
+        *,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableSlotDetachResult:
+        """Revoke access and destroy a single capability slot."""
+        if not isinstance(workspace_id, str) or not workspace_id.strip():
+            raise ValueError("workspace_id must be a non-empty string")
+        if not isinstance(capability, str) or not capability.strip():
+            raise ValueError("capability must be a non-empty string")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+
+        path = (
+            f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}"
+            f"/slots/{urllib.parse.quote(capability, safe='')}"
+        )
+        if gen is not None:
+            path = f"{path}?{urllib.parse.urlencode({'expected_generation': gen})}"
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+
+        payload = self._request("DELETE", path, headers=headers)
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            data = {}
+        return ComposableSlotDetachResult(
+            workspace_id=str(data.get("workspace_id", workspace_id)),
+            capability=str(data.get("capability", capability)),
+        )
+
+    def destroy_workspace(
+        self,
+        workspace_id: str,
+        *,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableWorkspaceDeleteResult:
+        """Destroy a composable workspace and release its WorkspaceSession."""
+        if not isinstance(workspace_id, str) or not workspace_id.strip():
+            raise ValueError("workspace_id must be a non-empty string")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+
+        path = f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}"
+        if gen is not None:
+            path = f"{path}?{urllib.parse.urlencode({'expected_generation': gen})}"
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+
+        payload = self._request("DELETE", path, headers=headers)
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            data = {}
+        return ComposableWorkspaceDeleteResult(id=str(data.get("id", workspace_id)))
+
+    def issue_slot_grant(self, workspace_id: str, capability: str) -> ComposableGrant:
+        """Issue a short-lived one-time browser grant for a web-accessible slot."""
+        if not isinstance(workspace_id, str) or not workspace_id.strip():
+            raise ValueError("workspace_id must be a non-empty string")
+        if not isinstance(capability, str) or not capability.strip():
+            raise ValueError("capability must be a non-empty string")
+        payload = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}"
+            f"/slots/{urllib.parse.quote(capability, safe='')}/grants",
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid grant payload: {payload!r}")
+        return ComposableGrant.from_dict(data)
+
+    def revoke_grant(self, grant_id: str) -> ComposableGrantRevokeResult:
+        """Immediately revoke a browser grant and close active WebSockets/streams."""
+        if not isinstance(grant_id, str) or not grant_id.strip():
+            raise ValueError("grant_id must be a non-empty string")
+        payload = self._request(
+            "DELETE",
+            f"/composable/grants/{urllib.parse.quote(grant_id, safe='')}",
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            data = {}
+        raw_revoked = data.get("revoked", True)
+        revoked = raw_revoked is True or str(raw_revoked).lower() == "true"
+        return ComposableGrantRevokeResult(
+            grant_id=str(data.get("grant_id", grant_id)),
+            revoked=revoked,
         )
 
 

@@ -1,6 +1,13 @@
 """Zero-dependency Python SDK for sandbox."""
 
 from .client import (
+    ComposableCapability,
+    ComposableGrant,
+    ComposableGrantRevokeResult,
+    ComposableSlot,
+    ComposableSlotDetachResult,
+    ComposableWorkspace,
+    ComposableWorkspaceDeleteResult,
     ExecResult,
     SandboxClient,
     SandboxError,
@@ -10,6 +17,13 @@ from .client import (
 )
 
 __all__ = [
+    "ComposableCapability",
+    "ComposableGrant",
+    "ComposableGrantRevokeResult",
+    "ComposableSlot",
+    "ComposableSlotDetachResult",
+    "ComposableWorkspace",
+    "ComposableWorkspaceDeleteResult",
     "ExecResult",
     "SandboxManager",
     "SandboxClient",

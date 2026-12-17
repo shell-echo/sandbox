@@ -90,6 +90,289 @@ test("SandboxClient execCommand forwards structured env and timeout", async () =
   assert.equal(res.data.exit_code, 0);
 });
 
+test("SandboxClient composable discovery, workspace/slot lifecycle, ETag/If-Match, and grants", async () => {
+  const calls = [];
+  let generation = 0;
+  const workspaces = new Map();
+  let gatewayEnabled = true;
+
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok-composable",
+    fetchImpl: async (url, init = {}) => {
+      const parsed = new URL(url);
+      const method = init.method ?? "GET";
+      const body = init.body ? JSON.parse(init.body) : undefined;
+      const headers = init.headers ?? {};
+      calls.push({ method, path: parsed.pathname + parsed.search, headers, body });
+
+      if (headers.Authorization !== "Bearer tok-composable") {
+        return new Response(
+          JSON.stringify({ code: "unauthorized", message: "auth required", success: false }),
+          { status: 401, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (method === "GET" && parsed.pathname === "/composable/capabilities") {
+        return new Response(
+          JSON.stringify({
+            code: "ok",
+            message: "success",
+            success: true,
+            data: [
+              {
+                id: "coding",
+                adapter: "exec",
+                description: "Coding baseline",
+                workspace_mount_mode: "rw",
+                web_accessible: false,
+              },
+              {
+                id: "vscode",
+                adapter: "web-vscode",
+                description: "On-demand VS Code",
+                workspace_mount_mode: "rw",
+                web_accessible: gatewayEnabled,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (method === "POST" && parsed.pathname === "/composable/workspaces") {
+        generation += 1;
+        const ws = {
+          id: body.id,
+          generation,
+          state: "ready",
+          slots: body.capabilities.map((cap) => ({
+            capability: cap,
+            slot_id: `${body.id}-${cap}-${generation}`,
+            state: "ready",
+            web_accessible: cap === "vscode" && gatewayEnabled,
+            created_at: "2026-12-17T00:00:00Z",
+          })),
+          created_at: "2026-12-17T00:00:00Z",
+          updated_at: "2026-12-17T00:00:00Z",
+        };
+        workspaces.set(ws.id, ws);
+        return new Response(
+          JSON.stringify({ code: "ok", message: "success", success: true, data: ws }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json", ETag: `"${generation}"` },
+          }
+        );
+      }
+
+      if (method === "GET" && parsed.pathname === "/composable/workspaces") {
+        return new Response(
+          JSON.stringify({
+            code: "ok",
+            message: "success",
+            success: true,
+            data: [...workspaces.values()],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      const inspectMatch = parsed.pathname.match(/^\/composable\/workspaces\/([^/]+)$/);
+      if (method === "GET" && inspectMatch) {
+        const ws = workspaces.get(decodeURIComponent(inspectMatch[1]));
+        if (!ws) {
+          return new Response(JSON.stringify({ code: "instance_not_found", success: false }), { status: 404 });
+        }
+        return new Response(
+          JSON.stringify({ code: "ok", message: "success", success: true, data: ws }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json", ETag: `"${ws.generation}"` },
+          }
+        );
+      }
+
+      const checkGen = (ws, bodyGen) => {
+        const rawIfMatch = headers["If-Match"];
+        const qGen = parsed.searchParams.get("expected_generation");
+        const parsedIfMatch = rawIfMatch ? Number(String(rawIfMatch).replaceAll('"', "")) : undefined;
+        const parsedQ = qGen ? Number(qGen) : undefined;
+        const expected = bodyGen ?? parsedIfMatch ?? parsedQ;
+        if (expected !== undefined && expected !== ws.generation) {
+          return new Response(
+            JSON.stringify({ code: "instance_workspace_busy", message: "stale generation", success: false }),
+            { status: 409, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return null;
+      };
+
+      const attachMatch = parsed.pathname.match(/^\/composable\/workspaces\/([^/]+)\/slots$/);
+      if (method === "POST" && attachMatch) {
+        const ws = workspaces.get(decodeURIComponent(attachMatch[1]));
+        const conflict = checkGen(ws, body.expected_generation);
+        if (conflict) return conflict;
+        const slot = {
+          capability: body.capability,
+          slot_id: `${ws.id}-${body.capability}-${ws.generation}`,
+          state: "ready",
+          web_accessible: body.capability === "vscode" && gatewayEnabled,
+          created_at: "2026-12-17T00:00:02Z",
+        };
+        ws.slots.push(slot);
+        return new Response(
+          JSON.stringify({ code: "ok", message: "success", success: true, data: slot }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      const grantMatch = parsed.pathname.match(/^\/composable\/workspaces\/([^/]+)\/slots\/([^/]+)\/grants$/);
+      if (method === "POST" && grantMatch) {
+        if (!gatewayEnabled) {
+          return new Response(
+            JSON.stringify({ code: "gateway_unavailable", message: "web gateway is not enabled" }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        const cap = decodeURIComponent(grantMatch[2]);
+        return new Response(
+          JSON.stringify({
+            code: "ok",
+            message: "success",
+            success: true,
+            data: {
+              grant_id: "grt-1",
+              grant_token: "tok-once-1",
+              origin: `http://${cap}-slot.localhost:8085`,
+              redeem_url: `http://${cap}-slot.localhost:8085/_sandbox/redeem`,
+              expires_at: "2026-12-17T00:05:00Z",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      const revokeMatch = parsed.pathname.match(/^\/composable\/grants\/([^/]+)$/);
+      if (method === "DELETE" && revokeMatch) {
+        const gid = decodeURIComponent(revokeMatch[1]);
+        return new Response(
+          JSON.stringify({
+            code: "ok",
+            message: "success",
+            success: true,
+            data: { grant_id: gid, revoked: "true" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      const detachMatch = parsed.pathname.match(/^\/composable\/workspaces\/([^/]+)\/slots\/([^/]+)$/);
+      if (method === "DELETE" && detachMatch) {
+        const ws = workspaces.get(decodeURIComponent(detachMatch[1]));
+        const conflict = checkGen(ws, undefined);
+        if (conflict) return conflict;
+        const cap = decodeURIComponent(detachMatch[2]);
+        ws.slots = ws.slots.filter((s) => s.capability !== cap);
+        return new Response(
+          JSON.stringify({
+            code: "ok",
+            message: "success",
+            success: true,
+            data: { workspace_id: ws.id, capability: cap },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (method === "DELETE" && inspectMatch) {
+        const ws = workspaces.get(decodeURIComponent(inspectMatch[1]));
+        const conflict = checkGen(ws, undefined);
+        if (conflict) return conflict;
+        workspaces.delete(ws.id);
+        return new Response(
+          JSON.stringify({ code: "ok", message: "success", success: true, data: { id: ws.id } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const caps = await client.listCapabilities();
+  assert.deepEqual(
+    caps.map((c) => c.id),
+    ["coding", "vscode"]
+  );
+
+  const ws = await client.createWorkspace({ id: "ws-ts", capabilities: ["coding"] });
+  assert.equal(ws.id, "ws-ts");
+  assert.equal(ws.generation, 1);
+  assert.equal(ws.etag, '"1"');
+
+  const listed = await client.listWorkspaces();
+  assert.equal(listed.length, 1);
+
+  const slot = await client.attachSlot("ws-ts", {
+    capability: "vscode",
+    expectedGeneration: ws.generation,
+    ifMatch: ws.etag,
+  });
+  assert.equal(slot.capability, "vscode");
+  assert.equal(slot.web_accessible, true);
+  assert.deepEqual(calls.at(-1).body, { capability: "vscode", expected_generation: 1 });
+  assert.equal(calls.at(-1).headers["If-Match"], '"1"');
+
+  const inspected = await client.inspectWorkspace("ws-ts");
+  assert.equal(inspected.etag, '"1"');
+  assert.equal(inspected.slots.length, 2);
+
+  const grant = await client.issueSlotGrant("ws-ts", "vscode");
+  assert.equal(grant.grant_id, "grt-1");
+  assert.match(grant.redeem_url, /\/_sandbox\/redeem$/);
+
+  const revoked = await client.revokeGrant("grt-1");
+  assert.deepEqual(revoked, { grant_id: "grt-1", revoked: true });
+
+  const detached = await client.detachSlot("ws-ts", "vscode", {
+    expectedGeneration: 1,
+    ifMatch: 1,
+  });
+  assert.deepEqual(detached, { workspace_id: "ws-ts", capability: "vscode" });
+  assert.equal(calls.at(-1).path, "/composable/workspaces/ws-ts/slots/vscode?expected_generation=1");
+  assert.equal(calls.at(-1).headers["If-Match"], '"1"');
+
+  // Destroy gen 1 -> recreate gen 2 -> stale gen 1 attach fails with 409 Conflict.
+  const deleted = await client.destroyWorkspace("ws-ts", { ifMatch: inspected.etag });
+  assert.deepEqual(deleted, { id: "ws-ts" });
+
+  const ws2 = await client.createWorkspace({ id: "ws-ts", capabilities: ["coding"] });
+  assert.equal(ws2.generation, 2);
+  assert.equal(ws2.etag, '"2"');
+
+  // Omit expected_generation completely when not supplied.
+  await client.attachSlot("ws-ts", { capability: "vscode" });
+  assert.deepEqual(calls.at(-1).body, { capability: "vscode" });
+
+  await assert.rejects(
+    () => client.attachSlot("ws-ts", { capability: "vscode", expectedGeneration: 1 }),
+    (err) => err instanceof SandboxError && err.status === 409 && err.code === "instance_workspace_busy"
+  );
+
+  gatewayEnabled = false;
+  await assert.rejects(
+    () => client.issueSlotGrant("ws-ts", "vscode"),
+    (err) => err instanceof SandboxError && err.status === 503 && err.code === "gateway_unavailable"
+  );
+
+  // Client-side validation rejects 0 / negative / empty preconditions before hitting network.
+  await assert.rejects(() => client.attachSlot("ws-ts", { capability: "vscode", expectedGeneration: 0 }), /positive/);
+  await assert.rejects(() => client.detachSlot("ws-ts", "vscode", { ifMatch: 0 }), /positive/);
+  await assert.rejects(() => client.destroyWorkspace("ws-ts", { ifMatch: "  " }), /non-empty/);
+  await assert.rejects(() => client.revokeGrant(""), /non-empty/);
+});
+
 test("SandboxViewer desktop control connects, binds video, sends input, and cleans up", async () => {
   const { pc, transceivers, channels, sent } = makeFakePeerConnection();
   const videoEl = { srcObject: null, played: false, play() { this.played = true; } };

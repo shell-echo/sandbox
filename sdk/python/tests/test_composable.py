@@ -1,0 +1,454 @@
+import http.server
+import json
+import threading
+import unittest
+from urllib.parse import parse_qs, unquote, urlparse
+
+from sandbox import (
+    ComposableCapability,
+    ComposableGrant,
+    ComposableGrantRevokeResult,
+    ComposableSlot,
+    ComposableSlotDetachResult,
+    ComposableWorkspace,
+    ComposableWorkspaceDeleteResult,
+    SandboxClient,
+    SandboxError,
+)
+
+
+class _ComposableMockHandler(http.server.BaseHTTPRequestHandler):
+    auth_token = "tok-composable-secret"
+    gateway_enabled = True
+    generation_seq = 0
+    workspaces: dict[str, dict] = {}
+    grants: dict[str, dict] = {}
+    last_requests: list[dict] = []
+
+    def log_message(self, format, *args):  # noqa: A002
+        return
+
+    def _send(self, code: int, payload: dict, extra_headers: dict[str, str] | None = None) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _check_auth(self) -> bool:
+        if self.headers.get("Authorization") != f"Bearer {self.auth_token}":
+            self._send(401, {"code": "unauthorized", "message": "authentication required", "success": False})
+            return False
+        return True
+
+    def _parse_expected_gen(self, parsed_url, body_gen=None) -> tuple[int, str | None]:
+        expected = 0
+        if body_gen is not None:
+            if not isinstance(body_gen, int) or isinstance(body_gen, bool) or body_gen <= 0:
+                return 0, "expected_generation must be positive integer"
+            expected = body_gen
+        if_match = self.headers.get("If-Match")
+        if if_match:
+            token = if_match.strip()
+            if token.startswith('"') and token.endswith('"') and len(token) >= 3:
+                token = token[1:-1]
+            if not token.isdigit() or int(token) <= 0:
+                return 0, "malformed If-Match"
+            val = int(token)
+            if expected and expected != val:
+                return 0, "conflicting If-Match"
+            expected = val
+        qs = parse_qs(parsed_url.query)
+        for raw in qs.get("expected_generation", []):
+            if not raw.isdigit() or int(raw) <= 0:
+                return 0, "malformed expected_generation"
+            val = int(raw)
+            if expected and expected != val:
+                return 0, "conflicting expected_generation"
+            expected = val
+        return expected, None
+
+    def _record(self, method: str, body: dict | None = None) -> None:
+        self.last_requests.append(
+            {
+                "method": method,
+                "path": self.path,
+                "authorization": self.headers.get("Authorization"),
+                "if_match": self.headers.get("If-Match"),
+                "body": body,
+            }
+        )
+
+    def do_GET(self):
+        self._record("GET")
+        if not self._check_auth():
+            return
+        parsed = urlparse(self.path)
+        if parsed.path == "/composable/capabilities":
+            self._send(
+                200,
+                {
+                    "code": "ok",
+                    "message": "success",
+                    "success": True,
+                    "data": [
+                        {
+                            "id": "coding",
+                            "adapter": "exec",
+                            "description": "Lightweight Linux coding baseline",
+                            "workspace_mount_mode": "rw",
+                            "web_accessible": False,
+                        },
+                        {
+                            "id": "vscode",
+                            "adapter": "web-vscode",
+                            "description": "On-demand code-server over UDS",
+                            "workspace_mount_mode": "rw",
+                            "web_accessible": self.gateway_enabled,
+                        },
+                        {
+                            "id": "full",
+                            "adapter": "desktop",
+                            "description": "Composite coding + browser + desktop",
+                            "workspace_mount_mode": "rw",
+                            "web_accessible": False,
+                            "composite_provides": ["coding", "browser", "desktop"],
+                        },
+                    ],
+                },
+            )
+            return
+        if parsed.path == "/composable/workspaces":
+            self._send(
+                200,
+                {
+                    "code": "ok",
+                    "message": "success",
+                    "success": True,
+                    "data": list(self.workspaces.values()),
+                },
+            )
+            return
+        if parsed.path.startswith("/composable/workspaces/"):
+            ws_id = unquote(parsed.path.split("/", 3)[3])
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance_not_found", "message": "not found", "success": False})
+                return
+            self._send(
+                200,
+                {"code": "ok", "message": "success", "success": True, "data": ws},
+                extra_headers={"ETag": f'"{ws["generation"]}"'},
+            )
+            return
+        self._send(404, {"code": "not_found", "message": "not found", "success": False})
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        raw = self.rfile.read(length).decode("utf-8") if length else ""
+        body = json.loads(raw) if raw else {}
+        self._record("POST", body if raw else None)
+        if not self._check_auth():
+            return
+        parsed = urlparse(self.path)
+
+        if parsed.path == "/composable/workspaces":
+            ws_id = body.get("id", "")
+            caps = body.get("capabilities", [])
+            if ws_id in self.workspaces:
+                self._send(409, {"code": "instance_already_exists", "message": "exists", "success": False})
+                return
+            _ComposableMockHandler.generation_seq += 1
+            gen = _ComposableMockHandler.generation_seq
+            slots = [
+                {
+                    "capability": cap,
+                    "slot_id": f"{ws_id}-{cap}-{gen}",
+                    "state": "ready",
+                    "web_accessible": cap in ("vscode", "jupyter") and self.gateway_enabled,
+                    "created_at": "2026-12-17T00:00:00Z",
+                }
+                for cap in sorted(caps)
+            ]
+            ws = {
+                "id": ws_id,
+                "generation": gen,
+                "state": "ready",
+                "slots": slots,
+                "created_at": "2026-12-17T00:00:00Z",
+                "updated_at": "2026-12-17T00:00:01Z",
+            }
+            self.workspaces[ws_id] = ws
+            self._send(
+                200,
+                {"code": "ok", "message": "success", "success": True, "data": ws},
+                extra_headers={"ETag": f'"{gen}"'},
+            )
+            return
+
+        parts = [unquote(p) for p in parsed.path.strip("/").split("/")]
+        if len(parts) == 4 and parts[0] == "composable" and parts[1] == "workspaces" and parts[3] == "slots":
+            ws_id = parts[2]
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance_not_found", "message": "not found", "success": False})
+                return
+            if "expected_generation" in body and body["expected_generation"] is None:
+                self._send(400, {"code": "instance_invalid_spec", "message": "null expected_generation", "success": False})
+                return
+            expected, err = self._parse_expected_gen(parsed, body.get("expected_generation"))
+            if err:
+                self._send(400, {"code": "instance_invalid_spec", "message": err, "success": False})
+                return
+            if expected and expected != ws["generation"]:
+                self._send(409, {"code": "instance_workspace_busy", "message": "stale generation", "success": False})
+                return
+            cap = body.get("capability", "")
+            slot = {
+                "capability": cap,
+                "slot_id": f"{ws_id}-{cap}-{ws['generation']}",
+                "state": "ready",
+                "web_accessible": cap in ("vscode", "jupyter") and self.gateway_enabled,
+                "created_at": "2026-12-17T00:00:02Z",
+            }
+            ws["slots"] = sorted([s for s in ws["slots"] if s["capability"] != cap] + [slot], key=lambda s: s["capability"])
+            self._send(200, {"code": "ok", "message": "success", "success": True, "data": slot})
+            return
+
+        if len(parts) == 6 and parts[:2] == ["composable", "workspaces"] and parts[3] == "slots" and parts[5] == "grants":
+            if not self.gateway_enabled:
+                self._send(503, {"code": "gateway_unavailable", "message": "web gateway is not enabled"})
+                return
+            ws_id, cap = parts[2], parts[4]
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance_not_found", "message": "not found", "success": False})
+                return
+            if not any(s["capability"] == cap and s["web_accessible"] for s in ws["slots"]):
+                self._send(400, {"code": "instance_invalid_spec", "message": "not web accessible", "success": False})
+                return
+            grant_id = f"grt-{len(self.grants) + 1}"
+            grant = {
+                "grant_id": grant_id,
+                "grant_token": f"secret-token-{grant_id}",
+                "origin": f"http://{cap}-slot.localhost:8085",
+                "redeem_url": f"http://{cap}-slot.localhost:8085/_sandbox/redeem",
+                "expires_at": "2026-12-17T00:05:00Z",
+            }
+            self.grants[grant_id] = grant
+            self._send(200, {"code": "ok", "message": "success", "success": True, "data": grant})
+            return
+
+        self._send(404, {"code": "not_found", "message": "not found", "success": False})
+
+    def do_DELETE(self):
+        self._record("DELETE")
+        if not self._check_auth():
+            return
+        parsed = urlparse(self.path)
+        parts = [unquote(p) for p in parsed.path.strip("/").split("/")]
+
+        if len(parts) == 3 and parts[:2] == ["composable", "grants"]:
+            if not self.gateway_enabled:
+                self._send(503, {"code": "gateway_unavailable", "message": "web gateway is not enabled"})
+                return
+            grant_id = parts[2]
+            if grant_id not in self.grants:
+                self._send(404, {"code": "instance_not_found", "message": "grant not found", "success": False})
+                return
+            self.grants.pop(grant_id, None)
+            self._send(
+                200,
+                {
+                    "code": "ok",
+                    "message": "success",
+                    "success": True,
+                    "data": {"grant_id": grant_id, "revoked": "true"},
+                },
+            )
+            return
+
+        if len(parts) == 5 and parts[:2] == ["composable", "workspaces"] and parts[3] == "slots":
+            ws_id, cap = parts[2], parts[4]
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance_not_found", "message": "not found", "success": False})
+                return
+            expected, err = self._parse_expected_gen(parsed)
+            if err:
+                self._send(400, {"code": "instance_invalid_spec", "message": err, "success": False})
+                return
+            if expected and expected != ws["generation"]:
+                self._send(409, {"code": "instance_workspace_busy", "message": "stale generation", "success": False})
+                return
+            ws["slots"] = [s for s in ws["slots"] if s["capability"] != cap]
+            self._send(
+                200,
+                {
+                    "code": "ok",
+                    "message": "success",
+                    "success": True,
+                    "data": {"workspace_id": ws_id, "capability": cap},
+                },
+            )
+            return
+
+        if len(parts) == 3 and parts[:2] == ["composable", "workspaces"]:
+            ws_id = parts[2]
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance_not_found", "message": "not found", "success": False})
+                return
+            expected, err = self._parse_expected_gen(parsed)
+            if err:
+                self._send(400, {"code": "instance_invalid_spec", "message": err, "success": False})
+                return
+            if expected and expected != ws["generation"]:
+                self._send(409, {"code": "instance_workspace_busy", "message": "stale generation", "success": False})
+                return
+            self.workspaces.pop(ws_id, None)
+            self._send(200, {"code": "ok", "message": "success", "success": True, "data": {"id": ws_id}})
+            return
+
+        self._send(404, {"code": "not_found", "message": "not found", "success": False})
+
+
+class TestPythonComposableSDK(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _ComposableMockHandler)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def setUp(self):
+        _ComposableMockHandler.gateway_enabled = True
+        _ComposableMockHandler.generation_seq = 0
+        _ComposableMockHandler.workspaces.clear()
+        _ComposableMockHandler.grants.clear()
+        _ComposableMockHandler.last_requests.clear()
+        self.client = SandboxClient(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            api_token=_ComposableMockHandler.auth_token,
+        )
+
+    def test_full_composable_lifecycle_with_etag_if_match_and_grants(self):
+        caps = self.client.list_capabilities()
+        self.assertEqual([c.id for c in caps], ["coding", "vscode", "full"])
+        self.assertIsInstance(caps[0], ComposableCapability)
+        self.assertTrue(caps[1].web_accessible)
+        self.assertEqual(caps[2].composite_provides, ("coding", "browser", "desktop"))
+
+        ws = self.client.create_workspace("ws-alpha", ["coding"])
+        self.assertIsInstance(ws, ComposableWorkspace)
+        self.assertEqual(ws.id, "ws-alpha")
+        self.assertEqual(ws.generation, 1)
+        self.assertEqual(ws.etag, '"1"')
+        self.assertEqual([s.capability for s in ws.slots], ["coding"])
+
+        listed = self.client.list_workspaces()
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0].id, "ws-alpha")
+
+        # Attach vscode using expected_generation in JSON body + If-Match from ETag.
+        slot = self.client.attach_slot("ws-alpha", "vscode", expected_generation=ws.generation, if_match=ws.etag)
+        self.assertIsInstance(slot, ComposableSlot)
+        self.assertEqual(slot.capability, "vscode")
+        self.assertTrue(slot.web_accessible)
+        attach_req = _ComposableMockHandler.last_requests[-1]
+        self.assertEqual(attach_req["body"], {"capability": "vscode", "expected_generation": 1})
+        self.assertEqual(attach_req["if_match"], '"1"')
+
+        # Inspect workspace refreshes ETag and slots.
+        inspected = self.client.inspect_workspace("ws-alpha")
+        self.assertEqual(inspected.etag, '"1"')
+        self.assertEqual([s.capability for s in inspected.slots], ["coding", "vscode"])
+
+        # Issue and revoke one-time browser grant.
+        grant = self.client.issue_slot_grant("ws-alpha", "vscode")
+        self.assertIsInstance(grant, ComposableGrant)
+        self.assertTrue(grant.grant_token.startswith("secret-token-"))
+        self.assertIn("/_sandbox/redeem", grant.redeem_url)
+
+        revoked = self.client.revoke_grant(grant.grant_id)
+        self.assertEqual(revoked, ComposableGrantRevokeResult(grant_id=grant.grant_id, revoked=True))
+
+        # Detach slot with query expected_generation + int if_match.
+        detached = self.client.detach_slot("ws-alpha", "vscode", expected_generation=1, if_match=1)
+        self.assertEqual(detached, ComposableSlotDetachResult(workspace_id="ws-alpha", capability="vscode"))
+        detach_req = _ComposableMockHandler.last_requests[-1]
+        self.assertEqual(detach_req["path"], "/composable/workspaces/ws-alpha/slots/vscode?expected_generation=1")
+        self.assertEqual(detach_req["if_match"], '"1"')
+
+        # Destroy workspace with ETag If-Match.
+        deleted = self.client.destroy_workspace("ws-alpha", if_match=inspected.etag)
+        self.assertEqual(deleted, ComposableWorkspaceDeleteResult(id="ws-alpha"))
+        self.assertEqual(_ComposableMockHandler.last_requests[-1]["if_match"], '"1"')
+
+    def test_stale_generation_conflict_and_gateway_unavailable(self):
+        ws1 = self.client.create_workspace("ws-gen", ["coding"])
+        self.assertEqual(ws1.generation, 1)
+        self.client.destroy_workspace("ws-gen", expected_generation=1)
+        ws2 = self.client.create_workspace("ws-gen", ["coding"])
+        self.assertEqual(ws2.generation, 2)
+        self.assertEqual(ws2.etag, '"2"')
+
+        # Attach without expected_generation omits the JSON key completely.
+        self.client.attach_slot("ws-gen", "vscode")
+        self.assertEqual(_ComposableMockHandler.last_requests[-1]["body"], {"capability": "vscode"})
+
+        # Stale generation returns 409 Conflict across attach, detach, and destroy.
+        with self.assertRaises(SandboxError) as ctx_attach:
+            self.client.attach_slot("ws-gen", "vscode", expected_generation=1)
+        self.assertEqual(ctx_attach.exception.status, 409)
+
+        with self.assertRaises(SandboxError) as ctx_detach:
+            self.client.detach_slot("ws-gen", "vscode", if_match='"1"')
+        self.assertEqual(ctx_detach.exception.status, 409)
+
+        with self.assertRaises(SandboxError) as ctx_destroy:
+            self.client.destroy_workspace("ws-gen", expected_generation=1)
+        self.assertEqual(ctx_destroy.exception.status, 409)
+
+        # Disabled gateway surfaces 503 + structured error code.
+        _ComposableMockHandler.gateway_enabled = False
+        with self.assertRaises(SandboxError) as ctx_gw:
+            self.client.issue_slot_grant("ws-gen", "vscode")
+        self.assertEqual(ctx_gw.exception.status, 503)
+        self.assertEqual(ctx_gw.exception.code, "gateway_unavailable")
+
+    def test_client_side_precondition_and_input_validation(self):
+        with self.assertRaises(ValueError):
+            self.client.create_workspace("", ["coding"])
+        with self.assertRaises(ValueError):
+            self.client.attach_slot("ws-1", "vscode", expected_generation=0)
+        with self.assertRaises(ValueError):
+            self.client.attach_slot("ws-1", "vscode", expected_generation=-3)
+        with self.assertRaises(ValueError):
+            self.client.attach_slot("ws-1", "vscode", expected_generation=True)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            self.client.detach_slot("ws-1", "vscode", if_match=0)
+        with self.assertRaises(ValueError):
+            self.client.destroy_workspace("ws-1", if_match="   ")
+        with self.assertRaises(ValueError):
+            self.client.revoke_grant("")
+
+        # Unauthorized client raises SandboxError(401).
+        unauth = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        with self.assertRaises(SandboxError) as ctx_auth:
+            unauth.list_capabilities()
+        self.assertEqual(ctx_auth.exception.status, 401)
+        self.assertEqual(ctx_auth.exception.code, "unauthorized")
+
+
+if __name__ == "__main__":
+    unittest.main()
