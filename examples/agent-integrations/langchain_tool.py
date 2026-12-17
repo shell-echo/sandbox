@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -113,7 +114,8 @@ class _InMemorySession:
 def main() -> None:
     parser = argparse.ArgumentParser(description="LangChain / LangGraph BaseTool adapter for sandbox")
     parser.add_argument("--demo", action="store_true", help="Run self-contained tool verification")
-    parser.add_argument("--endpoint", default="http://127.0.0.1:8080")
+    parser.add_argument("--endpoint", default=os.environ.get("SANDBOX_URL", "http://127.0.0.1:8080"))
+    parser.add_argument("--token", default=os.environ.get("SANDBOX_TOKEN", ""))
     args = parser.parse_args()
 
     if args.demo:
@@ -125,7 +127,7 @@ def main() -> None:
         print("[exec]", exec_tool.invoke({"command": "python3 /mnt/user-data/workspace/hello.py"}).strip())
         return
 
-    mgr = SandboxManager(endpoint=args.endpoint)
+    mgr = SandboxManager(endpoint=args.endpoint, api_token=args.token or None)
     sid = mgr.acquire(session_key="langchain-demo")
     try:
         session = mgr.get(sid)

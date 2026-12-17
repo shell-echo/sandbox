@@ -424,6 +424,11 @@ test("SandboxClient rejects HTTP 200 success:false, missing confirmation fields,
   // Mismatched workspace_id/id confirmation throws.
   nextResponse = () => new Response(JSON.stringify({ success: true, data: { id: "wrong-ws" } }), { status: 200 });
   await assert.rejects(() => client.destroyWorkspace("ws-1"), /mismatch/);
+
+  // Ordinary management routes explicitly disable HTTP redirects (redirect: "error").
+  nextResponse = () => new Response(JSON.stringify({ success: true, data: { exit_code: 0, stdout: "", stderr: "" } }), { status: 200 });
+  await client.execCommand("sb-1", { command: "echo hi" });
+  assert.equal(capturedRedirect, "error");
 });
 
 test("SandboxViewer desktop control connects, binds video, sends input, and cleans up", async () => {
@@ -443,7 +448,7 @@ test("SandboxViewer desktop control connects, binds video, sends input, and clea
     onStateChange: (s) => states.push(s),
     peerConnectionFactory: () => pc,
     fetchImpl: async (url, init) => {
-      capturedReq = { url, headers: init.headers, body: JSON.parse(init.body) };
+      capturedReq = { url, headers: init.headers, redirect: init.redirect, body: JSON.parse(init.body) };
       return new Response(
         JSON.stringify({
           answer: { type: "answer", sdp: "v=0\r\n" },
@@ -459,6 +464,7 @@ test("SandboxViewer desktop control connects, binds video, sends input, and clea
   const session = await viewer.connect();
   assert.equal(session.connectionId, "conn-1");
   assert.equal(session.recordingMode, "required");
+  assert.equal(capturedReq.redirect, "error");
   assert.equal(capturedReq.headers.Authorization, "Ticket ticket-xyz");
   assert.equal(capturedReq.body.media.video_codec, "video/VP8");
   assert.equal(capturedReq.body.control_data_channel, true);

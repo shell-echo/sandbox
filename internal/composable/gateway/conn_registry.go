@@ -49,12 +49,20 @@ func (c *cancelCloser) Finish() {
 	c.mu.Unlock()
 }
 
+const (
+	defaultRevokedRetention    = 15 * time.Minute
+	opportunisticPruneMinCount = 1024
+	maxOpportunisticPruneEvery = time.Minute
+)
+
 // ActiveConnRegistry indexes all live WebSocket connections AND active HTTP
 // proxy streams by BOTH BrowserSession ID and (slotID, slotGen), and maintains
 // an isolated per-(slotID, slotGen) *http.Transport so upstream connections are
 // never pooled across slots or generations (P0-05, P1-E).
 type ActiveConnRegistry struct {
-	maxPerSlot int
+	maxPerSlot       int
+	revokedRetention time.Duration
+	clock            func() time.Time
 
 	mu             sync.Mutex
 	closed         bool
@@ -62,24 +70,39 @@ type ActiveConnRegistry struct {
 	bySlot         map[slotTransportKey]map[io.Closer]struct{}
 	wsCountBySlot  map[slotTransportKey]int
 	transports     map[slotTransportKey]*http.Transport
-	revokedSession map[string]struct{}
-	revokedSlot    map[slotTransportKey]struct{}
+	revokedSession map[string]time.Time
+	revokedSlot    map[slotTransportKey]time.Time
+	lastPrune      time.Time
 	wg             sync.WaitGroup
 }
 
 // NewActiveConnRegistry creates a bounded connection & transport registry.
 func NewActiveConnRegistry(maxPerSlot int) *ActiveConnRegistry {
+	return NewActiveConnRegistryWithOptions(maxPerSlot, defaultRevokedRetention, nil)
+}
+
+// NewActiveConnRegistryWithOptions creates a bounded connection & transport
+// registry with configurable revocation-tombstone retention and clock.
+func NewActiveConnRegistryWithOptions(maxPerSlot int, revokedRetention time.Duration, clock func() time.Time) *ActiveConnRegistry {
 	if maxPerSlot <= 0 {
 		maxPerSlot = 32
 	}
+	if revokedRetention <= 0 {
+		revokedRetention = defaultRevokedRetention
+	}
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
 	return &ActiveConnRegistry{
-		maxPerSlot:     maxPerSlot,
-		bySession:      make(map[string]map[io.Closer]struct{}),
-		bySlot:         make(map[slotTransportKey]map[io.Closer]struct{}),
-		wsCountBySlot:  make(map[slotTransportKey]int),
-		transports:     make(map[slotTransportKey]*http.Transport),
-		revokedSession: make(map[string]struct{}),
-		revokedSlot:    make(map[slotTransportKey]struct{}),
+		maxPerSlot:       maxPerSlot,
+		revokedRetention: revokedRetention,
+		clock:            clock,
+		bySession:        make(map[string]map[io.Closer]struct{}),
+		bySlot:           make(map[slotTransportKey]map[io.Closer]struct{}),
+		wsCountBySlot:    make(map[slotTransportKey]int),
+		transports:       make(map[slotTransportKey]*http.Transport),
+		revokedSession:   make(map[string]time.Time),
+		revokedSlot:      make(map[slotTransportKey]time.Time),
 	}
 }
 
@@ -210,14 +233,18 @@ func (r *ActiveConnRegistry) TransportForSlot(slotID string, slotGen uint64, idl
 
 // RevokeSession immediately closes every active connection bound to sessionID.
 func (r *ActiveConnRegistry) RevokeSession(sessionID string) int {
+	now := r.clock()
 	r.mu.Lock()
-	r.revokedSession[sessionID] = struct{}{}
+	r.revokedSession[sessionID] = now
 	var toClose []io.Closer
 	if set := r.bySession[sessionID]; set != nil {
 		for c := range set {
 			toClose = append(toClose, c)
 		}
 		delete(r.bySession, sessionID)
+	}
+	if r.shouldOpportunisticPruneLocked(now) {
+		r.pruneRevokedLocked(now)
 	}
 	r.mu.Unlock()
 
@@ -231,17 +258,18 @@ func (r *ActiveConnRegistry) RevokeSession(sessionID string) int {
 // transport bound to (slotID, slotGen). If slotGen == 0, all generations of
 // slotID are terminated.
 func (r *ActiveConnRegistry) RevokeSlot(slotID string, slotGen uint64) int {
+	now := r.clock()
 	r.mu.Lock()
 	var toClose []io.Closer
 	var transports []*http.Transport
 
 	if slotGen != 0 {
 		sk := slotTransportKey{slotID: slotID, slotGen: slotGen}
-		r.revokedSlot[sk] = struct{}{}
+		r.revokedSlot[sk] = now
 	}
 	for sk, set := range r.bySlot {
 		if sk.slotID == slotID && (slotGen == 0 || sk.slotGen == slotGen) {
-			r.revokedSlot[sk] = struct{}{}
+			r.revokedSlot[sk] = now
 			for c := range set {
 				toClose = append(toClose, c)
 			}
@@ -254,6 +282,9 @@ func (r *ActiveConnRegistry) RevokeSlot(slotID string, slotGen uint64) int {
 			delete(r.transports, sk)
 		}
 	}
+	if r.shouldOpportunisticPruneLocked(now) {
+		r.pruneRevokedLocked(now)
+	}
 	r.mu.Unlock()
 
 	for _, c := range toClose {
@@ -263,6 +294,49 @@ func (r *ActiveConnRegistry) RevokeSlot(slotID string, slotGen uint64) int {
 		tr.CloseIdleConnections()
 	}
 	return len(toClose)
+}
+
+// PruneRevoked reclaims expired session and slot revocation tombstones whose
+// retention window has elapsed, preventing unbounded memory growth in
+// long-running controllers while preserving race fencing for live sessions.
+func (r *ActiveConnRegistry) PruneRevoked() int {
+	now := r.clock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pruneRevokedLocked(now)
+}
+
+func (r *ActiveConnRegistry) shouldOpportunisticPruneLocked(now time.Time) bool {
+	if len(r.revokedSession)+len(r.revokedSlot) < opportunisticPruneMinCount {
+		return false
+	}
+	interval := r.revokedRetention / 4
+	if interval > maxOpportunisticPruneEvery {
+		interval = maxOpportunisticPruneEvery
+	}
+	if interval < time.Second {
+		interval = time.Second
+	}
+	return r.lastPrune.IsZero() || now.Sub(r.lastPrune) >= interval
+}
+
+func (r *ActiveConnRegistry) pruneRevokedLocked(now time.Time) int {
+	r.lastPrune = now
+	cutoff := now.Add(-r.revokedRetention)
+	pruned := 0
+	for sid, revokedAt := range r.revokedSession {
+		if revokedAt.Before(cutoff) && len(r.bySession[sid]) == 0 {
+			delete(r.revokedSession, sid)
+			pruned++
+		}
+	}
+	for sk, revokedAt := range r.revokedSlot {
+		if revokedAt.Before(cutoff) && len(r.bySlot[sk]) == 0 && r.transports[sk] == nil {
+			delete(r.revokedSlot, sk)
+			pruned++
+		}
+	}
+	return pruned
 }
 
 // BeginClose permanently closes the registry against new registrations and

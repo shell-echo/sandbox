@@ -20,5 +20,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test tests/sdk.test.mjs"
   },
+  "devDependencies": {
+    "typescript": "5.8.3"
+  },
   "license": "MIT"
 }

@@ -225,10 +225,8 @@ export class SandboxClient {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      redirect: redirectMode ?? "error",
     };
-    if (redirectMode !== undefined) {
-      init.redirect = redirectMode;
-    }
     const resp = await this.fetchFn(`${this.endpoint}${path}`, init);
     const text = await resp.text();
     let parsed: unknown = null;

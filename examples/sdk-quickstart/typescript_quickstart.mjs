@@ -95,6 +95,7 @@ async function main() {
   const id = created?.data?.id ?? created?.id;
   console.log("[2/5] Created instance:", id);
 
+  let mainErr = null;
   try {
     await client.startInstance(id);
     const execRes = await client.execCommand(id, {
@@ -115,10 +116,28 @@ async function main() {
     } else {
       console.log("[4/5] Composable discovery skipped (pass --token when [composable] is enabled)");
     }
+  } catch (err) {
+    mainErr = err;
+    throw err;
   } finally {
-    await client.stopInstance(id);
-    await client.removeInstance(id);
-    console.log(`[5/5] Stopped & removed instance ${id} cleanly`);
+    try {
+      await client.stopInstance(id);
+    } catch (stopErr) {
+      if (!(stopErr?.status === 404 || stopErr?.status === 409)) {
+        console.warn(`[5/5] Warning: stopInstance(${id}) failed before removal:`, stopErr.message);
+      }
+    }
+    try {
+      await client.removeInstance(id);
+      console.log(`[5/5] Stopped & removed instance ${id} cleanly`);
+    } catch (rmErr) {
+      if (rmErr?.status !== 404) {
+        if (!mainErr) {
+          throw rmErr;
+        }
+        console.warn(`[5/5] Warning: removeInstance(${id}) failed:`, rmErr.message);
+      }
+    }
   }
 }
 

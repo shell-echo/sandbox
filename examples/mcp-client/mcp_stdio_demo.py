@@ -20,9 +20,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import collections
 import http.server
 import json
 import os
+import queue
 import shlex
 import subprocess
 import threading
@@ -70,21 +72,40 @@ class _MockBackendHandler(http.server.BaseHTTPRequestHandler):
         self._send(404, {"code": "not_found", "message": "not found", "success": False})
 
 
-def _rpc(proc: subprocess.Popen[str], req_id: int, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+def _rpc(
+    proc: subprocess.Popen[str],
+    stdout_q: queue.Queue[str | None],
+    stderr_lines: collections.deque[str],
+    req_id: int,
+    method: str,
+    params: dict[str, Any] | None = None,
+    timeout: float = 30.0,
+) -> dict[str, Any]:
     msg: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id, "method": method}
     if params is not None:
         msg["params"] = params
-    assert proc.stdin is not None and proc.stdout is not None
+    assert proc.stdin is not None
     proc.stdin.write(json.dumps(msg) + "\n")
     proc.stdin.flush()
-    line = proc.stdout.readline()
-    if not line:
-        stderr = proc.stderr.read() if proc.stderr else ""
-        raise RuntimeError(f"mcp-server closed stdout unexpectedly (stderr={stderr.strip()!r})")
+    try:
+        line = stdout_q.get(timeout=timeout)
+    except queue.Empty as exc:
+        tail = "".join(stderr_lines).strip()
+        raise TimeoutError(
+            f"mcp-server timed out after {timeout:.1f}s waiting for {method} (stderr={tail!r})"
+        ) from exc
+    if line is None:
+        tail = "".join(stderr_lines).strip()
+        raise RuntimeError(f"mcp-server closed stdout unexpectedly (stderr={tail!r})")
     return json.loads(line)
 
 
-def run_mcp_session(server_cmd: list[str], sandbox_url: str, sandbox_token: str) -> None:
+def run_mcp_session(
+    server_cmd: list[str],
+    sandbox_url: str,
+    sandbox_token: str,
+    rpc_timeout: float = 30.0,
+) -> None:
     env = os.environ.copy()
     env["SANDBOX_URL"] = sandbox_url
     if sandbox_token:
@@ -100,9 +121,32 @@ def run_mcp_session(server_cmd: list[str], sandbox_url: str, sandbox_token: str)
         stderr=subprocess.PIPE,
         text=True,
     )
+    stdout_q: queue.Queue[str | None] = queue.Queue()
+    stderr_lines: collections.deque[str] = collections.deque(maxlen=64)
+
+    def _drain_stdout() -> None:
+        assert proc.stdout is not None
+        try:
+            for line in proc.stdout:
+                stdout_q.put(line)
+        finally:
+            stdout_q.put(None)
+
+    def _drain_stderr() -> None:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            stderr_lines.append(line)
+
+    out_thread = threading.Thread(target=_drain_stdout, daemon=True)
+    err_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    out_thread.start()
+    err_thread.start()
+
     try:
         init_resp = _rpc(
             proc,
+            stdout_q,
+            stderr_lines,
             1,
             "initialize",
             {
@@ -110,6 +154,7 @@ def run_mcp_session(server_cmd: list[str], sandbox_url: str, sandbox_token: str)
                 "capabilities": {},
                 "clientInfo": {"name": "sandbox-mcp-stdio-demo", "version": "0.1.0"},
             },
+            timeout=rpc_timeout,
         )
         server_info = init_resp["result"]["serverInfo"]
         print(f"[1/4] MCP initialized: {server_info['name']} v{server_info['version']}")
@@ -118,22 +163,45 @@ def run_mcp_session(server_cmd: list[str], sandbox_url: str, sandbox_token: str)
         proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
         proc.stdin.flush()
 
-        tools_resp = _rpc(proc, 2, "tools/list", {})
+        tools_resp = _rpc(proc, stdout_q, stderr_lines, 2, "tools/list", {}, timeout=rpc_timeout)
         tool_names = [t["name"] for t in tools_resp["result"]["tools"]]
         print(f"[2/4] Discovered {len(tool_names)} MCP tools: {', '.join(tool_names)}")
 
-        health_resp = _rpc(proc, 3, "tools/call", {"name": "sandbox_health", "arguments": {}})
+        health_resp = _rpc(
+            proc, stdout_q, stderr_lines, 3, "tools/call", {"name": "sandbox_health", "arguments": {}}, timeout=rpc_timeout
+        )
         print(f"[3/4] sandbox_health -> {health_resp['result']['content'][0]['text']}")
 
         if "sandbox_capabilities_list" in tool_names:
-            caps_resp = _rpc(proc, 4, "tools/call", {"name": "sandbox_capabilities_list", "arguments": {}})
+            caps_resp = _rpc(
+                proc,
+                stdout_q,
+                stderr_lines,
+                4,
+                "tools/call",
+                {"name": "sandbox_capabilities_list", "arguments": {}},
+                timeout=rpc_timeout,
+            )
             print(f"[4/4] sandbox_capabilities_list -> {caps_resp['result']['content'][0]['text']}")
         else:
             print("[4/4] Composable tools hidden (fail-closed when Composable is disabled or unauthenticated)")
     finally:
         if proc.stdin:
-            proc.stdin.close()
-        proc.wait(timeout=10)
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        out_thread.join(timeout=2)
+        err_thread.join(timeout=2)
 
 
 def main() -> None:

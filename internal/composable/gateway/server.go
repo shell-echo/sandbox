@@ -99,10 +99,15 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		cfg.IdleTimeout = 120 * time.Second
 	}
 
+	grants := NewGrantStore(cfg.BaseDomain, cfg.Port, cfg.GrantTTL, cfg.SessionTTL, cfg.Clock)
+	revokedRetention := grants.sessionTTL + 10*time.Minute
+	if revokedRetention < defaultRevokedRetention {
+		revokedRetention = defaultRevokedRetention
+	}
 	s := &Server{
 		cfg:       cfg,
-		grants:    NewGrantStore(cfg.BaseDomain, cfg.Port, cfg.GrantTTL, cfg.SessionTTL, cfg.Clock),
-		conns:     NewActiveConnRegistry(cfg.MaxConnectionsPerSlot),
+		grants:    grants,
+		conns:     NewActiveConnRegistryWithOptions(cfg.MaxConnectionsPerSlot, revokedRetention, cfg.Clock),
 		stopSweep: make(chan struct{}),
 	}
 	s.http = &http.Server{
@@ -203,6 +208,7 @@ func (s *Server) expirySweepLoop() {
 			for _, sid := range s.grants.ExpireSessions() {
 				s.conns.RevokeSession(sid)
 			}
+			s.conns.PruneRevoked()
 		}
 	}
 }

@@ -557,6 +557,33 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
                         urllib.request.urlopen(req)
                     self.assertEqual(ctx.exception.code, expected_code)
 
+            # 2b. DNS-rebinding Host header attacks MUST fail closed with 403 FORBIDDEN_HOST on BOTH GET and POST.
+            for bad_host in (f"evil.rebind.example:{wb_port}", "127.0.0.1:9999", "localhost"):
+                req_get_bad = urllib.request.Request(
+                    f"http://127.0.0.1:{wb_port}/",
+                    headers={"Host": bad_host},
+                    method="GET",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_get:
+                    urllib.request.urlopen(req_get_bad)
+                self.assertEqual(ctx_get.exception.code, 403)
+                self.assertNotIn(ctrl.workbench_token, ctx_get.exception.read().decode("utf-8"))
+
+                req_post_bad = urllib.request.Request(
+                    f"http://127.0.0.1:{wb_port}/api/slots/grant",
+                    data=b'{"capability":"vscode"}',
+                    headers={
+                        "Host": bad_host,
+                        "Origin": f"http://{bad_host}",
+                        "Content-Type": "application/json",
+                        "X-Workbench-Token": ctrl.workbench_token,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_post:
+                    urllib.request.urlopen(req_post_bad)
+                self.assertEqual(ctx_post.exception.code, 403)
+
             # 3. Valid X-Workbench-Token + matching Origin + JSON charset parameter succeeds.
             valid_hdrs = {
                 "Content-Type": "application/json; charset=utf-8",

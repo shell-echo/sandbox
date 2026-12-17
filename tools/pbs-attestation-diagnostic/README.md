@@ -50,7 +50,8 @@ review with both unchanged good cases.
 `der_metadata.py` only reads bounded certificate extension bytes. It does not
 check signatures, CA, certificate validity, SCT, revocation or Sigstore summary
 semantics. Its SAN/issuer strings are candidate frame inputs. The subsequent
-[source/observation checkpoint](../../docs/plan/product-v1-phase-6-pbs-process-observation.md)
+private source/observation checkpoint
+(`docs/plan/product-v1-phase-6-pbs-process-observation.md`, retained outside Git)
 recovers and independently reviews the three concrete certificate-summary,
 extension and Rekor-entry sources. This supplies static branch correspondence;
 all eight frames remain conditional candidates. Real execution is **HELD**

@@ -64,6 +64,33 @@ jobs:
       - name: Verify retained Product Phase 5 Desktop evidence
         run: go run ./cmd/verify-product-phase5-evidence -manifest docs/audits/product-phase-5-desktop-evidence.json
 
+  sdk-and-examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify TypeScript SDK build, types, dist sync, and tests
+        working-directory: sdk/typescript
+        run: |
+          node --version
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build
+          git diff --exit-code dist/
+          npm test
+      - name: Verify Workbench bridge and HTTP security tests
+        run: python3 -m unittest discover -s examples/demo/workbench -p 'test_*.py' -v
+      - name: Verify self-contained SDK, Composable, and Agent examples
+        run: |
+          python3 examples/sdk-quickstart/python_quickstart.py --mock
+          python3 examples/composable/python_composable_walkthrough.py --mock
+          node examples/sdk-quickstart/typescript_quickstart.mjs --mock
+          node examples/composable/ts_composable_walkthrough.mjs --mock
+          python3 examples/agent-integrations/openai_tool_agent.py --demo
+          python3 examples/agent-integrations/langchain_tool.py --demo
+          python3 examples/agent-integrations/site_to_markdown.py --demo
+          bash -n examples/composable/walkthrough.sh
+
   qualification-supervisor-runtime:
     name: qualification-supervisor-runtime (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

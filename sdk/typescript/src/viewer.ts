@@ -578,6 +578,7 @@ export class SandboxViewer {
       const resp = await this.fetchFn(this.gatewayURI, {
         method: "POST",
         credentials: "omit",
+        redirect: "error",
         signal: abortController.signal,
         headers: {
           "Content-Type": "application/json",

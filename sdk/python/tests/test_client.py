@@ -302,6 +302,63 @@ class TestPythonSDK(unittest.TestCase):
         self.assertIsNotNone(captured_timeouts[-1])
         self.assertGreaterEqual(captured_timeouts[-1], 45.0)
 
+    def test_unkeyed_acquire_uses_unique_ephemeral_names_without_persistent_volume(self):
+        manager = SandboxManager(endpoint=f"http://127.0.0.1:{self.port}")
+        sid1 = manager.acquire()
+        sid2 = manager.acquire()
+        sid_keyed = manager.acquire(session_key="persistent-session-1")
+        try:
+            self.assertNotEqual(sid1, sid2)
+            inst1 = _MockHandler.instances[sid1]
+            inst2 = _MockHandler.instances[sid2]
+            inst_keyed = _MockHandler.instances[sid_keyed]
+            self.assertTrue(inst1["name"].startswith("sandbox-ephemeral-"))
+            self.assertTrue(inst2["name"].startswith("sandbox-ephemeral-"))
+            self.assertNotEqual(inst1["name"], inst2["name"])
+            self.assertNotIn("workspace_volume", inst1)
+            self.assertNotIn("workspace_volume", inst2)
+            self.assertEqual(inst_keyed["workspace_volume"], f"ws-{inst_keyed['name']}")
+        finally:
+            manager.release(sid1)
+            manager.release(sid2)
+            manager.release(sid_keyed)
+
+    def test_acquire_start_failure_cleans_up_created_instance_and_preserves_error(self):
+        from sandbox import SandboxClient
+
+        client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        removed: list[str] = []
+        stopped: list[str] = []
+
+        def failing_start(instance_id: str):
+            raise RuntimeError(f"boom starting {instance_id}")
+
+        orig_stop = client.stop_instance
+        orig_remove = client.remove_instance
+
+        def spy_stop(instance_id: str):
+            stopped.append(instance_id)
+            return orig_stop(instance_id)
+
+        def spy_remove(instance_id: str):
+            removed.append(instance_id)
+            return orig_remove(instance_id)
+
+        client.start_instance = failing_start  # type: ignore[method-assign]
+        client.stop_instance = spy_stop  # type: ignore[method-assign]
+        client.remove_instance = spy_remove  # type: ignore[method-assign]
+
+        manager = SandboxManager(client=client)
+        with self.assertRaisesRegex(RuntimeError, "boom starting"):
+            manager.acquire(session_key="fail-start-key")
+
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(len(removed), 1)
+        self.assertEqual(stopped[0], removed[0])
+        self.assertNotIn(removed[0], _MockHandler.instances)
+        self.assertNotIn("fail-start-key", manager._key_to_sandbox)
+        self.assertNotIn(removed[0], manager._sessions)
+
 
 if __name__ == "__main__":
     unittest.main()

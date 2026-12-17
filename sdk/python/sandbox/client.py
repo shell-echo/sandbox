@@ -789,27 +789,48 @@ class SandboxManager:
     @staticmethod
     def _sandbox_name(session_key: str | None) -> str:
         if not session_key:
-            return "sandbox-ephemeral"
+            return f"sandbox-ephemeral-{uuid.uuid4().hex[:12]}"
         digest = hashlib.sha256(session_key.encode("utf-8")).hexdigest()[:12]
         return f"sandbox-{digest}"
 
     def acquire(self, session_key: str | None = None) -> str:
+        """Create and start a sandbox session.
+
+        When ``session_key`` is provided, a deterministic named
+        ``workspace_volume`` is bound so files persist across turns for that
+        key. When ``session_key`` is omitted/empty, an isolated ephemeral
+        instance name is generated and ``workspace_volume`` is omitted so no
+        persistent named volume is shared or leaked across runs.
+        """
         with self._lock:
             if session_key and session_key in self._key_to_sandbox:
                 return self._key_to_sandbox[session_key]
 
         name = self._sandbox_name(session_key)
-        resp = self._client.create_instance({
+        spec: dict[str, Any] = {
             "name": name,
             "workload": "shell",
-            "workspace_volume": f"ws-{name}",
-        })
+        }
+        if session_key:
+            spec["workspace_volume"] = f"ws-{name}"
+        resp = self._client.create_instance(spec)
         data = resp.get("data", resp) if isinstance(resp, dict) else {}
         sandbox_id = str(data.get("id") or data.get("sandbox_id") or "")
         if not sandbox_id:
             raise RuntimeError(f"sandbox returned no sandbox id: {resp!r}")
 
-        self._client.start_instance(sandbox_id)
+        try:
+            self._client.start_instance(sandbox_id)
+        except Exception:
+            try:
+                self._client.stop_instance(sandbox_id)
+            except Exception:
+                pass
+            try:
+                self._client.remove_instance(sandbox_id)
+            except Exception:
+                pass
+            raise
 
         session = SandboxSession(sandbox_id, self._client)
         with self._lock:

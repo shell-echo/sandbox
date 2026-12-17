@@ -1066,7 +1066,31 @@ def make_handler(ctrl: WorkbenchController):
             raw = self.rfile.read(length) if length > 0 else b"{}"
             return json.loads(raw.decode("utf-8") or "{}")
 
+        def _allowed_hosts(self) -> set[str]:
+            port = self.server.server_address[1]
+            hosts = {
+                f"127.0.0.1:{port}",
+                f"localhost:{port}",
+                f"[::1]:{port}",
+            }
+            if port == 80:
+                hosts.update({"127.0.0.1", "localhost", "[::1]"})
+            return hosts
+
+        def _require_valid_host(self) -> str | None:
+            raw_hosts = self.headers.get_all("Host") or []
+            if len(raw_hosts) != 1:
+                self._send_json(403, {"ok": False, "code": "FORBIDDEN_HOST", "error": "missing or duplicate Host header"})
+                return None
+            host = raw_hosts[0].strip().lower()
+            if host not in self._allowed_hosts():
+                self._send_json(403, {"ok": False, "code": "FORBIDDEN_HOST", "error": "Host header not in loopback allowlist"})
+                return None
+            return host
+
         def do_GET(self) -> None:
+            if self._require_valid_host() is None:
+                return
             parsed = urlparse(self.path)
             path = parsed.path
 
@@ -1154,10 +1178,12 @@ def make_handler(ctrl: WorkbenchController):
                 self._send_json(500, {"ok": False, "error": str(err)})
 
         def _require_workbench_auth(self) -> bool:
+            host = self._require_valid_host()
+            if host is None:
+                return False
             token = self.headers.get("X-Workbench-Token", "")
             fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             origin = (self.headers.get("Origin") or "").strip()
-            host = (self.headers.get("Host") or "").strip().lower()
             raw_ct = (self.headers.get("Content-Type") or "").strip()
             media_type = raw_ct.split(";", 1)[0].strip().lower()
 
@@ -1165,7 +1191,8 @@ def make_handler(ctrl: WorkbenchController):
                 self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "cross-site request blocked"})
                 return False
             if origin:
-                if not host or origin.lower() not in (f"http://{host}", f"https://{host}"):
+                allowed_origins = {f"http://{host}", f"https://{host}"}
+                if origin.lower() not in allowed_origins:
                     self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "origin does not match workbench host"})
                     return False
             if media_type != "application/json":

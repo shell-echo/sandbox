@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -921,5 +922,77 @@ func TestActiveConnRegistryHTTPFinishSynchronizesWithConcurrentRevoke(t *testing
 		if abortRanAfterReturn.Load() {
 			t.Fatalf("P1-02 iteration %d: onAbort executed after unregister() returned!", i)
 		}
+	}
+}
+
+func TestActiveConnRegistryPrunesExpiredRevocationTombstones(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		mu.Lock()
+		now = now.Add(d)
+		mu.Unlock()
+	}
+
+	reg := NewActiveConnRegistryWithOptions(16, 10*time.Minute, clock)
+	reg.RevokeSession("sess-old")
+	reg.RevokeSlot("slot-old", 1)
+
+	// Within retention window: late registration/transport MUST still be rejected and NOT pruned.
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, ok := reg.RegisterHTTPStream("sess-old", "slot-other", 1, cancel, nil); ok {
+		t.Fatal("expected revoked session to reject registration within retention window")
+	}
+	if _, err := reg.TransportForSlot("slot-old", 1, time.Minute, func(context.Context) (net.Conn, error) {
+		return nil, errors.New("unused")
+	}); !errors.Is(err, ErrSlotUnavailable) {
+		t.Fatalf("expected ErrSlotUnavailable for revoked slot within retention window, got %v", err)
+	}
+	advance(5 * time.Minute)
+	if pruned := reg.PruneRevoked(); pruned != 0 {
+		t.Fatalf("expected 0 pruned tombstones before retention expiry, got %d", pruned)
+	}
+
+	// Add a fresh revocation after 5m, then advance 6m (old=11m expired, fresh=6m retained).
+	reg.RevokeSession("sess-fresh")
+	advance(6 * time.Minute)
+	if pruned := reg.PruneRevoked(); pruned != 2 {
+		t.Fatalf("expected 2 expired tombstones pruned (sess-old + slot-old), got %d", pruned)
+	}
+	if _, ok := reg.RegisterHTTPStream("sess-fresh", "slot-other", 1, cancel, nil); ok {
+		t.Fatal("expected fresh revoked session to remain fenced")
+	}
+
+	// Advance another 5m so sess-fresh also expires and is reclaimed.
+	advance(5 * time.Minute)
+	if pruned := reg.PruneRevoked(); pruned != 1 {
+		t.Fatalf("expected 1 remaining expired tombstone pruned, got %d", pruned)
+	}
+	reg.mu.Lock()
+	remSess := len(reg.revokedSession)
+	remSlot := len(reg.revokedSlot)
+	reg.mu.Unlock()
+	if remSess != 0 || remSlot != 0 {
+		t.Fatalf("expected all expired revocation tombstones reclaimed, got sess=%d slot=%d", remSess, remSlot)
+	}
+
+	// Burst revocation above opportunisticPruneMinCount at the same instant is rate-limited
+	// and reclaims expired entries once time advances past retention + interval.
+	for i := 0; i < opportunisticPruneMinCount+256; i++ {
+		reg.RevokeSession("burst-sess-" + strconv.Itoa(i))
+	}
+	advance(11 * time.Minute)
+	reg.RevokeSession("trigger-prune")
+	reg.mu.Lock()
+	afterBurst := len(reg.revokedSession)
+	reg.mu.Unlock()
+	if afterBurst != 1 {
+		t.Fatalf("expected burst tombstones pruned down to 1 trigger entry, got %d", afterBurst)
 	}
 }

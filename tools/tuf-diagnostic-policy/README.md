@@ -39,5 +39,6 @@ mise exec python@3.13.16 -- python -B -m unittest discover -s tools/tuf-diagnost
 These independent synthetic literals and refusal cases are not TUF execution
 or release evidence. The private adapter/runner, original receipts and caches
 are intentionally outside Git; only this reusable policy and synthetic tests
-are versioned here. The source rationale is recorded in the
-[Phase 6 checkpoint](../../docs/plan/product-v1-phase-6-vault-generator-output.md#2026-10-20-util-and-standard-log-source-correspondence).
+are versioned here. The source rationale is recorded in the private Phase 6
+checkpoint (`docs/plan/product-v1-phase-6-vault-generator-output.md`, section
+`2026-10-20-util-and-standard-log-source-correspondence`, retained outside Git).

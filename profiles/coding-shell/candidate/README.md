@@ -59,8 +59,9 @@ emulated build support on the arm64 host, not a native amd64 runtime gate.
 
 Raw source/toolchain/base/build/scan records, failures and unsigned SBOMs are
 retained outside Git in the private `coding-image-candidate-20261010`
-checkpoint. See the [candidate plan](../../../docs/plan/product-v1-phase-6-coding-image-candidate.md)
-and [startup audit](../../../docs/audits/product-phase-6-slice-6-startup.md).
+checkpoint (see the private Phase 6 candidate plan
+`docs/plan/product-v1-phase-6-coding-image-candidate.md` and startup audit
+`docs/audits/product-phase-6-slice-6-startup.md`, retained outside Git).
 A diagnostic smoke is not the four-volume source-bound positive scenario.
 New template/receipt/Profile trust binding and independent operator acceptance
 must precede production admission; publication remains separately authorized.
@@ -71,5 +72,7 @@ these historical records, including the separate candidate recipe. They are
 not live supply checks, downloaded image layers or an operator signature.
 `CodingCandidateExecutionTemplate` v3 and internal receipt v3 consume this
 identity without changing either old v2 template or publication. Complete
-Profile, physical namespace and real four-volume admission remain held. See the
-[reviewed binding design](../../../docs/plan/product-v1-phase-6-coding-image-candidate.md#reviewed-held-binding-component-2026-10-10).
+Profile, physical namespace and real four-volume admission remain held (see the
+private reviewed binding design section
+`reviewed-held-binding-component-2026-10-10` in the Phase 6 candidate plan
+retained outside Git).
