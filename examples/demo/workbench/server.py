@@ -1165,18 +1165,7 @@ def make_handler(ctrl: WorkbenchController):
                 self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "cross-site request blocked"})
                 return False
             if origin:
-                parsed_origin = urlparse(origin)
-                if (
-                    origin.lower() == "null"
-                    or parsed_origin.scheme.lower() not in ("http", "https")
-                    or not parsed_origin.netloc
-                    or parsed_origin.path not in ("", "/")
-                    or parsed_origin.params
-                    or parsed_origin.query
-                    or parsed_origin.fragment
-                    or not host
-                    or parsed_origin.netloc.lower() != host
-                ):
+                if not host or origin.lower() not in (f"http://{host}", f"https://{host}"):
                     self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "origin does not match workbench host"})
                     return False
             if media_type != "application/json":
