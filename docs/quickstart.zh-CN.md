@@ -75,3 +75,9 @@ SANDBOX_URL=http://127.0.0.1:8080 go run ./cmd/mcp-server
 ```
 
 完整演示任务与操作说明请参阅 [`examples/demo/README.zh-CN.md`](../examples/demo/README.zh-CN.md)。
+
+---
+
+## 7. 按需启用可选 Web 能力（`vscode` 与 `jupyter`）
+
+如需在原生 Linux 本地 Docker 环境下按需启用 `vscode`（`code-server`）或 `jupyter`（`JupyterLab`）（`0/0` 零常驻资源、独立 Origin Web Gateway + 私有 UDS 隔离），请参阅 [Composable 可选能力指南](composable-capabilities.zh-CN.md) 与 [`examples/composable/`](../examples/composable/) 中的配置模板及 `curl` 演练脚本。

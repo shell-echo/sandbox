@@ -5,7 +5,7 @@
 Local Composable 可选能力框架提供启动期编译、运行期不可变的声明式 **Capability Registry**、持久化 Workspace/Slot 状态机与启动恢复、多 Slot 共享的 **Local Workspace Session**，以及面向 `vscode`（`code-server`）与 `jupyter`（`JupyterLab`）的独立 Origin **Unix Domain Socket（UDS）Web Gateway**。
 
 > **职责与契约边界**
-> 本框架仅属于本地 `sandbox serve` 控制面，不修改已锁定的 Provider 契约（`contract/`）、Product 契约（`product-contract/`）或生产 Kubernetes 清单（`deploy/kubernetes/production/`）。在 `application.mode = "production"` 下，Local Composable 与 Web IDE 保持 fail-closed 拒绝启动。
+> 本框架仅属于本地 `sandbox serve` 控制面，不修改已锁定的 Provider 契约（`contract/`）、Product 契约（`product-contract/`）或生产 Kubernetes 清单（`deploy/kubernetes/production/`）。在 `application.mode = "production"` 下，启用 Local Composable / Web IDE，或检测到历史 Composable 状态文件（含符号链接或无法确认不存在）均保持 fail-closed 拒绝启动。
 
 ---
 
@@ -54,11 +54,11 @@ Local Composable 可选能力框架提供启动期编译、运行期不可变的
    - `vscode` 与 `jupyter` 均以 `NetworkMode=none`、只读根文件系统、`--cap-drop ALL`、`no-new-privileges:true`、Docker 默认 seccomp 及每 Slot 代次独立的 `/run/sandbox-cap` UDS 目录运行。
    - 一期 Web IDE 的 UDS 传输仅支持**原生 Linux 本地 `unix://` Docker Engine**（macOS/Windows Docker Desktop、远程 Docker daemon 及未验证的 rootless / userns-remap 环境在启动时 fail-closed 拒绝）。
    - 宿主代理采用 `openat(O_DIRECTORY|O_NOFOLLOW)` + `openat(O_PATH|O_NOFOLLOW)` + `fstat(S_IFSOCK, uid)` + `SO_PEERCRED` + 容器 PID Namespace 一致性校验，彻底防范符号链接替换与 TOCTOU 路径竞争。
-4. **独立 Origin Web Gateway 与实时 WebSocket 吊销**：
+4. **独立 Origin Web Gateway 与实时 WebSocket / HTTP 流吊销**：
    - 浏览器访问由独立原生 `net/http` 监听端口（`[composable.gateway]`，默认 `127.0.0.1:8085`）提供，按 Slot 代次分配独立回环 Origin（`http://<slot-alias>.localhost:8085`），隔离管理面与跨 Slot 的 Origin 及 host-only `HttpOnly` Cookie。
-   - 控制面 `POST /composable/workspaces/:id/slots/:slot/grants` 签发短时一次性 Grant（服务端仅保存 SHA-256 摘要），浏览器在 `POST /_sandbox/redeem` 原子兑换。
-   - WebSocket Upgrade 强制精确 `Origin` 校验（防 CSWSH），状态变更 HTTP 请求强制 CSRF 校验，每个 `(slot_id, generation)` 独享上游 `http.Transport`。
-   - 调用 `DELETE /composable/grants/:id`、`DELETE /composable/workspaces/:id/slots/:slot` 或 `DELETE /composable/workspaces/:id` 时，**立即主动关闭全部已建立的 WebSocket 连接**并清理上游连接池。
+   - 控制面 `POST /composable/workspaces/:id/slots/:slot/grants` 签发短时一次性 Grant（服务端仅保存 SHA-256 摘要），浏览器在 `POST /_sandbox/redeem` 原子兑换（拒绝 `Origin: null` 与 `Sec-Fetch-Site: cross-site`）。只要关联浏览器会话仍存活，Grant ID 吊销映射就会持续保留。
+   - WebSocket Upgrade 强制完整 RFC 6455 握手校验（`GET`、16 字节 `Sec-WebSocket-Key`、`Connection: upgrade`、`Sec-WebSocket-Accept`、有界握手读及 `Set-Cookie`/`Location` 清洗）与精确 `Origin` 校验（防 CSWSH）；状态变更 HTTP 请求强制 CSRF 校验；每个 `(slot_id, generation)` 独享上游 `http.Transport` 并在每次拨号时实时解析容器 PID。
+   - 调用 `DELETE /composable/grants/:id`、`DELETE /composable/workspaces/:id/slots/:slot` 或 `DELETE /composable/workspaces/:id` 时，**立即主动关闭全部已建立的 WebSocket 连接并中断活跃 HTTP 流式响应**，同时在关停时有界排空连接池。
 
 ---
 
@@ -87,7 +87,7 @@ docker build -t sandbox/jupyter:local profiles/jupyter/image
 }
 ```
 
-3. 在 `config.toml` 中仅启用所需能力：
+3. 在 `config.toml` 中仅启用所需能力（完整配置模板与 `curl` 端到端演练脚本见 [`examples/composable/`](../examples/composable/)）：
 
 ```toml
 [server.api]
@@ -133,7 +133,9 @@ enabled = false
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | 按需 Attach 可选能力槽位 |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | 实时吊销并销毁单个槽位 |
 | `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` | 为 Web 槽位签发一次性浏览器 Grant |
-| `DELETE` | `/composable/grants/:id` | `composable:grant` | 立即吊销 Grant 并断开活跃 WebSocket |
+| `DELETE` | `/composable/grants/:id` | `composable:grant` | 立即吊销 Grant 并断开活跃 WebSocket / HTTP 流 |
 | `DELETE` | `/composable/workspaces/:id` | `composable:rw` | 受控销毁工作区并释放存储 Session |
 
-stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 5 个参数化工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_slot_detach`）的 Schema；发现失败或未启用时自动隐藏（fail closed），且绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
+创建与查询工作区会返回单调递增的 `generation` 字段与 `ETag: "<generation>"` 响应头。写接口（`POST /slots`、`DELETE /slots/:slot`、`DELETE /workspaces/:id`）支持通过 `If-Match: "<generation>"`、`?expected_generation=<n>` 或 JSON `expected_generation` 传入代际前置条件（旧代际返回 `409 Conflict`，畸形或冲突参数返回 `400 Bad Request`）。
+
+stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 5 个参数化工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_slot_detach`）的 Schema；发现失败或未启用时自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。

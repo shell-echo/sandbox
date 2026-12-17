@@ -182,3 +182,18 @@ bogus = 123
 		})
 	}
 }
+
+func TestLoadExampleComposableConfig(t *testing.T) {
+	if err := Load("../examples/composable/config.example.toml"); err != nil {
+		t.Fatalf("Load examples/composable/config.example.toml: %v", err)
+	}
+	if !Composable.Enabled || !Composable.Gateway.Enabled {
+		t.Fatalf("expected composable and gateway enabled in example config: %+v", Composable)
+	}
+	if Capabilities["vscode"].Enabled == nil || !*Capabilities["vscode"].Enabled {
+		t.Fatalf("expected vscode enabled in example config: %+v", Capabilities["vscode"])
+	}
+	if Capabilities["jupyter"].Enabled == nil || !*Capabilities["jupyter"].Enabled {
+		t.Fatalf("expected jupyter enabled in example config: %+v", Capabilities["jupyter"])
+	}
+}

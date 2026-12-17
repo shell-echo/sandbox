@@ -5,7 +5,7 @@
 The Local Composable capability framework provides a startup-compiled, runtime-immutable declarative **Capability Registry**, persistent Workspace & Slot lifecycle state machines, multi-slot **Local Workspace Session** sharing, and an origin-isolated **Unix Domain Socket (UDS) Web Gateway** for optional browser capabilities such as `vscode` (`code-server`) and `jupyter` (`JupyterLab`).
 
 > **Scope & Contract Boundary**
-> This framework belongs exclusively to the Local `sandbox serve` surface. It does **not** modify the locked Provider Contract (`contract/`), Product Contract (`product-contract/`), or production Kubernetes overlays (`deploy/kubernetes/production/`). Enabling Local Composable / Web IDE remains fail-closed when `application.mode = "production"`.
+> This framework belongs exclusively to the Local `sandbox serve` surface. It does **not** modify the locked Provider Contract (`contract/`), Product Contract (`product-contract/`), or production Kubernetes overlays (`deploy/kubernetes/production/`). Enabling Local Composable / Web IDE — or starting in production mode while a persisted local composable state file is present or cannot be verified absent — remains fail-closed when `application.mode = "production"`.
 
 ---
 
@@ -54,11 +54,11 @@ Core invariants:
    - `vscode` and `jupyter` run with `NetworkMode=none`, read-only rootfs, `--cap-drop ALL`, `no-new-privileges:true`, Docker's default seccomp profile, and a per-slot-generation host UDS directory mounted at `/run/sandbox-cap`.
    - Phase 1 Web IDE UDS support is restricted to **native Linux with a local `unix://` Docker Engine** (macOS/Windows Docker Desktop, remote daemons, and unverified rootless/userns-remap engines fail closed at startup).
    - Host dialing uses `openat(O_DIRECTORY|O_NOFOLLOW)` + `openat(O_PATH|O_NOFOLLOW)` + `fstat(S_IFSOCK, uid)` + `SO_PEERCRED` + container PID-namespace verification to defeat symlink swaps and TOCTOU races.
-4. **Origin-Isolated Web Gateway & Real-Time WebSocket Revocation**:
+4. **Origin-Isolated Web Gateway & Real-Time WebSocket / HTTP Stream Revocation**:
    - Browser traffic is served on a dedicated listener (`[composable.gateway]`, default `127.0.0.1:8085`) using per-slot loopback origins (`http://<slot-alias>.localhost:8085`), isolating both Origin and host-only `HttpOnly` cookies from the management API and sibling slots.
-   - Control plane `POST /composable/workspaces/:id/slots/:slot/grants` mints a short-lived one-time Grant (only its SHA-256 hash is stored); the browser redeems it once at `POST /_sandbox/redeem`.
-   - WebSocket upgrades enforce exact `Origin` matching (CSWSH defense); state-mutating HTTP requests enforce CSRF checks; each `(slot_id, generation)` uses an isolated upstream `http.Transport`.
-   - Calling `DELETE /composable/grants/:id`, `DELETE /composable/workspaces/:id/slots/:slot`, or `DELETE /composable/workspaces/:id` **immediately terminates all established WebSocket connections** and closes upstream pools.
+   - Control plane `POST /composable/workspaces/:id/slots/:slot/grants` mints a short-lived one-time Grant (only its SHA-256 hash is stored); the browser redeems it once at `POST /_sandbox/redeem` (which rejects `Origin: null` and `Sec-Fetch-Site: cross-site`). Grant ID revocation mappings are retained for the full lifetime of any minted browser session.
+   - WebSocket upgrades enforce strict RFC 6455 request/response validation (`GET`, 16-byte `Sec-WebSocket-Key`, `Connection: upgrade`, `Sec-WebSocket-Accept`, bounded handshake headers, and `Set-Cookie`/`Location` sanitization) plus exact `Origin` matching (CSWSH defense); state-mutating HTTP requests enforce CSRF checks; each `(slot_id, generation)` uses an isolated upstream `http.Transport` that re-resolves live container PIDs on every dial.
+   - Calling `DELETE /composable/grants/:id`, `DELETE /composable/workspaces/:id/slots/:slot`, or `DELETE /composable/workspaces/:id` **immediately terminates all established WebSocket connections and aborts active streaming HTTP responses**, closing upstream pools with bounded shutdown draining.
 
 ---
 
@@ -87,7 +87,7 @@ docker build -t sandbox/jupyter:local profiles/jupyter/image
 }
 ```
 
-3. Enable only the capabilities you want in `config.toml`:
+3. Enable only the capabilities you want in `config.toml` (a complete template and `curl` end-to-end walkthrough are also available under [`examples/composable/`](../examples/composable/)):
 
 ```toml
 [server.api]
@@ -133,7 +133,9 @@ enabled = false
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | On-demand attach a capability slot |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | Revoke access & destroy a single slot |
 | `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` | Issue one-time browser Grant for a Web slot |
-| `DELETE` | `/composable/grants/:id` | `composable:grant` | Immediately revoke Grant & close active WebSockets |
+| `DELETE` | `/composable/grants/:id` | `composable:grant` | Immediately revoke Grant & close active WebSockets / HTTP streams |
 | `DELETE` | `/composable/workspaces/:id` | `composable:rw` | Destroy Workspace & release storage Session |
 
-The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 5 parameterized tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_slot_detach`). If discovery fails or Composable is disabled, these tools are hidden fail-closed. MCP never exposes long-lived credentials or browser grant issuance.
+Workspace creation and inspection return a monotonic `generation` field and matching `ETag: "<generation>"` header. Write operations (`POST /slots`, `DELETE /slots/:slot`, `DELETE /workspaces/:id`) accept an optional generation precondition via `If-Match: "<generation>"`, `?expected_generation=<n>`, or JSON `expected_generation` (rejecting stale generations with `409 Conflict` and malformed/conflicting values with `400 Bad Request`).
+
+The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 5 parameterized tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_slot_detach`). If discovery fails or Composable is disabled, these tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.

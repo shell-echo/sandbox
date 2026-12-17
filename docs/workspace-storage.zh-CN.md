@@ -168,7 +168,7 @@ credentials_file = "/run/sandbox/private/product-s3.json"
 - **模式或存储身份切换**：更改 `mode`、`namespace`、S3 的 endpoint/bucket/region/addressing_style/key_prefix/`scratch_root` 或 POSIX 的 `root`/`storage_id` 均会改变不可变存储指纹 `storage_profile_id`（仅轮换 `secret_key` 不会改变指纹），系统不会自动迁移原有数据。请先停止并解绑全部活跃实例，显式迁移数据至目标后端布局，并归档保留旧版 binding 注册表（禁止以直接清空注册表作为通用迁移手段，避免丢失初始化与所有权证据）。
 - **一期明确非目标**：
   - 多控制器 Active-Active 调度与跨节点自动故障接管；
-  - 多实例并发共享写同一工作区；
+  - `/instances` 多实例并发共享写同一工作区（Local Composable 多槽位 `WorkspaceSession` 已在 `docker_volume` 与 `posix` 后端上支持同 Session 共享并保留 `sbx-ws-*` 卷前缀，`s3` 继续保持单实例排他，详见 [Composable 可选能力指南](composable-capabilities.zh-CN.md)）；
   - 容器运行中的在线定时一致性快照；
   - `s3` 本地 scratch 模式在节点/Pod 丢失时的零数据丢失承诺；
   - 对外开放 `/workspaces/*` 删除或版本管理公开 API；

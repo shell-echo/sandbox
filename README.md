@@ -57,6 +57,7 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
   - **Coding & Remote Shell** — container lifecycle, bounded exec, interactive PTY terminal, and artifact transfer.
   - **Browser Runtime** — Chromium runtime with egress gateway, CDP fencing, shared capacity/revocation controls, and PostgreSQL action-history witness.
   - **Desktop Runtime** — isolated desktop environment with brokered session handoff and recording support.
+  - **Composable Optional Capabilities (`vscode` & `jupyter`)** — startup-compiled declarative Capability Registry, default-disabled `code-server` and `JupyterLab` profiles (`0/0` zero-resident on-demand attach/detach), multi-slot `WorkspaceSession` sharing (`docker_volume` / `posix`), and an origin-isolated Linux UDS Web Gateway with instant WebSocket and HTTP stream revocation ([Composable Capabilities Guide](docs/composable-capabilities.md)).
 - **Security & Isolation Baseline**: Non-root execution (`1000:1000`), read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, seccomp profiles, internal mTLS/PKI with witness/CRL revocation guards, scoped secret/KMS registries, and fail-closed startup validation.
 - **Agent Framework Ready (MCP & DeerFlow)**: Built-in stdio MCP Server (`cmd/mcp-server`), zero-dependency Python/TypeScript SDKs (`sdk/`, including the `SandboxViewer` WebRTC live player and zero-transcode `.webm` recording export — see [Streaming & Recording](docs/streaming-and-recording.md)), and a drop-in **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`** (`sandbox.deerflow:DeerFlowSandboxProvider`) so `sandbox` can serve directly as DeerFlow's isolated container sandbox without modifying DeerFlow ([DeerFlow Integration Guide](docs/deerflow-integration.md)).
 - **Production Operations Tooling**: PostgreSQL 16 and Redis/Valkey 8 adapters, S3-compatible object storage, backup/PITR verification, low-cardinality telemetry/SLO modeling, rollout/canary/DR planning, hardened multi-platform container builds (`linux/amd64`, `linux/arm64/v8`), and Kubernetes Kustomize overlays.
@@ -112,7 +113,7 @@ docker compose -f deploy/docker-compose.yml up -d
 ./examples/curl-quickstart.sh
 ```
 
-See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server` and Python/TypeScript SDKs) and the [DeerFlow Sandbox Integration Guide](docs/deerflow-integration.md) (ready-to-run configs under [`examples/deerflow/`](examples/deerflow/)).
+See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server` and Python/TypeScript SDKs), the [Composable Optional Capabilities Guide (`vscode` & `jupyter`)](docs/composable-capabilities.md) (with ready-to-use config and `curl` walkthrough under [`examples/composable/`](examples/composable/)), and the [DeerFlow Sandbox Integration Guide](docs/deerflow-integration.md) (ready-to-run configs under [`examples/deerflow/`](examples/deerflow/)).
 
 ---
 
@@ -146,8 +147,8 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | `driver/` | Container runtime drivers (Docker, Apple Container) |
 | `internal/` | Internal security, TLS/PKI, egress, backup, telemetry, rollout, and supply-chain packages |
 | `deploy/kubernetes/` | Kubernetes `development/` and `production/` Kustomize overlays |
-| `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `full`) |
-| `examples/` | Interactive 30fps Live Workbench, real 4-profile Docker demos, MCP config, and quickstart scripts ([Examples & Demos](examples/demo/README.md)) |
+| `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `full`, and default-disabled `vscode` & `jupyter`) |
+| `examples/` | Interactive 30fps Live Workbench, real 4-profile Docker demos, `composable/` (`vscode` & `jupyter`) config/walkthrough, MCP config, and quickstart scripts ([Examples & Demos](examples/demo/README.md)) |
 | `benchmarks/` | Reproducible 6-dimension infrastructure benchmark suite ([Benchmarks](docs/benchmarks.md)) |
 | `sdk/` | Zero-dependency Python (`sdk/python/`, including `sandbox.deerflow` for DeerFlow) and TypeScript (`sdk/typescript/`) SDKs |
 | `docs/` | Architecture, security, deployment, operations, development, and ADRs |

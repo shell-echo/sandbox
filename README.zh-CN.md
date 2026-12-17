@@ -57,6 +57,7 @@
   - **Coding & Remote Shell**：容器生命周期、受控命令执行、交互式 PTY 终端与制品传输。
   - **Browser Runtime**：Chromium 浏览器沙箱、出口网关、CDP 围栏隔离、共享容量与吊销控制以及 PostgreSQL 操作历史见证。
   - **Desktop Runtime**：隔离桌面环境、受控会话交接与加密录制支持。
+  - **Composable 可选能力（`vscode` 与 `jupyter`）**：启动期编译的声明式 Capability Registry、默认禁用的 `code-server` 与 `JupyterLab` 独立能力（`0/0` 纯按需热插拔、零常驻资源）、多槽位 `WorkspaceSession` 共享（`docker_volume` / `posix`），以及独立 Origin 原生 Linux UDS Web Gateway 与活跃 WebSocket / HTTP 流实时吊销（详见 [Composable 可选能力指南](docs/composable-capabilities.zh-CN.md)）。
 - **安全与隔离基线**：非 root 运行（`1000:1000`）、只读根文件系统、`--cap-drop ALL`、`no-new-privileges`、seccomp 策略、内部 mTLS/PKI 与 CRL 吊销护栏、分域密钥/KMS 注册表，以及不安全配置启动即拒绝（fail-closed）。
 - **Agent 框架开箱即用（MCP、DeerFlow 与实时视频流）**：内置标准 stdio MCP Server（`cmd/mcp-server`）、零依赖 Python/TypeScript SDK（`sdk/`，含 `SandboxViewer` WebRTC 实时播放器与零转码 `.webm` 录屏导出，详见 [实时视频流与录屏指南](docs/streaming-and-recording.zh-CN.md)），以及内置的 **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`**（`sandbox.deerflow:DeerFlowSandboxProvider`），可直接作为 DeerFlow 的零信任容器沙箱后端使用，无需改动 DeerFlow 源码（详见 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)）。
 - **生产运维与交付支持**：PostgreSQL 16 与 Redis/Valkey 8 适配器、S3 兼容对象存储、备份与 PITR 演练、低基数可观测性与 SLO 模型、升级/回滚/金丝雀与容灾规划、多架构可复现镜像构建（`linux/amd64`、`linux/arm64/v8`）以及 Kubernetes Kustomize 配置。
@@ -112,7 +113,7 @@ docker compose -f deploy/docker-compose.yml up -d
 ./examples/curl-quickstart.sh
 ```
 
-完整入门指南（含原生 MCP Server `cmd/mcp-server` 与 Python/TypeScript SDK）请查看 [5 分钟快速上手](docs/quickstart.zh-CN.md)；作为 DeerFlow 沙箱后端接入请查看 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)（配置模板位于 [`examples/deerflow/`](examples/deerflow/)）。
+完整入门指南（含原生 MCP Server `cmd/mcp-server` 与 Python/TypeScript SDK）请查看 [5 分钟快速上手](docs/quickstart.zh-CN.md)；按需开启 `vscode` / `jupyter` 与 Composable 能力请查看 [Composable 可选能力指南](docs/composable-capabilities.zh-CN.md)（配置模板与 `curl` 演练脚本见 [`examples/composable/`](examples/composable/)）；作为 DeerFlow 沙箱后端接入请查看 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)（配置模板位于 [`examples/deerflow/`](examples/deerflow/)）。
 
 ---
 
@@ -146,8 +147,8 @@ docker compose -f deploy/docker-compose.yml up -d
 | `driver/` | 容器运行时驱动（Docker、Apple Container） |
 | `internal/` | 安全隔离、TLS/PKI、出口策略、备份、可观测性、预热池与动态槽位编排 |
 | `deploy/kubernetes/` | Kubernetes `development/` 与 `production/` Kustomize 编排清单 |
-| `profiles/` | 运行时镜像构建上下文（`coding-shell`、`browser`、`desktop`、`full`） |
-| `examples/` | 30fps 交互式实时工作台、真实四形态 Docker 演示、MCP 配置与快速脚本（[示例与演示](examples/demo/README.zh-CN.md)） |
+| `profiles/` | 运行时镜像构建上下文（`coding-shell`、`browser`、`desktop`、`full`，以及默认禁用的 `vscode` 与 `jupyter`） |
+| `examples/` | 30fps 交互式实时工作台、真实四形态 Docker 演示、`composable/`（`vscode` & `jupyter`）配置与演练脚本、MCP 配置与快速脚本（[示例与演示](examples/demo/README.zh-CN.md)） |
 | `benchmarks/` | 一键可复现的 6 维基础设施标准 Benchmark 套件（[性能基准](docs/benchmarks.zh-CN.md)） |
 | `sdk/` | 零依赖 Python（`sdk/python/`，内置 `sandbox.deerflow` DeerFlow 适配器）与 TypeScript（`sdk/typescript/`）SDK |
 | `docs/` | 架构、安全、部署、运维、开发指南与 ADR 决策记录 |

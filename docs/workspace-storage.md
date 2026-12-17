@@ -168,7 +168,7 @@ credentials_file = "/run/sandbox/private/product-s3.json"
 - **Switching modes or storage profiles**: Existing named volumes, POSIX directories, and S3 snapshots are never auto-migrated when changing `mode`, `namespace`, S3 endpoint/bucket/region/addressing_style/key_prefix/`scratch_root`, or POSIX `root`/`storage_id` (each is bound into the immutable `storage_profile_id`; rotating `secret_key` does not change `storage_profile_id`). Stop and detach all active instances first, explicitly migrate data to the target backend layout, and archive the previous binding registry rather than blindly wiping active/initialized ownership evidence.
 - **Explicit Non-Goals in v1**:
   - Multi-controller Active-Active scheduling or automatic cross-node failover.
-  - Concurrent multi-instance write sharing of a single workspace.
+  - Concurrent multi-instance write sharing of a single workspace on `/instances` (multi-slot sharing within a single Local Composable `WorkspaceSession` is supported for `docker_volume` and `posix` with reserved `sbx-ws-*` volume ownership, while `s3` remains single-instance exclusive — see [Composable Optional Capabilities](composable-capabilities.md)).
   - Live/online point-in-time snapshots while containers are running.
   - Zero-data-loss guarantees for `s3` scratch mode on node/Pod loss.
   - Public `/workspaces/*` deletion or revision management APIs.

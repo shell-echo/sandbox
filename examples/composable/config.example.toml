@@ -1,0 +1,78 @@
+# Example Local Composable configuration for native Linux + local rootful Docker.
+# Enables on-demand (0/0, zero resident containers) vscode (code-server) and
+# jupyter (JupyterLab) over host-isolated Unix Domain Sockets + Web Gateway.
+#
+# Prerequisites (Linux host):
+#   1. Build optional images:
+#        docker build -t sandbox/vscode:local profiles/vscode/image
+#        docker build -t sandbox/jupyter:local profiles/jupyter/image
+#   2. Create mode-0600 credentials file at /run/sandbox/local-auth.json
+#      (see docs/composable-capabilities.md).
+#   3. Create /run/sandbox-uds owned by your controller user (or root) and run:
+#        sandbox serve --config examples/composable/config.example.toml
+
+[application]
+mode = "development"
+
+[server.api]
+host = "127.0.0.1"
+port = 8080
+
+[server.api_auth]
+mode = "bearer_file"
+credentials_file = "/run/sandbox/local-auth.json"
+
+[repository]
+driver = "file"
+
+[repository.file]
+path = "/var/lib/sandbox/instances.json"
+
+[runtime]
+driver = "docker"
+
+[runtime.docker]
+namespace = "local-dev"
+controller_id = "local-dev-controller"
+user = "1000:1000"
+
+[runtime.docker.workspace_storage]
+mode = "docker_volume"
+
+[composable]
+enabled = true
+default_workload_user = "1000:1000"
+max_total_slots = 8
+max_total_memory_bytes = 8589934592
+max_workspace_slots = 4
+max_workspace_memory_bytes = 4294967296
+
+[composable.uds]
+socket_root = "/run/sandbox-uds"
+
+[composable.gateway]
+enabled = true
+host = "127.0.0.1"
+port = 8085
+base_domain = "localhost"
+grant_ttl_seconds = 60
+session_ttl_seconds = 3600
+
+[capabilities.coding]
+enabled = true
+warm_min_ready = 0
+warm_max_idle = 0
+
+[capabilities.vscode]
+enabled = true
+image = "sandbox/vscode:local"
+workspace_mount_mode = "rw"
+warm_min_ready = 0
+warm_max_idle = 0
+
+[capabilities.jupyter]
+enabled = true
+image = "sandbox/jupyter:local"
+workspace_mount_mode = "rw"
+warm_min_ready = 0
+warm_max_idle = 0

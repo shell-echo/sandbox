@@ -77,8 +77,18 @@ Try the control-plane API, Python SDK, path-traversal blocking, W3C `traceparent
 
 ## 4. Composable Workspace Slots & Warm Pool Demo (Go)
 
-Demonstrates `internal/warmpool` pre-warmed container checkout and `internal/composable` lazy `browser` slot attachment/detachment:
+Demonstrates the declarative `internal/composable` Capability Registry (`0/0` on-demand `vscode` attach/detach, default-disabled `jupyter` fail-closed zero-resident check) alongside `internal/warmpool` pre-warmed `coding` / `browser` checkout:
 
 ```bash
 go run ./examples/demo/go_composable_demo.go
 ```
+
+---
+
+## 5. Optional Web Capabilities (`vscode` & `jupyter`) Walkthrough (Native Linux Docker)
+
+For a ready-to-use `config.toml` and `curl` end-to-end walkthrough covering `bearer_file` auth, on-demand `vscode` (`code-server`) and `jupyter` (`JupyterLab`) attach/detach, `If-Match` generation checks, and one-time Web Gateway Grants with instant revocation, see:
+
+- [`examples/composable/config.example.toml`](../composable/config.example.toml)
+- [`examples/composable/walkthrough.sh`](../composable/walkthrough.sh)
+- [Composable Optional Capabilities Guide](../../docs/composable-capabilities.md)

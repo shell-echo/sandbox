@@ -75,3 +75,9 @@ Launch the live 30fps cloud desktop + full GUI Chrome + real `xterm.js` PTY work
 ```
 
 See the complete demo walkthrough in [`examples/demo/README.md`](../examples/demo/README.md).
+
+---
+
+## 7. Optional Web Capabilities (`vscode` & `jupyter`)
+
+To enable on-demand (`0/0`, zero resident containers) `vscode` (`code-server`) or `jupyter` (`JupyterLab`) over isolated Linux UDS and the dedicated Web Gateway, follow the [Composable Optional Capabilities Guide](composable-capabilities.md) and adapt the ready-to-use templates in [`examples/composable/`](../examples/composable/).

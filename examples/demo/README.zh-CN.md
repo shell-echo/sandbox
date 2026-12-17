@@ -77,8 +77,18 @@
 
 ## 4. Workspace 动态槽位热插拔 + Warm Pool 编排演示（Go）
 
-演示 `internal/warmpool` 预热领取与 `internal/composable` 按需懒加载/热卸载 `browser` 槽位：
+演示声明式 `internal/composable` Capability Registry（`0/0` 纯按需 `vscode` 热挂载/卸载、默认禁用 `jupyter` 零常驻 fail-closed 拦截）与 `internal/warmpool` 预热领取 `coding`/`browser` 槽位：
 
 ```bash
 go run ./examples/demo/go_composable_demo.go
 ```
+
+---
+
+## 5. 可选 Web 能力（`vscode` 与 `jupyter`）端到端示例（原生 Linux Docker）
+
+如需完整的 `config.toml` 模板与 `curl` 实操脚本（涵盖 `bearer_file` 鉴权、按需热挂载 `vscode`/`jupyter`、`If-Match` 代际控制、一次性 Web Gateway Grant 签发与实时吊销），请参阅：
+
+- [`examples/composable/config.example.toml`](../composable/config.example.toml)
+- [`examples/composable/walkthrough.sh`](../composable/walkthrough.sh)
+- [Composable 可选能力指南](../../docs/composable-capabilities.zh-CN.md)
