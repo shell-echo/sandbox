@@ -7,7 +7,8 @@
 - [5-Minute Quickstart](quickstart.md) — Zero-dependency local start, Docker Compose, `init`/`doctor`, MCP, and SDKs.
 - [Interactive Workbench & Demos](../examples/demo/README.md) — 30fps live XFCE + full Chrome + PTY workbench, real 4-profile Docker demo, and Go composable slot demo.
 - [Infrastructure Benchmarks](benchmarks.md) · [Benchmark Suite](../benchmarks/README.md) — Reproducible 6-dimension performance, concurrency, zero-leak, and governance benchmarks.
-- [Architecture](architecture.md) — System boundaries, package layout, execution profiles, and lifecycle model.
+- [Architecture](architecture.md) — System boundaries, package layout, unified capability layer, and lifecycle model.
+- [Composable Capability Layer](composable-capabilities.md) ([中文](composable-capabilities.zh-CN.md)) — Declarative Capability Registry (`coding` base + peer `browser`/`desktop`/`vscode`/`jupyter`/custom capabilities), Workspace Sessions, hardened Linux UDS Web Gateway, real-time revocation, and Python/TS SDK examples.
 - [Full Composite Profile](../profiles/full/README.md) — Optional single-container Coding + Browser + Desktop X11 runtime image.
 - [Security](security.md) — Isolation baseline, mTLS/PKI, egress policy, secret management, and explicit non-claims.
 - [Roles & Processes](roles-and-processes.md) — CLI roles, operational controllers, and process responsibilities.
@@ -28,7 +29,6 @@
 
 - [Deployment Overview](deployment.md) ([中文](deployment.zh-CN.md))
 - [Local Workspace Storage](workspace-storage.md) ([中文](workspace-storage.zh-CN.md)) — Pluggable `docker_volume`, pre-mounted `posix` (CFS/NAS/EFS/JuiceFS/NFS), and `s3` snapshot storage with HEAD CAS and S3 `addressing_style`.
-- [Composable Optional Capabilities (`vscode` & `jupyter`)](composable-capabilities.md) ([中文](composable-capabilities.zh-CN.md)) — Startup-compiled declarative Capability Registry, Workspace Sessions, hardened Linux UDS Web Gateway, and real-time WebSocket revocation.
 - [Docker](docker.md) ([中文](docker.zh-CN.md))
 - [Kubernetes](kubernetes.md) ([中文](kubernetes.zh-CN.md)) · [Kubernetes Manifests](../deploy/kubernetes/README.md)
 - [Apple Container (macOS)](apple-container.md) ([中文](apple-container.zh-CN.md))

@@ -59,8 +59,8 @@ SANDBOX_URL=http://127.0.0.1:8080 go run ./cmd/mcp-server
 
 ## 5. 使用零依赖 Python / TypeScript SDK
 
-- **Python SDK**：`pip install -e ./sdk/python`（提供 `SandboxClient`、`SandboxSession`、`SandboxManager`，以及可选的 [DeerFlow 沙箱适配器](deerflow-integration.zh-CN.md) `sandbox.deerflow:DeerFlowSandboxProvider`）
-- **TypeScript SDK**：位于 `sdk/typescript/`（`@shell-echo/sandbox-sdk`，零第三方运行时依赖）
+- **Python SDK**：`pip install -e ./sdk/python`（零第三方运行时依赖；提供支持 `/instances` 与 `/composable/*`（含 `ETag`/`If-Match` 与 Grant 控制）的 `SandboxClient`、`SandboxSession`、`SandboxManager`，以及可选的 [DeerFlow 沙箱适配器](deerflow-integration.zh-CN.md) `sandbox.deerflow:DeerFlowSandboxProvider`）
+- **TypeScript SDK**：位于 `sdk/typescript/`（`@shell-echo/sandbox-sdk`，零第三方运行时依赖，完整覆盖 `/instances`、`/composable/*` 与 `SandboxViewer`）
 
 ---
 
@@ -78,6 +78,6 @@ SANDBOX_URL=http://127.0.0.1:8080 go run ./cmd/mcp-server
 
 ---
 
-## 7. 按需启用可选 Web 能力（`vscode` 与 `jupyter`）
+## 7. 统一可组合能力层（`coding` + `browser` / `desktop` / `vscode` / `jupyter` / 自定义能力）
 
-如需在原生 Linux 本地 Docker 环境下按需启用 `vscode`（`code-server`）或 `jupyter`（`JupyterLab`）（`0/0` 零常驻资源、独立 Origin Web Gateway + 私有 UDS 隔离），请参阅 [Composable 可选能力指南](composable-capabilities.zh-CN.md) 与 [`examples/composable/`](../examples/composable/) 中的配置模板及 `curl` 演练脚本。
+如需围绕同一 Local Workspace 按需插拔平级能力槽位（含原生 Linux 本地 Docker 下 `0/0` 零常驻的 `vscode` / `jupyter` 独立 Origin UDS Web Gateway，或自定义 `[capabilities.<id>]` 声明式能力），请参阅 [可组合能力层指南](composable-capabilities.zh-CN.md)（内含 Python/TypeScript SDK 示例）与 [`examples/composable/`](../examples/composable/) 中的配置模板及 `curl` 演练脚本。

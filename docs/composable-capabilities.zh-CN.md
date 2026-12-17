@@ -1,11 +1,11 @@
-# Composable 可选能力框架（`vscode` 与 `jupyter`）
+# 统一可组合能力层（`coding` + `browser` / `desktop` / `vscode` / `jupyter` / 自定义能力）
 
 [English](composable-capabilities.md)
 
-Local Composable 可选能力框架提供启动期编译、运行期不可变的声明式 **Capability Registry**、持久化 Workspace/Slot 状态机与启动恢复、多 Slot 共享的 **Local Workspace Session**，以及面向 `vscode`（`code-server`）与 `jupyter`（`JupyterLab`）的独立 Origin **Unix Domain Socket（UDS）Web Gateway**。
+Local 可组合能力层提供启动期编译、运行期不可变的声明式 **Capability Registry**：以轻量 `coding` 为底座，让 `browser`、`desktop`、`vscode`、`jupyter` 以及用户通过 `[capabilities.<id>]` 声明的自定义 `exec` 能力围绕同一个持久化 **Local Workspace Session** 平级按需挂载与卸载；面向浏览器的交互式 IDE 能力（`vscode` / `code-server` 与 `jupyter` / `JupyterLab`）则通过独立 Origin **Unix Domain Socket（UDS）Web Gateway** 提供隔离访问。
 
 > **职责与契约边界**
-> 本框架仅属于本地 `sandbox serve` 控制面，不修改已锁定的 Provider 契约（`contract/`）、Product 契约（`product-contract/`）或生产 Kubernetes 清单（`deploy/kubernetes/production/`）。在 `application.mode = "production"` 下，启用 Local Composable / Web IDE，或检测到历史 Composable 状态文件（含符号链接或无法确认不存在）均保持 fail-closed 拒绝启动。
+> 声明式 `/composable/*` 编排与 UDS Web Gateway 仅属于本地 `sandbox serve` 控制面，不修改已锁定的 Provider 契约（`contract/`）、Product 契约（`product-contract/`）或生产 Kubernetes 清单（`deploy/kubernetes/production/`）。在 `application.mode = "production"` 下，启用 Local Composable / Web IDE，或检测到历史 Composable 状态文件（含符号链接或无法确认不存在）均保持 fail-closed 拒绝启动。
 
 ---
 
@@ -139,3 +139,70 @@ enabled = false
 创建与查询工作区会返回单调递增的 `generation` 字段与 `ETag: "<generation>"` 响应头。写接口（`POST /slots`、`DELETE /slots/:slot`、`DELETE /workspaces/:id`）支持通过 `If-Match: "<generation>"`、`?expected_generation=<n>` 或 JSON `expected_generation` 传入代际前置条件（旧代际返回 `409 Conflict`，畸形或冲突参数返回 `400 Bad Request`）。
 
 stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 5 个参数化工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_slot_detach`）的 Schema；发现失败或未启用时自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
+
+---
+
+## Python & TypeScript SDK 调用示例（零第三方运行时依赖）
+
+仓库内置的零依赖 Python SDK（`sdk/python/`）与 TypeScript SDK（`sdk/typescript/`）均已完整支持 `/composable/*` 能力发现、带 `ETag` / `If-Match` / `expected_generation` 的 Workspace/Slot 生命周期以及 Grant 签发与实时吊销：
+
+### Python SDK
+
+```python
+from sandbox import SandboxClient
+
+client = SandboxClient(
+    endpoint="http://127.0.0.1:8080",
+    api_token="<bearer-token>",
+)
+
+# 1. 发现当前主体可用的声明式能力
+caps = client.list_capabilities()
+
+# 2. 创建包含 coding 底座的工作区并获取 generation / ETag
+ws = client.create_workspace("ws-dev-1", ["coding"])
+
+# 3. 携带代际乐观锁按需 Attach 能力槽位
+slot = client.attach_slot(
+    ws.id,
+    "vscode",
+    expected_generation=ws.generation,
+    if_match=ws.etag,
+)
+
+# 4. 签发一次性浏览器 Grant，使用后立即吊销
+grant = client.issue_slot_grant(ws.id, "vscode")
+print(grant.origin, grant.redeem_url)
+client.revoke_grant(grant.grant_id)
+
+# 5. 卸载槽位并销毁工作区
+client.detach_slot(ws.id, "vscode", if_match=ws.etag)
+client.destroy_workspace(ws.id, expected_generation=ws.generation)
+```
+
+### TypeScript SDK
+
+```ts
+import { SandboxClient } from "@shell-echo/sandbox-sdk";
+
+const client = new SandboxClient({
+  endpoint: "http://127.0.0.1:8080",
+  apiToken: "<bearer-token>",
+});
+
+const caps = await client.listCapabilities();
+const ws = await client.createWorkspace({ id: "ws-dev-1", capabilities: ["coding"] });
+
+await client.attachSlot(ws.id, {
+  capability: "vscode",
+  expectedGeneration: ws.generation,
+  ifMatch: ws.etag,
+});
+
+const grant = await client.issueSlotGrant(ws.id, "vscode");
+console.log(grant.origin, grant.redeem_url);
+
+await client.revokeGrant(grant.grant_id);
+await client.detachSlot(ws.id, "vscode", { ifMatch: ws.etag });
+await client.destroyWorkspace(ws.id, { expectedGeneration: ws.generation });
+```

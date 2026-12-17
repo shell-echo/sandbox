@@ -59,8 +59,8 @@ Drop [`examples/mcp-client/mcp-config.json`](../examples/mcp-client/mcp-config.j
 
 ## 5. Use Python & TypeScript SDKs
 
-- **Python SDK**: `pip install -e ./sdk/python` (provides `SandboxClient`, `SandboxSession`, `SandboxManager`, and the optional [DeerFlow SandboxProvider](deerflow-integration.md) at `sandbox.deerflow:DeerFlowSandboxProvider`)
-- **TypeScript SDK**: `@shell-echo/sandbox-sdk` in `sdk/typescript/`
+- **Python SDK**: `pip install -e ./sdk/python` (zero runtime dependencies; provides `SandboxClient` for `/instances` and `/composable/*` with `ETag`/`If-Match` & Grant controls, `SandboxSession`, `SandboxManager`, and the optional [DeerFlow SandboxProvider](deerflow-integration.md) at `sandbox.deerflow:DeerFlowSandboxProvider`)
+- **TypeScript SDK**: `@shell-echo/sandbox-sdk` in `sdk/typescript/` (zero runtime dependencies; covers `/instances`, `/composable/*`, and `SandboxViewer`)
 
 ---
 
@@ -78,6 +78,6 @@ See the complete demo walkthrough in [`examples/demo/README.md`](../examples/dem
 
 ---
 
-## 7. Optional Web Capabilities (`vscode` & `jupyter`)
+## 7. Unified Composable Capabilities (`coding` + `browser` / `desktop` / `vscode` / `jupyter` / Custom)
 
-To enable on-demand (`0/0`, zero resident containers) `vscode` (`code-server`) or `jupyter` (`JupyterLab`) over isolated Linux UDS and the dedicated Web Gateway, follow the [Composable Optional Capabilities Guide](composable-capabilities.md) and adapt the ready-to-use templates in [`examples/composable/`](../examples/composable/).
+To compose peer on-demand slots around one Local Workspace (including `0/0` zero-resident `vscode` / `jupyter` over isolated native Linux UDS + Web Gateway, or custom declarative `[capabilities.<id>]` entries), follow the [Composable Capability Layer Guide](composable-capabilities.md) (with Python/TypeScript SDK examples) and adapt the ready-to-use templates in [`examples/composable/`](../examples/composable/).

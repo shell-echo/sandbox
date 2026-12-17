@@ -12,7 +12,8 @@
   - **官方完整 DevTools（`devtools_app.html`）**：支持与 30fps 实时浏览器画面**右分屏 / 下分屏同屏停靠**，完整包含 `Elements`、`Console`、`Sources`、`Network`、`Performance`、`Memory`、`Application`、`Security`、`Lighthouse`、`Recorder` 全部 10 大面板；实时吊销时立即触发 `403 SESSION_REVOKED` 断链围栏，手动关闭沙箱 Chrome 后保持云桌面稳定并支持按需一键重开。
   - **Tier 1 安全脱敏审计（`browser.inspect.readonly`）**：可一键切换至网关脱敏只读视图，实时查看 Console 日志/报错、Network 瀑布流（`Authorization`、`Cookie`、`X-API-Key` 等敏感头自动脱敏为 `[REDACTED]`）、只读 Elements DOM/计算样式与 `Debugger.getScriptSource` 源码（核心 Go 策略与脱敏引擎位于 `gateway/cdpfence/inspect_policy.go`）。
 - **零拷贝共享卷 `/mnt/user-data` 文件浏览与预览**：在线查看 Coding 与 Full/Desktop 槽位共享产出的 HTML 看板、PNG 截图、JSON 报告与源码。
-- **人工接管（Human Takeover）与 403 实时吊销围栏**：随时暂停 Agent 直接操控真实 Chrome/桌面，随时无缝切换或中止任务；点击 **实时吊销** 后控制面立即返回 `403 SESSION_REVOKED` 阻断 Agent，并同步将 30fps 桌面画面锁定为只读围栏。
+- **统一能力槽位面板（支持 Opt-in 实连 `/composable/*`）**：在同一工作区视角下统一呈现 `coding` 底座 + `browser` + `desktop` 活跃槽位以及默认 `0/0` 禁用的 `vscode`/`jupyter`（保持 macOS / Linux 零配置开箱即用）。在原生 Linux 已启用 `[composable]` 时，传入 `SANDBOX_COMPOSABLE_TOKEN`（及可选 `SANDBOX_COMPOSABLE_ENDPOINT` / `SANDBOX_COMPOSABLE_WORKSPACE_ID`）即可直接在面板中带 `ETag`/`If-Match` 热插拔槽位、签发一次性 Web Gateway Grant 并实时吊销。
+- **人工接管（Human Takeover）与 403 实时吊销围栏**：随时暂停 Agent 直接操控真实 Chrome/桌面，随时无缝切换或中止任务；点击 **实时吊销** 后控制面立即返回 `403 SESSION_REVOKED` 阻断 Agent、同步将 30fps 桌面画面锁定为只读围栏，并在实连模式下即时吊销所有活跃的 Composable Web Gateway Grant。
 
 ```bash
 ./examples/demo/run-workbench.sh
@@ -85,10 +86,10 @@ go run ./examples/demo/go_composable_demo.go
 
 ---
 
-## 5. 可选 Web 能力（`vscode` 与 `jupyter`）端到端示例（原生 Linux Docker）
+## 5. 统一可组合能力层端到端示例（原生 Linux Docker）
 
-如需完整的 `config.toml` 模板与 `curl` 实操脚本（涵盖 `bearer_file` 鉴权、按需热挂载 `vscode`/`jupyter`、`If-Match` 代际控制、一次性 Web Gateway Grant 签发与实时吊销），请参阅：
+如需完整的 `config.toml` 模板、`curl` 实操脚本以及 Python/TypeScript SDK 用法（涵盖 `bearer_file` 鉴权、按需热挂载 `vscode`/`jupyter`、`If-Match` 代际控制、一次性 Web Gateway Grant 签发与实时吊销），请参阅：
 
 - [`examples/composable/config.example.toml`](../composable/config.example.toml)
 - [`examples/composable/walkthrough.sh`](../composable/walkthrough.sh)
-- [Composable 可选能力指南](../../docs/composable-capabilities.zh-CN.md)
+- [可组合能力层指南](../../docs/composable-capabilities.zh-CN.md)

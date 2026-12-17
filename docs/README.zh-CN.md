@@ -7,7 +7,8 @@
 - [5 分钟快速上手](quickstart.zh-CN.md) — 零依赖本地启动、Docker Compose、`init`/`doctor`、MCP 与 SDK。
 - [交互式实时工作台与 Demo 示例](../examples/demo/README.zh-CN.md) — 30fps 云桌面 + 图形 Chrome + 真 PTY 交互工作台、真实 Docker 四形态演示与 Go 槽位编排示例。
 - [性能与治理基准报告](benchmarks.zh-CN.md) · [Benchmark 套件](../benchmarks/README.zh-CN.md) — 一键可复现的 6 维启动、并发密度、零拷贝与安全吊销基准测试。
-- [架构设计](architecture.zh-CN.md) — 系统边界、架构图、动态槽位编排、包结构与参考项目对比。
+- [架构设计](architecture.zh-CN.md) — 系统边界、架构图、统一能力层与动态槽位编排、包结构与参考项目对比。
+- [可组合能力层指南](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 声明式 Capability Registry（`coding` 底座 + `browser`/`desktop`/`vscode`/`jupyter`/自定义能力平级插拔）、Workspace Session、原生 Linux UDS Web Gateway、实时吊销与 Python/TS SDK 示例。
 - [Full 复合运行时镜像](../profiles/full/README.zh-CN.md) — 可选单容器 Coding + Browser + Desktop X11 镜像说明。
 - [安全模型](security.zh-CN.md) — 隔离基线、内部 mTLS/PKI、出口策略、分域密钥与显式非声明边界。
 - [角色与进程说明](roles-and-processes.zh-CN.md) — CLI 角色、基础设施控制器与校验工具职责。
@@ -28,7 +29,6 @@
 
 - [部署概览](deployment.zh-CN.md)（[English](deployment.md)）
 - [本地工作区持久化存储](workspace-storage.zh-CN.md)（[English](workspace-storage.md)） — 可插拔 `docker_volume`、预挂载 `posix`（CFS/NAS/EFS/JuiceFS/NFS）与带 HEAD CAS 的 `s3` 快照后端，以及 S3 `addressing_style`。
-- [Composable 可选能力框架（`vscode` 与 `jupyter`）](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 声明式启动期编译 Capability Registry、Workspace Session、原生 Linux UDS Web Gateway 与实时 WebSocket 吊销。
 - [Docker 指南](docker.zh-CN.md)（[English](docker.md)）
 - [Kubernetes 指南](kubernetes.zh-CN.md)（[English](kubernetes.md)） · [Kubernetes 清单说明](../deploy/kubernetes/README.zh-CN.md)
 - [Apple Container (macOS)](apple-container.zh-CN.md)（[English](apple-container.md)）

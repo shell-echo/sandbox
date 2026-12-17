@@ -1,11 +1,11 @@
-# Composable Optional Capabilities (`vscode` & `jupyter`)
+# Composable Capability Layer (`coding` + `browser` / `desktop` / `vscode` / `jupyter` / Custom)
 
 [简体中文](composable-capabilities.zh-CN.md)
 
-The Local Composable capability framework provides a startup-compiled, runtime-immutable declarative **Capability Registry**, persistent Workspace & Slot lifecycle state machines, multi-slot **Local Workspace Session** sharing, and an origin-isolated **Unix Domain Socket (UDS) Web Gateway** for optional browser capabilities such as `vscode` (`code-server`) and `jupyter` (`JupyterLab`).
+The Local Composable capability layer provides a startup-compiled, runtime-immutable declarative **Capability Registry** where `coding` serves as the lightweight baseline and peer capabilities (`browser`, `desktop`, `vscode`, `jupyter`, and user-declared `[capabilities.<id>]` `exec` capabilities) attach and detach on demand around one persistent **Local Workspace Session**. Browser-facing IDE capabilities (`vscode` / `code-server` and `jupyter` / `JupyterLab`) are served through an origin-isolated **Unix Domain Socket (UDS) Web Gateway**.
 
 > **Scope & Contract Boundary**
-> This framework belongs exclusively to the Local `sandbox serve` surface. It does **not** modify the locked Provider Contract (`contract/`), Product Contract (`product-contract/`), or production Kubernetes overlays (`deploy/kubernetes/production/`). Enabling Local Composable / Web IDE — or starting in production mode while a persisted local composable state file is present or cannot be verified absent — remains fail-closed when `application.mode = "production"`.
+> Declarative `/composable/*` orchestration and the UDS Web Gateway belong exclusively to the Local `sandbox serve` surface. They do **not** modify the locked Provider Contract (`contract/`), Product Contract (`product-contract/`), or production Kubernetes overlays (`deploy/kubernetes/production/`). Enabling Local Composable / Web IDE — or starting in production mode while a persisted local composable state file is present or cannot be verified absent — remains fail-closed when `application.mode = "production"`.
 
 ---
 
@@ -139,3 +139,70 @@ enabled = false
 Workspace creation and inspection return a monotonic `generation` field and matching `ETag: "<generation>"` header. Write operations (`POST /slots`, `DELETE /slots/:slot`, `DELETE /workspaces/:id`) accept an optional generation precondition via `If-Match: "<generation>"`, `?expected_generation=<n>`, or JSON `expected_generation` (rejecting stale generations with `409 Conflict` and malformed/conflicting values with `400 Bad Request`).
 
 The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 5 parameterized tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_slot_detach`). If discovery fails or Composable is disabled, these tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
+
+---
+
+## Python & TypeScript SDK Usage (Zero Dependencies)
+
+Both zero-dependency SDKs (`sdk/python/` and `sdk/typescript/`) expose typed `/composable/*` methods with `ETag` / `If-Match` / `expected_generation` optimistic concurrency control and Grant issuance/revocation:
+
+### Python SDK
+
+```python
+from sandbox import SandboxClient
+
+client = SandboxClient(
+    endpoint="http://127.0.0.1:8080",
+    api_token="<bearer-token>",
+)
+
+# 1. Discover enabled capabilities
+caps = client.list_capabilities()
+
+# 2. Create a Workspace with the coding baseline and capture its generation/ETag
+ws = client.create_workspace("ws-dev-1", ["coding"])
+
+# 3. Hot-attach an optional capability slot with optimistic generation guard
+slot = client.attach_slot(
+    ws.id,
+    "vscode",
+    expected_generation=ws.generation,
+    if_match=ws.etag,
+)
+
+# 4. Issue a one-time browser Grant, then revoke it immediately when done
+grant = client.issue_slot_grant(ws.id, "vscode")
+print(grant.origin, grant.redeem_url)
+client.revoke_grant(grant.grant_id)
+
+# 5. Detach slot and destroy workspace cleanly
+client.detach_slot(ws.id, "vscode", if_match=ws.etag)
+client.destroy_workspace(ws.id, expected_generation=ws.generation)
+```
+
+### TypeScript SDK
+
+```ts
+import { SandboxClient } from "@shell-echo/sandbox-sdk";
+
+const client = new SandboxClient({
+  endpoint: "http://127.0.0.1:8080",
+  apiToken: "<bearer-token>",
+});
+
+const caps = await client.listCapabilities();
+const ws = await client.createWorkspace({ id: "ws-dev-1", capabilities: ["coding"] });
+
+await client.attachSlot(ws.id, {
+  capability: "vscode",
+  expectedGeneration: ws.generation,
+  ifMatch: ws.etag,
+});
+
+const grant = await client.issueSlotGrant(ws.id, "vscode");
+console.log(grant.origin, grant.redeem_url);
+
+await client.revokeGrant(grant.grant_id);
+await client.detachSlot(ws.id, "vscode", { ifMatch: ws.etag });
+await client.destroyWorkspace(ws.id, { expectedGeneration: ws.generation });
+```

@@ -15,9 +15,9 @@
    - 实现统一的工作区控制面（Workspace、Slot 槽位、会话、授权、文件、传输、开发环境与加密录制）。
    - 状态持久化在 PostgreSQL（`product/adapter/postgres`），大对象存储在 S3 兼容对象存储（`product/adapter/blob/s3`）。
    - 通过清晰适配器边界组合 Provider 与 Gateway 角色。
-3. **本地管理面（`server/`、`instance/`、`driver/`）**
-   - 通过 `sandbox serve` 提供单机 `/instances`（含 `/instances/:id/exec` 与 `/metrics`）HTTP 接口，面向本地开发（Docker 或 macOS Apple Container）。
-   - 与 Provider 线契约彻底解耦。
+3. **本地管理与可组合面（`server/`、`instance/`、`internal/composable/`、`driver/`）**
+   - 通过 `sandbox serve` 提供单机 `/instances`（含 `/instances/:id/exec` 与 `/metrics`）及声明式 `/composable/*` HTTP 接口，面向本地开发与单机运行（Docker 或 macOS Apple Container）。
+   - 与锁定的 Provider / Product 线契约彻底解耦；在 `application.mode = "production"` 下，Local Composable 与 Web IDE UDS 网关严格 fail-closed。
 
 ![Sandbox 系统架构总览](assets/architecture.zh-CN.svg)
 
@@ -27,12 +27,17 @@
 
 ---
 
-## 运行形态（Execution Profiles）
+## 统一可组合能力层（Unified Composable Capability Layer）
 
-- **Coding & Remote Shell（`profiles/coding-shell/`、`provider/coding/`、`provider/terminal/`、`provider/artifact/`）**：极轻容器化代码执行环境，支持有界命令执行、交互式 PTY 终端与带恶意软件扫描（ClamAV）的制品传输。
-- **Browser Runtime（`profiles/browser/`、`provider/browser/`、`gateway/cdpfence/`）**：基于 `chromedp/headless-shell` 与定制 Chromium seccomp，前置出口网关、CDP 动作围栏、Valkey 共享容量与吊销、PostgreSQL 最小权限操作历史见证。
-- **Desktop Runtime（`profiles/desktop/`、`provider/desktop/`、`internal/desktopbroker/`）**：基于 `Xvfb` + `Openbox` + `FFmpeg` 的隔离桌面与 WebRTC 实时流式交互及加密录制。
-- **可选 Full 复合镜像（`profiles/full/`）**：集成 Python 3、Node.js、Chromium 与 Xvfb/Openbox（刻意不含沉重的 VS Code Server 与 Jupyter），保留非 root 与定制 seccomp，适合单机极简部署。
+所有运行能力围绕同一 Workspace，以轻量化 `coding` 为底座并平级按需组合：
+
+- **`coding` 底座（`profiles/coding-shell/`、`provider/coding/`、`provider/terminal/`、`provider/artifact/`）**：极轻容器化代码执行环境，支持有界命令执行、交互式 PTY 终端与带恶意软件扫描（ClamAV）的制品传输。
+- **`browser`（`profiles/browser/`、`provider/browser/`、`gateway/cdpfence/`）**：基于 `chromedp/headless-shell` 与定制 Chromium seccomp，前置出口网关、CDP 动作围栏、Valkey 共享容量与吊销、PostgreSQL 最小权限操作历史见证。
+- **`desktop`（`profiles/desktop/`、`provider/desktop/`、`internal/desktopbroker/`）**：基于 `Xvfb` + `Openbox` + `FFmpeg` 的隔离桌面与 WebRTC 实时流式交互及加密录制。
+- **`vscode`、`jupyter` 与自定义声明式能力（`profiles/vscode/`、`profiles/jupyter/`、`internal/composable/`）**：默认禁用（`0/0` 零常驻）的按需插拔能力，与 `coding`/`browser`/`desktop` 及自定义 `[capabilities.<id>]`（`adapter = "exec"`）统一编译进入本地 `sandbox serve` Capability Registry，配合原生 Linux UDS 独立 Origin Web Gateway 与实时 WebSocket/HTTP 流吊销（详见 [可组合能力层指南](composable-capabilities.zh-CN.md)）。
+- **可选 `full` 复合镜像（`profiles/full/`）**：集成 Python 3、Node.js、Chromium 与 Xvfb/Openbox（刻意不含沉重的 VS Code Server 与 Jupyter），保留非 root 与定制 seccomp，适合单机极简部署。
+
+> **接口面边界**：`coding`、`browser`、`desktop` 同时覆盖契约锁定的 Provider/Product 生产角色（`contract/`、`product-contract/`）与本地单机场景；声明式 `/composable/*` 槽位编排与 UDS Web Gateway 仅属于本地 `sandbox serve` 控制面。
 
 ---
 

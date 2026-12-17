@@ -34,11 +34,11 @@
 
 > **交互式工作台 4 场景实拍导览**：`1/4` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/4` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/4` 同屏人工接管审批门禁（Human Takeover）→ `4/4` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷。
 
-`sandbox` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个边界：
+`sandbox` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个控制面边界：
 
-- **Provider API**：仓库自有、契约锁定的执行面，面向持有业务真相、期望状态与终端用户鉴权的调用方。
-- **Product 业务面**：集成了工作区、终端、文件、传输、浏览器、桌面与开发环境的控制面，组合 Provider 与 Gateway 角色。
-- **本地 `/instances` 管理 API**：用于本地开发与单机运行的容器生命周期管理接口（支持 Docker 与 macOS Apple Container）。
+- **Provider API（`contract/`）**：仓库自有、契约锁定的生产执行面，面向持有业务真相、期望状态与终端用户鉴权的调用方（`coding`、`browser`、`desktop`）。
+- **Product 业务面（`product-contract/`）**：集成了多租户工作区、终端、文件、传输、浏览器、桌面与开发环境的控制面，组合 Provider 与 Gateway 角色。
+- **本地管理与可组合面（`sandbox serve`）**：单机运行入口，提供 `/instances` 容器生命周期接口以及声明式 `/composable/*` 能力注册表、多槽位 `WorkspaceSession`（`docker_volume` / `posix`）与原生 Linux UDS 独立 Origin Web Gateway（在 `application.mode = "production"` 下严格 fail-closed）。
 
 ---
 
@@ -52,14 +52,13 @@
 
 ## 核心能力
 
-- **契约锁定的 Provider 接口**：在 `contract/` 与 `compatibility/sandbox/contract.lock.json` 下锁定 OpenAPI、JSON Schema、语义规则、测试夹具与一致性测试套件。
-- **多形态运行环境**：
-  - **Coding & Remote Shell**：容器生命周期、受控命令执行、交互式 PTY 终端与制品传输。
-  - **Browser Runtime**：Chromium 浏览器沙箱、出口网关、CDP 围栏隔离、共享容量与吊销控制以及 PostgreSQL 操作历史见证。
-  - **Desktop Runtime**：隔离桌面环境、受控会话交接与加密录制支持。
-  - **Composable 可选能力（`vscode` 与 `jupyter`）**：启动期编译的声明式 Capability Registry、默认禁用的 `code-server` 与 `JupyterLab` 独立能力（`0/0` 纯按需热插拔、零常驻资源）、多槽位 `WorkspaceSession` 共享（`docker_volume` / `posix`），以及独立 Origin 原生 Linux UDS Web Gateway 与活跃 WebSocket / HTTP 流实时吊销（详见 [Composable 可选能力指南](docs/composable-capabilities.zh-CN.md)）。
+- **契约锁定的生产接口面**：Provider（`contract/`、`compatibility/sandbox/contract.lock.json`）与 Product（`product-contract/`）的 OpenAPI、JSON Schema、语义规则、测试夹具与一致性测试套件保持独立锁定，与本地 Composable 接口彻底解耦。
+- **统一可组合能力层**（详见 [可组合能力层指南](docs/composable-capabilities.zh-CN.md)）：
+  - **`coding` 轻量底座**：极轻 Linux 代码与远程 Shell 底座（`13 MiB`，`169 ms` 冷启 / `39 ms` 预热，非 root 只读根），提供受控命令执行、交互式 PTY 终端与制品传输。
+  - **平级按需插拔能力**：围绕同一 Workspace 按需热插拔 **`browser`**（Chromium + 出口网关 + CDP 围栏 + PostgreSQL 操作历史见证）、**`desktop`**（隔离桌面 + 受控会话交接 + 加密录制）、**`vscode`**（`code-server`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）、**`jupyter`**（`JupyterLab`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）以及**自定义声明式能力**（`[capabilities.<id>]`，`adapter = "exec"`），并保留可选的单容器 `full` 复合镜像。
+  - **接口面边界说明**：`coding`、`browser`、`desktop` 同时贯穿契约锁定的 Provider/Product 生产角色与本地单机场景；声明式 `/composable/*` 槽位编排与 UDS Web Gateway（`vscode`/`jupyter`）仅属于本地 `sandbox serve` 控制面（生产模式 fail-closed）。
 - **安全与隔离基线**：非 root 运行（`1000:1000`）、只读根文件系统、`--cap-drop ALL`、`no-new-privileges`、seccomp 策略、内部 mTLS/PKI 与 CRL 吊销护栏、分域密钥/KMS 注册表，以及不安全配置启动即拒绝（fail-closed）。
-- **Agent 框架开箱即用（MCP、DeerFlow 与实时视频流）**：内置标准 stdio MCP Server（`cmd/mcp-server`）、零依赖 Python/TypeScript SDK（`sdk/`，含 `SandboxViewer` WebRTC 实时播放器与零转码 `.webm` 录屏导出，详见 [实时视频流与录屏指南](docs/streaming-and-recording.zh-CN.md)），以及内置的 **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`**（`sandbox.deerflow:DeerFlowSandboxProvider`），可直接作为 DeerFlow 的零信任容器沙箱后端使用，无需改动 DeerFlow 源码（详见 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)）。
+- **Agent 框架开箱即用（MCP、SDK、DeerFlow 与实时视频流）**：内置标准 stdio MCP Server（`cmd/mcp-server`，支持自动发现 `/composable/capabilities`）、零依赖 Python/TypeScript SDK（`sdk/`，完整覆盖 `/instances`、带 `ETag`/`If-Match` 与 Grant 吊销的 `/composable/*`，以及 `SandboxViewer` WebRTC 实时播放器与零转码 `.webm` 录屏导出，详见 [实时视频流与录屏指南](docs/streaming-and-recording.zh-CN.md)），以及内置的 **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`**（`sandbox.deerflow:DeerFlowSandboxProvider`），可直接作为 DeerFlow 的零信任容器沙箱后端使用，无需改动 DeerFlow 源码（详见 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)）。
 - **生产运维与交付支持**：PostgreSQL 16 与 Redis/Valkey 8 适配器、S3 兼容对象存储、备份与 PITR 演练、低基数可观测性与 SLO 模型、升级/回滚/金丝雀与容灾规划、多架构可复现镜像构建（`linux/amd64`、`linux/arm64/v8`）以及 Kubernetes Kustomize 配置。
 
 > **支持范围与非声明边界**  
@@ -113,7 +112,7 @@ docker compose -f deploy/docker-compose.yml up -d
 ./examples/curl-quickstart.sh
 ```
 
-完整入门指南（含原生 MCP Server `cmd/mcp-server` 与 Python/TypeScript SDK）请查看 [5 分钟快速上手](docs/quickstart.zh-CN.md)；按需开启 `vscode` / `jupyter` 与 Composable 能力请查看 [Composable 可选能力指南](docs/composable-capabilities.zh-CN.md)（配置模板与 `curl` 演练脚本见 [`examples/composable/`](examples/composable/)）；作为 DeerFlow 沙箱后端接入请查看 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)（配置模板位于 [`examples/deerflow/`](examples/deerflow/)）。
+完整入门指南（含原生 MCP Server `cmd/mcp-server` 与 Python/TypeScript SDK）请查看 [5 分钟快速上手](docs/quickstart.zh-CN.md)；统一可组合能力层（`coding` 底座 + `browser`/`desktop`/`vscode`/`jupyter`/自定义能力按需编排、Python/TS SDK 与 `curl` 示例）请查看 [可组合能力层指南](docs/composable-capabilities.zh-CN.md)（配置模板与演练脚本见 [`examples/composable/`](examples/composable/)）；作为 DeerFlow 沙箱后端接入请查看 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)（配置模板位于 [`examples/deerflow/`](examples/deerflow/)）。
 
 ---
 
@@ -121,7 +120,7 @@ docker compose -f deploy/docker-compose.yml up -d
 
 | 命令 | 说明 |
 | :--- | :--- |
-| `sandbox serve` | 本地单机 `/instances` 管理服务 |
+| `sandbox serve` | 本地单机 `/instances` 与声明式 `/composable/*` 管理服务 |
 | `sandbox product serve` | Product API 与 Web BFF 进程 |
 | `sandbox product migrate` | 执行 Product PostgreSQL 数据库迁移 |
 | `sandbox provider serve` | 契约锁定的 Provider 执行进程 |
@@ -147,10 +146,10 @@ docker compose -f deploy/docker-compose.yml up -d
 | `driver/` | 容器运行时驱动（Docker、Apple Container） |
 | `internal/` | 安全隔离、TLS/PKI、出口策略、备份、可观测性、预热池与动态槽位编排 |
 | `deploy/kubernetes/` | Kubernetes `development/` 与 `production/` Kustomize 编排清单 |
-| `profiles/` | 运行时镜像构建上下文（`coding-shell`、`browser`、`desktop`、`full`，以及默认禁用的 `vscode` 与 `jupyter`） |
-| `examples/` | 30fps 交互式实时工作台、真实四形态 Docker 演示、`composable/`（`vscode` & `jupyter`）配置与演练脚本、MCP 配置与快速脚本（[示例与演示](examples/demo/README.zh-CN.md)） |
+| `profiles/` | 运行时镜像构建上下文（`coding-shell`、`browser`、`desktop`、`vscode`、`jupyter` 与可选 `full` 复合镜像） |
+| `examples/` | 30fps 交互式实时工作台（含能力槽位面板）、真实四形态 Docker 演示、`composable/` 配置与演练脚本、MCP 配置与快速脚本（[示例与演示](examples/demo/README.zh-CN.md)） |
 | `benchmarks/` | 一键可复现的 6 维基础设施标准 Benchmark 套件（[性能基准](docs/benchmarks.zh-CN.md)） |
-| `sdk/` | 零依赖 Python（`sdk/python/`，内置 `sandbox.deerflow` DeerFlow 适配器）与 TypeScript（`sdk/typescript/`）SDK |
+| `sdk/` | 零依赖 Python（`sdk/python/`，含 `/instances`、`/composable/*` 与 `sandbox.deerflow`）与 TypeScript（`sdk/typescript/`，含 `/instances`、`/composable/*` 与 `SandboxViewer`）SDK |
 | `docs/` | 架构、安全、部署、运维、开发指南与 ADR 决策记录 |
 
 ---

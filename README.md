@@ -34,11 +34,11 @@
 
 > **Interactive Workbench Walkthrough (4 Scenes):** `1/4` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/4` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/4` Same-Browser Human-in-the-Loop Approval Takeover → `4/4` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` Volume.
 
-`sandbox` is a Go service for managing isolated container-backed sandboxes with strict separation between:
+`sandbox` is a Go service for managing isolated container-backed sandboxes with strict separation between three control-plane surfaces:
 
-- **Provider API** — a repository-owned, contract-locked execution surface for callers that own business truth, desired state, and end-user authorization.
-- **Product Surface** — an integrated workspace, terminal, file, transfer, browser, desktop, and development control plane that composes the Provider and Gateway roles.
-- **Local `/instances` Management API** — a standalone container lifecycle API for local development and single-host operation (Docker and macOS Apple Container).
+- **Provider API (`contract/`)** — a repository-owned, contract-locked execution surface for callers that own business truth, desired state, and end-user authorization (`coding`, `browser`, `desktop`).
+- **Product Surface (`product-contract/`)** — an integrated multi-tenant workspace, terminal, file, transfer, browser, desktop, and development control plane that composes the Provider and Gateway roles.
+- **Local Management & Composable Surface (`sandbox serve`)** — a single-host control plane offering `/instances` lifecycle management plus the declarative `/composable/*` capability registry, multi-slot `WorkspaceSession` sharing (`docker_volume` / `posix`), and origin-isolated Linux UDS Web Gateway (fail-closed in `application.mode = "production"`).
 
 ---
 
@@ -52,14 +52,13 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
 
 ## Key Capabilities
 
-- **Contract-Locked Provider Surface**: OpenAPI, JSON Schemas, semantic rules, fixtures, and a Conformance Suite pinned under `contract/` and `compatibility/sandbox/contract.lock.json`.
-- **Execution Profiles**:
-  - **Coding & Remote Shell** — container lifecycle, bounded exec, interactive PTY terminal, and artifact transfer.
-  - **Browser Runtime** — Chromium runtime with egress gateway, CDP fencing, shared capacity/revocation controls, and PostgreSQL action-history witness.
-  - **Desktop Runtime** — isolated desktop environment with brokered session handoff and recording support.
-  - **Composable Optional Capabilities (`vscode` & `jupyter`)** — startup-compiled declarative Capability Registry, default-disabled `code-server` and `JupyterLab` profiles (`0/0` zero-resident on-demand attach/detach), multi-slot `WorkspaceSession` sharing (`docker_volume` / `posix`), and an origin-isolated Linux UDS Web Gateway with instant WebSocket and HTTP stream revocation ([Composable Capabilities Guide](docs/composable-capabilities.md)).
+- **Contract-Locked Production Surfaces**: Provider (`contract/`, `compatibility/sandbox/contract.lock.json`) and Product (`product-contract/`) OpenAPI, JSON Schemas, semantic rules, fixtures, and conformance suites remain independently locked and decoupled from Local Composable endpoints.
+- **Unified Composable Capability Layer** ([Composable Capabilities Guide](docs/composable-capabilities.md)):
+  - **`coding` Baseline** — ultra-lightweight Linux coding & remote shell base (`13 MiB`, `169 ms` cold / `39 ms` warm, non-root RO rootfs) providing bounded exec, interactive PTY terminal, and artifact transfer.
+  - **Peer On-Demand Pluggable Capabilities** — share one Workspace on demand across **`browser`** (Chromium + egress gateway + CDP fencing + PG action-history witness), **`desktop`** (isolated desktop + brokered session handoff + recording), **`vscode`** (`code-server`, default-disabled `0/0` over isolated Linux UDS), **`jupyter`** (`JupyterLab`, default-disabled `0/0` over isolated Linux UDS), and **custom declarative capabilities** (`[capabilities.<id>]`, `adapter = "exec"`), plus the optional single-container `full` composite image.
+  - **Surface Boundary**: `coding`, `browser`, and `desktop` run across both the contract-locked Provider/Product production roles and Local single-host workflows; declarative `/composable/*` slot orchestration and UDS Web Gateway (`vscode`/`jupyter`) belong exclusively to the Local `sandbox serve` surface (`fail-closed` in production mode).
 - **Security & Isolation Baseline**: Non-root execution (`1000:1000`), read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, seccomp profiles, internal mTLS/PKI with witness/CRL revocation guards, scoped secret/KMS registries, and fail-closed startup validation.
-- **Agent Framework Ready (MCP & DeerFlow)**: Built-in stdio MCP Server (`cmd/mcp-server`), zero-dependency Python/TypeScript SDKs (`sdk/`, including the `SandboxViewer` WebRTC live player and zero-transcode `.webm` recording export — see [Streaming & Recording](docs/streaming-and-recording.md)), and a drop-in **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`** (`sandbox.deerflow:DeerFlowSandboxProvider`) so `sandbox` can serve directly as DeerFlow's isolated container sandbox without modifying DeerFlow ([DeerFlow Integration Guide](docs/deerflow-integration.md)).
+- **Agent Framework Ready (MCP, SDKs & DeerFlow)**: Built-in stdio MCP Server (`cmd/mcp-server`, with automatic `/composable/capabilities` discovery), zero-dependency Python & TypeScript SDKs (`sdk/`, covering `/instances`, `/composable/*` with `ETag`/`If-Match` & Grant revocation, plus the `SandboxViewer` WebRTC live player and zero-transcode `.webm` recording export — see [Streaming & Recording](docs/streaming-and-recording.md)), and a drop-in **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`** (`sandbox.deerflow:DeerFlowSandboxProvider`) so `sandbox` can serve directly as DeerFlow's isolated container sandbox without modifying DeerFlow ([DeerFlow Integration Guide](docs/deerflow-integration.md)).
 - **Production Operations Tooling**: PostgreSQL 16 and Redis/Valkey 8 adapters, S3-compatible object storage, backup/PITR verification, low-cardinality telemetry/SLO modeling, rollout/canary/DR planning, hardened multi-platform container builds (`linux/amd64`, `linux/arm64/v8`), and Kubernetes Kustomize overlays.
 
 > **Supported Scope & Non-Claims**  
@@ -113,7 +112,7 @@ docker compose -f deploy/docker-compose.yml up -d
 ./examples/curl-quickstart.sh
 ```
 
-See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server` and Python/TypeScript SDKs), the [Composable Optional Capabilities Guide (`vscode` & `jupyter`)](docs/composable-capabilities.md) (with ready-to-use config and `curl` walkthrough under [`examples/composable/`](examples/composable/)), and the [DeerFlow Sandbox Integration Guide](docs/deerflow-integration.md) (ready-to-run configs under [`examples/deerflow/`](examples/deerflow/)).
+See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `cmd/mcp-server` and Python/TypeScript SDKs), the [Composable Capabilities Guide](docs/composable-capabilities.md) (unified `coding` base + peer on-demand capabilities, Python/TS SDK examples, and `examples/composable/` config & `curl` walkthrough), and the [DeerFlow Sandbox Integration Guide](docs/deerflow-integration.md) (ready-to-run configs under [`examples/deerflow/`](examples/deerflow/)).
 
 ---
 
@@ -121,7 +120,7 @@ See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `
 
 | Command | Role |
 | :--- | :--- |
-| `sandbox serve` | Local standalone `/instances` management API |
+| `sandbox serve` | Local standalone `/instances` & declarative `/composable/*` management API |
 | `sandbox product serve` | Product API & Web BFF process |
 | `sandbox product migrate` | Apply Product PostgreSQL schema migrations |
 | `sandbox provider serve` | Contract-locked Provider execution process |
@@ -147,10 +146,10 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | `driver/` | Container runtime drivers (Docker, Apple Container) |
 | `internal/` | Internal security, TLS/PKI, egress, backup, telemetry, rollout, and supply-chain packages |
 | `deploy/kubernetes/` | Kubernetes `development/` and `production/` Kustomize overlays |
-| `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `full`, and default-disabled `vscode` & `jupyter`) |
-| `examples/` | Interactive 30fps Live Workbench, real 4-profile Docker demos, `composable/` (`vscode` & `jupyter`) config/walkthrough, MCP config, and quickstart scripts ([Examples & Demos](examples/demo/README.md)) |
+| `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `vscode`, `jupyter`, and optional `full` composite) |
+| `examples/` | Interactive 30fps Live Workbench (with Capability Slots panel), real 4-profile Docker demos, `composable/` config/walkthrough, MCP config, and quickstart scripts ([Examples & Demos](examples/demo/README.md)) |
 | `benchmarks/` | Reproducible 6-dimension infrastructure benchmark suite ([Benchmarks](docs/benchmarks.md)) |
-| `sdk/` | Zero-dependency Python (`sdk/python/`, including `sandbox.deerflow` for DeerFlow) and TypeScript (`sdk/typescript/`) SDKs |
+| `sdk/` | Zero-dependency Python (`sdk/python/`, covering `/instances`, `/composable/*`, and `sandbox.deerflow`) and TypeScript (`sdk/typescript/`, covering `/instances`, `/composable/*`, and `SandboxViewer`) SDKs |
 | `docs/` | Architecture, security, deployment, operations, development, and ADRs |
 
 ---

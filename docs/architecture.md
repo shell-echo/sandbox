@@ -15,9 +15,9 @@
    - Implements the integrated workspace control plane (workspaces, sandboxes, sessions, grants, files, transfers, development, recordings).
    - Persists state in PostgreSQL (`product/adapter/postgres`) and object payloads in S3-compatible storage (`product/adapter/blob/s3`).
    - Composes Provider and Gateway roles through clean adapter boundaries.
-3. **Local Management Surface (`server/`, `instance/`, `driver/`)**
-   - Exposes the standalone `/instances` HTTP API (`sandbox serve`) for local single-host development using Docker or macOS Apple Container.
-   - Remains completely decoupled from the Provider wire contract.
+3. **Local Management & Composable Surface (`server/`, `instance/`, `internal/composable/`, `driver/`)**
+   - Exposes the standalone `/instances` HTTP API and the declarative `/composable/*` capability surface (`sandbox serve`) for single-host development using Docker or macOS Apple Container.
+   - Remains completely decoupled from the locked Provider and Product wire contracts; Local Composable / UDS Web Gateway stays fail-closed in `application.mode = "production"`.
 
 ![Sandbox System Architecture](assets/architecture.svg)
 
@@ -27,16 +27,22 @@
 
 ---
 
-## Execution Profiles
+## Unified Composable Capability Layer
 
-- **Coding & Remote Shell (`profiles/coding-shell/`, `provider/coding/`, `provider/terminal/`, `provider/artifact/`)**
+Capabilities compose around a shared Workspace using a lightweight `coding` baseline plus peer on-demand slots:
+
+- **`coding` Baseline (`profiles/coding-shell/`, `provider/coding/`, `provider/terminal/`, `provider/artifact/`)**
   - Containerized development workspace with bounded command execution, interactive PTY streaming, and artifact upload/download with optional malware scanning.
-- **Browser Runtime (`profiles/browser/`, `provider/browser/`, `gateway/cdpfence/`)**
+- **`browser` (`profiles/browser/`, `provider/browser/`, `gateway/cdpfence/`)**
   - Chromium runtime behind an egress gateway and CDP fencing proxy, backed by Redis/Valkey capacity & revocation stores and a least-privilege PostgreSQL action-history witness.
-- **Desktop Runtime (`profiles/desktop/`, `provider/desktop/`, `internal/desktopbroker/`)**
+- **`desktop` (`profiles/desktop/`, `provider/desktop/`, `internal/desktopbroker/`)**
   - Isolated desktop sandbox with brokered session handoff and optional encrypted session recording.
-- **Optional Full Composite Image (`profiles/full/`)**
+- **`vscode`, `jupyter`, and Custom Declarative Capabilities (`profiles/vscode/`, `profiles/jupyter/`, `internal/composable/`)**
+  - Default-disabled (`0/0` zero-resident) on-demand capabilities compiled into the Local `sandbox serve` Capability Registry alongside `coding`/`browser`/`desktop` and user-declared `[capabilities.<id>]` (`adapter = "exec"`) entries, with origin-isolated native Linux UDS Web Gateway and real-time WebSocket/HTTP stream revocation ([Composable Capability Layer Guide](composable-capabilities.md)).
+- **Optional `full` Composite Image (`profiles/full/`)**
   - Bundles Python 3, Node.js, Chromium, and Xvfb/Openbox (deliberately omitting heavy VS Code Server and Jupyter) while keeping non-root execution and custom seccomp for lightweight single-host deployment.
+
+> **Contract Surface Boundary**: `coding`, `browser`, and `desktop` are wired across both the contract-locked Provider/Product production roles (`contract/`, `product-contract/`) and Local single-host workflows. Declarative `/composable/*` slot orchestration and UDS Web Gateway capabilities belong exclusively to the Local `sandbox serve` surface.
 
 ---
 

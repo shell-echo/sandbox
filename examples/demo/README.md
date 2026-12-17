@@ -12,7 +12,8 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
   - **Official Full DevTools (`devtools_app.html`)**: Docked right or bottom alongside the live 30fps browser viewport (`Elements`, `Console`, `Sources`, `Network`, `Performance`, `Memory`, `Application`, `Security`, `Lighthouse`, `Recorder`), with instant `403 SESSION_REVOKED` fencing on revoke and graceful on-demand Chrome relaunch if the user closes Chrome.
   - **Tier 1 (`browser.inspect.readonly`)**: Switchable Gateway-redacted audit panel capturing Console logs/exceptions, Network waterfall with automatic redaction (`Authorization`, `Cookie`, `X-API-Key` → `[REDACTED]`), read-only DOM/CSS inspection, and `Debugger.getScriptSource` viewing (backed by the core Go policy & redactor in `gateway/cdpfence/inspect_policy.go`).
 - **Zero-Copy Shared `/mnt/user-data` File Explorer**: Browse and preview HTML dashboards, PNG screenshots, JSON reports, and source code shared across Coding and Full/Desktop slots.
-- **Human Takeover & 403 Live Revocation Fencing**: Pause any running Agent step to take over the live Chrome/desktop directly, seamlessly switch/cancel tasks at any moment, or click **Revoke** to block Agent calls with `403 SESSION_REVOKED` and lock the live desktop to view-only mode.
+- **Unified Capability Slots Panel (with Opt-in Live `/composable/*` Bridge)**: Inspect the shared workspace slots uniformly (`coding` base + `browser` + `desktop` active, `vscode`/`jupyter` `0/0` disabled by default so macOS & Linux stay zero-config out of the box). On native Linux with `[composable]` enabled, set `SANDBOX_COMPOSABLE_TOKEN` (plus optional `SANDBOX_COMPOSABLE_ENDPOINT` / `SANDBOX_COMPOSABLE_WORKSPACE_ID`) to attach/detach slots with `ETag`/`If-Match`, issue one-time Web Gateway Grants, and revoke active streams live from the Workbench.
+- **Human Takeover & 403 Live Revocation Fencing**: Pause any running Agent step to take over the live Chrome/desktop directly, seamlessly switch/cancel tasks at any moment, or click **Revoke** to block Agent calls with `403 SESSION_REVOKED`, lock the live desktop to view-only mode, and immediately revoke any active Composable Web Gateway Grants.
 
 ```bash
 ./examples/demo/run-workbench.sh
@@ -85,10 +86,10 @@ go run ./examples/demo/go_composable_demo.go
 
 ---
 
-## 5. Optional Web Capabilities (`vscode` & `jupyter`) Walkthrough (Native Linux Docker)
+## 5. Composable Capability Layer Walkthrough (Native Linux Docker)
 
-For a ready-to-use `config.toml` and `curl` end-to-end walkthrough covering `bearer_file` auth, on-demand `vscode` (`code-server`) and `jupyter` (`JupyterLab`) attach/detach, `If-Match` generation checks, and one-time Web Gateway Grants with instant revocation, see:
+For a ready-to-use `config.toml`, `curl` end-to-end walkthrough, and Python/TypeScript SDK examples covering `bearer_file` auth, on-demand `vscode` (`code-server`) and `jupyter` (`JupyterLab`) attach/detach, `If-Match` generation checks, and one-time Web Gateway Grants with instant revocation, see:
 
 - [`examples/composable/config.example.toml`](../composable/config.example.toml)
 - [`examples/composable/walkthrough.sh`](../composable/walkthrough.sh)
-- [Composable Optional Capabilities Guide](../../docs/composable-capabilities.md)
+- [Composable Capability Layer Guide](../../docs/composable-capabilities.md)
