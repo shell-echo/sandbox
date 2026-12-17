@@ -1,20 +1,40 @@
-function unwrapEnvelope(payload) {
-    if (payload && typeof payload === "object" && "data" in payload) {
+const CAPABILITY_ID_RE = /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+const SAFE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+function unwrapEnvelope(payload, status = 200) {
+    if (payload && typeof payload === "object") {
         const obj = payload;
-        if (typeof obj.success === "boolean") {
-            return obj.data;
+        if (obj.success === false) {
+            const msg = (typeof obj.message === "string" && obj.message) ||
+                (typeof obj.code === "string" && obj.code) ||
+                "request failed";
+            throw new SandboxError(status, msg, payload);
         }
-        const keys = Object.keys(obj);
-        const envelopeKeys = new Set(["code", "message", "success", "data", "time", "latency"]);
-        if (keys.every((k) => envelopeKeys.has(k))) {
-            return obj.data;
+        if ("data" in obj) {
+            if (obj.success === true) {
+                return obj.data;
+            }
+            const keys = Object.keys(obj);
+            const envelopeKeys = new Set(["code", "message", "success", "data", "time", "latency"]);
+            if (keys.every((k) => envelopeKeys.has(k))) {
+                return obj.data;
+            }
         }
     }
     return payload;
 }
-function assertNonEmptyString(value, fieldName) {
-    if (typeof value !== "string" || !value.trim()) {
-        throw new Error(`${fieldName} must be a non-empty string`);
+function assertSafePathSegment(value, fieldName) {
+    if (typeof value !== "string" ||
+        !value ||
+        value === "." ||
+        value === ".." ||
+        !SAFE_SEGMENT_RE.test(value)) {
+        throw new Error(`${fieldName} must be a safe single path segment (not '.', '..', or containing slashes)`);
+    }
+    return value;
+}
+function assertValidCapabilityId(value, fieldName = "capability") {
+    if (typeof value !== "string" || !CAPABILITY_ID_RE.test(value)) {
+        throw new Error(`${fieldName} must match ^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$`);
     }
     return value;
 }
@@ -79,7 +99,7 @@ export class SandboxClient {
         this.apiToken = options.apiToken?.trim() || undefined;
         this.fetchFn = options.fetchImpl ?? fetch;
     }
-    async requestWithMeta(method, path, body, extraHeaders) {
+    async requestWithMeta(method, path, body, extraHeaders, redirectMode) {
         const headers = { Accept: "application/json" };
         if (this.apiToken) {
             headers.Authorization = `Bearer ${this.apiToken}`;
@@ -90,11 +110,15 @@ export class SandboxClient {
         if (extraHeaders) {
             Object.assign(headers, extraHeaders);
         }
-        const resp = await this.fetchFn(`${this.endpoint}${path}`, {
+        const init = {
             method,
             headers,
             body: body !== undefined ? JSON.stringify(body) : undefined,
-        });
+        };
+        if (redirectMode !== undefined) {
+            init.redirect = redirectMode;
+        }
+        const resp = await this.fetchFn(`${this.endpoint}${path}`, init);
         const text = await resp.text();
         let parsed = null;
         if (text) {
@@ -108,10 +132,10 @@ export class SandboxClient {
         if (!resp.ok) {
             throw new SandboxError(resp.status, text || resp.statusText, parsed);
         }
-        return { data: parsed, headers: resp.headers };
+        return { data: parsed, headers: resp.headers, status: resp.status };
     }
-    async request(method, path, body, extraHeaders) {
-        const res = await this.requestWithMeta(method, path, body, extraHeaders);
+    async request(method, path, body, extraHeaders, redirectMode) {
+        const res = await this.requestWithMeta(method, path, body, extraHeaders, redirectMode);
         return res.data;
     }
     health() {
@@ -142,32 +166,47 @@ export class SandboxClient {
     // Local Composable Capabilities (/composable/*)
     // ---------------------------------------------------------------------------
     async listCapabilities() {
-        const payload = await this.request("GET", "/composable/capabilities");
-        const data = unwrapEnvelope(payload);
-        return Array.isArray(data) ? data : [];
+        const { data: payload, status } = await this.requestWithMeta("GET", "/composable/capabilities", undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!Array.isArray(data)) {
+            throw new Error("sandbox returned invalid capabilities payload");
+        }
+        return data;
     }
     async createWorkspace(options) {
-        const id = assertNonEmptyString(options.id, "id");
-        const { data: payload, headers } = await this.requestWithMeta("POST", "/composable/workspaces", { id, capabilities: [...options.capabilities] });
-        const ws = unwrapEnvelope(payload);
+        const id = assertSafePathSegment(options.id, "id");
+        const capabilities = options.capabilities.map((cap) => assertValidCapabilityId(cap, "capabilities item"));
+        const { data: payload, headers, status } = await this.requestWithMeta("POST", "/composable/workspaces", { id, capabilities }, undefined, "manual");
+        const ws = unwrapEnvelope(payload, status);
+        if (!ws || typeof ws !== "object" || Array.isArray(ws)) {
+            throw new Error("sandbox returned invalid workspace payload");
+        }
+        const typed = ws;
         const etag = headers.get("etag") ?? undefined;
-        return etag !== undefined ? { ...ws, etag } : ws;
+        return etag !== undefined ? { ...typed, etag } : typed;
     }
     async listWorkspaces() {
-        const payload = await this.request("GET", "/composable/workspaces");
-        const data = unwrapEnvelope(payload);
-        return Array.isArray(data) ? data : [];
+        const { data: payload, status } = await this.requestWithMeta("GET", "/composable/workspaces", undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!Array.isArray(data)) {
+            throw new Error("sandbox returned invalid workspaces payload");
+        }
+        return data;
     }
     async inspectWorkspace(workspaceId) {
-        const id = assertNonEmptyString(workspaceId, "workspaceId");
-        const { data: payload, headers } = await this.requestWithMeta("GET", `/composable/workspaces/${encodeURIComponent(id)}`);
-        const ws = unwrapEnvelope(payload);
+        const id = assertSafePathSegment(workspaceId, "workspaceId");
+        const { data: payload, headers, status } = await this.requestWithMeta("GET", `/composable/workspaces/${encodeURIComponent(id)}`, undefined, undefined, "manual");
+        const ws = unwrapEnvelope(payload, status);
+        if (!ws || typeof ws !== "object" || Array.isArray(ws)) {
+            throw new Error("sandbox returned invalid workspace payload");
+        }
+        const typed = ws;
         const etag = headers.get("etag") ?? undefined;
-        return etag !== undefined ? { ...ws, etag } : ws;
+        return etag !== undefined ? { ...typed, etag } : typed;
     }
     async attachSlot(workspaceId, options) {
-        const id = assertNonEmptyString(workspaceId, "workspaceId");
-        const capability = assertNonEmptyString(options.capability, "capability");
+        const id = assertSafePathSegment(workspaceId, "workspaceId");
+        const capability = assertValidCapabilityId(options.capability, "capability");
         const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
         const ifMatch = formatIfMatch(options.ifMatch);
         const body = { capability };
@@ -175,12 +214,16 @@ export class SandboxClient {
             body.expected_generation = expectedGeneration;
         }
         const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
-        const payload = await this.request("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots`, body, headers);
-        return unwrapEnvelope(payload);
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots`, body, headers, "manual");
+        const slot = unwrapEnvelope(payload, status);
+        if (!slot || typeof slot !== "object" || Array.isArray(slot)) {
+            throw new Error("sandbox returned invalid slot payload");
+        }
+        return slot;
     }
     async detachSlot(workspaceId, capability, options = {}) {
-        const id = assertNonEmptyString(workspaceId, "workspaceId");
-        const cap = assertNonEmptyString(capability, "capability");
+        const id = assertSafePathSegment(workspaceId, "workspaceId");
+        const cap = assertValidCapabilityId(capability, "capability");
         const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
         const ifMatch = formatIfMatch(options.ifMatch);
         let path = `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}`;
@@ -188,15 +231,19 @@ export class SandboxClient {
             path += `?expected_generation=${encodeURIComponent(String(expectedGeneration))}`;
         }
         const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
-        const payload = await this.request("DELETE", path, undefined, headers);
-        const data = unwrapEnvelope(payload);
-        return {
-            workspace_id: data?.workspace_id ?? id,
-            capability: data?.capability ?? cap,
-        };
+        const { data: payload, status } = await this.requestWithMeta("DELETE", path, undefined, headers, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid detach confirmation payload");
+        }
+        const obj = data;
+        if (obj.workspace_id !== id || obj.capability !== cap) {
+            throw new Error(`sandbox detach confirmation mismatch: expected (${id}, ${cap}), got (${String(obj.workspace_id)}, ${String(obj.capability)})`);
+        }
+        return { workspace_id: id, capability: cap };
     }
     async destroyWorkspace(workspaceId, options = {}) {
-        const id = assertNonEmptyString(workspaceId, "workspaceId");
+        const id = assertSafePathSegment(workspaceId, "workspaceId");
         const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
         const ifMatch = formatIfMatch(options.ifMatch);
         let path = `/composable/workspaces/${encodeURIComponent(id)}`;
@@ -204,27 +251,49 @@ export class SandboxClient {
             path += `?expected_generation=${encodeURIComponent(String(expectedGeneration))}`;
         }
         const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
-        const payload = await this.request("DELETE", path, undefined, headers);
-        const data = unwrapEnvelope(payload);
-        return { id: data?.id ?? id };
+        const { data: payload, status } = await this.requestWithMeta("DELETE", path, undefined, headers, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid destroy confirmation payload");
+        }
+        const obj = data;
+        if (obj.id !== id) {
+            throw new Error(`sandbox destroy confirmation mismatch for ${id}`);
+        }
+        return { id };
     }
     async issueSlotGrant(workspaceId, capability) {
-        const id = assertNonEmptyString(workspaceId, "workspaceId");
-        const cap = assertNonEmptyString(capability, "capability");
-        const payload = await this.request("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}/grants`);
-        return unwrapEnvelope(payload);
+        const id = assertSafePathSegment(workspaceId, "workspaceId");
+        const cap = assertValidCapabilityId(capability, "capability");
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}/grants`, undefined, undefined, "manual");
+        const grant = unwrapEnvelope(payload, status);
+        if (!grant || typeof grant !== "object" || Array.isArray(grant)) {
+            throw new Error("sandbox returned invalid grant payload");
+        }
+        return grant;
     }
     async revokeGrant(grantId) {
-        const id = assertNonEmptyString(grantId, "grantId");
-        const payload = await this.request("DELETE", `/composable/grants/${encodeURIComponent(id)}`);
-        const data = unwrapEnvelope(payload);
-        const rawRevoked = data?.revoked;
-        const revoked = rawRevoked === undefined
-            ? true
-            : rawRevoked === true || String(rawRevoked).toLowerCase() === "true";
-        return {
-            grant_id: data?.grant_id ?? id,
-            revoked,
-        };
+        const id = assertSafePathSegment(grantId, "grantId");
+        const { data: payload, status } = await this.requestWithMeta("DELETE", `/composable/grants/${encodeURIComponent(id)}`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid revoke confirmation payload");
+        }
+        const obj = data;
+        if (obj.grant_id !== id || !("revoked" in obj)) {
+            throw new Error(`sandbox revoke confirmation invalid for ${id}`);
+        }
+        const rawRevoked = obj.revoked;
+        let revoked;
+        if (typeof rawRevoked === "boolean") {
+            revoked = rawRevoked;
+        }
+        else if (typeof rawRevoked === "string" && (rawRevoked.toLowerCase() === "true" || rawRevoked.toLowerCase() === "false")) {
+            revoked = rawRevoked.toLowerCase() === "true";
+        }
+        else {
+            throw new Error(`sandbox revoke confirmation returned invalid revoked flag: ${String(rawRevoked)}`);
+        }
+        return { grant_id: id, revoked };
     }
 }

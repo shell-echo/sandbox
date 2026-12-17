@@ -449,6 +449,45 @@ class TestPythonComposableSDK(unittest.TestCase):
         self.assertEqual(ctx_auth.exception.status, 401)
         self.assertEqual(ctx_auth.exception.code, "unauthorized")
 
+    def test_rejects_path_traversal_segments_and_protocol_mismatches(self):
+        # P1-1: Never allow '.', '..', slashes, or invalid capability IDs in path segments.
+        for bad_cap in ("..", ".", "a/b", "VSCode", "-bad", "bad-", "a..b"):
+            with self.assertRaises(ValueError):
+                self.client.detach_slot("ws-1", bad_cap)
+            with self.assertRaises(ValueError):
+                self.client.attach_slot("ws-1", bad_cap)
+            with self.assertRaises(ValueError):
+                self.client.issue_slot_grant("ws-1", bad_cap)
+        for bad_id in ("..", ".", "ws/1", "ws\\1", "ws?x=1", "ws#frag", "ws 1"):
+            with self.assertRaises(ValueError):
+                self.client.inspect_workspace(bad_id)
+            with self.assertRaises(ValueError):
+                self.client.destroy_workspace(bad_id)
+            with self.assertRaises(ValueError):
+                self.client.revoke_grant(bad_id)
+
+        # P2-7: HTTP 200 with success=false MUST raise SandboxError, and missing confirmation fields MUST fail.
+        orig_req = self.client._request
+        try:
+            self.client._request = lambda *a, **kw: {"success": False, "code": "denied", "message": "nope", "data": None}  # type: ignore[method-assign]
+            with self.assertRaises(SandboxError) as ctx:
+                self.client.revoke_grant("grt-1")
+            self.assertEqual(ctx.exception.code, "denied")
+
+            self.client._request = lambda *a, **kw: {"success": True, "data": {"grant_id": "grt-1"}}  # type: ignore[method-assign]
+            with self.assertRaises(RuntimeError):
+                self.client.revoke_grant("grt-1")
+
+            self.client._request = lambda *a, **kw: {"success": True, "data": {"grant_id": "grt-1", "revoked": False}}  # type: ignore[method-assign]
+            res = self.client.revoke_grant("grt-1")
+            self.assertFalse(res.revoked)
+
+            self.client._request = lambda *a, **kw: {"success": True, "data": {"id": "other-ws"}}  # type: ignore[method-assign]
+            with self.assertRaises(RuntimeError):
+                self.client.destroy_workspace("ws-1")
+        finally:
+            self.client._request = orig_req  # type: ignore[method-assign]
+
 
 if __name__ == "__main__":
     unittest.main()

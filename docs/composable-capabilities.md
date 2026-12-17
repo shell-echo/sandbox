@@ -136,7 +136,15 @@ enabled = false
 | `DELETE` | `/composable/grants/:id` | `composable:grant` | Immediately revoke Grant & close active WebSockets / HTTP streams |
 | `DELETE` | `/composable/workspaces/:id` | `composable:rw` | Destroy Workspace & release storage Session |
 
-Workspace creation and inspection return a monotonic `generation` field and matching `ETag: "<generation>"` header. Write operations (`POST /slots`, `DELETE /slots/:slot`, `DELETE /workspaces/:id`) accept an optional generation precondition via `If-Match: "<generation>"`, `?expected_generation=<n>`, or JSON `expected_generation` (rejecting stale generations with `409 Conflict` and malformed/conflicting values with `400 Bad Request`).
+Workspace creation and inspection return a monotonic `generation` field and matching `ETag: "<generation>"` header. Optimistic generation preconditions reject stale generations with `409 Conflict` and malformed or conflicting values with `400 Bad Request`:
+
+| Write Operation | `If-Match: "<n>"` | `?expected_generation=<n>` | JSON Body `expected_generation` |
+| :--- | :---: | :---: | :---: |
+| `POST /composable/workspaces/:id/slots` | Supported | Supported | Supported |
+| `DELETE /composable/workspaces/:id/slots/:slot` | Supported | Supported | Not read (ignored) |
+| `DELETE /composable/workspaces/:id` | Supported | Supported | Not read (ignored) |
+
+> **Important**: `DELETE` handlers do **not** read a JSON request body. Always pass `If-Match` and/or `?expected_generation=<n>` on `DELETE` requests so generation preconditions are enforced.
 
 The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 5 parameterized tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_slot_detach`). If discovery fails or Composable is disabled, these tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
 

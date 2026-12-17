@@ -16,7 +16,7 @@
    - Persists state in PostgreSQL (`product/adapter/postgres`) and object payloads in S3-compatible storage (`product/adapter/blob/s3`).
    - Composes Provider and Gateway roles through clean adapter boundaries.
 3. **Local Management & Composable Surface (`server/`, `instance/`, `internal/composable/`, `driver/`)**
-   - Exposes the standalone `/instances` HTTP API and the declarative `/composable/*` capability surface (`sandbox serve`) for single-host development using Docker or macOS Apple Container.
+   - Exposes the standalone `/instances` HTTP API (Docker and macOS Apple Container) and the declarative `/composable/*` capability surface (`sandbox serve`, real container slots backed by Docker, and UDS Web Gateway restricted to native Linux local Docker; non-Docker local drivers use the in-memory slot allocator).
    - Remains completely decoupled from the locked Provider and Product wire contracts; Local Composable / UDS Web Gateway stays fail-closed in `application.mode = "production"`.
 
 ![Sandbox System Architecture](assets/architecture.svg)

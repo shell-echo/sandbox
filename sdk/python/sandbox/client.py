@@ -9,6 +9,7 @@ import errno
 import hashlib
 import json
 import posixpath
+import re
 import shlex
 import threading
 import urllib.error
@@ -166,16 +167,40 @@ class ComposableGrantRevokeResult:
     revoked: bool
 
 
-def _unwrap_envelope(payload: Any) -> Any:
-    if isinstance(payload, dict) and "data" in payload:
-        if isinstance(payload.get("success"), bool) or set(payload.keys()) <= {
-            "code",
-            "message",
-            "success",
-            "data",
-            "time",
-            "latency",
-        }:
+_CAPABILITY_ID_RE = re.compile(r"^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$")
+_SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+
+
+def _validate_path_segment(value: str, field_name: str) -> str:
+    if not isinstance(value, str) or not value or value in (".", "..") or not _SAFE_SEGMENT_RE.match(value):
+        raise ValueError(f"{field_name} must be a safe single path segment (not '.', '..', or containing slashes)")
+    return value
+
+
+def _validate_capability_id(value: str, field_name: str = "capability") -> str:
+    if not isinstance(value, str) or not _CAPABILITY_ID_RE.match(value):
+        raise ValueError(f"{field_name} must match ^[a-z](?:[a-z0-9-]{{0,30}}[a-z0-9])?$")
+    return value
+
+
+def _unwrap_envelope(payload: Any, *, status: int = 200) -> Any:
+    if isinstance(payload, dict):
+        success = payload.get("success")
+        if success is False:
+            msg = str(payload.get("message") or payload.get("code") or "request failed")
+            raise SandboxError(status, msg, payload=payload)
+        if "data" in payload and (
+            success is True
+            or set(payload.keys()) <= {"code", "message", "success", "data", "time", "latency"}
+        ):
             return payload["data"]
     return payload
 
@@ -246,6 +271,7 @@ class SandboxClient:
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
+        allow_redirects: bool = True,
     ) -> tuple[Any, dict[str, str]]:
         data: bytes | None = None
         req_headers = {"Accept": "application/json"}
@@ -264,8 +290,9 @@ class SandboxClient:
             method=method,
         )
         effective_timeout = self.timeout if timeout is None else timeout
+        opener = urllib.request.urlopen if allow_redirects else _NO_REDIRECT_OPENER.open
         try:
-            with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
+            with opener(req, timeout=effective_timeout) as resp:
                 raw = resp.read().decode("utf-8")
                 resp_headers = {k.lower(): v for k, v in resp.headers.items()}
                 return (json.loads(raw) if raw else None), resp_headers
@@ -284,6 +311,7 @@ class SandboxClient:
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
+        allow_redirects: bool = True,
     ) -> Any:
         payload, _ = self._request_with_headers(
             method,
@@ -291,6 +319,7 @@ class SandboxClient:
             body=body,
             headers=headers,
             timeout=timeout,
+            allow_redirects=allow_redirects,
         )
         return payload
 
@@ -351,10 +380,10 @@ class SandboxClient:
 
     def list_capabilities(self) -> list[ComposableCapability]:
         """Discover enabled declarative capabilities via GET /composable/capabilities."""
-        payload = self._request("GET", "/composable/capabilities")
+        payload = self._request("GET", "/composable/capabilities", allow_redirects=False)
         data = _unwrap_envelope(payload)
         if not isinstance(data, list):
-            return []
+            raise RuntimeError(f"sandbox returned invalid capabilities payload: {payload!r}")
         return [ComposableCapability.from_dict(item) for item in data if isinstance(item, dict)]
 
     def create_workspace(
@@ -363,13 +392,13 @@ class SandboxClient:
         capabilities: Sequence[str],
     ) -> ComposableWorkspace:
         """Create a composable workspace with initial capability slots."""
-        if not isinstance(workspace_id, str) or not workspace_id.strip():
-            raise ValueError("workspace_id must be a non-empty string")
-        cap_list = [str(cap) for cap in capabilities]
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        cap_list = [_validate_capability_id(cap, "capabilities item") for cap in capabilities]
         payload, resp_headers = self._request_with_headers(
             "POST",
             "/composable/workspaces",
-            body={"id": workspace_id, "capabilities": cap_list},
+            body={"id": ws_id, "capabilities": cap_list},
+            allow_redirects=False,
         )
         data = _unwrap_envelope(payload)
         if not isinstance(data, dict):
@@ -378,19 +407,19 @@ class SandboxClient:
 
     def list_workspaces(self) -> list[ComposableWorkspace]:
         """List caller-tenant composable workspaces."""
-        payload = self._request("GET", "/composable/workspaces")
+        payload = self._request("GET", "/composable/workspaces", allow_redirects=False)
         data = _unwrap_envelope(payload)
         if not isinstance(data, list):
-            return []
+            raise RuntimeError(f"sandbox returned invalid workspaces payload: {payload!r}")
         return [ComposableWorkspace.from_dict(item) for item in data if isinstance(item, dict)]
 
     def inspect_workspace(self, workspace_id: str) -> ComposableWorkspace:
         """Inspect a composable workspace and capture its current ETag."""
-        if not isinstance(workspace_id, str) or not workspace_id.strip():
-            raise ValueError("workspace_id must be a non-empty string")
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
         payload, resp_headers = self._request_with_headers(
             "GET",
-            f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}",
+            allow_redirects=False,
         )
         data = _unwrap_envelope(payload)
         if not isinstance(data, dict):
@@ -406,23 +435,22 @@ class SandboxClient:
         if_match: str | int | None = None,
     ) -> ComposableSlot:
         """On-demand attach a capability slot to an existing workspace."""
-        if not isinstance(workspace_id, str) or not workspace_id.strip():
-            raise ValueError("workspace_id must be a non-empty string")
-        if not isinstance(capability, str) or not capability.strip():
-            raise ValueError("capability must be a non-empty string")
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        cap = _validate_capability_id(capability)
         gen = _validate_positive_generation(expected_generation, "expected_generation")
         if_match_hdr = _format_if_match(if_match)
 
-        body: dict[str, Any] = {"capability": capability}
+        body: dict[str, Any] = {"capability": cap}
         if gen is not None:
             body["expected_generation"] = gen
         headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
 
         payload = self._request(
             "POST",
-            f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}/slots",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/slots",
             body=body,
             headers=headers,
+            allow_redirects=False,
         )
         data = _unwrap_envelope(payload)
         if not isinstance(data, dict):
@@ -438,29 +466,30 @@ class SandboxClient:
         if_match: str | int | None = None,
     ) -> ComposableSlotDetachResult:
         """Revoke access and destroy a single capability slot."""
-        if not isinstance(workspace_id, str) or not workspace_id.strip():
-            raise ValueError("workspace_id must be a non-empty string")
-        if not isinstance(capability, str) or not capability.strip():
-            raise ValueError("capability must be a non-empty string")
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        cap = _validate_capability_id(capability)
         gen = _validate_positive_generation(expected_generation, "expected_generation")
         if_match_hdr = _format_if_match(if_match)
 
         path = (
-            f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}"
-            f"/slots/{urllib.parse.quote(capability, safe='')}"
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/slots/{urllib.parse.quote(cap, safe='')}"
         )
         if gen is not None:
             path = f"{path}?{urllib.parse.urlencode({'expected_generation': gen})}"
         headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
 
-        payload = self._request("DELETE", path, headers=headers)
+        payload = self._request("DELETE", path, headers=headers, allow_redirects=False)
         data = _unwrap_envelope(payload)
         if not isinstance(data, dict):
-            data = {}
-        return ComposableSlotDetachResult(
-            workspace_id=str(data.get("workspace_id", workspace_id)),
-            capability=str(data.get("capability", capability)),
-        )
+            raise RuntimeError(f"sandbox returned invalid detach payload: {payload!r}")
+        resp_ws = data.get("workspace_id")
+        resp_cap = data.get("capability")
+        if resp_ws != ws_id or resp_cap != cap:
+            raise RuntimeError(
+                f"sandbox detach confirmation mismatch: expected ({ws_id!r}, {cap!r}), got ({resp_ws!r}, {resp_cap!r})"
+            )
+        return ComposableSlotDetachResult(workspace_id=ws_id, capability=cap)
 
     def destroy_workspace(
         self,
@@ -470,32 +499,30 @@ class SandboxClient:
         if_match: str | int | None = None,
     ) -> ComposableWorkspaceDeleteResult:
         """Destroy a composable workspace and release its WorkspaceSession."""
-        if not isinstance(workspace_id, str) or not workspace_id.strip():
-            raise ValueError("workspace_id must be a non-empty string")
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
         gen = _validate_positive_generation(expected_generation, "expected_generation")
         if_match_hdr = _format_if_match(if_match)
 
-        path = f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}"
+        path = f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
         if gen is not None:
             path = f"{path}?{urllib.parse.urlencode({'expected_generation': gen})}"
         headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
 
-        payload = self._request("DELETE", path, headers=headers)
+        payload = self._request("DELETE", path, headers=headers, allow_redirects=False)
         data = _unwrap_envelope(payload)
-        if not isinstance(data, dict):
-            data = {}
-        return ComposableWorkspaceDeleteResult(id=str(data.get("id", workspace_id)))
+        if not isinstance(data, dict) or data.get("id") != ws_id:
+            raise RuntimeError(f"sandbox destroy confirmation mismatch for {ws_id!r}: {payload!r}")
+        return ComposableWorkspaceDeleteResult(id=ws_id)
 
     def issue_slot_grant(self, workspace_id: str, capability: str) -> ComposableGrant:
         """Issue a short-lived one-time browser grant for a web-accessible slot."""
-        if not isinstance(workspace_id, str) or not workspace_id.strip():
-            raise ValueError("workspace_id must be a non-empty string")
-        if not isinstance(capability, str) or not capability.strip():
-            raise ValueError("capability must be a non-empty string")
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        cap = _validate_capability_id(capability)
         payload = self._request(
             "POST",
-            f"/composable/workspaces/{urllib.parse.quote(workspace_id, safe='')}"
-            f"/slots/{urllib.parse.quote(capability, safe='')}/grants",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/slots/{urllib.parse.quote(cap, safe='')}/grants",
+            allow_redirects=False,
         )
         data = _unwrap_envelope(payload)
         if not isinstance(data, dict):
@@ -504,21 +531,23 @@ class SandboxClient:
 
     def revoke_grant(self, grant_id: str) -> ComposableGrantRevokeResult:
         """Immediately revoke a browser grant and close active WebSockets/streams."""
-        if not isinstance(grant_id, str) or not grant_id.strip():
-            raise ValueError("grant_id must be a non-empty string")
+        gid = _validate_path_segment(grant_id, "grant_id")
         payload = self._request(
             "DELETE",
-            f"/composable/grants/{urllib.parse.quote(grant_id, safe='')}",
+            f"/composable/grants/{urllib.parse.quote(gid, safe='')}",
+            allow_redirects=False,
         )
         data = _unwrap_envelope(payload)
-        if not isinstance(data, dict):
-            data = {}
-        raw_revoked = data.get("revoked", True)
-        revoked = raw_revoked is True or str(raw_revoked).lower() == "true"
-        return ComposableGrantRevokeResult(
-            grant_id=str(data.get("grant_id", grant_id)),
-            revoked=revoked,
-        )
+        if not isinstance(data, dict) or data.get("grant_id") != gid or "revoked" not in data:
+            raise RuntimeError(f"sandbox revoke confirmation invalid for {gid!r}: {payload!r}")
+        raw_revoked = data["revoked"]
+        if isinstance(raw_revoked, bool):
+            revoked = raw_revoked
+        elif isinstance(raw_revoked, str) and raw_revoked.lower() in ("true", "false"):
+            revoked = raw_revoked.lower() == "true"
+        else:
+            raise RuntimeError(f"sandbox revoke confirmation returned invalid revoked flag: {raw_revoked!r}")
+        return ComposableGrantRevokeResult(grant_id=gid, revoked=revoked)
 
 
 class SandboxSession:

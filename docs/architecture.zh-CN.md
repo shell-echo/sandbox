@@ -16,7 +16,7 @@
    - 状态持久化在 PostgreSQL（`product/adapter/postgres`），大对象存储在 S3 兼容对象存储（`product/adapter/blob/s3`）。
    - 通过清晰适配器边界组合 Provider 与 Gateway 角色。
 3. **本地管理与可组合面（`server/`、`instance/`、`internal/composable/`、`driver/`）**
-   - 通过 `sandbox serve` 提供单机 `/instances`（含 `/instances/:id/exec` 与 `/metrics`）及声明式 `/composable/*` HTTP 接口，面向本地开发与单机运行（Docker 或 macOS Apple Container）。
+   - 通过 `sandbox serve` 提供单机 `/instances`（支持 Docker 与 macOS Apple Container）以及声明式 `/composable/*` HTTP 接口（真实容器槽位由 Docker 驱动承载，Web IDE UDS 网关限定为原生 Linux 本地 Docker；非 Docker 驱动仅使用内存 Slot 分配器）。
    - 与锁定的 Provider / Product 线契约彻底解耦；在 `application.mode = "production"` 下，Local Composable 与 Web IDE UDS 网关严格 fail-closed。
 
 ![Sandbox 系统架构总览](assets/architecture.zh-CN.svg)

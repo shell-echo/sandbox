@@ -370,7 +370,60 @@ test("SandboxClient composable discovery, workspace/slot lifecycle, ETag/If-Matc
   await assert.rejects(() => client.attachSlot("ws-ts", { capability: "vscode", expectedGeneration: 0 }), /positive/);
   await assert.rejects(() => client.detachSlot("ws-ts", "vscode", { ifMatch: 0 }), /positive/);
   await assert.rejects(() => client.destroyWorkspace("ws-ts", { ifMatch: "  " }), /non-empty/);
-  await assert.rejects(() => client.revokeGrant(""), /non-empty/);
+  await assert.rejects(() => client.revokeGrant(""), /safe single path segment/);
+
+  // P1-1: Reject '.', '..', slashes, and invalid capability IDs before constructing request URLs.
+  const callsBefore = calls.length;
+  for (const badCap of ["..", ".", "a/b", "VSCode", "-bad", "bad-"]) {
+    await assert.rejects(() => client.detachSlot("ws-ts", badCap), /must match/);
+    await assert.rejects(() => client.attachSlot("ws-ts", { capability: badCap }), /must match/);
+    await assert.rejects(() => client.issueSlotGrant("ws-ts", badCap), /must match/);
+  }
+  for (const badId of ["..", ".", "ws/1", "ws\\1", "ws?x=1", "ws#frag"]) {
+    await assert.rejects(() => client.inspectWorkspace(badId), /safe single path segment/);
+    await assert.rejects(() => client.destroyWorkspace(badId), /safe single path segment/);
+    await assert.rejects(() => client.revokeGrant(badId), /safe single path segment/);
+  }
+  assert.equal(calls.length, callsBefore);
+});
+
+test("SandboxClient rejects HTTP 200 success:false, missing confirmation fields, and redirects on composable routes", async () => {
+  let nextResponse = () => new Response(JSON.stringify({ success: false, code: "denied", data: null }), { status: 200 });
+  let capturedRedirect = null;
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (_url, init = {}) => {
+      capturedRedirect = init.redirect;
+      return nextResponse();
+    },
+  });
+
+  // HTTP 200 with success:false raises SandboxError.
+  await assert.rejects(
+    () => client.revokeGrant("grt-1"),
+    (err) => err instanceof SandboxError && err.status === 200 && err.code === "denied"
+  );
+  assert.equal(capturedRedirect, "manual");
+
+  // Missing revoked flag throws instead of defaulting to true.
+  nextResponse = () => new Response(JSON.stringify({ success: true, data: { grant_id: "grt-1" } }), { status: 200 });
+  await assert.rejects(() => client.revokeGrant("grt-1"), /invalid/);
+
+  // Explicit revoked:false is preserved accurately.
+  nextResponse = () => new Response(JSON.stringify({ success: true, data: { grant_id: "grt-1", revoked: false } }), { status: 200 });
+  assert.deepEqual(await client.revokeGrant("grt-1"), { grant_id: "grt-1", revoked: false });
+
+  // 307 redirect is rejected instead of followed.
+  nextResponse = () => new Response("", { status: 307, headers: { Location: "/composable/workspaces/ws-1" } });
+  await assert.rejects(
+    () => client.detachSlot("ws-1", "vscode"),
+    (err) => err instanceof SandboxError && err.status === 307
+  );
+
+  // Mismatched workspace_id/id confirmation throws.
+  nextResponse = () => new Response(JSON.stringify({ success: true, data: { id: "wrong-ws" } }), { status: 200 });
+  await assert.rejects(() => client.destroyWorkspace("ws-1"), /mismatch/);
 });
 
 test("SandboxViewer desktop control connects, binds video, sends input, and cleans up", async () => {

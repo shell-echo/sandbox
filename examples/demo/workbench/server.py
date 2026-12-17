@@ -14,9 +14,11 @@ Bridges:
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import mimetypes
 import os
+import secrets
 import subprocess
 import sys
 import threading
@@ -99,6 +101,13 @@ class ComposableBridge:
             self._client = SandboxClient(endpoint=self.composable_endpoint, api_token=token, timeout=30.0)
         self._lock = threading.RLock()
         self._active_grants: dict[str, dict[str, str]] = {}
+        self._revoked: bool = False
+        self._lease_version: int = 1
+
+    def reset_lease(self) -> None:
+        with self._lock:
+            self._revoked = False
+            self._lease_version += 1
 
     def _default_slots(self) -> list[dict[str, Any]]:
         return [
@@ -187,7 +196,8 @@ class ComposableBridge:
     def snapshot(self) -> dict[str, Any]:
         if not self.live_enabled or self._client is None:
             slots = self._default_slots()
-            active_count = sum(1 for s in slots if s["active"])
+            ready_count = sum(1 for s in slots if s["state"] == "ready")
+            attached_count = sum(1 for s in slots if s["active"])
             return {
                 "mode": "workbench-local",
                 "live_composable": False,
@@ -195,7 +205,9 @@ class ComposableBridge:
                 "workspace_exists": True,
                 "generation": None,
                 "etag": None,
-                "active_count": active_count,
+                "ready_count": ready_count,
+                "attached_count": attached_count,
+                "active_count": ready_count,
                 "total_count": len(slots),
                 "slots": slots,
                 "active_grants": [],
@@ -230,13 +242,15 @@ class ComposableBridge:
                 attached = attached_by_cap.get(cap_id)
                 role = "base" if cap_id == "coding" else ("optional" if cap_id in ("vscode", "jupyter") else "capability")
                 if attached is not None:
+                    is_ready = attached.state == "ready"
                     slots.append(
                         {
                             "capability": cap_id,
                             "role": role,
                             "adapter": spec.adapter if spec else ("web-" + cap_id if attached.web_accessible else "exec"),
                             "state": attached.state,
-                            "active": True,
+                            "active": is_ready,
+                            "attached": True,
                             "enabled": True,
                             "mount_mode": spec.workspace_mount_mode if spec else "rw",
                             "web_accessible": attached.web_accessible,
@@ -245,7 +259,7 @@ class ComposableBridge:
                             "managed_by": "sandbox serve (/composable)",
                             "can_attach": False,
                             "can_detach": True,
-                            "can_grant": attached.web_accessible and attached.state == "ready",
+                            "can_grant": attached.web_accessible and is_ready,
                         }
                     )
                 elif spec is not None:
@@ -256,6 +270,7 @@ class ComposableBridge:
                             "adapter": spec.adapter,
                             "state": "available",
                             "active": False,
+                            "attached": False,
                             "enabled": True,
                             "mount_mode": spec.workspace_mount_mode,
                             "web_accessible": spec.web_accessible,
@@ -275,6 +290,7 @@ class ComposableBridge:
                             "adapter": "web-" + cap_id if cap_id in ("vscode", "jupyter") else "exec",
                             "state": "disabled",
                             "active": False,
+                            "attached": False,
                             "enabled": False,
                             "mount_mode": "rw",
                             "web_accessible": False,
@@ -290,6 +306,8 @@ class ComposableBridge:
             with self._lock:
                 grants = list(self._active_grants.values())
 
+            ready_count = sum(1 for s in slots if s["state"] == "ready")
+            attached_count = sum(1 for s in slots if s.get("attached"))
             return {
                 "mode": "composable-live",
                 "live_composable": True,
@@ -297,7 +315,9 @@ class ComposableBridge:
                 "workspace_exists": ws is not None,
                 "generation": ws.generation if ws is not None else None,
                 "etag": ws.etag if ws is not None else None,
-                "active_count": sum(1 for s in slots if s["active"]),
+                "ready_count": ready_count,
+                "attached_count": attached_count,
+                "active_count": ready_count,
                 "total_count": len(slots),
                 "slots": slots,
                 "active_grants": grants,
@@ -305,6 +325,7 @@ class ComposableBridge:
             }
         except Exception as exc:
             slots = self._default_slots()
+            ready_count = sum(1 for s in slots if s["state"] == "ready")
             return {
                 "mode": "composable-live",
                 "live_composable": True,
@@ -312,7 +333,9 @@ class ComposableBridge:
                 "workspace_exists": False,
                 "generation": None,
                 "etag": None,
-                "active_count": sum(1 for s in slots if s["active"]),
+                "ready_count": ready_count,
+                "attached_count": ready_count,
+                "active_count": ready_count,
                 "total_count": len(slots),
                 "slots": slots,
                 "active_grants": [],
@@ -375,16 +398,43 @@ class ComposableBridge:
         cap = capability.strip()
         if not cap:
             raise ValueError("capability is required")
-        grant = self._client.issue_slot_grant(self.workspace_id, cap)
         with self._lock:
-            # Never persist one-time grant_token in polling state snapshots.
-            self._active_grants[grant.grant_id] = {
-                "grant_id": grant.grant_id,
-                "capability": cap,
-                "origin": grant.origin,
-                "redeem_url": grant.redeem_url,
-                "expires_at": grant.expires_at,
-            }
+            if self._revoked:
+                raise SessionRevokedError("会话已实时吊销（403 SESSION_REVOKED），请先点击「重置会话」")
+            lease_version = self._lease_version
+
+        grant = self._client.issue_slot_grant(self.workspace_id, cap)
+        grant_meta = {
+            "grant_id": grant.grant_id,
+            "capability": cap,
+            "origin": grant.origin,
+            "redeem_url": grant.redeem_url,
+            "expires_at": grant.expires_at,
+        }
+
+        invalidated = False
+        with self._lock:
+            if self._revoked or self._lease_version != lease_version:
+                invalidated = True
+            else:
+                # Never persist one-time grant_token in polling state snapshots.
+                self._active_grants[grant.grant_id] = grant_meta
+
+        if invalidated:
+            # Compensating revocation: lease was revoked/rotated while issuance was in flight.
+            compensated = False
+            try:
+                res = self._client.revoke_grant(grant.grant_id)
+                compensated = bool(res.revoked)
+            except SandboxError as exc:
+                compensated = exc.status == 404
+            except Exception:
+                compensated = False
+            if not compensated:
+                with self._lock:
+                    self._active_grants[grant.grant_id] = grant_meta
+            raise SessionRevokedError("会话在签发期间已被实时吊销（403 SESSION_REVOKED），一次性令牌已作废")
+
         return {
             "ok": True,
             "grant_id": grant.grant_id,
@@ -401,29 +451,61 @@ class ComposableBridge:
         if not gid:
             raise ValueError("grant_id is required")
         res = self._client.revoke_grant(gid)
+        if not res.revoked:
+            raise RuntimeError(f"gateway did not confirm revocation for grant {gid}")
         with self._lock:
             self._active_grants.pop(gid, None)
-        return {"ok": True, "grant_id": res.grant_id, "revoked": res.revoked}
+        return {"ok": True, "grant_id": res.grant_id, "revoked": True}
 
-    def revoke_all_grants(self) -> list[str]:
-        if not self.live_enabled or self._client is None:
-            return []
+    def revoke_all_grants(self, timeout_seconds: float = 5.0) -> dict[str, Any]:
         with self._lock:
+            self._revoked = True
+            self._lease_version += 1
             grant_ids = list(self._active_grants.keys())
-        revoked: list[str] = []
-        for gid in grant_ids:
+
+        if not self.live_enabled or self._client is None or not grant_ids:
+            return {"revoked": [], "failed": [], "partial_failure": False}
+
+        def _revoke_one(gid: str) -> tuple[str, bool, str]:
             try:
-                self._client.revoke_grant(gid)
-                revoked.append(gid)
+                res = self._client.revoke_grant(gid)
+                if res.revoked:
+                    return gid, True, ""
+                return gid, False, "gateway returned revoked=false"
             except SandboxError as exc:
                 if exc.status == 404:
+                    return gid, True, ""
+                return gid, False, str(exc)
+            except Exception as exc:
+                return gid, False, str(exc)
+
+        revoked: list[str] = []
+        failed: list[dict[str, str]] = []
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(grant_ids)))
+        future_map = {pool.submit(_revoke_one, gid): gid for gid in grant_ids}
+        try:
+            done, not_done = concurrent.futures.wait(future_map.keys(), timeout=timeout_seconds)
+            for fut in done:
+                gid, ok, err_msg = fut.result()
+                if ok:
                     revoked.append(gid)
-            except Exception:
-                continue
+                else:
+                    failed.append({"grant_id": gid, "error": err_msg})
+            for fut in not_done:
+                gid = future_map[fut]
+                fut.cancel()
+                failed.append({"grant_id": gid, "error": f"revoke timed out after {timeout_seconds:.1f}s"})
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
         with self._lock:
             for gid in revoked:
                 self._active_grants.pop(gid, None)
-        return revoked
+        return {
+            "revoked": sorted(revoked),
+            "failed": sorted(failed, key=lambda item: item["grant_id"]),
+            "partial_failure": bool(failed),
+        }
 
 
 class WorkbenchController:
@@ -451,6 +533,7 @@ class WorkbenchController:
 
         self.client = SandboxClient(endpoint=runtime_endpoint, timeout=30.0)
         self.coding_session = SandboxSession(coding_instance_id, self.client)
+        self.workbench_token = secrets.token_hex(24)
         self.composable = ComposableBridge(
             shared_volume=shared_volume,
             coding_instance_id=coding_instance_id,
@@ -514,8 +597,10 @@ class WorkbenchController:
             if len(self.audit_log) > 80:
                 self.audit_log = self.audit_log[:80]
 
-    def set_control_mode(self, mode: str, reason: str = "") -> None:
+    def set_control_mode(self, mode: str, reason: str = "") -> dict[str, Any]:
         with self._lock:
+            if self.control_mode == "REVOKED" and mode in ("HUMAN", "AGENT"):
+                raise SessionRevokedError("会话已吊销（403 SESSION_REVOKED），请先点击「重置会话」签发新租约")
             self.control_mode = mode
             if mode == "HUMAN":
                 self.control_banner = reason or "人工接管模式：Agent 已暂停，请直接在 30fps 桌面 / Chrome 中操作"
@@ -525,11 +610,22 @@ class WorkbenchController:
                 if self._cancel_event is not None:
                     self._cancel_event.set()
                 self.control_banner = reason or "会话租约已实时吊销（403 SESSION_REVOKED）— 桌面已锁定只读，Agent 动作立即阻断"
+        grant_report = {"revoked": [], "failed": [], "partial_failure": False}
         if mode == "REVOKED":
-            revoked_grants = self.composable.revoke_all_grants()
-            if revoked_grants:
-                self.audit("composable.grants_revoked", f"Revoked live Web Gateway grants: {', '.join(revoked_grants)}")
+            grant_report = self.composable.revoke_all_grants()
+            if grant_report["revoked"]:
+                self.audit(
+                    "composable.grants_revoked",
+                    f"Revoked live Web Gateway grants: {', '.join(grant_report['revoked'])}",
+                )
+            if grant_report["failed"]:
+                failed_ids = ", ".join(item["grant_id"] for item in grant_report["failed"])
+                self.audit(
+                    "composable.grants_revoke_failed",
+                    f"Partial failure revoking grants ({failed_ids}) — retry required",
+                )
         self.audit(f"control.{mode.lower()}", self.control_banner)
+        return grant_report
 
     def reset_session(self) -> None:
         with self._lock:
@@ -539,6 +635,7 @@ class WorkbenchController:
             if self.mission_status in ("revoked", "cancelled", "failed"):
                 self.mission_status = "idle"
                 self.mission_error = ""
+        self.composable.reset_lease()
         self.audit("session.reset", f"Issued fresh session lease {self.lease_id}")
 
     # ------------------------------------------------------------------
@@ -890,10 +987,15 @@ def make_handler(ctrl: WorkbenchController):
 
             try:
                 if path in ("/", "/index.html"):
-                    data = index_path.read_bytes()
+                    html_text = index_path.read_text(encoding="utf-8")
+                    meta_tag = f'<meta name="wb-token" content="{ctrl.workbench_token}" />'
+                    if "</head>" in html_text:
+                        html_text = html_text.replace("</head>", f"  {meta_tag}\n</head>", 1)
+                    data = html_text.encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
@@ -951,6 +1053,10 @@ def make_handler(ctrl: WorkbenchController):
                     self.send_response(200)
                     self.send_header("Content-Type", mime)
                     self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    # Isolate untrusted workspace HTML artifacts into an opaque sandboxed origin
+                    # so scripts in previewed files can never access Workbench same-origin APIs.
+                    self.send_header("Content-Security-Policy", "sandbox allow-scripts")
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
@@ -962,11 +1068,26 @@ def make_handler(ctrl: WorkbenchController):
             except Exception as err:
                 self._send_json(500, {"ok": False, "error": str(err)})
 
+        def _require_workbench_auth(self) -> bool:
+            token = self.headers.get("X-Workbench-Token", "")
+            fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            origin = (self.headers.get("Origin") or "").strip().lower()
+            if fetch_site == "cross-site" or origin == "null":
+                self._send_json(403, {"ok": False, "code": "FORBIDDEN_ORIGIN", "error": "cross-site or sandboxed origin blocked"})
+                return False
+            if not secrets.compare_digest(token, ctrl.workbench_token):
+                self._send_json(403, {"ok": False, "code": "FORBIDDEN_CSRF", "error": "missing or invalid X-Workbench-Token"})
+                return False
+            return True
+
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
 
             try:
+                if path.startswith("/api/slots/") or path.startswith("/api/control/"):
+                    if not self._require_workbench_auth():
+                        return
                 body = self._read_json()
 
                 if path == "/api/mission/start":
@@ -986,16 +1107,22 @@ def make_handler(ctrl: WorkbenchController):
                     return
 
                 if path == "/api/control/handback":
-                    if ctrl.control_mode == "REVOKED":
-                        self._send_json(403, {"ok": False, "code": "SESSION_REVOKED", "error": "会话已吊销，请先点击「重置会话」"})
-                        return
                     ctrl.set_control_mode("AGENT")
                     self._send_json(200, {"ok": True, "mode": ctrl.control_mode})
                     return
 
                 if path == "/api/control/revoke":
-                    ctrl.set_control_mode("REVOKED")
-                    self._send_json(200, {"ok": True, "mode": ctrl.control_mode})
+                    report = ctrl.set_control_mode("REVOKED")
+                    self._send_json(
+                        200,
+                        {
+                            "ok": not report["partial_failure"],
+                            "mode": ctrl.control_mode,
+                            "grants_revoked": report["revoked"],
+                            "grants_failed": report["failed"],
+                            "partial_failure": report["partial_failure"],
+                        },
+                    )
                     return
 
                 if path == "/api/control/reset":

@@ -136,7 +136,15 @@ enabled = false
 | `DELETE` | `/composable/grants/:id` | `composable:grant` | 立即吊销 Grant 并断开活跃 WebSocket / HTTP 流 |
 | `DELETE` | `/composable/workspaces/:id` | `composable:rw` | 受控销毁工作区并释放存储 Session |
 
-创建与查询工作区会返回单调递增的 `generation` 字段与 `ETag: "<generation>"` 响应头。写接口（`POST /slots`、`DELETE /slots/:slot`、`DELETE /workspaces/:id`）支持通过 `If-Match: "<generation>"`、`?expected_generation=<n>` 或 JSON `expected_generation` 传入代际前置条件（旧代际返回 `409 Conflict`，畸形或冲突参数返回 `400 Bad Request`）。
+创建与查询工作区会返回单调递增的 `generation` 字段与 `ETag: "<generation>"` 响应头。写接口的代际乐观并发前置条件在旧代际时返回 `409 Conflict`，畸形或冲突参数返回 `400 Bad Request`，各接口支持方式如下：
+
+| 写操作 | `If-Match: "<n>"` | `?expected_generation=<n>` | JSON Body `expected_generation` |
+| :--- | :---: | :---: | :---: |
+| `POST /composable/workspaces/:id/slots` | 支持 | 支持 | 支持 |
+| `DELETE /composable/workspaces/:id/slots/:slot` | 支持 | 支持 | 不读取（会被忽略） |
+| `DELETE /composable/workspaces/:id` | 支持 | 支持 | 不读取（会被忽略） |
+
+> **重要提示**：`DELETE` 接口**不解析** JSON 请求体；调用 `DELETE` 时务必通过 `If-Match` 请求头或 `?expected_generation=<n>` 查询参数传入代际前置条件。
 
 stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 5 个参数化工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_slot_detach`）的 Schema；发现失败或未启用时自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
 

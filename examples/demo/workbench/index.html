@@ -708,6 +708,8 @@ let domNodesCache = [];
 let selectedSrcId = null;
 let slotsCache = null;
 let lastIssuedGrant = null;
+let lastKnownLeaseId = '';
+const WORKBENCH_TOKEN = document.querySelector('meta[name="wb-token"]')?.getAttribute('content') || '';
 let uiLang = (() => {
   const q = new URLSearchParams(window.location.search).get('lang');
   if (q === 'en' || q === 'zh') return q;
@@ -724,7 +726,7 @@ const I18N = {
     tab_desktop: '桌面 & Chrome', tab_terminal: 'PTY 终端', tab_files: '文件与审计', tab_slots: '能力槽位',
     slots_mode_local: '本地工作台模式（macOS / Linux 开箱即用）',
     slots_mode_live: 'Live Composable 实连模式（/composable/*）',
-    slots_note_local: '统一可组合能力层：以 coding 轻量底座共享 /mnt/user-data 工作区，平级按需挂载 browser / desktop / vscode / jupyter 及自定义能力。未启用的 vscode / jupyter 默认严格 0/0 零常驻；在原生 Linux 启用 [composable] 后，设置 SANDBOX_COMPOSABLE_TOKEN 即可在此直接热插拔并签发/实时吊销独立 Origin Grant（Provider/Product 契约面保持独立锁定）。',
+    slots_note_local: '统一可组合能力层：以 coding 轻量底座共享 /mnt/user-data 工作区，平级按需挂载 browser / desktop / vscode / jupyter 及自定义能力。未启用的 vscode / jupyter 默认严格 0/0 零常驻；在原生 Linux 独立启动已启用 [composable] 的 sandbox serve 后，同时设置 SANDBOX_COMPOSABLE_ENDPOINT 与 SANDBOX_COMPOSABLE_TOKEN 即可在此直接热插拔并签发/实时吊销独立 Origin Grant（Provider/Product 契约面保持独立锁定）。',
     slots_note_live: '已实连本地 /composable/* 控制面：所有 Attach / Detach 均携带 ETag / If-Match 与 expected_generation 乐观并发校验；签发的一次性 Web Gateway Grant 可随时单条吊销，或点击顶部「实时吊销」一次性中断全部活跃流。',
     slot_attach: '按需 Attach', slot_detach: '卸载 Detach', slot_issue_grant: '签发一次性 Grant',
     slot_revoke_grant: '吊销 Grant', slot_open_desktop: '切到桌面', slot_open_pty: '切到终端',
@@ -754,7 +756,7 @@ const I18N = {
     tab_desktop: 'Desktop & Chrome', tab_terminal: 'PTY Terminal', tab_files: 'Files & Audit', tab_slots: 'Capability Slots',
     slots_mode_local: 'Local Workbench Mode (macOS / Linux Out-of-the-Box)',
     slots_mode_live: 'Live Composable Bridge (/composable/*)',
-    slots_note_local: 'Unified Composable Capability Layer: coding serves as the lightweight base sharing /mnt/user-data with peer on-demand slots (browser, desktop, vscode, jupyter, and custom declarative exec capabilities). Disabled vscode/jupyter stay strictly 0/0 zero-resident; on native Linux with [composable] enabled, set SANDBOX_COMPOSABLE_TOKEN to hot-attach/detach slots and issue/revoke isolated Web Gateway Grants live here (Provider/Product contract surfaces remain separately locked).',
+    slots_note_local: 'Unified Composable Capability Layer: coding serves as the lightweight base sharing /mnt/user-data with peer on-demand slots (browser, desktop, vscode, jupyter, and custom declarative exec capabilities). Disabled vscode/jupyter stay strictly 0/0 zero-resident; on native Linux, run a separate [composable]-enabled sandbox serve and pass both SANDBOX_COMPOSABLE_ENDPOINT and SANDBOX_COMPOSABLE_TOKEN to hot-attach/detach slots and issue/revoke isolated Web Gateway Grants live here (Provider/Product contract surfaces remain separately locked).',
     slots_note_live: 'Connected live to Local /composable/*: every Attach/Detach uses ETag / If-Match and expected_generation preconditions; one-time Web Gateway Grants can be revoked individually below or terminated immediately via Revoke in the header.',
     slot_attach: 'Attach Slot', slot_detach: 'Detach Slot', slot_issue_grant: 'Issue One-Time Grant',
     slot_revoke_grant: 'Revoke Grant', slot_open_desktop: 'Open Desktop', slot_open_pty: 'Open PTY',
@@ -887,9 +889,11 @@ function toggleFullscreen() {
 }
 
 async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (WORKBENCH_TOKEN) headers['X-Workbench-Token'] = WORKBENCH_TOKEN;
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
     ...opts,
+    headers,
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
@@ -925,7 +929,21 @@ async function stopMission() {
 
 async function controlAction(action) {
   try {
-    await api('/api/control/' + action, { method: 'POST', body: '{}' });
+    const res = await api('/api/control/' + action, { method: 'POST', body: '{}' });
+    if (action === 'revoke' || action === 'reset') {
+      clearIssuedGrant();
+    }
+    if (action === 'revoke' && res.partial_failure) {
+      const failedIds = (res.grants_failed || []).map(f => f.grant_id).join(', ');
+      showToast(
+        uiLang === 'zh'
+          ? `本地租约已吊销，但部分远程 Grant 吊销失败（${failedIds}），请在「能力槽位」重试`
+          : `Local lease revoked, but remote grant revocation partially failed (${failedIds}); retry in Capability Slots`
+      );
+      refreshSlots();
+      pollState();
+      return;
+    }
     const labels = {
       takeover: '已切换为人工接管 — 请直接在右侧 Chrome / 桌面中操作',
       handback: '控制权已交还 Agent',
@@ -933,6 +951,7 @@ async function controlAction(action) {
       reset: '已签发新租约，桌面与 Agent 已恢复',
     };
     showToast(labels[action] || '操作成功');
+    if (action === 'revoke' || action === 'reset') refreshSlots();
     pollState();
   } catch (err) {
     showToast(err.message);
@@ -1299,16 +1318,35 @@ async function refreshFiles() {
   try {
     const data = await api('/api/files');
     const list = document.getElementById('file-list');
+    list.replaceChildren();
     if (!data.files.length) {
-      list.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px;">暂无文件，请先运行左侧任务或直接在桌面创建文件。</div>';
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:10px;color:var(--muted);font-size:12px;';
+      empty.textContent = uiLang === 'zh'
+        ? '暂无文件，请先运行左侧任务或直接在桌面创建文件。'
+        : 'No files yet — run a mission on the left or create files on the desktop.';
+      list.appendChild(empty);
       return;
     }
-    list.innerHTML = data.files.map(f => `
-      <div class="file-row ${selectedFile === f.path ? 'active' : ''}" onclick="previewFile('${f.path}')">
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${f.folder}/</b>${f.name}</span>
-        <span style="font-family:ui-monospace,monospace;font-size:11px;opacity:0.7;flex-shrink:0;">${formatSize(f.size)}</span>
-      </div>
-    `).join('');
+    for (const f of data.files) {
+      const row = document.createElement('div');
+      row.className = 'file-row' + (selectedFile === f.path ? ' active' : '');
+      row.addEventListener('click', () => previewFile(f.path));
+
+      const left = document.createElement('span');
+      left.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      const folderEl = document.createElement('b');
+      folderEl.textContent = `${f.folder}/`;
+      left.appendChild(folderEl);
+      left.appendChild(document.createTextNode(String(f.name || '')));
+
+      const sizeEl = document.createElement('span');
+      sizeEl.style.cssText = 'font-family:ui-monospace,monospace;font-size:11px;opacity:0.7;flex-shrink:0;';
+      sizeEl.textContent = formatSize(f.size);
+
+      row.append(left, sizeEl);
+      list.appendChild(row);
+    }
   } catch (_) {}
 }
 
@@ -1319,16 +1357,32 @@ async function previewFile(relPath) {
   document.getElementById('preview-title').textContent = '/mnt/user-data/' + relPath;
   const openLink = document.getElementById('preview-open');
   openLink.href = rawUrl;
+  openLink.rel = 'noopener noreferrer';
   openLink.style.display = 'inline';
   const box = document.getElementById('file-preview');
+  box.replaceChildren();
   if (relPath.endsWith('.png') || relPath.endsWith('.jpg')) {
-    box.innerHTML = `<div style="padding:12px;text-align:center;height:100%;background:var(--surface-muted);"><img src="${rawUrl}&t=${Date.now()}" style="max-width:100%;max-height:100%;border-radius:8px;border:1px solid var(--border);"/></div>`;
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'padding:12px;text-align:center;height:100%;background:var(--surface-muted);';
+    const img = document.createElement('img');
+    img.src = `${rawUrl}&t=${Date.now()}`;
+    img.style.cssText = 'max-width:100%;max-height:100%;border-radius:8px;border:1px solid var(--border);';
+    wrap.appendChild(img);
+    box.appendChild(wrap);
   } else if (relPath.endsWith('.html')) {
-    box.innerHTML = `<iframe src="${rawUrl}" style="width:100%;height:100%;border:none;background:#fff;"></iframe>`;
+    const frame = document.createElement('iframe');
+    frame.src = rawUrl;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.style.cssText = 'width:100%;height:100%;border:none;background:#fff;';
+    box.appendChild(frame);
   } else {
     const res = await fetch(rawUrl);
     const txt = await res.text();
-    box.innerHTML = `<pre style="margin:0;padding:14px;font-size:12px;line-height:1.55;font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;color:var(--fg);">${escapeHtml(txt)}</pre>`;
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'margin:0;padding:14px;font-size:12px;line-height:1.55;font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;color:var(--fg);';
+    pre.textContent = txt;
+    box.appendChild(pre);
   }
 }
 
@@ -1337,7 +1391,34 @@ function formatSize(b) {
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function parseSafeLoopbackUrl(raw) {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    const isLoopback = host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '[::1]';
+    return isLoopback ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearIssuedGrant() {
+  lastIssuedGrant = null;
+  const grantBox = document.getElementById('slots-grant-box');
+  if (grantBox) {
+    grantBox.replaceChildren();
+    grantBox.style.display = 'none';
+  }
 }
 
 /* Listen to RFB status from noVNC embed iframe */
@@ -1496,6 +1577,14 @@ function renderState(st) {
   document.getElementById('audit-log').innerHTML = (st.audit_log || []).map(a => `
     <div class="audit-row"><span class="audit-ts">${a.ts}</span><span class="audit-ev">[${a.event}]</span>${escapeHtml(a.message)}</div>
   `).join('');
+
+  if (st.control_mode === 'REVOKED' || (lastKnownLeaseId && st.lease_id && st.lease_id !== lastKnownLeaseId)) {
+    if (lastIssuedGrant) {
+      clearIssuedGrant();
+      if (slotsCache) renderSlots(slotsCache);
+    }
+  }
+  if (st.lease_id) lastKnownLeaseId = st.lease_id;
 }
 
 async function refreshSlots() {
@@ -1509,8 +1598,19 @@ async function refreshSlots() {
 
 function renderSlots(data) {
   if (!data) return;
+  if (lastIssuedGrant && lastIssuedGrant.expires_at) {
+    const expMs = Date.parse(lastIssuedGrant.expires_at);
+    if (!Number.isNaN(expMs) && Date.now() >= expMs) {
+      lastIssuedGrant = null;
+    }
+  }
+
   const badge = document.getElementById('slots-tab-badge');
-  if (badge) badge.textContent = `${data.active_count}/${data.total_count}`;
+  if (badge) {
+    const ready = data.ready_count ?? data.active_count ?? 0;
+    const total = data.total_count ?? 0;
+    badge.textContent = `${ready}/${total}`;
+  }
   const modeText = document.getElementById('slots-mode-text');
   if (modeText) modeText.textContent = data.live_composable ? t('slots_mode_live') : t('slots_mode_local');
   const wsPill = document.getElementById('slots-ws-pill');
@@ -1533,28 +1633,79 @@ function renderSlots(data) {
 
   const grantBox = document.getElementById('slots-grant-box');
   if (grantBox) {
+    grantBox.replaceChildren();
     const activeGrants = data.active_grants || [];
     if (lastIssuedGrant || activeGrants.length) {
-      let html = '';
       if (lastIssuedGrant) {
         const g = lastIssuedGrant;
-        const redeemCmd = `curl -fsS -X POST "${g.redeem_url}" -H "Content-Type: application/json" -d '{"grant":"${g.grant_token}"}'`;
-        html += `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <b>One-Time Grant Issued (${escapeHtml(g.grant_id)}) · ${escapeHtml(g.origin)}</b>
-          <div style="display:flex;gap:6px;">
-            <a class="btn sm" href="${escapeHtml(g.origin)}" target="_blank" rel="noopener">Open Origin</a>
-            <button class="btn sm destructive" onclick="revokeSlotGrant('${escapeHtml(g.grant_id)}')">${escapeHtml(t('slot_revoke_grant'))}</button>
-          </div>
-        </div>
-        <div class="grant-code">${escapeHtml(redeemCmd)}</div>`;
+        const safeOrigin = parseSafeLoopbackUrl(g.origin);
+        const safeRedeem = parseSafeLoopbackUrl(g.redeem_url);
+
+        const hdr = document.createElement('div');
+        hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;';
+        const title = document.createElement('b');
+        title.textContent = `One-Time Grant (${g.grant_id}) · ${g.origin || ''}`;
+        hdr.appendChild(title);
+
+        const btnGroup = document.createElement('div');
+        btnGroup.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
+        if (safeOrigin) {
+          const openLink = document.createElement('a');
+          openLink.className = 'btn sm';
+          openLink.href = safeOrigin;
+          openLink.target = '_blank';
+          openLink.rel = 'noopener noreferrer';
+          openLink.textContent = 'Open Origin';
+          btnGroup.appendChild(openLink);
+        }
+        const revokeBtn = document.createElement('button');
+        revokeBtn.className = 'btn sm destructive';
+        revokeBtn.textContent = t('slot_revoke_grant');
+        revokeBtn.addEventListener('click', () => revokeSlotGrant(g.grant_id));
+        btnGroup.appendChild(revokeBtn);
+
+        const dismissBtn = document.createElement('button');
+        dismissBtn.className = 'btn sm';
+        dismissBtn.textContent = uiLang === 'zh' ? '清除令牌显示' : 'Clear Token';
+        dismissBtn.addEventListener('click', () => {
+          lastIssuedGrant = null;
+          renderSlots(data);
+        });
+        btnGroup.appendChild(dismissBtn);
+
+        hdr.appendChild(btnGroup);
+        grantBox.appendChild(hdr);
+
+        const hint = document.createElement('div');
+        hint.style.cssText = 'margin-top:6px;font-size:11.5px;';
+        hint.textContent = uiLang === 'zh'
+          ? '注意：Gateway 会将兑换后的 HttpOnly 会话 Cookie 绑定到隔离的回环 Origin。CLI 测试请保留 cookie jar（-c/-b），浏览器请在目标 Origin 会话内兑换：'
+          : 'Note: The Gateway binds the redeemed HttpOnly session cookie to the isolated loopback Origin. Keep a cookie jar (-c/-b) for CLI testing, or redeem inside the target Origin browser context:';
+        grantBox.appendChild(hint);
+
+        const code = document.createElement('div');
+        code.className = 'grant-code';
+        const redeemTarget = safeRedeem || g.redeem_url || '';
+        const payloadJson = JSON.stringify({ grant: g.grant_token });
+        code.textContent = `curl -fsS -i -c /tmp/sbx-slot.cookies -X POST "${redeemTarget}" -H "Content-Type: application/json" -d '${payloadJson}'`;
+        grantBox.appendChild(code);
       }
+
       if (activeGrants.length) {
-        html += `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-          <span>Active Grants:</span>
-          ${activeGrants.map(g => `<button class="btn sm destructive" onclick="revokeSlotGrant('${escapeHtml(g.grant_id)}')">${escapeHtml(t('slot_revoke_grant'))}: ${escapeHtml(g.capability)} (${escapeHtml(g.grant_id)})</button>`).join('')}
-        </div>`;
+        const listRow = document.createElement('div');
+        listRow.style.cssText = 'margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
+        const lbl = document.createElement('span');
+        lbl.textContent = uiLang === 'zh' ? '活跃 Grant：' : 'Active Grants:';
+        listRow.appendChild(lbl);
+        for (const g of activeGrants) {
+          const btn = document.createElement('button');
+          btn.className = 'btn sm destructive';
+          btn.textContent = `${t('slot_revoke_grant')}: ${g.capability} (${g.grant_id})`;
+          btn.addEventListener('click', () => revokeSlotGrant(g.grant_id));
+          listRow.appendChild(btn);
+        }
+        grantBox.appendChild(listRow);
       }
-      grantBox.innerHTML = html;
       grantBox.style.display = 'block';
     } else {
       grantBox.style.display = 'none';
@@ -1563,46 +1714,96 @@ function renderSlots(data) {
 
   const grid = document.getElementById('slots-grid');
   if (!grid) return;
-  grid.innerHTML = (data.slots || []).map(s => {
-    const stateLabel = s.active ? t('slot_state_ready') : (s.enabled ? t('slot_state_available') : t('slot_state_disabled'));
-    const stateCls = s.active ? 'st-2xx' : (s.enabled ? 'st-3xx' : 'st-3xx');
+  grid.replaceChildren();
+
+  for (const s of (data.slots || [])) {
+    const rawState = String(s.state || 'unknown');
+    const isReady = rawState === 'ready';
+    const isFailed = rawState === 'failed' || rawState === 'outcome_unknown';
+    let stateLabel = rawState;
+    if (rawState === 'ready') stateLabel = t('slot_state_ready');
+    else if (rawState === 'available') stateLabel = t('slot_state_available');
+    else if (rawState === 'disabled') stateLabel = t('slot_state_disabled');
+    const stateCls = isReady ? 'st-2xx' : (isFailed ? 'st-err' : 'st-3xx');
     const roleLabel = s.role === 'base' ? t('slot_role_base') : (s.role === 'optional' ? t('slot_role_optional') : t('slot_role_capability'));
-    let actions = '';
+
+    const card = document.createElement('div');
+    card.className = 'slot-card' + (isReady ? ' active' : '');
+
+    const hdr = document.createElement('div');
+    hdr.className = 'slot-card-hdr';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'slot-name';
+    nameEl.textContent = String(s.capability || '');
+    const pillEl = document.createElement('span');
+    pillEl.className = `st-pill ${stateCls}`;
+    pillEl.textContent = stateLabel;
+    hdr.append(nameEl, pillEl);
+    card.appendChild(hdr);
+
+    const descEl = document.createElement('div');
+    descEl.className = 'slot-desc';
+    descEl.textContent = String(s.description || '');
+    card.appendChild(descEl);
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'slot-meta';
+    const tags = [roleLabel, `adapter:${s.adapter}`, `mount:${s.mount_mode}`];
+    if (s.web_accessible) tags.push('web-gateway');
+    for (const tagText of tags) {
+      const tag = document.createElement('span');
+      tag.className = 'mtag';
+      tag.textContent = tagText;
+      metaEl.appendChild(tag);
+    }
+    card.appendChild(metaEl);
+
+    const mgrEl = document.createElement('div');
+    mgrEl.style.cssText = 'font-size:11px;color:var(--muted);font-family:ui-monospace,Menlo,monospace;';
+    mgrEl.textContent = `${s.managed_by || ''}${s.slot_id ? ' · ' + s.slot_id : ''}`;
+    card.appendChild(mgrEl);
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'slot-actions';
     if (data.live_composable) {
       if (s.can_attach) {
-        actions += `<button class="btn sm primary" onclick="attachComposableSlot('${escapeHtml(s.capability)}')">${escapeHtml(t('slot_attach'))}</button>`;
+        const b = document.createElement('button');
+        b.className = 'btn sm primary';
+        b.textContent = t('slot_attach');
+        b.addEventListener('click', () => attachComposableSlot(s.capability));
+        actionsEl.appendChild(b);
       }
       if (s.can_grant) {
-        actions += `<button class="btn sm emerald" onclick="issueComposableGrant('${escapeHtml(s.capability)}')">${escapeHtml(t('slot_issue_grant'))}</button>`;
+        const b = document.createElement('button');
+        b.className = 'btn sm emerald';
+        b.textContent = t('slot_issue_grant');
+        b.addEventListener('click', () => issueComposableGrant(s.capability));
+        actionsEl.appendChild(b);
       }
       if (s.can_detach) {
-        actions += `<button class="btn sm destructive" onclick="detachComposableSlot('${escapeHtml(s.capability)}')">${escapeHtml(t('slot_detach'))}</button>`;
+        const b = document.createElement('button');
+        b.className = 'btn sm destructive';
+        b.textContent = t('slot_detach');
+        b.addEventListener('click', () => detachComposableSlot(s.capability));
+        actionsEl.appendChild(b);
       }
-    } else if (s.active) {
+    } else if (isReady) {
+      const b = document.createElement('button');
+      b.className = 'btn sm';
       if (s.capability === 'coding') {
-        actions += `<button class="btn sm" onclick="switchTab('terminal')">${escapeHtml(t('slot_open_pty'))}</button>`;
+        b.textContent = t('slot_open_pty');
+        b.addEventListener('click', () => switchTab('terminal'));
       } else {
-        actions += `<button class="btn sm" onclick="switchTab('desktop')">${escapeHtml(t('slot_open_desktop'))}</button>`;
+        b.textContent = t('slot_open_desktop');
+        b.addEventListener('click', () => switchTab('desktop'));
       }
+      actionsEl.appendChild(b);
     }
-    return `
-      <div class="slot-card ${s.active ? 'active' : ''}">
-        <div class="slot-card-hdr">
-          <span class="slot-name">${escapeHtml(s.capability)}</span>
-          <span class="st-pill ${stateCls}">${escapeHtml(stateLabel)}</span>
-        </div>
-        <div class="slot-desc">${escapeHtml(s.description || '')}</div>
-        <div class="slot-meta">
-          <span class="mtag">${escapeHtml(roleLabel)}</span>
-          <span class="mtag">adapter:${escapeHtml(s.adapter)}</span>
-          <span class="mtag">mount:${escapeHtml(s.mount_mode)}</span>
-          ${s.web_accessible ? '<span class="mtag">web-gateway</span>' : ''}
-        </div>
-        <div style="font-size:11px;color:var(--muted);font-family:ui-monospace,Menlo,monospace;">${escapeHtml(s.managed_by || '')}${s.slot_id ? ' · ' + escapeHtml(s.slot_id) : ''}</div>
-        ${actions ? `<div class="slot-actions">${actions}</div>` : ''}
-      </div>
-    `;
-  }).join('');
+    if (actionsEl.childElementCount > 0) {
+      card.appendChild(actionsEl);
+    }
+    grid.appendChild(card);
+  }
 }
 
 async function attachComposableSlot(capability) {
