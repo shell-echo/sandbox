@@ -20,11 +20,13 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
 # Open http://127.0.0.1:18888 in your browser
 ```
 
-### Live Preview (Interactive Workbench Walkthrough, Capability Slots & Real Task Outputs)
+### Live Preview (6-Scene Interactive Workbench Walkthrough, Capability Slots, Real VS Code & Task Outputs)
 
-![Live 4-Scene Interactive Workbench Walkthrough](../../docs/assets/demos/workbench-demo.gif)
+![Live 6-Scene Interactive Workbench & On-Demand VS Code Walkthrough](../../docs/assets/demos/workbench-demo.gif)
 
-![Unified Composable Capability Slots Panel](../../docs/assets/demos/capability-slots.png)
+| Unified Capability Slots (`vscode` live Grant · `jupyter` `0/0`) | Real On-Demand VS Code Web IDE (`code-server`) |
+| :---: | :---: |
+| ![Unified Composable Capability Slots Panel](../../docs/assets/demos/capability-slots.png) | ![Real On-Demand VS Code Web IDE (code-server)](../../docs/assets/demos/vscode-live.png) |
 
 | Live YouTube Collection (Real Chromium) | Auto-Generated YouTube + GitHub Briefing |
 | :---: | :---: |

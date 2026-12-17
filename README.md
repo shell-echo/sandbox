@@ -29,18 +29,14 @@
 <br/>
 
 <p align="center">
-  <img src="docs/assets/demos/workbench-demo.gif" alt="Sandbox 4-Scene Interactive Workbench Walkthrough" width="100%" />
+  <img src="docs/assets/demos/workbench-demo.gif" alt="Sandbox 6-Scene Interactive Workbench & On-Demand VS Code Walkthrough" width="100%" />
 </p>
 
-> **Interactive Workbench Walkthrough:** `1/4` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/4` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/4` Same-Browser Human-in-the-Loop Approval Takeover → `4/4` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` Volume — plus the **Unified Capability Slots** tab below (`coding` base + peer `browser` / `desktop` / `vscode` / `jupyter` / custom slots with `ETag`/`If-Match` & one-time Web Gateway Grants).
+> **6-Scene Live Walkthrough:** `1/6` Live 30fps Cloud Desktop + Full GUI Chrome + Docked 10-Panel Official DevTools → `2/6` Tier 1 Security Audit (`Authorization` / `X-API-Key` auto-redacted) → `3/6` Same-Browser Human-in-the-Loop Approval Takeover → `4/6` Real Linux PTY Terminal (`xterm.js`) & Shared `/mnt/user-data` → `5/6` **Unified Capability Slots** (`coding` base + peer `browser`/`desktop`/`vscode`/`jupyter` with `ETag`/`If-Match` & one-time Grants) → `6/6` **Real On-Demand VS Code Web IDE (`code-server`)** mounted zero-copy on `/mnt/user-data/workspace`.
 
-<details>
-<summary><strong>Preview: Unified Composable Capability Slots Panel (Live `/composable/*` Bridge)</strong></summary>
-<br/>
-<p align="center">
-  <img src="docs/assets/demos/capability-slots.png" alt="Sandbox Workbench Unified Composable Capability Slots Panel" width="100%" />
-</p>
-</details>
+| Unified Capability Slots (`vscode` live Grant · `jupyter` `0/0`) | Real On-Demand VS Code Web IDE (`code-server`) |
+| :---: | :---: |
+| ![Unified Composable Capability Slots Panel](docs/assets/demos/capability-slots.png) | ![Real On-Demand VS Code Web IDE (code-server)](docs/assets/demos/vscode-live.png) |
 
 `sandbox` is a Go service for managing isolated container-backed sandboxes with strict separation between three control-plane surfaces:
 

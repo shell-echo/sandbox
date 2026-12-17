@@ -213,8 +213,22 @@
   .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
   .stage-bar {
     padding: 10px 16px;
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap;
     border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0;
+  }
+  .stage-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  @media (max-width: 1380px) {
+    .workspace { grid-template-columns: 288px 1fr; }
+    .stage-bar { padding: 8px 10px; gap: 6px; }
+    .stage-actions { gap: 4px; }
+    .tab-btn { padding: 0 6px; gap: 4px; font-size: 11.5px; }
+    .tab-btn svg { width: 12px; height: 12px; }
+    .stage-actions .btn.sm { padding: 0 5px; gap: 3px; font-size: 11px; }
+    .slots-summary { padding: 7px 10px; }
+    .slots-note { padding: 7px 10px; font-size: 11.5px; line-height: 1.45; }
+    .grant-box { padding: 7px 10px; font-size: 11.5px; }
+    .slot-card { padding: 10px; gap: 6px; }
   }
 
   /* shadcn Segmented TabsList */
@@ -477,7 +491,7 @@
           </button>
         </div>
 
-        <div style="display:flex;gap:6px;align-items:center;">
+        <div class="stage-actions">
           <button class="btn sm primary" id="dock-toggle-btn" onclick="toggleDevToolsDock()">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
             DevTools <span class="badge-mini" id="dt-tab-badge">0</span>

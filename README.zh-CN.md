@@ -29,18 +29,14 @@
 <br/>
 
 <p align="center">
-  <img src="docs/assets/demos/workbench-demo.zh-CN.gif" alt="Sandbox 交互式工作台 4 场景演示" width="100%" />
+  <img src="docs/assets/demos/workbench-demo.zh-CN.gif" alt="Sandbox 交互式工作台与按需 VS Code 6 场景演示" width="100%" />
 </p>
 
-> **交互式工作台实拍导览**：`1/4` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/4` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/4` 同屏人工接管审批门禁（Human Takeover）→ `4/4` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷，以及下方新增的**统一能力槽位（Capability Slots）**面板（`coding` 底座 + `browser` / `desktop` / `vscode` / `jupyter` / 自定义能力，支持 `ETag`/`If-Match` 与一次性 Grant 实时吊销）。
+> **6 场景实拍导览**：`1/6` 30fps 云桌面 + 完整图形 Chrome + 同屏停靠 10 面板官方 DevTools → `2/6` Tier 1 安全脱敏审计（`Authorization` / `X-API-Key` 自动脱敏）→ `3/6` 同屏人工接管审批门禁（Human Takeover）→ `4/6` 真实 Linux PTY 终端（`xterm.js`）与 `/mnt/user-data` 共享卷 → `5/6` **统一能力槽位（Capability Slots）**（`coding` 底座 + `browser`/`desktop`/`vscode`/`jupyter` 热插拔、`ETag`/`If-Match` 与一次性 Grant）→ `6/6` **真实按需 VS Code Web IDE（`code-server`）** 零拷贝挂载 `/mnt/user-data/workspace`。
 
-<details>
-<summary><strong>实拍预览：统一可组合能力槽位面板（Live `/composable/*` 桥接）</strong></summary>
-<br/>
-<p align="center">
-  <img src="docs/assets/demos/capability-slots.zh-CN.png" alt="Sandbox 工作台统一可组合能力槽位面板" width="100%" />
-</p>
-</details>
+| 统一可组合能力槽位（`vscode` 实时 Grant · `jupyter` `0/0`） | 真实按需 VS Code Web IDE（`code-server`） |
+| :---: | :---: |
+| ![统一可组合能力槽位面板实拍](docs/assets/demos/capability-slots.zh-CN.png) | ![真实按需 VS Code Web IDE（code-server）](docs/assets/demos/vscode-live.png) |
 
 `sandbox` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个控制面边界：
 
