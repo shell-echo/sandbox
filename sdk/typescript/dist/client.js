@@ -471,6 +471,65 @@ export class SandboxClient {
         }
         return typed;
     }
+    async ensureCapability(workspaceId, capability, options = {}) {
+        const id = assertSafePathSegment(workspaceId, "workspaceId");
+        const cap = assertValidCapabilityId(capability, "capability");
+        const accessMode = validateAccessMode(options.accessMode);
+        const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
+        const ifMatch = formatIfMatch(options.ifMatch);
+        const body = {};
+        if (accessMode !== undefined) {
+            body.access_mode = accessMode;
+        }
+        if (expectedGeneration !== undefined) {
+            body.expected_generation = expectedGeneration;
+        }
+        const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+        const { data: payload, headers: respHeaders, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/capabilities/${encodeURIComponent(cap)}/ensure`, Object.keys(body).length > 0 ? body : undefined, headers, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid ensure capability payload");
+        }
+        const typed = data;
+        if (accessMode !== undefined && typed.slot?.access_mode !== accessMode) {
+            throw new Error(`sandbox slot access_mode mismatch: requested ${accessMode}, got ${String(typed.slot?.access_mode)}`);
+        }
+        const etag = respHeaders.get("etag") ?? undefined;
+        return etag !== undefined ? { ...typed, etag } : typed;
+    }
+    async execInWorkspace(workspaceId, options) {
+        const id = assertSafePathSegment(workspaceId, "workspaceId");
+        const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
+        const ifMatch = formatIfMatch(options.ifMatch);
+        const body = { command: options.command };
+        if (options.capability !== undefined) {
+            body.capability = assertValidCapabilityId(options.capability, "capability");
+        }
+        if (options.cwd) {
+            body.cwd = options.cwd;
+        }
+        if (options.env) {
+            body.env = options.env;
+        }
+        let effectiveTimeoutMs = Math.max(this.timeoutMs, 45_000);
+        if (options.timeout_seconds !== undefined) {
+            const clamped = Math.max(1, Math.min(Math.trunc(options.timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS));
+            body.timeout_seconds = clamped;
+            effectiveTimeoutMs = Math.max(this.timeoutMs, (clamped + 15) * 1000);
+        }
+        if (expectedGeneration !== undefined) {
+            body.expected_generation = expectedGeneration;
+        }
+        const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+        const { data: payload, headers: respHeaders, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/exec`, body, headers, "manual", effectiveTimeoutMs);
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid workspace exec payload");
+        }
+        const typed = data;
+        const etag = respHeaders.get("etag") ?? undefined;
+        return etag !== undefined ? { ...typed, etag } : typed;
+    }
     async detachSlot(workspaceId, capability, options = {}) {
         const id = assertSafePathSegment(workspaceId, "workspaceId");
         const cap = assertValidCapabilityId(capability, "capability");
@@ -516,7 +575,14 @@ export class SandboxClient {
         const id = assertSafePathSegment(workspaceId, "workspaceId");
         const cap = assertValidCapabilityId(capability, "capability");
         const accessMode = validateAccessMode(options.accessMode);
-        const body = accessMode !== undefined ? { access_mode: accessMode } : undefined;
+        const bodyObj = {};
+        if (accessMode !== undefined) {
+            bodyObj.access_mode = accessMode;
+        }
+        if (options.autoAttach) {
+            bodyObj.auto_attach = true;
+        }
+        const body = Object.keys(bodyObj).length > 0 ? bodyObj : undefined;
         const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}/grants`, body, undefined, "manual");
         const grant = unwrapEnvelope(payload, status);
         if (!grant || typeof grant !== "object" || Array.isArray(grant)) {

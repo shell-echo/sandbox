@@ -1232,3 +1232,83 @@ test("SandboxClient stateful Python code interpreter create, list, execute, rese
   assert.deepEqual(deleted, { context_id: "ctx_ts1234", deleted: true });
   await assert.rejects(() => client.deleteCodeContext("sb-1", "../bad"), /safe single path segment/);
 });
+
+test("SandboxClient plug-and-play ensureCapability, execInWorkspace, and autoAttach grant", async () => {
+  let grantBody = null;
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      const m = (init.method || "GET").toUpperCase();
+      if (m === "POST" && u.pathname === "/composable/workspaces/ws-1/capabilities/browser/ensure") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              workspace_id: "ws-1",
+              workspace_generation: 1,
+              requested_capability: "browser",
+              provided_by: "browser",
+              reused: false,
+              slot: {
+                capability: "browser",
+                slot_id: "slot-b1",
+                access_mode: "control",
+                state: "ready",
+                web_accessible: false,
+                created_at: "2026-12-18T00:00:00Z",
+              },
+            },
+          }),
+          { status: 200, headers: { ETag: '"1"' } }
+        );
+      }
+      if (m === "POST" && u.pathname === "/composable/workspaces/ws-1/exec") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              workspace_id: "ws-1",
+              workspace_generation: 1,
+              capability: "coding",
+              provided_by: "coding",
+              slot_id: "slot-c1",
+              auto_attached: true,
+              result: { stdout: "ok\n", stderr: "", exit_code: 0 },
+            },
+          }),
+          { status: 200, headers: { ETag: '"1"' } }
+        );
+      }
+      if (m === "POST" && u.pathname === "/composable/workspaces/ws-1/slots/vscode/grants") {
+        grantBody = JSON.parse(String(init.body || "{}"));
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              grant_id: "grt-auto",
+              grant_token: "tok-auto",
+              origin: "http://s.localhost:8085",
+              redeem_url: "http://s.localhost:8085/_sandbox/redeem",
+              access_mode: "view",
+              expires_at: "2026-12-18T01:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const ensured = await client.ensureCapability("ws-1", "browser", { accessMode: "control", expectedGeneration: 1 });
+  assert.equal(ensured.reused, false);
+  assert.equal(ensured.etag, '"1"');
+  const ex = await client.execInWorkspace("ws-1", { command: "echo ok", timeout_seconds: 15 });
+  assert.equal(ex.auto_attached, true);
+  assert.equal(ex.result.stdout, "ok\n");
+  const grant = await client.issueSlotGrant("ws-1", "vscode", { accessMode: "view", autoAttach: true });
+  assert.equal(grant.grant_id, "grt-auto");
+  assert.deepEqual(grantBody, { access_mode: "view", auto_attach: true });
+});

@@ -12,6 +12,7 @@ export {
   type CodeExecutionResult,
   type ComposableAccessMode,
   type ComposableCapability,
+  type ComposableEnsureResult,
   type ComposableGenerationPrecondition,
   type ComposableGrant,
   type ComposableGrantRevokeResult,
@@ -21,9 +22,11 @@ export {
   type ComposableSnapshotDeleteResult,
   type ComposableWorkspace,
   type ComposableWorkspaceDeleteResult,
+  type ComposableWorkspaceExecResult,
   type CreateComposableSnapshotOptions,
   type CreateComposableWorkspaceOptions,
   type CreateInstanceSpec,
+  type EnsureComposableCapabilityOptions,
   type ExecCommandOptions,
   type ExecJobOptions,
   type ExecJobSnapshot,
@@ -32,6 +35,7 @@ export {
   type ExecResult,
   type ExecStreamEvent,
   type IssueComposableGrantOptions,
+  type WorkspaceExecOptions,
 } from "./client.js";
 
 export {

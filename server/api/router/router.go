@@ -63,6 +63,8 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 		engine.GET("/composable/workspaces", rd, ch.listWorkspaces)
 		engine.GET("/composable/workspaces/:id", rd, ch.inspectWorkspace)
 		engine.POST("/composable/workspaces/:id/slots", rw, ch.attachSlot)
+		engine.POST("/composable/workspaces/:id/capabilities/:capability/ensure", rw, ch.ensureCapability)
+		engine.POST("/composable/workspaces/:id/exec", rw, ch.execInWorkspace)
 		engine.DELETE("/composable/workspaces/:id/slots/:slot", rw, ch.detachSlot)
 		engine.POST("/composable/workspaces/:id/slots/:slot/grants", grt, ch.issueGrant)
 		engine.DELETE("/composable/grants/:id", grt, ch.revokeGrant)

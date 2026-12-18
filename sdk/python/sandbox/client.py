@@ -382,6 +382,65 @@ class ComposableSnapshotDeleteResult:
     deleted: bool
 
 
+@dataclasses.dataclass(frozen=True)
+class ComposableEnsureResult:
+    """Outcome of an idempotent plug-and-play capability ensure call."""
+
+    workspace_id: str
+    workspace_generation: int
+    requested_capability: str
+    provided_by: str
+    reused: bool
+    slot: ComposableSlot
+    etag: str | None = None
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any], *, etag: str | None = None) -> ComposableEnsureResult:
+        raw_slot = raw.get("slot")
+        return cls(
+            workspace_id=str(raw.get("workspace_id", "")),
+            workspace_generation=int(raw.get("workspace_generation", 0)),
+            requested_capability=str(raw.get("requested_capability", "")),
+            provided_by=str(raw.get("provided_by", "")),
+            reused=bool(raw.get("reused", False)),
+            slot=ComposableSlot.from_dict(raw_slot if isinstance(raw_slot, dict) else {}),
+            etag=etag,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableWorkspaceExecResult:
+    """Result of auto-routed command execution inside a composable workspace."""
+
+    workspace_id: str
+    workspace_generation: int
+    capability: str
+    provided_by: str
+    slot_id: str
+    auto_attached: bool
+    result: ExecResult
+    etag: str | None = None
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any], *, etag: str | None = None) -> ComposableWorkspaceExecResult:
+        raw_res = raw.get("result")
+        res_dict = raw_res if isinstance(raw_res, dict) else {}
+        return cls(
+            workspace_id=str(raw.get("workspace_id", "")),
+            workspace_generation=int(raw.get("workspace_generation", 0)),
+            capability=str(raw.get("capability", "")),
+            provided_by=str(raw.get("provided_by", "")),
+            slot_id=str(raw.get("slot_id", "")),
+            auto_attached=bool(raw.get("auto_attached", False)),
+            result=ExecResult(
+                stdout=str(res_dict.get("stdout", "")),
+                stderr=str(res_dict.get("stderr", "")),
+                exit_code=int(res_dict.get("exit_code", 0)),
+            ),
+            etag=etag,
+        )
+
+
 _CAPABILITY_ID_RE = re.compile(r"\A[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")
 _SAFE_SEGMENT_RE = re.compile(r"\A[A-Za-z0-9._-]+\Z")
 _VALID_ACCESS_MODES = ("view", "control")
@@ -932,6 +991,97 @@ class SandboxClient:
             )
         return slot
 
+    def ensure_capability(
+        self,
+        workspace_id: str,
+        capability: str,
+        *,
+        access_mode: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableEnsureResult:
+        """Idempotently ensure a capability is plugged into a running workspace
+        (reusing an existing direct or composite slot, or hot-attaching on demand)."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        cap = _validate_capability_id(capability)
+        mode = _validate_access_mode(access_mode)
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+
+        body: dict[str, Any] = {}
+        if mode is not None:
+            body["access_mode"] = mode
+        if gen is not None:
+            body["expected_generation"] = gen
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+
+        payload, resp_headers = self._request_with_headers(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/capabilities/{urllib.parse.quote(cap, safe='')}/ensure",
+            body=body if body else None,
+            headers=headers,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid ensure payload: {payload!r}")
+        ensured = ComposableEnsureResult.from_dict(data, etag=resp_headers.get("etag"))
+        if mode is not None and ensured.slot.access_mode != mode:
+            raise RuntimeError(
+                f"sandbox slot access_mode mismatch: requested {mode!r}, got {ensured.slot.access_mode!r}"
+            )
+        return ensured
+
+    def exec_in_workspace(
+        self,
+        workspace_id: str,
+        command: str,
+        *,
+        capability: str | None = None,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_seconds: int | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableWorkspaceExecResult:
+        """Execute a bounded command inside a workspace, automatically plugging
+        in the required capability slot (default 'coding') if not yet attached."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+
+        body: dict[str, Any] = {"command": command}
+        if capability is not None:
+            body["capability"] = _validate_capability_id(capability)
+        if cwd:
+            body["cwd"] = cwd
+        if env:
+            body["env"] = dict(env)
+        effective_http_timeout: float | None = None
+        if timeout_seconds is not None:
+            clamped = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+            body["timeout_seconds"] = clamped
+            effective_http_timeout = max(self.timeout, float(clamped) + 15.0)
+        else:
+            effective_http_timeout = max(self.timeout, 45.0)
+        if gen is not None:
+            body["expected_generation"] = gen
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+
+        payload, resp_headers = self._request_with_headers(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/exec",
+            body=body,
+            headers=headers,
+            timeout=effective_http_timeout,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace exec payload: {payload!r}")
+        return ComposableWorkspaceExecResult.from_dict(data, etag=resp_headers.get("etag"))
+
     def detach_slot(
         self,
         workspace_id: str,
@@ -995,12 +1145,18 @@ class SandboxClient:
         capability: str,
         *,
         access_mode: str | None = None,
+        auto_attach: bool = False,
     ) -> ComposableGrant:
         """Issue a short-lived one-time browser grant for a web-accessible slot."""
         ws_id = _validate_path_segment(workspace_id, "workspace_id")
         cap = _validate_capability_id(capability)
         mode = _validate_access_mode(access_mode)
-        body: dict[str, Any] | None = {"access_mode": mode} if mode is not None else None
+        body_dict: dict[str, Any] = {}
+        if mode is not None:
+            body_dict["access_mode"] = mode
+        if auto_attach:
+            body_dict["auto_attach"] = True
+        body: dict[str, Any] | None = body_dict if body_dict else None
         payload = self._request(
             "POST",
             f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"

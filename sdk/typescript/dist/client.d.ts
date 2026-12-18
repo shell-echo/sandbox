@@ -180,6 +180,32 @@ export interface AttachComposableSlotOptions extends ComposableGenerationPrecond
 }
 export interface IssueComposableGrantOptions {
     accessMode?: ComposableAccessMode;
+    autoAttach?: boolean;
+}
+export interface EnsureComposableCapabilityOptions extends ComposableGenerationPrecondition {
+    accessMode?: ComposableAccessMode;
+}
+export interface ComposableEnsureResult {
+    workspace_id: string;
+    workspace_generation: number;
+    requested_capability: string;
+    provided_by: string;
+    reused: boolean;
+    slot: ComposableSlot;
+    etag?: string;
+}
+export interface WorkspaceExecOptions extends ExecCommandOptions, ComposableGenerationPrecondition {
+    capability?: string;
+}
+export interface ComposableWorkspaceExecResult {
+    workspace_id: string;
+    workspace_generation: number;
+    capability: string;
+    provided_by: string;
+    slot_id: string;
+    auto_attached: boolean;
+    result: ExecResult;
+    etag?: string;
 }
 export declare class SandboxError extends Error {
     readonly status: number;
@@ -223,6 +249,8 @@ export declare class SandboxClient {
     listWorkspaces(): Promise<ComposableWorkspace[]>;
     inspectWorkspace(workspaceId: string): Promise<ComposableWorkspace>;
     attachSlot(workspaceId: string, options: AttachComposableSlotOptions): Promise<ComposableSlot>;
+    ensureCapability(workspaceId: string, capability: string, options?: EnsureComposableCapabilityOptions): Promise<ComposableEnsureResult>;
+    execInWorkspace(workspaceId: string, options: WorkspaceExecOptions): Promise<ComposableWorkspaceExecResult>;
     detachSlot(workspaceId: string, capability: string, options?: ComposableGenerationPrecondition): Promise<ComposableSlotDetachResult>;
     destroyWorkspace(workspaceId: string, options?: ComposableGenerationPrecondition): Promise<ComposableWorkspaceDeleteResult>;
     issueSlotGrant(workspaceId: string, capability: string, options?: IssueComposableGrantOptions): Promise<ComposableGrant>;

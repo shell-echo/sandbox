@@ -443,4 +443,20 @@ func TestComposableRouterAccessModeGrantsAndViewOnlyScope(t *testing.T) {
 	if w := doReq(http.MethodDelete, "/composable/grants/"+viewEnv.Data.GrantID, viewerTok, ""); w.Code != http.StatusOK {
 		t.Fatalf("viewer revoking view grant = %d, want 200 body=%s", w.Code, w.Body.String())
 	}
+
+	// Plug-and-play ensure endpoint + scope-gated auto_attach on grant issuance.
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/capabilities/coding/ensure", adminTok, `{}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reused":true`) {
+		t.Fatalf("ensure existing coding slot = %d body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodDelete, "/composable/workspaces/ws-perm/slots/jupyter", adminTok, ""); w.Code != http.StatusOK {
+		t.Fatalf("detach jupyter before auto_attach test = %d body=%s", w.Code, w.Body.String())
+	}
+	// Viewer without composable:rw MUST NOT be allowed to auto_attach a detached slot (fail-closed 403).
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", viewerTok, `{"access_mode":"view","auto_attach":true}`); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer auto_attach grant = %d, want 403 body=%s", w.Code, w.Body.String())
+	}
+	// Admin with composable:rw + composable:grant CAN auto_attach and issue grant in one call.
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", adminTok, `{"access_mode":"view","auto_attach":true}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"access_mode":"view"`) {
+		t.Fatalf("admin auto_attach jupyter view grant = %d body=%s", w.Code, w.Body.String())
+	}
 }

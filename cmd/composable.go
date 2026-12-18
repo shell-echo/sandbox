@@ -282,7 +282,11 @@ func newComposableRuntime(
 		sessionMembers composable.SessionMemberCoordinator
 		snapshotter    composable.WorkspaceSnapshotter
 		snapshotStore  *composable.SnapshotStore
+		slotExecutor   composable.SlotExecutor
 	)
+	if isDocker {
+		slotExecutor = &dockerSlotExecutorAdapter{driver: dockerDrv}
+	}
 	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
 		sessionHook = &workspaceSessionHookAdapter{mgr: wsMgr}
 		sessionMembers = wsMgr
@@ -377,6 +381,7 @@ func newComposableRuntime(
 			composable.WithRuntimeReconciler(allocator),
 			composable.WithSessionHook(sessionHook),
 			composable.WithSnapshotSupport(snapshotter, snapshotStore),
+			composable.WithSlotExecutor(slotExecutor),
 			composable.WithOnSlotRevoke(revokeHook),
 			composable.WithRequireRecovery(true),
 		)
@@ -415,6 +420,8 @@ func newComposableRuntime(
 		composable.WithRichAllocator(allocator),
 		composable.WithRuntimeReconciler(allocator),
 		composable.WithSessionHook(sessionHook),
+		composable.WithSnapshotSupport(snapshotter, snapshotStore),
+		composable.WithSlotExecutor(slotExecutor),
 		composable.WithRequireRecovery(true),
 	)
 	if err != nil {
@@ -842,8 +849,17 @@ func (a *workspaceSnapshotterAdapter) RestoreSession(ctx context.Context, sessio
 	return err
 }
 
+type dockerSlotExecutorAdapter struct {
+	driver *dockerdriver.Driver
+}
+
+func (a *dockerSlotExecutorAdapter) ExecInSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest) (instance.ExecResult, error) {
+	return a.driver.ExecComposableSlot(ctx, slotID, resourceKind, req)
+}
+
 var (
 	_ composable.TypedDirectSlotDriver      = (*dockerSlotDriverAdapter)(nil)
 	_ composable.WorkspaceSessionReconciler = (*workspaceSessionHookAdapter)(nil)
 	_ composable.WorkspaceSnapshotter       = (*workspaceSnapshotterAdapter)(nil)
+	_ composable.SlotExecutor               = (*dockerSlotExecutorAdapter)(nil)
 )

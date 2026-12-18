@@ -69,6 +69,40 @@ type attachComposableSlotRequest struct {
 
 type issueGrantRequestDTO struct {
 	AccessMode string `json:"access_mode,omitempty"`
+	AutoAttach bool   `json:"auto_attach,omitempty"`
+}
+
+type ensureCapabilityRequestDTO struct {
+	AccessMode         string  `json:"access_mode,omitempty"`
+	ExpectedGeneration *uint64 `json:"expected_generation,omitempty"`
+}
+
+type ensureCapabilityResponseDTO struct {
+	WorkspaceID         string            `json:"workspace_id"`
+	WorkspaceGeneration uint64            `json:"workspace_generation"`
+	RequestedCapability string            `json:"requested_capability"`
+	ProvidedBy          string            `json:"provided_by"`
+	Reused              bool              `json:"reused"`
+	Slot                composableSlotDTO `json:"slot"`
+}
+
+type workspaceExecRequestDTO struct {
+	Capability         string            `json:"capability,omitempty"`
+	Command            string            `json:"command"`
+	Cwd                string            `json:"cwd,omitempty"`
+	Env                map[string]string `json:"env,omitempty"`
+	TimeoutSeconds     int               `json:"timeout_seconds,omitempty"`
+	ExpectedGeneration *uint64           `json:"expected_generation,omitempty"`
+}
+
+type workspaceExecResponseDTO struct {
+	WorkspaceID         string              `json:"workspace_id"`
+	WorkspaceGeneration uint64              `json:"workspace_generation"`
+	Capability          string              `json:"capability"`
+	ProvidedBy          string              `json:"provided_by"`
+	SlotID              string              `json:"slot_id"`
+	AutoAttached        bool                `json:"auto_attached"`
+	Result              instance.ExecResult `json:"result"`
 }
 
 type composableSlotDTO struct {
@@ -312,11 +346,6 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("capability does not expose a web gateway surface")))
 		return
 	}
-	slot, exists := ws.Slots[slotCap]
-	if !exists || slot.State != composable.SlotReady {
-		c.Resp(mapComposableError(composable.ErrSlotMissing))
-		return
-	}
 	grantReq, reqErr := decodeOptionalIssueGrantRequest(c)
 	if reqErr != nil {
 		var tooLarge *http.MaxBytesError
@@ -329,11 +358,14 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 	}
 
 	canGrantControl := principal.HasScope(middleware.ScopeComposableGrt)
+	slot, exists := ws.Slots[slotCap]
+	slotReady := exists && slot.State == composable.SlotReady
+
 	requestedMode := composable.AccessMode(strings.TrimSpace(grantReq.AccessMode))
 	if requestedMode == "" {
 		if !canGrantControl {
 			requestedMode = composable.AccessModeView
-		} else if slot.AccessMode.IsValid() {
+		} else if slotReady && slot.AccessMode.IsValid() {
 			requestedMode = slot.AccessMode
 		} else {
 			requestedMode = spec.DefaultAccessMode
@@ -354,6 +386,35 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(fmt.Errorf("capability %q does not support access_mode %q", spec.ID, requestedMode)))
 		return
 	}
+
+	if !slotReady {
+		autoAttach := grantReq.AutoAttach || c.Query("auto_attach") == "true"
+		if !autoAttach {
+			c.Resp(mapComposableError(composable.ErrSlotMissing))
+			return
+		}
+		if !principal.HasScope(middleware.ScopeComposableRW) {
+			c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
+				"code":    "forbidden",
+				"message": "caller lacks composable:rw scope required for auto_attach",
+			})
+			return
+		}
+		ensured, ensureErr := h.manager.EnsureCapabilityForTenant(
+			c.Request.Context(),
+			principal.TenantID,
+			ws.ID,
+			ws.Generation,
+			slotCap,
+			requestedMode,
+		)
+		if ensureErr != nil {
+			c.Resp(mapComposableError(ensureErr))
+			return
+		}
+		slot = ensured.Slot
+	}
+
 	slotMode := slot.AccessMode
 	if !slotMode.IsValid() {
 		slotMode = composable.AccessModeControl
@@ -391,6 +452,7 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 		c.Resp(mapComposableError(err))
 		return
 	}
+	h.manager.TouchSlotActivity(ws.TenantID, ws.ID, slotCap)
 	c.Resp(issueGrantResponseDTO{
 		GrantID:    issued.GrantID,
 		GrantToken: issued.Token,
@@ -682,6 +744,16 @@ func decodeOptionalIssueGrantRequest(c *gonic.Context) (issueGrantRequestDTO, er
 				return out, errors.New("access_mode must be \"view\" or \"control\"")
 			}
 			out.AccessMode = modeVal
+		case "auto_attach":
+			var rawVal json.RawMessage
+			if err := dec.Decode(&rawVal); err != nil {
+				return out, errors.New("auto_attach must be a boolean")
+			}
+			var bVal bool
+			if err := json.Unmarshal(rawVal, &bVal); err != nil {
+				return out, errors.New("auto_attach must be a boolean")
+			}
+			out.AutoAttach = bVal
 		default:
 			return out, fmt.Errorf("unknown JSON field %q", key)
 		}
@@ -946,8 +1018,106 @@ func toSnapshotDTO(s composable.WorkspaceSnapshot) composableSnapshotDTO {
 	}
 }
 
+func (h composableHandler) ensureCapability(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	var req ensureCapabilityRequestDTO
+	if c.Request.Body != nil {
+		if err := decodeOptionalJSON(c, &req); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				c.Resp(internal.ErrPayloadTooLarge.New())
+				return
+			}
+			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+			return
+		}
+	}
+	expectedGen, genErr := parseExpectedGeneration(c, req.ExpectedGeneration)
+	if genErr != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(genErr))
+		return
+	}
+	res, err := h.manager.EnsureCapabilityForTenant(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		expectedGen,
+		composable.Capability(c.Param("capability")),
+		composable.AccessMode(strings.TrimSpace(req.AccessMode)),
+	)
+	if err != nil {
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Header("ETag", fmt.Sprintf("\"%d\"", res.WorkspaceGeneration))
+	c.Resp(ensureCapabilityResponseDTO{
+		WorkspaceID:         res.WorkspaceID,
+		WorkspaceGeneration: res.WorkspaceGeneration,
+		RequestedCapability: string(res.RequestedCapability),
+		ProvidedBy:          string(res.ProvidedBy),
+		Reused:              res.Reused,
+		Slot:                h.toSlotDTO(res.Slot),
+	})
+}
+
+func (h composableHandler) execInWorkspace(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	var req workspaceExecRequestDTO
+	if err := decodeJSON(c, &req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
+			return
+		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	expectedGen, genErr := parseExpectedGeneration(c, req.ExpectedGeneration)
+	if genErr != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(genErr))
+		return
+	}
+	res, err := h.manager.ExecInWorkspaceForTenant(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		expectedGen,
+		composable.Capability(strings.TrimSpace(req.Capability)),
+		instance.ExecRequest{
+			Command:        req.Command,
+			Cwd:            req.Cwd,
+			Env:            req.Env,
+			TimeoutSeconds: req.TimeoutSeconds,
+		},
+	)
+	if err != nil {
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Header("ETag", fmt.Sprintf("\"%d\"", res.WorkspaceGeneration))
+	c.Resp(workspaceExecResponseDTO{
+		WorkspaceID:         res.WorkspaceID,
+		WorkspaceGeneration: res.WorkspaceGeneration,
+		Capability:          string(res.Capability),
+		ProvidedBy:          string(res.ProvidedBy),
+		SlotID:              res.SlotID,
+		AutoAttached:        res.AutoAttached,
+		Result:              res.Result,
+	})
+}
+
 func mapComposableError(err error) error {
 	switch {
+	case errors.Is(err, composable.ErrSlotExecUnsupported):
+		return internal.ErrInstanceUnsupported.Wrap(err)
 	case errors.Is(err, composable.ErrInvalidWorkspace),
 		errors.Is(err, composable.ErrUnknownCapability),
 		errors.Is(err, composable.ErrCapabilityDisabled),

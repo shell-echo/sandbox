@@ -281,6 +281,37 @@ func (d *Driver) InspectSlotByKind(ctx context.Context, slotID, resourceKind str
 	}, nil
 }
 
+// ExecComposableSlot runs a bounded command inside a running, owned composable
+// slot container (verifying exact composable/warm resource-kind ownership).
+func (d *Driver) ExecComposableSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest) (instance.ExecResult, error) {
+	if err := instance.ValidateID(slotID); err != nil {
+		return instance.ExecResult{}, err
+	}
+	if err := req.Validate(); err != nil {
+		return instance.ExecResult{}, err
+	}
+	if resourceKind == "" {
+		resourceKind = ResourceKindComposableSlot
+	}
+	if resourceKind != ResourceKindComposableSlot && resourceKind != ResourceKindWarmIdle {
+		return instance.ExecResult{}, fmt.Errorf("%w: unsupported slot resource kind %q", instance.ErrInvalidSpec, resourceKind)
+	}
+	runner, ok := d.engine.(execEngine)
+	if !ok {
+		return instance.ExecResult{}, instance.ErrExecUnsupported
+	}
+	info, err := d.inspectResourceByKind(ctx, slotID, resourceKind)
+	if err != nil {
+		return instance.ExecResult{}, err
+	}
+	if !info.running {
+		return instance.ExecResult{}, fmt.Errorf("%w: composable slot %q is not running", instance.ErrInvalidTransition, slotID)
+	}
+	// Pass empty user so Docker executes under the slot container's own
+	// configured non-root User.
+	return runner.exec(ctx, info.id, "", req)
+}
+
 // StopAndRemoveComposableSlot gracefully stops (best effort) and forcefully
 // removes an owned composable-slot container idempotently.
 func (d *Driver) StopAndRemoveComposableSlot(ctx context.Context, slotID string) error {

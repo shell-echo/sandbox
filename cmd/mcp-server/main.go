@@ -396,6 +396,38 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 			},
 		},
 		{
+			Name:        "sandbox_capability_ensure",
+			Description: "Idempotently ensure a capability is plugged into a running workspace (reusing an existing direct or composite slot, or hot-attaching on demand over the shared workspace).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id", "capability"},
+				"properties": map[string]any{
+					"workspace_id":        map[string]any{"type": "string"},
+					"capability":          capItemSchema,
+					"access_mode":         map[string]any{"type": "string", "enum": []string{"view", "control"}},
+					"expected_generation": map[string]any{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_workspace_exec",
+			Description: "Execute a shell command inside a composable workspace, automatically plugging in the required capability (default 'coding') if not yet attached.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id", "command"},
+				"properties": map[string]any{
+					"workspace_id":        map[string]any{"type": "string"},
+					"command":             map[string]any{"type": "string"},
+					"capability":          capItemSchema,
+					"cwd":                 map[string]any{"type": "string"},
+					"timeout_seconds":     map[string]any{"type": "integer", "minimum": 1, "maximum": 300},
+					"expected_generation": map[string]any{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:        "sandbox_slot_detach",
 			Description: "Detach and destroy a capability slot from a composable workspace.",
 			InputSchema: map[string]any{
@@ -980,6 +1012,100 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			return snapErr.Error(), true
 		}
 		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/snapshots/"+url.PathEscape(safeSnapID), nil)
+	case "sandbox_capability_ensure":
+		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
+		if !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID        string          `json:"workspace_id"`
+			Capability         string          `json:"capability"`
+			AccessMode         string          `json:"access_mode,omitempty"`
+			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
+			return "missing required arguments: workspace_id and capability", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		capID := strings.TrimSpace(a.Capability)
+		if !containsString(enabledCaps, capID) {
+			return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
+		}
+		reqMap := map[string]any{}
+		if mode := strings.TrimSpace(a.AccessMode); mode != "" {
+			if mode != "view" && mode != "control" {
+				return fmt.Sprintf("invalid access_mode %q", mode), true
+			}
+			reqMap["access_mode"] = mode
+		}
+		if rawGen := bytes.TrimSpace(a.ExpectedGeneration); len(rawGen) > 0 {
+			if bytes.Equal(rawGen, []byte("null")) {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			var gen int64
+			if err := json.Unmarshal(rawGen, &gen); err != nil || gen < 1 {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			reqMap["expected_generation"] = gen
+		}
+		var payload []byte
+		if len(reqMap) > 0 {
+			payload, _ = json.Marshal(reqMap)
+		}
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/capabilities/"+url.PathEscape(capID)+"/ensure", payload)
+	case "sandbox_workspace_exec":
+		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
+		if !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID        string          `json:"workspace_id"`
+			Command            string          `json:"command"`
+			Capability         string          `json:"capability,omitempty"`
+			Cwd                string          `json:"cwd,omitempty"`
+			TimeoutSeconds     int             `json:"timeout_seconds,omitempty"`
+			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Command) == "" {
+			return "missing required arguments: workspace_id and command", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		reqMap := map[string]any{"command": a.Command}
+		if capID := strings.TrimSpace(a.Capability); capID != "" {
+			if !containsString(enabledCaps, capID) {
+				return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
+			}
+			reqMap["capability"] = capID
+		}
+		if a.Cwd != "" {
+			reqMap["cwd"] = a.Cwd
+		}
+		reqTimeout := defaultBackendTimeout
+		if a.TimeoutSeconds > 0 {
+			clamped := min(a.TimeoutSeconds, maxExecTimeoutSeconds)
+			reqMap["timeout_seconds"] = clamped
+			if candidate := time.Duration(clamped)*time.Second + 15*time.Second; candidate > reqTimeout {
+				reqTimeout = candidate
+			}
+		}
+		if rawGen := bytes.TrimSpace(a.ExpectedGeneration); len(rawGen) > 0 {
+			if bytes.Equal(rawGen, []byte("null")) {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			var gen int64
+			if err := json.Unmarshal(rawGen, &gen); err != nil || gen < 1 {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			reqMap["expected_generation"] = gen
+		}
+		payload, _ := json.Marshal(reqMap)
+		status, body, err = s.callBackendWithTimeout(ctx, reqTimeout, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/exec", payload)
 	default:
 		return fmt.Sprintf("unknown tool %q", name), true
 	}

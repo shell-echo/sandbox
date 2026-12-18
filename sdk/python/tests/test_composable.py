@@ -634,6 +634,88 @@ class TestPythonComposableSDK(unittest.TestCase):
         finally:
             self.client._request = orig_req  # type: ignore[method-assign]
 
+    def test_plug_and_play_ensure_workspace_exec_and_auto_attach_grant(self):
+        orig_req_hdrs = self.client._request_with_headers
+        orig_req = self.client._request
+        calls = []
+
+        def _fake_with_headers(method, path, body=None, headers=None, timeout=None, allow_redirects=True):
+            calls.append((method, path, body))
+            if method == "POST" and path == "/composable/workspaces/ws-1/capabilities/browser/ensure":
+                return (
+                    {
+                        "success": True,
+                        "data": {
+                            "workspace_id": "ws-1",
+                            "workspace_generation": 1,
+                            "requested_capability": "browser",
+                            "provided_by": "browser",
+                            "reused": False,
+                            "slot": {
+                                "capability": "browser",
+                                "slot_id": "slot-b1",
+                                "access_mode": "control",
+                                "state": "ready",
+                                "web_accessible": False,
+                                "created_at": "2026-12-18T00:00:00Z",
+                            },
+                        },
+                    },
+                    {"etag": '"1"'},
+                )
+            if method == "POST" and path == "/composable/workspaces/ws-1/exec":
+                return (
+                    {
+                        "success": True,
+                        "data": {
+                            "workspace_id": "ws-1",
+                            "workspace_generation": 1,
+                            "capability": "coding",
+                            "provided_by": "coding",
+                            "slot_id": "slot-c1",
+                            "auto_attached": True,
+                            "result": {"stdout": "ok\n", "stderr": "", "exit_code": 0},
+                        },
+                    },
+                    {"etag": '"1"'},
+                )
+            raise AssertionError(f"unexpected call: {method} {path}")
+
+        def _fake_req(method, path, body=None, headers=None, timeout=None, allow_redirects=True):
+            calls.append((method, path, body))
+            if method == "POST" and path == "/composable/workspaces/ws-1/slots/vscode/grants":
+                self.assertEqual(body, {"access_mode": "view", "auto_attach": True})
+                return {
+                    "success": True,
+                    "data": {
+                        "grant_id": "grt-auto",
+                        "grant_token": "tok-auto",
+                        "origin": "http://s.localhost:8085",
+                        "redeem_url": "http://s.localhost:8085/_sandbox/redeem",
+                        "access_mode": "view",
+                        "expires_at": "2026-12-18T01:00:00Z",
+                    },
+                }
+            raise AssertionError(f"unexpected call: {method} {path}")
+
+        self.client._request_with_headers = _fake_with_headers  # type: ignore[method-assign]
+        self.client._request = _fake_req  # type: ignore[method-assign]
+        try:
+            ensured = self.client.ensure_capability("ws-1", "browser", access_mode="control", expected_generation=1)
+            self.assertFalse(ensured.reused)
+            self.assertEqual(ensured.provided_by, "browser")
+            self.assertEqual(ensured.etag, '"1"')
+
+            ex = self.client.exec_in_workspace("ws-1", "echo ok", timeout_seconds=15)
+            self.assertTrue(ex.auto_attached)
+            self.assertEqual(ex.result.stdout, "ok\n")
+
+            grant = self.client.issue_slot_grant("ws-1", "vscode", access_mode="view", auto_attach=True)
+            self.assertEqual(grant.grant_id, "grt-auto")
+        finally:
+            self.client._request_with_headers = orig_req_hdrs  # type: ignore[method-assign]
+            self.client._request = orig_req  # type: ignore[method-assign]
+
 
 if __name__ == "__main__":
     unittest.main()

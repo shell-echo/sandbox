@@ -377,3 +377,34 @@ func TestMCPServerCodeInterpreterTools(t *testing.T) {
 		t.Fatalf("expected invalid context_id error, got isErr=%v msg=%q", isErr, msg)
 	}
 }
+
+func TestMCPServerPlugAndPlayTools(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/composable/capabilities":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"coding","adapter":"exec"},{"id":"browser","adapter":"cdp"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-1/capabilities/browser/ensure":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"workspace_id":"ws-1","requested_capability":"browser","provided_by":"browser","reused":false}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-1/exec":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"workspace_id":"ws-1","capability":"coding","provided_by":"coding","auto_attached":true,"result":{"stdout":"hello\n","stderr":"","exit_code":0}}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer backend.Close()
+
+	srv, err := newServer(backend.URL, "tok", backend.Client())
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_capability_ensure", json.RawMessage(`{"workspace_id":"ws-1","capability":"browser"}`)); isErr || !strings.Contains(msg, `"provided_by":"browser"`) {
+		t.Fatalf("sandbox_capability_ensure failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_exec", json.RawMessage(`{"workspace_id":"ws-1","command":"echo hello"}`)); isErr || !strings.Contains(msg, `"auto_attached":true`) {
+		t.Fatalf("sandbox_workspace_exec failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_capability_ensure", json.RawMessage(`{"workspace_id":"ws-1","capability":"vscode"}`)); !isErr || !strings.Contains(msg, "not enabled") {
+		t.Fatalf("expected disabled capability rejection, got isErr=%v msg=%q", isErr, msg)
+	}
+}
