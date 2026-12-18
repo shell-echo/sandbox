@@ -101,6 +101,7 @@ credentials_file = "/run/sandbox/local-auth.json"
 [composable]
 enabled = true
 default_workload_user = "1000:1000"
+slot_idle_ttl_seconds = 600   # 可选：空闲超时自动回收重型插件槽位（默认保留 coding/full 底座热态）
 
 [composable.uds]
 socket_root = "/run/sandbox-uds"
@@ -131,8 +132,15 @@ enabled = false
 | `GET` | `/composable/workspaces` | `composable:read` | 列出当前租户工作区 |
 | `GET` | `/composable/workspaces/:id` | `composable:read` | 查看工作区与槽位状态 |
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | 按需 Attach 可选能力槽位 |
+| `POST` | `/composable/workspaces/:id/capabilities/:capability/ensure` | `composable:rw` | 幂等可插拔接入能力（已有直接或复合槽位则零开销复用，否则热挂载） |
+| `POST` | `/composable/workspaces/:id/exec` | `composable:rw` | 工作区级自动路由执行命令（缺能力时自动懒接入，默认 `coding`） |
+| `POST` | `/composable/workspaces/:id/code/contexts` | `composable:rw` | 在工作区内启动持久亚 5ms 有状态 Python 内核（缺能力时自动懒接入） |
+| `GET` | `/composable/workspaces/:id/code/contexts` | `composable:read` | 列出工作区内活跃的有状态 Python 上下文 |
+| `POST` | `/composable/workspaces/:id/code/contexts/:context_id/execute` | `composable:rw` | 在持久内核中执行 Python 代码块（保留内存变量/导入与富输出） |
+| `POST` | `/composable/workspaces/:id/code/contexts/:context_id/reset` | `composable:rw` | 重启工作区 Python 内核并清空内存变量 |
+| `DELETE` | `/composable/workspaces/:id/code/contexts/:context_id` | `composable:rw` | 终止并删除工作区有状态 Python 上下文 |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | 实时吊销并销毁单个槽位 |
-| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` 或 `composable:grant:view` | 为 Web 槽位签发一次性浏览器 Grant（`composable:grant:view` 仅允许 `view`） |
+| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` 或 `composable:grant:view` | 为 Web 槽位签发一次性浏览器 Grant（同时持有 `composable:rw` 时支持 `auto_attach: true` 自动懒挂载；`composable:grant:view` 仅允许 `view`） |
 | `DELETE` | `/composable/grants/:id` | `composable:grant` 或 `composable:grant:view` | 立即吊销 Grant 并断开活跃 WebSocket / HTTP 流（`composable:grant:view` 仅可吊销 `view` Grant） |
 | `POST` | `/composable/workspaces/:id/snapshots` | `composable:rw` | 创建不可变 SHA-256 校验工作区快照（POSIX 工作区后端） |
 | `GET` | `/composable/workspaces/:id/snapshots` | `composable:read` | 列出指定工作区下的快照 |
@@ -153,7 +161,7 @@ enabled = false
 
 > **重要提示**：`DELETE` 接口**不解析** JSON 请求体；调用 `DELETE` 时务必通过 `If-Match` 请求头或 `?expected_generation=<n>` 查询参数传入代际前置条件。
 
-stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 9 个参数化可组合工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_slot_detach`、`sandbox_snapshot_create`、`sandbox_snapshot_list`、`sandbox_snapshot_restore`、`sandbox_snapshot_delete`），并与核心实例命令流式执行和有状态代码解释器工具并列提供；发现失败或未启用时可组合工具自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
+stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 15 个参数化可组合工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_capability_ensure`、`sandbox_workspace_exec`、`sandbox_workspace_code_context_create`、`sandbox_workspace_code_run`、`sandbox_workspace_code_context_reset`、`sandbox_workspace_code_context_delete`、`sandbox_slot_detach`、`sandbox_snapshot_create`、`sandbox_snapshot_list`、`sandbox_snapshot_restore`、`sandbox_snapshot_delete`），并与核心实例命令流式执行和有状态代码解释器工具并列提供；发现失败或未启用时可组合工具自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
 
 ---
 

@@ -207,6 +207,42 @@ export interface ComposableWorkspaceExecResult {
     result: ExecResult;
     etag?: string;
 }
+export interface CreateWorkspaceCodeContextOptions extends CodeContextSpec, ComposableGenerationPrecondition {
+    capability?: string;
+}
+export interface WorkspaceCodeContextInfo {
+    context_id: string;
+    workspace_id: string;
+    workspace_generation: number;
+    capability: string;
+    provided_by: string;
+    slot_id: string;
+    auto_attached?: boolean;
+    language: string;
+    runtime_version?: string;
+    cwd?: string;
+    execution_count: number;
+    created_at: string;
+    last_used_at: string;
+    etag?: string;
+}
+export interface WorkspaceCodeExecutionResult {
+    context_id: string;
+    workspace_id: string;
+    capability: string;
+    provided_by: string;
+    slot_id: string;
+    execution_count: number;
+    result?: string;
+    stdout: string;
+    stderr: string;
+    truncated?: boolean;
+    timed_out?: boolean;
+    kernel_restarted?: boolean;
+    display_data?: CodeDisplayItem[];
+    error?: CodeExecutionError;
+    duration_ms: number;
+}
 export declare class SandboxError extends Error {
     readonly status: number;
     readonly payload: unknown;
@@ -251,6 +287,11 @@ export declare class SandboxClient {
     attachSlot(workspaceId: string, options: AttachComposableSlotOptions): Promise<ComposableSlot>;
     ensureCapability(workspaceId: string, capability: string, options?: EnsureComposableCapabilityOptions): Promise<ComposableEnsureResult>;
     execInWorkspace(workspaceId: string, options: WorkspaceExecOptions): Promise<ComposableWorkspaceExecResult>;
+    createWorkspaceCodeContext(workspaceId: string, options?: CreateWorkspaceCodeContextOptions): Promise<WorkspaceCodeContextInfo>;
+    listWorkspaceCodeContexts(workspaceId: string): Promise<WorkspaceCodeContextInfo[]>;
+    executeWorkspaceCode(workspaceId: string, contextId: string, code: string, options?: CodeExecuteOptions): Promise<WorkspaceCodeExecutionResult>;
+    resetWorkspaceCodeContext(workspaceId: string, contextId: string): Promise<WorkspaceCodeContextInfo>;
+    deleteWorkspaceCodeContext(workspaceId: string, contextId: string): Promise<CodeContextDeleteResult>;
     detachSlot(workspaceId: string, capability: string, options?: ComposableGenerationPrecondition): Promise<ComposableSlotDetachResult>;
     destroyWorkspace(workspaceId: string, options?: ComposableGenerationPrecondition): Promise<ComposableWorkspaceDeleteResult>;
     issueSlotGrant(workspaceId: string, capability: string, options?: IssueComposableGrantOptions): Promise<ComposableGrant>;

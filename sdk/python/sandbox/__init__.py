@@ -25,6 +25,8 @@ from .client import (
     SandboxError,
     SandboxManager,
     SandboxSession,
+    WorkspaceCodeContextInfo,
+    WorkspaceCodeExecutionResult,
     normalize_workspace_path,
 )
 
@@ -53,5 +55,7 @@ __all__ = [
     "SandboxClient",
     "SandboxError",
     "SandboxSession",
+    "WorkspaceCodeContextInfo",
+    "WorkspaceCodeExecutionResult",
     "normalize_workspace_path",
 ]

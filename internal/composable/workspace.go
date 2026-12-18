@@ -295,6 +295,8 @@ type Manager struct {
 	snapshotter     WorkspaceSnapshotter
 	snapshots       *SnapshotStore
 	slotExec        SlotExecutor
+	slotInteractive *slotInteractiveBridge
+	codePool        *instance.CodeKernelPool
 	onSlotRevoke    SlotRevokeFunc
 	requireRecovery bool
 	clock           func() time.Time
@@ -305,6 +307,7 @@ type Manager struct {
 	inflight       map[attachKey]*inflightAttach
 	activeAlloc    map[wsAllocKey]map[*inflightAllocHandle]struct{}
 	slotActivity   map[string]time.Time
+	codeBindings   map[string]slotCodeBinding
 	sessionLocksMu sync.Mutex
 	sessionLocks   map[string]*wsSessionLock
 }
@@ -395,6 +398,7 @@ func NewManager(allocator SlotAllocator, opts ...ManagerOption) (*Manager, error
 		inflight:     make(map[attachKey]*inflightAttach),
 		activeAlloc:  make(map[wsAllocKey]map[*inflightAllocHandle]struct{}),
 		slotActivity: make(map[string]time.Time),
+		codeBindings: make(map[string]slotCodeBinding),
 		sessionLocks: make(map[string]*wsSessionLock),
 	}
 	if allocator != nil {
@@ -1574,6 +1578,7 @@ func (m *Manager) DetachSlotForTenant(ctx context.Context, tenantID, workspaceID
 		return fmt.Errorf("detach %s slot: %w", capID, err)
 	}
 
+	m.closeCodeContextsForSlot(target.SlotID)
 	m.clearSlotActivity(wsTenantID, workspaceID, capName)
 	return m.deleteSlotRecord(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration)
 }
@@ -1808,6 +1813,7 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 		}
 	}
 
+	m.closeCodeContextsForWorkspace(wsTenantID, workspaceID)
 	m.clearWorkspaceActivity(wsTenantID, workspaceID)
 	return m.store.Transact(storeCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
 		if cur, ok := wss[wsKey]; ok && cur.Generation == wsGen {

@@ -26,6 +26,7 @@ export {
   type CreateComposableSnapshotOptions,
   type CreateComposableWorkspaceOptions,
   type CreateInstanceSpec,
+  type CreateWorkspaceCodeContextOptions,
   type EnsureComposableCapabilityOptions,
   type ExecCommandOptions,
   type ExecJobOptions,
@@ -35,6 +36,8 @@ export {
   type ExecResult,
   type ExecStreamEvent,
   type IssueComposableGrantOptions,
+  type WorkspaceCodeContextInfo,
+  type WorkspaceCodeExecutionResult,
   type WorkspaceExecOptions,
 } from "./client.js";
 

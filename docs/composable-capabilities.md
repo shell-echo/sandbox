@@ -101,6 +101,7 @@ credentials_file = "/run/sandbox/local-auth.json"
 [composable]
 enabled = true
 default_workload_user = "1000:1000"
+slot_idle_ttl_seconds = 600   # optional: auto-reclaim idle plug-in slots (keeps coding/full hot)
 
 [composable.uds]
 socket_root = "/run/sandbox-uds"
@@ -131,8 +132,15 @@ enabled = false
 | `GET` | `/composable/workspaces` | `composable:read` | List caller-tenant Workspaces |
 | `GET` | `/composable/workspaces/:id` | `composable:read` | Inspect Workspace & slots |
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | On-demand attach a capability slot |
+| `POST` | `/composable/workspaces/:id/capabilities/:capability/ensure` | `composable:rw` | Idempotent plug-and-play ensure (reuses direct or composite slot, or hot-attaches on demand) |
+| `POST` | `/composable/workspaces/:id/exec` | `composable:rw` | Execute bounded command in Workspace (auto-attaching required capability slot if absent) |
+| `POST` | `/composable/workspaces/:id/code/contexts` | `composable:rw` | Start persistent sub-5ms stateful Python kernel inside Workspace (auto-attaching slot if absent) |
+| `GET` | `/composable/workspaces/:id/code/contexts` | `composable:read` | List active stateful Python contexts for a Workspace |
+| `POST` | `/composable/workspaces/:id/code/contexts/:context_id/execute` | `composable:rw` | Run Python code cell in persistent kernel (preserving variables/imports & rich display data) |
+| `POST` | `/composable/workspaces/:id/code/contexts/:context_id/reset` | `composable:rw` | Restart Workspace Python kernel and clear in-memory state |
+| `DELETE` | `/composable/workspaces/:id/code/contexts/:context_id` | `composable:rw` | Terminate and delete a Workspace Python context |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | Revoke access & destroy a single slot |
-| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` or `composable:grant:view` | Issue one-time browser Grant for a Web slot (`composable:grant:view` restricted to `view`) |
+| `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` or `composable:grant:view` | Issue one-time browser Grant for a Web slot (supports opt-in `auto_attach: true` when caller also holds `composable:rw`; `composable:grant:view` restricted to `view`) |
 | `DELETE` | `/composable/grants/:id` | `composable:grant` or `composable:grant:view` | Immediately revoke Grant & close active WebSockets / HTTP streams (`composable:grant:view` restricted to `view` grants) |
 | `POST` | `/composable/workspaces/:id/snapshots` | `composable:rw` | Create an immutable SHA-256-verified checkpoint snapshot (POSIX workspace backend) |
 | `GET` | `/composable/workspaces/:id/snapshots` | `composable:read` | List snapshots belonging to a specific Workspace |
@@ -153,7 +161,7 @@ Workspace creation and inspection return a monotonic `generation` field and matc
 
 > **Important**: `DELETE` handlers do **not** read a JSON request body. Always pass `If-Match` and/or `?expected_generation=<n>` on `DELETE` requests so generation preconditions are enforced.
 
-The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 9 parameterized composable tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_slot_detach`, `sandbox_snapshot_create`, `sandbox_snapshot_list`, `sandbox_snapshot_restore`, `sandbox_snapshot_delete`) alongside the core instance exec/streaming/stateful-code-interpreter tools. If discovery fails or Composable is disabled, the composable tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
+The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 15 parameterized composable tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_capability_ensure`, `sandbox_workspace_exec`, `sandbox_workspace_code_context_create`, `sandbox_workspace_code_run`, `sandbox_workspace_code_context_reset`, `sandbox_workspace_code_context_delete`, `sandbox_slot_detach`, `sandbox_snapshot_create`, `sandbox_snapshot_list`, `sandbox_snapshot_restore`, `sandbox_snapshot_delete`) alongside the core instance exec/streaming/stateful-code-interpreter tools. If discovery fails or Composable is disabled, the composable tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
 
 ---
 

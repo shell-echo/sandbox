@@ -242,6 +242,45 @@ export interface ComposableWorkspaceExecResult {
   etag?: string;
 }
 
+export interface CreateWorkspaceCodeContextOptions extends CodeContextSpec, ComposableGenerationPrecondition {
+  capability?: string;
+}
+
+export interface WorkspaceCodeContextInfo {
+  context_id: string;
+  workspace_id: string;
+  workspace_generation: number;
+  capability: string;
+  provided_by: string;
+  slot_id: string;
+  auto_attached?: boolean;
+  language: string;
+  runtime_version?: string;
+  cwd?: string;
+  execution_count: number;
+  created_at: string;
+  last_used_at: string;
+  etag?: string;
+}
+
+export interface WorkspaceCodeExecutionResult {
+  context_id: string;
+  workspace_id: string;
+  capability: string;
+  provided_by: string;
+  slot_id: string;
+  execution_count: number;
+  result?: string;
+  stdout: string;
+  stderr: string;
+  truncated?: boolean;
+  timed_out?: boolean;
+  kernel_restarted?: boolean;
+  display_data?: CodeDisplayItem[];
+  error?: CodeExecutionError;
+  duration_ms: number;
+}
+
 const CAPABILITY_ID_RE = /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -960,6 +999,134 @@ export class SandboxClient {
     const typed = data as ComposableWorkspaceExecResult;
     const etag = respHeaders.get("etag") ?? undefined;
     return etag !== undefined ? { ...typed, etag } : typed;
+  }
+
+  async createWorkspaceCodeContext(
+    workspaceId: string,
+    options: CreateWorkspaceCodeContextOptions = {}
+  ): Promise<WorkspaceCodeContextInfo> {
+    const id = assertSafePathSegment(workspaceId, "workspaceId");
+    const expectedGeneration = validatePositiveGeneration(
+      options.expectedGeneration,
+      "expectedGeneration"
+    );
+    const ifMatch = formatIfMatch(options.ifMatch);
+    const body: Record<string, unknown> = {
+      language: options.language ?? "python",
+    };
+    if (options.capability !== undefined) {
+      body.capability = assertValidCapabilityId(options.capability, "capability");
+    }
+    if (options.cwd) {
+      body.cwd = options.cwd;
+    }
+    if (options.env) {
+      body.env = options.env;
+    }
+    if (expectedGeneration !== undefined) {
+      body.expected_generation = expectedGeneration;
+    }
+    const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+    const { data: payload, headers: respHeaders, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/composable/workspaces/${encodeURIComponent(id)}/code/contexts`,
+      body,
+      headers,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid workspace code context payload");
+    }
+    const typed = data as WorkspaceCodeContextInfo;
+    const etag = respHeaders.get("etag") ?? undefined;
+    return etag !== undefined ? { ...typed, etag } : typed;
+  }
+
+  async listWorkspaceCodeContexts(workspaceId: string): Promise<WorkspaceCodeContextInfo[]> {
+    const id = assertSafePathSegment(workspaceId, "workspaceId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "GET",
+      `/composable/workspaces/${encodeURIComponent(id)}/code/contexts`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!Array.isArray(data)) {
+      throw new Error("sandbox returned invalid workspace code contexts payload");
+    }
+    return data as WorkspaceCodeContextInfo[];
+  }
+
+  async executeWorkspaceCode(
+    workspaceId: string,
+    contextId: string,
+    code: string,
+    options: CodeExecuteOptions = {}
+  ): Promise<WorkspaceCodeExecutionResult> {
+    const id = assertSafePathSegment(workspaceId, "workspaceId");
+    const cid = assertSafePathSegment(contextId, "contextId");
+    const body: Record<string, unknown> = { code };
+    let effectiveTimeoutMs = this.timeoutMs;
+    if (options.timeoutSeconds !== undefined) {
+      const clamped = Math.max(1, Math.min(Math.trunc(options.timeoutSeconds), MAX_EXEC_TIMEOUT_SECONDS));
+      body.timeout_seconds = clamped;
+      effectiveTimeoutMs = Math.max(this.timeoutMs, (clamped + 15) * 1000);
+    }
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/composable/workspaces/${encodeURIComponent(id)}/code/contexts/${encodeURIComponent(cid)}/execute`,
+      body,
+      undefined,
+      "manual",
+      effectiveTimeoutMs
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid workspace code execution payload");
+    }
+    return data as WorkspaceCodeExecutionResult;
+  }
+
+  async resetWorkspaceCodeContext(
+    workspaceId: string,
+    contextId: string
+  ): Promise<WorkspaceCodeContextInfo> {
+    const id = assertSafePathSegment(workspaceId, "workspaceId");
+    const cid = assertSafePathSegment(contextId, "contextId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/composable/workspaces/${encodeURIComponent(id)}/code/contexts/${encodeURIComponent(cid)}/reset`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid workspace code context payload");
+    }
+    return data as WorkspaceCodeContextInfo;
+  }
+
+  async deleteWorkspaceCodeContext(
+    workspaceId: string,
+    contextId: string
+  ): Promise<CodeContextDeleteResult> {
+    const id = assertSafePathSegment(workspaceId, "workspaceId");
+    const cid = assertSafePathSegment(contextId, "contextId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "DELETE",
+      `/composable/workspaces/${encodeURIComponent(id)}/code/contexts/${encodeURIComponent(cid)}`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid workspace code context delete payload");
+    }
+    return data as CodeContextDeleteResult;
   }
 
   async detachSlot(

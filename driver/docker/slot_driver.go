@@ -312,6 +312,36 @@ func (d *Driver) ExecComposableSlot(ctx context.Context, slotID, resourceKind st
 	return runner.exec(ctx, info.id, "", req)
 }
 
+// StartInteractiveComposableSlot attaches a bidirectional stdin/stdout/stderr
+// process inside a running, owned composable slot container (powering sub-5ms
+// stateful Python code interpreter contexts without Jupyter overhead).
+func (d *Driver) StartInteractiveComposableSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest) (instance.InteractiveExecProcess, error) {
+	if err := instance.ValidateID(slotID); err != nil {
+		return nil, err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if resourceKind == "" {
+		resourceKind = ResourceKindComposableSlot
+	}
+	if resourceKind != ResourceKindComposableSlot && resourceKind != ResourceKindWarmIdle {
+		return nil, fmt.Errorf("%w: unsupported slot resource kind %q", instance.ErrInvalidSpec, resourceKind)
+	}
+	runner, ok := d.engine.(interactiveExecEngine)
+	if !ok {
+		return nil, instance.ErrCodeInterpreterUnsupported
+	}
+	info, err := d.inspectResourceByKind(ctx, slotID, resourceKind)
+	if err != nil {
+		return nil, err
+	}
+	if !info.running {
+		return nil, fmt.Errorf("%w: composable slot %q is not running", instance.ErrInvalidTransition, slotID)
+	}
+	return runner.startInteractiveExec(ctx, info.id, "", req)
+}
+
 // StopAndRemoveComposableSlot gracefully stops (best effort) and forcefully
 // removes an owned composable-slot container idempotently.
 func (d *Driver) StopAndRemoveComposableSlot(ctx context.Context, slotID string) error {

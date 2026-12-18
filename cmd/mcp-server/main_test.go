@@ -388,6 +388,14 @@ func TestMCPServerPlugAndPlayTools(t *testing.T) {
 			_, _ = w.Write([]byte(`{"success":true,"data":{"workspace_id":"ws-1","requested_capability":"browser","provided_by":"browser","reused":false}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-1/exec":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"workspace_id":"ws-1","capability":"coding","provided_by":"coding","auto_attached":true,"result":{"stdout":"hello\n","stderr":"","exit_code":0}}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-1/code/contexts":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"context_id":"ctx_ws1","workspace_id":"ws-1","capability":"coding","provided_by":"coding","auto_attached":true}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-1/code/contexts/ctx_ws1/execute":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"context_id":"ctx_ws1","workspace_id":"ws-1","execution_count":1,"result":"42","stdout":"","stderr":""}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-1/code/contexts/ctx_ws1/reset":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"context_id":"ctx_ws1","workspace_id":"ws-1","execution_count":0}}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/composable/workspaces/ws-1/code/contexts/ctx_ws1":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"context_id":"ctx_ws1","deleted":true}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -403,6 +411,18 @@ func TestMCPServerPlugAndPlayTools(t *testing.T) {
 	}
 	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_exec", json.RawMessage(`{"workspace_id":"ws-1","command":"echo hello"}`)); isErr || !strings.Contains(msg, `"auto_attached":true`) {
 		t.Fatalf("sandbox_workspace_exec failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_code_context_create", json.RawMessage(`{"workspace_id":"ws-1"}`)); isErr || !strings.Contains(msg, `"context_id":"ctx_ws1"`) {
+		t.Fatalf("sandbox_workspace_code_context_create failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_code_run", json.RawMessage(`{"workspace_id":"ws-1","context_id":"ctx_ws1","code":"40+2"}`)); isErr || !strings.Contains(msg, `"result":"42"`) {
+		t.Fatalf("sandbox_workspace_code_run failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_code_context_reset", json.RawMessage(`{"workspace_id":"ws-1","context_id":"ctx_ws1"}`)); isErr || !strings.Contains(msg, `"execution_count":0`) {
+		t.Fatalf("sandbox_workspace_code_context_reset failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_code_context_delete", json.RawMessage(`{"workspace_id":"ws-1","context_id":"ctx_ws1"}`)); isErr || !strings.Contains(msg, `"deleted":true`) {
+		t.Fatalf("sandbox_workspace_code_context_delete failed: isErr=%v msg=%q", isErr, msg)
 	}
 	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_capability_ensure", json.RawMessage(`{"workspace_id":"ws-1","capability":"vscode"}`)); !isErr || !strings.Contains(msg, "not enabled") {
 		t.Fatalf("expected disabled capability rejection, got isErr=%v msg=%q", isErr, msg)

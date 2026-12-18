@@ -1312,3 +1312,60 @@ test("SandboxClient plug-and-play ensureCapability, execInWorkspace, and autoAtt
   assert.equal(grant.grant_id, "grt-auto");
   assert.deepEqual(grantBody, { access_mode: "view", auto_attach: true });
 });
+
+test("SandboxClient workspace-level stateful Python code interpreter methods", async () => {
+  const ctxRecord = {
+    context_id: "ctx_ws_ts1",
+    workspace_id: "ws-1",
+    workspace_generation: 1,
+    capability: "coding",
+    provided_by: "coding",
+    slot_id: "slot-c1",
+    auto_attached: true,
+    language: "python",
+    execution_count: 0,
+    created_at: "2026-12-18T00:00:00Z",
+    last_used_at: "2026-12-18T00:00:00Z",
+  };
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      const m = (init.method || "GET").toUpperCase();
+      if (m === "POST" && u.pathname === "/composable/workspaces/ws-1/code/contexts") {
+        return new Response(JSON.stringify({ success: true, data: ctxRecord }), { status: 200, headers: { ETag: '"1"' } });
+      }
+      if (m === "GET" && u.pathname === "/composable/workspaces/ws-1/code/contexts") {
+        return new Response(JSON.stringify({ success: true, data: [ctxRecord] }), { status: 200 });
+      }
+      if (m === "POST" && u.pathname === "/composable/workspaces/ws-1/code/contexts/ctx_ws_ts1/execute") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: { context_id: "ctx_ws_ts1", workspace_id: "ws-1", capability: "coding", provided_by: "coding", slot_id: "slot-c1", execution_count: 1, result: "42", stdout: "", stderr: "", duration_ms: 2 },
+          }),
+          { status: 200 }
+        );
+      }
+      if (m === "POST" && u.pathname === "/composable/workspaces/ws-1/code/contexts/ctx_ws_ts1/reset") {
+        return new Response(JSON.stringify({ success: true, data: ctxRecord }), { status: 200 });
+      }
+      if (m === "DELETE" && u.pathname === "/composable/workspaces/ws-1/code/contexts/ctx_ws_ts1") {
+        return new Response(JSON.stringify({ success: true, data: { context_id: "ctx_ws_ts1", deleted: true } }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const created = await client.createWorkspaceCodeContext("ws-1", { expectedGeneration: 1 });
+  assert.equal(created.context_id, "ctx_ws_ts1");
+  assert.equal(created.etag, '"1"');
+  assert.equal((await client.listWorkspaceCodeContexts("ws-1")).length, 1);
+  const res = await client.executeWorkspaceCode("ws-1", "ctx_ws_ts1", "40+2", { timeoutSeconds: 10 });
+  assert.equal(res.result, "42");
+  const reset = await client.resetWorkspaceCodeContext("ws-1", "ctx_ws_ts1");
+  assert.equal(reset.execution_count, 0);
+  const del = await client.deleteWorkspaceCodeContext("ws-1", "ctx_ws_ts1");
+  assert.deepEqual(del, { context_id: "ctx_ws_ts1", deleted: true });
+});

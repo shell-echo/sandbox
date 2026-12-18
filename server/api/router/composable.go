@@ -95,6 +95,14 @@ type workspaceExecRequestDTO struct {
 	ExpectedGeneration *uint64           `json:"expected_generation,omitempty"`
 }
 
+type createWorkspaceCodeContextRequestDTO struct {
+	Capability         string            `json:"capability,omitempty"`
+	Language           string            `json:"language,omitempty"`
+	Cwd                string            `json:"cwd,omitempty"`
+	Env                map[string]string `json:"env,omitempty"`
+	ExpectedGeneration *uint64           `json:"expected_generation,omitempty"`
+}
+
 type workspaceExecResponseDTO struct {
 	WorkspaceID         string              `json:"workspace_id"`
 	WorkspaceGeneration uint64              `json:"workspace_generation"`
@@ -1114,9 +1122,130 @@ func (h composableHandler) execInWorkspace(c *gonic.Context) {
 	})
 }
 
+func (h composableHandler) createWorkspaceCodeContext(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	var req createWorkspaceCodeContextRequestDTO
+	if c.Request.Body != nil {
+		if err := decodeOptionalJSON(c, &req); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				c.Resp(internal.ErrPayloadTooLarge.New())
+				return
+			}
+			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+			return
+		}
+	}
+	expectedGen, genErr := parseExpectedGeneration(c, req.ExpectedGeneration)
+	if genErr != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(genErr))
+		return
+	}
+	info, err := h.manager.CreateWorkspaceCodeContextForTenant(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		expectedGen,
+		composable.Capability(strings.TrimSpace(req.Capability)),
+		instance.CodeContextSpec{
+			Language: req.Language,
+			Cwd:      req.Cwd,
+			Env:      req.Env,
+		},
+	)
+	if err != nil {
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Header("ETag", fmt.Sprintf("\"%d\"", info.WorkspaceGeneration))
+	c.Resp(info)
+}
+
+func (h composableHandler) listWorkspaceCodeContexts(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	list, err := h.manager.ListWorkspaceCodeContextsForTenant(principal.TenantID, c.Param("id"))
+	if err != nil {
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Resp(list)
+}
+
+func (h composableHandler) executeWorkspaceCode(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	var req instance.CodeExecuteRequest
+	if err := decodeJSON(c, &req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
+			return
+		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	res, err := h.manager.ExecuteWorkspaceCodeForTenant(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		c.Param("context_id"),
+		req,
+	)
+	if err != nil {
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Resp(res)
+}
+
+func (h composableHandler) resetWorkspaceCodeContext(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	info, err := h.manager.ResetWorkspaceCodeContextForTenant(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		c.Param("context_id"),
+	)
+	if err != nil {
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Resp(info)
+}
+
+func (h composableHandler) deleteWorkspaceCodeContext(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	ctxID := c.Param("context_id")
+	if err := h.manager.DeleteWorkspaceCodeContextForTenant(principal.TenantID, c.Param("id"), ctxID); err != nil {
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Resp(map[string]any{"context_id": ctxID, "deleted": true})
+}
+
 func mapComposableError(err error) error {
 	switch {
-	case errors.Is(err, composable.ErrSlotExecUnsupported):
+	case errors.Is(err, composable.ErrSlotExecUnsupported),
+		errors.Is(err, composable.ErrWorkspaceCodeUnsupported):
 		return internal.ErrInstanceUnsupported.Wrap(err)
 	case errors.Is(err, composable.ErrInvalidWorkspace),
 		errors.Is(err, composable.ErrUnknownCapability),
@@ -1126,6 +1255,7 @@ func mapComposableError(err error) error {
 	case errors.Is(err, composable.ErrWorkspaceMissing),
 		errors.Is(err, composable.ErrSlotMissing),
 		errors.Is(err, composable.ErrSnapshotMissing),
+		errors.Is(err, instance.ErrNotFound),
 		errors.Is(err, gateway.ErrGrantNotFound),
 		errors.Is(err, gateway.ErrSlotUnavailable):
 		return internal.ErrInstanceNotFound.Wrap(err)

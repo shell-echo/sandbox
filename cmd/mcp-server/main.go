@@ -428,6 +428,63 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 			},
 		},
 		{
+			Name:        "sandbox_workspace_code_context_create",
+			Description: "Start a persistent sub-5ms stateful Python code interpreter context inside a composable workspace (auto-attaching the target capability slot on demand).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id"},
+				"properties": map[string]any{
+					"workspace_id":        map[string]any{"type": "string"},
+					"capability":          capItemSchema,
+					"language":            map[string]any{"type": "string", "enum": []string{"python"}},
+					"cwd":                 map[string]any{"type": "string"},
+					"expected_generation": map[string]any{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_workspace_code_run",
+			Description: "Execute Python code inside a composable workspace's persistent stateful Python kernel, retaining variables and imports across calls.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id", "context_id", "code"},
+				"properties": map[string]any{
+					"workspace_id":    map[string]any{"type": "string"},
+					"context_id":      map[string]any{"type": "string"},
+					"code":            map[string]any{"type": "string"},
+					"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 300},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_workspace_code_context_reset",
+			Description: "Restart a workspace's persistent Python kernel and clear its in-memory variables.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id", "context_id"},
+				"properties": map[string]any{
+					"workspace_id": map[string]any{"type": "string"},
+					"context_id":   map[string]any{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_workspace_code_context_delete",
+			Description: "Terminate and delete a workspace's stateful Python code interpreter context.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id", "context_id"},
+				"properties": map[string]any{
+					"workspace_id": map[string]any{"type": "string"},
+					"context_id":   map[string]any{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:        "sandbox_slot_detach",
 			Description: "Detach and destroy a capability slot from a composable workspace.",
 			InputSchema: map[string]any{
@@ -1106,6 +1163,125 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		payload, _ := json.Marshal(reqMap)
 		status, body, err = s.callBackendWithTimeout(ctx, reqTimeout, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/exec", payload)
+	case "sandbox_workspace_code_context_create":
+		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
+		if !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID        string          `json:"workspace_id"`
+			Capability         string          `json:"capability,omitempty"`
+			Language           string          `json:"language,omitempty"`
+			Cwd                string          `json:"cwd,omitempty"`
+			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" {
+			return "missing required argument: workspace_id", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		reqMap := map[string]any{}
+		if capID := strings.TrimSpace(a.Capability); capID != "" {
+			if !containsString(enabledCaps, capID) {
+				return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
+			}
+			reqMap["capability"] = capID
+		}
+		if lang := strings.TrimSpace(a.Language); lang != "" {
+			reqMap["language"] = lang
+		}
+		if a.Cwd != "" {
+			reqMap["cwd"] = a.Cwd
+		}
+		if rawGen := bytes.TrimSpace(a.ExpectedGeneration); len(rawGen) > 0 {
+			if bytes.Equal(rawGen, []byte("null")) {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			var gen int64
+			if err := json.Unmarshal(rawGen, &gen); err != nil || gen < 1 {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			reqMap["expected_generation"] = gen
+		}
+		var payload []byte
+		if len(reqMap) > 0 {
+			payload, _ = json.Marshal(reqMap)
+		}
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts", payload)
+	case "sandbox_workspace_code_run":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID    string `json:"workspace_id"`
+			ContextID      string `json:"context_id"`
+			Code           string `json:"code"`
+			TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" || strings.TrimSpace(a.Code) == "" {
+			return "missing required arguments: workspace_id, context_id, and code", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		safeCtxID, cErr := validatePathSegment(a.ContextID, "context_id")
+		if cErr != nil {
+			return cErr.Error(), true
+		}
+		reqTimeout := defaultBackendTimeout
+		reqMap := map[string]any{"code": a.Code}
+		if a.TimeoutSeconds > 0 {
+			clamped := min(a.TimeoutSeconds, maxExecTimeoutSeconds)
+			reqMap["timeout_seconds"] = clamped
+			if candidate := time.Duration(clamped)*time.Second + 15*time.Second; candidate > reqTimeout {
+				reqTimeout = candidate
+			}
+		}
+		payload, _ := json.Marshal(reqMap)
+		status, body, err = s.callBackendWithTimeout(ctx, reqTimeout, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts/"+url.PathEscape(safeCtxID)+"/execute", payload)
+	case "sandbox_workspace_code_context_reset":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID string `json:"workspace_id"`
+			ContextID   string `json:"context_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" {
+			return "missing required arguments: workspace_id and context_id", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		safeCtxID, cErr := validatePathSegment(a.ContextID, "context_id")
+		if cErr != nil {
+			return cErr.Error(), true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts/"+url.PathEscape(safeCtxID)+"/reset", nil)
+	case "sandbox_workspace_code_context_delete":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID string `json:"workspace_id"`
+			ContextID   string `json:"context_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" {
+			return "missing required arguments: workspace_id and context_id", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		safeCtxID, cErr := validatePathSegment(a.ContextID, "context_id")
+		if cErr != nil {
+			return cErr.Error(), true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts/"+url.PathEscape(safeCtxID), nil)
 	default:
 		return fmt.Sprintf("unknown tool %q", name), true
 	}

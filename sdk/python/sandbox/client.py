@@ -409,6 +409,88 @@ class ComposableEnsureResult:
 
 
 @dataclasses.dataclass(frozen=True)
+class WorkspaceCodeContextInfo:
+    """Metadata for a stateful Python code context hosted inside a composable workspace."""
+
+    context_id: str
+    workspace_id: str
+    workspace_generation: int
+    capability: str
+    provided_by: str
+    slot_id: str
+    language: str
+    auto_attached: bool = False
+    runtime_version: str = ""
+    cwd: str = ""
+    execution_count: int = 0
+    created_at: str = ""
+    last_used_at: str = ""
+    etag: str | None = None
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any], *, etag: str | None = None) -> WorkspaceCodeContextInfo:
+        return cls(
+            context_id=str(raw.get("context_id", "")),
+            workspace_id=str(raw.get("workspace_id", "")),
+            workspace_generation=int(raw.get("workspace_generation", 0)),
+            capability=str(raw.get("capability", "")),
+            provided_by=str(raw.get("provided_by", "")),
+            slot_id=str(raw.get("slot_id", "")),
+            language=str(raw.get("language", "python")),
+            auto_attached=bool(raw.get("auto_attached", False)),
+            runtime_version=str(raw.get("runtime_version", "")),
+            cwd=str(raw.get("cwd", "")),
+            execution_count=int(raw.get("execution_count", 0)),
+            created_at=str(raw.get("created_at", "")),
+            last_used_at=str(raw.get("last_used_at", "")),
+            etag=etag,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class WorkspaceCodeExecutionResult:
+    """Structured result from POST /composable/workspaces/:id/code/contexts/:context_id/execute."""
+
+    context_id: str
+    workspace_id: str
+    capability: str
+    provided_by: str
+    slot_id: str
+    execution_count: int
+    stdout: str
+    stderr: str
+    result: str = ""
+    truncated: bool = False
+    timed_out: bool = False
+    kernel_restarted: bool = False
+    display_data: tuple[CodeDisplayItem, ...] = ()
+    error: CodeExecutionError | None = None
+    duration_ms: int = 0
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> WorkspaceCodeExecutionResult:
+        raw_displays = raw.get("display_data") or ()
+        raw_err = raw.get("error")
+        return cls(
+            context_id=str(raw.get("context_id", "")),
+            workspace_id=str(raw.get("workspace_id", "")),
+            capability=str(raw.get("capability", "")),
+            provided_by=str(raw.get("provided_by", "")),
+            slot_id=str(raw.get("slot_id", "")),
+            execution_count=int(raw.get("execution_count", 0)),
+            stdout=str(raw.get("stdout", "")),
+            stderr=str(raw.get("stderr", "")),
+            result=str(raw.get("result", "")),
+            truncated=bool(raw.get("truncated", False)),
+            timed_out=bool(raw.get("timed_out", False)),
+            kernel_restarted=bool(raw.get("kernel_restarted", False)),
+            display_data=tuple(CodeDisplayItem.from_dict(item) for item in raw_displays if isinstance(item, dict)),
+            error=CodeExecutionError.from_dict(raw_err) if isinstance(raw_err, dict) else None,
+            duration_ms=int(raw.get("duration_ms", 0)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
 class ComposableWorkspaceExecResult:
     """Result of auto-routed command execution inside a composable workspace."""
 
@@ -1081,6 +1163,120 @@ class SandboxClient:
         if not isinstance(data, dict):
             raise RuntimeError(f"sandbox returned invalid workspace exec payload: {payload!r}")
         return ComposableWorkspaceExecResult.from_dict(data, etag=resp_headers.get("etag"))
+
+    def create_workspace_code_context(
+        self,
+        workspace_id: str,
+        *,
+        capability: str | None = None,
+        language: str = "python",
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> WorkspaceCodeContextInfo:
+        """Create a persistent stateful Python code context inside a composable
+        workspace (auto-attaching the target capability slot on demand)."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+        body: dict[str, Any] = {"language": language}
+        if capability is not None:
+            body["capability"] = _validate_capability_id(capability)
+        if cwd:
+            body["cwd"] = cwd
+        if env:
+            body["env"] = dict(env)
+        if gen is not None:
+            body["expected_generation"] = gen
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+        payload, resp_headers = self._request_with_headers(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/code/contexts",
+            body=body,
+            headers=headers,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace code context payload: {payload!r}")
+        return WorkspaceCodeContextInfo.from_dict(data, etag=resp_headers.get("etag"))
+
+    def list_workspace_code_contexts(self, workspace_id: str) -> list[WorkspaceCodeContextInfo]:
+        """List active stateful code contexts inside a composable workspace."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        payload = self._request(
+            "GET",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/code/contexts",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, list):
+            raise RuntimeError(f"sandbox returned invalid workspace code contexts payload: {payload!r}")
+        return [WorkspaceCodeContextInfo.from_dict(item) for item in data if isinstance(item, dict)]
+
+    def execute_workspace_code(
+        self,
+        workspace_id: str,
+        context_id: str,
+        code: str,
+        *,
+        timeout_seconds: int | None = None,
+    ) -> WorkspaceCodeExecutionResult:
+        """Execute a code cell in a workspace's persistent stateful Python kernel."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        cid = _validate_path_segment(context_id, "context_id")
+        body: dict[str, Any] = {"code": code}
+        effective_http_timeout: float | None = None
+        if timeout_seconds is not None:
+            clamped = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+            body["timeout_seconds"] = clamped
+            effective_http_timeout = max(self.timeout, float(clamped) + 15.0)
+        payload = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/code/contexts/{urllib.parse.quote(cid, safe='')}/execute",
+            body=body,
+            timeout=effective_http_timeout,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace code execution payload: {payload!r}")
+        return WorkspaceCodeExecutionResult.from_dict(data)
+
+    def reset_workspace_code_context(self, workspace_id: str, context_id: str) -> WorkspaceCodeContextInfo:
+        """Restart the workspace's Python kernel and clear in-memory variables."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        cid = _validate_path_segment(context_id, "context_id")
+        payload = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/code/contexts/{urllib.parse.quote(cid, safe='')}/reset",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace code context payload: {payload!r}")
+        return WorkspaceCodeContextInfo.from_dict(data)
+
+    def delete_workspace_code_context(self, workspace_id: str, context_id: str) -> CodeContextDeleteResult:
+        """Terminate and remove a workspace's stateful Python code context."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        cid = _validate_path_segment(context_id, "context_id")
+        payload = self._request(
+            "DELETE",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/code/contexts/{urllib.parse.quote(cid, safe='')}",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace code context delete payload: {payload!r}")
+        return CodeContextDeleteResult(
+            context_id=str(data.get("context_id", cid)),
+            deleted=bool(data.get("deleted", True)),
+        )
 
     def detach_slot(
         self,

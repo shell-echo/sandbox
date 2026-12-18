@@ -61,16 +61,30 @@ type ComposableGatewayConfig struct {
 // aggregate resource ceilings, external block manifests, UDS transport, and
 // origin-isolated Web Gateway.
 type ComposableConfig struct {
-	Enabled                 bool                    `toml:"enabled" mapstructure:"enabled"`
-	BlocksDir               string                  `toml:"blocks_dir" mapstructure:"blocks_dir"`
-	DefaultWorkloadUser     string                  `toml:"default_workload_user" mapstructure:"default_workload_user"`
-	RequirePinnedImages     *bool                   `toml:"require_pinned_images" mapstructure:"require_pinned_images"`
-	MaxTotalSlots           int                     `toml:"max_total_slots" mapstructure:"max_total_slots"`
-	MaxTotalMemoryBytes     int64                   `toml:"max_total_memory_bytes" mapstructure:"max_total_memory_bytes"`
-	MaxWorkspaceSlots       int                     `toml:"max_workspace_slots" mapstructure:"max_workspace_slots"`
-	MaxWorkspaceMemoryBytes int64                   `toml:"max_workspace_memory_bytes" mapstructure:"max_workspace_memory_bytes"`
-	UDS                     ComposableUDSConfig     `toml:"uds" mapstructure:"uds"`
-	Gateway                 ComposableGatewayConfig `toml:"gateway" mapstructure:"gateway"`
+	Enabled                       bool                    `toml:"enabled" mapstructure:"enabled"`
+	BlocksDir                     string                  `toml:"blocks_dir" mapstructure:"blocks_dir"`
+	DefaultWorkloadUser           string                  `toml:"default_workload_user" mapstructure:"default_workload_user"`
+	RequirePinnedImages           *bool                   `toml:"require_pinned_images" mapstructure:"require_pinned_images"`
+	MaxTotalSlots                 int                     `toml:"max_total_slots" mapstructure:"max_total_slots"`
+	MaxTotalMemoryBytes           int64                   `toml:"max_total_memory_bytes" mapstructure:"max_total_memory_bytes"`
+	MaxWorkspaceSlots             int                     `toml:"max_workspace_slots" mapstructure:"max_workspace_slots"`
+	MaxWorkspaceMemoryBytes       int64                   `toml:"max_workspace_memory_bytes" mapstructure:"max_workspace_memory_bytes"`
+	SlotIdleTTLSeconds            int                     `toml:"slot_idle_ttl_seconds" mapstructure:"slot_idle_ttl_seconds"`
+	SlotIdleProtectedCapabilities []string                `toml:"slot_idle_protected_capabilities" mapstructure:"slot_idle_protected_capabilities"`
+	UDS                           ComposableUDSConfig     `toml:"uds" mapstructure:"uds"`
+	Gateway                       ComposableGatewayConfig `toml:"gateway" mapstructure:"gateway"`
+}
+
+// EffectiveSlotIdleProtectedCapabilities returns the capability IDs exempt from
+// idle slot reclamation (defaults to ["coding", "full"] so the lightweight base
+// stays hot while heavy plug-in slots reclaim RAM when idle).
+func (c ComposableConfig) EffectiveSlotIdleProtectedCapabilities() []string {
+	if len(c.SlotIdleProtectedCapabilities) == 0 {
+		return []string{"coding", "full"}
+	}
+	out := make([]string, len(c.SlotIdleProtectedCapabilities))
+	copy(out, c.SlotIdleProtectedCapabilities)
+	return out
 }
 
 // EffectiveRequirePinnedImages returns whether sha256 image digest pinning is
@@ -136,6 +150,14 @@ func (c ComposableConfig) Validate() error {
 	if c.MaxWorkspaceMemoryBytes <= 0 || c.MaxWorkspaceMemoryBytes > c.MaxTotalMemoryBytes {
 		return errors.New("composable.max_workspace_memory_bytes must be positive and <= max_total_memory_bytes")
 	}
+	if c.SlotIdleTTLSeconds < 0 || (c.SlotIdleTTLSeconds > 0 && c.SlotIdleTTLSeconds < 30) || c.SlotIdleTTLSeconds > 86400 {
+		return errors.New("composable.slot_idle_ttl_seconds must be 0 (disabled) or between 30 and 86400")
+	}
+	for _, capID := range c.SlotIdleProtectedCapabilities {
+		if !IsValidCapabilityID(capID) {
+			return fmt.Errorf("composable.slot_idle_protected_capabilities contains invalid capability %q", capID)
+		}
+	}
 	if c.UDS.SocketRoot != "" {
 		if !filepath.IsAbs(c.UDS.SocketRoot) || filepath.Clean(c.UDS.SocketRoot) != c.UDS.SocketRoot || c.UDS.SocketRoot == "/" {
 			return errors.New("composable.uds.socket_root must be a clean non-root absolute path")
@@ -185,16 +207,18 @@ func (c ComposableConfig) Validate() error {
 
 var (
 	allowedComposableKeys = map[string]struct{}{
-		"enabled":                    {},
-		"blocks_dir":                 {},
-		"default_workload_user":      {},
-		"require_pinned_images":      {},
-		"max_total_slots":            {},
-		"max_total_memory_bytes":     {},
-		"max_workspace_slots":        {},
-		"max_workspace_memory_bytes": {},
-		"uds":                        {},
-		"gateway":                    {},
+		"enabled":                          {},
+		"blocks_dir":                       {},
+		"default_workload_user":            {},
+		"require_pinned_images":            {},
+		"max_total_slots":                  {},
+		"max_total_memory_bytes":           {},
+		"max_workspace_slots":              {},
+		"max_workspace_memory_bytes":       {},
+		"slot_idle_ttl_seconds":            {},
+		"slot_idle_protected_capabilities": {},
+		"uds":                              {},
+		"gateway":                          {},
 	}
 	allowedComposableUDSKeys = map[string]struct{}{
 		"socket_root": {},

@@ -278,14 +278,17 @@ func newComposableRuntime(
 	}
 
 	var (
-		sessionHook    composable.WorkspaceSessionHook
-		sessionMembers composable.SessionMemberCoordinator
-		snapshotter    composable.WorkspaceSnapshotter
-		snapshotStore  *composable.SnapshotStore
-		slotExecutor   composable.SlotExecutor
+		sessionHook         composable.WorkspaceSessionHook
+		sessionMembers      composable.SessionMemberCoordinator
+		snapshotter         composable.WorkspaceSnapshotter
+		snapshotStore       *composable.SnapshotStore
+		slotExecutor        composable.SlotExecutor
+		slotInteractiveExec composable.SlotInteractiveExecutor
 	)
 	if isDocker {
-		slotExecutor = &dockerSlotExecutorAdapter{driver: dockerDrv}
+		adapter := &dockerSlotExecutorAdapter{driver: dockerDrv}
+		slotExecutor = adapter
+		slotInteractiveExec = adapter
 	}
 	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
 		sessionHook = &workspaceSessionHookAdapter{mgr: wsMgr}
@@ -382,6 +385,7 @@ func newComposableRuntime(
 			composable.WithSessionHook(sessionHook),
 			composable.WithSnapshotSupport(snapshotter, snapshotStore),
 			composable.WithSlotExecutor(slotExecutor),
+			composable.WithSlotInteractiveExecutor(slotInteractiveExec),
 			composable.WithOnSlotRevoke(revokeHook),
 			composable.WithRequireRecovery(true),
 		)
@@ -405,11 +409,13 @@ func newComposableRuntime(
 			return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
 		}
 		allocator.StartWarmPool()
+		stopReaper := startConfiguredIdleReaper(mgr, compCfg)
 		return &composableAssembly{
 				auth:    localAuth,
 				deps:    &router.ComposableDeps{Manager: mgr, Grants: gwServer},
 				gateway: gwServer,
 			}, func() error {
+				stopReaper()
 				return errors.Join(allocator.Close(context.Background()), store.Close())
 			}, nil
 	}
@@ -422,6 +428,7 @@ func newComposableRuntime(
 		composable.WithSessionHook(sessionHook),
 		composable.WithSnapshotSupport(snapshotter, snapshotStore),
 		composable.WithSlotExecutor(slotExecutor),
+		composable.WithSlotInteractiveExecutor(slotInteractiveExec),
 		composable.WithRequireRecovery(true),
 	)
 	if err != nil {
@@ -442,11 +449,13 @@ func newComposableRuntime(
 		return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
 	}
 	allocator.StartWarmPool()
+	stopReaper := startConfiguredIdleReaper(mgr, compCfg)
 
 	return &composableAssembly{
 			auth: localAuth,
 			deps: &router.ComposableDeps{Manager: mgr},
 		}, func() error {
+			stopReaper()
 			return errors.Join(allocator.Close(context.Background()), store.Close())
 		}, nil
 }
@@ -857,9 +866,30 @@ func (a *dockerSlotExecutorAdapter) ExecInSlot(ctx context.Context, slotID, reso
 	return a.driver.ExecComposableSlot(ctx, slotID, resourceKind, req)
 }
 
+func (a *dockerSlotExecutorAdapter) StartInteractiveInSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest) (instance.InteractiveExecProcess, error) {
+	return a.driver.StartInteractiveComposableSlot(ctx, slotID, resourceKind, req)
+}
+
+func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.ComposableConfig) context.CancelFunc {
+	if mgr == nil || compCfg == nil || compCfg.SlotIdleTTLSeconds <= 0 {
+		return func() {}
+	}
+	idleTTL := time.Duration(compCfg.SlotIdleTTLSeconds) * time.Second
+	interval := max(5*time.Second, min(idleTTL/4, 60*time.Second))
+	rawProtected := compCfg.EffectiveSlotIdleProtectedCapabilities()
+	protected := make([]composable.Capability, 0, len(rawProtected))
+	for _, c := range rawProtected {
+		protected = append(protected, composable.Capability(c))
+	}
+	reaperCtx, cancel := context.WithCancel(context.Background())
+	mgr.StartIdleReaper(reaperCtx, interval, idleTTL, protected)
+	return cancel
+}
+
 var (
 	_ composable.TypedDirectSlotDriver      = (*dockerSlotDriverAdapter)(nil)
 	_ composable.WorkspaceSessionReconciler = (*workspaceSessionHookAdapter)(nil)
 	_ composable.WorkspaceSnapshotter       = (*workspaceSnapshotterAdapter)(nil)
 	_ composable.SlotExecutor               = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotInteractiveExecutor    = (*dockerSlotExecutorAdapter)(nil)
 )

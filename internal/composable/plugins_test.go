@@ -3,6 +3,8 @@ package composable_test
 import (
 	"context"
 	"errors"
+	"io"
+	"os/exec"
 	"sync"
 	"testing"
 	"time"
@@ -187,5 +189,127 @@ func TestPlugAndPlayEnsureCapabilityCompositeReuseAutoExecAndIdleReap(t *testing
 	}
 	if _, hasDesktop := snapLight.Slots[composable.CapabilityDesktop]; !hasDesktop {
 		t.Fatalf("recently active desktop slot was unexpectedly removed")
+	}
+}
+
+type localSlotInteractiveProc struct {
+	cmd       *exec.Cmd
+	stdin     io.WriteCloser
+	stdout    io.ReadCloser
+	stderr    io.ReadCloser
+	closeOnce sync.Once
+}
+
+func (p *localSlotInteractiveProc) Stdin() io.WriteCloser { return p.stdin }
+func (p *localSlotInteractiveProc) Stdout() io.Reader     { return p.stdout }
+func (p *localSlotInteractiveProc) Stderr() io.Reader     { return p.stderr }
+func (p *localSlotInteractiveProc) Close() error {
+	p.closeOnce.Do(func() {
+		_ = p.stdin.Close()
+		if p.cmd.Process != nil {
+			_ = p.cmd.Process.Kill()
+		}
+		_ = p.cmd.Wait()
+		_ = p.stdout.Close()
+		_ = p.stderr.Close()
+	})
+	return nil
+}
+
+type localSlotInteractiveExec struct{}
+
+func (localSlotInteractiveExec) StartInteractiveInSlot(ctx context.Context, _, _ string, req instance.ExecRequest) (instance.InteractiveExecProcess, error) {
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", req.Command)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &localSlotInteractiveProc{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr}, nil
+}
+
+func TestWorkspaceStatefulPythonCodeInterpreterAutoAttachAndTeardown(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not installed")
+	}
+	ctx := context.Background()
+	enabled := true
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"coding":  {Enabled: &enabled},
+			"browser": {Enabled: &enabled},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	mgr, err := composable.NewManager(nil,
+		composable.WithRegistry(reg),
+		composable.WithRichAllocator(&noopSlotAllocator{}),
+		composable.WithSlotInteractiveExecutor(localSlotInteractiveExec{}),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	// Start with a browser-only workspace; creating a Python code context
+	// transparently plugs in "coding" on demand!
+	ws, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-py",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{composable.CapabilityBrowser},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	cInfo, err := mgr.CreateWorkspaceCodeContextForTenant(ctx, "tenant-a", "ws-py", ws.Generation, "", instance.CodeContextSpec{Language: "python"})
+	if err != nil {
+		t.Fatalf("CreateWorkspaceCodeContextForTenant: %v", err)
+	}
+	if !cInfo.AutoAttached || cInfo.ProvidedBy != composable.CapabilityCoding {
+		t.Fatalf("expected AutoAttached via coding, got %+v", cInfo)
+	}
+
+	// Cell 1 + Cell 2: persistent state across cells + fast sub-second response.
+	r1, err := mgr.ExecuteWorkspaceCodeForTenant(ctx, "tenant-a", "ws-py", cInfo.ContextID, instance.CodeExecuteRequest{Code: "total = 100\ntotal"})
+	if err != nil || r1.Error != nil || r1.Result != "100" {
+		t.Fatalf("cell 1 failed: res=%+v err=%v", r1, err)
+	}
+	r2, err := mgr.ExecuteWorkspaceCodeForTenant(ctx, "tenant-a", "ws-py", cInfo.ContextID, instance.CodeExecuteRequest{Code: "total += 23\ntotal"})
+	if err != nil || r2.Error != nil || r2.Result != "123" {
+		t.Fatalf("cell 2 failed: res=%+v err=%v", r2, err)
+	}
+
+	// Tenant isolation: tenant-b cannot access tenant-a's workspace code context.
+	if _, err := mgr.ExecuteWorkspaceCodeForTenant(ctx, "tenant-b", "ws-py", cInfo.ContextID, instance.CodeExecuteRequest{Code: "total"}); !errors.Is(err, composable.ErrWorkspaceMissing) {
+		t.Fatalf("expected ErrWorkspaceMissing for cross-tenant code exec, got %v", err)
+	}
+
+	// Reset clears memory state cleanly.
+	if _, err := mgr.ResetWorkspaceCodeContextForTenant(ctx, "tenant-a", "ws-py", cInfo.ContextID); err != nil {
+		t.Fatalf("ResetWorkspaceCodeContextForTenant: %v", err)
+	}
+	r3, err := mgr.ExecuteWorkspaceCodeForTenant(ctx, "tenant-a", "ws-py", cInfo.ContextID, instance.CodeExecuteRequest{Code: "total"})
+	if err != nil || r3.Error == nil || r3.Error.Name != "NameError" {
+		t.Fatalf("expected NameError after reset, got res=%+v err=%v", r3, err)
+	}
+
+	// Detaching the coding slot automatically terminates the code context.
+	if err := mgr.DetachSlotForTenant(ctx, "tenant-a", "ws-py", ws.Generation, composable.CapabilityCoding); err != nil {
+		t.Fatalf("DetachSlotForTenant: %v", err)
+	}
+	listAfter, err := mgr.ListWorkspaceCodeContextsForTenant("tenant-a", "ws-py")
+	if err != nil || len(listAfter) != 0 {
+		t.Fatalf("expected 0 code contexts after slot detach, got %+v err=%v", listAfter, err)
 	}
 }

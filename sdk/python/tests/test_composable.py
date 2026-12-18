@@ -716,6 +716,59 @@ class TestPythonComposableSDK(unittest.TestCase):
             self.client._request_with_headers = orig_req_hdrs  # type: ignore[method-assign]
             self.client._request = orig_req  # type: ignore[method-assign]
 
+    def test_workspace_code_interpreter_sdk_methods(self):
+        orig_req_hdrs = self.client._request_with_headers
+        orig_req = self.client._request
+
+        def _fake_hdrs(method, path, body=None, headers=None, timeout=None, allow_redirects=True):
+            if method == "POST" and path == "/composable/workspaces/ws-1/code/contexts":
+                return (
+                    {
+                        "success": True,
+                        "data": {
+                            "context_id": "ctx_ws1",
+                            "workspace_id": "ws-1",
+                            "workspace_generation": 1,
+                            "capability": "coding",
+                            "provided_by": "coding",
+                            "slot_id": "slot-c1",
+                            "auto_attached": True,
+                            "language": "python",
+                            "runtime_version": "3.15.3",
+                        },
+                    },
+                    {"etag": '"1"'},
+                )
+            raise AssertionError(f"unexpected call: {method} {path}")
+
+        def _fake_req(method, path, body=None, headers=None, timeout=None, allow_redirects=True):
+            if method == "GET" and path == "/composable/workspaces/ws-1/code/contexts":
+                return {"success": True, "data": [{"context_id": "ctx_ws1", "workspace_id": "ws-1", "capability": "coding", "provided_by": "coding", "slot_id": "slot-c1", "language": "python"}]}
+            if method == "POST" and path == "/composable/workspaces/ws-1/code/contexts/ctx_ws1/execute":
+                return {"success": True, "data": {"context_id": "ctx_ws1", "workspace_id": "ws-1", "capability": "coding", "provided_by": "coding", "slot_id": "slot-c1", "execution_count": 1, "result": "42", "stdout": "", "stderr": "", "duration_ms": 2}}
+            if method == "POST" and path == "/composable/workspaces/ws-1/code/contexts/ctx_ws1/reset":
+                return {"success": True, "data": {"context_id": "ctx_ws1", "workspace_id": "ws-1", "capability": "coding", "provided_by": "coding", "slot_id": "slot-c1", "language": "python", "execution_count": 0}}
+            if method == "DELETE" and path == "/composable/workspaces/ws-1/code/contexts/ctx_ws1":
+                return {"success": True, "data": {"context_id": "ctx_ws1", "deleted": True}}
+            raise AssertionError(f"unexpected call: {method} {path}")
+
+        self.client._request_with_headers = _fake_hdrs  # type: ignore[method-assign]
+        self.client._request = _fake_req  # type: ignore[method-assign]
+        try:
+            ctx_info = self.client.create_workspace_code_context("ws-1", expected_generation=1)
+            self.assertEqual(ctx_info.context_id, "ctx_ws1")
+            self.assertTrue(ctx_info.auto_attached)
+            self.assertEqual(len(self.client.list_workspace_code_contexts("ws-1")), 1)
+            res = self.client.execute_workspace_code("ws-1", "ctx_ws1", "40+2", timeout_seconds=10)
+            self.assertEqual(res.result, "42")
+            reset = self.client.reset_workspace_code_context("ws-1", "ctx_ws1")
+            self.assertEqual(reset.execution_count, 0)
+            deleted = self.client.delete_workspace_code_context("ws-1", "ctx_ws1")
+            self.assertTrue(deleted.deleted)
+        finally:
+            self.client._request_with_headers = orig_req_hdrs  # type: ignore[method-assign]
+            self.client._request = orig_req  # type: ignore[method-assign]
+
 
 if __name__ == "__main__":
     unittest.main()

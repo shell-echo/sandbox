@@ -1135,3 +1135,318 @@ func (s *service) DeleteCodeContext(ctx context.Context, id, contextID string) e
 	managed.close()
 	return nil
 }
+
+// CodeKernelPool manages persistent stateful Python interpreter kernels keyed
+// by an arbitrary target container/slot ID. It reuses the exact same fd-isolated
+// Python kernel, quotas, SIGALRM soft timeouts, and hard-kill recovery as
+// instance.Service so Composable Workspaces can host sub-5ms stateful Python
+// contexts inside running capability slots without Jupyter overhead.
+type CodeKernelPool struct {
+	driver InteractiveExecDriver
+	now    func() time.Time
+	code   *codeContextManager
+}
+
+// NewCodeKernelPool constructs a CodeKernelPool backed by driver.
+func NewCodeKernelPool(driver InteractiveExecDriver, clock func() time.Time) *CodeKernelPool {
+	if clock == nil {
+		clock = time.Now
+	}
+	return &CodeKernelPool{
+		driver: driver,
+		now:    clock,
+		code:   newCodeContextManager(),
+	}
+}
+
+// Create starts a new persistent Python kernel inside targetID.
+func (p *CodeKernelPool) Create(ctx context.Context, targetID string, spec CodeContextSpec) (CodeContextInfo, error) {
+	if p == nil || p.driver == nil {
+		return CodeContextInfo{}, ErrCodeInterpreterUnsupported
+	}
+	if err := spec.Validate(); err != nil {
+		return CodeContextInfo{}, err
+	}
+	now := p.now().UTC()
+	p.code.mu.Lock()
+	evicted := p.code.pruneExpiredLocked(now)
+	if len(p.code.contexts) >= maxCodeContextsGlobal {
+		p.code.mu.Unlock()
+		for _, e := range evicted {
+			e.close()
+		}
+		return CodeContextInfo{}, fmt.Errorf("%w: global code interpreter context limit (%d) reached", ErrLimitExceeded, maxCodeContextsGlobal)
+	}
+	if p.code.countForInstanceLocked(targetID) >= maxCodeContextsPerInstance {
+		p.code.mu.Unlock()
+		for _, e := range evicted {
+			e.close()
+		}
+		return CodeContextInfo{}, fmt.Errorf("%w: target code interpreter context limit (%d) reached", ErrLimitExceeded, maxCodeContextsPerInstance)
+	}
+	p.code.mu.Unlock()
+	for _, e := range evicted {
+		e.close()
+	}
+
+	ctxID, err := newCodeContextID()
+	if err != nil {
+		return CodeContextInfo{}, err
+	}
+	kp, err := startPythonKernel(ctx, p.driver, targetID, spec)
+	if err != nil {
+		return CodeContextInfo{}, err
+	}
+	managed := &managedCodeContext{
+		id:             ctxID,
+		instanceID:     targetID,
+		spec:           CodeContextSpec{Language: spec.Language, Cwd: spec.Cwd, Env: maps.Clone(spec.Env)},
+		createdAt:      now,
+		execGate:       make(chan struct{}, 1),
+		kernel:         kp,
+		runtimeVersion: kp.pythonVer,
+		lastUsedAt:     now,
+	}
+	p.code.mu.Lock()
+	if len(p.code.contexts) >= maxCodeContextsGlobal || p.code.countForInstanceLocked(targetID) >= maxCodeContextsPerInstance {
+		p.code.mu.Unlock()
+		managed.close()
+		return CodeContextInfo{}, fmt.Errorf("%w: code interpreter context limit reached", ErrLimitExceeded)
+	}
+	p.code.contexts[codeContextKey(targetID, ctxID)] = managed
+	p.code.mu.Unlock()
+	return managed.info(), nil
+}
+
+// List returns active code contexts owned by targetID.
+func (p *CodeKernelPool) List(targetID string) []CodeContextInfo {
+	if p == nil {
+		return nil
+	}
+	return p.code.list(targetID, p.now().UTC())
+}
+
+// Execute runs one code cell inside targetID's contextID.
+func (p *CodeKernelPool) Execute(ctx context.Context, targetID, contextID string, req CodeExecuteRequest) (CodeExecutionResult, error) {
+	if p == nil || p.driver == nil {
+		return CodeExecutionResult{}, ErrCodeInterpreterUnsupported
+	}
+	if err := validateCodeContextID(contextID); err != nil {
+		return CodeExecutionResult{}, err
+	}
+	if err := req.Validate(); err != nil {
+		return CodeExecutionResult{}, err
+	}
+	managed, ok := p.code.get(targetID, contextID, p.now().UTC())
+	if !ok {
+		return CodeExecutionResult{}, fmt.Errorf("%w: code context %q", ErrNotFound, contextID)
+	}
+	if err := managed.acquire(ctx); err != nil {
+		return CodeExecutionResult{}, err
+	}
+	defer managed.release()
+
+	managed.mu.Lock()
+	if managed.closed {
+		managed.mu.Unlock()
+		return CodeExecutionResult{}, fmt.Errorf("%w: code context %q", ErrNotFound, contextID)
+	}
+	kp := managed.kernel
+	managed.mu.Unlock()
+
+	restarted := false
+	if kp == nil {
+		newKP, err := startPythonKernel(ctx, p.driver, targetID, managed.spec)
+		if err != nil {
+			return CodeExecutionResult{}, err
+		}
+		managed.mu.Lock()
+		if managed.closed {
+			managed.mu.Unlock()
+			newKP.close()
+			return CodeExecutionResult{}, fmt.Errorf("%w: code context %q", ErrNotFound, contextID)
+		}
+		managed.kernel = newKP
+		managed.runtimeVersion = newKP.pythonVer
+		managed.mu.Unlock()
+		kp = newKP
+		restarted = true
+	}
+
+	reqIDBytes := make([]byte, 8)
+	_, _ = rand.Read(reqIDBytes)
+	reqID := hex.EncodeToString(reqIDBytes)
+
+	timeout := req.Timeout()
+	timeoutSec := max(int(timeout/time.Second), 1)
+	wireReq, err := json.Marshal(map[string]any{
+		"id":              reqID,
+		"code":            req.Code,
+		"timeout_seconds": timeoutSec,
+	})
+	if err != nil {
+		return CodeExecutionResult{}, fmt.Errorf("marshal code request: %w", err)
+	}
+	wireReq = append(wireReq, '\n')
+
+	started := p.now()
+	hardCtx, hardCancel := context.WithTimeout(ctx, timeout+kernelHardTimeoutGrace)
+	defer hardCancel()
+
+	type execOutcome struct {
+		frame kernelFrame
+		err   error
+	}
+	doneCh := make(chan execOutcome, 1)
+	go func() {
+		if _, wErr := kp.proc.Stdin().Write(wireReq); wErr != nil {
+			doneCh <- execOutcome{err: wErr}
+			return
+		}
+		for {
+			frame, rErr := readKernelFrame(kp.reader, kp.prefix)
+			if rErr != nil {
+				doneCh <- execOutcome{err: rErr}
+				return
+			}
+			if frame.Event == "result" && frame.ID == reqID {
+				doneCh <- execOutcome{frame: frame}
+				return
+			}
+		}
+	}()
+
+	var outcome execOutcome
+	select {
+	case <-hardCtx.Done():
+		managed.mu.Lock()
+		if managed.kernel == kp {
+			managed.kernel = nil
+		}
+		managed.executionCount++
+		count := managed.executionCount
+		managed.lastUsedAt = p.now().UTC()
+		managed.mu.Unlock()
+		kp.close()
+		<-doneCh
+
+		if ctx.Err() != nil {
+			return CodeExecutionResult{}, ctx.Err()
+		}
+		return CodeExecutionResult{
+			ContextID:       contextID,
+			InstanceID:      targetID,
+			ExecutionCount:  count,
+			TimedOut:        true,
+			KernelRestarted: true,
+			Error: &CodeExecutionError{
+				Name:      "TimeoutError",
+				Value:     fmt.Sprintf("code execution exceeded %ds and kernel was terminated", timeoutSec),
+				Traceback: "TimeoutError: execution timed out (kernel process terminated)",
+			},
+			DurationMS: p.now().Sub(started).Milliseconds(),
+		}, nil
+	case outcome = <-doneCh:
+	}
+
+	if outcome.err != nil {
+		managed.mu.Lock()
+		if managed.kernel == kp {
+			managed.kernel = nil
+		}
+		managed.lastUsedAt = p.now().UTC()
+		managed.mu.Unlock()
+		kp.close()
+		return CodeExecutionResult{}, fmt.Errorf("code interpreter kernel exited unexpectedly: %w", outcome.err)
+	}
+
+	managed.mu.Lock()
+	managed.executionCount++
+	count := managed.executionCount
+	managed.lastUsedAt = p.now().UTC()
+	managed.mu.Unlock()
+
+	return CodeExecutionResult{
+		ContextID:       contextID,
+		InstanceID:      targetID,
+		ExecutionCount:  count,
+		Result:          outcome.frame.Result,
+		Stdout:          outcome.frame.Stdout,
+		Stderr:          outcome.frame.Stderr,
+		Truncated:       outcome.frame.Truncated,
+		TimedOut:        outcome.frame.TimedOut,
+		KernelRestarted: restarted,
+		DisplayData:     outcome.frame.DisplayData,
+		Error:           outcome.frame.Error,
+		DurationMS:      p.now().Sub(started).Milliseconds(),
+	}, nil
+}
+
+// Reset restarts the underlying kernel for contextID, clearing memory state.
+func (p *CodeKernelPool) Reset(ctx context.Context, targetID, contextID string) (CodeContextInfo, error) {
+	if p == nil || p.driver == nil {
+		return CodeContextInfo{}, ErrCodeInterpreterUnsupported
+	}
+	if err := validateCodeContextID(contextID); err != nil {
+		return CodeContextInfo{}, err
+	}
+	managed, ok := p.code.get(targetID, contextID, p.now().UTC())
+	if !ok {
+		return CodeContextInfo{}, fmt.Errorf("%w: code context %q", ErrNotFound, contextID)
+	}
+	if err := managed.acquire(ctx); err != nil {
+		return CodeContextInfo{}, err
+	}
+	defer managed.release()
+
+	managed.mu.Lock()
+	if managed.closed {
+		managed.mu.Unlock()
+		return CodeContextInfo{}, fmt.Errorf("%w: code context %q", ErrNotFound, contextID)
+	}
+	oldKP := managed.kernel
+	managed.kernel = nil
+	managed.mu.Unlock()
+	oldKP.close()
+
+	newKP, err := startPythonKernel(ctx, p.driver, targetID, managed.spec)
+	if err != nil {
+		return CodeContextInfo{}, err
+	}
+	managed.mu.Lock()
+	if managed.closed {
+		managed.mu.Unlock()
+		newKP.close()
+		return CodeContextInfo{}, fmt.Errorf("%w: code context %q", ErrNotFound, contextID)
+	}
+	managed.kernel = newKP
+	managed.runtimeVersion = newKP.pythonVer
+	managed.executionCount = 0
+	managed.lastUsedAt = p.now().UTC()
+	managed.mu.Unlock()
+	return managed.info(), nil
+}
+
+// Delete terminates and removes contextID from targetID.
+func (p *CodeKernelPool) Delete(targetID, contextID string) error {
+	if p == nil || p.driver == nil {
+		return ErrCodeInterpreterUnsupported
+	}
+	if err := validateCodeContextID(contextID); err != nil {
+		return err
+	}
+	managed, ok := p.code.remove(targetID, contextID)
+	if !ok {
+		return fmt.Errorf("%w: code context %q", ErrNotFound, contextID)
+	}
+	managed.close()
+	return nil
+}
+
+// CloseTarget immediately terminates all code contexts belonging to targetID.
+func (p *CodeKernelPool) CloseTarget(targetID string) {
+	if p == nil {
+		return
+	}
+	p.code.closeInstance(targetID)
+}
