@@ -117,6 +117,29 @@ export interface ComposableGrantRevokeResult {
   revoked: boolean;
 }
 
+export interface ComposableSnapshot {
+  snapshot_id: string;
+  workspace_id: string;
+  workspace_generation: number;
+  name?: string;
+  description?: string;
+  sha256: string;
+  archive_bytes: number;
+  expanded_bytes: number;
+  entry_count: number;
+  created_at: string;
+}
+
+export interface CreateComposableSnapshotOptions extends ComposableGenerationPrecondition {
+  name?: string;
+  description?: string;
+}
+
+export interface ComposableSnapshotDeleteResult {
+  snapshot_id: string;
+  deleted: boolean;
+}
+
 export interface CreateComposableWorkspaceOptions {
   id: string;
   capabilities: string[];
@@ -811,5 +834,107 @@ export class SandboxClient {
       throw new Error(`sandbox revoke confirmation returned invalid revoked flag: ${String(rawRevoked)}`);
     }
     return { grant_id: id, revoked };
+  }
+
+  async createSnapshot(
+    workspaceId: string,
+    options: CreateComposableSnapshotOptions = {}
+  ): Promise<ComposableSnapshot> {
+    const id = assertSafePathSegment(workspaceId, "workspaceId");
+    const expectedGeneration = validatePositiveGeneration(
+      options.expectedGeneration,
+      "expectedGeneration"
+    );
+    const ifMatch = formatIfMatch(options.ifMatch);
+    const body: Record<string, unknown> = {};
+    if (options.name !== undefined) {
+      body.name = options.name;
+    }
+    if (options.description !== undefined) {
+      body.description = options.description;
+    }
+    if (expectedGeneration !== undefined) {
+      body.expected_generation = expectedGeneration;
+    }
+    const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/composable/workspaces/${encodeURIComponent(id)}/snapshots`,
+      Object.keys(body).length > 0 ? body : undefined,
+      headers,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid snapshot payload");
+    }
+    return data as ComposableSnapshot;
+  }
+
+  async listSnapshots(workspaceId?: string): Promise<ComposableSnapshot[]> {
+    const path =
+      workspaceId !== undefined
+        ? `/composable/workspaces/${encodeURIComponent(assertSafePathSegment(workspaceId, "workspaceId"))}/snapshots`
+        : "/composable/snapshots";
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "GET",
+      path,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!Array.isArray(data)) {
+      throw new Error("sandbox returned invalid snapshots payload");
+    }
+    return data as ComposableSnapshot[];
+  }
+
+  async restoreSnapshot(
+    workspaceId: string,
+    snapshotId: string,
+    options: ComposableGenerationPrecondition = {}
+  ): Promise<ComposableSnapshot> {
+    const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+    const snapId = assertSafePathSegment(snapshotId, "snapshotId");
+    const expectedGeneration = validatePositiveGeneration(
+      options.expectedGeneration,
+      "expectedGeneration"
+    );
+    const ifMatch = formatIfMatch(options.ifMatch);
+    const body = expectedGeneration !== undefined ? { expected_generation: expectedGeneration } : undefined;
+    const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/composable/workspaces/${encodeURIComponent(wsId)}/snapshots/${encodeURIComponent(snapId)}/restore`,
+      body,
+      headers,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid snapshot restore payload");
+    }
+    return data as ComposableSnapshot;
+  }
+
+  async deleteSnapshot(snapshotId: string): Promise<ComposableSnapshotDeleteResult> {
+    const snapId = assertSafePathSegment(snapshotId, "snapshotId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "DELETE",
+      `/composable/snapshots/${encodeURIComponent(snapId)}`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid snapshot delete payload");
+    }
+    const obj = data as Record<string, unknown>;
+    if (obj.snapshot_id !== snapId || typeof obj.deleted !== "boolean") {
+      throw new Error(`sandbox snapshot delete confirmation invalid for ${snapId}`);
+    }
+    return { snapshot_id: snapId, deleted: obj.deleted };
   }
 }

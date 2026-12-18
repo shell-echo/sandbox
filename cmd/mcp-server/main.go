@@ -353,6 +353,58 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 				"additionalProperties": false,
 			},
 		},
+		{
+			Name:        "sandbox_snapshot_create",
+			Description: "Create an immutable SHA-256-verified checkpoint snapshot of a composable workspace.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id"},
+				"properties": map[string]any{
+					"workspace_id":        map[string]any{"type": "string"},
+					"name":                map[string]any{"type": "string", "maxLength": 64},
+					"description":         map[string]any{"type": "string", "maxLength": 256},
+					"expected_generation": map[string]any{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_snapshot_list",
+			Description: "List workspace snapshots owned by the caller tenant (optionally filtered by workspace_id).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"workspace_id": map[string]any{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_snapshot_restore",
+			Description: "Restore a same-tenant snapshot into a target composable workspace (rollback or cross-workspace clone).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id", "snapshot_id"},
+				"properties": map[string]any{
+					"workspace_id":        map[string]any{"type": "string"},
+					"snapshot_id":         map[string]any{"type": "string"},
+					"expected_generation": map[string]any{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_snapshot_delete",
+			Description: "Permanently delete a tenant-owned workspace snapshot.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"snapshot_id"},
+				"properties": map[string]any{
+					"snapshot_id": map[string]any{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
 	}
 }
 
@@ -679,6 +731,113 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
 		}
 		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/slots/"+url.PathEscape(capID), nil)
+	case "sandbox_snapshot_create":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID        string          `json:"workspace_id"`
+			Name               string          `json:"name,omitempty"`
+			Description        string          `json:"description,omitempty"`
+			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" {
+			return "missing required argument: workspace_id", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		reqMap := map[string]any{}
+		if strings.TrimSpace(a.Name) != "" {
+			reqMap["name"] = strings.TrimSpace(a.Name)
+		}
+		if strings.TrimSpace(a.Description) != "" {
+			reqMap["description"] = strings.TrimSpace(a.Description)
+		}
+		if rawGen := bytes.TrimSpace(a.ExpectedGeneration); len(rawGen) > 0 {
+			if bytes.Equal(rawGen, []byte("null")) {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			var gen int64
+			if err := json.Unmarshal(rawGen, &gen); err != nil || gen < 1 {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			reqMap["expected_generation"] = gen
+		}
+		var payload []byte
+		if len(reqMap) > 0 {
+			payload, _ = json.Marshal(reqMap)
+		}
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/snapshots", payload)
+	case "sandbox_snapshot_list":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID string `json:"workspace_id,omitempty"`
+		}
+		if len(bytes.TrimSpace(rawArgs)) > 0 {
+			if err := json.Unmarshal(rawArgs, &a); err != nil {
+				return "invalid arguments", true
+			}
+		}
+		path := "/composable/snapshots"
+		if strings.TrimSpace(a.WorkspaceID) != "" {
+			safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+			if wsErr != nil {
+				return wsErr.Error(), true
+			}
+			path = "/composable/workspaces/" + url.PathEscape(safeWSID) + "/snapshots"
+		}
+		status, body, err = s.callBackend(ctx, http.MethodGet, path, nil)
+	case "sandbox_snapshot_restore":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID        string          `json:"workspace_id"`
+			SnapshotID         string          `json:"snapshot_id"`
+			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.SnapshotID) == "" {
+			return "missing required arguments: workspace_id and snapshot_id", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		safeSnapID, snapErr := validatePathSegment(a.SnapshotID, "snapshot_id")
+		if snapErr != nil {
+			return snapErr.Error(), true
+		}
+		var payload []byte
+		if rawGen := bytes.TrimSpace(a.ExpectedGeneration); len(rawGen) > 0 {
+			if bytes.Equal(rawGen, []byte("null")) {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			var gen int64
+			if err := json.Unmarshal(rawGen, &gen); err != nil || gen < 1 {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			payload, _ = json.Marshal(map[string]any{"expected_generation": gen})
+		}
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/snapshots/"+url.PathEscape(safeSnapID)+"/restore", payload)
+	case "sandbox_snapshot_delete":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			SnapshotID string `json:"snapshot_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.SnapshotID) == "" {
+			return "missing required argument: snapshot_id", true
+		}
+		safeSnapID, snapErr := validatePathSegment(a.SnapshotID, "snapshot_id")
+		if snapErr != nil {
+			return snapErr.Error(), true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/snapshots/"+url.PathEscape(safeSnapID), nil)
 	default:
 		return fmt.Sprintf("unknown tool %q", name), true
 	}

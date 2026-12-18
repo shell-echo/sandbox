@@ -237,6 +237,45 @@ class ComposableGrantRevokeResult:
     revoked: bool
 
 
+@dataclasses.dataclass(frozen=True)
+class ComposableSnapshot:
+    """Immutable point-in-time snapshot of a composable workspace."""
+
+    snapshot_id: str
+    workspace_id: str
+    workspace_generation: int
+    sha256: str
+    archive_bytes: int
+    expanded_bytes: int
+    entry_count: int
+    created_at: str = ""
+    name: str = ""
+    description: str = ""
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> ComposableSnapshot:
+        return cls(
+            snapshot_id=str(raw.get("snapshot_id", "")),
+            workspace_id=str(raw.get("workspace_id", "")),
+            workspace_generation=int(raw.get("workspace_generation", 0)),
+            sha256=str(raw.get("sha256", "")),
+            archive_bytes=int(raw.get("archive_bytes", 0)),
+            expanded_bytes=int(raw.get("expanded_bytes", 0)),
+            entry_count=int(raw.get("entry_count", 0)),
+            created_at=str(raw.get("created_at", "")),
+            name=str(raw.get("name", "")),
+            description=str(raw.get("description", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableSnapshotDeleteResult:
+    """Confirmation payload returned when deleting a workspace snapshot."""
+
+    snapshot_id: str
+    deleted: bool
+
+
 _CAPABILITY_ID_RE = re.compile(r"\A[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")
 _SAFE_SEGMENT_RE = re.compile(r"\A[A-Za-z0-9._-]+\Z")
 _VALID_ACCESS_MODES = ("view", "control")
@@ -817,6 +856,93 @@ class SandboxClient:
         else:
             raise RuntimeError(f"sandbox revoke confirmation returned invalid revoked flag: {raw_revoked!r}")
         return ComposableGrantRevokeResult(grant_id=gid, revoked=revoked)
+
+    def create_snapshot(
+        self,
+        workspace_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableSnapshot:
+        """Create an immutable SHA-256-verified snapshot of a composable workspace."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+        body: dict[str, Any] = {}
+        if name is not None:
+            body["name"] = name
+        if description is not None:
+            body["description"] = description
+        if gen is not None:
+            body["expected_generation"] = gen
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+        payload = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/snapshots",
+            body=body if body else None,
+            headers=headers,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid snapshot payload: {payload!r}")
+        return ComposableSnapshot.from_dict(data)
+
+    def list_snapshots(self, workspace_id: str | None = None) -> list[ComposableSnapshot]:
+        """List snapshots owned by the caller tenant (optionally filtered by workspace)."""
+        if workspace_id is not None:
+            ws_id = _validate_path_segment(workspace_id, "workspace_id")
+            path = f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/snapshots"
+        else:
+            path = "/composable/snapshots"
+        payload = self._request("GET", path, allow_redirects=False)
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, list):
+            raise RuntimeError(f"sandbox returned invalid snapshots payload: {payload!r}")
+        return [ComposableSnapshot.from_dict(item) for item in data if isinstance(item, dict)]
+
+    def restore_snapshot(
+        self,
+        workspace_id: str,
+        snapshot_id: str,
+        *,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableSnapshot:
+        """Restore a same-tenant snapshot into workspace_id (rollback or cross-workspace clone)."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        sid = _validate_path_segment(snapshot_id, "snapshot_id")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+        body: dict[str, Any] | None = {"expected_generation": gen} if gen is not None else None
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+        payload = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/snapshots/{urllib.parse.quote(sid, safe='')}/restore",
+            body=body,
+            headers=headers,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid snapshot restore payload: {payload!r}")
+        return ComposableSnapshot.from_dict(data)
+
+    def delete_snapshot(self, snapshot_id: str) -> ComposableSnapshotDeleteResult:
+        """Permanently delete a tenant-owned workspace snapshot."""
+        sid = _validate_path_segment(snapshot_id, "snapshot_id")
+        payload = self._request(
+            "DELETE",
+            f"/composable/snapshots/{urllib.parse.quote(sid, safe='')}",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, dict) or data.get("snapshot_id") != sid or "deleted" not in data:
+            raise RuntimeError(f"sandbox snapshot delete confirmation invalid for {sid!r}: {payload!r}")
+        return ComposableSnapshotDeleteResult(snapshot_id=sid, deleted=bool(data["deleted"]))
 
 
 class SandboxSession:

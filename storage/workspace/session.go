@@ -6,9 +6,96 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/storage/workspace/snapshot"
 )
+
+// ErrSnapshotsUnsupported is returned when the active workspace backend does
+// not implement safe point-in-time session snapshots.
+var ErrSnapshotsUnsupported = errors.New("workspace snapshots are not supported by the active storage backend")
+
+// SessionSnapshotBackend is a focused optional interface implemented by
+// workspace backends that support kernel-confined point-in-time archival and
+// restoration of a WorkspaceSession directory.
+type SessionSnapshotBackend interface {
+	ArchiveWorkspace(ctx context.Context, binding Binding, dst io.Writer) (snapshot.ArchiveStats, error)
+	RestoreWorkspace(ctx context.Context, binding Binding, src io.Reader) (snapshot.RestoreStats, error)
+}
+
+// SupportsSnapshots reports whether the active workspace backend implements
+// SessionSnapshotBackend.
+func (m *Manager) SupportsSnapshots() bool {
+	_, ok := m.backend.(SessionSnapshotBackend)
+	return ok
+}
+
+// ArchiveSession streams a kernel-confined, SHA-256-digested tar archive of an
+// active WorkspaceSession under the workspace exclusive lock.
+func (m *Manager) ArchiveSession(ctx context.Context, sessionID string, dst io.Writer) (snapshot.ArchiveStats, error) {
+	snapBackend, ok := m.backend.(SessionSnapshotBackend)
+	if !ok {
+		return snapshot.ArchiveStats{}, fmt.Errorf("%w: backend %q", ErrSnapshotsUnsupported, m.backend.Kind())
+	}
+	if sessionID == "" || dst == nil {
+		return snapshot.ArchiveStats{}, fmt.Errorf("%w: session_id and destination writer are required", instance.ErrInvalidSpec)
+	}
+	sessSnap, ok := m.registry.GetSession(sessionID)
+	if !ok {
+		return snapshot.ArchiveStats{}, fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+	}
+	unlock, err := m.lockWorkspace(ctx, sessSnap.WorkspaceID)
+	if err != nil {
+		return snapshot.ArchiveStats{}, err
+	}
+	defer unlock()
+
+	sess, ok := m.registry.GetSession(sessionID)
+	if !ok {
+		return snapshot.ArchiveStats{}, fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+	}
+	if sess.State != SessionActive {
+		return snapshot.ArchiveStats{}, fmt.Errorf("%w: session %q is %s", instance.ErrWorkspaceBusy, sessionID, sess.State)
+	}
+	if err := m.checkProfileMatch(sess.Backend, sess.Namespace, sess.StorageProfileID); err != nil {
+		return snapshot.ArchiveStats{}, err
+	}
+	return snapBackend.ArchiveWorkspace(ctx, sessionSyntheticBinding(sess), dst)
+}
+
+// RestoreSession stages, validates, and atomically applies a snapshot archive
+// into an active WorkspaceSession under the workspace exclusive lock.
+func (m *Manager) RestoreSession(ctx context.Context, sessionID string, src io.Reader) (snapshot.RestoreStats, error) {
+	snapBackend, ok := m.backend.(SessionSnapshotBackend)
+	if !ok {
+		return snapshot.RestoreStats{}, fmt.Errorf("%w: backend %q", ErrSnapshotsUnsupported, m.backend.Kind())
+	}
+	if sessionID == "" || src == nil {
+		return snapshot.RestoreStats{}, fmt.Errorf("%w: session_id and source reader are required", instance.ErrInvalidSpec)
+	}
+	sessSnap, ok := m.registry.GetSession(sessionID)
+	if !ok {
+		return snapshot.RestoreStats{}, fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+	}
+	unlock, err := m.lockWorkspace(ctx, sessSnap.WorkspaceID)
+	if err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+	defer unlock()
+
+	sess, ok := m.registry.GetSession(sessionID)
+	if !ok {
+		return snapshot.RestoreStats{}, fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+	}
+	if sess.State != SessionActive {
+		return snapshot.RestoreStats{}, fmt.Errorf("%w: session %q is %s", instance.ErrWorkspaceBusy, sessionID, sess.State)
+	}
+	if err := m.checkProfileMatch(sess.Backend, sess.Namespace, sess.StorageProfileID); err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+	return snapBackend.RestoreWorkspace(ctx, sessionSyntheticBinding(sess), src)
+}
 
 // BackendKind returns the active storage backend kind managed by m.
 func (m *Manager) BackendKind() BackendKind {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -279,10 +280,24 @@ func newComposableRuntime(
 	var (
 		sessionHook    composable.WorkspaceSessionHook
 		sessionMembers composable.SessionMemberCoordinator
+		snapshotter    composable.WorkspaceSnapshotter
+		snapshotStore  *composable.SnapshotStore
 	)
 	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
 		sessionHook = &workspaceSessionHookAdapter{mgr: wsMgr}
 		sessionMembers = wsMgr
+		if wsMgr.SupportsSnapshots() {
+			snapDir := ""
+			if repoCfg != nil && repoCfg.Driver == config.RepositoryFileDriver && repoCfg.File.Path != "" {
+				snapDir = filepath.Clean(repoCfg.File.Path) + ".composable-snapshots"
+			}
+			ss, err := composable.OpenSnapshotStore(snapDir)
+			if err != nil {
+				return nil, noOpComposableClose, fmt.Errorf("open composable snapshot store: %w", err)
+			}
+			snapshotter = &workspaceSnapshotterAdapter{mgr: wsMgr}
+			snapshotStore = ss
+		}
 	}
 
 	// P0-6: Avoid Go typed-nil interface bug! Only assign concrete *uds.DirManager
@@ -361,6 +376,7 @@ func newComposableRuntime(
 			composable.WithRichAllocator(allocator),
 			composable.WithRuntimeReconciler(allocator),
 			composable.WithSessionHook(sessionHook),
+			composable.WithSnapshotSupport(snapshotter, snapshotStore),
 			composable.WithOnSlotRevoke(revokeHook),
 			composable.WithRequireRecovery(true),
 		)
@@ -804,7 +820,30 @@ func (d *memoryDirectSlotDriver) ListSlots(_ context.Context) ([]composable.Runt
 	return out, nil
 }
 
+type workspaceSnapshotterAdapter struct {
+	mgr *workspace.Manager
+}
+
+func (a *workspaceSnapshotterAdapter) ArchiveSession(ctx context.Context, sessionID string, dst io.Writer) (composable.SnapshotArchiveStats, error) {
+	stats, err := a.mgr.ArchiveSession(ctx, sessionID, dst)
+	if err != nil {
+		return composable.SnapshotArchiveStats{}, err
+	}
+	return composable.SnapshotArchiveStats{
+		EntryCount:    stats.EntryCount,
+		ExpandedBytes: stats.ExpandedBytes,
+		ArchiveBytes:  stats.ArchiveBytes,
+		SHA256:        stats.ArchiveSHA256,
+	}, nil
+}
+
+func (a *workspaceSnapshotterAdapter) RestoreSession(ctx context.Context, sessionID string, src io.Reader) error {
+	_, err := a.mgr.RestoreSession(ctx, sessionID, src)
+	return err
+}
+
 var (
 	_ composable.TypedDirectSlotDriver      = (*dockerSlotDriverAdapter)(nil)
 	_ composable.WorkspaceSessionReconciler = (*workspaceSessionHookAdapter)(nil)
+	_ composable.WorkspaceSnapshotter       = (*workspaceSnapshotterAdapter)(nil)
 )

@@ -98,6 +98,29 @@ type issueGrantResponseDTO struct {
 	ExpiresAt  time.Time `json:"expires_at"`
 }
 
+type createComposableSnapshotRequest struct {
+	Name               string  `json:"name,omitempty"`
+	Description        string  `json:"description,omitempty"`
+	ExpectedGeneration *uint64 `json:"expected_generation,omitempty"`
+}
+
+type restoreComposableSnapshotRequest struct {
+	ExpectedGeneration *uint64 `json:"expected_generation,omitempty"`
+}
+
+type composableSnapshotDTO struct {
+	SnapshotID          string    `json:"snapshot_id"`
+	WorkspaceID         string    `json:"workspace_id"`
+	WorkspaceGeneration uint64    `json:"workspace_generation"`
+	Name                string    `json:"name,omitempty"`
+	Description         string    `json:"description,omitempty"`
+	SHA256              string    `json:"sha256"`
+	ArchiveBytes        int64     `json:"archive_bytes"`
+	ExpandedBytes       int64     `json:"expanded_bytes"`
+	EntryCount          int       `json:"entry_count"`
+	CreatedAt           time.Time `json:"created_at"`
+}
+
 type composableHandler struct {
 	manager *composable.Manager
 	grants  ComposableGrantAuthority
@@ -727,6 +750,202 @@ func (h composableHandler) toSlotDTO(s composable.Slot) composableSlotDTO {
 	}
 }
 
+func decodeOptionalJSON(c *gonic.Context, dst any) error {
+	if c.Request == nil || c.Request.Body == nil {
+		return nil
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("request body must contain a single JSON object")
+		}
+		return err
+	}
+	return nil
+}
+
+func (h composableHandler) createSnapshot(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	var req createComposableSnapshotRequest
+	if err := decodeOptionalJSON(c, &req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
+			return
+		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	expectedGen, err := parseExpectedGeneration(c, req.ExpectedGeneration)
+	if err != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	snap, err := h.manager.CreateSnapshotForTenant(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		expectedGen,
+		req.Name,
+		req.Description,
+	)
+	if err != nil {
+		if errors.Is(err, composable.ErrSnapshotUnsupported) {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{
+				"code":    "snapshots_unavailable",
+				"message": "workspace snapshots are not supported by the active storage backend",
+			})
+			return
+		}
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Resp(toSnapshotDTO(snap))
+}
+
+func (h composableHandler) listWorkspaceSnapshots(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	list, err := h.manager.ListSnapshotsForTenant(principal.TenantID, c.Param("id"))
+	if err != nil {
+		if errors.Is(err, composable.ErrSnapshotUnsupported) {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{
+				"code":    "snapshots_unavailable",
+				"message": "workspace snapshots are not supported by the active storage backend",
+			})
+			return
+		}
+		c.Resp(mapComposableError(err))
+		return
+	}
+	out := make([]composableSnapshotDTO, 0, len(list))
+	for _, item := range list {
+		out = append(out, toSnapshotDTO(item))
+	}
+	c.Resp(out)
+}
+
+func (h composableHandler) listTenantSnapshots(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	list, err := h.manager.ListSnapshotsForTenant(principal.TenantID, "")
+	if err != nil {
+		if errors.Is(err, composable.ErrSnapshotUnsupported) {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{
+				"code":    "snapshots_unavailable",
+				"message": "workspace snapshots are not supported by the active storage backend",
+			})
+			return
+		}
+		c.Resp(mapComposableError(err))
+		return
+	}
+	out := make([]composableSnapshotDTO, 0, len(list))
+	for _, item := range list {
+		out = append(out, toSnapshotDTO(item))
+	}
+	c.Resp(out)
+}
+
+func (h composableHandler) restoreSnapshot(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	var req restoreComposableSnapshotRequest
+	if err := decodeOptionalJSON(c, &req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
+			return
+		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	expectedGen, err := parseExpectedGeneration(c, req.ExpectedGeneration)
+	if err != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	snap, err := h.manager.RestoreSnapshotForTenant(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		expectedGen,
+		c.Param("snapshot_id"),
+	)
+	if err != nil {
+		if errors.Is(err, composable.ErrSnapshotUnsupported) {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{
+				"code":    "snapshots_unavailable",
+				"message": "workspace snapshots are not supported by the active storage backend",
+			})
+			return
+		}
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Resp(toSnapshotDTO(snap))
+}
+
+func (h composableHandler) deleteSnapshot(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	snapID := c.Param("snapshot_id")
+	if err := h.manager.DeleteSnapshotForTenant(c.Request.Context(), principal.TenantID, snapID); err != nil {
+		if errors.Is(err, composable.ErrSnapshotUnsupported) {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{
+				"code":    "snapshots_unavailable",
+				"message": "workspace snapshots are not supported by the active storage backend",
+			})
+			return
+		}
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Resp(map[string]any{"snapshot_id": snapID, "deleted": true})
+}
+
+func toSnapshotDTO(s composable.WorkspaceSnapshot) composableSnapshotDTO {
+	return composableSnapshotDTO{
+		SnapshotID:          s.SnapshotID,
+		WorkspaceID:         s.WorkspaceID,
+		WorkspaceGeneration: s.WorkspaceGeneration,
+		Name:                s.Name,
+		Description:         s.Description,
+		SHA256:              s.SHA256,
+		ArchiveBytes:        s.ArchiveBytes,
+		ExpandedBytes:       s.ExpandedBytes,
+		EntryCount:          s.EntryCount,
+		CreatedAt:           s.CreatedAt,
+	}
+}
+
 func mapComposableError(err error) error {
 	switch {
 	case errors.Is(err, composable.ErrInvalidWorkspace),
@@ -736,6 +955,7 @@ func mapComposableError(err error) error {
 		return internal.ErrInstanceInvalidSpec.Wrap(err)
 	case errors.Is(err, composable.ErrWorkspaceMissing),
 		errors.Is(err, composable.ErrSlotMissing),
+		errors.Is(err, composable.ErrSnapshotMissing),
 		errors.Is(err, gateway.ErrGrantNotFound),
 		errors.Is(err, gateway.ErrSlotUnavailable):
 		return internal.ErrInstanceNotFound.Wrap(err)
@@ -745,7 +965,8 @@ func mapComposableError(err error) error {
 		errors.Is(err, composable.ErrStaleGeneration),
 		errors.Is(err, instance.ErrWorkspaceBusy):
 		return internal.ErrInstanceWorkspaceBusy.Wrap(err)
-	case errors.Is(err, instance.ErrWorkspaceProtected):
+	case errors.Is(err, instance.ErrWorkspaceProtected),
+		errors.Is(err, composable.ErrSnapshotCorrupted):
 		return internal.ErrInstanceWorkspaceProtected.Wrap(err)
 	case errors.Is(err, composable.ErrCapacityExceeded),
 		errors.Is(err, gateway.ErrGrantLimitExceed):

@@ -292,3 +292,44 @@ func TestMCPServerAsyncExecJobTools(t *testing.T) {
 		t.Fatalf("expected invalid after_seq error, got isErr=%v msg=%q", isErr, msg)
 	}
 }
+
+func TestMCPServerSnapshotTools(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/composable/capabilities":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"coding","adapter":"exec"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-1/snapshots":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"snapshot_id":"snap-1","workspace_id":"ws-1","sha256":"sha256:abc"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/composable/workspaces/ws-1/snapshots":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"snapshot_id":"snap-1","workspace_id":"ws-1"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-2/snapshots/snap-1/restore":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"snapshot_id":"snap-1","workspace_id":"ws-1"}}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/composable/snapshots/snap-1":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"snapshot_id":"snap-1","deleted":true}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer backend.Close()
+
+	srv, err := newServer(backend.URL, "tok", backend.Client())
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_snapshot_create", json.RawMessage(`{"workspace_id":"ws-1","name":"v1","expected_generation":1}`)); isErr || !strings.Contains(msg, `"snapshot_id":"snap-1"`) {
+		t.Fatalf("sandbox_snapshot_create failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_snapshot_list", json.RawMessage(`{"workspace_id":"ws-1"}`)); isErr || !strings.Contains(msg, `"snap-1"`) {
+		t.Fatalf("sandbox_snapshot_list failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_snapshot_restore", json.RawMessage(`{"workspace_id":"ws-2","snapshot_id":"snap-1","expected_generation":1}`)); isErr || !strings.Contains(msg, `"snap-1"`) {
+		t.Fatalf("sandbox_snapshot_restore failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_snapshot_delete", json.RawMessage(`{"snapshot_id":"snap-1"}`)); isErr || !strings.Contains(msg, `"deleted":true`) {
+		t.Fatalf("sandbox_snapshot_delete failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_snapshot_create", json.RawMessage(`{"workspace_id":"ws-1","expected_generation":0}`)); !isErr || !strings.Contains(msg, "expected_generation") {
+		t.Fatalf("expected expected_generation rejection, got isErr=%v msg=%q", isErr, msg)
+	}
+}

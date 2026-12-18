@@ -17,6 +17,7 @@ import (
 
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/storage/workspace"
+	"github.com/shell-echo/sandbox/storage/workspace/snapshot"
 )
 
 const (
@@ -105,6 +106,101 @@ func (b *Backend) preflight() error {
 		return fmt.Errorf("posix root write preflight cleanup failed: %w", errors.Join(closeErr, removeErr))
 	}
 	return nil
+}
+
+// ArchiveWorkspace streams a kernel-confined tar archive of the workspace's
+// POSIX leaf directory while rejecting symlinks, hardlinks, devices, and
+// oversized trees.
+func (b *Backend) ArchiveWorkspace(ctx context.Context, binding workspace.Binding, dst io.Writer) (snapshot.ArchiveStats, error) {
+	if err := ctx.Err(); err != nil {
+		return snapshot.ArchiveStats{}, err
+	}
+	if err := b.verifyRootAndMount(); err != nil {
+		return snapshot.ArchiveStats{}, err
+	}
+	_, relWorkspace, err := relativeWorkspaceDirs(binding)
+	if err != nil {
+		return snapshot.ArchiveStats{}, err
+	}
+	hostDir := filepath.Join(b.root, filepath.FromSlash(relWorkspace))
+	return snapshot.Archive(ctx, hostDir, dst, snapshot.Limits{})
+}
+
+// RestoreWorkspace stages and validates the incoming tar archive in an isolated
+// sibling directory before clearing existing children inside the workspace leaf
+// directory and moving staged entries into place. Keeping the leaf directory
+// inode intact ensures already-mounted containers observe the restored tree.
+func (b *Backend) RestoreWorkspace(ctx context.Context, binding workspace.Binding, src io.Reader) (snapshot.RestoreStats, error) {
+	if err := ctx.Err(); err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+	if err := b.verifyRootAndMount(); err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+	relScope, relWorkspace, err := relativeWorkspaceDirs(binding)
+	if err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return snapshot.RestoreStats{}, fmt.Errorf("open posix root: %w", err)
+	}
+	defer rootFS.Close()
+
+	if err := ensureDirInRoot(rootFS, "v1", 0o755); err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+	if err := ensureDirInRoot(rootFS, relScope, 0o755); err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+	if err := ensureDirInRoot(rootFS, relWorkspace, b.leafDirPerm); err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+
+	stageRel := relScope + "/.restore-" + randomHex8()
+	if err := rootFS.Mkdir(stageRel, 0o700); err != nil {
+		return snapshot.RestoreStats{}, fmt.Errorf("create snapshot staging dir: %w", err)
+	}
+	stageHost := filepath.Join(b.root, filepath.FromSlash(stageRel))
+	defer func() { _ = os.RemoveAll(stageHost) }()
+
+	stats, err := snapshot.Restore(ctx, src, stageHost, snapshot.Limits{})
+	if err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+
+	// Clear existing children inside the workspace leaf directory while
+	// preserving the leaf directory inode for live bind-mounted containers.
+	hostDir := filepath.Join(b.root, filepath.FromSlash(relWorkspace))
+	wsRoot, err := os.OpenRoot(hostDir)
+	if err != nil {
+		return snapshot.RestoreStats{}, fmt.Errorf("open workspace dir for restore: %w", err)
+	}
+	defer wsRoot.Close()
+
+	existing, err := os.ReadDir(hostDir)
+	if err != nil {
+		return snapshot.RestoreStats{}, fmt.Errorf("list workspace dir for restore: %w", err)
+	}
+	for _, entry := range existing {
+		if err := wsRoot.RemoveAll(entry.Name()); err != nil {
+			return snapshot.RestoreStats{}, fmt.Errorf("clear workspace entry %q: %w", entry.Name(), err)
+		}
+	}
+
+	stagedEntries, err := os.ReadDir(stageHost)
+	if err != nil {
+		return snapshot.RestoreStats{}, fmt.Errorf("list staged snapshot entries: %w", err)
+	}
+	for _, entry := range stagedEntries {
+		srcEntry := filepath.Join(stageHost, entry.Name())
+		dstEntry := filepath.Join(hostDir, entry.Name())
+		if err := os.Rename(srcEntry, dstEntry); err != nil {
+			return snapshot.RestoreStats{}, fmt.Errorf("promote staged entry %q: %w", entry.Name(), err)
+		}
+	}
+	return stats, nil
 }
 
 func (b *Backend) Kind() workspace.BackendKind {

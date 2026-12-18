@@ -292,6 +292,8 @@ type Manager struct {
 	allocator       RichSlotAllocator
 	reconciler      RuntimeReconciler
 	sessionHook     WorkspaceSessionHook
+	snapshotter     WorkspaceSnapshotter
+	snapshots       *SnapshotStore
 	onSlotRevoke    SlotRevokeFunc
 	requireRecovery bool
 	clock           func() time.Time
@@ -346,6 +348,17 @@ func WithRuntimeReconciler(reconciler RuntimeReconciler) ManagerOption {
 func WithSessionHook(hook WorkspaceSessionHook) ManagerOption {
 	return func(m *Manager) {
 		m.sessionHook = hook
+	}
+}
+
+// WithSnapshotSupport enables first-class point-in-time Workspace Snapshots
+// backed by snapshotter and store.
+func WithSnapshotSupport(snapshotter WorkspaceSnapshotter, store *SnapshotStore) ManagerOption {
+	return func(m *Manager) {
+		if snapshotter != nil && store != nil {
+			m.snapshotter = snapshotter
+			m.snapshots = store
+		}
 	}
 }
 

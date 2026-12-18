@@ -100,6 +100,26 @@ export interface ComposableGrantRevokeResult {
     grant_id: string;
     revoked: boolean;
 }
+export interface ComposableSnapshot {
+    snapshot_id: string;
+    workspace_id: string;
+    workspace_generation: number;
+    name?: string;
+    description?: string;
+    sha256: string;
+    archive_bytes: number;
+    expanded_bytes: number;
+    entry_count: number;
+    created_at: string;
+}
+export interface CreateComposableSnapshotOptions extends ComposableGenerationPrecondition {
+    name?: string;
+    description?: string;
+}
+export interface ComposableSnapshotDeleteResult {
+    snapshot_id: string;
+    deleted: boolean;
+}
 export interface CreateComposableWorkspaceOptions {
     id: string;
     capabilities: string[];
@@ -156,4 +176,8 @@ export declare class SandboxClient {
     destroyWorkspace(workspaceId: string, options?: ComposableGenerationPrecondition): Promise<ComposableWorkspaceDeleteResult>;
     issueSlotGrant(workspaceId: string, capability: string, options?: IssueComposableGrantOptions): Promise<ComposableGrant>;
     revokeGrant(grantId: string): Promise<ComposableGrantRevokeResult>;
+    createSnapshot(workspaceId: string, options?: CreateComposableSnapshotOptions): Promise<ComposableSnapshot>;
+    listSnapshots(workspaceId?: string): Promise<ComposableSnapshot[]>;
+    restoreSnapshot(workspaceId: string, snapshotId: string, options?: ComposableGenerationPrecondition): Promise<ComposableSnapshot>;
+    deleteSnapshot(snapshotId: string): Promise<ComposableSnapshotDeleteResult>;
 }

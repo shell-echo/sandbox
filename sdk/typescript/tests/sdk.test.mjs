@@ -1124,3 +1124,48 @@ test("SandboxClient rejects invalid JSON on HTTP 200 and streams SSE exec jobs",
   assert.equal(cancelled.state, "cancelled");
   assert.ok(calls.some((c) => c.path === "/instances/sb-1/exec/jobs/job-1?after_seq=2"));
 });
+
+test("SandboxClient composable workspace snapshot create, list, restore, and delete", async () => {
+  const snapRecord = {
+    snapshot_id: "snap-ts-1",
+    workspace_id: "ws-1",
+    workspace_generation: 2,
+    name: "checkpoint-1",
+    sha256: "sha256:deadbeef",
+    archive_bytes: 2048,
+    expanded_bytes: 1024,
+    entry_count: 4,
+    created_at: "2026-12-18T00:00:00Z",
+  };
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      const m = (init.method || "GET").toUpperCase();
+      if (m === "POST" && u.pathname === "/composable/workspaces/ws-1/snapshots") {
+        return new Response(JSON.stringify({ success: true, data: snapRecord }), { status: 200 });
+      }
+      if (m === "GET" && (u.pathname === "/composable/snapshots" || u.pathname === "/composable/workspaces/ws-1/snapshots")) {
+        return new Response(JSON.stringify({ success: true, data: [snapRecord] }), { status: 200 });
+      }
+      if (m === "POST" && u.pathname === "/composable/workspaces/ws-2/snapshots/snap-ts-1/restore") {
+        return new Response(JSON.stringify({ success: true, data: snapRecord }), { status: 200 });
+      }
+      if (m === "DELETE" && u.pathname === "/composable/snapshots/snap-ts-1") {
+        return new Response(JSON.stringify({ success: true, data: { snapshot_id: "snap-ts-1", deleted: true } }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const created = await client.createSnapshot("ws-1", { name: "checkpoint-1", expectedGeneration: 2, ifMatch: 2 });
+  assert.equal(created.snapshot_id, "snap-ts-1");
+  assert.equal((await client.listSnapshots()).length, 1);
+  assert.equal((await client.listSnapshots("ws-1")).length, 1);
+  const restored = await client.restoreSnapshot("ws-2", "snap-ts-1", { expectedGeneration: 1 });
+  assert.equal(restored.snapshot_id, "snap-ts-1");
+  const deleted = await client.deleteSnapshot("snap-ts-1");
+  assert.deepEqual(deleted, { snapshot_id: "snap-ts-1", deleted: true });
+  await assert.rejects(() => client.deleteSnapshot("../evil"), /safe single path segment/);
+});

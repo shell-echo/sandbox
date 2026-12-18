@@ -501,4 +501,64 @@ export class SandboxClient {
         }
         return { grant_id: id, revoked };
     }
+    async createSnapshot(workspaceId, options = {}) {
+        const id = assertSafePathSegment(workspaceId, "workspaceId");
+        const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
+        const ifMatch = formatIfMatch(options.ifMatch);
+        const body = {};
+        if (options.name !== undefined) {
+            body.name = options.name;
+        }
+        if (options.description !== undefined) {
+            body.description = options.description;
+        }
+        if (expectedGeneration !== undefined) {
+            body.expected_generation = expectedGeneration;
+        }
+        const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/snapshots`, Object.keys(body).length > 0 ? body : undefined, headers, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid snapshot payload");
+        }
+        return data;
+    }
+    async listSnapshots(workspaceId) {
+        const path = workspaceId !== undefined
+            ? `/composable/workspaces/${encodeURIComponent(assertSafePathSegment(workspaceId, "workspaceId"))}/snapshots`
+            : "/composable/snapshots";
+        const { data: payload, status } = await this.requestWithMeta("GET", path, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!Array.isArray(data)) {
+            throw new Error("sandbox returned invalid snapshots payload");
+        }
+        return data;
+    }
+    async restoreSnapshot(workspaceId, snapshotId, options = {}) {
+        const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+        const snapId = assertSafePathSegment(snapshotId, "snapshotId");
+        const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
+        const ifMatch = formatIfMatch(options.ifMatch);
+        const body = expectedGeneration !== undefined ? { expected_generation: expectedGeneration } : undefined;
+        const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(wsId)}/snapshots/${encodeURIComponent(snapId)}/restore`, body, headers, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid snapshot restore payload");
+        }
+        return data;
+    }
+    async deleteSnapshot(snapshotId) {
+        const snapId = assertSafePathSegment(snapshotId, "snapshotId");
+        const { data: payload, status } = await this.requestWithMeta("DELETE", `/composable/snapshots/${encodeURIComponent(snapId)}`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid snapshot delete payload");
+        }
+        const obj = data;
+        if (obj.snapshot_id !== snapId || typeof obj.deleted !== "boolean") {
+            throw new Error(`sandbox snapshot delete confirmation invalid for ${snapId}`);
+        }
+        return { snapshot_id: snapId, deleted: obj.deleted };
+    }
 }

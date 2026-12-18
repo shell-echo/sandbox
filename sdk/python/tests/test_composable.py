@@ -567,6 +567,73 @@ class TestPythonComposableSDK(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.client.exec_command(bad_inst, "id")
 
+    def test_workspace_snapshot_lifecycle_methods(self):
+        calls: list[tuple[str, str, dict | None, dict | None]] = []
+        orig_req = self.client._request
+
+        def _fake_snap_req(method, path, body=None, headers=None, **kw):
+            calls.append((method, path, body, headers))
+            if method == "POST" and path == "/composable/workspaces/ws-1/snapshots":
+                return {
+                    "success": True,
+                    "data": {
+                        "snapshot_id": "snap-1",
+                        "workspace_id": "ws-1",
+                        "workspace_generation": 2,
+                        "name": "v1",
+                        "sha256": "sha256:abc",
+                        "archive_bytes": 1024,
+                        "expanded_bytes": 512,
+                        "entry_count": 3,
+                    },
+                }
+            if method == "GET" and path in ("/composable/snapshots", "/composable/workspaces/ws-1/snapshots"):
+                return {
+                    "success": True,
+                    "data": [
+                        {
+                            "snapshot_id": "snap-1",
+                            "workspace_id": "ws-1",
+                            "workspace_generation": 2,
+                            "sha256": "sha256:abc",
+                            "archive_bytes": 1024,
+                            "expanded_bytes": 512,
+                            "entry_count": 3,
+                        }
+                    ],
+                }
+            if method == "POST" and path == "/composable/workspaces/ws-2/snapshots/snap-1/restore":
+                return {
+                    "success": True,
+                    "data": {
+                        "snapshot_id": "snap-1",
+                        "workspace_id": "ws-1",
+                        "workspace_generation": 2,
+                        "sha256": "sha256:abc",
+                        "archive_bytes": 1024,
+                        "expanded_bytes": 512,
+                        "entry_count": 3,
+                    },
+                }
+            if method == "DELETE" and path == "/composable/snapshots/snap-1":
+                return {"success": True, "data": {"snapshot_id": "snap-1", "deleted": True}}
+            raise AssertionError(f"unexpected call: {method} {path}")
+
+        self.client._request = _fake_snap_req  # type: ignore[method-assign]
+        try:
+            snap = self.client.create_snapshot("ws-1", name="v1", expected_generation=2, if_match=2)
+            self.assertEqual(snap.snapshot_id, "snap-1")
+            self.assertEqual(len(self.client.list_snapshots()), 1)
+            self.assertEqual(len(self.client.list_snapshots("ws-1")), 1)
+            restored = self.client.restore_snapshot("ws-2", "snap-1", expected_generation=1)
+            self.assertEqual(restored.snapshot_id, "snap-1")
+            deleted = self.client.delete_snapshot("snap-1")
+            self.assertTrue(deleted.deleted)
+            with self.assertRaises(ValueError):
+                self.client.delete_snapshot("../bad")
+        finally:
+            self.client._request = orig_req  # type: ignore[method-assign]
+
 
 if __name__ == "__main__":
     unittest.main()
