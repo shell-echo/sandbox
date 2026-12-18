@@ -57,7 +57,7 @@ var (
 	ErrInvalidCatalog  = errors.New("invalid capability catalog")
 
 	capabilityIDPattern = regexp.MustCompile(`^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
-	semverPattern       = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$`)
+	semverPattern       = regexp.MustCompile(`^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$`)
 	tagPattern          = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 	envKeyPattern       = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	tmpfsSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
@@ -730,8 +730,8 @@ func (c *Catalog) List() []Manifest {
 }
 
 // LoadFile reads and parses a single regular manifest file, rejecting symlinks
-// via os.Lstat on the target and os.OpenRoot on the parent directory (openat +
-// O_NOFOLLOW) so the opened file cannot be swapped with a symlink.
+// across every non-system path component as well as opening the file via
+// os.OpenRoot (openat + O_NOFOLLOW) and fstat/SameFile verification.
 func LoadFile(ctx context.Context, path string) (Manifest, error) {
 	if ctx == nil {
 		return Manifest{}, errors.New("capability manifest load context is required")
@@ -743,12 +743,8 @@ func LoadFile(ctx context.Context, path string) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, fmt.Errorf("%w: resolve manifest path: %v", ErrInvalidManifest, err)
 	}
-	info, err := os.Lstat(absPath)
-	if err != nil {
-		return Manifest{}, fmt.Errorf("open capability manifest: %w", err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return Manifest{}, fmt.Errorf("%w: manifest path is a symlink", ErrInvalidManifest)
+	if err := rejectSymlinkComponents(absPath); err != nil {
+		return Manifest{}, err
 	}
 	parent := filepath.Dir(absPath)
 	base := filepath.Base(absPath)
@@ -765,7 +761,8 @@ func LoadFile(ctx context.Context, path string) (Manifest, error) {
 //   - flat regular files: <dir>/<name>.yaml | .yml | .json
 //   - plugin subdirectories: <dir>/<plugin-id>/capability.yaml (with id match check)
 //
-// Symlinks at directory itself or anywhere inside directory are strictly rejected.
+// Symlinks in directory path components, top-level entries (including hidden
+// entries), or inside plugin subdirectories are strictly rejected.
 func LoadDir(ctx context.Context, directory string) (*Catalog, error) {
 	if ctx == nil {
 		return nil, errors.New("capability catalog load context is required")
@@ -776,6 +773,9 @@ func LoadDir(ctx context.Context, directory string) (*Catalog, error) {
 	absDir, err := filepath.Abs(directory)
 	if err != nil {
 		return nil, fmt.Errorf("%w: resolve plugins directory: %v", ErrInvalidCatalog, err)
+	}
+	if err := rejectSymlinkComponents(absDir); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidCatalog, err)
 	}
 	info, err := os.Lstat(absDir)
 	if err != nil {
@@ -802,16 +802,19 @@ func LoadDir(ctx context.Context, directory string) (*Catalog, error) {
 			return nil, err
 		}
 		name := entry.Name()
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
 		if entry.Type()&os.ModeSymlink != 0 {
 			return nil, fmt.Errorf("%w: plugins directory contains symlink %q", ErrInvalidCatalog, name)
+		}
+		if strings.HasPrefix(name, ".") {
+			continue
 		}
 		if len(manifests) >= MaxPluginCount {
 			return nil, fmt.Errorf("%w: capability manifest count exceeds limit %d", ErrInvalidCatalog, MaxPluginCount)
 		}
 		if entry.IsDir() {
+			if err := rejectSubdirSymlinks(root, name); err != nil {
+				return nil, fmt.Errorf("%w: plugin directory %q: %v", ErrInvalidCatalog, name, err)
+			}
 			subManifest := pathpkg.Join(name, ManifestFilename)
 			m, err := loadFromRoot(ctx, root, subManifest)
 			if err != nil {
@@ -834,6 +837,55 @@ func LoadDir(ctx context.Context, directory string) (*Catalog, error) {
 		manifests = append(manifests, m)
 	}
 	return NewCatalog(manifests)
+}
+
+func rejectSubdirSymlinks(root *os.Root, dir string) error {
+	return fs.WalkDir(root.FS(), dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: contains symlink %q", ErrInvalidManifest, p)
+		}
+		return nil
+	})
+}
+
+func rejectSymlinkComponents(absPath string) error {
+	clean := filepath.Clean(absPath)
+	vol := filepath.VolumeName(clean)
+	rest := strings.TrimPrefix(clean, vol)
+	cur := vol
+	if strings.HasPrefix(rest, string(filepath.Separator)) {
+		cur += string(filepath.Separator)
+		rest = strings.TrimPrefix(rest, string(filepath.Separator))
+	}
+	if rest == "" {
+		return nil
+	}
+	segs := strings.Split(rest, string(filepath.Separator))
+	for i, seg := range segs {
+		if seg == "" {
+			continue
+		}
+		cur = filepath.Join(cur, seg)
+		info, err := os.Lstat(cur)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			// Permit only canonical depth-1 OS root aliases (macOS /var -> private/var,
+			// /tmp -> private/tmp) so temp dirs on macOS work while rejecting every
+			// symlink anywhere else in the path.
+			if i == 0 && (cur == "/var" || cur == "/tmp") {
+				if target, err := os.Readlink(cur); err == nil && (target == "private/var" || target == "private/tmp") {
+					continue
+				}
+			}
+			return fmt.Errorf("%w: path component %q is a symlink", ErrInvalidManifest, seg)
+		}
+	}
+	return nil
 }
 
 func loadFromRoot(ctx context.Context, root *os.Root, relPath string) (Manifest, error) {

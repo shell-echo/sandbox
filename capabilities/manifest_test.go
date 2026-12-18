@@ -105,6 +105,9 @@ func TestParseRejectsDuplicateKeysAliasesUnknownFieldsAndMultiDoc(t *testing.T) 
 		"mutating-view-method": strings.Replace(validFlutterManifest,
 			"default_mode: control",
 			"default_mode: control\n    view_policy:\n      allow_methods: [GET, POST]", 1),
+		"semver-leading-zero-major": strings.Replace(validFlutterManifest, "version: 1.0.0", "version: 01.0.0", 1),
+		"semver-leading-zero-minor": strings.Replace(validFlutterManifest, "version: 1.0.0", "version: 1.02.0", 1),
+		"semver-leading-zero-pre":   strings.Replace(validFlutterManifest, "version: 1.0.0", "version: 1.0.0-01", 1),
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -222,5 +225,57 @@ func TestLoadDirRejectsMismatchedSubdirName(t *testing.T) {
 	}
 	if _, err := LoadDir(context.Background(), dir); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("expected directory mismatch error, got %v", err)
+	}
+}
+
+func TestLoadFileRejectsSymlinkParentAndLoadDirRejectsHiddenAndSubdirSymlinks(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realTarget := filepath.Join(base, "outside")
+	if err := os.Mkdir(realTarget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	realManifest := filepath.Join(realTarget, ManifestFilename)
+	if err := os.WriteFile(realManifest, []byte(validFlutterManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// P1: LoadFile must reject symlinked parent directory component.
+	linkParent := filepath.Join(base, "linkdir")
+	if err := os.Symlink(realTarget, linkParent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadFile(context.Background(), filepath.Join(linkParent, ManifestFilename)); !errors.Is(err, ErrInvalidManifest) {
+		t.Fatalf("expected LoadFile symlink parent rejection, got %v", err)
+	}
+
+	// P2: LoadDir must reject hidden symlinks (before skipping dot-entries).
+	pluginsDir := filepath.Join(base, "plugins-hidden")
+	if err := os.Mkdir(pluginsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realManifest, filepath.Join(pluginsDir, ".hidden-link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDir(context.Background(), pluginsDir); !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("expected LoadDir hidden symlink rejection, got %v", err)
+	}
+
+	// P2: LoadDir must reject extra symlinks inside a plugin subdirectory.
+	pluginsSub := filepath.Join(base, "plugins-sub")
+	flutterDir := filepath.Join(pluginsSub, "flutter")
+	if err := os.MkdirAll(flutterDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(flutterDir, ManifestFilename), []byte(validFlutterManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realManifest, filepath.Join(flutterDir, "sneaky-link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDir(context.Background(), pluginsSub); !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("expected LoadDir subdirectory symlink rejection, got %v", err)
 	}
 }
