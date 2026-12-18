@@ -2,6 +2,7 @@ export interface ClientOptions {
   endpoint?: string;
   apiToken?: string;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 }
 
 export interface CreateInstanceSpec {
@@ -100,6 +101,8 @@ export interface IssueComposableGrantOptions {
 
 const CAPABILITY_ID_RE = /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const MAX_EXEC_TIMEOUT_SECONDS = 300;
 
 function validateAccessMode(value: ComposableAccessMode | undefined): ComposableAccessMode | undefined {
   if (value === undefined) {
@@ -213,6 +216,7 @@ export class SandboxClient {
   private readonly endpoint: string;
   private readonly apiToken?: string;
   private readonly fetchFn: typeof fetch;
+  private readonly timeoutMs: number;
 
   constructor(options: ClientOptions = {}) {
     const raw = (options.endpoint ?? "http://127.0.0.1:8080").trim().replace(/\/+$/, "");
@@ -220,9 +224,16 @@ export class SandboxClient {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       throw new Error(`Invalid sandbox endpoint: ${raw}`);
     }
+    if (
+      options.timeoutMs !== undefined &&
+      (typeof options.timeoutMs !== "number" || !Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)
+    ) {
+      throw new Error("timeoutMs must be a positive finite number");
+    }
     this.endpoint = raw;
     this.apiToken = options.apiToken?.trim() || undefined;
     this.fetchFn = options.fetchImpl ?? fetch;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   }
 
   private async requestWithMeta<T>(
@@ -230,7 +241,8 @@ export class SandboxClient {
     path: string,
     body?: unknown,
     extraHeaders?: Record<string, string>,
-    redirectMode?: RequestRedirect
+    redirectMode?: RequestRedirect,
+    timeoutMsOverride?: number
   ): Promise<{ data: T; headers: Headers; status: number }> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (this.apiToken) {
@@ -242,11 +254,17 @@ export class SandboxClient {
     if (extraHeaders) {
       Object.assign(headers, extraHeaders);
     }
+    const effectiveTimeoutMs = timeoutMsOverride ?? this.timeoutMs;
+    const signal =
+      typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? AbortSignal.timeout(effectiveTimeoutMs)
+        : undefined;
     const init: RequestInit = {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
       redirect: redirectMode ?? "error",
+      signal,
     };
     const resp = await this.fetchFn(`${this.endpoint}${path}`, init);
     const text = await resp.text();
@@ -269,9 +287,17 @@ export class SandboxClient {
     path: string,
     body?: unknown,
     extraHeaders?: Record<string, string>,
-    redirectMode?: RequestRedirect
+    redirectMode?: RequestRedirect,
+    timeoutMsOverride?: number
   ): Promise<T> {
-    const res = await this.requestWithMeta<T>(method, path, body, extraHeaders, redirectMode);
+    const res = await this.requestWithMeta<T>(
+      method,
+      path,
+      body,
+      extraHeaders,
+      redirectMode,
+      timeoutMsOverride
+    );
     return res.data;
   }
 
@@ -288,26 +314,44 @@ export class SandboxClient {
   }
 
   inspectInstance<T = unknown>(id: string): Promise<T> {
-    return this.request<T>("GET", `/instances/${encodeURIComponent(id)}`);
+    const safeId = assertSafePathSegment(id, "id");
+    return this.request<T>("GET", `/instances/${encodeURIComponent(safeId)}`);
   }
 
   startInstance<T = unknown>(id: string): Promise<T> {
-    return this.request<T>("POST", `/instances/${encodeURIComponent(id)}/start`);
+    const safeId = assertSafePathSegment(id, "id");
+    return this.request<T>("POST", `/instances/${encodeURIComponent(safeId)}/start`);
   }
 
   stopInstance<T = unknown>(id: string): Promise<T> {
-    return this.request<T>("POST", `/instances/${encodeURIComponent(id)}/stop`);
+    const safeId = assertSafePathSegment(id, "id");
+    return this.request<T>("POST", `/instances/${encodeURIComponent(safeId)}/stop`);
   }
 
   execCommand<T = { success: boolean; data: ExecResult }>(
     id: string,
     options: ExecCommandOptions
   ): Promise<T> {
-    return this.request<T>("POST", `/instances/${encodeURIComponent(id)}/exec`, options);
+    const safeId = assertSafePathSegment(id, "id");
+    const rawSec =
+      typeof options.timeout_seconds === "number" && Number.isFinite(options.timeout_seconds)
+        ? options.timeout_seconds
+        : 30;
+    const clampedSec = Math.max(1, Math.min(Math.trunc(rawSec), MAX_EXEC_TIMEOUT_SECONDS));
+    const execTimeoutMs = Math.max(this.timeoutMs, clampedSec * 1000 + 15_000);
+    return this.request<T>(
+      "POST",
+      `/instances/${encodeURIComponent(safeId)}/exec`,
+      options,
+      undefined,
+      undefined,
+      execTimeoutMs
+    );
   }
 
   removeInstance<T = unknown>(id: string): Promise<T> {
-    return this.request<T>("DELETE", `/instances/${encodeURIComponent(id)}`);
+    const safeId = assertSafePathSegment(id, "id");
+    return this.request<T>("DELETE", `/instances/${encodeURIComponent(safeId)}`);
   }
 
   // ---------------------------------------------------------------------------
@@ -518,15 +562,20 @@ export class SandboxClient {
     }
     const typed = grant as ComposableGrant;
     if (accessMode !== undefined && typed.access_mode !== accessMode) {
+      let revokeNote = "";
       if (typeof typed.grant_id === "string" && typed.grant_id.length > 0) {
         try {
-          await this.revokeGrant(typed.grant_id);
-        } catch {
-          // best-effort compensating revocation
+          const rev = await this.revokeGrant(typed.grant_id);
+          if (!rev.revoked) {
+            revokeNote = `; compensating revoke of grant_id=${typed.grant_id} returned revoked=false`;
+          }
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          revokeNote = `; compensating revoke of grant_id=${typed.grant_id} failed: ${detail}`;
         }
       }
       throw new Error(
-        `sandbox grant access_mode mismatch: requested ${accessMode}, got ${String(typed.access_mode)}`
+        `sandbox grant access_mode mismatch: requested ${accessMode}, got ${String(typed.access_mode)}${revokeNote}`
       );
     }
     return typed;

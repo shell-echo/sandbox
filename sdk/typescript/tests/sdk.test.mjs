@@ -896,3 +896,105 @@ test("SandboxViewer settles re-entrant disconnect callbacks and blocks late even
   pcNativeFail.onconnectionstatechange?.();
   assert.equal(nativeFailViewer.currentState, "failed");
 });
+
+test("SDK hardening: instance ID path validation, compensating revoke errors, viewer view-mode guards", async () => {
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    timeoutMs: 5000,
+    fetchImpl: async () => new Response(JSON.stringify({ success: true, data: {} }), { status: 200 }),
+  });
+
+  // Instance lifecycle methods reject unsafe path segments.
+  for (const badId of ["..", "../admin", "sb/1", "sb?x=1"]) {
+    assert.throws(() => client.inspectInstance(badId), /safe single path segment/);
+    assert.throws(() => client.startInstance(badId), /safe single path segment/);
+    assert.throws(() => client.stopInstance(badId), /safe single path segment/);
+    assert.throws(() => client.removeInstance(badId), /safe single path segment/);
+    assert.throws(() => client.execCommand(badId, { command: "id" }), /safe single path segment/);
+  }
+
+  // Compensating revoke failure surfaces grant_id in thrown error.
+  const failRevokeClient = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      if (init.method === "POST" && u.pathname.endsWith("/grants")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              grant_id: "grt-leak-ts",
+              grant_token: "tok-danger",
+              origin: "http://s1.localhost:8085",
+              redeem_url: "http://s1.localhost:8085/_sandbox/redeem",
+              access_mode: "control",
+              expires_at: "2026-12-17T00:05:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (init.method === "DELETE" && u.pathname.startsWith("/composable/grants/")) {
+        return new Response(
+          JSON.stringify({ success: true, data: { grant_id: "grt-leak-ts", revoked: false } }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+  await assert.rejects(
+    () => failRevokeClient.issueSlotGrant("ws-1", "vscode", { accessMode: "view" }),
+    /grt-leak-ts.*revoked=false/
+  );
+
+  // Viewer rejects sendTerminalInput when accessMode === "view".
+  const viewTermViewer = new SandboxViewer({
+    gatewayURI: "wss://app.example.test/terminal",
+    connectionTicket: "ticket-view-term",
+    mode: "terminal",
+    accessMode: "view",
+    webSocketFactory: () => {
+      const ws = { readyState: 1, binaryType: "", onopen: null, onmessage: null, onerror: null, onclose: null, send() {}, close() {} };
+      queueMicrotask(() => ws.onopen?.());
+      return ws;
+    },
+  });
+  await viewTermViewer.connect();
+  assert.throws(() => viewTermViewer.sendTerminalInput("ls\n"), /view mode/);
+  viewTermViewer.disconnect();
+
+  // Viewer syncs accessMode when gateway downgrades control -> view in signaling answer,
+  // and handles rejecting videoElement.play() without unhandled rejection.
+  const { pc } = makeFakePeerConnection();
+  const rejectPlayVideo = {
+    srcObject: null,
+    play() {
+      return Promise.reject(new Error("autoplay blocked"));
+    },
+  };
+  const downgradedViewer = new SandboxViewer({
+    gatewayURI: "https://gateway.example.test/desktop/live",
+    connectionTicket: "ticket-downgrade",
+    mode: "desktop",
+    accessMode: "control",
+    videoElement: rejectPlayVideo,
+    peerConnectionFactory: () => pc,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          answer: { type: "answer", sdp: "v=0\r\n" },
+          connection_id: "conn-dg",
+          access_mode: "view",
+          recording_mode: "disabled",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      ),
+  });
+  const sess = await downgradedViewer.connect();
+  assert.equal(sess.accessMode, "view");
+  assert.throws(() => downgradedViewer.sendControlAction({ kind: "pointer" }), /accessMode='control'/);
+  downgradedViewer.disconnect();
+});

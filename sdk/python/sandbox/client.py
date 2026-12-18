@@ -311,9 +311,14 @@ class SandboxClient:
         opener = urllib.request.urlopen if allow_redirects else _NO_REDIRECT_OPENER.open
         try:
             with opener(req, timeout=effective_timeout) as resp:
-                raw = resp.read().decode("utf-8")
+                raw = resp.read().decode("utf-8", errors="replace")
                 resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-                return (json.loads(raw) if raw else None), resp_headers
+                if not raw:
+                    return None, resp_headers
+                try:
+                    return json.loads(raw), resp_headers
+                except json.JSONDecodeError as exc:
+                    raise SandboxError(resp.status, "invalid JSON response", payload=raw) from exc
         except urllib.error.HTTPError as exc:
             raw = exc.read().decode("utf-8", errors="replace")
             try:
@@ -351,16 +356,20 @@ class SandboxClient:
         return self._request("GET", "/instances")
 
     def inspect_instance(self, instance_id: str) -> Any:
-        return self._request("GET", f"/instances/{urllib.parse.quote(instance_id, safe='')}")
+        sid = _validate_path_segment(instance_id, "instance_id")
+        return self._request("GET", f"/instances/{urllib.parse.quote(sid, safe='')}")
 
     def start_instance(self, instance_id: str) -> Any:
-        return self._request("POST", f"/instances/{urllib.parse.quote(instance_id, safe='')}/start")
+        sid = _validate_path_segment(instance_id, "instance_id")
+        return self._request("POST", f"/instances/{urllib.parse.quote(sid, safe='')}/start")
 
     def stop_instance(self, instance_id: str) -> Any:
-        return self._request("POST", f"/instances/{urllib.parse.quote(instance_id, safe='')}/stop")
+        sid = _validate_path_segment(instance_id, "instance_id")
+        return self._request("POST", f"/instances/{urllib.parse.quote(sid, safe='')}/stop")
 
     def remove_instance(self, instance_id: str) -> Any:
-        return self._request("DELETE", f"/instances/{urllib.parse.quote(instance_id, safe='')}")
+        sid = _validate_path_segment(instance_id, "instance_id")
+        return self._request("DELETE", f"/instances/{urllib.parse.quote(sid, safe='')}")
 
     def exec_command(
         self,
@@ -370,6 +379,7 @@ class SandboxClient:
         env: dict[str, str] | None = None,
         timeout_seconds: int | None = None,
     ) -> Any:
+        sid = _validate_path_segment(instance_id, "instance_id")
         payload: dict[str, Any] = {"command": command}
         if cwd:
             payload["cwd"] = cwd
@@ -387,7 +397,7 @@ class SandboxClient:
             http_timeout = max(self.timeout, 45.0)
         return self._request(
             "POST",
-            f"/instances/{urllib.parse.quote(instance_id, safe='')}/exec",
+            f"/instances/{urllib.parse.quote(sid, safe='')}/exec",
             body=payload,
             timeout=http_timeout,
         )
@@ -565,13 +575,20 @@ class SandboxClient:
             raise RuntimeError(f"sandbox returned invalid grant payload: {payload!r}")
         grant = ComposableGrant.from_dict(data)
         if mode is not None and grant.access_mode != mode:
+            revoke_note = ""
             if grant.grant_id:
                 try:
-                    self.revoke_grant(grant.grant_id)
-                except Exception:
-                    pass
+                    rev = self.revoke_grant(grant.grant_id)
+                    if not rev.revoked:
+                        revoke_note = (
+                            f"; compensating revoke of grant_id={grant.grant_id!r} returned revoked=False"
+                        )
+                except Exception as exc:
+                    revoke_note = (
+                        f"; compensating revoke of grant_id={grant.grant_id!r} failed: {exc}"
+                    )
             raise RuntimeError(
-                f"sandbox grant access_mode mismatch: requested {mode!r}, got {grant.access_mode!r}"
+                f"sandbox grant access_mode mismatch: requested {mode!r}, got {grant.access_mode!r}{revoke_note}"
             )
         return grant
 

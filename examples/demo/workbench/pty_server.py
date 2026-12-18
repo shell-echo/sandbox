@@ -12,17 +12,65 @@ from __future__ import annotations
 import base64
 import fcntl
 import hashlib
+import hmac
 import json
 import os
 import pty
+import re
 import select
 import signal
 import socket
 import struct
 import termios
 import threading
+from urllib.parse import parse_qs, urlsplit
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MAX_HANDSHAKE_BYTES = 16 * 1024
+DEFAULT_LOOPBACK_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$", re.IGNORECASE)
+PTY_TOKEN_FILE = os.environ.get("PTY_TOKEN_FILE", "/tmp/pty-token")
+_ACTIVE_LOCK = threading.Lock()
+_ACTIVE_CONNS: set[socket.socket] = set()
+
+
+def _current_expected_token() -> tuple[str, bool]:
+    """Return (expected_token, enforced). Empty token while enforced means revoked."""
+    env_token = os.environ.get("PTY_TOKEN", "").strip()
+    token_file = os.environ.get("PTY_TOKEN_FILE", PTY_TOKEN_FILE).strip()
+    enforced = bool(env_token) or bool(os.environ.get("PTY_TOKEN_FILE", "").strip())
+    if not enforced:
+        return "", False
+    if token_file:
+        try:
+            with open(token_file, "r", encoding="utf-8") as fh:
+                return fh.read().strip(), True
+        except OSError:
+            return "", True
+    return env_token, True
+
+
+def _revoke_active_connections(_signum: int = 0, _frame=None) -> None:
+    with _ACTIVE_LOCK:
+        conns = list(_ACTIVE_CONNS)
+    for conn in conns:
+        try:
+            conn.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def _origin_allowed(origin: str) -> bool:
+    if not origin:
+        return False
+    raw_allow = os.environ.get("PTY_ALLOWED_ORIGINS", "").strip()
+    if raw_allow:
+        allowed = {item.strip().lower() for item in raw_allow.split(",") if item.strip()}
+        return origin.lower() in allowed
+    return bool(DEFAULT_LOOPBACK_ORIGIN_RE.match(origin))
 
 
 def _ws_handshake(conn: socket.socket) -> bytes:
@@ -32,12 +80,35 @@ def _ws_handshake(conn: socket.socket) -> bytes:
         if not chunk:
             raise ConnectionError("closed during handshake")
         buf += chunk
+        if len(buf) > MAX_HANDSHAKE_BYTES:
+            conn.sendall(b"HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n")
+            raise ConnectionError("handshake header too large")
     header_bytes, rest = buf.split(b"\r\n\r\n", 1)
+    lines = header_bytes.decode("latin1").split("\r\n")
+    if not lines:
+        conn.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+        raise ConnectionError("empty handshake")
+    req_parts = lines[0].split(" ")
+    if len(req_parts) < 2 or req_parts[0] != "GET":
+        conn.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+        raise ConnectionError("invalid request line")
+    target = req_parts[1]
     headers: dict[str, str] = {}
-    for line in header_bytes.decode("latin1").split("\r\n")[1:]:
+    for line in lines[1:]:
         if ":" in line:
             k, v = line.split(":", 1)
             headers[k.strip().lower()] = v.strip()
+    origin = headers.get("origin", "").strip()
+    if not _origin_allowed(origin):
+        conn.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+        raise ConnectionError("forbidden websocket origin")
+    expected_token, token_enforced = _current_expected_token()
+    if token_enforced:
+        qs = parse_qs(urlsplit(target).query)
+        provided = (qs.get("token") or [""])[0]
+        if not expected_token or not provided or not hmac.compare_digest(provided, expected_token):
+            conn.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+            raise ConnectionError("invalid or revoked pty token")
     key = headers.get("sec-websocket-key", "")
     if not key:
         conn.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
@@ -116,6 +187,8 @@ def _handle_client(conn: socket.socket) -> None:
         conn.settimeout(10.0)
         rest = _ws_handshake(conn)
         conn.settimeout(None)
+        with _ACTIVE_LOCK:
+            _ACTIVE_CONNS.add(conn)
         reader = _FrameReader(rest)
 
         pid, fd = pty.fork()
@@ -175,6 +248,8 @@ def _handle_client(conn: socket.socket) -> None:
     except Exception:
         pass
     finally:
+        with _ACTIVE_LOCK:
+            _ACTIVE_CONNS.discard(conn)
         if master_fd is not None:
             try:
                 os.close(master_fd)
@@ -193,6 +268,13 @@ def _handle_client(conn: socket.socket) -> None:
 
 
 def main() -> None:
+    init_token = os.environ.get("PTY_TOKEN", "").strip()
+    token_file = os.environ.get("PTY_TOKEN_FILE", PTY_TOKEN_FILE).strip()
+    if init_token and token_file and not os.path.exists(token_file):
+        fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(init_token)
+    signal.signal(signal.SIGUSR1, _revoke_active_connections)
     port = int(os.environ.get("PTY_PORT", "7681"))
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

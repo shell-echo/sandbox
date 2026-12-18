@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	mcpProtocolVersion = "2024-11-05"
-	maxMCPRequestBytes = 1 << 20
-	maxHTTPBodyBytes   = 1 << 20
+	mcpProtocolVersion    = "2024-11-05"
+	maxMCPRequestBytes    = 1 << 20
+	maxHTTPBodyBytes      = 1 << 20
+	defaultBackendTimeout = 30 * time.Second
+	maxExecTimeoutSeconds = 300
 )
 
 type rpcRequest struct {
@@ -62,9 +64,32 @@ func newServer(baseURL, token string, client *http.Client) (*server, error) {
 		return nil, errors.New("invalid SANDBOX_URL: must be an http(s) origin without credentials, query, or fragment")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = &http.Client{}
+	} else {
+		cloned := *client
+		client = &cloned
+	}
+	if client.CheckRedirect == nil {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
 	}
 	return &server{baseURL: baseURL, token: strings.TrimSpace(token), client: client}, nil
+}
+
+func validatePathSegment(raw, field string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" || len(v) > 128 || v == "." || v == ".." {
+		return "", fmt.Errorf("invalid %s: must be a non-empty identifier without path traversal", field)
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+		if !ok {
+			return "", fmt.Errorf("invalid %s: contains disallowed character", field)
+		}
+	}
+	return v, nil
 }
 
 func (s *server) tools() []toolDefinition {
@@ -152,11 +177,20 @@ func (s *server) tools() []toolDefinition {
 }
 
 func (s *server) callBackend(ctx context.Context, method, path string, body []byte) (int, string, error) {
+	return s.callBackendWithTimeout(ctx, defaultBackendTimeout, method, path, body)
+}
+
+func (s *server) callBackendWithTimeout(ctx context.Context, timeout time.Duration, method, path string, body []byte) (int, string, error) {
+	if timeout <= 0 {
+		timeout = defaultBackendTimeout
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	var r io.Reader
 	if len(body) > 0 {
 		r = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, s.baseURL+path, r)
+	req, err := http.NewRequestWithContext(reqCtx, method, s.baseURL+path, r)
 	if err != nil {
 		return 0, "", err
 	}
@@ -255,8 +289,10 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 				"type":     "object",
 				"required": []string{"workspace_id", "capability"},
 				"properties": map[string]any{
-					"workspace_id": map[string]any{"type": "string"},
-					"capability":   capItemSchema,
+					"workspace_id":        map[string]any{"type": "string"},
+					"capability":          capItemSchema,
+					"access_mode":         map[string]any{"type": "string", "enum": []string{"view", "control"}, "description": "Optional slot access mode ('view' or 'control')"},
+					"expected_generation": map[string]any{"type": "integer", "minimum": 1, "description": "Optional optimistic concurrency workspace generation"},
 				},
 				"additionalProperties": false,
 			},
@@ -336,7 +372,11 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" {
 			return "", fmt.Errorf("missing required string argument: id")
 		}
-		return url.PathEscape(strings.TrimSpace(a.ID)), nil
+		safeID, err := validatePathSegment(a.ID, "id")
+		if err != nil {
+			return "", err
+		}
+		return url.PathEscape(safeID), nil
 	}
 
 	var (
@@ -383,12 +423,26 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Command) == "" {
 			return "missing required arguments: id and command", true
 		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		reqTimeout := defaultBackendTimeout
+		if a.TimeoutSeconds > 0 {
+			clamped := a.TimeoutSeconds
+			if clamped > maxExecTimeoutSeconds {
+				clamped = maxExecTimeoutSeconds
+			}
+			if candidate := time.Duration(clamped)*time.Second + 15*time.Second; candidate > reqTimeout {
+				reqTimeout = candidate
+			}
+		}
 		payload, _ := json.Marshal(map[string]any{
 			"command":         a.Command,
 			"cwd":             a.Cwd,
 			"timeout_seconds": a.TimeoutSeconds,
 		})
-		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+url.PathEscape(strings.TrimSpace(a.ID))+"/exec", payload)
+		status, body, err = s.callBackendWithTimeout(ctx, reqTimeout, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/exec", payload)
 	case "sandbox_remove":
 		id, idErr := extractID()
 		if idErr != nil {
@@ -414,14 +468,21 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || len(a.Capabilities) == 0 {
 			return "missing required arguments: id and capabilities", true
 		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		trimmedCaps := make([]string, 0, len(a.Capabilities))
 		for _, reqCap := range a.Capabilities {
-			if !containsString(enabledCaps, strings.TrimSpace(reqCap)) {
+			capID := strings.TrimSpace(reqCap)
+			if !containsString(enabledCaps, capID) {
 				return fmt.Sprintf("capability %q is not enabled or authorized", reqCap), true
 			}
+			trimmedCaps = append(trimmedCaps, capID)
 		}
 		payload, _ := json.Marshal(map[string]any{
-			"id":           strings.TrimSpace(a.ID),
-			"capabilities": a.Capabilities,
+			"id":           safeID,
+			"capabilities": trimmedCaps,
 		})
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces", payload)
 	case "sandbox_workspace_inspect":
@@ -439,18 +500,52 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			return "composable capabilities are unavailable or unauthorized", true
 		}
 		var a struct {
-			WorkspaceID string `json:"workspace_id"`
-			Capability  string `json:"capability"`
+			WorkspaceID        string          `json:"workspace_id"`
+			Capability         string          `json:"capability"`
+			AccessMode         string          `json:"access_mode,omitempty"`
+			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
 		}
 		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
 			return "missing required arguments: workspace_id and capability", true
+		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
 		}
 		capID := strings.TrimSpace(a.Capability)
 		if !containsString(enabledCaps, capID) {
 			return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
 		}
-		payload, _ := json.Marshal(map[string]any{"capability": capID})
-		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(strings.TrimSpace(a.WorkspaceID))+"/slots", payload)
+		reqBody := map[string]any{"capability": capID}
+		mode := strings.TrimSpace(a.AccessMode)
+		if mode != "" {
+			if mode != "view" && mode != "control" {
+				return fmt.Sprintf("invalid access_mode %q: must be 'view' or 'control'", mode), true
+			}
+			reqBody["access_mode"] = mode
+		}
+		if rawGen := bytes.TrimSpace(a.ExpectedGeneration); len(rawGen) > 0 {
+			if bytes.Equal(rawGen, []byte("null")) {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			var gen int64
+			if err := json.Unmarshal(rawGen, &gen); err != nil || gen < 1 {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			reqBody["expected_generation"] = gen
+		}
+		payload, _ := json.Marshal(reqBody)
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/slots", payload)
+		if err == nil && status >= 200 && status < 300 && mode != "" {
+			var env struct {
+				Data struct {
+					AccessMode string `json:"access_mode"`
+				} `json:"data"`
+			}
+			if uerr := json.Unmarshal([]byte(body), &env); uerr != nil || strings.TrimSpace(env.Data.AccessMode) != mode {
+				return fmt.Sprintf("backend confirmed access_mode %q, expected %q", strings.TrimSpace(env.Data.AccessMode), mode), true
+			}
+		}
 	case "sandbox_slot_detach":
 		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
 		if !ok {
@@ -463,18 +558,22 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
 			return "missing required arguments: workspace_id and capability", true
 		}
+		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
 		capID := strings.TrimSpace(a.Capability)
 		if !containsString(enabledCaps, capID) {
 			return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
 		}
-		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(strings.TrimSpace(a.WorkspaceID))+"/slots/"+url.PathEscape(capID), nil)
+		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/slots/"+url.PathEscape(capID), nil)
 	default:
 		return fmt.Sprintf("unknown tool %q", name), true
 	}
 	if err != nil {
 		return "backend request failed", true
 	}
-	if status >= 400 {
+	if status >= 300 {
 		return sanitizeBackendError(status, body), true
 	}
 	return fmt.Sprintf("HTTP %d\n%s", status, body), false

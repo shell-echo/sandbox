@@ -1096,22 +1096,42 @@ function renderNetwork() {
   const kw = (document.getElementById('net-filter')?.value || '').trim().toLowerCase();
   const rows = (inspectCache.network || []).filter(n => !kw || n.url.toLowerCase().includes(kw));
   const tbody = document.getElementById('net-rows');
+  tbody.textContent = '';
   if (!rows.length) {
     tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted);padding:14px;">暂无捕获请求，在 Chrome 中打开网页或运行任意任务即可实时采集。</td></tr>';
     return;
   }
-  tbody.innerHTML = rows.map(n => {
+  for (const n of rows) {
     const stClass = n.failed || n.status >= 400 ? 'st-err' : (n.status >= 300 ? 'st-3xx' : 'st-2xx');
-    const stText = n.failed ? 'ERR' : (n.status || '…');
-    return `
-      <tr class="${selectedNetId === n.request_id ? 'active' : ''}" onclick="selectNet('${n.request_id}')">
-        <td><b>${escapeHtml(n.method)}</b></td>
-        <td><span class="st-pill ${stClass}">${stText}</span></td>
-        <td title="${escapeHtml(n.url)}">${escapeHtml(n.url)}</td>
-        <td>${escapeHtml(n.type || '')}</td>
-        <td>${n.duration_ms ? n.duration_ms + 'ms' : '-'}</td>
-      </tr>`;
-  }).join('');
+    const stText = n.failed ? 'ERR' : String(n.status || '…');
+    const tr = document.createElement('tr');
+    if (selectedNetId === n.request_id) tr.className = 'active';
+    tr.addEventListener('click', () => selectNet(n.request_id));
+
+    const tdMethod = document.createElement('td');
+    const bMethod = document.createElement('b');
+    bMethod.textContent = String(n.method || '');
+    tdMethod.appendChild(bMethod);
+
+    const tdStatus = document.createElement('td');
+    const spanSt = document.createElement('span');
+    spanSt.className = `st-pill ${stClass}`;
+    spanSt.textContent = stText;
+    tdStatus.appendChild(spanSt);
+
+    const tdUrl = document.createElement('td');
+    tdUrl.title = String(n.url || '');
+    tdUrl.textContent = String(n.url || '');
+
+    const tdType = document.createElement('td');
+    tdType.textContent = String(n.type || '');
+
+    const tdDur = document.createElement('td');
+    tdDur.textContent = n.duration_ms ? `${n.duration_ms}ms` : '-';
+
+    tr.append(tdMethod, tdStatus, tdUrl, tdType, tdDur);
+    tbody.appendChild(tr);
+  }
 }
 
 function formatHeadersHtml(obj) {
@@ -1199,16 +1219,33 @@ function selectDom(idx, rowEl) {
 function renderSources() {
   const list = document.getElementById('src-list');
   const rows = inspectCache.sources || [];
+  list.textContent = '';
   if (!rows.length) {
     list.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px;">暂无已解析脚本。</div>';
     return;
   }
-  list.innerHTML = rows.map(s => `
-    <div class="file-row ${selectedSrcId === s.script_id ? 'active' : ''}" onclick="loadSource('${s.script_id}', '${escapeHtml(s.url)}')">
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(s.url)}">${escapeHtml(s.url.split('/').pop() || s.url)}</span>
-      <span style="font-family:ui-monospace,monospace;font-size:11px;opacity:0.7;">#${s.script_id}</span>
-    </div>
-  `).join('');
+  for (const s of rows) {
+    const row = document.createElement('div');
+    row.className = `file-row${selectedSrcId === s.script_id ? ' active' : ''}`;
+    row.addEventListener('click', () => loadSource(s.script_id, s.url));
+
+    const nameSpan = document.createElement('span');
+    nameSpan.style.overflow = 'hidden';
+    nameSpan.style.textOverflow = 'ellipsis';
+    nameSpan.style.whiteSpace = 'nowrap';
+    const rawUrl = String(s.url || '');
+    nameSpan.title = rawUrl;
+    nameSpan.textContent = rawUrl.split('/').pop() || rawUrl;
+
+    const idSpan = document.createElement('span');
+    idSpan.style.fontFamily = 'ui-monospace,monospace';
+    idSpan.style.fontSize = '11px';
+    idSpan.style.opacity = '0.7';
+    idSpan.textContent = `#${String(s.script_id ?? '')}`;
+
+    row.append(nameSpan, idSpan);
+    list.appendChild(row);
+  }
 }
 
 async function loadSource(scriptId, url) {
@@ -1269,6 +1306,7 @@ function initTerminalIfNeeded() {
   fitAddon.fit();
 
   term.onData(data => {
+    if (lastRevoked) return;
     if (ptySocket && ptySocket.readyState === WebSocket.OPEN) {
       ptySocket.send(data);
     }
@@ -1292,12 +1330,22 @@ function sendPtyResize() {
 
 function reconnectPty() {
   if (!ptyWsUrl || !term) return;
-  if (ptySocket) { try { ptySocket.close(); } catch (_) {} }
   const dot = document.getElementById('pty-dot');
   const lbl = document.getElementById('pty-label');
+  if (lastRevoked) {
+    if (ptySocket) { try { ptySocket.close(); } catch (_) {} ptySocket = null; }
+    if (dot) dot.className = 'dot';
+    if (lbl) lbl.textContent = 'PTY Revoked (Click Reset)';
+    return;
+  }
+  if (ptySocket) { try { ptySocket.close(); } catch (_) {} }
   lbl.textContent = 'Connecting PTY…';
   ptySocket = new WebSocket(ptyWsUrl);
   ptySocket.onopen = () => {
+    if (lastRevoked) {
+      try { ptySocket.close(); } catch (_) {}
+      return;
+    }
     dot.className = 'dot live';
     lbl.textContent = 'Live PTY Connected (/bin/bash)';
     if (fitAddon) fitAddon.fit();
@@ -1306,11 +1354,15 @@ function reconnectPty() {
   ptySocket.onmessage = (evt) => term.write(evt.data);
   ptySocket.onclose = () => {
     dot.className = 'dot';
-    lbl.textContent = 'PTY Disconnected';
+    lbl.textContent = lastRevoked ? 'PTY Revoked (Click Reset)' : 'PTY Disconnected';
   };
 }
 
 function sendPtyLine(cmd) {
+  if (lastRevoked) {
+    showToast('Session is revoked; click Reset first');
+    return;
+  }
   initTerminalIfNeeded();
   if (ptySocket && ptySocket.readyState === WebSocket.OPEN) {
     ptySocket.send(cmd + '\r');
@@ -1470,6 +1522,14 @@ function syncVncFencing(isRevoked) {
     mask.style.display = 'flex';
     dtFrame.src = 'about:blank';
     officialDevToolsLoaded = false;
+    if (ptySocket) {
+      try { ptySocket.close(); } catch (_) {}
+      ptySocket = null;
+    }
+    const ptyDot = document.getElementById('pty-dot');
+    const ptyLbl = document.getElementById('pty-label');
+    if (ptyDot) ptyDot.className = 'dot';
+    if (ptyLbl) ptyLbl.textContent = 'PTY Revoked (Click Reset)';
   } else {
     mask.style.display = 'none';
     if (dockPos !== 'none' && officialDevToolsUrl) ensureOfficialDevToolsLoaded();
@@ -1482,7 +1542,7 @@ function renderState(st) {
     document.getElementById('vnc-frame').src = st.vnc_embed_url;
     vncLoaded = true;
   }
-  if (!ptyWsUrl && st.pty_ws_url) {
+  if (st.pty_ws_url && st.pty_ws_url !== ptyWsUrl) {
     ptyWsUrl = st.pty_ws_url;
   }
   const dtMask = document.getElementById('dt-revoked-mask');

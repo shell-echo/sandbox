@@ -765,7 +765,10 @@ echo " | SERVICE_LIVE=127.0.0.1:18095"
                     out = sess.execute_command("echo $(id -u):$(id -g) $(hostname) $(touch /ro-x >/dev/null 2>&1 || echo RO_OK)").strip()
                     return {"slot": idx, "id": sid, "output": out, "total_ms": int((time.time() - t0) * 1000)}
                 finally:
-                    c.stop_instance(sid)
+                    try:
+                        c.stop_instance(sid)
+                    except Exception:
+                        pass
                     c.remove_instance(sid)
 
             t_all = time.time()

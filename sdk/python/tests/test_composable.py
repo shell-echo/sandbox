@@ -527,8 +527,45 @@ class TestPythonComposableSDK(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.client.issue_slot_grant("ws-1", "vscode", access_mode="view")
             self.assertEqual(revoked_ids, ["grt-old-99"])
+
+            # Compensating revocation failure must surface grant_id and detail in error.
+            def _revoke_fail_req(method, path, **kw):
+                if method == "POST" and path.endswith("/grants"):
+                    return {
+                        "success": True,
+                        "data": {
+                            "grant_id": "grt-leak-1",
+                            "grant_token": "tok-danger",
+                            "origin": "http://s1.localhost:8085",
+                            "redeem_url": "http://s1.localhost:8085/_sandbox/redeem",
+                            "access_mode": "control",
+                            "expires_at": "2026-12-17T00:05:00Z",
+                        },
+                    }
+                if method == "DELETE" and path.startswith("/composable/grants/"):
+                    return {"success": True, "data": {"grant_id": "grt-leak-1", "revoked": False}}
+                raise AssertionError(f"unexpected call: {method} {path}")
+
+            self.client._request = _revoke_fail_req  # type: ignore[method-assign]
+            with self.assertRaises(RuntimeError) as ctx_rev:
+                self.client.issue_slot_grant("ws-1", "vscode", access_mode="view")
+            self.assertIn("grt-leak-1", str(ctx_rev.exception))
+            self.assertIn("revoked=False", str(ctx_rev.exception))
         finally:
             self.client._request = orig_req  # type: ignore[method-assign]
+
+        # Instance lifecycle helpers also reject path traversal IDs.
+        for bad_inst in ("..", "../x", "sb/1", "sb?a=1"):
+            with self.assertRaises(ValueError):
+                self.client.inspect_instance(bad_inst)
+            with self.assertRaises(ValueError):
+                self.client.start_instance(bad_inst)
+            with self.assertRaises(ValueError):
+                self.client.stop_instance(bad_inst)
+            with self.assertRaises(ValueError):
+                self.client.remove_instance(bad_inst)
+            with self.assertRaises(ValueError):
+                self.client.exec_command(bad_inst, "id")
 
 
 if __name__ == "__main__":

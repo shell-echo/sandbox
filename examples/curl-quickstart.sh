@@ -10,7 +10,7 @@ echo
 echo "2) Create sandbox instance"
 CREATED=$(curl -fsS -X POST "${BASE_URL}/instances" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"quickstart-demo"}')
+  -d '{"name":"quickstart-demo","workload":"shell"}')
 echo "${CREATED}"
 
 echo "3) List sandbox instances"

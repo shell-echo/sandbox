@@ -177,7 +177,7 @@ export class SandboxViewer {
   private readonly gatewayURI: string;
   private ticket: string | null;
   readonly mode: ViewerMode;
-  private readonly accessMode: ViewerAccessMode;
+  private accessMode: ViewerAccessMode;
   private readonly videoElement?: VideoElementLike;
   private readonly terminalElement?: TerminalElementLike;
   private readonly onTerminalData?: (text: string, rawBytes: Uint8Array) => void;
@@ -531,7 +531,7 @@ export class SandboxViewer {
           this.videoElement.autoplay = true;
           this.videoElement.playsInline = true;
           this.videoElement.muted = !wantAudio;
-          void this.videoElement.play?.();
+          Promise.resolve(this.videoElement.play?.()).catch(() => {});
         }
       };
 
@@ -624,10 +624,14 @@ export class SandboxViewer {
         this.signalingAbort = null;
       }
 
+      if (answerDoc.access_mode === "view" || answerDoc.access_mode === "control") {
+        this.accessMode = answerDoc.access_mode;
+      }
+
       return {
         mode: this.mode,
         connectionId: answerDoc.connection_id ?? this.grantConnectionId,
-        accessMode: answerDoc.access_mode ?? this.accessMode,
+        accessMode: this.accessMode,
         recordingMode: answerDoc.recording_mode ?? "disabled",
       };
     } catch (err) {
@@ -658,6 +662,9 @@ export class SandboxViewer {
 
   /** Send keyboard/shell bytes to an active Coding/Terminal PTY WebSocket. */
   sendTerminalInput(data: string | Uint8Array): void {
+    if (this.accessMode !== "control") {
+      throw new Error("Terminal input is disabled in view mode (requires accessMode='control')");
+    }
     if (this.mode !== "terminal" || !this.ws || this.ws.readyState !== WS_OPEN) {
       throw new Error("Terminal WebSocket is not open");
     }

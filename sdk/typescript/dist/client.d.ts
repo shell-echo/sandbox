@@ -2,6 +2,7 @@ export interface ClientOptions {
     endpoint?: string;
     apiToken?: string;
     fetchImpl?: typeof fetch;
+    timeoutMs?: number;
 }
 export interface CreateInstanceSpec {
     name?: string;
@@ -92,6 +93,7 @@ export declare class SandboxClient {
     private readonly endpoint;
     private readonly apiToken?;
     private readonly fetchFn;
+    private readonly timeoutMs;
     constructor(options?: ClientOptions);
     private requestWithMeta;
     private request;

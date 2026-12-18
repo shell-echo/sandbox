@@ -204,6 +204,10 @@ async function approveTicket(id) {
   if (res.ok) await loadTickets();
 }
 
+function escHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 function render() {
   const rows = getFiltered();
   const pendingCount = allTickets.filter(t => t.status === 'PENDING_APPROVAL').length;
@@ -223,24 +227,24 @@ function render() {
   const panel = document.getElementById('detail-panel');
   if (!cur) { panel.innerHTML = '<div style="color:#71717a;">No matching tickets.</div>'; return; }
   panel.innerHTML = `
-    <div style="font-family:ui-monospace,monospace;color:#71717a;font-size:12px;">${cur.id}</div>
-    <div class="detail-title">${cur.title}</div>
+    <div style="font-family:ui-monospace,monospace;color:#71717a;font-size:12px;">${escHtml(cur.id)}</div>
+    <div class="detail-title">${escHtml(cur.title)}</div>
     <div class="kv">
-      <span>Environment</span><span><b>${cur.env}</b></span>
-      <span>Owner</span><span>${cur.owner}</span>
-      <span>Risk Level</span><span><span class="tag risk-${cur.risk}">${cur.risk}</span></span>
-      <span>Status</span><span id="detail-status"><span class="tag st-${cur.status}">${cur.status}</span></span>
+      <span>Environment</span><span><b>${escHtml(cur.env)}</b></span>
+      <span>Owner</span><span>${escHtml(cur.owner)}</span>
+      <span>Risk Level</span><span><span class="tag risk-${escHtml(cur.risk)}">${escHtml(cur.risk)}</span></span>
+      <span>Status</span><span id="detail-status"><span class="tag st-${escHtml(cur.status)}">${escHtml(cur.status)}</span></span>
     </div>
     ${cur.risk === 'HIGH' && cur.status === 'PENDING_APPROVAL' ? `
       <div class="warn-box">
         <b>高风险发布门禁：</b>生产变更需要人工复核。你现在可以直接在实时 30fps Chrome 画面里移动鼠标，点击下方绿色按钮完成审批。
       </div>` : ''}
     <label style="display:block;font-size:12px;font-weight:500;color:#52525b;margin-bottom:6px;">Audit / Review Note</label>
-    <textarea id="approval-note" rows="3" style="width:100%" placeholder="Enter approval justification...">${cur.note || ''}</textarea>
-    <button id="approve-btn" class="btn approve" ${cur.status === 'APPROVED' ? 'disabled' : ''} onclick="approveTicket('${cur.id}')">
-      ${cur.status === 'APPROVED' ? 'Approved (' + cur.approved_by + ')' : 'Approve & Release Change'}
+    <textarea id="approval-note" rows="3" style="width:100%" placeholder="Enter approval justification...">${escHtml(cur.note || '')}</textarea>
+    <button id="approve-btn" class="btn approve" ${cur.status === 'APPROVED' ? 'disabled' : ''} onclick="approveTicket('${escHtml(cur.id)}')">
+      ${cur.status === 'APPROVED' ? 'Approved (' + escHtml(cur.approved_by) + ')' : 'Approve & Release Change'}
     </button>
-    ${cur.status === 'APPROVED' ? `<div class="ok-box" id="approval-banner"><b>变更已批准</b> · 工单 ${cur.id} 审计备注："${cur.note}"</div>` : ''}
+    ${cur.status === 'APPROVED' ? `<div class="ok-box" id="approval-banner"><b>变更已批准</b> · 工单 ${escHtml(cur.id)} 审计备注："${escHtml(cur.note || '')}"</div>` : ''}
   `;
 }
 

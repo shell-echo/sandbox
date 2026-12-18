@@ -19,6 +19,7 @@ import json
 import mimetypes
 import os
 import secrets
+import shlex
 import subprocess
 import sys
 import threading
@@ -372,6 +373,8 @@ class ComposableBridge:
         if not cap:
             raise ValueError("capability is required")
         mode = (access_mode or "").strip() or None
+        if mode is not None and mode not in ("view", "control"):
+            raise ValueError(f"invalid access_mode {mode!r}; expected 'view' or 'control'")
         try:
             ws = self._client.inspect_workspace(self.workspace_id)
         except SandboxError as exc:
@@ -449,6 +452,8 @@ class ComposableBridge:
         if not cap:
             raise ValueError("capability is required")
         mode = (access_mode or "").strip() or None
+        if mode is not None and mode not in ("view", "control"):
+            raise ValueError(f"invalid access_mode {mode!r}; expected 'view' or 'control'")
         with self._lock:
             if self._revoked:
                 raise SessionRevokedError("会话已实时吊销（403 SESSION_REVOKED），请先点击「重置会话」")
@@ -636,6 +641,7 @@ class WorkbenchController:
         self.workbench_container = workbench_container
         self.vnc_embed_url = vnc_embed_url
         self.pty_ws_url = pty_ws_url
+        self._pty_base_url = pty_ws_url.split("?", 1)[0].rstrip("/")
         self.shared_volume = shared_volume
 
         self.client = SandboxClient(endpoint=runtime_endpoint, timeout=30.0)
@@ -704,6 +710,42 @@ class WorkbenchController:
             if len(self.audit_log) > 80:
                 self.audit_log = self.audit_log[:80]
 
+    def _sync_pty_token(self, new_token: str | None) -> None:
+        container = getattr(self, "workbench_container", "")
+        if not container:
+            return
+        try:
+            if new_token is None:
+                subprocess.run(
+                    [
+                        "docker",
+                        "exec",
+                        container,
+                        "bash",
+                        "-lc",
+                        "rm -f /tmp/pty-token && pkill -USR1 -f pty_server.py || true",
+                    ],
+                    capture_output=True,
+                    timeout=5,
+                )
+            else:
+                subprocess.run(
+                    [
+                        "docker",
+                        "exec",
+                        "-i",
+                        container,
+                        "bash",
+                        "-lc",
+                        "umask 077 && cat > /tmp/pty-token.tmp && mv -f /tmp/pty-token.tmp /tmp/pty-token && pkill -USR1 -f pty_server.py || true",
+                    ],
+                    input=new_token.encode("ascii"),
+                    capture_output=True,
+                    timeout=5,
+                )
+        except Exception:
+            pass
+
     def set_control_mode(self, mode: str, reason: str = "") -> dict[str, Any]:
         revoked_version: int | None = None
         with self._lock:
@@ -723,6 +765,7 @@ class WorkbenchController:
                 revoked_version = self.composable.mark_revoked()
         grant_report = {"revoked": [], "failed": [], "partial_failure": False}
         if mode == "REVOKED":
+            self._sync_pty_token(None)
             grant_report = self.composable.revoke_all_grants(
                 mark_revoked=False,
                 max_lease_version=revoked_version,
@@ -742,8 +785,13 @@ class WorkbenchController:
         return grant_report
 
     def reset_session(self) -> None:
+        new_pty_token = secrets.token_hex(24)
+        self._sync_pty_token(new_pty_token)
         with self._lock:
             self.lease_id = f"lease-{int(time.time())}-{secrets.token_hex(3)}"
+            base = getattr(self, "_pty_base_url", "")
+            if base:
+                self.pty_ws_url = f"{base}/?token={new_pty_token}"
             self.control_mode = "AGENT"
             self.control_banner = f"已签发新租约 {self.lease_id} — 30fps 云桌面与 Agent 恢复就绪"
             if self.mission_status in ("revoked", "cancelled", "failed"):
@@ -756,6 +804,7 @@ class WorkbenchController:
     # Real container execution helpers
     # ------------------------------------------------------------------
     def exec_coding(self, command: str) -> str:
+        self._ensure_not_revoked("coding.exec")
         return self.coding_session.execute_command(command)
 
     def exec_workbench(self, bash_cmd: str, timeout: int = 30) -> str:
@@ -772,12 +821,20 @@ class WorkbenchController:
 
     def write_shared_bytes(self, rel_path: str, data: bytes) -> None:
         rel_clean = rel_path.lstrip("/")
-        if ".." in Path(rel_clean).parts:
+        if not rel_clean or "\x00" in rel_clean or ".." in Path(rel_clean).parts:
             raise ValueError("path traversal blocked")
         target = f"/mnt/user-data/{rel_clean}"
         parent = os.path.dirname(target)
         proc = subprocess.run(
-            ["docker", "exec", "-i", self.workbench_container, "bash", "-lc", f"mkdir -p '{parent}' && cat > '{target}'"],
+            [
+                "docker",
+                "exec",
+                "-i",
+                self.workbench_container,
+                "bash",
+                "-lc",
+                f"mkdir -p {shlex.quote(parent)} && cat > {shlex.quote(target)}",
+            ],
             input=data,
             capture_output=True,
             timeout=15,
@@ -924,14 +981,25 @@ PY"""
         return json.loads(out)
 
     def read_file_bytes(self, rel_path: str) -> tuple[bytes, str]:
+        self._ensure_not_revoked("files.raw")
         clean = rel_path.lstrip("/")
-        if not clean or ".." in Path(clean).parts:
+        if not clean or "\x00" in clean or ".." in Path(clean).parts:
             raise ValueError("invalid file path")
+        py_reader = (
+            "import os, sys; "
+            "root = os.path.realpath('/mnt/user-data'); "
+            "target = os.path.realpath(os.path.join(root, sys.argv[1])); "
+            "sys.exit(2) if not (target == root or target.startswith(root + os.sep)) else None; "
+            "sys.exit(3) if not os.path.isfile(target) else None; "
+            "sys.stdout.buffer.write(open(target, 'rb').read())"
+        )
         proc = subprocess.run(
-            ["docker", "exec", self.workbench_container, "cat", f"/mnt/user-data/{clean}"],
+            ["docker", "exec", self.workbench_container, "python3", "-c", py_reader, clean],
             capture_output=True,
             timeout=10,
         )
+        if proc.returncode == 2:
+            raise ValueError("invalid file path")
         if proc.returncode != 0:
             raise FileNotFoundError(clean)
         mime, _ = mimetypes.guess_type(clean)
@@ -1027,14 +1095,15 @@ PY"""
 
     def state_snapshot(self) -> dict[str, Any]:
         with self._lock:
-            return {
+            is_revoked = self.control_mode == "REVOKED"
+            snap = {
                 "runtime_endpoint": self.runtime_endpoint,
                 "coding_instance_id": self.coding_instance_id,
                 "workbench_container": self.workbench_container,
                 "shared_volume": self.shared_volume,
                 "vnc_embed_url": self.vnc_embed_url,
-                "pty_ws_url": self.pty_ws_url,
-                "devtools_embed_url": "" if self.control_mode == "REVOKED" else self.cdp.get_local_devtools_url(),
+                "pty_ws_url": "" if is_revoked else self.pty_ws_url,
+                "devtools_embed_url": "",
                 "browser_version": self.cdp.browser_version,
                 "browser_url": self.cdp.current_url,
                 "control_mode": self.control_mode,
@@ -1050,6 +1119,9 @@ PY"""
                 "audit_log": list(self.audit_log[:30]),
                 "composable_mode": "composable-live" if self.composable.live_enabled else "workbench-local",
             }
+        if not is_revoked:
+            snap["devtools_embed_url"] = self.cdp.get_local_devtools_url()
+        return snap
 
     def slots_snapshot(self) -> dict[str, Any]:
         return self.composable.snapshot()
@@ -1095,9 +1167,21 @@ def make_handler(ctrl: WorkbenchController):
             self.wfile.write(body)
 
         def _read_json(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0") or 0)
+            raw_len = (self.headers.get("Content-Length") or "0").strip()
+            try:
+                length = int(raw_len)
+            except ValueError as exc:
+                raise ValueError("invalid Content-Length header") from exc
+            if length < 0 or length > (1 << 20):
+                raise ValueError("request body size out of bounds (max 1 MiB)")
             raw = self.rfile.read(length) if length > 0 else b"{}"
-            return json.loads(raw.decode("utf-8") or "{}")
+            try:
+                parsed = json.loads(raw.decode("utf-8") or "{}")
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError("invalid JSON request body") from exc
+            if not isinstance(parsed, dict):
+                raise ValueError("JSON request body must be an object")
+            return parsed
 
         def _allowed_hosts(self) -> set[str]:
             port = self.server.server_address[1]
@@ -1189,6 +1273,7 @@ def make_handler(ctrl: WorkbenchController):
                     return
 
                 if path == "/api/files/raw":
+                    ctrl._ensure_not_revoked("files.raw")
                     qs = parse_qs(parsed.query)
                     rel = (qs.get("path") or [""])[0]
                     data, mime = ctrl.read_file_bytes(rel)
@@ -1306,6 +1391,7 @@ def make_handler(ctrl: WorkbenchController):
                     return
 
                 if path == "/api/coding/exec":
+                    ctrl._ensure_not_revoked("coding.exec")
                     cmd = str(body.get("command", "")).strip()
                     if not cmd:
                         self._send_json(400, {"ok": False, "error": "empty command"})

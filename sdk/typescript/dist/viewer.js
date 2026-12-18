@@ -355,7 +355,7 @@ export class SandboxViewer {
                     this.videoElement.autoplay = true;
                     this.videoElement.playsInline = true;
                     this.videoElement.muted = !wantAudio;
-                    void this.videoElement.play?.();
+                    Promise.resolve(this.videoElement.play?.()).catch(() => { });
                 }
             };
             pc.onconnectionstatechange = () => {
@@ -439,10 +439,13 @@ export class SandboxViewer {
             if (this.signalingAbort === abortController) {
                 this.signalingAbort = null;
             }
+            if (answerDoc.access_mode === "view" || answerDoc.access_mode === "control") {
+                this.accessMode = answerDoc.access_mode;
+            }
             return {
                 mode: this.mode,
                 connectionId: answerDoc.connection_id ?? this.grantConnectionId,
-                accessMode: answerDoc.access_mode ?? this.accessMode,
+                accessMode: this.accessMode,
                 recordingMode: answerDoc.recording_mode ?? "disabled",
             };
         }
@@ -474,6 +477,9 @@ export class SandboxViewer {
     }
     /** Send keyboard/shell bytes to an active Coding/Terminal PTY WebSocket. */
     sendTerminalInput(data) {
+        if (this.accessMode !== "control") {
+            throw new Error("Terminal input is disabled in view mode (requires accessMode='control')");
+        }
         if (this.mode !== "terminal" || !this.ws || this.ws.readyState !== WS_OPEN) {
             throw new Error("Terminal WebSocket is not open");
         }

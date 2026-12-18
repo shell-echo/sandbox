@@ -183,7 +183,7 @@ export declare class SandboxViewer {
     private readonly gatewayURI;
     private ticket;
     readonly mode: ViewerMode;
-    private readonly accessMode;
+    private accessMode;
     private readonly videoElement?;
     private readonly terminalElement?;
     private readonly onTerminalData?;

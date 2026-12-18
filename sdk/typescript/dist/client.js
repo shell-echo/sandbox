@@ -1,5 +1,7 @@
 const CAPABILITY_ID_RE = /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const MAX_EXEC_TIMEOUT_SECONDS = 300;
 function validateAccessMode(value) {
     if (value === undefined) {
         return undefined;
@@ -98,17 +100,23 @@ export class SandboxClient {
     endpoint;
     apiToken;
     fetchFn;
+    timeoutMs;
     constructor(options = {}) {
         const raw = (options.endpoint ?? "http://127.0.0.1:8080").trim().replace(/\/+$/, "");
         const parsed = new URL(raw);
         if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
             throw new Error(`Invalid sandbox endpoint: ${raw}`);
         }
+        if (options.timeoutMs !== undefined &&
+            (typeof options.timeoutMs !== "number" || !Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)) {
+            throw new Error("timeoutMs must be a positive finite number");
+        }
         this.endpoint = raw;
         this.apiToken = options.apiToken?.trim() || undefined;
         this.fetchFn = options.fetchImpl ?? fetch;
+        this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     }
-    async requestWithMeta(method, path, body, extraHeaders, redirectMode) {
+    async requestWithMeta(method, path, body, extraHeaders, redirectMode, timeoutMsOverride) {
         const headers = { Accept: "application/json" };
         if (this.apiToken) {
             headers.Authorization = `Bearer ${this.apiToken}`;
@@ -119,11 +127,16 @@ export class SandboxClient {
         if (extraHeaders) {
             Object.assign(headers, extraHeaders);
         }
+        const effectiveTimeoutMs = timeoutMsOverride ?? this.timeoutMs;
+        const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+            ? AbortSignal.timeout(effectiveTimeoutMs)
+            : undefined;
         const init = {
             method,
             headers,
             body: body !== undefined ? JSON.stringify(body) : undefined,
             redirect: redirectMode ?? "error",
+            signal,
         };
         const resp = await this.fetchFn(`${this.endpoint}${path}`, init);
         const text = await resp.text();
@@ -141,8 +154,8 @@ export class SandboxClient {
         }
         return { data: parsed, headers: resp.headers, status: resp.status };
     }
-    async request(method, path, body, extraHeaders, redirectMode) {
-        const res = await this.requestWithMeta(method, path, body, extraHeaders, redirectMode);
+    async request(method, path, body, extraHeaders, redirectMode, timeoutMsOverride) {
+        const res = await this.requestWithMeta(method, path, body, extraHeaders, redirectMode, timeoutMsOverride);
         return res.data;
     }
     health() {
@@ -155,19 +168,29 @@ export class SandboxClient {
         return this.request("GET", "/instances");
     }
     inspectInstance(id) {
-        return this.request("GET", `/instances/${encodeURIComponent(id)}`);
+        const safeId = assertSafePathSegment(id, "id");
+        return this.request("GET", `/instances/${encodeURIComponent(safeId)}`);
     }
     startInstance(id) {
-        return this.request("POST", `/instances/${encodeURIComponent(id)}/start`);
+        const safeId = assertSafePathSegment(id, "id");
+        return this.request("POST", `/instances/${encodeURIComponent(safeId)}/start`);
     }
     stopInstance(id) {
-        return this.request("POST", `/instances/${encodeURIComponent(id)}/stop`);
+        const safeId = assertSafePathSegment(id, "id");
+        return this.request("POST", `/instances/${encodeURIComponent(safeId)}/stop`);
     }
     execCommand(id, options) {
-        return this.request("POST", `/instances/${encodeURIComponent(id)}/exec`, options);
+        const safeId = assertSafePathSegment(id, "id");
+        const rawSec = typeof options.timeout_seconds === "number" && Number.isFinite(options.timeout_seconds)
+            ? options.timeout_seconds
+            : 30;
+        const clampedSec = Math.max(1, Math.min(Math.trunc(rawSec), MAX_EXEC_TIMEOUT_SECONDS));
+        const execTimeoutMs = Math.max(this.timeoutMs, clampedSec * 1000 + 15_000);
+        return this.request("POST", `/instances/${encodeURIComponent(safeId)}/exec`, options, undefined, undefined, execTimeoutMs);
     }
     removeInstance(id) {
-        return this.request("DELETE", `/instances/${encodeURIComponent(id)}`);
+        const safeId = assertSafePathSegment(id, "id");
+        return this.request("DELETE", `/instances/${encodeURIComponent(safeId)}`);
     }
     // ---------------------------------------------------------------------------
     // Local Composable Capabilities (/composable/*)
@@ -289,15 +312,20 @@ export class SandboxClient {
         }
         const typed = grant;
         if (accessMode !== undefined && typed.access_mode !== accessMode) {
+            let revokeNote = "";
             if (typeof typed.grant_id === "string" && typed.grant_id.length > 0) {
                 try {
-                    await this.revokeGrant(typed.grant_id);
+                    const rev = await this.revokeGrant(typed.grant_id);
+                    if (!rev.revoked) {
+                        revokeNote = `; compensating revoke of grant_id=${typed.grant_id} returned revoked=false`;
+                    }
                 }
-                catch {
-                    // best-effort compensating revocation
+                catch (err) {
+                    const detail = err instanceof Error ? err.message : String(err);
+                    revokeNote = `; compensating revoke of grant_id=${typed.grant_id} failed: ${detail}`;
                 }
             }
-            throw new Error(`sandbox grant access_mode mismatch: requested ${accessMode}, got ${String(typed.access_mode)}`);
+            throw new Error(`sandbox grant access_mode mismatch: requested ${accessMode}, got ${String(typed.access_mode)}${revokeNote}`);
         }
         return typed;
     }

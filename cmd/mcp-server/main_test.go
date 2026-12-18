@@ -167,3 +167,85 @@ func TestMCPServerDiscoversComposableCapabilitiesAndDispatchesParameterizedTools
 		t.Fatalf("P1-05: expected allow-listed code mapped to fixed message without backend text, got %q", got)
 	}
 }
+
+func TestMCPServerHardeningPathValidationRedirectAndAccessMode(t *testing.T) {
+	var sawRedirected bool
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/health":
+			http.Redirect(w, r, "/redirected", http.StatusFound)
+		case r.URL.Path == "/redirected":
+			sawRedirected = true
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/composable/capabilities":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"coding","adapter":"exec"},{"id":"vscode","adapter":"web-vscode"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces/ws-1/slots":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if body["access_mode"] == "view" && body["expected_generation"] == float64(2) {
+				_, _ = w.Write([]byte(`{"success":true,"data":{"capability":"vscode","slot_id":"slot-v","state":"ready","access_mode":"view"}}`))
+				return
+			}
+			// Simulate server ignoring requested mode (control instead of view)
+			_, _ = w.Write([]byte(`{"success":true,"data":{"capability":"vscode","slot_id":"slot-c","state":"ready","access_mode":"control"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer backend.Close()
+
+	srv, err := newServer(backend.URL, "tok", backend.Client())
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+
+	// 1. Redirects must NOT be followed and 3xx must fail closed.
+	msg, isErr := srv.dispatchTool(context.Background(), "sandbox_health", json.RawMessage(`{}`))
+	if !isErr || sawRedirected || !strings.Contains(msg, "HTTP 302") {
+		t.Fatalf("expected 302 redirect fail-closed without following, got isErr=%v sawRedirected=%v msg=%q", isErr, sawRedirected, msg)
+	}
+
+	// 2. Path traversal / bad characters in id and workspace_id must be rejected locally.
+	for _, tc := range []struct {
+		tool string
+		args string
+	}{
+		{"sandbox_inspect", `{"id":"../admin"}`},
+		{"sandbox_exec", `{"id":"..","command":"id"}`},
+		{"sandbox_slot_attach", `{"workspace_id":"ws/../../x","capability":"vscode"}`},
+		{"sandbox_slot_detach", `{"workspace_id":"ws%2f1","capability":"vscode"}`},
+	} {
+		msg, isErr := srv.dispatchTool(context.Background(), tc.tool, json.RawMessage(tc.args))
+		if !isErr || !strings.Contains(msg, "invalid") {
+			t.Fatalf("%s(%s): expected invalid path segment error, got isErr=%v msg=%q", tc.tool, tc.args, isErr, msg)
+		}
+	}
+
+	// 3. sandbox_slot_attach supports access_mode + expected_generation and confirms server access_mode.
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_slot_attach", json.RawMessage(`{"workspace_id":"ws-1","capability":"vscode","access_mode":"view","expected_generation":2}`))
+	if isErr || !strings.Contains(msg, `"access_mode":"view"`) {
+		t.Fatalf("expected confirmed view attach, got isErr=%v msg=%q", isErr, msg)
+	}
+	// Mismatched server access_mode must fail closed.
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_slot_attach", json.RawMessage(`{"workspace_id":"ws-1","capability":"vscode","access_mode":"view","expected_generation":1}`))
+	if !isErr || !strings.Contains(msg, "expected \"view\"") {
+		t.Fatalf("expected mismatched access_mode failure, got isErr=%v msg=%q", isErr, msg)
+	}
+
+	// Explicit 0, null, or negative expected_generation must fail closed instead of being silently dropped.
+	for _, badArgs := range []string{
+		`{"workspace_id":"ws-1","capability":"vscode","expected_generation":0}`,
+		`{"workspace_id":"ws-1","capability":"vscode","expected_generation":null}`,
+		`{"workspace_id":"ws-1","capability":"vscode","expected_generation":-2}`,
+	} {
+		msg, isErr = srv.dispatchTool(context.Background(), "sandbox_slot_attach", json.RawMessage(badArgs))
+		if !isErr || !strings.Contains(msg, "expected_generation") {
+			t.Fatalf("expected expected_generation rejection for %s, got isErr=%v msg=%q", badArgs, isErr, msg)
+		}
+	}
+}

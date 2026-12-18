@@ -686,7 +686,108 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
 
         grant = bridge.issue_grant("vscode", access_mode="view")
         self.assertEqual(grant["access_mode"], "view")
+
+        # Invalid access_mode MUST fail BEFORE creating any workspace on the server.
+        bridge_fresh = ComposableBridge(
+            shared_volume="sandbox-wb-vol-1",
+            coding_instance_id="sb-coding-1",
+            composable_endpoint=f"http://127.0.0.1:{self.port}",
+            api_token=_FakeComposableServer.token,
+            workspace_id="ws-never-created",
+        )
+        with self.assertRaises(ValueError):
+            bridge_fresh.attach("vscode", access_mode="admin")
+        self.assertNotIn("ws-never-created", _FakeComposableServer.workspaces)
+        bridge_fresh.close()
         bridge.close()
+
+    def test_revoked_coding_exec_and_files_raw_blocked_and_bad_json_rejected(self):
+        ctrl = WorkbenchController.__new__(WorkbenchController)
+        ctrl._lock = threading.RLock()
+        ctrl.control_mode = "REVOKED"
+        ctrl.control_banner = "revoked"
+        ctrl.lease_id = "lease-1"
+        ctrl.mission_status = "idle"
+        ctrl.mission_error = ""
+        ctrl._cancel_event = None
+        ctrl.audit_log = []
+        ctrl.workbench_token = "wb-secret-token-456"
+        ctrl.composable = ComposableBridge(shared_volume="sandbox-wb-vol-1", coding_instance_id="sb-coding-1")
+        ctrl.read_file_bytes = lambda _rel: (b"secret", "text/plain")  # type: ignore[method-assign]
+
+        wb_httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), make_handler(ctrl))
+        wb_port = wb_httpd.server_address[1]
+        wb_thread = threading.Thread(target=wb_httpd.serve_forever, daemon=True)
+        wb_thread.start()
+        try:
+            valid_hdrs = {
+                "Content-Type": "application/json",
+                "Origin": f"http://127.0.0.1:{wb_port}",
+                "X-Workbench-Token": ctrl.workbench_token,
+            }
+            # 1. /api/coding/exec MUST return 403 SESSION_REVOKED when revoked.
+            req_exec = urllib.request.Request(
+                f"http://127.0.0.1:{wb_port}/api/coding/exec",
+                data=b'{"command":"id"}',
+                headers=valid_hdrs,
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_exec:
+                urllib.request.urlopen(req_exec)
+            self.assertEqual(ctx_exec.exception.code, 403)
+
+            # 2. /api/files/raw MUST return 403 SESSION_REVOKED when revoked.
+            with self.assertRaises(urllib.error.HTTPError) as ctx_raw:
+                urllib.request.urlopen(f"http://127.0.0.1:{wb_port}/api/files/raw?path=outputs/report.txt")
+            self.assertEqual(ctx_raw.exception.code, 403)
+
+            # 3. Non-object JSON body MUST return 400.
+            req_arr = urllib.request.Request(
+                f"http://127.0.0.1:{wb_port}/api/coding/exec",
+                data=b'["not-an-object"]',
+                headers=valid_hdrs,
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_arr:
+                urllib.request.urlopen(req_arr)
+            self.assertEqual(ctx_arr.exception.code, 400)
+        finally:
+            wb_httpd.shutdown()
+            wb_httpd.server_close()
+
+    def test_pty_server_token_file_revocation_and_rotation(self):
+        import os
+        import tempfile
+        import pty_server  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tok_path = os.path.join(tmpdir, "pty-token")
+            old_env_tok = os.environ.get("PTY_TOKEN")
+            old_env_file = os.environ.get("PTY_TOKEN_FILE")
+            try:
+                os.environ["PTY_TOKEN"] = "init-secret"
+                os.environ["PTY_TOKEN_FILE"] = tok_path
+                with open(tok_path, "w", encoding="utf-8") as fh:
+                    fh.write("init-secret")
+                self.assertEqual(pty_server._current_expected_token(), ("init-secret", True))
+
+                # Removing token file revokes PTY even though PTY_TOKEN env remains set.
+                os.remove(tok_path)
+                self.assertEqual(pty_server._current_expected_token(), ("", True))
+
+                # Writing rotated token activates the new secret immediately.
+                with open(tok_path, "w", encoding="utf-8") as fh:
+                    fh.write("rotated-secret")
+                self.assertEqual(pty_server._current_expected_token(), ("rotated-secret", True))
+            finally:
+                if old_env_tok is None:
+                    os.environ.pop("PTY_TOKEN", None)
+                else:
+                    os.environ["PTY_TOKEN"] = old_env_tok
+                if old_env_file is None:
+                    os.environ.pop("PTY_TOKEN_FILE", None)
+                else:
+                    os.environ["PTY_TOKEN_FILE"] = old_env_file
 
 
 if __name__ == "__main__":

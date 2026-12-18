@@ -145,6 +145,8 @@ echo "==> Coding slot live: ${CODING_ID} (non-root 1000:1000, read-only rootfs)"
 
 # 5. Start hardened 30fps XFCE4 + Full GUI Chromium + TigerVNC + noVNC + PTY container
 SECCOMP="${REPO_ROOT}/profiles/browser/image/chromium-seccomp.json"
+PTY_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+PTY_ALLOWED_ORIGINS="http://127.0.0.1:${UI_PORT},http://localhost:${UI_PORT},http://[::1]:${UI_PORT}"
 echo "==> Starting hardened Workbench container (${WB_CONTAINER}, 30fps TigerVNC + XFCE4 + Full Chromium + PTY)..."
 docker run -d --name "${WB_CONTAINER}" \
   --user 1000:1000 \
@@ -162,6 +164,8 @@ docker run -d --name "${WB_CONTAINER}" \
   -e HOME=/home/sandbox \
   -e DISPLAY=:99 \
   -e XDG_RUNTIME_DIR=/tmp/xdg-runtime \
+  -e PTY_TOKEN="${PTY_TOKEN}" \
+  -e PTY_ALLOWED_ORIGINS="${PTY_ALLOWED_ORIGINS}" \
   -v "${VOL_NAME}:/mnt/user-data" \
   -v "${WB_DIR}/portal_app.py:/opt/workbench/portal_app.py:ro" \
   -v "${WB_DIR}/pty_server.py:/opt/workbench/pty_server.py:ro" \
@@ -233,7 +237,7 @@ CODING_INSTANCE_ID="${CODING_ID}" \
 WORKBENCH_CONTAINER="${WB_CONTAINER}" \
 BROWSER_CDP_URL="http://127.0.0.1:${CDP_PORT}" \
 VNC_EMBED_URL="http://127.0.0.1:${VNC_PORT}/embed.html" \
-PTY_WS_URL="ws://127.0.0.1:${PTY_PORT}" \
+PTY_WS_URL="ws://127.0.0.1:${PTY_PORT}/?token=${PTY_TOKEN}" \
 SHARED_VOLUME="${VOL_NAME}" \
 WORKBENCH_PORT="${UI_PORT}" \
 python3 "${WB_DIR}/server.py"
