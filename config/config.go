@@ -232,6 +232,7 @@ func loadViperWithRaw(v *viper.Viper, rawTOML []byte) error {
 	// declarative [capabilities.*] entries.
 	if strings.EqualFold(strings.TrimSpace(v.GetString("application.mode")), string(ApplicationProductionMode)) {
 		if v.GetBool("composable.enabled") || v.GetBool("composable.gateway.enabled") ||
+			strings.TrimSpace(v.GetString("composable.blocks_dir")) != "" ||
 			strings.TrimSpace(v.GetString("composable.plugins_dir")) != "" ||
 			len(v.GetStringSlice("composable.enabled_plugins")) > 0 {
 			return errors.New("production mode rejects Local Composable / Web IDE / plugin configuration until production release gates pass")

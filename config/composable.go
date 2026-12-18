@@ -261,6 +261,57 @@ var (
 	}
 )
 
+// ParseComposableEnabledPluginsTOML strictly parses composable.enabled_plugins
+// from rawTOML bytes (verifying strict [composable] section syntax and
+// disallowing production mode) so hot reload can safely refresh operator-approved
+// plugin enablement from config.toml without altering immutable startup policy.
+func ParseComposableEnabledPluginsTOML(rawTOML []byte) ([]string, error) {
+	if len(rawTOML) == 0 {
+		return nil, nil
+	}
+	if err := validateStrictComposableTOML(rawTOML); err != nil {
+		return nil, err
+	}
+	var top map[string]any
+	if err := toml.Unmarshal(rawTOML, &top); err != nil {
+		return nil, fmt.Errorf("parse config %q: %w", "composable", err)
+	}
+	if rawApp, ok := top["application"].(map[string]any); ok {
+		if modeStr, ok := rawApp["mode"].(string); ok && strings.EqualFold(strings.TrimSpace(modeStr), string(ApplicationProductionMode)) {
+			return nil, errors.New("production mode rejects Local Composable / plugin reload")
+		}
+	}
+	rawComp, ok := top["composable"].(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	rawList, exists := rawComp["enabled_plugins"]
+	if !exists || rawList == nil {
+		return nil, nil
+	}
+	items, ok := rawList.([]any)
+	if !ok {
+		return nil, errors.New(`parse config "composable": enabled_plugins must be an array of strings`)
+	}
+	if len(items) > MaxCapabilityEntries {
+		return nil, fmt.Errorf("composable.enabled_plugins exceeds maximum %d entries", MaxCapabilityEntries)
+	}
+	seen := make(map[string]struct{}, len(items))
+	out := make([]string, 0, len(items))
+	for i, item := range items {
+		s, ok := item.(string)
+		if !ok || !IsValidCapabilityID(s) {
+			return nil, fmt.Errorf("composable.enabled_plugins[%d] contains invalid capability %v", i, item)
+		}
+		if _, dup := seen[s]; dup {
+			return nil, fmt.Errorf("composable.enabled_plugins contains duplicate capability %q", s)
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
 func validateStrictComposableTOML(rawTOML []byte) error {
 	var top map[string]any
 	if err := toml.Unmarshal(rawTOML, &top); err != nil {

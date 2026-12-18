@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,7 +49,7 @@ func validateProductionComposablePrecheck(
 	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
 		return nil
 	}
-	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0) {
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0) {
 		return errors.New("production mode rejects Local Composable / Web IDE / plugin runtime until production release gates pass")
 	}
 	for id, capCfg := range capsCfg {
@@ -158,12 +159,38 @@ func newComposableRuntime(
 			compCfg.DefaultWorkloadUser, runtimeCfg.Docker.User)
 	}
 
-	compileRegistry := func(loadCtx context.Context) (*composable.Registry, error) {
+	reloadConfigPath := strings.TrimSpace(configPath)
+	compileRegistry := func(loadCtx context.Context, reloadFromDisk bool) (*composable.Registry, error) {
+		effectiveCaps := capsCfg
+		effectiveEnabledPlugins := compCfg.EnabledPlugins
+		if reloadFromDisk && reloadConfigPath != "" {
+			info, statErr := os.Lstat(reloadConfigPath)
+			if statErr != nil {
+				return nil, fmt.Errorf("%w: stat config file: %v", composable.ErrInvalidRegistry, statErr)
+			}
+			if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+				return nil, fmt.Errorf("%w: config file must be a bounded regular file", composable.ErrInvalidRegistry)
+			}
+			rawTOML, readErr := os.ReadFile(reloadConfigPath)
+			if readErr != nil {
+				return nil, fmt.Errorf("%w: read config file: %v", composable.ErrInvalidRegistry, readErr)
+			}
+			reloadedPlugins, pErr := config.ParseComposableEnabledPluginsTOML(rawTOML)
+			if pErr != nil {
+				return nil, fmt.Errorf("%w: %v", composable.ErrInvalidRegistry, pErr)
+			}
+			reloadedCaps, cErr := config.ParseCapabilitiesTOML(rawTOML)
+			if cErr != nil {
+				return nil, fmt.Errorf("%w: %v", composable.ErrInvalidRegistry, cErr)
+			}
+			effectiveEnabledPlugins = reloadedPlugins
+			effectiveCaps = reloadedCaps
+		}
 		var blockReg *blocks.Registry
 		if compCfg.BlocksDir != "" {
 			loaded, err := blocks.LoadDir(loadCtx, compCfg.BlocksDir)
 			if err != nil {
-				return nil, fmt.Errorf("load composable blocks_dir: %w", err)
+				return nil, fmt.Errorf("%w: load composable blocks_dir: %v", composable.ErrInvalidRegistry, err)
 			}
 			blockReg = loaded
 		}
@@ -171,7 +198,7 @@ func newComposableRuntime(
 		if compCfg.PluginsDir != "" {
 			loaded, err := capabilities.LoadDir(loadCtx, compCfg.PluginsDir)
 			if err != nil {
-				return nil, fmt.Errorf("load composable plugins_dir: %w", err)
+				return nil, fmt.Errorf("%w: load composable plugins_dir: %v", composable.ErrInvalidRegistry, err)
 			}
 			pluginCat = loaded
 		}
@@ -180,17 +207,17 @@ func newComposableRuntime(
 			legacyWP = deployCfg.WarmPool
 		}
 		return composable.Compile(composable.CompileInput{
-			Overrides:              capsCfg,
+			Overrides:              effectiveCaps,
 			LegacyWarmPool:         legacyWP,
 			LegacyWarmPoolExplicit: deployExplicit,
 			Blocks:                 blockReg,
 			Plugins:                pluginCat,
-			EnabledPlugins:         compCfg.EnabledPlugins,
+			EnabledPlugins:         effectiveEnabledPlugins,
 			Policy:                 composable.PolicyFromConfig(compCfg),
 		})
 	}
 
-	reg, err := compileRegistry(ctx)
+	reg, err := compileRegistry(ctx, false)
 	if err != nil {
 		return nil, noOpComposableClose, fmt.Errorf("compile capability registry: %w", err)
 	}
@@ -428,7 +455,7 @@ func newComposableRuntime(
 		allocator.StartWarmPool()
 		stopReaper := startConfiguredIdleReaper(mgr, compCfg)
 		reloadFn := func(rCtx context.Context) error {
-			nextReg, rErr := compileRegistry(rCtx)
+			nextReg, rErr := compileRegistry(rCtx, true)
 			if rErr != nil {
 				return rErr
 			}
@@ -478,7 +505,7 @@ func newComposableRuntime(
 	allocator.StartWarmPool()
 	stopReaper := startConfiguredIdleReaper(mgr, compCfg)
 	reloadFn := func(rCtx context.Context) error {
-		nextReg, rErr := compileRegistry(rCtx)
+		nextReg, rErr := compileRegistry(rCtx, true)
 		if rErr != nil {
 			return rErr
 		}

@@ -61,7 +61,7 @@ func TestComposableCapabilitiesMetadataAndAdminReload(t *testing.T) {
 	failNextReload := false
 	reloadFn := func(context.Context) error {
 		if failNextReload {
-			return fmt.Errorf("%w: open /secret/host/plugins/bad.yaml: invalid manifest", composable.ErrInvalidRegistry)
+			return fmt.Errorf("%w: open /secret/host/plugins/bad.yaml: invalid manifest", capabilities.ErrInvalidCatalog)
 		}
 		m, err := capabilities.Parse([]byte(`apiVersion: sandbox.capability/v1
 kind: Capability

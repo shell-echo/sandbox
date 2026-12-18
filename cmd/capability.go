@@ -155,6 +155,11 @@ func runCapabilityInit(id, adapter, parentDir, imageRef string, out io.Writer) e
 	if !capabilities.IsValidCapabilityID(id) {
 		return fmt.Errorf("invalid capability id %q (must match ^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$)", id)
 	}
+	if bCat, err := profiles.BuiltinCatalog(); err == nil && bCat != nil {
+		if _, isBuiltin := bCat.Get(id); isBuiltin {
+			return fmt.Errorf("capability id %q is reserved by a built-in profile; choose a distinct plugin id", id)
+		}
+	}
 	if adapter != "exec" && adapter != "web-http" {
 		return fmt.Errorf("init only scaffolds exec or web-http adapters, got %q", adapter)
 	}
@@ -183,6 +188,12 @@ func runCapabilityInit(id, adapter, parentDir, imageRef string, out io.Writer) e
 	if err := os.Mkdir(pluginDir, 0o755); err != nil {
 		return fmt.Errorf("create plugin directory: %w", err)
 	}
+	cleanupOnErr := true
+	defer func() {
+		if cleanupOnErr {
+			_ = os.RemoveAll(pluginDir)
+		}
+	}()
 
 	files := scaffoldPluginFiles(id, adapter, imageRef)
 	for name, content := range files {
@@ -197,8 +208,9 @@ func runCapabilityInit(id, adapter, parentDir, imageRef string, out io.Writer) e
 
 	// Self-verify the scaffolded manifest immediately so init never emits invalid YAML.
 	if err := runCapabilityValidate(context.Background(), pluginDir, false, "1000:1000", io.Discard); err != nil {
-		return fmt.Errorf("internal error: scaffolded manifest failed self-validation: %w", err)
+		return fmt.Errorf("scaffolded manifest failed validation: %w", err)
 	}
+	cleanupOnErr = false
 
 	fmt.Fprintf(out, "Scaffolded capability plugin %q (%s) in %s\n", id, adapter, pluginDir)
 	fmt.Fprintf(out, "Next steps:\n")

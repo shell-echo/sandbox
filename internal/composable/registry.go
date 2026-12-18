@@ -417,6 +417,7 @@ func (s CapabilitySpec) Provides(targetID string) bool {
 // CompileInput bundles all declarative inputs fed into the Capability Compiler.
 type CompileInput struct {
 	Presets                map[string]CapabilitySpec
+	ManifestViewPolicies   map[string]*capabilities.ViewPolicySpec
 	Overrides              map[string]config.CapabilityConfig
 	LegacyWarmPool         config.WarmPoolConfig
 	LegacyWarmPoolExplicit map[string]bool
@@ -549,21 +550,33 @@ func CompileManifestForValidation(m capabilities.Manifest, policy RuntimePolicy)
 		policy = DefaultRuntimePolicy()
 	}
 	presets := DefaultPresets(policy.DefaultWorkloadUser)
-	// When validating a built-in manifest itself (e.g. profiles/vscode/capability.yaml)
-	// or a custom manifest, compile it directly via the same compiler pipeline.
 	cat, err := capabilities.NewCatalog([]capabilities.Manifest{m})
 	if err != nil {
 		return CapabilitySpec{}, fmt.Errorf("%w: %v", ErrInvalidRegistry, err)
 	}
 	enabled := true
-	overrides := map[string]config.CapabilityConfig{
-		m.Metadata.ID: {Enabled: &enabled},
+	disabled := false
+	overrides := make(map[string]config.CapabilityConfig, len(presets)+1)
+	// Disable unrelated built-in presets so options like RequirePinnedImages
+	// evaluate strictly against the manifest under validation (not unpinned
+	// built-in defaults such as alpine:3.23).
+	for id := range presets {
+		overrides[id] = config.CapabilityConfig{Enabled: &disabled}
 	}
+	overrides[m.Metadata.ID] = config.CapabilityConfig{Enabled: &enabled}
 	// If validating a composite capability (e.g. full), also enable its declared
 	// built-in targets so composite graph invariants pass honestly.
 	for _, target := range m.Spec.Provides {
 		if _, isBuiltin := presets[target]; isBuiltin {
 			overrides[target] = config.CapabilityConfig{Enabled: &enabled}
+		}
+	}
+	// Preserve any explicit spec.access.view_policy on built-in manifests too.
+	var manifestVPs map[string]*capabilities.ViewPolicySpec
+	if m.Spec.Access != nil && m.Spec.Access.ViewPolicy != nil {
+		vpCopy := *m.Spec.Access.ViewPolicy
+		manifestVPs = map[string]*capabilities.ViewPolicySpec{
+			m.Metadata.ID: &vpCopy,
 		}
 	}
 	// If validating a built-in ID directly, feed it as the preset override so it
@@ -575,10 +588,11 @@ func CompileManifestForValidation(m capabilities.Manifest, policy RuntimePolicy)
 		plugins = cat
 	}
 	reg, err := Compile(CompileInput{
-		Presets:   presets,
-		Plugins:   plugins,
-		Overrides: overrides,
-		Policy:    policy,
+		Presets:              presets,
+		ManifestViewPolicies: manifestVPs,
+		Plugins:              plugins,
+		Overrides:            overrides,
+		Policy:               policy,
 	})
 	if err != nil {
 		return CapabilitySpec{}, err
@@ -612,13 +626,20 @@ func Compile(input CompileInput) (*Registry, error) {
 	specs := make(map[string]CapabilitySpec)
 	builtinIDs := make(map[string]struct{})
 	manifestViewPolicies := make(map[string]*capabilities.ViewPolicySpec)
+	for id, vp := range input.ManifestViewPolicies {
+		if vp != nil {
+			manifestViewPolicies[id] = vp
+		}
+	}
 	basePresets := input.Presets
 	if basePresets == nil {
 		basePresets = DefaultPresets(policy.DefaultWorkloadUser)
 		if bCat, err := profiles.BuiltinCatalog(); err == nil && bCat != nil {
 			for _, bm := range bCat.List() {
 				if bm.Spec.Access != nil && bm.Spec.Access.ViewPolicy != nil {
-					manifestViewPolicies[bm.Metadata.ID] = bm.Spec.Access.ViewPolicy
+					if _, explicit := manifestViewPolicies[bm.Metadata.ID]; !explicit {
+						manifestViewPolicies[bm.Metadata.ID] = bm.Spec.Access.ViewPolicy
+					}
 				}
 			}
 		}

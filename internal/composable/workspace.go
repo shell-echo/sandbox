@@ -499,6 +499,32 @@ func (m *Manager) ReloadRegistry(next *Registry) error {
 		}
 	}
 	m.registry.Store(next)
+
+	// Revoke active Gateway streams/sessions for any live slot whose capability
+	// was disabled or whose compiled SpecDigest/Adapter/ViewPolicy changed on
+	// reload, so tightened view_policy or disabled Web plugins take effect
+	// immediately on open WebSocket tunnels and cached browser sessions.
+	if m.onSlotRevoke != nil {
+		for _, ws := range m.store.ListWorkspaces() {
+			for _, slot := range ws.Slots {
+				if slot.SlotID == "" {
+					continue
+				}
+				nextSpec, nextErr := next.GetEnabled(slot.CapabilityID)
+				if nextErr != nil {
+					m.onSlotRevoke(ws.ID, slot.SlotID, slot.SlotGeneration)
+					continue
+				}
+				if cur != nil {
+					if curSpec, ok := cur.Get(slot.CapabilityID); !ok ||
+						curSpec.SpecDigest != nextSpec.SpecDigest ||
+						curSpec.Adapter != nextSpec.Adapter {
+						m.onSlotRevoke(ws.ID, slot.SlotID, slot.SlotGeneration)
+					}
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -959,7 +985,7 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 	}
 
 	reg := m.Registry()
-	policy := m.Registry().Policy()
+	policy := reg.Policy()
 	seen := make(map[Capability]struct{}, len(spec.Capabilities))
 	var uniqueSpecs []CapabilitySpec
 	var requestedMem int64

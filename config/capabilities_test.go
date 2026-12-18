@@ -214,6 +214,11 @@ enabled = true
 [capabilities.vscode]
 enabled = true
 `,
+		"blocks_dir_set": `
+[composable]
+enabled = false
+blocks_dir = "/opt/sandbox-blocks"
+`,
 		"plugins_dir_set": `
 [composable]
 enabled = false

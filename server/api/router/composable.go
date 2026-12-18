@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shell-echo/sandbox/blocks"
+	"github.com/shell-echo/sandbox/capabilities"
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal"
 	"github.com/shell-echo/sandbox/internal/composable"
@@ -224,7 +226,11 @@ func (h composableHandler) reloadCapabilitiesHandler(c *gonic.Context) {
 		slog.Warn("composable capability reload rejected; keeping previous registry", "error", err)
 		if errors.Is(err, composable.ErrInvalidRegistry) ||
 			errors.Is(err, composable.ErrPolicyCeilingExceeds) ||
-			errors.Is(err, composable.ErrUnknownCapability) {
+			errors.Is(err, composable.ErrUnknownCapability) ||
+			errors.Is(err, capabilities.ErrInvalidCatalog) ||
+			errors.Is(err, capabilities.ErrInvalidManifest) ||
+			errors.Is(err, blocks.ErrInvalidRegistry) ||
+			errors.Is(err, blocks.ErrInvalidManifest) {
 			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("capability reload rejected by validation or runtime policy; previous registry preserved")))
 			return
 		}

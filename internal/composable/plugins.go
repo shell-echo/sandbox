@@ -305,7 +305,7 @@ func (m *Manager) ExecInWorkspaceForTenant(
 		return WorkspaceExecResult{}, err
 	}
 
-	providerSpec, err := reg.GetEnabled(string(ensured.ProvidedBy))
+	providerSpec, err := m.Registry().GetEnabled(string(ensured.ProvidedBy))
 	if err != nil {
 		return WorkspaceExecResult{}, err
 	}

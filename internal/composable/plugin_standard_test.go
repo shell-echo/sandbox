@@ -337,3 +337,161 @@ func TestManagerAndAllocatorAtomicHotReload(t *testing.T) {
 		t.Fatalf("expected ErrPolicyCeilingExceeds on policy change, got %v", err)
 	}
 }
+
+func TestValidatePinnedExternalPluginAndBuiltinViewPolicyInvariants(t *testing.T) {
+	// P1-1: Validating a sha256-pinned external plugin with RequirePinnedImages=true
+	// must NOT fail because of unpinned built-in defaults (e.g. coding alpine:3.23).
+	pinnedYAML := `apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: flutter
+  version: 1.0.0
+  category: toolchain
+spec:
+  adapter: exec
+  runtime:
+    image: "ghcr.io/example/sandbox-flutter@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    command: ["/bin/sh", "-c", "sleep 60"]
+`
+	m, err := capabilities.Parse([]byte(pinnedYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := DefaultRuntimePolicy()
+	policy.RequirePinnedImages = true
+	if _, err := CompileManifestForValidation(m, policy); err != nil {
+		t.Fatalf("expected pinned external plugin to pass RequirePinnedImages validation, got %v", err)
+	}
+
+	// P1-2: Validating a built-in vscode manifest with illegal allow_websocket=true
+	// MUST fail closed with ErrPolicyCeilingExceeds.
+	badVSCodeYAML := `apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: vscode
+  version: 1.0.0
+  category: ide
+spec:
+  adapter: web-vscode
+  runtime:
+    image: "sandbox/vscode:local"
+    command: ["/usr/local/bin/sandbox-vscode-entrypoint"]
+  access:
+    supported_modes: [view, control]
+    default_mode: control
+    view_policy:
+      allow_methods: [GET, HEAD, OPTIONS]
+      allow_websocket: true
+      require_readonly_mount: false
+`
+	badVSCode, err := capabilities.Parse([]byte(badVSCodeYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CompileManifestForValidation(badVSCode, DefaultRuntimePolicy()); !errors.Is(err, ErrPolicyCeilingExceeds) {
+		t.Fatalf("expected ErrPolicyCeilingExceeds for illegal built-in vscode view_policy, got %v", err)
+	}
+}
+
+func TestAllocatorRejectsStaleDigestAndReloadRevokesDisabledLiveSlots(t *testing.T) {
+	m1, err := capabilities.Parse([]byte(testFlutterPluginYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat1, err := capabilities.NewCatalog([]capabilities.Manifest{m1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg1, err := Compile(CompileInput{
+		Plugins:        cat1,
+		EnabledPlugins: []string{"flutter"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wsReg, err := workspace.OpenRegistry("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsMgr, err := workspace.NewManager("default", dockervolume.New(), wsReg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drv := newFakeDirectDriver()
+	alloc, err := NewDualSlotAllocator(DualSlotAllocatorConfig{
+		Registry:       reg1,
+		DirectDriver:   drv,
+		SessionMembers: wsMgr,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var revoked []string
+	mgr, err := NewManager(nil,
+		WithRegistry(reg1),
+		WithStartupGatewayFlags(false, false),
+		WithRichAllocator(alloc),
+		WithSessionHook(testSessionHook{mgr: wsMgr}),
+		WithOnSlotRevoke(func(_ string, slotID string, _ uint64) {
+			revoked = append(revoked, slotID)
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ws, err := mgr.CreateWorkspace(context.Background(), WorkspaceSpec{
+		ID:           "ws-revoke-reload",
+		TenantID:     "tenant-a",
+		Capabilities: []Capability{PresetCoding, "flutter"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldFlutterSpec, err := reg1.GetEnabled("flutter")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Reload disabling flutter must trigger onSlotRevoke for the live flutter slot (P1-5).
+	regDisabled, err := Compile(CompileInput{Plugins: cat1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.ReloadRegistry(regDisabled); err != nil {
+		t.Fatalf("ReloadRegistry(disabled) failed: %v", err)
+	}
+	if len(revoked) != 1 {
+		t.Fatalf("expected 1 revoked slot after disabling flutter on reload, got %v", revoked)
+	}
+
+	// Re-enable flutter with a modified env (new SpecDigest), then verify
+	// DualSlotAllocator rejects an allocation request carrying the stale SpecDigest (P1-4).
+	m2 := m1.Clone()
+	m2.Spec.Runtime.Env["FLUTTER_SUPPRESS_ANALYTICS"] = "false"
+	cat2, err := capabilities.NewCatalog([]capabilities.Manifest{m2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg2, err := Compile(CompileInput{
+		Plugins:        cat2,
+		EnabledPlugins: []string{"flutter"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.ReloadRegistry(reg2); err != nil {
+		t.Fatalf("ReloadRegistry(reg2) failed: %v", err)
+	}
+	if _, err := alloc.Allocate(context.Background(), AllocationRequest{
+		TenantID:       "tenant-a",
+		WorkspaceID:    ws.ID,
+		SlotID:         "slot-stale-digest-1",
+		SlotGeneration: 1,
+		Spec:           oldFlutterSpec,
+	}); !errors.Is(err, ErrStaleGeneration) {
+		t.Fatalf("expected ErrStaleGeneration on stale SpecDigest during Allocate, got %v", err)
+	}
+}

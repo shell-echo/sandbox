@@ -254,7 +254,7 @@ func (m *Manager) CreateWorkspaceCodeContextForTenant(
 		return WorkspaceCodeContextInfo{}, err
 	}
 
-	providerSpec, err := reg.GetEnabled(string(ensured.ProvidedBy))
+	providerSpec, err := m.Registry().GetEnabled(string(ensured.ProvidedBy))
 	if err != nil {
 		return WorkspaceCodeContextInfo{}, err
 	}

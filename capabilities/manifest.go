@@ -643,6 +643,9 @@ func validateYAMLNodeStrict(node *yaml.Node, depth int) error {
 	if node.Anchor != "" || node.Kind == yaml.AliasNode {
 		return fmt.Errorf("%w: YAML anchors and aliases are forbidden", ErrInvalidManifest)
 	}
+	if tag := node.ShortTag(); tag == "!!merge" || tag == "!!binary" {
+		return fmt.Errorf("%w: YAML tag %q is forbidden", ErrInvalidManifest, tag)
+	}
 	switch node.Kind {
 	case yaml.MappingNode:
 		if len(node.Content)%2 != 0 {
@@ -652,8 +655,8 @@ func validateYAMLNodeStrict(node *yaml.Node, depth int) error {
 		for i := 0; i < len(node.Content); i += 2 {
 			kNode := node.Content[i]
 			vNode := node.Content[i+1]
-			if kNode.Kind != yaml.ScalarNode {
-				return fmt.Errorf("%w: non-scalar mapping key is forbidden", ErrInvalidManifest)
+			if kNode.Kind != yaml.ScalarNode || kNode.ShortTag() != "!!str" {
+				return fmt.Errorf("%w: mapping keys must be plain strings", ErrInvalidManifest)
 			}
 			if _, dup := seen[kNode.Value]; dup {
 				return fmt.Errorf("%w: duplicate key %q", ErrInvalidManifest, kNode.Value)
@@ -805,6 +808,9 @@ func LoadDir(ctx context.Context, directory string) (*Catalog, error) {
 		if entry.Type()&os.ModeSymlink != 0 {
 			return nil, fmt.Errorf("%w: plugins directory contains symlink %q", ErrInvalidCatalog, name)
 		}
+		if len(manifests) >= MaxPluginCount {
+			return nil, fmt.Errorf("%w: capability manifest count exceeds limit %d", ErrInvalidCatalog, MaxPluginCount)
+		}
 		if entry.IsDir() {
 			subManifest := pathpkg.Join(name, ManifestFilename)
 			m, err := loadFromRoot(ctx, root, subManifest)
@@ -852,6 +858,13 @@ func loadFromRoot(ctx context.Context, root *os.Root, relPath string) (Manifest,
 		return Manifest{}, fmt.Errorf("%w: open %q: %v", ErrInvalidManifest, relPath, err)
 	}
 	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return Manifest{}, fmt.Errorf("%w: fstat %q: %v", ErrInvalidManifest, relPath, err)
+	}
+	if !fi.Mode().IsRegular() || !os.SameFile(info, fi) || fi.Size() > MaxManifestBytes {
+		return Manifest{}, fmt.Errorf("%w: %q changed or is not a bounded regular file", ErrInvalidManifest, relPath)
+	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read %q: %w", relPath, err)

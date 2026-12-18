@@ -223,6 +223,12 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 	if err != nil {
 		return AllocationResult{}, err
 	}
+	// Fail closed if a concurrent ReloadRegistry swapped the capability's
+	// compiled SpecDigest between Manager reservation/persistence and Docker
+	// creation, preventing memory-ceiling or UDS/digest split-brain.
+	if req.Spec.SpecDigest != "" && spec.SpecDigest != req.Spec.SpecDigest {
+		return AllocationResult{}, fmt.Errorf("%w: capability %q spec changed concurrently during allocation", ErrStaleGeneration, spec.ID)
+	}
 
 	effectiveMode := req.AccessMode
 	if !effectiveMode.IsValid() {

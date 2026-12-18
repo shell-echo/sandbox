@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,5 +69,16 @@ func TestCapabilityInitAndValidateRoundTrip(t *testing.T) {
 	}
 	if len(entries) != 9 {
 		t.Fatalf("expected 9 entries (7 builtins + 2 plugins), got %d", len(entries))
+	}
+
+	// P2-3: Init must reject built-in ID shadowing and clean up partial dirs on invalid image.
+	if err := runCapabilityInit("coding", "exec", dir, "", &dupOut); err == nil {
+		t.Fatal("expected error when initializing reserved built-in ID 'coding'")
+	}
+	if err := runCapabilityInit("bad-img", "exec", dir, "INVALID IMAGE REF", &dupOut); err == nil {
+		t.Fatal("expected error for invalid --image ref")
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "bad-img")); !os.IsNotExist(statErr) {
+		t.Fatalf("expected failed init directory to be cleaned up, statErr=%v", statErr)
 	}
 }

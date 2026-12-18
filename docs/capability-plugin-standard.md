@@ -164,13 +164,13 @@ enabled_plugins = ["flutter"]
 slot_idle_ttl_seconds = 600
 ```
 
-You can reload `plugins_dir` **without restarting `sandbox serve`** via:
-- `SIGHUP` (reloads both bearer credentials and capability plugins atomically), or
+You can add or update plugins in `plugins_dir`, update `composable.enabled_plugins` (or `[capabilities.<id>]`) in your `--config` file, and reload **without restarting `sandbox serve`** via:
+- `SIGHUP` (reloads bearer credentials, `enabled_plugins`/`[capabilities.*]`, and `plugins_dir` atomically), or
 - `POST /composable/capabilities/reload` (requires `instances:admin` scope).
 
 Hot reload is strictly **atomic and fail-closed**:
-- If any manifest fails validation, the previous Registry stays active untouched.
-- Startup `RuntimePolicy` ceilings cannot be altered on reload.
-- Warm-pooled capability topology/digests cannot be altered on reload.
+- If any manifest or config syntax fails validation, the previous Registry stays active untouched.
+- Startup `RuntimePolicy` ceilings, `plugins_dir`, `blocks_dir`, Gateway/UDS startup state, and WarmPool topology/digests remain immutable (require restart).
 - Enabling a Web/UDS plugin is rejected if Web Gateway / UDS transport were not enabled at startup.
+- Disabling a live capability or tightening its `view_policy` / `SpecDigest` immediately revokes active Gateway streams and cached browser sessions for that slot.
 - Updating cosmetic metadata (`version`, `category`, `tags`, `source`) does not change `SpecDigest` and will not tear down running slots; updating `env`, `image`, `command`, `tmpfs`, or `resources` updates `SpecDigest` cleanly.

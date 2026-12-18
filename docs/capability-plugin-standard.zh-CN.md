@@ -164,13 +164,13 @@ enabled_plugins = ["flutter"]
 slot_idle_ttl_seconds = 600
 ```
 
-支持**不重启 `sandbox serve` 的原子热重载**：
-- 发送 `SIGHUP`（同时热重载 bearer 凭据与能力插件目录），或
+新增或更新 `plugins_dir` 中的插件后，在 `--config` 配置文件中更新 `composable.enabled_plugins`（或 `[capabilities.<id>]`），即可**不重启 `sandbox serve` 完成原子热重载**：
+- 发送 `SIGHUP`（同时原子热重载 bearer 凭据、`enabled_plugins`/`[capabilities.*]` 与 `plugins_dir`），或
 - 调用 `POST /composable/capabilities/reload`（需 `instances:admin` 权限）。
 
 热重载严格遵循 **原子性与 fail-closed**：
-- 任意清单校验失败时保留旧快照，绝不部分生效；
-- 不可在热重载中修改启动期 `RuntimePolicy` 安全上限；
-- 不可在热重载中变更预热池（WarmPool）拓扑或摘要；
+- 任意清单或配置语法校验失败时保留旧快照，绝不部分生效；
+- 启动期 `RuntimePolicy` 安全上限、`plugins_dir`、`blocks_dir`、Gateway/UDS 启动状态与预热池（WarmPool）拓扑/摘要保持不可变（变更需重启）；
 - 启动时未启用 Web Gateway / UDS 时，拒绝热启用 Web/UDS 能力；
+- 热重载禁用某能力或收紧其 `view_policy` / 变更 `SpecDigest` 时，立即吊销该槽位上的活跃 Gateway 流与缓存浏览器会话。
 - 修改 `version`/`category`/`tags`/`source` 等展示元信息不会触发 `SpecDigest` 变更（不误拆运行中槽位）；修改 `env`/`image`/`command`/`tmpfs`/`resources` 会精确更新 `SpecDigest`。
