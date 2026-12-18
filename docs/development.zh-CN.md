@@ -7,8 +7,8 @@
 - **Go**：Go 1.26+（`go.mod` 指定最低版本，CI 统一使用 Go `1.26.8`）。
 - **Docker**：用于容器驱动、PostgreSQL、Valkey 与烟测集成测试。
 - **kubectl**：用于校验 Kubernetes Kustomize 配置。
-- **Python 3.10+**（可选；已验证至 Python `3.15.3`）：用于运行 `sdk/python/` 单元测试。
-- **Node.js 26 LTS**（可选；已验证 `26.15.1` 与 `24.21.0`）：用于构建与测试 `sdk/typescript/`。
+- **Python 3.14+**（可选；CI 使用 Python `3.15`，已验证 `3.14.8` 与 `3.15.3`）：用于运行 `sdk/python/` 单元测试。
+- **Node.js 24+ / 26 LTS**（可选；CI 使用 Node `26`，已验证 `26.15.1` 与 `24.21.0`）：用于构建与测试 `sdk/typescript/`。
 - **Apple Container CLI**（macOS 可选）：仅在执行 Apple Container 烟测（`./scripts/apple-container-smoke.sh`）时需要。
 
 ---

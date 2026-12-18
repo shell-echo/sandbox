@@ -59,8 +59,11 @@ jobs:
       - run: go mod download
       - run: go test -race -shuffle=on -count=1 ./...
       - run: go vet ./...
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.15"
       - name: Verify Python SDK
-        run: PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -v
+        run: PYTHONPATH=sdk/python python3 -W error -m unittest discover -s sdk/python/tests -v
       - name: Verify retained Product Phase 5 Desktop evidence
         run: go run ./cmd/verify-product-phase5-evidence -manifest docs/audits/product-phase-5-desktop-evidence.json
 
@@ -69,6 +72,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.15"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "26"
       - name: Verify TypeScript SDK build, types, dist sync, and tests
         working-directory: sdk/typescript
         run: |
@@ -79,7 +88,7 @@ jobs:
           git diff --exit-code dist/
           npm test
       - name: Verify Workbench bridge and HTTP security tests
-        run: python3 -m unittest discover -s examples/demo/workbench -p 'test_*.py' -v
+        run: python3 -W error -m unittest discover -s examples/demo/workbench -p 'test_*.py' -v
       - name: Verify self-contained SDK, Composable, and Agent examples
         run: |
           python3 examples/sdk-quickstart/python_quickstart.py --mock

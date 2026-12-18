@@ -8,8 +8,6 @@ Configure in DeerFlow's ``config.yaml``::
       bash_command_timeout: 120
 """
 
-from __future__ import annotations
-
 import atexit
 import hashlib
 import logging

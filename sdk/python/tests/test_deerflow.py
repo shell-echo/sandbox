@@ -4,8 +4,6 @@ Runs cleanly both with the real ``deerflow-harness`` installed and in a
 zero-dependency environment (via minimal contract-matching stubs).
 """
 
-from __future__ import annotations
-
 import base64
 import errno
 import http.server

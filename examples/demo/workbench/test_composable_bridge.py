@@ -559,6 +559,7 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
                     with self.assertRaises(urllib.error.HTTPError) as ctx:
                         urllib.request.urlopen(req)
                     self.assertEqual(ctx.exception.code, expected_code)
+                    ctx.exception.close()
 
             # 2b. DNS-rebinding Host header attacks MUST fail closed with 403 FORBIDDEN_HOST on BOTH GET and POST.
             for bad_host in (f"evil.rebind.example:{wb_port}", "127.0.0.1:9999", "localhost"):
@@ -571,6 +572,7 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
                     urllib.request.urlopen(req_get_bad)
                 self.assertEqual(ctx_get.exception.code, 403)
                 self.assertNotIn(ctrl.workbench_token, ctx_get.exception.read().decode("utf-8"))
+                ctx_get.exception.close()
 
                 req_post_bad = urllib.request.Request(
                     f"http://127.0.0.1:{wb_port}/api/slots/grant",
@@ -586,6 +588,7 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as ctx_post:
                     urllib.request.urlopen(req_post_bad)
                 self.assertEqual(ctx_post.exception.code, 403)
+                ctx_post.exception.close()
 
             # 3. Valid X-Workbench-Token + matching Origin + JSON charset parameter succeeds.
             valid_hdrs = {
@@ -623,6 +626,7 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as ctx_to:
                 urllib.request.urlopen(req_takeover)
             self.assertEqual(ctx_to.exception.code, 403)
+            ctx_to.exception.close()
 
             # Explicit reset restores AGENT and allows fresh grants again.
             req_reset = urllib.request.Request(
@@ -735,11 +739,13 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as ctx_exec:
                 urllib.request.urlopen(req_exec)
             self.assertEqual(ctx_exec.exception.code, 403)
+            ctx_exec.exception.close()
 
             # 2. /api/files/raw MUST return 403 SESSION_REVOKED when revoked.
             with self.assertRaises(urllib.error.HTTPError) as ctx_raw:
                 urllib.request.urlopen(f"http://127.0.0.1:{wb_port}/api/files/raw?path=outputs/report.txt")
             self.assertEqual(ctx_raw.exception.code, 403)
+            ctx_raw.exception.close()
 
             # 3. Non-object JSON body MUST return 400.
             req_arr = urllib.request.Request(
@@ -751,6 +757,7 @@ class TestWorkbenchComposableBridge(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as ctx_arr:
                 urllib.request.urlopen(req_arr)
             self.assertEqual(ctx_arr.exception.code, 400)
+            ctx_arr.exception.close()
         finally:
             wb_httpd.shutdown()
             wb_httpd.server_close()

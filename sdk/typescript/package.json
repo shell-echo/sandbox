@@ -20,6 +20,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test tests/sdk.test.mjs"
   },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "devDependencies": {
     "typescript": "7.1.2"
   },
