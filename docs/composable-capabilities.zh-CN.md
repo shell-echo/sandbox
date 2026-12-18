@@ -134,6 +134,11 @@ enabled = false
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | 实时吊销并销毁单个槽位 |
 | `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` 或 `composable:grant:view` | 为 Web 槽位签发一次性浏览器 Grant（`composable:grant:view` 仅允许 `view`） |
 | `DELETE` | `/composable/grants/:id` | `composable:grant` 或 `composable:grant:view` | 立即吊销 Grant 并断开活跃 WebSocket / HTTP 流（`composable:grant:view` 仅可吊销 `view` Grant） |
+| `POST` | `/composable/workspaces/:id/snapshots` | `composable:rw` | 创建不可变 SHA-256 校验工作区快照（POSIX 工作区后端） |
+| `GET` | `/composable/workspaces/:id/snapshots` | `composable:read` | 列出指定工作区下的快照 |
+| `GET` | `/composable/snapshots` | `composable:read` | 列出当前租户拥有的全部快照 |
+| `POST` | `/composable/workspaces/:id/snapshots/:snapshot_id/restore` | `composable:rw` | 重算 SHA-256 并原地恢复同租户快照（支持原地回滚或跨工作区克隆） |
+| `DELETE` | `/composable/snapshots/:snapshot_id` | `composable:rw` | 永久删除租户快照 |
 | `DELETE` | `/composable/workspaces/:id` | `composable:rw` | 受控销毁工作区并释放存储 Session |
 
 创建与查询工作区会返回单调递增的 `generation` 字段与 `ETag: "<generation>"` 响应头。写接口的代际乐观并发前置条件在旧代际时返回 `409 Conflict`，畸形或冲突参数返回 `400 Bad Request`，各接口支持方式如下：
@@ -141,12 +146,14 @@ enabled = false
 | 写操作 | `If-Match: "<n>"` | `?expected_generation=<n>` | JSON Body `expected_generation` |
 | :--- | :---: | :---: | :---: |
 | `POST /composable/workspaces/:id/slots` | 支持 | 支持 | 支持 |
+| `POST /composable/workspaces/:id/snapshots` | 支持 | 支持 | 支持 |
+| `POST /composable/workspaces/:id/snapshots/:snapshot_id/restore` | 支持 | 支持 | 支持 |
 | `DELETE /composable/workspaces/:id/slots/:slot` | 支持 | 支持 | 不读取（会被忽略） |
 | `DELETE /composable/workspaces/:id` | 支持 | 支持 | 不读取（会被忽略） |
 
 > **重要提示**：`DELETE` 接口**不解析** JSON 请求体；调用 `DELETE` 时务必通过 `If-Match` 请求头或 `?expected_generation=<n>` 查询参数传入代际前置条件。
 
-stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 5 个参数化工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_slot_detach`）的 Schema；发现失败或未启用时自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
+stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 9 个参数化可组合工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_slot_detach`、`sandbox_snapshot_create`、`sandbox_snapshot_list`、`sandbox_snapshot_restore`、`sandbox_snapshot_delete`），并与核心实例命令流式执行和有状态代码解释器工具并列提供；发现失败或未启用时可组合工具自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
 
 ---
 

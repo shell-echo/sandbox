@@ -134,6 +134,11 @@ enabled = false
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | Revoke access & destroy a single slot |
 | `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` or `composable:grant:view` | Issue one-time browser Grant for a Web slot (`composable:grant:view` restricted to `view`) |
 | `DELETE` | `/composable/grants/:id` | `composable:grant` or `composable:grant:view` | Immediately revoke Grant & close active WebSockets / HTTP streams (`composable:grant:view` restricted to `view` grants) |
+| `POST` | `/composable/workspaces/:id/snapshots` | `composable:rw` | Create an immutable SHA-256-verified checkpoint snapshot (POSIX workspace backend) |
+| `GET` | `/composable/workspaces/:id/snapshots` | `composable:read` | List snapshots belonging to a specific Workspace |
+| `GET` | `/composable/snapshots` | `composable:read` | List all snapshots owned by the caller tenant |
+| `POST` | `/composable/workspaces/:id/snapshots/:snapshot_id/restore` | `composable:rw` | Re-verify SHA-256 and restore a same-tenant snapshot in-place (rollback or cross-workspace clone) |
+| `DELETE` | `/composable/snapshots/:snapshot_id` | `composable:rw` | Permanently delete a tenant-owned snapshot |
 | `DELETE` | `/composable/workspaces/:id` | `composable:rw` | Destroy Workspace & release storage Session |
 
 Workspace creation and inspection return a monotonic `generation` field and matching `ETag: "<generation>"` header. Optimistic generation preconditions reject stale generations with `409 Conflict` and malformed or conflicting values with `400 Bad Request`:
@@ -141,12 +146,14 @@ Workspace creation and inspection return a monotonic `generation` field and matc
 | Write Operation | `If-Match: "<n>"` | `?expected_generation=<n>` | JSON Body `expected_generation` |
 | :--- | :---: | :---: | :---: |
 | `POST /composable/workspaces/:id/slots` | Supported | Supported | Supported |
+| `POST /composable/workspaces/:id/snapshots` | Supported | Supported | Supported |
+| `POST /composable/workspaces/:id/snapshots/:snapshot_id/restore` | Supported | Supported | Supported |
 | `DELETE /composable/workspaces/:id/slots/:slot` | Supported | Supported | Not read (ignored) |
 | `DELETE /composable/workspaces/:id` | Supported | Supported | Not read (ignored) |
 
 > **Important**: `DELETE` handlers do **not** read a JSON request body. Always pass `If-Match` and/or `?expected_generation=<n>` on `DELETE` requests so generation preconditions are enforced.
 
-The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 5 parameterized tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_slot_detach`). If discovery fails or Composable is disabled, these tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
+The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 9 parameterized composable tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_slot_detach`, `sandbox_snapshot_create`, `sandbox_snapshot_list`, `sandbox_snapshot_restore`, `sandbox_snapshot_delete`) alongside the core instance exec/streaming/stateful-code-interpreter tools. If discovery fails or Composable is disabled, the composable tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
 
 ---
 
