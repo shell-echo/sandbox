@@ -114,6 +114,112 @@ class ExecStreamEvent:
 
 
 @dataclasses.dataclass(frozen=True)
+class CodeContextInfo:
+    """Metadata for a persistent stateful code interpreter context inside an instance."""
+
+    context_id: str
+    instance_id: str
+    language: str
+    runtime_version: str = ""
+    cwd: str = ""
+    execution_count: int = 0
+    created_at: str = ""
+    last_used_at: str = ""
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> CodeContextInfo:
+        return cls(
+            context_id=str(raw.get("context_id", "")),
+            instance_id=str(raw.get("instance_id", "")),
+            language=str(raw.get("language", "python")),
+            runtime_version=str(raw.get("runtime_version", "")),
+            cwd=str(raw.get("cwd", "")),
+            execution_count=int(raw.get("execution_count", 0)),
+            created_at=str(raw.get("created_at", "")),
+            last_used_at=str(raw.get("last_used_at", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class CodeDisplayItem:
+    """One rich MIME-typed output emitted by a stateful code cell."""
+
+    mime_type: str
+    data: str
+    encoding: str = ""
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> CodeDisplayItem:
+        return cls(
+            mime_type=str(raw.get("mime_type", "")),
+            data=str(raw.get("data", "")),
+            encoding=str(raw.get("encoding", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class CodeExecutionError:
+    """Structured exception raised by a stateful code execution cell."""
+
+    name: str
+    value: str
+    traceback: str
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> CodeExecutionError:
+        return cls(
+            name=str(raw.get("name", "")),
+            value=str(raw.get("value", "")),
+            traceback=str(raw.get("traceback", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class CodeExecutionResult:
+    """Structured result returned by POST /instances/:id/code/contexts/:context_id/execute."""
+
+    context_id: str
+    instance_id: str
+    execution_count: int
+    stdout: str
+    stderr: str
+    result: str = ""
+    truncated: bool = False
+    timed_out: bool = False
+    kernel_restarted: bool = False
+    display_data: tuple[CodeDisplayItem, ...] = ()
+    error: CodeExecutionError | None = None
+    duration_ms: int = 0
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> CodeExecutionResult:
+        raw_displays = raw.get("display_data") or ()
+        raw_err = raw.get("error")
+        return cls(
+            context_id=str(raw.get("context_id", "")),
+            instance_id=str(raw.get("instance_id", "")),
+            execution_count=int(raw.get("execution_count", 0)),
+            stdout=str(raw.get("stdout", "")),
+            stderr=str(raw.get("stderr", "")),
+            result=str(raw.get("result", "")),
+            truncated=bool(raw.get("truncated", False)),
+            timed_out=bool(raw.get("timed_out", False)),
+            kernel_restarted=bool(raw.get("kernel_restarted", False)),
+            display_data=tuple(CodeDisplayItem.from_dict(item) for item in raw_displays if isinstance(item, dict)),
+            error=CodeExecutionError.from_dict(raw_err) if isinstance(raw_err, dict) else None,
+            duration_ms=int(raw.get("duration_ms", 0)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class CodeContextDeleteResult:
+    """Confirmation payload returned when deleting a stateful code context."""
+
+    context_id: str
+    deleted: bool
+
+
+@dataclasses.dataclass(frozen=True)
 class ComposableCapability:
     """Declarative capability exposed by GET /composable/capabilities."""
 
@@ -560,6 +666,93 @@ class SandboxClient:
         if not isinstance(data, dict):
             raise RuntimeError(f"sandbox returned invalid exec job payload: {raw!r}")
         return ExecJobSnapshot.from_dict(data)
+
+    def create_code_context(
+        self,
+        instance_id: str,
+        *,
+        language: str = "python",
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+    ) -> CodeContextInfo:
+        """Create a persistent stateful code interpreter context via POST /instances/:id/code/contexts."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        payload: dict[str, Any] = {"language": language}
+        if cwd:
+            payload["cwd"] = cwd
+        if env:
+            payload["env"] = dict(env)
+        raw = self._request("POST", f"/instances/{urllib.parse.quote(sid, safe='')}/code/contexts", body=payload)
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid code context payload: {raw!r}")
+        return CodeContextInfo.from_dict(data)
+
+    def list_code_contexts(self, instance_id: str) -> list[CodeContextInfo]:
+        """List active stateful code interpreter contexts via GET /instances/:id/code/contexts."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        raw = self._request("GET", f"/instances/{urllib.parse.quote(sid, safe='')}/code/contexts")
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, list):
+            raise RuntimeError(f"sandbox returned invalid code contexts payload: {raw!r}")
+        return [CodeContextInfo.from_dict(item) for item in data if isinstance(item, dict)]
+
+    def execute_code(
+        self,
+        instance_id: str,
+        context_id: str,
+        code: str,
+        *,
+        timeout_seconds: int | None = None,
+    ) -> CodeExecutionResult:
+        """Execute a code cell in a stateful context via POST /instances/:id/code/contexts/:context_id/execute."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        cid = _validate_path_segment(context_id, "context_id")
+        payload: dict[str, Any] = {"code": code}
+        effective_http_timeout: float | None = None
+        if timeout_seconds is not None:
+            clamped = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+            payload["timeout_seconds"] = clamped
+            effective_http_timeout = max(self.timeout, float(clamped) + 15.0)
+        raw = self._request(
+            "POST",
+            f"/instances/{urllib.parse.quote(sid, safe='')}/code/contexts/{urllib.parse.quote(cid, safe='')}/execute",
+            body=payload,
+            timeout=effective_http_timeout,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid code execution payload: {raw!r}")
+        return CodeExecutionResult.from_dict(data)
+
+    def reset_code_context(self, instance_id: str, context_id: str) -> CodeContextInfo:
+        """Restart the underlying kernel and clear memory via POST /instances/:id/code/contexts/:context_id/reset."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        cid = _validate_path_segment(context_id, "context_id")
+        raw = self._request(
+            "POST",
+            f"/instances/{urllib.parse.quote(sid, safe='')}/code/contexts/{urllib.parse.quote(cid, safe='')}/reset",
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid code context payload: {raw!r}")
+        return CodeContextInfo.from_dict(data)
+
+    def delete_code_context(self, instance_id: str, context_id: str) -> CodeContextDeleteResult:
+        """Terminate and remove a stateful code context via DELETE /instances/:id/code/contexts/:context_id."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        cid = _validate_path_segment(context_id, "context_id")
+        raw = self._request(
+            "DELETE",
+            f"/instances/{urllib.parse.quote(sid, safe='')}/code/contexts/{urllib.parse.quote(cid, safe='')}",
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid code context delete payload: {raw!r}")
+        return CodeContextDeleteResult(
+            context_id=str(data.get("context_id", cid)),
+            deleted=bool(data.get("deleted", True)),
+        )
 
     def stream_exec_job(
         self,

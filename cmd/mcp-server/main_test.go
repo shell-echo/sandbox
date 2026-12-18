@@ -333,3 +333,47 @@ func TestMCPServerSnapshotTools(t *testing.T) {
 		t.Fatalf("expected expected_generation rejection, got isErr=%v msg=%q", isErr, msg)
 	}
 }
+
+func TestMCPServerCodeInterpreterTools(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/instances/inst-1/code/contexts":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"context_id":"ctx_1234","instance_id":"inst-1","language":"python"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/instances/inst-1/code/contexts/ctx_1234/execute":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"context_id":"ctx_1234","execution_count":1,"result":"42","stdout":"","stderr":""}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/instances/inst-1/code/contexts/ctx_1234/reset":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"context_id":"ctx_1234","execution_count":0}}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/instances/inst-1/code/contexts/ctx_1234":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"context_id":"ctx_1234","deleted":true}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer backend.Close()
+
+	srv, err := newServer(backend.URL, "tok", backend.Client())
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	msg, isErr := srv.dispatchTool(context.Background(), "sandbox_code_context_create", json.RawMessage(`{"id":"inst-1"}`))
+	if isErr || !strings.Contains(msg, `"context_id":"ctx_1234"`) {
+		t.Fatalf("sandbox_code_context_create failed: isErr=%v msg=%q", isErr, msg)
+	}
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_code_run", json.RawMessage(`{"id":"inst-1","context_id":"ctx_1234","code":"40+2"}`))
+	if isErr || !strings.Contains(msg, `"result":"42"`) {
+		t.Fatalf("sandbox_code_run failed: isErr=%v msg=%q", isErr, msg)
+	}
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_code_context_reset", json.RawMessage(`{"id":"inst-1","context_id":"ctx_1234"}`))
+	if isErr || !strings.Contains(msg, `"execution_count":0`) {
+		t.Fatalf("sandbox_code_context_reset failed: isErr=%v msg=%q", isErr, msg)
+	}
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_code_context_delete", json.RawMessage(`{"id":"inst-1","context_id":"ctx_1234"}`))
+	if isErr || !strings.Contains(msg, `"deleted":true`) {
+		t.Fatalf("sandbox_code_context_delete failed: isErr=%v msg=%q", isErr, msg)
+	}
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_code_run", json.RawMessage(`{"id":"inst-1","context_id":"../bad","code":"1"}`))
+	if !isErr || !strings.Contains(msg, "invalid context_id") {
+		t.Fatalf("expected invalid context_id error, got isErr=%v msg=%q", isErr, msg)
+	}
+}

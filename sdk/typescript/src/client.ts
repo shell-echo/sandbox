@@ -62,6 +62,59 @@ export type ExecStreamEvent =
   | { event: "chunk"; id?: number; data: ExecOutputChunk }
   | { event: "done"; id?: number; data: ExecJobSnapshot };
 
+export interface CodeContextSpec {
+  language?: "python";
+  cwd?: string;
+  env?: Record<string, string>;
+}
+
+export interface CodeContextInfo {
+  context_id: string;
+  instance_id: string;
+  language: string;
+  runtime_version?: string;
+  cwd?: string;
+  execution_count: number;
+  created_at: string;
+  last_used_at: string;
+}
+
+export interface CodeExecuteOptions {
+  timeoutSeconds?: number;
+}
+
+export interface CodeDisplayItem {
+  mime_type: string;
+  data: string;
+  encoding?: string;
+}
+
+export interface CodeExecutionError {
+  name: string;
+  value: string;
+  traceback: string;
+}
+
+export interface CodeExecutionResult {
+  context_id: string;
+  instance_id: string;
+  execution_count: number;
+  result?: string;
+  stdout: string;
+  stderr: string;
+  truncated?: boolean;
+  timed_out?: boolean;
+  kernel_restarted?: boolean;
+  display_data?: CodeDisplayItem[];
+  error?: CodeExecutionError;
+  duration_ms: number;
+}
+
+export interface CodeContextDeleteResult {
+  context_id: string;
+  deleted: boolean;
+}
+
 export type ComposableAccessMode = "view" | "control";
 
 export interface ComposableCapability {
@@ -578,6 +631,100 @@ export class SandboxClient {
     } finally {
       reader.releaseLock();
     }
+  }
+
+  async createCodeContext(id: string, spec: CodeContextSpec = {}): Promise<CodeContextInfo> {
+    const safeId = assertSafePathSegment(id, "id");
+    const payload: Record<string, unknown> = {
+      language: spec.language ?? "python",
+    };
+    if (spec.cwd) {
+      payload.cwd = spec.cwd;
+    }
+    if (spec.env) {
+      payload.env = spec.env;
+    }
+    const { data: respPayload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/instances/${encodeURIComponent(safeId)}/code/contexts`,
+      payload
+    );
+    const data = unwrapEnvelope<unknown>(respPayload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid code context payload");
+    }
+    return data as CodeContextInfo;
+  }
+
+  async listCodeContexts(id: string): Promise<CodeContextInfo[]> {
+    const safeId = assertSafePathSegment(id, "id");
+    const { data: respPayload, status } = await this.requestWithMeta<unknown>(
+      "GET",
+      `/instances/${encodeURIComponent(safeId)}/code/contexts`
+    );
+    const data = unwrapEnvelope<unknown>(respPayload, status);
+    if (!Array.isArray(data)) {
+      throw new Error("sandbox returned invalid code contexts payload");
+    }
+    return data as CodeContextInfo[];
+  }
+
+  async executeCode(
+    id: string,
+    contextId: string,
+    code: string,
+    options: CodeExecuteOptions = {}
+  ): Promise<CodeExecutionResult> {
+    const safeId = assertSafePathSegment(id, "id");
+    const safeCtxId = assertSafePathSegment(contextId, "contextId");
+    const payload: Record<string, unknown> = { code };
+    let effectiveTimeoutMs = this.timeoutMs;
+    if (options.timeoutSeconds !== undefined) {
+      const clamped = Math.max(1, Math.min(Math.trunc(options.timeoutSeconds), MAX_EXEC_TIMEOUT_SECONDS));
+      payload.timeout_seconds = clamped;
+      effectiveTimeoutMs = Math.max(this.timeoutMs, (clamped + 15) * 1000);
+    }
+    const { data: respPayload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/instances/${encodeURIComponent(safeId)}/code/contexts/${encodeURIComponent(safeCtxId)}/execute`,
+      payload,
+      undefined,
+      undefined,
+      effectiveTimeoutMs
+    );
+    const data = unwrapEnvelope<unknown>(respPayload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid code execution payload");
+    }
+    return data as CodeExecutionResult;
+  }
+
+  async resetCodeContext(id: string, contextId: string): Promise<CodeContextInfo> {
+    const safeId = assertSafePathSegment(id, "id");
+    const safeCtxId = assertSafePathSegment(contextId, "contextId");
+    const { data: respPayload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/instances/${encodeURIComponent(safeId)}/code/contexts/${encodeURIComponent(safeCtxId)}/reset`
+    );
+    const data = unwrapEnvelope<unknown>(respPayload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid code context payload");
+    }
+    return data as CodeContextInfo;
+  }
+
+  async deleteCodeContext(id: string, contextId: string): Promise<CodeContextDeleteResult> {
+    const safeId = assertSafePathSegment(id, "id");
+    const safeCtxId = assertSafePathSegment(contextId, "contextId");
+    const { data: respPayload, status } = await this.requestWithMeta<unknown>(
+      "DELETE",
+      `/instances/${encodeURIComponent(safeId)}/code/contexts/${encodeURIComponent(safeCtxId)}`
+    );
+    const data = unwrapEnvelope<unknown>(respPayload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid code context delete payload");
+    }
+    return data as CodeContextDeleteResult;
   }
 
   // ---------------------------------------------------------------------------

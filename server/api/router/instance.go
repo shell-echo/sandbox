@@ -260,6 +260,88 @@ func (h instanceHandler) streamExecJob(c *gonic.Context) {
 	}
 }
 
+func (h instanceHandler) createCodeContext(c *gonic.Context) {
+	codeSvc, ok := h.service.(instance.CodeInterpreterService)
+	if !ok {
+		c.Resp(internal.ErrInstanceUnsupported.Wrap(instance.ErrCodeInterpreterUnsupported))
+		return
+	}
+	var spec instance.CodeContextSpec
+	if c.Request.Body != nil {
+		if err := decodeJSON(c, &spec); err != nil && !errors.Is(err, io.EOF) {
+			c.Resp(internal.ErrBadRequest.Wrap(err))
+			return
+		}
+	}
+	info, err := codeSvc.CreateCodeContext(c.Request.Context(), c.Param("id"), spec)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(info)
+}
+
+func (h instanceHandler) listCodeContexts(c *gonic.Context) {
+	codeSvc, ok := h.service.(instance.CodeInterpreterService)
+	if !ok {
+		c.Resp(internal.ErrInstanceUnsupported.Wrap(instance.ErrCodeInterpreterUnsupported))
+		return
+	}
+	list, err := codeSvc.ListCodeContexts(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(list)
+}
+
+func (h instanceHandler) executeCode(c *gonic.Context) {
+	codeSvc, ok := h.service.(instance.CodeInterpreterService)
+	if !ok {
+		c.Resp(internal.ErrInstanceUnsupported.Wrap(instance.ErrCodeInterpreterUnsupported))
+		return
+	}
+	var req instance.CodeExecuteRequest
+	if err := decodeJSON(c, &req); err != nil {
+		c.Resp(internal.ErrBadRequest.Wrap(err))
+		return
+	}
+	res, err := codeSvc.ExecuteCode(c.Request.Context(), c.Param("id"), c.Param("context_id"), req)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(res)
+}
+
+func (h instanceHandler) resetCodeContext(c *gonic.Context) {
+	codeSvc, ok := h.service.(instance.CodeInterpreterService)
+	if !ok {
+		c.Resp(internal.ErrInstanceUnsupported.Wrap(instance.ErrCodeInterpreterUnsupported))
+		return
+	}
+	info, err := codeSvc.ResetCodeContext(c.Request.Context(), c.Param("id"), c.Param("context_id"))
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(info)
+}
+
+func (h instanceHandler) deleteCodeContext(c *gonic.Context) {
+	codeSvc, ok := h.service.(instance.CodeInterpreterService)
+	if !ok {
+		c.Resp(internal.ErrInstanceUnsupported.Wrap(instance.ErrCodeInterpreterUnsupported))
+		return
+	}
+	contextID := c.Param("context_id")
+	if err := codeSvc.DeleteCodeContext(c.Request.Context(), c.Param("id"), contextID); err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(map[string]any{"context_id": contextID, "deleted": true})
+}
+
 func (h instanceHandler) remove(c *gonic.Context) {
 	id := c.Param("id")
 	if err := h.service.Remove(c.Request.Context(), id); err != nil {
@@ -292,6 +374,8 @@ func mapInstanceError(err error) error {
 		return internal.ErrInstanceWorkspaceBusy.Wrap(err)
 	case errors.Is(err, instance.ErrWorkspaceProtected):
 		return internal.ErrInstanceWorkspaceProtected.Wrap(err)
+	case errors.Is(err, instance.ErrCodeInterpreterUnsupported):
+		return internal.ErrInstanceUnsupported.Wrap(err)
 	default:
 		return internal.ErrSystem.Wrap(err)
 	}

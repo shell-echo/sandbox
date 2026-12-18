@@ -425,6 +425,81 @@ class TestPythonSDK(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_stateful_code_interpreter_sdk_methods(self):
+        from sandbox import SandboxClient
+
+        class _CodeHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def _send_json(self, payload):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                _ = self.rfile.read(length) if length else b""
+                if self.path == "/instances/sb-1/code/contexts":
+                    self._send_json({"success": True, "data": {"context_id": "ctx_abc123", "instance_id": "sb-1", "language": "python", "runtime_version": "3.15.3"}})
+                    return
+                if self.path == "/instances/sb-1/code/contexts/ctx_abc123/execute":
+                    self._send_json({
+                        "success": True,
+                        "data": {
+                            "context_id": "ctx_abc123",
+                            "instance_id": "sb-1",
+                            "execution_count": 1,
+                            "result": "42",
+                            "stdout": "hi\n",
+                            "stderr": "",
+                            "display_data": [{"mime_type": "text/html", "data": "<b>42</b>"}],
+                            "duration_ms": 5,
+                        },
+                    })
+                    return
+                if self.path == "/instances/sb-1/code/contexts/ctx_abc123/reset":
+                    self._send_json({"success": True, "data": {"context_id": "ctx_abc123", "instance_id": "sb-1", "language": "python", "execution_count": 0}})
+                    return
+                self.send_error(404)
+
+            def do_GET(self):
+                if self.path == "/instances/sb-1/code/contexts":
+                    self._send_json({"success": True, "data": [{"context_id": "ctx_abc123", "instance_id": "sb-1", "language": "python"}]})
+                    return
+                self.send_error(404)
+
+            def do_DELETE(self):
+                if self.path == "/instances/sb-1/code/contexts/ctx_abc123":
+                    self._send_json({"success": True, "data": {"context_id": "ctx_abc123", "deleted": True}})
+                    return
+                self.send_error(404)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CodeHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            client = SandboxClient(endpoint=f"http://127.0.0.1:{srv.server_address[1]}", timeout=5.0)
+            ctx_info = client.create_code_context("sb-1", env={"MODE": "demo"})
+            self.assertEqual(ctx_info.context_id, "ctx_abc123")
+            self.assertEqual(ctx_info.runtime_version, "3.15.3")
+            self.assertEqual(len(client.list_code_contexts("sb-1")), 1)
+            res = client.execute_code("sb-1", "ctx_abc123", "40 + 2", timeout_seconds=15)
+            self.assertEqual(res.result, "42")
+            self.assertEqual(res.display_data[0].mime_type, "text/html")
+            reset_info = client.reset_code_context("sb-1", "ctx_abc123")
+            self.assertEqual(reset_info.execution_count, 0)
+            deleted = client.delete_code_context("sb-1", "ctx_abc123")
+            self.assertTrue(deleted.deleted)
+            with self.assertRaises(ValueError):
+                client.delete_code_context("sb-1", "../bad")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

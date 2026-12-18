@@ -1169,3 +1169,66 @@ test("SandboxClient composable workspace snapshot create, list, restore, and del
   assert.deepEqual(deleted, { snapshot_id: "snap-ts-1", deleted: true });
   await assert.rejects(() => client.deleteSnapshot("../evil"), /safe single path segment/);
 });
+
+test("SandboxClient stateful Python code interpreter create, list, execute, reset, and delete", async () => {
+  const ctxRecord = {
+    context_id: "ctx_ts1234",
+    instance_id: "sb-1",
+    language: "python",
+    runtime_version: "3.15.3",
+    execution_count: 0,
+    created_at: "2026-12-18T00:00:00Z",
+    last_used_at: "2026-12-18T00:00:00Z",
+  };
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      const m = (init.method || "GET").toUpperCase();
+      if (m === "POST" && u.pathname === "/instances/sb-1/code/contexts") {
+        return new Response(JSON.stringify({ success: true, data: ctxRecord }), { status: 200 });
+      }
+      if (m === "GET" && u.pathname === "/instances/sb-1/code/contexts") {
+        return new Response(JSON.stringify({ success: true, data: [ctxRecord] }), { status: 200 });
+      }
+      if (m === "POST" && u.pathname === "/instances/sb-1/code/contexts/ctx_ts1234/execute") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              context_id: "ctx_ts1234",
+              instance_id: "sb-1",
+              execution_count: 1,
+              result: "42",
+              stdout: "ok\n",
+              stderr: "",
+              display_data: [{ mime_type: "text/html", data: "<b>42</b>" }],
+              duration_ms: 4,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (m === "POST" && u.pathname === "/instances/sb-1/code/contexts/ctx_ts1234/reset") {
+        return new Response(JSON.stringify({ success: true, data: ctxRecord }), { status: 200 });
+      }
+      if (m === "DELETE" && u.pathname === "/instances/sb-1/code/contexts/ctx_ts1234") {
+        return new Response(JSON.stringify({ success: true, data: { context_id: "ctx_ts1234", deleted: true } }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const created = await client.createCodeContext("sb-1", { language: "python" });
+  assert.equal(created.context_id, "ctx_ts1234");
+  assert.equal((await client.listCodeContexts("sb-1")).length, 1);
+  const res = await client.executeCode("sb-1", "ctx_ts1234", "40 + 2", { timeoutSeconds: 15 });
+  assert.equal(res.result, "42");
+  assert.equal(res.display_data?.[0]?.mime_type, "text/html");
+  const reset = await client.resetCodeContext("sb-1", "ctx_ts1234");
+  assert.equal(reset.execution_count, 0);
+  const deleted = await client.deleteCodeContext("sb-1", "ctx_ts1234");
+  assert.deepEqual(deleted, { context_id: "ctx_ts1234", deleted: true });
+  await assert.rejects(() => client.deleteCodeContext("sb-1", "../bad"), /safe single path segment/);
+});

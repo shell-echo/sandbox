@@ -1,6 +1,11 @@
 """Zero-dependency Python SDK for sandbox."""
 
 from .client import (
+    CodeContextDeleteResult,
+    CodeContextInfo,
+    CodeDisplayItem,
+    CodeExecutionError,
+    CodeExecutionResult,
     ComposableCapability,
     ComposableGrant,
     ComposableGrantRevokeResult,
@@ -22,6 +27,11 @@ from .client import (
 )
 
 __all__ = [
+    "CodeContextDeleteResult",
+    "CodeContextInfo",
+    "CodeDisplayItem",
+    "CodeExecutionError",
+    "CodeExecutionResult",
     "ComposableCapability",
     "ComposableGrant",
     "ComposableGrantRevokeResult",

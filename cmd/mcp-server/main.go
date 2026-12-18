@@ -207,6 +207,61 @@ func (s *server) tools() []toolDefinition {
 			},
 		},
 		{
+			Name:        "sandbox_code_context_create",
+			Description: "Create a persistent stateful Python code interpreter context inside a running sandbox instance.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string"},
+					"language": map[string]any{"type": "string", "enum": []string{"python"}},
+					"cwd":      map[string]any{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_code_run",
+			Description: "Execute Python code inside a persistent stateful code interpreter context, preserving variables and imports across calls.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "context_id", "code"},
+				"properties": map[string]any{
+					"id":              map[string]any{"type": "string"},
+					"context_id":      map[string]any{"type": "string"},
+					"code":            map[string]any{"type": "string"},
+					"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 300},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_code_context_reset",
+			Description: "Restart a stateful code interpreter kernel and clear its in-memory variables.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "context_id"},
+				"properties": map[string]any{
+					"id":         map[string]any{"type": "string"},
+					"context_id": map[string]any{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_code_context_delete",
+			Description: "Terminate and delete a stateful code interpreter context.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "context_id"},
+				"properties": map[string]any{
+					"id":         map[string]any{"type": "string"},
+					"context_id": map[string]any{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:        "sandbox_remove",
 			Description: "Remove a sandbox instance by ID.",
 			InputSchema: map[string]any{
@@ -607,6 +662,93 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			return jErr.Error(), true
 		}
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/exec/jobs/"+url.PathEscape(safeJobID)+"/cancel", nil)
+	case "sandbox_code_context_create":
+		var a struct {
+			ID       string `json:"id"`
+			Language string `json:"language,omitempty"`
+			Cwd      string `json:"cwd,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" {
+			return "missing required argument: id", true
+		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		reqMap := map[string]any{}
+		if strings.TrimSpace(a.Language) != "" {
+			reqMap["language"] = strings.TrimSpace(a.Language)
+		}
+		if a.Cwd != "" {
+			reqMap["cwd"] = a.Cwd
+		}
+		payload, _ := json.Marshal(reqMap)
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/code/contexts", payload)
+	case "sandbox_code_run":
+		var a struct {
+			ID             string `json:"id"`
+			ContextID      string `json:"context_id"`
+			Code           string `json:"code"`
+			TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" || strings.TrimSpace(a.Code) == "" {
+			return "missing required arguments: id, context_id, and code", true
+		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		safeCtxID, cErr := validatePathSegment(a.ContextID, "context_id")
+		if cErr != nil {
+			return cErr.Error(), true
+		}
+		reqTimeout := defaultBackendTimeout
+		if a.TimeoutSeconds > 0 {
+			clamped := min(a.TimeoutSeconds, maxExecTimeoutSeconds)
+			if candidate := time.Duration(clamped)*time.Second + 15*time.Second; candidate > reqTimeout {
+				reqTimeout = candidate
+			}
+		}
+		reqMap := map[string]any{"code": a.Code}
+		if a.TimeoutSeconds > 0 {
+			reqMap["timeout_seconds"] = a.TimeoutSeconds
+		}
+		payload, _ := json.Marshal(reqMap)
+		status, body, err = s.callBackendWithTimeout(ctx, reqTimeout, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/code/contexts/"+url.PathEscape(safeCtxID)+"/execute", payload)
+	case "sandbox_code_context_reset":
+		var a struct {
+			ID        string `json:"id"`
+			ContextID string `json:"context_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" {
+			return "missing required arguments: id and context_id", true
+		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		safeCtxID, cErr := validatePathSegment(a.ContextID, "context_id")
+		if cErr != nil {
+			return cErr.Error(), true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/code/contexts/"+url.PathEscape(safeCtxID)+"/reset", nil)
+	case "sandbox_code_context_delete":
+		var a struct {
+			ID        string `json:"id"`
+			ContextID string `json:"context_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" {
+			return "missing required arguments: id and context_id", true
+		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		safeCtxID, cErr := validatePathSegment(a.ContextID, "context_id")
+		if cErr != nil {
+			return cErr.Error(), true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodDelete, "/instances/"+url.PathEscape(safeID)+"/code/contexts/"+url.PathEscape(safeCtxID), nil)
 	case "sandbox_remove":
 		id, idErr := extractID()
 		if idErr != nil {

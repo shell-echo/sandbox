@@ -17,4 +17,5 @@ var (
 	ErrInstanceLimitExceeded      = def("instance.limit_exceeded", http.StatusTooManyRequests, "instance limit exceeded")
 	ErrInstanceWorkspaceBusy      = def("instance.workspace_busy", http.StatusConflict, "workspace is attached to another instance")
 	ErrInstanceWorkspaceProtected = def("instance.workspace_protected", http.StatusConflict, "workspace has uncommitted or quarantined data and cannot be automatically removed")
+	ErrInstanceUnsupported        = def("instance.unsupported", http.StatusNotImplemented, "operation not supported by runtime driver")
 )

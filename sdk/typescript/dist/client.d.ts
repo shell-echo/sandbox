@@ -53,6 +53,52 @@ export type ExecStreamEvent = {
     id?: number;
     data: ExecJobSnapshot;
 };
+export interface CodeContextSpec {
+    language?: "python";
+    cwd?: string;
+    env?: Record<string, string>;
+}
+export interface CodeContextInfo {
+    context_id: string;
+    instance_id: string;
+    language: string;
+    runtime_version?: string;
+    cwd?: string;
+    execution_count: number;
+    created_at: string;
+    last_used_at: string;
+}
+export interface CodeExecuteOptions {
+    timeoutSeconds?: number;
+}
+export interface CodeDisplayItem {
+    mime_type: string;
+    data: string;
+    encoding?: string;
+}
+export interface CodeExecutionError {
+    name: string;
+    value: string;
+    traceback: string;
+}
+export interface CodeExecutionResult {
+    context_id: string;
+    instance_id: string;
+    execution_count: number;
+    result?: string;
+    stdout: string;
+    stderr: string;
+    truncated?: boolean;
+    timed_out?: boolean;
+    kernel_restarted?: boolean;
+    display_data?: CodeDisplayItem[];
+    error?: CodeExecutionError;
+    duration_ms: number;
+}
+export interface CodeContextDeleteResult {
+    context_id: string;
+    deleted: boolean;
+}
 export type ComposableAccessMode = "view" | "control";
 export interface ComposableCapability {
     id: string;
@@ -167,6 +213,11 @@ export declare class SandboxClient {
         afterSeq?: number;
         signal?: AbortSignal;
     }): AsyncGenerator<ExecStreamEvent, void, void>;
+    createCodeContext(id: string, spec?: CodeContextSpec): Promise<CodeContextInfo>;
+    listCodeContexts(id: string): Promise<CodeContextInfo[]>;
+    executeCode(id: string, contextId: string, code: string, options?: CodeExecuteOptions): Promise<CodeExecutionResult>;
+    resetCodeContext(id: string, contextId: string): Promise<CodeContextInfo>;
+    deleteCodeContext(id: string, contextId: string): Promise<CodeContextDeleteResult>;
     listCapabilities(): Promise<ComposableCapability[]>;
     createWorkspace(options: CreateComposableWorkspaceOptions): Promise<ComposableWorkspace>;
     listWorkspaces(): Promise<ComposableWorkspace[]>;
