@@ -35,9 +35,10 @@ fi
 
 WORK_DIR="$(mktemp -d /tmp/sbx-smoke-XXXXXX)"
 UDS_ROOT="$(mktemp -d /tmp/sbx-uds-XXXXXX)"
+STATE_DIR="${WORK_DIR}/state"
 POSIX_ROOT="${WORK_DIR}/workspaces"
 PLUGINS_DIR="${WORK_DIR}/plugins"
-REPO_FILE="${WORK_DIR}/instances.json"
+REPO_FILE="${STATE_DIR}/instances.json"
 AUTH_FILE="${WORK_DIR}/local-auth.json"
 CFG_FILE="${WORK_DIR}/config.toml"
 SERVER_LOG="${WORK_DIR}/sandbox-serve.log"
@@ -46,7 +47,7 @@ GW_PORT="${SANDBOX_SMOKE_GW_PORT:-18085}"
 NS="smoke-$$"
 CTRL="ctrl-smoke-$$"
 
-mkdir -p "${POSIX_ROOT}" "${PLUGINS_DIR}"
+mkdir -p "${STATE_DIR}" "${POSIX_ROOT}" "${PLUGINS_DIR}"
 
 SERVER_PID=""
 SANDBOX_BIN="${SANDBOX_BIN:-}"
