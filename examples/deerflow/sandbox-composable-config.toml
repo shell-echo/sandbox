@@ -1,0 +1,110 @@
+# Composable sandbox serve configuration for DeerFlow integration.
+# Uses the lean `coding-dev` CLI base (bash + git + python3 + node + ripgrep),
+# POSIX workspace storage (enabling SHA-256 verified workspace snapshots),
+# an optional stateless WarmPool capability (`coding-dev-warm`) for instant
+# ephemeral checkouts, and bearer token authentication.
+#
+# Prerequisites:
+#   1. Build the lean coding-dev image (~100 MiB vs ~1.8 GiB full / ~12 GiB AIO):
+#        docker build -t sandbox/coding-dev:local profiles/coding-dev/image
+#   2. Create a mode-0600 credentials file (e.g. data/deerflow-auth.json):
+#        {
+#          "version": 1,
+#          "principals": [
+#            {
+#              "subject": "deerflow-agent",
+#              "tenant_id": "deerflow-local",
+#              "token_sha256": "<sha256-hex-of-your-bearer-token>",
+#              "scopes": ["instances:admin", "composable:read", "composable:rw", "composable:grant"]
+#            }
+#          ]
+#        }
+#   3. Run:
+#        ./sandbox serve --config examples/deerflow/sandbox-composable-config.toml
+#      (On macOS Docker Desktop, export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" if needed.)
+
+[application]
+name = "sandbox"
+mode = "development"
+
+[server.api]
+host = "127.0.0.1"
+port = 8080
+
+[server.api_auth]
+mode = "bearer_file"
+credentials_file = "data/deerflow-auth.json"
+
+[repository]
+driver = "file"
+
+[repository.file]
+path = "data/deerflow-composable-state/instances.json"
+
+[runtime]
+driver = "docker"
+
+[runtime.docker]
+image = "sandbox/coding-dev:local"
+pull_policy = "never"
+memory_bytes = 1073741824
+nano_cpus = 2000000000
+pids_limit = 512
+operation_timeout_seconds = 30
+pull_timeout_seconds = 120
+stop_timeout_seconds = 5
+user = "1000:1000"
+command = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"]
+namespace = "deerflow-comp"
+controller_id = "deerflow-composable-local"
+
+[runtime.docker.workspace_storage]
+mode = "posix"
+
+[runtime.docker.workspace_storage.posix]
+root = "data/deerflow-composable-workspaces"
+require_mount = false   # Set true with a dedicated mount point in production
+
+[composable]
+enabled = true
+default_workload_user = "1000:1000"
+max_total_slots = 16
+max_total_memory_bytes = 8589934592
+max_workspace_slots = 4
+max_workspace_memory_bytes = 4294967296
+slot_idle_ttl_seconds = 600
+slot_idle_protected_capabilities = ["coding-dev", "coding", "full"]
+
+# Lean persistent CLI base for thread-scoped DeerFlow workspaces (shared /mnt/user-data + snapshots)
+[capabilities.coding-dev]
+enabled = true
+image = "sandbox/coding-dev:local"
+workspace_mount_mode = "rw"
+warm_min_ready = 0
+warm_max_idle = 0
+
+# Stateless WarmPool standby capability for instant (<50ms) ephemeral DeerFlow sessions
+[capabilities.coding-dev-warm]
+enabled = true
+adapter = "exec"
+description = "Pre-warmed stateless coding-dev slot with ephemeral tmpfs /mnt/user-data"
+image = "sandbox/coding-dev:local"
+command = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"]
+working_directory = "/mnt/user-data"
+workspace_mount_mode = "none"
+memory_bytes = 1073741824
+nano_cpus = 2000000000
+pids_limit = 512
+warm_min_ready = 2
+warm_max_idle = 4
+warm_max_age_seconds = 300
+tmpfs = { "/tmp" = "rw,nosuid,nodev,size=128m,mode=1777", "/home/sandbox/.cache" = "rw,nosuid,nodev,size=256m,mode=0700", "/mnt/user-data" = "rw,nosuid,nodev,size=256m,mode=0770" }
+
+# Minimal Alpine coding slot (on-demand zero-resident plug-in)
+[capabilities.coding]
+enabled = true
+warm_min_ready = 0
+warm_max_idle = 0
+
+[logger]
+level = "info"

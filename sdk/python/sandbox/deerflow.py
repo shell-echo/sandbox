@@ -2,9 +2,19 @@
 
 Configure in DeerFlow's ``config.yaml``::
 
+    # Legacy /instances mode (default, 100% backward compatible):
     sandbox:
       use: sandbox.deerflow:DeerFlowSandboxProvider
       endpoint: http://127.0.0.1:8080
+      bash_command_timeout: 120
+
+    # Composable workspaces mode (coding-dev base + WarmPool + on-demand slots & snapshots):
+    sandbox:
+      use: sandbox.deerflow:DeerFlowSandboxProvider
+      backend: composable
+      endpoint: http://127.0.0.1:8080
+      api_token: $SANDBOX_TOKEN
+      base_capability: coding-dev
       bash_command_timeout: 120
 """
 
@@ -19,6 +29,7 @@ import shlex
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 try:
@@ -45,11 +56,31 @@ except ImportError as exc:  # pragma: no cover - requires deerflow-harness
         "sandbox.deerflow requires DeerFlow's harness package ('deerflow-harness') to be installed."
     ) from exc
 
-from .client import MAX_EXEC_TIMEOUT_SECONDS, SandboxClient, SandboxError, SandboxSession
+from .client import (
+    MAX_EXEC_TIMEOUT_SECONDS,
+    CodeContextDeleteResult,
+    ComposableCapability,
+    ComposableEnsureResult,
+    ComposableSlot,
+    ComposableSlotDetachResult,
+    ComposableSnapshot,
+    ComposableSnapshotDeleteResult,
+    ComposableWorkspace,
+    ComposableWorkspaceSession,
+    SandboxClient,
+    SandboxError,
+    SandboxSession,
+    WorkspaceCodeContextInfo,
+    WorkspaceCodeExecutionResult,
+    _validate_capability_id,
+)
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_ENDPOINT = "http://127.0.0.1:8080"
+DEFAULT_BACKEND = "instances"
+VALID_BACKENDS = frozenset({"instances", "composable"})
+DEFAULT_BASE_CAPABILITY = "coding-dev"
 DEFAULT_REQUEST_TIMEOUT = 60.0
 DEFAULT_COMMAND_TIMEOUT = 120.0
 DEFAULT_VOLUME_PREFIX = "df-ws-"
@@ -83,7 +114,7 @@ def _resolve_download_path(path: str) -> str:
 
 
 class DeerFlowSandbox(Sandbox):
-    """DeerFlow :class:`Sandbox` backed by one running shell-echo/sandbox instance."""
+    """DeerFlow :class:`Sandbox` backed by one shell-echo/sandbox instance or composable workspace."""
 
     artifact_root = VIRTUAL_PATH_PREFIX
     persistent_shell_sessions = False
@@ -100,14 +131,73 @@ class DeerFlowSandbox(Sandbox):
         default_cwd: str = "/mnt/user-data/workspace",
         default_timeout: float = DEFAULT_COMMAND_TIMEOUT,
         prefer_bash: bool = True,
+        backend: str = DEFAULT_BACKEND,
+        base_capability: str | None = None,
+        workspace_generation: int | None = None,
+        workspace_etag: str | None = None,
+        session: SandboxSession | None = None,
+        ephemeral_warm: bool = False,
     ) -> None:
         super().__init__(id)
+        if backend not in VALID_BACKENDS:
+            raise ValueError(f"invalid backend: {backend!r} (expected one of {sorted(VALID_BACKENDS)})")
         self.instance_id = instance_id
-        self._session = SandboxSession(instance_id, client)
+        self._client = client
+        self._backend = backend
+        self._ephemeral_warm = bool(ephemeral_warm)
+        if session is not None:
+            self._session = session
+            self._base_capability = (
+                session.default_capability
+                if isinstance(session, ComposableWorkspaceSession)
+                else base_capability
+            )
+        elif backend == "composable":
+            cap = _validate_capability_id(base_capability or DEFAULT_BASE_CAPABILITY, "base_capability")
+            self._base_capability = cap
+            self._session = ComposableWorkspaceSession(
+                instance_id,
+                client,
+                default_capability=cap,
+                generation=workspace_generation,
+                etag=workspace_etag,
+            )
+        else:
+            self._base_capability = None
+            self._session = SandboxSession(instance_id, client)
         self._default_env = dict(default_env or {})
         self._default_cwd = default_cwd
         self._default_timeout = float(default_timeout)
         self._prefer_bash = prefer_bash
+
+    @property
+    def backend(self) -> str:
+        return self._backend
+
+    @property
+    def workspace_id(self) -> str | None:
+        return self.instance_id if self._backend == "composable" else None
+
+    @property
+    def base_capability(self) -> str | None:
+        return self._base_capability
+
+    @property
+    def workspace_generation(self) -> int | None:
+        if isinstance(self._session, ComposableWorkspaceSession):
+            return self._session.generation
+        return None
+
+    @property
+    def workspace_etag(self) -> str | None:
+        if isinstance(self._session, ComposableWorkspaceSession):
+            return self._session.etag
+        return None
+
+    def _require_composable_session(self, action: str) -> ComposableWorkspaceSession:
+        if not isinstance(self._session, ComposableWorkspaceSession):
+            raise RuntimeError(f"{action} requires backend='composable'")
+        return self._session
 
     def _timeout_seconds(self, timeout: float | None) -> int:
         eff = self._default_timeout if timeout is None else float(timeout)
@@ -115,37 +205,18 @@ class DeerFlowSandbox(Sandbox):
             raise ValueError(f"timeout must be positive, got {timeout}")
         return max(1, min(int(math.ceil(eff)), MAX_EXEC_TIMEOUT_SECONDS))
 
-    def execute_command(
-        self,
-        command: str,
-        env: dict[str, str] | None = None,
-        timeout: float | None = None,
-    ) -> str:
-        _validate_extra_env(env)
-        merged_env = {**self._default_env, **(env or {})} or None
-        timeout_seconds = self._timeout_seconds(timeout)
-
-        # Prefer bash when present in the runtime image (e.g. sandbox-full) so
-        # bashisms work, while gracefully falling back to POSIX /bin/sh.
+    def _wrap_command(self, command: str) -> str:
+        # Prefer bash when present in the runtime image (e.g. coding-dev / sandbox-full)
+        # so bashisms work, while gracefully falling back to POSIX /bin/sh.
         if self._prefer_bash:
-            wrapped = (
+            return (
                 f"if [ -x /bin/bash ]; then exec /bin/bash -c {shlex.quote(command)}; "
                 f"else exec /bin/sh -c {shlex.quote(command)}; fi"
             )
-        else:
-            wrapped = command
+        return command
 
-        try:
-            res = self._session.exec_raw(
-                wrapped,
-                cwd=self._default_cwd,
-                env=merged_env,
-                timeout_seconds=timeout_seconds,
-            )
-        except Exception as exc:
-            logger.error("Failed to execute command in sandbox %s (%s): %s", self.id, self.instance_id, exc)
-            return CommandOutput(f"Error: {exc}", exit_code=1)
-
+    @staticmethod
+    def _format_command_output(res: Any) -> CommandOutput:
         output = res.stdout
         if res.stderr:
             if output and not output.endswith("\n"):
@@ -158,6 +229,148 @@ class DeerFlowSandbox(Sandbox):
                 else f"Command exited with code {res.exit_code}"
             )
         return CommandOutput(output if output else "(no output)", exit_code=res.exit_code)
+
+    def execute_command(
+        self,
+        command: str,
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> str:
+        _validate_extra_env(env)
+        merged_env = {**self._default_env, **(env or {})} or None
+        timeout_seconds = self._timeout_seconds(timeout)
+        wrapped = self._wrap_command(command)
+
+        try:
+            res = self._session.exec_raw(
+                wrapped,
+                cwd=self._default_cwd,
+                env=merged_env,
+                timeout_seconds=timeout_seconds,
+            )
+        except Exception as exc:
+            logger.error("Failed to execute command in sandbox %s (%s): %s", self.id, self.instance_id, exc)
+            return CommandOutput(f"Error: {exc}", exit_code=1)
+
+        return self._format_command_output(res)
+
+    def execute_in_capability(
+        self,
+        capability: str,
+        command: str,
+        *,
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> str:
+        """Execute a command routed to a specific composable capability slot (auto-attaching if needed)."""
+        session = self._require_composable_session("execute_in_capability")
+        cap = _validate_capability_id(capability)
+        _validate_extra_env(env)
+        merged_env = {**self._default_env, **(env or {})} or None
+        timeout_seconds = self._timeout_seconds(timeout)
+        wrapped = self._wrap_command(command)
+
+        try:
+            res = session.exec_raw(
+                wrapped,
+                cwd=self._default_cwd,
+                env=merged_env,
+                timeout_seconds=timeout_seconds,
+                capability=cap,
+            )
+        except Exception as exc:
+            logger.error(
+                "Failed to execute command in sandbox %s (%s, capability=%s): %s",
+                self.id,
+                self.instance_id,
+                cap,
+                exc,
+            )
+            return CommandOutput(f"Error: {exc}", exit_code=1)
+
+        return self._format_command_output(res)
+
+    def inspect_workspace(self) -> ComposableWorkspace:
+        return self._require_composable_session("inspect_workspace").inspect()
+
+    def ensure_capability(
+        self,
+        capability: str,
+        *,
+        access_mode: str | None = None,
+    ) -> ComposableEnsureResult:
+        return self._require_composable_session("ensure_capability").ensure_capability(
+            capability, access_mode=access_mode
+        )
+
+    def attach_capability(
+        self,
+        capability: str,
+        *,
+        access_mode: str | None = None,
+    ) -> ComposableSlot:
+        return self._require_composable_session("attach_capability").attach_slot(
+            capability, access_mode=access_mode
+        )
+
+    def detach_capability(self, capability: str) -> ComposableSlotDetachResult:
+        return self._require_composable_session("detach_capability").detach_slot(capability)
+
+    def create_snapshot(
+        self,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> ComposableSnapshot:
+        return self._require_composable_session("create_snapshot").create_snapshot(
+            name=name, description=description
+        )
+
+    def list_snapshots(self) -> list[ComposableSnapshot]:
+        return self._require_composable_session("list_snapshots").list_snapshots()
+
+    def restore_snapshot(self, snapshot_id: str) -> ComposableSnapshot:
+        return self._require_composable_session("restore_snapshot").restore_snapshot(snapshot_id)
+
+    def delete_snapshot(self, snapshot_id: str) -> ComposableSnapshotDeleteResult:
+        return self._require_composable_session("delete_snapshot").delete_snapshot(snapshot_id)
+
+    def create_code_context(
+        self,
+        *,
+        capability: str | None = None,
+        language: str = "python",
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+    ) -> WorkspaceCodeContextInfo:
+        _validate_extra_env(env)
+        merged_env = {**self._default_env, **(env or {})} or None
+        return self._require_composable_session("create_code_context").create_code_context(
+            capability=capability,
+            language=language,
+            cwd=cwd or self._default_cwd,
+            env=merged_env,
+        )
+
+    def list_code_contexts(self) -> list[WorkspaceCodeContextInfo]:
+        return self._require_composable_session("list_code_contexts").list_code_contexts()
+
+    def execute_code(
+        self,
+        context_id: str,
+        code: str,
+        *,
+        timeout_seconds: int | None = None,
+    ) -> WorkspaceCodeExecutionResult:
+        return self._require_composable_session("execute_code").execute_code(
+            context_id, code, timeout_seconds=timeout_seconds
+        )
+
+    def reset_code_context(self, context_id: str) -> WorkspaceCodeContextInfo:
+        return self._require_composable_session("reset_code_context").reset_code_context(context_id)
+
+    def delete_code_context(self, context_id: str) -> CodeContextDeleteResult:
+        return self._require_composable_session("delete_code_context").delete_code_context(context_id)
 
     def read_file(
         self,
@@ -313,7 +526,13 @@ class DeerFlowSandbox(Sandbox):
 
 
 class DeerFlowSandboxProvider(SandboxProvider):
-    """DeerFlow :class:`SandboxProvider` backed by the shell-echo/sandbox HTTP API."""
+    """DeerFlow :class:`SandboxProvider` backed by the shell-echo/sandbox HTTP API.
+
+    Supports both the legacy ``/instances`` backend (``backend="instances"``, default)
+    and the Local Composable Workspaces backend (``backend="composable"``) with
+    ``coding-dev`` lightweight base, server-side WarmPool, on-demand capability
+    slots, stateful Python code contexts, and workspace snapshots.
+    """
 
     uses_thread_data_mounts = False
     supports_instance_recovery = False
@@ -334,8 +553,25 @@ class DeerFlowSandboxProvider(SandboxProvider):
         prefer_bash: bool | None = None,
         replicas: int | None = None,
         client: SandboxClient | None = None,
+        *,
+        backend: str | None = None,
+        base_capability: str | None = None,
+        initial_capabilities: Sequence[str] | None = None,
+        warm_capability: str | None = None,
+        prefer_warm_for_ephemeral: bool | None = None,
+        auto_snapshot_on_release: bool | None = None,
     ) -> None:
         cfg = self._load_sandbox_config()
+        resolved_backend = str(
+            backend
+            if backend is not None
+            else getattr(cfg, "backend", None) or DEFAULT_BACKEND
+        ).strip().lower()
+        if resolved_backend not in VALID_BACKENDS:
+            raise ValueError(
+                f"invalid backend: {resolved_backend!r} (expected one of {sorted(VALID_BACKENDS)})"
+            )
+
         resolved_endpoint = (
             endpoint
             or getattr(cfg, "endpoint", None)
@@ -409,11 +645,60 @@ class DeerFlowSandboxProvider(SandboxProvider):
         if resolved_replicas is not None and int(resolved_replicas) <= 0:
             raise ValueError("replicas must be positive")
 
+        raw_base_cap = (
+            base_capability
+            if base_capability is not None
+            else getattr(cfg, "base_capability", None) or DEFAULT_BASE_CAPABILITY
+        )
+        resolved_base_cap = _validate_capability_id(str(raw_base_cap), "base_capability")
+
+        raw_initial_caps = (
+            initial_capabilities
+            if initial_capabilities is not None
+            else getattr(cfg, "initial_capabilities", None)
+        )
+        resolved_initial_caps: tuple[str, ...] = ()
+        if raw_initial_caps is not None:
+            if isinstance(raw_initial_caps, (str, bytes)):
+                raise ValueError("initial_capabilities must be a sequence of capability IDs, not a string")
+            deduped: list[str] = []
+            for item in raw_initial_caps:
+                cap_id = _validate_capability_id(str(item), "initial_capabilities item")
+                if cap_id not in deduped:
+                    deduped.append(cap_id)
+            resolved_initial_caps = tuple(deduped)
+
+        raw_warm_cap = (
+            warm_capability
+            if warm_capability is not None
+            else getattr(cfg, "warm_capability", None)
+        )
+        resolved_warm_cap: str | None = None
+        if raw_warm_cap is not None and str(raw_warm_cap).strip() != "":
+            resolved_warm_cap = _validate_capability_id(str(raw_warm_cap).strip(), "warm_capability")
+
+        resolved_prefer_warm = (
+            bool(prefer_warm_for_ephemeral)
+            if prefer_warm_for_ephemeral is not None
+            else bool(getattr(cfg, "prefer_warm_for_ephemeral", True))
+        )
+        resolved_auto_snapshot = (
+            bool(auto_snapshot_on_release)
+            if auto_snapshot_on_release is not None
+            else bool(getattr(cfg, "auto_snapshot_on_release", False))
+        )
+
         self._client = client or SandboxClient(
             endpoint=resolved_endpoint,
             api_token=resolved_token,
             timeout=resolved_req_timeout,
         )
+        self._backend = resolved_backend
+        self._base_capability = resolved_base_cap
+        self._initial_capabilities = resolved_initial_caps
+        self._warm_capability = resolved_warm_cap
+        self._prefer_warm_for_ephemeral = resolved_prefer_warm
+        self._auto_snapshot_on_release = resolved_auto_snapshot
         self._command_timeout = resolved_cmd_timeout
         self._default_env = resolved_env
         self._use_workspace_volume = resolved_use_volume
@@ -426,10 +711,11 @@ class DeerFlowSandboxProvider(SandboxProvider):
 
         self._lock = threading.Lock()
         self._sandboxes: dict[str, DeerFlowSandbox] = {}
-        # Keyed by immutable physical instance_id so repeated release failures
-        # for the same scope never overwrite earlier unreleased containers.
+        # Keyed by immutable physical instance_id / workspace_id so repeated
+        # release failures never overwrite earlier unreleased containers.
         self._releasing_instances: dict[str, tuple[str, tuple[str, str] | None]] = {}
         self._orphan_instances: set[str] = set()
+        self._instance_generations: dict[str, int] = {}
         self._destroying_events: dict[str, threading.Event] = {}
         self._reserved: int = 0
         self._pending_scopes: dict[tuple[str, str], _PendingAcquire] = {}
@@ -437,6 +723,10 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._id_to_scope: dict[str, tuple[str, str]] = {}
         self._shutdown_called = False
         atexit.register(self.shutdown)
+
+    @property
+    def backend(self) -> str:
+        return self._backend
 
     @staticmethod
     def _load_sandbox_config() -> Any:
@@ -446,8 +736,15 @@ class DeerFlowSandboxProvider(SandboxProvider):
             return None
 
     def sandbox_network_mode(self) -> str:
-        # Local Docker runtime enforces NetworkMode="none".
+        # Both local Docker /instances and /composable slots enforce NetworkMode="none".
         return "isolated"
+
+    def _derive_scope_digest(self, uid: str, tid: str) -> str:
+        if self._volume_key_version == "v2":
+            # Length-prefixed 128-bit digest eliminates ':' delimiter ambiguity.
+            key_material = f"v2:{len(uid)}:{uid}:{len(tid)}:{tid}"
+            return hashlib.sha256(key_material.encode("utf-8")).hexdigest()[:32]
+        return hashlib.sha256(f"{uid}:{tid}".encode("utf-8")).hexdigest()[:16]
 
     def _prepare_instance_spec(
         self, thread_id: str | None, user_id: str | None
@@ -470,14 +767,52 @@ class DeerFlowSandboxProvider(SandboxProvider):
             # Use full 128-bit randomness for anonymous (no thread_id) workspaces
             # instead of the 24-bit display suffix so persisted volumes do not collide.
             tid = normalized_thread_id if normalized_thread_id is not None else anonymous_workspace_id
-            if self._volume_key_version == "v2":
-                # Length-prefixed 128-bit digest eliminates ':' delimiter ambiguity.
-                key_material = f"v2:{len(uid)}:{uid}:{len(tid)}:{tid}"
-                vol_digest = hashlib.sha256(key_material.encode("utf-8")).hexdigest()[:32]
-            else:
-                vol_digest = hashlib.sha256(f"{uid}:{tid}".encode("utf-8")).hexdigest()[:16]
+            vol_digest = self._derive_scope_digest(uid, tid)
             spec["workspace_volume"] = f"{self._volume_prefix}{vol_digest}"
         return sandbox_id, spec
+
+    def _prepare_composable_spec(
+        self, thread_id: str | None, user_id: str | None
+    ) -> tuple[str, dict[str, Any]]:
+        normalized_thread_id = thread_id if (thread_id is not None and thread_id != "") else None
+        uid = user_id or ""
+        if normalized_thread_id is not None:
+            sandbox_id = derive_sandbox_scope_token(user_id=uid, thread_id=normalized_thread_id)
+        else:
+            sandbox_id = uuid.uuid4().hex[:12]
+
+        anonymous_workspace_id = uuid.uuid4().hex
+        is_persistent = self._use_workspace_volume and normalized_thread_id is not None
+        if is_persistent:
+            digest = self._derive_scope_digest(uid, normalized_thread_id)
+            workspace_id = f"{self._volume_prefix}{digest}"
+        else:
+            # Ephemeral or anonymous session: still validate UTF-8 on uid/tid inputs
+            # before taking any capacity reservation, and use full 128-bit entropy.
+            uid.encode("utf-8")
+            workspace_id = f"{self._volume_prefix}e-{anonymous_workspace_id}"
+
+        use_warm = (
+            self._warm_capability is not None
+            and (
+                not self._use_workspace_volume
+                or (normalized_thread_id is None and self._prefer_warm_for_ephemeral)
+            )
+        )
+        primary_cap = self._warm_capability if (use_warm and self._warm_capability is not None) else self._base_capability
+        caps: list[str] = [primary_cap]
+        for cap in self._initial_capabilities:
+            if use_warm and cap == self._base_capability:
+                continue
+            if cap not in caps:
+                caps.append(cap)
+
+        return sandbox_id, {
+            "workspace_id": workspace_id,
+            "capabilities": caps,
+            "primary_capability": primary_cap,
+            "ephemeral_warm": use_warm,
+        }
 
     @staticmethod
     def _is_workspace_busy_error(exc: SandboxError) -> bool:
@@ -504,12 +839,29 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 if self._workspace_busy_backoff > 0:
                     time.sleep(self._workspace_busy_backoff * (attempt + 1))
 
+    def _create_workspace_with_busy_retry(
+        self, workspace_id: str, capabilities: Sequence[str]
+    ) -> ComposableWorkspace:
+        attempts = self._workspace_busy_retries + 1
+        for attempt in range(attempts):
+            try:
+                return self._client.create_workspace(workspace_id, capabilities)
+            except SandboxError as exc:
+                if not self._is_workspace_busy_error(exc) or attempt + 1 >= attempts:
+                    raise
+                if self._workspace_busy_backoff > 0:
+                    time.sleep(self._workspace_busy_backoff * (attempt + 1))
+        raise RuntimeError("unreachable")  # pragma: no cover
+
     def acquire(self, thread_id: str | None = None, *, user_id: str | None = None) -> str:
         normalized_thread_id = thread_id if (thread_id is not None and thread_id != "") else None
         scope_key = (user_id or "", normalized_thread_id) if normalized_thread_id is not None else None
         # Perform all fallible identity/spec preparation BEFORE taking any capacity
         # reservation so malformed inputs or UTF-8 errors can never leak _reserved.
-        sandbox_id, spec = self._prepare_instance_spec(normalized_thread_id, user_id)
+        if self._backend == "composable":
+            sandbox_id, spec = self._prepare_composable_spec(normalized_thread_id, user_id)
+        else:
+            sandbox_id, spec = self._prepare_instance_spec(normalized_thread_id, user_id)
 
         pending: _PendingAcquire | None = None
         while True:
@@ -558,21 +910,47 @@ class DeerFlowSandboxProvider(SandboxProvider):
         instance_id = ""
         destroy_after_unlock = False
         try:
-            resp = self._create_instance_with_busy_retry(spec)
-            data = resp.get("data", resp) if isinstance(resp, dict) else {}
-            instance_id = str(data.get("id") or "")
-            if not instance_id:
-                raise RuntimeError(f"sandbox returned no instance id: {resp!r}")
+            if self._backend == "composable":
+                ws = self._create_workspace_with_busy_retry(
+                    spec["workspace_id"], spec["capabilities"]
+                )
+                instance_id = ws.id
+                if not instance_id:
+                    raise RuntimeError(f"sandbox returned no workspace id: {ws!r}")
+                if ws.generation > 0:
+                    with self._lock:
+                        self._instance_generations[instance_id] = ws.generation
+                sb = DeerFlowSandbox(
+                    id=sandbox_id,
+                    instance_id=instance_id,
+                    client=self._client,
+                    default_env=self._default_env,
+                    default_timeout=self._command_timeout,
+                    prefer_bash=self._prefer_bash,
+                    backend="composable",
+                    base_capability=spec["primary_capability"],
+                    workspace_generation=ws.generation,
+                    workspace_etag=ws.etag,
+                    ephemeral_warm=bool(spec.get("ephemeral_warm", False)),
+                )
+            else:
+                resp = self._create_instance_with_busy_retry(spec)
+                data = resp.get("data", resp) if isinstance(resp, dict) else {}
+                instance_id = str(data.get("id") or "")
+                if not instance_id:
+                    raise RuntimeError(f"sandbox returned no instance id: {resp!r}")
 
-            self._client.start_instance(instance_id)
-            sb = DeerFlowSandbox(
-                id=sandbox_id,
-                instance_id=instance_id,
-                client=self._client,
-                default_env=self._default_env,
-                default_timeout=self._command_timeout,
-                prefer_bash=self._prefer_bash,
-            )
+                self._client.start_instance(instance_id)
+                sb = DeerFlowSandbox(
+                    id=sandbox_id,
+                    instance_id=instance_id,
+                    client=self._client,
+                    default_env=self._default_env,
+                    default_timeout=self._command_timeout,
+                    prefer_bash=self._prefer_bash,
+                    backend="instances",
+                )
+
             bootstrap = sb._session.exec_raw(_BOOTSTRAP_COMMAND, cwd="/", timeout_seconds=15)
             if bootstrap.exit_code != 0:
                 detail = bootstrap.stderr.strip() or bootstrap.stdout.strip() or f"exit {bootstrap.exit_code}"
@@ -634,6 +1012,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 else:
                     done_event = threading.Event()
                     self._destroying_events[instance_id] = done_event
+                    expected_gen = self._instance_generations.get(instance_id)
                     break
             inflight.wait()
             with self._lock:
@@ -648,33 +1027,49 @@ class DeerFlowSandboxProvider(SandboxProvider):
         remove_err: Exception | None = None
         removed_confirmed = False
         try:
-            try:
-                self._client.stop_instance(instance_id)
-            except SandboxError as exc:
-                if exc.status not in (404, 409):
-                    stop_err = exc
-            except Exception as exc:
-                stop_err = exc
-            try:
-                self._client.remove_instance(instance_id)
-                removed_confirmed = True
-            except SandboxError as exc:
-                if exc.status == 404:
+            if self._backend == "composable":
+                try:
+                    self._client.destroy_workspace(
+                        instance_id,
+                        expected_generation=expected_gen if (expected_gen and expected_gen > 0) else None,
+                    )
                     removed_confirmed = True
-                else:
+                except SandboxError as exc:
+                    if exc.status == 404:
+                        removed_confirmed = True
+                    else:
+                        remove_err = exc
+                except Exception as exc:
                     remove_err = exc
-            except Exception as exc:
-                remove_err = exc
+            else:
+                try:
+                    self._client.stop_instance(instance_id)
+                except SandboxError as exc:
+                    if exc.status not in (404, 409):
+                        stop_err = exc
+                except Exception as exc:
+                    stop_err = exc
+                try:
+                    self._client.remove_instance(instance_id)
+                    removed_confirmed = True
+                except SandboxError as exc:
+                    if exc.status == 404:
+                        removed_confirmed = True
+                    else:
+                        remove_err = exc
+                except Exception as exc:
+                    remove_err = exc
         finally:
             # Only release physical capacity tracking once removal is explicitly
             # confirmed (HTTP 2xx or 404). BaseException interruptions (such as
             # KeyboardInterrupt or SystemExit) leave removed_confirmed=False so
-            # physical instances are never silently dropped from capacity accounting.
+            # physical instances/workspaces are never silently dropped from capacity accounting.
             with self._lock:
                 self._destroying_events.pop(instance_id, None)
                 if removed_confirmed:
                     self._releasing_instances.pop(instance_id, None)
                     self._orphan_instances.discard(instance_id)
+                    self._instance_generations.pop(instance_id, None)
                 elif track_as_orphan:
                     self._orphan_instances.add(instance_id)
             done_event.set()
@@ -703,8 +1098,75 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 return None
             return self._sandboxes.get(sandbox_id)
 
+    def _require_composable_provider(self, action: str) -> None:
+        if self._backend != "composable":
+            raise RuntimeError(f"{action} requires backend='composable'")
+
+    def _require_active_composable_sandbox(self, sandbox_id: str, action: str) -> DeerFlowSandbox:
+        self._require_composable_provider(action)
+        with self._lock:
+            sb = self._sandboxes.get(sandbox_id)
+        if sb is None:
+            raise KeyError(f"sandbox {sandbox_id!r} is not active")
+        return sb
+
+    def list_capabilities(self) -> list[ComposableCapability]:
+        """Discover enabled declarative capabilities when running with backend='composable'."""
+        self._require_composable_provider("list_capabilities")
+        return self._client.list_capabilities()
+
+    def ensure_capability(
+        self,
+        sandbox_id: str,
+        capability: str,
+        *,
+        access_mode: str | None = None,
+    ) -> ComposableEnsureResult:
+        """Idempotently attach or reuse a capability slot on an active composable sandbox."""
+        sb = self._require_active_composable_sandbox(sandbox_id, "ensure_capability")
+        return sb.ensure_capability(capability, access_mode=access_mode)
+
+    def detach_capability(
+        self, sandbox_id: str, capability: str
+    ) -> ComposableSlotDetachResult:
+        """Detach and destroy a single capability slot on an active composable sandbox."""
+        sb = self._require_active_composable_sandbox(sandbox_id, "detach_capability")
+        return sb.detach_capability(capability)
+
+    def create_snapshot(
+        self,
+        sandbox_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> ComposableSnapshot:
+        """Create an immutable SHA-256-verified snapshot of an active composable sandbox."""
+        sb = self._require_active_composable_sandbox(sandbox_id, "create_snapshot")
+        return sb.create_snapshot(name=name, description=description)
+
+    def list_snapshots(self, sandbox_id: str | None = None) -> list[ComposableSnapshot]:
+        """List snapshots for a specific active sandbox or all caller-tenant snapshots."""
+        self._require_composable_provider("list_snapshots")
+        if sandbox_id is None:
+            return self._client.list_snapshots()
+        sb = self._require_active_composable_sandbox(sandbox_id, "list_snapshots")
+        return sb.list_snapshots()
+
+    def restore_snapshot(
+        self, sandbox_id: str, snapshot_id: str
+    ) -> ComposableSnapshot:
+        """Restore a same-tenant snapshot into an active composable sandbox."""
+        sb = self._require_active_composable_sandbox(sandbox_id, "restore_snapshot")
+        return sb.restore_snapshot(snapshot_id)
+
+    def delete_snapshot(self, snapshot_id: str) -> ComposableSnapshotDeleteResult:
+        """Permanently delete a tenant-owned workspace snapshot."""
+        self._require_composable_provider("delete_snapshot")
+        return self._client.delete_snapshot(snapshot_id)
+
     def release(self, sandbox_id: str) -> None:
         targets: list[str] = []
+        snapshot_target: DeerFlowSandbox | None = None
         with self._lock:
             sb = self._sandboxes.pop(sandbox_id, None)
             scope = self._id_to_scope.pop(sandbox_id, None)
@@ -713,12 +1175,33 @@ class DeerFlowSandboxProvider(SandboxProvider):
             if sb is not None:
                 self._releasing_instances[sb.instance_id] = (sandbox_id, scope)
                 targets.append(sb.instance_id)
+                if (
+                    self._backend == "composable"
+                    and self._auto_snapshot_on_release
+                    and not sb._ephemeral_warm
+                ):
+                    snapshot_target = sb
             else:
                 targets.extend(
                     iid
                     for iid, (sid, _sc) in self._releasing_instances.items()
                     if sid == sandbox_id
                 )
+
+        if snapshot_target is not None:
+            try:
+                snapshot_target.create_snapshot(
+                    name=f"auto-release-{sandbox_id[:16]}",
+                    description="Automatic checkpoint created before DeerFlow release()",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Auto-snapshot before release failed for sandbox %s (%s): %s",
+                    sandbox_id,
+                    snapshot_target.instance_id,
+                    exc,
+                )
+
         first_err: Exception | None = None
         for iid in targets:
             try:
@@ -738,9 +1221,9 @@ class DeerFlowSandboxProvider(SandboxProvider):
         with self._lock:
             self._shutdown_called = True
             # Atomically move all active sandboxes into _releasing_instances so
-            # every physical instance — including ones concurrently grabbed by
-            # another thread's release() — goes through the unified wait_inflight
-            # drain and retry path.
+            # every physical instance/workspace — including ones concurrently
+            # grabbed by another thread's release() — goes through the unified
+            # wait_inflight drain and retry path.
             for sid, sb in list(self._sandboxes.items()):
                 self._sandboxes.pop(sid, None)
                 scope = self._id_to_scope.pop(sid, None)
@@ -774,8 +1257,11 @@ ShellEchoSandbox = DeerFlowSandbox
 ShellEchoSandboxProvider = DeerFlowSandboxProvider
 
 __all__ = [
+    "DEFAULT_BACKEND",
+    "DEFAULT_BASE_CAPABILITY",
     "DeerFlowSandbox",
     "DeerFlowSandboxProvider",
     "ShellEchoSandbox",
     "ShellEchoSandboxProvider",
+    "VALID_BACKENDS",
 ]

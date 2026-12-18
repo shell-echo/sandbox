@@ -168,20 +168,50 @@ def _install_deerflow_stubs_if_missing() -> list[str]:
 
 class _DeerFlowMockServer(http.server.BaseHTTPRequestHandler):
     instances: dict[str, dict] = {}
+    workspaces: dict[str, dict] = {}
+    workspace_generations: dict[str, int] = {}
+    snapshots: dict[str, dict] = {}
+    code_contexts: dict[str, dict] = {}
     exec_calls: list[dict] = []
+    destroy_queries: list[str] = []
     files: dict[str, bytes] = {}
     bootstrap_fail = False
+    snapshot_fail = False
 
     def log_message(self, format, *args):  # noqa: A002
         return
 
-    def _send(self, code, payload):
+    def _send(self, code, payload, *, headers=None):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def _ws_dto(self, ws_id: str) -> dict:
+        ws = self.workspaces[ws_id]
+        slots = [
+            {
+                "capability": cap,
+                "slot_id": info["slot_id"],
+                "access_mode": info.get("access_mode", "control"),
+                "state": "ready",
+                "web_accessible": False,
+                "created_at": "2026-12-18T00:00:00Z",
+            }
+            for cap, info in sorted(ws["slots"].items())
+        ]
+        return {
+            "id": ws_id,
+            "generation": ws["generation"],
+            "state": "ready",
+            "slots": slots,
+            "created_at": "2026-12-18T00:00:00Z",
+            "updated_at": "2026-12-18T00:00:00Z",
+        }
 
     def _handle_exec(self, body: dict) -> dict:
         cmd = body.get("command", "")
@@ -191,6 +221,8 @@ class _DeerFlowMockServer(http.server.BaseHTTPRequestHandler):
             return {"stdout": "", "stderr": "", "exit_code": 0}
         if "FAIL_CMD" in cmd:
             return {"stdout": "", "stderr": "boom\n", "exit_code": 7}
+        if "ECHO_CAP" in cmd:
+            return {"stdout": f"cap={body.get('capability', '')}", "stderr": "", "exit_code": 0}
         if "ECHO_ENV" in cmd:
             env = body.get("env") or {}
             return {"stdout": f"{env.get('DEFAULT_K', '')}|{env.get('CALL_K', '')}", "stderr": "", "exit_code": 0}
@@ -241,31 +273,331 @@ class _DeerFlowMockServer(http.server.BaseHTTPRequestHandler):
             return {"stdout": "/mnt/user-data/workspace/a.py\n/mnt/user-data/workspace/node_modules/x.py\n", "stderr": "", "exit_code": 0}
         return {"stdout": "ok\n", "stderr": "", "exit_code": 0}
 
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/composable/capabilities":
+            self._send(
+                200,
+                {
+                    "success": True,
+                    "data": [
+                        {
+                            "id": "coding-dev",
+                            "adapter": "exec",
+                            "workspace_mount_mode": "rw",
+                            "web_accessible": False,
+                            "description": "Lean CLI base",
+                            "supported_access_modes": ["control"],
+                            "default_access_mode": "control",
+                        },
+                        {
+                            "id": "coding-dev-warm",
+                            "adapter": "exec",
+                            "workspace_mount_mode": "none",
+                            "web_accessible": False,
+                            "description": "Pre-warmed stateless CLI slot",
+                            "supported_access_modes": ["control"],
+                            "default_access_mode": "control",
+                        },
+                        {
+                            "id": "coding",
+                            "adapter": "exec",
+                            "workspace_mount_mode": "rw",
+                            "web_accessible": False,
+                            "description": "Minimal Alpine coding slot",
+                            "supported_access_modes": ["control"],
+                            "default_access_mode": "control",
+                        },
+                    ],
+                },
+            )
+            return
+        if path == "/composable/snapshots":
+            self._send(200, {"success": True, "data": list(self.snapshots.values())})
+            return
+        m_ws_snaps = re.fullmatch(r"/composable/workspaces/([^/]+)/snapshots", path)
+        if m_ws_snaps:
+            ws_id = m_ws_snaps.group(1)
+            items = [s for s in self.snapshots.values() if s["workspace_id"] == ws_id]
+            self._send(200, {"success": True, "data": items})
+            return
+        m_ws_cc = re.fullmatch(r"/composable/workspaces/([^/]+)/code/contexts", path)
+        if m_ws_cc:
+            ws_id = m_ws_cc.group(1)
+            items = [c for c in self.code_contexts.values() if c["workspace_id"] == ws_id]
+            self._send(200, {"success": True, "data": items})
+            return
+        m_ws = re.fullmatch(r"/composable/workspaces/([^/]+)", path)
+        if m_ws:
+            ws_id = m_ws.group(1)
+            if ws_id not in self.workspaces:
+                self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
+                return
+            dto = self._ws_dto(ws_id)
+            self._send(200, {"success": True, "data": dto}, headers={"ETag": f'"{dto["generation"]}"'})
+            return
+        self._send(404, {"error": "not found"})
+
     def do_POST(self):
+        path = self.path.split("?", 1)[0]
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
-        if self.path == "/instances":
+        if path == "/instances":
             iid = f"inst-{len(self.instances) + 1}"
             self.instances[iid] = body
             self._send(200, {"success": True, "data": {"id": iid}})
             return
-        if self.path.endswith("/start"):
+        if path.startswith("/instances/") and path.endswith("/start"):
             self._send(200, {"success": True, "data": {"state": "running"}})
             return
-        if self.path.endswith("/stop"):
+        if path.startswith("/instances/") and path.endswith("/stop"):
             self._send(200, {"success": True, "data": {"state": "stopped"}})
             return
-        if self.path.endswith("/exec"):
+        if path.startswith("/instances/") and path.endswith("/exec"):
             self.exec_calls.append(body)
             self._send(200, {"success": True, "data": self._handle_exec(body)})
+            return
+        if path == "/composable/workspaces":
+            ws_id = body["id"]
+            if ws_id in self.workspaces:
+                self._send(409, {"code": "instance.already_exists", "message": "workspace already exists"})
+                return
+            gen = self.workspace_generations.get(ws_id, 0) + 1
+            self.workspace_generations[ws_id] = gen
+            slots = {}
+            for cap in body.get("capabilities", []):
+                slots[cap] = {"slot_id": f"slot-{ws_id}-{cap}-{gen}", "access_mode": "control"}
+            self.workspaces[ws_id] = {"generation": gen, "slots": slots}
+            dto = self._ws_dto(ws_id)
+            self._send(200, {"success": True, "data": dto}, headers={"ETag": f'"{gen}"'})
+            return
+        m_exec = re.fullmatch(r"/composable/workspaces/([^/]+)/exec", path)
+        if m_exec:
+            ws_id = m_exec.group(1)
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
+                return
+            cap = body.get("capability") or "coding"
+            auto_attached = cap not in ws["slots"]
+            if auto_attached:
+                ws["slots"][cap] = {"slot_id": f"slot-{ws_id}-{cap}-{ws['generation']}", "access_mode": "control"}
+            self.exec_calls.append(body)
+            exec_res = self._handle_exec(body)
+            self._send(
+                200,
+                {
+                    "success": True,
+                    "data": {
+                        "workspace_id": ws_id,
+                        "workspace_generation": ws["generation"],
+                        "capability": cap,
+                        "provided_by": cap,
+                        "slot_id": ws["slots"][cap]["slot_id"],
+                        "auto_attached": auto_attached,
+                        "result": exec_res,
+                    },
+                },
+                headers={"ETag": f'"{ws["generation"]}"'},
+            )
+            return
+        m_ensure = re.fullmatch(r"/composable/workspaces/([^/]+)/capabilities/([^/]+)/ensure", path)
+        if m_ensure:
+            ws_id, cap = m_ensure.group(1), m_ensure.group(2)
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
+                return
+            reused = cap in ws["slots"]
+            if not reused:
+                ws["slots"][cap] = {
+                    "slot_id": f"slot-{ws_id}-{cap}-{ws['generation']}",
+                    "access_mode": body.get("access_mode") or "control",
+                }
+            slot = {
+                "capability": cap,
+                "slot_id": ws["slots"][cap]["slot_id"],
+                "access_mode": ws["slots"][cap]["access_mode"],
+                "state": "ready",
+                "web_accessible": False,
+                "created_at": "2026-12-18T00:00:00Z",
+            }
+            self._send(
+                200,
+                {
+                    "success": True,
+                    "data": {
+                        "workspace_id": ws_id,
+                        "workspace_generation": ws["generation"],
+                        "requested_capability": cap,
+                        "provided_by": cap,
+                        "reused": reused,
+                        "slot": slot,
+                    },
+                },
+                headers={"ETag": f'"{ws["generation"]}"'},
+            )
+            return
+        m_slots = re.fullmatch(r"/composable/workspaces/([^/]+)/slots", path)
+        if m_slots:
+            ws_id = m_slots.group(1)
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
+                return
+            cap = body["capability"]
+            mode = body.get("access_mode") or "control"
+            ws["slots"][cap] = {"slot_id": f"slot-{ws_id}-{cap}-{ws['generation']}", "access_mode": mode}
+            self._send(
+                200,
+                {
+                    "success": True,
+                    "data": {
+                        "capability": cap,
+                        "slot_id": ws["slots"][cap]["slot_id"],
+                        "access_mode": mode,
+                        "state": "ready",
+                        "web_accessible": False,
+                        "created_at": "2026-12-18T00:00:00Z",
+                    },
+                },
+            )
+            return
+        m_snap_create = re.fullmatch(r"/composable/workspaces/([^/]+)/snapshots", path)
+        if m_snap_create:
+            ws_id = m_snap_create.group(1)
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
+                return
+            if self.snapshot_fail:
+                self._send(400, {"code": "instance.unsupported", "message": "snapshots unsupported"})
+                return
+            snap_id = f"snap-{len(self.snapshots) + 1}"
+            snap = {
+                "snapshot_id": snap_id,
+                "workspace_id": ws_id,
+                "workspace_generation": ws["generation"],
+                "name": body.get("name", ""),
+                "description": body.get("description", ""),
+                "sha256": "sha256:" + "a" * 64,
+                "archive_bytes": 512,
+                "expanded_bytes": 1024,
+                "entry_count": len(self.files),
+                "created_at": "2026-12-18T00:00:00Z",
+            }
+            self.snapshots[snap_id] = snap
+            self._send(200, {"success": True, "data": snap})
+            return
+        m_snap_restore = re.fullmatch(r"/composable/workspaces/([^/]+)/snapshots/([^/]+)/restore", path)
+        if m_snap_restore:
+            ws_id, snap_id = m_snap_restore.group(1), m_snap_restore.group(2)
+            if ws_id not in self.workspaces or snap_id not in self.snapshots:
+                self._send(404, {"code": "instance.not_found", "message": "not found"})
+                return
+            self._send(200, {"success": True, "data": self.snapshots[snap_id]})
+            return
+        m_cc_create = re.fullmatch(r"/composable/workspaces/([^/]+)/code/contexts", path)
+        if m_cc_create:
+            ws_id = m_cc_create.group(1)
+            ws = self.workspaces.get(ws_id)
+            if ws is None:
+                self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
+                return
+            cid = f"ctx-{len(self.code_contexts) + 1}"
+            cap = body.get("capability") or "coding-dev"
+            info = {
+                "context_id": cid,
+                "workspace_id": ws_id,
+                "workspace_generation": ws["generation"],
+                "capability": cap,
+                "provided_by": cap,
+                "slot_id": ws["slots"].get(cap, {}).get("slot_id", f"slot-{ws_id}-{cap}"),
+                "language": body.get("language", "python"),
+                "auto_attached": False,
+                "cwd": body.get("cwd", "/mnt/user-data/workspace"),
+                "execution_count": 0,
+            }
+            self.code_contexts[cid] = info
+            self._send(200, {"success": True, "data": info}, headers={"ETag": f'"{ws["generation"]}"'})
+            return
+        m_cc_exec = re.fullmatch(r"/composable/workspaces/([^/]+)/code/contexts/([^/]+)/execute", path)
+        if m_cc_exec:
+            ws_id, cid = m_cc_exec.group(1), m_cc_exec.group(2)
+            ctx = self.code_contexts.get(cid)
+            if ctx is None or ctx["workspace_id"] != ws_id:
+                self._send(404, {"code": "instance.not_found", "message": "context not found"})
+                return
+            ctx["execution_count"] += 1
+            self._send(
+                200,
+                {
+                    "success": True,
+                    "data": {
+                        "context_id": cid,
+                        "workspace_id": ws_id,
+                        "capability": ctx["capability"],
+                        "provided_by": ctx["provided_by"],
+                        "slot_id": ctx["slot_id"],
+                        "execution_count": ctx["execution_count"],
+                        "stdout": f"executed:{body.get('code', '')}",
+                        "stderr": "",
+                        "result": "42",
+                        "duration_ms": 2,
+                    },
+                },
+            )
+            return
+        m_cc_reset = re.fullmatch(r"/composable/workspaces/([^/]+)/code/contexts/([^/]+)/reset", path)
+        if m_cc_reset:
+            ws_id, cid = m_cc_reset.group(1), m_cc_reset.group(2)
+            ctx = self.code_contexts.get(cid)
+            if ctx is None or ctx["workspace_id"] != ws_id:
+                self._send(404, {"code": "instance.not_found", "message": "context not found"})
+                return
+            ctx["execution_count"] = 0
+            self._send(200, {"success": True, "data": ctx})
             return
         self._send(404, {"error": "not found"})
 
     def do_DELETE(self):
-        if self.path.startswith("/instances/"):
-            iid = self.path.split("/", 2)[2]
+        path, _, query = self.path.partition("?")
+        if path.startswith("/instances/"):
+            iid = path.split("/", 2)[2]
             self.instances.pop(iid, None)
             self._send(200, {"success": True, "data": {"id": iid}})
+            return
+        m_slot = re.fullmatch(r"/composable/workspaces/([^/]+)/slots/([^/]+)", path)
+        if m_slot:
+            ws_id, cap = m_slot.group(1), m_slot.group(2)
+            ws = self.workspaces.get(ws_id)
+            if ws is None or cap not in ws["slots"]:
+                self._send(404, {"code": "instance.not_found", "message": "slot not found"})
+                return
+            ws["slots"].pop(cap, None)
+            self._send(200, {"success": True, "data": {"workspace_id": ws_id, "capability": cap}})
+            return
+        m_cc_del = re.fullmatch(r"/composable/workspaces/([^/]+)/code/contexts/([^/]+)", path)
+        if m_cc_del:
+            cid = m_cc_del.group(2)
+            self.code_contexts.pop(cid, None)
+            self._send(200, {"success": True, "data": {"context_id": cid, "deleted": True}})
+            return
+        m_snap_del = re.fullmatch(r"/composable/snapshots/([^/]+)", path)
+        if m_snap_del:
+            snap_id = m_snap_del.group(1)
+            self.snapshots.pop(snap_id, None)
+            self._send(200, {"success": True, "data": {"snapshot_id": snap_id, "deleted": True}})
+            return
+        m_ws = re.fullmatch(r"/composable/workspaces/([^/]+)", path)
+        if m_ws:
+            ws_id = m_ws.group(1)
+            self.destroy_queries.append(query)
+            if ws_id not in self.workspaces:
+                self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
+                return
+            self.workspaces.pop(ws_id, None)
+            self._send(200, {"success": True, "data": {"id": ws_id}})
             return
         self._send(404, {"error": "not found"})
 
@@ -293,9 +625,15 @@ class TestDeerFlowProvider(unittest.TestCase):
 
     def setUp(self):
         _DeerFlowMockServer.instances.clear()
+        _DeerFlowMockServer.workspaces.clear()
+        _DeerFlowMockServer.workspace_generations.clear()
+        _DeerFlowMockServer.snapshots.clear()
+        _DeerFlowMockServer.code_contexts.clear()
         _DeerFlowMockServer.exec_calls.clear()
+        _DeerFlowMockServer.destroy_queries.clear()
         _DeerFlowMockServer.files.clear()
         _DeerFlowMockServer.bootstrap_fail = False
+        _DeerFlowMockServer.snapshot_fail = False
 
     def test_lifecycle_exec_env_files_and_capacity(self):
         provider = self.df_mod.DeerFlowSandboxProvider(
@@ -839,6 +1177,225 @@ class TestDeerFlowProvider(unittest.TestCase):
         finally:
             protect_flag["on"] = False
             p_prot.shutdown()
+
+    def test_composable_backend_lifecycle_slots_snapshots_code_and_warm_routing(self):
+        provider = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            api_token="test-token",
+            default_env={"DEFAULT_K": "dval"},
+            replicas=2,
+            backend="composable",
+            base_capability="coding-dev",
+            warm_capability="coding-dev-warm",
+            volume_key_version="v2",
+        )
+        try:
+            self.assertEqual(provider.backend, "composable")
+            self.assertEqual(provider.sandbox_network_mode(), "isolated")
+
+            caps = provider.list_capabilities()
+            self.assertEqual([c.id for c in caps], ["coding-dev", "coding-dev-warm", "coding"])
+
+            # 1. Scoped persistent workspace uses base_capability="coding-dev" and deterministic workspace_id
+            sid = provider.acquire("t-comp-1", user_id="u-1")
+            self.assertEqual(provider.acquire("t-comp-1", user_id="u-1"), sid)
+            sb = provider.get(sid)
+            self.assertIsNotNone(sb)
+            assert sb is not None
+            self.assertEqual(sb.backend, "composable")
+            self.assertEqual(sb.base_capability, "coding-dev")
+            self.assertEqual(sb.workspace_id, sb.instance_id)
+            self.assertEqual(sb.workspace_generation, 1)
+            self.assertEqual(sb.workspace_etag, '"1"')
+            self.assertIs(provider.get_scoped(sid, thread_id="t-comp-1", user_id="u-1"), sb)
+            self.assertIsNone(provider.get_scoped(sid, thread_id="other", user_id="u-1"))
+
+            # Standard DeerFlow Sandbox methods work transparently over /composable/workspaces/:id/exec
+            out = sb.execute_command("ECHO_ENV", env={"CALL_K": "cval"}, timeout=30)
+            self.assertEqual(str(out), "dval|cval")
+            self.assertEqual(out.exit_code, 0)
+            err_out = sb.execute_command("FAIL_CMD")
+            self.assertEqual(err_out.exit_code, 7)
+
+            sb.write_file("/mnt/user-data/workspace/note.txt", "a\nb\nc\n")
+            self.assertEqual(sb.read_file("/mnt/user-data/workspace/note.txt", start_line=2, end_line=2), "b")
+            self.assertEqual(sb.download_file("/mnt/user-data/workspace/note.txt"), b"a\nb\nc\n")
+            with self.assertRaises(PermissionError):
+                sb.download_file("/etc/passwd")
+
+            # 2. On-demand capability slot ensure / execute / detach
+            ens1 = provider.ensure_capability(sid, "coding")
+            self.assertFalse(ens1.reused)
+            self.assertEqual(ens1.provided_by, "coding")
+            ens2 = sb.ensure_capability("coding")
+            self.assertTrue(ens2.reused)
+            cap_out = sb.execute_in_capability("coding", "ECHO_CAP")
+            self.assertEqual(str(cap_out), "cap=coding")
+            self.assertEqual(cap_out.exit_code, 0)
+            det = provider.detach_capability(sid, "coding")
+            self.assertEqual(det.capability, "coding")
+
+            # 3. Stateful Python code context inside composable workspace
+            cc = sb.create_code_context()
+            self.assertEqual(cc.capability, "coding-dev")
+            res = sb.execute_code(cc.context_id, "x = 42")
+            self.assertEqual(res.result, "42")
+            self.assertEqual(res.execution_count, 1)
+            reset = sb.reset_code_context(cc.context_id)
+            self.assertEqual(reset.execution_count, 0)
+            deleted_cc = sb.delete_code_context(cc.context_id)
+            self.assertTrue(deleted_cc.deleted)
+
+            # 4. Workspace snapshot create / list / restore / delete
+            snap = provider.create_snapshot(sid, name="ckpt-1", description="before edit")
+            self.assertEqual(snap.workspace_id, sb.workspace_id)
+            self.assertEqual(len(provider.list_snapshots(sid)), 1)
+            restored = provider.restore_snapshot(sid, snap.snapshot_id)
+            self.assertEqual(restored.snapshot_id, snap.snapshot_id)
+            del_snap = provider.delete_snapshot(snap.snapshot_id)
+            self.assertTrue(del_snap.deleted)
+            self.assertEqual(provider.list_snapshots(sid), [])
+
+            # 5. Ephemeral/anonymous acquire routes automatically to warm_capability ("coding-dev-warm")
+            anon_sid = provider.acquire(None, user_id="u-1")
+            anon_sb = provider.get(anon_sid)
+            assert anon_sb is not None
+            self.assertEqual(anon_sb.base_capability, "coding-dev-warm")
+            self.assertIn("coding-dev-warm", _DeerFlowMockServer.workspaces[anon_sb.workspace_id]["slots"])
+
+            # Capacity limit enforced across persistent + warm workspaces (replicas=2)
+            with self.assertRaises(Exception) as cap_ctx:
+                provider.acquire("t-comp-3", user_id="u-1")
+            self.assertIn("capacity", str(cap_ctx.exception).lower())
+
+            # Release destroys workspace with expected_generation fencing and frees capacity
+            ws_id_before = sb.workspace_id
+            provider.release(sid)
+            provider.release(anon_sid)
+            self.assertEqual(_DeerFlowMockServer.workspaces, {})
+            self.assertIn("expected_generation=1", _DeerFlowMockServer.destroy_queries)
+
+            # Re-acquiring the same (user_id, thread_id) maps to the exact same deterministic workspace_id
+            sid_re = provider.acquire("t-comp-1", user_id="u-1")
+            sb_re = provider.get(sid_re)
+            assert sb_re is not None
+            self.assertEqual(sb_re.workspace_id, ws_id_before)
+            self.assertEqual(sb_re.workspace_generation, 2)
+            provider.release(sid_re)
+            self.assertEqual(_DeerFlowMockServer.workspaces, {})
+        finally:
+            provider.shutdown()
+
+    def test_composable_rollback_busy_retry_release_failure_and_auto_snapshot(self):
+        from sandbox.client import SandboxClient, SandboxError
+
+        # 1. Bootstrap failure destroys created composable workspace immediately
+        _DeerFlowMockServer.bootstrap_fail = True
+        p_boot = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            backend="composable",
+        )
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                p_boot.acquire("t-boot-fail", user_id="u-1")
+            self.assertIn("workspace bootstrap failed", str(ctx.exception))
+            self.assertEqual(_DeerFlowMockServer.workspaces, {})
+        finally:
+            _DeerFlowMockServer.bootstrap_fail = False
+            p_boot.shutdown()
+
+        # 2. 409 workspace_busy retry + destroy_workspace failure conservation + shutdown retry
+        client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_create_ws = client.create_workspace
+        orig_destroy_ws = client.destroy_workspace
+        busy_left = {"n": 2}
+        fail_destroy = {"on": True}
+
+        def flaky_create_ws(ws_id, caps):
+            if busy_left["n"] > 0:
+                busy_left["n"] -= 1
+                raise SandboxError(409, "busy", {"code": "instance.workspace_busy"})
+            return orig_create_ws(ws_id, caps)
+
+        def flaky_destroy_ws(ws_id, **kwargs):
+            if fail_destroy["on"]:
+                raise SandboxError(500, "destroy transient failure")
+            return orig_destroy_ws(ws_id, **kwargs)
+
+        client.create_workspace = flaky_create_ws  # type: ignore[method-assign]
+        client.destroy_workspace = flaky_destroy_ws  # type: ignore[method-assign]
+        p_comp = self.df_mod.DeerFlowSandboxProvider(
+            client=client,
+            backend="composable",
+            replicas=1,
+            workspace_busy_retries=3,
+            workspace_busy_backoff=0.01,
+            auto_snapshot_on_release=True,
+        )
+        try:
+            sid = p_comp.acquire("t-retry", user_id="u-1")
+            self.assertEqual(busy_left["n"], 0)
+            # Even if snapshot fails on release, destroy is still attempted; when destroy fails, capacity stays held
+            _DeerFlowMockServer.snapshot_fail = True
+            with self.assertRaises(SandboxError):
+                p_comp.release(sid)
+            self.assertEqual(len(p_comp._releasing_instances), 1)
+            with self.assertRaises(Exception) as cap_ctx:
+                p_comp.acquire("t-other", user_id="u-1")
+            self.assertIn("capacity", str(cap_ctx.exception).lower())
+
+            fail_destroy["on"] = False
+            p_comp.shutdown()
+            self.assertEqual(_DeerFlowMockServer.workspaces, {})
+            self.assertEqual(p_comp._releasing_instances, {})
+        finally:
+            fail_destroy["on"] = False
+            _DeerFlowMockServer.snapshot_fail = False
+            p_comp.shutdown()
+
+        # 3. Auto-snapshot on release succeeds when supported and still destroys workspace
+        p_snap = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            backend="composable",
+            auto_snapshot_on_release=True,
+        )
+        try:
+            sid = p_snap.acquire("t-autosnap", user_id="u-1")
+            p_snap.release(sid)
+            self.assertEqual(_DeerFlowMockServer.workspaces, {})
+            self.assertEqual(len(_DeerFlowMockServer.snapshots), 1)
+        finally:
+            p_snap.shutdown()
+
+    def test_composable_validation_and_instances_guard(self):
+        with self.assertRaises(ValueError):
+            self.df_mod.DeerFlowSandboxProvider(
+                endpoint=f"http://127.0.0.1:{self.port}",
+                backend="invalid",
+            )
+        with self.assertRaises(ValueError):
+            self.df_mod.DeerFlowSandboxProvider(
+                endpoint=f"http://127.0.0.1:{self.port}",
+                backend="composable",
+                initial_capabilities="coding-dev",  # type: ignore[arg-type]
+            )
+        p_inst = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            backend="instances",
+        )
+        try:
+            with self.assertRaises(RuntimeError):
+                p_inst.list_capabilities()
+            sid = p_inst.acquire("t-inst-only", user_id="u-1")
+            sb = p_inst.get(sid)
+            assert sb is not None
+            self.assertIsNone(sb.workspace_id)
+            with self.assertRaises(RuntimeError):
+                sb.ensure_capability("coding")
+            with self.assertRaises(RuntimeError):
+                sb.create_snapshot()
+        finally:
+            p_inst.shutdown()
 
 
 if __name__ == "__main__":

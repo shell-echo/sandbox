@@ -1,0 +1,26 @@
+# DeerFlow sandbox configuration snippet for `backend: composable` mode
+# (merge into DeerFlow's config.yaml).
+#
+# Install the zero-dependency Python SDK into DeerFlow's Python environment first:
+#   pip install -e ./sdk/python
+
+sandbox:
+  use: sandbox.deerflow:DeerFlowSandboxProvider
+  backend: composable
+  endpoint: http://127.0.0.1:8080
+  api_token: $SANDBOX_TOKEN     # Required when [composable] enabled = true (bearer_file auth)
+  base_capability: coding-dev   # Lean CLI base (~100 MiB) sharing persistent /mnt/user-data
+  warm_capability: coding-dev-warm  # Optional server-side WarmPool capability for ephemeral tasks
+  prefer_warm_for_ephemeral: true
+  # initial_capabilities:       # Optional extra capabilities attached at workspace creation
+  #   - coding-dev
+  auto_snapshot_on_release: false
+  request_timeout: 150
+  bash_command_timeout: 120
+  use_workspace_volume: true
+  volume_prefix: df-ws-
+  volume_key_version: v2
+  prefer_bash: true
+  replicas: 8
+  environment:
+    PYTHONUNBUFFERED: "1"

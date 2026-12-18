@@ -1722,6 +1722,195 @@ class SandboxSession:
         return [line for line in out.splitlines() if line.strip()]
 
 
+class ComposableWorkspaceSession(SandboxSession):
+    """High-level command, file, slot, code-context, and snapshot session for a composable workspace."""
+
+    def __init__(
+        self,
+        workspace_id: str,
+        client: SandboxClient,
+        *,
+        default_capability: str = "coding-dev",
+        generation: int | None = None,
+        etag: str | None = None,
+    ) -> None:
+        super().__init__(workspace_id, client)
+        self.workspace_id = workspace_id
+        self.default_capability = _validate_capability_id(default_capability, "default_capability")
+        self._meta_lock = threading.Lock()
+        self._generation: int | None = generation
+        self._etag: str | None = etag
+
+    @property
+    def generation(self) -> int | None:
+        with self._meta_lock:
+            return self._generation
+
+    @property
+    def etag(self) -> str | None:
+        with self._meta_lock:
+            return self._etag
+
+    def _update_meta(self, generation: int | None, etag: str | None) -> None:
+        with self._meta_lock:
+            if generation is not None and generation > 0:
+                self._generation = generation
+            if etag is not None:
+                self._etag = etag
+
+    def exec_raw(
+        self,
+        command: str,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_seconds: int | None = None,
+        *,
+        capability: str | None = None,
+    ) -> ExecResult:
+        cap = self.default_capability if capability is None else _validate_capability_id(capability)
+        res = self._client.exec_in_workspace(
+            self.workspace_id,
+            command,
+            capability=cap,
+            cwd=cwd,
+            env=env,
+            timeout_seconds=timeout_seconds,
+        )
+        self._update_meta(res.workspace_generation, res.etag)
+        return res.result
+
+    def inspect(self) -> ComposableWorkspace:
+        ws = self._client.inspect_workspace(self.workspace_id)
+        self._update_meta(ws.generation, ws.etag)
+        return ws
+
+    def ensure_capability(
+        self,
+        capability: str,
+        *,
+        access_mode: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableEnsureResult:
+        ensured = self._client.ensure_capability(
+            self.workspace_id,
+            capability,
+            access_mode=access_mode,
+            expected_generation=expected_generation,
+            if_match=if_match,
+        )
+        self._update_meta(ensured.workspace_generation, ensured.etag)
+        return ensured
+
+    def attach_slot(
+        self,
+        capability: str,
+        *,
+        access_mode: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableSlot:
+        return self._client.attach_slot(
+            self.workspace_id,
+            capability,
+            access_mode=access_mode,
+            expected_generation=expected_generation,
+            if_match=if_match,
+        )
+
+    def detach_slot(
+        self,
+        capability: str,
+        *,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableSlotDetachResult:
+        return self._client.detach_slot(
+            self.workspace_id,
+            capability,
+            expected_generation=expected_generation,
+            if_match=if_match,
+        )
+
+    def create_snapshot(
+        self,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableSnapshot:
+        return self._client.create_snapshot(
+            self.workspace_id,
+            name=name,
+            description=description,
+            expected_generation=expected_generation,
+            if_match=if_match,
+        )
+
+    def list_snapshots(self) -> list[ComposableSnapshot]:
+        return self._client.list_snapshots(self.workspace_id)
+
+    def restore_snapshot(
+        self,
+        snapshot_id: str,
+        *,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableSnapshot:
+        return self._client.restore_snapshot(
+            self.workspace_id,
+            snapshot_id,
+            expected_generation=expected_generation,
+            if_match=if_match,
+        )
+
+    def delete_snapshot(self, snapshot_id: str) -> ComposableSnapshotDeleteResult:
+        return self._client.delete_snapshot(snapshot_id)
+
+    def create_code_context(
+        self,
+        *,
+        capability: str | None = None,
+        language: str = "python",
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+    ) -> WorkspaceCodeContextInfo:
+        cap = self.default_capability if capability is None else _validate_capability_id(capability)
+        info = self._client.create_workspace_code_context(
+            self.workspace_id,
+            capability=cap,
+            language=language,
+            cwd=cwd,
+            env=env,
+        )
+        self._update_meta(info.workspace_generation, info.etag)
+        return info
+
+    def list_code_contexts(self) -> list[WorkspaceCodeContextInfo]:
+        return self._client.list_workspace_code_contexts(self.workspace_id)
+
+    def execute_code(
+        self,
+        context_id: str,
+        code: str,
+        *,
+        timeout_seconds: int | None = None,
+    ) -> WorkspaceCodeExecutionResult:
+        return self._client.execute_workspace_code(
+            self.workspace_id,
+            context_id,
+            code,
+            timeout_seconds=timeout_seconds,
+        )
+
+    def reset_code_context(self, context_id: str) -> WorkspaceCodeContextInfo:
+        return self._client.reset_workspace_code_context(self.workspace_id, context_id)
+
+    def delete_code_context(self, context_id: str) -> CodeContextDeleteResult:
+        return self._client.delete_workspace_code_context(self.workspace_id, context_id)
+
+
 class SandboxManager:
     """Manages keyed single-use sandbox sessions against sandbox."""
 
