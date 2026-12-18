@@ -22,8 +22,9 @@ const (
 	MaxCodeBytes               = 256 << 10
 	MaxCodeOutputBytes         = 256 << 10
 	MaxCodeDisplayBytes        = 512 << 10
+	MaxCodeTotalDisplayBytes   = 2 << 20
 	MaxCodeDisplays            = 8
-	maxKernelFrameBytes        = 4 << 20
+	maxKernelFrameBytes        = 8 << 20
 	maxCodeContextsPerInstance = 8
 	maxCodeContextsGlobal      = 64
 	defaultCodeContextIdleTTL  = 15 * time.Minute
@@ -182,6 +183,7 @@ def _main():
     prefix = str(cfg["prefix"])
     max_output = int(cfg.get("max_output_bytes", 262144))
     max_display = int(cfg.get("max_display_bytes", 524288))
+    max_total_display = int(cfg.get("max_total_display_bytes", 2097152))
     max_displays = int(cfg.get("max_displays", 8))
 
     proto_in_fd = os.dup(0)
@@ -200,6 +202,17 @@ def _main():
         proto_out.flush()
 
     displays_ref = []
+    displays_bytes_ref = [0]
+
+    def _append_display(item):
+        if len(displays_ref) >= max_displays:
+            return False
+        item_bytes = len(str(item.get("data", "")).encode("utf-8"))
+        if displays_bytes_ref[0] + item_bytes > max_total_display:
+            return False
+        displays_ref.append(item)
+        displays_bytes_ref[0] += item_bytes
+        return True
 
     def _extract_rich(obj):
         items = []
@@ -237,8 +250,15 @@ def _main():
                         continue
                     data = base64.b64encode(raw).decode("ascii")
                     items.append({"mime_type": mime, "data": data, "encoding": "base64"})
-                elif isinstance(val, str) and len(val) <= max_display:
-                    items.append({"mime_type": mime, "data": val, "encoding": "base64"})
+                elif isinstance(val, str):
+                    try:
+                        decoded = base64.b64decode(val.encode("ascii"), validate=True)
+                    except Exception:
+                        continue
+                    if len(decoded) > max_display:
+                        continue
+                    data = base64.b64encode(decoded).decode("ascii")
+                    items.append({"mime_type": mime, "data": data, "encoding": "base64"})
             else:
                 if isinstance(val, (bytes, bytearray)):
                     val = bytes(val).decode("utf-8", errors="replace")
@@ -253,12 +273,11 @@ def _main():
             rich = _extract_rich(obj)
             if rich:
                 for item in rich:
-                    if len(displays_ref) < max_displays:
-                        displays_ref.append(item)
+                    _append_display(item)
             else:
                 text = repr(obj)
                 if len(text.encode("utf-8")) <= max_display:
-                    displays_ref.append({"mime_type": "text/plain", "data": text})
+                    _append_display({"mime_type": "text/plain", "data": text})
 
     namespace = {
         "__name__": "__main__",
@@ -286,6 +305,7 @@ def _main():
         timeout_s = int(req.get("timeout_seconds", 0))
 
         displays_ref.clear()
+        displays_bytes_ref[0] = 0
         result_text = ""
         err_obj = None
         timed_out = False
@@ -328,8 +348,7 @@ def _main():
                         truncated = True
                     result_text = raw_repr
                     for item in _extract_rich(val):
-                        if len(displays_ref) < max_displays:
-                            displays_ref.append(item)
+                        _append_display(item)
         except TimeoutError as exc:
             timed_out = True
             err_obj = {
@@ -503,10 +522,11 @@ func startPythonKernel(ctx context.Context, driver InteractiveExecDriver, instan
 
 	// Send bootstrap script line 1 (base64) + config JSON line 2.
 	cfgJSON, err := json.Marshal(map[string]any{
-		"prefix":            prefix,
-		"max_output_bytes":  MaxCodeOutputBytes,
-		"max_display_bytes": MaxCodeDisplayBytes,
-		"max_displays":      MaxCodeDisplays,
+		"prefix":                  prefix,
+		"max_output_bytes":        MaxCodeOutputBytes,
+		"max_display_bytes":       MaxCodeDisplayBytes,
+		"max_total_display_bytes": MaxCodeTotalDisplayBytes,
+		"max_displays":            MaxCodeDisplays,
 	})
 	if err != nil {
 		kp.close()

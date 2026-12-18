@@ -250,6 +250,51 @@ Widget()
 		t.Fatalf("missing expected rich display outputs: %+v", res2.DisplayData)
 	}
 
+	// 3b. Total display byte budget prevents exceeding Go frame ceiling, and
+	// invalid non-base64 string from _repr_png_() is rejected cleanly.
+	res2b, err := codeSvc.ExecuteCode(ctx, inst.ID, cInfo.ContextID, instance.CodeExecuteRequest{
+		Code: `
+import base64
+class BadPNG:
+    def _repr_png_(self):
+        return "not-valid-base64!!!"
+class GoodB64PNG:
+    def _repr_png_(self):
+        return base64.b64encode(b"\x89PNG\r\nok").decode("ascii")
+class BigPNG:
+    def _repr_png_(self):
+        return b"X" * (450 * 1024)
+
+display(BadPNG(), GoodB64PNG())
+for _ in range(8):
+    display(BigPNG())
+"still-alive"
+`,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteCode cell 2b (display bounds): %v", err)
+	}
+	if res2b.Error != nil || res2b.Result != "'still-alive'" || res2b.KernelRestarted {
+		t.Fatalf("unexpected cell 2b result: %+v", res2b)
+	}
+	totalDispBytes := 0
+	foundValidB64 := false
+	for _, item := range res2b.DisplayData {
+		totalDispBytes += len(item.Data)
+		if item.MimeType == "image/png" && item.Data == base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\nok")) {
+			foundValidB64 = true
+		}
+		if item.Data == "not-valid-base64!!!" {
+			t.Fatalf("invalid non-base64 _repr_png_ string should have been rejected")
+		}
+	}
+	if !foundValidB64 {
+		t.Fatalf("expected valid base64 _repr_png_ string to be preserved")
+	}
+	if totalDispBytes > instance.MaxCodeTotalDisplayBytes {
+		t.Fatalf("total display bytes %d exceeded MaxCodeTotalDisplayBytes %d", totalDispBytes, instance.MaxCodeTotalDisplayBytes)
+	}
+
 	// 4. Structured exception does NOT crash the kernel; state remains intact
 	res3, err := codeSvc.ExecuteCode(ctx, inst.ID, cInfo.ContextID, instance.CodeExecuteRequest{
 		Code: `1 / 0`,

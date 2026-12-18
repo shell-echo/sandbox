@@ -241,4 +241,14 @@ func TestWorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection(t *tes
 	if _, err := os.Stat(matches[0]); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("deleted snapshot archive still exists on disk")
 	}
+
+	// 8. Cumulative byte quota enforcement prevents disk exhaustion and cleans up temp files.
+	snapStore.SetByteQuotas(256, 512)
+	if _, err := mgr.CreateSnapshotForTenant(ctx, "tenant-a", "ws-origin", wsA1.Generation, "too-big", ""); !errors.Is(err, composable.ErrCapacityExceeded) {
+		t.Fatalf("expected ErrCapacityExceeded when snapshot exceeds byte quota, got %v", err)
+	}
+	leftoverTmps, _ := filepath.Glob(filepath.Join(snapDir, "*", ".snap-*.tmp"))
+	if len(leftoverTmps) != 0 {
+		t.Fatalf("expected zero leftover temp files after byte quota rejection, got %v", leftoverTmps)
+	}
 }

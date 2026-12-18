@@ -170,8 +170,10 @@ func (b *Backend) RestoreWorkspace(ctx context.Context, binding workspace.Bindin
 		return snapshot.RestoreStats{}, err
 	}
 
-	// Clear existing children inside the workspace leaf directory while
-	// preserving the leaf directory inode for live bind-mounted containers.
+	// Swap children inside the workspace leaf directory while preserving the
+	// leaf directory inode for live bind-mounted containers. Existing entries
+	// are moved into a same-filesystem backup directory first so any promotion
+	// failure rolls back cleanly without leaving a partial or empty workspace.
 	hostDir := filepath.Join(b.root, filepath.FromSlash(relWorkspace))
 	wsRoot, err := os.OpenRoot(hostDir)
 	if err != nil {
@@ -179,26 +181,58 @@ func (b *Backend) RestoreWorkspace(ctx context.Context, binding workspace.Bindin
 	}
 	defer wsRoot.Close()
 
+	backupRel := relScope + "/.restore-backup-" + randomHex8()
+	if err := rootFS.Mkdir(backupRel, 0o700); err != nil {
+		return snapshot.RestoreStats{}, fmt.Errorf("create snapshot restore backup dir: %w", err)
+	}
+	backupHost := filepath.Join(b.root, filepath.FromSlash(backupRel))
+	removeBackup := true
+	defer func() {
+		if removeBackup {
+			_ = os.RemoveAll(backupHost)
+		}
+	}()
+
 	existing, err := os.ReadDir(hostDir)
 	if err != nil {
 		return snapshot.RestoreStats{}, fmt.Errorf("list workspace dir for restore: %w", err)
 	}
-	for _, entry := range existing {
-		if err := wsRoot.RemoveAll(entry.Name()); err != nil {
-			return snapshot.RestoreStats{}, fmt.Errorf("clear workspace entry %q: %w", entry.Name(), err)
+	movedExisting := make([]string, 0, len(existing))
+	rollbackExisting := func() {
+		for i := len(movedExisting) - 1; i >= 0; i-- {
+			name := movedExisting[i]
+			if err := os.Rename(filepath.Join(backupHost, name), filepath.Join(hostDir, name)); err != nil {
+				removeBackup = false
+			}
 		}
+	}
+	for _, entry := range existing {
+		name := entry.Name()
+		if err := os.Rename(filepath.Join(hostDir, name), filepath.Join(backupHost, name)); err != nil {
+			rollbackExisting()
+			return snapshot.RestoreStats{}, fmt.Errorf("backup workspace entry %q: %w", name, err)
+		}
+		movedExisting = append(movedExisting, name)
 	}
 
 	stagedEntries, err := os.ReadDir(stageHost)
 	if err != nil {
+		rollbackExisting()
 		return snapshot.RestoreStats{}, fmt.Errorf("list staged snapshot entries: %w", err)
 	}
+	promoted := make([]string, 0, len(stagedEntries))
 	for _, entry := range stagedEntries {
-		srcEntry := filepath.Join(stageHost, entry.Name())
-		dstEntry := filepath.Join(hostDir, entry.Name())
+		name := entry.Name()
+		srcEntry := filepath.Join(stageHost, name)
+		dstEntry := filepath.Join(hostDir, name)
 		if err := os.Rename(srcEntry, dstEntry); err != nil {
-			return snapshot.RestoreStats{}, fmt.Errorf("promote staged entry %q: %w", entry.Name(), err)
+			for i := len(promoted) - 1; i >= 0; i-- {
+				_ = wsRoot.RemoveAll(promoted[i])
+			}
+			rollbackExisting()
+			return snapshot.RestoreStats{}, fmt.Errorf("promote staged entry %q: %w", name, err)
 		}
+		promoted = append(promoted, name)
 	}
 	return stats, nil
 }

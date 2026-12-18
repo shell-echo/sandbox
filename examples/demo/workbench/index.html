@@ -1493,8 +1493,14 @@ function clearIssuedGrant() {
   }
 }
 
+let vncEmbedOrigin = '';
+
 /* Listen to RFB status from noVNC embed iframe */
 window.addEventListener('message', (evt) => {
+  const vncFrame = document.getElementById('vnc-frame');
+  if (!vncEmbedOrigin || evt.origin !== vncEmbedOrigin || evt.source !== vncFrame?.contentWindow) {
+    return;
+  }
   const msg = evt.data || {};
   if (msg.type === 'rfbStatus') {
     const dot = document.getElementById('rfb-dot');
@@ -1513,9 +1519,11 @@ function syncVncFencing(isRevoked) {
   if (isRevoked === lastRevoked) return;
   lastRevoked = isRevoked;
   const frame = document.getElementById('vnc-frame');
-  try {
-    frame.contentWindow?.postMessage({ type: 'setViewOnly', value: isRevoked }, '*');
-  } catch (_) {}
+  if (vncEmbedOrigin) {
+    try {
+      frame.contentWindow?.postMessage({ type: 'setViewOnly', value: isRevoked }, vncEmbedOrigin);
+    } catch (_) {}
+  }
   const mask = document.getElementById('dt-revoked-mask');
   const dtFrame = document.getElementById('official-dt-frame');
   if (isRevoked) {
@@ -1539,13 +1547,16 @@ function syncVncFencing(isRevoked) {
 function renderState(st) {
   const prevControlMode = lastStateSnapshot ? lastStateSnapshot.control_mode : null;
   lastStateSnapshot = st;
-  if (prevControlMode && st.control_mode && prevControlMode !== st.control_mode) {
+  if (prevControlMode && st.control_mode && prevControlMode !== st.control_mode && vncEmbedOrigin) {
     try {
-      document.getElementById('vnc-frame')?.contentWindow?.postMessage({ type: 'clearClipboard' }, '*');
+      document.getElementById('vnc-frame')?.contentWindow?.postMessage({ type: 'clearClipboard' }, vncEmbedOrigin);
     } catch (_) {}
   }
   if (!vncLoaded && st.vnc_embed_url) {
-    document.getElementById('vnc-frame').src = st.vnc_embed_url;
+    const vncUrl = new URL(st.vnc_embed_url, window.location.href);
+    vncEmbedOrigin = vncUrl.origin;
+    vncUrl.searchParams.set('parent_origin', window.location.origin);
+    document.getElementById('vnc-frame').src = vncUrl.toString();
     vncLoaded = true;
   }
   if (st.pty_ws_url && st.pty_ws_url !== ptyWsUrl) {

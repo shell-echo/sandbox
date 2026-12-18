@@ -42,6 +42,9 @@ func TestExecJobIncrementalStreamingCancelAndIdleTimeout(t *testing.T) {
 			case "hang-silent":
 				<-ctx.Done()
 				return 0, ctx.Err()
+			case "hang-silent-nil":
+				<-ctx.Done()
+				return 0, nil
 			case "overflow":
 				big := strings.Repeat("A", instance.MaxExecJobOutputBytes+1024)
 				_, _ = io.WriteString(stdout, big)
@@ -154,7 +157,24 @@ func TestExecJobIncrementalStreamingCancelAndIdleTimeout(t *testing.T) {
 		t.Fatalf("expected bounded truncation at %d, got truncated=%v bytes=%d", instance.MaxExecJobOutputBytes, overSnap.Truncated, overSnap.OutputBytes)
 	}
 
-	// 5. Invalid idle_timeout_seconds fails closed.
+	// 5. Idle timeout racing with driver returning nil error MUST still report idle_timed_out.
+	idleNilJob, err := jobSvc.StartExecJob(ctx, inst.ID, instance.ExecJobRequest{
+		Command:            "hang-silent-nil",
+		TimeoutSeconds:     30,
+		IdleTimeoutSeconds: 1,
+	})
+	if err != nil {
+		t.Fatalf("StartExecJob idle-nil: %v", err)
+	}
+	idleNilSnap, err := jobSvc.WaitExecJobUpdate(waitCtx, inst.ID, idleNilJob.JobID, 0)
+	if err != nil {
+		t.Fatalf("WaitExecJobUpdate idle-nil: %v", err)
+	}
+	if idleNilSnap.State != instance.ExecJobIdleTimedOut {
+		t.Fatalf("expected idle_timed_out even when driver returns nil on cancel, got %+v", idleNilSnap)
+	}
+
+	// 6. Invalid idle_timeout_seconds fails closed.
 	if _, err := jobSvc.StartExecJob(ctx, inst.ID, instance.ExecJobRequest{Command: "echo hi", IdleTimeoutSeconds: -1}); !errors.Is(err, instance.ErrInvalidSpec) {
 		t.Fatalf("expected ErrInvalidSpec for negative idle_timeout_seconds, got %v", err)
 	}

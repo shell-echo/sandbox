@@ -21,12 +21,14 @@ import (
 )
 
 const (
-	snapshotIndexVersion    = 1
-	maxSnapshotsPerTenant   = 32
-	maxSnapshotsGlobal      = 256
-	maxSnapshotIndexBytes   = 4 << 20
-	maxInMemorySnapshotSize = 16 << 20
-	maxSnapshotDescBytes    = 256
+	snapshotIndexVersion             = 1
+	maxSnapshotsPerTenant            = 32
+	maxSnapshotsGlobal               = 256
+	defaultMaxSnapshotBytesPerTenant = int64(2 << 30) // 2 GiB cumulative per tenant
+	defaultMaxSnapshotBytesGlobal    = int64(8 << 30) // 8 GiB cumulative global
+	maxSnapshotIndexBytes            = 4 << 20
+	maxInMemorySnapshotSize          = 16 << 20
+	maxSnapshotDescBytes             = 256
 )
 
 var (
@@ -74,17 +76,21 @@ type snapshotIndexFile struct {
 // either in a dedicated local directory (0700/0600, atomic rename + fsync) or
 // in bounded memory when dir is empty (for unit tests).
 type SnapshotStore struct {
-	mu      sync.Mutex
-	dir     string
-	records map[string]WorkspaceSnapshot
-	memData map[string][]byte
+	mu                sync.Mutex
+	dir               string
+	records           map[string]WorkspaceSnapshot
+	memData           map[string][]byte
+	maxBytesPerTenant int64
+	maxBytesGlobal    int64
 }
 
 // OpenSnapshotStore opens or initializes a SnapshotStore rooted at dir.
 // When dir is empty, an ephemeral in-memory store is returned.
 func OpenSnapshotStore(dir string) (*SnapshotStore, error) {
 	s := &SnapshotStore{
-		records: make(map[string]WorkspaceSnapshot),
+		records:           make(map[string]WorkspaceSnapshot),
+		maxBytesPerTenant: defaultMaxSnapshotBytesPerTenant,
+		maxBytesGlobal:    defaultMaxSnapshotBytesGlobal,
 	}
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
@@ -100,6 +106,19 @@ func OpenSnapshotStore(dir string) (*SnapshotStore, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// SetByteQuotas overrides the cumulative per-tenant and global archive byte
+// ceilings enforced by this SnapshotStore (positive values only).
+func (s *SnapshotStore) SetByteQuotas(perTenant, global int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if perTenant > 0 {
+		s.maxBytesPerTenant = perTenant
+	}
+	if global > 0 {
+		s.maxBytesGlobal = global
+	}
 }
 
 func (s *SnapshotStore) indexPath() string {
@@ -206,18 +225,43 @@ func (s *SnapshotStore) persistLocked() error {
 	return nil
 }
 
-func (s *SnapshotStore) checkCapacityLocked(tenantID string) error {
+func (s *SnapshotStore) remainingByteBudgetLocked(tenantID string) (tenantRem, globalRem int64) {
+	var tenantBytes, globalBytes int64
+	for _, rec := range s.records {
+		globalBytes += rec.ArchiveBytes
+		if rec.TenantID == tenantID {
+			tenantBytes += rec.ArchiveBytes
+		}
+	}
+	tenantRem = s.maxBytesPerTenant - tenantBytes
+	globalRem = s.maxBytesGlobal - globalBytes
+	return tenantRem, globalRem
+}
+
+func (s *SnapshotStore) checkCapacityLocked(tenantID string, additionalBytes int64) error {
 	if len(s.records) >= maxSnapshotsGlobal {
 		return fmt.Errorf("%w: global snapshot ceiling (%d) reached", ErrCapacityExceeded, maxSnapshotsGlobal)
 	}
 	tenantCount := 0
+	var tenantBytes, globalBytes int64
 	for _, rec := range s.records {
+		globalBytes += rec.ArchiveBytes
 		if rec.TenantID == tenantID {
 			tenantCount++
+			tenantBytes += rec.ArchiveBytes
 		}
 	}
 	if tenantCount >= maxSnapshotsPerTenant {
 		return fmt.Errorf("%w: tenant snapshot ceiling (%d) reached", ErrCapacityExceeded, maxSnapshotsPerTenant)
+	}
+	if additionalBytes < 0 {
+		additionalBytes = 0
+	}
+	if s.maxBytesGlobal > 0 && globalBytes+additionalBytes > s.maxBytesGlobal {
+		return fmt.Errorf("%w: global snapshot byte quota (%d bytes) exceeded", ErrCapacityExceeded, s.maxBytesGlobal)
+	}
+	if s.maxBytesPerTenant > 0 && tenantBytes+additionalBytes > s.maxBytesPerTenant {
+		return fmt.Errorf("%w: tenant snapshot byte quota (%d bytes) exceeded", ErrCapacityExceeded, s.maxBytesPerTenant)
 	}
 	return nil
 }
@@ -277,10 +321,15 @@ func (m *Manager) CreateSnapshotForTenant(
 	}
 
 	m.snapshots.mu.Lock()
-	capErr := m.snapshots.checkCapacityLocked(tenantID)
+	capErr := m.snapshots.checkCapacityLocked(tenantID, 0)
+	tenantRem, globalRem := m.snapshots.remainingByteBudgetLocked(tenantID)
 	m.snapshots.mu.Unlock()
 	if capErr != nil {
 		return WorkspaceSnapshot{}, capErr
+	}
+	maxStreamBytes := min(tenantRem, globalRem)
+	if maxStreamBytes <= 0 {
+		return WorkspaceSnapshot{}, fmt.Errorf("%w: snapshot byte quota exhausted", ErrCapacityExceeded)
 	}
 
 	unlockSession := m.lockWorkspaceSession(WorkspaceStoreKey(tenantID, workspaceID))
@@ -334,7 +383,7 @@ func (m *Manager) CreateSnapshotForTenant(
 
 		m.snapshots.mu.Lock()
 		defer m.snapshots.mu.Unlock()
-		if err := m.snapshots.checkCapacityLocked(tenantID); err != nil {
+		if err := m.snapshots.checkCapacityLocked(tenantID, rec.ArchiveBytes); err != nil {
 			return WorkspaceSnapshot{}, err
 		}
 		m.snapshots.records[snapID] = rec
@@ -363,7 +412,7 @@ func (m *Manager) CreateSnapshotForTenant(
 	}
 
 	hasher := sha256.New()
-	cw := &countingMultiWriter{w: io.MultiWriter(tmp, hasher)}
+	cw := &countingMultiWriter{w: io.MultiWriter(tmp, hasher), max: maxStreamBytes}
 	stats, err := m.snapshotter.ArchiveSession(ctx, ws.SessionID, cw)
 	if err != nil {
 		_ = tmp.Close()
@@ -388,7 +437,7 @@ func (m *Manager) CreateSnapshotForTenant(
 
 	m.snapshots.mu.Lock()
 	defer m.snapshots.mu.Unlock()
-	if err := m.snapshots.checkCapacityLocked(tenantID); err != nil {
+	if err := m.snapshots.checkCapacityLocked(tenantID, rec.ArchiveBytes); err != nil {
 		return WorkspaceSnapshot{}, err
 	}
 	if err := os.Rename(tmpPath, targetPath); err != nil {
@@ -586,11 +635,15 @@ func (w *limitedMemWriter) Write(p []byte) (int, error) {
 }
 
 type countingMultiWriter struct {
-	w io.Writer
-	n int64
+	w   io.Writer
+	n   int64
+	max int64
 }
 
 func (c *countingMultiWriter) Write(p []byte) (int, error) {
+	if c.max > 0 && c.n+int64(len(p)) > c.max {
+		return 0, fmt.Errorf("%w: snapshot archive exceeds remaining byte quota (%d bytes)", ErrCapacityExceeded, c.max)
+	}
 	n, err := c.w.Write(p)
 	c.n += int64(n)
 	return n, err

@@ -451,11 +451,6 @@ func (s *service) StartExecJob(ctx context.Context, id string, req ExecJobReques
 		}
 
 		finTime := s.now()
-		if runErr == nil {
-			job.finish(ExecJobExited, &exitCode, "", finTime)
-			return
-		}
-
 		job.mu.Lock()
 		userCancelled := job.userCancel
 		idleExpired := job.idleTimedOut
@@ -466,6 +461,8 @@ func (s *service) StartExecJob(ctx context.Context, id string, req ExecJobReques
 			job.finish(ExecJobIdleTimedOut, nil, "command exceeded idle output timeout", finTime)
 		case userCancelled:
 			job.finish(ExecJobCancelled, nil, "command cancelled", finTime)
+		case runErr == nil:
+			job.finish(ExecJobExited, &exitCode, "", finTime)
 		case errors.Is(runErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded):
 			job.finish(ExecJobTimedOut, nil, "command timed out", finTime)
 		case errors.Is(runErr, context.Canceled) || errors.Is(execCtx.Err(), context.Canceled):

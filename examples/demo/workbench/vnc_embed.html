@@ -71,9 +71,31 @@
     let reconnectTimer = null;
     let reconnectDelay = 1200;
 
-    function notifyParent(status, detail = '') {
+    function resolveTrustedParentOrigin() {
+      const candidates = [];
       try {
-        window.parent.postMessage({ type: 'rfbStatus', status, detail }, '*');
+        const paramOrigin = new URLSearchParams(window.location.search).get('parent_origin');
+        if (paramOrigin) candidates.push(paramOrigin);
+      } catch (_) {}
+      if (document.referrer) {
+        try { candidates.push(new URL(document.referrer).origin); } catch (_) {}
+      }
+      for (const raw of candidates) {
+        try {
+          const parsed = new URL(raw);
+          if (parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')) {
+            return parsed.origin;
+          }
+        } catch (_) {}
+      }
+      return '';
+    }
+    const expectedParentOrigin = resolveTrustedParentOrigin();
+
+    function notifyParent(status, detail = '') {
+      if (!expectedParentOrigin) return;
+      try {
+        window.parent.postMessage({ type: 'rfbStatus', status, detail }, expectedParentOrigin);
       } catch (_) {}
     }
 
@@ -142,6 +164,9 @@
     }
 
     window.addEventListener('message', (evt) => {
+      if (!expectedParentOrigin || evt.source !== window.parent || evt.origin !== expectedParentOrigin) {
+        return;
+      }
       const msg = evt.data || {};
       if (msg.type === 'setViewOnly') {
         viewOnly = Boolean(msg.value);
