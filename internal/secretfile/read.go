@@ -16,16 +16,16 @@ func Read(path string, maximum int64) ([]byte, error) {
 		return nil, errors.New("invalid private file request")
 	}
 	before, err := os.Lstat(path)
-	if err != nil || before.Mode()&os.ModeSymlink != 0 || !before.Mode().IsRegular() || before.Size() < 1 || before.Size() > maximum || before.Mode().Perm() != 0o600 {
+	if err != nil || before.Mode()&os.ModeSymlink != 0 || !before.Mode().IsRegular() || before.Size() < 1 || before.Size() > maximum || before.Mode().Perm() != 0o600 || verifyPrivateFileOwner(before) != nil {
 		return nil, errors.New("private file must be a non-empty bounded mode-0600 regular file")
 	}
-	file, err := os.Open(path)
+	file, err := openPrivateNoFollow(path)
 	if err != nil {
 		return nil, errors.New("open private file")
 	}
 	defer file.Close()
 	opened, err := file.Stat()
-	if err != nil || !os.SameFile(before, opened) || !opened.Mode().IsRegular() || opened.Mode().Perm() != 0o600 {
+	if err != nil || !os.SameFile(before, opened) || !opened.Mode().IsRegular() || opened.Mode().Perm() != 0o600 || verifyPrivateFileOwner(opened) != nil {
 		return nil, errors.New("private file changed while opening")
 	}
 	document, err := io.ReadAll(io.LimitReader(file, maximum+1))

@@ -754,6 +754,15 @@ func Compile(input CompileInput) (*Registry, error) {
 				return nil, fmt.Errorf("%w: capabilities.%s.view_policy.require_readonly_mount cannot be disabled for adapter %q", ErrPolicyCeilingExceeds, id, AdapterWebVSCode)
 			}
 		}
+		// Preserve mandatory JupyterLab read-only path denials so adding custom
+		// deny_path_prefixes in TOML can never accidentally drop kernel/session/terminal fencing.
+		if spec.Adapter == AdapterWebJupyter {
+			for _, mandatory := range DefaultViewPolicyForAdapter(AdapterWebJupyter).DenyPathPrefixes {
+				if !slices.Contains(vp.DenyPathPrefixes, mandatory) {
+					vp.DenyPathPrefixes = append(vp.DenyPathPrefixes, mandatory)
+				}
+			}
+		}
 		// Security invariant: any mounted Web capability that allows WebSocket
 		// upgrades in view mode MUST require a read-only workspace mount so a
 		// multiplexed WS protocol cannot mutate /mnt/user-data in view mode.

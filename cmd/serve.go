@@ -87,6 +87,9 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if err := validateServeConfiguration(config.Application, config.Server, config.Runtime, config.Repository); err != nil {
 		return err
 	}
+	if err := validateProductionComposablePrecheck(config.Application, config.Repository, config.Composable, config.CloneCapabilities()); err != nil {
+		return err
+	}
 	providerServer, closeProvider, err := newProviderServer(cmd.Context(), config.Server.Provider)
 	if err != nil {
 		return err
@@ -143,6 +146,8 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	var apiOpts []api.ServerOption
 	if composableRT.auth != nil {
 		apiOpts = append(apiOpts, api.WithLocalAuthenticator(composableRT.auth))
+		stopReload := startLocalAuthReloadWatcher(composableRT.auth)
+		defer stopReload()
 	}
 	if composableRT.deps != nil {
 		apiOpts = append(apiOpts, api.WithComposableAPI(composableRT.deps))

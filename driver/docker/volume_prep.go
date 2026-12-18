@@ -130,6 +130,17 @@ func prepareWorkspaceVolumeOwnershipWithAPI(ctx context.Context, api volumePrepA
 		},
 	})
 	if err != nil {
+		// If VolumeCreate failed due to a lost response or context cancellation
+		// after Docker actually created the volume with our exact prepToken,
+		// roll it back so an uninitialized root-owned volume is not left behind.
+		rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer rbCancel()
+		if inspected, inspErr := api.VolumeInspect(rbCtx, volumeName, client.VolumeInspectOptions{}); inspErr == nil &&
+			inspected.Volume.Labels[labelVolumePrepToken] == prepToken {
+			if _, volErr := api.VolumeRemove(rbCtx, volumeName, client.VolumeRemoveOptions{Force: false}); volErr != nil && !cerrdefs.IsNotFound(volErr) {
+				return errors.Join(fmt.Errorf("create workspace volume %q: %w", volumeName, err), fmt.Errorf("rollback uninitialized workspace volume %q: %w", volumeName, volErr))
+			}
+		}
 		return fmt.Errorf("create workspace volume %q: %w", volumeName, err)
 	}
 	// Docker's VolumeCreate is idempotent and returns an existing volume with

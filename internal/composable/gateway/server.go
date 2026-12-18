@@ -43,10 +43,10 @@ type SlotEndpoint struct {
 	ContainerPID   int
 }
 
-// SlotResolver verifies that a (workspaceID, slotID, slotGeneration) tuple is
-// still Ready and returns its authoritative server-registered UDS target.
+// SlotResolver verifies that a (tenantID, workspaceID, slotID, slotGeneration)
+// tuple is still Ready and returns its authoritative server-registered UDS target.
 type SlotResolver interface {
-	ResolveLiveSlot(ctx context.Context, workspaceID, slotID string, slotGen uint64) (SlotEndpoint, error)
+	ResolveLiveSlot(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64) (SlotEndpoint, error)
 }
 
 // DialSlotFunc opens a verified stream connection to the target slot's UDS.
@@ -292,7 +292,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Re-verify live slot readiness & generation with control plane before dialing.
-	ep, err := s.cfg.Resolver.ResolveLiveSlot(r.Context(), sess.WorkspaceID, sess.SlotID, sess.SlotGeneration)
+	ep, err := s.cfg.Resolver.ResolveLiveSlot(r.Context(), sess.TenantID, sess.WorkspaceID, sess.SlotID, sess.SlotGeneration)
 	if err != nil {
 		http.Error(w, "capability slot unavailable", http.StatusForbidden)
 		return
@@ -340,8 +340,11 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request, alias stri
 	cookieVal, sess, err := s.grants.RedeemGrant(token, alias)
 	if err != nil {
 		status := http.StatusForbidden
-		if errors.Is(err, ErrInvalidGrant) {
+		switch {
+		case errors.Is(err, ErrInvalidGrant):
 			status = http.StatusUnauthorized
+		case errors.Is(err, ErrGrantLimitExceed):
+			status = http.StatusTooManyRequests
 		}
 		http.Error(w, "grant redemption rejected", status)
 		return
@@ -384,7 +387,7 @@ func (s *Server) proxyHTTP(w http.ResponseWriter, r *http.Request, sess BrowserS
 	// P1-09: Re-resolve live slot identity (including fresh ContainerPID) on every
 	// new UDS dial rather than caching initial PID in a transport closure.
 	tr, err := s.conns.TransportForSlot(ep.SlotID, ep.SlotGeneration, s.cfg.IdleTimeout, func(ctx context.Context) (net.Conn, error) {
-		freshEP, resolveErr := s.cfg.Resolver.ResolveLiveSlot(ctx, sess.WorkspaceID, sess.SlotID, sess.SlotGeneration)
+		freshEP, resolveErr := s.cfg.Resolver.ResolveLiveSlot(ctx, sess.TenantID, sess.WorkspaceID, sess.SlotID, sess.SlotGeneration)
 		if resolveErr != nil {
 			return nil, resolveErr
 		}
@@ -410,7 +413,7 @@ func (s *Server) proxyHTTP(w http.ResponseWriter, r *http.Request, sess BrowserS
 			adapter.SanitizeUpstreamRequest(pr.Out, r.Host)
 			mode := sess.AccessMode
 			if !mode.IsValid() {
-				mode = composable.AccessModeControl
+				mode = composable.AccessModeView
 			}
 			pr.Out.Header.Set(accessModeHeaderName, string(mode))
 			if mode == composable.AccessModeView && sess.ViewPolicy.InjectReadOnlyBanner {
@@ -447,6 +450,10 @@ func (s *Server) proxyWebSocket(w http.ResponseWriter, r *http.Request, sess Bro
 	// P0-10 / P0-E: Strict RFC 6455 §4.1 handshake request validation.
 	if r.Method != http.MethodGet {
 		http.Error(w, "websocket upgrade requires GET", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.ContentLength > 0 || len(r.TransferEncoding) > 0 {
+		http.Error(w, "websocket upgrade request must not carry a body", http.StatusBadRequest)
 		return
 	}
 	wsKey := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))
@@ -494,10 +501,15 @@ func (s *Server) proxyWebSocket(w http.ResponseWriter, r *http.Request, sess Bro
 
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
+	outReq.Body = http.NoBody
+	outReq.ContentLength = 0
+	outReq.TransferEncoding = nil
+	outReq.Header.Del("Content-Length")
+	outReq.Header.Del("Transfer-Encoding")
 	adapter.SanitizeUpstreamRequest(outReq, r.Host)
 	wsMode := sess.AccessMode
 	if !wsMode.IsValid() {
-		wsMode = composable.AccessModeControl
+		wsMode = composable.AccessModeView
 	}
 	outReq.Header.Set(accessModeHeaderName, string(wsMode))
 	if err := outReq.Write(upstreamConn); err != nil {
@@ -528,6 +540,7 @@ func (s *Server) proxyWebSocket(w http.ResponseWriter, r *http.Request, sess Bro
 		upResp.TransferEncoding = nil
 		upResp.Header.Del("Transfer-Encoding")
 		upResp.Header.Set("Connection", "close")
+		applyGatewaySecurityHeaders(upResp.Header)
 		_ = upResp.Write(clientConn)
 		return
 	}
@@ -647,16 +660,19 @@ func isWebSocketUpgrade(r *http.Request) bool {
 }
 
 func isStateMutatingMethod(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
-	default:
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
+	default:
+		return true
 	}
 }
 
 func setGatewaySecurityHeaders(w http.ResponseWriter) {
-	h := w.Header()
+	applyGatewaySecurityHeaders(w.Header())
+}
+
+func applyGatewaySecurityHeaders(h http.Header) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")

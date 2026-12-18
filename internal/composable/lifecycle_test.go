@@ -553,12 +553,12 @@ func TestTenantOwnershipAndFiveTupleFencingPreventCrossTenantOrStaleMutation(t *
 		t.Fatalf("stale tenant-a Attach after recreate = %v, want ErrWorkspaceMissing", err)
 	}
 
-	// P0-5: Even if a stale failure/delete helper fires with old (wsGen, slotID, slotGen=1),
+	// P0-5: Even if a stale failure/delete helper fires with old (tenant, wsGen, slotID, slotGen=1),
 	// it MUST NOT touch tenant-b's active coding slot (which also has slotGen=1).
 	codingB := wsB.Slots[CapabilityCoding]
-	_ = mgr.markSlotFailed(context.Background(), "shared-logical", wsA.Generation, PresetCoding, "stale-slot-id", codingB.SlotGeneration, "stale_failure")
-	_ = mgr.markSlotOutcomeUnknown(context.Background(), "shared-logical", wsA.Generation, PresetCoding, "stale-slot-id", codingB.SlotGeneration, "stale_unknown")
-	_ = mgr.deleteSlotRecord(context.Background(), "shared-logical", wsA.Generation, PresetCoding, "stale-slot-id", codingB.SlotGeneration)
+	_ = mgr.markSlotFailed(context.Background(), "tenant-a", "shared-logical", wsA.Generation, PresetCoding, "stale-slot-id", codingB.SlotGeneration, "stale_failure")
+	_ = mgr.markSlotOutcomeUnknown(context.Background(), "tenant-a", "shared-logical", wsA.Generation, PresetCoding, "stale-slot-id", codingB.SlotGeneration, "stale_unknown")
+	_ = mgr.deleteSlotRecord(context.Background(), "tenant-a", "shared-logical", wsA.Generation, PresetCoding, "stale-slot-id", codingB.SlotGeneration)
 
 	snapB, err := mgr.SnapshotForTenant("tenant-b", "shared-logical")
 	if err != nil {
@@ -778,23 +778,11 @@ func TestRecoverStrictIdentityLabelsFailedSlotCleanupAndIncompleteInventoryGuard
 			if err != nil {
 				t.Fatal(err)
 			}
-			if snap.Slots[CapabilityCoding].State != SlotFailed {
-				t.Fatalf("P0-A %s: expected SlotFailed when required label missing, got %+v", tc.name, snap.Slots[CapabilityCoding])
-			}
-
-			// P0-C: Subsequent Recover cleans up SlotFailed and tears down its container.
-			if err := mgr2.Recover(context.Background()); err != nil {
-				t.Fatalf("Recover 2 cleanup SlotFailed: %v", err)
-			}
-			snap2, err := mgr2.Snapshot("ws-id")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, exists := snap2.Slots[CapabilityCoding]; exists {
-				t.Fatalf("P0-C: expected SlotFailed cleaned up on subsequent Recover, got %+v", snap2.Slots)
+			if _, exists := snap.Slots[CapabilityCoding]; exists {
+				t.Fatalf("P0-A %s: expected invalid slot torn down and removed on first Recover, got %+v", tc.name, snap.Slots)
 			}
 			if obs, _ := alloc.InspectLiveSlot(context.Background(), slotID); obs.Present {
-				t.Fatal("P0-C: container for SlotFailed should be torn down during Recover")
+				t.Fatalf("P0-A %s: container for invalid slot should be torn down immediately on Recover", tc.name)
 			}
 		})
 	}
@@ -1041,8 +1029,8 @@ func TestRecoverWarmMissingSpecDigestMissingVerifierAndInfraVerifyError(t *testi
 		t.Fatalf("Recover warm missing digest: %v", err)
 	}
 	snapW, _ := mgrW2.Snapshot("ws-w1")
-	if snapW.Slots["stateless-warm"].State != SlotFailed {
-		t.Fatalf("P0-02: warm slot missing SpecDigest MUST be SlotFailed, got %+v", snapW.Slots["stateless-warm"])
+	if _, exists := snapW.Slots["stateless-warm"]; exists {
+		t.Fatalf("P0-02: warm slot missing SpecDigest MUST be torn down on Recover, got %+v", snapW.Slots)
 	}
 
 	// 2. P0-02: Mounted slot WITHOUT MountedSlotVerifier MUST fail closed!
@@ -1313,12 +1301,11 @@ func TestRecoverFailsClosedWhenViewSlotObservedReadWriteAndRejectsInvalidStoreMo
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
-	gotSlot, ok := snap.Slots[CapabilityVSCode]
-	if !ok || gotSlot.State != SlotFailed {
-		t.Fatalf("expected view slot with observed RW mount to fail closed as SlotFailed, got ok=%v slot=%+v", ok, gotSlot)
+	if gotSlot, ok := snap.Slots[CapabilityVSCode]; ok {
+		t.Fatalf("expected view slot with observed RW mount to be torn down immediately on Recover, got slot=%+v", gotSlot)
 	}
 	if _, err := mgr2.ResolveForAction(context.Background(), "ws-ro-rec", CapabilityVSCode, false); !errors.Is(err, ErrSlotMissing) {
-		t.Fatalf("ResolveForAction on failed view slot = %v, want ErrSlotMissing", err)
+		t.Fatalf("ResolveForAction on torn-down view slot = %v, want ErrSlotMissing", err)
 	}
 
 	// Corrupted persisted access_mode value MUST be rejected by store validation.
@@ -1343,5 +1330,140 @@ func TestRecoverFailsClosedWhenViewSlotObservedReadWriteAndRejectsInvalidStoreMo
 	}
 	if _, err := OpenStore(corruptPath); err == nil || !strings.Contains(err.Error(), "invalid access_mode") {
 		t.Fatalf("expected OpenStore to reject invalid persisted slot access_mode, got %v", err)
+	}
+}
+
+func TestMultiTenantSameWorkspaceIDIsolationAndNoGenerationOracle(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "multi-tenant.json")
+	store, err := OpenStore(storePath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	alloc := newControllableAllocator()
+	reg, err := Compile(CompileInput{})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	mgr, err := NewManager(nil, WithRegistry(reg), WithStore(store), WithRichAllocator(alloc))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	ctx := context.Background()
+
+	// Tenant A and Tenant B create the EXACT same logical workspace ID concurrently/sequentially.
+	wsA, err := mgr.CreateWorkspace(ctx, WorkspaceSpec{
+		ID: "shared-name", TenantID: "tenant-a", Capabilities: []Capability{CapabilityCoding},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace tenant-a: %v", err)
+	}
+	wsB, err := mgr.CreateWorkspace(ctx, WorkspaceSpec{
+		ID: "shared-name", TenantID: "tenant-b", Capabilities: []Capability{CapabilityCoding},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace tenant-b same logical ID must succeed without 409 oracle: %v", err)
+	}
+	if wsA.Generation != 1 || wsB.Generation != 1 {
+		t.Fatalf("generations must be tenant-independent: A=%d B=%d", wsA.Generation, wsB.Generation)
+	}
+
+	// Destroying tenant-a's workspace must NOT affect tenant-b or leak generation into tenant-c.
+	if err := mgr.DestroyWorkspaceForTenant(ctx, "tenant-a", "shared-name", wsA.Generation); err != nil {
+		t.Fatalf("DestroyWorkspaceForTenant tenant-a: %v", err)
+	}
+	wsA2, err := mgr.CreateWorkspace(ctx, WorkspaceSpec{
+		ID: "shared-name", TenantID: "tenant-a", Capabilities: []Capability{CapabilityCoding},
+	})
+	if err != nil || wsA2.Generation != 2 {
+		t.Fatalf("tenant-a recreate should increment tenant-a generation to 2, got gen=%d err=%v", wsA2.Generation, err)
+	}
+	wsC, err := mgr.CreateWorkspace(ctx, WorkspaceSpec{
+		ID: "shared-name", TenantID: "tenant-c", Capabilities: []Capability{CapabilityCoding},
+	})
+	if err != nil || wsC.Generation != 1 {
+		t.Fatalf("tenant-c first create must start at generation 1 (no cross-tenant history leak), got gen=%d err=%v", wsC.Generation, err)
+	}
+	if _, err := mgr.SnapshotForTenant("tenant-b", "shared-name"); err != nil {
+		t.Fatalf("tenant-b workspace must remain intact: %v", err)
+	}
+}
+
+func TestDetachAndDestroyRejectConcurrentInFlightTeardown(t *testing.T) {
+	store, err := OpenStore("")
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	alloc := newControllableAllocator()
+	reg, err := Compile(CompileInput{})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	mgr, err := NewManager(nil, WithRegistry(reg), WithStore(store), WithRichAllocator(alloc))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	ctx := context.Background()
+
+	ws, err := mgr.CreateWorkspace(ctx, WorkspaceSpec{
+		ID: "ws-teardown", TenantID: "t1", Capabilities: []Capability{CapabilityCoding},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	// Put slot into SlotRemoving and verify concurrent DetachSlot returns ErrWorkspaceBusy.
+	wsKey := WorkspaceStoreKey("t1", "ws-teardown")
+	if err := store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		wss[wsKey].Slots[PresetCoding].State = SlotRemoving
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.DetachSlotForTenant(ctx, "t1", "ws-teardown", ws.Generation, CapabilityCoding); !errors.Is(err, ErrWorkspaceBusy) {
+		t.Fatalf("concurrent DetachSlot on SlotRemoving = %v, want ErrWorkspaceBusy", err)
+	}
+	// Put workspace into WorkspaceDestroying and verify concurrent DestroyWorkspace returns ErrWorkspaceBusy.
+	if err := store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		wss[wsKey].State = WorkspaceDestroying
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.DestroyWorkspaceForTenant(ctx, "t1", "ws-teardown", ws.Generation); !errors.Is(err, ErrWorkspaceBusy) {
+		t.Fatalf("concurrent DestroyWorkspace on WorkspaceDestroying = %v, want ErrWorkspaceBusy", err)
+	}
+}
+
+func TestLegacyDeletedWorkspacePreservesMonotonicGenerationFloor(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "composable.json")
+	legacyJSON := `{"version":1,"next_generation":{"ws-del":3},"workspaces":[]}`
+	if err := os.WriteFile(statePath, []byte(legacyJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(statePath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.Close()
+
+	alloc := newControllableAllocator()
+	reg, err := Compile(CompileInput{})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	mgr, err := NewManager(nil, WithRegistry(reg), WithStore(store), WithRichAllocator(alloc))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	ws, err := mgr.CreateWorkspace(context.Background(), WorkspaceSpec{
+		ID: "ws-del", TenantID: "t1", Capabilities: []Capability{CapabilityCoding},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	if ws.Generation != 4 {
+		t.Fatalf("recreated legacy deleted workspace generation = %d, want 4", ws.Generation)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -142,7 +143,7 @@ func (m *Manager) PrepareCreate(ctx context.Context, instanceID string, spec ins
 	now := m.now()
 
 	var created Binding
-	err = m.registry.Transact(ctx, func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord) error {
+	err = m.registry.TransactIfHealthy(ctx, func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord) error {
 		if _, dup := bindings[instanceID]; dup {
 			return fmt.Errorf("%w: binding already exists for instance %s", instance.ErrAlreadyExists, instanceID)
 		}
@@ -169,6 +170,9 @@ func (m *Manager) PrepareCreate(ctx context.Context, instanceID string, spec ins
 				CreatedAt:        now,
 			}
 			workspaces[wsID] = rec
+		}
+		if strings.HasPrefix(strings.ToLower(spec.WorkspaceVolume), "sbx-ws-") {
+			return fmt.Errorf("%w: workspace_volume prefix \"sbx-ws-\" is reserved for composable workspaces", instance.ErrInvalidSpec)
 		}
 
 		rec.Generation++
@@ -271,6 +275,9 @@ func (m *Manager) PrepareStart(ctx context.Context, instanceID string, evidence 
 	}
 	defer unlock()
 
+	if m.registry.NeedsRecovery() {
+		return ErrRegistryNeedsRecovery
+	}
 	// Re-read binding under workspace lock.
 	b, ok = m.registry.GetBinding(instanceID)
 	if !ok {
@@ -308,7 +315,7 @@ func (m *Manager) PrepareStart(ctx context.Context, instanceID string, evidence 
 	// touching local mount contents so an interrupted Hydrate can NEVER be
 	// mistaken for committable user writes.
 	if b.State != BindingPrepared || !b.MaterializationComplete {
-		if err := m.registry.Transact(ctx, func(bindings map[string]*Binding, _ map[string]*WorkspaceRecord) error {
+		if err := m.registry.TransactIfHealthy(ctx, func(bindings map[string]*Binding, _ map[string]*WorkspaceRecord) error {
 			cur, exists := bindings[instanceID]
 			if !exists {
 				return instance.ErrNotFound
@@ -906,6 +913,10 @@ func (m *Manager) adoptLegacyNamedVolume(ctx context.Context, instanceID, volume
 				return fmt.Errorf("%w: legacy named volume %q is already attached to instance %s",
 					instance.ErrWorkspaceBusy, volumeName, rec.ActiveInstanceID)
 			}
+			if rec.ActiveSessionID != "" {
+				return fmt.Errorf("%w: legacy named volume %q is already owned by active composable session %s",
+					instance.ErrWorkspaceBusy, volumeName, rec.ActiveSessionID)
+			}
 		}
 		if !exists {
 			rec = &WorkspaceRecord{
@@ -952,7 +963,10 @@ func (m *Manager) adoptLegacyNamedVolume(ctx context.Context, instanceID, volume
 	})
 }
 
-func (m *Manager) CheckOrphanBindings(_ context.Context, knownInstanceIDs map[string]struct{}) error {
+func (m *Manager) CheckOrphanBindings(ctx context.Context, knownInstanceIDs map[string]struct{}) error {
+	if err := m.registry.RecoverDurability(ctx); err != nil {
+		return err
+	}
 	var errs []error
 	for _, b := range m.registry.ListBindings() {
 		if _, known := knownInstanceIDs[b.InstanceID]; known {

@@ -29,16 +29,55 @@ type registrySnapshot struct {
 	Sessions   []*WorkspaceSession `json:"sessions,omitempty"`
 }
 
+// ErrRegistryNeedsRecovery is returned when a post-rename directory fsync
+// failure leaves the workspace registry requiring startup/runtime recovery.
+var ErrRegistryNeedsRecovery = errors.New("workspace registry requires recovery after post-commit durability error")
+
 // Registry persists private workspace bindings, multi-slot workspace sessions,
 // and workspace initialization records atomically with exclusive process-level
 // locking and cross-record integrity verification on load.
 type Registry struct {
-	mu         sync.RWMutex
-	path       string
-	lockFile   *os.File
-	bindings   map[string]*Binding
-	workspaces map[string]*WorkspaceRecord
-	sessions   map[string]*WorkspaceSession
+	mu            sync.RWMutex
+	path          string
+	lockFile      *os.File
+	needsRecovery bool
+	bindings      map[string]*Binding
+	workspaces    map[string]*WorkspaceRecord
+	sessions      map[string]*WorkspaceSession
+}
+
+// NeedsRecovery reports whether a post-commit directory fsync failure occurred.
+func (r *Registry) NeedsRecovery() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.needsRecovery
+}
+
+// RecoverDurability re-syncs the registry parent directory after a post-rename
+// directory fsync failure and clears the recovery flag once durability succeeds.
+func (r *Registry) RecoverDurability(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.needsRecovery {
+		return nil
+	}
+	if r.path != "" {
+		if err := syncRegistryDir(filepath.Dir(r.path)); err != nil {
+			return err
+		}
+	}
+	r.needsRecovery = false
+	return nil
+}
+
+// ClearNeedsRecovery clears the post-commit recovery flag after recovery succeeds.
+func (r *Registry) ClearNeedsRecovery() {
+	r.mu.Lock()
+	r.needsRecovery = false
+	r.mu.Unlock()
 }
 
 // OpenRegistry opens (or creates on first write) a file-backed Registry.
@@ -151,7 +190,15 @@ func (r *Registry) ListSessions() []WorkspaceSession {
 // mutations to disk. If fn returns an error or persistence fails before rename,
 // in-memory state is rolled back cleanly.
 func (r *Registry) Transact(ctx context.Context, fn func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord) error) error {
-	return r.TransactFull(ctx, func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, _ map[string]*WorkspaceSession) error {
+	return r.transactFull(ctx, false, func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, _ map[string]*WorkspaceSession) error {
+		return fn(bindings, workspaces)
+	})
+}
+
+// TransactIfHealthy behaves like Transact but atomically rejects mutations
+// with ErrRegistryNeedsRecovery while the registry requires durability recovery.
+func (r *Registry) TransactIfHealthy(ctx context.Context, fn func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord) error) error {
+	return r.transactFull(ctx, true, func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, _ map[string]*WorkspaceSession) error {
 		return fn(bindings, workspaces)
 	})
 }
@@ -160,11 +207,24 @@ func (r *Registry) Transact(ctx context.Context, fn func(bindings map[string]*Bi
 // sessions under exclusive lock, validating all cross-record invariants before
 // atomic persistence.
 func (r *Registry) TransactFull(ctx context.Context, fn func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error) error {
+	return r.transactFull(ctx, false, fn)
+}
+
+// TransactFullIfHealthy behaves like TransactFull but atomically rejects new
+// allocations/attachments with ErrRegistryNeedsRecovery under the registry lock.
+func (r *Registry) TransactFullIfHealthy(ctx context.Context, fn func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error) error {
+	return r.transactFull(ctx, true, fn)
+}
+
+func (r *Registry) transactFull(ctx context.Context, requireHealthy bool, fn func(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if requireHealthy && r.needsRecovery {
+		return ErrRegistryNeedsRecovery
+	}
 
 	prevBindings := cloneBindingsMap(r.bindings)
 	prevWorkspaces := cloneWorkspacesMap(r.workspaces)
@@ -191,9 +251,12 @@ func (r *Registry) TransactFull(ctx context.Context, fn func(bindings map[string
 			r.bindings = prevBindings
 			r.workspaces = prevWorkspaces
 			r.sessions = prevSessions
+		} else {
+			r.needsRecovery = true
 		}
 		return err
 	}
+	r.needsRecovery = false
 	return nil
 }
 
@@ -560,16 +623,23 @@ func (r *Registry) persist(ctx context.Context) (committed bool, result error) {
 	}
 	committed = true
 
+	if err := syncRegistryDir(dir); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
+func syncRegistryDir(dir string) error {
 	dirFile, err := os.Open(dir)
 	if err != nil {
-		return true, fmt.Errorf("open workspace registry directory: %w", err)
+		return fmt.Errorf("open workspace registry directory: %w", err)
 	}
 	syncErr := dirFile.Sync()
 	closeErr := dirFile.Close()
 	if syncErr != nil || closeErr != nil {
-		return true, fmt.Errorf("sync workspace registry directory: %w", errors.Join(syncErr, closeErr))
+		return fmt.Errorf("sync workspace registry directory: %w", errors.Join(syncErr, closeErr))
 	}
-	return true, nil
+	return nil
 }
 
 func cloneBinding(in *Binding) *Binding {

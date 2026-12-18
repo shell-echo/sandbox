@@ -138,7 +138,9 @@ func (b *WarmPoolBackend) CreateIdle(ctx context.Context, profile string) (warmp
 		return warmpool.IdleSlot{}, fmt.Errorf("create warm container: %w", err)
 	}
 	if err := b.driver.startResourceByKind(ctx, id, ResourceKindWarmIdle); err != nil {
-		_ = b.driver.removeResourceByKind(ctx, id, ResourceKindWarmIdle)
+		rmCtx, rmCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_ = b.driver.removeResourceByKind(rmCtx, id, ResourceKindWarmIdle)
+		rmCancel()
 		return warmpool.IdleSlot{}, fmt.Errorf("start warm container: %w", err)
 	}
 	return warmpool.IdleSlot{

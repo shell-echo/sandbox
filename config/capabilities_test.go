@@ -197,3 +197,28 @@ func TestLoadExampleComposableConfig(t *testing.T) {
 		t.Fatalf("expected jupyter enabled in example config: %+v", Capabilities["jupyter"])
 	}
 }
+
+func TestLoadRejectsComposableAndCapabilitiesInProductionMode(t *testing.T) {
+	snapshotGlobals(t)
+	prodBase := strings.Replace(validConfig, `mode = "development"`, `mode = "production"`, 1)
+	if prodBase == validConfig {
+		prodBase = strings.Replace(validConfig, `[application]`, "[application]\nmode = \"production\"", 1)
+	}
+
+	for name, suffix := range map[string]string{
+		"composable_enabled": `
+[composable]
+enabled = true
+`,
+		"capability_enabled": `
+[capabilities.vscode]
+enabled = true
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := Load(writeConfig(t, prodBase+suffix)); err == nil {
+				t.Fatalf("expected Load to fail closed in production mode for %s", name)
+			}
+		})
+	}
+}

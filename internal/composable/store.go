@@ -208,11 +208,41 @@ func (s *Store) Close() error {
 	return err
 }
 
-// GetWorkspace returns a deep defensive copy of the workspace record if present.
+// WorkspaceStoreKey returns the collision-free tenant-scoped composite key
+// for a workspace record and its monotonic generation counter.
+func WorkspaceStoreKey(tenantID, workspaceID string) string {
+	return fmt.Sprintf("%d:%s:%s", len(tenantID), tenantID, workspaceID)
+}
+
+func (s *Store) findWorkspaceLocked(tenantID, id string) (*PersistedWorkspace, bool) {
+	if tenantID != "" {
+		ws, ok := s.workspaces[WorkspaceStoreKey(tenantID, id)]
+		return ws, ok
+	}
+	var match *PersistedWorkspace
+	for _, ws := range s.workspaces {
+		if ws.ID == id {
+			if match != nil {
+				return nil, false
+			}
+			match = ws
+		}
+	}
+	return match, match != nil
+}
+
+// GetWorkspace returns a deep defensive copy of the workspace record if
+// uniquely identified by id. Prefer GetWorkspaceForTenant in multi-tenant paths.
 func (s *Store) GetWorkspace(id string) (*PersistedWorkspace, bool) {
+	return s.GetWorkspaceForTenant("", id)
+}
+
+// GetWorkspaceForTenant returns a deep defensive copy of the tenant-scoped
+// workspace record if present.
+func (s *Store) GetWorkspaceForTenant(tenantID, id string) (*PersistedWorkspace, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	ws, ok := s.workspaces[id]
+	ws, ok := s.findWorkspaceLocked(tenantID, id)
 	if !ok {
 		return nil, false
 	}
@@ -222,12 +252,18 @@ func (s *Store) GetWorkspace(id string) (*PersistedWorkspace, bool) {
 // GetWorkspaceIfHealthy atomically verifies !needsRecovery and returns a deep
 // defensive copy of the workspace record under a single RLock (P1-03).
 func (s *Store) GetWorkspaceIfHealthy(id string) (*PersistedWorkspace, bool, error) {
+	return s.GetWorkspaceForTenantIfHealthy("", id)
+}
+
+// GetWorkspaceForTenantIfHealthy atomically verifies !needsRecovery and returns
+// a deep defensive copy of the tenant-scoped workspace record under one RLock.
+func (s *Store) GetWorkspaceForTenantIfHealthy(tenantID, id string) (*PersistedWorkspace, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.needsRecovery {
 		return nil, false, ErrNotRecovered
 	}
-	ws, ok := s.workspaces[id]
+	ws, ok := s.findWorkspaceLocked(tenantID, id)
 	if !ok {
 		return nil, false, nil
 	}
@@ -242,7 +278,7 @@ func (s *Store) ListWorkspaces() []*PersistedWorkspace {
 	for _, ws := range s.workspaces {
 		out = append(out, cloneWorkspace(ws))
 	}
-	slices.SortFunc(out, func(a, b *PersistedWorkspace) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(out, comparePersistedWorkspace)
 	return out
 }
 
@@ -258,8 +294,15 @@ func (s *Store) ListWorkspacesIfHealthy() ([]*PersistedWorkspace, error) {
 	for _, ws := range s.workspaces {
 		out = append(out, cloneWorkspace(ws))
 	}
-	slices.SortFunc(out, func(a, b *PersistedWorkspace) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(out, comparePersistedWorkspace)
 	return out, nil
+}
+
+func comparePersistedWorkspace(a, b *PersistedWorkspace) int {
+	if c := strings.Compare(a.TenantID, b.TenantID); c != 0 {
+		return c
+	}
+	return strings.Compare(a.ID, b.ID)
 }
 
 // ListQuarantined returns sorted copies of persisted quarantined slot records.
@@ -366,7 +409,7 @@ func (s *Store) transactInternal(ctx context.Context, requireHealthy bool, fn fu
 func validateStoreState(workspaces map[string]*PersistedWorkspace) error {
 	seenSlotIDs := make(map[string]string)
 	for wsKey, ws := range workspaces {
-		if ws == nil || ws.ID == "" || ws.ID != wsKey || ws.TenantID == "" || ws.Generation == 0 || !isValidWorkspaceState(ws.State) {
+		if ws == nil || ws.ID == "" || ws.TenantID == "" || wsKey != WorkspaceStoreKey(ws.TenantID, ws.ID) || ws.Generation == 0 || !isValidWorkspaceState(ws.State) {
 			return fmt.Errorf("invalid persisted workspace record %q", wsKey)
 		}
 		for capKey, slot := range ws.Slots {
@@ -428,20 +471,24 @@ func (s *Store) load() error {
 	}
 	loaded := make(map[string]*PersistedWorkspace, len(snap.Workspaces))
 	for _, ws := range snap.Workspaces {
-		if ws == nil || ws.ID == "" || ws.Generation == 0 {
+		if ws == nil || ws.ID == "" || ws.TenantID == "" || ws.Generation == 0 {
 			return errors.New("invalid persisted composable workspace record")
 		}
-		if _, dup := loaded[ws.ID]; dup {
-			return fmt.Errorf("duplicate persisted composable workspace %q", ws.ID)
+		key := WorkspaceStoreKey(ws.TenantID, ws.ID)
+		if _, dup := loaded[key]; dup {
+			return fmt.Errorf("duplicate persisted composable workspace %q for tenant %q", ws.ID, ws.TenantID)
 		}
 		cp := cloneWorkspace(ws)
 		if cp.Slots == nil {
 			cp.Slots = make(map[string]*PersistedSlot)
 		}
-		if nextGen[cp.ID] < cp.Generation {
-			nextGen[cp.ID] = cp.Generation
+		if legacyGen, ok := snap.NextGeneration[cp.ID]; ok && nextGen[key] < legacyGen {
+			nextGen[key] = legacyGen
 		}
-		loaded[cp.ID] = cp
+		if nextGen[key] < cp.Generation {
+			nextGen[key] = cp.Generation
+		}
+		loaded[key] = cp
 	}
 	if err := validateStoreState(loaded); err != nil {
 		return err
@@ -482,7 +529,7 @@ func (s *Store) persist(ctx context.Context) (committed bool, err error) {
 	for _, ws := range s.workspaces {
 		list = append(list, cloneWorkspace(ws))
 	}
-	slices.SortFunc(list, func(a, b *PersistedWorkspace) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(list, comparePersistedWorkspace)
 
 	qList := make([]QuarantinedSlotRecord, 0, len(s.quarantined))
 	for _, q := range s.quarantined {

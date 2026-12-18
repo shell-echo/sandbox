@@ -104,3 +104,57 @@ func TestLocalAuthenticatorStrictParsingAndMiddleware(t *testing.T) {
 		t.Fatalf("alice POST /instances = %d, want 200", rec.Code)
 	}
 }
+
+func TestLocalAuthenticatorReloadAndIdentifierValidation(t *testing.T) {
+	dir := t.TempDir()
+	credPath := filepath.Join(dir, "auth.json")
+	tok1 := "sbx-token-v1-alpha-123456"
+	tok2 := "sbx-token-v2-beta-654321"
+
+	writeCreds := func(principals []map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"version": 1, "principals": principals})
+		if err := os.WriteFile(credPath, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeCreds([]map[string]any{
+		{"subject": "alice", "tenant_id": "tenant-a", "token_sha256": sha256Hex(tok1), "scopes": []string{ScopeInstancesAdmin}},
+	})
+	auth, err := LoadLocalAuthenticator(credPath)
+	if err != nil {
+		t.Fatalf("LoadLocalAuthenticator: %v", err)
+	}
+	if _, ok := auth.Authenticate("Bearer " + tok1); !ok {
+		t.Fatalf("expected tok1 authenticated before reload")
+	}
+
+	// Reload with rotated token atomically swaps principal set.
+	writeCreds([]map[string]any{
+		{"subject": "bob", "tenant_id": "tenant-b", "token_sha256": sha256Hex(tok2), "scopes": []string{ScopeComposableRd}},
+	})
+	if err := auth.Reload(); err != nil {
+		t.Fatalf("Reload valid file: %v", err)
+	}
+	if _, ok := auth.Authenticate("Bearer " + tok1); ok {
+		t.Fatalf("expected old tok1 revoked after reload")
+	}
+	if p, ok := auth.Authenticate("Bearer " + tok2); !ok || p.Subject != "bob" {
+		t.Fatalf("expected tok2 authenticated as bob after reload, got ok=%v p=%+v", ok, p)
+	}
+
+	// Invalid reload (whitespace/control char in tenant_id or bad JSON) MUST fail AND preserve previous principals.
+	for _, bad := range []map[string]any{
+		{"subject": " bad ", "tenant_id": "tenant-c", "token_sha256": sha256Hex(tok1), "scopes": []string{ScopeComposableRd}},
+		{"subject": "charlie", "tenant_id": "tenant\nc", "token_sha256": sha256Hex(tok1), "scopes": []string{ScopeComposableRd}},
+	} {
+		writeCreds([]map[string]any{bad})
+		if err := auth.Reload(); err == nil {
+			t.Fatalf("expected Reload to reject invalid identifier %+v", bad)
+		}
+		if p, ok := auth.Authenticate("Bearer " + tok2); !ok || p.Subject != "bob" {
+			t.Fatalf("expected previous valid credentials preserved after failed reload")
+		}
+	}
+}

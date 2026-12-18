@@ -153,6 +153,24 @@ func checkConfigFile(cfgPath string) doctorCheck {
 			Hint:   "Run `sandbox init --profile dev --force` or check missing required fields in docs/deployment.md",
 		}
 	}
+	if config.Application.Mode == config.ApplicationProductionMode {
+		if err := validateServeConfiguration(config.Application, config.Server, config.Runtime, config.Repository); err != nil {
+			return doctorCheck{
+				Name:   "configuration",
+				Status: "fail",
+				Detail: fmt.Sprintf("production configuration check failed for %s: %v", target, err),
+				Hint:   "Fix unsafe production settings or switch application.mode to development for local testing",
+			}
+		}
+		if err := validateProductionComposablePrecheck(config.Application, config.Repository, config.Composable, config.CloneCapabilities()); err != nil {
+			return doctorCheck{
+				Name:   "configuration",
+				Status: "fail",
+				Detail: fmt.Sprintf("production composable check failed for %s: %v", target, err),
+				Hint:   "Disable Local Composable and clean up persisted local composable state before running in production mode",
+			}
+		}
+	}
 	return doctorCheck{
 		Name:   "configuration",
 		Status: "ok",

@@ -70,6 +70,7 @@ type containerInfo struct {
 }
 
 type managedContainer struct {
+	id        string
 	labels    map[string]string
 	createdAt time.Time
 	running   bool
@@ -271,6 +272,7 @@ func (e *mobyEngine) listManaged(ctx context.Context, namespace, controllerID st
 	containers := make([]managedContainer, 0, len(result.Items))
 	for _, item := range result.Items {
 		containers = append(containers, managedContainer{
+			id:        item.ID,
 			labels:    item.Labels,
 			createdAt: time.Unix(item.Created, 0).UTC(),
 			running:   strings.EqualFold(string(item.State), "running"),

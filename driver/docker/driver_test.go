@@ -286,7 +286,7 @@ func (e *fakeEngine) listManaged(ctx context.Context, namespace, controllerID st
 	containers := make([]managedContainer, 0, len(e.containers))
 	for _, info := range e.containers {
 		if info.labels[managedLabel] == "true" && info.labels[namespaceLabel] == namespace && info.labels[controllerLabel] == controllerID {
-			containers = append(containers, managedContainer{labels: info.labels, running: info.running})
+			containers = append(containers, managedContainer{id: info.id, labels: info.labels, running: info.running})
 		}
 	}
 	return containers, nil

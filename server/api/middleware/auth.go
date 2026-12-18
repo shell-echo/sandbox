@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 
@@ -59,8 +60,11 @@ type storedPrincipal struct {
 }
 
 // LocalAuthenticator verifies Bearer tokens against SHA-256 hashes loaded from
-// a mode-0600 credentials file using constant-time comparison.
+// a mode-0600 credentials file using constant-time comparison, and supports
+// atomic Reload() without dropping in-flight verification on invalid updates.
 type LocalAuthenticator struct {
+	path    string
+	mu      sync.RWMutex
 	entries []storedPrincipal
 }
 
@@ -70,7 +74,32 @@ func LoadLocalAuthenticator(path string) (*LocalAuthenticator, error) {
 	if err != nil {
 		return nil, errors.New("load local api auth credentials: invalid or unreadable private mode-0600 file")
 	}
-	return ParseLocalAuthenticator(raw)
+	auth, err := ParseLocalAuthenticator(raw)
+	if err != nil {
+		return nil, err
+	}
+	auth.path = path
+	return auth, nil
+}
+
+// Reload atomically re-reads and validates the backing credentials file.
+// On any read or validation failure, the previous principal set stays active.
+func (a *LocalAuthenticator) Reload() error {
+	if a == nil || a.path == "" {
+		return errors.New("local authenticator is not backed by a credentials file")
+	}
+	raw, err := secretfile.Read(a.path, maxLocalAuthFileBytes)
+	if err != nil {
+		return errors.New("reload local api auth credentials: invalid or unreadable private mode-0600 file")
+	}
+	next, err := ParseLocalAuthenticator(raw)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.entries = next.entries
+	a.mu.Unlock()
+	return nil
 }
 
 // ParseLocalAuthenticator decodes and validates credentials JSON bytes.
@@ -95,8 +124,11 @@ func ParseLocalAuthenticator(raw []byte) (*LocalAuthenticator, error) {
 	entries := make([]storedPrincipal, 0, len(doc.Principals))
 	seenHashes := make(map[[32]byte]struct{}, len(doc.Principals))
 	for i, rec := range doc.Principals {
-		if strings.TrimSpace(rec.Subject) == "" || strings.TrimSpace(rec.TenantID) == "" {
-			return nil, fmt.Errorf("principal[%d]: subject and tenant_id are required", i)
+		if err := validateAuthIdentifier("subject", rec.Subject); err != nil {
+			return nil, fmt.Errorf("principal[%d]: %w", i, err)
+		}
+		if err := validateAuthIdentifier("tenant_id", rec.TenantID); err != nil {
+			return nil, fmt.Errorf("principal[%d]: %w", i, err)
 		}
 		if len(rec.TokenSHA256) != 64 {
 			return nil, fmt.Errorf("principal[%d]: token_sha256 must be 64 lowercase hex characters", i)
@@ -151,10 +183,14 @@ func (a *LocalAuthenticator) Authenticate(authHeader string) (Principal, bool) {
 	}
 	sum := sha256.Sum256([]byte(token))
 
+	a.mu.RLock()
+	entries := a.entries
+	a.mu.RUnlock()
+
 	var matched *Principal
-	for i := range a.entries {
-		if subtle.ConstantTimeCompare(a.entries[i].tokenHash[:], sum[:]) == 1 {
-			p := a.entries[i].principal
+	for i := range entries {
+		if subtle.ConstantTimeCompare(entries[i].tokenHash[:], sum[:]) == 1 {
+			p := entries[i].principal
 			matched = &p
 		}
 	}
@@ -234,4 +270,16 @@ func PrincipalFromContext(c *gonic.Context) (Principal, bool) {
 	}
 	p, ok := val.(Principal)
 	return p, ok
+}
+
+func validateAuthIdentifier(field, value string) error {
+	if value == "" || strings.TrimSpace(value) != value || len(value) > 128 {
+		return fmt.Errorf("%s must be 1-128 characters without surrounding whitespace", field)
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < 0x20 || value[i] == 0x7f {
+			return fmt.Errorf("%s must not contain control characters", field)
+		}
+	}
+	return nil
 }

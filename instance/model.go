@@ -20,8 +20,8 @@ const (
 // ValidateID rejects identifiers that cannot safely cross repository, label,
 // and runtime-name boundaries.
 func ValidateID(id string) error {
-	if id == "" || len(id) > MaxIDLength {
-		return fmt.Errorf("%w: ID must contain 1-%d characters", ErrInvalidSpec, MaxIDLength)
+	if id == "" || len(id) > MaxIDLength || id == "." || id == ".." || strings.Contains(id, "..") {
+		return fmt.Errorf("%w: ID must contain 1-%d safe characters", ErrInvalidSpec, MaxIDLength)
 	}
 	for _, char := range id {
 		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
@@ -120,6 +120,9 @@ func (s Spec) Validate() error {
 	if s.WorkspaceVolume != "" {
 		if err := ValidateVolumeName(s.WorkspaceVolume); err != nil {
 			return err
+		}
+		if strings.HasPrefix(strings.ToLower(s.WorkspaceVolume), "sbx-ws-") {
+			return fmt.Errorf("%w: workspace_volume prefix \"sbx-ws-\" is reserved for composable workspaces", ErrInvalidSpec)
 		}
 	}
 	return nil

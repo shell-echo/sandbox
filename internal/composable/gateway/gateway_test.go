@@ -25,7 +25,7 @@ type staticResolver struct {
 	slots map[string]SlotEndpoint
 }
 
-func (r *staticResolver) ResolveLiveSlot(_ context.Context, workspaceID, slotID string, slotGen uint64) (SlotEndpoint, error) {
+func (r *staticResolver) ResolveLiveSlot(_ context.Context, _, workspaceID, slotID string, slotGen uint64) (SlotEndpoint, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	ep, ok := r.slots[slotID]
@@ -1271,5 +1271,52 @@ func TestInjectReadOnlyBannerEdgeCases(t *testing.T) {
 	}
 	if err := injectReadOnlyBanner(errResp); err == nil {
 		t.Fatal("expected read error propagated from injectReadOnlyBanner")
+	}
+}
+
+func TestSanitizeSetCookieAndLocationBypassDefense(t *testing.T) {
+	slotOrigin := "http://s1234567890abcdef.localhost:8085"
+
+	// 1. Unparseable Set-Cookie (invalid byte/backslash) MUST still be stripped.
+	resp := &http.Response{
+		Header: http.Header{
+			"Set-Cookie": []string{`sbx_slot_sess="bad\val"; Domain=localhost; Path=/`},
+		},
+	}
+	sanitizeSetCookiesAndLocation(resp, slotOrigin)
+	if vals := resp.Header.Values("Set-Cookie"); len(vals) != 0 {
+		t.Fatalf("expected unparseable Set-Cookie stripped, got %v", vals)
+	}
+
+	// 2. Multi-header Location with empty first value MUST be stripped fail-closed.
+	respLoc := &http.Response{
+		Header: http.Header{
+			"Location": []string{"", "https://evil.example/phish"},
+		},
+	}
+	sanitizeSetCookiesAndLocation(respLoc, slotOrigin)
+	if vals := respLoc.Header.Values("Location"); len(vals) != 0 {
+		t.Fatalf("expected multi-header Location stripped, got %v", vals)
+	}
+
+	// 3. Case-insensitive path prefix checks for vscodeAdapter and enforceViewPolicy.
+	if err := (vscodeAdapter{}).ValidatePath("/PROXY/8080/", "/PROXY/8080/"); err == nil {
+		t.Fatal("expected uppercase /PROXY/8080/ blocked by vscodeAdapter")
+	}
+	reqCase := httptest.NewRequest(http.MethodGet, "http://slot.localhost:8085/API/KERNELS/1", nil)
+	if err := enforceViewPolicy(reqCase, false, composable.DefaultViewPolicyForAdapter(composable.AdapterWebJupyter)); err == nil {
+		t.Fatal("expected uppercase /API/KERNELS/1 blocked by enforceViewPolicy")
+	}
+
+	// 4. Non-standard HTTP methods MUST be treated as state-mutating for CSRF checks.
+	for _, method := range []string{"MKCOL", "PROPPATCH", "MOVE", "COPY", "PURGE"} {
+		if !isStateMutatingMethod(method) {
+			t.Fatalf("expected method %q to require CSRF origin proof", method)
+		}
+	}
+	for _, safe := range []string{"GET", "HEAD", "OPTIONS"} {
+		if isStateMutatingMethod(safe) {
+			t.Fatalf("expected safe method %q not to be flagged mutating", safe)
+		}
 	}
 }

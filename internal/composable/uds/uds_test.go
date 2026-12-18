@@ -98,4 +98,35 @@ func TestDirManagerPrepareCleanupAndSymlinkRejection(t *testing.T) {
 			t.Fatalf("ValidateRelDir(%q) = %v, want ErrUntrustedSocketPath", bad, err)
 		}
 	}
+
+	// Container-created deep nested dirs + chmod 0000 subdirs inside /run/sandbox-cap
+	// MUST NOT wedge CleanupSlotDir!
+	hostDir2, relDir2, err := mgr.PrepareSlotDir("slot-dos", 2)
+	if err != nil {
+		t.Fatalf("PrepareSlotDir 2: %v", err)
+	}
+	cur := hostDir2
+	var lockedDirs []string
+	for i := 0; i < 12; i++ {
+		cur = filepath.Join(cur, "d")
+		if err := os.Mkdir(cur, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		lockedDirs = append(lockedDirs, cur)
+	}
+	if err := os.WriteFile(filepath.Join(cur, "payload"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Chmod deepest-first to 0000 so naive removal fails with EACCES.
+	for i := len(lockedDirs) - 1; i >= 0; i-- {
+		if err := os.Chmod(lockedDirs[i], 0o000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := mgr.CleanupSlotDir(relDir2); err != nil {
+		t.Fatalf("CleanupSlotDir must overcome container chmod 0000 and >8 nesting: %v", err)
+	}
+	if _, err := os.Stat(hostDir2); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected hostDir2 completely removed, stat err=%v", err)
+	}
 }

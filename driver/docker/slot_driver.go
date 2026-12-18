@@ -180,7 +180,7 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 	initProc := true
 	opCtx, cancel := d.operationContext(ctx)
 	defer cancel()
-	if mountCopy != nil && mountCopy.Kind == instance.WorkspaceMountVolume && !mountCopy.ReadOnly {
+	if mountCopy != nil && mountCopy.Kind == instance.WorkspaceMountVolume {
 		if prep, ok := d.engine.(workspaceVolumePreparer); ok {
 			if err := prep.prepareWorkspaceVolumeOwnership(opCtx, plan.Image, mountCopy.Source, mountCopy.Target, plan.User, d.options.Namespace, d.options.ControllerID); err != nil {
 				return fmt.Errorf("prepare workspace volume ownership: %w", err)
@@ -361,6 +361,28 @@ func (d *Driver) ListComposableSlots(ctx context.Context) ([]ManagedSlotResource
 // resource-kind == warm-idle.
 func (d *Driver) ListWarmIdleSlots(ctx context.Context) ([]ManagedSlotResource, error) {
 	return d.listResourcesByKind(ctx, ResourceKindWarmIdle)
+}
+
+// SweepOrphanedVolumePrepContainers removes any non-running ephemeral
+// volume-prep carrier containers owned by this controller and namespace that
+// may have been left behind by an abrupt SIGKILL/OOM crash.
+func (d *Driver) SweepOrphanedVolumePrepContainers(ctx context.Context) error {
+	opCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	containers, err := d.engine.listManaged(opCtx, d.options.Namespace, d.options.ControllerID)
+	if err != nil {
+		return fmt.Errorf("list managed docker containers (%s): %w", ResourceKindVolumePrep, err)
+	}
+	var errs []error
+	for _, c := range containers {
+		if c.labels[resourceKindLabel] != ResourceKindVolumePrep || c.running {
+			continue
+		}
+		if rmErr := d.engine.remove(opCtx, c.id); rmErr != nil && !cerrdefs.IsNotFound(rmErr) {
+			errs = append(errs, fmt.Errorf("remove orphaned volume-prep carrier %s: %w", c.id, rmErr))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (d *Driver) listResourcesByKind(ctx context.Context, kind string) ([]ManagedSlotResource, error) {

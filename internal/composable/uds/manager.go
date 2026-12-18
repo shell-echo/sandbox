@@ -77,11 +77,19 @@ func NewDirManager(socketRoot string, workloadUser string) (*DirManager, error) 
 		}
 	}
 
+	// Verify existing ancestor prefix contains no symlinks BEFORE creating any directory.
+	if err := verifyNoSymlinkExistingAncestors(socketRoot); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(socketRoot, 0o711); err != nil {
 		return nil, fmt.Errorf("%w: create socket_root: %v", ErrSocketDirectoryInvalid, err)
 	}
-	// Verify no symlink exists anywhere in socketRoot or its ancestors.
+	// Verify no symlink exists anywhere in socketRoot or its ancestors, and confirm
+	// socketRoot is owned by the current controller UID before adjusting permissions.
 	if err := verifyNoSymlinkAncestors(socketRoot); err != nil {
+		return nil, err
+	}
+	if err := verifySocketRootOwner(socketRoot); err != nil {
 		return nil, err
 	}
 	// 0711 allows workload UID traversal into its own owned leaf dir without listing sibling hashes.
@@ -228,7 +236,7 @@ func (m *DirManager) ProbeHTTPReady(ctx context.Context, relDir, workloadUser st
 }
 
 func removeTreeInRoot(rootFS *os.Root, rel string, depth int) error {
-	if depth > 8 {
+	if depth > 256 {
 		return fmt.Errorf("%w: directory depth exceeded during cleanup", ErrUntrustedSocketPath)
 	}
 	info, err := rootFS.Lstat(rel)
@@ -237,6 +245,11 @@ func removeTreeInRoot(rootFS *os.Root, rel string, depth int) error {
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return rootFS.Remove(rel)
+	}
+	// Restore owner read/write/exec on container-created directories so a workload
+	// calling chmod 0000/0500 inside /run/sandbox-cap cannot wedge cleanup or Recover().
+	if info.Mode().Perm()&0o700 != 0o700 {
+		_ = rootFS.Chmod(rel, 0o700)
 	}
 	subRoot, err := rootFS.OpenRoot(rel)
 	if err != nil {
@@ -290,6 +303,31 @@ func ensureSubdirInRoot(rootFS *os.Root, rel string, perm os.FileMode) error {
 		return fmt.Errorf("%w: post-mkdir verification failed for %q", ErrUntrustedSocketPath, rel)
 	}
 	return nil
+}
+
+func verifyNoSymlinkExistingAncestors(absPath string) error {
+	cur := filepath.Clean(absPath)
+	for {
+		info, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				return fmt.Errorf("%w: ancestor %q does not exist", ErrSocketDirectoryInvalid, cur)
+			}
+			cur = parent
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("%w: lstat %q: %v", ErrSocketDirectoryInvalid, cur, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: ancestor %q must not be a symlink", ErrSocketDirectoryInvalid, cur)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: %q is not a directory", ErrSocketDirectoryInvalid, cur)
+		}
+		return verifyNoSymlinkAncestors(cur)
+	}
 }
 
 func verifyNoSymlinkAncestors(absPath string) error {

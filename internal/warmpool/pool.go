@@ -66,6 +66,7 @@ type Config struct {
 	Profiles          []ProfileConfig
 	ReplenishInterval time.Duration
 	Clock             func() time.Time
+	DeferStart        bool
 }
 
 // Stats captures low-cardinality pool counters for observability.
@@ -84,10 +85,13 @@ type profileState struct {
 
 // Pool manages pre-warmed single-use sandbox slots across profiles.
 type Pool struct {
-	backend Backend
-	clock   func() time.Time
+	backend           Backend
+	clock             func() time.Time
+	replenishInterval time.Duration
+	hasWarmReplenish  bool
 
 	mu       sync.Mutex
+	started  bool
 	closed   bool
 	profiles map[string]*profileState
 
@@ -115,7 +119,7 @@ func New(cfg Config, backend Backend) (*Pool, error) {
 	}
 
 	profiles := make(map[string]*profileState, len(cfg.Profiles))
-	hasWarmProfile := false
+	hasWarmReplenish := false
 	for _, pc := range cfg.Profiles {
 		if pc.Profile == "" || pc.MinReady < 0 || pc.MaxIdle < pc.MinReady {
 			return nil, fmt.Errorf("%w: invalid profile %q", ErrInvalidConfig, pc.Profile)
@@ -124,7 +128,9 @@ func New(cfg Config, backend Backend) (*Pool, error) {
 			if pc.MaxAge <= 0 {
 				return nil, fmt.Errorf("%w: invalid profile %q max_age", ErrInvalidConfig, pc.Profile)
 			}
-			hasWarmProfile = true
+			if pc.MinReady > 0 {
+				hasWarmReplenish = true
+			}
 		}
 		if _, dup := profiles[pc.Profile]; dup {
 			return nil, fmt.Errorf("%w: duplicate profile %q", ErrInvalidConfig, pc.Profile)
@@ -133,16 +139,30 @@ func New(cfg Config, backend Backend) (*Pool, error) {
 	}
 
 	p := &Pool{
-		backend:  backend,
-		clock:    clock,
-		profiles: profiles,
-		stopCh:   make(chan struct{}),
+		backend:           backend,
+		clock:             clock,
+		replenishInterval: interval,
+		hasWarmReplenish:  hasWarmReplenish,
+		profiles:          profiles,
+		stopCh:            make(chan struct{}),
 	}
-	if hasWarmProfile {
-		p.wg.Add(1)
-		go p.replenishLoop(interval)
+	if !cfg.DeferStart {
+		p.Start()
 	}
 	return p, nil
+}
+
+// Start begins the background replenish loop if any profile has MinReady > 0.
+// Safe to call once (or idempotently) after startup recovery completes.
+func (p *Pool) Start() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.started || !p.hasWarmReplenish {
+		return
+	}
+	p.started = true
+	p.wg.Add(1)
+	go p.replenishLoop(p.replenishInterval)
 }
 
 // ReplenishOnce evicts expired idle slots and refills each profile up to MinReady.
@@ -194,7 +214,9 @@ func (p *Pool) ReplenishOnce(ctx context.Context) {
 		st := p.profiles[name]
 		if p.closed || len(st.slots) >= st.cfg.MaxIdle {
 			p.mu.Unlock()
-			_ = p.backend.Destroy(ctx, slot.ID)
+			rmCtx, rmCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			_ = p.backend.Destroy(rmCtx, slot.ID)
+			rmCancel()
 			continue
 		}
 		st.slots = append(st.slots, slot)
@@ -262,7 +284,9 @@ func (p *Pool) Claim(ctx context.Context, profile string, binding TenantBinding)
 
 	if err := p.backend.AttachTenant(ctx, slot, binding); err != nil {
 		// Fail closed: destroy slot rather than returning it to the pool.
-		_ = p.backend.Destroy(ctx, slot.ID)
+		rmCtx, rmCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_ = p.backend.Destroy(rmCtx, slot.ID)
+		rmCancel()
 		return ClaimedSlot{}, err
 	}
 

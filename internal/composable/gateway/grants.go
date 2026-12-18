@@ -18,14 +18,15 @@ import (
 )
 
 var (
-	ErrInvalidGrant    = errors.New("invalid or malformed access grant")
-	ErrGrantExpired    = errors.New("access grant has expired")
-	ErrGrantConsumed   = errors.New("access grant has already been redeemed")
-	ErrGrantRevoked    = errors.New("access grant has been revoked")
-	ErrGrantNotFound   = errors.New("access grant not found")
-	ErrSessionInvalid  = errors.New("browser session is invalid, expired, or revoked")
-	ErrForbiddenOrigin = errors.New("request host or origin does not match authorized slot origin")
-	ErrSlotUnavailable = errors.New("target capability slot is unavailable")
+	ErrInvalidGrant     = errors.New("invalid or malformed access grant")
+	ErrGrantExpired     = errors.New("access grant has expired")
+	ErrGrantConsumed    = errors.New("access grant has already been redeemed")
+	ErrGrantRevoked     = errors.New("access grant has been revoked")
+	ErrGrantNotFound    = errors.New("access grant not found")
+	ErrGrantLimitExceed = errors.New("active grant or session limit exceeded")
+	ErrSessionInvalid   = errors.New("browser session is invalid, expired, or revoked")
+	ErrForbiddenOrigin  = errors.New("request host or origin does not match authorized slot origin")
+	ErrSlotUnavailable  = errors.New("target capability slot is unavailable")
 )
 
 // IssueGrantRequest binds a short-lived one-time browser Grant to an exact
@@ -122,11 +123,23 @@ func SlotAliasForMode(slotID string, slotGen uint64, mode composable.AccessMode)
 	return "s" + hex.EncodeToString(sum[:8])
 }
 
+const (
+	defaultMaxStoredGrants   = 4096
+	defaultMaxStoredSessions = 4096
+)
+
+type slotRevokeKey struct {
+	slotID  string
+	slotGen uint64
+}
+
 // GrantStore manages hashed one-time Grants and redeemed BrowserSessions.
 type GrantStore struct {
 	mu           sync.Mutex
 	grantTTL     time.Duration
 	sessionTTL   time.Duration
+	maxGrants    int
+	maxSessions  int
 	baseDomain   string
 	port         int
 	clock        func() time.Time
@@ -134,6 +147,7 @@ type GrantStore struct {
 	grantsByHash map[[32]byte]*storedGrant
 	sessions     map[string]*storedSession
 	sessByHash   map[[32]byte]*storedSession
+	revokedSlots map[slotRevokeKey]time.Time
 }
 
 // NewGrantStore creates a GrantStore with bounded Grant and Session lifetimes.
@@ -150,6 +164,8 @@ func NewGrantStore(baseDomain string, port int, grantTTL, sessionTTL time.Durati
 	return &GrantStore{
 		grantTTL:     grantTTL,
 		sessionTTL:   sessionTTL,
+		maxGrants:    defaultMaxStoredGrants,
+		maxSessions:  defaultMaxStoredSessions,
 		baseDomain:   baseDomain,
 		port:         port,
 		clock:        clock,
@@ -157,6 +173,7 @@ func NewGrantStore(baseDomain string, port int, grantTTL, sessionTTL time.Durati
 		grantsByHash: make(map[[32]byte]*storedGrant),
 		sessions:     make(map[string]*storedSession),
 		sessByHash:   make(map[[32]byte]*storedSession),
+		revokedSlots: make(map[slotRevokeKey]time.Time),
 	}
 }
 
@@ -215,6 +232,18 @@ func (s *GrantStore) IssueGrant(req IssueGrantRequest) (IssuedGrant, error) {
 
 	s.mu.Lock()
 	s.pruneExpiredLocked(now)
+	if _, rev := s.revokedSlots[slotRevokeKey{slotID: req.SlotID, slotGen: req.SlotGeneration}]; rev {
+		s.mu.Unlock()
+		return IssuedGrant{}, ErrSlotUnavailable
+	}
+	if _, revAll := s.revokedSlots[slotRevokeKey{slotID: req.SlotID, slotGen: 0}]; revAll {
+		s.mu.Unlock()
+		return IssuedGrant{}, ErrSlotUnavailable
+	}
+	if s.maxGrants > 0 && len(s.grantsByID) >= s.maxGrants {
+		s.mu.Unlock()
+		return IssuedGrant{}, ErrGrantLimitExceed
+	}
 	s.grantsByID[grantID] = rec
 	s.grantsByHash[hash] = rec
 	s.mu.Unlock()
@@ -259,6 +288,16 @@ func (s *GrantStore) RedeemGrant(rawToken, hostAlias string) (cookieToken string
 	}
 	if rec.slotAlias != hostAlias {
 		return "", BrowserSession{}, ErrForbiddenOrigin
+	}
+	if _, rev := s.revokedSlots[slotRevokeKey{slotID: rec.slotID, slotGen: rec.slotGeneration}]; rev {
+		return "", BrowserSession{}, ErrGrantRevoked
+	}
+	if _, revAll := s.revokedSlots[slotRevokeKey{slotID: rec.slotID, slotGen: 0}]; revAll {
+		return "", BrowserSession{}, ErrGrantRevoked
+	}
+	s.pruneExpiredLocked(now)
+	if s.maxSessions > 0 && len(s.sessions) >= s.maxSessions {
+		return "", BrowserSession{}, ErrGrantLimitExceed
 	}
 
 	cookieToken, err = randomOpaqueToken(32)
@@ -360,9 +399,11 @@ func (s *GrantStore) RevokeGrantScoped(grantID, tenantID string, onlyView bool) 
 // RevokeSlot revokes every Grant and BrowserSession bound to (slotID, slotGen).
 // When slotGen == 0, all generations of slotID are revoked.
 func (s *GrantStore) RevokeSlot(slotID string, slotGen uint64) []string {
+	now := s.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.revokedSlots[slotRevokeKey{slotID: slotID, slotGen: slotGen}] = now
 	for _, rec := range s.grantsByID {
 		if rec.slotID == slotID && (slotGen == 0 || rec.slotGeneration == slotGen) {
 			rec.revoked = true
@@ -416,6 +457,12 @@ func (s *GrantStore) pruneExpiredLocked(now time.Time) {
 			if !s.hasRetainedSessionLocked(rec) {
 				delete(s.grantsByID, id)
 			}
+		}
+	}
+	slotCutoff := now.Add(-(s.sessionTTL + 10*time.Minute))
+	for sk, revAt := range s.revokedSlots {
+		if revAt.Before(slotCutoff) {
+			delete(s.revokedSlots, sk)
 		}
 	}
 }

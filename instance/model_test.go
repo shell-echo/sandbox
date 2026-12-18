@@ -40,6 +40,9 @@ func TestValidateID(t *testing.T) {
 	}{
 		{"instance-01", false},
 		{"", true},
+		{".", true},
+		{"..", true},
+		{"a..b", true},
 		{"has/slash", true},
 		{strings.Repeat("a", MaxIDLength+1), true},
 	} {

@@ -54,7 +54,7 @@ func (m *Manager) OpenSession(ctx context.Context, logicalWorkspaceID, ownerSubj
 	now := m.now()
 
 	var created WorkspaceSession
-	err = m.registry.TransactFull(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+	err = m.registry.TransactFullIfHealthy(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
 		rec, exists := workspaces[wsID]
 		if exists {
 			if err := m.checkProfileMatch(rec.Backend, rec.Namespace, rec.StorageProfileID); err != nil {
@@ -133,7 +133,7 @@ func (m *Manager) AttachSessionMember(ctx context.Context, sessionID, slotID, ca
 	defer unlock()
 
 	var synthetic Binding
-	err = m.registry.TransactFull(ctx, func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+	err = m.registry.TransactFullIfHealthy(ctx, func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
 		sess, exists := sessions[sessionID]
 		if !exists {
 			return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
@@ -199,6 +199,9 @@ func (m *Manager) ConfirmSessionMemberActive(ctx context.Context, sessionID, slo
 	sessSnap, ok = m.registry.GetSession(sessionID)
 	if !ok {
 		return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+	}
+	if err := m.checkProfileMatch(sessSnap.Backend, sessSnap.Namespace, sessSnap.StorageProfileID); err != nil {
+		return err
 	}
 	mem, exists := sessSnap.Members[slotID]
 	if !exists {

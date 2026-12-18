@@ -113,7 +113,7 @@ func NewServer(debug bool, opts option.HTTP, instances instance.Service, serverO
 
 	router.InitWithComposable(engine, instances, cfg.composable)
 	metricsHandler := telemetry.MetricsHandler(metricsRegistry)
-	engine.GET("/metrics", func(c *gonic.Context) {
+	engine.GET("/metrics", middleware.RequireScope(middleware.ScopeInstancesAdmin), func(c *gonic.Context) {
 		metricsHandler.ServeHTTP(c.Writer, c.Request)
 	})
 

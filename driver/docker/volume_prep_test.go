@@ -121,7 +121,9 @@ func TestVolumePrepCalledOnlyForRWVolumeMounts(t *testing.T) {
 		t.Fatalf("unexpected prepCalls after RW volume: %+v", eng.prepCalls)
 	}
 
-	// 2. Composable RO Docker volume (view mode) -> MUST NOT prepare volume ownership.
+	// 2. Composable RO Docker volume (view mode) -> MUST also call prep so a
+	// brand-new volume created by a first-slot view/web-http attach is owned by
+	// 1000:1000 rather than root:root (pre-existing volumes remain untouched).
 	if err := drv.CreateComposableSlot(context.Background(), SlotCreatePlan{
 		SlotID:         "slot-vol-ro",
 		SlotGeneration: 2,
@@ -142,8 +144,8 @@ func TestVolumePrepCalledOnlyForRWVolumeMounts(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateComposableSlot RO volume: %v", err)
 	}
-	if len(eng.prepCalls) != 1 {
-		t.Fatalf("expected RO volume to skip prep, got %+v", eng.prepCalls)
+	if len(eng.prepCalls) != 2 || eng.prepCalls[1].volumeName != "sbx-ws-demo1" {
+		t.Fatalf("expected RO volume to invoke prep (no-op if volume exists), got %+v", eng.prepCalls)
 	}
 
 	// 3. Composable POSIX bind mount -> MUST NOT prepare volume ownership.
@@ -167,7 +169,7 @@ func TestVolumePrepCalledOnlyForRWVolumeMounts(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateComposableSlot bind mount: %v", err)
 	}
-	if len(eng.prepCalls) != 1 {
+	if len(eng.prepCalls) != 2 {
 		t.Fatalf("expected bind mount to skip prep, got %+v", eng.prepCalls)
 	}
 
@@ -183,7 +185,7 @@ func TestVolumePrepCalledOnlyForRWVolumeMounts(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateWithWorkspace RW volume: %v", err)
 	}
-	if len(eng.prepCalls) != 2 || eng.prepCalls[1].volumeName != "sbx-inst-vol1" {
+	if len(eng.prepCalls) != 3 || eng.prepCalls[2].volumeName != "sbx-inst-vol1" {
 		t.Fatalf("expected CreateWithWorkspace RW volume to run prep, got %+v", eng.prepCalls)
 	}
 }

@@ -163,6 +163,14 @@ func (a *DualSlotAllocator) HasWarmPool() bool {
 	return a.warmPool != nil
 }
 
+// StartWarmPool starts any deferred background warm-pool replenish loop after
+// startup recovery completes cleanly.
+func (a *DualSlotAllocator) StartWarmPool() {
+	if a.warmPool != nil {
+		a.warmPool.Start()
+	}
+}
+
 // Close shuts down the optional warm pool (if one was created).
 func (a *DualSlotAllocator) Close(ctx context.Context) error {
 	if a.warmPool == nil {

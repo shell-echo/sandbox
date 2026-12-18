@@ -125,7 +125,8 @@ func TestWorkspaceSessionMultiSlotDockerVolumeAndExclusivity(t *testing.T) {
 		t.Fatalf("unexpected reloaded session: ok=%v sess=%+v", ok, reloaded)
 	}
 
-	// 8. Detach both members -> CloseSession succeeds -> /instances can acquire volume again.
+	// 8. Detach both members -> CloseSession succeeds -> /instances still cannot
+	// claim the reserved sbx-ws-* prefix, while a new Composable session can open cleanly.
 	if err := mgr2.DetachSessionMember(ctx, sess.SessionID, "slot-coding"); err != nil {
 		t.Fatalf("DetachSessionMember coding: %v", err)
 	}
@@ -137,8 +138,15 @@ func TestWorkspaceSessionMultiSlotDockerVolumeAndExclusivity(t *testing.T) {
 	}
 	if _, err := mgr2.PrepareCreate(ctx, "inst-after", instance.Spec{
 		Name: "after", Workload: instance.WorkloadShell, WorkspaceVolume: sess.VolumeName,
-	}); err != nil {
-		t.Fatalf("expected /instances PrepareCreate to succeed after session closed, got %v", err)
+	}); !errors.Is(err, instance.ErrInvalidSpec) {
+		t.Fatalf("expected /instances PrepareCreate to reject reserved sbx-ws-* prefix even after session closed, got %v", err)
+	}
+	sess2, err := mgr2.OpenSession(ctx, "ws-alpha", "user-1", "tenant-1")
+	if err != nil {
+		t.Fatalf("expected new OpenSession to succeed after previous session closed, got %v", err)
+	}
+	if err := mgr2.CloseSession(ctx, sess2.SessionID); err != nil {
+		t.Fatalf("CloseSession 2: %v", err)
 	}
 }
 

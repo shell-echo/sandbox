@@ -227,6 +227,26 @@ func loadViperWithRaw(v *viper.Viper, rawTOML []byte) error {
 			commits = append(commits, commit)
 		}
 	}
+	// Cross-section fail-closed production check BEFORE committing any globals:
+	// production mode rejects Local Composable, Web Gateway, and any enabled
+	// declarative [capabilities.*] entries.
+	if strings.EqualFold(strings.TrimSpace(v.GetString("application.mode")), string(ApplicationProductionMode)) {
+		if v.GetBool("composable.enabled") || v.GetBool("composable.gateway.enabled") {
+			return errors.New("production mode rejects Local Composable / Web IDE configuration until production release gates pass")
+		}
+		if len(rawTOML) > 0 {
+			caps, err := ParseCapabilitiesTOML(rawTOML)
+			if err != nil {
+				return err
+			}
+			for id, capCfg := range caps {
+				if capCfg.Enabled != nil && *capCfg.Enabled {
+					return fmt.Errorf("production mode rejects enabled local capability %q until production release gates pass", id)
+				}
+			}
+		}
+	}
+
 	for _, commit := range commits {
 		if err := commit(); err != nil {
 			return err

@@ -38,8 +38,7 @@ mkdir -p \
 is_mount_readonly() {
   local target="$1"
   awk -v mp="${target}" '
-    $5 == mp {
-      active = 1
+    $5 == mp || index($5, mp "/") == 1 {
       ro = 0
       split($6, vopts, ",")
       for (i in vopts) {
@@ -54,8 +53,15 @@ is_mount_readonly() {
           break
         }
       }
+      state[$5] = ro
     }
-    END { exit((active && ro) ? 0 : 1) }
+    END {
+      if (!(mp in state) || !state[mp]) exit 1
+      for (p in state) {
+        if (!state[p]) exit 1
+      }
+      exit 0
+    }
   ' /proc/self/mountinfo
 }
 

@@ -265,9 +265,18 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{"code": "gateway_unavailable", "message": "web gateway is not enabled"})
 		return
 	}
+	expectedGen, genErr := parseExpectedGeneration(c, nil)
+	if genErr != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(genErr))
+		return
+	}
 	ws, err := h.manager.SnapshotForTenant(principal.TenantID, c.Param("id"))
 	if err != nil {
 		c.Resp(mapComposableError(err))
+		return
+	}
+	if expectedGen != 0 && ws.Generation != expectedGen {
+		c.Resp(mapComposableError(composable.ErrStaleGeneration))
 		return
 	}
 	slotCap := composable.Capability(c.Param("slot"))
@@ -727,7 +736,8 @@ func mapComposableError(err error) error {
 		return internal.ErrInstanceInvalidSpec.Wrap(err)
 	case errors.Is(err, composable.ErrWorkspaceMissing),
 		errors.Is(err, composable.ErrSlotMissing),
-		errors.Is(err, gateway.ErrGrantNotFound):
+		errors.Is(err, gateway.ErrGrantNotFound),
+		errors.Is(err, gateway.ErrSlotUnavailable):
 		return internal.ErrInstanceNotFound.Wrap(err)
 	case errors.Is(err, composable.ErrWorkspaceExists):
 		return internal.ErrInstanceAlreadyExists.Wrap(err)
@@ -737,7 +747,8 @@ func mapComposableError(err error) error {
 		return internal.ErrInstanceWorkspaceBusy.Wrap(err)
 	case errors.Is(err, instance.ErrWorkspaceProtected):
 		return internal.ErrInstanceWorkspaceProtected.Wrap(err)
-	case errors.Is(err, composable.ErrCapacityExceeded):
+	case errors.Is(err, composable.ErrCapacityExceeded),
+		errors.Is(err, gateway.ErrGrantLimitExceed):
 		return internal.ErrInstanceLimitExceeded.Wrap(err)
 	default:
 		return internal.ErrSystem.Wrap(err)

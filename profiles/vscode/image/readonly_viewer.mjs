@@ -787,6 +787,7 @@ try {
   // ignore
 }
 
+process.umask(0o007);
 server.listen(SOCKET_PATH, () => {
   try {
     fs.chmodSync(SOCKET_PATH, 0o660);

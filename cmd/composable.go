@@ -33,6 +33,39 @@ type composableAssembly struct {
 
 func noOpComposableClose() error { return nil }
 
+// validateProductionComposablePrecheck enforces fail-closed production checks
+// BEFORE runtime drivers, workspace registries, or instance recovery mutate
+// local state (P0/P1 pre-mutation guard).
+func validateProductionComposablePrecheck(
+	appCfg *config.ApplicationConfig,
+	repoCfg *config.RepositoryConfig,
+	compCfg *config.ComposableConfig,
+	capsCfg map[string]config.CapabilityConfig,
+) error {
+	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
+		return nil
+	}
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled) {
+		return errors.New("production mode rejects Local Composable / Web IDE runtime until production release gates pass")
+	}
+	for id, capCfg := range capsCfg {
+		if capCfg.Enabled != nil && *capCfg.Enabled {
+			return fmt.Errorf("production mode rejects enabled local capability %q until production release gates pass", id)
+		}
+	}
+	if repoCfg != nil && repoCfg.Driver == config.RepositoryFileDriver && repoCfg.File.Path != "" {
+		storePath := filepath.Clean(repoCfg.File.Path) + ".composable-state.json"
+		exists, probeErr := probeComposableStateFile(storePath)
+		if probeErr != nil {
+			return fmt.Errorf("production mode failed to verify absence of local composable state: %w", probeErr)
+		}
+		if exists {
+			return errors.New("production mode detected persisted local composable state; clean up outside production before startup")
+		}
+	}
+	return nil
+}
+
 func newComposableRuntime(
 	ctx context.Context,
 	appCfg *config.ApplicationConfig,
@@ -62,19 +95,28 @@ func newComposableRuntime(
 
 	// Phase 1 fail-closed production guard (P1-G, P0-01): evaluate BEFORE any
 	// historical recovery so production mode never performs unapproved Local
-	// Composable container/filesystem mutations at startup. Use Lstat and ONLY
-	// treat os.ErrNotExist as provably absent (any symlink or stat error fails closed).
+	// Composable container/filesystem mutations at startup. Also verify no
+	// persisted WorkspaceSessions or live composable/warm Docker containers remain.
 	if appCfg != nil && appCfg.Mode == config.ApplicationProductionMode {
-		if compCfg != nil && compCfg.Enabled {
-			return nil, noOpComposableClose, errors.New("production mode rejects Local Composable / Web IDE runtime until production release gates pass")
+		if err := validateProductionComposablePrecheck(appCfg, repoCfg, compCfg, capsCfg); err != nil {
+			return nil, noOpComposableClose, err
 		}
-		if storePath != "" {
-			exists, probeErr := probeComposableStateFile(storePath)
-			if probeErr != nil {
-				return nil, noOpComposableClose, fmt.Errorf("production mode failed to verify absence of local composable state: %w", probeErr)
+		if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok && wsMgr != nil {
+			if sessions := wsMgr.Registry().ListSessions(); len(sessions) > 0 {
+				return nil, noOpComposableClose, fmt.Errorf("production mode detected %d persisted local composable workspace session(s); clean up outside production before startup", len(sessions))
 			}
-			if exists {
-				return nil, noOpComposableClose, errors.New("production mode detected persisted local composable state; clean up outside production before startup")
+		}
+		if dockerDrv, ok := runtimeDriver.(*dockerdriver.Driver); ok && dockerDrv != nil {
+			compSlots, err := dockerDrv.ListComposableSlots(ctx)
+			if err != nil {
+				return nil, noOpComposableClose, fmt.Errorf("production mode failed to verify absence of composable containers: %w", err)
+			}
+			warmSlots, err := dockerDrv.ListWarmIdleSlots(ctx)
+			if err != nil {
+				return nil, noOpComposableClose, fmt.Errorf("production mode failed to verify absence of warm-idle containers: %w", err)
+			}
+			if len(compSlots) > 0 || len(warmSlots) > 0 {
+				return nil, noOpComposableClose, fmt.Errorf("production mode detected %d leftover local composable/warm container(s); clean up outside production before startup", len(compSlots)+len(warmSlots))
 			}
 		}
 		return &composableAssembly{auth: localAuth}, noOpComposableClose, nil
@@ -228,7 +270,7 @@ func newComposableRuntime(
 			if err != nil {
 				return nil, err
 			}
-			return warmpool.New(warmpool.Config{Profiles: poolConfigs}, backend)
+			return warmpool.New(warmpool.Config{Profiles: poolConfigs, DeferStart: true}, backend)
 		}
 	} else {
 		directDriver = newMemoryDirectSlotDriver()
@@ -329,11 +371,19 @@ func newComposableRuntime(
 		}
 		resolver.manager = mgr
 
+		if isDocker {
+			if sweepErr := dockerDrv.SweepOrphanedVolumePrepContainers(ctx); sweepErr != nil {
+				_ = store.Close()
+				_ = allocator.Close(context.Background())
+				return nil, noOpComposableClose, fmt.Errorf("sweep orphaned volume-prep containers: %w", sweepErr)
+			}
+		}
 		if err := mgr.Recover(ctx); err != nil {
 			_ = store.Close()
 			_ = allocator.Close(context.Background())
 			return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
 		}
+		allocator.StartWarmPool()
 		return &composableAssembly{
 				auth:    localAuth,
 				deps:    &router.ComposableDeps{Manager: mgr, Grants: gwServer},
@@ -356,11 +406,19 @@ func newComposableRuntime(
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, err
 	}
+	if isDocker {
+		if sweepErr := dockerDrv.SweepOrphanedVolumePrepContainers(ctx); sweepErr != nil {
+			_ = store.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, fmt.Errorf("sweep orphaned volume-prep containers: %w", sweepErr)
+		}
+	}
 	if err := mgr.Recover(ctx); err != nil {
 		_ = store.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
 	}
+	allocator.StartWarmPool()
 
 	return &composableAssembly{
 			auth: localAuth,
@@ -647,11 +705,11 @@ type managerGatewayResolver struct {
 	direct  composable.DirectSlotDriver
 }
 
-func (r *managerGatewayResolver) ResolveLiveSlot(ctx context.Context, workspaceID, slotID string, slotGen uint64) (gateway.SlotEndpoint, error) {
+func (r *managerGatewayResolver) ResolveLiveSlot(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64) (gateway.SlotEndpoint, error) {
 	if r.manager == nil {
 		return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
 	}
-	ws, err := r.manager.Snapshot(workspaceID)
+	ws, err := r.manager.SnapshotForTenant(tenantID, workspaceID)
 	if err != nil || ws.State != composable.WorkspaceReady {
 		return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
 	}

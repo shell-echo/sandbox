@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -98,15 +99,17 @@ func enforceViewPolicy(r *http.Request, isWS bool, policy composable.ViewAccessP
 	if !slices.Contains(allowedMethods, method) {
 		return ErrViewModeForbidden
 	}
-	cleaned := path.Clean(r.URL.Path)
+	cleaned := strings.ToLower(path.Clean(r.URL.Path))
+	rawLower := strings.ToLower(r.URL.Path)
 	for _, rawPrefix := range policy.DenyPathPrefixes {
 		prefix := strings.TrimSpace(rawPrefix)
 		if prefix == "" {
 			continue
 		}
-		normPrefix := path.Clean(prefix)
+		lowerPrefix := strings.ToLower(prefix)
+		normPrefix := strings.ToLower(path.Clean(prefix))
 		if cleaned == normPrefix || strings.HasPrefix(cleaned, normPrefix+"/") ||
-			(strings.HasSuffix(prefix, "/") && strings.HasPrefix(r.URL.Path, prefix)) {
+			(strings.HasSuffix(lowerPrefix, "/") && strings.HasPrefix(rawLower, lowerPrefix)) {
 			return ErrViewModeForbidden
 		}
 	}
@@ -124,15 +127,20 @@ func injectReadOnlyBanner(resp *http.Response) error {
 	if resp.Request != nil && strings.EqualFold(resp.Request.Method, http.MethodHead) {
 		return nil
 	}
-	ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
-	if !strings.HasPrefix(ct, "text/html") {
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || !strings.EqualFold(mediaType, "text/html") {
 		return nil
 	}
 	if disp := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Disposition"))); strings.HasPrefix(disp, "attachment") {
 		return nil
 	}
-	if enc := strings.TrimSpace(resp.Header.Get("Content-Encoding")); enc != "" && !strings.EqualFold(enc, "identity") {
-		return nil
+	for _, encHdr := range resp.Header.Values("Content-Encoding") {
+		for _, tok := range strings.Split(encHdr, ",") {
+			t := strings.TrimSpace(tok)
+			if t != "" && !strings.EqualFold(t, "identity") {
+				return nil
+			}
+		}
 	}
 	if resp.ContentLength > maxBannerInjectHTMLBytes {
 		return nil
@@ -207,28 +215,32 @@ func lastIndexASCIIFold(haystack, lowerNeedle []byte) int {
 
 func sanitizeSetCookiesAndLocation(resp *http.Response, slotOrigin string) {
 	// 1. Rewrite Location to block cross-origin open redirects from upstream
-	// and re-validate the final Location value fail-closed (P1-11).
-	if loc := resp.Header.Get("Location"); loc != "" {
+	// and re-validate the final Location value fail-closed (P1-11). Multiple
+	// Location headers or empty-first-value tricks are always stripped.
+	if locs := resp.Header.Values("Location"); len(locs) > 0 {
 		rewritten := ""
-		if !strings.ContainsAny(loc, "\x00\r\n\\") && !strings.HasPrefix(loc, "//") {
-			if parsed, err := url.Parse(loc); err == nil {
-				if parsed.IsAbs() {
-					targetOrigin := strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host)
-					if targetOrigin == strings.ToLower(slotOrigin) {
-						rewritten = loc
-					} else {
-						p := parsed.Path
-						if p == "" || !strings.HasPrefix(p, "/") {
-							p = "/"
+		if len(locs) == 1 {
+			loc := locs[0]
+			if loc != "" && !strings.ContainsAny(loc, "\x00\r\n\\") && !strings.HasPrefix(loc, "//") {
+				if parsed, err := url.Parse(loc); err == nil {
+					if parsed.IsAbs() {
+						targetOrigin := strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host)
+						if targetOrigin == strings.ToLower(slotOrigin) {
+							rewritten = loc
+						} else {
+							p := parsed.Path
+							if p == "" || !strings.HasPrefix(p, "/") {
+								p = "/"
+							}
+							parsed.Scheme = ""
+							parsed.Host = ""
+							parsed.User = nil
+							parsed.Path = p
+							rewritten = parsed.String()
 						}
-						parsed.Scheme = ""
-						parsed.Host = ""
-						parsed.User = nil
-						parsed.Path = p
+					} else if strings.HasPrefix(parsed.Path, "/") && parsed.Host == "" && parsed.Scheme == "" {
 						rewritten = parsed.String()
 					}
-				} else if strings.HasPrefix(parsed.Path, "/") && parsed.Host == "" && parsed.Scheme == "" {
-					rewritten = parsed.String()
 				}
 			}
 		}
@@ -238,18 +250,17 @@ func sanitizeSetCookiesAndLocation(resp *http.Response, slotOrigin string) {
 			((strings.HasPrefix(rewritten, "/") && !strings.HasPrefix(rewritten, "//")) ||
 				strings.HasPrefix(strings.ToLower(rewritten), strings.ToLower(slotOrigin)+"/") ||
 				strings.EqualFold(rewritten, slotOrigin))
+		resp.Header.Del("Location")
 		if validFinal {
 			resp.Header.Set("Location", rewritten)
-		} else {
-			resp.Header.Del("Location")
 		}
 	}
 
-	// 2. Sanitize Set-Cookie headers: never let upstream overwrite the Gateway
-	// session cookie, and strip Domain attributes so cookies remain host-only
-	// to this slot's isolated origin.
-	cookies := resp.Cookies()
-	if len(cookies) > 0 {
+	// 2. Sanitize Set-Cookie headers: ALWAYS strip raw Set-Cookie headers first
+	// (even if unparseable by net/http or exceeding defaultCookieMaxNum) so
+	// upstream can never shadow sbx_slot_sess or inject cross-slot Domain cookies.
+	if len(resp.Header.Values("Set-Cookie")) > 0 {
+		cookies := resp.Cookies()
 		resp.Header.Del("Set-Cookie")
 		for _, ck := range cookies {
 			if strings.EqualFold(ck.Name, sessionCookieName) {
@@ -274,9 +285,9 @@ func (vscodeAdapter) ValidatePath(rawPath, escapedPath string) error {
 	if err := validateCleanURLPath(rawPath, escapedPath); err != nil {
 		return err
 	}
-	// Block code-server built-in proxy endpoints defensively even though
-	// --disable-proxy is also passed at container startup.
-	cleaned := path.Clean(rawPath)
+	// Block code-server built-in proxy endpoints defensively (case-insensitively
+	// for Express routing) even though --disable-proxy is also passed at startup.
+	cleaned := strings.ToLower(path.Clean(rawPath))
 	if cleaned == "/proxy" || strings.HasPrefix(cleaned, "/proxy/") ||
 		cleaned == "/absproxy" || strings.HasPrefix(cleaned, "/absproxy/") {
 		return ErrBlockedUpstreamPath
