@@ -87,6 +87,12 @@ All options are placed under `sandbox:` in DeerFlow's `config.yaml`:
 | Option | Default | Description |
 | :--- | :--- | :--- |
 | `use` | — | Must be `sandbox.deerflow:DeerFlowSandboxProvider` (or alias `sandbox.deerflow:ShellEchoSandboxProvider`). |
+| `backend` | `instances` | Execution backend: `instances` (legacy `/instances` API, 100% backward compatible) or `composable` (`/composable/workspaces` with `coding-dev`, WarmPool, on-demand slots, and snapshots). |
+| `base_capability` | `coding-dev` | `composable` mode only; primary execution capability slot (recommended: lean `coding-dev`). |
+| `initial_capabilities` | `[]` | `composable` mode only; optional extra capabilities attached alongside `base_capability` on workspace creation. |
+| `warm_capability` | unset | `composable` mode only; optional server-side WarmPool-backed stateless capability ID (e.g. `coding-dev-warm`) for fast ephemeral checkouts. |
+| `prefer_warm_for_ephemeral` | `true` | `composable` mode only; routes ephemeral (`use_workspace_volume=false` or anonymous) acquires to `warm_capability` when configured. |
+| `auto_snapshot_on_release` | `false` | `composable` mode only; best-effort checkpoint snapshot before `release()` destroys a persistent workspace (never blocks teardown). |
 | `endpoint` | `$SANDBOX_URL` or `http://127.0.0.1:8080` | Base URL of `sandbox serve`. |
 | `api_token` | `$SANDBOX_TOKEN` or unset | Optional bearer token sent via `Authorization: Bearer ...` when `sandbox serve` enables `[server.api_auth] mode = "bearer_file"` (or sits behind an authenticating reverse proxy). |
 | `request_timeout` | `60` | Base HTTP request timeout in seconds (keep `>= bash_command_timeout + 15`; `SandboxClient.exec_command` also raises per-exec HTTP timeout automatically). |
@@ -108,8 +114,9 @@ All options are placed under `sandbox:` in DeerFlow's `config.yaml`:
 - **Exec bounds & timeout semantics**: `/instances/:id/exec` enforces `32 KiB` max command bytes, `256 KiB` max captured stdout/stderr bytes, `64` max env vars (`32 KiB` total), and `300s` max timeout. File transfers (`write_file`, `update_file`, `read_file`, `download_file`) chunk payloads across those bounds: reads verify exact per-chunk and total lengths against the initial `wc -c` probe (assuming no concurrent external writer mutates the path), and non-append writes stage into a sibling temp file, reject existing directory targets (assuming no concurrent external path swap), verify non-empty byte counts, and atomically `mv -f` onto target (replacing the file inode with container default umask). When an exec request times out, the server cancels the caller wait and detaches the exec stream; any residual background child processes remain bounded by the container's `PidsLimit`/CPU/memory quotas and are terminated when the container is stopped or released.
 - **Local `/instances` trust boundary**: The local management API (`sandbox serve`) binds `127.0.0.1:8080` by default for trusted local callers; you can enable built-in scoped bearer authentication via `[server.api_auth] mode = "bearer_file"` (with `SIGHUP` hot-reload). If you expose it across hosts, combine it with TLS/mTLS reverse proxy termination or deploy the full authenticated Product/Provider control plane.
 - **Named volume cleanup & pluggable storage backends**: Releasing a sandbox stops and removes its container while preserving `/mnt/user-data` in the configured backend (`docker_volume`, `posix`, or `s3`). For `s3` snapshot mode, raise `request_timeout` to accommodate hydrate/flush latency and review [Local Workspace Storage](workspace-storage.md) for symlink limits, CAS conflict protection (`409 instance.workspace_protected`), and retention guidance.
-- **Verification**: Run the Python SDK unit tests (zero external dependencies required):
+- **Verification & Benchmarks**: Run the Python SDK unit tests (zero external dependencies) and the reproducible DeerFlow compatibility/performance/security benchmark suite (see [`examples/deerflow/deerflow-composable-config.yaml`](../examples/deerflow/deerflow-composable-config.yaml) and [`docs/deerflow-benchmark-report.zh-CN.md`](deerflow-benchmark-report.zh-CN.md)):
 
 ```bash
 PYTHONPATH=sdk/python python3 -m unittest discover -v -s sdk/python/tests
+./benchmarks/run-deerflow-benchmark.sh
 ```

@@ -8,14 +8,19 @@
 
 ## 架构与能力映射
 
-| DeerFlow 沙箱抽象 | `sandbox` 实现 |
-| :--- | :--- |
-| `SandboxProvider.acquire` / `release` | `POST /instances` + `start` / `stop` + `DELETE /instances/:id` |
-| 线程工作区（`/mnt/user-data/{workspace,uploads,outputs}`） | 按 `(user_id, thread_id)` 派生的 Docker 命名卷（`workspace_volume`）挂载至 `/mnt/user-data` |
-| `Sandbox.execute_command(..., env=..., timeout=...)` | `POST /instances/:id/exec`，通过结构化 `env` 字段直传 Docker `ExecCreateOptions.Env`（无 Shell 字符串拼接风险），并返回携带真实 `exit_code` 的 `CommandOutput` |
-| `Sandbox.write_file` / `update_file` / `read_file` / `download_file` | 自动分片 base64/`dd` 传输，平滑突破单次 `exec` 上限（命令 `32 KiB` / 输出 `256 KiB`），严格遵循 `FileNotFoundError`、`PermissionError` 与 `errno.EFBIG` 契约 |
-| `Sandbox.list_dir` / `glob` / `grep` | 直接复用 DeerFlow 官方 `remote_list_dir_command` 与 `remote_search_command` 协议 |
-| 零信任隔离基线 | 非 root 用户（`1000:1000`）、只读根文件系统、`--cap-drop ALL`、`no-new-privileges`、`NetworkMode=none`（`sandbox_network_mode() == "isolated"`） |
+`DeerFlowSandboxProvider` 支持两种后端模式（通过 `backend` 字段切换，默认 `instances` 保持 100% 向后兼容）：
+
+| DeerFlow 沙箱抽象 | `backend: instances`（默认，向后兼容） | `backend: composable`（轻量底座 + 按需槽位 + WarmPool + 快照） |
+| :--- | :--- | :--- |
+| `SandboxProvider.acquire` / `release` | `POST /instances` + `start` / `stop` + `DELETE /instances/:id` | `POST /composable/workspaces` + `DELETE /composable/workspaces/:id?expected_generation=<n>` |
+| 默认运行镜像 | `sandbox-full:local`（`~1.7 GiB`） | 轻量 `coding-dev`（`sandbox/coding-dev:local`，`~226 MiB`，内置 `bash`/`git`/`python3`/`node`/`ripgrep`） |
+| 预热池加速 | — | 支持服务端 WarmPool（如 `warm_capability: coding-dev-warm`，临时会话自动命中预热容器） |
+| 线程工作区（`/mnt/user-data/{workspace,uploads,outputs}`） | 按 `(user_id, thread_id)` 派生的 Docker 命名卷挂载至 `/mnt/user-data` | 按 `(user_id, thread_id)` 派生的持久化 `WorkspaceSession`（`posix` 或 `docker_volume`），多槽位零拷贝共享 |
+| `Sandbox.execute_command(..., env=..., timeout=...)` | `POST /instances/:id/exec`，结构化 `env` 直传，返回 `CommandOutput(exit_code=...)` | `POST /composable/workspaces/:id/exec`，自动路由至 `base_capability`（默认 `coding-dev`） |
+| `Sandbox.write_file` / `update_file` / `read_file` / `download_file` | 自动分片 base64/`dd` 传输，严格遵循 `FileNotFoundError`、`PermissionError` 与 `errno.EFBIG` 契约 | 复用同一套 `ComposableWorkspaceSession` 分片原子传输与契约校验 |
+| `Sandbox.list_dir` / `glob` / `grep` | 直接复用 DeerFlow 官方 `remote_list_dir_command` 与 `remote_search_command` 协议 | 同左，完全一致 |
+| 扩展能力（仅 `composable`） | — | 按需热插拔能力槽位（`ensure_capability` / `execute_in_capability` / `detach_capability`）、工作区有状态 Python 内核（`create_code_context` / `execute_code`）、SHA-256 校验工作区快照（`create_snapshot` / `restore_snapshot`） |
+| 零信任隔离基线 | 非 root、只读根、`--cap-drop ALL`、`no-new-privileges`、`NetworkMode=none`（`"isolated"`） | 同左，且控制面强制启用 `bearer_file` 分域鉴权（未授权返回 `401`） |
 
 ---
 
@@ -62,7 +67,7 @@ pip install -e ./sdk/python
 
 ### 4. 配置 DeerFlow（`config.yaml`）
 
-将 [`examples/deerflow/deerflow-config.yaml`](../examples/deerflow/deerflow-config.yaml) 合并到 DeerFlow 的 `config.yaml`：
+- **原有 `/instances` 模式（默认，100% 向后兼容）**：将 [`examples/deerflow/deerflow-config.yaml`](../examples/deerflow/deerflow-config.yaml) 合并到 DeerFlow 的 `config.yaml`：
 
 ```yaml
 sandbox:
@@ -78,6 +83,29 @@ sandbox:
     PYTHONUNBUFFERED: "1"
 ```
 
+- **推荐 `backend: composable` 模式（轻量 `coding-dev` 底座 + WarmPool + 按需槽位与快照）**：构建 `docker build -t sandbox/coding-dev:local profiles/coding-dev/image`，使用 [`examples/deerflow/sandbox-composable-config.toml`](../examples/deerflow/sandbox-composable-config.toml) 启动 `sandbox serve`，并将 [`examples/deerflow/deerflow-composable-config.yaml`](../examples/deerflow/deerflow-composable-config.yaml) 合并到 `config.yaml`：
+
+```yaml
+sandbox:
+  use: sandbox.deerflow:DeerFlowSandboxProvider
+  backend: composable
+  endpoint: http://127.0.0.1:8080
+  api_token: $SANDBOX_TOKEN
+  base_capability: coding-dev
+  warm_capability: coding-dev-warm
+  prefer_warm_for_ephemeral: true
+  auto_snapshot_on_release: false
+  request_timeout: 150
+  bash_command_timeout: 120
+  use_workspace_volume: true
+  volume_prefix: df-ws-
+  volume_key_version: v2
+  prefer_bash: true
+  replicas: 8
+  environment:
+    PYTHONUNBUFFERED: "1"
+```
+
 ---
 
 ## 配置项说明
@@ -87,6 +115,12 @@ sandbox:
 | 配置项 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `use` | — | 设为 `sandbox.deerflow:DeerFlowSandboxProvider`（或别名 `sandbox.deerflow:ShellEchoSandboxProvider`）。 |
+| `backend` | `instances` | 后端模式：`instances`（原有 `/instances` API，默认 100% 向后兼容）或 `composable`（接入 `/composable/workspaces`）。 |
+| `base_capability` | `coding-dev` | 仅 `backend: composable` 生效；默认基础执行能力槽位（推荐轻量 `coding-dev`）。 |
+| `initial_capabilities` | `[]` | 仅 `backend: composable` 生效；创建工作区时随底座一并挂载的额外能力列表。 |
+| `warm_capability` | 空 | 仅 `backend: composable` 生效；服务端配置了 WarmPool 的无状态能力 ID（如 `coding-dev-warm`），用于毫秒级领取。 |
+| `prefer_warm_for_ephemeral` | `true` | 仅 `backend: composable` 生效；当 `use_workspace_volume=false` 或匿名会话（无 `thread_id`）且配置了 `warm_capability` 时自动路由到预热池。 |
+| `auto_snapshot_on_release` | `false` | 仅 `backend: composable` 生效；在 `release()` 销毁持久工作区前尽力创建一条校验快照（失败仅记告警，不阻塞容器清理）。 |
 | `endpoint` | `$SANDBOX_URL` 或 `http://127.0.0.1:8080` | `sandbox serve` 的 HTTP 地址。 |
 | `api_token` | `$SANDBOX_TOKEN` 或空 | 可选 Bearer Token（通过 `Authorization: Bearer ...` 传递），适用于 `sandbox serve` 启用 `[server.api_auth] mode = "bearer_file"` 或前置鉴权反向代理的场景。 |
 | `request_timeout` | `60` | 基础 HTTP 请求超时（秒）；建议保持 `>= bash_command_timeout + 15`（SDK 也会在 `exec_command` 时自动拉高单次 HTTP 超时）。 |
@@ -108,8 +142,14 @@ sandbox:
 - **单次执行边界与超时语义**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 在 SDK 层自动分片处理：读操作对照初始 `wc -c` 长度逐块校验精确字节数（前提为无外部并发修改同一路径）；非追加写先写入同目录临时文件、检查目标非已有目录（前提为无外部并发目录替换），非空写校验总字节数后执行 `mv -f` 原子替换（替换 inode，文件权限按容器默认 umask 生成）。命令超时时服务端会立即结束调用方等待并分离附加流；容器内残留子进程仍受容器 `PidsLimit`/CPU/内存配额约束，并在容器停止/释放时一并回收。
 - **本地 `/instances` 信任边界**：本地管理面（`sandbox serve`）默认绑定 `127.0.0.1:8080` 面向本机可信调用方，并支持通过 `[server.api_auth] mode = "bearer_file"` 开启内置分域 Bearer 鉴权（支持 `SIGHUP` 热重载）。如需跨机暴露，请结合 TLS/mTLS 反向代理或直接部署完整鉴权的 Product/Provider 控制面。
 - **工作区清理与多后端持久化存储**：`release()` 会停止并删除容器，但会按服务端配置的后端（`docker_volume`、`posix` 或 `s3`）保留 `/mnt/user-data` 数据。使用 `s3` 快照模式时请适当调高 `request_timeout` 以覆盖 hydrate/flush 耗时，并参阅[本地工作区持久化存储](workspace-storage.zh-CN.md)了解符号链接限制、CAS 冲突删除保护（`409 instance.workspace_protected`）与数据回收策略。
-- **本地单元测试**（无需安装第三方依赖即可执行）：
+- **本地单元测试与全量契约/性能/安全对比验证**：
 
 ```bash
+# Python SDK 单元测试（零第三方依赖）
 PYTHONPATH=sdk/python python3 -m unittest discover -v -s sdk/python/tests
+
+# 一键复现 DeerFlow 契约兼容性 + 性能/内存/并发/安全隔离对比验证
+./benchmarks/run-deerflow-benchmark.sh
 ```
+
+完整实测对比数据请参阅 **[DeerFlow 沙箱替代与性能/安全实测对比报告](deerflow-benchmark-report.zh-CN.md)**。
