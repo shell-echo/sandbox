@@ -1,81 +1,328 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>SandboxViewer — WebRTC Live Player, Terminal &amp; .webm Recording Demo</title>
   <style>
-    :root { --bg: #fafafa; --surface: #fff; --border: #e4e4e7; --fg: #18181b; --muted: #71717a; --accent: #18181b; --ok: #059669; --err: #dc2626; }
+    /* Authentic shadcn/ui Zinc Neutral Design System (Light default + True Neutral Dark) */
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --surface-muted: #f4f4f5;
+      --surface-hover: #f4f4f5;
+      --border: #e4e4e7;
+      --border-strong: #d4d4d8;
+      --fg: #09090b;
+      --fg-secondary: #3f3f46;
+      --muted: #71717a;
+      --primary: #18181b;
+      --primary-fg: #fafafa;
+      --primary-hover: #27272a;
+      --ring: #18181b;
+      --ring-soft: rgba(24, 24, 27, 0.14);
+      --shadow-xs: 0 1px 2px rgba(9, 9, 11, 0.04);
+      --shadow-sm: 0 1px 3px rgba(9, 9, 11, 0.06), 0 1px 2px -1px rgba(9, 9, 11, 0.04);
+      --radius: 10px;
+      --radius-sm: 6px;
+      --font-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --emerald: #10b981;
+      --emerald-bg: #ecfdf5;
+      --emerald-fg: #047857;
+      --emerald-bd: #a7f3d0;
+
+      --red: #ef4444;
+      --red-bg: #fef2f2;
+      --red-fg: #b91c1c;
+      --red-bd: #fecaca;
+    }
+
+    [data-theme="dark"] {
+      --bg: #09090b;
+      --surface: #0c0c0e;
+      --surface-muted: #18181b;
+      --surface-hover: #27272a;
+      --border: #27272a;
+      --border-strong: #3f3f46;
+      --fg: #fafafa;
+      --fg-secondary: #d4d4d8;
+      --muted: #a1a1aa;
+      --primary: #fafafa;
+      --primary-fg: #09090b;
+      --primary-hover: #e4e4e7;
+      --ring: #d4d4d8;
+      --ring-soft: rgba(212, 212, 216, 0.22);
+      --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+
+      --emerald-bg: rgba(16, 185, 129, 0.12);
+      --emerald-fg: #6ee7b7;
+      --emerald-bd: rgba(16, 185, 129, 0.28);
+
+      --red-bg: rgba(239, 68, 68, 0.14);
+      --red-fg: #fca5a5;
+      --red-bd: rgba(239, 68, 68, 0.32);
+    }
+
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 20px 40px; display: grid; gap: 16px; }
-    .hdr { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .hdr h1 { margin: 0; font-size: 20px; }
-    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--surface); }
-    .badge.connected { border-color: var(--ok); color: var(--ok); }
-    .badge.revoked, .badge.failed { border-color: var(--err); color: var(--err); }
-    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 16px; }
-    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-    label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 4px; }
-    input, select, textarea { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; font-family: ui-monospace, Menlo, monospace; }
-    textarea { min-height: 110px; resize: vertical; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; }
-    button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); padding: 7px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-    button.danger { border-color: var(--err); color: var(--err); }
-    video { width: 100%; aspect-ratio: 16/9; background: #09090b; border-radius: 10px; border: 1px solid var(--border); }
-    pre.term { margin: 0; height: 220px; overflow: auto; background: #09090b; color: #e4e4e7; padding: 12px; border-radius: 10px; font-size: 12px; font-family: ui-monospace, Menlo, monospace; white-space: pre-wrap; }
-    pre.log { margin: 0; max-height: 180px; overflow: auto; background: #f4f4f5; padding: 10px; border-radius: 8px; font-size: 11.5px; font-family: ui-monospace, Menlo, monospace; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+
+    /* Top Header */
+    .topbar {
+      height: 54px;
+      padding: 0 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .logo {
+      width: 26px; height: 26px; border-radius: 7px;
+      background: var(--primary); color: var(--primary-fg);
+      display: inline-flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand h1 {
+      margin: 0; font-size: 14px; font-weight: 600;
+      letter-spacing: -0.025em; white-space: nowrap;
+    }
+    .brand-sub {
+      font-size: 12px; color: var(--muted); white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .brand-sub code {
+      font-family: var(--font-mono); font-size: 11px;
+      background: var(--surface-muted); border: 1px solid var(--border);
+      padding: 1px 5px; border-radius: 4px; color: var(--fg-secondary);
+    }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 26px; padding: 0 10px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600; letter-spacing: 0.01em;
+      border: 1px solid var(--border); background: var(--surface-muted); color: var(--fg-secondary);
+      white-space: nowrap; font-variant-numeric: tabular-nums;
+    }
+    .badge::before {
+      content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
+    }
+    .badge.connected { background: var(--emerald-bg); border-color: var(--emerald-bd); color: var(--emerald-fg); }
+    .badge.connected::before { background: var(--emerald); }
+    .badge.revoked, .badge.failed { background: var(--red-bg); border-color: var(--red-bd); color: var(--red-fg); }
+    .badge.revoked::before, .badge.failed::before { background: var(--red); }
+
+    /* Content Container */
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 20px 36px; display: grid; gap: 16px; }
+    .grid { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } .brand-sub { display: none; } }
+
+    /* shadcn Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-xs);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .card-hdr {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-title { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: -0.015em; }
+    .card-desc { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+    .card-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    label { font-size: 12px; font-weight: 500; color: var(--fg-secondary); }
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      outline: none;
+      box-shadow: var(--shadow-xs);
+      transition: border-color .14s ease, box-shadow .14s ease;
+    }
+    input::placeholder, textarea::placeholder { color: var(--muted); font-family: var(--font-sans); }
+    input:hover, textarea:hover { border-color: var(--border-strong); }
+    input:focus, textarea:focus { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-soft); }
+    textarea { min-height: 156px; resize: vertical; line-height: 1.5; }
+
+    .separator { border: none; border-top: 1px solid var(--border); margin: 2px 0; width: 100%; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    /* shadcn Buttons */
+    button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 32px; padding: 0 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+      font-size: 12px; font-weight: 500; font-family: inherit;
+      box-shadow: var(--shadow-xs); cursor: pointer; white-space: nowrap;
+      transition: background-color .14s ease, border-color .14s ease, color .14s ease, box-shadow .14s ease;
+    }
+    button:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ring); }
+    button.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    button.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+    button.secondary { background: var(--surface-muted); color: var(--fg-secondary); border-color: var(--border); box-shadow: none; height: 28px; padding: 0 10px; font-size: 11.5px; }
+    button.secondary:hover { background: var(--surface-hover); color: var(--fg); border-color: var(--border-strong); }
+    button.danger { background: var(--surface); border-color: var(--red-bd); color: var(--red-fg); }
+    button.danger:hover { background: var(--red-bg); border-color: var(--red-bd); }
+    button.icon-only { width: 30px; height: 30px; padding: 0; }
+
+    /* Media & Terminal Surfaces */
+    .stage-stack { display: flex; flex-direction: column; gap: 16px; }
+    video {
+      width: 100%; aspect-ratio: 16/9; background: #09090b;
+      border-radius: 8px; border: 1px solid var(--border);
+      display: block;
+    }
+    .sub-panel {
+      border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+      background: var(--bg);
+    }
+    .sub-panel-hdr {
+      padding: 7px 11px; border-bottom: 1px solid var(--border);
+      background: var(--surface-muted); color: var(--muted);
+      font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    pre.term {
+      margin: 0; height: 200px; overflow: auto;
+      background: #09090b; color: #e4e4e7;
+      padding: 12px 14px; font-size: 12px; line-height: 1.55;
+      font-family: var(--font-mono); white-space: pre-wrap;
+    }
+    pre.log {
+      margin: 0; max-height: 170px; overflow: auto;
+      background: var(--bg); color: var(--fg-secondary);
+      padding: 10px 12px; font-size: 11.5px; line-height: 1.55;
+      font-family: var(--font-mono); white-space: pre-wrap;
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="hdr">
-      <div>
-        <h1>SandboxViewer · WebRTC Live / Terminal / .webm Recording</h1>
-        <div style="font-size:12.5px;color:var(--muted);margin-top:4px;">Zero-dependency <code>@shell-echo/sandbox-sdk</code> browser player (Desktop, Browser Live, Terminal WS, 403 Revocation)</div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6v6H9z"/></svg>
       </div>
+      <h1>SandboxViewer</h1>
+      <span class="brand-sub">Zero-dependency <code>@shell-echo/sandbox-sdk</code> WebRTC Live · Terminal WS · <code>.webm</code> Recording</span>
+    </div>
+    <div class="topbar-right">
       <span class="badge" id="state-badge">state: idle</span>
+      <button class="icon-only" id="btn-theme" title="Toggle Light / Dark Theme" type="button">
+        <svg id="theme-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
     </div>
+  </header>
 
+  <main class="wrap">
     <div class="grid">
-      <div class="card">
-        <div>
-          <label for="grant-json">Connection Grant JSON (from Product/Gateway API)</label>
-          <textarea id="grant-json"></textarea>
+      <section class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">Connection Grant &amp; Recording</h2>
+            <p class="card-desc">Paste a one-time Gateway Grant JSON or load a sample profile.</p>
+          </div>
         </div>
-        <div class="row">
-          <button class="primary" id="btn-connect">Connect via fromGrant()</button>
-          <button id="btn-resync">Request Resync</button>
-          <button class="danger" id="btn-disconnect">Disconnect</button>
-        </div>
-        <div class="row">
-          <button id="btn-sample-desktop">Desktop Sample</button>
-          <button id="btn-sample-browser">Browser Sample</button>
-          <button id="btn-sample-terminal">Terminal Sample</button>
-        </div>
-        <hr style="border:none;border-top:1px solid var(--border);width:100%;" />
-        <div>
-          <label for="recording-url">Zero-Transcode .webm Recording URL</label>
-          <input id="recording-url" placeholder="/web/recordings/rec_01/video.webm" />
-        </div>
-        <div class="row">
-          <button id="btn-attach-rec">Attach .webm Recording</button>
-        </div>
-      </div>
+        <div class="card-body">
+          <div class="field">
+            <label for="grant-json">Connection Grant JSON</label>
+            <textarea id="grant-json" spellcheck="false"></textarea>
+          </div>
+          <div class="row">
+            <button class="primary" id="btn-connect" type="button">Connect via fromGrant()</button>
+            <button id="btn-resync" type="button">Request Resync</button>
+            <button class="danger" id="btn-disconnect" type="button">Disconnect</button>
+          </div>
+          <div class="row">
+            <button class="secondary" id="btn-sample-desktop" type="button">Desktop Sample</button>
+            <button class="secondary" id="btn-sample-browser" type="button">Browser Sample</button>
+            <button class="secondary" id="btn-sample-terminal" type="button">Terminal Sample</button>
+          </div>
 
-      <div class="card">
-        <video id="live-video" playsinline muted controls></video>
-        <pre class="term" id="terminal-out">Terminal output appears here when connected to a terminal grant...</pre>
-        <div class="row">
-          <input id="terminal-input" style="flex:1;" placeholder="Type command and press Send (when connected to terminal grant)..." />
-          <button id="btn-send-term">Send Input</button>
+          <hr class="separator" />
+
+          <div class="field">
+            <label for="recording-url">Zero-Transcode .webm Recording URL</label>
+            <input id="recording-url" placeholder="/web/recordings/rec_01/video.webm" />
+          </div>
+          <div class="row">
+            <button id="btn-attach-rec" type="button">Attach .webm Recording</button>
+          </div>
         </div>
-        <pre class="log" id="event-log"></pre>
+      </section>
+
+      <div class="stage-stack">
+        <section class="card">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title">Live Viewport &amp; Interactive Terminal</h2>
+              <p class="card-desc">WebRTC MediaStream playback, interactive PTY WebSocket, and 403/1008 fencing telemetry.</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <video id="live-video" playsinline muted controls></video>
+
+            <div class="sub-panel">
+              <div class="sub-panel-hdr">
+                <span>Terminal Stream</span>
+                <span>WS / PTY</span>
+              </div>
+              <pre class="term" id="terminal-out">Terminal output appears here when connected to a terminal grant...</pre>
+            </div>
+
+            <div class="row">
+              <input id="terminal-input" style="flex:1;" placeholder="Type command and press Send (when connected to terminal grant)..." />
+              <button class="primary" id="btn-send-term" type="button">Send Input</button>
+            </div>
+
+            <div class="sub-panel">
+              <div class="sub-panel-hdr">
+                <span>Event Log</span>
+                <span>Client Lifecycle</span>
+              </div>
+              <pre class="log" id="event-log"></pre>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
-  </div>
+  </main>
 
   <script type="module">
     import {
@@ -92,6 +339,27 @@
     const termInput = document.getElementById("terminal-input");
     const recUrlInput = document.getElementById("recording-url");
     const logEl = document.getElementById("event-log");
+    const themeBtn = document.getElementById("btn-theme");
+    const themeIcon = document.getElementById("theme-icon");
+
+    function applyTheme(theme) {
+      const next = theme === "dark" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", next);
+      if (themeIcon) {
+        themeIcon.innerHTML = next === "dark"
+          ? '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'
+          : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>';
+      }
+    }
+    try {
+      const savedTheme = localStorage.getItem("viewer_theme");
+      if (savedTheme === "dark" || savedTheme === "light") applyTheme(savedTheme);
+    } catch (_) {}
+    themeBtn.addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      try { localStorage.setItem("viewer_theme", next); } catch (_) {}
+      applyTheme(next);
+    });
 
     let activeViewer = null;
 
@@ -179,12 +447,16 @@
       log("Disconnected cleanly");
     });
 
-    document.getElementById("btn-send-term").addEventListener("click", () => {
+    const sendTerminal = () => {
       if (!activeViewer || activeViewer.mode !== "terminal") return log("Connect a terminal grant first");
       const text = termInput.value;
       if (!text) return;
       activeViewer.sendTerminalInput(text + "\n");
       termInput.value = "";
+    };
+    document.getElementById("btn-send-term").addEventListener("click", sendTerminal);
+    termInput.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") sendTerminal();
     });
 
     document.getElementById("btn-attach-rec").addEventListener("click", () => {

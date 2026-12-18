@@ -10,8 +10,9 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #f4f4f5;
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    background: #fafafa;
+    font-family: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
   #screen {
     width: 100%;
@@ -26,12 +27,26 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #f4f4f5;
+    gap: 10px;
+    background: #fafafa;
     color: #52525b;
     font-size: 13px;
     font-weight: 500;
+    letter-spacing: -0.01em;
     z-index: 10;
-    transition: opacity .2s;
+    transition: opacity .2s ease;
+  }
+  #overlay::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid #e4e4e7;
+    border-top-color: #18181b;
+    animation: vnc-spin .75s linear infinite;
+  }
+  @keyframes vnc-spin {
+    to { transform: rotate(360deg); }
   }
   #overlay.hidden {
     opacity: 0;
@@ -42,14 +57,16 @@
     top: 12px;
     left: 50%;
     transform: translateX(-50%);
-    background: #fef2f2;
+    background: rgba(254, 242, 242, 0.94);
+    backdrop-filter: blur(8px);
     color: #b91c1c;
     border: 1px solid #fecaca;
     border-radius: 999px;
     padding: 5px 14px;
     font-size: 12px;
     font-weight: 600;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    letter-spacing: -0.01em;
+    box-shadow: 0 6px 18px -4px rgba(9, 9, 11, 0.14);
     display: none;
     z-index: 20;
   }

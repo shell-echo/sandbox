@@ -3,7 +3,10 @@
 # jupyter (JupyterLab) over host-isolated Unix Domain Sockets + Web Gateway.
 #
 # Prerequisites (Linux host):
-#   1. Build optional images:
+#   1. Build optional images (all capabilities are 0/0 on-demand plugins):
+#        # Optional lean CLI base with bash + git + python3 + node (~55 MiB):
+#        docker build -t sandbox/coding-dev:local profiles/coding-dev/image
+#        # Optional on-demand Web plugins:
 #        docker build -t sandbox/vscode:local profiles/vscode/image
 #        docker build -t sandbox/jupyter:local profiles/jupyter/image
 #   2. Create mode-0600 credentials file at /run/sandbox/local-auth.json
@@ -46,6 +49,10 @@ max_total_slots = 8
 max_total_memory_bytes = 8589934592
 max_workspace_slots = 4
 max_workspace_memory_bytes = 4294967296
+# Automatically reclaim idle on-demand plugin slots (e.g. vscode/jupyter)
+# after 10 minutes of inactivity while keeping base coding/full slots intact.
+slot_idle_ttl_seconds = 600
+slot_idle_protected_capabilities = ["coding", "full"]
 
 [composable.uds]
 socket_root = "/run/sandbox-uds"
@@ -60,6 +67,8 @@ session_ttl_seconds = 3600
 
 [capabilities.coding]
 enabled = true
+# Uncomment to use the lean coding-dev base (bash + git + python3 + node):
+# image = "sandbox/coding-dev:local"
 warm_min_ready = 0
 warm_max_idle = 0
 
