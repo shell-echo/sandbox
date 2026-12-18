@@ -49,15 +49,23 @@ func TestBuildWorkspaceVolumePrepArchive(t *testing.T) {
 		t.Fatalf("buildWorkspaceVolumePrepArchive: %v", err)
 	}
 	tr := tar.NewReader(bytes.NewReader(raw))
-	hdr, err := tr.Next()
-	if err != nil {
-		t.Fatalf("tar.Next: %v", err)
+	wantNames := []string{
+		"user-data",
+		"user-data/workspace",
+		"user-data/uploads",
+		"user-data/outputs",
 	}
-	if hdr.Name != "user-data" || hdr.Typeflag != tar.TypeDir || hdr.Mode != 0o755 || hdr.Uid != 1000 || hdr.Gid != 1000 || hdr.Size != 0 {
-		t.Fatalf("unexpected tar header: %+v", hdr)
+	for _, wantName := range wantNames {
+		hdr, err := tr.Next()
+		if err != nil {
+			t.Fatalf("tar.Next (%s): %v", wantName, err)
+		}
+		if hdr.Name != wantName || hdr.Typeflag != tar.TypeDir || hdr.Mode != 0o755 || hdr.Uid != 1000 || hdr.Gid != 1000 || hdr.Size != 0 {
+			t.Fatalf("unexpected tar header for %s: %+v", wantName, hdr)
+		}
 	}
 	if _, err := tr.Next(); err != io.EOF {
-		t.Fatalf("expected single tar entry, got err=%v", err)
+		t.Fatalf("expected exactly %d tar entries, got err=%v", len(wantNames), err)
 	}
 
 	for _, badName := range []string{"", ".", "..", "a/b", "a\\b", "bad\x00"} {

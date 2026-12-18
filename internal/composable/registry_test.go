@@ -309,6 +309,41 @@ func TestCompileBlocksImportAndPolicyCeilings(t *testing.T) {
 		t.Fatalf("expected ErrPolicyCeilingExceeds for disallowed tmpfs path, got %v", err)
 	}
 
+	// /mnt/user-data tmpfs is forbidden on mounted (rw/ro) capabilities so it
+	// can never shadow a persistent WorkspaceSession mount.
+	_, err = Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetCoding: {
+				WorkspaceMountMode: string(MountRW),
+				Tmpfs:              map[string]string{"/mnt/user-data": "rw,nosuid,nodev,size=128m,mode=0770"},
+			},
+		},
+	})
+	if !errors.Is(err, ErrPolicyCeilingExceeds) {
+		t.Fatalf("expected ErrPolicyCeilingExceeds for /mnt/user-data tmpfs on rw capability, got %v", err)
+	}
+
+	// /mnt/user-data tmpfs IS allowed on mount=none stateless WarmPool capabilities.
+	warmReg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetCodingDev: {
+				Enabled:            boolPtr(true),
+				WorkspaceMountMode: string(MountNone),
+				WarmMinReady:       intPtr(1),
+				WarmMaxIdle:        intPtr(2),
+				WarmMaxAgeSeconds:  intPtr(300),
+				Tmpfs:              map[string]string{"/mnt/user-data": "rw,nosuid,nodev,size=128m,mode=0770"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("expected mount=none WarmPool coding-dev with /mnt/user-data tmpfs to compile: %v", err)
+	}
+	warmDev, err := warmReg.GetEnabled(PresetCodingDev)
+	if err != nil || !warmDev.CanWarmPool() || warmDev.Tmpfs["/mnt/user-data"] == "" {
+		t.Fatalf("unexpected warm coding-dev spec: %+v err=%v", warmDev, err)
+	}
+
 	// Cross-manifest capability conflict rejected.
 	conflictBlocks, err := blocks.NewRegistry([]blocks.Manifest{
 		{

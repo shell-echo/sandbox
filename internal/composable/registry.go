@@ -20,6 +20,7 @@ import (
 	"github.com/shell-echo/sandbox/blocks"
 	"github.com/shell-echo/sandbox/capabilities"
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/profiles"
 )
 
@@ -1133,7 +1134,7 @@ func validateCompiledSpec(spec CapabilitySpec, policy RuntimePolicy) error {
 	if spec.PidsLimit <= 0 || spec.PidsLimit > policy.MaxContainerPidsLimit {
 		return fmt.Errorf("%w: capabilities.%s.pids_limit (%d) outside policy bounds", ErrPolicyCeilingExceeds, spec.ID, spec.PidsLimit)
 	}
-	if err := validateTmpfsPolicy(spec.ID, spec.Tmpfs, spec.MemoryBytes, policy); err != nil {
+	if err := validateTmpfsPolicy(spec.ID, spec.WorkspaceMountMode, spec.Tmpfs, spec.MemoryBytes, policy); err != nil {
 		return err
 	}
 	if err := validateWorkingDir(spec.ID, spec.WorkingDirectory); err != nil {
@@ -1214,7 +1215,7 @@ func validateWorkingDir(id, wd string) error {
 	return fmt.Errorf("%w: capabilities.%s.working_directory %q is outside allowed roots", ErrPolicyCeilingExceeds, id, wd)
 }
 
-func validateTmpfsPolicy(id string, tmpfs map[string]string, memLimit int64, policy RuntimePolicy) error {
+func validateTmpfsPolicy(id string, mountMode MountMode, tmpfs map[string]string, memLimit int64, policy RuntimePolicy) error {
 	if len(tmpfs) > capabilities.MaxTmpfsMounts {
 		return fmt.Errorf("%w: capabilities.%s tmpfs mount count (%d) exceeds limit %d", ErrPolicyCeilingExceeds, id, len(tmpfs), capabilities.MaxTmpfsMounts)
 	}
@@ -1224,7 +1225,12 @@ func validateTmpfsPolicy(id string, tmpfs map[string]string, memLimit int64, pol
 		if pathpkg.Clean(mountPath) != mountPath {
 			return fmt.Errorf("%w: capabilities.%s.tmpfs path %q must be clean", ErrInvalidRegistry, id, mountPath)
 		}
-		if !capabilities.IsSafeTmpfsPath(mountPath, policy.AllowedTmpfsPaths) {
+		// Allow an ephemeral bounded tmpfs at /mnt/user-data ONLY when the
+		// capability does not mount a persistent WorkspaceSession (mount=none,
+		// e.g. stateless WarmPool slots). Mounted capabilities fail closed to
+		// prevent shadowing the real Workspace volume/bind mount.
+		allowEphemeralWorkspaceTmpfs := mountMode == MountNone && mountPath == instance.WorkspaceTargetPath
+		if !allowEphemeralWorkspaceTmpfs && !capabilities.IsSafeTmpfsPath(mountPath, policy.AllowedTmpfsPaths) {
 			return fmt.Errorf("%w: capabilities.%s.tmpfs path %q is not in runtime policy allowlist", ErrPolicyCeilingExceeds, id, mountPath)
 		}
 		if rawOpts == "" || strings.ContainsAny(rawOpts, "\x00\r\n ") {

@@ -44,10 +44,12 @@ type volumePrepAPI interface {
 	CopyToContainer(ctx context.Context, containerID string, options client.CopyToContainerOptions) (client.CopyToContainerResult, error)
 }
 
-// buildWorkspaceVolumePrepArchive produces a single zero-length PAX tar
-// directory header (supporting full 32-bit UID/GID values) so Docker's
-// CopyToContainer aligns a newly created volume root directory's ownership
-// without starting any container.
+// buildWorkspaceVolumePrepArchive produces a PAX tar containing the volume root
+// directory and its standard workspace subdirectories (workspace, uploads,
+// outputs) owned by the configured non-root numeric UID/GID (supporting full
+// 32-bit UID/GID values). Pre-creating these subdirectories prevents containerd/
+// runc from auto-creating an image's WORKDIR (/mnt/user-data/workspace) as
+// root:root before dropping privileges to the non-root workload user.
 func buildWorkspaceVolumePrepArchive(dirName string, uid, gid uint64, modTime time.Time) ([]byte, error) {
 	if dirName == "" || dirName == "." || dirName == ".." || strings.ContainsAny(dirName, "/\\\x00") {
 		return nil, fmt.Errorf("invalid volume target directory name %q", dirName)
@@ -57,18 +59,26 @@ func buildWorkspaceVolumePrepArchive(dirName string, uid, gid uint64, modTime ti
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	hdr := &tar.Header{
-		Name:     dirName,
-		Typeflag: tar.TypeDir,
-		Mode:     0o755,
-		Uid:      int(uid),
-		Gid:      int(gid),
-		Size:     0,
-		ModTime:  modTime.UTC(),
-		Format:   tar.FormatPAX,
+	dirs := []string{
+		dirName,
+		path.Join(dirName, "workspace"),
+		path.Join(dirName, "uploads"),
+		path.Join(dirName, "outputs"),
 	}
-	if err := tw.WriteHeader(hdr); err != nil {
-		return nil, err
+	for _, entryName := range dirs {
+		hdr := &tar.Header{
+			Name:     entryName,
+			Typeflag: tar.TypeDir,
+			Mode:     0o755,
+			Uid:      int(uid),
+			Gid:      int(gid),
+			Size:     0,
+			ModTime:  modTime.UTC(),
+			Format:   tar.FormatPAX,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return nil, err
+		}
 	}
 	if err := tw.Close(); err != nil {
 		return nil, err
