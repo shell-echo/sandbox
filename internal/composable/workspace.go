@@ -1695,10 +1695,11 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 	// their Docker calls & compensation) BEFORE tearing down or closing Session!
 	m.cancelAndWaitInFlightAllocs(wsTenantID, workspaceID, wsGen)
 
-	// Once WorkspaceDestroying is committed, complete teardown using a bounded
-	// non-cancellable context so a cancelled caller request cannot wedge the
-	// workspace permanently in WorkspaceDestroying.
-	destroyCtx, destroyCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	// Once WorkspaceDestroying is committed, bound external I/O with destroyCtx
+	// while keeping store state commits/fallbacks on storeCtx (WithoutCancel) so
+	// an external timeout at 30s can still persist OutcomeUnknown for retry.
+	storeCtx := context.WithoutCancel(ctx)
+	destroyCtx, destroyCancel := context.WithTimeout(storeCtx, 30*time.Second)
 	defer destroyCancel()
 
 	// Re-snapshot remaining slots after all in-flight allocations settled.
@@ -1706,7 +1707,7 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 		sessID string
 		slots  []*PersistedSlot
 	)
-	err = m.store.Transact(destroyCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+	err = m.store.Transact(storeCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
 		ws, ok := wss[wsKey]
 		if !ok || ws.Generation != wsGen {
 			return nil
@@ -1724,7 +1725,7 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 		return nil
 	})
 	if err != nil {
-		_ = m.store.Transact(destroyCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		_ = m.store.Transact(storeCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
 			if cur, ok := wss[wsKey]; ok && cur.Generation == wsGen && cur.State == WorkspaceDestroying {
 				cur.State = WorkspaceOutcomeUnknown
 				cur.UpdatedAt = m.clock()
@@ -1749,10 +1750,10 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 			SocketRelDir: s.SocketRelDir,
 		}); err != nil {
 			errs = append(errs, fmt.Errorf("destroy slot %s (%s): %w", s.SlotID, s.CapabilityID, err))
-			_ = m.markSlotOutcomeUnknown(destroyCtx, wsTenantID, workspaceID, wsGen, s.CapabilityID, s.SlotID, s.SlotGeneration, "destroy_workspace_slot_failed")
+			_ = m.markSlotOutcomeUnknown(storeCtx, wsTenantID, workspaceID, wsGen, s.CapabilityID, s.SlotID, s.SlotGeneration, "destroy_workspace_slot_failed")
 			continue
 		}
-		if dErr := m.deleteSlotRecord(destroyCtx, wsTenantID, workspaceID, wsGen, s.CapabilityID, s.SlotID, s.SlotGeneration); dErr != nil {
+		if dErr := m.deleteSlotRecord(storeCtx, wsTenantID, workspaceID, wsGen, s.CapabilityID, s.SlotID, s.SlotGeneration); dErr != nil {
 			errs = append(errs, dErr)
 		}
 	}
@@ -1767,7 +1768,7 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 	}
 
 	if len(errs) > 0 {
-		_ = m.store.Transact(destroyCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		_ = m.store.Transact(storeCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
 			if cur, ok := wss[wsKey]; ok && cur.Generation == wsGen {
 				cur.State = WorkspaceOutcomeUnknown
 				cur.UpdatedAt = m.clock()
@@ -1779,7 +1780,7 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 
 	if m.sessionHook != nil && sessID != "" {
 		if err := m.sessionHook.CloseSession(destroyCtx, sessID); err != nil {
-			_ = m.store.Transact(destroyCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+			_ = m.store.Transact(storeCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
 				if cur, ok := wss[wsKey]; ok && cur.Generation == wsGen {
 					cur.State = WorkspaceOutcomeUnknown
 					cur.UpdatedAt = m.clock()
@@ -1790,7 +1791,7 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 		}
 	}
 
-	return m.store.Transact(destroyCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+	return m.store.Transact(storeCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
 		if cur, ok := wss[wsKey]; ok && cur.Generation == wsGen {
 			delete(wss, wsKey)
 		}

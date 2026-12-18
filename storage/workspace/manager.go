@@ -390,7 +390,7 @@ func (m *Manager) PrepareStart(ctx context.Context, instanceID string, evidence 
 
 	// Critically, persist WritePossible=true BEFORE invoking driver.Start so a
 	// lost Start reply can never falsely assume the container wrote nothing.
-	return m.registry.Transact(ctx, func(bindings map[string]*Binding, _ map[string]*WorkspaceRecord) error {
+	return m.registry.TransactIfHealthy(ctx, func(bindings map[string]*Binding, _ map[string]*WorkspaceRecord) error {
 		cur, exists := bindings[instanceID]
 		if !exists {
 			return instance.ErrNotFound

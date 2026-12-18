@@ -53,12 +53,10 @@ def _revoke_active_connections(_signum: int = 0, _frame=None) -> None:
     with _ACTIVE_LOCK:
         conns = list(_ACTIVE_CONNS)
     for conn in conns:
+        # Only shutdown here; let each _handle_client thread own conn.close()
+        # in its finally block so the fd cannot be reused while select() is active.
         try:
             conn.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        try:
-            conn.close()
         except OSError:
             pass
 
