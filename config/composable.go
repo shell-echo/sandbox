@@ -63,6 +63,8 @@ type ComposableGatewayConfig struct {
 type ComposableConfig struct {
 	Enabled                       bool                    `toml:"enabled" mapstructure:"enabled"`
 	BlocksDir                     string                  `toml:"blocks_dir" mapstructure:"blocks_dir"`
+	PluginsDir                    string                  `toml:"plugins_dir" mapstructure:"plugins_dir"`
+	EnabledPlugins                []string                `toml:"enabled_plugins" mapstructure:"enabled_plugins"`
 	DefaultWorkloadUser           string                  `toml:"default_workload_user" mapstructure:"default_workload_user"`
 	RequirePinnedImages           *bool                   `toml:"require_pinned_images" mapstructure:"require_pinned_images"`
 	MaxTotalSlots                 int                     `toml:"max_total_slots" mapstructure:"max_total_slots"`
@@ -138,6 +140,27 @@ func (c ComposableConfig) Validate() error {
 			return errors.New("composable.blocks_dir must be a clean non-root absolute path")
 		}
 	}
+	if c.PluginsDir != "" {
+		if !filepath.IsAbs(c.PluginsDir) || filepath.Clean(c.PluginsDir) != c.PluginsDir || c.PluginsDir == "/" {
+			return errors.New("composable.plugins_dir must be a clean non-root absolute path")
+		}
+		if c.BlocksDir != "" && c.PluginsDir == c.BlocksDir {
+			return errors.New("composable.plugins_dir must not equal composable.blocks_dir")
+		}
+	}
+	if len(c.EnabledPlugins) > MaxCapabilityEntries {
+		return fmt.Errorf("composable.enabled_plugins exceeds maximum %d entries", MaxCapabilityEntries)
+	}
+	seenEnabledPlugins := make(map[string]struct{}, len(c.EnabledPlugins))
+	for _, capID := range c.EnabledPlugins {
+		if !IsValidCapabilityID(capID) {
+			return fmt.Errorf("composable.enabled_plugins contains invalid capability %q", capID)
+		}
+		if _, dup := seenEnabledPlugins[capID]; dup {
+			return fmt.Errorf("composable.enabled_plugins contains duplicate capability %q", capID)
+		}
+		seenEnabledPlugins[capID] = struct{}{}
+	}
 	if c.MaxTotalSlots < 1 || c.MaxTotalSlots > hardMaxComposableTotalSlots {
 		return fmt.Errorf("composable.max_total_slots must be between 1 and %d", hardMaxComposableTotalSlots)
 	}
@@ -209,6 +232,8 @@ var (
 	allowedComposableKeys = map[string]struct{}{
 		"enabled":                          {},
 		"blocks_dir":                       {},
+		"plugins_dir":                      {},
+		"enabled_plugins":                  {},
 		"default_workload_user":            {},
 		"require_pinned_images":            {},
 		"max_total_slots":                  {},

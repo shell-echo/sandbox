@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/blocks"
+	"github.com/shell-echo/sandbox/capabilities"
 	"github.com/shell-echo/sandbox/config"
 	dockerdriver "github.com/shell-echo/sandbox/driver/docker"
 	"github.com/shell-echo/sandbox/instance"
@@ -30,6 +31,7 @@ type composableAssembly struct {
 	auth    *middleware.LocalAuthenticator
 	deps    *router.ComposableDeps
 	gateway server.Server
+	reload  func(ctx context.Context) error
 }
 
 func noOpComposableClose() error { return nil }
@@ -46,8 +48,8 @@ func validateProductionComposablePrecheck(
 	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
 		return nil
 	}
-	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled) {
-		return errors.New("production mode rejects Local Composable / Web IDE runtime until production release gates pass")
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0) {
+		return errors.New("production mode rejects Local Composable / Web IDE / plugin runtime until production release gates pass")
 	}
 	for id, capCfg := range capsCfg {
 		if capCfg.Enabled != nil && *capCfg.Enabled {
@@ -156,26 +158,39 @@ func newComposableRuntime(
 			compCfg.DefaultWorkloadUser, runtimeCfg.Docker.User)
 	}
 
-	var blockReg *blocks.Registry
-	if compCfg.BlocksDir != "" {
-		loaded, err := blocks.LoadDir(ctx, compCfg.BlocksDir)
-		if err != nil {
-			return nil, noOpComposableClose, fmt.Errorf("load composable blocks_dir: %w", err)
+	compileRegistry := func(loadCtx context.Context) (*composable.Registry, error) {
+		var blockReg *blocks.Registry
+		if compCfg.BlocksDir != "" {
+			loaded, err := blocks.LoadDir(loadCtx, compCfg.BlocksDir)
+			if err != nil {
+				return nil, fmt.Errorf("load composable blocks_dir: %w", err)
+			}
+			blockReg = loaded
 		}
-		blockReg = loaded
+		var pluginCat *capabilities.Catalog
+		if compCfg.PluginsDir != "" {
+			loaded, err := capabilities.LoadDir(loadCtx, compCfg.PluginsDir)
+			if err != nil {
+				return nil, fmt.Errorf("load composable plugins_dir: %w", err)
+			}
+			pluginCat = loaded
+		}
+		var legacyWP config.WarmPoolConfig
+		if deployCfg != nil {
+			legacyWP = deployCfg.WarmPool
+		}
+		return composable.Compile(composable.CompileInput{
+			Overrides:              capsCfg,
+			LegacyWarmPool:         legacyWP,
+			LegacyWarmPoolExplicit: deployExplicit,
+			Blocks:                 blockReg,
+			Plugins:                pluginCat,
+			EnabledPlugins:         compCfg.EnabledPlugins,
+			Policy:                 composable.PolicyFromConfig(compCfg),
+		})
 	}
 
-	var legacyWP config.WarmPoolConfig
-	if deployCfg != nil {
-		legacyWP = deployCfg.WarmPool
-	}
-	reg, err := composable.Compile(composable.CompileInput{
-		Overrides:              capsCfg,
-		LegacyWarmPool:         legacyWP,
-		LegacyWarmPoolExplicit: deployExplicit,
-		Blocks:                 blockReg,
-		Policy:                 composable.PolicyFromConfig(compCfg),
-	})
+	reg, err := compileRegistry(ctx)
 	if err != nil {
 		return nil, noOpComposableClose, fmt.Errorf("compile capability registry: %w", err)
 	}
@@ -251,7 +266,7 @@ func newComposableRuntime(
 				profiles[s.ID] = dockerdriver.WarmPoolProfileSpec{
 					Image:            s.Image,
 					Command:          append([]string(nil), s.Command...),
-					Env:              []string{"SANDBOX_ACCESS_MODE=" + string(defaultMode)},
+					Env:              s.BuildContainerEnv(defaultMode),
 					WorkingDirectory: s.WorkingDirectory,
 					User:             s.User,
 					MemoryBytes:      s.MemoryBytes,
@@ -379,6 +394,7 @@ func newComposableRuntime(
 
 		mgr, err := composable.NewManager(nil,
 			composable.WithRegistry(reg),
+			composable.WithStartupGatewayFlags(true, needUDS),
 			composable.WithStore(store),
 			composable.WithRichAllocator(allocator),
 			composable.WithRuntimeReconciler(allocator),
@@ -411,10 +427,18 @@ func newComposableRuntime(
 		}
 		allocator.StartWarmPool()
 		stopReaper := startConfiguredIdleReaper(mgr, compCfg)
+		reloadFn := func(rCtx context.Context) error {
+			nextReg, rErr := compileRegistry(rCtx)
+			if rErr != nil {
+				return rErr
+			}
+			return mgr.ReloadRegistry(nextReg)
+		}
 		return &composableAssembly{
 				auth:    localAuth,
-				deps:    &router.ComposableDeps{Manager: mgr, Grants: gwServer},
+				deps:    &router.ComposableDeps{Manager: mgr, Grants: gwServer, ReloadCapabilities: reloadFn},
 				gateway: gwServer,
+				reload:  reloadFn,
 			}, func() error {
 				stopReaper()
 				mgr.CloseCodeContexts()
@@ -424,6 +448,7 @@ func newComposableRuntime(
 
 	mgr, err := composable.NewManager(nil,
 		composable.WithRegistry(reg),
+		composable.WithStartupGatewayFlags(false, needUDS),
 		composable.WithStore(store),
 		composable.WithRichAllocator(allocator),
 		composable.WithRuntimeReconciler(allocator),
@@ -452,10 +477,18 @@ func newComposableRuntime(
 	}
 	allocator.StartWarmPool()
 	stopReaper := startConfiguredIdleReaper(mgr, compCfg)
+	reloadFn := func(rCtx context.Context) error {
+		nextReg, rErr := compileRegistry(rCtx)
+		if rErr != nil {
+			return rErr
+		}
+		return mgr.ReloadRegistry(nextReg)
+	}
 
 	return &composableAssembly{
-			auth: localAuth,
-			deps: &router.ComposableDeps{Manager: mgr},
+			auth:   localAuth,
+			deps:   &router.ComposableDeps{Manager: mgr, ReloadCapabilities: reloadFn},
+			reload: reloadFn,
 		}, func() error {
 			stopReaper()
 			mgr.CloseCodeContexts()
@@ -472,22 +505,11 @@ func recoverDisabledComposableState(
 	runtimeDriver instance.Driver,
 	wsCoordinator instance.WorkspaceCoordinator,
 ) error {
-	disabled := false
-	// Compile an all-disabled registry so Recover tears down every historical slot.
-	overrides := make(map[string]config.CapabilityConfig)
-	for _, id := range []string{
-		composable.PresetCoding,
-		composable.PresetBrowser,
-		composable.PresetDesktop,
-		composable.PresetFull,
-		composable.PresetVSCode,
-		composable.PresetJupyter,
-	} {
-		overrides[id] = config.CapabilityConfig{Enabled: &disabled}
-	}
+	// Compile an empty all-disabled registry so Recover tears down every
+	// historical slot regardless of which built-in presets or plugins exist.
 	reg, err := composable.Compile(composable.CompileInput{
-		Overrides: overrides,
-		Policy:    composable.PolicyFromConfig(compCfg),
+		Presets: map[string]composable.CapabilitySpec{},
+		Policy:  composable.PolicyFromConfig(compCfg),
 	})
 	if err != nil {
 		return err

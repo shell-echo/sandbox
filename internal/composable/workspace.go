@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shell-echo/sandbox/config"
@@ -284,10 +285,17 @@ type inflightAllocHandle struct {
 	done   chan struct{}
 }
 
+// RegistryReloadableAllocator is optionally implemented by RichSlotAllocator
+// backends (such as DualSlotAllocator) that maintain their own compiled
+// Registry snapshot and must stay synchronized on hot reload.
+type RegistryReloadableAllocator interface {
+	ReloadRegistry(next *Registry) error
+}
+
 // Manager coordinates Workspace lifecycles, hot-attach/detach, Registry-driven
 // routing, persistent state transitions, generation fencing, and recovery.
 type Manager struct {
-	registry        *Registry
+	registry        atomic.Pointer[Registry]
 	store           *Store
 	allocator       RichSlotAllocator
 	reconciler      RuntimeReconciler
@@ -300,10 +308,13 @@ type Manager struct {
 	slotActiveProbe func(slotID string, slotGen uint64) bool
 	onSlotRevoke    SlotRevokeFunc
 	requireRecovery bool
+	gatewayEnabled  bool
+	udsEnabled      bool
 	clock           func() time.Time
 
 	mu             sync.Mutex
 	recoverMu      sync.Mutex
+	reloadMu       sync.Mutex
 	reapMu         sync.Mutex
 	recovered      bool
 	inflight       map[attachKey]*inflightAttach
@@ -318,12 +329,22 @@ type Manager struct {
 // ManagerOption customizes Manager construction.
 type ManagerOption func(*Manager)
 
-// WithRegistry binds an explicitly compiled immutable Capability Registry.
+// WithRegistry binds an explicitly compiled Capability Registry snapshot.
 func WithRegistry(registry *Registry) ManagerOption {
 	return func(m *Manager) {
 		if registry != nil {
-			m.registry = registry
+			m.registry.Store(registry)
 		}
+	}
+}
+
+// WithStartupGatewayFlags records whether the Web Gateway and UDS runtime
+// boundary were initialized at startup so hot reloads fail closed if a newly
+// enabled plugin requires Web/UDS infrastructure that was not started.
+func WithStartupGatewayFlags(gatewayEnabled, udsEnabled bool) ManagerOption {
+	return func(m *Manager) {
+		m.gatewayEnabled = gatewayEnabled
+		m.udsEnabled = udsEnabled
 	}
 }
 
@@ -420,12 +441,12 @@ func NewManager(allocator SlotAllocator, opts ...ManagerOption) (*Manager, error
 	if m.allocator == nil {
 		return nil, errors.New("slot allocator is required")
 	}
-	if m.registry == nil {
+	if m.registry.Load() == nil {
 		reg, err := Compile(CompileInput{})
 		if err != nil {
 			return nil, fmt.Errorf("compile default capability registry: %w", err)
 		}
-		m.registry = reg
+		m.registry.Store(reg)
 	}
 	if m.store == nil {
 		st, err := OpenStore("")
@@ -440,9 +461,45 @@ func NewManager(allocator SlotAllocator, opts ...ManagerOption) (*Manager, error
 	return m, nil
 }
 
-// Registry returns the immutable Capability Registry governing this Manager.
+// Registry returns the current compiled Capability Registry snapshot governing
+// this Manager. Callers within a multi-step operation should capture it once.
 func (m *Manager) Registry() *Registry {
-	return m.registry
+	return m.registry.Load()
+}
+
+// ReloadRegistry atomically swaps the live Capability Registry snapshot after
+// enforcing fail-closed startup invariants:
+//   - next must be non-nil and preserve the exact startup RuntimePolicy ceilings
+//   - next must not enable Web/UDS capabilities unless Gateway/UDS were wired at startup
+//   - warm-pool capability topology/digests must remain unchanged
+//
+// On any failure, the previous Registry remains active untouched.
+func (m *Manager) ReloadRegistry(next *Registry) error {
+	if next == nil {
+		return errors.New("next capability registry is required")
+	}
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
+	m.recoverMu.Lock()
+	defer m.recoverMu.Unlock()
+
+	cur := m.registry.Load()
+	if cur != nil && !cur.Policy().Equal(next.Policy()) {
+		return fmt.Errorf("%w: runtime policy changed on reload; restart required", ErrPolicyCeilingExceeds)
+	}
+	if next.HasEnabledWebCapabilities() && !m.gatewayEnabled {
+		return fmt.Errorf("%w: cannot hot-enable web capabilities when Web Gateway was not started", ErrInvalidRegistry)
+	}
+	if next.HasEnabledUDSCapabilities() && !m.udsEnabled {
+		return fmt.Errorf("%w: cannot hot-enable UDS capabilities when UDS transport was not started", ErrInvalidRegistry)
+	}
+	if reloader, ok := m.allocator.(RegistryReloadableAllocator); ok {
+		if err := reloader.ReloadRegistry(next); err != nil {
+			return err
+		}
+	}
+	m.registry.Store(next)
+	return nil
 }
 
 // QuarantinedSlots returns durably persisted live runtime slots discovered
@@ -667,7 +724,7 @@ func (m *Manager) Recover(ctx context.Context) error {
 					}
 
 				case SlotReady:
-					compiledSpec, enabledErr := m.registry.GetEnabled(slot.CapabilityID)
+					compiledSpec, enabledErr := m.Registry().GetEnabled(slot.CapabilityID)
 					if enabledErr != nil {
 						// Capability disabled or removed across restart: tear down cleanly.
 						if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
@@ -901,7 +958,8 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 		return WorkspaceState{}, err
 	}
 
-	policy := m.registry.Policy()
+	reg := m.Registry()
+	policy := m.Registry().Policy()
 	seen := make(map[Capability]struct{}, len(spec.Capabilities))
 	var uniqueSpecs []CapabilitySpec
 	var requestedMem int64
@@ -911,7 +969,7 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 			continue
 		}
 		seen[capName] = struct{}{}
-		compiled, err := m.registry.GetEnabled(string(capName))
+		compiled, err := reg.GetEnabled(string(capName))
 		if err != nil {
 			return WorkspaceState{}, fmt.Errorf("%w: %v", ErrInvalidWorkspace, err)
 		}
@@ -1191,7 +1249,8 @@ func (m *Manager) AttachSlotWithAccessMode(ctx context.Context, tenantID, worksp
 	if err := m.checkRecovered(); err != nil {
 		return Slot{}, err
 	}
-	capSpec, err := m.registry.GetEnabled(string(capName))
+	reg := m.Registry()
+	capSpec, err := reg.GetEnabled(string(capName))
 	if err != nil {
 		return Slot{}, err
 	}
@@ -1301,7 +1360,7 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		return Slot{}, fmt.Errorf("generate slot id: %w", err)
 	}
 
-	policy := m.registry.Policy()
+	policy := m.Registry().Policy()
 	var (
 		slotGen      uint64
 		ownerSubject string
@@ -1597,7 +1656,8 @@ func (m *Manager) ResolveForActionForTenant(ctx context.Context, tenantID, works
 	if err := m.checkRecovered(); err != nil {
 		return Slot{}, err
 	}
-	if _, err := m.registry.GetEnabled(string(capName)); err != nil {
+	reg := m.Registry()
+	if _, err := reg.GetEnabled(string(capName)); err != nil {
 		return Slot{}, err
 	}
 	ws, ok, err := m.store.GetWorkspaceForTenantIfHealthy(tenantID, workspaceID)
@@ -1616,7 +1676,7 @@ func (m *Manager) ResolveForActionForTenant(ctx context.Context, tenantID, works
 			readySlots[k] = v.SlotID
 		}
 	}
-	providerCap, _, resolveErr := m.registry.ResolveActiveSlot(string(capName), readySlots)
+	providerCap, _, resolveErr := reg.ResolveActiveSlot(string(capName), readySlots)
 	if resolveErr == nil {
 		return slotFromPersisted(ws.Slots[providerCap]), nil
 	}

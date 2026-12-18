@@ -228,6 +228,10 @@ class ComposableCapability:
     workspace_mount_mode: str
     web_accessible: bool
     description: str = ""
+    version: str = ""
+    category: str = ""
+    tags: tuple[str, ...] = ()
+    source: str = ""
     composite_provides: tuple[str, ...] = ()
     supported_access_modes: tuple[str, ...] = ()
     default_access_mode: str = ""
@@ -236,12 +240,17 @@ class ComposableCapability:
     def from_dict(cls, data: dict[str, Any]) -> ComposableCapability:
         provides = data.get("composite_provides") or ()
         modes = data.get("supported_access_modes") or ()
+        tags = data.get("tags") or ()
         return cls(
             id=str(data.get("id", "")),
             adapter=str(data.get("adapter", "")),
             workspace_mount_mode=str(data.get("workspace_mount_mode", "")),
             web_accessible=bool(data.get("web_accessible", False)),
             description=str(data.get("description", "")),
+            version=str(data.get("version", "")),
+            category=str(data.get("category", "")),
+            tags=tuple(str(item) for item in tags),
+            source=str(data.get("source", "")),
             composite_provides=tuple(str(item) for item in provides),
             supported_access_modes=tuple(str(item) for item in modes),
             default_access_mode=str(data.get("default_access_mode", "")),

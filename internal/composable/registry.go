@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	pathpkg "path"
 	"slices"
 	"strconv"
@@ -17,19 +18,22 @@ import (
 	"github.com/opencontainers/go-digest"
 
 	"github.com/shell-echo/sandbox/blocks"
+	"github.com/shell-echo/sandbox/capabilities"
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/profiles"
 )
 
 // Well-known built-in preset identifiers. Orchestration logic must never switch
 // on a closed list of these names; any valid declarative capability ID declared
-// in configuration compiles into the Registry identically.
+// in configuration or loaded as a plugin compiles into the Registry identically.
 const (
-	PresetCoding  = "coding"
-	PresetBrowser = "browser"
-	PresetDesktop = "desktop"
-	PresetFull    = "full"
-	PresetVSCode  = "vscode"
-	PresetJupyter = "jupyter"
+	PresetCoding    = "coding"
+	PresetCodingDev = "coding-dev"
+	PresetBrowser   = "browser"
+	PresetDesktop   = "desktop"
+	PresetFull      = "full"
+	PresetVSCode    = "vscode"
+	PresetJupyter   = "jupyter"
 )
 
 // AdapterKind identifies a reviewed protocol/runtime adapter. Adding a new
@@ -276,42 +280,87 @@ func (p RuntimePolicy) Validate() error {
 	return nil
 }
 
+// Equal reports whether p and other represent the exact same normalized
+// RuntimePolicy ceilings and security invariants.
+func (p RuntimePolicy) Equal(other RuntimePolicy) bool {
+	if p.DefaultWorkloadUser != other.DefaultWorkloadUser ||
+		p.RequirePinnedImages != other.RequirePinnedImages ||
+		p.MaxContainerMemoryBytes != other.MaxContainerMemoryBytes ||
+		p.MaxContainerNanoCPUs != other.MaxContainerNanoCPUs ||
+		p.MaxContainerPidsLimit != other.MaxContainerPidsLimit ||
+		p.MaxTotalSlots != other.MaxTotalSlots ||
+		p.MaxTotalMemoryBytes != other.MaxTotalMemoryBytes ||
+		p.MaxWorkspaceSlots != other.MaxWorkspaceSlots ||
+		p.MaxWorkspaceMemoryBytes != other.MaxWorkspaceMemoryBytes ||
+		p.MaxWarmIdlePerCapability != other.MaxWarmIdlePerCapability ||
+		p.MinWarmMaxAge != other.MinWarmMaxAge ||
+		p.MaxWarmMaxAge != other.MaxWarmMaxAge ||
+		p.MaxLifetimeCeiling != other.MaxLifetimeCeiling ||
+		p.MaxIdleDetachTTL != other.MaxIdleDetachTTL ||
+		p.MaxTmpfsMountBytes != other.MaxTmpfsMountBytes {
+		return false
+	}
+	if len(p.AllowedTmpfsPaths) != len(other.AllowedTmpfsPaths) {
+		return false
+	}
+	for k := range p.AllowedTmpfsPaths {
+		if _, ok := other.AllowedTmpfsPaths[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // CapabilitySpec is the compiled, validated, immutable execution specification
 // for a single composable capability.
 type CapabilitySpec struct {
-	ID                   string            `json:"id"`
-	Enabled              bool              `json:"enabled"`
-	Adapter              AdapterKind       `json:"adapter"`
-	Description          string            `json:"description,omitempty"`
-	Image                string            `json:"image"`
-	Command              []string          `json:"command"`
-	WorkingDirectory     string            `json:"working_directory,omitempty"`
-	User                 string            `json:"user"`
-	MemoryBytes          int64             `json:"memory_bytes"`
-	NanoCPUs             int64             `json:"nano_cpus"`
-	PidsLimit            int64             `json:"pids_limit"`
-	Tmpfs                map[string]string `json:"tmpfs,omitempty"`
-	WorkspaceMountMode   MountMode         `json:"workspace_mount_mode"`
-	SupportedAccessModes []AccessMode      `json:"supported_access_modes,omitempty"`
-	DefaultAccessMode    AccessMode        `json:"default_access_mode,omitempty"`
-	ViewPolicy           ViewAccessPolicy  `json:"view_policy"`
-	WarmMinReady         int               `json:"warm_min_ready"`
-	WarmMaxIdle          int               `json:"warm_max_idle"`
-	WarmMaxAge           time.Duration     `json:"warm_max_age"`
-	MaxLifetime          time.Duration     `json:"max_lifetime"`
-	IdleDetachTTL        time.Duration     `json:"idle_detach_ttl"`
-	CompositeProvides    []string          `json:"composite_provides,omitempty"`
-	RequiresUDS          bool              `json:"requires_uds"`
-	SpecDigest           string            `json:"spec_digest"`
+	ID                   string                  `json:"id"`
+	Version              string                  `json:"version,omitempty"`
+	Category             capabilities.Category   `json:"category,omitempty"`
+	Tags                 []string                `json:"tags,omitempty"`
+	Source               capabilities.SourceKind `json:"source,omitempty"`
+	Enabled              bool                    `json:"enabled"`
+	Adapter              AdapterKind             `json:"adapter"`
+	Description          string                  `json:"description,omitempty"`
+	Image                string                  `json:"image"`
+	Command              []string                `json:"command"`
+	WorkingDirectory     string                  `json:"working_directory,omitempty"`
+	User                 string                  `json:"user"`
+	Env                  map[string]string       `json:"env,omitempty"`
+	MemoryBytes          int64                   `json:"memory_bytes"`
+	NanoCPUs             int64                   `json:"nano_cpus"`
+	PidsLimit            int64                   `json:"pids_limit"`
+	Tmpfs                map[string]string       `json:"tmpfs,omitempty"`
+	WorkspaceMountMode   MountMode               `json:"workspace_mount_mode"`
+	SupportedAccessModes []AccessMode            `json:"supported_access_modes,omitempty"`
+	DefaultAccessMode    AccessMode              `json:"default_access_mode,omitempty"`
+	ViewPolicy           ViewAccessPolicy        `json:"view_policy"`
+	WarmMinReady         int                     `json:"warm_min_ready"`
+	WarmMaxIdle          int                     `json:"warm_max_idle"`
+	WarmMaxAge           time.Duration           `json:"warm_max_age"`
+	MaxLifetime          time.Duration           `json:"max_lifetime"`
+	IdleDetachTTL        time.Duration           `json:"idle_detach_ttl"`
+	CompositeProvides    []string                `json:"composite_provides,omitempty"`
+	RequiresUDS          bool                    `json:"requires_uds"`
+	SpecDigest           string                  `json:"spec_digest"`
 }
 
 // Clone returns a deep defensive copy of s.
 func (s CapabilitySpec) Clone() CapabilitySpec {
 	cp := s
+	if s.Tags != nil {
+		cp.Tags = append([]string(nil), s.Tags...)
+	}
 	cp.Command = append([]string(nil), s.Command...)
 	cp.CompositeProvides = append([]string(nil), s.CompositeProvides...)
 	cp.SupportedAccessModes = append([]AccessMode(nil), s.SupportedAccessModes...)
 	cp.ViewPolicy = s.ViewPolicy.Clone()
+	if s.Env != nil {
+		cp.Env = make(map[string]string, len(s.Env))
+		for k, v := range s.Env {
+			cp.Env[k] = v
+		}
+	}
 	if s.Tmpfs != nil {
 		cp.Tmpfs = make(map[string]string, len(s.Tmpfs))
 		for k, v := range s.Tmpfs {
@@ -319,6 +368,29 @@ func (s CapabilitySpec) Clone() CapabilitySpec {
 		}
 	}
 	return cp
+}
+
+// BuildContainerEnv returns the deterministic container environment slice for
+// launching a slot in mode, combining validated static capability env vars with
+// the authoritative runtime SANDBOX_ACCESS_MODE variable.
+func (s CapabilitySpec) BuildContainerEnv(mode AccessMode) []string {
+	if !mode.IsValid() {
+		mode = s.DefaultAccessMode
+	}
+	if !mode.IsValid() {
+		mode = AccessModeControl
+	}
+	keys := make([]string, 0, len(s.Env))
+	for k := range s.Env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]string, 0, len(keys)+1)
+	for _, k := range keys {
+		out = append(out, k+"="+s.Env[k])
+	}
+	out = append(out, "SANDBOX_ACCESS_MODE="+string(mode))
+	return out
 }
 
 // SupportsAccessMode reports whether s permits mode.
@@ -342,137 +414,180 @@ func (s CapabilitySpec) Provides(targetID string) bool {
 	return slices.Contains(s.CompositeProvides, targetID)
 }
 
-// CompileInput bundles all declarative inputs fed into the startup Capability Compiler.
+// CompileInput bundles all declarative inputs fed into the Capability Compiler.
 type CompileInput struct {
 	Presets                map[string]CapabilitySpec
 	Overrides              map[string]config.CapabilityConfig
 	LegacyWarmPool         config.WarmPoolConfig
 	LegacyWarmPoolExplicit map[string]bool
 	Blocks                 *blocks.Registry
+	Plugins                *capabilities.Catalog
+	EnabledPlugins         []string
 	Policy                 RuntimePolicy
 }
 
-// Registry is a startup-compiled, runtime-immutable capability catalog.
+// Registry is an immutable compiled capability catalog snapshot.
 type Registry struct {
 	policy RuntimePolicy
 	specs  map[string]CapabilitySpec
 	ids    []string
 }
 
-// DefaultPresets returns the built-in capability presets.
-// Notably, vscode and jupyter (as well as browser, desktop, full) are disabled
-// by default with 0/0 warm pool counts so unused capabilities incur zero
-// resident containers, processes, or image pulls.
-func DefaultPresets(defaultUser string) map[string]CapabilitySpec {
+// ManifestToSpec converts a validated sandbox.capability/v1 Manifest into a
+// pre-compiled CapabilitySpec. External plugins (source != SourceBuiltin)
+// always start disabled regardless of manifest.Spec.DefaultEnabled.
+func ManifestToSpec(m capabilities.Manifest, defaultUser string, source capabilities.SourceKind) CapabilitySpec {
 	if defaultUser == "" {
 		defaultUser = "1000:1000"
 	}
-	return map[string]CapabilitySpec{
-		PresetCoding: {
-			ID:                 PresetCoding,
-			Enabled:            true,
-			Adapter:            AdapterExec,
-			Description:        "Isolated shell and coding workspace slot",
-			Image:              "alpine:3.23",
-			Command:            []string{"/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"},
-			WorkingDirectory:   "/mnt/user-data",
-			User:               defaultUser,
-			MemoryBytes:        512 << 20,
-			NanoCPUs:           1_000_000_000,
-			PidsLimit:          256,
-			Tmpfs:              map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"},
-			WorkspaceMountMode: MountRW,
-		},
-		PresetBrowser: {
-			ID:                 PresetBrowser,
-			Enabled:            false,
-			Adapter:            AdapterCDP,
-			Description:        "Headless Chromium browser capability slot",
-			Image:              "sandbox/browser:local",
-			Command:            []string{"/usr/local/bin/sandbox-browser-entrypoint"},
-			WorkingDirectory:   "/mnt/user-data",
-			User:               defaultUser,
-			MemoryBytes:        1 << 30,
-			NanoCPUs:           2_000_000_000,
-			PidsLimit:          512,
-			Tmpfs:              map[string]string{"/tmp": "rw,nosuid,nodev,size=128m,mode=1777"},
-			WorkspaceMountMode: MountRW,
-		},
-		PresetDesktop: {
-			ID:                 PresetDesktop,
-			Enabled:            false,
-			Adapter:            AdapterDesktop,
-			Description:        "Isolated graphical desktop capability slot",
-			Image:              "sandbox/desktop:local",
-			Command:            []string{"/usr/local/bin/sandbox-desktop-entrypoint"},
-			WorkingDirectory:   "/mnt/user-data",
-			User:               defaultUser,
-			MemoryBytes:        2 << 30,
-			NanoCPUs:           2_000_000_000,
-			PidsLimit:          512,
-			Tmpfs:              map[string]string{"/tmp": "rw,nosuid,nodev,size=256m,mode=1777"},
-			WorkspaceMountMode: MountRW,
-		},
-		PresetFull: {
-			ID:                 PresetFull,
-			Enabled:            false,
-			Adapter:            AdapterDesktop,
-			Description:        "Composite coding + browser + desktop capability slot",
-			Image:              "sandbox/full:local",
-			Command:            []string{"/usr/local/bin/sandbox-full-entrypoint"},
-			WorkingDirectory:   "/mnt/user-data",
-			User:               defaultUser,
-			MemoryBytes:        2 << 30,
-			NanoCPUs:           2_000_000_000,
-			PidsLimit:          1024,
-			Tmpfs:              map[string]string{"/tmp": "rw,nosuid,nodev,size=256m,mode=1777"},
-			WorkspaceMountMode: MountRW,
-			CompositeProvides:  []string{PresetCoding, PresetBrowser, PresetDesktop},
-		},
-		PresetVSCode: {
-			ID:               PresetVSCode,
-			Enabled:          false,
-			Adapter:          AdapterWebVSCode,
-			Description:      "On-demand code-server Web IDE capability slot over isolated UDS",
-			Image:            "sandbox/vscode:local",
-			Command:          []string{"/usr/local/bin/sandbox-vscode-entrypoint"},
-			WorkingDirectory: "/mnt/user-data",
-			User:             defaultUser,
-			MemoryBytes:      2 << 30,
-			NanoCPUs:         2_000_000_000,
-			PidsLimit:        512,
-			Tmpfs: map[string]string{
-				"/tmp":                  "rw,nosuid,nodev,size=128m,mode=1777",
-				"/home/sandbox/.config": "rw,nosuid,nodev,size=64m,mode=0700",
-				"/home/sandbox/.local":  "rw,nosuid,nodev,size=256m,mode=0700",
-				"/home/sandbox/.cache":  "rw,nosuid,nodev,size=256m,mode=0700",
-			},
-			WorkspaceMountMode: MountRW,
-			RequiresUDS:        true,
-		},
-		PresetJupyter: {
-			ID:               PresetJupyter,
-			Enabled:          false,
-			Adapter:          AdapterWebJupyter,
-			Description:      "On-demand JupyterLab capability slot over isolated UDS",
-			Image:            "sandbox/jupyter:local",
-			Command:          []string{"/usr/local/bin/sandbox-jupyter-entrypoint"},
-			WorkingDirectory: "/mnt/user-data",
-			User:             defaultUser,
-			MemoryBytes:      2 << 30,
-			NanoCPUs:         2_000_000_000,
-			PidsLimit:        512,
-			Tmpfs: map[string]string{
-				"/tmp":                   "rw,nosuid,nodev,size=128m,mode=1777",
-				"/home/sandbox/.jupyter": "rw,nosuid,nodev,size=64m,mode=0700",
-				"/home/sandbox/.ipython": "rw,nosuid,nodev,size=64m,mode=0700",
-				"/home/sandbox/.local":   "rw,nosuid,nodev,size=256m,mode=0700",
-				"/home/sandbox/.cache":   "rw,nosuid,nodev,size=256m,mode=0700",
-			},
-			WorkspaceMountMode: MountRW,
-			RequiresUDS:        true,
-		},
+	user := m.Spec.Runtime.User
+	if user == "" {
+		user = defaultUser
 	}
+	mem := m.Spec.Resources.MemoryBytes
+	if mem == 0 {
+		mem = 512 << 20
+	}
+	cpus := m.Spec.Resources.NanoCPUs
+	if cpus == 0 {
+		cpus = 1_000_000_000
+	}
+	pids := m.Spec.Resources.PidsLimit
+	if pids == 0 {
+		pids = 256
+	}
+	mountMode := MountMode(m.Spec.Workspace.MountMode)
+	if mountMode == "" {
+		mountMode = MountRW
+	}
+	tmpfs := map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"}
+	if len(m.Spec.Runtime.Tmpfs) > 0 {
+		tmpfs = make(map[string]string, len(m.Spec.Runtime.Tmpfs))
+		for k, v := range m.Spec.Runtime.Tmpfs {
+			tmpfs[k] = v
+		}
+	}
+	var envCopy map[string]string
+	if len(m.Spec.Runtime.Env) > 0 {
+		envCopy = make(map[string]string, len(m.Spec.Runtime.Env))
+		for k, v := range m.Spec.Runtime.Env {
+			envCopy[k] = v
+		}
+	}
+	adapter := AdapterKind(m.Spec.Adapter)
+	enabled := false
+	if source == capabilities.SourceBuiltin {
+		enabled = m.Spec.DefaultEnabled
+	}
+	spec := CapabilitySpec{
+		ID:                 m.Metadata.ID,
+		Version:            m.Metadata.Version,
+		Category:           m.Metadata.Category,
+		Tags:               append([]string(nil), m.Metadata.Tags...),
+		Source:             source,
+		Enabled:            enabled,
+		Adapter:            adapter,
+		Description:        m.Metadata.Description,
+		Image:              m.Spec.Runtime.Image,
+		Command:            append([]string(nil), m.Spec.Runtime.Command...),
+		WorkingDirectory:   m.Spec.Runtime.WorkingDirectory,
+		User:               user,
+		Env:                envCopy,
+		MemoryBytes:        mem,
+		NanoCPUs:           cpus,
+		PidsLimit:          pids,
+		Tmpfs:              tmpfs,
+		WorkspaceMountMode: mountMode,
+		CompositeProvides:  append([]string(nil), m.Spec.Provides...),
+		RequiresUDS:        adapter.RequiresUDS(),
+	}
+	if m.Spec.Access != nil {
+		if len(m.Spec.Access.SupportedModes) > 0 {
+			spec.SupportedAccessModes = make([]AccessMode, 0, len(m.Spec.Access.SupportedModes))
+			for _, mode := range m.Spec.Access.SupportedModes {
+				spec.SupportedAccessModes = append(spec.SupportedAccessModes, AccessMode(mode))
+			}
+		}
+		if m.Spec.Access.DefaultMode != "" {
+			spec.DefaultAccessMode = AccessMode(m.Spec.Access.DefaultMode)
+		}
+	}
+	if m.Spec.Lifecycle != nil {
+		spec.WarmMinReady = m.Spec.Lifecycle.WarmMinReady
+		spec.WarmMaxIdle = m.Spec.Lifecycle.WarmMaxIdle
+		spec.WarmMaxAge = time.Duration(m.Spec.Lifecycle.WarmMaxAgeSeconds) * time.Second
+		spec.MaxLifetime = time.Duration(m.Spec.Lifecycle.MaxLifetimeSeconds) * time.Second
+		spec.IdleDetachTTL = time.Duration(m.Spec.Lifecycle.IdleDetachTTLSeconds) * time.Second
+	}
+	return spec
+}
+
+// DefaultPresets returns the built-in capability presets compiled directly from
+// the embedded official reference manifests (profiles/*/capability.yaml).
+// Notably, all optional capabilities are disabled by default with 0/0 warm
+// pool counts so unused capabilities incur zero resident containers or pulls.
+func DefaultPresets(defaultUser string) map[string]CapabilitySpec {
+	manifests, err := profiles.BuiltinManifests()
+	if err != nil {
+		panic(fmt.Sprintf("invalid embedded built-in capability manifests: %v", err))
+	}
+	out := make(map[string]CapabilitySpec, len(manifests))
+	for _, m := range manifests {
+		out[m.Metadata.ID] = ManifestToSpec(m, defaultUser, capabilities.SourceBuiltin)
+	}
+	return out
+}
+
+// CompileManifestForValidation compiles and validates a single Capability v1
+// manifest against policy as if enabled, so CLI tooling (sandbox capability
+// validate) enforces the exact same compiler ceilings as sandbox serve.
+func CompileManifestForValidation(m capabilities.Manifest, policy RuntimePolicy) (CapabilitySpec, error) {
+	if err := m.Validate(); err != nil {
+		return CapabilitySpec{}, fmt.Errorf("%w: %v", ErrInvalidRegistry, err)
+	}
+	if policy.DefaultWorkloadUser == "" && policy.MaxContainerMemoryBytes == 0 {
+		policy = DefaultRuntimePolicy()
+	}
+	presets := DefaultPresets(policy.DefaultWorkloadUser)
+	// When validating a built-in manifest itself (e.g. profiles/vscode/capability.yaml)
+	// or a custom manifest, compile it directly via the same compiler pipeline.
+	cat, err := capabilities.NewCatalog([]capabilities.Manifest{m})
+	if err != nil {
+		return CapabilitySpec{}, fmt.Errorf("%w: %v", ErrInvalidRegistry, err)
+	}
+	enabled := true
+	overrides := map[string]config.CapabilityConfig{
+		m.Metadata.ID: {Enabled: &enabled},
+	}
+	// If validating a composite capability (e.g. full), also enable its declared
+	// built-in targets so composite graph invariants pass honestly.
+	for _, target := range m.Spec.Provides {
+		if _, isBuiltin := presets[target]; isBuiltin {
+			overrides[target] = config.CapabilityConfig{Enabled: &enabled}
+		}
+	}
+	// If validating a built-in ID directly, feed it as the preset override so it
+	// does not trip the external-plugin built-in shadowing guard.
+	var plugins *capabilities.Catalog
+	if _, isBuiltin := presets[m.Metadata.ID]; isBuiltin {
+		presets[m.Metadata.ID] = ManifestToSpec(m, policy.DefaultWorkloadUser, capabilities.SourceBuiltin)
+	} else {
+		plugins = cat
+	}
+	reg, err := Compile(CompileInput{
+		Presets:   presets,
+		Plugins:   plugins,
+		Overrides: overrides,
+		Policy:    policy,
+	})
+	if err != nil {
+		return CapabilitySpec{}, err
+	}
+	spec, err := reg.GetEnabled(m.Metadata.ID)
+	if err != nil {
+		return CapabilitySpec{}, err
+	}
+	return spec, nil
 }
 
 // Compile validates, merges, and compiles presets, validated external block
@@ -495,9 +610,18 @@ func Compile(input CompileInput) (*Registry, error) {
 
 	// 1. Seed from built-in presets (or caller-provided presets in tests).
 	specs := make(map[string]CapabilitySpec)
+	builtinIDs := make(map[string]struct{})
+	manifestViewPolicies := make(map[string]*capabilities.ViewPolicySpec)
 	basePresets := input.Presets
 	if basePresets == nil {
 		basePresets = DefaultPresets(policy.DefaultWorkloadUser)
+		if bCat, err := profiles.BuiltinCatalog(); err == nil && bCat != nil {
+			for _, bm := range bCat.List() {
+				if bm.Spec.Access != nil && bm.Spec.Access.ViewPolicy != nil {
+					manifestViewPolicies[bm.Metadata.ID] = bm.Spec.Access.ViewPolicy
+				}
+			}
+		}
 	}
 	for id, spec := range basePresets {
 		if !config.IsValidCapabilityID(id) || (spec.ID != "" && spec.ID != id) {
@@ -505,7 +629,11 @@ func Compile(input CompileInput) (*Registry, error) {
 		}
 		cp := spec.Clone()
 		cp.ID = id
+		if cp.Source == "" {
+			cp.Source = capabilities.SourceBuiltin
+		}
 		specs[id] = cp
+		builtinIDs[id] = struct{}{}
 	}
 
 	// 2. Import validated Block manifests as default-disabled templates.
@@ -522,6 +650,8 @@ func Compile(input CompileInput) (*Registry, error) {
 			}
 			specs[m.Metadata.Name] = CapabilitySpec{
 				ID:                 m.Metadata.Name,
+				Version:            m.Metadata.Version,
+				Source:             capabilities.SourceBlock,
 				Enabled:            false,
 				Adapter:            AdapterExec,
 				Description:        m.Metadata.Description,
@@ -536,6 +666,36 @@ func Compile(input CompileInput) (*Registry, error) {
 				WorkspaceMountMode: MountRW,
 			}
 		}
+	}
+
+	// 2b. Import external sandbox.capability/v1 plugin manifests as default-disabled.
+	// External plugins cannot shadow built-in capability IDs and never auto-enable.
+	if input.Plugins != nil {
+		for _, pm := range input.Plugins.List() {
+			if err := pm.Validate(); err != nil {
+				return nil, fmt.Errorf("%w: plugin %q: %v", ErrInvalidRegistry, pm.Metadata.ID, err)
+			}
+			if _, isBuiltin := builtinIDs[pm.Metadata.ID]; isBuiltin {
+				return nil, fmt.Errorf("%w: external plugin %q must not shadow built-in capability ID", ErrInvalidRegistry, pm.Metadata.ID)
+			}
+			specs[pm.Metadata.ID] = ManifestToSpec(pm, policy.DefaultWorkloadUser, capabilities.SourcePlugin)
+			if pm.Spec.Access != nil && pm.Spec.Access.ViewPolicy != nil {
+				manifestViewPolicies[pm.Metadata.ID] = pm.Spec.Access.ViewPolicy
+			}
+		}
+	}
+
+	// 2c. Apply explicit operator-approved enabled_plugins allowlist.
+	for _, pluginID := range input.EnabledPlugins {
+		if !config.IsValidCapabilityID(pluginID) {
+			return nil, fmt.Errorf("%w: invalid enabled_plugins entry %q", ErrInvalidRegistry, pluginID)
+		}
+		spec, exists := specs[pluginID]
+		if !exists {
+			return nil, fmt.Errorf("%w: enabled_plugins references unknown capability %q", ErrUnknownCapability, pluginID)
+		}
+		spec.Enabled = true
+		specs[pluginID] = spec
 	}
 
 	// 3. Apply explicit [capabilities.<id>] TOML overrides in deterministic order.
@@ -554,6 +714,7 @@ func Compile(input CompileInput) (*Registry, error) {
 		if !exists {
 			spec = CapabilitySpec{
 				ID:                 id,
+				Source:             capabilities.SourceConfig,
 				Enabled:            false,
 				Adapter:            AdapterExec,
 				User:               policy.DefaultWorkloadUser,
@@ -603,6 +764,12 @@ func Compile(input CompileInput) (*Registry, error) {
 		}
 		if ov.User != "" {
 			spec.User = ov.User
+		}
+		if ov.Env != nil {
+			spec.Env = make(map[string]string, len(ov.Env))
+			for k, v := range ov.Env {
+				spec.Env[k] = v
+			}
 		}
 		if ov.MemoryBytes != nil {
 			spec.MemoryBytes = *ov.MemoryBytes
@@ -715,6 +882,33 @@ func Compile(input CompileInput) (*Registry, error) {
 			}
 		}
 		vp := DefaultViewPolicyForAdapter(spec.Adapter)
+		if mvp := manifestViewPolicies[id]; mvp != nil {
+			if mvp.AllowMethods != nil {
+				if len(mvp.AllowMethods) == 0 {
+					return nil, fmt.Errorf("%w: capabilities.%s.view_policy.allow_methods must not be empty", ErrInvalidRegistry, id)
+				}
+				methods := make([]string, 0, len(mvp.AllowMethods))
+				for _, m := range mvp.AllowMethods {
+					upper := strings.ToUpper(strings.TrimSpace(m))
+					if !slices.Contains(methods, upper) {
+						methods = append(methods, upper)
+					}
+				}
+				vp.AllowMethods = methods
+			}
+			if mvp.AllowWebSocket != nil {
+				vp.AllowWebSocket = *mvp.AllowWebSocket
+			}
+			if mvp.DenyPathPrefixes != nil {
+				vp.DenyPathPrefixes = append([]string(nil), mvp.DenyPathPrefixes...)
+			}
+			if mvp.RequireReadOnlyMount != nil {
+				vp.RequireReadOnlyMount = *mvp.RequireReadOnlyMount
+			}
+			if mvp.InjectReadOnlyBanner != nil {
+				vp.InjectReadOnlyBanner = *mvp.InjectReadOnlyBanner
+			}
+		}
 		if ov, hasOv := input.Overrides[id]; hasOv && ov.ViewPolicy != nil {
 			if ov.ViewPolicy.AllowMethods != nil {
 				if len(ov.ViewPolicy.AllowMethods) == 0 {
@@ -900,6 +1094,9 @@ func validateCompiledSpec(spec CapabilitySpec, policy RuntimePolicy) error {
 	if !isNumericNonRootUser(spec.User) {
 		return fmt.Errorf("%w: capabilities.%s.user must be numeric non-root uid:gid, got %q", ErrInvalidRegistry, spec.ID, spec.User)
 	}
+	if err := capabilities.ValidateEnvMap(spec.Env); err != nil {
+		return fmt.Errorf("%w: capabilities.%s.env: %v", ErrPolicyCeilingExceeds, spec.ID, err)
+	}
 	// P1-05: All enabled capabilities sharing a Workspace mount must run under
 	// the unified workload UID:GID so file ownership stays consistent across slots.
 	if spec.Enabled && spec.WorkspaceMountMode != MountNone && spec.User != policy.DefaultWorkloadUser {
@@ -997,12 +1194,16 @@ func validateWorkingDir(id, wd string) error {
 }
 
 func validateTmpfsPolicy(id string, tmpfs map[string]string, memLimit int64, policy RuntimePolicy) error {
+	if len(tmpfs) > capabilities.MaxTmpfsMounts {
+		return fmt.Errorf("%w: capabilities.%s tmpfs mount count (%d) exceeds limit %d", ErrPolicyCeilingExceeds, id, len(tmpfs), capabilities.MaxTmpfsMounts)
+	}
+	paths := make([]string, 0, len(tmpfs))
 	var totalBytes int64
 	for mountPath, rawOpts := range tmpfs {
 		if pathpkg.Clean(mountPath) != mountPath {
 			return fmt.Errorf("%w: capabilities.%s.tmpfs path %q must be clean", ErrInvalidRegistry, id, mountPath)
 		}
-		if _, allowed := policy.AllowedTmpfsPaths[mountPath]; !allowed {
+		if !capabilities.IsSafeTmpfsPath(mountPath, policy.AllowedTmpfsPaths) {
 			return fmt.Errorf("%w: capabilities.%s.tmpfs path %q is not in runtime policy allowlist", ErrPolicyCeilingExceeds, id, mountPath)
 		}
 		if rawOpts == "" || strings.ContainsAny(rawOpts, "\x00\r\n ") {
@@ -1039,7 +1240,14 @@ func validateTmpfsPolicy(id string, tmpfs map[string]string, memLimit int64, pol
 		if !hasNoSUID || !hasNoDev || !hasSize {
 			return fmt.Errorf("%w: capabilities.%s.tmpfs[%q] must specify nosuid, nodev, and bounded size=", ErrPolicyCeilingExceeds, id, mountPath)
 		}
+		if totalBytes > math.MaxInt64-sizeBytes {
+			return fmt.Errorf("%w: capabilities.%s total tmpfs size overflow", ErrPolicyCeilingExceeds, id)
+		}
 		totalBytes += sizeBytes
+		paths = append(paths, mountPath)
+	}
+	if err := capabilities.CheckTmpfsOverlaps(paths); err != nil {
+		return fmt.Errorf("%w: capabilities.%s: %v", ErrPolicyCeilingExceeds, id, err)
 	}
 	if totalBytes > memLimit {
 		return fmt.Errorf("%w: capabilities.%s total tmpfs size (%d) exceeds container memory_bytes (%d)", ErrPolicyCeilingExceeds, id, totalBytes, memLimit)
@@ -1129,6 +1337,13 @@ func validateCompositeGraph(specs map[string]CapabilitySpec, ids []string) error
 func computeSpecDigest(spec CapabilitySpec) (string, error) {
 	cp := spec.Clone()
 	cp.SpecDigest = ""
+	// Cosmetic / discovery metadata does not alter container security or
+	// execution behavior, so updating version/tags/category/source never
+	// forces teardown of live slots on recovery.
+	cp.Version = ""
+	cp.Category = ""
+	cp.Tags = nil
+	cp.Source = ""
 	raw, err := json.Marshal(cp)
 	if err != nil {
 		return "", err

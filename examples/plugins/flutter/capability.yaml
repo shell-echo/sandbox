@@ -1,0 +1,40 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: flutter
+  version: 1.0.0
+  description: "Flutter & Dart SDK build, analyze, and widget-test toolchain plugin"
+  category: toolchain
+  tags:
+    - flutter
+    - dart
+    - mobile
+    - cross-platform
+  maintainer: community-example
+spec:
+  adapter: exec
+  default_enabled: false
+  runtime:
+    image: "sandbox/flutter:local"
+    command:
+      - "/bin/sh"
+      - "-c"
+      - "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"
+    working_directory: "/mnt/user-data"
+    env:
+      PUB_CACHE: "/home/sandbox/.cache/pub-cache"
+      GRADLE_USER_HOME: "/home/sandbox/.gradle"
+      FLUTTER_SUPPRESS_ANALYTICS: "true"
+      DART_SUPPRESS_ANALYTICS: "true"
+    tmpfs:
+      "/tmp": "rw,nosuid,nodev,size=512m,mode=1777"
+      "/home/sandbox/.gradle": "rw,nosuid,nodev,size=512m,mode=0700"
+      "/home/sandbox/.cache": "rw,nosuid,nodev,size=1024m,mode=0700"
+  resources:
+    memory_bytes: 4294967296
+    nano_cpus: 4000000000
+    pids_limit: 1024
+  workspace:
+    mount_mode: rw
+  lifecycle:
+    idle_detach_ttl_seconds: 600

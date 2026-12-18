@@ -1,0 +1,30 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: coding
+  version: 1.0.0
+  description: "Isolated shell and coding workspace slot"
+  category: base
+  tags:
+    - shell
+    - alpine
+    - cli
+  maintainer: sandbox
+spec:
+  adapter: exec
+  default_enabled: true
+  runtime:
+    image: "alpine:3.23"
+    command:
+      - "/bin/sh"
+      - "-c"
+      - "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"
+    working_directory: "/mnt/user-data"
+    tmpfs:
+      "/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"
+  resources:
+    memory_bytes: 536870912
+    nano_cpus: 1000000000
+    pids_limit: 256
+  workspace:
+    mount_mode: rw

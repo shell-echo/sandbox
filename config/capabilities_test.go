@@ -214,11 +214,60 @@ enabled = true
 [capabilities.vscode]
 enabled = true
 `,
+		"plugins_dir_set": `
+[composable]
+enabled = false
+plugins_dir = "/opt/sandbox-plugins"
+`,
+		"enabled_plugins_set": `
+[composable]
+enabled = false
+enabled_plugins = ["flutter"]
+`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := Load(writeConfig(t, prodBase+suffix)); err == nil {
 				t.Fatalf("expected Load to fail closed in production mode for %s", name)
 			}
 		})
+	}
+}
+
+func TestCapabilityEnvAndPluginsDirConfig(t *testing.T) {
+	snapshotGlobals(t)
+	cfg := validConfig + `
+[composable]
+enabled = true
+plugins_dir = "/tmp/sandbox-plugins"
+enabled_plugins = ["flutter"]
+
+[capabilities.flutter]
+enabled = true
+adapter = "exec"
+image = "sandbox/flutter:local"
+command = ["/bin/sh", "-c", "sleep 60"]
+[capabilities.flutter.env]
+PUB_CACHE = "/home/sandbox/.cache/pub-cache"
+FLUTTER_SUPPRESS_ANALYTICS = "true"
+`
+	if err := Load(writeConfig(t, cfg)); err != nil {
+		t.Fatalf("Load valid plugin/env config failed: %v", err)
+	}
+	if Composable.PluginsDir != "/tmp/sandbox-plugins" || len(Composable.EnabledPlugins) != 1 || Composable.EnabledPlugins[0] != "flutter" {
+		t.Fatalf("unexpected Composable plugin config: %+v", Composable)
+	}
+	if Capabilities["flutter"].Env["PUB_CACHE"] != "/home/sandbox/.cache/pub-cache" {
+		t.Fatalf("unexpected flutter env: %+v", Capabilities["flutter"].Env)
+	}
+
+	// Forbidden env key must fail TOML parsing.
+	badEnv := validConfig + `
+[capabilities.flutter]
+enabled = true
+[capabilities.flutter.env]
+SANDBOX_ACCESS_MODE = "control"
+`
+	if err := Load(writeConfig(t, badEnv)); err == nil {
+		t.Fatal("expected Load error for forbidden SANDBOX_ACCESS_MODE env key")
 	}
 }

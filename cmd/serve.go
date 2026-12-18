@@ -146,7 +146,9 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	var apiOpts []api.ServerOption
 	if composableRT.auth != nil {
 		apiOpts = append(apiOpts, api.WithLocalAuthenticator(composableRT.auth))
-		stopReload := startLocalAuthReloadWatcher(composableRT.auth)
+	}
+	if composableRT.auth != nil || composableRT.reload != nil {
+		stopReload := startLocalAuthReloadWatcher(composableRT.auth, composableRT.reload)
 		defer stopReload()
 	}
 	if composableRT.deps != nil {

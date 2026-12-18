@@ -2,10 +2,12 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -38,8 +40,9 @@ type ScopedComposableGrantRevoker interface {
 
 // ComposableDeps wires the Local Composable API routes.
 type ComposableDeps struct {
-	Manager *composable.Manager
-	Grants  ComposableGrantAuthority // optional: nil when Web Gateway is disabled
+	Manager            *composable.Manager
+	Grants             ComposableGrantAuthority        // optional: nil when Web Gateway is disabled
+	ReloadCapabilities func(ctx context.Context) error // optional: reloads plugins_dir into Manager atomically
 }
 
 // --- Public Local DTOs (never expose Docker IDs, host paths, physical volumes,
@@ -47,6 +50,10 @@ type ComposableDeps struct {
 
 type capabilitySummaryDTO struct {
 	ID                   string   `json:"id"`
+	Version              string   `json:"version,omitempty"`
+	Category             string   `json:"category,omitempty"`
+	Tags                 []string `json:"tags,omitempty"`
+	Source               string   `json:"source,omitempty"`
 	Adapter              string   `json:"adapter"`
 	Description          string   `json:"description,omitempty"`
 	WorkspaceMountMode   string   `json:"workspace_mount_mode"`
@@ -164,15 +171,12 @@ type composableSnapshotDTO struct {
 }
 
 type composableHandler struct {
-	manager *composable.Manager
-	grants  ComposableGrantAuthority
+	manager            *composable.Manager
+	grants             ComposableGrantAuthority
+	reloadCapabilities func(ctx context.Context) error
 }
 
-func (h composableHandler) listCapabilities(c *gonic.Context) {
-	if _, ok := middleware.PrincipalFromContext(c); !ok {
-		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
-		return
-	}
+func (h composableHandler) capabilitySummaries() []capabilitySummaryDTO {
 	enabled := h.manager.Registry().ListEnabled()
 	out := make([]capabilitySummaryDTO, 0, len(enabled))
 	for _, spec := range enabled {
@@ -182,6 +186,10 @@ func (h composableHandler) listCapabilities(c *gonic.Context) {
 		}
 		out = append(out, capabilitySummaryDTO{
 			ID:                   spec.ID,
+			Version:              spec.Version,
+			Category:             string(spec.Category),
+			Tags:                 append([]string(nil), spec.Tags...),
+			Source:               string(spec.Source),
 			Adapter:              string(spec.Adapter),
 			Description:          spec.Description,
 			WorkspaceMountMode:   string(spec.WorkspaceMountMode),
@@ -191,7 +199,42 @@ func (h composableHandler) listCapabilities(c *gonic.Context) {
 			CompositeProvides:    append([]string(nil), spec.CompositeProvides...),
 		})
 	}
-	c.Resp(out)
+	return out
+}
+
+func (h composableHandler) listCapabilities(c *gonic.Context) {
+	if _, ok := middleware.PrincipalFromContext(c); !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	c.Resp(h.capabilitySummaries())
+}
+
+func (h composableHandler) reloadCapabilitiesHandler(c *gonic.Context) {
+	if _, ok := middleware.PrincipalFromContext(c); !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	if h.reloadCapabilities == nil {
+		c.Resp(internal.ErrInstanceUnsupported.Wrap(errors.New("capability hot reload is not configured")))
+		return
+	}
+	if err := h.reloadCapabilities(c.Request.Context()); err != nil {
+		// Never leak host filesystem paths or raw OS errors to HTTP callers.
+		slog.Warn("composable capability reload rejected; keeping previous registry", "error", err)
+		if errors.Is(err, composable.ErrInvalidRegistry) ||
+			errors.Is(err, composable.ErrPolicyCeilingExceeds) ||
+			errors.Is(err, composable.ErrUnknownCapability) {
+			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("capability reload rejected by validation or runtime policy; previous registry preserved")))
+			return
+		}
+		c.Resp(internal.ErrSystem.Wrap(errors.New("capability reload failed; previous registry preserved")))
+		return
+	}
+	c.Resp(map[string]any{
+		"reloaded":     true,
+		"capabilities": h.capabilitySummaries(),
+	})
 }
 
 func (h composableHandler) createWorkspace(c *gonic.Context) {

@@ -1,0 +1,33 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: coding-dev
+  version: 1.0.0
+  description: "Lean developer CLI workspace slot with bash, git, Python 3, and Node.js"
+  category: toolchain
+  tags:
+    - shell
+    - bash
+    - git
+    - python
+    - node
+  maintainer: sandbox
+spec:
+  adapter: exec
+  default_enabled: false
+  runtime:
+    image: "sandbox/coding-dev:local"
+    command:
+      - "/bin/sh"
+      - "-c"
+      - "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"
+    working_directory: "/mnt/user-data"
+    tmpfs:
+      "/tmp": "rw,nosuid,nodev,size=128m,mode=1777"
+      "/home/sandbox/.cache": "rw,nosuid,nodev,size=256m,mode=0700"
+  resources:
+    memory_bytes: 1073741824
+    nano_cpus: 2000000000
+    pids_limit: 512
+  workspace:
+    mount_mode: rw

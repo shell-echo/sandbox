@@ -240,7 +240,8 @@ func (m *Manager) CreateWorkspaceCodeContextForTenant(
 	}
 	// Pre-check exec eligibility BEFORE EnsureCapabilityForTenant so non-exec
 	// capabilities (browser/desktop/vscode) can never spawn leaked containers.
-	targetSpec, err := m.registry.GetEnabled(string(targetCap))
+	reg := m.Registry()
+	targetSpec, err := reg.GetEnabled(string(targetCap))
 	if err != nil {
 		return WorkspaceCodeContextInfo{}, err
 	}
@@ -253,7 +254,7 @@ func (m *Manager) CreateWorkspaceCodeContextForTenant(
 		return WorkspaceCodeContextInfo{}, err
 	}
 
-	providerSpec, err := m.registry.GetEnabled(string(ensured.ProvidedBy))
+	providerSpec, err := reg.GetEnabled(string(ensured.ProvidedBy))
 	if err != nil {
 		return WorkspaceCodeContextInfo{}, err
 	}

@@ -161,7 +161,8 @@ func (m *Manager) EnsureCapabilityForTenant(
 	}
 	// Fail closed on unknown or disabled capabilities before checking direct or
 	// composite slots (preserving P0-06 Registry invariants).
-	if _, err := m.registry.GetEnabled(string(capName)); err != nil {
+	reg := m.Registry()
+	if _, err := reg.GetEnabled(string(capName)); err != nil {
 		return EnsureCapabilityResult{}, err
 	}
 	if requestedMode != "" && !requestedMode.IsValid() {
@@ -216,7 +217,7 @@ func (m *Manager) EnsureCapabilityForTenant(
 		if candidate == nil || candidate.State != SlotReady {
 			continue
 		}
-		spec, err := m.registry.GetEnabled(candidate.CapabilityID)
+		spec, err := reg.GetEnabled(candidate.CapabilityID)
 		if err != nil || !slices.Contains(spec.CompositeProvides, string(capName)) {
 			continue
 		}
@@ -290,7 +291,8 @@ func (m *Manager) ExecInWorkspaceForTenant(
 	}
 	// Pre-check exec eligibility BEFORE EnsureCapabilityForTenant so non-exec
 	// capabilities (browser/desktop/vscode) can never spawn leaked containers.
-	targetSpec, err := m.registry.GetEnabled(string(targetCap))
+	reg := m.Registry()
+	targetSpec, err := reg.GetEnabled(string(targetCap))
 	if err != nil {
 		return WorkspaceExecResult{}, err
 	}
@@ -303,7 +305,7 @@ func (m *Manager) ExecInWorkspaceForTenant(
 		return WorkspaceExecResult{}, err
 	}
 
-	providerSpec, err := m.registry.GetEnabled(string(ensured.ProvidedBy))
+	providerSpec, err := reg.GetEnabled(string(ensured.ProvidedBy))
 	if err != nil {
 		return WorkspaceExecResult{}, err
 	}

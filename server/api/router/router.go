@@ -51,14 +51,16 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 
 	if composableDeps != nil && composableDeps.Manager != nil {
 		ch := composableHandler{
-			manager: composableDeps.Manager,
-			grants:  composableDeps.Grants,
+			manager:            composableDeps.Manager,
+			grants:             composableDeps.Grants,
+			reloadCapabilities: composableDeps.ReloadCapabilities,
 		}
 		rd := middleware.RequireScope(middleware.ScopeComposableRd)
 		rw := middleware.RequireScope(middleware.ScopeComposableRW)
 		grt := middleware.RequireAnyScope(middleware.ScopeComposableGrt, middleware.ScopeComposableGrtView)
 
 		engine.GET("/composable/capabilities", rd, ch.listCapabilities)
+		engine.POST("/composable/capabilities/reload", instScope, ch.reloadCapabilitiesHandler)
 		engine.POST("/composable/workspaces", rw, ch.createWorkspace)
 		engine.GET("/composable/workspaces", rd, ch.listWorkspaces)
 		engine.GET("/composable/workspaces/:id", rd, ch.inspectWorkspace)

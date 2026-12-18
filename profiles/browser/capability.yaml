@@ -1,0 +1,28 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: browser
+  version: 1.0.0
+  description: "Headless Chromium browser capability slot"
+  category: browser
+  tags:
+    - chromium
+    - cdp
+    - browser
+  maintainer: sandbox
+spec:
+  adapter: cdp
+  default_enabled: false
+  runtime:
+    image: "sandbox/browser:local"
+    command:
+      - "/usr/local/bin/sandbox-browser-entrypoint"
+    working_directory: "/mnt/user-data"
+    tmpfs:
+      "/tmp": "rw,nosuid,nodev,size=128m,mode=1777"
+  resources:
+    memory_bytes: 1073741824
+    nano_cpus: 2000000000
+    pids_limit: 512
+  workspace:
+    mount_mode: rw

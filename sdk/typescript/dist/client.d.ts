@@ -102,6 +102,10 @@ export interface CodeContextDeleteResult {
 export type ComposableAccessMode = "view" | "control";
 export interface ComposableCapability {
     id: string;
+    version?: string;
+    category?: string;
+    tags?: string[];
+    source?: string;
     adapter: string;
     description?: string;
     workspace_mount_mode: string;

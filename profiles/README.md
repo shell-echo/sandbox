@@ -8,17 +8,21 @@ This directory contains the hardened container image build contexts and security
 
 | Path | Capability / Role | Surface Scope | Notes |
 | :--- | :--- | :--- | :--- |
-| [`coding-shell/`](coding-shell/) | `coding` baseline | Provider / Product + Local | Ultra-lightweight non-root (`65532:65532`) read-only rootfs coding & shell runtime. |
-| [`coding-dev/`](coding-dev/image/README.md) | `coding-dev` CLI base | Local Composable | Lean Alpine 3.23 non-root (`1000:1000`) developer CLI base (`bash`, `git`, `curl`, `jq`, `ripgrep`, `python3`, `nodejs`/`npm`) for plug-and-play workspaces. |
-| [`browser/`](browser/) | `browser` capability | Provider / Product + Local | Hardened Chromium runtime with custom `chromium-seccomp.json` (derived from Playwright under Apache-2.0). |
-| [`desktop/`](desktop/) | `desktop` capability | Provider / Product + Local | Isolated Xvfb + Openbox + FFmpeg Linux desktop runtime. |
-| [`vscode/`](vscode/) | `vscode` (`code-server`) | Local Composable only | Default-disabled (`0/0` zero-resident), on-demand attach over isolated native Linux UDS + Web Gateway. |
-| [`jupyter/`](jupyter/) | `jupyter` (`JupyterLab`) | Local Composable only | Default-disabled (`0/0` zero-resident), on-demand attach over isolated native Linux UDS + Web Gateway. |
-| [`full/`](full/) | Optional `full` composite | Local / single-host | Single-container Coding + Browser + Desktop image (deliberately omits VS Code and Jupyter). See [`full/README.md`](full/README.md). |
+| [`coding/capability.yaml`](coding/capability.yaml) | `coding` default preset | Local Composable | Embedded official `sandbox.capability/v1` manifest for the default lightweight `alpine:3.23` base. |
+| [`coding-shell/`](coding-shell/) | `coding` locked image | Provider / Product + Local | Ultra-lightweight non-root (`65532:65532`) read-only rootfs coding & shell runtime. |
+| [`coding-dev/`](coding-dev/capability.yaml) | `coding-dev` CLI base | Local Composable | Lean Alpine 3.23 non-root (`1000:1000`) developer CLI base (`bash`, `git`, `curl`, `jq`, `ripgrep`, `python3`, `nodejs`/`npm`) with standard `capability.yaml`. |
+| [`browser/`](browser/capability.yaml) | `browser` capability | Provider / Product + Local | Hardened Chromium runtime with `capability.yaml` and custom `chromium-seccomp.json` (derived from Playwright under Apache-2.0). |
+| [`desktop/`](desktop/capability.yaml) | `desktop` capability | Provider / Product + Local | Isolated Xvfb + Openbox + FFmpeg Linux desktop runtime with standard `capability.yaml`. |
+| [`vscode/`](vscode/capability.yaml) | `vscode` (`code-server`) | Local Composable only | Default-disabled (`0/0` zero-resident), on-demand attach over isolated native Linux UDS + Web Gateway. |
+| [`jupyter/`](jupyter/capability.yaml) | `jupyter` (`JupyterLab`) | Local Composable only | Default-disabled (`0/0` zero-resident), on-demand attach over isolated native Linux UDS + Web Gateway. |
+| [`full/`](full/capability.yaml) | Optional `full` composite | Local / single-host | Single-container Coding + Browser + Desktop image (`provides: [coding, browser, desktop]`). See [`full/README.md`](full/README.md). |
 | [`phase6/`](phase6/) | Production security & local-role profiles | Production / Ops | Frozen Phase 6 `local-role/` and `security/` profile definitions verified by `cmd/verify-product-phase6-*`. |
+
+All 7 built-in capability manifests are embedded via [`builtin.go`](builtin.go) and compiled through the exact same `sandbox.capability/v1` pipeline as third-party plugins (see [`examples/plugins/flutter/`](../examples/plugins/flutter/README.md)).
 
 ## Related Documentation
 
+- [Open Capability Plugin Standard (`sandbox.capability/v1`)](../docs/capability-plugin-standard.md)
 - [Architecture](../docs/architecture.md)
 - [Composable Capability Layer Guide](../docs/composable-capabilities.md)
 - [Security Model](../docs/security.md)

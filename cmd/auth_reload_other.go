@@ -2,8 +2,12 @@
 
 package cmd
 
-import "github.com/shell-echo/sandbox/server/api/middleware"
+import (
+	"context"
 
-func startLocalAuthReloadWatcher(_ *middleware.LocalAuthenticator) func() {
+	"github.com/shell-echo/sandbox/server/api/middleware"
+)
+
+func startLocalAuthReloadWatcher(_ *middleware.LocalAuthenticator, _ func(context.Context) error) func() {
 	return func() {}
 }

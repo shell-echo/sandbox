@@ -1,0 +1,33 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: full
+  version: 1.0.0
+  description: "Composite coding + browser + desktop capability slot"
+  category: desktop
+  tags:
+    - composite
+    - coding
+    - browser
+    - desktop
+  maintainer: sandbox
+spec:
+  adapter: desktop
+  default_enabled: false
+  provides:
+    - coding
+    - browser
+    - desktop
+  runtime:
+    image: "sandbox/full:local"
+    command:
+      - "/usr/local/bin/sandbox-full-entrypoint"
+    working_directory: "/mnt/user-data"
+    tmpfs:
+      "/tmp": "rw,nosuid,nodev,size=256m,mode=1777"
+  resources:
+    memory_bytes: 2147483648
+    nano_cpus: 2000000000
+    pids_limit: 1024
+  workspace:
+    mount_mode: rw

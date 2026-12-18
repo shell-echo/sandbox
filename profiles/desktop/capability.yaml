@@ -1,0 +1,28 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: desktop
+  version: 1.0.0
+  description: "Isolated graphical desktop capability slot"
+  category: desktop
+  tags:
+    - desktop
+    - gui
+    - xfce
+  maintainer: sandbox
+spec:
+  adapter: desktop
+  default_enabled: false
+  runtime:
+    image: "sandbox/desktop:local"
+    command:
+      - "/usr/local/bin/sandbox-desktop-entrypoint"
+    working_directory: "/mnt/user-data"
+    tmpfs:
+      "/tmp": "rw,nosuid,nodev,size=256m,mode=1777"
+  resources:
+    memory_bytes: 2147483648
+    nano_cpus: 2000000000
+    pids_limit: 512
+  workspace:
+    mount_mode: rw

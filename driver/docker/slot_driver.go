@@ -13,6 +13,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/mount"
 
+	"github.com/shell-echo/sandbox/capabilities"
 	"github.com/shell-echo/sandbox/instance"
 )
 
@@ -103,6 +104,24 @@ func (p SlotCreatePlan) validate() error {
 	if p.SocketHostDir != "" {
 		if !filepath.IsAbs(p.SocketHostDir) || filepath.Clean(p.SocketHostDir) != p.SocketHostDir || p.SocketHostDir == "/" {
 			return errors.New("socket_host_dir must be a clean non-root absolute path")
+		}
+	}
+	if len(p.Env) > capabilities.MaxEnvEntries+1 {
+		return errors.New("env entry count exceeds limit")
+	}
+	for _, entry := range p.Env {
+		k, v, ok := strings.Cut(entry, "=")
+		if !ok {
+			return fmt.Errorf("invalid env entry %q", entry)
+		}
+		if k == "SANDBOX_ACCESS_MODE" {
+			if v != "view" && v != "control" {
+				return fmt.Errorf("invalid SANDBOX_ACCESS_MODE value %q", v)
+			}
+			continue
+		}
+		if err := capabilities.ValidateEnvEntry(k, v); err != nil {
+			return err
 		}
 	}
 	return nil

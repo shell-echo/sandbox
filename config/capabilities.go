@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	toml "github.com/pelletier/go-toml/v2"
+	"github.com/shell-echo/sandbox/capabilities"
 	"github.com/spf13/viper"
 )
 
@@ -83,6 +84,7 @@ type CapabilityConfig struct {
 	Command              []string                    `toml:"command" mapstructure:"command"`
 	WorkingDirectory     string                      `toml:"working_directory" mapstructure:"working_directory"`
 	User                 string                      `toml:"user" mapstructure:"user"`
+	Env                  map[string]string           `toml:"env" mapstructure:"env"`
 	MemoryBytes          *int64                      `toml:"memory_bytes" mapstructure:"memory_bytes"`
 	NanoCPUs             *int64                      `toml:"nano_cpus" mapstructure:"nano_cpus"`
 	PidsLimit            *int64                      `toml:"pids_limit" mapstructure:"pids_limit"`
@@ -147,6 +149,12 @@ func (c CapabilityConfig) Clone() CapabilityConfig {
 	}
 	cp.SupportedAccessModes = cloneStringSlicePreserveNonNil(c.SupportedAccessModes)
 	cp.ViewPolicy = c.ViewPolicy.Clone()
+	if c.Env != nil {
+		cp.Env = make(map[string]string, len(c.Env))
+		for k, v := range c.Env {
+			cp.Env[k] = v
+		}
+	}
 	if c.Tmpfs != nil {
 		cp.Tmpfs = make(map[string]string, len(c.Tmpfs))
 		for k, v := range c.Tmpfs {
@@ -216,6 +224,9 @@ func (c CapabilityConfig) ValidateSyntax(id string) error {
 	if c.User != "" && !validProviderNumericUser(c.User) {
 		return fmt.Errorf("capabilities.%s.user: must be numeric non-root uid:gid, got %q", id, c.User)
 	}
+	if err := capabilities.ValidateEnvMap(c.Env); err != nil {
+		return fmt.Errorf("capabilities.%s.env: %v", id, err)
+	}
 	if len(c.Command) > MaxCapabilityArgs {
 		return fmt.Errorf("capabilities.%s.command: argument count exceeds %d", id, MaxCapabilityArgs)
 	}
@@ -277,6 +288,7 @@ var allowedCapabilityKeys = map[string]struct{}{
 	"command":                 {},
 	"working_directory":       {},
 	"user":                    {},
+	"env":                     {},
 	"memory_bytes":            {},
 	"nano_cpus":               {},
 	"pids_limit":              {},
@@ -375,7 +387,7 @@ func ParseCapabilitiesTOML(rawTOML []byte) (map[string]CapabilityConfig, error) 
 		for subKey, subVal := range entryMap {
 			if subMap, isMap := subVal.(map[string]any); isMap {
 				switch subKey {
-				case "tmpfs":
+				case "tmpfs", "env":
 				case "view_policy":
 					if err := validateExactTOMLKeys("capabilities."+rawKey+".view_policy", subMap, allowedViewPolicyKeys); err != nil {
 						return nil, err

@@ -1,0 +1,34 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: jupyter
+  version: 1.0.0
+  description: "On-demand JupyterLab capability slot over isolated UDS"
+  category: notebook
+  tags:
+    - jupyter
+    - jupyterlab
+    - notebook
+    - python
+    - web
+  maintainer: sandbox
+spec:
+  adapter: web-jupyter
+  default_enabled: false
+  runtime:
+    image: "sandbox/jupyter:local"
+    command:
+      - "/usr/local/bin/sandbox-jupyter-entrypoint"
+    working_directory: "/mnt/user-data"
+    tmpfs:
+      "/tmp": "rw,nosuid,nodev,size=128m,mode=1777"
+      "/home/sandbox/.jupyter": "rw,nosuid,nodev,size=64m,mode=0700"
+      "/home/sandbox/.ipython": "rw,nosuid,nodev,size=64m,mode=0700"
+      "/home/sandbox/.local": "rw,nosuid,nodev,size=256m,mode=0700"
+      "/home/sandbox/.cache": "rw,nosuid,nodev,size=256m,mode=0700"
+  resources:
+    memory_bytes: 2147483648
+    nano_cpus: 2000000000
+    pids_limit: 512
+  workspace:
+    mount_mode: rw

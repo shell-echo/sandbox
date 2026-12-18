@@ -45,6 +45,9 @@ mode = "docker_volume"
 [composable]
 enabled = true
 default_workload_user = "1000:1000"
+# Optional external sandbox.capability/v1 plugins directory (see docs/capability-plugin-standard.md):
+# plugins_dir = "/opt/sandbox/plugins"
+# enabled_plugins = ["flutter"]
 max_total_slots = 8
 max_total_memory_bytes = 8589934592
 max_workspace_slots = 4

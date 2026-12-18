@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shell-echo/sandbox/instance"
@@ -109,7 +111,9 @@ type DualSlotAllocatorConfig struct {
 // DualSlotAllocator separates direct on-demand allocation from optional
 // stateless warm-pool allocation.
 type DualSlotAllocator struct {
-	registry         *Registry
+	registry         atomic.Pointer[Registry]
+	reloadMu         sync.Mutex
+	warmSpecs        map[string]string // startup warm-pooled capability ID -> SpecDigest
 	direct           DirectSlotDriver
 	sessionMembers   SessionMemberCoordinator
 	socketDirs       SocketDirProvisioner
@@ -128,9 +132,11 @@ func NewDualSlotAllocator(cfg DualSlotAllocatorConfig) (*DualSlotAllocator, erro
 	}
 
 	var warmEligible []CapabilitySpec
+	warmSpecs := make(map[string]string)
 	for _, spec := range cfg.Registry.ListEnabled() {
 		if spec.CanWarmPool() {
 			warmEligible = append(warmEligible, spec)
+			warmSpecs[spec.ID] = spec.SpecDigest
 		}
 	}
 
@@ -147,15 +153,45 @@ func NewDualSlotAllocator(cfg DualSlotAllocatorConfig) (*DualSlotAllocator, erro
 		timeout = defaultWebReadinessTimeout
 	}
 
-	return &DualSlotAllocator{
-		registry:         cfg.Registry,
+	alloc := &DualSlotAllocator{
+		warmSpecs:        warmSpecs,
 		direct:           cfg.DirectDriver,
 		sessionMembers:   cfg.SessionMembers,
 		socketDirs:       cfg.SocketDirs,
 		webProber:        cfg.WebProber,
 		readinessTimeout: timeout,
 		warmPool:         pool,
-	}, nil
+	}
+	alloc.registry.Store(cfg.Registry)
+	return alloc, nil
+}
+
+// ReloadRegistry atomically swaps the allocator's Registry snapshot after
+// verifying that no warm-poolable capability's eligibility or compiled
+// SpecDigest changed (warm pool topology changes require a restart).
+func (a *DualSlotAllocator) ReloadRegistry(next *Registry) error {
+	if next == nil {
+		return errors.New("next capability registry is required")
+	}
+	a.reloadMu.Lock()
+	defer a.reloadMu.Unlock()
+
+	nextWarm := make(map[string]string)
+	for _, spec := range next.ListEnabled() {
+		if spec.CanWarmPool() {
+			nextWarm[spec.ID] = spec.SpecDigest
+		}
+	}
+	if len(nextWarm) != len(a.warmSpecs) {
+		return fmt.Errorf("%w: warm-pool capability set changed; restart required", ErrInvalidRegistry)
+	}
+	for id, digest := range a.warmSpecs {
+		if nextDigest, ok := nextWarm[id]; !ok || nextDigest != digest {
+			return fmt.Errorf("%w: warm-pool capability %q spec changed; restart required", ErrInvalidRegistry, id)
+		}
+	}
+	a.registry.Store(next)
+	return nil
 }
 
 // HasWarmPool reports whether any background warm pool was constructed.
@@ -182,7 +218,8 @@ func (a *DualSlotAllocator) Close(ctx context.Context) error {
 // Allocate routes eligible stateless capabilities to the Warm Pool and all
 // mounted, UDS, or pure on-demand (0/0) capabilities straight to DirectDriver.
 func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest) (AllocationResult, error) {
-	spec, err := a.registry.GetEnabled(req.Spec.ID)
+	reg := a.registry.Load()
+	spec, err := reg.GetEnabled(req.Spec.ID)
 	if err != nil {
 		return AllocationResult{}, err
 	}
@@ -270,7 +307,7 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 		SpecDigest:       spec.SpecDigest,
 		Image:            spec.Image,
 		Command:          append([]string(nil), spec.Command...),
-		Env:              []string{"SANDBOX_ACCESS_MODE=" + string(effectiveMode)},
+		Env:              spec.BuildContainerEnv(effectiveMode),
 		WorkingDirectory: spec.WorkingDirectory,
 		User:             spec.User,
 		MemoryBytes:      spec.MemoryBytes,
