@@ -58,8 +58,8 @@
 
 - **契约锁定的生产接口面**：Provider（`contract/`、`compatibility/sandbox/contract.lock.json`）与 Product（`product-contract/`）的 OpenAPI、JSON Schema、语义规则、测试夹具与一致性测试套件保持独立锁定，与本地 Composable 接口彻底解耦。
 - **统一可组合能力层**（详见 [可组合能力层指南](docs/composable-capabilities.zh-CN.md)）：
-  - **`coding` 轻量底座**：极轻 Linux 代码与远程 Shell 底座（`13 MiB`，`169 ms` 冷启 / `39 ms` 预热，非 root 只读根），提供受控同步命令执行、**异步流式命令作业**（实时 SSE `/exec/jobs/:job_id/stream`、增量游标轮询与 `idle_timeout_seconds` 静默超时看门狗）、**轻量级有状态 Python 代码解释器上下文**（`/instances/:id/code/contexts` — 跨调用保留内存变量与已导入模块、支持 `_repr_html_`/`_repr_png_` 富输出、`SIGALRM` 超时隔离且零 Jupyter 驻留开销）、交互式 PTY 终端与制品传输。
-  - **平级按需插拔能力与工作区快照**：围绕同一 Workspace 按需热插拔 **`browser`**（Chromium + 出口网关 + CDP 围栏 + PostgreSQL 操作历史见证）、**`desktop`**（隔离桌面 + 受控会话交接 + 加密录制）、**`vscode`**（`code-server`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）、**`jupyter`**（`JupyterLab`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）以及**自定义声明式能力**（`[capabilities.<id>]`，`adapter = "exec"` 或 `adapter = "web-http"`），支持**一等工作区快照**（`/composable/workspaces/:id/snapshots` — SHA-256 完整性校验、原地回滚与同租户跨工作区克隆），并保留可选的单容器 `full` 复合镜像。
+  - **`coding` 轻量底座与 `coding-dev` CLI 底座**：极轻 Linux 代码与远程 Shell 底座（`13 MiB`，`169 ms` 冷启 / `39 ms` 预热，非 root 只读根；另提供可选 Alpine 3.23 `profiles/coding-dev/` 预装 `bash`/`git`/`python3`/`node`/`jq`/`ripgrep`），提供受控同步命令执行、**异步流式命令作业**（实时 SSE `/exec/jobs/:job_id/stream`、增量游标轮询与 `idle_timeout_seconds` 静默超时看门狗）、**轻量级亚 5ms 有状态 Python 代码解释器上下文**（同时支持 `/instances/:id/code/contexts` 与自动路由的 `/composable/workspaces/:id/code/contexts` — 保留内存变量与导入、支持 `_repr_html_`/`_repr_png_` 富输出、`SIGALRM` 超时隔离且零 Jupyter 驻留开销）、交互式 PTY 终端与制品传输。
+  - **随用随取可插拔能力、空闲自动回收与工作区快照**：从单一轻量 Workspace 起步，通过幂等 **`EnsureCapability`**（`/composable/workspaces/:id/capabilities/:capability/ensure`，自动复用直接或复合槽位）、**工作区自动路由 `exec`**（`/composable/workspaces/:id/exec`）以及 `auto_attach: true` Grant 按需热插拔 **`browser`**（Chromium + 出口网关 + CDP 围栏 + PostgreSQL 操作历史见证）、**`desktop`**（隔离桌面 + 受控会话交接 + 加密录制）、**`vscode`**（`code-server`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）、**`jupyter`**（`JupyterLab`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）与**自定义声明式能力**（`[capabilities.<id>]`，`adapter = "exec"` 或 `adapter = "web-http"`），支持**可配置空闲槽位自动回收**（`slot_idle_ttl_seconds`，感知在途任务与活跃 Gateway 连接防误杀）、**一等工作区快照**（`/composable/workspaces/:id/snapshots` — SHA-256 原子回滚与同租户跨工作区克隆），并保留可选的单容器 `full` 复合镜像。
   - **接口面边界说明**：`coding`、`browser`、`desktop` 同时贯穿契约锁定的 Provider/Product 生产角色与本地单机场景；声明式 `/composable/*` 槽位编排与 UDS Web Gateway（`vscode`/`jupyter`）仅属于本地 `sandbox serve` 控制面（生产模式 fail-closed）。
 - **安全与隔离基线**：非 root 运行（`1000:1000`）、只读根文件系统、`--cap-drop ALL`、`no-new-privileges`、seccomp 策略、内部 mTLS/PKI 与 CRL 吊销护栏、分域密钥/KMS 注册表，以及不安全配置启动即拒绝（fail-closed）。
 - **Agent 框架开箱即用（MCP、SDK、DeerFlow 与实时视频流）**：内置标准 stdio MCP Server（`cmd/mcp-server`，支持自动发现 `/composable/capabilities`）、零依赖 Python/TypeScript SDK（`sdk/`，完整覆盖 `/instances`、带 `ETag`/`If-Match` 与 Grant 吊销的 `/composable/*`，以及 `SandboxViewer` WebRTC 实时播放器与零转码 `.webm` 录屏导出，详见 [实时视频流与录屏指南](docs/streaming-and-recording.zh-CN.md)），以及内置的 **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`**（`sandbox.deerflow:DeerFlowSandboxProvider`），可直接作为 DeerFlow 的零信任容器沙箱后端使用，无需改动 DeerFlow 源码（详见 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)）。
@@ -103,9 +103,10 @@ from sandbox import SandboxClient
 
 client = SandboxClient(endpoint="http://127.0.0.1:8080", api_token="<bearer-token>")
 ws = client.create_workspace("ws-agent-1", ["coding"])
-client.attach_slot(ws.id, "vscode", expected_generation=ws.generation, if_match=ws.etag)
-grant = client.issue_slot_grant(ws.id, "vscode")   # 独立回环 Origin 一次性授权
-client.revoke_grant(grant.grant_id)                # 立即断开活跃 WebSocket / HTTP 流
+res = client.exec_in_workspace(ws.id, "python3 --version")          # 自动路由并复用槽位
+client.ensure_capability(ws.id, "browser", if_match=ws.etag)        # 幂等接入插件，共享 /mnt/user-data
+grant = client.issue_slot_grant(ws.id, "vscode", auto_attach=True)  # 懒挂载 + 独立回环 Origin 一次性授权
+client.revoke_grant(grant.grant_id)                                 # 立即断开活跃 WebSocket / HTTP 流
 client.destroy_workspace(ws.id, if_match=ws.etag)
 ```
 

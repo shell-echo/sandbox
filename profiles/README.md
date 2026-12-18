@@ -9,6 +9,7 @@ This directory contains the hardened container image build contexts and security
 | Path | Capability / Role | Surface Scope | Notes |
 | :--- | :--- | :--- | :--- |
 | [`coding-shell/`](coding-shell/) | `coding` baseline | Provider / Product + Local | Ultra-lightweight non-root (`65532:65532`) read-only rootfs coding & shell runtime. |
+| [`coding-dev/`](coding-dev/image/README.md) | `coding-dev` CLI base | Local Composable | Lean Alpine 3.23 non-root (`1000:1000`) developer CLI base (`bash`, `git`, `curl`, `jq`, `ripgrep`, `python3`, `nodejs`/`npm`) for plug-and-play workspaces. |
 | [`browser/`](browser/) | `browser` capability | Provider / Product + Local | Hardened Chromium runtime with custom `chromium-seccomp.json` (derived from Playwright under Apache-2.0). |
 | [`desktop/`](desktop/) | `desktop` capability | Provider / Product + Local | Isolated Xvfb + Openbox + FFmpeg Linux desktop runtime. |
 | [`vscode/`](vscode/) | `vscode` (`code-server`) | Local Composable only | Default-disabled (`0/0` zero-resident), on-demand attach over isolated native Linux UDS + Web Gateway. |

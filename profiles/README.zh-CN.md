@@ -9,6 +9,7 @@
 | 路径 | 能力 / 角色 | 适用接口面 | 说明 |
 | :--- | :--- | :--- | :--- |
 | [`coding-shell/`](coding-shell/) | `coding` 轻量底座 | Provider / Product + Local | 极轻非 root（`65532:65532`）只读根文件系统代码执行与远程 Shell 运行时。 |
+| [`coding-dev/`](coding-dev/image/README.md) | `coding-dev` CLI 开发底座 | 仅 Local Composable | 轻量 Alpine 3.23 非 root（`1000:1000`）常用开发工具链底座（`bash`/`git`/`curl`/`jq`/`ripgrep`/`python3`/`nodejs`），适合可插拔工作区起步。 |
 | [`browser/`](browser/) | `browser` 能力 | Provider / Product + Local | 加固 Chromium 运行时，附带按 Apache-2.0 派生自 Playwright 的定制 `chromium-seccomp.json`。 |
 | [`desktop/`](desktop/) | `desktop` 能力 | Provider / Product + Local | 基于 Xvfb + Openbox + FFmpeg 的隔离 Linux 桌面运行时。 |
 | [`vscode/`](vscode/) | `vscode`（`code-server`） | 仅 Local Composable | 默认禁用（`0/0` 零常驻），通过原生 Linux UDS 与独立 Origin Web Gateway 按需热插拔。 |

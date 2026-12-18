@@ -154,6 +154,9 @@ enabled = false
 | 写操作 | `If-Match: "<n>"` | `?expected_generation=<n>` | JSON Body `expected_generation` |
 | :--- | :---: | :---: | :---: |
 | `POST /composable/workspaces/:id/slots` | 支持 | 支持 | 支持 |
+| `POST /composable/workspaces/:id/capabilities/:capability/ensure` | 支持 | 支持 | 支持 |
+| `POST /composable/workspaces/:id/exec` | 支持 | 支持 | 支持 |
+| `POST /composable/workspaces/:id/code/contexts` | 支持 | 支持 | 支持 |
 | `POST /composable/workspaces/:id/snapshots` | 支持 | 支持 | 支持 |
 | `POST /composable/workspaces/:id/snapshots/:snapshot_id/restore` | 支持 | 支持 | 支持 |
 | `DELETE /composable/workspaces/:id/slots/:slot` | 支持 | 支持 | 不读取（会被忽略） |

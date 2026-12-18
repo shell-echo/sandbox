@@ -154,6 +154,9 @@ Workspace creation and inspection return a monotonic `generation` field and matc
 | Write Operation | `If-Match: "<n>"` | `?expected_generation=<n>` | JSON Body `expected_generation` |
 | :--- | :---: | :---: | :---: |
 | `POST /composable/workspaces/:id/slots` | Supported | Supported | Supported |
+| `POST /composable/workspaces/:id/capabilities/:capability/ensure` | Supported | Supported | Supported |
+| `POST /composable/workspaces/:id/exec` | Supported | Supported | Supported |
+| `POST /composable/workspaces/:id/code/contexts` | Supported | Supported | Supported |
 | `POST /composable/workspaces/:id/snapshots` | Supported | Supported | Supported |
 | `POST /composable/workspaces/:id/snapshots/:snapshot_id/restore` | Supported | Supported | Supported |
 | `DELETE /composable/workspaces/:id/slots/:slot` | Supported | Supported | Not read (ignored) |
