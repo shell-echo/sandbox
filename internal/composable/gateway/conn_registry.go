@@ -296,6 +296,25 @@ func (r *ActiveConnRegistry) RevokeSlot(slotID string, slotGen uint64) int {
 	return len(toClose)
 }
 
+// HasActiveSlot reports whether any live HTTP stream or WebSocket connection is
+// currently registered for (slotID, slotGen).
+func (r *ActiveConnRegistry) HasActiveSlot(slotID string, slotGen uint64) bool {
+	if slotID == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if slotGen != 0 {
+		return len(r.bySlot[slotTransportKey{slotID: slotID, slotGen: slotGen}]) > 0
+	}
+	for sk, set := range r.bySlot {
+		if sk.slotID == slotID && len(set) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // PruneRevoked reclaims expired session and slot revocation tombstones whose
 // retention window has elapsed, preventing unbounded memory growth in
 // long-running controllers while preserving race fencing for live sessions.

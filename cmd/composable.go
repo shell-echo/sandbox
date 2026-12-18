@@ -386,6 +386,7 @@ func newComposableRuntime(
 			composable.WithSnapshotSupport(snapshotter, snapshotStore),
 			composable.WithSlotExecutor(slotExecutor),
 			composable.WithSlotInteractiveExecutor(slotInteractiveExec),
+			composable.WithSlotActivityProbe(gwServer.HasActiveSlot),
 			composable.WithOnSlotRevoke(revokeHook),
 			composable.WithRequireRecovery(true),
 		)
@@ -416,6 +417,7 @@ func newComposableRuntime(
 				gateway: gwServer,
 			}, func() error {
 				stopReaper()
+				mgr.CloseCodeContexts()
 				return errors.Join(allocator.Close(context.Background()), store.Close())
 			}, nil
 	}
@@ -456,6 +458,7 @@ func newComposableRuntime(
 			deps: &router.ComposableDeps{Manager: mgr},
 		}, func() error {
 			stopReaper()
+			mgr.CloseCodeContexts()
 			return errors.Join(allocator.Close(context.Background()), store.Close())
 		}, nil
 }
@@ -759,6 +762,7 @@ func (r *managerGatewayResolver) ResolveLiveSlot(ctx context.Context, tenantID, 
 			if err != nil || !obs.Present || !obs.Running || obs.ContainerPID <= 0 {
 				return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
 			}
+			r.manager.TouchSlotActivity(ws.TenantID, ws.ID, slot.Capability)
 			return gateway.SlotEndpoint{
 				WorkspaceID:    workspaceID,
 				SlotID:         slot.SlotID,
@@ -870,7 +874,7 @@ func (a *dockerSlotExecutorAdapter) StartInteractiveInSlot(ctx context.Context, 
 	return a.driver.StartInteractiveComposableSlot(ctx, slotID, resourceKind, req)
 }
 
-func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.ComposableConfig) context.CancelFunc {
+func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.ComposableConfig) func() {
 	if mgr == nil || compCfg == nil || compCfg.SlotIdleTTLSeconds <= 0 {
 		return func() {}
 	}
@@ -881,9 +885,7 @@ func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.Composab
 	for _, c := range rawProtected {
 		protected = append(protected, composable.Capability(c))
 	}
-	reaperCtx, cancel := context.WithCancel(context.Background())
-	mgr.StartIdleReaper(reaperCtx, interval, idleTTL, protected)
-	return cancel
+	return mgr.StartIdleReaper(context.Background(), interval, idleTTL, protected)
 }
 
 var (

@@ -90,6 +90,12 @@ func (b *slotInteractiveBridge) unregisterKind(slotID string) {
 	b.mu.Unlock()
 }
 
+func (b *slotInteractiveBridge) clearAll() {
+	b.mu.Lock()
+	clear(b.kinds)
+	b.mu.Unlock()
+}
+
 func (b *slotInteractiveBridge) StartInteractiveExec(ctx context.Context, slotID string, req instance.ExecRequest) (instance.InteractiveExecProcess, error) {
 	b.mu.RLock()
 	kind := b.kinds[slotID]
@@ -117,7 +123,24 @@ func (m *Manager) ensureCodePool() (*instance.CodeKernelPool, error) {
 		return nil, ErrWorkspaceCodeUnsupported
 	}
 	if m.codePool == nil {
-		m.codePool = instance.NewCodeKernelPool(m.slotInteractive, m.clock)
+		pool := instance.NewCodeKernelPool(m.slotInteractive, m.clock)
+		pool.SetOnEvict(func(slotID, contextID string) {
+			m.mu.Lock()
+			delete(m.codeBindings, contextID)
+			remaining := false
+			for _, b := range m.codeBindings {
+				if b.slotID == slotID {
+					remaining = true
+					break
+				}
+			}
+			bridge := m.slotInteractive
+			m.mu.Unlock()
+			if !remaining && bridge != nil {
+				bridge.unregisterKind(slotID)
+			}
+		})
+		m.codePool = pool
 	}
 	if m.codeBindings == nil {
 		m.codeBindings = make(map[string]slotCodeBinding)
@@ -173,6 +196,23 @@ func (m *Manager) closeCodeContextsForWorkspace(tenantID, workspaceID string) {
 	}
 }
 
+// CloseCodeContexts terminates every active stateful Python kernel managed by
+// this Manager (called during graceful shutdown before closing the allocator
+// and store).
+func (m *Manager) CloseCodeContexts() {
+	m.mu.Lock()
+	pool := m.codePool
+	bridge := m.slotInteractive
+	clear(m.codeBindings)
+	m.mu.Unlock()
+	if pool != nil {
+		pool.CloseAll()
+	}
+	if bridge != nil {
+		bridge.clearAll()
+	}
+}
+
 // CreateWorkspaceCodeContextForTenant starts a persistent stateful Python code
 // interpreter context inside a running Workspace, automatically plugging in the
 // target exec-capable capability slot (default "coding", or reusing "full") if
@@ -195,30 +235,64 @@ func (m *Manager) CreateWorkspaceCodeContextForTenant(
 	if strings.TrimSpace(string(targetCap)) == "" {
 		targetCap = CapabilityCoding
 	}
+	if err := targetCap.Validate(); err != nil {
+		return WorkspaceCodeContextInfo{}, fmt.Errorf("%w: %v", ErrInvalidWorkspace, err)
+	}
+	// Pre-check exec eligibility BEFORE EnsureCapabilityForTenant so non-exec
+	// capabilities (browser/desktop/vscode) can never spawn leaked containers.
+	targetSpec, err := m.registry.GetEnabled(string(targetCap))
+	if err != nil {
+		return WorkspaceCodeContextInfo{}, err
+	}
+	if !isExecCapableSpec(targetSpec) {
+		return WorkspaceCodeContextInfo{}, fmt.Errorf("%w: capability %q (adapter %s) does not support code interpreter contexts", ErrInvalidWorkspace, targetSpec.ID, targetSpec.Adapter)
+	}
 
 	ensured, err := m.EnsureCapabilityForTenant(ctx, tenantID, workspaceID, expectedWSGen, targetCap, AccessModeControl)
 	if err != nil {
 		return WorkspaceCodeContextInfo{}, err
 	}
 
-	providerSpec, ok := m.registry.Get(string(ensured.ProvidedBy))
-	if !ok {
-		return WorkspaceCodeContextInfo{}, fmt.Errorf("%w: capability %q not found in registry", ErrInvalidWorkspace, ensured.ProvidedBy)
+	providerSpec, err := m.registry.GetEnabled(string(ensured.ProvidedBy))
+	if err != nil {
+		return WorkspaceCodeContextInfo{}, err
 	}
-	execAllowed := providerSpec.Adapter == AdapterExec || slices.Contains(providerSpec.CompositeProvides, PresetCoding)
-	if !execAllowed {
+	if !isExecCapableSpec(providerSpec) {
 		return WorkspaceCodeContextInfo{}, fmt.Errorf("%w: capability %q (adapter %s) does not support code interpreter contexts", ErrInvalidWorkspace, ensured.ProvidedBy, providerSpec.Adapter)
 	}
+
+	unpin := m.pinSlot(ensured.Slot.SlotID)
+	defer unpin()
+	m.TouchSlotActivity(ensured.TenantID, ensured.WorkspaceID, ensured.ProvidedBy)
 
 	m.slotInteractive.registerKind(ensured.Slot.SlotID, ensured.Slot.ResourceKind)
 	info, err := pool.Create(ctx, ensured.Slot.SlotID, spec)
 	if err != nil {
+		if len(pool.List(ensured.Slot.SlotID)) == 0 {
+			m.slotInteractive.unregisterKind(ensured.Slot.SlotID)
+		}
 		return WorkspaceCodeContextInfo{}, mapCodePoolError(err)
+	}
+
+	// Re-verify the owning workspace and slot did not detach or get destroyed
+	// concurrently during kernel startup before committing the binding.
+	wsCur, exists, checkErr := m.store.GetWorkspaceForTenantIfHealthy(ensured.TenantID, ensured.WorkspaceID)
+	slotStillLive := checkErr == nil && exists && wsCur.State == WorkspaceReady && wsCur.Generation == ensured.WorkspaceGeneration
+	if slotStillLive {
+		s, ok := wsCur.Slots[string(ensured.ProvidedBy)]
+		slotStillLive = ok && s != nil && s.State == SlotReady && s.SlotID == ensured.Slot.SlotID
+	}
+	if !slotStillLive {
+		_ = pool.Delete(ensured.Slot.SlotID, info.ContextID)
+		if len(pool.List(ensured.Slot.SlotID)) == 0 {
+			m.slotInteractive.unregisterKind(ensured.Slot.SlotID)
+		}
+		return WorkspaceCodeContextInfo{}, ErrSlotMissing
 	}
 
 	m.mu.Lock()
 	m.codeBindings[info.ContextID] = slotCodeBinding{
-		tenantID:    tenantID,
+		tenantID:    ensured.TenantID,
 		workspaceID: ensured.WorkspaceID,
 		wsGen:       ensured.WorkspaceGeneration,
 		capability:  targetCap,
@@ -227,7 +301,7 @@ func (m *Manager) CreateWorkspaceCodeContextForTenant(
 		kind:        ensured.Slot.ResourceKind,
 	}
 	m.mu.Unlock()
-	m.TouchSlotActivity(tenantID, ensured.WorkspaceID, ensured.ProvidedBy)
+	m.TouchSlotActivity(ensured.TenantID, ensured.WorkspaceID, ensured.ProvidedBy)
 
 	return WorkspaceCodeContextInfo{
 		ContextID:           info.ContextID,
@@ -341,8 +415,17 @@ func (m *Manager) ExecuteWorkspaceCodeForTenant(
 	if err != nil {
 		return WorkspaceCodeExecutionResult{}, err
 	}
+	unpin := m.pinSlot(b.slotID)
+	defer unpin()
+	m.TouchSlotActivity(ws.TenantID, ws.ID, b.providedBy)
+
 	res, err := pool.Execute(ctx, b.slotID, contextID, req)
 	if err != nil {
+		if errors.Is(err, instance.ErrNotFound) {
+			m.mu.Lock()
+			delete(m.codeBindings, contextID)
+			m.mu.Unlock()
+		}
 		return WorkspaceCodeExecutionResult{}, mapCodePoolError(err)
 	}
 	m.TouchSlotActivity(ws.TenantID, ws.ID, b.providedBy)
@@ -379,8 +462,17 @@ func (m *Manager) ResetWorkspaceCodeContextForTenant(
 	if err != nil {
 		return WorkspaceCodeContextInfo{}, err
 	}
+	unpin := m.pinSlot(b.slotID)
+	defer unpin()
+	m.TouchSlotActivity(ws.TenantID, ws.ID, b.providedBy)
+
 	info, err := pool.Reset(ctx, b.slotID, contextID)
 	if err != nil {
+		if errors.Is(err, instance.ErrNotFound) {
+			m.mu.Lock()
+			delete(m.codeBindings, contextID)
+			m.mu.Unlock()
+		}
 		return WorkspaceCodeContextInfo{}, mapCodePoolError(err)
 	}
 	m.TouchSlotActivity(ws.TenantID, ws.ID, b.providedBy)
@@ -423,6 +515,9 @@ func (m *Manager) DeleteWorkspaceCodeContextForTenant(tenantID, workspaceID, con
 	}
 	if err := pool.Delete(b.slotID, contextID); err != nil {
 		return mapCodePoolError(err)
+	}
+	if len(pool.List(b.slotID)) == 0 && m.slotInteractive != nil {
+		m.slotInteractive.unregisterKind(b.slotID)
 	}
 	return nil
 }

@@ -855,6 +855,8 @@ class SandboxClient:
             clamped = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
             payload["timeout_seconds"] = clamped
             effective_http_timeout = max(self.timeout, float(clamped) + 15.0)
+        else:
+            effective_http_timeout = max(self.timeout, 45.0)
         raw = self._request(
             "POST",
             f"/instances/{urllib.parse.quote(sid, safe='')}/code/contexts/{urllib.parse.quote(cid, safe='')}/execute",
@@ -1232,6 +1234,8 @@ class SandboxClient:
             clamped = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
             body["timeout_seconds"] = clamped
             effective_http_timeout = max(self.timeout, float(clamped) + 15.0)
+        else:
+            effective_http_timeout = max(self.timeout, 45.0)
         payload = self._request(
             "POST",
             f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"

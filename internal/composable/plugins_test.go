@@ -313,3 +313,147 @@ func TestWorkspaceStatefulPythonCodeInterpreterAutoAttachAndTeardown(t *testing.
 		t.Fatalf("expected 0 code contexts after slot detach, got %+v err=%v", listAfter, err)
 	}
 }
+
+func TestIdleReaperRespectsInFlightPinsGatewayProbeAndRejectsNonExecPrecheck(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	var clockMu sync.Mutex
+	clock := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		now = now.Add(d)
+		clockMu.Unlock()
+	}
+
+	enabled := true
+	disabled := false
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"coding":  {Enabled: &enabled},
+			"browser": {Enabled: &enabled},
+			"desktop": {Enabled: &disabled},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	inExec := make(chan struct{})
+	releaseExec := make(chan struct{})
+	blockingExec := &blockingSlotExecutor{inExec: inExec, releaseExec: releaseExec}
+
+	var gwActiveSlotID string
+	var gwMu sync.Mutex
+	mgr, err := composable.NewManager(nil,
+		composable.WithRegistry(reg),
+		composable.WithRichAllocator(&noopSlotAllocator{}),
+		composable.WithSlotExecutor(blockingExec),
+		composable.WithSlotInteractiveExecutor(localSlotInteractiveExec{}),
+		composable.WithSlotActivityProbe(func(slotID string, _ uint64) bool {
+			gwMu.Lock()
+			defer gwMu.Unlock()
+			return slotID != "" && slotID == gwActiveSlotID
+		}),
+		composable.WithClock(clock),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.CloseCodeContexts()
+
+	ws, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-pin",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{composable.CapabilityCoding},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+
+	// P1-1: Exec/Code on non-exec capability ("browser") MUST fail BEFORE attaching browser!
+	if _, err := mgr.ExecInWorkspaceForTenant(ctx, "tenant-a", "ws-pin", ws.Generation, composable.CapabilityBrowser, instance.ExecRequest{Command: "echo no"}); !errors.Is(err, composable.ErrInvalidWorkspace) {
+		t.Fatalf("expected ErrInvalidWorkspace for exec on browser, got %v", err)
+	}
+	if _, err := mgr.CreateWorkspaceCodeContextForTenant(ctx, "tenant-a", "ws-pin", ws.Generation, composable.CapabilityBrowser, instance.CodeContextSpec{}); !errors.Is(err, composable.ErrInvalidWorkspace) {
+		t.Fatalf("expected ErrInvalidWorkspace for code context on browser, got %v", err)
+	}
+	snapCheck, err := mgr.SnapshotForTenant("tenant-a", "ws-pin")
+	if err != nil {
+		t.Fatalf("SnapshotForTenant: %v", err)
+	}
+	if _, leaked := snapCheck.Slots[composable.CapabilityBrowser]; leaked {
+		t.Fatalf("non-exec precheck failed: browser slot was leaked onto workspace!")
+	}
+
+	// P1-5: EnsureCapability on disabled capability ("desktop") MUST fail closed.
+	if _, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", "ws-pin", ws.Generation, composable.CapabilityDesktop, ""); !errors.Is(err, composable.ErrCapabilityDisabled) {
+		t.Fatalf("expected ErrCapabilityDisabled for disabled desktop, got %v", err)
+	}
+
+	// P0-1a: Active Gateway connection probe protects slot from idle reaper.
+	browserRes, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", "ws-pin", ws.Generation, composable.CapabilityBrowser, "")
+	if err != nil {
+		t.Fatalf("EnsureCapability browser: %v", err)
+	}
+	gwMu.Lock()
+	gwActiveSlotID = browserRes.Slot.SlotID
+	gwMu.Unlock()
+
+	advance(20 * time.Minute)
+	reaped, err := mgr.ReapIdleSlots(ctx, 10*time.Minute, []composable.Capability{composable.CapabilityCoding})
+	if err != nil {
+		t.Fatalf("ReapIdleSlots while gateway active: %v", err)
+	}
+	if len(reaped) != 0 {
+		t.Fatalf("expected 0 reaped slots while Gateway active, got %+v", reaped)
+	}
+
+	// Once Gateway disconnects, idle browser slot IS reaped.
+	gwMu.Lock()
+	gwActiveSlotID = ""
+	gwMu.Unlock()
+	reaped, err = mgr.ReapIdleSlots(ctx, 10*time.Minute, []composable.Capability{composable.CapabilityCoding})
+	if err != nil || len(reaped) != 1 || reaped[0].Capability != composable.CapabilityBrowser {
+		t.Fatalf("expected browser to be reaped after Gateway disconnect, got reaped=%+v err=%v", reaped, err)
+	}
+
+	// P0-1b: In-flight ExecInWorkspace pin protects even an unprotected slot from being reaped mid-command!
+	execDone := make(chan error, 1)
+	go func() {
+		_, execErr := mgr.ExecInWorkspaceForTenant(ctx, "tenant-a", "ws-pin", ws.Generation, composable.CapabilityCoding, instance.ExecRequest{Command: "sleep 5"})
+		execDone <- execErr
+	}()
+	<-inExec
+	advance(20 * time.Minute)
+	// Do NOT protect coding here — ONLY the in-flight pin should keep it alive!
+	reapedDuringExec, err := mgr.ReapIdleSlots(ctx, 10*time.Minute, nil)
+	if err != nil {
+		t.Fatalf("ReapIdleSlots during in-flight exec: %v", err)
+	}
+	if len(reapedDuringExec) != 0 {
+		t.Fatalf("in-flight exec slot was reaped mid-command: %+v", reapedDuringExec)
+	}
+	close(releaseExec)
+	if err := <-execDone; err != nil {
+		t.Fatalf("in-flight exec failed: %v", err)
+	}
+
+	// P2-1: StartIdleReaper returns a synchronous stop func.
+	stopReaper := mgr.StartIdleReaper(ctx, 5*time.Millisecond, time.Hour, []composable.Capability{composable.CapabilityCoding})
+	stopReaper()
+}
+
+type blockingSlotExecutor struct {
+	inExec      chan struct{}
+	releaseExec chan struct{}
+}
+
+func (b *blockingSlotExecutor) ExecInSlot(_ context.Context, _, _ string, _ instance.ExecRequest) (instance.ExecResult, error) {
+	close(b.inExec)
+	<-b.releaseExec
+	return instance.ExecResult{Stdout: "done", ExitCode: 0}, nil
+}

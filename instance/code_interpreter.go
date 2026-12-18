@@ -475,7 +475,16 @@ func startPythonKernel(ctx context.Context, driver InteractiveExecDriver, instan
 	}
 	prefix := "__SBX_KI_" + hex.EncodeToString(prefixBytes) + "__:"
 
+	startCtx, startCancel := context.WithTimeout(ctx, kernelStartupTimeout)
+	defer startCancel()
+
 	procCtx, procCancel := context.WithCancel(context.Background())
+	// Abort Docker setup & kernel handshake if caller ctx cancels or startup
+	// times out, then disarm once the kernel is ready so procCtx tracks the
+	// long-lived kernel lifecycle.
+	stopStartupAbort := context.AfterFunc(startCtx, func() {
+		procCancel()
+	})
 	req := ExecRequest{
 		Command: pythonBootstrapCommand,
 		Cwd:     spec.Cwd,
@@ -483,7 +492,11 @@ func startPythonKernel(ctx context.Context, driver InteractiveExecDriver, instan
 	}
 	proc, err := driver.StartInteractiveExec(procCtx, instanceID, req)
 	if err != nil {
+		stopStartupAbort()
 		procCancel()
+		if startCtx.Err() != nil {
+			return nil, fmt.Errorf("python kernel startup timed out: %w", startCtx.Err())
+		}
 		return nil, err
 	}
 
@@ -529,13 +542,11 @@ func startPythonKernel(ctx context.Context, driver InteractiveExecDriver, instan
 		"max_displays":            MaxCodeDisplays,
 	})
 	if err != nil {
+		stopStartupAbort()
 		kp.close()
 		return nil, fmt.Errorf("marshal kernel config: %w", err)
 	}
 	bootstrapPayload := base64.StdEncoding.EncodeToString([]byte(pythonKernelScript)) + "\n" + string(cfgJSON) + "\n"
-
-	startCtx, startCancel := context.WithTimeout(ctx, kernelStartupTimeout)
-	defer startCancel()
 
 	type readyOutcome struct {
 		frame kernelFrame
@@ -553,10 +564,12 @@ func startPythonKernel(ctx context.Context, driver InteractiveExecDriver, instan
 
 	select {
 	case <-startCtx.Done():
+		stopStartupAbort()
 		kp.close()
 		<-readyCh
 		return nil, fmt.Errorf("python kernel startup timed out: %w", startCtx.Err())
 	case out := <-readyCh:
+		stopStartupAbort()
 		if out.err != nil {
 			kp.close()
 			select {
@@ -627,6 +640,7 @@ type managedCodeContext struct {
 
 	mu             sync.Mutex
 	closed         bool
+	inUse          bool
 	kernel         *kernelProcess
 	runtimeVersion string
 	executionCount int
@@ -636,6 +650,9 @@ type managedCodeContext struct {
 func (c *managedCodeContext) acquire(ctx context.Context) error {
 	select {
 	case c.execGate <- struct{}{}:
+		c.mu.Lock()
+		c.inUse = true
+		c.mu.Unlock()
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -643,6 +660,9 @@ func (c *managedCodeContext) acquire(ctx context.Context) error {
 }
 
 func (c *managedCodeContext) release() {
+	c.mu.Lock()
+	c.inUse = false
+	c.mu.Unlock()
 	<-c.execGate
 }
 
@@ -674,12 +694,22 @@ type codeContextManager struct {
 	mu       sync.Mutex
 	contexts map[string]*managedCodeContext // key: instanceID + "\x00" + contextID
 	idleTTL  time.Duration
+	onEvict  func(targetID, contextID string)
 }
 
 func newCodeContextManager() *codeContextManager {
 	return &codeContextManager{
 		contexts: make(map[string]*managedCodeContext),
 		idleTTL:  defaultCodeContextIdleTTL,
+	}
+}
+
+func (m *codeContextManager) closeEvicted(evicted []*managedCodeContext) {
+	for _, e := range evicted {
+		e.close()
+		if m.onEvict != nil {
+			m.onEvict(e.instanceID, e.id)
+		}
 	}
 }
 
@@ -694,9 +724,10 @@ func (m *codeContextManager) pruneExpiredLocked(now time.Time) []*managedCodeCon
 	var evicted []*managedCodeContext
 	for k, c := range m.contexts {
 		c.mu.Lock()
+		inUse := c.inUse
 		idle := now.Sub(c.lastUsedAt)
 		c.mu.Unlock()
-		if idle > m.idleTTL {
+		if !inUse && idle > m.idleTTL {
 			delete(m.contexts, k)
 			evicted = append(evicted, c)
 		}
@@ -734,9 +765,7 @@ func (m *codeContextManager) get(instanceID, contextID string, now time.Time) (*
 	evicted := m.pruneExpiredLocked(now)
 	c, ok := m.contexts[codeContextKey(instanceID, contextID)]
 	m.mu.Unlock()
-	for _, e := range evicted {
-		e.close()
-	}
+	m.closeEvicted(evicted)
 	return c, ok
 }
 
@@ -750,9 +779,7 @@ func (m *codeContextManager) list(instanceID string, now time.Time) []CodeContex
 		}
 	}
 	m.mu.Unlock()
-	for _, e := range evicted {
-		e.close()
-	}
+	m.closeEvicted(evicted)
 	slices.SortFunc(out, func(a, b CodeContextInfo) int {
 		if a.CreatedAt.Before(b.CreatedAt) {
 			return -1
@@ -1172,22 +1199,16 @@ func (p *CodeKernelPool) Create(ctx context.Context, targetID string, spec CodeC
 	evicted := p.code.pruneExpiredLocked(now)
 	if len(p.code.contexts) >= maxCodeContextsGlobal {
 		p.code.mu.Unlock()
-		for _, e := range evicted {
-			e.close()
-		}
+		p.code.closeEvicted(evicted)
 		return CodeContextInfo{}, fmt.Errorf("%w: global code interpreter context limit (%d) reached", ErrLimitExceeded, maxCodeContextsGlobal)
 	}
 	if p.code.countForInstanceLocked(targetID) >= maxCodeContextsPerInstance {
 		p.code.mu.Unlock()
-		for _, e := range evicted {
-			e.close()
-		}
+		p.code.closeEvicted(evicted)
 		return CodeContextInfo{}, fmt.Errorf("%w: target code interpreter context limit (%d) reached", ErrLimitExceeded, maxCodeContextsPerInstance)
 	}
 	p.code.mu.Unlock()
-	for _, e := range evicted {
-		e.close()
-	}
+	p.code.closeEvicted(evicted)
 
 	ctxID, err := newCodeContextID()
 	if err != nil {
@@ -1443,10 +1464,38 @@ func (p *CodeKernelPool) Delete(targetID, contextID string) error {
 	return nil
 }
 
+// SetOnEvict registers an optional callback invoked whenever an idle code
+// context is pruned automatically by the pool.
+func (p *CodeKernelPool) SetOnEvict(fn func(targetID, contextID string)) {
+	if p == nil {
+		return
+	}
+	p.code.mu.Lock()
+	p.code.onEvict = fn
+	p.code.mu.Unlock()
+}
+
 // CloseTarget immediately terminates all code contexts belonging to targetID.
 func (p *CodeKernelPool) CloseTarget(targetID string) {
 	if p == nil {
 		return
 	}
 	p.code.closeInstance(targetID)
+}
+
+// CloseAll immediately terminates all code contexts managed by the pool.
+func (p *CodeKernelPool) CloseAll() {
+	if p == nil {
+		return
+	}
+	p.code.mu.Lock()
+	all := make([]*managedCodeContext, 0, len(p.code.contexts))
+	for k, c := range p.code.contexts {
+		delete(p.code.contexts, k)
+		all = append(all, c)
+	}
+	p.code.mu.Unlock()
+	for _, c := range all {
+		c.close()
+	}
 }

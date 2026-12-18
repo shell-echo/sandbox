@@ -459,4 +459,11 @@ func TestComposableRouterAccessModeGrantsAndViewOnlyScope(t *testing.T) {
 	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", adminTok, `{"access_mode":"view","auto_attach":true}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"access_mode":"view"`) {
 		t.Fatalf("admin auto_attach jupyter view grant = %d body=%s", w.Code, w.Body.String())
 	}
+	// P2-3: Explicit null expected_generation / auto_attach and duplicate keys MUST fail closed with 400.
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/capabilities/coding/ensure", adminTok, `{"expected_generation":null}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("ensure null expected_generation = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", adminTok, `{"auto_attach":null}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("grant null auto_attach = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
 }

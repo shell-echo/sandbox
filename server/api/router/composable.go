@@ -408,7 +408,7 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 			})
 			return
 		}
-		ensured, ensureErr := h.manager.EnsureCapabilityForTenant(
+		attached, attachErr := h.manager.AttachSlotWithAccessMode(
 			c.Request.Context(),
 			principal.TenantID,
 			ws.ID,
@@ -416,11 +416,18 @@ func (h composableHandler) issueGrant(c *gonic.Context) {
 			slotCap,
 			requestedMode,
 		)
-		if ensureErr != nil {
-			c.Resp(mapComposableError(ensureErr))
+		if attachErr != nil {
+			c.Resp(mapComposableError(attachErr))
 			return
 		}
-		slot = ensured.Slot
+		// Refresh workspace snapshot so lazily opened SessionID is up to date.
+		refreshed, snapErr := h.manager.SnapshotForTenant(principal.TenantID, ws.ID)
+		if snapErr != nil {
+			c.Resp(mapComposableError(snapErr))
+			return
+		}
+		ws = refreshed
+		slot = attached
 	}
 
 	slotMode := slot.AccessMode
@@ -757,6 +764,10 @@ func decodeOptionalIssueGrantRequest(c *gonic.Context) (issueGrantRequestDTO, er
 			if err := dec.Decode(&rawVal); err != nil {
 				return out, errors.New("auto_attach must be a boolean")
 			}
+			trimmed := strings.TrimSpace(string(rawVal))
+			if trimmed == "" || trimmed == "null" {
+				return out, errors.New("auto_attach must be a boolean, not null")
+			}
 			var bVal bool
 			if err := json.Unmarshal(rawVal, &bVal); err != nil {
 				return out, errors.New("auto_attach must be a boolean")
@@ -1033,16 +1044,14 @@ func (h composableHandler) ensureCapability(c *gonic.Context) {
 		return
 	}
 	var req ensureCapabilityRequestDTO
-	if c.Request.Body != nil {
-		if err := decodeOptionalJSON(c, &req); err != nil {
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				c.Resp(internal.ErrPayloadTooLarge.New())
-				return
-			}
-			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+	if err := decodeStrictComposableJSON(c, &req, true); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
 			return
 		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
 	}
 	expectedGen, genErr := parseExpectedGeneration(c, req.ExpectedGeneration)
 	if genErr != nil {
@@ -1079,7 +1088,7 @@ func (h composableHandler) execInWorkspace(c *gonic.Context) {
 		return
 	}
 	var req workspaceExecRequestDTO
-	if err := decodeJSON(c, &req); err != nil {
+	if err := decodeStrictComposableJSON(c, &req, false); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			c.Resp(internal.ErrPayloadTooLarge.New())
@@ -1129,16 +1138,14 @@ func (h composableHandler) createWorkspaceCodeContext(c *gonic.Context) {
 		return
 	}
 	var req createWorkspaceCodeContextRequestDTO
-	if c.Request.Body != nil {
-		if err := decodeOptionalJSON(c, &req); err != nil {
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				c.Resp(internal.ErrPayloadTooLarge.New())
-				return
-			}
-			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+	if err := decodeStrictComposableJSON(c, &req, true); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
 			return
 		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
 	}
 	expectedGen, genErr := parseExpectedGeneration(c, req.ExpectedGeneration)
 	if genErr != nil {
@@ -1242,10 +1249,79 @@ func (h composableHandler) deleteWorkspaceCodeContext(c *gonic.Context) {
 	c.Resp(map[string]any{"context_id": ctxID, "deleted": true})
 }
 
+// decodeStrictComposableJSON decodes a single JSON object rejecting unknown
+// fields, duplicate top-level keys, and explicit null expected_generation.
+func decodeStrictComposableJSON(c *gonic.Context, dst any, optional bool) error {
+	if c.Request.Body == nil {
+		if optional {
+			return nil
+		}
+		return errors.New("request body is required")
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		return err
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		if optional {
+			return nil
+		}
+		return errors.New("request body is required")
+	}
+	// First pass: verify single JSON object, no duplicate top-level keys, and
+	// no explicit null expected_generation.
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return errors.New("request body must be a JSON object")
+	}
+	seen := make(map[string]struct{}, 8)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return errors.New("expected JSON object key")
+		}
+		if _, dup := seen[key]; dup {
+			return fmt.Errorf("duplicate JSON field %q", key)
+		}
+		seen[key] = struct{}{}
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			return err
+		}
+		if key == "expected_generation" && bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
+			return errors.New("expected_generation must be a positive integer, not null")
+		}
+	}
+	endTok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return errors.New("malformed JSON object")
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected trailing JSON content")
+	}
+
+	strict := json.NewDecoder(bytes.NewReader(trimmed))
+	strict.DisallowUnknownFields()
+	return strict.Decode(dst)
+}
+
 func mapComposableError(err error) error {
 	switch {
 	case errors.Is(err, composable.ErrSlotExecUnsupported),
-		errors.Is(err, composable.ErrWorkspaceCodeUnsupported):
+		errors.Is(err, composable.ErrWorkspaceCodeUnsupported),
+		errors.Is(err, instance.ErrExecUnsupported):
 		return internal.ErrInstanceUnsupported.Wrap(err)
 	case errors.Is(err, composable.ErrInvalidWorkspace),
 		errors.Is(err, composable.ErrUnknownCapability),
@@ -1263,6 +1339,8 @@ func mapComposableError(err error) error {
 		return internal.ErrInstanceAlreadyExists.Wrap(err)
 	case errors.Is(err, composable.ErrWorkspaceBusy),
 		errors.Is(err, composable.ErrStaleGeneration),
+		errors.Is(err, composable.ErrAmbiguousProvider),
+		errors.Is(err, instance.ErrInvalidTransition),
 		errors.Is(err, instance.ErrWorkspaceBusy):
 		return internal.ErrInstanceWorkspaceBusy.Wrap(err)
 	case errors.Is(err, instance.ErrWorkspaceProtected),

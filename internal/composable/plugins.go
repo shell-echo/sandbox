@@ -15,6 +15,8 @@ import (
 // cannot execute commands inside attached capability slots.
 var ErrSlotExecUnsupported = errors.New("workspace slot command execution is not supported by the active runtime")
 
+var errSlotNotIdle = errors.New("slot is active or superseded and cannot be reaped")
+
 // SlotExecutor is a focused optional capability interface implemented by
 // runtime drivers that can execute bounded commands inside a running
 // composable capability slot container.
@@ -25,6 +27,7 @@ type SlotExecutor interface {
 // EnsureCapabilityResult reports the outcome of an idempotent plug-and-play
 // capability ensure call on a running Workspace.
 type EnsureCapabilityResult struct {
+	TenantID            string     `json:"-"`
 	WorkspaceID         string     `json:"workspace_id"`
 	WorkspaceGeneration uint64     `json:"workspace_generation"`
 	RequestedCapability Capability `json:"requested_capability"`
@@ -65,6 +68,19 @@ func WithSlotExecutor(exec SlotExecutor) ManagerOption {
 	}
 }
 
+// WithSlotActivityProbe registers an external probe (e.g. Web Gateway's
+// HasActiveSlot) that reports whether a slot currently holds live connections
+// so the idle slot reaper never tears down an active browser/IDE session.
+func WithSlotActivityProbe(probe func(slotID string, slotGen uint64) bool) ManagerOption {
+	return func(m *Manager) {
+		m.slotActiveProbe = probe
+	}
+}
+
+func isExecCapableSpec(spec CapabilitySpec) bool {
+	return spec.Adapter == AdapterExec || slices.Contains(spec.CompositeProvides, PresetCoding)
+}
+
 func slotActivityKey(tenantID, workspaceID string, capID Capability) string {
 	return WorkspaceStoreKey(tenantID, workspaceID) + "\x00" + string(capID)
 }
@@ -82,6 +98,31 @@ func (m *Manager) TouchSlotActivity(tenantID, workspaceID string, capID Capabili
 	}
 	m.slotActivity[slotActivityKey(tenantID, workspaceID, capID)] = now
 	m.mu.Unlock()
+}
+
+func (m *Manager) pinSlot(slotID string) func() {
+	if slotID == "" {
+		return func() {}
+	}
+	m.mu.Lock()
+	if m.slotPins == nil {
+		m.slotPins = make(map[string]int)
+	}
+	m.slotPins[slotID]++
+	m.mu.Unlock()
+	released := false
+	return func() {
+		m.mu.Lock()
+		if !released {
+			released = true
+			if n := m.slotPins[slotID]; n <= 1 {
+				delete(m.slotPins, slotID)
+			} else {
+				m.slotPins[slotID] = n - 1
+			}
+		}
+		m.mu.Unlock()
+	}
 }
 
 func (m *Manager) clearSlotActivity(tenantID, workspaceID string, capID Capability) {
@@ -103,8 +144,8 @@ func (m *Manager) clearWorkspaceActivity(tenantID, workspaceID string) {
 
 // EnsureCapabilityForTenant guarantees that capability capName is available on
 // a running Workspace owned by tenantID—reusing an existing direct slot or a
-// running composite slot whose composite_provides covers capName, or hot-
-// attaching capName as a plug-in slot on the shared WorkspaceSession if needed.
+// running enabled composite slot whose composite_provides covers capName, or
+// hot-attaching capName as a plug-in slot on the shared WorkspaceSession.
 func (m *Manager) EnsureCapabilityForTenant(
 	ctx context.Context,
 	tenantID, workspaceID string,
@@ -117,6 +158,11 @@ func (m *Manager) EnsureCapabilityForTenant(
 	}
 	if err := capName.Validate(); err != nil {
 		return EnsureCapabilityResult{}, fmt.Errorf("%w: %v", ErrInvalidWorkspace, err)
+	}
+	// Fail closed on unknown or disabled capabilities before checking direct or
+	// composite slots (preserving P0-06 Registry invariants).
+	if _, err := m.registry.GetEnabled(string(capName)); err != nil {
+		return EnsureCapabilityResult{}, err
 	}
 	if requestedMode != "" && !requestedMode.IsValid() {
 		return EnsureCapabilityResult{}, fmt.Errorf("%w: invalid access_mode %q (must be view or control)", ErrInvalidWorkspace, requestedMode)
@@ -146,6 +192,7 @@ func (m *Manager) EnsureCapabilityForTenant(
 		}
 		m.TouchSlotActivity(ws.TenantID, ws.ID, capName)
 		return EnsureCapabilityResult{
+			TenantID:            ws.TenantID,
 			WorkspaceID:         ws.ID,
 			WorkspaceGeneration: ws.Generation,
 			RequestedCapability: capName,
@@ -155,35 +202,48 @@ func (m *Manager) EnsureCapabilityForTenant(
 		}, nil
 	}
 
-	// 2. Composite slot reuse (e.g. "full" providing "coding", "browser", "desktop")
-	// so callers do not spawn duplicate containers when an attached composite
-	// slot already delivers the requested capability.
+	// 2. Composite slot reuse (e.g. "full" providing "coding", "browser", "desktop").
+	// Match only enabled composite providers and fail closed with
+	// ErrAmbiguousProvider if multiple active composites cover capName.
 	slotKeys := make([]string, 0, len(ws.Slots))
 	for k := range ws.Slots {
 		slotKeys = append(slotKeys, k)
 	}
 	slices.Sort(slotKeys)
+	var matches []*PersistedSlot
 	for _, k := range slotKeys {
 		candidate := ws.Slots[k]
 		if candidate == nil || candidate.State != SlotReady {
 			continue
 		}
-		spec, ok := m.registry.Get(candidate.CapabilityID)
-		if !ok || !slices.Contains(spec.CompositeProvides, string(capName)) {
+		spec, err := m.registry.GetEnabled(candidate.CapabilityID)
+		if err != nil || !slices.Contains(spec.CompositeProvides, string(capName)) {
 			continue
 		}
 		if requestedMode != "" && candidate.EffectiveAccessMode() != requestedMode {
 			continue
 		}
-		providerCap := Capability(candidate.CapabilityID)
+		matches = append(matches, candidate)
+	}
+	if len(matches) > 1 {
+		names := make([]string, 0, len(matches))
+		for _, match := range matches {
+			names = append(names, match.CapabilityID)
+		}
+		return EnsureCapabilityResult{}, fmt.Errorf("%w: capability %q provided by multiple active composites %v", ErrAmbiguousProvider, capName, names)
+	}
+	if len(matches) == 1 {
+		provider := matches[0]
+		providerCap := Capability(provider.CapabilityID)
 		m.TouchSlotActivity(ws.TenantID, ws.ID, providerCap)
 		return EnsureCapabilityResult{
+			TenantID:            ws.TenantID,
 			WorkspaceID:         ws.ID,
 			WorkspaceGeneration: ws.Generation,
 			RequestedCapability: capName,
 			ProvidedBy:          providerCap,
 			Reused:              true,
-			Slot:                slotFromPersisted(candidate),
+			Slot:                slotFromPersisted(provider),
 		}, nil
 	}
 
@@ -194,6 +254,7 @@ func (m *Manager) EnsureCapabilityForTenant(
 	}
 	m.TouchSlotActivity(ws.TenantID, ws.ID, capName)
 	return EnsureCapabilityResult{
+		TenantID:            ws.TenantID,
 		WorkspaceID:         ws.ID,
 		WorkspaceGeneration: ws.Generation,
 		RequestedCapability: capName,
@@ -204,8 +265,8 @@ func (m *Manager) EnsureCapabilityForTenant(
 }
 
 // ExecInWorkspaceForTenant executes a bounded command inside a running
-// Workspace by automatically ensuring the target capability slot (defaulting to
-// "coding") is attached—reusing an existing direct or composite slot, or
+// Workspace by automatically ensuring the target exec-capable slot (defaulting
+// to "coding") is attached—reusing an existing direct or composite slot, or
 // plugging it in on demand—and routing execution into that slot container.
 func (m *Manager) ExecInWorkspaceForTenant(
 	ctx context.Context,
@@ -224,22 +285,35 @@ func (m *Manager) ExecInWorkspaceForTenant(
 	if strings.TrimSpace(string(targetCap)) == "" {
 		targetCap = CapabilityCoding
 	}
+	if err := targetCap.Validate(); err != nil {
+		return WorkspaceExecResult{}, fmt.Errorf("%w: %v", ErrInvalidWorkspace, err)
+	}
+	// Pre-check exec eligibility BEFORE EnsureCapabilityForTenant so non-exec
+	// capabilities (browser/desktop/vscode) can never spawn leaked containers.
+	targetSpec, err := m.registry.GetEnabled(string(targetCap))
+	if err != nil {
+		return WorkspaceExecResult{}, err
+	}
+	if !isExecCapableSpec(targetSpec) {
+		return WorkspaceExecResult{}, fmt.Errorf("%w: capability %q (adapter %s) does not support command execution", ErrInvalidWorkspace, targetSpec.ID, targetSpec.Adapter)
+	}
 
 	ensured, err := m.EnsureCapabilityForTenant(ctx, tenantID, workspaceID, expectedWSGen, targetCap, AccessModeControl)
 	if err != nil {
 		return WorkspaceExecResult{}, err
 	}
 
-	// Only exec-capable slots (AdapterExec, or a composite slot declaring
-	// "coding" in composite_provides) may accept arbitrary shell commands.
-	providerSpec, ok := m.registry.Get(string(ensured.ProvidedBy))
-	if !ok {
-		return WorkspaceExecResult{}, fmt.Errorf("%w: capability %q not found in registry", ErrInvalidWorkspace, ensured.ProvidedBy)
+	providerSpec, err := m.registry.GetEnabled(string(ensured.ProvidedBy))
+	if err != nil {
+		return WorkspaceExecResult{}, err
 	}
-	execAllowed := providerSpec.Adapter == AdapterExec || slices.Contains(providerSpec.CompositeProvides, PresetCoding)
-	if !execAllowed {
+	if !isExecCapableSpec(providerSpec) {
 		return WorkspaceExecResult{}, fmt.Errorf("%w: capability %q (adapter %s) does not support command execution", ErrInvalidWorkspace, ensured.ProvidedBy, providerSpec.Adapter)
 	}
+
+	unpin := m.pinSlot(ensured.Slot.SlotID)
+	defer unpin()
+	m.TouchSlotActivity(ensured.TenantID, ensured.WorkspaceID, ensured.ProvidedBy)
 
 	execCtx, cancel := context.WithTimeout(ctx, req.Timeout())
 	defer cancel()
@@ -247,7 +321,7 @@ func (m *Manager) ExecInWorkspaceForTenant(
 	if err != nil {
 		return WorkspaceExecResult{}, err
 	}
-	m.TouchSlotActivity(tenantID, workspaceID, ensured.ProvidedBy)
+	m.TouchSlotActivity(ensured.TenantID, ensured.WorkspaceID, ensured.ProvidedBy)
 	return WorkspaceExecResult{
 		WorkspaceID:         ensured.WorkspaceID,
 		WorkspaceGeneration: ensured.WorkspaceGeneration,
@@ -259,10 +333,102 @@ func (m *Manager) ExecInWorkspaceForTenant(
 	}, nil
 }
 
+// detachSlotIfIdle atomically verifies under the Store transaction and Manager
+// lock that (expectedSlotID, expectedSlotGen) is still Ready, unpinned, has no
+// active Gateway connections, and remains idle past idleTTL before transitioning
+// it to SlotRemoving and destroying it. Prevents ABA/TOCTOU races with
+// concurrent activity, re-attach, or active sessions.
+func (m *Manager) detachSlotIfIdle(
+	ctx context.Context,
+	tenantID, workspaceID string,
+	wsGen uint64,
+	capName Capability,
+	expectedSlotID string,
+	expectedSlotGen uint64,
+	idleTTL time.Duration,
+) (bool, error) {
+	capID := string(capName)
+	var (
+		wsTenantID string
+		sessID     string
+		target     *PersistedSlot
+	)
+	err := m.store.TransactIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		_, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
+		if !ok {
+			return ErrWorkspaceMissing
+		}
+		if ws.Generation != wsGen {
+			return ErrStaleGeneration
+		}
+		if ws.State != WorkspaceReady {
+			return ErrWorkspaceBusy
+		}
+		slot, exists := ws.Slots[capID]
+		if !exists || slot.State != SlotReady {
+			return ErrSlotMissing
+		}
+		if slot.SlotID != expectedSlotID || slot.SlotGeneration != expectedSlotGen {
+			return errSlotNotIdle
+		}
+
+		now := m.clock().UTC()
+		m.mu.Lock()
+		pinned := m.slotPins[expectedSlotID] > 0
+		lastUsed := slot.CreatedAt
+		if tracked, ok := m.slotActivity[slotActivityKey(ws.TenantID, ws.ID, capName)]; ok && tracked.After(lastUsed) {
+			lastUsed = tracked
+		}
+		probe := m.slotActiveProbe
+		m.mu.Unlock()
+
+		if pinned || (probe != nil && probe(expectedSlotID, expectedSlotGen)) || now.Sub(lastUsed) < idleTTL {
+			return errSlotNotIdle
+		}
+
+		wsTenantID = ws.TenantID
+		sessID = ws.SessionID
+		slot.State = SlotRemoving
+		slot.UpdatedAt = now
+		ws.UpdatedAt = now
+		target = cloneSlot(slot)
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errSlotNotIdle) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	if m.onSlotRevoke != nil {
+		m.onSlotRevoke(workspaceID, target.SlotID, target.SlotGeneration)
+	}
+	m.closeCodeContextsForSlot(target.SlotID)
+
+	if err := m.allocator.DestroySlot(ctx, target.SlotID, DestroySlotRequest{
+		WorkspaceID:  workspaceID,
+		SessionID:    sessID,
+		CapabilityID: capID,
+		ResourceKind: target.EffectiveResourceKind(),
+		SlotGen:      target.SlotGeneration,
+		SocketRelDir: target.SocketRelDir,
+	}); err != nil {
+		_ = m.markSlotOutcomeUnknown(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration, "idle_reap_destroy_failed")
+		return false, fmt.Errorf("reap idle %s slot: %w", capID, err)
+	}
+
+	m.clearSlotActivity(wsTenantID, workspaceID, capName)
+	if err := m.deleteSlotRecord(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // ReapIdleSlots detaches ready capability slots that have been idle longer than
 // idleTTL, skipping any capabilities listed in protectedCaps (e.g. the
-// lightweight base "coding" slot). Persisted Workspace files in /mnt/user-data
-// remain untouched and any reaped plugin can be transparently re-attached later.
+// lightweight base "coding" slot), any slot with in-flight exec/code pins, and
+// any slot with active Web Gateway connections.
 func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, protectedCaps []Capability) ([]ReapedSlot, error) {
 	if idleTTL <= 0 {
 		return nil, nil
@@ -270,6 +436,9 @@ func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, prot
 	if err := m.checkRecovered(); err != nil {
 		return nil, err
 	}
+	m.reapMu.Lock()
+	defer m.reapMu.Unlock()
+
 	protected := make(map[Capability]struct{}, len(protectedCaps))
 	for _, c := range protectedCaps {
 		protected[c] = struct{}{}
@@ -286,11 +455,14 @@ func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, prot
 		workspaceID string
 		wsGen       uint64
 		capID       Capability
+		slotID      string
+		slotGen     uint64
 		idleFor     time.Duration
 	}
 	var toReap []candidate
 
 	m.mu.Lock()
+	probe := m.slotActiveProbe
 	for _, ws := range workspaces {
 		if ws == nil || ws.State != WorkspaceReady {
 			continue
@@ -301,6 +473,12 @@ func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, prot
 			}
 			capID := Capability(slot.CapabilityID)
 			if _, isProtected := protected[capID]; isProtected {
+				continue
+			}
+			if m.slotPins[slot.SlotID] > 0 {
+				continue
+			}
+			if probe != nil && probe(slot.SlotID, slot.SlotGeneration) {
 				continue
 			}
 			lastUsed := slot.CreatedAt
@@ -314,6 +492,8 @@ func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, prot
 					workspaceID: ws.ID,
 					wsGen:       ws.Generation,
 					capID:       capID,
+					slotID:      slot.SlotID,
+					slotGen:     slot.SlotGeneration,
 					idleFor:     idleFor,
 				})
 			}
@@ -330,11 +510,15 @@ func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, prot
 			errs = append(errs, ctx.Err())
 			break
 		}
-		if err := m.DetachSlotForTenant(ctx, item.tenantID, item.workspaceID, item.wsGen, item.capID); err != nil {
-			if errors.Is(err, ErrSlotMissing) || errors.Is(err, ErrWorkspaceMissing) || errors.Is(err, ErrStaleGeneration) {
+		didReap, err := m.detachSlotIfIdle(ctx, item.tenantID, item.workspaceID, item.wsGen, item.capID, item.slotID, item.slotGen, idleTTL)
+		if err != nil {
+			if errors.Is(err, ErrSlotMissing) || errors.Is(err, ErrWorkspaceMissing) || errors.Is(err, ErrStaleGeneration) || errors.Is(err, ErrWorkspaceBusy) {
 				continue
 			}
 			errs = append(errs, fmt.Errorf("reap idle slot %s/%s: %w", item.workspaceID, item.capID, err))
+			continue
+		}
+		if !didReap {
 			continue
 		}
 		reaped = append(reaped, ReapedSlot{
@@ -347,21 +531,30 @@ func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, prot
 	return reaped, errors.Join(errs...)
 }
 
-// StartIdleReaper runs ReapIdleSlots periodically until ctx is cancelled.
-func (m *Manager) StartIdleReaper(ctx context.Context, interval, idleTTL time.Duration, protectedCaps []Capability) {
+// StartIdleReaper runs ReapIdleSlots periodically until the returned stop
+// function is called or ctx is cancelled. Calling the returned stop function
+// cancels the loop and blocks until any in-flight sweep has exited cleanly.
+func (m *Manager) StartIdleReaper(ctx context.Context, interval, idleTTL time.Duration, protectedCaps []Capability) func() {
 	if interval <= 0 || idleTTL <= 0 {
-		return
+		return func() {}
 	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-runCtx.Done():
 				return
 			case <-ticker.C:
-				_, _ = m.ReapIdleSlots(ctx, idleTTL, protectedCaps)
+				_, _ = m.ReapIdleSlots(runCtx, idleTTL, protectedCaps)
 			}
 		}
 	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }

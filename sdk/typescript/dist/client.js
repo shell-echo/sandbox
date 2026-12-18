@@ -371,8 +371,11 @@ export class SandboxClient {
         const safeId = assertSafePathSegment(id, "id");
         const safeCtxId = assertSafePathSegment(contextId, "contextId");
         const payload = { code };
-        let effectiveTimeoutMs = this.timeoutMs;
+        let effectiveTimeoutMs = Math.max(this.timeoutMs, 45_000);
         if (options.timeoutSeconds !== undefined) {
+            if (typeof options.timeoutSeconds !== "number" || !Number.isFinite(options.timeoutSeconds)) {
+                throw new Error("timeoutSeconds must be a finite number");
+            }
             const clamped = Math.max(1, Math.min(Math.trunc(options.timeoutSeconds), MAX_EXEC_TIMEOUT_SECONDS));
             payload.timeout_seconds = clamped;
             effectiveTimeoutMs = Math.max(this.timeoutMs, (clamped + 15) * 1000);
@@ -513,6 +516,9 @@ export class SandboxClient {
         }
         let effectiveTimeoutMs = Math.max(this.timeoutMs, 45_000);
         if (options.timeout_seconds !== undefined) {
+            if (typeof options.timeout_seconds !== "number" || !Number.isFinite(options.timeout_seconds)) {
+                throw new Error("timeout_seconds must be a finite number");
+            }
             const clamped = Math.max(1, Math.min(Math.trunc(options.timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS));
             body.timeout_seconds = clamped;
             effectiveTimeoutMs = Math.max(this.timeoutMs, (clamped + 15) * 1000);
@@ -572,8 +578,11 @@ export class SandboxClient {
         const id = assertSafePathSegment(workspaceId, "workspaceId");
         const cid = assertSafePathSegment(contextId, "contextId");
         const body = { code };
-        let effectiveTimeoutMs = this.timeoutMs;
+        let effectiveTimeoutMs = Math.max(this.timeoutMs, 45_000);
         if (options.timeoutSeconds !== undefined) {
+            if (typeof options.timeoutSeconds !== "number" || !Number.isFinite(options.timeoutSeconds)) {
+                throw new Error("timeoutSeconds must be a finite number");
+            }
             const clamped = Math.max(1, Math.min(Math.trunc(options.timeoutSeconds), MAX_EXEC_TIMEOUT_SECONDS));
             body.timeout_seconds = clamped;
             effectiveTimeoutMs = Math.max(this.timeoutMs, (clamped + 15) * 1000);

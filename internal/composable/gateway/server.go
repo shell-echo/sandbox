@@ -155,6 +155,15 @@ func (s *Server) RevokeSlot(slotID string, slotGen uint64) {
 	s.conns.RevokeSlot(slotID, slotGen)
 }
 
+// HasActiveSlot reports whether any live HTTP stream or WebSocket connection
+// is currently attached to (slotID, slotGen) through the Web Gateway.
+func (s *Server) HasActiveSlot(slotID string, slotGen uint64) bool {
+	if s == nil || s.conns == nil {
+		return false
+	}
+	return s.conns.HasActiveSlot(slotID, slotGen)
+}
+
 // Startup starts the HTTP gateway listener and background session-expiry sweeper.
 func (s *Server) Startup(ctx context.Context) error {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.http.Addr)

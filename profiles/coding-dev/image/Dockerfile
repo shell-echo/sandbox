@@ -4,8 +4,9 @@
 # leaving heavy daemon capabilities (browser, desktop, vscode, jupyter) as
 # on-demand plug-in slots sharing /mnt/user-data.
 
-ARG BASE_IMAGE=docker.io/library/alpine:3.21
-FROM ${BASE_IMAGE}
+ARG BASE_IMAGE=docker.io/library/alpine:3.23
+ARG BASE_IMAGE_DIGEST=
+FROM ${BASE_IMAGE}${BASE_IMAGE_DIGEST:+@${BASE_IMAGE_DIGEST}}
 
 RUN apk add --no-cache \
       bash \

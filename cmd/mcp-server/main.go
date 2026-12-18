@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	mcpProtocolVersion    = "2024-11-05"
-	maxMCPRequestBytes    = 1 << 20
-	maxHTTPBodyBytes      = 1 << 20
-	defaultBackendTimeout = 30 * time.Second
-	maxExecTimeoutSeconds = 300
+	mcpProtocolVersion     = "2024-11-05"
+	maxMCPRequestBytes     = 1 << 20
+	maxHTTPBodyBytes       = 4 << 20
+	defaultBackendTimeout  = 30 * time.Second
+	defaultExecHTTPTimeout = 45 * time.Second
+	maxExecTimeoutSeconds  = 300
 )
 
 type rpcRequest struct {
@@ -791,7 +792,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if cErr != nil {
 			return cErr.Error(), true
 		}
-		reqTimeout := defaultBackendTimeout
+		if a.TimeoutSeconds < 0 {
+			return "invalid timeout_seconds: must be >= 0", true
+		}
+		reqTimeout := defaultExecHTTPTimeout
 		if a.TimeoutSeconds > 0 {
 			clamped := min(a.TimeoutSeconds, maxExecTimeoutSeconds)
 			if candidate := time.Duration(clamped)*time.Second + 15*time.Second; candidate > reqTimeout {
@@ -1114,10 +1118,6 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/capabilities/"+url.PathEscape(capID)+"/ensure", payload)
 	case "sandbox_workspace_exec":
-		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
-		if !ok {
-			return "composable capabilities are unavailable or unauthorized", true
-		}
 		var a struct {
 			WorkspaceID        string          `json:"workspace_id"`
 			Command            string          `json:"command"`
@@ -1133,8 +1133,15 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if wsErr != nil {
 			return wsErr.Error(), true
 		}
+		if a.TimeoutSeconds < 0 {
+			return "invalid timeout_seconds: must be >= 0", true
+		}
 		reqMap := map[string]any{"command": a.Command}
 		if capID := strings.TrimSpace(a.Capability); capID != "" {
+			enabledCaps, ok := s.discoverComposableCapabilities(ctx)
+			if !ok {
+				return "composable capabilities are unavailable or unauthorized", true
+			}
 			if !containsString(enabledCaps, capID) {
 				return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
 			}
@@ -1143,7 +1150,7 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if a.Cwd != "" {
 			reqMap["cwd"] = a.Cwd
 		}
-		reqTimeout := defaultBackendTimeout
+		reqTimeout := defaultExecHTTPTimeout
 		if a.TimeoutSeconds > 0 {
 			clamped := min(a.TimeoutSeconds, maxExecTimeoutSeconds)
 			reqMap["timeout_seconds"] = clamped
@@ -1164,10 +1171,6 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		payload, _ := json.Marshal(reqMap)
 		status, body, err = s.callBackendWithTimeout(ctx, reqTimeout, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/exec", payload)
 	case "sandbox_workspace_code_context_create":
-		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
-		if !ok {
-			return "composable capabilities are unavailable or unauthorized", true
-		}
 		var a struct {
 			WorkspaceID        string          `json:"workspace_id"`
 			Capability         string          `json:"capability,omitempty"`
@@ -1184,6 +1187,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		reqMap := map[string]any{}
 		if capID := strings.TrimSpace(a.Capability); capID != "" {
+			enabledCaps, ok := s.discoverComposableCapabilities(ctx)
+			if !ok {
+				return "composable capabilities are unavailable or unauthorized", true
+			}
 			if !containsString(enabledCaps, capID) {
 				return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
 			}
@@ -1211,9 +1218,6 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts", payload)
 	case "sandbox_workspace_code_run":
-		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
-			return "composable capabilities are unavailable or unauthorized", true
-		}
 		var a struct {
 			WorkspaceID    string `json:"workspace_id"`
 			ContextID      string `json:"context_id"`
@@ -1231,7 +1235,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if cErr != nil {
 			return cErr.Error(), true
 		}
-		reqTimeout := defaultBackendTimeout
+		if a.TimeoutSeconds < 0 {
+			return "invalid timeout_seconds: must be >= 0", true
+		}
+		reqTimeout := defaultExecHTTPTimeout
 		reqMap := map[string]any{"code": a.Code}
 		if a.TimeoutSeconds > 0 {
 			clamped := min(a.TimeoutSeconds, maxExecTimeoutSeconds)
@@ -1243,9 +1250,6 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		payload, _ := json.Marshal(reqMap)
 		status, body, err = s.callBackendWithTimeout(ctx, reqTimeout, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts/"+url.PathEscape(safeCtxID)+"/execute", payload)
 	case "sandbox_workspace_code_context_reset":
-		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
-			return "composable capabilities are unavailable or unauthorized", true
-		}
 		var a struct {
 			WorkspaceID string `json:"workspace_id"`
 			ContextID   string `json:"context_id"`
@@ -1263,9 +1267,6 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts/"+url.PathEscape(safeCtxID)+"/reset", nil)
 	case "sandbox_workspace_code_context_delete":
-		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
-			return "composable capabilities are unavailable or unauthorized", true
-		}
 		var a struct {
 			WorkspaceID string `json:"workspace_id"`
 			ContextID   string `json:"context_id"`

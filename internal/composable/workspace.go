@@ -297,16 +297,19 @@ type Manager struct {
 	slotExec        SlotExecutor
 	slotInteractive *slotInteractiveBridge
 	codePool        *instance.CodeKernelPool
+	slotActiveProbe func(slotID string, slotGen uint64) bool
 	onSlotRevoke    SlotRevokeFunc
 	requireRecovery bool
 	clock           func() time.Time
 
 	mu             sync.Mutex
 	recoverMu      sync.Mutex
+	reapMu         sync.Mutex
 	recovered      bool
 	inflight       map[attachKey]*inflightAttach
 	activeAlloc    map[wsAllocKey]map[*inflightAllocHandle]struct{}
 	slotActivity   map[string]time.Time
+	slotPins       map[string]int
 	codeBindings   map[string]slotCodeBinding
 	sessionLocksMu sync.Mutex
 	sessionLocks   map[string]*wsSessionLock
@@ -398,6 +401,7 @@ func NewManager(allocator SlotAllocator, opts ...ManagerOption) (*Manager, error
 		inflight:     make(map[attachKey]*inflightAttach),
 		activeAlloc:  make(map[wsAllocKey]map[*inflightAllocHandle]struct{}),
 		slotActivity: make(map[string]time.Time),
+		slotPins:     make(map[string]int),
 		codeBindings: make(map[string]slotCodeBinding),
 		sessionLocks: make(map[string]*wsSessionLock),
 	}
@@ -1565,6 +1569,7 @@ func (m *Manager) DetachSlotForTenant(ctx context.Context, tenantID, workspaceID
 	if m.onSlotRevoke != nil {
 		m.onSlotRevoke(workspaceID, target.SlotID, target.SlotGeneration)
 	}
+	m.closeCodeContextsForSlot(target.SlotID)
 
 	if err := m.allocator.DestroySlot(ctx, target.SlotID, DestroySlotRequest{
 		WorkspaceID:  workspaceID,
@@ -1578,7 +1583,6 @@ func (m *Manager) DetachSlotForTenant(ctx context.Context, tenantID, workspaceID
 		return fmt.Errorf("detach %s slot: %w", capID, err)
 	}
 
-	m.closeCodeContextsForSlot(target.SlotID)
 	m.clearSlotActivity(wsTenantID, workspaceID, capName)
 	return m.deleteSlotRecord(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration)
 }
@@ -1763,6 +1767,7 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 		if m.onSlotRevoke != nil {
 			m.onSlotRevoke(workspaceID, s.SlotID, s.SlotGeneration)
 		}
+		m.closeCodeContextsForSlot(s.SlotID)
 		if err := m.allocator.DestroySlot(destroyCtx, s.SlotID, DestroySlotRequest{
 			WorkspaceID:  workspaceID,
 			SessionID:    sessID,
