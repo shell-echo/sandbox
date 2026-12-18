@@ -40,11 +40,30 @@ const (
 	DockerPullAlways       DockerPullPolicy = "always"
 )
 
+// IsValidDockerOCIRuntime reports whether name is an empty string (Docker daemon
+// default) or a reviewed OCI runtime name supported for container isolation.
+func IsValidDockerOCIRuntime(name string) bool {
+	switch name {
+	case "", "runc", "runsc", "kata", "kata-runtime", "kata-qemu", "kata-clh", "kata-fc", "sysbox-runc":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsIsolatedDockerOCIRuntime reports whether name selects a non-runc OCI
+// runtime (such as gVisor runsc or Kata microVM) that isolates guest PID
+// namespaces from the host kernel.
+func IsIsolatedDockerOCIRuntime(name string) bool {
+	return name != "" && name != "runc" && IsValidDockerOCIRuntime(name)
+}
+
 // RuntimeDockerConfig contains process-wide defaults for Docker-backed shell
 // instances. Per-instance policy belongs in the instance model once the API
 // exposes resource customization.
 type RuntimeDockerConfig struct {
 	Host                    string                 `mapstructure:"host"`
+	OCIRuntime              string                 `mapstructure:"oci_runtime"`
 	Image                   string                 `mapstructure:"image"`
 	PullPolicy              DockerPullPolicy       `mapstructure:"pull_policy"`
 	MemoryBytes             int64                  `mapstructure:"memory_bytes"`
@@ -74,6 +93,9 @@ func (c *RuntimeConfig) validate() error {
 	}
 	if c.Driver != RuntimeDockerDriver {
 		return nil
+	}
+	if !IsValidDockerOCIRuntime(c.Docker.OCIRuntime) {
+		return fmt.Errorf("runtime.docker.oci_runtime %q invalid (allowed: runc, runsc, kata, kata-runtime, kata-qemu, kata-clh, kata-fc, sysbox-runc)", c.Docker.OCIRuntime)
 	}
 	if c.Docker.Image == "" {
 		return errors.New("runtime.docker.image is required")

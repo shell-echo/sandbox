@@ -173,4 +173,12 @@ slot_idle_ttl_seconds = 600
 - 启动期 `RuntimePolicy` 安全上限、`plugins_dir`、`blocks_dir`、Gateway/UDS 启动状态与预热池（WarmPool）拓扑/摘要保持不可变（变更需重启）；
 - 启动时未启用 Web Gateway / UDS 时，拒绝热启用 Web/UDS 能力；
 - 热重载禁用某能力或收紧其 `view_policy` / 变更 `SpecDigest` 时，立即吊销该槽位上的活跃 Gateway 流与缓存浏览器会话。
+
+---
+
+## 7. 强内核隔离运行时（gVisor / Kata）与原生 Linux 实机验收
+
+- **可选强隔离 OCI 运行时（`runtime.docker.oci_runtime`）**：面向不可信公网 CLI/exec 负载（如 `coding`、`coding-dev`、`flutter`、`rust`），可在配置中启用白名单受控的强隔离运行时（`runc`、gVisor `runsc`、Kata microVM `kata`/`kata-runtime`/`kata-qemu`/`kata-clh`/`kata-fc`、`sysbox-runc`）。启动期自动核验宿主机 Docker Engine 已注册该 runtime，并在非 `runc` 运行时与需要宿主机 PID 命名空间校验的 UDS Web 槽位混用时 fail-closed 拒绝。
+- **原生 Linux 一键实机验收与 CI 护航**：可在任意原生 Linux Docker 宿主机运行 [`scripts/linux-composable-smoke.sh`](../scripts/linux-composable-smoke.sh)（同时已接入 [`.github/workflows/composable-e2e.yml`](../.github/workflows/composable-e2e.yml) 在每次 PR/push 上于 `ubuntu-24.04` 自动实跑），完整验证插件脚手架、真实 Docker 构建、自动路由执行、状态化 Python 内核、SHA-256 快照回滚、零重启热重载、以及 UDS Web Gateway `view` 只读围栏与实时吊销，且退出零残留。
+
 - 修改 `version`/`category`/`tags`/`source` 等展示元信息不会触发 `SpecDigest` 变更（不误拆运行中槽位）；修改 `env`/`image`/`command`/`tmpfs`/`resources` 会精确更新 `SpecDigest`。

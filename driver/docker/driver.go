@@ -52,6 +52,7 @@ const (
 // Options configures Docker-backed runtime resources.
 type Options struct {
 	Host                    string
+	OCIRuntime              string
 	Image                   string
 	PullPolicy              PullPolicy
 	MemoryBytes             int64
@@ -66,7 +67,19 @@ type Options struct {
 	ControllerID            string
 }
 
+func isAllowedOCIRuntime(name string) bool {
+	switch name {
+	case "", "runc", "runsc", "kata", "kata-runtime", "kata-qemu", "kata-clh", "kata-fc", "sysbox-runc":
+		return true
+	default:
+		return false
+	}
+}
+
 func (o Options) validate() error {
+	if !isAllowedOCIRuntime(o.OCIRuntime) {
+		return fmt.Errorf("invalid docker oci_runtime %q", o.OCIRuntime)
+	}
 	if o.Image == "" {
 		return errors.New("docker image is required")
 	}
@@ -132,7 +145,34 @@ func New(ctx context.Context, options Options) (*Driver, error) {
 		_ = engine.close()
 		return nil, fmt.Errorf("connect to docker engine: %w", err)
 	}
-	return &Driver{engine: engine, options: options}, nil
+	drv := &Driver{engine: engine, options: options}
+	if err := drv.verifyConfiguredOCIRuntime(ctx); err != nil {
+		_ = engine.close()
+		return nil, err
+	}
+	return drv, nil
+}
+
+// OCIRuntime returns the configured OCI runtime override (empty when using the
+// Docker daemon's default runtime).
+func (d *Driver) OCIRuntime() string {
+	return d.options.OCIRuntime
+}
+
+func (d *Driver) verifyConfiguredOCIRuntime(ctx context.Context) error {
+	if d.options.OCIRuntime == "" {
+		return nil
+	}
+	infoCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	pInfo, err := d.InspectPlatformInfo(infoCtx)
+	if err != nil {
+		return fmt.Errorf("verify configured docker oci_runtime %q: %w", d.options.OCIRuntime, err)
+	}
+	if !slices.Contains(pInfo.Runtimes, d.options.OCIRuntime) {
+		return fmt.Errorf("configured docker oci_runtime %q is not registered on Docker Engine (available: %v)", d.options.OCIRuntime, pInfo.Runtimes)
+	}
+	return nil
 }
 
 func newDriver(engine engine, options Options) (*Driver, error) {
@@ -196,6 +236,7 @@ func (d *Driver) createInternal(ctx context.Context, id string, spec instance.Sp
 	init := true
 	request := createRequest{
 		name:            containerName(id),
+		runtime:         d.options.OCIRuntime,
 		image:           d.options.Image,
 		command:         append([]string(nil), d.options.Command...),
 		memoryBytes:     d.options.MemoryBytes,

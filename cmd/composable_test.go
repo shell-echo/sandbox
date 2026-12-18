@@ -97,6 +97,29 @@ func TestNewComposableRuntimeFailClosedGuards(t *testing.T) {
 		t.Fatalf("expected gateway.enabled requirement error, got %v", err)
 	}
 
+	// 3b. Enabled UDS Web Gateway with isolated OCI runtime (gVisor/Kata) MUST fail closed
+	// because SO_PEERCRED requires host-kernel PID namespace alignment.
+	gwComp := *baseComp
+	gwComp.Gateway.Enabled = true
+	gwComp.Gateway.Port = 18085
+	gwComp.UDS.SocketRoot = filepath.Join(t.TempDir(), "uds")
+	if _, _, err := newComposableRuntime(
+		ctx,
+		&config.ApplicationConfig{Mode: config.ApplicationDevelopmentMode},
+		baseServer,
+		&config.RuntimeConfig{
+			Driver: config.RuntimeDockerDriver,
+			Docker: config.RuntimeDockerConfig{
+				User:       "1000:1000",
+				OCIRuntime: "runsc",
+			},
+		},
+		&config.RepositoryConfig{Driver: config.RepositoryMemoryDriver},
+		nil, nil, nil, &gwComp, fake.NewDriver(), nil,
+	); err == nil || !strings.Contains(err.Error(), "SO_PEERCRED") {
+		t.Fatalf("expected SO_PEERCRED fail-closed error for runsc + UDS gateway, got %v", err)
+	}
+
 	// 4. Valid non-web composable runtime (coding only, vscode/jupyter disabled) initializes cleanly.
 	asm, closeFn, err := newComposableRuntime(
 		ctx,

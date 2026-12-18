@@ -1332,6 +1332,7 @@ func newRuntimeDriver(ctx context.Context, runtimeConfig *config.RuntimeConfig) 
 		cfg := runtimeConfig.Docker
 		driver, err := dockerdriver.New(ctx, dockerdriver.Options{
 			Host:                    cfg.Host,
+			OCIRuntime:              cfg.OCIRuntime,
 			Image:                   cfg.Image,
 			PullPolicy:              dockerdriver.PullPolicy(cfg.PullPolicy),
 			MemoryBytes:             cfg.MemoryBytes,

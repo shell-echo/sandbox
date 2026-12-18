@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ type engine interface {
 
 type createRequest struct {
 	name            string
+	runtime         string
 	image           string
 	command         []string
 	env             []string
@@ -182,6 +184,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			User:        request.user,
 		},
 		HostConfig: &container.HostConfig{
+			Runtime:        request.runtime,
 			NetworkMode:    container.NetworkMode("none"),
 			CapDrop:        []string{"ALL"},
 			SecurityOpt:    []string{"no-new-privileges:true"},
@@ -306,6 +309,7 @@ type PlatformInfo struct {
 	OSType          string
 	OperatingSystem string
 	SecurityOptions []string
+	Runtimes        []string
 }
 
 func (e *mobyEngine) info(ctx context.Context) (PlatformInfo, error) {
@@ -313,10 +317,16 @@ func (e *mobyEngine) info(ctx context.Context) (PlatformInfo, error) {
 	if err != nil {
 		return PlatformInfo{}, err
 	}
+	runtimes := make([]string, 0, len(res.Info.Runtimes))
+	for name := range res.Info.Runtimes {
+		runtimes = append(runtimes, name)
+	}
+	slices.Sort(runtimes)
 	return PlatformInfo{
 		OSType:          res.Info.OSType,
 		OperatingSystem: res.Info.OperatingSystem,
 		SecurityOptions: append([]string(nil), res.Info.SecurityOptions...),
+		Runtimes:        runtimes,
 	}, nil
 }
 

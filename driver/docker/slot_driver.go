@@ -208,6 +208,7 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 	}
 	_, err = d.engine.create(opCtx, createRequest{
 		name:           containerName(plan.SlotID),
+		runtime:        d.options.OCIRuntime,
 		image:          plan.Image,
 		command:        append([]string(nil), plan.Command...),
 		env:            append([]string(nil), plan.Env...),

@@ -23,6 +23,8 @@ func TestRuntimeConfigValidate(t *testing.T) {
 		{"command", func(c *RuntimeConfig) { c.Docker.Command = nil }},
 		{"namespace", func(c *RuntimeConfig) { c.Docker.Namespace = "" }},
 		{"controller ID", func(c *RuntimeConfig) { c.Docker.ControllerID = "" }},
+		{"unknown oci_runtime", func(c *RuntimeConfig) { c.Docker.OCIRuntime = "evil-runtime" }},
+		{"oci_runtime with spaces", func(c *RuntimeConfig) { c.Docker.OCIRuntime = "runsc --debug" }},
 	}
 	if err := valid.validate(); err != nil {
 		t.Fatalf("default config: %v", err)
@@ -49,9 +51,13 @@ func TestRuntimeConfigLoadEnvironment(t *testing.T) {
 	t.Setenv("SANDBOX_RUNTIME_DOCKER_OPERATION_TIMEOUT_SECONDS", "12")
 	t.Setenv("SANDBOX_RUNTIME_DOCKER_PULL_TIMEOUT_SECONDS", "34")
 	t.Setenv("SANDBOX_RUNTIME_DOCKER_CONTROLLER_ID", "controller-env")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_OCI_RUNTIME", "runsc")
 
 	if err := Load(""); err != nil {
 		t.Fatalf("Load: %v", err)
+	}
+	if Runtime.Docker.OCIRuntime != "runsc" || !IsIsolatedDockerOCIRuntime(Runtime.Docker.OCIRuntime) {
+		t.Fatalf("OCIRuntime = %q", Runtime.Docker.OCIRuntime)
 	}
 	if Runtime.Driver != RuntimeDockerDriver || Runtime.Docker.Host != "tcp://docker.example:2376" {
 		t.Fatalf("Runtime = %+v", Runtime)

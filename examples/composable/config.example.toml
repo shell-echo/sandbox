@@ -38,6 +38,10 @@ driver = "docker"
 namespace = "local-dev"
 controller_id = "local-dev-controller"
 user = "1000:1000"
+# Optional stronger OCI isolation runtime for CLI/exec slots (e.g. gVisor "runsc"
+# or Kata microVM "kata-runtime"; requires the runtime registered on Docker Engine
+# and cannot be combined with UDS SO_PEERCRED web slots):
+# oci_runtime = "runsc"
 
 [runtime.docker.workspace_storage]
 mode = "docker_volume"

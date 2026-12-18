@@ -1,0 +1,34 @@
+name: Composable Linux E2E
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: composable-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  composable-linux-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: 1.26.8
+          cache: true
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.15"
+      - name: Build sandbox binary
+        run: go build -o "${RUNNER_TEMP}/sandbox" .
+      - name: Run native Linux Composable + Plugin Standard + UDS Web Gateway E2E smoke
+        env:
+          SANDBOX_BIN: ${{ runner.temp }}/sandbox
+        run: ./scripts/linux-composable-smoke.sh

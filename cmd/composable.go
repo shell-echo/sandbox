@@ -247,8 +247,14 @@ func newComposableRuntime(
 		if err := validateSocketRootNonOverlap(compCfg.UDS.SocketRoot, repoCfg, runtimeCfg); err != nil {
 			return nil, noOpComposableClose, err
 		}
+		if runtimeCfg != nil && runtimeCfg.Driver == config.RuntimeDockerDriver && config.IsIsolatedDockerOCIRuntime(runtimeCfg.Docker.OCIRuntime) {
+			return nil, noOpComposableClose, fmt.Errorf("composable UDS web capabilities require host-kernel PID namespace matching (runc) for SO_PEERCRED verification and cannot run with runtime.docker.oci_runtime=%q", runtimeCfg.Docker.OCIRuntime)
+		}
 		if !isDocker {
 			return nil, noOpComposableClose, errors.New("composable UDS web capabilities require runtime.driver=\"docker\" on native Linux")
+		}
+		if config.IsIsolatedDockerOCIRuntime(dockerDrv.OCIRuntime()) {
+			return nil, noOpComposableClose, fmt.Errorf("composable UDS web capabilities require host-kernel PID namespace matching (runc) for SO_PEERCRED verification and cannot run with runtime.docker.oci_runtime=%q", dockerDrv.OCIRuntime())
 		}
 		pInfo, err := dockerDrv.InspectPlatformInfo(ctx)
 		if err != nil {

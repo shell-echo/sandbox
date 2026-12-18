@@ -173,4 +173,12 @@ Hot reload is strictly **atomic and fail-closed**:
 - Startup `RuntimePolicy` ceilings, `plugins_dir`, `blocks_dir`, Gateway/UDS startup state, and WarmPool topology/digests remain immutable (require restart).
 - Enabling a Web/UDS plugin is rejected if Web Gateway / UDS transport were not enabled at startup.
 - Disabling a live capability or tightening its `view_policy` / `SpecDigest` immediately revokes active Gateway streams and cached browser sessions for that slot.
+
+---
+
+## 7. Stronger OCI Isolation (`runsc` / Kata) & Native Linux E2E Verification
+
+- **Optional Stronger Kernel Isolation (`runtime.docker.oci_runtime`)**: For untrusted CLI/exec workloads (e.g., `coding`, `coding-dev`, `flutter`, `rust`), set `runtime.docker.oci_runtime` to an allowlisted OCI runtime registered on your Docker Engine (`runc`, `runsc` for gVisor, `kata` / `kata-runtime` / `kata-qemu` / `kata-clh` / `kata-fc` for Kata microVMs, or `sysbox-runc`). Startup verifies the runtime is registered and fails closed if a non-`runc` runtime is paired with UDS Web slots (whose `SO_PEERCRED` peer checks require host-kernel PID namespace alignment).
+- **One-Click Native Linux Host Smoke**: Run [`scripts/linux-composable-smoke.sh`](../scripts/linux-composable-smoke.sh) on any native Linux Docker host (also enforced automatically on every PR/push via [`.github/workflows/composable-e2e.yml`](../.github/workflows/composable-e2e.yml)) to verify plugin scaffolding, Docker builds, auto-routed exec, stateful Python contexts, SHA-256 snapshots, zero-restart hot reload, and UDS Web Gateway `view`-mode fencing + revocation with zero leftover containers.
+
 - Updating cosmetic metadata (`version`, `category`, `tags`, `source`) does not change `SpecDigest` and will not tear down running slots; updating `env`, `image`, `command`, `tmpfs`, or `resources` updates `SpecDigest` cleanly.

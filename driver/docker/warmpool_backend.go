@@ -120,6 +120,7 @@ func (b *WarmPoolBackend) CreateIdle(ctx context.Context, profile string) (warmp
 	}
 	_, err = b.driver.engine.create(opCtx, createRequest{
 		name:        containerName(id),
+		runtime:     b.driver.options.OCIRuntime,
 		image:       spec.Image,
 		command:     append([]string(nil), cmd...),
 		env:         append([]string(nil), spec.Env...),
