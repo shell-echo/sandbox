@@ -212,6 +212,21 @@ func (d *Driver) createInternal(ctx context.Context, id string, spec instance.Sp
 	}
 	operationCtx, cancel := d.operationContext(ctx)
 	defer cancel()
+	if prep, ok := d.engine.(workspaceVolumePreparer); ok {
+		volName := ""
+		volTarget := instance.WorkspaceTargetPath
+		if mountPlan != nil && mountPlan.Kind == instance.WorkspaceMountVolume && !mountPlan.ReadOnly {
+			volName = mountPlan.Source
+			volTarget = mountPlan.Target
+		} else if mountPlan == nil && spec.WorkspaceVolume != "" {
+			volName = spec.WorkspaceVolume
+		}
+		if volName != "" {
+			if err := prep.prepareWorkspaceVolumeOwnership(operationCtx, d.options.Image, volName, volTarget, d.options.User, d.options.Namespace, d.options.ControllerID); err != nil {
+				return fmt.Errorf("prepare workspace volume ownership: %w", err)
+			}
+		}
+	}
 	if _, err := d.engine.create(operationCtx, request); err != nil {
 		return fmt.Errorf("create docker container: %w", err)
 	}

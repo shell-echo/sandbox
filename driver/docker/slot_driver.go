@@ -180,6 +180,13 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 	initProc := true
 	opCtx, cancel := d.operationContext(ctx)
 	defer cancel()
+	if mountCopy != nil && mountCopy.Kind == instance.WorkspaceMountVolume && !mountCopy.ReadOnly {
+		if prep, ok := d.engine.(workspaceVolumePreparer); ok {
+			if err := prep.prepareWorkspaceVolumeOwnership(opCtx, plan.Image, mountCopy.Source, mountCopy.Target, plan.User, d.options.Namespace, d.options.ControllerID); err != nil {
+				return fmt.Errorf("prepare workspace volume ownership: %w", err)
+			}
+		}
+	}
 	_, err = d.engine.create(opCtx, createRequest{
 		name:           containerName(plan.SlotID),
 		image:          plan.Image,

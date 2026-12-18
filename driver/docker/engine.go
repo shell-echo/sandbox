@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -77,6 +78,7 @@ type managedContainer struct {
 type mobyEngine struct {
 	client    *client.Client
 	pullToken chan struct{}
+	volPrepMu sync.Mutex
 }
 
 func newMobyEngine(host string) (*mobyEngine, error) {
@@ -147,19 +149,21 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			})
 		case instance.WorkspaceMountVolume:
 			mounts = append(mounts, mount.Mount{
-				Type:     mount.TypeVolume,
-				Source:   request.workspaceMount.Source,
-				Target:   request.workspaceMount.Target,
-				ReadOnly: request.workspaceMount.ReadOnly,
+				Type:          mount.TypeVolume,
+				Source:        request.workspaceMount.Source,
+				Target:        request.workspaceMount.Target,
+				ReadOnly:      request.workspaceMount.ReadOnly,
+				VolumeOptions: &mount.VolumeOptions{NoCopy: true},
 			})
 		default:
 			return "", fmt.Errorf("unsupported workspace mount kind %q", request.workspaceMount.Kind)
 		}
 	} else if request.workspaceVolume != "" {
 		mounts = append(mounts, mount.Mount{
-			Type:   mount.TypeVolume,
-			Source: request.workspaceVolume,
-			Target: instance.WorkspaceTargetPath,
+			Type:          mount.TypeVolume,
+			Source:        request.workspaceVolume,
+			Target:        instance.WorkspaceTargetPath,
+			VolumeOptions: &mount.VolumeOptions{NoCopy: true},
 		})
 	}
 	if len(request.extraMounts) > 0 {
