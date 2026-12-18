@@ -66,6 +66,10 @@ func TestParseValidManifest(t *testing.T) {
 	if m.Spec.Lifecycle == nil || m.Spec.Lifecycle.IdleDetachTTLSeconds != 600 {
 		t.Fatalf("unexpected lifecycle: %+v", m.Spec.Lifecycle)
 	}
+	// SemVer 2.0.0 prerelease + build metadata must also be accepted.
+	if _, err := Parse([]byte(strings.Replace(validFlutterManifest, "version: 1.0.0", "version: 1.2.3-rc.1+build.7", 1))); err != nil {
+		t.Fatalf("expected valid SemVer 2.0.0 with build metadata to pass, got %v", err)
+	}
 }
 
 func TestParseRejectsDuplicateKeysAliasesUnknownFieldsAndMultiDoc(t *testing.T) {
