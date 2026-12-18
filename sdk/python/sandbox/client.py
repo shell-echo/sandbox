@@ -320,7 +320,10 @@ class SandboxClient:
                 except json.JSONDecodeError as exc:
                     raise SandboxError(resp.status, "invalid JSON response", payload=raw) from exc
         except urllib.error.HTTPError as exc:
-            raw = exc.read().decode("utf-8", errors="replace")
+            try:
+                raw = exc.read().decode("utf-8", errors="replace")
+            finally:
+                exc.close()
             try:
                 parsed = json.loads(raw) if raw else None
             except json.JSONDecodeError:

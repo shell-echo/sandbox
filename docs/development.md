@@ -7,8 +7,8 @@
 - **Go**: Go 1.26+ (`go.mod` specifies the minimum version; CI runs Go `1.26.8`).
 - **Docker**: Required for container driver, PostgreSQL, Valkey, and smoke integration tests.
 - **kubectl**: Required for validating Kubernetes Kustomize overlays.
-- **Python 3.10+** (optional): Required for running `sdk/python/` unit tests.
-- **Node.js 24 LTS** (optional): Required for building and testing `sdk/typescript/`.
+- **Python 3.10+** (optional; verified up to Python `3.15.3`): Required for running `sdk/python/` unit tests.
+- **Node.js 26 LTS** (optional; verified on `26.15.1` and `24.21.0`): Required for building and testing `sdk/typescript/`.
 - **Apple Container CLI** (macOS optional): Required only for Apple Container app-image smoke verification (`./scripts/apple-container-smoke.sh`).
 
 ---
