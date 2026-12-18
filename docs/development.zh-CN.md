@@ -8,7 +8,8 @@
 - **Docker**：用于容器驱动、PostgreSQL、Valkey 与烟测集成测试。
 - **kubectl**：用于校验 Kubernetes Kustomize 配置。
 - **Python 3.10+**（可选）：用于运行 `sdk/python/` 单元测试。
-- **Apple Container CLI**（macOS 可选）：仅在测试 Apple Container 驱动时需要。
+- **Node.js 24 LTS**（可选）：用于构建与测试 `sdk/typescript/`。
+- **Apple Container CLI**（macOS 可选）：仅在执行 Apple Container 烟测（`./scripts/apple-container-smoke.sh`）时需要。
 
 ---
 
@@ -39,7 +40,7 @@ go vet ./...
 ```bash
 go run ./cmd/verify-contract
 go run ./cmd/verify-product-contract
-go run ./cmd/run-conformance
+tmp="$(mktemp -d)" && go build -buildvcs=true -o "$tmp/run-conformance" ./cmd/run-conformance && "$tmp/run-conformance" -source-root . -race -shuffle
 ```
 
 > **契约不可变原则**：除非有意升级契约锁版本，否则不要修改、移动或重排 `contract/` 与 `product-contract/` 下被锁定的文件（未锁定的 README 除外）。

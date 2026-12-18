@@ -3,8 +3,8 @@
 - Status: accepted
 - Date: 2026-09-22
 
-Current amendment: [prelaunch runtime path consolidation](#2026-10-25-prelaunch-runtime-path-consolidation).
-The user's prelaunch policy supersedes the2026-10-05 requirement to retain
+Current amendment: prelaunch runtime path consolidation (2026-10-25).
+The user's prelaunch policy supersedes the 2026-10-05 requirement to retain
 historical V1 runtime compatibility. Historical rulings below remain unchanged
 as records; current safety gates and original receipts are preserved.
 

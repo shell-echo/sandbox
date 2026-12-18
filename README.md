@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Composable AI Agent Infrastructure — zero-trust Linux sandboxes for coding, browsers, 30fps cloud desktops, and on-demand VS Code / Jupyter.</strong><br/>
-  Contract-locked Provider API · Unified on-demand capability slots (`0/0` zero-resident) · Same-screen human takeover &amp; instant 403 revocation
+  Contract-locked Provider API · Unified on-demand capability slots (<code>0/0</code> zero-resident) · Same-screen human takeover &amp; instant 403 revocation
 </p>
 
 <p align="center">
@@ -59,7 +59,7 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
 - **Contract-Locked Production Surfaces**: Provider (`contract/`, `compatibility/sandbox/contract.lock.json`) and Product (`product-contract/`) OpenAPI, JSON Schemas, semantic rules, fixtures, and conformance suites remain independently locked and decoupled from Local Composable endpoints.
 - **Unified Composable Capability Layer** ([Composable Capabilities Guide](docs/composable-capabilities.md)):
   - **`coding` Baseline** — ultra-lightweight Linux coding & remote shell base (`13 MiB`, `169 ms` cold / `39 ms` warm, non-root RO rootfs) providing bounded exec, interactive PTY terminal, and artifact transfer.
-  - **Peer On-Demand Pluggable Capabilities** — share one Workspace on demand across **`browser`** (Chromium + egress gateway + CDP fencing + PG action-history witness), **`desktop`** (isolated desktop + brokered session handoff + recording), **`vscode`** (`code-server`, default-disabled `0/0` over isolated Linux UDS), **`jupyter`** (`JupyterLab`, default-disabled `0/0` over isolated Linux UDS), and **custom declarative capabilities** (`[capabilities.<id>]`, `adapter = "exec"`), plus the optional single-container `full` composite image.
+  - **Peer On-Demand Pluggable Capabilities** — share one Workspace on demand across **`browser`** (Chromium + egress gateway + CDP fencing + PG action-history witness), **`desktop`** (isolated desktop + brokered session handoff + recording), **`vscode`** (`code-server`, default-disabled `0/0` over isolated Linux UDS), **`jupyter`** (`JupyterLab`, default-disabled `0/0` over isolated Linux UDS), and **custom declarative capabilities** (`[capabilities.<id>]`, `adapter = "exec"` or `adapter = "web-http"`), plus the optional single-container `full` composite image.
   - **Surface Boundary**: `coding`, `browser`, and `desktop` run across both the contract-locked Provider/Product production roles and Local single-host workflows; declarative `/composable/*` slot orchestration and UDS Web Gateway (`vscode`/`jupyter`) belong exclusively to the Local `sandbox serve` surface (`fail-closed` in production mode).
 - **Security & Isolation Baseline**: Non-root execution (`1000:1000`), read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, seccomp profiles, internal mTLS/PKI with witness/CRL revocation guards, scoped secret/KMS registries, and fail-closed startup validation.
 - **Agent Framework Ready (MCP, SDKs & DeerFlow)**: Built-in stdio MCP Server (`cmd/mcp-server`, with automatic `/composable/capabilities` discovery), zero-dependency Python & TypeScript SDKs (`sdk/`, covering `/instances`, `/composable/*` with `ETag`/`If-Match` & Grant revocation, plus the `SandboxViewer` WebRTC live player and zero-transcode `.webm` recording export — see [Streaming & Recording](docs/streaming-and-recording.md)), and a drop-in **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`** (`sandbox.deerflow:DeerFlowSandboxProvider`) so `sandbox` can serve directly as DeerFlow's isolated container sandbox without modifying DeerFlow ([DeerFlow Integration Guide](docs/deerflow-integration.md)).
@@ -173,7 +173,7 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | `gateway/` | Streaming gateway, CDP fencing, capacity, and revocation |
 | `guestagent/` | Guest agent protocol, file operations, and development handlers |
 | `roleprocess/` | Process composition for Product, Provider, Gateway, and Guest roles |
-| `driver/` | Container runtime drivers (Docker, Apple Container) |
+| `driver/` | Container runtime drivers (`driver/docker/`, `driver/fake/`; Apple Container is supported via app-image packaging & smoke workflows) |
 | `internal/` | Internal security, TLS/PKI, egress, backup, telemetry, rollout, and supply-chain packages |
 | `deploy/kubernetes/` | Kubernetes `development/` and `production/` Kustomize overlays |
 | `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `vscode`, `jupyter`, and optional `full` composite) |

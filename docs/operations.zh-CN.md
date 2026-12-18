@@ -9,7 +9,7 @@
 1. **经过认证的可信多租户 Linux 生产部署**（`linux/amd64` 与 `linux/arm64/v8`）：
    - **Compact 精简生产模式**（`deploy/docker-compose.prod.yml`，2–4 GiB 控制面底噪，适合普通 4C8G / 8C16G 云主机或中小集群）；
    - **Strict 严格分离模式**与 **Kubernetes 生产配置**（`deploy/kubernetes/production`），搭配 PostgreSQL 16、Valkey 8 与 S3 兼容对象存储。
-2. **有界单机 macOS 开发**：基于 Apple Container CLI（`driver/applecontainer`）。
+2. **有界单机 macOS 开发**：基于 Apple Container CLI 应用镜像烟测工作流（`./scripts/apple-container-smoke.sh`）。
 
 ### 显式非声明
 

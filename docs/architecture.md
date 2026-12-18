@@ -16,7 +16,7 @@
    - Persists state in PostgreSQL (`product/adapter/postgres`) and object payloads in S3-compatible storage (`product/adapter/blob/s3`).
    - Composes Provider and Gateway roles through clean adapter boundaries.
 3. **Local Management & Composable Surface (`server/`, `instance/`, `internal/composable/`, `driver/`)**
-   - Exposes the standalone `/instances` HTTP API (Docker and macOS Apple Container) and the declarative `/composable/*` capability surface (`sandbox serve`, real container slots backed by Docker, and UDS Web Gateway restricted to native Linux local Docker; non-Docker local drivers use the in-memory slot allocator).
+   - Exposes the standalone `/instances` HTTP API (Docker and in-memory fake drivers) and the declarative `/composable/*` capability surface (`sandbox serve`, real container slots backed by Docker, and UDS Web Gateway restricted to native Linux local Docker; non-Docker local drivers use the in-memory slot allocator).
    - Remains completely decoupled from the locked Provider and Product wire contracts; Local Composable / UDS Web Gateway stays fail-closed in `application.mode = "production"`.
 
 ![Sandbox System Architecture](assets/architecture.svg)
@@ -31,14 +31,14 @@
 
 Capabilities compose around a shared Workspace using a lightweight `coding` baseline plus peer on-demand slots:
 
-- **`coding` Baseline (`profiles/coding-shell/`, `provider/coding/`, `provider/terminal/`, `provider/artifact/`)**
+- **`coding` Baseline (`profiles/coding-shell/`, `provider/exec/`, `provider/terminal/`, `provider/artifact/`)**
   - Containerized development workspace with bounded command execution, interactive PTY streaming, and artifact upload/download with optional malware scanning.
 - **`browser` (`profiles/browser/`, `provider/browser/`, `gateway/cdpfence/`)**
   - Chromium runtime behind an egress gateway and CDP fencing proxy, backed by Redis/Valkey capacity & revocation stores and a least-privilege PostgreSQL action-history witness.
 - **`desktop` (`profiles/desktop/`, `provider/desktop/`, `internal/desktopbroker/`)**
   - Isolated desktop sandbox with brokered session handoff and optional encrypted session recording.
 - **`vscode`, `jupyter`, and Custom Declarative Capabilities (`profiles/vscode/`, `profiles/jupyter/`, `internal/composable/`)**
-  - Default-disabled (`0/0` zero-resident) on-demand capabilities compiled into the Local `sandbox serve` Capability Registry alongside `coding`/`browser`/`desktop` and user-declared `[capabilities.<id>]` (`adapter = "exec"`) entries, with origin-isolated native Linux UDS Web Gateway and real-time WebSocket/HTTP stream revocation ([Composable Capability Layer Guide](composable-capabilities.md)).
+  - Default-disabled (`0/0` zero-resident) on-demand capabilities compiled into the Local `sandbox serve` Capability Registry alongside `coding`/`browser`/`desktop` and user-declared `[capabilities.<id>]` (`adapter = "exec"` or `adapter = "web-http"`) entries, with origin-isolated native Linux UDS Web Gateway and real-time WebSocket/HTTP stream revocation ([Composable Capability Layer Guide](composable-capabilities.md)).
 - **Optional `full` Composite Image (`profiles/full/`)**
   - Bundles Python 3, Node.js, Chromium, and Xvfb/Openbox (deliberately omitting heavy VS Code Server and Jupyter) while keeping non-root execution and custom seccomp for lightweight single-host deployment.
 
@@ -55,7 +55,7 @@ Capabilities compose around a shared Workspace using a lightweight `coding` base
 | Provider | `providerapi/`, `provider/` | Admission, capability discovery, async lifecycle, restricted networking, coding/browser/desktop execution |
 | Product | `productapi/`, `productweb/`, `product/` | Workspace domain, HTTP API, web BFF, PostgreSQL/S3/guest/recording adapters |
 | Gateway & Guest | `gateway/`, `guestagent/` | Streaming proxy, CDP fencing, shared capacity/revocation, in-sandbox file & development handlers |
-| Runtime Drivers | `driver/docker/`, `driver/applecontainer/` | Container engine adapters with focused optional capability interfaces |
+| Runtime Drivers | `driver/docker/`, `driver/fake/` | Container engine adapters with focused optional capability interfaces |
 | Security & Infrastructure | `internal/workloadpki/`, `internal/workloadtlsagent/`, `internal/secretref/`, `internal/breakglass/`, `internal/artifactverify/` | Internal mTLS/PKI, CRL/witness guards, scoped secrets/KMS, break-glass, startup artifact verification |
 | Operations Libraries | `internal/backup/`, `internal/telemetry/`, `internal/rollout/` | Backup/PITR verification, low-cardinality metrics/SLO/W3C trace continuity, rollout/canary/DR planning |
 

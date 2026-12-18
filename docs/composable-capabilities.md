@@ -2,7 +2,7 @@
 
 [简体中文](composable-capabilities.zh-CN.md)
 
-The Local Composable capability layer provides a startup-compiled, runtime-immutable declarative **Capability Registry** where `coding` serves as the lightweight baseline and peer capabilities (`browser`, `desktop`, `vscode`, `jupyter`, and user-declared `[capabilities.<id>]` `exec` capabilities) attach and detach on demand around one persistent **Local Workspace Session**. Browser-facing IDE capabilities (`vscode` / `code-server` and `jupyter` / `JupyterLab`) are served through an origin-isolated **Unix Domain Socket (UDS) Web Gateway**.
+The Local Composable capability layer provides a startup-compiled, runtime-immutable declarative **Capability Registry** where `coding` serves as the lightweight baseline and peer capabilities (`browser`, `desktop`, `vscode`, `jupyter`, and user-declared `[capabilities.<id>]` `exec` or `web-http` capabilities) attach and detach on demand around one persistent **Local Workspace Session**. Browser-facing IDE and custom web capabilities (`vscode` / `code-server`, `jupyter` / `JupyterLab`, and `adapter = "web-http"`) are served through an origin-isolated **Unix Domain Socket (UDS) Web Gateway**.
 
 > **Scope & Contract Boundary**
 > Declarative `/composable/*` orchestration and the UDS Web Gateway belong exclusively to the Local `sandbox serve` surface. They do **not** modify the locked Provider Contract (`contract/`), Product Contract (`product-contract/`), or production Kubernetes overlays (`deploy/kubernetes/production/`). Enabling Local Composable / Web IDE — or starting in production mode while a persisted local composable state file is present or cannot be verified absent — remains fail-closed when `application.mode = "production"`.
@@ -18,7 +18,7 @@ The Local Composable capability layer provides a startup-compiled, runtime-immut
 | **Enabled + Warm** (`workspace_mount_mode = "none"`, non-UDS only) | Bounded standby pool | Bounded | Bounded | Active only for warm-eligible capabilities |
 | **Detached** | None | `0` | `0` (container & UDS dir removed) | `0` |
 
-Adding a new command-based capability (`adapter = "exec"`) requires only a declarative `[capabilities.<id>]` block in `config.toml` (or an imported internal `blocks/` manifest) with no orchestration code changes.
+Adding a new command-based capability (`adapter = "exec"`) or custom UDS web capability (`adapter = "web-http"`) requires only a declarative `[capabilities.<id>]` block in `config.toml` (or an imported internal `blocks/` manifest) with no orchestration code changes.
 
 ---
 

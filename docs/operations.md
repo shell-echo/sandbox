@@ -7,7 +7,7 @@
 This release is validated for:
 
 1. **Authenticated, trusted multi-tenant Linux deployments** (`linux/amd64` and `linux/arm64/v8`) using hardened Docker containers or Kubernetes (`deploy/kubernetes/production`), backed by PostgreSQL 16, Redis/Valkey 8, and S3-compatible object storage.
-2. **Bounded single-host macOS development** using the Apple Container CLI (`driver/applecontainer`).
+2. **Bounded single-host macOS development** using the Apple Container CLI app-image smoke workflow (`./scripts/apple-container-smoke.sh`).
 
 ### Explicit Non-Claims
 

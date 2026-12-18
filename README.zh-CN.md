@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>可组合 AI Agent 基础设施 — 面向代码、浏览器、30fps 云桌面与按需 VS Code / Jupyter 的零信任 Linux 容器沙箱。</strong><br/>
-  契约锁定 Provider API · 统一按需能力槽位（`0/0` 零常驻） · 同屏人工接管与 403 会话期内实时吊销
+  契约锁定 Provider API · 统一按需能力槽位（<code>0/0</code> 零常驻） · 同屏人工接管与 403 会话期内实时吊销
 </p>
 
 <p align="center">
@@ -59,7 +59,7 @@
 - **契约锁定的生产接口面**：Provider（`contract/`、`compatibility/sandbox/contract.lock.json`）与 Product（`product-contract/`）的 OpenAPI、JSON Schema、语义规则、测试夹具与一致性测试套件保持独立锁定，与本地 Composable 接口彻底解耦。
 - **统一可组合能力层**（详见 [可组合能力层指南](docs/composable-capabilities.zh-CN.md)）：
   - **`coding` 轻量底座**：极轻 Linux 代码与远程 Shell 底座（`13 MiB`，`169 ms` 冷启 / `39 ms` 预热，非 root 只读根），提供受控命令执行、交互式 PTY 终端与制品传输。
-  - **平级按需插拔能力**：围绕同一 Workspace 按需热插拔 **`browser`**（Chromium + 出口网关 + CDP 围栏 + PostgreSQL 操作历史见证）、**`desktop`**（隔离桌面 + 受控会话交接 + 加密录制）、**`vscode`**（`code-server`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）、**`jupyter`**（`JupyterLab`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）以及**自定义声明式能力**（`[capabilities.<id>]`，`adapter = "exec"`），并保留可选的单容器 `full` 复合镜像。
+  - **平级按需插拔能力**：围绕同一 Workspace 按需热插拔 **`browser`**（Chromium + 出口网关 + CDP 围栏 + PostgreSQL 操作历史见证）、**`desktop`**（隔离桌面 + 受控会话交接 + 加密录制）、**`vscode`**（`code-server`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）、**`jupyter`**（`JupyterLab`，默认禁用 `0/0` 零常驻，原生 Linux UDS 隔离）以及**自定义声明式能力**（`[capabilities.<id>]`，`adapter = "exec"` 或 `adapter = "web-http"`），并保留可选的单容器 `full` 复合镜像。
   - **接口面边界说明**：`coding`、`browser`、`desktop` 同时贯穿契约锁定的 Provider/Product 生产角色与本地单机场景；声明式 `/composable/*` 槽位编排与 UDS Web Gateway（`vscode`/`jupyter`）仅属于本地 `sandbox serve` 控制面（生产模式 fail-closed）。
 - **安全与隔离基线**：非 root 运行（`1000:1000`）、只读根文件系统、`--cap-drop ALL`、`no-new-privileges`、seccomp 策略、内部 mTLS/PKI 与 CRL 吊销护栏、分域密钥/KMS 注册表，以及不安全配置启动即拒绝（fail-closed）。
 - **Agent 框架开箱即用（MCP、SDK、DeerFlow 与实时视频流）**：内置标准 stdio MCP Server（`cmd/mcp-server`，支持自动发现 `/composable/capabilities`）、零依赖 Python/TypeScript SDK（`sdk/`，完整覆盖 `/instances`、带 `ETag`/`If-Match` 与 Grant 吊销的 `/composable/*`，以及 `SandboxViewer` WebRTC 实时播放器与零转码 `.webm` 录屏导出，详见 [实时视频流与录屏指南](docs/streaming-and-recording.zh-CN.md)），以及内置的 **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`**（`sandbox.deerflow:DeerFlowSandboxProvider`），可直接作为 DeerFlow 的零信任容器沙箱后端使用，无需改动 DeerFlow 源码（详见 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)）。
@@ -173,7 +173,7 @@ docker compose -f deploy/docker-compose.yml up -d
 | `gateway/` | 流式网关、CDP 围栏、容量协调与实时吊销 |
 | `guestagent/` | 沙箱内 Guest Agent 协议、文件操作与开发环境处理器 |
 | `roleprocess/` | Product、Provider、Gateway 与 Guest 进程装配 |
-| `driver/` | 容器运行时驱动（Docker、Apple Container） |
+| `driver/` | 容器运行时驱动（`driver/docker/`、`driver/fake/`；Apple Container 通过应用镜像与烟测工作流支持） |
 | `internal/` | 安全隔离、TLS/PKI、出口策略、备份、可观测性、预热池与动态槽位编排 |
 | `deploy/kubernetes/` | Kubernetes `development/` 与 `production/` Kustomize 编排清单 |
 | `profiles/` | 运行时镜像构建上下文（`coding-shell`、`browser`、`desktop`、`vscode`、`jupyter` 与可选 `full` 复合镜像） |

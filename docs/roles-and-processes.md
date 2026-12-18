@@ -6,7 +6,9 @@
 
 | Command | Purpose |
 | :--- | :--- |
-| `sandbox serve` | Local standalone `/instances` management API for Docker or Apple Container development. |
+| `sandbox init` | Generates `config.toml`, `.env`, and `0700` secret directories for `dev`, `compose`, or `compact-prod` profiles. |
+| `sandbox doctor` | Runs preflight checks (Docker / Apple Container, config & production gate validation, port conflicts) with remediation hints. |
+| `sandbox serve` | Local single-host `/instances` and declarative `/composable/*` management API (including `/instances/:id/exec`, UDS Web Gateway, and `/metrics`). |
 | `sandbox product serve` | Product API and Web BFF server (workspaces, sandboxes, grants, and composed capabilities). |
 | `sandbox product migrate` | Applies versioned PostgreSQL schema migrations for the Product store. |
 | `sandbox provider serve` | Contract-locked Provider execution server (Coding, Browser, or Desktop profile). |
@@ -19,6 +21,7 @@
 
 | Binary | Responsibility |
 | :--- | :--- |
+| `mcp-server` | Standard JSON-RPC 2.0 stdio **MCP Server** exposing `/instances`, `sandbox_exec`, and dynamically discovered `/composable/*` workspace/slot tools to AI agents. |
 | `certificate-controller` | Issues and rotates internal workload TLS certificates and CRLs. |
 | `workload-credential-controller` | Manages scoped workload credential issuance and revocation. |
 | `workload-tls-agent` | Local sidecar/daemon serving workload mTLS identities over Unix sockets with clean quiesce shutdown. |

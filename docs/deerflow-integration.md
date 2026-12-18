@@ -30,7 +30,7 @@ docker build -t sandbox-full:local profiles/full
 ```
 
 > [!IMPORTANT]
-> Do **not** pair `workspace_volume` with stock `alpine:3.23` + `user = "65532:65532"`. Because stock Alpine does not pre-create `/mnt/user-data` owned by `65532:65532`, Docker initializes the named volume as `root:root (0755)` and non-root writes fail with `Permission denied`. `profiles/full` pre-creates `/mnt/user-data/{workspace,uploads,outputs}` owned by `1000:1000`, so Docker copies that ownership onto every newly created thread volume automatically.
+> `profiles/full` bundles `bash`, `python3`, and GNU `find`/`grep` expected by DeerFlow agents. The local Docker driver always mounts `workspace_volume` with `NoCopy=true` and automatically prepares ownership on freshly created named volumes (`1000:1000` or the configured container UID/GID) via an unstarted carrier container so non-root writes to `/mnt/user-data` succeed without relying on Docker copy-up.
 
 ### 2. Start `sandbox serve` with the Docker Driver
 
@@ -88,7 +88,7 @@ All options are placed under `sandbox:` in DeerFlow's `config.yaml`:
 | :--- | :--- | :--- |
 | `use` | — | Must be `sandbox.deerflow:DeerFlowSandboxProvider` (or alias `sandbox.deerflow:ShellEchoSandboxProvider`). |
 | `endpoint` | `$SANDBOX_URL` or `http://127.0.0.1:8080` | Base URL of `sandbox serve`. |
-| `api_token` | `$SANDBOX_TOKEN` or unset | Optional bearer token sent via `Authorization: Bearer ...` when talking through an authenticating reverse proxy or auth-enabled endpoint (local `sandbox serve` binds `127.0.0.1` for trusted local callers without built-in bearer middleware). |
+| `api_token` | `$SANDBOX_TOKEN` or unset | Optional bearer token sent via `Authorization: Bearer ...` when `sandbox serve` enables `[server.api_auth] mode = "bearer_file"` (or sits behind an authenticating reverse proxy). |
 | `request_timeout` | `60` | Base HTTP request timeout in seconds (keep `>= bash_command_timeout + 15`; `SandboxClient.exec_command` also raises per-exec HTTP timeout automatically). |
 | `bash_command_timeout` | `120` | Per-command timeout in seconds (clamped to `/instances/:id/exec` max `300`). |
 | `environment` | `{}` | Default POSIX environment variables injected into every command execution. |
@@ -106,7 +106,7 @@ All options are placed under `sandbox:` in DeerFlow's `config.yaml`:
 
 - **Air-gapped network (`NetworkMode=none`)**: The local Docker driver enforces `NetworkMode=none`, and `DeerFlowSandboxProvider.sandbox_network_mode()` advertises `"isolated"`. Commands inside the container cannot make outbound internet requests (such as `pip install` or `curl` to external hosts). For controlled outbound browser/agent access, deploy the full Product/Provider stack with the Egress Gateway.
 - **Exec bounds & timeout semantics**: `/instances/:id/exec` enforces `32 KiB` max command bytes, `256 KiB` max captured stdout/stderr bytes, `64` max env vars (`32 KiB` total), and `300s` max timeout. File transfers (`write_file`, `update_file`, `read_file`, `download_file`) chunk payloads across those bounds: reads verify exact per-chunk and total lengths against the initial `wc -c` probe (assuming no concurrent external writer mutates the path), and non-append writes stage into a sibling temp file, reject existing directory targets (assuming no concurrent external path swap), verify non-empty byte counts, and atomically `mv -f` onto target (replacing the file inode with container default umask). When an exec request times out, the server cancels the caller wait and detaches the exec stream; any residual background child processes remain bounded by the container's `PidsLimit`/CPU/memory quotas and are terminated when the container is stopped or released.
-- **Local `/instances` trust boundary**: The local management API (`sandbox serve`) binds `127.0.0.1:8080` by default for trusted local callers and does not enforce bearer token authentication on its own. If you expose it across hosts, place it behind an authenticating mTLS/Bearer reverse proxy (or use the authenticated Product/Provider control plane).
+- **Local `/instances` trust boundary**: The local management API (`sandbox serve`) binds `127.0.0.1:8080` by default for trusted local callers; you can enable built-in scoped bearer authentication via `[server.api_auth] mode = "bearer_file"` (with `SIGHUP` hot-reload). If you expose it across hosts, combine it with TLS/mTLS reverse proxy termination or deploy the full authenticated Product/Provider control plane.
 - **Named volume cleanup & pluggable storage backends**: Releasing a sandbox stops and removes its container while preserving `/mnt/user-data` in the configured backend (`docker_volume`, `posix`, or `s3`). For `s3` snapshot mode, raise `request_timeout` to accommodate hydrate/flush latency and review [Local Workspace Storage](workspace-storage.md) for symlink limits, CAS conflict protection (`409 instance.workspace_protected`), and retention guidance.
 - **Verification**: Run the Python SDK unit tests (zero external dependencies required):
 

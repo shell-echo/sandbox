@@ -8,7 +8,7 @@
 | :--- | :--- |
 | `sandbox init` | 按 `dev` / `compose` / `compact-prod` 档位一键生成 `config.toml`、`.env` 与 `0700` 密钥目录。 |
 | `sandbox doctor` | 一键环境体检（Docker / Apple Container、配置合法性、端口占用）并给出修复提示。 |
-| `sandbox serve` | 本地单机 `/instances` 管理 API（含 `/instances/:id/exec` 与 `/metrics`）。 |
+| `sandbox serve` | 本地单机 `/instances` 与声明式 `/composable/*` 管理 API（含 `/instances/:id/exec`、UDS Web Gateway 与 `/metrics`）。 |
 | `sandbox product serve` | Product API 与 Web BFF 服务（工作区、沙箱、授权、文件、传输、录制）。 |
 | `sandbox product migrate` | 执行 Product PostgreSQL 数据库表结构迁移。 |
 | `sandbox provider serve` | 契约锁定的 Provider 执行面进程（Coding / Browser / Desktop）。 |
@@ -21,7 +21,7 @@
 
 | 二进制 | 职责 |
 | :--- | :--- |
-| `mcp-server` | 标准 JSON-RPC 2.0 stdio **MCP Server**，向 AI Agent 暴露沙箱生命周期与 `sandbox_exec` 工具。 |
+| `mcp-server` | 标准 JSON-RPC 2.0 stdio **MCP Server**，向 AI Agent 暴露 `/instances`、`sandbox_exec` 以及自动发现的 `/composable/*` 工作区与能力槽位工具。 |
 | `certificate-controller` | 签发并轮换内部工作负载 TLS 证书与 CRL。 |
 | `workload-credential-controller` | 管理分域工作负载凭据签发与吊销。 |
 | `workload-tls-agent` | 通过本地 Unix Socket 为各角色提供 mTLS 身份并支持静默优雅停机。 |

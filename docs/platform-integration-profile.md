@@ -219,7 +219,7 @@ integration:
   revocation, downstream fencing, independently operated witness/restore
   domains, and fail-closed quarantine/resume controls.
 - Keep artifact publication and billing outside the Provider evidence routes.
-- Run the locked Contract verifier and the clean VCS-built 53-case local Suite
+- Run the locked Contract verifier and the clean VCS-built 71-case local Suite
   Runner. Run the distinct six-case remote discovery profile against a
   separately started Provider, and qualify a separately implemented black-box
   caller as its own evidence gate.

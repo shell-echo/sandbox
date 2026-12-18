@@ -30,7 +30,7 @@ docker build -t sandbox-full:local profiles/full
 ```
 
 > [!IMPORTANT]
-> 请**不要**直接使用默认 `alpine:3.23` + `user = "65532:65532"` 搭配 `workspace_volume`。原生 Alpine 镜像内未预建属主为 `65532:65532` 的 `/mnt/user-data`，Docker 初始化命名卷时会将其设为 `root:root (0755)`，导致非 root 写入报 `Permission denied`。`profiles/full` 已预建并 `chown -R 1000:1000 /mnt/user-data`，Docker 会自动将该属主权限同步到每个新建线程卷。
+> `profiles/full` 内置 DeerFlow Agent 依赖的 `bash`、`python3` 与 GNU `find`/`grep`。本地 Docker 驱动挂载 `workspace_volume` 时固定启用 `NoCopy=true`，并在新建命名卷时通过无启动 carrier 容器自动初始化目录属主（`1000:1000` 或配置的容器 UID/GID），确保非 root 写入 `/mnt/user-data` 无需依赖 Docker copy-up。
 
 ### 2. 使用 Docker 驱动启动 `sandbox serve`
 
@@ -88,7 +88,7 @@ sandbox:
 | :--- | :--- | :--- |
 | `use` | — | 设为 `sandbox.deerflow:DeerFlowSandboxProvider`（或别名 `sandbox.deerflow:ShellEchoSandboxProvider`）。 |
 | `endpoint` | `$SANDBOX_URL` 或 `http://127.0.0.1:8080` | `sandbox serve` 的 HTTP 地址。 |
-| `api_token` | `$SANDBOX_TOKEN` 或空 | 可选 Bearer Token（通过 `Authorization: Bearer ...` 传递），适用于前置鉴权反向代理或开启认证的服务端；本地 `sandbox serve` 默认仅监听 `127.0.0.1` 供本机可信调用方访问，本身不内置 Bearer 中间件。 |
+| `api_token` | `$SANDBOX_TOKEN` 或空 | 可选 Bearer Token（通过 `Authorization: Bearer ...` 传递），适用于 `sandbox serve` 启用 `[server.api_auth] mode = "bearer_file"` 或前置鉴权反向代理的场景。 |
 | `request_timeout` | `60` | 基础 HTTP 请求超时（秒）；建议保持 `>= bash_command_timeout + 15`（SDK 也会在 `exec_command` 时自动拉高单次 HTTP 超时）。 |
 | `bash_command_timeout` | `120` | 单条命令超时（秒），自动收敛至 `/instances/:id/exec` 最大上限 `300`。 |
 | `environment` | `{}` | 注入到每次命令执行的默认 POSIX 环境变量。 |
@@ -106,7 +106,7 @@ sandbox:
 
 - **默认断网隔离（`NetworkMode=none`）**：本地 Docker 驱动强制启用 `NetworkMode=none`，`DeerFlowSandboxProvider.sandbox_network_mode()` 返回 `"isolated"`。容器内无法直接访问公网（例如在线 `pip install` 或外部 HTTP 请求）；若需受控联网，请部署完整 Product/Provider 控制面并启用 Egress Gateway。
 - **单次执行边界与超时语义**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 在 SDK 层自动分片处理：读操作对照初始 `wc -c` 长度逐块校验精确字节数（前提为无外部并发修改同一路径）；非追加写先写入同目录临时文件、检查目标非已有目录（前提为无外部并发目录替换），非空写校验总字节数后执行 `mv -f` 原子替换（替换 inode，文件权限按容器默认 umask 生成）。命令超时时服务端会立即结束调用方等待并分离附加流；容器内残留子进程仍受容器 `PidsLimit`/CPU/内存配额约束，并在容器停止/释放时一并回收。
-- **本地 `/instances` 信任边界**：本地管理面（`sandbox serve`）默认绑定 `127.0.0.1:8080` 面向本机可信调用方，不内置 Bearer 校验中间件。如需跨机暴露，请前置 mTLS/Bearer 鉴权反向代理，或直接部署完整鉴权的 Product/Provider 控制面。
+- **本地 `/instances` 信任边界**：本地管理面（`sandbox serve`）默认绑定 `127.0.0.1:8080` 面向本机可信调用方，并支持通过 `[server.api_auth] mode = "bearer_file"` 开启内置分域 Bearer 鉴权（支持 `SIGHUP` 热重载）。如需跨机暴露，请结合 TLS/mTLS 反向代理或直接部署完整鉴权的 Product/Provider 控制面。
 - **工作区清理与多后端持久化存储**：`release()` 会停止并删除容器，但会按服务端配置的后端（`docker_volume`、`posix` 或 `s3`）保留 `/mnt/user-data` 数据。使用 `s3` 快照模式时请适当调高 `request_timeout` 以覆盖 hydrate/flush 耗时，并参阅[本地工作区持久化存储](workspace-storage.zh-CN.md)了解符号链接限制、CAS 冲突删除保护（`409 instance.workspace_protected`）与数据回收策略。
 - **本地单元测试**（无需安装第三方依赖即可执行）：
 

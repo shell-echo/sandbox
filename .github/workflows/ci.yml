@@ -90,6 +90,12 @@ jobs:
           python3 examples/agent-integrations/langchain_tool.py --demo
           python3 examples/agent-integrations/site_to_markdown.py --demo
           bash -n examples/composable/walkthrough.sh
+          bash -n examples/curl-quickstart.sh
+          bash -n examples/demo/run-workbench.sh
+          if grep -rn 'go run ./cmd/run-conformance' docs/ README*.md; then
+            echo "ERROR: docs must use VCS-built run-conformance instead of 'go run ./cmd/run-conformance'" >&2
+            exit 1
+          fi
 
   qualification-supervisor-runtime:
     name: qualification-supervisor-runtime (${{ matrix.os }})

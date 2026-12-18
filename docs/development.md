@@ -7,7 +7,9 @@
 - **Go**: Go 1.26+ (`go.mod` specifies the minimum version; CI runs Go `1.26.8`).
 - **Docker**: Required for container driver, PostgreSQL, Valkey, and smoke integration tests.
 - **kubectl**: Required for validating Kubernetes Kustomize overlays.
-- **Apple Container CLI** (macOS optional): Required only for Apple Container driver tests.
+- **Python 3.10+** (optional): Required for running `sdk/python/` unit tests.
+- **Node.js 24 LTS** (optional): Required for building and testing `sdk/typescript/`.
+- **Apple Container CLI** (macOS optional): Required only for Apple Container app-image smoke verification (`./scripts/apple-container-smoke.sh`).
 
 ---
 
@@ -38,7 +40,7 @@ Whenever touching compatibility metadata, DTOs, Provider/Product APIs, or confor
 ```bash
 go run ./cmd/verify-contract
 go run ./cmd/verify-product-contract
-go run ./cmd/run-conformance
+tmp="$(mktemp -d)" && go build -buildvcs=true -o "$tmp/run-conformance" ./cmd/run-conformance && "$tmp/run-conformance" -source-root . -race -shuffle
 ```
 
 > **Immutability Rule**: Do not edit, move, or reformat locked files under `contract/` or `product-contract/` (except unlocked READMEs) without intentionally bumping the corresponding contract lock.
@@ -65,6 +67,14 @@ go test -tags integration -race -shuffle=on -count=1 ./product/adapter/postgres 
 ./scripts/docker-smoke.sh
 ./scripts/kubernetes-smoke.sh
 ./scripts/apple-container-smoke.sh
+./scripts/bench-startup.sh
+```
+
+### Python & TypeScript SDK Unit Tests
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -v
+(cd sdk/typescript && npm run typecheck && npm run build && npm test)
 ```
 
 ### End-to-End Module (`e2e/`)
