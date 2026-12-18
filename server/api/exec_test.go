@@ -70,4 +70,42 @@ func TestServerInstanceCreateStartExecAndWorkspaceVolume(t *testing.T) {
 	if badEnvRec.Code == http.StatusOK {
 		t.Fatalf("expected invalid env key to be rejected, got 200: %s", badEnvRec.Body.String())
 	}
+
+	// 5. Async streaming exec job: start -> SSE stream -> poll incremental cursor.
+	jobRec := httptest.NewRecorder()
+	jobReq := httptest.NewRequest(http.MethodPost, "/instances/"+env.Data.ID+"/exec/jobs", bytes.NewBufferString(`{"command":"echo stream-ok","idle_timeout_seconds":10}`))
+	jobReq.Header.Set("Content-Type", "application/json")
+	srv.http.Handler.ServeHTTP(jobRec, jobReq)
+	if jobRec.Code != http.StatusOK {
+		t.Fatalf("POST /exec/jobs status=%d body=%s", jobRec.Code, jobRec.Body.String())
+	}
+	var jobEnv struct {
+		Success bool `json:"success"`
+		Data    struct {
+			JobID string `json:"job_id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(jobRec.Body.Bytes(), &jobEnv); err != nil || !jobEnv.Success || jobEnv.Data.JobID == "" {
+		t.Fatalf("unexpected job envelope: %s", jobRec.Body.String())
+	}
+
+	streamRec := httptest.NewRecorder()
+	streamReq := httptest.NewRequest(http.MethodGet, "/instances/"+env.Data.ID+"/exec/jobs/"+jobEnv.Data.JobID+"/stream", nil)
+	srv.http.Handler.ServeHTTP(streamRec, streamReq)
+	if streamRec.Code != http.StatusOK {
+		t.Fatalf("GET /exec/jobs/:id/stream status=%d body=%s", streamRec.Code, streamRec.Body.String())
+	}
+	if ct := streamRec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("unexpected SSE Content-Type=%q", ct)
+	}
+	sseBody := streamRec.Body.String()
+	if !strings.Contains(sseBody, "event: chunk\n") || !strings.Contains(sseBody, "fake-exec: echo stream-ok") || !strings.Contains(sseBody, "event: done\n") {
+		t.Fatalf("unexpected SSE stream body:\n%s", sseBody)
+	}
+
+	pollRec := httptest.NewRecorder()
+	srv.http.Handler.ServeHTTP(pollRec, httptest.NewRequest(http.MethodGet, "/instances/"+env.Data.ID+"/exec/jobs/"+jobEnv.Data.JobID+"?after_seq=1", nil))
+	if pollRec.Code != http.StatusOK || !strings.Contains(pollRec.Body.String(), `"state":"exited"`) {
+		t.Fatalf("unexpected poll response: code=%d body=%s", pollRec.Code, pollRec.Body.String())
+	}
 }

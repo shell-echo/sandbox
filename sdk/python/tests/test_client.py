@@ -359,6 +359,72 @@ class TestPythonSDK(unittest.TestCase):
         self.assertNotIn("fail-start-key", manager._key_to_sandbox)
         self.assertNotIn(removed[0], manager._sessions)
 
+    def test_streaming_exec_job_start_poll_sse_and_cancel(self):
+        from sandbox import SandboxClient
+
+        class _SSEHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def _send_json(self, payload: dict):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                _ = self.rfile.read(length) if length else b""
+                if self.path == "/instances/sb-1/exec/jobs":
+                    self._send_json({"success": True, "data": {"job_id": "job-42", "instance_id": "sb-1", "state": "running"}})
+                    return
+                if self.path == "/instances/sb-1/exec/jobs/job-42/cancel":
+                    self._send_json({"success": True, "data": {"job_id": "job-42", "instance_id": "sb-1", "state": "cancelled"}})
+                    return
+                self.send_error(404)
+
+            def do_GET(self):
+                if self.path == "/instances/sb-1/exec/jobs/job-42/stream":
+                    sse = (
+                        ": keepalive\n\n"
+                        "id: 1\nevent: chunk\ndata: {\"seq\":1,\"stream\":\"stdout\",\"data\":\"hello\\n\"}\n\n"
+                        "id: 1\nevent: done\ndata: {\"job_id\":\"job-42\",\"instance_id\":\"sb-1\",\"state\":\"exited\",\"exit_code\":0,\"next_seq\":1}\n\n"
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Content-Length", str(len(sse)))
+                    self.end_headers()
+                    self.wfile.write(sse)
+                    return
+                if self.path == "/instances/sb-1/exec/jobs/job-42?after_seq=1":
+                    self._send_json({"success": True, "data": {"job_id": "job-42", "instance_id": "sb-1", "state": "exited", "exit_code": 0, "next_seq": 1}})
+                    return
+                self.send_error(404)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _SSEHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            client = SandboxClient(endpoint=f"http://127.0.0.1:{srv.server_address[1]}", timeout=5.0)
+            started = client.start_exec_job("sb-1", "echo hello", idle_timeout_seconds=10)
+            self.assertEqual(started.job_id, "job-42")
+            events = list(client.stream_exec_job("sb-1", "job-42"))
+            self.assertEqual(len(events), 2)
+            self.assertEqual(events[0].event, "chunk")
+            self.assertEqual(events[0].data.data, "hello\n")  # type: ignore[union-attr]
+            self.assertEqual(events[1].event, "done")
+            self.assertEqual(events[1].data.state, "exited")  # type: ignore[union-attr]
+
+            polled = client.poll_exec_job("sb-1", "job-42", after_seq=1)
+            self.assertEqual(polled.exit_code, 0)
+            cancelled = client.cancel_exec_job("sb-1", "job-42")
+            self.assertEqual(cancelled.state, "cancelled")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

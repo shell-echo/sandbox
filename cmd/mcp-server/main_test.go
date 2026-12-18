@@ -249,3 +249,46 @@ func TestMCPServerHardeningPathValidationRedirectAndAccessMode(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPServerAsyncExecJobTools(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/instances/inst-1/exec/jobs":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"job_id":"job-1","instance_id":"inst-1","state":"running"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/instances/inst-1/exec/jobs/job-1" && r.URL.RawQuery == "after_seq=2":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"job_id":"job-1","instance_id":"inst-1","state":"exited","exit_code":0,"next_seq":3}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/instances/inst-1/exec/jobs/job-1/cancel":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"job_id":"job-1","instance_id":"inst-1","state":"cancelled"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer backend.Close()
+
+	srv, err := newServer(backend.URL, "tok", backend.Client())
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	msg, isErr := srv.dispatchTool(context.Background(), "sandbox_exec_start", json.RawMessage(`{"id":"inst-1","command":"echo hi","idle_timeout_seconds":10}`))
+	if isErr || !strings.Contains(msg, `"job_id":"job-1"`) {
+		t.Fatalf("sandbox_exec_start failed: isErr=%v msg=%q", isErr, msg)
+	}
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_exec_poll", json.RawMessage(`{"id":"inst-1","job_id":"job-1","after_seq":2}`))
+	if isErr || !strings.Contains(msg, `"state":"exited"`) {
+		t.Fatalf("sandbox_exec_poll failed: isErr=%v msg=%q", isErr, msg)
+	}
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_exec_cancel", json.RawMessage(`{"id":"inst-1","job_id":"job-1"}`))
+	if isErr || !strings.Contains(msg, `"state":"cancelled"`) {
+		t.Fatalf("sandbox_exec_cancel failed: isErr=%v msg=%q", isErr, msg)
+	}
+	// Reject path traversal on job_id and negative after_seq.
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_exec_poll", json.RawMessage(`{"id":"inst-1","job_id":"../bad"}`))
+	if !isErr || !strings.Contains(msg, "invalid job_id") {
+		t.Fatalf("expected invalid job_id error, got isErr=%v msg=%q", isErr, msg)
+	}
+	msg, isErr = srv.dispatchTool(context.Background(), "sandbox_exec_poll", json.RawMessage(`{"id":"inst-1","job_id":"job-1","after_seq":-1}`))
+	if !isErr || !strings.Contains(msg, "after_seq") {
+		t.Fatalf("expected invalid after_seq error, got isErr=%v msg=%q", isErr, msg)
+	}
+}

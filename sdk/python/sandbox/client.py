@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 WORKSPACE_ROOTS = (
@@ -48,6 +48,69 @@ class ExecResult:
     stdout: str
     stderr: str
     exit_code: int
+
+
+@dataclasses.dataclass(frozen=True)
+class ExecOutputChunk:
+    """One ordered incremental stdout/stderr chunk emitted by an async exec job."""
+
+    seq: int
+    stream: str
+    data: str
+    time: str = ""
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> ExecOutputChunk:
+        return cls(
+            seq=int(raw.get("seq", 0)),
+            stream=str(raw.get("stream", "")),
+            data=str(raw.get("data", "")),
+            time=str(raw.get("time", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ExecJobSnapshot:
+    """Point-in-time state and incremental chunks of an asynchronous exec job."""
+
+    job_id: str
+    instance_id: str
+    state: str
+    exit_code: int | None = None
+    error: str = ""
+    truncated: bool = False
+    output_bytes: int = 0
+    next_seq: int = 0
+    started_at: str = ""
+    finished_at: str | None = None
+    chunks: tuple[ExecOutputChunk, ...] = ()
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> ExecJobSnapshot:
+        raw_chunks = raw.get("chunks") or ()
+        raw_exit = raw.get("exit_code")
+        return cls(
+            job_id=str(raw.get("job_id", "")),
+            instance_id=str(raw.get("instance_id", "")),
+            state=str(raw.get("state", "")),
+            exit_code=int(raw_exit) if raw_exit is not None else None,
+            error=str(raw.get("error", "")),
+            truncated=bool(raw.get("truncated", False)),
+            output_bytes=int(raw.get("output_bytes", 0)),
+            next_seq=int(raw.get("next_seq", 0)),
+            started_at=str(raw.get("started_at", "")),
+            finished_at=str(raw["finished_at"]) if raw.get("finished_at") else None,
+            chunks=tuple(ExecOutputChunk.from_dict(item) for item in raw_chunks if isinstance(item, dict)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ExecStreamEvent:
+    """One parsed Server-Sent Event from GET /instances/:id/exec/jobs/:job_id/stream."""
+
+    event: str
+    data: ExecOutputChunk | ExecJobSnapshot
+    event_id: int | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -402,6 +465,148 @@ class SandboxClient:
             body=payload,
             timeout=http_timeout,
         )
+
+    def start_exec_job(
+        self,
+        instance_id: str,
+        command: str,
+        *,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_seconds: int | None = None,
+        idle_timeout_seconds: int | None = None,
+    ) -> ExecJobSnapshot:
+        """Start an asynchronous, streamable exec job via POST /instances/:id/exec/jobs."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        payload: dict[str, Any] = {"command": command}
+        if cwd:
+            payload["cwd"] = cwd
+        if env:
+            payload["env"] = dict(env)
+        if timeout_seconds is not None:
+            payload["timeout_seconds"] = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+        if idle_timeout_seconds is not None:
+            payload["idle_timeout_seconds"] = max(0, min(int(idle_timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+        raw = self._request("POST", f"/instances/{urllib.parse.quote(sid, safe='')}/exec/jobs", body=payload)
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid exec job payload: {raw!r}")
+        return ExecJobSnapshot.from_dict(data)
+
+    def poll_exec_job(self, instance_id: str, job_id: str, *, after_seq: int = 0) -> ExecJobSnapshot:
+        """Poll incremental output chunks and state via GET /instances/:id/exec/jobs/:job_id."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        jid = _validate_path_segment(job_id, "job_id")
+        if isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0:
+            raise ValueError("after_seq must be a non-negative integer")
+        query = f"?after_seq={after_seq}" if after_seq > 0 else ""
+        raw = self._request(
+            "GET",
+            f"/instances/{urllib.parse.quote(sid, safe='')}/exec/jobs/{urllib.parse.quote(jid, safe='')}{query}",
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid exec job payload: {raw!r}")
+        return ExecJobSnapshot.from_dict(data)
+
+    def cancel_exec_job(self, instance_id: str, job_id: str) -> ExecJobSnapshot:
+        """Cancel a running exec job via POST /instances/:id/exec/jobs/:job_id/cancel."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        jid = _validate_path_segment(job_id, "job_id")
+        raw = self._request(
+            "POST",
+            f"/instances/{urllib.parse.quote(sid, safe='')}/exec/jobs/{urllib.parse.quote(jid, safe='')}/cancel",
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid exec job payload: {raw!r}")
+        return ExecJobSnapshot.from_dict(data)
+
+    def stream_exec_job(
+        self,
+        instance_id: str,
+        job_id: str,
+        *,
+        after_seq: int = 0,
+        timeout: float | None = None,
+    ) -> Iterator[ExecStreamEvent]:
+        """Stream live stdout/stderr chunks and terminal status over SSE."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        jid = _validate_path_segment(job_id, "job_id")
+        if isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0:
+            raise ValueError("after_seq must be a non-negative integer")
+        query = f"?after_seq={after_seq}" if after_seq > 0 else ""
+        headers = {"Accept": "text/event-stream"}
+        if self.api_token:
+            headers["Authorization"] = f"Bearer {self.api_token}"
+        req = urllib.request.Request(
+            url=f"{self.endpoint}/instances/{urllib.parse.quote(sid, safe='')}/exec/jobs/{urllib.parse.quote(jid, safe='')}/stream{query}",
+            headers=headers,
+            method="GET",
+        )
+        effective_timeout = self.timeout if timeout is None else timeout
+        try:
+            resp = _NO_REDIRECT_OPENER.open(req, timeout=effective_timeout)
+        except urllib.error.HTTPError as exc:
+            try:
+                raw_err = exc.read().decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            try:
+                parsed_err = json.loads(raw_err) if raw_err else None
+            except json.JSONDecodeError:
+                parsed_err = raw_err
+            raise SandboxError(exc.code, raw_err or exc.reason, payload=parsed_err) from exc
+
+        event_name = ""
+        event_id: int | None = None
+        data_lines: list[str] = []
+
+        def _flush() -> ExecStreamEvent | None:
+            nonlocal event_name, event_id, data_lines
+            if not data_lines:
+                event_name = ""
+                event_id = None
+                return None
+            raw_data = "\n".join(data_lines)
+            name = event_name or "message"
+            cur_id = event_id
+            event_name = ""
+            event_id = None
+            data_lines = []
+            if name not in ("chunk", "done"):
+                return None
+            try:
+                parsed = json.loads(raw_data)
+            except json.JSONDecodeError as exc:
+                raise SandboxError(resp.status, "invalid JSON in SSE event", payload=raw_data) from exc
+            if not isinstance(parsed, dict):
+                raise SandboxError(resp.status, "invalid SSE event payload", payload=raw_data)
+            if name == "chunk":
+                return ExecStreamEvent(event="chunk", data=ExecOutputChunk.from_dict(parsed), event_id=cur_id)
+            return ExecStreamEvent(event="done", data=ExecJobSnapshot.from_dict(parsed), event_id=cur_id)
+
+        with resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                if not line:
+                    evt = _flush()
+                    if evt is not None:
+                        yield evt
+                    continue
+                if line.startswith(":"):
+                    continue
+                if line.startswith("event:"):
+                    event_name = line[6:].strip()
+                elif line.startswith("id:"):
+                    val = line[3:].strip()
+                    if val.isdigit():
+                        event_id = int(val)
+                elif line.startswith("data:"):
+                    data_lines.append(line[5:].lstrip(" "))
+            tail = _flush()
+            if tail is not None:
+                yield tail
 
     # ------------------------------------------------------------------
     # Local Composable Capabilities (/composable/*)

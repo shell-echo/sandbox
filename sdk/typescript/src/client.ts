@@ -25,6 +25,43 @@ export interface ExecResult {
   exit_code: number;
 }
 
+export interface ExecJobOptions extends ExecCommandOptions {
+  idle_timeout_seconds?: number;
+}
+
+export type ExecJobState =
+  | "running"
+  | "exited"
+  | "timed_out"
+  | "idle_timed_out"
+  | "cancelled"
+  | "failed";
+
+export interface ExecOutputChunk {
+  seq: number;
+  stream: "stdout" | "stderr";
+  data: string;
+  time: string;
+}
+
+export interface ExecJobSnapshot {
+  job_id: string;
+  instance_id: string;
+  state: ExecJobState;
+  exit_code?: number;
+  error?: string;
+  truncated: boolean;
+  output_bytes: number;
+  next_seq: number;
+  started_at: string;
+  finished_at?: string;
+  chunks?: ExecOutputChunk[];
+}
+
+export type ExecStreamEvent =
+  | { event: "chunk"; id?: number; data: ExecOutputChunk }
+  | { event: "done"; id?: number; data: ExecJobSnapshot };
+
 export type ComposableAccessMode = "view" | "control";
 
 export interface ComposableCapability {
@@ -273,6 +310,9 @@ export class SandboxClient {
       try {
         parsed = JSON.parse(text);
       } catch {
+        if (resp.ok) {
+          throw new SandboxError(resp.status, "invalid JSON response", text);
+        }
         parsed = text;
       }
     }
@@ -352,6 +392,169 @@ export class SandboxClient {
   removeInstance<T = unknown>(id: string): Promise<T> {
     const safeId = assertSafePathSegment(id, "id");
     return this.request<T>("DELETE", `/instances/${encodeURIComponent(safeId)}`);
+  }
+
+  async startExecJob(id: string, options: ExecJobOptions): Promise<ExecJobSnapshot> {
+    const safeId = assertSafePathSegment(id, "id");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/instances/${encodeURIComponent(safeId)}/exec/jobs`,
+      options
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid exec job payload");
+    }
+    return data as ExecJobSnapshot;
+  }
+
+  async pollExecJob(id: string, jobId: string, afterSeq = 0): Promise<ExecJobSnapshot> {
+    const safeId = assertSafePathSegment(id, "id");
+    const safeJobId = assertSafePathSegment(jobId, "jobId");
+    if (!Number.isSafeInteger(afterSeq) || afterSeq < 0) {
+      throw new Error("afterSeq must be a non-negative safe integer");
+    }
+    const query = afterSeq > 0 ? `?after_seq=${encodeURIComponent(String(afterSeq))}` : "";
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "GET",
+      `/instances/${encodeURIComponent(safeId)}/exec/jobs/${encodeURIComponent(safeJobId)}${query}`
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid exec job payload");
+    }
+    return data as ExecJobSnapshot;
+  }
+
+  async cancelExecJob(id: string, jobId: string): Promise<ExecJobSnapshot> {
+    const safeId = assertSafePathSegment(id, "id");
+    const safeJobId = assertSafePathSegment(jobId, "jobId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/instances/${encodeURIComponent(safeId)}/exec/jobs/${encodeURIComponent(safeJobId)}/cancel`
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid exec job payload");
+    }
+    return data as ExecJobSnapshot;
+  }
+
+  async *streamExecJob(
+    id: string,
+    jobId: string,
+    options: { afterSeq?: number; signal?: AbortSignal } = {}
+  ): AsyncGenerator<ExecStreamEvent, void, void> {
+    const safeId = assertSafePathSegment(id, "id");
+    const safeJobId = assertSafePathSegment(jobId, "jobId");
+    const afterSeq = options.afterSeq ?? 0;
+    if (!Number.isSafeInteger(afterSeq) || afterSeq < 0) {
+      throw new Error("afterSeq must be a non-negative safe integer");
+    }
+    const headers: Record<string, string> = { Accept: "text/event-stream" };
+    if (this.apiToken) {
+      headers.Authorization = `Bearer ${this.apiToken}`;
+    }
+    const query = afterSeq > 0 ? `?after_seq=${encodeURIComponent(String(afterSeq))}` : "";
+    const resp = await this.fetchFn(
+      `${this.endpoint}/instances/${encodeURIComponent(safeId)}/exec/jobs/${encodeURIComponent(safeJobId)}/stream${query}`,
+      {
+        method: "GET",
+        headers,
+        redirect: "error",
+        signal: options.signal,
+      }
+    );
+    if (!resp.ok) {
+      const text = await resp.text();
+      let parsed: unknown = text;
+      if (text) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = text;
+        }
+      }
+      throw new SandboxError(resp.status, text || resp.statusText, parsed);
+    }
+    if (!resp.body) {
+      return;
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let eventName = "";
+    let eventId: number | undefined;
+    let dataLines: string[] = [];
+
+    const flushEvent = (): ExecStreamEvent | null => {
+      if (dataLines.length === 0) {
+        eventName = "";
+        eventId = undefined;
+        return null;
+      }
+      const rawData = dataLines.join("\n");
+      const name = eventName || "message";
+      const curId = eventId;
+      eventName = "";
+      eventId = undefined;
+      dataLines = [];
+      if (name !== "chunk" && name !== "done") {
+        return null;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawData);
+      } catch {
+        throw new SandboxError(resp.status, "invalid JSON in SSE event", rawData);
+      }
+      if (name === "chunk") {
+        return { event: "chunk", id: curId, data: parsed as ExecOutputChunk };
+      }
+      return { event: "done", id: curId, data: parsed as ExecJobSnapshot };
+    };
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) {
+          buffer += decoder.decode();
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buffer.indexOf("\n")) !== -1) {
+          const line = buffer.slice(0, nl).replace(/\r$/, "");
+          buffer = buffer.slice(nl + 1);
+          if (line === "") {
+            const evt = flushEvent();
+            if (evt) {
+              yield evt;
+            }
+            continue;
+          }
+          if (line.startsWith(":")) {
+            continue;
+          }
+          if (line.startsWith("event:")) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith("id:")) {
+            const parsedId = Number(line.slice(3).trim());
+            if (Number.isSafeInteger(parsedId) && parsedId >= 0) {
+              eventId = parsedId;
+            }
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trimStart());
+          }
+        }
+      }
+      const tail = flushEvent();
+      if (tail) {
+        yield tail;
+      }
+    } finally {
+      reader.releaseLock();
+    }
   }
 
   // ---------------------------------------------------------------------------

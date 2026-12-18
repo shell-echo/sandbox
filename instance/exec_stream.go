@@ -1,0 +1,545 @@
+package instance
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+)
+
+const (
+	MaxExecJobOutputBytes        = 512 << 10
+	maxConcurrentJobsGlobal      = 64
+	maxConcurrentJobsPerInstance = 8
+	maxRetainedJobsGlobal        = 256
+)
+
+// ExecJobState is the lifecycle state of an asynchronous streaming exec job.
+type ExecJobState string
+
+const (
+	ExecJobRunning      ExecJobState = "running"
+	ExecJobExited       ExecJobState = "exited"
+	ExecJobTimedOut     ExecJobState = "timed_out"
+	ExecJobIdleTimedOut ExecJobState = "idle_timed_out"
+	ExecJobCancelled    ExecJobState = "cancelled"
+	ExecJobFailed       ExecJobState = "failed"
+)
+
+// IsTerminal reports whether the exec job has finished running.
+func (s ExecJobState) IsTerminal() bool {
+	switch s {
+	case ExecJobExited, ExecJobTimedOut, ExecJobIdleTimedOut, ExecJobCancelled, ExecJobFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// ExecJobRequest specifies one asynchronous, streamable command execution inside
+// a running instance. IdleTimeoutSeconds optionally aborts silent/hung commands
+// that produce neither stdout nor stderr for the configured duration.
+type ExecJobRequest struct {
+	Command            string            `json:"command"`
+	Cwd                string            `json:"cwd,omitempty"`
+	Env                map[string]string `json:"env,omitempty"`
+	TimeoutSeconds     int               `json:"timeout_seconds,omitempty"`
+	IdleTimeoutSeconds int               `json:"idle_timeout_seconds,omitempty"`
+}
+
+// ExecRequest projects the common command execution fields.
+func (r ExecJobRequest) ExecRequest() ExecRequest {
+	return ExecRequest{
+		Command:        r.Command,
+		Cwd:            r.Cwd,
+		Env:            r.Env,
+		TimeoutSeconds: r.TimeoutSeconds,
+	}
+}
+
+// Validate enforces all ExecRequest bounds plus bounded idle timeout.
+func (r ExecJobRequest) Validate() error {
+	if err := r.ExecRequest().Validate(); err != nil {
+		return err
+	}
+	if r.IdleTimeoutSeconds < 0 || time.Duration(r.IdleTimeoutSeconds)*time.Second > MaxExecTimeout {
+		return fmt.Errorf("%w: idle_timeout_seconds must be between 0 and %d", ErrInvalidSpec, int(MaxExecTimeout.Seconds()))
+	}
+	return nil
+}
+
+// IdleTimeout returns the configured idle-output timeout (0 means disabled).
+func (r ExecJobRequest) IdleTimeout() time.Duration {
+	if r.IdleTimeoutSeconds <= 0 {
+		return 0
+	}
+	return time.Duration(r.IdleTimeoutSeconds) * time.Second
+}
+
+// ExecOutputChunk is one ordered incremental output chunk emitted by a job.
+type ExecOutputChunk struct {
+	Seq    uint64    `json:"seq"`
+	Stream string    `json:"stream"` // "stdout" | "stderr"
+	Data   string    `json:"data"`
+	Time   time.Time `json:"time"`
+}
+
+// ExecJobSnapshot is a point-in-time view of an exec job and any chunks with
+// Seq > after_seq requested by the caller.
+type ExecJobSnapshot struct {
+	JobID       string            `json:"job_id"`
+	InstanceID  string            `json:"instance_id"`
+	State       ExecJobState      `json:"state"`
+	ExitCode    *int              `json:"exit_code,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	Truncated   bool              `json:"truncated"`
+	OutputBytes int               `json:"output_bytes"`
+	NextSeq     uint64            `json:"next_seq"`
+	StartedAt   time.Time         `json:"started_at"`
+	FinishedAt  *time.Time        `json:"finished_at,omitempty"`
+	Chunks      []ExecOutputChunk `json:"chunks,omitempty"`
+}
+
+// StreamExecDriver is a focused optional capability interface implemented by
+// runtime drivers that can stream stdout/stderr chunks incrementally while a
+// command runs.
+type StreamExecDriver interface {
+	ExecStream(ctx context.Context, id string, req ExecRequest, stdout, stderr io.Writer) (int, error)
+}
+
+// ExecJobService is an optional capability interface exposed by Service for
+// asynchronous incremental command execution and live SSE streaming.
+type ExecJobService interface {
+	StartExecJob(ctx context.Context, id string, req ExecJobRequest) (ExecJobSnapshot, error)
+	PollExecJob(ctx context.Context, id, jobID string, afterSeq uint64) (ExecJobSnapshot, error)
+	WaitExecJobUpdate(ctx context.Context, id, jobID string, afterSeq uint64) (ExecJobSnapshot, error)
+	CancelExecJob(ctx context.Context, id, jobID string) (ExecJobSnapshot, error)
+}
+
+type execJob struct {
+	id         string
+	instanceID string
+	startedAt  time.Time
+
+	mu           sync.Mutex
+	state        ExecJobState
+	exitCode     *int
+	errMsg       string
+	truncated    bool
+	outputBytes  int
+	nextSeq      uint64
+	finishedAt   *time.Time
+	chunks       []ExecOutputChunk
+	notify       chan struct{}
+	cancel       context.CancelFunc
+	userCancel   bool
+	idleTimedOut bool
+	idleTimer    *time.Timer
+	idleDuration time.Duration
+}
+
+func (j *execJob) broadcastLocked() {
+	if j.notify != nil {
+		close(j.notify)
+		j.notify = make(chan struct{})
+	}
+}
+
+func (j *execJob) appendChunk(stream string, p []byte, now time.Time) {
+	if len(p) == 0 {
+		return
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.state.IsTerminal() {
+		return
+	}
+	if j.idleTimer != nil && j.idleDuration > 0 {
+		j.idleTimer.Reset(j.idleDuration)
+	}
+	remaining := MaxExecJobOutputBytes - j.outputBytes
+	if remaining <= 0 {
+		if !j.truncated {
+			j.truncated = true
+			j.broadcastLocked()
+		}
+		return
+	}
+	slice := p
+	if len(slice) > remaining {
+		slice = slice[:remaining]
+		j.truncated = true
+	}
+	j.nextSeq++
+	j.outputBytes += len(slice)
+	j.chunks = append(j.chunks, ExecOutputChunk{
+		Seq:    j.nextSeq,
+		Stream: stream,
+		Data:   string(slice),
+		Time:   now,
+	})
+	j.broadcastLocked()
+}
+
+func (j *execJob) finish(state ExecJobState, exitCode *int, errMsg string, now time.Time) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.idleTimer != nil {
+		j.idleTimer.Stop()
+		j.idleTimer = nil
+	}
+	if j.state.IsTerminal() {
+		return
+	}
+	j.state = state
+	if exitCode != nil {
+		code := *exitCode
+		j.exitCode = &code
+	}
+	j.errMsg = errMsg
+	fin := now
+	j.finishedAt = &fin
+	j.broadcastLocked()
+}
+
+func (j *execJob) snapshot(afterSeq uint64) (ExecJobSnapshot, chan struct{}) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	snap := ExecJobSnapshot{
+		JobID:       j.id,
+		InstanceID:  j.instanceID,
+		State:       j.state,
+		Error:       j.errMsg,
+		Truncated:   j.truncated,
+		OutputBytes: j.outputBytes,
+		NextSeq:     j.nextSeq,
+		StartedAt:   j.startedAt,
+	}
+	if j.exitCode != nil {
+		code := *j.exitCode
+		snap.ExitCode = &code
+	}
+	if j.finishedAt != nil {
+		fin := *j.finishedAt
+		snap.FinishedAt = &fin
+	}
+	if afterSeq < j.nextSeq {
+		out := make([]ExecOutputChunk, 0, len(j.chunks))
+		for _, ch := range j.chunks {
+			if ch.Seq > afterSeq {
+				out = append(out, ch)
+			}
+		}
+		if len(out) > 0 {
+			snap.Chunks = out
+		}
+	}
+	return snap, j.notify
+}
+
+func (j *execJob) requestCancel(idle bool) {
+	j.mu.Lock()
+	if j.state.IsTerminal() {
+		j.mu.Unlock()
+		return
+	}
+	if idle {
+		j.idleTimedOut = true
+	} else {
+		j.userCancel = true
+	}
+	cancel := j.cancel
+	j.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+type jobChunkWriter struct {
+	job    *execJob
+	stream string
+	now    func() time.Time
+}
+
+func (w *jobChunkWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	w.job.appendChunk(w.stream, p, w.now())
+	// Always report all bytes written so container stdout/stderr pipes never block.
+	return len(p), nil
+}
+
+type execJobManager struct {
+	mu    sync.Mutex
+	jobs  map[string]*execJob
+	order []string
+}
+
+func newExecJobManager() *execJobManager {
+	return &execJobManager{
+		jobs: make(map[string]*execJob),
+	}
+}
+
+func (m *execJobManager) register(job *execJob) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	runningGlobal := 0
+	runningInstance := 0
+	for _, existing := range m.jobs {
+		existing.mu.Lock()
+		isRunning := !existing.state.IsTerminal()
+		existing.mu.Unlock()
+		if isRunning {
+			runningGlobal++
+			if existing.instanceID == job.instanceID {
+				runningInstance++
+			}
+		}
+	}
+	if runningGlobal >= maxConcurrentJobsGlobal {
+		return fmt.Errorf("%w: maximum concurrent exec jobs (%d) reached", ErrLimitExceeded, maxConcurrentJobsGlobal)
+	}
+	if runningInstance >= maxConcurrentJobsPerInstance {
+		return fmt.Errorf("%w: maximum concurrent exec jobs (%d) for instance %q reached", ErrLimitExceeded, maxConcurrentJobsPerInstance, job.instanceID)
+	}
+
+	// Evict oldest completed jobs when retained history reaches capacity.
+	for len(m.jobs) >= maxRetainedJobsGlobal {
+		evicted := false
+		for i, oid := range m.order {
+			cand, ok := m.jobs[oid]
+			if !ok {
+				m.order = append(m.order[:i], m.order[i+1:]...)
+				evicted = true
+				break
+			}
+			cand.mu.Lock()
+			done := cand.state.IsTerminal()
+			cand.mu.Unlock()
+			if done {
+				delete(m.jobs, oid)
+				m.order = append(m.order[:i], m.order[i+1:]...)
+				evicted = true
+				break
+			}
+		}
+		if !evicted {
+			return fmt.Errorf("%w: exec job table capacity (%d) exhausted", ErrLimitExceeded, maxRetainedJobsGlobal)
+		}
+	}
+
+	m.jobs[job.id] = job
+	m.order = append(m.order, job.id)
+	return nil
+}
+
+func (m *execJobManager) get(instanceID, jobID string) (*execJob, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	job, ok := m.jobs[jobID]
+	if !ok || job.instanceID != instanceID {
+		return nil, false
+	}
+	return job, true
+}
+
+func (m *execJobManager) cancelInstance(instanceID string) {
+	m.mu.Lock()
+	var targets []*execJob
+	for _, job := range m.jobs {
+		if job.instanceID == instanceID {
+			targets = append(targets, job)
+		}
+	}
+	m.mu.Unlock()
+	for _, job := range targets {
+		job.requestCancel(false)
+	}
+}
+
+func randomJobID() (string, error) {
+	var raw [12]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return "job-" + hex.EncodeToString(raw[:]), nil
+}
+
+// StartExecJob launches an asynchronous, incrementally streamable command inside
+// a running instance. Drivers implementing StreamExecDriver stream stdout/stderr
+// in real time; drivers implementing only ExecDriver emit output on completion.
+func (s *service) StartExecJob(ctx context.Context, id string, req ExecJobRequest) (ExecJobSnapshot, error) {
+	if err := ValidateID(id); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	if err := req.Validate(); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	streamDriver, hasStream := s.driver.(StreamExecDriver)
+	execDriver, hasExec := s.driver.(ExecDriver)
+	if !hasStream && !hasExec {
+		return ExecJobSnapshot{}, ErrExecUnsupported
+	}
+	inst, err := s.Inspect(ctx, id)
+	if err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	if inst.State != StateRunning {
+		return ExecJobSnapshot{}, fmt.Errorf("%w: instance %q must be running to exec (current state %q)", ErrInvalidTransition, id, inst.State)
+	}
+
+	jobID, err := randomJobID()
+	if err != nil {
+		return ExecJobSnapshot{}, fmt.Errorf("generate exec job id: %w", err)
+	}
+	execReq := req.ExecRequest()
+	execCtx, cancel := context.WithTimeout(context.Background(), execReq.Timeout())
+	now := s.now()
+	job := &execJob{
+		id:           jobID,
+		instanceID:   id,
+		startedAt:    now,
+		state:        ExecJobRunning,
+		notify:       make(chan struct{}),
+		cancel:       cancel,
+		idleDuration: req.IdleTimeout(),
+	}
+	if err := s.jobs.register(job); err != nil {
+		cancel()
+		return ExecJobSnapshot{}, err
+	}
+	if job.idleDuration > 0 {
+		job.mu.Lock()
+		job.idleTimer = time.AfterFunc(job.idleDuration, func() {
+			job.requestCancel(true)
+		})
+		job.mu.Unlock()
+	}
+
+	snap, _ := job.snapshot(0)
+
+	go func() {
+		defer cancel()
+		stdoutWriter := &jobChunkWriter{job: job, stream: "stdout", now: s.now}
+		stderrWriter := &jobChunkWriter{job: job, stream: "stderr", now: s.now}
+
+		var (
+			exitCode int
+			runErr   error
+		)
+		if hasStream {
+			exitCode, runErr = streamDriver.ExecStream(execCtx, id, execReq, stdoutWriter, stderrWriter)
+		} else {
+			res, err := execDriver.Exec(execCtx, id, execReq)
+			runErr = err
+			if err == nil {
+				if res.Stdout != "" {
+					_, _ = stdoutWriter.Write([]byte(res.Stdout))
+				}
+				if res.Stderr != "" {
+					_, _ = stderrWriter.Write([]byte(res.Stderr))
+				}
+				exitCode = res.ExitCode
+			}
+		}
+
+		finTime := s.now()
+		if runErr == nil {
+			job.finish(ExecJobExited, &exitCode, "", finTime)
+			return
+		}
+
+		job.mu.Lock()
+		userCancelled := job.userCancel
+		idleExpired := job.idleTimedOut
+		job.mu.Unlock()
+
+		switch {
+		case idleExpired:
+			job.finish(ExecJobIdleTimedOut, nil, "command exceeded idle output timeout", finTime)
+		case userCancelled:
+			job.finish(ExecJobCancelled, nil, "command cancelled", finTime)
+		case errors.Is(runErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded):
+			job.finish(ExecJobTimedOut, nil, "command timed out", finTime)
+		case errors.Is(runErr, context.Canceled) || errors.Is(execCtx.Err(), context.Canceled):
+			job.finish(ExecJobCancelled, nil, "command cancelled", finTime)
+		default:
+			job.finish(ExecJobFailed, nil, "command execution failed", finTime)
+		}
+	}()
+
+	return snap, nil
+}
+
+// PollExecJob returns the current snapshot of an exec job and any chunks with
+// Seq > afterSeq without blocking.
+func (s *service) PollExecJob(ctx context.Context, id, jobID string, afterSeq uint64) (ExecJobSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	if err := ValidateID(id); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	if err := ValidateID(jobID); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	job, ok := s.jobs.get(id, jobID)
+	if !ok {
+		return ExecJobSnapshot{}, fmt.Errorf("%w: exec job %q", ErrNotFound, jobID)
+	}
+	snap, _ := job.snapshot(afterSeq)
+	return snap, nil
+}
+
+// WaitExecJobUpdate blocks until new output chunks arrive after afterSeq, the
+// job reaches a terminal state, or ctx is cancelled.
+func (s *service) WaitExecJobUpdate(ctx context.Context, id, jobID string, afterSeq uint64) (ExecJobSnapshot, error) {
+	if err := ValidateID(id); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	if err := ValidateID(jobID); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	job, ok := s.jobs.get(id, jobID)
+	if !ok {
+		return ExecJobSnapshot{}, fmt.Errorf("%w: exec job %q", ErrNotFound, jobID)
+	}
+	for {
+		snap, ch := job.snapshot(afterSeq)
+		if len(snap.Chunks) > 0 || snap.State.IsTerminal() {
+			return snap, nil
+		}
+		select {
+		case <-ctx.Done():
+			return ExecJobSnapshot{}, ctx.Err()
+		case <-ch:
+		}
+	}
+}
+
+// CancelExecJob cancels a running exec job and returns its latest snapshot.
+func (s *service) CancelExecJob(ctx context.Context, id, jobID string) (ExecJobSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	if err := ValidateID(id); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	if err := ValidateID(jobID); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	job, ok := s.jobs.get(id, jobID)
+	if !ok {
+		return ExecJobSnapshot{}, fmt.Errorf("%w: exec job %q", ErrNotFound, jobID)
+	}
+	job.requestCancel(false)
+	snap, _ := job.snapshot(0)
+	return snap, nil
+}

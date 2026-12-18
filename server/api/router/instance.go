@@ -1,11 +1,15 @@
 package router
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal"
@@ -92,6 +96,168 @@ func (h instanceHandler) exec(c *gonic.Context) {
 		return
 	}
 	c.Resp(result)
+}
+
+func (h instanceHandler) startExecJob(c *gonic.Context) {
+	jobSvc, ok := h.service.(instance.ExecJobService)
+	if !ok {
+		c.Resp(internal.ErrSystem.Wrap(instance.ErrExecUnsupported))
+		return
+	}
+	var request instance.ExecJobRequest
+	if err := decodeJSON(c, &request); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
+			return
+		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	snap, err := jobSvc.StartExecJob(c.Request.Context(), c.Param("id"), request)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(snap)
+}
+
+func parseAfterSeq(c *gonic.Context) (uint64, error) {
+	raw := strings.TrimSpace(c.Query("after_seq"))
+	if raw == "" {
+		raw = strings.TrimSpace(c.GetHeader("Last-Event-ID"))
+	}
+	if raw == "" {
+		return 0, nil
+	}
+	seq, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%w: invalid after_seq / Last-Event-ID", instance.ErrInvalidSpec)
+	}
+	return seq, nil
+}
+
+func (h instanceHandler) pollExecJob(c *gonic.Context) {
+	jobSvc, ok := h.service.(instance.ExecJobService)
+	if !ok {
+		c.Resp(internal.ErrSystem.Wrap(instance.ErrExecUnsupported))
+		return
+	}
+	afterSeq, err := parseAfterSeq(c)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	snap, err := jobSvc.PollExecJob(c.Request.Context(), c.Param("id"), c.Param("job_id"), afterSeq)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(snap)
+}
+
+func (h instanceHandler) cancelExecJob(c *gonic.Context) {
+	jobSvc, ok := h.service.(instance.ExecJobService)
+	if !ok {
+		c.Resp(internal.ErrSystem.Wrap(instance.ErrExecUnsupported))
+		return
+	}
+	snap, err := jobSvc.CancelExecJob(c.Request.Context(), c.Param("id"), c.Param("job_id"))
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(snap)
+}
+
+func (h instanceHandler) streamExecJob(c *gonic.Context) {
+	jobSvc, ok := h.service.(instance.ExecJobService)
+	if !ok {
+		c.Resp(internal.ErrSystem.Wrap(instance.ErrExecUnsupported))
+		return
+	}
+	afterSeq, err := parseAfterSeq(c)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	id := c.Param("id")
+	jobID := c.Param("job_id")
+
+	// Validate job existence before switching to text/event-stream so 404/400
+	// still return standard JSON error envelopes.
+	snap, err := jobSvc.PollExecJob(c.Request.Context(), id, jobID, afterSeq)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+
+	hdr := c.Writer.Header()
+	hdr.Set("Content-Type", "text/event-stream; charset=utf-8")
+	hdr.Set("Cache-Control", "no-cache, no-store")
+	hdr.Set("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+
+	rc := http.NewResponseController(c.Writer)
+	writeSSE := func(eventName string, eventID uint64, payload any) bool {
+		raw, mErr := json.Marshal(payload)
+		if mErr != nil {
+			return false
+		}
+		if eventID > 0 {
+			if _, wErr := fmt.Fprintf(c.Writer, "id: %d\n", eventID); wErr != nil {
+				return false
+			}
+		}
+		if _, wErr := fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", eventName, raw); wErr != nil {
+			return false
+		}
+		_ = rc.Flush()
+		return true
+	}
+
+	cursor := afterSeq
+	emitSnapshot := func(cur instance.ExecJobSnapshot) (done bool, ok bool) {
+		for _, ch := range cur.Chunks {
+			if !writeSSE("chunk", ch.Seq, ch) {
+				return false, false
+			}
+			cursor = ch.Seq
+		}
+		if cur.State.IsTerminal() {
+			terminal := cur
+			terminal.Chunks = nil
+			return true, writeSSE("done", cursor, terminal)
+		}
+		return false, true
+	}
+
+	if done, ok := emitSnapshot(snap); done || !ok {
+		return
+	}
+
+	const keepaliveInterval = 15 * time.Second
+	for {
+		waitCtx, cancel := context.WithTimeout(c.Request.Context(), keepaliveInterval)
+		nextSnap, waitErr := jobSvc.WaitExecJobUpdate(waitCtx, id, jobID, cursor)
+		cancel()
+		if waitErr != nil {
+			if c.Request.Context().Err() != nil {
+				return
+			}
+			if errors.Is(waitErr, context.DeadlineExceeded) {
+				if _, wErr := io.WriteString(c.Writer, ": keepalive\n\n"); wErr != nil {
+					return
+				}
+				_ = rc.Flush()
+				continue
+			}
+			return
+		}
+		if done, ok := emitSnapshot(nextSnap); done || !ok {
+			return
+		}
+	}
 }
 
 func (h instanceHandler) remove(c *gonic.Context) {

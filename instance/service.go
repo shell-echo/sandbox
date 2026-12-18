@@ -37,6 +37,7 @@ type service struct {
 	createMu     sync.Mutex
 	locksMu      sync.Mutex
 	locks        map[string]*instanceLock
+	jobs         *execJobManager
 }
 
 type instanceLock struct {
@@ -98,6 +99,7 @@ func NewService(repository Repository, driver Driver, options ...ServiceOption) 
 		now:          time.Now,
 		maxInstances: DefaultMaxInstances,
 		locks:        make(map[string]*instanceLock),
+		jobs:         newExecJobManager(),
 	}
 	for _, option := range options {
 		if option != nil {
@@ -449,6 +451,7 @@ func (s *service) Stop(ctx context.Context, id string) (*Instance, error) {
 	if !inst.State.CanTransition(StateStopping) {
 		return nil, fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, inst.State, StateStopping)
 	}
+	s.jobs.cancelInstance(id)
 	if s.workspace != nil {
 		// P0-T1: Durably persist external-running write eligibility (and fail
 		// closed on illegal Running × Binding states, PendingCommit while
@@ -567,6 +570,7 @@ func (s *service) Remove(ctx context.Context, id string) error {
 
 func (s *service) removeLocked(ctx context.Context, inst *Instance) error {
 	id := inst.ID
+	s.jobs.cancelInstance(id)
 	if inst.State != StateRemoving {
 		if inst.State != StateStopped && inst.State != StateFailed {
 			return fmt.Errorf("%w: cannot remove instance in %s", ErrInvalidTransition, inst.State)

@@ -17,6 +17,10 @@ type execEngine interface {
 	exec(ctx context.Context, containerID string, user string, req instance.ExecRequest) (instance.ExecResult, error)
 }
 
+type streamExecEngine interface {
+	execStream(ctx context.Context, containerID string, user string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error)
+}
+
 type boundedBuffer struct {
 	buf bytes.Buffer
 	max int
@@ -57,7 +61,60 @@ func (d *Driver) Exec(ctx context.Context, id string, req instance.ExecRequest) 
 	return runner.exec(ctx, info.id, d.options.User, req)
 }
 
+// ExecStream runs a bounded command inside a managed, running Docker container
+// and streams demultiplexed stdout and stderr chunks directly to the supplied
+// writers in real time.
+func (d *Driver) ExecStream(ctx context.Context, id string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
+	if err := instance.ValidateID(id); err != nil {
+		return 0, err
+	}
+	if err := req.Validate(); err != nil {
+		return 0, err
+	}
+	if stdout == nil {
+		stdout = io.Discard
+	}
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	if runner, ok := d.engine.(streamExecEngine); ok {
+		info, err := d.inspectOwned(ctx, id)
+		if err != nil {
+			return 0, err
+		}
+		if !info.running {
+			return 0, fmt.Errorf("%w: docker container %q is not running", instance.ErrInvalidTransition, id)
+		}
+		return runner.execStream(ctx, info.id, d.options.User, req, stdout, stderr)
+	}
+	res, err := d.Exec(ctx, id, req)
+	if err != nil {
+		return 0, err
+	}
+	if res.Stdout != "" {
+		_, _ = io.WriteString(stdout, res.Stdout)
+	}
+	if res.Stderr != "" {
+		_, _ = io.WriteString(stderr, res.Stderr)
+	}
+	return res.ExitCode, nil
+}
+
 func (e *mobyEngine) exec(ctx context.Context, containerID, user string, req instance.ExecRequest) (instance.ExecResult, error) {
+	stdout := &boundedBuffer{max: instance.MaxExecOutputBytes}
+	stderr := &boundedBuffer{max: instance.MaxExecOutputBytes}
+	exitCode, err := e.execStream(ctx, containerID, user, req, stdout, stderr)
+	if err != nil {
+		return instance.ExecResult{}, err
+	}
+	return instance.ExecResult{
+		Stdout:   stdout.buf.String(),
+		Stderr:   stderr.buf.String(),
+		ExitCode: exitCode,
+	}, nil
+}
+
+func (e *mobyEngine) execStream(ctx context.Context, containerID, user string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
 	created, err := e.client.ExecCreate(ctx, containerID, client.ExecCreateOptions{
 		AttachStdout: true,
 		AttachStderr: true,
@@ -67,16 +124,13 @@ func (e *mobyEngine) exec(ctx context.Context, containerID, user string, req ins
 		Cmd:          []string{"/bin/sh", "-c", req.Command},
 	})
 	if err != nil {
-		return instance.ExecResult{}, fmt.Errorf("create docker exec: %w", err)
+		return 0, fmt.Errorf("create docker exec: %w", err)
 	}
 	attached, err := e.client.ExecAttach(ctx, created.ID, client.ExecAttachOptions{})
 	if err != nil {
-		return instance.ExecResult{}, fmt.Errorf("attach docker exec: %w", err)
+		return 0, fmt.Errorf("attach docker exec: %w", err)
 	}
 	defer attached.Close()
-
-	stdout := &boundedBuffer{max: instance.MaxExecOutputBytes}
-	stderr := &boundedBuffer{max: instance.MaxExecOutputBytes}
 
 	copyDone := make(chan error, 1)
 	go func() {
@@ -88,20 +142,16 @@ func (e *mobyEngine) exec(ctx context.Context, containerID, user string, req ins
 	case <-ctx.Done():
 		attached.Close()
 		<-copyDone
-		return instance.ExecResult{}, ctx.Err()
+		return 0, ctx.Err()
 	case copyErr := <-copyDone:
 		if copyErr != nil && !errors.Is(copyErr, io.EOF) {
-			return instance.ExecResult{}, fmt.Errorf("read docker exec output: %w", copyErr)
+			return 0, fmt.Errorf("read docker exec output: %w", copyErr)
 		}
 	}
 
 	inspectRes, err := e.client.ExecInspect(ctx, created.ID, client.ExecInspectOptions{})
 	if err != nil {
-		return instance.ExecResult{}, fmt.Errorf("inspect docker exec: %w", err)
+		return 0, fmt.Errorf("inspect docker exec: %w", err)
 	}
-	return instance.ExecResult{
-		Stdout:   stdout.buf.String(),
-		Stderr:   stderr.buf.String(),
-		ExitCode: inspectRes.ExitCode,
-	}, nil
+	return inspectRes.ExitCode, nil
 }

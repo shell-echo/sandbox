@@ -15,7 +15,12 @@ export {
   type CreateComposableWorkspaceOptions,
   type CreateInstanceSpec,
   type ExecCommandOptions,
+  type ExecJobOptions,
+  type ExecJobSnapshot,
+  type ExecJobState,
+  type ExecOutputChunk,
   type ExecResult,
+  type ExecStreamEvent,
   type IssueComposableGrantOptions,
 } from "./client.js";
 

@@ -164,6 +164,49 @@ func (s *server) tools() []toolDefinition {
 			},
 		},
 		{
+			Name:        "sandbox_exec_start",
+			Description: "Start an asynchronous streamable shell command job inside a running sandbox instance.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "command"},
+				"properties": map[string]any{
+					"id":                   map[string]any{"type": "string"},
+					"command":              map[string]any{"type": "string"},
+					"cwd":                  map[string]any{"type": "string"},
+					"timeout_seconds":      map[string]any{"type": "integer", "minimum": 1, "maximum": 300},
+					"idle_timeout_seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_exec_poll",
+			Description: "Poll incremental stdout/stderr chunks and state of an async exec job.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "job_id"},
+				"properties": map[string]any{
+					"id":        map[string]any{"type": "string"},
+					"job_id":    map[string]any{"type": "string"},
+					"after_seq": map[string]any{"type": "integer", "minimum": 0},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_exec_cancel",
+			Description: "Cancel a running asynchronous exec job.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "job_id"},
+				"properties": map[string]any{
+					"id":     map[string]any{"type": "string"},
+					"job_id": map[string]any{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:        "sandbox_remove",
 			Description: "Remove a sandbox instance by ID.",
 			InputSchema: map[string]any{
@@ -443,6 +486,75 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			"timeout_seconds": a.TimeoutSeconds,
 		})
 		status, body, err = s.callBackendWithTimeout(ctx, reqTimeout, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/exec", payload)
+	case "sandbox_exec_start":
+		var a struct {
+			ID                 string `json:"id"`
+			Command            string `json:"command"`
+			Cwd                string `json:"cwd,omitempty"`
+			TimeoutSeconds     int    `json:"timeout_seconds,omitempty"`
+			IdleTimeoutSeconds int    `json:"idle_timeout_seconds,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Command) == "" {
+			return "missing required arguments: id and command", true
+		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		reqMap := map[string]any{"command": a.Command}
+		if a.Cwd != "" {
+			reqMap["cwd"] = a.Cwd
+		}
+		if a.TimeoutSeconds != 0 {
+			reqMap["timeout_seconds"] = a.TimeoutSeconds
+		}
+		if a.IdleTimeoutSeconds != 0 {
+			reqMap["idle_timeout_seconds"] = a.IdleTimeoutSeconds
+		}
+		payload, _ := json.Marshal(reqMap)
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/exec/jobs", payload)
+	case "sandbox_exec_poll":
+		var a struct {
+			ID       string `json:"id"`
+			JobID    string `json:"job_id"`
+			AfterSeq int64  `json:"after_seq,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.JobID) == "" {
+			return "missing required arguments: id and job_id", true
+		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		safeJobID, jErr := validatePathSegment(a.JobID, "job_id")
+		if jErr != nil {
+			return jErr.Error(), true
+		}
+		if a.AfterSeq < 0 {
+			return "invalid after_seq: must be >= 0", true
+		}
+		path := "/instances/" + url.PathEscape(safeID) + "/exec/jobs/" + url.PathEscape(safeJobID)
+		if a.AfterSeq > 0 {
+			path += fmt.Sprintf("?after_seq=%d", a.AfterSeq)
+		}
+		status, body, err = s.callBackend(ctx, http.MethodGet, path, nil)
+	case "sandbox_exec_cancel":
+		var a struct {
+			ID    string `json:"id"`
+			JobID string `json:"job_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.JobID) == "" {
+			return "missing required arguments: id and job_id", true
+		}
+		safeID, idErr := validatePathSegment(a.ID, "id")
+		if idErr != nil {
+			return idErr.Error(), true
+		}
+		safeJobID, jErr := validatePathSegment(a.JobID, "job_id")
+		if jErr != nil {
+			return jErr.Error(), true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/exec/jobs/"+url.PathEscape(safeJobID)+"/cancel", nil)
 	case "sandbox_remove":
 		id, idErr := extractID()
 		if idErr != nil {

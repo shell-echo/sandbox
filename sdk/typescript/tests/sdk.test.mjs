@@ -998,3 +998,129 @@ test("SDK hardening: instance ID path validation, compensating revoke errors, vi
   assert.throws(() => downgradedViewer.sendControlAction({ kind: "pointer" }), /accessMode='control'/);
   downgradedViewer.disconnect();
 });
+
+test("SandboxClient rejects invalid JSON on HTTP 200 and streams SSE exec jobs", async () => {
+  // Regression for non-JSON HTTP 200 responses (e.g. proxy HTML login page / truncated JSON).
+  for (const badBody of ["<html><body>Sign in</body></html>", '{"success":true,"data":']) {
+    const htmlClient = new SandboxClient({
+      endpoint: "http://127.0.0.1:8080",
+      fetchImpl: async () => new Response(badBody, { status: 200, headers: { "Content-Type": "text/html" } }),
+    });
+    await assert.rejects(
+      () => htmlClient.health(),
+      (err) => err instanceof SandboxError && err.status === 200 && /invalid JSON/.test(err.message)
+    );
+  }
+
+  // Async streaming exec jobs: start, poll, SSE stream (chunk + keepalive + done), cancel.
+  const calls = [];
+  const ssePayload = [
+    ": keepalive",
+    "",
+    "id: 1",
+    "event: chunk",
+    'data: {"seq":1,"stream":"stdout","data":"step-1\\n","time":"2026-12-18T00:00:00Z"}',
+    "",
+    "id: 2",
+    "event: chunk",
+    'data: {"seq":2,"stream":"stderr","data":"warn\\n","time":"2026-12-18T00:00:01Z"}',
+    "",
+    "id: 2",
+    "event: done",
+    'data: {"job_id":"job-1","instance_id":"sb-1","state":"exited","exit_code":0,"truncated":false,"output_bytes":12,"next_seq":2,"started_at":"2026-12-18T00:00:00Z"}',
+    "",
+  ].join("\n");
+
+  const streamClient = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      calls.push({ method: init.method, path: u.pathname + u.search });
+      if (init.method === "POST" && u.pathname === "/instances/sb-1/exec/jobs") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              job_id: "job-1",
+              instance_id: "sb-1",
+              state: "running",
+              truncated: false,
+              output_bytes: 0,
+              next_seq: 0,
+              started_at: "2026-12-18T00:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (init.method === "GET" && u.pathname === "/instances/sb-1/exec/jobs/job-1") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              job_id: "job-1",
+              instance_id: "sb-1",
+              state: "exited",
+              exit_code: 0,
+              truncated: false,
+              output_bytes: 12,
+              next_seq: 2,
+              started_at: "2026-12-18T00:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (init.method === "GET" && u.pathname === "/instances/sb-1/exec/jobs/job-1/stream") {
+        const enc = new TextEncoder();
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(enc.encode(ssePayload.slice(0, 45)));
+            controller.enqueue(enc.encode(ssePayload.slice(45)));
+            controller.close();
+          },
+        });
+        return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+      }
+      if (init.method === "POST" && u.pathname === "/instances/sb-1/exec/jobs/job-1/cancel") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              job_id: "job-1",
+              instance_id: "sb-1",
+              state: "cancelled",
+              truncated: false,
+              output_bytes: 0,
+              next_seq: 0,
+              started_at: "2026-12-18T00:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const started = await streamClient.startExecJob("sb-1", { command: "echo hi", idle_timeout_seconds: 15 });
+  assert.equal(started.job_id, "job-1");
+  const events = [];
+  for await (const evt of streamClient.streamExecJob("sb-1", "job-1")) {
+    events.push(evt);
+  }
+  assert.equal(events.length, 3);
+  assert.equal(events[0].event, "chunk");
+  assert.equal(events[0].data.data, "step-1\n");
+  assert.equal(events[1].event, "chunk");
+  assert.equal(events[1].data.stream, "stderr");
+  assert.equal(events[2].event, "done");
+  assert.equal(events[2].data.state, "exited");
+
+  const polled = await streamClient.pollExecJob("sb-1", "job-1", 2);
+  assert.equal(polled.state, "exited");
+  const cancelled = await streamClient.cancelExecJob("sb-1", "job-1");
+  assert.equal(cancelled.state, "cancelled");
+  assert.ok(calls.some((c) => c.path === "/instances/sb-1/exec/jobs/job-1?after_seq=2"));
+});

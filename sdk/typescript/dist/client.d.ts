@@ -21,6 +21,38 @@ export interface ExecResult {
     stderr: string;
     exit_code: number;
 }
+export interface ExecJobOptions extends ExecCommandOptions {
+    idle_timeout_seconds?: number;
+}
+export type ExecJobState = "running" | "exited" | "timed_out" | "idle_timed_out" | "cancelled" | "failed";
+export interface ExecOutputChunk {
+    seq: number;
+    stream: "stdout" | "stderr";
+    data: string;
+    time: string;
+}
+export interface ExecJobSnapshot {
+    job_id: string;
+    instance_id: string;
+    state: ExecJobState;
+    exit_code?: number;
+    error?: string;
+    truncated: boolean;
+    output_bytes: number;
+    next_seq: number;
+    started_at: string;
+    finished_at?: string;
+    chunks?: ExecOutputChunk[];
+}
+export type ExecStreamEvent = {
+    event: "chunk";
+    id?: number;
+    data: ExecOutputChunk;
+} | {
+    event: "done";
+    id?: number;
+    data: ExecJobSnapshot;
+};
 export type ComposableAccessMode = "view" | "control";
 export interface ComposableCapability {
     id: string;
@@ -108,6 +140,13 @@ export declare class SandboxClient {
         data: ExecResult;
     }>(id: string, options: ExecCommandOptions): Promise<T>;
     removeInstance<T = unknown>(id: string): Promise<T>;
+    startExecJob(id: string, options: ExecJobOptions): Promise<ExecJobSnapshot>;
+    pollExecJob(id: string, jobId: string, afterSeq?: number): Promise<ExecJobSnapshot>;
+    cancelExecJob(id: string, jobId: string): Promise<ExecJobSnapshot>;
+    streamExecJob(id: string, jobId: string, options?: {
+        afterSeq?: number;
+        signal?: AbortSignal;
+    }): AsyncGenerator<ExecStreamEvent, void, void>;
     listCapabilities(): Promise<ComposableCapability[]>;
     createWorkspace(options: CreateComposableWorkspaceOptions): Promise<ComposableWorkspace>;
     listWorkspaces(): Promise<ComposableWorkspace[]>;

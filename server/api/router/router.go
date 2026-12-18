@@ -38,6 +38,10 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 	engine.POST("/instances/:id/start", instScope, h.start)
 	engine.POST("/instances/:id/stop", instScope, h.stop)
 	engine.POST("/instances/:id/exec", instScope, h.exec)
+	engine.POST("/instances/:id/exec/jobs", instScope, h.startExecJob)
+	engine.GET("/instances/:id/exec/jobs/:job_id", instScope, h.pollExecJob)
+	engine.GET("/instances/:id/exec/jobs/:job_id/stream", instScope, h.streamExecJob)
+	engine.POST("/instances/:id/exec/jobs/:job_id/cancel", instScope, h.cancelExecJob)
 	engine.DELETE("/instances/:id", instScope, h.remove)
 
 	if composableDeps != nil && composableDeps.Manager != nil {
