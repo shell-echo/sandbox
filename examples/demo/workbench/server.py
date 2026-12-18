@@ -746,11 +746,37 @@ class WorkbenchController:
         except Exception:
             pass
 
+    def _clear_sandbox_clipboard(self) -> None:
+        """Clear X11 CLIPBOARD and PRIMARY buffers on role handoff or revocation."""
+        container = getattr(self, "workbench_container", "")
+        if not container:
+            return
+        try:
+            subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    container,
+                    "bash",
+                    "-lc",
+                    "DISPLAY=:99 bash -c '"
+                    "if command -v xsel >/dev/null 2>&1; then xsel -bc; xsel -pc; "
+                    "elif command -v xclip >/dev/null 2>&1; then printf \"\" | xclip -selection clipboard; printf \"\" | xclip -selection primary; fi"
+                    "' || true",
+                ],
+                capture_output=True,
+                timeout=3,
+            )
+        except Exception:
+            pass
+
     def set_control_mode(self, mode: str, reason: str = "") -> dict[str, Any]:
         revoked_version: int | None = None
+        mode_changed = False
         with self._lock:
             if self.control_mode == "REVOKED" and mode in ("HUMAN", "AGENT"):
                 raise SessionRevokedError("会话已吊销（403 SESSION_REVOKED），请先点击「重置会话」签发新租约")
+            mode_changed = self.control_mode != mode
             self.control_mode = mode
             if mode == "HUMAN":
                 self.control_banner = reason or "人工接管模式：Agent 已暂停，请直接在 30fps 桌面 / Chrome 中操作"
@@ -763,6 +789,8 @@ class WorkbenchController:
                 # Update Bridge revoked state atomically under self._lock and capture the
                 # exact lease version so stale revocations never touch grants from a newer lease.
                 revoked_version = self.composable.mark_revoked()
+        if mode_changed or mode == "REVOKED":
+            self._clear_sandbox_clipboard()
         grant_report = {"revoked": [], "failed": [], "partial_failure": False}
         if mode == "REVOKED":
             self._sync_pty_token(None)
@@ -786,6 +814,7 @@ class WorkbenchController:
 
     def reset_session(self) -> None:
         new_pty_token = secrets.token_hex(24)
+        self._clear_sandbox_clipboard()
         self._sync_pty_token(new_pty_token)
         with self._lock:
             self.lease_id = f"lease-{int(time.time())}-{secrets.token_hex(3)}"

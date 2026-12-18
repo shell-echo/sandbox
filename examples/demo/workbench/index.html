@@ -1537,7 +1537,13 @@ function syncVncFencing(isRevoked) {
 }
 
 function renderState(st) {
+  const prevControlMode = lastStateSnapshot ? lastStateSnapshot.control_mode : null;
   lastStateSnapshot = st;
+  if (prevControlMode && st.control_mode && prevControlMode !== st.control_mode) {
+    try {
+      document.getElementById('vnc-frame')?.contentWindow?.postMessage({ type: 'clearClipboard' }, '*');
+    } catch (_) {}
+  }
   if (!vncLoaded && st.vnc_embed_url) {
     document.getElementById('vnc-frame').src = st.vnc_embed_url;
     vncLoaded = true;

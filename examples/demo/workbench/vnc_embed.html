@@ -134,6 +134,7 @@
       });
 
       rfb.addEventListener('clipboard', (evt) => {
+        if (viewOnly) return;
         if (navigator.clipboard && evt.detail?.text) {
           navigator.clipboard.writeText(evt.detail.text).catch(() => {});
         }
@@ -144,9 +145,16 @@
       const msg = evt.data || {};
       if (msg.type === 'setViewOnly') {
         viewOnly = Boolean(msg.value);
-        if (rfb) rfb.viewOnly = viewOnly;
+        if (rfb) {
+          rfb.viewOnly = viewOnly;
+          if (viewOnly) {
+            try { rfb.clipboardPasteFrom(''); } catch (_) {}
+          }
+        }
         lockedBanner.style.display = viewOnly ? 'block' : 'none';
-      } else if (msg.type === 'clipboard' && rfb && typeof msg.text === 'string') {
+      } else if (msg.type === 'clearClipboard' && rfb) {
+        try { rfb.clipboardPasteFrom(''); } catch (_) {}
+      } else if (msg.type === 'clipboard' && rfb && !viewOnly && typeof msg.text === 'string') {
         rfb.clipboardPasteFrom(msg.text);
       } else if (msg.type === 'focus' && rfb) {
         rfb.focus();
