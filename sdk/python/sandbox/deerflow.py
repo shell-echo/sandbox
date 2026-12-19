@@ -560,6 +560,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         warm_capability: str | None = None,
         prefer_warm_for_ephemeral: bool | None = None,
         auto_snapshot_on_release: bool | None = None,
+        adopt_existing_workspace: bool | None = None,
     ) -> None:
         cfg = self._load_sandbox_config()
         resolved_backend = str(
@@ -687,6 +688,15 @@ class DeerFlowSandboxProvider(SandboxProvider):
             if auto_snapshot_on_release is not None
             else bool(getattr(cfg, "auto_snapshot_on_release", False))
         )
+        # Fail closed by default so multi-process/multi-replica providers sharing
+        # a tenant never hijack and destroy another live provider's workspace on
+        # HTTP 409 instance.already_exists. Single-owner deployments that want
+        # post-crash workspace adoption may opt in explicitly.
+        resolved_adopt_existing = (
+            bool(adopt_existing_workspace)
+            if adopt_existing_workspace is not None
+            else bool(getattr(cfg, "adopt_existing_workspace", False))
+        )
 
         self._client = client or SandboxClient(
             endpoint=resolved_endpoint,
@@ -699,6 +709,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._warm_capability = resolved_warm_cap
         self._prefer_warm_for_ephemeral = resolved_prefer_warm
         self._auto_snapshot_on_release = resolved_auto_snapshot
+        self._adopt_existing_workspace = resolved_adopt_existing
         self._command_timeout = resolved_cmd_timeout
         self._default_env = resolved_env
         self._use_workspace_volume = resolved_use_volume
@@ -811,6 +822,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
             "workspace_id": workspace_id,
             "capabilities": caps,
             "primary_capability": primary_cap,
+            "persistent": is_persistent,
             "ephemeral_warm": use_warm,
         }
 
@@ -828,6 +840,20 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 return True
         return "workspace_busy" in str(exc)
 
+    @staticmethod
+    def _is_already_exists_error(exc: SandboxError) -> bool:
+        if exc.status != 409:
+            return False
+        payload = exc.payload
+        if isinstance(payload, dict):
+            code = payload.get("code")
+            if code == "instance.already_exists":
+                return True
+            err_obj = payload.get("error")
+            if isinstance(err_obj, dict) and err_obj.get("code") == "instance.already_exists":
+                return True
+        return "already_exists" in str(exc)
+
     def _create_instance_with_busy_retry(self, spec: dict[str, Any]) -> Any:
         attempts = self._workspace_busy_retries + 1
         for attempt in range(attempts):
@@ -839,14 +865,51 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 if self._workspace_busy_backoff > 0:
                     time.sleep(self._workspace_busy_backoff * (attempt + 1))
 
-    def _create_workspace_with_busy_retry(
-        self, workspace_id: str, capabilities: Sequence[str]
-    ) -> ComposableWorkspace:
+    def _create_or_adopt_workspace(
+        self,
+        workspace_id: str,
+        capabilities: Sequence[str],
+        *,
+        allow_adopt: bool,
+    ) -> tuple[ComposableWorkspace, bool]:
+        """Create a composable workspace, or adopt an existing deterministic persistent
+        workspace (e.g. after provider restart) when ``create_workspace`` returns 409
+        ``instance.already_exists``."""
         attempts = self._workspace_busy_retries + 1
         for attempt in range(attempts):
             try:
-                return self._client.create_workspace(workspace_id, capabilities)
+                ws = self._client.create_workspace(workspace_id, capabilities)
+                return ws, False
             except SandboxError as exc:
+                if allow_adopt and self._is_already_exists_error(exc):
+                    try:
+                        ws = self._client.inspect_workspace(workspace_id)
+                    except SandboxError as insp_exc:
+                        if insp_exc.status == 404 and attempt + 1 < attempts:
+                            if self._workspace_busy_backoff > 0:
+                                time.sleep(self._workspace_busy_backoff * (attempt + 1))
+                            continue
+                        raise
+                    if ws.state != "ready":
+                        if attempt + 1 < attempts:
+                            if self._workspace_busy_backoff > 0:
+                                time.sleep(self._workspace_busy_backoff * (attempt + 1))
+                            continue
+                        raise SandboxError(
+                            409,
+                            f"existing workspace {workspace_id!r} is in state {ws.state!r}",
+                            {"code": "instance.workspace_busy"},
+                        ) from exc
+                    ready_caps = {s.capability for s in ws.slots if s.state == "ready"}
+                    expected_gen = ws.generation if ws.generation > 0 else None
+                    for cap in capabilities:
+                        if cap not in ready_caps:
+                            self._client.ensure_capability(
+                                ws.id,
+                                cap,
+                                expected_generation=expected_gen,
+                            )
+                    return ws, True
                 if not self._is_workspace_busy_error(exc) or attempt + 1 >= attempts:
                     raise
                 if self._workspace_busy_backoff > 0:
@@ -877,26 +940,53 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     waiter = None
 
                 if waiter is None:
-                    active = len(self._sandboxes)
-                    reserved = self._reserved
-                    transitioning = len(self._releasing_instances) + len(self._orphan_instances)
-                    if self._replicas is not None and (active + reserved + transitioning) >= self._replicas:
-                        raise SandboxCapacityExceededError(
-                            f"All {self._replicas} sandbox capacity slots are in use",
-                            active=active,
-                            warm=0,
-                            reserved=reserved,
-                            transitioning=transitioning,
-                            replicas=self._replicas,
-                            retry_after_seconds=30.0,
-                        )
-                    self._reserved += 1
-                    if scope_key is not None:
-                        pending = _PendingAcquire()
-                        self._pending_scopes[scope_key] = pending
-                    break
+                    if self._backend == "composable":
+                        target_ws_id = spec["workspace_id"]
+                        destroying_evt = self._destroying_events.get(target_ws_id)
+                        if destroying_evt is not None:
+                            waiter_destroy = destroying_evt
+                        elif (
+                            target_ws_id in self._releasing_instances
+                            or target_ws_id in self._orphan_instances
+                        ):
+                            raise SandboxError(
+                                409,
+                                f"workspace {target_ws_id!r} still has an unfinished release pending",
+                                {"code": "instance.workspace_busy"},
+                            )
+                        else:
+                            waiter_destroy = None
+                    else:
+                        waiter_destroy = None
+
+                    if waiter_destroy is None:
+                        active = len(self._sandboxes)
+                        reserved = self._reserved
+                        transitioning = len(self._releasing_instances) + len(self._orphan_instances)
+                        if self._replicas is not None and (active + reserved + transitioning) >= self._replicas:
+                            raise SandboxCapacityExceededError(
+                                f"All {self._replicas} sandbox capacity slots are in use",
+                                active=active,
+                                warm=0,
+                                reserved=reserved,
+                                transitioning=transitioning,
+                                replicas=self._replicas,
+                                retry_after_seconds=30.0,
+                            )
+                        self._reserved += 1
+                        if scope_key is not None:
+                            pending = _PendingAcquire()
+                            self._pending_scopes[scope_key] = pending
+                        break
+                else:
+                    waiter_destroy = None
+
+            if waiter_destroy is not None:
+                waiter_destroy.wait()
+                continue
 
             # Another caller is already creating this exact (user_id, thread_id) scope.
+            assert waiter is not None
             waiter.event.wait()
             if waiter.error is not None:
                 raise waiter.error
@@ -908,11 +998,14 @@ class DeerFlowSandboxProvider(SandboxProvider):
         # From this point forward, reservation_held is strictly protected by try/finally.
         reservation_held = True
         instance_id = ""
+        adopted_existing = False
         destroy_after_unlock = False
         try:
             if self._backend == "composable":
-                ws = self._create_workspace_with_busy_retry(
-                    spec["workspace_id"], spec["capabilities"]
+                ws, adopted_existing = self._create_or_adopt_workspace(
+                    spec["workspace_id"],
+                    spec["capabilities"],
+                    allow_adopt=bool(spec.get("persistent", False) and self._adopt_existing_workspace),
                 )
                 instance_id = ws.id
                 if not instance_id:
@@ -964,7 +1057,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 if scope_key is not None and self._pending_scopes.get(scope_key) is pending:
                     self._pending_scopes.pop(scope_key, None)
                 if self._shutdown_called:
-                    destroy_after_unlock = True
+                    destroy_after_unlock = not adopted_existing
                     shutdown_err = RuntimeError("DeerFlowSandboxProvider shut down during acquire")
                     if pending is not None:
                         pending.error = shutdown_err
@@ -979,8 +1072,15 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 pending.event.set()
             return sandbox_id
         except BaseException as exc:
-            if instance_id and not destroy_after_unlock:
+            if instance_id and not adopted_existing and not destroy_after_unlock:
                 self._destroy_instance_singleflight(instance_id, track_as_orphan=True)
+            elif instance_id and adopted_existing:
+                with self._lock:
+                    if (
+                        instance_id not in self._releasing_instances
+                        and instance_id not in self._orphan_instances
+                    ):
+                        self._instance_generations.pop(instance_id, None)
             if reservation_held:
                 with self._lock:
                     self._reserved -= 1
@@ -992,7 +1092,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     pending.event.set()
             raise
         finally:
-            if destroy_after_unlock and instance_id:
+            if destroy_after_unlock and instance_id and not adopted_existing:
                 self._destroy_instance_singleflight(instance_id, track_as_orphan=True)
 
     def _destroy_instance_singleflight(
@@ -1190,9 +1290,12 @@ class DeerFlowSandboxProvider(SandboxProvider):
 
         if snapshot_target is not None:
             try:
-                snapshot_target.create_snapshot(
+                sess = snapshot_target._require_composable_session("auto_snapshot_on_release")
+                snap_gen = snapshot_target.workspace_generation
+                sess.create_snapshot(
                     name=f"auto-release-{sandbox_id[:16]}",
                     description="Automatic checkpoint created before DeerFlow release()",
+                    expected_generation=snap_gen if (snap_gen and snap_gen > 0) else None,
                 )
             except Exception as exc:
                 logger.warning(

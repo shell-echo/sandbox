@@ -93,6 +93,7 @@ All options are placed under `sandbox:` in DeerFlow's `config.yaml`:
 | `warm_capability` | unset | `composable` mode only; optional server-side WarmPool-backed stateless capability ID (e.g. `coding-dev-warm`) for fast ephemeral checkouts. |
 | `prefer_warm_for_ephemeral` | `true` | `composable` mode only; routes ephemeral (`use_workspace_volume=false` or anonymous) acquires to `warm_capability` when configured. |
 | `auto_snapshot_on_release` | `false` | `composable` mode only; best-effort checkpoint snapshot before `release()` destroys a persistent workspace (never blocks teardown). |
+| `adopt_existing_workspace` | `false` | `composable` mode only; defaults to fail-closed (`false`) so multi-process providers sharing a tenant never hijack another live provider's workspace on `409 already_exists`. Opt in (`true`) only for single-owner deployments wanting post-crash workspace adoption. |
 | `endpoint` | `$SANDBOX_URL` or `http://127.0.0.1:8080` | Base URL of `sandbox serve`. |
 | `api_token` | `$SANDBOX_TOKEN` or unset | Optional bearer token sent via `Authorization: Bearer ...` when `sandbox serve` enables `[server.api_auth] mode = "bearer_file"` (or sits behind an authenticating reverse proxy). |
 | `request_timeout` | `60` | Base HTTP request timeout in seconds (keep `>= bash_command_timeout + 15`; `SandboxClient.exec_command` also raises per-exec HTTP timeout automatically). |

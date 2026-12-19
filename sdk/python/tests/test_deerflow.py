@@ -1397,6 +1397,157 @@ class TestDeerFlowProvider(unittest.TestCase):
         finally:
             p_inst.shutdown()
 
+    def test_composable_adopts_existing_persistent_workspace_after_restart(self):
+        from sandbox.client import SandboxClient, SandboxError
+
+        # 1. Pre-create a durable workspace directly on server (simulating an earlier
+        #    provider process that exited/crashed without calling release()).
+        raw_client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        p_probe = self.df_mod.DeerFlowSandboxProvider(
+            client=raw_client,
+            backend="composable",
+            base_capability="coding-dev",
+            initial_capabilities=["coding-dev", "coding"],
+            volume_key_version="v2",
+        )
+        try:
+            _, prep_spec = p_probe._prepare_composable_spec("t-recover", "u-1")
+            ws_id = prep_spec["workspace_id"]
+        finally:
+            p_probe.shutdown()
+
+        # Create workspace with only "coding-dev" initially (missing "coding" slot).
+        created = raw_client.create_workspace(ws_id, ["coding-dev"])
+        self.assertEqual(created.generation, 1)
+
+        # 1b. By default (adopt_existing_workspace=False), another provider fails closed
+        #     with 409 already_exists instead of hijacking a live peer's workspace.
+        p_fail_closed = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            backend="composable",
+            base_capability="coding-dev",
+            volume_key_version="v2",
+        )
+        try:
+            with self.assertRaises(SandboxError) as conflict_ctx:
+                p_fail_closed.acquire("t-recover", user_id="u-1")
+            self.assertEqual(conflict_ctx.exception.status, 409)
+            self.assertIn(ws_id, _DeerFlowMockServer.workspaces)
+        finally:
+            p_fail_closed.shutdown()
+
+        # 2. With adopt_existing_workspace=True, if bootstrap fails during adoption,
+        #    the pre-existing workspace MUST NOT be destroyed!
+        _DeerFlowMockServer.bootstrap_fail = True
+        p_boot_adopt = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            backend="composable",
+            base_capability="coding-dev",
+            volume_key_version="v2",
+            adopt_existing_workspace=True,
+        )
+        try:
+            with self.assertRaises(RuntimeError):
+                p_boot_adopt.acquire("t-recover", user_id="u-1")
+            # Pre-existing workspace must still exist on the server and not be orphaned.
+            self.assertIn(ws_id, _DeerFlowMockServer.workspaces)
+            self.assertEqual(p_boot_adopt._orphan_instances, set())
+            self.assertEqual(p_boot_adopt._instance_generations, {})
+        finally:
+            _DeerFlowMockServer.bootstrap_fail = False
+            p_boot_adopt.shutdown()
+
+        # 3. Fresh restarted single-owner provider with adopt_existing_workspace=True adopts
+        #    existing workspace, ensures missing initial capabilities ("coding"), executes
+        #    commands, and cleanly releases it.
+        p_restarted = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            backend="composable",
+            base_capability="coding-dev",
+            initial_capabilities=["coding-dev", "coding"],
+            volume_key_version="v2",
+            replicas=1,
+            adopt_existing_workspace=True,
+        )
+        try:
+            sid = p_restarted.acquire("t-recover", user_id="u-1")
+            sb = p_restarted.get(sid)
+            assert sb is not None
+            self.assertEqual(sb.workspace_id, ws_id)
+            self.assertEqual(sb.workspace_generation, 1)
+            # Missing initial capability ("coding") was ensured onto the adopted workspace.
+            self.assertIn("coding", _DeerFlowMockServer.workspaces[ws_id]["slots"])
+            out = sb.execute_command("ECHO_CAP")
+            self.assertEqual(str(out), "cap=coding-dev")
+            p_restarted.release(sid)
+            self.assertEqual(_DeerFlowMockServer.workspaces, {})
+        finally:
+            p_restarted.shutdown()
+
+        # 4. Concurrent delete race: create_workspace gets 409 already_exists, then
+        #    inspect_workspace returns 404 -> retries create_workspace and succeeds.
+        race_client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_create_ws = race_client.create_workspace
+        orig_inspect_ws = race_client.inspect_workspace
+        race_fired = {"done": False}
+
+        def racy_create(wid, caps):
+            if not race_fired["done"]:
+                race_fired["done"] = True
+                raise SandboxError(409, "exists", {"code": "instance.already_exists"})
+            return orig_create_ws(wid, caps)
+
+        def racy_inspect(wid):
+            return orig_inspect_ws(wid)  # 404 because mock server doesn't have wid
+
+        race_client.create_workspace = racy_create  # type: ignore[method-assign]
+        race_client.inspect_workspace = racy_inspect  # type: ignore[method-assign]
+        p_race = self.df_mod.DeerFlowSandboxProvider(
+            client=race_client,
+            backend="composable",
+            workspace_busy_retries=2,
+            workspace_busy_backoff=0.01,
+            adopt_existing_workspace=True,
+        )
+        try:
+            sid_r = p_race.acquire("t-race-del", user_id="u-1")
+            self.assertIsNotNone(p_race.get(sid_r))
+            p_race.release(sid_r)
+        finally:
+            p_race.shutdown()
+
+        # 5. Unfinished release for same deterministic workspace_id prevents clobbering
+        #    _releasing_instances / _instance_generations during concurrent/subsequent acquire.
+        stuck_client = SandboxClient(endpoint=f"http://127.0.0.1:{self.port}")
+        orig_destroy = stuck_client.destroy_workspace
+        fail_dest = {"on": True}
+
+        def stuck_destroy(wid, **kwargs):
+            if fail_dest["on"]:
+                raise SandboxError(500, "stuck destroy")
+            return orig_destroy(wid, **kwargs)
+
+        stuck_client.destroy_workspace = stuck_destroy  # type: ignore[method-assign]
+        p_stuck = self.df_mod.DeerFlowSandboxProvider(
+            client=stuck_client,
+            backend="composable",
+            replicas=2,
+        )
+        try:
+            sid_s = p_stuck.acquire("t-stuck", user_id="u-1")
+            with self.assertRaises(SandboxError):
+                p_stuck.release(sid_s)
+            # Re-acquiring the exact same scope while its release is unfinished must fail 409 busy.
+            with self.assertRaises(SandboxError) as busy_ctx:
+                p_stuck.acquire("t-stuck", user_id="u-1")
+            self.assertEqual(busy_ctx.exception.status, 409)
+            fail_dest["on"] = False
+            p_stuck.shutdown()
+            self.assertEqual(_DeerFlowMockServer.workspaces, {})
+        finally:
+            fail_dest["on"] = False
+            p_stuck.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

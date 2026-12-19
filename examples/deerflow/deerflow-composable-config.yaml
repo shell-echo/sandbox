@@ -15,6 +15,7 @@ sandbox:
   # initial_capabilities:       # Optional extra capabilities attached at workspace creation
   #   - coding-dev
   auto_snapshot_on_release: false
+  adopt_existing_workspace: false  # Opt-in true only for single-owner deployments needing post-crash adoption
   request_timeout: 150
   bash_command_timeout: 120
   use_workspace_volume: true
