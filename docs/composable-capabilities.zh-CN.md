@@ -311,27 +311,51 @@ idle_timeout_seconds = 120            # 10..3600
 
 ---
 
-## 可选预定义白名单出站网络策略引用（`network_policy_ref`）
+## 可选预定义出站网络策略引用（`network_policy_ref`）
 
-默认情况下，所有 Local Composable 槽位容器均严格保持 **`NetworkMode = "none"`**（零信任断网）。若开发环境需要可控访问白名单文档/依赖源，仅允许运维在服务端 `config.toml` 中预配置命名策略：
+默认情况下，所有 Local Composable 槽位容器均严格保持 **`NetworkMode = "none"`**（零信任断网）。若开发环境需要可控访问文档/依赖源或公网网页调研，仅允许运维在服务端 `config.toml` 中预配置命名策略：
 
 ```toml
 [composable.uds]
 egress_socket_root = "/run/sandbox-egress"
+# 可选静态 Linux ELF 容器内透明代理桥（Loopback TCP -> UDS，自动注入 HTTP_PROXY/HTTPS_PROXY/NO_PROXY，
+# 使 curl、pip、python urllib/requests、node、Chromium 无缝工作）：
+# 构建命令：GOOS=linux CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/sandbox-egress-bridge ./cmd/sandbox-egress-bridge
+egress_bridge_binary = "/usr/local/bin/sandbox-egress-bridge"
+egress_bridge_port = 18080
 
+# 档位 1：严格精确域名白名单模式（默认）
 [composable.network_policies.dev-approved-web]
+mode = "allowlist"
 allowed_hosts = ["docs.python.org", "pypi.org", "files.pythonhosted.org"]
 allowed_ports = [443]
 allow_redirects = false
 max_response_bytes = 33554432
 timeout_seconds = 30
+
+# 档位 2：公网调研模式（强制防 SSRF / 云元数据 / 内网后缀底线，支持 denied_hosts 黑名单）
+[composable.network_policies.public-research]
+mode = "public_web"
+allowed_ports = [80, 443]
+denied_hosts = ["internal.example.com", "*.restricted.example.org"]
+allow_redirects = true
+max_response_bytes = 33554432
+timeout_seconds = 30
+# 可选宿主机侧上游代理（支持 http://、https://、socks5://）；绝对不透出给容器或 API 响应：
+# upstream_proxy = "http://127.0.0.1:7890"
+# upstream_resolve_dns = false
 ```
 
-- 创建工作区时仅可传入策略引用名：`POST /composable/workspaces` 携带 `{"id": "ws-1", "capabilities": ["coding"], "network_policy_ref": "dev-approved-web"}`（可通过 `GET /composable/network-policies` 查询已配置策略）。
+- 创建工作区时仅可传入策略引用名：`POST /composable/workspaces` 携带 `{"id": "ws-1", "capabilities": ["coding-dev"], "network_policy_ref": "public-research"}`（可通过 `GET /composable/network-policies` 查询 `ref`、`mode`、`allowed_hosts`、`denied_hosts`、`allowed_ports`、`allow_redirects`，绝不泄露 `upstream_proxy`）。
+- 同一工作区热挂载的子槽位（如 `browser`、`full`）自动继承 `network_policy_ref` 与独立每槽 UDS/代理桥，并在卸载或销毁时立即断流并清理 UDS。
+- **容器内透明代理桥（`egress_bridge_binary`）**：
+  - 启用后，服务端在启动阶段 fail-closed 校验其为可执行 Linux ELF 静态文件，以**只读**方式 bind-mount 到 `/run/sandbox-egress-bridge`，在容器主进程启动前先行监听 `127.0.0.1:<egress_bridge_port>`，并自动注入 `HTTP_PROXY`、`HTTPS_PROXY`、`http_proxy`、`https_proxy`（`http://127.0.0.1:18080`）及 `NO_PROXY`/`no_proxy`（`localhost,127.0.0.1,::1`），同时保留 `SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock` 向后兼容。
+  - `profiles/full/entrypoint.sh` 在 `FULL_ENABLE_CDP=1` 时会自动向 Chromium 透传 `--proxy-server` 与 `--proxy-bypass-list="<-loopback>;localhost;127.0.0.1"`，同时保持锁定的 Provider `profiles/browser/image/publication.go` 零改动。
 - **Fail-Closed 安全边界**：
-  - 容器本身**仍保持 `NetworkMode = "none"`**；出站流量仅通过每槽位独立 UDS（`/run/sandbox-egress/egress.sock`）经宿主机策略代理（复用 `internal/netpolicy`）转发。
+  - 容器本身**仍保持 `NetworkMode = "none"`**（容器内 `ip route` 为空）；出站流量仅通过每槽位独立 UDS 经宿主机策略代理转发。
   - 严禁请求体动态传入域名或 IP（未知字段直接 `400` 拒绝），未知策略引用 `400` 拒绝，且启用网络策略的工作区绝不混用无状态 WarmPool 容器。
-  - 宿主机单次解析 DNS 并拦截所有私网段、loopback、link-local、云元数据 IP（`169.254.169.254`）与 IPv6 ULA（防 DNS Rebinding），对 `443` 端口 `CONNECT` 隧道校验 TLS ClientHello SNI 一致性，并拦截跨策略 3xx 重定向绕过。
+  - `allowlist` 与 `public_web` 均强制拒绝裸 IP、单标签主机及保留内网后缀（`.localhost`、`.local`、`.internal`、`.arpa`、`.lan`、`.cluster.local`、`.svc`、`.onion` 等），宿主机单次解析 DNS 并拦截所有私网段、loopback、link-local、云元数据 IP（`169.254.169.254`）、IPv6 ULA 与 NAT64（`64:ff9b::/96`），对**所有** `CONNECT` 端口校验 TLS ClientHello SNI 一致性，限制单槽/全局隧道并发与空闲/最大时长，并复检 HTTP 3xx 重定向目标。
+  - 即使配置 `upstream_proxy`，仍先执行完整目标策略与 SNI 校验；默认（`upstream_resolve_dns = false`）要求宿主机 DNS 解析成功且非私网/元数据（SOCKS5 仅拨号已校验 IP）；仅在运维显式开启 `upstream_resolve_dns = true` 时容忍可信代理/fake-IP 场景下的宿主机 DNS 不可达，仍硬拦截真实私网/回环/元数据/内网后缀。
   - `application.mode = "production"` 下强制 fail-closed 拒绝。
 
 ---

@@ -313,25 +313,50 @@ idle_timeout_seconds = 120            # 10..3600
 
 ## Optional Predefined Outbound Network Policy Reference (`network_policy_ref`)
 
-By default, every Local Composable slot container runs with **`NetworkMode = "none"`** (zero-trust airgapped). When controlled outbound access is needed in development (for example, fetching approved documentation or package registries), operators can predefine named allowlist policies in `config.toml`:
+By default, every Local Composable slot container runs with **`NetworkMode = "none"`** (zero-trust airgapped). When controlled outbound access is needed in development (for example, fetching approved documentation, installing packages, or general public-web research), operators can predefine named policies in `config.toml`:
 
 ```toml
 [composable.uds]
 egress_socket_root = "/run/sandbox-egress"
+# Optional static Linux ELF loopback TCP -> UDS bridge (enables transparent
+# HTTP_PROXY/HTTPS_PROXY/NO_PROXY for curl, pip, python urllib/requests, node, Chromium):
+# Build via: GOOS=linux CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/sandbox-egress-bridge ./cmd/sandbox-egress-bridge
+egress_bridge_binary = "/usr/local/bin/sandbox-egress-bridge"
+egress_bridge_port = 18080
 
+# Mode 1: Strict exact-host allowlist (default)
 [composable.network_policies.dev-approved-web]
+mode = "allowlist"
 allowed_hosts = ["docs.python.org", "pypi.org", "files.pythonhosted.org"]
 allowed_ports = [443]
 allow_redirects = false
 max_response_bytes = 33554432
 timeout_seconds = 30
+
+# Mode 2: Public web research mode (hard SSRF / metadata / internal-suffix floor enforced)
+[composable.network_policies.public-research]
+mode = "public_web"
+allowed_ports = [80, 443]
+denied_hosts = ["internal.example.com", "*.restricted.example.org"]
+allow_redirects = true
+max_response_bytes = 33554432
+timeout_seconds = 30
+# Optional host-only upstream proxy (http://, https://, or socks5://); never exposed
+# to containers or GET /composable/network-policies.
+# upstream_proxy = "http://127.0.0.1:7890"
+# upstream_resolve_dns = false
 ```
 
-- Workspaces reference a policy strictly by name: `POST /composable/workspaces` with `{"id": "ws-1", "capabilities": ["coding"], "network_policy_ref": "dev-approved-web"}` (discoverable via `GET /composable/network-policies`).
+- Workspaces reference a policy strictly by name: `POST /composable/workspaces` with `{"id": "ws-1", "capabilities": ["coding-dev"], "network_policy_ref": "public-research"}` (discoverable via `GET /composable/network-policies`, which returns `ref`, `mode`, `allowed_hosts`, `denied_hosts`, `allowed_ports`, `allow_redirects` and never leaks `upstream_proxy`).
+- Hot-attached slots on the same workspace (such as `browser` or `full`) automatically inherit `network_policy_ref`, receive their own isolated per-slot UDS + loopback bridge, and tear down active tunnels immediately on detach or workspace destroy.
+- **Transparent loopback bridge (`egress_bridge_binary`)**:
+  - When configured, the host validates the binary as a regular executable Linux ELF file, bind-mounts it **read-only** at `/run/sandbox-egress-bridge`, binds `127.0.0.1:<egress_bridge_port>` before starting the slot workload, and injects `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` (`http://127.0.0.1:18080`) plus `NO_PROXY`/`no_proxy` (`localhost,127.0.0.1,::1`) alongside `SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock`.
+  - In `profiles/full/entrypoint.sh` (when `FULL_ENABLE_CDP=1`), Chromium automatically receives `--proxy-server` and `--proxy-bypass-list="<-loopback>;localhost;127.0.0.1"` while keeping the locked Provider `profiles/browser/image/publication.go` untouched.
 - **Fail-closed guarantees**:
-  - Containers **remain `NetworkMode = "none"`**; egress flows exclusively through an isolated per-slot Unix Domain Socket (`/run/sandbox-egress/egress.sock`) backed by `internal/netpolicy`.
-  - Dynamic domains or IPs in the request body are strictly rejected (`400`), unknown policy references fail closed (`400`), and workspaces referencing a policy never claim stateless WarmPool containers.
-  - Every request resolves DNS once on the host, rejects all RFC1918 / loopback / link-local / cloud metadata (`169.254.169.254`) / IPv6 ULA CIDRs (preventing DNS rebinding), verifies TLS ClientHello SNI matches the `CONNECT` host on port 443, and blocks cross-policy HTTP 3xx redirects.
+  - Containers **remain `NetworkMode = "none"`** (`ip route` empty); egress flows exclusively through the per-slot Unix Domain Socket backed by `internal/composable/egress` and `internal/netpolicy`.
+  - Dynamic domains or IPs in workspace requests are rejected (`400`), unknown policy references fail closed (`400`), and workspaces referencing a policy never claim stateless WarmPool containers.
+  - Both `allowlist` and `public_web` reject bare IP literals, single-label/reserved internal suffixes (`.localhost`, `.local`, `.internal`, `.arpa`, `.lan`, `.cluster.local`, `.svc`, `.onion`, etc.), resolve DNS once on the host against all RFC1918 / loopback / link-local / cloud metadata (`169.254.169.254`) / IPv6 ULA / NAT64 (`64:ff9b::/96`) CIDRs, enforce TLS ClientHello SNI matching on **every** `CONNECT` port, enforce per-slot/global tunnel limits and idle/lifetime caps, and re-check HTTP 3xx redirect targets.
+  - Even when `upstream_proxy` is set, target policy + bare-IP/internal-suffix/SNI checks run first; by default (`upstream_resolve_dns = false`), host DNS resolution must succeed and pass `blockedCIDRs` (SOCKS5 dials validated IPs only). Setting `upstream_resolve_dns = true` is an explicit operator opt-in for trusted corporate/fake-IP proxies and still blocks real private/loopback/metadata/internal targets.
   - Rejected fail-closed in `application.mode = "production"`.
 
 ---

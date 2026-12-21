@@ -1004,22 +1004,36 @@ class TestPythonComposableSDK(unittest.TestCase):
                 "data": [
                     {
                         "ref": "dev-approved-web",
-                        "allowed_hosts": ["docs.python.org", "*.github.com"],
+                        "mode": "allowlist",
+                        "allowed_hosts": ["docs.python.org", "api.github.com"],
                         "allowed_ports": [443, 8443],
                         "allow_redirects": False,
-                    }
+                    },
+                    {
+                        "ref": "public-research",
+                        "mode": "public_web",
+                        "allowed_hosts": [],
+                        "denied_hosts": ["blocked.example.com"],
+                        "allowed_ports": [80, 443],
+                        "allow_redirects": True,
+                    },
                 ],
             }
 
         self.client._request = fake_req  # type: ignore[method-assign]
         try:
             policies = self.client.list_network_policies()
-            self.assertEqual(len(policies), 1)
+            self.assertEqual(len(policies), 2)
             self.assertIsInstance(policies[0], ComposableNetworkPolicy)
             self.assertEqual(policies[0].ref, "dev-approved-web")
-            self.assertEqual(policies[0].allowed_hosts, ("docs.python.org", "*.github.com"))
+            self.assertEqual(policies[0].mode, "allowlist")
+            self.assertEqual(policies[0].allowed_hosts, ("docs.python.org", "api.github.com"))
             self.assertEqual(policies[0].allowed_ports, (443, 8443))
             self.assertFalse(policies[0].allow_redirects)
+            self.assertEqual(policies[1].ref, "public-research")
+            self.assertEqual(policies[1].mode, "public_web")
+            self.assertEqual(policies[1].denied_hosts, ("blocked.example.com",))
+            self.assertTrue(policies[1].allow_redirects)
         finally:
             self.client._request = orig_req  # type: ignore[method-assign]
 

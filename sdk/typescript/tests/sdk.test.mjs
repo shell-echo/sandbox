@@ -1712,9 +1712,18 @@ test("SandboxClient normalizes exec timeouts and lists network policies", async 
             data: [
               {
                 ref: "dev-approved-web",
+                mode: "allowlist",
                 allowed_hosts: ["docs.python.org"],
                 allowed_ports: [443],
                 allow_redirects: false,
+              },
+              {
+                ref: "public-research",
+                mode: "public_web",
+                allowed_hosts: [],
+                denied_hosts: ["blocked.example.com"],
+                allowed_ports: [80, 443],
+                allow_redirects: true,
               },
             ],
           }),
@@ -1752,9 +1761,14 @@ test("SandboxClient normalizes exec timeouts and lists network policies", async 
   assert.equal(seen[1].body.idle_timeout_seconds, 300);
 
   const policies = await client.listNetworkPolicies();
-  assert.equal(policies.length, 1);
+  assert.equal(policies.length, 2);
   assert.equal(policies[0].ref, "dev-approved-web");
+  assert.equal(policies[0].mode, "allowlist");
   assert.deepEqual(policies[0].allowed_hosts, ["docs.python.org"]);
   assert.deepEqual(policies[0].allowed_ports, [443]);
   assert.equal(policies[0].allow_redirects, false);
+  assert.equal(policies[1].ref, "public-research");
+  assert.equal(policies[1].mode, "public_web");
+  assert.deepEqual(policies[1].denied_hosts, ["blocked.example.com"]);
+  assert.equal(policies[1].allow_redirects, true);
 });

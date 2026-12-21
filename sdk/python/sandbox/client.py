@@ -293,17 +293,23 @@ class ComposableNetworkPolicy:
     """Operator-predefined outbound network policy exposed by GET /composable/network-policies."""
 
     ref: str
+    mode: str = "allowlist"
     allowed_hosts: tuple[str, ...] = ()
+    denied_hosts: tuple[str, ...] = ()
     allowed_ports: tuple[int, ...] = ()
     allow_redirects: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ComposableNetworkPolicy:
         hosts = data.get("allowed_hosts") or ()
+        denied = data.get("denied_hosts") or ()
         ports = data.get("allowed_ports") or ()
+        mode = str(data.get("mode", "") or "allowlist")
         return cls(
             ref=str(data.get("ref", "")),
+            mode=mode,
             allowed_hosts=tuple(str(item) for item in hosts),
+            denied_hosts=tuple(str(item) for item in denied),
             allowed_ports=tuple(
                 int(item) for item in ports if isinstance(item, int) and not isinstance(item, bool)
             ),

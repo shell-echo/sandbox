@@ -128,7 +128,9 @@ export interface ComposableCapability {
 }
 export interface ComposableNetworkPolicy {
     ref: string;
+    mode?: "allowlist" | "public_web";
     allowed_hosts: string[];
+    denied_hosts?: string[];
     allowed_ports: number[];
     allow_redirects: boolean;
 }

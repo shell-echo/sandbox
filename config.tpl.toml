@@ -711,6 +711,13 @@ socket_root = ''
 # Optional separate socket root for per-slot outbound egress proxy UDS mounts
 # (required when [composable.network_policies.<ref>] is configured; must differ from socket_root).
 egress_socket_root = ''
+# Optional static Linux ELF binary for the in-container loopback TCP -> UDS
+# transparent proxy bridge (build with:
+#   GOOS=linux CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sandbox-egress-bridge ./cmd/sandbox-egress-bridge
+# ). When set, slots with network_policy_ref mount it read-only and auto-inject
+# HTTP_PROXY/HTTPS_PROXY/http_proxy/https_proxy/NO_PROXY while keeping NetworkMode = 'none'.
+# egress_bridge_binary = '/usr/local/bin/sandbox-egress-bridge'
+# egress_bridge_port = 18080
 
 [composable.gateway]
 # Dedicated origin-isolated HTTP/WebSocket gateway (<slot-alias>.localhost:<port>).
@@ -753,16 +760,32 @@ default_max_width = 1280
 max_frame_bytes = 2097152                 # 2 MiB
 timeout_seconds = 10
 
-# Optional operator-predefined outbound egress allowlist policies (referenced by
+# Optional operator-predefined outbound egress policies (referenced by
 # network_policy_ref when creating a workspace; containers remain NetworkMode = 'none'
 # and route allowed HTTPS/HTTP traffic over a per-slot host-enforced UDS proxy).
 #
+# Strict exact-host allowlist mode (default):
 # [composable.network_policies.dev-approved-web]
-# allowed_hosts = ['docs.python.org', '*.github.com']
+# mode = 'allowlist'
+# allowed_hosts = ['docs.python.org', 'api.github.com']
 # allowed_ports = [443]
 # allow_redirects = false
 # max_response_bytes = 33554432
 # timeout_seconds = 30
+#
+# General public-web research mode (non-overridable bare-IP, internal-suffix,
+# private/metadata CIDR, DNS-rebinding, and TLS SNI protections remain enforced):
+# [composable.network_policies.public-research]
+# mode = 'public_web'
+# allowed_ports = [80, 443]
+# denied_hosts = ['internal.example.com', '*.restricted.example.org']
+# allow_redirects = true
+# max_response_bytes = 33554432
+# timeout_seconds = 30
+# # Optional host-only upstream proxy (http://, https://, or socks5://).
+# # Never exposed to containers or GET /composable/network-policies.
+# # upstream_proxy = 'http://127.0.0.1:7890'
+# # upstream_resolve_dns = false            # set true only for trusted proxies when host DNS cannot resolve external names
 
 # Declarative optional capabilities (startup-compiled, runtime-immutable).
 # Both vscode and jupyter are DISABLED by default (0/0 warm pool -> zero resident
