@@ -146,6 +146,13 @@ export interface ComposableCapability {
   observation_features?: ObservationFeatures;
 }
 
+export interface ComposableNetworkPolicy {
+  ref: string;
+  allowed_hosts: string[];
+  allowed_ports: number[];
+  allow_redirects: boolean;
+}
+
 export interface ComposableSlot {
   capability: string;
   slot_id: string;
@@ -630,10 +637,12 @@ export class SandboxClient {
         : 30;
     const clampedSec = Math.max(1, Math.min(Math.trunc(rawSec), MAX_EXEC_TIMEOUT_SECONDS));
     const execTimeoutMs = Math.max(this.timeoutMs, clampedSec * 1000 + 15_000);
+    const payload: ExecCommandOptions =
+      options.timeout_seconds !== undefined ? { ...options, timeout_seconds: clampedSec } : options;
     return this.request<T>(
       "POST",
       `/instances/${encodeURIComponent(safeId)}/exec`,
-      options,
+      payload,
       undefined,
       undefined,
       execTimeoutMs
@@ -647,10 +656,33 @@ export class SandboxClient {
 
   async startExecJob(id: string, options: ExecJobOptions): Promise<ExecJobSnapshot> {
     const safeId = assertSafePathSegment(id, "id");
+    const payloadBody: ExecJobOptions = { ...options };
+    if (payloadBody.timeout_seconds !== undefined) {
+      const rawSec =
+        typeof payloadBody.timeout_seconds === "number" &&
+        Number.isFinite(payloadBody.timeout_seconds)
+          ? payloadBody.timeout_seconds
+          : 30;
+      payloadBody.timeout_seconds = Math.max(
+        1,
+        Math.min(Math.trunc(rawSec), MAX_EXEC_TIMEOUT_SECONDS)
+      );
+    }
+    if (payloadBody.idle_timeout_seconds !== undefined) {
+      const rawIdle =
+        typeof payloadBody.idle_timeout_seconds === "number" &&
+        Number.isFinite(payloadBody.idle_timeout_seconds)
+          ? payloadBody.idle_timeout_seconds
+          : 0;
+      payloadBody.idle_timeout_seconds = Math.max(
+        0,
+        Math.min(Math.trunc(rawIdle), MAX_EXEC_TIMEOUT_SECONDS)
+      );
+    }
     const { data: payload, status } = await this.requestWithMeta<unknown>(
       "POST",
       `/instances/${encodeURIComponent(safeId)}/exec/jobs`,
-      options
+      payloadBody
     );
     const data = unwrapEnvelope<unknown>(payload, status);
     if (!data || typeof data !== "object" || Array.isArray(data)) {
@@ -922,6 +954,21 @@ export class SandboxClient {
       throw new Error("sandbox returned invalid capabilities payload");
     }
     return data as ComposableCapability[];
+  }
+
+  async listNetworkPolicies(): Promise<ComposableNetworkPolicy[]> {
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "GET",
+      "/composable/network-policies",
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!Array.isArray(data)) {
+      throw new Error("sandbox returned invalid network policies payload");
+    }
+    return data as ComposableNetworkPolicy[];
   }
 
   async createWorkspace(options: CreateComposableWorkspaceOptions): Promise<ComposableWorkspace> {

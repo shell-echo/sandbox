@@ -126,6 +126,12 @@ export interface ComposableCapability {
     composite_provides?: string[];
     observation_features?: ObservationFeatures;
 }
+export interface ComposableNetworkPolicy {
+    ref: string;
+    allowed_hosts: string[];
+    allowed_ports: number[];
+    allow_redirects: boolean;
+}
 export interface ComposableSlot {
     capability: string;
     slot_id: string;
@@ -373,6 +379,7 @@ export declare class SandboxClient {
     resetCodeContext(id: string, contextId: string): Promise<CodeContextInfo>;
     deleteCodeContext(id: string, contextId: string): Promise<CodeContextDeleteResult>;
     listCapabilities(): Promise<ComposableCapability[]>;
+    listNetworkPolicies(): Promise<ComposableNetworkPolicy[]>;
     createWorkspace(options: CreateComposableWorkspaceOptions): Promise<ComposableWorkspace>;
     listWorkspaces(): Promise<ComposableWorkspace[]>;
     inspectWorkspace(workspaceId: string): Promise<ComposableWorkspace>;

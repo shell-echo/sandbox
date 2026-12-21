@@ -115,6 +115,10 @@ export interface SandboxViewerOptions {
   videoElement?: VideoElementLike;
   /** Optional plain DOM element (<pre>/<div>) for zero-config Coding terminal output. */
   terminalElement?: TerminalElementLike;
+  /** Maximum characters retained in terminalElement ring buffer (default: 262144, min: 1024). */
+  maxTerminalBufferChars?: number;
+  /** Require wss:/https: even for loopback hosts (default: false; non-loopback always requires TLS). */
+  requireTLS?: boolean;
   /** Callback invoked on incoming Coding/Terminal PTY chunks (ideal for xterm.js). */
   onTerminalData?: (text: string, rawBytes: Uint8Array) => void;
   /** Optional ICE/TURN servers for NAT traversal (match Gateway relay policy). */
@@ -163,6 +167,25 @@ export interface SandboxViewerSession {
 }
 
 const WS_OPEN = 1;
+const DEFAULT_MAX_TERMINAL_BUFFER_CHARS = 256 * 1024;
+const MIN_TERMINAL_BUFFER_CHARS = 1024;
+const MIN_TERMINAL_COLS = 20;
+const MAX_TERMINAL_COLS = 500;
+const MIN_TERMINAL_ROWS = 5;
+const MAX_TERMINAL_ROWS = 200;
+
+function isLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (normalized === "localhost" || normalized === "::1" || normalized === "0:0:0:0:0:0:0:1") {
+    return true;
+  }
+  const parts = normalized.split(".");
+  if (parts.length !== 4) {
+    return false;
+  }
+  const octets = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : -1));
+  return octets[0] === 127 && octets.every((n) => n >= 0 && n <= 255);
+}
 
 /**
  * Zero-dependency unified live viewer for sandbox.
@@ -180,6 +203,7 @@ export class SandboxViewer {
   private accessMode: ViewerAccessMode;
   private readonly videoElement?: VideoElementLike;
   private readonly terminalElement?: TerminalElementLike;
+  private readonly maxTerminalBufferChars: number;
   private readonly onTerminalData?: (text: string, rawBytes: Uint8Array) => void;
   private readonly iceServers?: Array<{ urls: string | string[]; username?: string; credential?: string }>;
   private readonly desktopMedia: DesktopMediaOptions;
@@ -202,6 +226,7 @@ export class SandboxViewer {
   private controlChannel: DataChannelLike | null = null;
   private ws: WebSocketLike | null = null;
   private textDecoder: TextDecoder | null = null;
+  private terminalBuffer = "";
   private signalingAbort: AbortController | null = null;
   private pendingTerminalReject: ((err: Error) => void) | null = null;
   private generation = 0;
@@ -252,8 +277,23 @@ export class SandboxViewer {
       if (parsed.protocol !== "wss:" && parsed.protocol !== "ws:") {
         throw new Error(`Invalid terminal gatewayURI (expected ws: or wss:): ${uri}`);
       }
+      if (parsed.protocol === "ws:" && (options.requireTLS || !isLoopbackHost(parsed.hostname))) {
+        throw new Error(
+          `Refusing to send terminal connection ticket over cleartext ws: to host ${parsed.hostname} (use wss:)`
+        );
+      }
     } else if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       throw new Error(`Invalid live gatewayURI (expected https: or http:): ${uri}`);
+    } else if (parsed.protocol === "http:" && (options.requireTLS || !isLoopbackHost(parsed.hostname))) {
+      throw new Error(
+        `Refusing to send live connection ticket over cleartext http: to host ${parsed.hostname} (use https:)`
+      );
+    }
+    const maxTermChars = options.maxTerminalBufferChars ?? DEFAULT_MAX_TERMINAL_BUFFER_CHARS;
+    if (!Number.isSafeInteger(maxTermChars) || maxTermChars < MIN_TERMINAL_BUFFER_CHARS) {
+      throw new Error(
+        `maxTerminalBufferChars must be a safe integer >= ${MIN_TERMINAL_BUFFER_CHARS}`
+      );
     }
     const ticket = options.connectionTicket.trim();
     if (!ticket) {
@@ -265,6 +305,7 @@ export class SandboxViewer {
     this.accessMode = options.accessMode ?? "view";
     this.videoElement = options.videoElement;
     this.terminalElement = options.terminalElement;
+    this.maxTerminalBufferChars = maxTermChars;
     this.onTerminalData = options.onTerminalData;
     this.iceServers = options.iceServers;
     this.desktopMedia = options.desktopMedia ?? {};
@@ -420,7 +461,11 @@ export class SandboxViewer {
           rawBytes = new TextEncoder().encode(text);
         }
         if (this.terminalElement) {
-          this.terminalElement.textContent = (this.terminalElement.textContent ?? "") + text;
+          this.terminalBuffer += text;
+          if (this.terminalBuffer.length > this.maxTerminalBufferChars) {
+            this.terminalBuffer = this.terminalBuffer.slice(-this.maxTerminalBufferChars);
+          }
+          this.terminalElement.textContent = this.terminalBuffer;
           if (typeof this.terminalElement.scrollHeight === "number") {
             this.terminalElement.scrollTop = this.terminalElement.scrollHeight;
           }
@@ -671,6 +716,29 @@ export class SandboxViewer {
     this.ws.send(typeof data === "string" ? new TextEncoder().encode(data) : data);
   }
 
+  /** Resize the active Coding/Terminal PTY window (requires `accessMode="control"`). */
+  resizeTerminal(cols: number, rows: number): void {
+    if (this.accessMode !== "control") {
+      throw new Error("Terminal resize is disabled in view mode (requires accessMode='control')");
+    }
+    if (this.mode !== "terminal" || !this.ws || this.ws.readyState !== WS_OPEN) {
+      throw new Error("Terminal WebSocket is not open");
+    }
+    if (
+      !Number.isInteger(cols) ||
+      cols < MIN_TERMINAL_COLS ||
+      cols > MAX_TERMINAL_COLS ||
+      !Number.isInteger(rows) ||
+      rows < MIN_TERMINAL_ROWS ||
+      rows > MAX_TERMINAL_ROWS
+    ) {
+      throw new Error(
+        `Invalid terminal dimensions (cols must be ${MIN_TERMINAL_COLS}..${MAX_TERMINAL_COLS}, rows must be ${MIN_TERMINAL_ROWS}..${MAX_TERMINAL_ROWS})`
+      );
+    }
+    this.ws.send(JSON.stringify({ type: "resize", cols, rows }));
+  }
+
   /** Send a structured control action (mouse/keyboard/clipboard) when in `control` mode. */
   sendControlAction(action: Record<string, unknown>): number {
     if (this.accessMode !== "control" || !this.controlChannel || this.controlChannel.readyState !== "open") {
@@ -825,6 +893,7 @@ export class SandboxViewer {
     }
     this.ws = null;
     this.textDecoder = null;
+    this.terminalBuffer = "";
     if (this.videoElement) {
       this.videoElement.srcObject = null;
     }

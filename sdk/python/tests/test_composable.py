@@ -990,6 +990,39 @@ class TestPythonComposableSDK(unittest.TestCase):
         finally:
             self.client._request = orig_req  # type: ignore[method-assign]
 
+    def test_list_network_policies(self) -> None:
+        from sandbox import ComposableNetworkPolicy
+
+        orig_req = self.client._request
+
+        def fake_req(method: str, path: str, **kwargs):
+            self.assertEqual(method, "GET")
+            self.assertEqual(path, "/composable/network-policies")
+            self.assertIs(kwargs.get("allow_redirects"), False)
+            return {
+                "code": 0,
+                "data": [
+                    {
+                        "ref": "dev-approved-web",
+                        "allowed_hosts": ["docs.python.org", "*.github.com"],
+                        "allowed_ports": [443, 8443],
+                        "allow_redirects": False,
+                    }
+                ],
+            }
+
+        self.client._request = fake_req  # type: ignore[method-assign]
+        try:
+            policies = self.client.list_network_policies()
+            self.assertEqual(len(policies), 1)
+            self.assertIsInstance(policies[0], ComposableNetworkPolicy)
+            self.assertEqual(policies[0].ref, "dev-approved-web")
+            self.assertEqual(policies[0].allowed_hosts, ("docs.python.org", "*.github.com"))
+            self.assertEqual(policies[0].allowed_ports, (443, 8443))
+            self.assertFalse(policies[0].allow_redirects)
+        finally:
+            self.client._request = orig_req  # type: ignore[method-assign]
+
 
 if __name__ == "__main__":
     unittest.main()

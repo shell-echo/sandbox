@@ -428,3 +428,75 @@ func TestMCPServerPlugAndPlayTools(t *testing.T) {
 		t.Fatalf("expected disabled capability rejection, got isErr=%v msg=%q", isErr, msg)
 	}
 }
+
+func TestMCPServer_ResponseBodyLimitStrictArgsAndNetworkPolicies(t *testing.T) {
+	exact4MiB := strings.Repeat("a", maxHTTPBodyBytes)
+	over4MiB := strings.Repeat("b", maxHTTPBodyBytes+1)
+	var lastWSCreateBody string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/health":
+			_, _ = w.Write([]byte(exact4MiB))
+		case r.Method == http.MethodGet && r.URL.Path == "/instances":
+			_, _ = w.Write([]byte(over4MiB))
+		case r.Method == http.MethodGet && r.URL.Path == "/composable/capabilities":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"coding","adapter":"exec"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/composable/network-policies":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"ref":"dev-web","allowed_hosts":["docs.python.org"],"allowed_ports":[443],"allow_redirects":false}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces":
+			var buf bytes.Buffer
+			_, _ = buf.ReadFrom(r.Body)
+			lastWSCreateBody = buf.String()
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":"ws-net","network_policy_ref":"dev-web"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer backend.Close()
+
+	srv, err := newServer(backend.URL, "tok", backend.Client())
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+
+	// 1. Exact 4 MiB response succeeds; 4 MiB + 1 fails closed without silent truncation.
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_health", json.RawMessage(`{}`)); isErr || len(msg) < maxHTTPBodyBytes {
+		t.Fatalf("exact 4 MiB response should succeed: isErr=%v len=%d", isErr, len(msg))
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_list", json.RawMessage(`{}`)); !isErr || !strings.Contains(msg, "exceeded 4 MiB limit") {
+		t.Fatalf("4 MiB + 1 response must fail closed, got isErr=%v msg=%q", isErr, msg)
+	}
+
+	// 2. Strict JSON decoding rejects unknown fields across tools and tools/call params.
+	for _, tc := range []struct {
+		tool string
+		args string
+	}{
+		{"sandbox_health", `{"extra":1}`},
+		{"sandbox_create", `{"name":"demo","workload":"shell","privileged":true}`},
+		{"sandbox_exec", `{"id":"inst-1","command":"id","unknown":true}`},
+		{"sandbox_workspace_create", `{"id":"ws-1","capabilities":["coding"],"extra":"nope"}`},
+	} {
+		if msg, isErr := srv.dispatchTool(context.Background(), tc.tool, json.RawMessage(tc.args)); !isErr || !strings.Contains(msg, "invalid arguments") {
+			t.Fatalf("tool %s with unknown field %s must fail closed, got isErr=%v msg=%q", tc.tool, tc.args, isErr, msg)
+		}
+	}
+	badParamsResp := srv.handleRequest(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage(`99`),
+		Method:  "tools/call",
+		Params:  json.RawMessage(`{"name":"sandbox_health","arguments":{},"unexpected":1}`),
+	})
+	if badParamsResp == nil || badParamsResp.Error == nil || badParamsResp.Error.Code != -32602 {
+		t.Fatalf("tools/call with unknown param field must return -32602, got %+v", badParamsResp)
+	}
+
+	// 3. Network policy discovery and workspace network_policy_ref forwarding work cleanly.
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_network_policies_list", json.RawMessage(`{}`)); isErr || !strings.Contains(msg, `"ref":"dev-web"`) {
+		t.Fatalf("sandbox_network_policies_list failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_create", json.RawMessage(`{"id":"ws-net","capabilities":["coding"],"network_policy_ref":"dev-web"}`)); isErr || !strings.Contains(msg, `"network_policy_ref":"dev-web"`) || !strings.Contains(lastWSCreateBody, `"network_policy_ref":"dev-web"`) {
+		t.Fatalf("sandbox_workspace_create with network_policy_ref failed: isErr=%v msg=%q sent=%q", isErr, msg, lastWSCreateBody)
+	}
+}

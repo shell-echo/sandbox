@@ -289,6 +289,29 @@ class ComposableCapability:
 
 
 @dataclasses.dataclass(frozen=True)
+class ComposableNetworkPolicy:
+    """Operator-predefined outbound network policy exposed by GET /composable/network-policies."""
+
+    ref: str
+    allowed_hosts: tuple[str, ...] = ()
+    allowed_ports: tuple[int, ...] = ()
+    allow_redirects: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComposableNetworkPolicy:
+        hosts = data.get("allowed_hosts") or ()
+        ports = data.get("allowed_ports") or ()
+        return cls(
+            ref=str(data.get("ref", "")),
+            allowed_hosts=tuple(str(item) for item in hosts),
+            allowed_ports=tuple(
+                int(item) for item in ports if isinstance(item, int) and not isinstance(item, bool)
+            ),
+            allow_redirects=bool(data.get("allow_redirects", False)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
 class ComposableSlot:
     """State of a single capability slot attached to a composable workspace."""
 
@@ -1143,6 +1166,14 @@ class SandboxClient:
         if not isinstance(data, list):
             raise RuntimeError(f"sandbox returned invalid capabilities payload: {payload!r}")
         return [ComposableCapability.from_dict(item) for item in data if isinstance(item, dict)]
+
+    def list_network_policies(self) -> list[ComposableNetworkPolicy]:
+        """Discover operator-predefined outbound network policies via GET /composable/network-policies."""
+        payload = self._request("GET", "/composable/network-policies", allow_redirects=False)
+        data = _unwrap_envelope(payload)
+        if not isinstance(data, list):
+            raise RuntimeError(f"sandbox returned invalid network policies payload: {payload!r}")
+        return [ComposableNetworkPolicy.from_dict(item) for item in data if isinstance(item, dict)]
 
     def create_workspace(
         self,

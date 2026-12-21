@@ -698,6 +698,10 @@ max_total_memory_bytes = 17179869184      # 16 GiB
 max_workspace_slots = 8
 max_workspace_memory_bytes = 8589934592   # 8 GiB
 # blocks_dir = '/etc/sandbox/blocks'      # optional validated internal block manifests (default-disabled)
+# plugins_dir = '/etc/sandbox/plugins'    # optional external sandbox.capability/v1 plugins directory (default-disabled)
+# enabled_plugins = []                    # explicit allowlist of plugin capability IDs to load from plugins_dir
+# slot_idle_ttl_seconds = 0               # 0 = disabled; 30..86400 reclaims idle plug-in slots while preserving workspace files
+# slot_idle_protected_capabilities = ['coding', 'full'] # capabilities exempt from idle slot reclamation
 # require_pinned_images = false           # set true to enforce @sha256 digest pinning on enabled capabilities
 
 [composable.uds]

@@ -189,7 +189,8 @@ export class SandboxClient {
             : 30;
         const clampedSec = Math.max(1, Math.min(Math.trunc(rawSec), MAX_EXEC_TIMEOUT_SECONDS));
         const execTimeoutMs = Math.max(this.timeoutMs, clampedSec * 1000 + 15_000);
-        return this.request("POST", `/instances/${encodeURIComponent(safeId)}/exec`, options, undefined, undefined, execTimeoutMs);
+        const payload = options.timeout_seconds !== undefined ? { ...options, timeout_seconds: clampedSec } : options;
+        return this.request("POST", `/instances/${encodeURIComponent(safeId)}/exec`, payload, undefined, undefined, execTimeoutMs);
     }
     removeInstance(id) {
         const safeId = assertSafePathSegment(id, "id");
@@ -197,7 +198,22 @@ export class SandboxClient {
     }
     async startExecJob(id, options) {
         const safeId = assertSafePathSegment(id, "id");
-        const { data: payload, status } = await this.requestWithMeta("POST", `/instances/${encodeURIComponent(safeId)}/exec/jobs`, options);
+        const payloadBody = { ...options };
+        if (payloadBody.timeout_seconds !== undefined) {
+            const rawSec = typeof payloadBody.timeout_seconds === "number" &&
+                Number.isFinite(payloadBody.timeout_seconds)
+                ? payloadBody.timeout_seconds
+                : 30;
+            payloadBody.timeout_seconds = Math.max(1, Math.min(Math.trunc(rawSec), MAX_EXEC_TIMEOUT_SECONDS));
+        }
+        if (payloadBody.idle_timeout_seconds !== undefined) {
+            const rawIdle = typeof payloadBody.idle_timeout_seconds === "number" &&
+                Number.isFinite(payloadBody.idle_timeout_seconds)
+                ? payloadBody.idle_timeout_seconds
+                : 0;
+            payloadBody.idle_timeout_seconds = Math.max(0, Math.min(Math.trunc(rawIdle), MAX_EXEC_TIMEOUT_SECONDS));
+        }
+        const { data: payload, status } = await this.requestWithMeta("POST", `/instances/${encodeURIComponent(safeId)}/exec/jobs`, payloadBody);
         const data = unwrapEnvelope(payload, status);
         if (!data || typeof data !== "object" || Array.isArray(data)) {
             throw new Error("sandbox returned invalid exec job payload");
@@ -415,6 +431,14 @@ export class SandboxClient {
         const data = unwrapEnvelope(payload, status);
         if (!Array.isArray(data)) {
             throw new Error("sandbox returned invalid capabilities payload");
+        }
+        return data;
+    }
+    async listNetworkPolicies() {
+        const { data: payload, status } = await this.requestWithMeta("GET", "/composable/network-policies", undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!Array.isArray(data)) {
+            throw new Error("sandbox returned invalid network policies payload");
         }
         return data;
     }

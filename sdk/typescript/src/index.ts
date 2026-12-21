@@ -22,6 +22,7 @@ export {
   type ComposableGrant,
   type ComposableGrantRevokeResult,
   type ComposableLiveConnection,
+  type ComposableNetworkPolicy,
   type ComposableSlot,
   type ComposableSlotDetachResult,
   type ComposableSnapshot,

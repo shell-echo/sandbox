@@ -902,13 +902,20 @@ class DeerFlowSandboxProvider(SandboxProvider):
                         ) from exc
                     ready_caps = {s.capability for s in ws.slots if s.state == "ready"}
                     expected_gen = ws.generation if ws.generation > 0 else None
+                    ensured_any = False
                     for cap in capabilities:
                         if cap not in ready_caps:
-                            self._client.ensure_capability(
+                            ensured = self._client.ensure_capability(
                                 ws.id,
                                 cap,
                                 expected_generation=expected_gen,
                             )
+                            ensured_any = True
+                            if ensured.workspace_generation > 0:
+                                expected_gen = ensured.workspace_generation
+                            ready_caps.add(cap)
+                    if ensured_any:
+                        ws = self._client.inspect_workspace(ws.id)
                     return ws, True
                 if not self._is_workspace_busy_error(exc) or attempt + 1 >= attempts:
                     raise

@@ -1585,3 +1585,176 @@ test("Local Composable live connections & ControlLease interop seamlessly with S
   const rel = await client.releaseComposableControlLease(lease.control_lease_id);
   assert.equal(rel.released, true);
 });
+
+test("SandboxViewer enforces TLS on non-loopback hosts, bounds terminal buffer, and sends resize frames", async () => {
+  // 1. Cleartext ws: and http: MUST fail closed for non-loopback hosts.
+  assert.throws(
+    () =>
+      new SandboxViewer({
+        gatewayURI: "ws://gateway.example.test/live/terminal",
+        connectionTicket: "ticket-1",
+        mode: "terminal",
+      }),
+    /Refusing to send terminal connection ticket over cleartext ws:/
+  );
+  assert.throws(
+    () =>
+      new SandboxViewer({
+        gatewayURI: "http://gateway.example.test/live/webrtc",
+        connectionTicket: "ticket-1",
+        mode: "desktop",
+      }),
+    /Refusing to send live connection ticket over cleartext http:/
+  );
+
+  // 2. Loopback cleartext is allowed by default for local dev, unless requireTLS=true.
+  assert.throws(
+    () =>
+      new SandboxViewer({
+        gatewayURI: "ws://127.0.0.1:8086/live/terminal",
+        connectionTicket: "ticket-1",
+        mode: "terminal",
+        requireTLS: true,
+      }),
+    /cleartext ws:/
+  );
+
+  const sentFrames = [];
+  let wsRef = null;
+  const termEl = { textContent: "", scrollTop: 0, scrollHeight: 100 };
+  const viewer = new SandboxViewer({
+    gatewayURI: "ws://[::1]:8086/live/terminal",
+    connectionTicket: "ticket-1",
+    mode: "terminal",
+    accessMode: "control",
+    terminalElement: termEl,
+    maxTerminalBufferChars: 1024,
+    webSocketFactory: () => {
+      const ws = {
+        readyState: 1,
+        binaryType: "",
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        send(data) {
+          sentFrames.push(data);
+        },
+        close() {
+          ws.readyState = 3;
+        },
+      };
+      wsRef = ws;
+      queueMicrotask(() => ws.onopen?.());
+      return ws;
+    },
+  });
+
+  await viewer.connect();
+  // Ring buffer clamps DOM textContent to maxTerminalBufferChars.
+  wsRef.onmessage?.({ data: "A".repeat(800) });
+  wsRef.onmessage?.({ data: "B".repeat(600) });
+  assert.equal(termEl.textContent.length, 1024);
+  assert.equal(termEl.textContent, "A".repeat(424) + "B".repeat(600));
+
+  // resizeTerminal sends exact JSON frame and rejects invalid dimensions.
+  viewer.resizeTerminal(120, 40);
+  assert.deepEqual(JSON.parse(sentFrames[0]), { type: "resize", cols: 120, rows: 40 });
+  assert.throws(() => viewer.resizeTerminal(10, 40), /Invalid terminal dimensions/);
+  assert.throws(() => viewer.resizeTerminal(120, 999), /Invalid terminal dimensions/);
+  assert.throws(() => viewer.resizeTerminal(80.5, 24), /Invalid terminal dimensions/);
+  viewer.disconnect();
+
+  // View-only viewer rejects resizeTerminal.
+  const viewOnly = new SandboxViewer({
+    gatewayURI: "wss://gateway.example.test/live/terminal",
+    connectionTicket: "ticket-2",
+    mode: "terminal",
+    accessMode: "view",
+    webSocketFactory: () => {
+      const ws = {
+        readyState: 1,
+        binaryType: "",
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        send() {},
+        close() {
+          ws.readyState = 3;
+        },
+      };
+      queueMicrotask(() => ws.onopen?.());
+      return ws;
+    },
+  });
+  await viewOnly.connect();
+  assert.throws(() => viewOnly.resizeTerminal(80, 24), /disabled in view mode/);
+  viewOnly.disconnect();
+});
+
+test("SandboxClient normalizes exec timeouts and lists network policies", async () => {
+  const seen = [];
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    token: "tok",
+    fetchImpl: async (url, init) => {
+      const parsed = new URL(String(url));
+      seen.push({
+        method: init?.method,
+        path: parsed.pathname,
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      if (parsed.pathname === "/composable/network-policies") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: [
+              {
+                ref: "dev-approved-web",
+                allowed_hosts: ["docs.python.org"],
+                allowed_ports: [443],
+                allow_redirects: false,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (parsed.pathname.endsWith("/exec/jobs")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: { job_id: "job_1", state: "running", chunks: [] },
+          }),
+          { status: 202, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: { stdout: "ok", stderr: "", exit_code: 0 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    },
+  });
+
+  await client.execCommand("inst-1", { command: "echo hi", timeout_seconds: 999.9 });
+  assert.equal(seen[0].body.timeout_seconds, 300);
+
+  await client.startExecJob("inst-1", {
+    command: "echo hi",
+    timeout_seconds: -5,
+    idle_timeout_seconds: 500,
+  });
+  assert.equal(seen[1].body.timeout_seconds, 1);
+  assert.equal(seen[1].body.idle_timeout_seconds, 300);
+
+  const policies = await client.listNetworkPolicies();
+  assert.equal(policies.length, 1);
+  assert.equal(policies[0].ref, "dev-approved-web");
+  assert.deepEqual(policies[0].allowed_hosts, ["docs.python.org"]);
+  assert.deepEqual(policies[0].allowed_ports, [443]);
+  assert.equal(policies[0].allow_redirects, false);
+});

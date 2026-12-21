@@ -26,6 +26,28 @@ const (
 	maxExecTimeoutSeconds  = 300
 )
 
+var errBackendResponseTooLarge = errors.New("backend response exceeded 4 MiB limit")
+
+func decodeStrictArgs(raw json.RawMessage, dst any) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		trimmed = []byte("{}")
+	}
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return errors.New("arguments must be a JSON object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected trailing JSON data")
+	}
+	return nil
+}
+
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -304,9 +326,12 @@ func (s *server) callBackendWithTimeout(ctx context.Context, timeout time.Durati
 		return 0, "", err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPBodyBytes))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
 	if err != nil {
 		return resp.StatusCode, "", err
+	}
+	if int64(len(raw)) > maxHTTPBodyBytes {
+		return resp.StatusCode, "", errBackendResponseTooLarge
 	}
 	return resp.StatusCode, string(raw), nil
 }
@@ -359,14 +384,20 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 		},
 		{
+			Name:        "sandbox_network_policies_list",
+			Description: "List operator-predefined outbound network policies available for composable workspaces.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+		},
+		{
 			Name:        "sandbox_workspace_create",
 			Description: "Create a composable workspace with one or more enabled capabilities.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"id", "capabilities"},
 				"properties": map[string]any{
-					"id":           map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Workspace identifier"},
-					"capabilities": map[string]any{"type": "array", "minItems": 1, "items": capItemSchema, "description": "Initial enabled capabilities to attach"},
+					"id":                 map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Workspace identifier"},
+					"capabilities":       map[string]any{"type": "array", "minItems": 1, "items": capItemSchema, "description": "Initial enabled capabilities to attach"},
+					"network_policy_ref": map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Optional operator-predefined outbound network policy reference"},
 				},
 				"additionalProperties": false,
 			},
@@ -587,7 +618,7 @@ func (s *server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
 		}
-		if err := json.Unmarshal(req.Params, &params); err != nil {
+		if err := decodeStrictArgs(req.Params, &params); err != nil {
 			return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid params"}}
 		}
 		text, isErr := s.dispatchTool(ctx, params.Name, params.Arguments)
@@ -605,11 +636,21 @@ func (s *server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse
 }
 
 func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.RawMessage) (string, bool) {
+	rejectExtraArgs := func() error {
+		var empty struct{}
+		if err := decodeStrictArgs(rawArgs, &empty); err != nil {
+			return fmt.Errorf("invalid arguments: unexpected or malformed fields")
+		}
+		return nil
+	}
 	extractID := func() (string, error) {
 		var a struct {
 			ID string `json:"id"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return "", fmt.Errorf("invalid arguments: %v", err)
+		}
+		if strings.TrimSpace(a.ID) == "" {
 			return "", fmt.Errorf("missing required string argument: id")
 		}
 		safeID, err := validatePathSegment(a.ID, "id")
@@ -626,14 +667,35 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 	)
 	switch name {
 	case "sandbox_health":
+		if argErr := rejectExtraArgs(); argErr != nil {
+			return argErr.Error(), true
+		}
 		status, body, err = s.callBackend(ctx, http.MethodGet, "/health", nil)
 	case "sandbox_list":
+		if argErr := rejectExtraArgs(); argErr != nil {
+			return argErr.Error(), true
+		}
 		status, body, err = s.callBackend(ctx, http.MethodGet, "/instances", nil)
 	case "sandbox_create":
-		payload := rawArgs
-		if len(bytes.TrimSpace(payload)) == 0 {
-			payload = []byte("{}")
+		var a struct {
+			Name            string `json:"name"`
+			Workload        string `json:"workload"`
+			WorkspaceVolume string `json:"workspace_volume,omitempty"`
 		}
+		if argErr := decodeStrictArgs(rawArgs, &a); argErr != nil {
+			return fmt.Sprintf("invalid arguments: %v", argErr), true
+		}
+		if strings.TrimSpace(a.Name) == "" || strings.TrimSpace(a.Workload) == "" {
+			return "missing required arguments: name and workload", true
+		}
+		reqMap := map[string]any{
+			"name":     a.Name,
+			"workload": a.Workload,
+		}
+		if a.WorkspaceVolume != "" {
+			reqMap["workspace_volume"] = a.WorkspaceVolume
+		}
+		payload, _ := json.Marshal(reqMap)
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances", payload)
 	case "sandbox_inspect":
 		id, idErr := extractID()
@@ -660,7 +722,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			Cwd            string `json:"cwd,omitempty"`
 			TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Command) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Command) == "" {
 			return "missing required arguments: id and command", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -691,7 +756,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			TimeoutSeconds     int    `json:"timeout_seconds,omitempty"`
 			IdleTimeoutSeconds int    `json:"idle_timeout_seconds,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Command) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Command) == "" {
 			return "missing required arguments: id and command", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -716,7 +784,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			JobID    string `json:"job_id"`
 			AfterSeq int64  `json:"after_seq,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.JobID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.JobID) == "" {
 			return "missing required arguments: id and job_id", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -740,7 +811,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			ID    string `json:"id"`
 			JobID string `json:"job_id"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.JobID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.JobID) == "" {
 			return "missing required arguments: id and job_id", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -758,7 +832,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			Language string `json:"language,omitempty"`
 			Cwd      string `json:"cwd,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.ID) == "" {
 			return "missing required argument: id", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -781,7 +858,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			Code           string `json:"code"`
 			TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" || strings.TrimSpace(a.Code) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" || strings.TrimSpace(a.Code) == "" {
 			return "missing required arguments: id, context_id, and code", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -813,7 +893,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			ID        string `json:"id"`
 			ContextID string `json:"context_id"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" {
 			return "missing required arguments: id and context_id", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -830,7 +913,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			ID        string `json:"id"`
 			ContextID string `json:"context_id"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.ContextID) == "" {
 			return "missing required arguments: id and context_id", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -849,22 +935,37 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		status, body, err = s.callBackend(ctx, http.MethodDelete, "/instances/"+id, nil)
 	case "sandbox_capabilities_list":
+		if argErr := rejectExtraArgs(); argErr != nil {
+			return argErr.Error(), true
+		}
 		caps, ok := s.discoverComposableCapabilities(ctx)
 		if !ok {
 			return "composable capabilities are unavailable or unauthorized", true
 		}
 		payload, _ := json.Marshal(map[string]any{"capabilities": caps})
 		return string(payload), false
+	case "sandbox_network_policies_list":
+		if argErr := rejectExtraArgs(); argErr != nil {
+			return argErr.Error(), true
+		}
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		status, body, err = s.callBackend(ctx, http.MethodGet, "/composable/network-policies", nil)
 	case "sandbox_workspace_create":
 		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
 		if !ok {
 			return "composable capabilities are unavailable or unauthorized", true
 		}
 		var a struct {
-			ID           string   `json:"id"`
-			Capabilities []string `json:"capabilities"`
+			ID               string   `json:"id"`
+			Capabilities     []string `json:"capabilities"`
+			NetworkPolicyRef string   `json:"network_policy_ref,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.ID) == "" || len(a.Capabilities) == 0 {
+		if argErr := decodeStrictArgs(rawArgs, &a); argErr != nil {
+			return fmt.Sprintf("invalid arguments: %v", argErr), true
+		}
+		if strings.TrimSpace(a.ID) == "" || len(a.Capabilities) == 0 {
 			return "missing required arguments: id and capabilities", true
 		}
 		safeID, idErr := validatePathSegment(a.ID, "id")
@@ -879,10 +980,18 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			}
 			trimmedCaps = append(trimmedCaps, capID)
 		}
-		payload, _ := json.Marshal(map[string]any{
+		reqMap := map[string]any{
 			"id":           safeID,
 			"capabilities": trimmedCaps,
-		})
+		}
+		if ref := strings.TrimSpace(a.NetworkPolicyRef); ref != "" {
+			safeRef, refErr := validatePathSegment(ref, "network_policy_ref")
+			if refErr != nil {
+				return refErr.Error(), true
+			}
+			reqMap["network_policy_ref"] = safeRef
+		}
+		payload, _ := json.Marshal(reqMap)
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces", payload)
 	case "sandbox_workspace_inspect":
 		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
@@ -904,7 +1013,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			AccessMode         string          `json:"access_mode,omitempty"`
 			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
 			return "missing required arguments: workspace_id and capability", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -954,7 +1066,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			WorkspaceID string `json:"workspace_id"`
 			Capability  string `json:"capability"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
 			return "missing required arguments: workspace_id and capability", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -976,7 +1091,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			Description        string          `json:"description,omitempty"`
 			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" {
 			return "missing required argument: workspace_id", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -1013,8 +1131,8 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			WorkspaceID string `json:"workspace_id,omitempty"`
 		}
 		if len(bytes.TrimSpace(rawArgs)) > 0 {
-			if err := json.Unmarshal(rawArgs, &a); err != nil {
-				return "invalid arguments", true
+			if err := decodeStrictArgs(rawArgs, &a); err != nil {
+				return fmt.Sprintf("invalid arguments: %v", err), true
 			}
 		}
 		path := "/composable/snapshots"
@@ -1035,7 +1153,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			SnapshotID         string          `json:"snapshot_id"`
 			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.SnapshotID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.SnapshotID) == "" {
 			return "missing required arguments: workspace_id and snapshot_id", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -1065,7 +1186,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		var a struct {
 			SnapshotID string `json:"snapshot_id"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.SnapshotID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.SnapshotID) == "" {
 			return "missing required argument: snapshot_id", true
 		}
 		safeSnapID, snapErr := validatePathSegment(a.SnapshotID, "snapshot_id")
@@ -1084,7 +1208,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			AccessMode         string          `json:"access_mode,omitempty"`
 			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Capability) == "" {
 			return "missing required arguments: workspace_id and capability", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -1126,7 +1253,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			TimeoutSeconds     int             `json:"timeout_seconds,omitempty"`
 			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Command) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.Command) == "" {
 			return "missing required arguments: workspace_id and command", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -1178,7 +1308,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			Cwd                string          `json:"cwd,omitempty"`
 			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" {
 			return "missing required argument: workspace_id", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -1224,7 +1357,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			Code           string `json:"code"`
 			TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" || strings.TrimSpace(a.Code) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" || strings.TrimSpace(a.Code) == "" {
 			return "missing required arguments: workspace_id, context_id, and code", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -1254,7 +1390,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			WorkspaceID string `json:"workspace_id"`
 			ContextID   string `json:"context_id"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" {
 			return "missing required arguments: workspace_id and context_id", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -1271,7 +1410,10 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			WorkspaceID string `json:"workspace_id"`
 			ContextID   string `json:"context_id"`
 		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil || strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" {
+		if err := decodeStrictArgs(rawArgs, &a); err != nil {
+			return fmt.Sprintf("invalid arguments: %v", err), true
+		}
+		if strings.TrimSpace(a.WorkspaceID) == "" || strings.TrimSpace(a.ContextID) == "" {
 			return "missing required arguments: workspace_id and context_id", true
 		}
 		safeWSID, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
@@ -1287,6 +1429,9 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		return fmt.Sprintf("unknown tool %q", name), true
 	}
 	if err != nil {
+		if errors.Is(err, errBackendResponseTooLarge) {
+			return errBackendResponseTooLarge.Error(), true
+		}
 		return "backend request failed", true
 	}
 	if status >= 300 {

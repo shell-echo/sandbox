@@ -118,6 +118,10 @@ export interface SandboxViewerOptions {
     videoElement?: VideoElementLike;
     /** Optional plain DOM element (<pre>/<div>) for zero-config Coding terminal output. */
     terminalElement?: TerminalElementLike;
+    /** Maximum characters retained in terminalElement ring buffer (default: 262144, min: 1024). */
+    maxTerminalBufferChars?: number;
+    /** Require wss:/https: even for loopback hosts (default: false; non-loopback always requires TLS). */
+    requireTLS?: boolean;
     /** Callback invoked on incoming Coding/Terminal PTY chunks (ideal for xterm.js). */
     onTerminalData?: (text: string, rawBytes: Uint8Array) => void;
     /** Optional ICE/TURN servers for NAT traversal (match Gateway relay policy). */
@@ -186,6 +190,7 @@ export declare class SandboxViewer {
     private accessMode;
     private readonly videoElement?;
     private readonly terminalElement?;
+    private readonly maxTerminalBufferChars;
     private readonly onTerminalData?;
     private readonly iceServers?;
     private readonly desktopMedia;
@@ -203,6 +208,7 @@ export declare class SandboxViewer {
     private controlChannel;
     private ws;
     private textDecoder;
+    private terminalBuffer;
     private signalingAbort;
     private pendingTerminalReject;
     private generation;
@@ -232,6 +238,8 @@ export declare class SandboxViewer {
     private connectWebRTC;
     /** Send keyboard/shell bytes to an active Coding/Terminal PTY WebSocket. */
     sendTerminalInput(data: string | Uint8Array): void;
+    /** Resize the active Coding/Terminal PTY window (requires `accessMode="control"`). */
+    resizeTerminal(cols: number, rows: number): void;
     /** Send a structured control action (mouse/keyboard/clipboard) when in `control` mode. */
     sendControlAction(action: Record<string, unknown>): number;
     /** Request a fresh keyframe/display resynchronization on the control DataChannel. */

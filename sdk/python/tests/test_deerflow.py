@@ -1548,6 +1548,116 @@ class TestDeerFlowProvider(unittest.TestCase):
             fail_dest["on"] = False
             p_stuck.shutdown()
 
+    def test_composable_adopt_multi_capability_tracks_generation_and_refreshes_etag(self) -> None:
+        """Adopting an existing workspace that lacks >=2 capabilities must advance
+        expected_generation across each ensure_capability call and refresh ws generation/etag
+        so subsequent release(expected_generation=...) succeeds."""
+        from sandbox.client import (
+            ComposableEnsureResult,
+            ComposableSlot,
+            ComposableWorkspace,
+            SandboxError,
+        )
+
+        state = {
+            "generation": 1,
+            "slots": {
+                "coding-dev": ComposableSlot(
+                    capability="coding-dev",
+                    slot_id="slot-ws-coding-dev-1",
+                    state="ready",
+                    web_accessible=False,
+                    created_at="2026-12-21T00:00:00Z",
+                )
+            },
+            "destroyed": False,
+        }
+        ensure_gens: list[int | None] = []
+        destroy_gens: list[int | None] = []
+
+        class _StrictGenClient:
+            def create_workspace(self, wid: str, caps):
+                raise SandboxError(409, "exists", {"code": "instance.already_exists"})
+
+            def inspect_workspace(self, wid: str) -> ComposableWorkspace:
+                gen = state["generation"]
+                return ComposableWorkspace(
+                    id=wid,
+                    state="ready",
+                    generation=gen,
+                    slots=tuple(state["slots"].values()),
+                    created_at="2026-12-21T00:00:00Z",
+                    updated_at="2026-12-21T00:00:00Z",
+                    etag=f'"{gen}"',
+                )
+
+            def ensure_capability(self, wid: str, cap: str, *, expected_generation: int | None = None, **kwargs):
+                ensure_gens.append(expected_generation)
+                if expected_generation is not None and expected_generation != state["generation"]:
+                    raise SandboxError(409, "stale generation", {"code": "instance.stale_generation"})
+                state["generation"] += 1
+                slot = ComposableSlot(
+                    capability=cap,
+                    slot_id=f"slot-{wid}-{cap}-{state['generation']}",
+                    state="ready",
+                    web_accessible=False,
+                    created_at="2026-12-21T00:00:00Z",
+                )
+                state["slots"][cap] = slot
+                return ComposableEnsureResult(
+                    workspace_id=wid,
+                    workspace_generation=state["generation"],
+                    requested_capability=cap,
+                    provided_by=cap,
+                    reused=False,
+                    slot=slot,
+                    etag=f'"{state["generation"]}"',
+                )
+
+            def exec_in_workspace(self, wid: str, command: str, **kwargs):
+                return self._exec_result()
+
+            def _exec_result(self):
+                from sandbox.client import ComposableWorkspaceExecResult, ExecResult
+                return ComposableWorkspaceExecResult(
+                    workspace_id="ws",
+                    workspace_generation=state["generation"],
+                    capability="coding-dev",
+                    provided_by="coding-dev",
+                    slot_id="slot-ws-coding-dev-1",
+                    auto_attached=False,
+                    result=ExecResult(stdout="ok", stderr="", exit_code=0),
+                )
+
+            def destroy_workspace(self, wid: str, *, expected_generation: int | None = None, **kwargs):
+                destroy_gens.append(expected_generation)
+                if expected_generation is not None and expected_generation != state["generation"]:
+                    raise SandboxError(409, "stale generation", {"code": "instance.stale_generation"})
+                state["destroyed"] = True
+
+        provider = self.df_mod.DeerFlowSandboxProvider(
+            client=_StrictGenClient(),
+            backend="composable",
+            base_capability="coding-dev",
+            initial_capabilities=["coding-dev", "coding", "browser"],
+            volume_key_version="v2",
+            replicas=1,
+            adopt_existing_workspace=True,
+        )
+        try:
+            sid = provider.acquire("t-multi-adopt", user_id="u-1")
+            sb = provider.get(sid)
+            assert sb is not None
+            # Two missing capabilities ensured sequentially with advancing expected_generation 1 -> 2.
+            self.assertEqual(ensure_gens, [1, 2])
+            self.assertEqual(sb.workspace_generation, 3)
+            self.assertEqual(sb.workspace_etag, '"3"')
+            provider.release(sid)
+            self.assertEqual(destroy_gens, [3])
+            self.assertTrue(state["destroyed"])
+        finally:
+            provider.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()
