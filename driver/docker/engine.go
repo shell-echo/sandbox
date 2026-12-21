@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
 	"github.com/shell-echo/sandbox/instance"
@@ -29,25 +31,28 @@ type engine interface {
 }
 
 type createRequest struct {
-	name            string
-	runtime         string
-	image           string
-	entrypoint      []string
-	command         []string
-	env             []string
-	workingDir      string
-	labels          map[string]string
-	memoryBytes     int64
-	nanoCPUs        int64
-	pidsLimit       int64
-	stopTimeout     int
-	init            *bool
-	user            string
-	readonly        bool
-	tmpfs           map[string]string
-	workspaceVolume string
-	workspaceMount  *instance.WorkspaceMountPlan
-	extraMounts     []mount.Mount
+	name                  string
+	runtime               string
+	image                 string
+	entrypoint            []string
+	command               []string
+	env                   []string
+	workingDir            string
+	labels                map[string]string
+	memoryBytes           int64
+	nanoCPUs              int64
+	pidsLimit             int64
+	stopTimeout           int
+	init                  *bool
+	user                  string
+	readonly              bool
+	tmpfs                 map[string]string
+	workspaceVolume       string
+	workspaceMount        *instance.WorkspaceMountPlan
+	extraMounts           []mount.Mount
+	restrictedNetworkName string
+	restrictedNetworkDNS  string
+	restrictedNetworkIP   string
 }
 
 type containerMount struct {
@@ -173,6 +178,28 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 	if len(request.extraMounts) > 0 {
 		mounts = append(mounts, request.extraMounts...)
 	}
+	netMode := container.NetworkMode("none")
+	var dnsServers []netip.Addr
+	var netCfg *network.NetworkingConfig
+	if request.restrictedNetworkName != "" {
+		dnsAddr, err := netip.ParseAddr(request.restrictedNetworkDNS)
+		if err != nil || !dnsAddr.Is4() || !dnsAddr.IsPrivate() {
+			return "", fmt.Errorf("invalid restricted network DNS address %q", request.restrictedNetworkDNS)
+		}
+		netMode = container.NetworkMode(request.restrictedNetworkName)
+		dnsServers = []netip.Addr{dnsAddr}
+		if request.restrictedNetworkIP != "" {
+			ipAddr, err := netip.ParseAddr(request.restrictedNetworkIP)
+			if err != nil || !ipAddr.Is4() || !ipAddr.IsPrivate() {
+				return "", fmt.Errorf("invalid restricted network IP address %q", request.restrictedNetworkIP)
+			}
+			netCfg = &network.NetworkingConfig{
+				EndpointsConfig: map[string]*network.EndpointSettings{
+					request.restrictedNetworkName: {IPAMConfig: &network.EndpointIPAMConfig{IPv4Address: ipAddr}},
+				},
+			}
+		}
+	}
 	result, err := e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: request.name,
 		Config: &container.Config{
@@ -187,7 +214,8 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 		},
 		HostConfig: &container.HostConfig{
 			Runtime:        request.runtime,
-			NetworkMode:    container.NetworkMode("none"),
+			NetworkMode:    netMode,
+			DNS:            dnsServers,
 			CapDrop:        []string{"ALL"},
 			SecurityOpt:    []string{"no-new-privileges:true"},
 			Init:           request.init,
@@ -206,6 +234,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 				PidsLimit:  &pidsLimit,
 			},
 		},
+		NetworkingConfig: netCfg,
 	})
 	if err != nil {
 		return "", err

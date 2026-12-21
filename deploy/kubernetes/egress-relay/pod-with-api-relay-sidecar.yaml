@@ -1,0 +1,117 @@
+# Reference Kubernetes Pod running sandbox-egress-relay as an unprivileged
+# native sidecar (ADR 0056 P3).
+#
+# Security boundary:
+# - The 0600 API credential Secret is mounted ONLY into the egress-relay sidecar.
+# - The sandbox workload container NEVER mounts or sees the API credential.
+# - The workload sends constrained HTTP requests to:
+#     http://127.0.0.1:18090/relays/upstream-api/v1/...
+# - The relay validates method, two-stage raw path canonicalization, segment
+#   prefix allowlist, headers, and request/response ceilings, injects the
+#   credential from the 0600 file snapshot, and dials the fixed HTTPS origin
+#   strictly via egresscore.CompiledPolicy.DialContext.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sandbox-egress-relay-config
+data:
+  config.json: |
+    {
+      "listen_addr": "127.0.0.1:18090",
+      "drain_timeout_seconds": 5,
+      "relays": [
+        {
+          "name": "upstream-api",
+          "upstream_origin": "https://api.example.com",
+          "allowed_methods": ["GET", "POST"],
+          "allowed_path_prefixes": ["/v1/chat/completions", "/v1/responses"],
+          "auth_type": "bearer",
+          "secret_file": "/run/sandbox-relay-secrets/upstream-api.token",
+          "max_concurrent": 16,
+          "max_qps": 30,
+          "max_request_bytes": 4194304,
+          "max_response_bytes": 33554432,
+          "request_timeout_seconds": 120,
+          "idle_timeout_seconds": 30
+        }
+      ]
+    }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sandbox-slot-with-api-relay
+  labels:
+    app.kubernetes.io/part-of: sandbox
+    sandbox.shell-echo.io/egress-mode: api-relay
+spec:
+  automountServiceAccountToken: false
+  initContainers:
+    - name: egress-relay
+      image: sandbox/egress-relay:local
+      restartPolicy: Always # Native Kubernetes sidecar (1.29+)
+      args: ["serve", "--config", "/etc/sandbox-egress-relay/config.json"]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        limits:
+          cpu: "500m"
+          memory: "64Mi"
+        requests:
+          cpu: "50m"
+          memory: "16Mi"
+      readinessProbe:
+        httpGet:
+          host: 127.0.0.1
+          port: 18090
+          path: /healthz
+        initialDelaySeconds: 0
+        periodSeconds: 1
+        timeoutSeconds: 1
+      volumeMounts:
+        - name: relay-config
+          mountPath: /etc/sandbox-egress-relay
+          readOnly: true
+        # Use subPath so kubelet mounts a regular 0400 file rather than a
+        # ..data symlink (sandbox-egress-relay enforces O_NOFOLLOW + 0600/0400).
+        # For live in-place rotation, use an atomic-rename secret sync agent
+        # writing regular 0600 files into an emptyDir(Memory) shared only with
+        # this sidecar.
+        - name: relay-secrets
+          mountPath: /run/sandbox-relay-secrets/upstream-api.token
+          subPath: upstream-api.token
+          readOnly: true
+  containers:
+    - name: workload
+      image: sandbox/coding:local
+      env:
+        - name: UPSTREAM_API_BASE_URL
+          value: "http://127.0.0.1:18090/relays/upstream-api"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      # Notice: relay-secrets is intentionally NOT mounted in the workload container.
+  volumes:
+    - name: relay-config
+      configMap:
+        name: sandbox-egress-relay-config
+        defaultMode: 0444
+    - name: relay-secrets
+      secret:
+        secretName: sandbox-upstream-api-secret
+        defaultMode: 0400

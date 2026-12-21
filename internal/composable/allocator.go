@@ -18,26 +18,29 @@ const defaultWebReadinessTimeout = 20 * time.Second
 // DirectSlotCreateRequest is the runtime-neutral plan handed to the concrete
 // container runtime driver (e.g., driver/docker) by DualSlotAllocator.
 type DirectSlotCreateRequest struct {
-	SlotID               string
-	WorkspaceKeyHash     string
-	SessionID            string
-	SlotGeneration       uint64
-	CapabilityID         string
-	SpecDigest           string
-	Image                string
-	Command              []string
-	Env                  []string
-	WorkingDirectory     string
-	User                 string
-	MemoryBytes          int64
-	NanoCPUs             int64
-	PidsLimit            int64
-	Tmpfs                map[string]string
-	WorkspaceMount       *instance.WorkspaceMountPlan
-	SocketHostDir        string
-	EgressSocketHostDir  string
-	EgressBridgeHostPath string
-	EgressBridgePort     int
+	SlotID                string
+	WorkspaceKeyHash      string
+	SessionID             string
+	SlotGeneration        uint64
+	CapabilityID          string
+	SpecDigest            string
+	Image                 string
+	Command               []string
+	Env                   []string
+	WorkingDirectory      string
+	User                  string
+	MemoryBytes           int64
+	NanoCPUs              int64
+	PidsLimit             int64
+	Tmpfs                 map[string]string
+	WorkspaceMount        *instance.WorkspaceMountPlan
+	SocketHostDir         string
+	EgressSocketHostDir   string
+	EgressBridgeHostPath  string
+	EgressBridgePort      int
+	RestrictedNetworkName string
+	RestrictedNetworkDNS  string
+	RestrictedNetworkIP   string
 }
 
 // DirectSlotObservation is returned by DirectSlotDriver.InspectSlot for mount
@@ -97,6 +100,13 @@ type EgressProvisioner interface {
 	StopSlotEgress(relDir string) error
 }
 
+// GatewayEgressProvisioner manages per-slot /29 internal=true Docker bridges
+// and unprivileged transparent egress gateway containers (ADR 0056).
+type GatewayEgressProvisioner interface {
+	StartSlotGateway(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64, policyRef string) (SlotGatewayAttachment, error)
+	StopSlotGateway(ctx context.Context, attachment SlotGatewayAttachment) error
+}
+
 // WebReadinessProber verifies that a newly started UDS Web capability is
 // genuinely listening on its pinned UDS with expected peer identity and PID
 // namespace before the slot can be marked Ready (P0-11).
@@ -121,6 +131,7 @@ type DualSlotAllocatorConfig struct {
 	SessionMembers       SessionMemberCoordinator
 	SocketDirs           SocketDirProvisioner
 	Egress               EgressProvisioner
+	GatewayEgress        GatewayEgressProvisioner
 	EgressBridgeHostPath string
 	EgressBridgePort     int
 	WebProber            WebReadinessProber
@@ -139,6 +150,7 @@ type DualSlotAllocator struct {
 	sessionMembers       SessionMemberCoordinator
 	socketDirs           SocketDirProvisioner
 	egress               EgressProvisioner
+	gatewayEgress        GatewayEgressProvisioner
 	egressBridgeHostPath string
 	egressBridgePort     int
 	webProber            WebReadinessProber
@@ -188,6 +200,7 @@ func NewDualSlotAllocator(cfg DualSlotAllocatorConfig) (*DualSlotAllocator, erro
 		sessionMembers:       cfg.SessionMembers,
 		socketDirs:           cfg.SocketDirs,
 		egress:               cfg.Egress,
+		gatewayEgress:        cfg.GatewayEgress,
 		egressBridgeHostPath: cfg.EgressBridgeHostPath,
 		egressBridgePort:     bridgePort,
 		webProber:            cfg.WebProber,
@@ -340,9 +353,50 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 
 	var hostEgressDir, relEgressDir, egressBridgePath string
 	var egressBridgePort int
+	var gwAttachment *SlotGatewayAttachment
 	containerEnv := spec.BuildContainerEnv(effectiveMode)
 	if req.NetworkPolicyRef != "" {
-		if a.egress == nil {
+		switch {
+		case a.gatewayEgress != nil:
+			att, err := a.gatewayEgress.StartSlotGateway(ctx, req.TenantID, req.WorkspaceID, req.SlotID, req.SlotGeneration, req.NetworkPolicyRef)
+			if err != nil {
+				if attachedSession {
+					_ = a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, req.SlotID)
+				}
+				if relSocketDir != "" && a.socketDirs != nil {
+					_ = a.socketDirs.CleanupSlotDir(relSocketDir)
+				}
+				return AllocationResult{}, fmt.Errorf("prepare slot transparent egress gateway: %w", err)
+			}
+			gwAttachment = &att
+		case a.egress != nil:
+			eHost, eRel, err := a.egress.StartSlotEgress(req.SlotID, req.SlotGeneration, req.NetworkPolicyRef)
+			if err != nil {
+				if attachedSession {
+					_ = a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, req.SlotID)
+				}
+				if relSocketDir != "" && a.socketDirs != nil {
+					_ = a.socketDirs.CleanupSlotDir(relSocketDir)
+				}
+				return AllocationResult{}, fmt.Errorf("prepare slot egress proxy: %w", err)
+			}
+			hostEgressDir = eHost
+			relEgressDir = eRel
+			containerEnv = append(containerEnv, "SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock")
+			if a.egressBridgeHostPath != "" {
+				egressBridgePath = a.egressBridgeHostPath
+				egressBridgePort = a.egressBridgePort
+				proxyURL := fmt.Sprintf("http://127.0.0.1:%d", egressBridgePort)
+				containerEnv = append(containerEnv,
+					"HTTP_PROXY="+proxyURL,
+					"HTTPS_PROXY="+proxyURL,
+					"http_proxy="+proxyURL,
+					"https_proxy="+proxyURL,
+					"NO_PROXY=localhost,127.0.0.1,::1",
+					"no_proxy=localhost,127.0.0.1,::1",
+				)
+			}
+		default:
 			if attachedSession {
 				_ = a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, req.SlotID)
 			}
@@ -351,58 +405,42 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 			}
 			return AllocationResult{}, ErrNetworkPolicyUnsupported
 		}
-		eHost, eRel, err := a.egress.StartSlotEgress(req.SlotID, req.SlotGeneration, req.NetworkPolicyRef)
-		if err != nil {
-			if attachedSession {
-				_ = a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, req.SlotID)
-			}
-			if relSocketDir != "" && a.socketDirs != nil {
-				_ = a.socketDirs.CleanupSlotDir(relSocketDir)
-			}
-			return AllocationResult{}, fmt.Errorf("prepare slot egress proxy: %w", err)
-		}
-		hostEgressDir = eHost
-		relEgressDir = eRel
-		containerEnv = append(containerEnv, "SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock")
-		if a.egressBridgeHostPath != "" {
-			egressBridgePath = a.egressBridgeHostPath
-			egressBridgePort = a.egressBridgePort
-			proxyURL := fmt.Sprintf("http://127.0.0.1:%d", egressBridgePort)
-			containerEnv = append(containerEnv,
-				"HTTP_PROXY="+proxyURL,
-				"HTTPS_PROXY="+proxyURL,
-				"http_proxy="+proxyURL,
-				"https_proxy="+proxyURL,
-				"NO_PROXY=localhost,127.0.0.1,::1",
-				"no_proxy=localhost,127.0.0.1,::1",
-			)
-		}
+	}
+
+	var restrictedNetName, restrictedNetDNS, restrictedNetIP string
+	if gwAttachment != nil {
+		restrictedNetName = gwAttachment.NetworkName
+		restrictedNetDNS = gwAttachment.GatewayAddress
+		restrictedNetIP = gwAttachment.WorkloadAddress
 	}
 
 	createErr := a.direct.CreateSlot(ctx, DirectSlotCreateRequest{
-		SlotID:               req.SlotID,
-		WorkspaceKeyHash:     req.WorkspaceKeyHash,
-		SessionID:            req.SessionID,
-		SlotGeneration:       req.SlotGeneration,
-		CapabilityID:         spec.ID,
-		SpecDigest:           spec.SpecDigest,
-		Image:                spec.Image,
-		Command:              append([]string(nil), spec.Command...),
-		Env:                  containerEnv,
-		WorkingDirectory:     spec.WorkingDirectory,
-		User:                 spec.User,
-		MemoryBytes:          spec.MemoryBytes,
-		NanoCPUs:             spec.NanoCPUs,
-		PidsLimit:            spec.PidsLimit,
-		Tmpfs:                spec.Clone().Tmpfs,
-		WorkspaceMount:       mountPlan,
-		SocketHostDir:        hostSocketDir,
-		EgressSocketHostDir:  hostEgressDir,
-		EgressBridgeHostPath: egressBridgePath,
-		EgressBridgePort:     egressBridgePort,
+		SlotID:                req.SlotID,
+		WorkspaceKeyHash:      req.WorkspaceKeyHash,
+		SessionID:             req.SessionID,
+		SlotGeneration:        req.SlotGeneration,
+		CapabilityID:          spec.ID,
+		SpecDigest:            spec.SpecDigest,
+		Image:                 spec.Image,
+		Command:               append([]string(nil), spec.Command...),
+		Env:                   containerEnv,
+		WorkingDirectory:      spec.WorkingDirectory,
+		User:                  spec.User,
+		MemoryBytes:           spec.MemoryBytes,
+		NanoCPUs:              spec.NanoCPUs,
+		PidsLimit:             spec.PidsLimit,
+		Tmpfs:                 spec.Clone().Tmpfs,
+		WorkspaceMount:        mountPlan,
+		SocketHostDir:         hostSocketDir,
+		EgressSocketHostDir:   hostEgressDir,
+		EgressBridgeHostPath:  egressBridgePath,
+		EgressBridgePort:      egressBridgePort,
+		RestrictedNetworkName: restrictedNetName,
+		RestrictedNetworkDNS:  restrictedNetDNS,
+		RestrictedNetworkIP:   restrictedNetIP,
 	})
 	if createErr != nil {
-		a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir)
+		a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir, gwAttachment)
 		return AllocationResult{}, createErr
 	}
 
@@ -410,7 +448,7 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 	// (preventing false Ready when an entrypoint exits immediately!).
 	obs, err := a.direct.InspectSlot(ctx, req.SlotID)
 	if err != nil || !obs.Present || !obs.Running {
-		a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir)
+		a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir, gwAttachment)
 		if err != nil {
 			return AllocationResult{}, fmt.Errorf("inspect started slot: %w", err)
 		}
@@ -419,7 +457,7 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 
 	if attachedSession {
 		if err := a.sessionMembers.ConfirmSessionMemberActive(ctx, req.SessionID, req.SlotID, obs.WorkspaceEvidence); err != nil {
-			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir)
+			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir, gwAttachment)
 			return AllocationResult{}, fmt.Errorf("verify slot workspace mount evidence: %w", err)
 		}
 	}
@@ -429,11 +467,11 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 	// promoting the slot to Ready (never silently skip readiness checks).
 	if spec.RequiresUDS {
 		if a.webProber == nil {
-			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir)
+			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir, gwAttachment)
 			return AllocationResult{}, errors.New("web capability readiness prober is required for UDS capabilities")
 		}
 		if err := a.waitForWebReady(ctx, req.SlotID, relSocketDir, spec.User); err != nil {
-			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir)
+			a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir, gwAttachment)
 			return AllocationResult{}, fmt.Errorf("web capability readiness check failed: %w", err)
 		}
 	}
@@ -441,7 +479,7 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 	if a.frameProber != nil {
 		if surfaces := DeclaredFrameSurfaces(spec); len(surfaces) > 0 {
 			if err := a.waitForFrameSurfacesReady(ctx, req.SlotID, spec, surfaces); err != nil {
-				a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir)
+				a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir, gwAttachment)
 				return AllocationResult{}, fmt.Errorf("graphical frame surface readiness check failed: %w", err)
 			}
 		}
@@ -453,6 +491,7 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 		WarmHit:            false,
 		SocketRelDir:       relSocketDir,
 		EgressSocketRelDir: relEgressDir,
+		EgressGateway:      cloneSlotGateway(gwAttachment),
 	}, nil
 }
 
@@ -526,9 +565,19 @@ func (a *DualSlotAllocator) waitForFrameSurfacesReady(ctx context.Context, slotI
 	}
 }
 
-func (a *DualSlotAllocator) compensateFailedDirectCreate(ctx context.Context, sessionID, slotID string, attachedSession bool, relSocketDir, relEgressDir string) {
+func (a *DualSlotAllocator) compensateFailedDirectCreate(ctx context.Context, sessionID, slotID string, attachedSession bool, relSocketDir, relEgressDir string, gwAttachment *SlotGatewayAttachment) {
 	compCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
+
+	// Always sever gateway container & uplink FIRST so a stuck workload cannot
+	// retain outbound internet connectivity even if workload removal fails.
+	if gwAttachment != nil && a.gatewayEgress != nil && gwAttachment.GatewayContainer != "" {
+		_ = a.gatewayEgress.StopSlotGateway(compCtx, SlotGatewayAttachment{
+			GatewayContainer: gwAttachment.GatewayContainer,
+			LeaseID:          gwAttachment.LeaseID,
+			PolicyDigest:     gwAttachment.PolicyDigest,
+		})
+	}
 
 	removeErr := a.direct.StopAndRemoveSlot(compCtx, slotID)
 	if attachedSession && a.sessionMembers != nil {
@@ -544,6 +593,9 @@ func (a *DualSlotAllocator) compensateFailedDirectCreate(ctx context.Context, se
 	if removeErr == nil && relEgressDir != "" && a.egress != nil {
 		_ = a.egress.StopSlotEgress(relEgressDir)
 	}
+	if removeErr == nil && gwAttachment != nil && a.gatewayEgress != nil {
+		_ = a.gatewayEgress.StopSlotGateway(compCtx, *gwAttachment)
+	}
 }
 
 // DestroySlot stops and removes the container using its persisted ResourceKind
@@ -557,6 +609,17 @@ func (a *DualSlotAllocator) DestroySlot(ctx context.Context, slotID string, req 
 		} else {
 			kind = ResourceKindComposableSlot
 		}
+	}
+
+	// Cut outbound egress FIRST before removing the workload so that even if
+	// workload removal fails, the slot cannot continue talking to the internet.
+	var preCutErr error
+	if req.EgressGateway != nil && a.gatewayEgress != nil && req.EgressGateway.GatewayContainer != "" {
+		preCutErr = a.gatewayEgress.StopSlotGateway(context.WithoutCancel(ctx), SlotGatewayAttachment{
+			GatewayContainer: req.EgressGateway.GatewayContainer,
+			LeaseID:          req.EgressGateway.LeaseID,
+			PolicyDigest:     req.EgressGateway.PolicyDigest,
+		})
 	}
 
 	var removeErr error
@@ -580,10 +643,16 @@ func (a *DualSlotAllocator) DestroySlot(ctx context.Context, slotID string, req 
 		if a.sessionMembers != nil && req.SessionID != "" {
 			_ = a.sessionMembers.MarkSessionMemberUnknown(context.WithoutCancel(ctx), req.SessionID, slotID)
 		}
+		if preCutErr != nil {
+			return errors.Join(preCutErr, removeErr)
+		}
 		return removeErr
 	}
 
 	var errs []error
+	if preCutErr != nil {
+		errs = append(errs, preCutErr)
+	}
 	if a.sessionMembers != nil && req.SessionID != "" {
 		if err := a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, slotID); err != nil {
 			errs = append(errs, err)
@@ -600,6 +669,13 @@ func (a *DualSlotAllocator) DestroySlot(ctx context.Context, slotID string, req 
 		if a.egress == nil {
 			errs = append(errs, errors.New("egress UDS cleaner unavailable for slot with egress_socket_rel_dir"))
 		} else if err := a.egress.StopSlotEgress(req.EgressSocketRelDir); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if req.EgressGateway != nil {
+		if a.gatewayEgress == nil {
+			errs = append(errs, errors.New("egress gateway cleaner unavailable for slot with egress_gateway"))
+		} else if err := a.gatewayEgress.StopSlotGateway(context.WithoutCancel(ctx), *req.EgressGateway); err != nil {
 			errs = append(errs, err)
 		}
 	}

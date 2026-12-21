@@ -428,6 +428,7 @@ func (m *Manager) detachSlotIfIdle(
 		SlotGen:            target.SlotGeneration,
 		SocketRelDir:       target.SocketRelDir,
 		EgressSocketRelDir: target.EgressSocketRelDir,
+		EgressGateway:      cloneSlotGateway(target.EgressGateway),
 	}); err != nil {
 		_ = m.markSlotOutcomeUnknown(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration, "idle_reap_destroy_failed")
 		return false, fmt.Errorf("reap idle %s slot: %w", capID, err)

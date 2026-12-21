@@ -1,0 +1,96 @@
+# Strict 2-Pod NetworkPolicy enforcing non-bypassable transparent egress (ADR 0056):
+# 1. Workload Pod can talk ONLY to its paired egress-gateway Pod on :53/:80/:443.
+#    Direct public IP, RFC1918, metadata, peer-slot, and CoreDNS access are ALL denied.
+# 2. Gateway Pod accepts ingress ONLY from its paired workload Pod and may egress
+#    only to cluster CoreDNS (:53) and public internet TCP 80/443 (blocking RFC1918,
+#    loopback, link-local, cloud metadata 169.254.169.254, and CGNAT).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-slot-1-workload-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: sandbox
+      sandbox.shell-echo.io/slot: slot-1
+      sandbox.shell-echo.io/role: workload
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: sandbox
+              sandbox.shell-echo.io/slot: slot-1
+              sandbox.shell-echo.io/role: egress-gateway
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-slot-1-gateway-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: sandbox
+      sandbox.shell-echo.io/slot: slot-1
+      sandbox.shell-echo.io/role: egress-gateway
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: sandbox
+              sandbox.shell-echo.io/slot: slot-1
+              sandbox.shell-echo.io/role: workload
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+  egress:
+    # Allow gateway itself to resolve upstream public hostnames via CoreDNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Allow public TCP 80/443 only; block RFC1918, loopback, link-local/metadata, CGNAT.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443

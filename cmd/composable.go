@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"github.com/shell-echo/sandbox/internal/composable/gateway"
 	"github.com/shell-echo/sandbox/internal/composable/live"
 	"github.com/shell-echo/sandbox/internal/composable/uds"
+	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 	"github.com/shell-echo/sandbox/server"
 	"github.com/shell-echo/sandbox/server/api/middleware"
@@ -52,7 +54,7 @@ func validateProductionComposablePrecheck(
 	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
 		return nil
 	}
-	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.Live.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.EgressGateway.Enabled || compCfg.Live.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
 		return errors.New("production mode rejects Local Composable / Web IDE / Live / Egress / plugin runtime until production release gates pass")
 	}
 	for id, capCfg := range capsCfg {
@@ -378,9 +380,46 @@ func newComposableRuntime(
 	}
 
 	var egressMgr *egress.SocketManager
+	var egressGWProv *dockerdriver.EgressGatewayProvisioner
 	var networkPolicySummaries []composable.NetworkPolicySummary
 	egressEnabled := false
-	if len(compCfg.NetworkPolicies) > 0 {
+	if compCfg.EgressGateway.Enabled {
+		if !isDocker {
+			return nil, noOpComposableClose, errors.New("composable.egress_gateway.enabled requires runtime.driver=\"docker\"")
+		}
+		compiledPolicies, summaries, err := compileGatewayNetworkPolicies(compCfg.NetworkPolicies)
+		if err != nil {
+			return nil, noOpComposableClose, fmt.Errorf("compile composable egress_gateway network_policies: %w", err)
+		}
+		networkPolicySummaries = summaries
+		var dockerHost, dockerNS, dockerCtrl string
+		var pullPol dockerdriver.PullPolicy
+		if runtimeCfg != nil {
+			dockerHost = runtimeCfg.Docker.Host
+			dockerNS = runtimeCfg.Docker.Namespace
+			dockerCtrl = runtimeCfg.Docker.ControllerID
+			pullPol = dockerdriver.PullPolicy(runtimeCfg.Docker.PullPolicy)
+		}
+		prov, err := dockerdriver.NewEgressGatewayProvisioner(ctx, dockerdriver.EgressGatewayOptions{
+			DockerHost:          dockerHost,
+			GatewayImage:        compCfg.EgressGateway.Image,
+			PullPolicy:          pullPol,
+			UplinkNetwork:       compCfg.EgressGateway.UplinkNetwork,
+			Supernet:            compCfg.EgressGateway.Supernet,
+			Namespace:           dockerNS,
+			ControllerID:        dockerCtrl,
+			MemoryBytes:         compCfg.EgressGateway.MemoryBytes,
+			NanoCPUs:            compCfg.EgressGateway.NanoCPUs,
+			PidsLimit:           compCfg.EgressGateway.PidsLimit,
+			DrainTimeoutSeconds: compCfg.EgressGateway.DrainTimeoutSeconds,
+			Policies:            compiledPolicies,
+		})
+		if err != nil {
+			return nil, noOpComposableClose, fmt.Errorf("initialize composable transparent egress gateway provisioner: %w", err)
+		}
+		egressGWProv = prov
+		egressEnabled = len(compiledPolicies) > 0
+	} else if len(compCfg.NetworkPolicies) > 0 {
 		cat, err := egress.CompileCatalog(compCfg.NetworkPolicies)
 		if err != nil {
 			return nil, noOpComposableClose, fmt.Errorf("compile composable network_policies: %w", err)
@@ -450,12 +489,17 @@ func newComposableRuntime(
 	if egressMgr != nil {
 		egressProvisioner = egressMgr
 	}
+	var gatewayEgressProvisioner composable.GatewayEgressProvisioner
+	if egressGWProv != nil {
+		gatewayEgressProvisioner = &dockerEgressGatewayAdapter{prov: egressGWProv}
+	}
 
 	var egressBridgeHostPath string
 	var egressBridgePort int
 	if compCfg.UDS.EgressBridgeBinary != "" {
 		if err := egress.ValidateBridgeBinaryELF(compCfg.UDS.EgressBridgeBinary); err != nil {
 			_ = egressMgr.Close()
+			_ = egressGWProv.Close()
 			return nil, noOpComposableClose, fmt.Errorf("validate composable egress_bridge_binary: %w", err)
 		}
 		egressBridgeHostPath = compCfg.UDS.EgressBridgeBinary
@@ -468,6 +512,7 @@ func newComposableRuntime(
 		SessionMembers:       sessionMembers,
 		SocketDirs:           socketDirs,
 		Egress:               egressProvisioner,
+		GatewayEgress:        gatewayEgressProvisioner,
 		EgressBridgeHostPath: egressBridgeHostPath,
 		EgressBridgePort:     egressBridgePort,
 		WebProber:            webProber,
@@ -476,6 +521,7 @@ func newComposableRuntime(
 	})
 	if err != nil {
 		_ = egressMgr.Close()
+		_ = egressGWProv.Close()
 		return nil, noOpComposableClose, err
 	}
 
@@ -614,8 +660,19 @@ func newComposableRuntime(
 	if err := mgr.Recover(ctx); err != nil {
 		_ = store.Close()
 		_ = egressMgr.Close()
+		_ = egressGWProv.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
+	}
+	if egressGWProv != nil {
+		activeLeases := mgr.ActiveEgressGatewayLeaseIDs()
+		if _, _, sweepErr := egressGWProv.SweepOrphanedGateways(ctx, activeLeases); sweepErr != nil {
+			_ = store.Close()
+			_ = egressMgr.Close()
+			_ = egressGWProv.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, fmt.Errorf("sweep orphaned egress gateways: %w", sweepErr)
+		}
 	}
 	allocator.StartWarmPool()
 	stopReaper := startConfiguredIdleReaper(mgr, compCfg)
@@ -644,7 +701,7 @@ func newComposableRuntime(
 	return asm, func() error {
 		stopReaper()
 		mgr.CloseCodeContexts()
-		return errors.Join(egressMgr.Close(), allocator.Close(context.Background()), store.Close())
+		return errors.Join(egressMgr.Close(), egressGWProv.Close(), allocator.Close(context.Background()), store.Close())
 	}, nil
 }
 
@@ -841,27 +898,157 @@ type dockerSlotDriverAdapter struct {
 
 func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable.DirectSlotCreateRequest) error {
 	return a.drv.CreateComposableSlot(ctx, dockerdriver.SlotCreatePlan{
-		SlotID:               req.SlotID,
-		WorkspaceKeyHash:     req.WorkspaceKeyHash,
-		SessionID:            req.SessionID,
-		SlotGeneration:       req.SlotGeneration,
-		CapabilityID:         req.CapabilityID,
-		SpecDigest:           req.SpecDigest,
-		Image:                req.Image,
-		Command:              req.Command,
-		Env:                  req.Env,
-		WorkingDirectory:     req.WorkingDirectory,
-		User:                 req.User,
-		MemoryBytes:          req.MemoryBytes,
-		NanoCPUs:             req.NanoCPUs,
-		PidsLimit:            req.PidsLimit,
-		Tmpfs:                req.Tmpfs,
-		WorkspaceMount:       req.WorkspaceMount,
-		SocketHostDir:        req.SocketHostDir,
-		EgressSocketHostDir:  req.EgressSocketHostDir,
-		EgressBridgeHostPath: req.EgressBridgeHostPath,
-		EgressBridgePort:     req.EgressBridgePort,
+		SlotID:                req.SlotID,
+		WorkspaceKeyHash:      req.WorkspaceKeyHash,
+		SessionID:             req.SessionID,
+		SlotGeneration:        req.SlotGeneration,
+		CapabilityID:          req.CapabilityID,
+		SpecDigest:            req.SpecDigest,
+		Image:                 req.Image,
+		Command:               req.Command,
+		Env:                   req.Env,
+		WorkingDirectory:      req.WorkingDirectory,
+		User:                  req.User,
+		MemoryBytes:           req.MemoryBytes,
+		NanoCPUs:              req.NanoCPUs,
+		PidsLimit:             req.PidsLimit,
+		Tmpfs:                 req.Tmpfs,
+		WorkspaceMount:        req.WorkspaceMount,
+		SocketHostDir:         req.SocketHostDir,
+		EgressSocketHostDir:   req.EgressSocketHostDir,
+		EgressBridgeHostPath:  req.EgressBridgeHostPath,
+		EgressBridgePort:      req.EgressBridgePort,
+		RestrictedNetworkName: req.RestrictedNetworkName,
+		RestrictedNetworkDNS:  req.RestrictedNetworkDNS,
+		RestrictedNetworkIP:   req.RestrictedNetworkIP,
 	})
+}
+
+type dockerEgressGatewayAdapter struct {
+	prov *dockerdriver.EgressGatewayProvisioner
+}
+
+func (a *dockerEgressGatewayAdapter) StartSlotGateway(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64, policyRef string) (composable.SlotGatewayAttachment, error) {
+	att, err := a.prov.StartSlotGateway(ctx, dockerdriver.SlotGatewayRequest{
+		SlotID:         slotID,
+		SlotGeneration: slotGen,
+		TenantID:       tenantID,
+		WorkspaceID:    workspaceID,
+		PolicyRef:      policyRef,
+	})
+	if err != nil {
+		return composable.SlotGatewayAttachment{}, err
+	}
+	return composable.SlotGatewayAttachment{
+		NetworkName:      att.NetworkName,
+		GatewayContainer: att.GatewayContainer,
+		GatewayAddress:   att.GatewayAddress,
+		WorkloadAddress:  att.WorkloadAddress,
+		Subnet:           att.Subnet,
+		LeaseID:          att.LeaseID,
+		PolicyRef:        att.PolicyRef,
+		PolicyDigest:     att.PolicyDigest,
+	}, nil
+}
+
+func (a *dockerEgressGatewayAdapter) StopSlotGateway(ctx context.Context, att composable.SlotGatewayAttachment) error {
+	return a.prov.StopSlotGateway(ctx, dockerdriver.SlotGatewayAttachment{
+		NetworkName:      att.NetworkName,
+		GatewayContainer: att.GatewayContainer,
+		GatewayAddress:   att.GatewayAddress,
+		WorkloadAddress:  att.WorkloadAddress,
+		Subnet:           att.Subnet,
+		LeaseID:          att.LeaseID,
+		PolicyRef:        att.PolicyRef,
+		PolicyDigest:     att.PolicyDigest,
+	})
+}
+
+func compileGatewayNetworkPolicies(raw map[string]config.ComposableNetworkPolicyConfig) (map[string]egresscore.CompiledPolicy, []composable.NetworkPolicySummary, error) {
+	compiled := make(map[string]egresscore.CompiledPolicy, len(raw))
+	summaries := make([]composable.NetworkPolicySummary, 0, len(raw))
+	for ref, cfg := range raw {
+		ports := make([]uint16, 0, len(cfg.AllowedPorts))
+		for _, p := range cfg.AllowedPorts {
+			if p < 1 || p > 65535 {
+				return nil, nil, fmt.Errorf("policy %q has invalid port %d", ref, p)
+			}
+			ports = append(ports, uint16(p))
+		}
+		var upstream *egresscore.UpstreamSpec
+		if rawUp := strings.TrimSpace(cfg.UpstreamProxy); rawUp != "" {
+			u, err := url.Parse(rawUp)
+			if err != nil || u.Host == "" {
+				return nil, nil, fmt.Errorf("policy %q has invalid upstream_proxy", ref)
+			}
+			h, pStr, err := net.SplitHostPort(u.Host)
+			if err != nil {
+				return nil, nil, fmt.Errorf("policy %q upstream_proxy requires explicit host:port", ref)
+			}
+			pNum, err := strconv.Atoi(pStr)
+			if err != nil || pNum < 1 || pNum > 65535 {
+				return nil, nil, fmt.Errorf("policy %q upstream_proxy has invalid port", ref)
+			}
+			upstream = &egresscore.UpstreamSpec{
+				Placement:  egresscore.UpstreamNetwork,
+				Scheme:     u.Scheme,
+				Host:       h,
+				Port:       uint16(pNum),
+				ResolveDNS: cfg.UpstreamResolveDNS,
+			}
+		}
+		var limits egresscore.Limits
+		if cfg.MaxResponseBytes > 0 {
+			limits.MaxResponseBytes = cfg.MaxResponseBytes
+		}
+		if cfg.TimeoutSeconds > 0 {
+			limits.DialTimeout = time.Duration(cfg.TimeoutSeconds) * time.Second
+		}
+		if cfg.MaxTunnelsPerSlot > 0 {
+			limits.MaxTunnelsPerSlot = cfg.MaxTunnelsPerSlot
+		}
+		if cfg.MaxTunnelBytesTotal > 0 {
+			limits.MaxTunnelBytesTotal = cfg.MaxTunnelBytesTotal
+		}
+		if cfg.MaxTunnelBytesPerSecond > 0 {
+			limits.MaxTunnelBytesPerSecond = cfg.MaxTunnelBytesPerSecond
+		}
+		if cfg.MaxDNSQPS > 0 {
+			limits.MaxDNSQPS = cfg.MaxDNSQPS
+		}
+		if cfg.MaxConnectQPS > 0 {
+			limits.MaxConnectQPS = cfg.MaxConnectQPS
+		}
+		pol, err := egresscore.Compile(egresscore.PolicySpec{
+			Ref:            ref,
+			Transport:      egresscore.TransportRestrictedGateway,
+			Mode:           egresscore.Mode(cfg.EffectiveMode()),
+			AllowedHosts:   cfg.AllowedHosts,
+			DeniedHosts:    cfg.DeniedHosts,
+			AllowedPorts:   ports,
+			AllowRedirects: cfg.AllowRedirects,
+			Upstream:       upstream,
+			Limits:         limits,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("policy %q: %w", ref, err)
+		}
+		compiled[ref] = pol
+		s := pol.Summary()
+		intPorts := make([]int, 0, len(s.AllowedPorts))
+		for _, p := range s.AllowedPorts {
+			intPorts = append(intPorts, int(p))
+		}
+		summaries = append(summaries, composable.NetworkPolicySummary{
+			Ref:            s.Ref,
+			Mode:           s.Mode,
+			AllowedHosts:   s.AllowedHosts,
+			DeniedHosts:    s.DeniedHosts,
+			AllowedPorts:   intPorts,
+			AllowRedirects: s.AllowRedirects,
+		})
+	}
+	return compiled, summaries, nil
 }
 
 func (a *dockerSlotDriverAdapter) InspectSlot(ctx context.Context, slotID string) (composable.DirectSlotObservation, error) {

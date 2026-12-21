@@ -1,0 +1,147 @@
+# Reference Kubernetes 2-Pod transparent restricted-egress topology (ADR 0056).
+#
+# Why 2 separate Pods (instead of sharing one Pod netns with standard NetworkPolicy)?
+# 1. Zero self-DNS loop: the gateway Pod uses normal cluster CoreDNS (ClusterFirst)
+#    to resolve real upstream hostnames, while the workload Pod uses dnsPolicy: None
+#    pointing strictly to the gateway Service IP.
+# 2. Non-bypassable egress with standard Kubernetes NetworkPolicy: standard
+#    NetworkPolicy enforces at Pod-netns granularity. Separating workload and
+#    gateway into distinct Pods guarantees the workload Pod can reach ONLY its
+#    paired gateway Pod on :53/:80/:443 and ZERO direct public IPs.
+#
+# Note: If you prefer a single-Pod native sidecar, you MUST pair it with a
+# UID-aware eBPF CNI policy (e.g. Cilium/Calico blocking workload UID direct
+# egress) and a separate upstream resolver — standard NetworkPolicy alone
+# cannot stop a workload container from bypassing a same-Pod sidecar.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-slot-1-egress-gw
+  labels:
+    app.kubernetes.io/part-of: sandbox
+    sandbox.shell-echo.io/slot: slot-1
+spec:
+  clusterIP: 10.96.200.10 # Example fixed Service IP in cluster CIDR; match workload dnsConfig
+  selector:
+    sandbox.shell-echo.io/slot: slot-1
+    sandbox.shell-echo.io/role: egress-gateway
+  ports:
+    - name: dns-udp
+      port: 53
+      protocol: UDP
+      targetPort: 53
+    - name: dns-tcp
+      port: 53
+      protocol: TCP
+      targetPort: 53
+    - name: http
+      port: 80
+      protocol: TCP
+      targetPort: 80
+    - name: https
+      port: 443
+      protocol: TCP
+      targetPort: 443
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sandbox-slot-1-egress-gw
+  labels:
+    app.kubernetes.io/part-of: sandbox
+    sandbox.shell-echo.io/slot: slot-1
+    sandbox.shell-echo.io/role: egress-gateway
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    sysctls:
+      # Required on Linux kernels to bind ports 53/80/443 as unprivileged UID 65532
+      # without CAP_NET_BIND_SERVICE (must be allowlisted on the kubelet).
+      - name: net.ipv4.ip_unprivileged_port_start
+        value: "0"
+  containers:
+    - name: egress-gateway
+      image: sandbox/egress-gateway:local
+      args: ["serve"]
+      env:
+        # Listen on this Pod's private Pod IP (status.podIP) so kube-proxy/Service
+        # routes workload traffic into the gateway, while gateway resolves real
+        # upstream DNS via cluster CoreDNS (no self-DNS loop).
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: SANDBOX_EGRESS_GATEWAY_CONFIG
+          value: |
+            {
+              "gateway_address": "$(POD_IP)",
+              "lease_id": "k8s-slot-1",
+              "drain_timeout_seconds": 3,
+              "policy": {
+                "Ref": "public-research",
+                "Transport": "restricted_gateway",
+                "Mode": "public_web",
+                "DeniedHosts": ["internal.example.com", "*.restricted.example.org"],
+                "AllowedPorts": [80, 443],
+                "AllowRedirects": true,
+                "Limits": {
+                  "MaxTunnelsPerSlot": 32,
+                  "MaxTunnelBytesTotal": 67108864,
+                  "MaxTunnelBytesPerSecond": 10485760,
+                  "MaxDNSQPS": 20,
+                  "MaxConnectQPS": 30
+                }
+              }
+            }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        limits:
+          cpu: "500m"
+          memory: "64Mi"
+        requests:
+          cpu: "50m"
+          memory: "16Mi"
+      readinessProbe:
+        exec:
+          command: ["/sandbox-egress-gateway", "healthcheck"]
+        initialDelaySeconds: 0
+        periodSeconds: 1
+        timeoutSeconds: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sandbox-slot-1-workload
+  labels:
+    app.kubernetes.io/part-of: sandbox
+    sandbox.shell-echo.io/slot: slot-1
+    sandbox.shell-echo.io/role: workload
+spec:
+  automountServiceAccountToken: false
+  # Point workload DNS exclusively at its paired egress-gateway Service IP.
+  dnsPolicy: None
+  dnsConfig:
+    nameservers:
+      - 10.96.200.10
+  containers:
+    - name: workload
+      image: sandbox/coding:local
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault

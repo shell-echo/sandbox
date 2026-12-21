@@ -416,3 +416,79 @@ denied_hosts = ["Evil.Example.com"]
 		})
 	}
 }
+
+func TestComposableEgressGatewayValidation(t *testing.T) {
+	validGW := validConfig + `
+[composable]
+enabled = true
+
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "sandbox-uplink"
+supernet = "10.200.0.0/16"
+drain_timeout_seconds = 3
+
+[composable.network_policies.public-research]
+mode = "public_web"
+allowed_ports = [80, 443]
+denied_hosts = ["internal.example.com"]
+max_tunnels_per_slot = 8
+max_tunnel_bytes_total = 67108864
+max_tunnel_bytes_per_second = 1048576
+max_dns_qps = 20
+max_connect_qps = 10
+`
+	if err := Load(writeConfig(t, validGW)); err != nil {
+		t.Fatalf("expected valid egress_gateway config accepted, got: %v", err)
+	}
+	if !Composable.EgressGateway.Enabled || Composable.EgressGateway.UplinkNetwork != "sandbox-uplink" {
+		t.Fatalf("unexpected committed egress_gateway config: %+v", Composable.EgressGateway)
+	}
+	if pol := Composable.NetworkPolicies["public-research"]; pol.MaxTunnelsPerSlot != 8 || pol.MaxDNSQPS != 20 || pol.MaxTunnelBytesPerSecond != 1048576 {
+		t.Fatalf("unexpected committed quota fields: %+v", pol)
+	}
+
+	for name, snippet := range map[string]string{
+		"conflict_with_uds_egress": `
+[composable.uds]
+egress_socket_root = "/tmp/egress"
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "sandbox-uplink"
+`,
+		"missing_image": `
+[composable.egress_gateway]
+enabled = true
+uplink_network = "sandbox-uplink"
+`,
+		"default_bridge_uplink": `
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "bridge"
+`,
+		"public_supernet": `
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "sandbox-uplink"
+supernet = "8.8.0.0/16"
+`,
+		"unknown_key": `
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "sandbox-uplink"
+mystery = true
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := validConfig + "\n[composable]\nenabled = true\n" + snippet
+			if err := Load(writeConfig(t, cfg)); err == nil {
+				t.Fatalf("expected invalid egress_gateway config %s rejected", name)
+			}
+		})
+	}
+}

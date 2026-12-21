@@ -354,6 +354,27 @@ timeout_seconds = 30
 - **Transparent loopback bridge (`egress_bridge_binary`)**:
   - When configured, the host validates the binary as a regular executable Linux ELF file, bind-mounts it **read-only** at `/run/sandbox-egress-bridge`, binds `127.0.0.1:<egress_bridge_port>` before starting the slot workload, and injects `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` (`http://127.0.0.1:18080`) plus `NO_PROXY`/`no_proxy` (`localhost,127.0.0.1,::1`) alongside `SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock`.
   - In `profiles/full/entrypoint.sh` (when `FULL_ENABLE_CDP=1`), Chromium automatically receives `--proxy-server` and `--proxy-bypass-list="<-loopback>;localhost;127.0.0.1"` while keeping the locked Provider `profiles/browser/image/publication.go` untouched.
+- **Cross-platform Transparent Restricted-Egress Gateway (`[composable.egress_gateway]`, ADR 0056 — recommended for macOS Docker Desktop, locked `browser` images, and non-proxy-aware CLIs)**:
+  - Instead of host UDS + `HTTP_PROXY`, each slot with `network_policy_ref` receives a dedicated `/29` `internal=true` Docker bridge and an unprivileged `scratch` gateway container (`USER 65532`, `--cap-drop ALL`, read-only rootfs, `net.ipv4.ip_unprivileged_port_start=0`) serving synthetic DNS (`:53`), transparent HTTP (`:80`), and transparent TLS SNI (`:443`) backed by `internal/egresscore`.
+  - Works identically on **native Linux Docker and macOS Docker Desktop** (zero VirtioFS UDS issues, zero `HTTP_PROXY` env vars, zero `iptables` / `CAP_NET_ADMIN`), with graceful `SIGTERM` tunnel drain + `Absent` cleanup verification and per-tunnel byte/rate/DNS quotas:
+    ```bash
+    docker build -t sandbox/egress-gateway:local -f profiles/egress-gateway/Dockerfile .
+    docker network create --driver bridge sandbox-uplink
+    ```
+    ```toml
+    [composable.egress_gateway]
+    enabled = true
+    image = "sandbox/egress-gateway:local"
+    uplink_network = "sandbox-uplink"
+    supernet = "10.200.0.0/16"
+    drain_timeout_seconds = 3
+    ```
+  - Mutually exclusive with `composable.uds.egress_socket_root` (choose one explicit egress transport).
+  - **Per-policy quota controls & startup orphan sweeping**:
+    - Any `[composable.network_policies.<ref>]` entry may set optional bounded quotas enforced by `internal/egresscore` inside the gateway: `max_tunnels_per_slot` (`1..512`), `max_tunnel_bytes_total` (up to `16 GiB`), `max_tunnel_bytes_per_second` (up to `1 GiB/s`), `max_dns_qps` (`1..500`), and `max_connect_qps` (`1..500`).
+    - On startup (immediately after workspace recovery), the controller sweeps any orphaned `sandbox-egress-*` gateway containers and `/29` internal networks owned by this `(namespace, controller_id)` that are not referenced by an active recovered slot, while leaving other controllers untouched and failing closed if an unmanaged container is attached to an internal network.
+    - Structured audit events strip credentials/URLs/headers and emit low-cardinality Prometheus metrics (`internal/telemetry/egress.go` — `sandbox_egress_connections_total`, `sandbox_egress_active_tunnels`, `sandbox_egress_bytes_total`, `sandbox_egress_quota_exhaustions_total`, `sandbox_egress_audit_dropped_total`).
+  - **Kubernetes Deployment Reference**: see `deploy/kubernetes/egress-gateway/` for a Pod manifest running `sandbox-egress-gateway` as a native Kubernetes sidecar (binding `127.0.0.1`) paired with a fail-closed `NetworkPolicy`.
 - **Fail-closed guarantees & platform boundary**:
   - Containers **remain `NetworkMode = "none"`** (`ip route` empty); egress flows exclusively through the per-slot Unix Domain Socket backed by `internal/composable/egress` and `internal/netpolicy` (never weakened with implicit TCP fallback).
   - **Native Linux same-kernel requirement**: bind-mounting a host Unix domain socket (`egress_socket_root`) into Linux containers requires the controller and Docker Engine to share the same Linux kernel. On macOS Docker Desktop (VirtioFS) or other cross-VM Docker engines, `sandbox serve` and `sandbox doctor` fail fast with an explicit diagnostic instead of failing later with `connection reset by peer`. To test `network_policy_ref` on macOS, run `sandbox serve` inside a Linux VM (such as Colima or Lima) alongside `dockerd`.

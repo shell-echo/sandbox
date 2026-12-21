@@ -90,15 +90,20 @@ const (
 //     reserved/internal suffix, private/metadata CIDR, DNS-rebinding, and TLS
 //     SNI checks, plus optional denied_hosts.
 type ComposableNetworkPolicyConfig struct {
-	Mode               string   `toml:"mode" mapstructure:"mode"`
-	AllowedHosts       []string `toml:"allowed_hosts" mapstructure:"allowed_hosts"`
-	DeniedHosts        []string `toml:"denied_hosts" mapstructure:"denied_hosts"`
-	AllowedPorts       []int    `toml:"allowed_ports" mapstructure:"allowed_ports"`
-	AllowRedirects     bool     `toml:"allow_redirects" mapstructure:"allow_redirects"`
-	MaxResponseBytes   int64    `toml:"max_response_bytes" mapstructure:"max_response_bytes"`
-	TimeoutSeconds     int      `toml:"timeout_seconds" mapstructure:"timeout_seconds"`
-	UpstreamProxy      string   `toml:"upstream_proxy" mapstructure:"upstream_proxy"`
-	UpstreamResolveDNS bool     `toml:"upstream_resolve_dns" mapstructure:"upstream_resolve_dns"`
+	Mode                    string   `toml:"mode" mapstructure:"mode"`
+	AllowedHosts            []string `toml:"allowed_hosts" mapstructure:"allowed_hosts"`
+	DeniedHosts             []string `toml:"denied_hosts" mapstructure:"denied_hosts"`
+	AllowedPorts            []int    `toml:"allowed_ports" mapstructure:"allowed_ports"`
+	AllowRedirects          bool     `toml:"allow_redirects" mapstructure:"allow_redirects"`
+	MaxResponseBytes        int64    `toml:"max_response_bytes" mapstructure:"max_response_bytes"`
+	TimeoutSeconds          int      `toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	UpstreamProxy           string   `toml:"upstream_proxy" mapstructure:"upstream_proxy"`
+	UpstreamResolveDNS      bool     `toml:"upstream_resolve_dns" mapstructure:"upstream_resolve_dns"`
+	MaxTunnelsPerSlot       int      `toml:"max_tunnels_per_slot" mapstructure:"max_tunnels_per_slot"`
+	MaxTunnelBytesTotal     int64    `toml:"max_tunnel_bytes_total" mapstructure:"max_tunnel_bytes_total"`
+	MaxTunnelBytesPerSecond int64    `toml:"max_tunnel_bytes_per_second" mapstructure:"max_tunnel_bytes_per_second"`
+	MaxDNSQPS               int      `toml:"max_dns_qps" mapstructure:"max_dns_qps"`
+	MaxConnectQPS           int      `toml:"max_connect_qps" mapstructure:"max_connect_qps"`
 }
 
 // EffectiveMode returns the normalized network policy mode (defaults to "allowlist").
@@ -245,6 +250,21 @@ func (c ComposableUDSConfig) EffectiveEgressBridgePort() int {
 	return c.EgressBridgePort
 }
 
+// ComposableEgressGatewayConfig configures the per-slot transparent
+// restricted-egress gateway backend (ADR 0056). Works identically on native
+// Linux Docker and macOS Docker Desktop without host-to-container UDS mounts
+// or HTTP_PROXY environment variables. Rejected fail-closed in production mode.
+type ComposableEgressGatewayConfig struct {
+	Enabled             bool   `toml:"enabled" mapstructure:"enabled"`
+	Image               string `toml:"image" mapstructure:"image"`
+	UplinkNetwork       string `toml:"uplink_network" mapstructure:"uplink_network"`
+	Supernet            string `toml:"supernet" mapstructure:"supernet"`
+	DrainTimeoutSeconds int    `toml:"drain_timeout_seconds" mapstructure:"drain_timeout_seconds"`
+	MemoryBytes         int64  `toml:"memory_bytes" mapstructure:"memory_bytes"`
+	NanoCPUs            int64  `toml:"nano_cpus" mapstructure:"nano_cpus"`
+	PidsLimit           int64  `toml:"pids_limit" mapstructure:"pids_limit"`
+}
+
 // ComposableGatewayConfig configures the dedicated, origin-isolated Web IDE
 // proxy listener for browser-facing composable capabilities.
 type ComposableGatewayConfig struct {
@@ -293,6 +313,7 @@ type ComposableConfig struct {
 	SlotIdleTTLSeconds            int                                      `toml:"slot_idle_ttl_seconds" mapstructure:"slot_idle_ttl_seconds"`
 	SlotIdleProtectedCapabilities []string                                 `toml:"slot_idle_protected_capabilities" mapstructure:"slot_idle_protected_capabilities"`
 	UDS                           ComposableUDSConfig                      `toml:"uds" mapstructure:"uds"`
+	EgressGateway                 ComposableEgressGatewayConfig            `toml:"egress_gateway" mapstructure:"egress_gateway"`
 	Gateway                       ComposableGatewayConfig                  `toml:"gateway" mapstructure:"gateway"`
 	Live                          ComposableLiveConfig                     `toml:"live" mapstructure:"live"`
 	FrameCapture                  ComposableFrameCaptureConfig             `toml:"frame_capture" mapstructure:"frame_capture"`
@@ -332,6 +353,14 @@ func defaultComposableConfig() *ComposableConfig {
 		MaxTotalMemoryBytes:     defaultComposableMaxTotalMemoryBytes,
 		MaxWorkspaceSlots:       defaultComposableMaxWorkspaceSlots,
 		MaxWorkspaceMemoryBytes: defaultComposableMaxWorkspaceMemoryBytes,
+		EgressGateway: ComposableEgressGatewayConfig{
+			Enabled:             false,
+			Supernet:            "10.200.0.0/16",
+			DrainTimeoutSeconds: 3,
+			MemoryBytes:         64 << 20,
+			NanoCPUs:            500_000_000,
+			PidsLimit:           128,
+		},
 		Gateway: ComposableGatewayConfig{
 			Enabled:               false,
 			Host:                  defaultComposableGatewayHost,
@@ -369,6 +398,9 @@ func (c ComposableConfig) Validate() error {
 	if !c.Enabled {
 		if c.Gateway.Enabled {
 			return errors.New("composable.gateway.enabled requires composable.enabled=true")
+		}
+		if c.EgressGateway.Enabled {
+			return errors.New("composable.egress_gateway.enabled requires composable.enabled=true")
 		}
 		if c.Live.Enabled || c.Live.WebRTCEnabled {
 			return errors.New("composable.live.enabled requires composable.enabled=true")
@@ -462,6 +494,42 @@ func (c ComposableConfig) Validate() error {
 			return errors.New("composable.uds.egress_bridge_port must be between 1024 and 65535")
 		}
 	}
+	if c.EgressGateway.Enabled {
+		if c.UDS.EgressSocketRoot != "" {
+			return errors.New("composable.egress_gateway.enabled cannot be combined with composable.uds.egress_socket_root; choose one explicit egress transport")
+		}
+		if strings.TrimSpace(c.EgressGateway.Image) == "" {
+			return errors.New("composable.egress_gateway.image is required when egress_gateway.enabled=true")
+		}
+		uplink := strings.TrimSpace(c.EgressGateway.UplinkNetwork)
+		if uplink == "" || uplink == "bridge" || uplink == "host" || uplink == "none" {
+			return fmt.Errorf("composable.egress_gateway.uplink_network must name a dedicated operator-owned Docker network (got %q)", c.EgressGateway.UplinkNetwork)
+		}
+		supernet := strings.TrimSpace(c.EgressGateway.Supernet)
+		if supernet == "" {
+			supernet = "10.200.0.0/16"
+		}
+		if _, cidr, err := net.ParseCIDR(supernet); err != nil || cidr.IP.To4() == nil {
+			return fmt.Errorf("composable.egress_gateway.supernet %q must be a valid IPv4 CIDR", supernet)
+		} else {
+			ones, _ := cidr.Mask.Size()
+			if ones < 8 || ones > 24 || !cidr.IP.IsPrivate() {
+				return fmt.Errorf("composable.egress_gateway.supernet %q must be an RFC1918 CIDR between /8 and /24", supernet)
+			}
+		}
+		if c.EgressGateway.DrainTimeoutSeconds < 1 || c.EgressGateway.DrainTimeoutSeconds > 15 {
+			return errors.New("composable.egress_gateway.drain_timeout_seconds must be between 1 and 15")
+		}
+		if c.EgressGateway.MemoryBytes < (16<<20) || c.EgressGateway.MemoryBytes > (512<<20) {
+			return errors.New("composable.egress_gateway.memory_bytes must be between 16 MiB and 512 MiB")
+		}
+		if c.EgressGateway.NanoCPUs < 100_000_000 || c.EgressGateway.NanoCPUs > 2_000_000_000 {
+			return errors.New("composable.egress_gateway.nano_cpus must be between 0.1 and 2.0 vCPU")
+		}
+		if c.EgressGateway.PidsLimit < 32 || c.EgressGateway.PidsLimit > 512 {
+			return errors.New("composable.egress_gateway.pids_limit must be between 32 and 512")
+		}
+	}
 	if len(c.NetworkPolicies) > maxComposableNetworkPolicies {
 		return fmt.Errorf("composable.network_policies exceeds maximum %d entries", maxComposableNetworkPolicies)
 	}
@@ -515,11 +583,29 @@ func (c ComposableConfig) Validate() error {
 		if pol.MaxResponseBytes < 0 || pol.MaxResponseBytes > hardMaxComposableEgressResponseBytes {
 			return fmt.Errorf("composable.network_policies.%s.max_response_bytes must be between 0 and %d", ref, hardMaxComposableEgressResponseBytes)
 		}
+		if c.EgressGateway.Enabled && strings.TrimSpace(pol.UpstreamProxy) != "" {
+			return fmt.Errorf("composable.network_policies.%s.upstream_proxy is not supported with composable.egress_gateway.enabled=true (fail closed)", ref)
+		}
 		if pol.TimeoutSeconds < 0 || (pol.TimeoutSeconds > 0 && pol.TimeoutSeconds < 5) || pol.TimeoutSeconds > hardMaxComposableEgressTimeoutSeconds {
 			return fmt.Errorf("composable.network_policies.%s.timeout_seconds must be 0 (default) or between 5 and %d", ref, hardMaxComposableEgressTimeoutSeconds)
 		}
 		if err := validateComposableUpstreamProxy(pol.UpstreamProxy, pol.UpstreamResolveDNS); err != nil {
 			return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
+		}
+		if pol.MaxTunnelsPerSlot < 0 || pol.MaxTunnelsPerSlot > 256 {
+			return fmt.Errorf("composable.network_policies.%s.max_tunnels_per_slot must be 0 or 1..256", ref)
+		}
+		if pol.MaxTunnelBytesTotal < 0 || pol.MaxTunnelBytesTotal > (4<<30) {
+			return fmt.Errorf("composable.network_policies.%s.max_tunnel_bytes_total must be 0..4GiB", ref)
+		}
+		if pol.MaxTunnelBytesPerSecond < 0 || (pol.MaxTunnelBytesPerSecond > 0 && pol.MaxTunnelBytesPerSecond < 1024) {
+			return fmt.Errorf("composable.network_policies.%s.max_tunnel_bytes_per_second must be 0 or >= 1024", ref)
+		}
+		if pol.MaxDNSQPS < 0 || pol.MaxDNSQPS > 1000 {
+			return fmt.Errorf("composable.network_policies.%s.max_dns_qps must be 0..1000", ref)
+		}
+		if pol.MaxConnectQPS < 0 || pol.MaxConnectQPS > 1000 {
+			return fmt.Errorf("composable.network_policies.%s.max_connect_qps must be 0..1000", ref)
 		}
 	}
 	if c.Gateway.Enabled {
@@ -635,6 +721,7 @@ var (
 		"slot_idle_ttl_seconds":            {},
 		"slot_idle_protected_capabilities": {},
 		"uds":                              {},
+		"egress_gateway":                   {},
 		"gateway":                          {},
 		"live":                             {},
 		"frame_capture":                    {},
@@ -646,16 +733,31 @@ var (
 		"egress_bridge_binary": {},
 		"egress_bridge_port":   {},
 	}
+	allowedComposableEgressGatewayKeys = map[string]struct{}{
+		"enabled":               {},
+		"image":                 {},
+		"uplink_network":        {},
+		"supernet":              {},
+		"drain_timeout_seconds": {},
+		"memory_bytes":          {},
+		"nano_cpus":             {},
+		"pids_limit":            {},
+	}
 	allowedComposableNetworkPolicyKeys = map[string]struct{}{
-		"mode":                 {},
-		"allowed_hosts":        {},
-		"denied_hosts":         {},
-		"allowed_ports":        {},
-		"allow_redirects":      {},
-		"max_response_bytes":   {},
-		"timeout_seconds":      {},
-		"upstream_proxy":       {},
-		"upstream_resolve_dns": {},
+		"mode":                        {},
+		"allowed_hosts":               {},
+		"denied_hosts":                {},
+		"allowed_ports":               {},
+		"allow_redirects":             {},
+		"max_response_bytes":          {},
+		"timeout_seconds":             {},
+		"upstream_proxy":              {},
+		"upstream_resolve_dns":        {},
+		"max_tunnels_per_slot":        {},
+		"max_tunnel_bytes_total":      {},
+		"max_tunnel_bytes_per_second": {},
+		"max_dns_qps":                 {},
+		"max_connect_qps":             {},
 	}
 	allowedComposableGatewayKeys = map[string]struct{}{
 		"enabled":                  {},
@@ -798,6 +900,15 @@ func validateStrictComposableTOML(rawTOML []byte) error {
 			return errors.New(`parse config "composable.uds": must be a TOML table`)
 		}
 		if err := validateExactTOMLKeys("composable.uds", udsMap, allowedComposableUDSKeys); err != nil {
+			return err
+		}
+	}
+	if rawEGW, ok := sectionMap["egress_gateway"]; ok {
+		egwMap, ok := rawEGW.(map[string]any)
+		if !ok {
+			return errors.New(`parse config "composable.egress_gateway": must be a TOML table`)
+		}
+		if err := validateExactTOMLKeys("composable.egress_gateway", egwMap, allowedComposableEgressGatewayKeys); err != nil {
 			return err
 		}
 	}

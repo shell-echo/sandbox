@@ -721,6 +721,23 @@ egress_socket_root = ''
 # egress_bridge_binary = '/usr/local/bin/sandbox-egress-bridge'
 # egress_bridge_port = 18080
 
+[composable.egress_gateway]
+# Cross-platform per-slot transparent restricted-egress gateway (ADR 0056).
+# Works identically on native Linux Docker and macOS Docker Desktop (no host UDS
+# mounts, no HTTP_PROXY env vars required; works transparently with locked browser
+# images and arbitrary CLI tools on ports 80/443). Mutually exclusive with
+# composable.uds.egress_socket_root; rejected fail-closed in production mode.
+# Build image: docker build -t sandbox/egress-gateway:local -f profiles/egress-gateway/Dockerfile .
+# Create dedicated uplink: docker network create --driver bridge sandbox-uplink
+enabled = false
+image = ''
+uplink_network = ''
+supernet = '10.200.0.0/16'
+drain_timeout_seconds = 3
+memory_bytes = 67108864                   # 64 MiB
+nano_cpus = 500000000                     # 0.5 vCPU
+pids_limit = 128
+
 [composable.gateway]
 # Dedicated origin-isolated HTTP/WebSocket gateway (<slot-alias>.localhost:<port>).
 enabled = false
@@ -784,6 +801,13 @@ timeout_seconds = 10
 # allow_redirects = true
 # max_response_bytes = 33554432
 # timeout_seconds = 30
+# # Optional per-slot / per-tunnel quota controls (enforced by egress_gateway;
+# # 0 uses safe defaults from internal/egresscore):
+# # max_tunnels_per_slot = 64               # 1..512
+# # max_tunnel_bytes_total = 67108864       # 64 MiB per tunnel (up to 16 GiB)
+# # max_tunnel_bytes_per_second = 10485760  # 10 MiB/s per tunnel (up to 1 GiB/s)
+# # max_dns_qps = 20                        # 1..500 DNS queries/s per slot
+# # max_connect_qps = 30                    # 1..500 new connections/s per slot
 # # Optional host-only upstream proxy (http://, https://, or socks5://).
 # # Never exposed to containers or GET /composable/network-policies.
 # # upstream_proxy = 'http://127.0.0.1:7890'

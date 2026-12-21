@@ -353,6 +353,27 @@ timeout_seconds = 30
 - **容器内透明代理桥（`egress_bridge_binary`）**：
   - 启用后，服务端在启动阶段 fail-closed 校验其为可执行 Linux ELF 静态文件，以**只读**方式 bind-mount 到 `/run/sandbox-egress-bridge`，在容器主进程启动前先行监听 `127.0.0.1:<egress_bridge_port>`，并自动注入 `HTTP_PROXY`、`HTTPS_PROXY`、`http_proxy`、`https_proxy`（`http://127.0.0.1:18080`）及 `NO_PROXY`/`no_proxy`（`localhost,127.0.0.1,::1`），同时保留 `SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock` 向后兼容。
   - `profiles/full/entrypoint.sh` 在 `FULL_ENABLE_CDP=1` 时会自动向 Chromium 透传 `--proxy-server` 与 `--proxy-bypass-list="<-loopback>;localhost;127.0.0.1"`，同时保持锁定的 Provider `profiles/browser/image/publication.go` 零改动。
+- **跨平台透明受限出口网关（`[composable.egress_gateway]`，ADR 0056 — 推荐用于 macOS Docker Desktop、锁定 `browser` 镜像及不识别 `HTTP_PROXY` 的 CLI 工具）**：
+  - 无需宿主机 UDS 与 `HTTP_PROXY` 环境变量：每个带 `network_policy_ref` 的槽位自动分配独立 `/29` `internal=true` 专网与无特权 `scratch` 网关容器（`USER 65532`、`--cap-drop ALL`、只读根文件系统、`net.ipv4.ip_unprivileged_port_start=0`），基于 `internal/egresscore` 提供合成权威 DNS（`:53`）、透明 HTTP（`:80`）与透明 TLS SNI（`:443`）拦截转发。
+  - 在 **原生 Linux Docker 与 macOS Docker Desktop 下行为完全同构**（无 VirtioFS UDS 限制、零 `iptables`/`CAP_NET_ADMIN`、支持 `SIGTERM` 有界断流排空与 `Absent` 零残留清理，内置隧道字节/速率与 DNS QPS 配额）：
+    ```bash
+    docker build -t sandbox/egress-gateway:local -f profiles/egress-gateway/Dockerfile .
+    docker network create --driver bridge sandbox-uplink
+    ```
+    ```toml
+    [composable.egress_gateway]
+    enabled = true
+    image = "sandbox/egress-gateway:local"
+    uplink_network = "sandbox-uplink"
+    supernet = "10.200.0.0/16"
+    drain_timeout_seconds = 3
+    ```
+  - 与 `composable.uds.egress_socket_root` 互斥（必须二选一显式声明出口传输模式）。
+  - **策略级配额、启动孤儿清扫与低基数可观测性**：
+    - 任意 `[composable.network_policies.<ref>]` 均支持可选有界配额，由网关内 `internal/egresscore` 实时强执：`max_tunnels_per_slot`（`1..512`）、`max_tunnel_bytes_total`（最高 `16 GiB`）、`max_tunnel_bytes_per_second`（最高 `1 GiB/s`）、`max_dns_qps`（`1..500`）与 `max_connect_qps`（`1..500`）。
+    - 服务启动完成工作区恢复后，控制器自动清扫归属当前 `(namespace, controller_id)` 且未绑定任何活跃恢复槽位的孤儿 `sandbox-egress-*` 网关容器与 `/29` 内部网络；绝不误触其他控制器资源，若内部网络仍挂载非托管容器则 fail-closed 报错。
+    - 审计事件严格脱敏（不记录凭证、完整 URL 或请求头），并配套低基数 Prometheus 指标记录器（`internal/telemetry/egress.go`：`sandbox_egress_connections_total`、`sandbox_egress_active_tunnels`、`sandbox_egress_bytes_total`、`sandbox_egress_quota_exhaustions_total`、`sandbox_egress_audit_dropped_total`）。
+  - **Kubernetes 参考部署清单**：参见 `deploy/kubernetes/egress-gateway/`，提供以原生 Sidecar（监听 `127.0.0.1`）运行 `sandbox-egress-gateway` 并叠加纵深防御 `NetworkPolicy` 的参考 YAML。
 - **Fail-Closed 安全边界与平台要求**：
   - 容器本身**仍保持 `NetworkMode = "none"`**（容器内 `ip route` 为空）；出站流量仅通过每槽位独立 UDS 经宿主机策略代理转发（绝不隐式降级为 TCP 旁路）。
   - **原生 Linux 同内核约束**：将宿主机 Unix Domain Socket（`egress_socket_root`）挂载进 Linux 容器需要控制器与 Docker Engine 共享同一 Linux 内核。在 macOS Docker Desktop（VirtioFS）或其他跨 VM Docker 环境下，`sandbox serve` 与 `sandbox doctor` 会在启动/诊断阶段立即 fail-fast 报错提示，避免运行期出现 `connection reset by peer`。若需在 macOS 上本地联调 `network_policy_ref`，请在 Linux VM（如 Colima / Lima）内部与 `dockerd` 同机运行 `sandbox serve`。

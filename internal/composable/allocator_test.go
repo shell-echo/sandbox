@@ -494,3 +494,128 @@ func TestDualSlotAllocatorFrameSurfaceReadiness(t *testing.T) {
 		t.Fatal("exited graphical container must be torn down on failed probe")
 	}
 }
+
+type fakeGatewayEgressProvisioner struct {
+	mu      sync.Mutex
+	started []SlotGatewayAttachment
+	stopped []SlotGatewayAttachment
+}
+
+func (p *fakeGatewayEgressProvisioner) StartSlotGateway(_ context.Context, _, _, slotID string, slotGen uint64, policyRef string) (SlotGatewayAttachment, error) {
+	att := SlotGatewayAttachment{
+		NetworkName:      "sandbox-egnet-" + slotID,
+		GatewayContainer: "sandbox-egw-" + slotID,
+		GatewayAddress:   "10.200.0.2",
+		WorkloadAddress:  "10.200.0.3",
+		Subnet:           "10.200.0.0/29",
+		LeaseID:          "lease-" + slotID,
+		PolicyRef:        policyRef,
+		PolicyDigest:     "sha256:test",
+	}
+	p.mu.Lock()
+	p.started = append(p.started, att)
+	p.mu.Unlock()
+	return att, nil
+}
+
+func (p *fakeGatewayEgressProvisioner) StopSlotGateway(_ context.Context, att SlotGatewayAttachment) error {
+	p.mu.Lock()
+	p.stopped = append(p.stopped, att)
+	p.mu.Unlock()
+	return nil
+}
+
+func TestDualSlotAllocatorTransparentEgressGatewayLifecycle(t *testing.T) {
+	ctx := context.Background()
+	tBool := true
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetBrowser: {Enabled: &tBool},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	browserSpec, _ := reg.GetEnabled(PresetBrowser)
+	wsReg, _ := workspace.OpenRegistry("")
+	wsMgr, err := workspace.NewManager("default", dockervolume.New(), wsReg)
+	if err != nil {
+		t.Fatalf("workspace.NewManager: %v", err)
+	}
+	sess, err := wsMgr.OpenSession(ctx, "ws-gw-egress", "alice", "tenant-a")
+	if err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+
+	direct := newFakeDirectDriver()
+	gwProv := &fakeGatewayEgressProvisioner{}
+	alloc, err := NewDualSlotAllocator(DualSlotAllocatorConfig{
+		Registry:       reg,
+		DirectDriver:   direct,
+		SessionMembers: wsMgr,
+		GatewayEgress:  gwProv,
+	})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator: %v", err)
+	}
+
+	// 1. Allocate with network_policy_ref wires restricted network + DNS + IP and returns persisted attachment.
+	res, err := alloc.Allocate(ctx, AllocationRequest{
+		WorkspaceID:      "ws-gw-egress",
+		TenantID:         "tenant-a",
+		SessionID:        sess.SessionID,
+		SlotID:           "slot-gw-ok",
+		SlotGeneration:   1,
+		NetworkPolicyRef: "public-research",
+		Spec:             browserSpec,
+	})
+	if err != nil {
+		t.Fatalf("Allocate: %v", err)
+	}
+	if res.EgressGateway == nil || res.EgressGateway.NetworkName != "sandbox-egnet-slot-gw-ok" {
+		t.Fatalf("expected persisted EgressGateway attachment, got %+v", res.EgressGateway)
+	}
+	direct.mu.Lock()
+	createdReq := direct.created["slot-gw-ok"]
+	direct.mu.Unlock()
+	if createdReq.RestrictedNetworkName != "sandbox-egnet-slot-gw-ok" || createdReq.RestrictedNetworkDNS != "10.200.0.2" || createdReq.RestrictedNetworkIP != "10.200.0.3" {
+		t.Fatalf("expected restricted network passed to DirectSlotDriver, got %+v", createdReq)
+	}
+
+	// 2. DestroySlot cuts gateway container/uplink first, then removes workload,
+	// then removes the internal /29 network & quarantines subnet.
+	if err := alloc.DestroySlot(ctx, "slot-gw-ok", DestroySlotRequest{
+		WorkspaceID:   "ws-gw-egress",
+		SessionID:     sess.SessionID,
+		CapabilityID:  PresetBrowser,
+		SlotGen:       1,
+		EgressGateway: res.EgressGateway,
+	}); err != nil {
+		t.Fatalf("DestroySlot: %v", err)
+	}
+	if len(gwProv.stopped) != 2 ||
+		gwProv.stopped[0].GatewayContainer != "sandbox-egw-slot-gw-ok" ||
+		gwProv.stopped[0].NetworkName != "" ||
+		gwProv.stopped[1].NetworkName != "sandbox-egnet-slot-gw-ok" {
+		t.Fatalf("expected two-phase cut-first then full StopSlotGateway on DestroySlot, got %+v", gwProv.stopped)
+	}
+
+	// 3. Failed container startup compensates by cutting gateway first, then tearing down internal network.
+	direct.forceStopped = true
+	if _, err := alloc.Allocate(ctx, AllocationRequest{
+		WorkspaceID:      "ws-gw-egress",
+		TenantID:         "tenant-a",
+		SessionID:        sess.SessionID,
+		SlotID:           "slot-gw-fail",
+		SlotGeneration:   2,
+		NetworkPolicyRef: "public-research",
+		Spec:             browserSpec,
+	}); err == nil {
+		t.Fatal("expected Allocate failure when workload exits early")
+	}
+	if len(gwProv.stopped) != 4 ||
+		gwProv.stopped[2].GatewayContainer != "sandbox-egw-slot-gw-fail" ||
+		gwProv.stopped[3].NetworkName != "sandbox-egnet-slot-gw-fail" {
+		t.Fatalf("expected failed Allocate to cut and clean up gateway, got %+v", gwProv.stopped)
+	}
+}

@@ -66,25 +66,39 @@ func isValidSlotState(s SlotLifecycleState) bool {
 	}
 }
 
+// SlotGatewayAttachment durably records a slot's per-slot transparent
+// restricted-egress gateway container and internal=true network binding (ADR 0056).
+type SlotGatewayAttachment struct {
+	NetworkName      string `json:"network_name"`
+	GatewayContainer string `json:"gateway_container"`
+	GatewayAddress   string `json:"gateway_address"`
+	WorkloadAddress  string `json:"workload_address"`
+	Subnet           string `json:"subnet"`
+	LeaseID          string `json:"lease_id"`
+	PolicyRef        string `json:"policy_ref"`
+	PolicyDigest     string `json:"policy_digest"`
+}
+
 // PersistedSlot records durable state for one slot attached to a Workspace.
 type PersistedSlot struct {
-	SlotID              string             `json:"slot_id"`
-	ResourceKind        string             `json:"resource_kind,omitempty"`
-	CapabilityID        string             `json:"capability_id"`
-	WorkspaceID         string             `json:"workspace_id"`
-	WorkspaceGeneration uint64             `json:"workspace_generation"`
-	SlotGeneration      uint64             `json:"slot_generation"`
-	SessionID           string             `json:"session_id,omitempty"`
-	SpecDigest          string             `json:"spec_digest"`
-	AccessMode          AccessMode         `json:"access_mode,omitempty"`
-	State               SlotLifecycleState `json:"state"`
-	WarmHit             bool               `json:"warm_hit"`
-	MemoryBytes         int64              `json:"memory_bytes"`
-	SocketRelDir        string             `json:"socket_rel_dir,omitempty"`
-	EgressSocketRelDir  string             `json:"egress_socket_rel_dir,omitempty"`
-	CreatedAt           time.Time          `json:"created_at"`
-	UpdatedAt           time.Time          `json:"updated_at"`
-	LastErrorCode       string             `json:"last_error_code,omitempty"`
+	SlotID              string                 `json:"slot_id"`
+	ResourceKind        string                 `json:"resource_kind,omitempty"`
+	CapabilityID        string                 `json:"capability_id"`
+	WorkspaceID         string                 `json:"workspace_id"`
+	WorkspaceGeneration uint64                 `json:"workspace_generation"`
+	SlotGeneration      uint64                 `json:"slot_generation"`
+	SessionID           string                 `json:"session_id,omitempty"`
+	SpecDigest          string                 `json:"spec_digest"`
+	AccessMode          AccessMode             `json:"access_mode,omitempty"`
+	State               SlotLifecycleState     `json:"state"`
+	WarmHit             bool                   `json:"warm_hit"`
+	MemoryBytes         int64                  `json:"memory_bytes"`
+	SocketRelDir        string                 `json:"socket_rel_dir,omitempty"`
+	EgressSocketRelDir  string                 `json:"egress_socket_rel_dir,omitempty"`
+	EgressGateway       *SlotGatewayAttachment `json:"egress_gateway,omitempty"`
+	CreatedAt           time.Time              `json:"created_at"`
+	UpdatedAt           time.Time              `json:"updated_at"`
+	LastErrorCode       string                 `json:"last_error_code,omitempty"`
 }
 
 // EffectiveAccessMode returns the slot's access mode, defaulting to
@@ -590,11 +604,20 @@ func (s *Store) persist(ctx context.Context) (committed bool, err error) {
 	return true, nil
 }
 
+func cloneSlotGateway(in *SlotGatewayAttachment) *SlotGatewayAttachment {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	return &cp
+}
+
 func cloneSlot(in *PersistedSlot) *PersistedSlot {
 	if in == nil {
 		return nil
 	}
 	cp := *in
+	cp.EgressGateway = cloneSlotGateway(in.EgressGateway)
 	return &cp
 }
 

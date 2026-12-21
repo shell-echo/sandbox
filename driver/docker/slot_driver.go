@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -29,26 +30,29 @@ const (
 // Composable capability slot container. It never exposes arbitrary Docker
 // HostConfig fields to callers.
 type SlotCreatePlan struct {
-	SlotID               string
-	WorkspaceKeyHash     string
-	SessionID            string
-	SlotGeneration       uint64
-	CapabilityID         string
-	SpecDigest           string
-	Image                string
-	Command              []string
-	Env                  []string
-	WorkingDirectory     string
-	User                 string
-	MemoryBytes          int64
-	NanoCPUs             int64
-	PidsLimit            int64
-	Tmpfs                map[string]string
-	WorkspaceMount       *instance.WorkspaceMountPlan
-	SocketHostDir        string
-	EgressSocketHostDir  string
-	EgressBridgeHostPath string
-	EgressBridgePort     int
+	SlotID                string
+	WorkspaceKeyHash      string
+	SessionID             string
+	SlotGeneration        uint64
+	CapabilityID          string
+	SpecDigest            string
+	Image                 string
+	Command               []string
+	Env                   []string
+	WorkingDirectory      string
+	User                  string
+	MemoryBytes           int64
+	NanoCPUs              int64
+	PidsLimit             int64
+	Tmpfs                 map[string]string
+	WorkspaceMount        *instance.WorkspaceMountPlan
+	SocketHostDir         string
+	EgressSocketHostDir   string
+	EgressBridgeHostPath  string
+	EgressBridgePort      int
+	RestrictedNetworkName string
+	RestrictedNetworkDNS  string
+	RestrictedNetworkIP   string
 }
 
 // SlotObservation captures the runtime status, PID, ownership labels, and
@@ -128,6 +132,26 @@ func (p SlotCreatePlan) validate() error {
 		if p.EgressBridgePort < 1024 || p.EgressBridgePort > 65535 {
 			return errors.New("egress_bridge_port must be between 1024 and 65535")
 		}
+	}
+	if p.RestrictedNetworkName != "" {
+		if !strings.HasPrefix(p.RestrictedNetworkName, EgressGatewayNetworkPrefix) {
+			return fmt.Errorf("restricted_network_name %q must use managed prefix %q", p.RestrictedNetworkName, EgressGatewayNetworkPrefix)
+		}
+		if p.EgressSocketHostDir != "" || p.EgressBridgeHostPath != "" {
+			return errors.New("restricted_network_name cannot be combined with UDS egress mounts")
+		}
+		dnsAddr, err := netip.ParseAddr(strings.TrimSpace(p.RestrictedNetworkDNS))
+		if err != nil || !dnsAddr.Is4() || !dnsAddr.IsPrivate() {
+			return errors.New("restricted_network_dns must be a private IPv4 address")
+		}
+		if p.RestrictedNetworkIP != "" {
+			ipAddr, err := netip.ParseAddr(strings.TrimSpace(p.RestrictedNetworkIP))
+			if err != nil || !ipAddr.Is4() || !ipAddr.IsPrivate() {
+				return errors.New("restricted_network_ip must be a private IPv4 address")
+			}
+		}
+	} else if p.RestrictedNetworkDNS != "" || p.RestrictedNetworkIP != "" {
+		return errors.New("restricted_network_dns and restricted_network_ip require restricted_network_name")
 	}
 	if len(p.Env) > capabilities.MaxEnvEntries+8 {
 		return errors.New("env entry count exceeds limit")
@@ -287,24 +311,27 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 		}
 	}
 	_, err = d.engine.create(opCtx, createRequest{
-		name:           containerName(plan.SlotID),
-		runtime:        d.options.OCIRuntime,
-		image:          plan.Image,
-		entrypoint:     entrypoint,
-		command:        command,
-		env:            append([]string(nil), plan.Env...),
-		workingDir:     plan.WorkingDirectory,
-		memoryBytes:    plan.MemoryBytes,
-		nanoCPUs:       plan.NanoCPUs,
-		pidsLimit:      plan.PidsLimit,
-		stopTimeout:    d.options.StopTimeoutSeconds,
-		init:           &initProc,
-		user:           plan.User,
-		readonly:       true,
-		tmpfs:          tmpfsCopy,
-		workspaceMount: mountCopy,
-		extraMounts:    extraMounts,
-		labels:         labels,
+		name:                  containerName(plan.SlotID),
+		runtime:               d.options.OCIRuntime,
+		image:                 plan.Image,
+		entrypoint:            entrypoint,
+		command:               command,
+		env:                   append([]string(nil), plan.Env...),
+		workingDir:            plan.WorkingDirectory,
+		memoryBytes:           plan.MemoryBytes,
+		nanoCPUs:              plan.NanoCPUs,
+		pidsLimit:             plan.PidsLimit,
+		stopTimeout:           d.options.StopTimeoutSeconds,
+		init:                  &initProc,
+		user:                  plan.User,
+		readonly:              true,
+		tmpfs:                 tmpfsCopy,
+		workspaceMount:        mountCopy,
+		extraMounts:           extraMounts,
+		restrictedNetworkName: plan.RestrictedNetworkName,
+		restrictedNetworkDNS:  plan.RestrictedNetworkDNS,
+		restrictedNetworkIP:   plan.RestrictedNetworkIP,
+		labels:                labels,
 	})
 	if err != nil {
 		return fmt.Errorf("create composable slot container: %w", err)
