@@ -72,6 +72,42 @@ base_domain = "localhost"
 grant_ttl_seconds = 60
 session_ttl_seconds = 3600
 
+[composable.live]
+# Ready-to-use on-demand live terminal (product-terminal.v1) and takeover lease authority.
+# Zero CPU/RAM/disk overhead when no client opens a live connection; set webrtc_enabled = true
+# to also allow on-demand VP8 live viewing for desktop/browser/full slots.
+enabled = true
+webrtc_enabled = false
+host = "127.0.0.1"
+port = 8086
+allowed_origins = ["http://localhost:3000"]
+ticket_ttl_seconds = 60
+control_lease_ttl_seconds = 30
+max_connections_per_slot = 8
+max_total_connections = 64
+idle_timeout_seconds = 120
+
+[composable.frame_capture]
+# On-demand zero-disk keyframe capture for graphical slots (desktop/browser/full).
+# Costs nothing unless a caller explicitly requests /frame; set enabled = false to disable.
+enabled = true
+max_fps_per_slot = 2
+max_concurrent_per_tenant = 4
+max_concurrent_global = 8
+default_max_width = 1280
+max_frame_bytes = 2097152
+timeout_seconds = 10
+
+# Optional operator-predefined outbound allowlist (containers stay NetworkMode = "none"
+# and reach allowed hosts strictly through a host-enforced per-slot UDS proxy; also set
+# [composable.uds] egress_socket_root = "/run/sandbox-egress" when enabling policies):
+# [composable.network_policies.dev-approved-web]
+# allowed_hosts = ["docs.python.org", "*.github.com"]
+# allowed_ports = [443]
+# allow_redirects = false
+# max_response_bytes = 33554432
+# timeout_seconds = 30
+
 [capabilities.coding]
 enabled = true
 # Uncomment to use the lean coding-dev base (bash + git + python3 + node):

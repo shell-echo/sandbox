@@ -7,7 +7,7 @@
 # Prerequisites:
 #   1. Build the lean coding-dev image (~100 MiB vs ~1.8 GiB full / ~12 GiB AIO):
 #        docker build -t sandbox/coding-dev:local profiles/coding-dev/image
-#   2. Create a mode-0600 credentials file (e.g. data/deerflow-auth.json):
+#   2. Create a mode-0600 credentials file (e.g. /run/sandbox/deerflow-auth.json):
 #        {
 #          "version": 1,
 #          "principals": [
@@ -33,13 +33,13 @@ port = 8080
 
 [server.api_auth]
 mode = "bearer_file"
-credentials_file = "data/deerflow-auth.json"
+credentials_file = "/run/sandbox/deerflow-auth.json" # Replace with any mode-0600 absolute path on your host
 
 [repository]
 driver = "file"
 
 [repository.file]
-path = "data/deerflow-composable-state/instances.json"
+path = "/var/lib/sandbox/deerflow-composable-state/instances.json"
 
 [runtime]
 driver = "docker"
@@ -62,7 +62,7 @@ controller_id = "deerflow-composable-local"
 mode = "posix"
 
 [runtime.docker.workspace_storage.posix]
-root = "data/deerflow-composable-workspaces"
+root = "/var/lib/sandbox/deerflow-composable-workspaces" # Replace with any writable absolute path on your host
 require_mount = false   # Set true with a dedicated mount point in production
 
 [composable]
@@ -74,6 +74,32 @@ max_workspace_slots = 4
 max_workspace_memory_bytes = 4294967296
 slot_idle_ttl_seconds = 600
 slot_idle_protected_capabilities = ["coding-dev", "coding", "full"]
+
+[composable.live]
+# Ready-to-use on-demand live terminal (product-terminal.v1) and exclusive ControlLease
+# authority. Zero CPU/RAM/disk cost unless a viewer connects; flip webrtc_enabled = true
+# when using graphical slots (desktop/browser/full) with live WebRTC viewing.
+enabled = true
+webrtc_enabled = false
+host = "127.0.0.1"
+port = 8086
+allowed_origins = ["http://localhost:3000"]
+ticket_ttl_seconds = 60
+control_lease_ttl_seconds = 30
+max_connections_per_slot = 8
+max_total_connections = 64
+idle_timeout_seconds = 120
+
+[composable.frame_capture]
+# On-demand zero-disk keyframe capture for graphical slots (desktop/browser/full).
+# Zero idle cost unless requested; set enabled = false to hard-disable.
+enabled = true
+max_fps_per_slot = 2
+max_concurrent_per_tenant = 4
+max_concurrent_global = 8
+default_max_width = 1280
+max_frame_bytes = 2097152
+timeout_seconds = 10
 
 # Lean persistent CLI base for thread-scoped DeerFlow workspaces (shared /mnt/user-data + snapshots)
 [capabilities.coding-dev]

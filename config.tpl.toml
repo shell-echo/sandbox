@@ -704,6 +704,9 @@ max_workspace_memory_bytes = 8589934592   # 8 GiB
 # Host-controlled socket root for Web IDE UDS mounts (native Linux local Docker only;
 # must be <= 64 bytes and must not overlap repository, posix.root, or s3.scratch_root).
 socket_root = ''
+# Optional separate socket root for per-slot outbound egress proxy UDS mounts
+# (required when [composable.network_policies.<ref>] is configured; must differ from socket_root).
+egress_socket_root = ''
 
 [composable.gateway]
 # Dedicated origin-isolated HTTP/WebSocket gateway (<slot-alias>.localhost:<port>).
@@ -716,6 +719,46 @@ session_ttl_seconds = 3600
 max_request_body_bytes = 33554432         # 32 MiB
 max_connections_per_slot = 32
 idle_timeout_seconds = 120
+
+[composable.live]
+# Dedicated Local Live Connection Authority for on-demand real-time observation
+# and human takeover (product-terminal.v1 PTY WebSocket, optional product-desktop.v1
+# WebRTC stream, exclusive ControlLease). Zero idle overhead when no viewer is attached;
+# replay media (frames/recordings) stays with the caller/platform rather than Sandbox.
+# Always rejected in application.mode = 'production'.
+enabled = false
+webrtc_enabled = false                    # opt-in on-demand VP8 live stream for desktop/browser/full slots
+host = '127.0.0.1'
+port = 8086
+allowed_origins = []                      # e.g. ['http://localhost:3000'] for browser SandboxViewer clients
+ticket_ttl_seconds = 60
+control_lease_ttl_seconds = 30
+max_connections_per_slot = 8
+max_total_connections = 64
+idle_timeout_seconds = 120
+
+[composable.frame_capture]
+# On-demand zero-disk keyframe capture (GET /composable/workspaces/:id/slots/:slot/frame)
+# for graphical slots (desktop/browser/full). Costs zero CPU/RAM/disk when uncalled;
+# set enabled = false to hard-disable frame capture entirely.
+enabled = true
+max_fps_per_slot = 2
+max_concurrent_per_tenant = 4
+max_concurrent_global = 8
+default_max_width = 1280
+max_frame_bytes = 2097152                 # 2 MiB
+timeout_seconds = 10
+
+# Optional operator-predefined outbound egress allowlist policies (referenced by
+# network_policy_ref when creating a workspace; containers remain NetworkMode = 'none'
+# and route allowed HTTPS/HTTP traffic over a per-slot host-enforced UDS proxy).
+#
+# [composable.network_policies.dev-approved-web]
+# allowed_hosts = ['docs.python.org', '*.github.com']
+# allowed_ports = [443]
+# allow_redirects = false
+# max_response_bytes = 33554432
+# timeout_seconds = 30
 
 # Declarative optional capabilities (startup-compiled, runtime-immutable).
 # Both vscode and jupyter are DISABLED by default (0/0 warm pool -> zero resident

@@ -184,17 +184,50 @@ bogus = 123
 }
 
 func TestLoadExampleComposableConfig(t *testing.T) {
+	snapshotGlobals(t)
 	if err := Load("../examples/composable/config.example.toml"); err != nil {
 		t.Fatalf("Load examples/composable/config.example.toml: %v", err)
 	}
-	if !Composable.Enabled || !Composable.Gateway.Enabled {
-		t.Fatalf("expected composable and gateway enabled in example config: %+v", Composable)
+	if !Composable.Enabled || !Composable.Gateway.Enabled || !Composable.Live.Enabled {
+		t.Fatalf("expected composable, gateway, and live enabled in example config: %+v", Composable)
+	}
+	if Composable.Live.WebRTCEnabled {
+		t.Fatalf("expected webrtc_enabled default false in example config: %+v", Composable.Live)
+	}
+	if !Composable.FrameCapture.EffectiveEnabled() {
+		t.Fatalf("expected frame_capture enabled in example config: %+v", Composable.FrameCapture)
 	}
 	if Capabilities["vscode"].Enabled == nil || !*Capabilities["vscode"].Enabled {
 		t.Fatalf("expected vscode enabled in example config: %+v", Capabilities["vscode"])
 	}
 	if Capabilities["jupyter"].Enabled == nil || !*Capabilities["jupyter"].Enabled {
 		t.Fatalf("expected jupyter enabled in example config: %+v", Capabilities["jupyter"])
+	}
+}
+
+func TestLoadDeerFlowComposableConfig(t *testing.T) {
+	snapshotGlobals(t)
+	if err := Load("../examples/deerflow/sandbox-composable-config.toml"); err != nil {
+		t.Fatalf("Load examples/deerflow/sandbox-composable-config.toml: %v", err)
+	}
+	if !Composable.Enabled || !Composable.Live.Enabled || !Composable.FrameCapture.EffectiveEnabled() {
+		t.Fatalf("expected composable, live, and frame_capture enabled in deerflow config: %+v", Composable)
+	}
+	if Composable.Live.WebRTCEnabled {
+		t.Fatalf("expected webrtc_enabled default false in deerflow config: %+v", Composable.Live)
+	}
+}
+
+func TestLoadDefaultConfigTemplate(t *testing.T) {
+	snapshotGlobals(t)
+	if err := Load("../config.tpl.toml"); err != nil {
+		t.Fatalf("Load config.tpl.toml: %v", err)
+	}
+	if Composable.Enabled || Composable.Live.Enabled || Composable.Live.WebRTCEnabled {
+		t.Fatalf("expected composable and live disabled by default in config.tpl.toml: %+v", Composable)
+	}
+	if !Composable.FrameCapture.EffectiveEnabled() {
+		t.Fatalf("expected frame_capture defaults valid in config.tpl.toml: %+v", Composable.FrameCapture)
 	}
 }
 
