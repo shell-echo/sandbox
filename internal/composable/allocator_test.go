@@ -375,3 +375,122 @@ func TestDualSlotAllocatorFailsClosedOnExitedContainerOrFailedWebReadiness(t *te
 		t.Fatal("P0-A: VerifyMountedSlot MUST fail closed when SessionMembers is nil")
 	}
 }
+
+type fakeFrameSurfaceProber struct {
+	mu           sync.Mutex
+	calls        int
+	lastSurfaces []string
+	fn           func(attempt int, slotID string, surfaces []string) error
+}
+
+func (p *fakeFrameSurfaceProber) ProbeFrameSurfaces(_ context.Context, slotID string, _ CapabilitySpec, surfaces []string) error {
+	p.mu.Lock()
+	p.calls++
+	attempt := p.calls
+	p.lastSurfaces = append([]string(nil), surfaces...)
+	fn := p.fn
+	p.mu.Unlock()
+	if fn != nil {
+		return fn(attempt, slotID, surfaces)
+	}
+	return nil
+}
+
+func TestDualSlotAllocatorFrameSurfaceReadiness(t *testing.T) {
+	ctx := context.Background()
+	tBool := true
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetBrowser: {Enabled: &tBool},
+			PresetDesktop: {Enabled: &tBool},
+			PresetFull:    {Enabled: &tBool},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	browserSpec, _ := reg.GetEnabled(PresetBrowser)
+	fullNoSurfSpec, _ := reg.GetEnabled(PresetFull)
+
+	wsReg, _ := workspace.OpenRegistry("")
+	wsMgr, err := workspace.NewManager("default", dockervolume.New(), wsReg)
+	if err != nil {
+		t.Fatalf("workspace.NewManager: %v", err)
+	}
+	sess, err := wsMgr.OpenSession(ctx, "ws-frame-ready", "alice", "tenant-a")
+	if err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+
+	direct := newFakeDirectDriver()
+	prober := &fakeFrameSurfaceProber{}
+	alloc, err := NewDualSlotAllocator(DualSlotAllocatorConfig{
+		Registry:         reg,
+		DirectDriver:     direct,
+		SessionMembers:   wsMgr,
+		FrameProber:      prober,
+		ReadinessTimeout: 400 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator: %v", err)
+	}
+
+	// 1. full with neither X11 nor CDP skips frame probing entirely.
+	if _, err := alloc.Allocate(ctx, AllocationRequest{
+		WorkspaceID: "ws-frame-ready", SessionID: sess.SessionID, SlotID: "slot-full-nosurf", SlotGeneration: 1, Spec: fullNoSurfSpec,
+	}); err != nil {
+		t.Fatalf("Allocate full(0,0) failed: %v", err)
+	}
+	if prober.calls != 0 {
+		t.Fatalf("expected 0 probe calls for full without X11/CDP, got %d", prober.calls)
+	}
+
+	// 2. browser slot retries until CDP target becomes ready, then succeeds.
+	prober.fn = func(attempt int, _ string, _ []string) error {
+		if attempt < 2 {
+			return ErrFrameSurfaceUnavailable
+		}
+		return nil
+	}
+	if _, err := alloc.Allocate(ctx, AllocationRequest{
+		WorkspaceID: "ws-frame-ready", SessionID: sess.SessionID, SlotID: "slot-browser-ok", SlotGeneration: 2, Spec: browserSpec,
+	}); err != nil {
+		t.Fatalf("Allocate browser retry failed: %v", err)
+	}
+	if prober.calls != 2 || len(prober.lastSurfaces) != 1 || prober.lastSurfaces[0] != FrameSurfaceBrowserPage {
+		t.Fatalf("unexpected probe history: calls=%d surfaces=%v", prober.calls, prober.lastSurfaces)
+	}
+
+	// 3. Unready surface that never comes up times out and tears down the slot.
+	prober.mu.Lock()
+	prober.calls = 0
+	prober.fn = func(int, string, []string) error { return ErrFrameSurfaceUnavailable }
+	prober.mu.Unlock()
+	if _, err := alloc.Allocate(ctx, AllocationRequest{
+		WorkspaceID: "ws-frame-ready", SessionID: sess.SessionID, SlotID: "slot-browser-timeout", SlotGeneration: 3, Spec: browserSpec,
+	}); err == nil {
+		t.Fatal("expected Allocate to fail when frame surface never becomes ready")
+	}
+	if obs, _ := direct.InspectSlot(ctx, "slot-browser-timeout"); obs.Present {
+		t.Fatal("unready graphical container must be torn down on probe timeout")
+	}
+
+	// 4. Container exiting mid-probe fails fast and cleans up.
+	prober.mu.Lock()
+	prober.calls = 0
+	prober.fn = func(int, string, []string) error {
+		direct.mu.Lock()
+		direct.forceStopped = true
+		direct.mu.Unlock()
+		return ErrFrameSurfaceUnavailable
+	}
+	prober.mu.Unlock()
+	if _, err := alloc.Allocate(ctx, AllocationRequest{
+		WorkspaceID: "ws-frame-ready", SessionID: sess.SessionID, SlotID: "slot-browser-exit", SlotGeneration: 4, Spec: browserSpec,
+	}); err == nil {
+		t.Fatal("expected Allocate to fail when container exits during frame readiness probe")
+	}
+	if obs, _ := direct.InspectSlot(ctx, "slot-browser-exit"); obs.Present {
+		t.Fatal("exited graphical container must be torn down on failed probe")
+	}
+}

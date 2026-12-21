@@ -3,6 +3,7 @@ package composable
 import (
 	"context"
 	"slices"
+	"strings"
 )
 
 // SlotPTYOptions configures an interactive PTY attached inside a running
@@ -90,8 +91,14 @@ func SupportsLiveWebRTC(spec CapabilitySpec, flags LiveFeatureFlags) (desktop bo
 	}
 	switch spec.Adapter {
 	case AdapterDesktop:
-		if isCompositeFullDesktopSpec(spec) && !fullSpecHasX11(spec) {
-			return false, false
+		if isCompositeFullDesktopSpec(spec) {
+			if fullSpecHasX11(spec) {
+				desktop = flags.WebRTCDesktop
+			}
+			if slices.Contains(spec.CompositeProvides, PresetBrowser) && fullSpecHasCDP(spec) {
+				browser = flags.WebRTCBrowser
+			}
+			return desktop, browser
 		}
 		desktop = flags.WebRTCDesktop
 		if slices.Contains(spec.CompositeProvides, PresetBrowser) {
@@ -106,5 +113,9 @@ func SupportsLiveWebRTC(spec CapabilitySpec, flags LiveFeatureFlags) (desktop bo
 }
 
 func fullSpecHasX11(spec CapabilitySpec) bool {
-	return spec.Env["FULL_ENABLE_X11"] == "1" || spec.Env["SANDBOX_FULL_ENABLE_X11"] == "1"
+	return strings.TrimSpace(spec.Env["FULL_ENABLE_X11"]) == "1" || strings.TrimSpace(spec.Env["SANDBOX_FULL_ENABLE_X11"]) == "1"
+}
+
+func fullSpecHasCDP(spec CapabilitySpec) bool {
+	return strings.TrimSpace(spec.Env["FULL_ENABLE_CDP"]) == "1" || strings.TrimSpace(spec.Env["SANDBOX_FULL_ENABLE_CDP"]) == "1"
 }

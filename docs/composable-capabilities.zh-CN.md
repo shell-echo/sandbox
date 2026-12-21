@@ -229,7 +229,9 @@ inject_readonly_banner = true
 }
 ```
 
-- Fake/内存驱动、无显示面的能力（`coding`、`coding-dev`、`vscode`、`jupyter`）以及未启用 `FULL_ENABLE_X11=1` 的 `full` 均诚实返回 `frame_capture: false`。
+- Fake/内存驱动、无显示面的能力（`coding`、`coding-dev`、`vscode`、`jupyter`）以及同时未启用 `FULL_ENABLE_X11=1` 与 `FULL_ENABLE_CDP=1` 的 `full` 均诚实返回 `frame_capture: false`。
+- 对于可选 `full` 复合能力，`observation_features.frame_capture` 与 `frame_surfaces` 严格对应实际启用的服务（`FULL_ENABLE_X11=1` 开启 `desktop_display`；`FULL_ENABLE_CDP=1` 开启 `browser_page`；两者均开启时返回 `["desktop_display", "browser_page"]`）；对未启用的 surface 请求 `/frame` 会 fail-closed 返回 `422 slot_not_observable`。
+- 声明了图形 surface 的槽位（`desktop`、`browser` 及启用了 X11/CDP 的 `full`）在启动阶段会执行有界就绪探测，确认 X11/CDP 可用后才标记为 `Ready`，避免冷启动竞态引发误报 `503 frame_surface_unavailable`。
 - `GET /composable/workspaces/:id` 同步暴露每个槽位的 `slot_generation`，调用方可通过 `?expected_slot_generation=<n>` 防止槽位换代误读。
 
 ### 接口契约与安全硬约束
@@ -351,8 +353,9 @@ timeout_seconds = 30
 - **容器内透明代理桥（`egress_bridge_binary`）**：
   - 启用后，服务端在启动阶段 fail-closed 校验其为可执行 Linux ELF 静态文件，以**只读**方式 bind-mount 到 `/run/sandbox-egress-bridge`，在容器主进程启动前先行监听 `127.0.0.1:<egress_bridge_port>`，并自动注入 `HTTP_PROXY`、`HTTPS_PROXY`、`http_proxy`、`https_proxy`（`http://127.0.0.1:18080`）及 `NO_PROXY`/`no_proxy`（`localhost,127.0.0.1,::1`），同时保留 `SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock` 向后兼容。
   - `profiles/full/entrypoint.sh` 在 `FULL_ENABLE_CDP=1` 时会自动向 Chromium 透传 `--proxy-server` 与 `--proxy-bypass-list="<-loopback>;localhost;127.0.0.1"`，同时保持锁定的 Provider `profiles/browser/image/publication.go` 零改动。
-- **Fail-Closed 安全边界**：
-  - 容器本身**仍保持 `NetworkMode = "none"`**（容器内 `ip route` 为空）；出站流量仅通过每槽位独立 UDS 经宿主机策略代理转发。
+- **Fail-Closed 安全边界与平台要求**：
+  - 容器本身**仍保持 `NetworkMode = "none"`**（容器内 `ip route` 为空）；出站流量仅通过每槽位独立 UDS 经宿主机策略代理转发（绝不隐式降级为 TCP 旁路）。
+  - **原生 Linux 同内核约束**：将宿主机 Unix Domain Socket（`egress_socket_root`）挂载进 Linux 容器需要控制器与 Docker Engine 共享同一 Linux 内核。在 macOS Docker Desktop（VirtioFS）或其他跨 VM Docker 环境下，`sandbox serve` 与 `sandbox doctor` 会在启动/诊断阶段立即 fail-fast 报错提示，避免运行期出现 `connection reset by peer`。若需在 macOS 上本地联调 `network_policy_ref`，请在 Linux VM（如 Colima / Lima）内部与 `dockerd` 同机运行 `sandbox serve`。
   - 严禁请求体动态传入域名或 IP（未知字段直接 `400` 拒绝），未知策略引用 `400` 拒绝，且启用网络策略的工作区绝不混用无状态 WarmPool 容器。
   - `allowlist` 与 `public_web` 均强制拒绝裸 IP、单标签主机及保留内网后缀（`.localhost`、`.local`、`.internal`、`.arpa`、`.lan`、`.cluster.local`、`.svc`、`.onion` 等），宿主机单次解析 DNS 并拦截所有私网段、loopback、link-local、云元数据 IP（`169.254.169.254`）、IPv6 ULA 与 NAT64（`64:ff9b::/96`），对**所有** `CONNECT` 端口校验 TLS ClientHello SNI 一致性，限制单槽/全局隧道并发与空闲/最大时长，并复检 HTTP 3xx 重定向目标。
   - 即使配置 `upstream_proxy`，仍先执行完整目标策略与 SNI 校验；默认（`upstream_resolve_dns = false`）要求宿主机 DNS 解析成功且非私网/元数据（SOCKS5 仅拨号已校验 IP）；仅在运维显式开启 `upstream_resolve_dns = true` 时容忍可信代理/fake-IP 场景下的宿主机 DNS 不可达，仍硬拦截真实私网/回环/元数据/内网后缀。

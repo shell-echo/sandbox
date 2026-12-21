@@ -37,6 +37,41 @@ func TestPlatformGateRejectsNonLinuxDesktopAndRootless(t *testing.T) {
 	}
 }
 
+func TestEgressSocketPlatformGate(t *testing.T) {
+	if err := CheckEgressSocketPlatformSupportForOS("darwin", "unix:///var/run/docker.sock", DockerEnginePlatformInfo{
+		OSType:          "linux",
+		OperatingSystem: "Docker Desktop",
+	}); !errors.Is(err, ErrUnsupportedEgressPlatform) {
+		t.Fatalf("expected darwin rejected, got %v", err)
+	}
+	if err := CheckEgressSocketPlatformSupportForOS("linux", "tcp://10.0.0.5:2376", DockerEnginePlatformInfo{
+		OSType:          "linux",
+		OperatingSystem: "Ubuntu 24.04.1 LTS",
+	}); !errors.Is(err, ErrUnsupportedEgressPlatform) {
+		t.Fatalf("expected remote tcp host rejected, got %v", err)
+	}
+	for _, vmOS := range []string{"Docker Desktop", "OrbStack", "Rancher Desktop", "Colima", "Lima"} {
+		if err := CheckEgressSocketPlatformSupportForOS("linux", "unix:///var/run/docker.sock", DockerEnginePlatformInfo{
+			OSType:          "linux",
+			OperatingSystem: vmOS,
+		}); !errors.Is(err, ErrUnsupportedEgressPlatform) {
+			t.Fatalf("expected %q rejected, got %v", vmOS, err)
+		}
+	}
+	if err := CheckEgressSocketPlatformSupportForOS("linux", "unix:///var/run/docker.sock", DockerEnginePlatformInfo{
+		OSType:          "windows",
+		OperatingSystem: "Windows Server",
+	}); !errors.Is(err, ErrUnsupportedEgressPlatform) {
+		t.Fatalf("expected non-linux engine rejected, got %v", err)
+	}
+	if err := CheckEgressSocketPlatformSupportForOS("linux", "unix:///var/run/docker.sock", DockerEnginePlatformInfo{
+		OSType:          "linux",
+		OperatingSystem: "Ubuntu 24.04.5 LTS",
+	}); err != nil {
+		t.Fatalf("expected native Linux local Docker accepted, got %v", err)
+	}
+}
+
 func TestDirManagerPrepareCleanupAndSymlinkRejection(t *testing.T) {
 	// Resolve canonical /tmp so root has no symlink ancestors and stays <= 64 bytes on macOS.
 	tmpBase, err := filepath.EvalSymlinks("/tmp")

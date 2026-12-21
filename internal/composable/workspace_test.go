@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -177,5 +178,45 @@ func TestComposableWorkspaceHotAttachLazyRoutingAndFullMode(t *testing.T) {
 	backend.mu.Unlock()
 	if remaining != 0 {
 		t.Fatalf("expected 0 active slots after destroy, got %d", remaining)
+	}
+}
+
+func TestWithNetworkPoliciesPreservesModeAndDeepCopies(t *testing.T) {
+	in := []NetworkPolicySummary{
+		{
+			Ref:            "public-research",
+			Mode:           config.NetworkPolicyModePublicWeb,
+			DeniedHosts:    []string{"internal.example.com", "*.corp.example.org"},
+			AllowedPorts:   []int{80, 443},
+			AllowRedirects: true,
+		},
+		{
+			Ref:          "default-allowlist",
+			AllowedHosts: []string{"pypi.org"},
+			AllowedPorts: []int{443},
+		},
+	}
+	mgr, err := NewManager(nil, WithRichAllocator(frameStubRichAllocator{}), WithNetworkPolicies(in, true))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	// Mutate caller-owned slices after option registration to confirm deep copy.
+	in[0].DeniedHosts[0] = "mutated.example.com"
+	in[0].AllowedPorts[0] = 9999
+	in[1].AllowedHosts[0] = "mutated.pypi.org"
+
+	got := mgr.ListNetworkPolicies()
+	if len(got) != 2 {
+		t.Fatalf("expected 2 policies, got %d: %+v", len(got), got)
+	}
+	// Sorted by ref: default-allowlist, public-research.
+	if got[0].Ref != "default-allowlist" || got[0].Mode != config.NetworkPolicyModeAllowlist || !slices.Equal(got[0].AllowedHosts, []string{"pypi.org"}) {
+		t.Fatalf("unexpected allowlist summary: %+v", got[0])
+	}
+	if got[1].Ref != "public-research" || got[1].Mode != config.NetworkPolicyModePublicWeb ||
+		!slices.Equal(got[1].DeniedHosts, []string{"internal.example.com", "*.corp.example.org"}) ||
+		!slices.Equal(got[1].AllowedPorts, []int{80, 443}) || !got[1].AllowRedirects {
+		t.Fatalf("unexpected public_web summary: %+v", got[1])
 	}
 }

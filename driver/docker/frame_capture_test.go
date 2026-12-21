@@ -326,7 +326,7 @@ func TestCaptureComposableSlotFrame_BrowserCDP(t *testing.T) {
 	fe := &fakeFrameEngine{
 		fakeEngine: newFakeEngine(),
 		directExecFn: func(ctx context.Context, _, _ string, cmd, _ []string) (instance.InteractiveExecProcess, error) {
-			if strings.Join(cmd, " ") != "/usr/bin/timeout 10 /usr/bin/socat -T 10 STDIO TCP:127.0.0.1:9222" {
+			if strings.Join(cmd, " ") != "/usr/bin/socat -T 10 STDIO TCP:127.0.0.1:9222" {
 				t.Fatalf("unexpected cdp bridge cmd: %v", cmd)
 			}
 			var d net.Dialer
@@ -353,5 +353,80 @@ func TestCaptureComposableSlotFrame_BrowserCDP(t *testing.T) {
 	}
 	if gotClipScale != 0.5 {
 		t.Fatalf("expected compositor downscale 0.5 for 1600->800, got %v", gotClipScale)
+	}
+}
+
+func TestProbeComposableSlotFrameSurfaces_DesktopAndBrowserCDP(t *testing.T) {
+	mux := http.NewServeMux()
+	targets := []cdpTargetDescriptor{}
+	mux.HandleFunc("/json/list", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(targets)
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	})
+
+	desktopExit := 1
+	fe := &fakeFrameEngine{
+		fakeEngine: newFakeEngine(),
+		execBinaryFn: func(_ context.Context, _ string, _ string, cmd, _ []string, _, _ int) ([]byte, []byte, int, error) {
+			if len(cmd) == 0 || cmd[0] != "ffmpeg" {
+				t.Fatalf("unexpected desktop probe cmd: %v", cmd)
+			}
+			if desktopExit != 0 {
+				return nil, []byte("cannot open display :99"), desktopExit, nil
+			}
+			return nil, nil, 0, nil
+		},
+		directExecFn: func(ctx context.Context, _, _ string, cmd, _ []string) (instance.InteractiveExecProcess, error) {
+			if strings.Join(cmd, " ") != "/usr/bin/socat -T 3 STDIO TCP:127.0.0.1:9222" {
+				t.Fatalf("unexpected cdp probe cmd: %v", cmd)
+			}
+			var d net.Dialer
+			c, err := d.DialContext(ctx, "tcp", ln.Addr().String())
+			if err != nil {
+				return nil, err
+			}
+			sr, sw := io.Pipe()
+			return &connInteractiveProc{conn: c, stderrR: sr, stderrW: sw}, nil
+		},
+	}
+	drv := newOwnedComposableSlotDriver(t, "slot-probe-1", fe)
+
+	// 1. Desktop probe fails with ErrFrameSurfaceUnavailable until X11 is live.
+	if err := drv.ProbeComposableSlotFrameSurfaces(context.Background(), "slot-probe-1", ResourceKindComposableSlot, SlotFrameProbeRequest{
+		Surfaces: []FrameSurface{FrameSurfaceDesktopDisplay},
+	}); !errors.Is(err, ErrFrameSurfaceUnavailable) {
+		t.Fatalf("expected ErrFrameSurfaceUnavailable for unready desktop, got %v", err)
+	}
+	desktopExit = 0
+	if err := drv.ProbeComposableSlotFrameSurfaces(context.Background(), "slot-probe-1", ResourceKindComposableSlot, SlotFrameProbeRequest{
+		Surfaces: []FrameSurface{FrameSurfaceDesktopDisplay},
+	}); err != nil {
+		t.Fatalf("expected ready desktop probe to succeed, got %v", err)
+	}
+
+	// 2. Browser CDP probe fails when /json/list has no valid page target, succeeds once a page exists.
+	if err := drv.ProbeComposableSlotFrameSurfaces(context.Background(), "slot-probe-1", ResourceKindComposableSlot, SlotFrameProbeRequest{
+		Surfaces: []FrameSurface{FrameSurfaceBrowserPage},
+	}); !errors.Is(err, ErrFrameSurfaceUnavailable) {
+		t.Fatalf("expected ErrFrameSurfaceUnavailable when CDP has no page targets, got %v", err)
+	}
+	targets = []cdpTargetDescriptor{
+		{ID: "page-1", Type: "page", URL: "about:blank", WebSocketDebuggerURL: "ws://127.0.0.1:9222/devtools/page/page-1"},
+	}
+	if err := drv.ProbeComposableSlotFrameSurfaces(context.Background(), "slot-probe-1", ResourceKindComposableSlot, SlotFrameProbeRequest{
+		Surfaces: []FrameSurface{FrameSurfaceDesktopDisplay, FrameSurfaceBrowserPage},
+	}); err != nil {
+		t.Fatalf("expected combined desktop+browser probe to succeed, got %v", err)
 	}
 }

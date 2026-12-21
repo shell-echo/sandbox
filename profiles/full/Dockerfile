@@ -24,6 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 \
       python3-pip \
       python3-venv \
+      socat \
       xvfb \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 sandbox \

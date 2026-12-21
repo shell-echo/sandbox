@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/composable/uds"
 	"github.com/spf13/cobra"
 )
 
@@ -57,7 +58,17 @@ func runDoctor(cfgPath string, asJSON bool, out io.Writer) error {
 	report.Checks = append(report.Checks, checkContainerRuntime())
 
 	// 2. Configuration check.
-	report.Checks = append(report.Checks, checkConfigFile(cfgPath))
+	cfgCheck, cfgLoaded := checkConfigFile(cfgPath)
+	report.Checks = append(report.Checks, cfgCheck)
+
+	// 2b. Composable egress UDS platform boundary check (when configured with Docker in non-production mode).
+	if cfgLoaded && (config.Application == nil || config.Application.Mode != config.ApplicationProductionMode) &&
+		config.Composable != nil && config.Composable.Enabled &&
+		len(config.Composable.NetworkPolicies) > 0 &&
+		strings.TrimSpace(config.Composable.UDS.EgressSocketRoot) != "" &&
+		config.Runtime != nil && config.Runtime.Driver == config.RuntimeDockerDriver {
+		report.Checks = append(report.Checks, checkEgressUDSPlatform(config.Runtime.Docker.Host))
+	}
 
 	// 3. Default HTTP API port availability check.
 	report.Checks = append(report.Checks, checkTCPPort("127.0.0.1:8080"))
@@ -131,7 +142,7 @@ func checkContainerRuntime() doctorCheck {
 	}
 }
 
-func checkConfigFile(cfgPath string) doctorCheck {
+func checkConfigFile(cfgPath string) (doctorCheck, bool) {
 	target := strings.TrimSpace(cfgPath)
 	if target == "" {
 		if _, err := os.Stat(config.DefaultPath); err == nil {
@@ -142,7 +153,7 @@ func checkConfigFile(cfgPath string) doctorCheck {
 				Status: "ok",
 				Detail: "using built-in development defaults (no config.toml present)",
 				Hint:   "Run `sandbox init --profile dev` to generate an explicit config.toml",
-			}
+			}, false
 		}
 	}
 	if err := config.Load(target); err != nil {
@@ -151,7 +162,7 @@ func checkConfigFile(cfgPath string) doctorCheck {
 			Status: "fail",
 			Detail: fmt.Sprintf("failed to load %s: %v", target, err),
 			Hint:   "Run `sandbox init --profile dev --force` or check missing required fields in docs/deployment.md",
-		}
+		}, false
 	}
 	if config.Application.Mode == config.ApplicationProductionMode {
 		if err := validateServeConfiguration(config.Application, config.Server, config.Runtime, config.Repository); err != nil {
@@ -160,7 +171,7 @@ func checkConfigFile(cfgPath string) doctorCheck {
 				Status: "fail",
 				Detail: fmt.Sprintf("production configuration check failed for %s: %v", target, err),
 				Hint:   "Fix unsafe production settings or switch application.mode to development for local testing",
-			}
+			}, true
 		}
 		if err := validateProductionComposablePrecheck(config.Application, config.Repository, config.Composable, config.CloneCapabilities()); err != nil {
 			return doctorCheck{
@@ -168,13 +179,96 @@ func checkConfigFile(cfgPath string) doctorCheck {
 				Status: "fail",
 				Detail: fmt.Sprintf("production composable check failed for %s: %v", target, err),
 				Hint:   "Disable Local Composable and clean up persisted local composable state before running in production mode",
-			}
+			}, true
 		}
 	}
 	return doctorCheck{
 		Name:   "configuration",
 		Status: "ok",
 		Detail: fmt.Sprintf("loaded %s (mode=%s, deployment=%s)", target, config.Application.Mode, config.Deployment.Mode),
+	}, true
+}
+
+const egressUDSPlatformHint = "Run `sandbox serve` on native Linux or inside a Linux VM (e.g. Colima/Lima VM alongside dockerd) so host and containers share the Linux kernel; keep slot NetworkMode=\"none\" intact"
+
+func checkEgressUDSPlatform(configuredDockerHost string) doctorCheck {
+	info, err := queryDockerPlatformInfo(configuredDockerHost)
+	return evaluateEgressUDSPlatform(runtime.GOOS, configuredDockerHost, info, err)
+}
+
+func queryDockerPlatformInfo(configuredDockerHost string) (*uds.DockerEnginePlatformInfo, error) {
+	path, err := exec.LookPath("docker")
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "info", "--format", "{{json .}}")
+	if host := strings.TrimSpace(configuredDockerHost); host != "" {
+		cmd.Env = append(os.Environ(), "DOCKER_HOST="+host)
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		OSType          string   `json:"OSType"`
+		OperatingSystem string   `json:"OperatingSystem"`
+		SecurityOptions []string `json:"SecurityOptions"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, err
+	}
+	return &uds.DockerEnginePlatformInfo{
+		OSType:          raw.OSType,
+		OperatingSystem: raw.OperatingSystem,
+		SecurityOptions: raw.SecurityOptions,
+	}, nil
+}
+
+func evaluateEgressUDSPlatform(goos, configuredDockerHost string, info *uds.DockerEnginePlatformInfo, dockerErr error) doctorCheck {
+	if goos != "linux" {
+		err := uds.CheckEgressSocketPlatformSupportForOS(goos, configuredDockerHost, uds.DockerEnginePlatformInfo{})
+		return doctorCheck{
+			Name:   "egress_uds_platform",
+			Status: "fail",
+			Detail: err.Error(),
+			Hint:   egressUDSPlatformHint,
+		}
+	}
+	effectiveHost := strings.TrimSpace(configuredDockerHost)
+	if effectiveHost == "" {
+		effectiveHost = strings.TrimSpace(os.Getenv("DOCKER_HOST"))
+	}
+	if effectiveHost != "" && !strings.HasPrefix(effectiveHost, "unix://") {
+		err := uds.CheckEgressSocketPlatformSupportForOS(goos, effectiveHost, uds.DockerEnginePlatformInfo{OSType: "linux"})
+		return doctorCheck{
+			Name:   "egress_uds_platform",
+			Status: "fail",
+			Detail: err.Error(),
+			Hint:   egressUDSPlatformHint,
+		}
+	}
+	if dockerErr != nil || info == nil {
+		return doctorCheck{
+			Name:   "egress_uds_platform",
+			Status: "warn",
+			Detail: "cannot inspect Docker daemon to verify native Linux kernel boundary for egress_socket_root",
+			Hint:   egressUDSPlatformHint,
+		}
+	}
+	if err := uds.CheckEgressSocketPlatformSupportForOS(goos, configuredDockerHost, *info); err != nil {
+		return doctorCheck{
+			Name:   "egress_uds_platform",
+			Status: "fail",
+			Detail: err.Error(),
+			Hint:   egressUDSPlatformHint,
+		}
+	}
+	return doctorCheck{
+		Name:   "egress_uds_platform",
+		Status: "ok",
+		Detail: fmt.Sprintf("native Linux local Docker (%s) supports host-to-container egress_socket_root UDS", strings.TrimSpace(info.OperatingSystem)),
 	}
 }
 

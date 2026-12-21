@@ -345,6 +345,7 @@ func newComposableRuntime(
 		slotExecutor        composable.SlotExecutor
 		slotInteractiveExec composable.SlotInteractiveExecutor
 		slotFrameCapturer   composable.SlotFrameCapturer
+		slotFrameProber     composable.FrameSurfaceReadinessProber
 		slotPTYOpener       composable.SlotPTYOpener
 		slotLiveMedia       composable.SlotLiveMediaDriver
 	)
@@ -353,6 +354,9 @@ func newComposableRuntime(
 		slotExecutor = adapter
 		slotInteractiveExec = adapter
 		slotFrameCapturer = adapter
+		if composable.FrameCapturePolicyFromConfig(compCfg).Enabled {
+			slotFrameProber = adapter
+		}
 		slotPTYOpener = adapter
 		slotLiveMedia = adapter
 	}
@@ -394,6 +398,23 @@ func newComposableRuntime(
 		if compCfg.UDS.EgressSocketRoot != "" {
 			if err := validateSocketRootNonOverlap(compCfg.UDS.EgressSocketRoot, repoCfg, runtimeCfg); err != nil {
 				return nil, noOpComposableClose, err
+			}
+			if isDocker {
+				pInfo, err := dockerDrv.InspectPlatformInfo(ctx)
+				if err != nil {
+					return nil, noOpComposableClose, fmt.Errorf("inspect Docker platform info for egress UDS boundary: %w", err)
+				}
+				dockerHost := ""
+				if runtimeCfg != nil {
+					dockerHost = runtimeCfg.Docker.Host
+				}
+				if err := uds.CheckEgressSocketPlatformSupport(dockerHost, uds.DockerEnginePlatformInfo{
+					OSType:          pInfo.OSType,
+					OperatingSystem: pInfo.OperatingSystem,
+					SecurityOptions: pInfo.SecurityOptions,
+				}); err != nil {
+					return nil, noOpComposableClose, err
+				}
 			}
 			em, err := egress.NewSocketManager(compCfg.UDS.EgressSocketRoot, cat)
 			if err != nil {
@@ -450,6 +471,7 @@ func newComposableRuntime(
 		EgressBridgeHostPath: egressBridgeHostPath,
 		EgressBridgePort:     egressBridgePort,
 		WebProber:            webProber,
+		FrameProber:          slotFrameProber,
 		WarmPoolFactory:      warmFactory,
 	})
 	if err != nil {
@@ -1077,6 +1099,29 @@ func (a *dockerSlotExecutorAdapter) CaptureSlotFrame(ctx context.Context, slotID
 	}, nil
 }
 
+func (a *dockerSlotExecutorAdapter) ProbeFrameSurfaces(ctx context.Context, slotID string, spec composable.CapabilitySpec, surfaces []string) error {
+	driverSurfaces := make([]dockerdriver.FrameSurface, 0, len(surfaces))
+	for _, s := range surfaces {
+		driverSurfaces = append(driverSurfaces, dockerdriver.FrameSurface(s))
+	}
+	err := a.driver.ProbeComposableSlotFrameSurfaces(ctx, slotID, dockerdriver.ResourceKindComposableSlot, dockerdriver.SlotFrameProbeRequest{
+		Surfaces: driverSurfaces,
+		Display:  strings.TrimSpace(spec.Env["DISPLAY"]),
+		Timeout:  3 * time.Second,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, dockerdriver.ErrFrameCaptureUnsupported):
+			return composable.ErrFrameCaptureUnsupported
+		case errors.Is(err, dockerdriver.ErrFrameSurfaceUnavailable), errors.Is(err, dockerdriver.ErrFrameTargetNotFound):
+			return composable.ErrFrameSurfaceUnavailable
+		default:
+			return err
+		}
+	}
+	return nil
+}
+
 func (a *dockerSlotExecutorAdapter) OpenSlotPTY(ctx context.Context, slotID, resourceKind string, opts composable.SlotPTYOptions) (composable.SlotPTYProcess, error) {
 	return a.driver.OpenComposableSlotPTY(ctx, slotID, resourceKind, dockerdriver.SlotPTYOptions{
 		Command: opts.Command,
@@ -1177,12 +1222,13 @@ func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.Composab
 }
 
 var (
-	_ composable.TypedDirectSlotDriver      = (*dockerSlotDriverAdapter)(nil)
-	_ composable.WorkspaceSessionReconciler = (*workspaceSessionHookAdapter)(nil)
-	_ composable.WorkspaceSnapshotter       = (*workspaceSnapshotterAdapter)(nil)
-	_ composable.SlotExecutor               = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.SlotInteractiveExecutor    = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.SlotFrameCapturer          = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.SlotPTYOpener              = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.SlotLiveMediaDriver        = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.TypedDirectSlotDriver       = (*dockerSlotDriverAdapter)(nil)
+	_ composable.WorkspaceSessionReconciler  = (*workspaceSessionHookAdapter)(nil)
+	_ composable.WorkspaceSnapshotter        = (*workspaceSnapshotterAdapter)(nil)
+	_ composable.SlotExecutor                = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotInteractiveExecutor     = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotFrameCapturer           = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.FrameSurfaceReadinessProber = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotPTYOpener               = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotLiveMediaDriver         = (*dockerSlotExecutorAdapter)(nil)
 )

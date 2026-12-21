@@ -247,6 +247,7 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 	}
 
 	var entrypoint []string
+	var command []string
 	if plan.EgressBridgeHostPath != "" {
 		extraMounts = append(extraMounts, mount.Mount{
 			Type:        mount.TypeBind,
@@ -261,6 +262,13 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 			"--socket", EgressSocketContainerTargetDir + "/egress.sock",
 			"--exec", "--",
 		}
+		command = append([]string(nil), plan.Command...)
+	} else {
+		// Override image ENTRYPOINT directly with plan.Command and leave Cmd empty
+		// so images that define ENTRYPOINT and reject extra CLI args (such as the
+		// locked browser-runtime and desktop-runtime images) do not receive their
+		// own binary path as $1.
+		entrypoint = append([]string(nil), plan.Command...)
 	}
 
 	tmpfsCopy := applyWorkloadTmpfsOwnership(plan.Tmpfs, plan.User)
@@ -283,7 +291,7 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 		runtime:        d.options.OCIRuntime,
 		image:          plan.Image,
 		entrypoint:     entrypoint,
-		command:        append([]string(nil), plan.Command...),
+		command:        command,
 		env:            append([]string(nil), plan.Env...),
 		workingDir:     plan.WorkingDirectory,
 		memoryBytes:    plan.MemoryBytes,

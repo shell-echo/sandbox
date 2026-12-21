@@ -255,6 +255,201 @@ func captureTimeoutSeconds(d time.Duration) int {
 	return sec
 }
 
+func desktopFFmpegProbeArgs(display string) []string {
+	return []string{
+		"ffmpeg",
+		"-hide_banner",
+		"-loglevel", "error",
+		"-nostdin",
+		"-f", "x11grab",
+		"-i", display,
+		"-frames:v", "1",
+		"-f", "null", "-",
+	}
+}
+
+// SlotFrameProbeRequest describes a lightweight readiness probe for declared
+// graphical surfaces inside a running composable slot container.
+type SlotFrameProbeRequest struct {
+	Surfaces []FrameSurface
+	Display  string
+	CDPPort  int
+	Timeout  time.Duration
+}
+
+func (r *SlotFrameProbeRequest) normalizeAndValidate() error {
+	if len(r.Surfaces) == 0 {
+		return fmt.Errorf("%w: at least one frame surface is required for probe", instance.ErrInvalidSpec)
+	}
+	for _, s := range r.Surfaces {
+		if s != FrameSurfaceDesktopDisplay && s != FrameSurfaceBrowserPage {
+			return fmt.Errorf("%w: unsupported probe frame surface %q", instance.ErrInvalidSpec, s)
+		}
+	}
+	if r.Display == "" {
+		r.Display = defaultFrameDisplay
+	}
+	if !validDisplayPattern.MatchString(r.Display) {
+		return fmt.Errorf("%w: invalid X11 display identifier", instance.ErrInvalidSpec)
+	}
+	if r.CDPPort == 0 {
+		r.CDPPort = defaultFrameCDPPort
+	}
+	if r.CDPPort < 1024 || r.CDPPort > 65535 {
+		return fmt.Errorf("%w: invalid CDP port %d", instance.ErrInvalidSpec, r.CDPPort)
+	}
+	if r.Timeout <= 0 {
+		r.Timeout = 3 * time.Second
+	}
+	if r.Timeout > HardFrameCaptureTimeout {
+		r.Timeout = HardFrameCaptureTimeout
+	}
+	return nil
+}
+
+// ProbeComposableSlotFrameSurfaces verifies that every declared graphical
+// surface (X11 display via ffmpeg x11grab and/or Chromium CDP page target via
+// loopback socat) is live inside the running composable slot container.
+func (d *Driver) ProbeComposableSlotFrameSurfaces(
+	ctx context.Context,
+	slotID, resourceKind string,
+	req SlotFrameProbeRequest,
+) error {
+	if err := instance.ValidateID(slotID); err != nil {
+		return err
+	}
+	if err := req.normalizeAndValidate(); err != nil {
+		return err
+	}
+	if resourceKind == "" {
+		resourceKind = ResourceKindComposableSlot
+	}
+	if resourceKind != ResourceKindComposableSlot && resourceKind != ResourceKindWarmIdle {
+		return fmt.Errorf("%w: unsupported slot resource kind %q", instance.ErrInvalidSpec, resourceKind)
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, req.Timeout)
+	defer cancel()
+
+	info, err := d.inspectResourceByKind(probeCtx, slotID, resourceKind)
+	if err != nil {
+		return err
+	}
+	if !info.running {
+		return fmt.Errorf("%w: composable slot %q is not running", instance.ErrInvalidTransition, slotID)
+	}
+
+	for _, surface := range req.Surfaces {
+		switch surface {
+		case FrameSurfaceDesktopDisplay:
+			if err := d.probeDesktopDisplaySurface(probeCtx, info.id, req.Display); err != nil {
+				return err
+			}
+		case FrameSurfaceBrowserPage:
+			if err := d.probeBrowserPageSurface(probeCtx, info.id, req.CDPPort, req.Timeout); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (d *Driver) probeDesktopDisplaySurface(ctx context.Context, containerID, display string) error {
+	runner, ok := d.engine.(binaryExecEngine)
+	if !ok {
+		return ErrFrameCaptureUnsupported
+	}
+	_, stderr, exitCode, err := runner.execBinary(ctx, containerID, "", desktopFFmpegProbeArgs(display), []string{"DISPLAY=" + display}, 4096, maxCaptureStderrBytes)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return fmt.Errorf("%w: %v", ErrFrameSurfaceUnavailable, err)
+	}
+	if exitCode == 124 || exitCode == 137 || exitCode == 143 {
+		return context.DeadlineExceeded
+	}
+	if exitCode != 0 {
+		diag := strings.TrimSpace(string(stderr))
+		if diag != "" {
+			return fmt.Errorf("%w: graphical display %s is not ready", ErrFrameSurfaceUnavailable, display)
+		}
+		return fmt.Errorf("%w: graphical display %s probe exited with status %d", ErrFrameSurfaceUnavailable, display, exitCode)
+	}
+	return nil
+}
+
+func newCDPHTTPClient(runner directInteractiveExecEngine, containerID string, cdpPort int, timeout time.Duration) (*http.Client, func()) {
+	timeoutSec := strconv.Itoa(captureTimeoutSeconds(timeout))
+	dialCDP := func(dialCtx context.Context, _, _ string) (net.Conn, error) {
+		proc, err := runner.startDirectInteractiveExec(
+			dialCtx,
+			containerID,
+			"",
+			[]string{"/usr/bin/socat", "-T", timeoutSec, "STDIO", fmt.Sprintf("TCP:127.0.0.1:%d", cdpPort)},
+			nil,
+		)
+		if err != nil {
+			return nil, err
+		}
+		return newExecNetConn(proc), nil
+	}
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext:       dialCDP,
+	}
+	httpClient := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return httpClient, transport.CloseIdleConnections
+}
+
+func listCDPTargets(ctx context.Context, httpClient *http.Client, cdpPort int) ([]cdpTargetDescriptor, error) {
+	listURL := fmt.Sprintf("http://127.0.0.1:%d/json/list", cdpPort)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := httpClient.Do(httpReq)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w: browser CDP endpoint is not reachable", ErrFrameSurfaceUnavailable)
+	}
+	rawList, readErr := io.ReadAll(io.LimitReader(resp.Body, maxCDPListBytes+1))
+	_ = resp.Body.Close()
+	if readErr != nil || resp.StatusCode != http.StatusOK || len(rawList) > maxCDPListBytes {
+		return nil, fmt.Errorf("%w: browser CDP target discovery failed", ErrFrameSurfaceUnavailable)
+	}
+	var targets []cdpTargetDescriptor
+	if err := json.Unmarshal(rawList, &targets); err != nil {
+		return nil, fmt.Errorf("%w: malformed CDP target list", ErrFrameSurfaceUnavailable)
+	}
+	return targets, nil
+}
+
+func (d *Driver) probeBrowserPageSurface(ctx context.Context, containerID string, cdpPort int, timeout time.Duration) error {
+	runner, ok := d.engine.(directInteractiveExecEngine)
+	if !ok {
+		return ErrFrameCaptureUnsupported
+	}
+	httpClient, closeIdle := newCDPHTTPClient(runner, containerID, cdpPort, timeout)
+	defer closeIdle()
+
+	targets, err := listCDPTargets(ctx, httpClient, cdpPort)
+	if err != nil {
+		return err
+	}
+	if _, err := selectCDPPageTarget(targets, cdpPort, ""); err != nil {
+		return err
+	}
+	return nil
+}
+
 func desktopFFmpegArgs(display string, format FrameFormat, maxWidth int) []string {
 	scaleFilter := fmt.Sprintf("scale='min(%d,iw)':-2:flags=fast_bilinear", maxWidth)
 	args := []string{
@@ -334,55 +529,12 @@ func (d *Driver) captureBrowserPageFrame(ctx context.Context, containerID string
 		return SlotFrameCaptureResult{}, ErrFrameCaptureUnsupported
 	}
 
-	timeoutSec := strconv.Itoa(captureTimeoutSeconds(req.Timeout))
-	dialCDP := func(dialCtx context.Context, _, _ string) (net.Conn, error) {
-		proc, err := runner.startDirectInteractiveExec(
-			dialCtx,
-			containerID,
-			"",
-			[]string{"/usr/bin/timeout", timeoutSec, "/usr/bin/socat", "-T", timeoutSec, "STDIO", fmt.Sprintf("TCP:127.0.0.1:%d", req.CDPPort)},
-			nil,
-		)
-		if err != nil {
-			return nil, err
-		}
-		return newExecNetConn(proc), nil
-	}
+	httpClient, closeIdle := newCDPHTTPClient(runner, containerID, req.CDPPort, req.Timeout)
+	defer closeIdle()
 
-	transport := &http.Transport{
-		DisableKeepAlives: true,
-		DialContext:       dialCDP,
-	}
-	defer transport.CloseIdleConnections()
-
-	httpClient := &http.Client{
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-
-	listURL := fmt.Sprintf("http://127.0.0.1:%d/json/list", req.CDPPort)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
+	targets, err := listCDPTargets(ctx, httpClient, req.CDPPort)
 	if err != nil {
 		return SlotFrameCaptureResult{}, err
-	}
-	resp, err := httpClient.Do(httpReq)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return SlotFrameCaptureResult{}, err
-		}
-		return SlotFrameCaptureResult{}, fmt.Errorf("%w: browser CDP endpoint is not reachable", ErrFrameSurfaceUnavailable)
-	}
-	rawList, readErr := io.ReadAll(io.LimitReader(resp.Body, maxCDPListBytes+1))
-	_ = resp.Body.Close()
-	if readErr != nil || resp.StatusCode != http.StatusOK || len(rawList) > maxCDPListBytes {
-		return SlotFrameCaptureResult{}, fmt.Errorf("%w: browser CDP target discovery failed", ErrFrameSurfaceUnavailable)
-	}
-
-	var targets []cdpTargetDescriptor
-	if err := json.Unmarshal(rawList, &targets); err != nil {
-		return SlotFrameCaptureResult{}, fmt.Errorf("%w: malformed CDP target list", ErrFrameSurfaceUnavailable)
 	}
 
 	target, err := selectCDPPageTarget(targets, req.CDPPort, req.TargetID)

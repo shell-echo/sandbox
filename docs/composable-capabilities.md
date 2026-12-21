@@ -229,7 +229,9 @@ inject_readonly_banner = true
 }
 ```
 
-- Fake/in-memory drivers, non-graphical capabilities (`coding`, `coding-dev`, `vscode`, `jupyter`), and `full` slots without `FULL_ENABLE_X11=1` all report `frame_capture: false`.
+- Fake/in-memory drivers, non-graphical capabilities (`coding`, `coding-dev`, `vscode`, `jupyter`), and `full` slots with both `FULL_ENABLE_X11` and `FULL_ENABLE_CDP` disabled all report `frame_capture: false`.
+- For the optional `full` composite capability, `observation_features.frame_capture` and `frame_surfaces` map strictly to the enabled services (`FULL_ENABLE_X11=1` enables `desktop_display`; `FULL_ENABLE_CDP=1` enables `browser_page`; enabling both exposes `["desktop_display", "browser_page"]`). Calling `/frame` against a disabled surface fails closed with `422 slot_not_observable`.
+- Graphical slots with declared surfaces (`desktop`, `browser`, and X11/CDP-enabled `full`) run a bounded startup readiness probe before transitioning to `Ready`, preventing premature `503 frame_surface_unavailable` responses during container boot.
 - Every slot in `GET /composable/workspaces/:id` also exposes its monotonic `slot_generation` so callers can guard reads against slot replacement (`?expected_slot_generation=<n>`).
 
 ### Endpoint Contract
@@ -352,8 +354,9 @@ timeout_seconds = 30
 - **Transparent loopback bridge (`egress_bridge_binary`)**:
   - When configured, the host validates the binary as a regular executable Linux ELF file, bind-mounts it **read-only** at `/run/sandbox-egress-bridge`, binds `127.0.0.1:<egress_bridge_port>` before starting the slot workload, and injects `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` (`http://127.0.0.1:18080`) plus `NO_PROXY`/`no_proxy` (`localhost,127.0.0.1,::1`) alongside `SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock`.
   - In `profiles/full/entrypoint.sh` (when `FULL_ENABLE_CDP=1`), Chromium automatically receives `--proxy-server` and `--proxy-bypass-list="<-loopback>;localhost;127.0.0.1"` while keeping the locked Provider `profiles/browser/image/publication.go` untouched.
-- **Fail-closed guarantees**:
-  - Containers **remain `NetworkMode = "none"`** (`ip route` empty); egress flows exclusively through the per-slot Unix Domain Socket backed by `internal/composable/egress` and `internal/netpolicy`.
+- **Fail-closed guarantees & platform boundary**:
+  - Containers **remain `NetworkMode = "none"`** (`ip route` empty); egress flows exclusively through the per-slot Unix Domain Socket backed by `internal/composable/egress` and `internal/netpolicy` (never weakened with implicit TCP fallback).
+  - **Native Linux same-kernel requirement**: bind-mounting a host Unix domain socket (`egress_socket_root`) into Linux containers requires the controller and Docker Engine to share the same Linux kernel. On macOS Docker Desktop (VirtioFS) or other cross-VM Docker engines, `sandbox serve` and `sandbox doctor` fail fast with an explicit diagnostic instead of failing later with `connection reset by peer`. To test `network_policy_ref` on macOS, run `sandbox serve` inside a Linux VM (such as Colima or Lima) alongside `dockerd`.
   - Dynamic domains or IPs in workspace requests are rejected (`400`), unknown policy references fail closed (`400`), and workspaces referencing a policy never claim stateless WarmPool containers.
   - Both `allowlist` and `public_web` reject bare IP literals, single-label/reserved internal suffixes (`.localhost`, `.local`, `.internal`, `.arpa`, `.lan`, `.cluster.local`, `.svc`, `.onion`, etc.), resolve DNS once on the host against all RFC1918 / loopback / link-local / cloud metadata (`169.254.169.254`) / IPv6 ULA / NAT64 (`64:ff9b::/96`) CIDRs, enforce TLS ClientHello SNI matching on **every** `CONNECT` port, enforce per-slot/global tunnel limits and idle/lifetime caps, and re-check HTTP 3xx redirect targets.
   - Even when `upstream_proxy` is set, target policy + bare-IP/internal-suffix/SNI checks run first; by default (`upstream_resolve_dns = false`), host DNS resolution must succeed and pass `blockedCIDRs` (SOCKS5 dials validated IPs only). Setting `upstream_resolve_dns = true` is an explicit operator opt-in for trusted corporate/fake-IP proxies and still blocks real private/loopback/metadata/internal targets.

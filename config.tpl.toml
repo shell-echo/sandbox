@@ -710,6 +710,8 @@ max_workspace_memory_bytes = 8589934592   # 8 GiB
 socket_root = ''
 # Optional separate socket root for per-slot outbound egress proxy UDS mounts
 # (required when [composable.network_policies.<ref>] is configured; must differ from socket_root).
+# Requires native Linux local Docker (same-kernel UDS boundary; macOS Docker Desktop / VirtioFS
+# fails fast at startup and in `sandbox doctor` — run `sandbox serve` inside a Linux VM / Colima).
 egress_socket_root = ''
 # Optional static Linux ELF binary for the in-container loopback TCP -> UDS
 # transparent proxy bridge (build with:

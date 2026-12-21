@@ -405,6 +405,35 @@ func isCompositeFullDesktopSpec(spec CapabilitySpec) bool {
 		(spec.ID == PresetFull || (slices.Contains(spec.CompositeProvides, PresetCoding) && slices.Contains(spec.CompositeProvides, PresetDesktop)))
 }
 
+// DeclaredFrameSurfaces returns the ordered graphical surfaces actually enabled
+// for spec based on its adapter and explicit environment flags. Both
+// ObservationFeaturesForSpec and CaptureSlotFrameForTenant derive surface
+// availability from this single source of truth so discovery never diverges
+// from runtime capture behavior.
+func DeclaredFrameSurfaces(spec CapabilitySpec) []string {
+	if !spec.Enabled {
+		return nil
+	}
+	switch spec.Adapter {
+	case AdapterDesktop:
+		if isCompositeFullDesktopSpec(spec) {
+			var surfaces []string
+			if fullSpecHasX11(spec) {
+				surfaces = append(surfaces, FrameSurfaceDesktopDisplay)
+			}
+			if slices.Contains(spec.CompositeProvides, PresetBrowser) && fullSpecHasCDP(spec) {
+				surfaces = append(surfaces, FrameSurfaceBrowserPage)
+			}
+			return surfaces
+		}
+		return []string{FrameSurfaceDesktopDisplay}
+	case AdapterCDP:
+		return []string{FrameSurfaceBrowserPage}
+	default:
+		return nil
+	}
+}
+
 // ObservationFeaturesForSpec honestly computes the observation capabilities for
 // spec as the intersection of profile/adapter support, active runtime driver
 // support, image/env configuration, and server policy.
@@ -433,36 +462,14 @@ func (m *Manager) ObservationFeaturesForSpec(spec CapabilitySpec) ObservationFea
 	if m.frameCapturer == nil || !policy.Enabled {
 		return features
 	}
-	switch spec.Adapter {
-	case AdapterDesktop:
-		if isCompositeFullDesktopSpec(spec) {
-			// Full profile only launches Xvfb when FULL_ENABLE_X11=1 (or legacy
-			// SANDBOX_FULL_ENABLE_X11=1); never claim frame_capture=true unless
-			// a graphical surface is explicitly enabled.
-			if strings.TrimSpace(spec.Env["FULL_ENABLE_X11"]) != "1" && strings.TrimSpace(spec.Env["SANDBOX_FULL_ENABLE_X11"]) != "1" {
-				return features
-			}
-			features.FrameCapture = true
-			features.FrameFormats = []string{FrameFormatPNG, FrameFormatWebP}
-			if slices.Contains(spec.CompositeProvides, PresetBrowser) {
-				features.FrameSurfaces = []string{FrameSurfaceDesktopDisplay, FrameSurfaceBrowserPage}
-			} else {
-				features.FrameSurfaces = []string{FrameSurfaceDesktopDisplay}
-			}
-			return features
-		}
-		features.FrameCapture = true
-		features.FrameFormats = []string{FrameFormatPNG, FrameFormatWebP}
-		features.FrameSurfaces = []string{FrameSurfaceDesktopDisplay}
-		return features
-	case AdapterCDP:
-		features.FrameCapture = true
-		features.FrameFormats = []string{FrameFormatPNG, FrameFormatWebP}
-		features.FrameSurfaces = []string{FrameSurfaceBrowserPage}
-		return features
-	default:
+	surfaces := DeclaredFrameSurfaces(spec)
+	if len(surfaces) == 0 {
 		return features
 	}
+	features.FrameCapture = true
+	features.FrameFormats = []string{FrameFormatPNG, FrameFormatWebP}
+	features.FrameSurfaces = surfaces
+	return features
 }
 
 func (m *Manager) clearFrameStateForSlot(slotID string) {
@@ -555,15 +562,36 @@ func (m *Manager) CaptureSlotFrameForTenant(
 	if err != nil {
 		return CapturedSlotFrame{}, err
 	}
-	if spec.Adapter != AdapterDesktop && spec.Adapter != AdapterCDP {
-		return CapturedSlotFrame{}, fmt.Errorf("%w: capability %q (adapter %s) has no graphical display surface", ErrSlotNotObservable, spec.ID, spec.Adapter)
+	surfaces := DeclaredFrameSurfaces(spec)
+	if len(surfaces) == 0 {
+		return CapturedSlotFrame{}, fmt.Errorf("%w: capability %q (adapter %s) has no enabled graphical display or browser surface", ErrSlotNotObservable, spec.ID, spec.Adapter)
 	}
-	if spec.Adapter == AdapterCDP && surface == FrameSurfaceDesktopDisplay {
-		return CapturedSlotFrame{}, fmt.Errorf("%w: capability %q (adapter cdp) only supports browser_page capture", ErrSlotNotObservable, spec.ID)
+	hasDesktop := slices.Contains(surfaces, FrameSurfaceDesktopDisplay)
+	hasBrowser := slices.Contains(surfaces, FrameSurfaceBrowserPage)
+	if surface == FrameSurfaceDesktopDisplay && !hasDesktop {
+		return CapturedSlotFrame{}, fmt.Errorf("%w: capability %q does not have desktop_display enabled", ErrSlotNotObservable, spec.ID)
 	}
-	allowBrowserFallback := spec.Adapter == AdapterDesktop && slices.Contains(spec.CompositeProvides, PresetBrowser)
-	if spec.Adapter == AdapterDesktop && surface == FrameSurfaceBrowserPage && !allowBrowserFallback {
-		return CapturedSlotFrame{}, fmt.Errorf("%w: capability %q (adapter desktop) does not provide a browser_page surface", ErrSlotNotObservable, spec.ID)
+	if surface == FrameSurfaceBrowserPage && !hasBrowser {
+		return CapturedSlotFrame{}, fmt.Errorf("%w: capability %q does not have browser_page enabled", ErrSlotNotObservable, spec.ID)
+	}
+	if targetID != "" && !hasBrowser {
+		return CapturedSlotFrame{}, fmt.Errorf("%w: capability %q does not have browser_page enabled for target_id selection", ErrSlotNotObservable, spec.ID)
+	}
+
+	effectiveSurface := surface
+	allowBrowserFallback := false
+	if effectiveSurface == FrameSurfaceAuto {
+		switch {
+		case targetID != "":
+			effectiveSurface = FrameSurfaceBrowserPage
+		case hasDesktop && hasBrowser:
+			effectiveSurface = FrameSurfaceAuto
+			allowBrowserFallback = true
+		case hasDesktop:
+			effectiveSurface = FrameSurfaceDesktopDisplay
+		default:
+			effectiveSurface = FrameSurfaceBrowserPage
+		}
 	}
 
 	captureCtx, cancel := context.WithTimeout(ctx, policy.Timeout)
@@ -586,7 +614,7 @@ func (m *Manager) CaptureSlotFrameForTenant(
 	display := strings.TrimSpace(spec.Env["DISPLAY"])
 	driverRes, err := m.frameCapturer.CaptureSlotFrame(captureCtx, slot.SlotID, slot.EffectiveResourceKind(), DriverFrameCaptureRequest{
 		Adapter:              spec.Adapter,
-		Surface:              surface,
+		Surface:              effectiveSurface,
 		AllowBrowserFallback: allowBrowserFallback,
 		Format:               format,
 		MaxWidth:             maxWidth,

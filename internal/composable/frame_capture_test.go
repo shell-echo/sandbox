@@ -46,12 +46,8 @@ func (frameStubRichAllocator) DestroySlot(_ context.Context, _ string, _ Destroy
 	return nil
 }
 
-func newFrameTestManager(t *testing.T, capturer SlotFrameCapturer, policy *FrameCapturePolicy, fullX11 bool) (*Manager, *time.Time, *sync.Mutex) {
+func newFrameTestManagerWithFullEnv(t *testing.T, capturer SlotFrameCapturer, policy *FrameCapturePolicy, fullEnv map[string]string) (*Manager, *time.Time, *sync.Mutex) {
 	t.Helper()
-	fullEnv := map[string]string{}
-	if fullX11 {
-		fullEnv["FULL_ENABLE_X11"] = "1"
-	}
 	reg, err := Compile(CompileInput{
 		Overrides: map[string]config.CapabilityConfig{
 			PresetCoding:  {Enabled: boolPtr(true)},
@@ -87,6 +83,15 @@ func newFrameTestManager(t *testing.T, capturer SlotFrameCapturer, policy *Frame
 	return mgr, &now, &clkMu
 }
 
+func newFrameTestManager(t *testing.T, capturer SlotFrameCapturer, policy *FrameCapturePolicy, fullX11 bool) (*Manager, *time.Time, *sync.Mutex) {
+	t.Helper()
+	fullEnv := map[string]string{}
+	if fullX11 {
+		fullEnv["FULL_ENABLE_X11"] = "1"
+	}
+	return newFrameTestManagerWithFullEnv(t, capturer, policy, fullEnv)
+}
+
 func TestObservationFeaturesHonesty(t *testing.T) {
 	// 1. Without SlotFrameCapturer (e.g. fake/memory driver), EVERY capability must report frame_capture=false.
 	mgrNoCap, _, _ := newFrameTestManager(t, nil, nil, true)
@@ -117,11 +122,26 @@ func TestObservationFeaturesHonesty(t *testing.T) {
 		t.Fatalf("browser observation features mismatch: %+v", obs)
 	}
 
-	// 3. With capturer and full X11 enabled: full reports both desktop_display and browser_page.
-	mgrFullX11, _, _ := newFrameTestManager(t, &fakeSlotFrameCapturer{}, nil, true)
-	fullSpecX11, _ := mgrFullX11.Registry().GetEnabled(PresetFull)
-	if obs := mgrFullX11.ObservationFeaturesForSpec(fullSpecX11); !obs.FrameCapture || !slices.Equal(obs.FrameSurfaces, []string{FrameSurfaceDesktopDisplay, FrameSurfaceBrowserPage}) {
-		t.Fatalf("full with X11 enabled observation features mismatch: %+v", obs)
+	// 3. Full profile observation_features must accurately track all 4 (X11, CDP) combinations.
+	mgrFullX11Only, _, _ := newFrameTestManagerWithFullEnv(t, &fakeSlotFrameCapturer{}, nil, map[string]string{"FULL_ENABLE_X11": "1"})
+	fullSpecX11, _ := mgrFullX11Only.Registry().GetEnabled(PresetFull)
+	if obs := mgrFullX11Only.ObservationFeaturesForSpec(fullSpecX11); !obs.FrameCapture || !slices.Equal(obs.FrameSurfaces, []string{FrameSurfaceDesktopDisplay}) {
+		t.Fatalf("full with X11-only observation features mismatch: %+v", obs)
+	}
+
+	mgrFullCDPOnly, _, _ := newFrameTestManagerWithFullEnv(t, &fakeSlotFrameCapturer{}, nil, map[string]string{"FULL_ENABLE_CDP": "1"})
+	fullSpecCDP, _ := mgrFullCDPOnly.Registry().GetEnabled(PresetFull)
+	if obs := mgrFullCDPOnly.ObservationFeaturesForSpec(fullSpecCDP); !obs.FrameCapture || !slices.Equal(obs.FrameSurfaces, []string{FrameSurfaceBrowserPage}) {
+		t.Fatalf("full with CDP-only observation features mismatch: %+v", obs)
+	}
+
+	mgrFullBoth, _, _ := newFrameTestManagerWithFullEnv(t, &fakeSlotFrameCapturer{}, nil, map[string]string{
+		"FULL_ENABLE_X11": "1",
+		"FULL_ENABLE_CDP": "1",
+	})
+	fullSpecBoth, _ := mgrFullBoth.Registry().GetEnabled(PresetFull)
+	if obs := mgrFullBoth.ObservationFeaturesForSpec(fullSpecBoth); !obs.FrameCapture || !slices.Equal(obs.FrameSurfaces, []string{FrameSurfaceDesktopDisplay, FrameSurfaceBrowserPage}) {
+		t.Fatalf("full with X11+CDP enabled observation features mismatch: %+v", obs)
 	}
 
 	// 4. Policy disabled forces frame_capture=false across all capabilities.
@@ -371,5 +391,132 @@ func TestCaptureSlotFrame_FailedCaptureEnforcesRateLimit(t *testing.T) {
 	}
 	if got := capturer.calls.Load(); got != 2 {
 		t.Fatalf("expected 2 driver calls after cooldown, got %d", got)
+	}
+}
+
+func TestCaptureSlotFrame_FullSurfaceEnvMatrix(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. full with neither X11 nor CDP -> every surface fails closed with ErrSlotNotObservable before hitting driver.
+	capNone := &fakeSlotFrameCapturer{}
+	mgrNone, _, _ := newFrameTestManagerWithFullEnv(t, capNone, nil, map[string]string{})
+	if _, err := mgrNone.CreateWorkspace(ctx, WorkspaceSpec{
+		ID:           "ws-full-none",
+		OwnerSubject: "alice",
+		TenantID:     "tenant-a",
+		Capabilities: []Capability{CapabilityFull},
+	}); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	for _, surf := range []string{FrameSurfaceAuto, FrameSurfaceDesktopDisplay, FrameSurfaceBrowserPage} {
+		if _, err := mgrNone.CaptureSlotFrameForTenant(ctx, "tenant-a", "ws-full-none", CapabilityFull, CaptureFrameOptions{Surface: surf}); !errors.Is(err, ErrSlotNotObservable) {
+			t.Fatalf("full(0,0) surface=%q got %v, want ErrSlotNotObservable", surf, err)
+		}
+	}
+	if capNone.calls.Load() != 0 {
+		t.Fatalf("driver must not be called when full has no surfaces enabled")
+	}
+
+	// 2. full with X11 only -> auto resolves strictly to desktop_display without browser fallback; browser_page rejected.
+	var lastReq DriverFrameCaptureRequest
+	capX11 := &fakeSlotFrameCapturer{
+		fn: func(_ context.Context, _, _ string, req DriverFrameCaptureRequest) (DriverFrameCaptureResult, error) {
+			lastReq = req
+			return DriverFrameCaptureResult{
+				Data:        []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1},
+				Format:      req.Format,
+				ContentType: "image/png",
+				Surface:     FrameSurfaceDesktopDisplay,
+				Width:       1280,
+				Height:      720,
+			}, nil
+		},
+	}
+	mgrX11, _, _ := newFrameTestManagerWithFullEnv(t, capX11, nil, map[string]string{"FULL_ENABLE_X11": "1"})
+	if _, err := mgrX11.CreateWorkspace(ctx, WorkspaceSpec{
+		ID:           "ws-full-x11",
+		OwnerSubject: "alice",
+		TenantID:     "tenant-a",
+		Capabilities: []Capability{CapabilityFull},
+	}); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	if _, err := mgrX11.CaptureSlotFrameForTenant(ctx, "tenant-a", "ws-full-x11", CapabilityFull, CaptureFrameOptions{Surface: FrameSurfaceBrowserPage}); !errors.Is(err, ErrSlotNotObservable) {
+		t.Fatalf("full(X11-only) browser_page got %v, want ErrSlotNotObservable", err)
+	}
+	if _, err := mgrX11.CaptureSlotFrameForTenant(ctx, "tenant-a", "ws-full-x11", CapabilityFull, CaptureFrameOptions{TargetID: "page-1"}); !errors.Is(err, ErrSlotNotObservable) {
+		t.Fatalf("full(X11-only) target_id got %v, want ErrSlotNotObservable", err)
+	}
+	if _, err := mgrX11.CaptureSlotFrameForTenant(ctx, "tenant-a", "ws-full-x11", CapabilityFull, CaptureFrameOptions{}); err != nil {
+		t.Fatalf("full(X11-only) auto failed: %v", err)
+	}
+	if lastReq.Surface != FrameSurfaceDesktopDisplay || lastReq.AllowBrowserFallback {
+		t.Fatalf("full(X11-only) auto should resolve to desktop_display with AllowBrowserFallback=false, got %+v", lastReq)
+	}
+
+	// 3. full with CDP only -> auto resolves directly to browser_page; desktop_display rejected.
+	capCDP := &fakeSlotFrameCapturer{
+		fn: func(_ context.Context, _, _ string, req DriverFrameCaptureRequest) (DriverFrameCaptureResult, error) {
+			lastReq = req
+			return DriverFrameCaptureResult{
+				Data:        []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 2},
+				Format:      req.Format,
+				ContentType: "image/png",
+				Surface:     FrameSurfaceBrowserPage,
+				Width:       1280,
+				Height:      720,
+			}, nil
+		},
+	}
+	mgrCDP, _, _ := newFrameTestManagerWithFullEnv(t, capCDP, nil, map[string]string{"FULL_ENABLE_CDP": "1"})
+	if _, err := mgrCDP.CreateWorkspace(ctx, WorkspaceSpec{
+		ID:           "ws-full-cdp",
+		OwnerSubject: "alice",
+		TenantID:     "tenant-a",
+		Capabilities: []Capability{CapabilityFull},
+	}); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	if _, err := mgrCDP.CaptureSlotFrameForTenant(ctx, "tenant-a", "ws-full-cdp", CapabilityFull, CaptureFrameOptions{Surface: FrameSurfaceDesktopDisplay}); !errors.Is(err, ErrSlotNotObservable) {
+		t.Fatalf("full(CDP-only) desktop_display got %v, want ErrSlotNotObservable", err)
+	}
+	if _, err := mgrCDP.CaptureSlotFrameForTenant(ctx, "tenant-a", "ws-full-cdp", CapabilityFull, CaptureFrameOptions{}); err != nil {
+		t.Fatalf("full(CDP-only) auto failed: %v", err)
+	}
+	if lastReq.Surface != FrameSurfaceBrowserPage || lastReq.AllowBrowserFallback {
+		t.Fatalf("full(CDP-only) auto should resolve directly to browser_page, got %+v", lastReq)
+	}
+
+	// 4. full with both X11 and CDP -> auto enables browser fallback.
+	capBoth := &fakeSlotFrameCapturer{
+		fn: func(_ context.Context, _, _ string, req DriverFrameCaptureRequest) (DriverFrameCaptureResult, error) {
+			lastReq = req
+			return DriverFrameCaptureResult{
+				Data:        []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 3},
+				Format:      req.Format,
+				ContentType: "image/png",
+				Surface:     FrameSurfaceDesktopDisplay,
+				Width:       1280,
+				Height:      720,
+			}, nil
+		},
+	}
+	mgrBoth, _, _ := newFrameTestManagerWithFullEnv(t, capBoth, nil, map[string]string{
+		"FULL_ENABLE_X11": "1",
+		"FULL_ENABLE_CDP": "1",
+	})
+	if _, err := mgrBoth.CreateWorkspace(ctx, WorkspaceSpec{
+		ID:           "ws-full-both",
+		OwnerSubject: "alice",
+		TenantID:     "tenant-a",
+		Capabilities: []Capability{CapabilityFull},
+	}); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	if _, err := mgrBoth.CaptureSlotFrameForTenant(ctx, "tenant-a", "ws-full-both", CapabilityFull, CaptureFrameOptions{}); err != nil {
+		t.Fatalf("full(X11+CDP) auto failed: %v", err)
+	}
+	if lastReq.Surface != FrameSurfaceAuto || !lastReq.AllowBrowserFallback {
+		t.Fatalf("full(X11+CDP) auto should allow browser fallback, got %+v", lastReq)
 	}
 }

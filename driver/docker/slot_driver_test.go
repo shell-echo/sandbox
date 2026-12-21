@@ -299,3 +299,34 @@ func TestComposableSlotEgressBridgeValidationAndEntrypointWrap(t *testing.T) {
 		t.Fatal("expected EgressBridgeHostPath without EgressSocketHostDir rejected")
 	}
 }
+
+func TestComposableSlotSetsEntrypointDirectlyWithoutBridge(t *testing.T) {
+	eng := newFakeEngine()
+	drv, err := newDriver(eng, testOptions())
+	if err != nil {
+		t.Fatalf("newDriver: %v", err)
+	}
+	if err := drv.CreateComposableSlot(context.Background(), SlotCreatePlan{
+		SlotID:           "slot-browser-direct",
+		WorkspaceKeyHash: "a1b2c3d4",
+		SessionID:        "sess-1",
+		SlotGeneration:   1,
+		CapabilityID:     "browser",
+		SpecDigest:       "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+		Image:            "sandbox/browser:local",
+		Command:          []string{"/usr/local/bin/browser-runtime"},
+		WorkingDirectory: "/mnt/user-data",
+		User:             "1000:1000",
+		MemoryBytes:      1 << 30,
+		NanoCPUs:         1_000_000_000,
+		PidsLimit:        256,
+	}); err != nil {
+		t.Fatalf("CreateComposableSlot: %v", err)
+	}
+	if got := strings.Join(eng.lastCreate.entrypoint, "\x00"); got != "/usr/local/bin/browser-runtime" {
+		t.Fatalf("entrypoint = %v, want [/usr/local/bin/browser-runtime]", eng.lastCreate.entrypoint)
+	}
+	if len(eng.lastCreate.command) != 0 {
+		t.Fatalf("command = %v, want empty Cmd so image ENTRYPOINT does not receive duplicate args", eng.lastCreate.command)
+	}
+}

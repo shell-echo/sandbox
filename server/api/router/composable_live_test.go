@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -354,9 +355,17 @@ func TestComposableNetworkPolicyRef_PredefinedAllowlistAndRejectDynamicDomains(t
 	policies := []composable.NetworkPolicySummary{
 		{
 			Ref:            "dev-approved-web",
+			Mode:           "allowlist",
 			AllowedHosts:   []string{"docs.python.org", "pypi.org"},
 			AllowedPorts:   []int{443},
 			AllowRedirects: false,
+		},
+		{
+			Ref:            "public-research",
+			Mode:           "public_web",
+			DeniedHosts:    []string{"internal.example.com", "*.restricted.example.org"},
+			AllowedPorts:   []int{80, 443},
+			AllowRedirects: true,
 		},
 	}
 	mgr, err := composable.NewManager(&routerLiveAllocator{},
@@ -396,10 +405,31 @@ func TestComposableNetworkPolicyRef_PredefinedAllowlistAndRejectDynamicDomains(t
 		return rec
 	}
 
-	// 1. Discovery lists operator-preconfigured policies.
+	// 1. Discovery lists operator-preconfigured policies with mode and denied_hosts preserved.
 	listRec := doJSON(http.MethodGet, "/composable/network-policies", nil)
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("GET /composable/network-policies = %d body=%s", listRec.Code, listRec.Body.String())
+	}
+	var listEnv struct {
+		Data []composable.NetworkPolicySummary `json:"data"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &listEnv); err != nil {
+		t.Fatalf("decode network policies: %v body=%s", err, listRec.Body.String())
+	}
+	if len(listEnv.Data) != 2 {
+		t.Fatalf("expected 2 network policies, got %d: %+v", len(listEnv.Data), listEnv.Data)
+	}
+	byRef := make(map[string]composable.NetworkPolicySummary, len(listEnv.Data))
+	for _, p := range listEnv.Data {
+		byRef[p.Ref] = p
+	}
+	allowPol, ok := byRef["dev-approved-web"]
+	if !ok || allowPol.Mode != "allowlist" || !slices.Equal(allowPol.AllowedHosts, []string{"docs.python.org", "pypi.org"}) || !slices.Equal(allowPol.AllowedPorts, []int{443}) || allowPol.AllowRedirects {
+		t.Fatalf("unexpected allowlist policy summary: %+v", allowPol)
+	}
+	pubPol, ok := byRef["public-research"]
+	if !ok || pubPol.Mode != "public_web" || !slices.Equal(pubPol.DeniedHosts, []string{"internal.example.com", "*.restricted.example.org"}) || len(pubPol.AllowedHosts) != 0 || !slices.Equal(pubPol.AllowedPorts, []int{80, 443}) || !pubPol.AllowRedirects {
+		t.Fatalf("unexpected public_web policy summary: %+v", pubPol)
 	}
 
 	// 2. Request attempting to supply arbitrary dynamic allowed_hosts MUST fail with 400!

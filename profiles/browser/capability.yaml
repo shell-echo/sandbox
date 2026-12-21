@@ -16,7 +16,7 @@ spec:
   runtime:
     image: "sandbox/browser:local"
     command:
-      - "/usr/local/bin/sandbox-browser-entrypoint"
+      - "/usr/local/bin/browser-runtime"
     working_directory: "/mnt/user-data"
     tmpfs:
       "/tmp": "rw,nosuid,nodev,size=128m,mode=1777"

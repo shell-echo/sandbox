@@ -16,7 +16,7 @@ spec:
   runtime:
     image: "sandbox/desktop:local"
     command:
-      - "/usr/local/bin/sandbox-desktop-entrypoint"
+      - "/usr/local/bin/desktop-runtime"
     working_directory: "/mnt/user-data"
     tmpfs:
       "/tmp": "rw,nosuid,nodev,size=256m,mode=1777"

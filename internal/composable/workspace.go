@@ -438,7 +438,9 @@ func WithNetworkPolicies(policies []NetworkPolicySummary, egressEnabled bool) Ma
 			}
 			cp := NetworkPolicySummary{
 				Ref:            p.Ref,
+				Mode:           p.Mode,
 				AllowedHosts:   append([]string(nil), p.AllowedHosts...),
+				DeniedHosts:    append([]string(nil), p.DeniedHosts...),
 				AllowedPorts:   append([]int(nil), p.AllowedPorts...),
 				AllowRedirects: p.AllowRedirects,
 			}

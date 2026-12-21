@@ -104,6 +104,12 @@ type WebReadinessProber interface {
 	ProbeReady(ctx context.Context, relDir string, workloadUser string, containerPID int) error
 }
 
+// FrameSurfaceReadinessProber verifies that a freshly started graphical slot's
+// declared display or browser CDP surfaces are ready before transitioning to Ready.
+type FrameSurfaceReadinessProber interface {
+	ProbeFrameSurfaces(ctx context.Context, slotID string, spec CapabilitySpec, surfaces []string) error
+}
+
 // WarmPoolFactory optionally constructs a warmpool.Pool ONLY when one or more
 // enabled capabilities in the Registry are eligible for stateless warm pooling.
 type WarmPoolFactory func(specs []CapabilitySpec) (*warmpool.Pool, error)
@@ -118,6 +124,7 @@ type DualSlotAllocatorConfig struct {
 	EgressBridgeHostPath string
 	EgressBridgePort     int
 	WebProber            WebReadinessProber
+	FrameProber          FrameSurfaceReadinessProber
 	ReadinessTimeout     time.Duration
 	WarmPoolFactory      WarmPoolFactory
 }
@@ -135,6 +142,7 @@ type DualSlotAllocator struct {
 	egressBridgeHostPath string
 	egressBridgePort     int
 	webProber            WebReadinessProber
+	frameProber          FrameSurfaceReadinessProber
 	readinessTimeout     time.Duration
 	warmPool             *warmpool.Pool
 }
@@ -183,6 +191,7 @@ func NewDualSlotAllocator(cfg DualSlotAllocatorConfig) (*DualSlotAllocator, erro
 		egressBridgeHostPath: cfg.EgressBridgeHostPath,
 		egressBridgePort:     bridgePort,
 		webProber:            cfg.WebProber,
+		frameProber:          cfg.FrameProber,
 		readinessTimeout:     timeout,
 		warmPool:             pool,
 	}
@@ -429,6 +438,15 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 		}
 	}
 
+	if a.frameProber != nil {
+		if surfaces := DeclaredFrameSurfaces(spec); len(surfaces) > 0 {
+			if err := a.waitForFrameSurfacesReady(ctx, req.SlotID, spec, surfaces); err != nil {
+				a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir)
+				return AllocationResult{}, fmt.Errorf("graphical frame surface readiness check failed: %w", err)
+			}
+		}
+	}
+
 	return AllocationResult{
 		SlotID:             req.SlotID,
 		ResourceKind:       ResourceKindComposableSlot,
@@ -463,6 +481,44 @@ func (a *DualSlotAllocator) waitForWebReady(ctx context.Context, slotID, relDir,
 		case <-probeCtx.Done():
 			if lastErr != nil {
 				return fmt.Errorf("timed out waiting for web slot UDS readiness: %w", lastErr)
+			}
+			return probeCtx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func (a *DualSlotAllocator) waitForFrameSurfacesReady(ctx context.Context, slotID string, spec CapabilitySpec, surfaces []string) error {
+	probeCtx, cancel := context.WithTimeout(ctx, a.readinessTimeout)
+	defer cancel()
+
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+
+	var lastErr error
+	for {
+		obs, err := a.direct.InspectSlot(probeCtx, slotID)
+		if err != nil {
+			return err
+		}
+		if !obs.Present || !obs.Running {
+			return errors.New("graphical slot container exited during startup")
+		}
+		attemptCtx, attemptCancel := context.WithTimeout(probeCtx, 3*time.Second)
+		probeErr := a.frameProber.ProbeFrameSurfaces(attemptCtx, slotID, spec, surfaces)
+		attemptCancel()
+		if probeErr == nil {
+			return nil
+		}
+		if errors.Is(probeErr, ErrFrameCaptureUnsupported) {
+			return probeErr
+		}
+		lastErr = probeErr
+
+		select {
+		case <-probeCtx.Done():
+			if lastErr != nil {
+				return fmt.Errorf("timed out waiting for frame surfaces %v readiness: %w", surfaces, lastErr)
 			}
 			return probeCtx.Err()
 		case <-ticker.C:
