@@ -32,6 +32,7 @@ type createRequest struct {
 	name            string
 	runtime         string
 	image           string
+	entrypoint      []string
 	command         []string
 	env             []string
 	workingDir      string
@@ -176,6 +177,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 		Name: request.name,
 		Config: &container.Config{
 			Image:       request.image,
+			Entrypoint:  request.entrypoint,
 			Cmd:         request.command,
 			Env:         request.env,
 			WorkingDir:  request.workingDir,

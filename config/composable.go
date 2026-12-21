@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -67,25 +68,129 @@ const (
 	hardMaxFrameCaptureTimeoutSeconds      = 15
 
 	maxComposableNetworkPolicies            = 32
+	maxComposableNetworkPolicyDeniedHosts   = 256
 	defaultComposableEgressMaxResponseBytes = int64(32 << 20)
 	hardMaxComposableEgressResponseBytes    = int64(256 << 20)
 	defaultComposableEgressTimeoutSeconds   = 30
 	hardMaxComposableEgressTimeoutSeconds   = 120
+
+	NetworkPolicyModeAllowlist = "allowlist"
+	NetworkPolicyModePublicWeb = "public_web"
 )
 
 // ComposableNetworkPolicyConfig defines one operator-preconfigured outbound
-// allowlist policy referenced strictly by name (network_policy_ref) when
+// network policy referenced strictly by name (network_policy_ref) when
 // creating a Local Composable workspace. Callers can never supply dynamic
 // domains or IPs in workspace creation requests.
+//
+// Supported modes:
+//   - "allowlist" (default): requires explicit exact FQDNs in allowed_hosts.
+//   - "public_web": allows valid public multi-label FQDNs on allowed_ports
+//     (default [80, 443]) while still enforcing non-overridable bare-IP,
+//     reserved/internal suffix, private/metadata CIDR, DNS-rebinding, and TLS
+//     SNI checks, plus optional denied_hosts.
 type ComposableNetworkPolicyConfig struct {
-	AllowedHosts     []string `toml:"allowed_hosts" mapstructure:"allowed_hosts"`
-	AllowedPorts     []int    `toml:"allowed_ports" mapstructure:"allowed_ports"`
-	AllowRedirects   bool     `toml:"allow_redirects" mapstructure:"allow_redirects"`
-	MaxResponseBytes int64    `toml:"max_response_bytes" mapstructure:"max_response_bytes"`
-	TimeoutSeconds   int      `toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	Mode               string   `toml:"mode" mapstructure:"mode"`
+	AllowedHosts       []string `toml:"allowed_hosts" mapstructure:"allowed_hosts"`
+	DeniedHosts        []string `toml:"denied_hosts" mapstructure:"denied_hosts"`
+	AllowedPorts       []int    `toml:"allowed_ports" mapstructure:"allowed_ports"`
+	AllowRedirects     bool     `toml:"allow_redirects" mapstructure:"allow_redirects"`
+	MaxResponseBytes   int64    `toml:"max_response_bytes" mapstructure:"max_response_bytes"`
+	TimeoutSeconds     int      `toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	UpstreamProxy      string   `toml:"upstream_proxy" mapstructure:"upstream_proxy"`
+	UpstreamResolveDNS bool     `toml:"upstream_resolve_dns" mapstructure:"upstream_resolve_dns"`
 }
 
-// EffectiveMaxResponseBytes returns the bounded per-response byte limit.
+// EffectiveMode returns the normalized network policy mode (defaults to "allowlist").
+func (p ComposableNetworkPolicyConfig) EffectiveMode() string {
+	m := strings.ToLower(strings.TrimSpace(p.Mode))
+	if m == "" {
+		return NetworkPolicyModeAllowlist
+	}
+	return m
+}
+
+// EffectiveAllowedPorts returns the configured allowed ports, defaulting to
+// [80, 443] in public_web mode when omitted.
+func (p ComposableNetworkPolicyConfig) EffectiveAllowedPorts() []int {
+	if len(p.AllowedPorts) == 0 && p.EffectiveMode() == NetworkPolicyModePublicWeb {
+		return []int{80, 443}
+	}
+	out := make([]int, len(p.AllowedPorts))
+	copy(out, p.AllowedPorts)
+	return out
+}
+
+// ValidateNetworkPolicyDeniedHost validates a single denied_hosts entry
+// (either an exact lowercase FQDN like "evil.example.com" or a wildcard
+// subdomain rule like "*.evil.example.com").
+func ValidateNetworkPolicyDeniedHost(raw string) error {
+	if raw == "" || raw != strings.ToLower(strings.TrimSpace(raw)) {
+		return errors.New("denied_hosts entries must be trimmed lowercase ASCII hostnames")
+	}
+	target := raw
+	if strings.HasPrefix(target, "*.") {
+		target = strings.TrimPrefix(target, "*.")
+	}
+	if target == "" || len(target) > 253 || strings.Contains(target, "*") || strings.Contains(target, "..") || strings.HasPrefix(target, ".") || strings.HasSuffix(target, ".") || net.ParseIP(target) != nil {
+		return fmt.Errorf("invalid denied_hosts entry %q", raw)
+	}
+	labels := strings.Split(target, ".")
+	if len(labels) < 2 {
+		return fmt.Errorf("denied_hosts entry %q must be a multi-label domain", raw)
+	}
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return fmt.Errorf("invalid DNS label in denied_hosts entry %q", raw)
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return fmt.Errorf("invalid character in denied_hosts entry %q", raw)
+			}
+		}
+	}
+	return nil
+}
+
+func validateComposableUpstreamProxy(raw string, resolveDNS bool) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		if resolveDNS {
+			return errors.New("upstream_resolve_dns requires upstream_proxy")
+		}
+		return nil
+	}
+	if strings.ContainsAny(trimmed, " \t\r\n\x00") {
+		return errors.New("invalid upstream_proxy URL")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return errors.New("invalid upstream_proxy URL")
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "socks5":
+	default:
+		return errors.New("upstream_proxy scheme must be http, https, or socks5")
+	}
+	if u.Opaque != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Hostname() == "" {
+		return errors.New("upstream_proxy must be a clean scheme://host[:port] URL")
+	}
+	if portStr := u.Port(); portStr != "" {
+		p, pErr := strconv.Atoi(portStr)
+		if pErr != nil || p < 1 || p > 65535 {
+			return errors.New("invalid upstream_proxy port")
+		}
+	}
+	if u.User != nil {
+		user := u.User.Username()
+		pass, _ := u.User.Password()
+		if len(user) > 255 || len(pass) > 255 || strings.ContainsAny(user, "\r\n\x00") || strings.ContainsAny(pass, "\r\n\x00") {
+			return errors.New("invalid upstream_proxy credentials")
+		}
+	}
+	return nil
+}
 func (p ComposableNetworkPolicyConfig) EffectiveMaxResponseBytes() int64 {
 	if p.MaxResponseBytes <= 0 {
 		return defaultComposableEgressMaxResponseBytes
@@ -123,10 +228,21 @@ func (c ComposableFrameCaptureConfig) EffectiveEnabled() bool {
 }
 
 // ComposableUDSConfig configures host-controlled Unix Domain Socket placement
-// for network-isolated Web capabilities on native Linux local Docker.
+// for network-isolated Web capabilities and per-slot egress proxies.
 type ComposableUDSConfig struct {
-	SocketRoot       string `toml:"socket_root" mapstructure:"socket_root"`
-	EgressSocketRoot string `toml:"egress_socket_root" mapstructure:"egress_socket_root"`
+	SocketRoot         string `toml:"socket_root" mapstructure:"socket_root"`
+	EgressSocketRoot   string `toml:"egress_socket_root" mapstructure:"egress_socket_root"`
+	EgressBridgeBinary string `toml:"egress_bridge_binary" mapstructure:"egress_bridge_binary"`
+	EgressBridgePort   int    `toml:"egress_bridge_port" mapstructure:"egress_bridge_port"`
+}
+
+// EffectiveEgressBridgePort returns the container-local loopback port used by
+// sandbox-egress-bridge when egress_bridge_binary is configured (default 18080).
+func (c ComposableUDSConfig) EffectiveEgressBridgePort() int {
+	if c.EgressBridgePort <= 0 {
+		return 18080
+	}
+	return c.EgressBridgePort
 }
 
 // ComposableGatewayConfig configures the dedicated, origin-isolated Web IDE
@@ -330,6 +446,22 @@ func (c ComposableConfig) Validate() error {
 			return errors.New("composable.uds.egress_socket_root must not equal composable.uds.socket_root")
 		}
 	}
+	if c.UDS.EgressBridgeBinary != "" {
+		if c.UDS.EgressSocketRoot == "" {
+			return errors.New("composable.uds.egress_bridge_binary requires composable.uds.egress_socket_root")
+		}
+		if !filepath.IsAbs(c.UDS.EgressBridgeBinary) || filepath.Clean(c.UDS.EgressBridgeBinary) != c.UDS.EgressBridgeBinary || c.UDS.EgressBridgeBinary == "/" {
+			return errors.New("composable.uds.egress_bridge_binary must be a clean non-root absolute path")
+		}
+	}
+	if c.UDS.EgressBridgePort != 0 {
+		if c.UDS.EgressBridgeBinary == "" {
+			return errors.New("composable.uds.egress_bridge_port requires composable.uds.egress_bridge_binary")
+		}
+		if c.UDS.EgressBridgePort < 1024 || c.UDS.EgressBridgePort > 65535 {
+			return errors.New("composable.uds.egress_bridge_port must be between 1024 and 65535")
+		}
+	}
 	if len(c.NetworkPolicies) > maxComposableNetworkPolicies {
 		return fmt.Errorf("composable.network_policies exceeds maximum %d entries", maxComposableNetworkPolicies)
 	}
@@ -337,14 +469,57 @@ func (c ComposableConfig) Validate() error {
 		if !IsValidCapabilityID(ref) {
 			return fmt.Errorf("composable.network_policies contains invalid policy ref %q", ref)
 		}
-		if _, err := netpolicy.New(pol.AllowedHosts, pol.AllowedPorts); err != nil {
-			return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
+		mode := pol.EffectiveMode()
+		switch mode {
+		case NetworkPolicyModeAllowlist:
+			if len(pol.DeniedHosts) > 0 {
+				return fmt.Errorf("composable.network_policies.%s: denied_hosts is only valid when mode=%q", ref, NetworkPolicyModePublicWeb)
+			}
+			if _, err := netpolicy.New(pol.AllowedHosts, pol.AllowedPorts); err != nil {
+				return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
+			}
+		case NetworkPolicyModePublicWeb:
+			if len(pol.AllowedHosts) > 0 {
+				return fmt.Errorf("composable.network_policies.%s: allowed_hosts must be omitted when mode=%q (use mode=%q for explicit host allowlists)", ref, NetworkPolicyModePublicWeb, NetworkPolicyModeAllowlist)
+			}
+			ports := pol.EffectiveAllowedPorts()
+			if len(ports) == 0 || len(ports) > 64 {
+				return fmt.Errorf("composable.network_policies.%s: allowed_ports must contain 1..64 ports", ref)
+			}
+			seenPorts := make(map[int]struct{}, len(ports))
+			for _, port := range ports {
+				if port < 1 || port > 65535 {
+					return fmt.Errorf("composable.network_policies.%s: invalid port %d", ref, port)
+				}
+				if _, dup := seenPorts[port]; dup {
+					return fmt.Errorf("composable.network_policies.%s: duplicate port %d", ref, port)
+				}
+				seenPorts[port] = struct{}{}
+			}
+			if len(pol.DeniedHosts) > maxComposableNetworkPolicyDeniedHosts {
+				return fmt.Errorf("composable.network_policies.%s: denied_hosts exceeds maximum %d entries", ref, maxComposableNetworkPolicyDeniedHosts)
+			}
+			seenDenied := make(map[string]struct{}, len(pol.DeniedHosts))
+			for _, dh := range pol.DeniedHosts {
+				if err := ValidateNetworkPolicyDeniedHost(dh); err != nil {
+					return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
+				}
+				if _, dup := seenDenied[dh]; dup {
+					return fmt.Errorf("composable.network_policies.%s: duplicate denied_hosts entry %q", ref, dh)
+				}
+				seenDenied[dh] = struct{}{}
+			}
+		default:
+			return fmt.Errorf("composable.network_policies.%s: unsupported mode %q (want %q or %q)", ref, pol.Mode, NetworkPolicyModeAllowlist, NetworkPolicyModePublicWeb)
 		}
 		if pol.MaxResponseBytes < 0 || pol.MaxResponseBytes > hardMaxComposableEgressResponseBytes {
 			return fmt.Errorf("composable.network_policies.%s.max_response_bytes must be between 0 and %d", ref, hardMaxComposableEgressResponseBytes)
 		}
 		if pol.TimeoutSeconds < 0 || (pol.TimeoutSeconds > 0 && pol.TimeoutSeconds < 5) || pol.TimeoutSeconds > hardMaxComposableEgressTimeoutSeconds {
 			return fmt.Errorf("composable.network_policies.%s.timeout_seconds must be 0 (default) or between 5 and %d", ref, hardMaxComposableEgressTimeoutSeconds)
+		}
+		if err := validateComposableUpstreamProxy(pol.UpstreamProxy, pol.UpstreamResolveDNS); err != nil {
+			return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
 		}
 	}
 	if c.Gateway.Enabled {
@@ -466,15 +641,21 @@ var (
 		"network_policies":                 {},
 	}
 	allowedComposableUDSKeys = map[string]struct{}{
-		"socket_root":        {},
-		"egress_socket_root": {},
+		"socket_root":          {},
+		"egress_socket_root":   {},
+		"egress_bridge_binary": {},
+		"egress_bridge_port":   {},
 	}
 	allowedComposableNetworkPolicyKeys = map[string]struct{}{
-		"allowed_hosts":      {},
-		"allowed_ports":      {},
-		"allow_redirects":    {},
-		"max_response_bytes": {},
-		"timeout_seconds":    {},
+		"mode":                 {},
+		"allowed_hosts":        {},
+		"denied_hosts":         {},
+		"allowed_ports":        {},
+		"allow_redirects":      {},
+		"max_response_bytes":   {},
+		"timeout_seconds":      {},
+		"upstream_proxy":       {},
+		"upstream_resolve_dns": {},
 	}
 	allowedComposableGatewayKeys = map[string]struct{}{
 		"enabled":                  {},

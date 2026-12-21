@@ -225,3 +225,77 @@ func TestListComposableSlotsFailsClosedOnMissingSlotIDLabel(t *testing.T) {
 		t.Fatal("P0-04: expected ListComposableSlots error when a managed composable container lacks slot ID label")
 	}
 }
+
+func TestComposableSlotEgressBridgeValidationAndEntrypointWrap(t *testing.T) {
+	eng := newFakeEngine()
+	drv, err := newDriver(eng, testOptions())
+	if err != nil {
+		t.Fatalf("newDriver: %v", err)
+	}
+
+	basePlan := func() SlotCreatePlan {
+		return SlotCreatePlan{
+			SlotID:               "slot-egress-bridge",
+			WorkspaceKeyHash:     "a1b2c3d4",
+			SessionID:            "sess-1",
+			SlotGeneration:       1,
+			CapabilityID:         "coding-dev",
+			SpecDigest:           "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+			Image:                "sandbox/coding-dev:local",
+			Command:              []string{"/bin/sh", "-c", "sleep 60"},
+			WorkingDirectory:     "/mnt/user-data/workspace",
+			User:                 "1000:1000",
+			MemoryBytes:          1 << 30,
+			NanoCPUs:             1_000_000_000,
+			PidsLimit:            256,
+			EgressSocketHostDir:  "/tmp/egress/slot-1",
+			EgressBridgeHostPath: "/usr/local/bin/sandbox-egress-bridge",
+			EgressBridgePort:     18080,
+			Env: []string{
+				"SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock",
+				"HTTP_PROXY=http://127.0.0.1:18080",
+				"HTTPS_PROXY=http://127.0.0.1:18080",
+				"http_proxy=http://127.0.0.1:18080",
+				"https_proxy=http://127.0.0.1:18080",
+				"NO_PROXY=localhost,127.0.0.1,::1",
+				"no_proxy=localhost,127.0.0.1,::1",
+			},
+		}
+	}
+
+	if err := drv.CreateComposableSlot(context.Background(), basePlan()); err != nil {
+		t.Fatalf("CreateComposableSlot with egress bridge: %v", err)
+	}
+	wantEP := []string{
+		EgressBridgeContainerTargetPath,
+		"--listen", "127.0.0.1:18080",
+		"--socket", EgressSocketContainerTargetDir + "/egress.sock",
+		"--exec", "--",
+	}
+	if strings.Join(eng.lastCreate.entrypoint, "\x00") != strings.Join(wantEP, "\x00") {
+		t.Fatalf("entrypoint = %v, want %v", eng.lastCreate.entrypoint, wantEP)
+	}
+	foundROBridge := false
+	for _, m := range eng.lastCreate.extraMounts {
+		if m.Target == EgressBridgeContainerTargetPath && m.Source == "/usr/local/bin/sandbox-egress-bridge" && m.ReadOnly {
+			foundROBridge = true
+		}
+	}
+	if !foundROBridge {
+		t.Fatalf("expected read-only bind mount for egress bridge in %+v", eng.lastCreate.extraMounts)
+	}
+
+	// Forged proxy URL must fail closed.
+	forged := basePlan()
+	forged.Env[1] = "HTTP_PROXY=http://evil.example:9999"
+	if err := drv.CreateComposableSlot(context.Background(), forged); err == nil {
+		t.Fatal("expected forged HTTP_PROXY rejected")
+	}
+
+	// Bridge without egress socket dir must fail closed.
+	noSock := basePlan()
+	noSock.EgressSocketHostDir = ""
+	if err := drv.CreateComposableSlot(context.Background(), noSock); err == nil {
+		t.Fatal("expected EgressBridgeHostPath without EgressSocketHostDir rejected")
+	}
+}

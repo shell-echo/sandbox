@@ -52,7 +52,7 @@ func validateProductionComposablePrecheck(
 	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
 		return nil
 	}
-	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.Live.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.Live.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
 		return errors.New("production mode rejects Local Composable / Web IDE / Live / Egress / plugin runtime until production release gates pass")
 	}
 	for id, capCfg := range capsCfg {
@@ -384,7 +384,9 @@ func newComposableRuntime(
 		for _, s := range cat.Summaries() {
 			networkPolicySummaries = append(networkPolicySummaries, composable.NetworkPolicySummary{
 				Ref:            s.Ref,
+				Mode:           s.Mode,
 				AllowedHosts:   s.AllowedHosts,
+				DeniedHosts:    s.DeniedHosts,
 				AllowedPorts:   s.AllowedPorts,
 				AllowRedirects: s.AllowRedirects,
 			})
@@ -428,14 +430,27 @@ func newComposableRuntime(
 		egressProvisioner = egressMgr
 	}
 
+	var egressBridgeHostPath string
+	var egressBridgePort int
+	if compCfg.UDS.EgressBridgeBinary != "" {
+		if err := egress.ValidateBridgeBinaryELF(compCfg.UDS.EgressBridgeBinary); err != nil {
+			_ = egressMgr.Close()
+			return nil, noOpComposableClose, fmt.Errorf("validate composable egress_bridge_binary: %w", err)
+		}
+		egressBridgeHostPath = compCfg.UDS.EgressBridgeBinary
+		egressBridgePort = compCfg.UDS.EffectiveEgressBridgePort()
+	}
+
 	allocator, err := composable.NewDualSlotAllocator(composable.DualSlotAllocatorConfig{
-		Registry:        reg,
-		DirectDriver:    directDriver,
-		SessionMembers:  sessionMembers,
-		SocketDirs:      socketDirs,
-		Egress:          egressProvisioner,
-		WebProber:       webProber,
-		WarmPoolFactory: warmFactory,
+		Registry:             reg,
+		DirectDriver:         directDriver,
+		SessionMembers:       sessionMembers,
+		SocketDirs:           socketDirs,
+		Egress:               egressProvisioner,
+		EgressBridgeHostPath: egressBridgeHostPath,
+		EgressBridgePort:     egressBridgePort,
+		WebProber:            webProber,
+		WarmPoolFactory:      warmFactory,
 	})
 	if err != nil {
 		_ = egressMgr.Close()
@@ -804,24 +819,26 @@ type dockerSlotDriverAdapter struct {
 
 func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable.DirectSlotCreateRequest) error {
 	return a.drv.CreateComposableSlot(ctx, dockerdriver.SlotCreatePlan{
-		SlotID:              req.SlotID,
-		WorkspaceKeyHash:    req.WorkspaceKeyHash,
-		SessionID:           req.SessionID,
-		SlotGeneration:      req.SlotGeneration,
-		CapabilityID:        req.CapabilityID,
-		SpecDigest:          req.SpecDigest,
-		Image:               req.Image,
-		Command:             req.Command,
-		Env:                 req.Env,
-		WorkingDirectory:    req.WorkingDirectory,
-		User:                req.User,
-		MemoryBytes:         req.MemoryBytes,
-		NanoCPUs:            req.NanoCPUs,
-		PidsLimit:           req.PidsLimit,
-		Tmpfs:               req.Tmpfs,
-		WorkspaceMount:      req.WorkspaceMount,
-		SocketHostDir:       req.SocketHostDir,
-		EgressSocketHostDir: req.EgressSocketHostDir,
+		SlotID:               req.SlotID,
+		WorkspaceKeyHash:     req.WorkspaceKeyHash,
+		SessionID:            req.SessionID,
+		SlotGeneration:       req.SlotGeneration,
+		CapabilityID:         req.CapabilityID,
+		SpecDigest:           req.SpecDigest,
+		Image:                req.Image,
+		Command:              req.Command,
+		Env:                  req.Env,
+		WorkingDirectory:     req.WorkingDirectory,
+		User:                 req.User,
+		MemoryBytes:          req.MemoryBytes,
+		NanoCPUs:             req.NanoCPUs,
+		PidsLimit:            req.PidsLimit,
+		Tmpfs:                req.Tmpfs,
+		WorkspaceMount:       req.WorkspaceMount,
+		SocketHostDir:        req.SocketHostDir,
+		EgressSocketHostDir:  req.EgressSocketHostDir,
+		EgressBridgeHostPath: req.EgressBridgeHostPath,
+		EgressBridgePort:     req.EgressBridgePort,
 	})
 }
 

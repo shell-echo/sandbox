@@ -9,6 +9,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/big"
@@ -480,5 +482,495 @@ func TestSocketManager_ValidationAndCleanupOnlyMode(t *testing.T) {
 	}
 	if _, _, err := mgr.StartSlotEgress("slot-1", 0, "p1"); !errors.Is(err, ErrInvalidPolicy) {
 		t.Fatalf("zero slotGen err = %v, want ErrInvalidPolicy", err)
+	}
+}
+
+type recordingDialer struct {
+	targetAddr string
+	lastAddr   string
+}
+
+func (d *recordingDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	d.lastAddr = addr
+	var nd net.Dialer
+	return nd.DialContext(ctx, network, d.targetAddr)
+}
+
+func TestEgressProxy_PublicWebModeSSRFDeniedHostsAndSNI(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("public-ok"))
+		case "/huge":
+			w.Header().Set("Content-Length", "99999")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("should-not-matter"))
+		case "/huge-chunked":
+			w.WriteHeader(http.StatusOK)
+			if fl, ok := w.(http.Flusher); ok {
+				fl.Flush()
+			}
+			_, _ = w.Write([]byte(strings.Repeat("x", 2048)))
+		case "/redir-meta":
+			w.Header().Set("Location", "http://169.254.169.254/latest/meta-data/")
+			w.WriteHeader(http.StatusFound)
+		case "/redir-denied":
+			w.Header().Set("Location", "http://sub.blocked.example.com/secret")
+			w.WriteHeader(http.StatusFound)
+		case "/redir-public":
+			w.Header().Set("Location", "https://allowed-next.example.com/v2")
+			w.WriteHeader(http.StatusFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	cat, err := CompileCatalog(map[string]config.ComposableNetworkPolicyConfig{
+		"public-research": {
+			Mode:             config.NetworkPolicyModePublicWeb,
+			DeniedHosts:      []string{"blocked.example.com", "*.wild.example.org"},
+			AllowRedirects:   true,
+			MaxResponseBytes: 1024,
+		},
+		"strict-allow": {
+			AllowedHosts: []string{"docs.example.com"},
+			AllowedPorts: []int{443},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CompileCatalog: %v", err)
+	}
+
+	// Verify PolicySummary exposes mode and denied_hosts accurately.
+	summaries := cat.Summaries()
+	if len(summaries) != 2 {
+		t.Fatalf("Summaries len = %d, want 2", len(summaries))
+	}
+	if summaries[0].Ref != "public-research" || summaries[0].Mode != "public_web" || len(summaries[0].DeniedHosts) != 2 {
+		t.Fatalf("unexpected public-research summary: %+v", summaries[0])
+	}
+	if summaries[1].Ref != "strict-allow" || summaries[1].Mode != "allowlist" {
+		t.Fatalf("unexpected strict-allow summary: %+v", summaries[1])
+	}
+
+	pol, _ := cat.Get("public-research")
+	resolver := staticResolver{
+		answers: map[string][]net.IPAddr{
+			"research.example.com":    {{IP: net.ParseIP("93.184.216.34")}},
+			"notblocked.example.com":  {{IP: net.ParseIP("93.184.216.34")}},
+			"wild.example.org":        {{IP: net.ParseIP("93.184.216.34")}},
+			"notwild.example.org":     {{IP: net.ParseIP("93.184.216.34")}},
+			"priv-v4.example.com":     {{IP: net.ParseIP("10.0.0.5")}},
+			"loopback.example.com":    {{IP: net.ParseIP("127.0.0.1")}},
+			"meta-v4.example.com":     {{IP: net.ParseIP("169.254.169.254")}},
+			"nat64-meta.example.com":  {{IP: net.ParseIP("64:ff9b::169.254.169.254")}},
+			"mapped-loop.example.com": {{IP: net.ParseIP("::ffff:127.0.0.1")}},
+			"mixed.example.com":       {{IP: net.ParseIP("93.184.216.34")}, {IP: net.ParseIP("192.168.1.1")}},
+			"blocked.example.com":     {{IP: net.ParseIP("93.184.216.34")}},
+			"sub.blocked.example.com": {{IP: net.ParseIP("93.184.216.34")}},
+			"a.wild.example.org":      {{IP: net.ParseIP("93.184.216.34")}},
+		},
+	}
+	dialer := &recordingDialer{targetAddr: upURL.Host}
+	proxy := NewProxy(pol, resolver, dialer)
+	proxySrv := httptest.NewServer(proxy)
+	defer proxySrv.Close()
+	proxyURL, _ := url.Parse(proxySrv.URL)
+	client := &http.Client{
+		Transport:     &http.Transport{Proxy: http.ProxyURL(proxyURL)},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+
+	// 1. Public FQDN allowed and dialed strictly by validated IP (anti-DNS-rebinding).
+	for _, allowedHost := range []string{"research.example.com", "notblocked.example.com", "wild.example.org", "notwild.example.org"} {
+		resp, err := client.Get("http://" + allowedHost + "/ok")
+		if err != nil {
+			t.Fatalf("GET %s: %v", allowedHost, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(body) != "public-ok" {
+			t.Fatalf("GET %s = %d %q, want 200 public-ok", allowedHost, resp.StatusCode, string(body))
+		}
+		if dialer.lastAddr != "93.184.216.34:80" {
+			t.Fatalf("dialer received %q, want literal validated IP 93.184.216.34:80", dialer.lastAddr)
+		}
+	}
+
+	// 2. Hard-denied destinations: bare IPs, single-label hosts, reserved internal suffixes,
+	//    denied_hosts (exact + subdomains), disallowed ports, and private/metadata/NAT64 DNS answers.
+	deniedURLs := []string{
+		"http://169.254.169.254/latest/meta-data/",
+		"http://93.184.216.34/ok",
+		"http://[::1]/ok",
+		"http://localhost/ok",
+		"http://metadata/ok",
+		"http://2130706433/ok",
+		"http://sub.localhost/ok",
+		"http://printer.local/ok",
+		"http://metadata.google.internal/ok",
+		"http://router.home.arpa/ok",
+		"http://api.default.svc.cluster.local/ok",
+		"http://nas.lan/ok",
+		"http://hidden.onion/ok",
+		"http://blocked.example.com/ok",
+		"http://sub.blocked.example.com/ok",
+		"http://a.wild.example.org/ok",
+		"http://research.example.com:8080/ok",
+		"http://priv-v4.example.com/ok",
+		"http://loopback.example.com/ok",
+		"http://meta-v4.example.com/ok",
+		"http://nat64-meta.example.com/ok",
+		"http://mapped-loop.example.com/ok",
+		"http://mixed.example.com/ok",
+	}
+	for _, u := range deniedURLs {
+		resp, err := client.Get(u)
+		if err != nil {
+			t.Fatalf("GET %s failed: %v", u, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("GET %s status = %d, want 403 Forbidden", u, resp.StatusCode)
+		}
+	}
+
+	// 3. Redirect re-checking blocks metadata & denied_hosts targets, allows public FQDN.
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/redir-meta", http.StatusForbidden},
+		{"/redir-denied", http.StatusForbidden},
+		{"/redir-public", http.StatusFound},
+		{"/huge", http.StatusBadGateway},
+	} {
+		resp, err := client.Get("http://research.example.com" + tc.path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", tc.path, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Fatalf("GET %s status = %d, want %d", tc.path, resp.StatusCode, tc.want)
+		}
+	}
+
+	// 3b. Chunked/unknown-length response exceeding MaxResponseBytes aborts transfer
+	//     instead of returning a silently truncated 200 OK.
+	chunkResp, chunkErr := client.Get("http://research.example.com/huge-chunked")
+	if chunkErr == nil {
+		_, readErr := io.ReadAll(chunkResp.Body)
+		_ = chunkResp.Body.Close()
+		if readErr == nil {
+			t.Fatal("expected read error on oversized chunked response, got clean EOF")
+		}
+	}
+
+	// 4. HTTPS CONNECT enforces TLS ClientHello SNI in public_web mode.
+	tlsAddr, closeTLS := makeSelfSignedTLSServer(t, "research.example.com", func(c net.Conn) {
+		_, _ = c.Write([]byte("PONG"))
+	})
+	defer closeTLS()
+	connectProxy := NewProxy(pol, resolver, redirectDialer{targetAddr: tlsAddr})
+	connectSrv := httptest.NewServer(connectProxy)
+	defer connectSrv.Close()
+	connectAddr := strings.TrimPrefix(connectSrv.URL, "http://")
+
+	// Matching SNI succeeds.
+	cGood, _, statusGood := dialConnectTunnel(t, connectAddr, "research.example.com:443")
+	if !strings.Contains(statusGood, "200") {
+		t.Fatalf("CONNECT good status = %q", statusGood)
+	}
+	tlsGood := tls.Client(cGood, &tls.Config{ServerName: "research.example.com", InsecureSkipVerify: true})
+	_ = cGood.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := tlsGood.Handshake(); err != nil {
+		t.Fatalf("expected matching SNI handshake to succeed in public_web mode, got %v", err)
+	}
+	_ = tlsGood.Close()
+
+	// Mismatched SNI must be rejected.
+	cBad, _, statusBad := dialConnectTunnel(t, connectAddr, "research.example.com:443")
+	if !strings.Contains(statusBad, "200") {
+		t.Fatalf("CONNECT bad status = %q", statusBad)
+	}
+	tlsBad := tls.Client(cBad, &tls.Config{ServerName: "evil.example.com", InsecureSkipVerify: true})
+	_ = cBad.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := tlsBad.Handshake(); err == nil {
+		t.Fatal("expected TLS handshake failure on SNI mismatch in public_web mode")
+	}
+	_ = cBad.Close()
+}
+
+func TestEgressProxy_UpstreamProxyHTTPConnectAndSOCKS5Security(t *testing.T) {
+	// 1. Mock HTTP/CONNECT upstream proxy verifying Proxy-Authorization and bridging
+	//    CONNECT to a local self-signed TLS server.
+	tlsAddr, closeTLS := makeSelfSignedTLSServer(t, "research.example.com", func(c net.Conn) {
+		_, _ = c.Write([]byte("VIA-UPSTREAM"))
+	})
+	defer closeTLS()
+
+	var (
+		upstreamCalls     int
+		lastProxyAuth     string
+		lastConnectTarget string
+		lastHTTPReqTarget string
+		lastHTTPReqHost   string
+	)
+	httpOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastHTTPReqHost = r.Host
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("http-via-upstream"))
+	}))
+	defer httpOrigin.Close()
+	httpOriginAddr := strings.TrimPrefix(httpOrigin.URL, "http://")
+
+	upProxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls++
+		lastProxyAuth = r.Header.Get("Proxy-Authorization")
+		if r.Method == http.MethodConnect {
+			lastConnectTarget = r.Host
+			destAddr := tlsAddr
+			if strings.HasSuffix(r.Host, ":80") {
+				destAddr = httpOriginAddr
+			}
+			dest, err := net.Dial("tcp", destAddr)
+			if err != nil {
+				http.Error(w, "dial failed", http.StatusBadGateway)
+				return
+			}
+			hj, _ := w.(http.Hijacker)
+			c, rw, err := hj.Hijack()
+			if err != nil {
+				_ = dest.Close()
+				return
+			}
+			defer func() { _ = c.Close(); _ = dest.Close() }()
+			_, _ = rw.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n")
+			_ = rw.Flush()
+			done := make(chan struct{}, 2)
+			go func() { _, _ = io.Copy(dest, rw); done <- struct{}{} }()
+			go func() { _, _ = io.Copy(c, dest); done <- struct{}{} }()
+			<-done
+			return
+		}
+		lastHTTPReqTarget = r.URL.Host
+		lastHTTPReqHost = r.Host
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("http-via-upstream"))
+	}))
+	defer upProxySrv.Close()
+	upAddr := strings.TrimPrefix(upProxySrv.URL, "http://")
+
+	cat, err := CompileCatalog(map[string]config.ComposableNetworkPolicyConfig{
+		"up-strict": {
+			Mode:          config.NetworkPolicyModePublicWeb,
+			DeniedHosts:   []string{"blocked.example.com"},
+			UpstreamProxy: "http://opuser:opsecret@" + upAddr,
+		},
+		"up-resolve": {
+			Mode:               config.NetworkPolicyModePublicWeb,
+			UpstreamProxy:      "http://opuser:opsecret@" + upAddr,
+			UpstreamResolveDNS: true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CompileCatalog: %v", err)
+	}
+
+	// PolicySummary MUST NOT leak upstream_proxy URL or credentials.
+	rawSummaries, _ := json.Marshal(cat.Summaries())
+	for _, secret := range []string{"opuser", "opsecret", upAddr, "upstream_proxy"} {
+		if strings.Contains(string(rawSummaries), secret) {
+			t.Fatalf("PolicySummary leaked %q: %s", secret, string(rawSummaries))
+		}
+	}
+
+	resolver := staticResolver{
+		answers: map[string][]net.IPAddr{
+			"research.example.com": {{IP: net.ParseIP("93.184.216.34")}},
+			"fakeip.example.com":   {{IP: net.ParseIP("198.18.0.10")}},
+			"priv.example.com":     {{IP: net.ParseIP("10.0.0.8")}},
+			"meta.example.com":     {{IP: net.ParseIP("169.254.169.254")}},
+		},
+	}
+
+	polStrict, _ := cat.Get("up-strict")
+	strictProxy := NewProxy(polStrict, resolver, &net.Dialer{Timeout: 3 * time.Second})
+	strictSrv := httptest.NewServer(strictProxy)
+	defer strictSrv.Close()
+	strictURL, _ := url.Parse(strictSrv.URL)
+	strictClient := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(strictURL)}}
+
+	// Denied targets MUST fail closed BEFORE contacting upstream proxy.
+	for _, bad := range []string{
+		"http://169.254.169.254/latest",
+		"http://localhost/admin",
+		"http://metadata.google.internal/x",
+		"http://blocked.example.com/x",
+		"http://priv.example.com/x",
+		"http://meta.example.com/x",
+		"http://fakeip.example.com/x",
+		"http://unresolvable.example.com/x",
+	} {
+		resp, err := strictClient.Get(bad)
+		if err != nil {
+			t.Fatalf("GET %s: %v", bad, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("GET %s = %d, want 403", bad, resp.StatusCode)
+		}
+	}
+	if upstreamCalls != 0 {
+		t.Fatalf("upstream proxy was called %d times for denied targets, want 0", upstreamCalls)
+	}
+
+	// Allowed HTTP GET routes through upstream proxy with operator credentials
+	// (and strips attacker-supplied Proxy-Authorization).
+	req, _ := http.NewRequest(http.MethodGet, "http://research.example.com/ok", nil)
+	req.Header.Set("Proxy-Authorization", "Bearer attacker-token")
+	resp, err := strictClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET allowed via upstream: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "http-via-upstream" {
+		t.Fatalf("GET via upstream = %d %q", resp.StatusCode, string(body))
+	}
+	if !strings.HasPrefix(lastProxyAuth, "Basic ") || strings.Contains(lastProxyAuth, "attacker") {
+		t.Fatalf("unexpected upstream Proxy-Authorization: %q", lastProxyAuth)
+	}
+	if lastConnectTarget != "93.184.216.34:80" || lastHTTPReqHost != "research.example.com" {
+		t.Fatalf("strict HTTP upstream connect=%q originHost=%q, want 93.184.216.34:80 and research.example.com", lastConnectTarget, lastHTTPReqHost)
+	}
+	_ = lastHTTPReqTarget
+
+	// Allowed HTTPS CONNECT via upstream proxy succeeds on matching SNI and fails on mismatch.
+	strictHost := strings.TrimPrefix(strictSrv.URL, "http://")
+	cOK, _, statusOK := dialConnectTunnel(t, strictHost, "research.example.com:443")
+	if !strings.Contains(statusOK, "200") {
+		t.Fatalf("CONNECT via upstream status = %q", statusOK)
+	}
+	tlsOK := tls.Client(cOK, &tls.Config{ServerName: "research.example.com", InsecureSkipVerify: true})
+	_ = cOK.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := tlsOK.Handshake(); err != nil {
+		t.Fatalf("TLS handshake via upstream failed: %v", err)
+	}
+	msg := make([]byte, 12)
+	_, _ = io.ReadFull(tlsOK, msg)
+	_ = tlsOK.Close()
+	if string(msg) != "VIA-UPSTREAM" || lastConnectTarget != "93.184.216.34:443" {
+		t.Fatalf("unexpected CONNECT via upstream: msg=%q target=%q (want validated IP 93.184.216.34:443)", string(msg), lastConnectTarget)
+	}
+
+	cBadSNI, _, _ := dialConnectTunnel(t, strictHost, "research.example.com:443")
+	tlsBadSNI := tls.Client(cBadSNI, &tls.Config{ServerName: "other.example.com", InsecureSkipVerify: true})
+	_ = cBadSNI.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := tlsBadSNI.Handshake(); err == nil {
+		t.Fatal("expected SNI mismatch failure via upstream proxy")
+	}
+	_ = cBadSNI.Close()
+
+	// 2. UpstreamResolveDNS=true tolerates fake-IP (198.18.0.0/15) & NXDOMAIN,
+	//    but STILL blocks real private/metadata/loopback/internal hosts.
+	polRes, _ := cat.Get("up-resolve")
+	resProxy := NewProxy(polRes, resolver, &net.Dialer{Timeout: 3 * time.Second})
+	resSrv := httptest.NewServer(resProxy)
+	defer resSrv.Close()
+	resURL, _ := url.Parse(resSrv.URL)
+	resClient := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(resURL)}}
+
+	for _, allowed := range []string{"http://fakeip.example.com/ok", "http://unresolvable.example.com/ok"} {
+		r, err := resClient.Get(allowed)
+		if err != nil {
+			t.Fatalf("resolveDNS GET %s: %v", allowed, err)
+		}
+		_ = r.Body.Close()
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("resolveDNS GET %s = %d, want 200", allowed, r.StatusCode)
+		}
+	}
+	for _, stillDenied := range []string{"http://priv.example.com/x", "http://meta.example.com/x", "http://127.0.0.1/x", "http://metadata.google.internal/x"} {
+		r, err := resClient.Get(stillDenied)
+		if err != nil {
+			t.Fatalf("resolveDNS GET %s: %v", stillDenied, err)
+		}
+		_ = r.Body.Close()
+		if r.StatusCode != http.StatusForbidden {
+			t.Fatalf("resolveDNS GET %s = %d, want 403", stillDenied, r.StatusCode)
+		}
+	}
+
+	// 3. SOCKS5 upstream proxy: verify ATYP=IPv4 (0x01) when UpstreamResolveDNS=false.
+	socksLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = socksLn.Close() }()
+	atypCh := make(chan byte, 1)
+	go func() {
+		c, err := socksLn.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		var greet [3]byte
+		if _, err := io.ReadFull(c, greet[:]); err != nil {
+			return
+		}
+		_, _ = c.Write([]byte{0x05, 0x00})
+		var hdr [4]byte
+		if _, err := io.ReadFull(c, hdr[:]); err != nil {
+			return
+		}
+		atypCh <- hdr[3]
+		if hdr[3] == 0x01 {
+			var ipPort [6]byte
+			_, _ = io.ReadFull(c, ipPort[:])
+		}
+		resp := []byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0}
+		binary.BigEndian.PutUint16(resp[8:10], 443)
+		_, _ = c.Write(resp)
+		dest, err := net.Dial("tcp", tlsAddr)
+		if err != nil {
+			return
+		}
+		defer func() { _ = dest.Close() }()
+		done := make(chan struct{}, 2)
+		go func() { _, _ = io.Copy(dest, c); done <- struct{}{} }()
+		go func() { _, _ = io.Copy(c, dest); done <- struct{}{} }()
+		<-done
+	}()
+
+	socksCat, err := CompileCatalog(map[string]config.ComposableNetworkPolicyConfig{
+		"socks-strict": {
+			Mode:          config.NetworkPolicyModePublicWeb,
+			UpstreamProxy: "socks5://" + socksLn.Addr().String(),
+		},
+	})
+	if err != nil {
+		t.Fatalf("CompileCatalog(socks): %v", err)
+	}
+	socksPol, _ := socksCat.Get("socks-strict")
+	socksProxy := NewProxy(socksPol, resolver, &net.Dialer{Timeout: 3 * time.Second})
+	socksSrv := httptest.NewServer(socksProxy)
+	defer socksSrv.Close()
+
+	cSocks, _, stSocks := dialConnectTunnel(t, strings.TrimPrefix(socksSrv.URL, "http://"), "research.example.com:443")
+	if !strings.Contains(stSocks, "200") {
+		t.Fatalf("SOCKS CONNECT status = %q", stSocks)
+	}
+	tlsSocks := tls.Client(cSocks, &tls.Config{ServerName: "research.example.com", InsecureSkipVerify: true})
+	_ = cSocks.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := tlsSocks.Handshake(); err != nil {
+		t.Fatalf("SOCKS TLS handshake failed: %v", err)
+	}
+	_ = tlsSocks.Close()
+	if gotATYP := <-atypCh; gotATYP != 0x01 {
+		t.Fatalf("SOCKS5 strict mode ATYP = 0x%02x, want 0x01 (validated IPv4)", gotATYP)
 	}
 }

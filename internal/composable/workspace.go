@@ -65,7 +65,9 @@ var (
 // outbound network allowlist policy.
 type NetworkPolicySummary struct {
 	Ref            string   `json:"ref"`
+	Mode           string   `json:"mode"`
 	AllowedHosts   []string `json:"allowed_hosts"`
+	DeniedHosts    []string `json:"denied_hosts,omitempty"`
 	AllowedPorts   []int    `json:"allowed_ports"`
 	AllowRedirects bool     `json:"allow_redirects"`
 }
@@ -456,9 +458,15 @@ func (m *Manager) ListNetworkPolicies() []NetworkPolicySummary {
 	out := make([]NetworkPolicySummary, 0, len(m.networkPolicyOrder))
 	for _, ref := range m.networkPolicyOrder {
 		p := m.networkPolicies[ref]
+		mode := p.Mode
+		if mode == "" {
+			mode = config.NetworkPolicyModeAllowlist
+		}
 		out = append(out, NetworkPolicySummary{
 			Ref:            p.Ref,
+			Mode:           mode,
 			AllowedHosts:   append([]string(nil), p.AllowedHosts...),
+			DeniedHosts:    append([]string(nil), p.DeniedHosts...),
 			AllowedPorts:   append([]int(nil), p.AllowedPorts...),
 			AllowRedirects: p.AllowRedirects,
 		})

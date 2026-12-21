@@ -20,32 +20,35 @@ import (
 // SocketContainerTargetDir is the fixed container mount target for per-slot
 // host-controlled Unix Domain Socket directories.
 const (
-	SocketContainerTargetDir       = "/run/sandbox-cap"
-	EgressSocketContainerTargetDir = "/run/sandbox-egress"
+	SocketContainerTargetDir        = "/run/sandbox-cap"
+	EgressSocketContainerTargetDir  = "/run/sandbox-egress"
+	EgressBridgeContainerTargetPath = "/run/sandbox-egress-bridge"
 )
 
 // SlotCreatePlan is a compiled, server-validated execution plan for one
 // Composable capability slot container. It never exposes arbitrary Docker
 // HostConfig fields to callers.
 type SlotCreatePlan struct {
-	SlotID              string
-	WorkspaceKeyHash    string
-	SessionID           string
-	SlotGeneration      uint64
-	CapabilityID        string
-	SpecDigest          string
-	Image               string
-	Command             []string
-	Env                 []string
-	WorkingDirectory    string
-	User                string
-	MemoryBytes         int64
-	NanoCPUs            int64
-	PidsLimit           int64
-	Tmpfs               map[string]string
-	WorkspaceMount      *instance.WorkspaceMountPlan
-	SocketHostDir       string
-	EgressSocketHostDir string
+	SlotID               string
+	WorkspaceKeyHash     string
+	SessionID            string
+	SlotGeneration       uint64
+	CapabilityID         string
+	SpecDigest           string
+	Image                string
+	Command              []string
+	Env                  []string
+	WorkingDirectory     string
+	User                 string
+	MemoryBytes          int64
+	NanoCPUs             int64
+	PidsLimit            int64
+	Tmpfs                map[string]string
+	WorkspaceMount       *instance.WorkspaceMountPlan
+	SocketHostDir        string
+	EgressSocketHostDir  string
+	EgressBridgeHostPath string
+	EgressBridgePort     int
 }
 
 // SlotObservation captures the runtime status, PID, ownership labels, and
@@ -115,8 +118,23 @@ func (p SlotCreatePlan) validate() error {
 			return errors.New("egress_socket_host_dir must be a clean non-root absolute path")
 		}
 	}
-	if len(p.Env) > capabilities.MaxEnvEntries+2 {
+	if p.EgressBridgeHostPath != "" {
+		if p.EgressSocketHostDir == "" {
+			return errors.New("egress_bridge_host_path requires egress_socket_host_dir")
+		}
+		if !filepath.IsAbs(p.EgressBridgeHostPath) || filepath.Clean(p.EgressBridgeHostPath) != p.EgressBridgeHostPath || p.EgressBridgeHostPath == "/" {
+			return errors.New("egress_bridge_host_path must be a clean non-root absolute path")
+		}
+		if p.EgressBridgePort < 1024 || p.EgressBridgePort > 65535 {
+			return errors.New("egress_bridge_port must be between 1024 and 65535")
+		}
+	}
+	if len(p.Env) > capabilities.MaxEnvEntries+8 {
 		return errors.New("env entry count exceeds limit")
+	}
+	expectedBridgeProxyURL := ""
+	if p.EgressBridgeHostPath != "" {
+		expectedBridgeProxyURL = fmt.Sprintf("http://127.0.0.1:%d", p.EgressBridgePort)
 	}
 	for _, entry := range p.Env {
 		k, v, ok := strings.Cut(entry, "=")
@@ -134,6 +152,20 @@ func (p SlotCreatePlan) validate() error {
 				return fmt.Errorf("invalid SANDBOX_EGRESS_SOCKET value %q", v)
 			}
 			continue
+		}
+		if expectedBridgeProxyURL != "" {
+			switch k {
+			case "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy":
+				if v != expectedBridgeProxyURL {
+					return fmt.Errorf("invalid %s value %q", k, v)
+				}
+				continue
+			case "NO_PROXY", "no_proxy":
+				if v != "localhost,127.0.0.1,::1" {
+					return fmt.Errorf("invalid %s value %q", k, v)
+				}
+				continue
+			}
 		}
 		if err := capabilities.ValidateEnvEntry(k, v); err != nil {
 			return err
@@ -214,6 +246,23 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 		})
 	}
 
+	var entrypoint []string
+	if plan.EgressBridgeHostPath != "" {
+		extraMounts = append(extraMounts, mount.Mount{
+			Type:        mount.TypeBind,
+			Source:      plan.EgressBridgeHostPath,
+			Target:      EgressBridgeContainerTargetPath,
+			ReadOnly:    true,
+			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
+		})
+		entrypoint = []string{
+			EgressBridgeContainerTargetPath,
+			"--listen", fmt.Sprintf("127.0.0.1:%d", plan.EgressBridgePort),
+			"--socket", EgressSocketContainerTargetDir + "/egress.sock",
+			"--exec", "--",
+		}
+	}
+
 	tmpfsCopy := applyWorkloadTmpfsOwnership(plan.Tmpfs, plan.User)
 	if len(tmpfsCopy) == 0 {
 		tmpfsCopy = map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"}
@@ -233,6 +282,7 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 		name:           containerName(plan.SlotID),
 		runtime:        d.options.OCIRuntime,
 		image:          plan.Image,
+		entrypoint:     entrypoint,
 		command:        append([]string(nil), plan.Command...),
 		env:            append([]string(nil), plan.Env...),
 		workingDir:     plan.WorkingDirectory,

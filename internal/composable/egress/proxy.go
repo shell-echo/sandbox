@@ -54,21 +54,29 @@ var (
 	ErrInvalidPolicy = errors.New("invalid network policy configuration")
 )
 
-// CompiledPolicy is an immutable, validated outbound allowlist policy.
+// CompiledPolicy is an immutable, validated Local Composable outbound policy.
 type CompiledPolicy struct {
 	Ref              string
+	Mode             string
 	Policy           netpolicy.Policy
 	AllowedHosts     []string
+	DeniedHosts      []string
+	deniedExact      map[string]struct{}
+	deniedSuffixes   []string
 	AllowedPorts     []int
+	allowedPortsMap  map[int]struct{}
 	AllowRedirects   bool
 	MaxResponseBytes int64
 	Timeout          time.Duration
+	Upstream         *upstreamProxyConfig
 }
 
 // PolicySummary is the safe public descriptor returned by discovery APIs.
 type PolicySummary struct {
 	Ref            string   `json:"ref"`
+	Mode           string   `json:"mode"`
 	AllowedHosts   []string `json:"allowed_hosts"`
+	DeniedHosts    []string `json:"denied_hosts,omitempty"`
 	AllowedPorts   []int    `json:"allowed_ports"`
 	AllowRedirects bool     `json:"allow_redirects"`
 }
@@ -78,6 +86,126 @@ type PolicySummary struct {
 type Catalog struct {
 	policies map[string]CompiledPolicy
 	order    []string
+}
+
+var reservedInternalSuffixes = []string{
+	".localhost",
+	".local",
+	".localdomain",
+	".internal",
+	".arpa",
+	".lan",
+	".home",
+	".intranet",
+	".corp",
+	".cluster.local",
+	".svc",
+	".invalid",
+	".onion",
+}
+
+func isValidPublicFQDN(host string) bool {
+	if host == "" || len(host) > 253 || host != strings.ToLower(strings.TrimSpace(host)) {
+		return false
+	}
+	if strings.Contains(host, "..") || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return false
+	}
+	if net.ParseIP(host) != nil {
+		return false
+	}
+	if host == "localhost" {
+		return false
+	}
+	for _, suffix := range reservedInternalSuffixes {
+		if strings.HasSuffix(host, suffix) {
+			return false
+		}
+	}
+	labels := strings.Split(host, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	// Reject all-numeric TLDs (also defeats dotted-decimal/octal/hex IPv4 tricks).
+	tld := labels[len(labels)-1]
+	allDigits := true
+	for i := 0; i < len(tld); i++ {
+		if tld[i] < '0' || tld[i] > '9' {
+			allDigits = false
+			break
+		}
+	}
+	return !allDigits
+}
+
+// AllowsHostPort checks whether host and port are permitted before DNS resolution.
+func (c CompiledPolicy) AllowsHostPort(host string, port int) bool {
+	if _, ok := c.allowedPortsMap[port]; !ok {
+		return false
+	}
+	if c.Mode == config.NetworkPolicyModePublicWeb {
+		if !isValidPublicFQDN(host) {
+			return false
+		}
+		if _, blocked := c.deniedExact[host]; blocked {
+			return false
+		}
+		for _, suffix := range c.deniedSuffixes {
+			if strings.HasSuffix(host, suffix) {
+				return false
+			}
+		}
+		return true
+	}
+	return slices.Contains(c.Policy.AllowedHosts, host)
+}
+
+// DialContext performs single-resolution DNS validation and dials only an
+// already-verified public IP address, preventing SSRF and DNS rebinding in
+// both allowlist and public_web modes.
+func (c CompiledPolicy) DialContext(ctx context.Context, resolver netpolicy.IPResolver, dialer netpolicy.ContextDialer, host string, port int) (net.Conn, error) {
+	if c.Mode != config.NetworkPolicyModePublicWeb {
+		return c.Policy.DialContext(ctx, resolver, dialer, host, port)
+	}
+	if ctx == nil || resolver == nil || dialer == nil {
+		return nil, netpolicy.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !c.AllowsHostPort(host, port) {
+		return nil, netpolicy.ErrDenied
+	}
+	answers, err := resolver.LookupIPAddr(ctx, host)
+	if err != nil || len(answers) == 0 || len(answers) > 32 {
+		return nil, netpolicy.ErrDenied
+	}
+	for _, answer := range answers {
+		if netpolicy.IsBlockedIP(answer.IP) {
+			return nil, netpolicy.ErrDenied
+		}
+	}
+	for _, answer := range answers {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		conn, dialErr := dialer.DialContext(ctx, "tcp", net.JoinHostPort(answer.IP.String(), strconv.Itoa(port)))
+		if dialErr == nil {
+			return conn, nil
+		}
+	}
+	return nil, netpolicy.ErrDial
 }
 
 // CompileCatalog validates and compiles operator-configured network policies.
@@ -90,22 +218,99 @@ func CompileCatalog(raw map[string]config.ComposableNetworkPolicyConfig) (*Catal
 		if !config.IsValidCapabilityID(ref) {
 			return nil, fmt.Errorf("%w: invalid policy ref %q", ErrInvalidPolicy, ref)
 		}
-		np, err := netpolicy.New(cfg.AllowedHosts, cfg.AllowedPorts)
-		if err != nil {
-			return nil, fmt.Errorf("%w: policy %q: %v", ErrInvalidPolicy, ref, err)
+		upstreamCfg, upErr := parseUpstreamProxyConfig(cfg.UpstreamProxy, cfg.UpstreamResolveDNS)
+		if upErr != nil {
+			return nil, fmt.Errorf("%w: policy %q: %v", ErrInvalidPolicy, ref, upErr)
 		}
-		ports := append([]int(nil), cfg.AllowedPorts...)
-		slices.Sort(ports)
-		hosts := append([]string(nil), np.AllowedHosts...)
-		slices.Sort(hosts)
-		cat.policies[ref] = CompiledPolicy{
-			Ref:              ref,
-			Policy:           np,
-			AllowedHosts:     hosts,
-			AllowedPorts:     ports,
-			AllowRedirects:   cfg.AllowRedirects,
-			MaxResponseBytes: cfg.EffectiveMaxResponseBytes(),
-			Timeout:          time.Duration(cfg.EffectiveTimeoutSeconds()) * time.Second,
+		mode := cfg.EffectiveMode()
+		switch mode {
+		case config.NetworkPolicyModeAllowlist:
+			if len(cfg.DeniedHosts) > 0 {
+				return nil, fmt.Errorf("%w: policy %q: denied_hosts is only valid in public_web mode", ErrInvalidPolicy, ref)
+			}
+			np, err := netpolicy.New(cfg.AllowedHosts, cfg.AllowedPorts)
+			if err != nil {
+				return nil, fmt.Errorf("%w: policy %q: %v", ErrInvalidPolicy, ref, err)
+			}
+			ports := append([]int(nil), cfg.AllowedPorts...)
+			slices.Sort(ports)
+			hosts := append([]string(nil), np.AllowedHosts...)
+			slices.Sort(hosts)
+			portsMap := make(map[int]struct{}, len(ports))
+			for _, port := range ports {
+				portsMap[port] = struct{}{}
+			}
+			cat.policies[ref] = CompiledPolicy{
+				Ref:              ref,
+				Mode:             config.NetworkPolicyModeAllowlist,
+				Policy:           np,
+				AllowedHosts:     hosts,
+				AllowedPorts:     ports,
+				allowedPortsMap:  portsMap,
+				AllowRedirects:   cfg.AllowRedirects,
+				MaxResponseBytes: cfg.EffectiveMaxResponseBytes(),
+				Timeout:          time.Duration(cfg.EffectiveTimeoutSeconds()) * time.Second,
+				Upstream:         upstreamCfg,
+			}
+		case config.NetworkPolicyModePublicWeb:
+			if len(cfg.AllowedHosts) > 0 {
+				return nil, fmt.Errorf("%w: policy %q: allowed_hosts must be omitted in public_web mode", ErrInvalidPolicy, ref)
+			}
+			ports := cfg.EffectiveAllowedPorts()
+			if len(ports) == 0 || len(ports) > 64 {
+				return nil, fmt.Errorf("%w: policy %q: invalid allowed_ports count", ErrInvalidPolicy, ref)
+			}
+			portsMap := make(map[int]struct{}, len(ports))
+			for _, port := range ports {
+				if port < 1 || port > 65535 {
+					return nil, fmt.Errorf("%w: policy %q: invalid port %d", ErrInvalidPolicy, ref, port)
+				}
+				if _, dup := portsMap[port]; dup {
+					return nil, fmt.Errorf("%w: policy %q: duplicate port %d", ErrInvalidPolicy, ref, port)
+				}
+				portsMap[port] = struct{}{}
+			}
+			slices.Sort(ports)
+			if len(cfg.DeniedHosts) > 256 {
+				return nil, fmt.Errorf("%w: policy %q: too many denied_hosts entries", ErrInvalidPolicy, ref)
+			}
+			deniedExact := make(map[string]struct{}, len(cfg.DeniedHosts))
+			var deniedSuffixes []string
+			deniedHosts := make([]string, 0, len(cfg.DeniedHosts))
+			seenDenied := make(map[string]struct{}, len(cfg.DeniedHosts))
+			for _, dh := range cfg.DeniedHosts {
+				if err := config.ValidateNetworkPolicyDeniedHost(dh); err != nil {
+					return nil, fmt.Errorf("%w: policy %q: %v", ErrInvalidPolicy, ref, err)
+				}
+				if _, dup := seenDenied[dh]; dup {
+					return nil, fmt.Errorf("%w: policy %q: duplicate denied_hosts entry %q", ErrInvalidPolicy, ref, dh)
+				}
+				seenDenied[dh] = struct{}{}
+				deniedHosts = append(deniedHosts, dh)
+				if strings.HasPrefix(dh, "*.") {
+					deniedSuffixes = append(deniedSuffixes, "."+strings.TrimPrefix(dh, "*."))
+				} else {
+					deniedExact[dh] = struct{}{}
+					deniedSuffixes = append(deniedSuffixes, "."+dh)
+				}
+			}
+			slices.Sort(deniedHosts)
+			cat.policies[ref] = CompiledPolicy{
+				Ref:              ref,
+				Mode:             config.NetworkPolicyModePublicWeb,
+				AllowedHosts:     []string{},
+				DeniedHosts:      deniedHosts,
+				deniedExact:      deniedExact,
+				deniedSuffixes:   deniedSuffixes,
+				AllowedPorts:     ports,
+				allowedPortsMap:  portsMap,
+				AllowRedirects:   cfg.AllowRedirects,
+				MaxResponseBytes: cfg.EffectiveMaxResponseBytes(),
+				Timeout:          time.Duration(cfg.EffectiveTimeoutSeconds()) * time.Second,
+				Upstream:         upstreamCfg,
+			}
+		default:
+			return nil, fmt.Errorf("%w: policy %q: unsupported mode %q", ErrInvalidPolicy, ref, cfg.Mode)
 		}
 		cat.order = append(cat.order, ref)
 	}
@@ -132,7 +337,9 @@ func (c *Catalog) Summaries() []PolicySummary {
 		p := c.policies[ref]
 		out = append(out, PolicySummary{
 			Ref:            p.Ref,
+			Mode:           p.Mode,
 			AllowedHosts:   append([]string(nil), p.AllowedHosts...),
+			DeniedHosts:    append([]string(nil), p.DeniedHosts...),
 			AllowedPorts:   append([]int(nil), p.AllowedPorts...),
 			AllowRedirects: p.AllowRedirects,
 		})
@@ -329,20 +536,41 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	reqCtx, cancel := context.WithTimeout(r.Context(), p.compiled.Timeout)
 	defer cancel()
 
-	transport := &http.Transport{
-		Proxy:             nil,
-		DisableKeepAlives: true,
-		DialContext: func(dCtx context.Context, _, _ string) (net.Conn, error) {
-			return p.compiled.Policy.DialContext(dCtx, p.resolver, p.dialer, host, port)
-		},
-	}
-	defer transport.CloseIdleConnections()
-
 	outReq := r.Clone(reqCtx)
 	outReq.RequestURI = ""
 	outReq.Host = r.URL.Host
 	outReq.Close = true
 	stripHopByHopHeaders(outReq.Header)
+
+	var transport *http.Transport
+	if p.compiled.Upstream != nil && p.compiled.Upstream.resolveDNS && (p.compiled.Upstream.scheme == "http" || p.compiled.Upstream.scheme == "https") {
+		if _, err := p.compiled.validateTargetForUpstream(reqCtx, p.resolver, host, port); err != nil {
+			http.Error(w, "egress destination denied by policy", http.StatusForbidden)
+			return
+		}
+		transport = &http.Transport{
+			Proxy:             http.ProxyURL(p.compiled.Upstream.rawURL),
+			DisableKeepAlives: true,
+			DialContext:       p.dialer.DialContext,
+			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+		}
+	} else {
+		// Direct mode, SOCKS5, and strict HTTP/HTTPS upstream (upstream_resolve_dns=false)
+		// all dial strictly through validated literal IPs (using CONNECT <ip>:<port>
+		// for HTTP/HTTPS upstream) so the upstream proxy cannot re-resolve DNS while
+		// outReq.Host preserves the original virtual-host header.
+		transport = &http.Transport{
+			Proxy:             nil,
+			DisableKeepAlives: true,
+			DialContext: func(dCtx context.Context, _, _ string) (net.Conn, error) {
+				if p.compiled.Upstream != nil {
+					return p.compiled.dialViaUpstream(dCtx, p.resolver, p.dialer, host, port)
+				}
+				return p.compiled.DialContext(dCtx, p.resolver, p.dialer, host, port)
+			},
+		}
+	}
+	defer transport.CloseIdleConnections()
 
 	resp, err := transport.RoundTrip(outReq)
 	if err != nil {
@@ -371,9 +599,21 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if resp.ContentLength > p.compiled.MaxResponseBytes {
+		http.Error(w, "egress response exceeds policy size limit", http.StatusBadGateway)
+		return
+	}
 	copyHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, io.LimitReader(resp.Body, p.compiled.MaxResponseBytes))
+	copied, copyErr := io.Copy(w, io.LimitReader(resp.Body, p.compiled.MaxResponseBytes))
+	if copyErr == nil && copied == p.compiled.MaxResponseBytes {
+		var overflow [1]byte
+		if n, _ := resp.Body.Read(overflow[:]); n > 0 {
+			// Signal truncation to the HTTP client instead of completing a
+			// partial chunked/unknown-length 2xx response cleanly.
+			panic(http.ErrAbortHandler)
+		}
+	}
 }
 
 func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
@@ -394,7 +634,12 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	dialCtx, cancel := context.WithTimeout(r.Context(), p.compiled.Timeout)
-	upstream, err := p.compiled.Policy.DialContext(dialCtx, p.resolver, p.dialer, host, port)
+	var upstream net.Conn
+	if p.compiled.Upstream != nil {
+		upstream, err = p.compiled.dialViaUpstream(dialCtx, p.resolver, p.dialer, host, port)
+	} else {
+		upstream, err = p.compiled.DialContext(dialCtx, p.resolver, p.dialer, host, port)
+	}
 	cancel()
 	if err != nil {
 		if errors.Is(err, netpolicy.ErrDenied) {
@@ -490,10 +735,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) hostPortAllowed(host string, port int) bool {
-	if _, ok := p.compiled.Policy.AllowedPorts[port]; !ok {
-		return false
-	}
-	return slices.Contains(p.compiled.Policy.AllowedHosts, host)
+	return p.compiled.AllowsHostPort(host, port)
 }
 
 func (p *Proxy) isRedirectAllowed(base *url.URL, location string) bool {

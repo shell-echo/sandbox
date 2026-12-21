@@ -18,24 +18,26 @@ const defaultWebReadinessTimeout = 20 * time.Second
 // DirectSlotCreateRequest is the runtime-neutral plan handed to the concrete
 // container runtime driver (e.g., driver/docker) by DualSlotAllocator.
 type DirectSlotCreateRequest struct {
-	SlotID              string
-	WorkspaceKeyHash    string
-	SessionID           string
-	SlotGeneration      uint64
-	CapabilityID        string
-	SpecDigest          string
-	Image               string
-	Command             []string
-	Env                 []string
-	WorkingDirectory    string
-	User                string
-	MemoryBytes         int64
-	NanoCPUs            int64
-	PidsLimit           int64
-	Tmpfs               map[string]string
-	WorkspaceMount      *instance.WorkspaceMountPlan
-	SocketHostDir       string
-	EgressSocketHostDir string
+	SlotID               string
+	WorkspaceKeyHash     string
+	SessionID            string
+	SlotGeneration       uint64
+	CapabilityID         string
+	SpecDigest           string
+	Image                string
+	Command              []string
+	Env                  []string
+	WorkingDirectory     string
+	User                 string
+	MemoryBytes          int64
+	NanoCPUs             int64
+	PidsLimit            int64
+	Tmpfs                map[string]string
+	WorkspaceMount       *instance.WorkspaceMountPlan
+	SocketHostDir        string
+	EgressSocketHostDir  string
+	EgressBridgeHostPath string
+	EgressBridgePort     int
 }
 
 // DirectSlotObservation is returned by DirectSlotDriver.InspectSlot for mount
@@ -108,29 +110,33 @@ type WarmPoolFactory func(specs []CapabilitySpec) (*warmpool.Pool, error)
 
 // DualSlotAllocatorConfig wires the Direct and optional Warm allocation paths.
 type DualSlotAllocatorConfig struct {
-	Registry         *Registry
-	DirectDriver     DirectSlotDriver
-	SessionMembers   SessionMemberCoordinator
-	SocketDirs       SocketDirProvisioner
-	Egress           EgressProvisioner
-	WebProber        WebReadinessProber
-	ReadinessTimeout time.Duration
-	WarmPoolFactory  WarmPoolFactory
+	Registry             *Registry
+	DirectDriver         DirectSlotDriver
+	SessionMembers       SessionMemberCoordinator
+	SocketDirs           SocketDirProvisioner
+	Egress               EgressProvisioner
+	EgressBridgeHostPath string
+	EgressBridgePort     int
+	WebProber            WebReadinessProber
+	ReadinessTimeout     time.Duration
+	WarmPoolFactory      WarmPoolFactory
 }
 
 // DualSlotAllocator separates direct on-demand allocation from optional
 // stateless warm-pool allocation.
 type DualSlotAllocator struct {
-	registry         atomic.Pointer[Registry]
-	reloadMu         sync.Mutex
-	warmSpecs        map[string]string // startup warm-pooled capability ID -> SpecDigest
-	direct           DirectSlotDriver
-	sessionMembers   SessionMemberCoordinator
-	socketDirs       SocketDirProvisioner
-	egress           EgressProvisioner
-	webProber        WebReadinessProber
-	readinessTimeout time.Duration
-	warmPool         *warmpool.Pool
+	registry             atomic.Pointer[Registry]
+	reloadMu             sync.Mutex
+	warmSpecs            map[string]string // startup warm-pooled capability ID -> SpecDigest
+	direct               DirectSlotDriver
+	sessionMembers       SessionMemberCoordinator
+	socketDirs           SocketDirProvisioner
+	egress               EgressProvisioner
+	egressBridgeHostPath string
+	egressBridgePort     int
+	webProber            WebReadinessProber
+	readinessTimeout     time.Duration
+	warmPool             *warmpool.Pool
 }
 
 // NewDualSlotAllocator builds a DualSlotAllocator from a compiled Registry.
@@ -164,15 +170,21 @@ func NewDualSlotAllocator(cfg DualSlotAllocatorConfig) (*DualSlotAllocator, erro
 		timeout = defaultWebReadinessTimeout
 	}
 
+	bridgePort := cfg.EgressBridgePort
+	if cfg.EgressBridgeHostPath != "" && bridgePort <= 0 {
+		bridgePort = 18080
+	}
 	alloc := &DualSlotAllocator{
-		warmSpecs:        warmSpecs,
-		direct:           cfg.DirectDriver,
-		sessionMembers:   cfg.SessionMembers,
-		socketDirs:       cfg.SocketDirs,
-		egress:           cfg.Egress,
-		webProber:        cfg.WebProber,
-		readinessTimeout: timeout,
-		warmPool:         pool,
+		warmSpecs:            warmSpecs,
+		direct:               cfg.DirectDriver,
+		sessionMembers:       cfg.SessionMembers,
+		socketDirs:           cfg.SocketDirs,
+		egress:               cfg.Egress,
+		egressBridgeHostPath: cfg.EgressBridgeHostPath,
+		egressBridgePort:     bridgePort,
+		webProber:            cfg.WebProber,
+		readinessTimeout:     timeout,
+		warmPool:             pool,
 	}
 	alloc.registry.Store(cfg.Registry)
 	return alloc, nil
@@ -317,7 +329,8 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 		relSocketDir = relDir
 	}
 
-	var hostEgressDir, relEgressDir string
+	var hostEgressDir, relEgressDir, egressBridgePath string
+	var egressBridgePort int
 	containerEnv := spec.BuildContainerEnv(effectiveMode)
 	if req.NetworkPolicyRef != "" {
 		if a.egress == nil {
@@ -342,27 +355,42 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 		hostEgressDir = eHost
 		relEgressDir = eRel
 		containerEnv = append(containerEnv, "SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock")
+		if a.egressBridgeHostPath != "" {
+			egressBridgePath = a.egressBridgeHostPath
+			egressBridgePort = a.egressBridgePort
+			proxyURL := fmt.Sprintf("http://127.0.0.1:%d", egressBridgePort)
+			containerEnv = append(containerEnv,
+				"HTTP_PROXY="+proxyURL,
+				"HTTPS_PROXY="+proxyURL,
+				"http_proxy="+proxyURL,
+				"https_proxy="+proxyURL,
+				"NO_PROXY=localhost,127.0.0.1,::1",
+				"no_proxy=localhost,127.0.0.1,::1",
+			)
+		}
 	}
 
 	createErr := a.direct.CreateSlot(ctx, DirectSlotCreateRequest{
-		SlotID:              req.SlotID,
-		WorkspaceKeyHash:    req.WorkspaceKeyHash,
-		SessionID:           req.SessionID,
-		SlotGeneration:      req.SlotGeneration,
-		CapabilityID:        spec.ID,
-		SpecDigest:          spec.SpecDigest,
-		Image:               spec.Image,
-		Command:             append([]string(nil), spec.Command...),
-		Env:                 containerEnv,
-		WorkingDirectory:    spec.WorkingDirectory,
-		User:                spec.User,
-		MemoryBytes:         spec.MemoryBytes,
-		NanoCPUs:            spec.NanoCPUs,
-		PidsLimit:           spec.PidsLimit,
-		Tmpfs:               spec.Clone().Tmpfs,
-		WorkspaceMount:      mountPlan,
-		SocketHostDir:       hostSocketDir,
-		EgressSocketHostDir: hostEgressDir,
+		SlotID:               req.SlotID,
+		WorkspaceKeyHash:     req.WorkspaceKeyHash,
+		SessionID:            req.SessionID,
+		SlotGeneration:       req.SlotGeneration,
+		CapabilityID:         spec.ID,
+		SpecDigest:           spec.SpecDigest,
+		Image:                spec.Image,
+		Command:              append([]string(nil), spec.Command...),
+		Env:                  containerEnv,
+		WorkingDirectory:     spec.WorkingDirectory,
+		User:                 spec.User,
+		MemoryBytes:          spec.MemoryBytes,
+		NanoCPUs:             spec.NanoCPUs,
+		PidsLimit:            spec.PidsLimit,
+		Tmpfs:                spec.Clone().Tmpfs,
+		WorkspaceMount:       mountPlan,
+		SocketHostDir:        hostSocketDir,
+		EgressSocketHostDir:  hostEgressDir,
+		EgressBridgeHostPath: egressBridgePath,
+		EgressBridgePort:     egressBridgePort,
 	})
 	if createErr != nil {
 		a.compensateFailedDirectCreate(ctx, req.SessionID, req.SlotID, attachedSession, relSocketDir, relEgressDir)

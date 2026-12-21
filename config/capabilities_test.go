@@ -309,3 +309,110 @@ SANDBOX_ACCESS_MODE = "control"
 		t.Fatal("expected Load error for forbidden SANDBOX_ACCESS_MODE env key")
 	}
 }
+
+func TestComposableNetworkPolicyModesValidation(t *testing.T) {
+	snapshotGlobals(t)
+	validPub := validConfig + `
+[composable]
+enabled = true
+
+[composable.network_policies.public-research]
+mode = "public_web"
+denied_hosts = ["blocked.example.com", "*.corp.example.org"]
+allow_redirects = true
+`
+	if err := Load(writeConfig(t, validPub)); err != nil {
+		t.Fatalf("Load valid public_web policy failed: %v", err)
+	}
+	pol := Composable.NetworkPolicies["public-research"]
+	if pol.EffectiveMode() != NetworkPolicyModePublicWeb {
+		t.Fatalf("EffectiveMode() = %q, want public_web", pol.EffectiveMode())
+	}
+	if ports := pol.EffectiveAllowedPorts(); len(ports) != 2 || ports[0] != 80 || ports[1] != 443 {
+		t.Fatalf("EffectiveAllowedPorts() = %v, want [80 443]", ports)
+	}
+
+	validUpstream := validConfig + `
+[composable]
+enabled = true
+
+[composable.network_policies.public-with-up]
+mode = "public_web"
+upstream_proxy = "http://127.0.0.1:7890"
+upstream_resolve_dns = true
+`
+	if err := Load(writeConfig(t, validUpstream)); err != nil {
+		t.Fatalf("Load valid upstream_proxy policy failed: %v", err)
+	}
+
+	for name, snippet := range map[string]string{
+		"upstream_resolve_dns_without_proxy": `
+[composable.network_policies.bad]
+mode = "public_web"
+upstream_resolve_dns = true
+`,
+		"upstream_proxy_bad_scheme": `
+[composable.network_policies.bad]
+mode = "public_web"
+upstream_proxy = "ftp://127.0.0.1:7890"
+`,
+		"upstream_proxy_with_path": `
+[composable.network_policies.bad]
+mode = "public_web"
+upstream_proxy = "http://127.0.0.1:7890/path"
+`,
+		"egress_bridge_without_socket_root": `
+[composable.uds]
+egress_bridge_binary = "/usr/local/bin/sandbox-egress-bridge"
+`,
+		"egress_bridge_port_without_binary": `
+[composable.uds]
+egress_socket_root = "/tmp/egress"
+egress_bridge_port = 18080
+`,
+		"egress_bridge_port_privileged": `
+[composable.uds]
+egress_socket_root = "/tmp/egress"
+egress_bridge_binary = "/usr/local/bin/sandbox-egress-bridge"
+egress_bridge_port = 80
+`,
+		"unknown_mode": `
+[composable.network_policies.bad]
+mode = "open_all"
+`,
+		"public_web_with_allowed_hosts": `
+[composable.network_policies.bad]
+mode = "public_web"
+allowed_hosts = ["docs.python.org"]
+`,
+		"allowlist_with_denied_hosts": `
+[composable.network_policies.bad]
+mode = "allowlist"
+allowed_hosts = ["docs.python.org"]
+allowed_ports = [443]
+denied_hosts = ["evil.example.com"]
+`,
+		"invalid_denied_host_ip": `
+[composable.network_policies.bad]
+mode = "public_web"
+denied_hosts = ["10.0.0.1"]
+`,
+		"invalid_denied_host_single_label": `
+[composable.network_policies.bad]
+mode = "public_web"
+denied_hosts = ["localhost"]
+`,
+		"invalid_denied_host_uppercase": `
+[composable.network_policies.bad]
+mode = "public_web"
+denied_hosts = ["Evil.Example.com"]
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := validConfig + "\n[composable]\nenabled = true\n" + snippet
+			if err := Load(writeConfig(t, cfg)); err == nil {
+				t.Fatalf("expected Load to reject invalid network policy %s", name)
+			}
+		})
+	}
+}

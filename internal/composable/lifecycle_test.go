@@ -3,6 +3,7 @@ package composable
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1558,5 +1559,207 @@ func TestRecoverPropagatesEgressSocketRelDirToDestroySlot(t *testing.T) {
 		if !seen[want] {
 			t.Fatalf("Recover did not pass EgressSocketRelDir %q to DestroySlot; saw=%v", want, seen)
 		}
+	}
+}
+
+type fakeEgressProvisioner struct {
+	mu      sync.Mutex
+	started map[string]string // relDir -> policyRef
+	stopped []string
+}
+
+func (f *fakeEgressProvisioner) StartSlotEgress(slotID string, slotGen uint64, policyRef string) (string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.started == nil {
+		f.started = make(map[string]string)
+	}
+	rel := fmt.Sprintf("eg-%s-%d", slotID, slotGen)
+	f.started[rel] = policyRef
+	return "/tmp/egress/" + rel, rel, nil
+}
+
+func (f *fakeEgressProvisioner) StopSlotEgress(relDir string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = append(f.stopped, relDir)
+	return nil
+}
+
+type recordingDirectDriver struct {
+	mu      sync.Mutex
+	created map[string]DirectSlotCreateRequest
+	removed []string
+}
+
+func (d *recordingDirectDriver) CreateSlot(_ context.Context, req DirectSlotCreateRequest) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.created == nil {
+		d.created = make(map[string]DirectSlotCreateRequest)
+	}
+	d.created[req.CapabilityID] = req
+	return nil
+}
+
+func (d *recordingDirectDriver) InspectSlot(_ context.Context, slotID string) (DirectSlotObservation, error) {
+	return DirectSlotObservation{
+		SlotID:       slotID,
+		ResourceKind: ResourceKindComposableSlot,
+		Present:      true,
+		Running:      true,
+	}, nil
+}
+
+func (d *recordingDirectDriver) StopAndRemoveSlot(_ context.Context, slotID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.removed = append(d.removed, slotID)
+	return nil
+}
+
+func (d *recordingDirectDriver) ListSlots(context.Context) ([]RuntimeSlotInfo, error) {
+	return nil, nil
+}
+
+type fakeSessionMemberCoord struct{}
+
+func (fakeSessionMemberCoord) AttachSessionMember(_ context.Context, _, _, _ string, _ uint64, readOnly bool) (instance.WorkspaceMountPlan, error) {
+	return instance.WorkspaceMountPlan{
+		Kind:     instance.WorkspaceMountVolume,
+		Source:   "vol-test-ws",
+		Target:   instance.WorkspaceTargetPath,
+		ReadOnly: readOnly,
+	}, nil
+}
+func (fakeSessionMemberCoord) ConfirmSessionMemberActive(context.Context, string, string, instance.WorkspaceMountEvidence) error {
+	return nil
+}
+func (fakeSessionMemberCoord) MarkSessionMemberUnknown(context.Context, string, string) error {
+	return nil
+}
+func (fakeSessionMemberCoord) DetachSessionMember(context.Context, string, string) error {
+	return nil
+}
+
+func TestWorkspaceNetworkPolicy_HotAttachBrowserInheritsBridgeAndCleansUp(t *testing.T) {
+	enabled := true
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"coding":  {Enabled: &enabled},
+			"browser": {Enabled: &enabled},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	direct := &recordingDirectDriver{}
+	egressProv := &fakeEgressProvisioner{}
+	alloc, err := NewDualSlotAllocator(DualSlotAllocatorConfig{
+		Registry:             reg,
+		DirectDriver:         direct,
+		SessionMembers:       fakeSessionMemberCoord{},
+		Egress:               egressProv,
+		EgressBridgeHostPath: "/usr/local/bin/sandbox-egress-bridge",
+		EgressBridgePort:     18080,
+	})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator: %v", err)
+	}
+	store, err := OpenStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.Close()
+
+	mgr, err := NewManager(nil,
+		WithRegistry(reg),
+		WithStore(store),
+		WithRichAllocator(alloc),
+		WithSessionHook(newFakeSessionHook()),
+		WithNetworkPolicies([]NetworkPolicySummary{
+			{
+				Ref:            "public-research",
+				Mode:           config.NetworkPolicyModePublicWeb,
+				AllowedPorts:   []int{80, 443},
+				AllowRedirects: true,
+			},
+		}, true),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	ctx := context.Background()
+	ws, err := mgr.CreateWorkspace(ctx, WorkspaceSpec{
+		ID:               "ws-net-bridge",
+		TenantID:         "tenant-a",
+		OwnerSubject:     "user-a",
+		Capabilities:     []Capability{CapabilityCoding},
+		NetworkPolicyRef: "public-research",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+
+	// Hot-attach browser slot onto the same workspace -> must inherit network_policy_ref + bridge env!
+	if _, err := mgr.AttachSlotForTenant(ctx, "tenant-a", ws.ID, ws.Generation, CapabilityBrowser); err != nil {
+		t.Fatalf("AttachSlot(browser): %v", err)
+	}
+
+	direct.mu.Lock()
+	codingReq := direct.created["coding"]
+	browserReq := direct.created["browser"]
+	direct.mu.Unlock()
+
+	for name, req := range map[string]DirectSlotCreateRequest{"coding": codingReq, "browser": browserReq} {
+		if req.EgressBridgeHostPath != "/usr/local/bin/sandbox-egress-bridge" || req.EgressBridgePort != 18080 {
+			t.Fatalf("%s missing egress bridge config: %+v", name, req)
+		}
+		if req.EgressSocketHostDir == "" {
+			t.Fatalf("%s missing EgressSocketHostDir", name)
+		}
+		envSet := make(map[string]bool, len(req.Env))
+		for _, e := range req.Env {
+			envSet[e] = true
+		}
+		for _, wantEnv := range []string{
+			"SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock",
+			"HTTP_PROXY=http://127.0.0.1:18080",
+			"HTTPS_PROXY=http://127.0.0.1:18080",
+			"http_proxy=http://127.0.0.1:18080",
+			"https_proxy=http://127.0.0.1:18080",
+			"NO_PROXY=localhost,127.0.0.1,::1",
+			"no_proxy=localhost,127.0.0.1,::1",
+		} {
+			if !envSet[wantEnv] {
+				t.Fatalf("%s missing env %q; got %v", name, wantEnv, req.Env)
+			}
+		}
+	}
+	if codingReq.EgressSocketHostDir == browserReq.EgressSocketHostDir {
+		t.Fatalf("coding and browser must get distinct per-slot egress UDS dirs, got %q", codingReq.EgressSocketHostDir)
+	}
+
+	// Detach browser -> stops browser egress UDS cleanly.
+	if err := mgr.DetachSlotForTenant(ctx, "tenant-a", ws.ID, 0, CapabilityBrowser); err != nil {
+		t.Fatalf("DetachSlot(browser): %v", err)
+	}
+	egressProv.mu.Lock()
+	stoppedAfterDetach := len(egressProv.stopped)
+	egressProv.mu.Unlock()
+	if stoppedAfterDetach != 1 {
+		t.Fatalf("expected 1 stopped egress UDS after detaching browser, got %d", stoppedAfterDetach)
+	}
+
+	// Destroy workspace -> stops remaining coding egress UDS cleanly.
+	if err := mgr.DestroyWorkspaceForTenant(ctx, "tenant-a", ws.ID, 0); err != nil {
+		t.Fatalf("DestroyWorkspace: %v", err)
+	}
+	egressProv.mu.Lock()
+	stoppedAfterDestroy := len(egressProv.stopped)
+	egressProv.mu.Unlock()
+	if stoppedAfterDestroy != 2 {
+		t.Fatalf("expected 2 stopped egress UDS after destroying workspace, got %d", stoppedAfterDestroy)
 	}
 }

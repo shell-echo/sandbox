@@ -162,6 +162,15 @@ func (p Policy) DialContext(ctx context.Context, resolver IPResolver, dialer Con
 	return nil, ErrDial
 }
 
+// IsBlockedIP reports whether address is nil or falls within any non-public,
+// loopback, private, link-local, metadata, multicast, or NAT64 reserved range.
+func IsBlockedIP(address net.IP) bool {
+	if address == nil {
+		return true
+	}
+	return isBlocked(address)
+}
+
 func isBlocked(address net.IP) bool {
 	for _, network := range blockedCIDRs {
 		if network.Contains(address) {
