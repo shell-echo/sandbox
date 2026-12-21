@@ -77,6 +77,7 @@ type SlotBinding struct {
 	WorkingDir          string
 	AdapterKind         composable.AdapterKind
 	Display             string
+	CDPPort             int
 	SupportsControl     bool
 }
 

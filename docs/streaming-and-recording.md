@@ -71,7 +71,23 @@ console.log("connected:", session.mode, session.connectionId, session.accessMode
 // viewer.disconnect();
 ```
 
-When `viewer.mode` is `"desktop"` or `"browser"` and `accessMode` is `"control"`, `SandboxViewer` opens the ordered control DataChannel (`product-desktop-control.v1` or `product-browser-control.v1`) so your UI can send bounded pointer/keyboard actions via `viewer.sendControlAction(...)` or request a fresh keyframe via `viewer.requestResync()`. When `viewer.mode` is `"terminal"`, call `viewer.sendTerminalInput(...)` to send shell input.
+When `viewer.mode` is `"desktop"` or `"browser"` and `accessMode` is `"control"`, `SandboxViewer` opens the ordered control DataChannel (`product-desktop-control.v1` or `product-browser-control.v1`) so your UI can send bounded pointer/wheel/keyboard actions via `viewer.sendControlAction(...)`, send UTF-8 / CJK text directly via `viewer.sendTextInput(...)`, or request a fresh keyframe via `viewer.requestResync()`. When `viewer.mode` is `"terminal"`, call `viewer.sendTerminalInput(...)` to send shell input.
+
+### Live Control Protocol, Coordinate Mapping & Low-Latency Dispatch (Local Composable)
+
+1. **Surface-Aligned Dual-Protocol Pipeline**
+   - `product-desktop.v1` (`desktop` and `full` slots with `FULL_ENABLE_X11=1`): captures `Xvfb :99` via `ffmpeg -f x11grab` into VP8 IVF; when a `control` session starts, opens a single persistent `/usr/bin/xdotool -` stdin pipe (**zero per-event `docker exec` forks**) that terminates immediately via stdin EOF on disconnect, lease expiry, or `ControlFence` change.
+   - `product-browser-live.v1` (`browser` and `full` slots with `FULL_ENABLE_CDP=1`): reuses a single container-local persistent CDP WebSocket (`/usr/bin/socat STDIO TCP:127.0.0.1:9222`, zero published ports), streams `Page.startScreencast` encoded to VP8 IVF, maps control events directly to native CDP `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`, and `Input.insertText` (move, hover, click, double-click, drag, wheel, and CJK/Unicode text), and triggers an on-demand `Page.captureScreenshot` refresh on `stream.resync`.
+2. **Unified Control Actions (`ViewerControlAction`)**
+   - `pointer`: `event` supports `move`, `down`, `up`, `click`, `double_click`; `button` is `0` (left) / `1` (middle) / `2` (right).
+   - `wheel`: supports `delta_x` / `delta_y` and optional `(x, y)` positioning before scrolling.
+   - `keyboard`: supports canonical Web DOM `KeyboardEvent.key` values (auto-mapping `Enter -> Return`, `Backspace -> BackSpace`, `ArrowUp/Down/Left/Right`, `Escape`, `Tab`, `Space`, punctuation, and `Control+c` / `modifiers: ["Control", "Shift"]` chords) as well as raw X11 keysyms.
+   - `text`: `{ kind: "text", event: "insert_text", text: "你好，世界" }` with strict UTF-8 validation, a `1..1024`-byte bound, and NUL/control-character rejection.
+3. **Unified Coordinate System & HiDPI Resolution Negotiation (`1920x1080` → `1280x720` with Zero Drift)**
+   - Signaling responses (`desktopSignalResponseDTO` / `browserSignalResponseDTO`) return the negotiated video dimensions (`media.width x height` / `video.width x height`, aspect-ratio aligned to the source), the true container screen/viewport dimensions (`source_width`, `source_height`), and the default `coordinate_space: "video"`.
+   - Inbound `(x, y)` coordinates are validated against the negotiated video bounds and **automatically scaled proportionally** to the true source resolution (for example, when the source is `1920x1080` and the negotiated video is `1280x720`, `(640, 360)` maps cleanly to `(960, 540)`). Callers that want to send source-viewport pixel coordinates directly can pass `"coordinate_space": "source"` on individual actions; out-of-bounds coordinates always fail closed.
+4. **Runnable Browser Reference Demo**
+   - See [`examples/streaming-viewer/`](../examples/streaming-viewer/README.md) (`python3 examples/streaming-viewer/serve.py --port 18088`) for a zero-dependency browser reference wiring `SandboxViewer.fromGrant()`, `object-fit: contain` pointer/wheel/keyboard mapping, UTF-8 `sendTextInput()`, negotiated/source resolution pills, live Control RTT, and `.webm` playback.
 
 ---
 

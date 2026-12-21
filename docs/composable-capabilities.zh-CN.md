@@ -289,7 +289,11 @@ timeout_seconds = 10          # 1..15
   - `view` 连接发送任何输入均立即以 `1008` 拒绝；`control` 连接在每次写入/resize 前同步校验 `ControlLease` 与 `control_fence`；最后一个连接关闭或槽位卸载/换代时立即清理容器内 PTY 进程（维持 0/0 零常驻）。
 - **`product-desktop.v1`**（`http://<live.host>:<live.port>/live/desktop`，需显式开启 `composable.live.webrtc_enabled = true`）：
   - 通过 Docker `ExecAttach` 直接从运行中 `desktop` / 开启 X11 的 `full` 槽位 `DISPLAY=:99` 拉取实时 VP8 IVF 流并接入 `pion/webrtc/v4`（全程 `NetworkMode=none`，零容器端口暴露、零本地落盘）。
-  - `view` 模式严禁建立控制 DataChannel；`control` 模式在分发受限鼠标/键盘/滚轮动作前同步校验 `ControlLease` 栅栏。
+  - `view` 模式严禁建立控制 DataChannel；`control` 模式建立单条随会话自动销毁的持久化 `xdotool -` 通道（零按事件 fork），每次派发前同步校验 `ControlLease` 栅栏，支持 `pointer`（移动/点击/双击/拖拽）、带可选 `(x, y)` 的 `wheel`、标准 Web DOM `KeyboardEvent.key` 与组合键映射以及受限 UTF-8/中文 `text`（`insert_text`，上限 `1024` 字节）。
+  - 信令响应返回 `source_width`、`source_height` 与 `coordinate_space: "video"`，高分屏（如 `FULL_SCREEN=1920x1080x24`）协商为低分辨率视频（如 `1280x720`）时，服务端自动等比映射坐标，杜绝点击偏移。
+- **`product-browser-live.v1`**（`http://<live.host>:<live.port>/live/browser`，`composable.live.webrtc_enabled = true` 时自动随 `browser` 与开启 `FULL_ENABLE_CDP=1` 的 `full` 槽位就绪）：
+  - 通过容器内持久化 `/usr/bin/socat STDIO TCP:127.0.0.1:9222` 复用单条 CDP WebSocket：实时画面经 CDP `Page.startScreencast` 编码为 VP8 IVF 推流到 WebRTC（首帧即采即出，无黑屏），`product-browser-control.v1` 经同一条 CDP 连接毫秒级直派 `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` / `Input.insertText` 并自动按浏览器实时视口尺寸（`Page.getLayoutMetrics`）映射坐标。
+  - `profiles/full` 镜像内置 `xdotool` 与 `x11-xserver-utils`（`xsetroot` / `xrandr`）：开启 X11 时自动配置标准箭头光标与深色根背景；开启 CDP 时支持 `FULL_BROWSER_WINDOW_SIZE`（默认 `1280,720`，如 `1920,1080`）并以 `about:blank` 作为初始页启动，冷启动即存在可捕获、可接管的 page target。
 - **诚实能力矩阵**：
   - `composable.live.enabled = false`：`terminal_stream: false, webrtc: false, human_control: false`。
   - `composable.live.enabled = true, webrtc_enabled = false`（macOS 与本地开发默认）：`terminal_stream: true, webrtc: false, human_control: true`；请求 WebRTC 协议返回 `422 protocol_unsupported`。

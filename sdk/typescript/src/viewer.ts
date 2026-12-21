@@ -159,11 +159,63 @@ export type FromGrantViewerOptions = Omit<
   accessMode?: ViewerAccessMode;
 };
 
+export type ViewerCoordinateSpace = "video" | "source";
+
+export interface ViewerPointerAction {
+  kind: "pointer";
+  event: "move" | "down" | "up" | "click" | "double_click";
+  x: number;
+  y: number;
+  /** 0 = left (default), 1 = middle, 2 = right. */
+  button?: number;
+  coordinate_space?: ViewerCoordinateSpace;
+}
+
+export interface ViewerWheelAction {
+  kind: "wheel";
+  event?: "wheel";
+  /** Optional pointer position before scrolling (same coordinate space as pointer). */
+  x?: number;
+  y?: number;
+  delta_x?: number;
+  delta_y?: number;
+  coordinate_space?: ViewerCoordinateSpace;
+}
+
+export interface ViewerKeyboardAction {
+  kind: "keyboard";
+  event?: "key_down" | "key_up" | "press" | "down" | "up";
+  /** Standard Web DOM KeyboardEvent.key (e.g. "Enter", "Backspace", "ArrowUp", "Control+c") or X11 keysym. */
+  key: string;
+  modifiers?: Array<"Control" | "Shift" | "Alt" | "Meta" | string>;
+}
+
+export interface ViewerTextAction {
+  kind: "text";
+  event?: "insert_text" | "type";
+  /** Valid UTF-8 text (1..1024 bytes, supports CJK / Unicode). */
+  text: string;
+}
+
+export type ViewerControlAction =
+  | ViewerPointerAction
+  | ViewerWheelAction
+  | ViewerKeyboardAction
+  | ViewerTextAction;
+
 export interface SandboxViewerSession {
   mode: ViewerMode;
   connectionId: string;
   accessMode: string;
   recordingMode: string;
+  /** Negotiated WebRTC video dimensions (equals video.videoWidth x video.videoHeight). */
+  videoWidth?: number;
+  videoHeight?: number;
+  /** True container screen / browser CSS viewport dimensions (e.g. 1920x1080). */
+  sourceWidth?: number;
+  sourceHeight?: number;
+  /** Default coordinate space expected by the server ("video" = auto-scaled to source). */
+  coordinateSpace?: ViewerCoordinateSpace;
 }
 
 const WS_OPEN = 1;
@@ -315,7 +367,7 @@ export class SandboxViewer {
     this.onStateChange = options.onStateChange;
     this.onRevoked = options.onRevoked;
     this.onControlAck = options.onControlAck;
-    this.fetchFn = options.fetchImpl ?? fetch;
+    this.fetchFn = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.grantConnectionId = "";
     this.pcFactory =
       options.peerConnectionFactory ??
@@ -657,6 +709,11 @@ export class SandboxViewer {
         connection_id?: string;
         access_mode?: string;
         recording_mode?: string;
+        media?: { width?: number; height?: number };
+        video?: { width?: number; height?: number };
+        source_width?: number;
+        source_height?: number;
+        coordinate_space?: string;
       };
       if (!answerDoc || !answerDoc.answer || typeof answerDoc.answer.sdp !== "string" || !answerDoc.answer.type) {
         throw new SandboxError(502, "invalid signaling answer from gateway");
@@ -673,12 +730,25 @@ export class SandboxViewer {
         this.accessMode = answerDoc.access_mode;
       }
 
-      return {
+      const negotiatedDims = this.mode === "browser" ? answerDoc.video : answerDoc.media;
+      const session: SandboxViewerSession = {
         mode: this.mode,
         connectionId: answerDoc.connection_id ?? this.grantConnectionId,
         accessMode: this.accessMode,
         recordingMode: answerDoc.recording_mode ?? "disabled",
       };
+      if (typeof negotiatedDims?.width === "number" && typeof negotiatedDims?.height === "number") {
+        session.videoWidth = negotiatedDims.width;
+        session.videoHeight = negotiatedDims.height;
+      }
+      if (typeof answerDoc.source_width === "number" && typeof answerDoc.source_height === "number") {
+        session.sourceWidth = answerDoc.source_width;
+        session.sourceHeight = answerDoc.source_height;
+      }
+      if (answerDoc.coordinate_space === "video" || answerDoc.coordinate_space === "source") {
+        session.coordinateSpace = answerDoc.coordinate_space;
+      }
+      return session;
     } catch (err) {
       if (this.signalingAbort === abortController) {
         this.signalingAbort = null;
@@ -739,8 +809,8 @@ export class SandboxViewer {
     this.ws.send(JSON.stringify({ type: "resize", cols, rows }));
   }
 
-  /** Send a structured control action (mouse/keyboard/clipboard) when in `control` mode. */
-  sendControlAction(action: Record<string, unknown>): number {
+  /** Send a structured control action (pointer/wheel/keyboard/text) when in `control` mode. */
+  sendControlAction(action: ViewerControlAction | Record<string, unknown>): number {
     if (this.accessMode !== "control" || !this.controlChannel || this.controlChannel.readyState !== "open") {
       throw new Error("Control DataChannel is not open (requires accessMode='control')");
     }
@@ -753,6 +823,15 @@ export class SandboxViewer {
       })
     );
     return this.sequence;
+  }
+
+  /** Convenience helper to inject UTF-8 / CJK text directly via the active control DataChannel. */
+  sendTextInput(text: string): number {
+    return this.sendControlAction({
+      kind: "text",
+      event: "insert_text",
+      text,
+    });
   }
 
   /** Request a fresh keyframe/display resynchronization on the control DataChannel. */

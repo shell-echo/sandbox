@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
       ffmpeg \
+      fonts-wqy-zenhei \
       git \
       nodejs \
       npm \
@@ -25,6 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-pip \
       python3-venv \
       socat \
+      x11-xserver-utils \
+      xdotool \
       xvfb \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 sandbox \

@@ -204,11 +204,32 @@
 
     /* Media & Terminal Surfaces */
     .stage-stack { display: flex; flex-direction: column; gap: 16px; }
+    .video-shell {
+      position: relative;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #09090b;
+      overflow: hidden;
+    }
+    .video-shell.control-active { cursor: crosshair; }
+    .video-shell:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-soft); }
     video {
       width: 100%; aspect-ratio: 16/9; background: #09090b;
-      border-radius: 8px; border: 1px solid var(--border);
+      object-fit: contain;
       display: block;
+      outline: none;
     }
+    .meta-strip {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 24px; padding: 0 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 500; font-family: var(--font-mono);
+      border: 1px solid var(--border); background: var(--surface-muted); color: var(--fg-secondary);
+      white-space: nowrap; font-variant-numeric: tabular-nums;
+    }
+    .pill strong { color: var(--fg); font-weight: 600; }
     .sub-panel {
       border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
       background: var(--bg);
@@ -291,12 +312,27 @@
         <section class="card">
           <div class="card-hdr">
             <div>
-              <h2 class="card-title">Live Viewport &amp; Interactive Terminal</h2>
-              <p class="card-desc">WebRTC MediaStream playback, interactive PTY WebSocket, and 403/1008 fencing telemetry.</p>
+              <h2 class="card-title">Live Viewport &amp; Interactive Control</h2>
+              <p class="card-desc">WebRTC VP8 playback with mouse/wheel/keyboard/UTF-8 takeover, interactive PTY WebSocket, and 403/1008 fencing telemetry.</p>
             </div>
           </div>
           <div class="card-body">
-            <video id="live-video" playsinline muted controls></video>
+            <div class="meta-strip">
+              <span class="pill">Video <strong id="meta-video">—</strong></span>
+              <span class="pill">Source <strong id="meta-source">—</strong></span>
+              <span class="pill">Coord <strong id="meta-coord">—</strong></span>
+              <span class="pill">Access <strong id="meta-access">—</strong></span>
+              <span class="pill">RTT <strong id="meta-rtt">—</strong></span>
+            </div>
+
+            <div class="video-shell" id="video-shell">
+              <video id="live-video" tabindex="0" playsinline muted></video>
+            </div>
+
+            <div class="row">
+              <input id="utf8-input" style="flex:1;" placeholder="Send UTF-8 / CJK text directly via sendTextInput() (control mode)..." />
+              <button class="primary" id="btn-send-text" type="button">Send Text</button>
+            </div>
 
             <div class="sub-panel">
               <div class="sub-panel-hdr">
@@ -334,13 +370,21 @@
 
     const stateBadge = document.getElementById("state-badge");
     const grantInput = document.getElementById("grant-json");
+    const videoShell = document.getElementById("video-shell");
     const videoEl = document.getElementById("live-video");
+    const utf8Input = document.getElementById("utf8-input");
     const termEl = document.getElementById("terminal-out");
     const termInput = document.getElementById("terminal-input");
     const recUrlInput = document.getElementById("recording-url");
     const logEl = document.getElementById("event-log");
     const themeBtn = document.getElementById("btn-theme");
     const themeIcon = document.getElementById("theme-icon");
+
+    const metaVideo = document.getElementById("meta-video");
+    const metaSource = document.getElementById("meta-source");
+    const metaCoord = document.getElementById("meta-coord");
+    const metaAccess = document.getElementById("meta-access");
+    const metaRtt = document.getElementById("meta-rtt");
 
     function applyTheme(theme) {
       const next = theme === "dark" ? "dark" : "light";
@@ -362,6 +406,9 @@
     });
 
     let activeViewer = null;
+    let activeSession = null;
+    const pendingSentAt = new Map();
+    let lastMoveSentAt = 0;
 
     function log(msg) {
       const ts = new Date().toTimeString().slice(0, 8);
@@ -373,27 +420,169 @@
       stateBadge.textContent = `state: ${state}${reason ? " (" + reason + ")" : ""}`;
     }
 
+    function resetMeta() {
+      metaVideo.textContent = "—";
+      metaSource.textContent = "—";
+      metaCoord.textContent = "—";
+      metaAccess.textContent = "—";
+      metaRtt.textContent = "—";
+      videoShell.classList.remove("control-active");
+      pendingSentAt.clear();
+    }
+
+    function updateSessionMeta(session) {
+      if (!session) {
+        resetMeta();
+        return;
+      }
+      const vw = session.videoWidth || videoEl.videoWidth || 0;
+      const vh = session.videoHeight || videoEl.videoHeight || 0;
+      metaVideo.textContent = vw && vh ? `${vw}×${vh}` : "—";
+      metaSource.textContent = session.sourceWidth && session.sourceHeight
+        ? `${session.sourceWidth}×${session.sourceHeight}`
+        : (vw && vh ? `${vw}×${vh}` : "—");
+      metaCoord.textContent = session.coordinateSpace || "—";
+      metaAccess.textContent = session.accessMode || "—";
+      const interactive = (session.mode === "desktop" || session.mode === "browser") && session.accessMode === "control";
+      videoShell.classList.toggle("control-active", interactive);
+    }
+
+    function isInteractiveVideoActive() {
+      return Boolean(
+        activeViewer &&
+        activeSession &&
+        (activeSession.mode === "desktop" || activeSession.mode === "browser") &&
+        activeSession.accessMode === "control"
+      );
+    }
+
+    function mapClientToVideoCoords(clientX, clientY) {
+      const rect = videoEl.getBoundingClientRect();
+      const targetW = activeSession?.videoWidth || videoEl.videoWidth || 1280;
+      const targetH = activeSession?.videoHeight || videoEl.videoHeight || 720;
+      if (!rect.width || !rect.height) return null;
+
+      // Account for object-fit: contain letterboxing inside the <video> box.
+      const boxAspect = rect.width / rect.height;
+      const videoAspect = targetW / targetH;
+      let renderW = rect.width;
+      let renderH = rect.height;
+      let offsetX = 0;
+      let offsetY = 0;
+      if (boxAspect > videoAspect) {
+        renderW = rect.height * videoAspect;
+        offsetX = (rect.width - renderW) / 2;
+      } else {
+        renderH = rect.width / videoAspect;
+        offsetY = (rect.height - renderH) / 2;
+      }
+
+      const relX = (clientX - rect.left - offsetX) / renderW;
+      const relY = (clientY - rect.top - offsetY) / renderH;
+      if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return null;
+
+      return {
+        x: Math.max(0, Math.min(targetW - 1, Math.round(relX * targetW))),
+        y: Math.max(0, Math.min(targetH - 1, Math.round(relY * targetH))),
+      };
+    }
+
+    function sendTrackedAction(action) {
+      if (!isInteractiveVideoActive()) return;
+      try {
+        const seq = activeViewer.sendControlAction(action);
+        pendingSentAt.set(seq, performance.now());
+        if (pendingSentAt.size > 128) {
+          const oldest = pendingSentAt.keys().next().value;
+          if (oldest !== undefined) pendingSentAt.delete(oldest);
+        }
+      } catch (err) {
+        log(`Control error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    videoEl.addEventListener("loadedmetadata", () => updateSessionMeta(activeSession));
+    videoEl.addEventListener("contextmenu", (evt) => {
+      if (isInteractiveVideoActive()) evt.preventDefault();
+    });
+    videoEl.addEventListener("pointermove", (evt) => {
+      if (!isInteractiveVideoActive()) return;
+      const now = performance.now();
+      if (now - lastMoveSentAt < 30 && evt.buttons === 0) return;
+      const pos = mapClientToVideoCoords(evt.clientX, evt.clientY);
+      if (!pos) return;
+      lastMoveSentAt = now;
+      sendTrackedAction({ kind: "pointer", event: "move", x: pos.x, y: pos.y });
+    });
+    videoEl.addEventListener("pointerdown", (evt) => {
+      if (!isInteractiveVideoActive()) return;
+      const pos = mapClientToVideoCoords(evt.clientX, evt.clientY);
+      if (!pos) return;
+      evt.preventDefault();
+      videoEl.focus({ preventScroll: true });
+      try { videoEl.setPointerCapture(evt.pointerId); } catch (_) {}
+      sendTrackedAction({ kind: "pointer", event: "down", x: pos.x, y: pos.y, button: evt.button });
+    });
+    videoEl.addEventListener("pointerup", (evt) => {
+      if (!isInteractiveVideoActive()) return;
+      const pos = mapClientToVideoCoords(evt.clientX, evt.clientY);
+      if (!pos) return;
+      evt.preventDefault();
+      try { videoEl.releasePointerCapture(evt.pointerId); } catch (_) {}
+      sendTrackedAction({ kind: "pointer", event: "up", x: pos.x, y: pos.y, button: evt.button });
+    });
+    videoEl.addEventListener("wheel", (evt) => {
+      if (!isInteractiveVideoActive()) return;
+      const pos = mapClientToVideoCoords(evt.clientX, evt.clientY);
+      if (!pos) return;
+      evt.preventDefault();
+      sendTrackedAction({
+        kind: "wheel",
+        event: "wheel",
+        x: pos.x,
+        y: pos.y,
+        delta_x: Math.round(evt.deltaX),
+        delta_y: Math.round(evt.deltaY),
+      });
+    }, { passive: false });
+    videoEl.addEventListener("keydown", (evt) => {
+      if (!isInteractiveVideoActive() || evt.isComposing) return;
+      if (evt.key === "Shift" || evt.key === "Control" || evt.key === "Alt" || evt.key === "Meta") return;
+      evt.preventDefault();
+      const modifiers = [];
+      if (evt.ctrlKey) modifiers.push("Control");
+      if (evt.altKey) modifiers.push("Alt");
+      if (evt.metaKey) modifiers.push("Meta");
+      if (evt.shiftKey && evt.key.length > 1) modifiers.push("Shift");
+      sendTrackedAction({
+        kind: "keyboard",
+        event: "press",
+        key: evt.key,
+        ...(modifiers.length > 0 ? { modifiers } : {}),
+      });
+    });
+
     function loadSample(profile) {
       const samples = {
         [PROTOCOL_DESKTOP]: {
           connection_id: "conn-desktop-demo",
           protocol_profile: PROTOCOL_DESKTOP,
           access_mode: "control",
-          gateway_uri: "https://gateway.example.test/desktop/live",
+          gateway_uri: "http://127.0.0.1:8086/live/desktop",
           connection_ticket: "replace-with-real-one-time-ticket",
         },
         [PROTOCOL_BROWSER_LIVE]: {
           connection_id: "conn-browser-demo",
           protocol_profile: PROTOCOL_BROWSER_LIVE,
-          access_mode: "view",
-          gateway_uri: "https://gateway.example.test/browser/live",
+          access_mode: "control",
+          gateway_uri: "http://127.0.0.1:8086/live/browser",
           connection_ticket: "replace-with-real-one-time-ticket",
         },
         [PROTOCOL_TERMINAL]: {
           connection_id: "conn-terminal-demo",
           protocol_profile: PROTOCOL_TERMINAL,
           access_mode: "control",
-          gateway_uri: "wss://gateway.example.test/terminal",
+          gateway_uri: "ws://127.0.0.1:8086/live/terminal",
           connection_ticket: "replace-with-real-one-time-ticket",
         },
       };
@@ -409,7 +598,10 @@
       if (activeViewer) {
         activeViewer.disconnect();
         activeViewer = null;
+        activeSession = null;
+        resetMeta();
       }
+      videoEl.controls = false;
       try {
         const grant = JSON.parse(grantInput.value);
         activeViewer = SandboxViewer.fromGrant(grant, {
@@ -418,13 +610,33 @@
           onStateChange: (state, detail, reason) => {
             setBadge(state, reason);
             log(`state=${state}${detail ? " detail=" + detail : ""}${reason ? " reason=" + reason : ""}`);
+            if (state === "disconnected" || state === "revoked" || state === "failed") {
+              activeSession = null;
+              resetMeta();
+            }
           },
           onRevoked: (reason) => {
             log(`REVOKED (403/1008): ${reason}`);
           },
+          onControlAck: (ack) => {
+            const sentAt = pendingSentAt.get(ack.sequence);
+            if (sentAt !== undefined) {
+              pendingSentAt.delete(ack.sequence);
+              metaRtt.textContent = `${(performance.now() - sentAt).toFixed(1)} ms`;
+            }
+            if (!ack.ok) {
+              log(`Control rejected (seq=${ack.sequence}): ${ack.text || "unknown"}`);
+            }
+          },
         });
-        const session = await activeViewer.connect();
-        log(`Connected mode=${session.mode} connectionId=${session.connectionId}`);
+        activeSession = await activeViewer.connect();
+        updateSessionMeta(activeSession);
+        log(
+          `Connected mode=${activeSession.mode} access=${activeSession.accessMode}` +
+          (activeSession.videoWidth ? ` video=${activeSession.videoWidth}x${activeSession.videoHeight}` : "") +
+          (activeSession.sourceWidth ? ` source=${activeSession.sourceWidth}x${activeSession.sourceHeight}` : "") +
+          (activeSession.coordinateSpace ? ` coord=${activeSession.coordinateSpace}` : "")
+        );
       } catch (err) {
         log(`Connect error: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -444,7 +656,27 @@
       if (!activeViewer) return;
       activeViewer.disconnect();
       activeViewer = null;
+      activeSession = null;
+      resetMeta();
       log("Disconnected cleanly");
+    });
+
+    const sendUtf8Text = () => {
+      if (!isInteractiveVideoActive()) return log("Connect a desktop/browser control grant first");
+      const text = utf8Input.value;
+      if (!text) return;
+      try {
+        const seq = activeViewer.sendTextInput(text);
+        pendingSentAt.set(seq, performance.now());
+        log(`Sent UTF-8 text (seq=${seq}, chars=${text.length})`);
+        utf8Input.value = "";
+      } catch (err) {
+        log(`Text input error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+    document.getElementById("btn-send-text").addEventListener("click", sendUtf8Text);
+    utf8Input.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter" && !evt.isComposing) sendUtf8Text();
     });
 
     const sendTerminal = () => {
@@ -462,6 +694,7 @@
     document.getElementById("btn-attach-rec").addEventListener("click", () => {
       const rawUrl = recUrlInput.value.trim();
       if (!rawUrl) return log("Enter a .webm recording URL first");
+      videoEl.controls = true;
       SandboxViewer.attachRecording(videoEl, rawUrl);
       log(`Attached zero-transcode recording: ${rawUrl}`);
     });

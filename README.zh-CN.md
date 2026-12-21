@@ -119,7 +119,7 @@ client.destroy_workspace(ws.id, if_match=ws.etag)
 | [`examples/sdk-quickstart/`](examples/sdk-quickstart/README.zh-CN.md) | Python & TypeScript 零依赖极简上手（命令执行、分块文件读写、路径穿越拦截） | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
 | [`examples/composable/`](examples/composable/README.zh-CN.md) | Python、TypeScript 与 `curl` `/composable/*` 全链路（`ETag`/`If-Match`、`409` 冲突、Grant 实时吊销） | `python3 examples/composable/python_composable_walkthrough.py --mock` |
 | [`examples/agent-integrations/`](examples/agent-integrations/README.zh-CN.md) | OpenAI Tool-Calling Agent、LangChain `BaseTool` 适配器与 Browser+Coding `site_to_markdown` | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
-| [`examples/streaming-viewer/`](examples/streaming-viewer/README.zh-CN.md) | 零依赖 `SandboxViewer` WebRTC 实时播放器、`403` 实时吊销与 `.webm` 零转码录屏回放 | `python3 examples/streaming-viewer/serve.py` |
+| [`examples/streaming-viewer/`](examples/streaming-viewer/README.zh-CN.md) | 零依赖 `SandboxViewer` WebRTC 实时播放器（键鼠与中文接管控制、`403` 实时吊销、`.webm` 零转码回放） | `python3 examples/streaming-viewer/serve.py` |
 | [`examples/mcp-client/`](examples/mcp-client/README.zh-CN.md) | 原生 stdio MCP 客户端，实测 `cmd/mcp-server` 动态发现 `/composable/capabilities` | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
 | [`examples/deerflow/`](examples/deerflow/) | DeerFlow `SandboxProvider` 开箱即用配置模板（[接入指南](docs/deerflow-integration.zh-CN.md)） | 见 [`docs/deerflow-integration.zh-CN.md`](docs/deerflow-integration.zh-CN.md) |
 

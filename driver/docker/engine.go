@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -53,6 +54,7 @@ type createRequest struct {
 	restrictedNetworkName string
 	restrictedNetworkDNS  string
 	restrictedNetworkIP   string
+	seccompProfile        string
 }
 
 type containerMount struct {
@@ -200,6 +202,13 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			}
 		}
 	}
+	secOpts := []string{"no-new-privileges:true"}
+	if trimmed := strings.TrimSpace(request.seccompProfile); trimmed != "" {
+		if strings.EqualFold(trimmed, "unconfined") {
+			return "", errors.New("seccomp=unconfined is forbidden")
+		}
+		secOpts = append(secOpts, "seccomp="+trimmed)
+	}
 	result, err := e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: request.name,
 		Config: &container.Config{
@@ -217,7 +226,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			NetworkMode:    netMode,
 			DNS:            dnsServers,
 			CapDrop:        []string{"ALL"},
-			SecurityOpt:    []string{"no-new-privileges:true"},
+			SecurityOpt:    secOpts,
 			Init:           request.init,
 			AutoRemove:     false,
 			ReadonlyRootfs: request.readonly,

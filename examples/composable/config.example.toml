@@ -2,13 +2,17 @@
 # Enables on-demand (0/0, zero resident containers) vscode (code-server) and
 # jupyter (JupyterLab) over host-isolated Unix Domain Sockets + Web Gateway.
 #
-# Prerequisites (Linux host):
+# Prerequisites (Linux host or macOS Docker Desktop for development):
 #   1. Build optional images (all capabilities are 0/0 on-demand plugins):
 #        # Optional lean CLI base with bash + git + python3 + node (~55 MiB):
 #        docker build -t sandbox/coding-dev:local profiles/coding-dev/image
+#        # Optional full graphical + CDP browser + X11 desktop image (1920x1080 live control):
+#        docker build -t sandbox/full:local profiles/full
 #        # Optional on-demand Web plugins:
 #        docker build -t sandbox/vscode:local profiles/vscode/image
 #        docker build -t sandbox/jupyter:local profiles/jupyter/image
+#        # Optional transparent per-slot egress gateway image (ADR 0056):
+#        docker build -f Dockerfile.egress-gateway -t sandbox/egress-gateway:local .
 #   2. Create mode-0600 credentials file at /run/sandbox/local-auth.json
 #      (see docs/composable-capabilities.md).
 #   3. Create /run/sandbox-uds owned by your controller user (or root) and run:
@@ -98,15 +102,34 @@ default_max_width = 1280
 max_frame_bytes = 2097152
 timeout_seconds = 10
 
-# Optional operator-predefined outbound allowlist (containers stay NetworkMode = "none"
-# and reach allowed hosts strictly through a host-enforced per-slot UDS proxy; also set
-# [composable.uds] egress_socket_root = "/run/sandbox-egress" when enabling policies):
+# Optional cross-platform transparent restricted-egress gateway (ADR 0056; works on both
+# native Linux Docker and macOS Docker Desktop without host UDS mounts or HTTP_PROXY env vars;
+# cannot be combined with composable.uds.egress_socket_root):
+# [composable.egress_gateway]
+# enabled = true
+# image = "sandbox/egress-gateway:local"
+# uplink_network = "sandbox-egress-uplink"
+# supernet = "10.220.0.0/16"
+# drain_timeout_seconds = 5
+#
+# Optional operator-predefined outbound network policies (referenced strictly by name via
+# network_policy_ref; callers can never inject dynamic domains or IPs):
 # [composable.network_policies.dev-approved-web]
+# mode = "allowlist"
 # allowed_hosts = ["docs.python.org", "*.github.com"]
 # allowed_ports = [443]
 # allow_redirects = false
 # max_response_bytes = 33554432
 # timeout_seconds = 30
+#
+# [composable.network_policies.public-web]
+# mode = "public_web"
+# denied_hosts = ["internal.example.com", "*.corp.example.org"]
+# allowed_ports = [80, 443]
+# allow_redirects = true
+# max_tunnels_per_slot = 64
+# max_dns_qps = 20
+# max_connect_qps = 20
 
 [capabilities.coding]
 enabled = true
@@ -114,6 +137,19 @@ enabled = true
 # image = "sandbox/coding-dev:local"
 warm_min_ready = 0
 warm_max_idle = 0
+
+# Optional full composite slot (X11 Desktop + CDP Browser + Coding at 1920x1080).
+# Set [composable.live] webrtc_enabled = true above to enable product-desktop.v1
+# and product-browser-live.v1 real-time WebRTC viewing & low-latency takeover:
+# [capabilities.full]
+# enabled = true
+# image = "sandbox/full:local"
+# memory_bytes = 2147483648
+# nano_cpus = 2000000000
+# pids_limit = 512
+# env = { FULL_ENABLE_X11 = "1", FULL_SCREEN = "1920x1080x24", FULL_ENABLE_CDP = "1", FULL_BROWSER_WINDOW_SIZE = "1920,1080" }
+# warm_min_ready = 0
+# warm_max_idle = 0
 
 [capabilities.vscode]
 enabled = true

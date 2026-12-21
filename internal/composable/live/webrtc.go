@@ -63,11 +63,14 @@ type desktopSignalRequestDTO struct {
 }
 
 type desktopSignalResponseDTO struct {
-	Answer        webrtcDescriptionDTO `json:"answer"`
-	ConnectionID  string               `json:"connection_id"`
-	AccessMode    string               `json:"access_mode"`
-	Media         desktopMediaDTO      `json:"media"`
-	RecordingMode string               `json:"recording_mode"`
+	Answer          webrtcDescriptionDTO `json:"answer"`
+	ConnectionID    string               `json:"connection_id"`
+	AccessMode      string               `json:"access_mode"`
+	Media           desktopMediaDTO      `json:"media"`
+	SourceWidth     int                  `json:"source_width,omitempty"`
+	SourceHeight    int                  `json:"source_height,omitempty"`
+	CoordinateSpace string               `json:"coordinate_space,omitempty"`
+	RecordingMode   string               `json:"recording_mode"`
 }
 
 type browserSignalRequestDTO struct {
@@ -78,11 +81,14 @@ type browserSignalRequestDTO struct {
 }
 
 type browserSignalResponseDTO struct {
-	Answer        webrtcDescriptionDTO `json:"answer"`
-	ConnectionID  string               `json:"connection_id"`
-	AccessMode    string               `json:"access_mode"`
-	Video         browserVideoDTO      `json:"video"`
-	RecordingMode string               `json:"recording_mode"`
+	Answer          webrtcDescriptionDTO `json:"answer"`
+	ConnectionID    string               `json:"connection_id"`
+	AccessMode      string               `json:"access_mode"`
+	Video           browserVideoDTO      `json:"video"`
+	SourceWidth     int                  `json:"source_width,omitempty"`
+	SourceHeight    int                  `json:"source_height,omitempty"`
+	CoordinateSpace string               `json:"coordinate_space,omitempty"`
+	RecordingMode   string               `json:"recording_mode"`
 }
 
 type webrtcControlEnvelopeDTO struct {
@@ -92,14 +98,17 @@ type webrtcControlEnvelopeDTO struct {
 }
 
 type webrtcInputActionDTO struct {
-	Kind   string `json:"kind"`
-	Event  string `json:"event"`
-	X      int    `json:"x,omitempty"`
-	Y      int    `json:"y,omitempty"`
-	Button int    `json:"button,omitempty"`
-	DeltaX int    `json:"delta_x,omitempty"`
-	DeltaY int    `json:"delta_y,omitempty"`
-	Key    string `json:"key,omitempty"`
+	Kind            string   `json:"kind"`
+	Event           string   `json:"event"`
+	X               *int     `json:"x,omitempty"`
+	Y               *int     `json:"y,omitempty"`
+	Button          int      `json:"button,omitempty"`
+	DeltaX          int      `json:"delta_x,omitempty"`
+	DeltaY          int      `json:"delta_y,omitempty"`
+	Key             string   `json:"key,omitempty"`
+	Modifiers       []string `json:"modifiers,omitempty"`
+	Text            string   `json:"text,omitempty"`
+	CoordinateSpace string   `json:"coordinate_space,omitempty"`
 }
 
 type webrtcControlAckDTO struct {
@@ -314,13 +323,15 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 
 	peerCtx, peerCancel := context.WithCancel(context.Background())
 	var (
-		closeOnce   sync.Once
-		streamMu    sync.Mutex
-		videoStream composable.SlotVideoStream
-		unregister  func()
-		tornDown    bool
-		discMu      sync.Mutex
-		discTimer   *time.Timer
+		closeOnce           sync.Once
+		streamMu            sync.Mutex
+		videoStream         composable.SlotVideoStream
+		desktopInputSession composable.SlotDesktopInputSession
+		browserLiveSession  composable.SlotBrowserLiveSession
+		unregister          func()
+		tornDown            bool
+		discMu              sync.Mutex
+		discTimer           *time.Timer
 	)
 	teardown := func(_ string) {
 		closeOnce.Do(func() {
@@ -336,10 +347,20 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 			tornDown = true
 			st := videoStream
 			videoStream = nil
+			deskIn := desktopInputSession
+			desktopInputSession = nil
+			browSess := browserLiveSession
+			browserLiveSession = nil
 			unreg := unregister
 			unregister = nil
 			streamMu.Unlock()
 
+			if deskIn != nil {
+				_ = deskIn.Close()
+			}
+			if browSess != nil {
+				_ = browSess.Close()
+			}
 			if st != nil {
 				_ = st.Close()
 			}
@@ -377,23 +398,105 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 		return
 	}
 
-	// Open the container VP8 IVF stream on demand (zero-resident when no viewer
-	// is connected; immediately killed on teardown).
-	openedStream, err := s.mediaDriver.OpenSlotVideoStream(peerCtx, consumed.Binding.SlotID, consumed.Binding.ResourceKind, videoOpts)
-	if err != nil {
-		teardown("video stream open failed")
-		http.Error(w, "failed to start live video stream", http.StatusBadGateway)
-		return
+	var (
+		openedStream  composable.SlotVideoStream
+		sourceWidth   int
+		sourceHeight  int
+		activeBrowser composable.SlotBrowserLiveSession
+		activeDeskIn  composable.SlotDesktopInputSession
+		negotiatedW   = videoOpts.Width
+		negotiatedH   = videoOpts.Height
+	)
+
+	if protocol == ProtocolBrowserLive {
+		browserOpener, ok := s.mediaDriver.(composable.SlotBrowserLiveOpener)
+		if !ok {
+			teardown("browser live media unsupported")
+			http.Error(w, "browser live streaming is not supported on this host", http.StatusNotImplemented)
+			return
+		}
+		cdpPort := consumed.Binding.CDPPort
+		if cdpPort <= 0 {
+			cdpPort = 9222
+		}
+		browSess, openErr := browserOpener.OpenSlotBrowserLiveSession(peerCtx, consumed.Binding.SlotID, consumed.Binding.ResourceKind, composable.SlotBrowserLiveOptions{
+			CDPPort:        cdpPort,
+			Width:          videoOpts.Width,
+			Height:         videoOpts.Height,
+			MaxFPS:         videoOpts.MaxFPS,
+			MaxBitrateKbps: videoOpts.MaxBitrateKbps,
+		})
+		if openErr != nil {
+			teardown("browser live stream open failed")
+			http.Error(w, "failed to start browser live video stream", http.StatusBadGateway)
+			return
+		}
+		sourceWidth, sourceHeight = browSess.SourceSize()
+		if sourceWidth <= 0 || sourceHeight <= 0 {
+			sourceWidth, sourceHeight = videoOpts.Width, videoOpts.Height
+		}
+		negotiatedW, negotiatedH = composable.FitVideoDimensions(sourceWidth, sourceHeight, videoOpts.Width, videoOpts.Height)
+		negotiatedVideo.Width = negotiatedW
+		negotiatedVideo.Height = negotiatedH
+		activeBrowser = browSess
+		openedStream = browSess.VideoStream()
+	} else {
+		// Desktop X11 live path: detect source screen resolution for exact coordinate
+		// scaling and open one persistent xdotool input session when in control mode.
+		if deskOpener, ok := s.mediaDriver.(composable.SlotDesktopInputSessionOpener); ok {
+			if sw, sh, qErr := deskOpener.QuerySlotDisplaySize(peerCtx, consumed.Binding.SlotID, consumed.Binding.ResourceKind, videoOpts.Display); qErr == nil && sw > 0 && sh > 0 {
+				sourceWidth, sourceHeight = sw, sh
+				negotiatedW, negotiatedH = composable.FitVideoDimensions(sourceWidth, sourceHeight, videoOpts.Width, videoOpts.Height)
+				videoOpts.Width = negotiatedW
+				videoOpts.Height = negotiatedH
+				negotiatedMedia.Width = negotiatedW
+				negotiatedMedia.Height = negotiatedH
+			}
+		}
+		if sourceWidth <= 0 || sourceHeight <= 0 {
+			sourceWidth, sourceHeight = negotiatedW, negotiatedH
+		}
+
+		// Open the container VP8 IVF stream on demand (zero-resident when no viewer
+		// is connected; immediately killed on teardown).
+		st, openErr := s.mediaDriver.OpenSlotVideoStream(peerCtx, consumed.Binding.SlotID, consumed.Binding.ResourceKind, videoOpts)
+		if openErr != nil {
+			teardown("video stream open failed")
+			http.Error(w, "failed to start live video stream", http.StatusBadGateway)
+			return
+		}
+		openedStream = st
+
+		if consumed.AccessMode == composable.AccessModeControl {
+			if deskOpener, ok := s.mediaDriver.(composable.SlotDesktopInputSessionOpener); ok {
+				if inSess, inErr := deskOpener.OpenSlotDesktopInputSession(peerCtx, consumed.Binding.SlotID, consumed.Binding.ResourceKind, videoOpts.Display); inErr == nil {
+					activeDeskIn = inSess
+				}
+			}
+		}
 	}
+
 	streamMu.Lock()
 	if peerCtx.Err() != nil {
 		streamMu.Unlock()
-		_ = openedStream.Close()
+		if activeDeskIn != nil {
+			_ = activeDeskIn.Close()
+		}
+		if activeBrowser != nil {
+			_ = activeBrowser.Close()
+		} else if openedStream != nil {
+			_ = openedStream.Close()
+		}
 		teardown("cancelled")
 		http.Error(w, "connection revoked", http.StatusForbidden)
 		return
 	}
-	videoStream = openedStream
+	if activeBrowser != nil {
+		browserLiveSession = activeBrowser
+	} else {
+		videoStream = openedStream
+		desktopInputSession = activeDeskIn
+	}
 	streamMu.Unlock()
 
 	scope := ControlScope{
@@ -419,7 +522,7 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 			lastSeq int64
 		)
 		dc.OnMessage(func(msg webrtc.DataChannelMessage) {
-			if msg.IsString == false || len(msg.Data) > maxWebRTCControlBytes {
+			if !msg.IsString || len(msg.Data) > maxWebRTCControlBytes {
 				teardown("invalid control message")
 				return
 			}
@@ -443,6 +546,9 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 					teardown("control lease expired or superseded")
 					return
 				}
+				if activeBrowser != nil {
+					_ = activeBrowser.RequestResync(peerCtx)
+				}
 				sendControlAck(dc, env.Sequence, true, "")
 			case "input":
 				var act webrtcInputActionDTO
@@ -450,22 +556,30 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 					sendControlAck(dc, env.Sequence, false, "invalid input action")
 					return
 				}
+				curSrcW, curSrcH := sourceWidth, sourceHeight
+				if activeBrowser != nil {
+					if bw, bh := activeBrowser.SourceSize(); bw > 0 && bh > 0 {
+						curSrcW, curSrcH = bw, bh
+					}
+				}
+				mappedAction, mapErr := buildMappedInputAction(act, negotiatedW, negotiatedH, curSrcW, curSrcH)
+				if mapErr != nil {
+					sendControlAck(dc, env.Sequence, false, "invalid input action")
+					return
+				}
 				dErr := s.authority.ExecuteFencedControl(scope, consumed.ControlLeaseID, consumed.ControlFence, func() error {
+					if activeBrowser != nil {
+						return activeBrowser.DispatchInput(peerCtx, mappedAction)
+					}
+					if activeDeskIn != nil {
+						return activeDeskIn.Dispatch(peerCtx, mappedAction)
+					}
 					return s.mediaDriver.DispatchSlotDesktopInput(
 						peerCtx,
 						consumed.Binding.SlotID,
 						consumed.Binding.ResourceKind,
 						videoOpts.Display,
-						composable.SlotLiveInputAction{
-							Kind:   act.Kind,
-							Event:  act.Event,
-							X:      act.X,
-							Y:      act.Y,
-							Button: act.Button,
-							DeltaX: act.DeltaX,
-							DeltaY: act.DeltaY,
-							Key:    act.Key,
-						},
+						mappedAction,
 					)
 				})
 				if errors.Is(dErr, ErrControlStale) {
@@ -498,6 +612,9 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 			select {
 			case connectedCh <- struct{}{}:
 			default:
+			}
+			if activeBrowser != nil {
+				go func() { _ = activeBrowser.RequestResync(peerCtx) }()
 			}
 		case webrtc.PeerConnectionStateDisconnected:
 			discMu.Lock()
@@ -578,21 +695,72 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 	w.WriteHeader(http.StatusOK)
 	if protocol == ProtocolDesktop {
 		_ = json.NewEncoder(w).Encode(desktopSignalResponseDTO{
-			Answer:        webrtcDescriptionDTO{Type: localDesc.Type.String(), SDP: localDesc.SDP},
-			ConnectionID:  consumed.ConnectionID,
-			AccessMode:    string(consumed.AccessMode),
-			Media:         negotiatedMedia,
-			RecordingMode: "disabled",
+			Answer:          webrtcDescriptionDTO{Type: localDesc.Type.String(), SDP: localDesc.SDP},
+			ConnectionID:    consumed.ConnectionID,
+			AccessMode:      string(consumed.AccessMode),
+			Media:           negotiatedMedia,
+			SourceWidth:     sourceWidth,
+			SourceHeight:    sourceHeight,
+			CoordinateSpace: composable.CoordinateSpaceVideo,
+			RecordingMode:   "disabled",
 		})
 	} else {
 		_ = json.NewEncoder(w).Encode(browserSignalResponseDTO{
-			Answer:        webrtcDescriptionDTO{Type: localDesc.Type.String(), SDP: localDesc.SDP},
-			ConnectionID:  consumed.ConnectionID,
-			AccessMode:    string(consumed.AccessMode),
-			Video:         negotiatedVideo,
-			RecordingMode: "disabled",
+			Answer:          webrtcDescriptionDTO{Type: localDesc.Type.String(), SDP: localDesc.SDP},
+			ConnectionID:    consumed.ConnectionID,
+			AccessMode:      string(consumed.AccessMode),
+			Video:           negotiatedVideo,
+			SourceWidth:     sourceWidth,
+			SourceHeight:    sourceHeight,
+			CoordinateSpace: composable.CoordinateSpaceVideo,
+			RecordingMode:   "disabled",
 		})
 	}
+}
+
+func buildMappedInputAction(act webrtcInputActionDTO, videoW, videoH, sourceW, sourceH int) (composable.SlotLiveInputAction, error) {
+	out := composable.SlotLiveInputAction{
+		Kind:            act.Kind,
+		Event:           act.Event,
+		Button:          act.Button,
+		DeltaX:          act.DeltaX,
+		DeltaY:          act.DeltaY,
+		Key:             act.Key,
+		Modifiers:       act.Modifiers,
+		Text:            act.Text,
+		CoordinateSpace: act.CoordinateSpace,
+	}
+	switch act.Kind {
+	case "pointer":
+		if act.X == nil || act.Y == nil {
+			return composable.SlotLiveInputAction{}, composable.ErrInvalidLiveInput
+		}
+		mx, my, err := composable.MapLiveInputCoordinates(*act.X, *act.Y, act.CoordinateSpace, videoW, videoH, sourceW, sourceH)
+		if err != nil {
+			return composable.SlotLiveInputAction{}, err
+		}
+		out.HasCoords = true
+		out.X = mx
+		out.Y = my
+	case "wheel":
+		if (act.X == nil) != (act.Y == nil) {
+			return composable.SlotLiveInputAction{}, composable.ErrInvalidLiveInput
+		}
+		if act.X != nil && act.Y != nil {
+			mx, my, err := composable.MapLiveInputCoordinates(*act.X, *act.Y, act.CoordinateSpace, videoW, videoH, sourceW, sourceH)
+			if err != nil {
+				return composable.SlotLiveInputAction{}, err
+			}
+			out.HasCoords = true
+			out.X = mx
+			out.Y = my
+		}
+	case "keyboard", "text":
+		// No coordinate mapping required.
+	default:
+		return composable.SlotLiveInputAction{}, composable.ErrInvalidLiveInput
+	}
+	return out, nil
 }
 
 func pumpIVFVideoToTrack(ctx context.Context, src io.Reader, track *webrtc.TrackLocalStaticSample, fallbackFPS int) {

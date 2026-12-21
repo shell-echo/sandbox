@@ -71,7 +71,23 @@ console.log("connected:", session.mode, session.connectionId, session.accessMode
 // viewer.disconnect();
 ```
 
-当 `viewer.mode` 为 `"desktop"` 或 `"browser"` 且 `accessMode` 为 `"control"` 时，`SandboxViewer` 会自动建立有序控制 DataChannel（`product-desktop-control.v1` 或 `product-browser-control.v1`），可通过 `viewer.sendControlAction(...)` 发送受控键鼠动作，或调用 `viewer.requestResync()` 请求刷新关键帧；当 `viewer.mode` 为 `"terminal"` 时，可通过 `viewer.sendTerminalInput(...)` 发送终端输入。
+当 `viewer.mode` 为 `"desktop"` 或 `"browser"` 且 `accessMode` 为 `"control"` 时，`SandboxViewer` 会自动建立有序控制 DataChannel（`product-desktop-control.v1` 或 `product-browser-control.v1`），可通过 `viewer.sendControlAction(...)` / `viewer.sendTextInput(...)` 发送受控键鼠与 UTF-8/中文文本动作，或调用 `viewer.requestResync()` 请求刷新关键帧；当 `viewer.mode` 为 `"terminal"` 时，可通过 `viewer.sendTerminalInput(...)` 发送终端输入。
+
+### 实时控制通道协议、坐标系与低延迟执行（Local Composable）
+
+1. **双协议按执行面自动对齐**
+   - `product-desktop.v1`（`desktop` 与启用 `FULL_ENABLE_X11=1` 的 `full` 槽）：画面来自 `Xvfb :99`（`ffmpeg -f x11grab` 实时编码 VP8 IVF）；控制通道在会话建立时启动单条持久化 `/usr/bin/xdotool -` 标准输入通道（**零按事件 fork `docker exec`**），在会话断开、租约到期或 `ControlFence` 变更时随 stdin EOF 立即终止。
+   - `product-browser-live.v1`（`browser` 与启用 `FULL_ENABLE_CDP=1` 的 `full` 槽）：复用单条容器内持久化 CDP WebSocket（`/usr/bin/socat STDIO TCP:127.0.0.1:9222`，零端口暴露），通过 CDP `Page.startScreencast` 实时编码 VP8 IVF 画面，并将控制事件直接映射为原生 CDP `Input.dispatchMouseEvent`、`Input.dispatchKeyEvent` 与 `Input.insertText`（支持移动、悬停、点击、双击、拖拽、滚轮及中文/Unicode 文本输入），`stream.resync` 直接触发一次实时 `Page.captureScreenshot` 刷新。
+2. **统一控制动作集合（`ViewerControlAction`）**
+   - `pointer`：`event` 支持 `move`、`down`、`up`、`click`、`double_click`，`button` 为 `0`（左）/ `1`（中）/ `2`（右）。
+   - `wheel`：支持 `delta_x` / `delta_y`，并支持可选 `(x, y)` 在滚轮前先定位光标。
+   - `keyboard`：支持标准 Web DOM `KeyboardEvent.key`（自动映射 `Enter -> Return`、`Backspace -> BackSpace`、`ArrowUp/Down/Left/Right`、`Escape`、`Tab`、`Space`、标点符号及 `Control+c` / `modifiers: ["Control", "Shift"]` 组合快捷键）与原生 X11 keysym。
+   - `text`：`{ kind: "text", event: "insert_text", text: "你好，世界" }`，强制校验合法 UTF-8 与 `1..1024` 字节上限、拦截 NUL 与非法控制字符。
+3. **统一坐标系与高分屏协商（`1920x1080` -> `1280x720` 无偏移）**
+   - 信令响应（`desktopSignalResponseDTO` / `browserSignalResponseDTO`）返回协商视频尺寸（`media.width x height` / `video.width x height`，按源画面宽高比等比对齐）、容器真实源分辨率（`source_width`、`source_height`）以及默认坐标空间 `coordinate_space: "video"`。
+   - 服务端默认将入站 `(x, y)` 按协商视频坐标空间校验边界，并**自动等比映射**到容器真实源视口像素（例如源桌面/浏览器为 `1920x1080`、视频协商为 `1280x720` 时，视频中心 `(640, 360)` 自动精确映射到 `(960, 540)`）；若调用方希望直接传入源视口像素坐标，可在单次动作上显式指定 `"coordinate_space": "source"`，越界坐标一律 fail-closed 拒绝。
+4. **可运行浏览器参考示例**
+   - 详见 [`examples/streaming-viewer/`](../examples/streaming-viewer/README.zh-CN.md)（`python3 examples/streaming-viewer/serve.py --port 18088`）：零依赖完整演示 `SandboxViewer.fromGrant()`、`object-fit: contain` 精确坐标映射、键鼠/滚轮/中文 `sendTextInput()` 实时接管、协商/源分辨率与 Control RTT 观测及 `.webm` 录屏回放。
 
 ---
 

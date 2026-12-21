@@ -138,7 +138,7 @@ export class SandboxViewer {
         this.onStateChange = options.onStateChange;
         this.onRevoked = options.onRevoked;
         this.onControlAck = options.onControlAck;
-        this.fetchFn = options.fetchImpl ?? fetch;
+        this.fetchFn = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
         this.grantConnectionId = "";
         this.pcFactory =
             options.peerConnectionFactory ??
@@ -477,12 +477,25 @@ export class SandboxViewer {
             if (answerDoc.access_mode === "view" || answerDoc.access_mode === "control") {
                 this.accessMode = answerDoc.access_mode;
             }
-            return {
+            const negotiatedDims = this.mode === "browser" ? answerDoc.video : answerDoc.media;
+            const session = {
                 mode: this.mode,
                 connectionId: answerDoc.connection_id ?? this.grantConnectionId,
                 accessMode: this.accessMode,
                 recordingMode: answerDoc.recording_mode ?? "disabled",
             };
+            if (typeof negotiatedDims?.width === "number" && typeof negotiatedDims?.height === "number") {
+                session.videoWidth = negotiatedDims.width;
+                session.videoHeight = negotiatedDims.height;
+            }
+            if (typeof answerDoc.source_width === "number" && typeof answerDoc.source_height === "number") {
+                session.sourceWidth = answerDoc.source_width;
+                session.sourceHeight = answerDoc.source_height;
+            }
+            if (answerDoc.coordinate_space === "video" || answerDoc.coordinate_space === "source") {
+                session.coordinateSpace = answerDoc.coordinate_space;
+            }
+            return session;
         }
         catch (err) {
             if (this.signalingAbort === abortController) {
@@ -538,7 +551,7 @@ export class SandboxViewer {
         }
         this.ws.send(JSON.stringify({ type: "resize", cols, rows }));
     }
-    /** Send a structured control action (mouse/keyboard/clipboard) when in `control` mode. */
+    /** Send a structured control action (pointer/wheel/keyboard/text) when in `control` mode. */
     sendControlAction(action) {
         if (this.accessMode !== "control" || !this.controlChannel || this.controlChannel.readyState !== "open") {
             throw new Error("Control DataChannel is not open (requires accessMode='control')");
@@ -550,6 +563,14 @@ export class SandboxViewer {
             action,
         }));
         return this.sequence;
+    }
+    /** Convenience helper to inject UTF-8 / CJK text directly via the active control DataChannel. */
+    sendTextInput(text) {
+        return this.sendControlAction({
+            kind: "text",
+            event: "insert_text",
+            text,
+        });
     }
     /** Request a fresh keyframe/display resynchronization on the control DataChannel. */
     requestResync() {

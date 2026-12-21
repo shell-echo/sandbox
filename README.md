@@ -119,7 +119,7 @@ client.destroy_workspace(ws.id, if_match=ws.etag)
 | [`examples/sdk-quickstart/`](examples/sdk-quickstart/README.md) | Minimal Python & TypeScript SDK quickstarts (exec, chunked file I/O, path-traversal guard) | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
 | [`examples/composable/`](examples/composable/README.md) | Python, TypeScript & `curl` `/composable/*` walkthroughs (`ETag`/`If-Match`, `409` conflict, Grant revoke) | `python3 examples/composable/python_composable_walkthrough.py --mock` |
 | [`examples/agent-integrations/`](examples/agent-integrations/README.md) | OpenAI tool-calling agent, LangChain `BaseTool` adapter, and Browser+Coding `site_to_markdown` | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
-| [`examples/streaming-viewer/`](examples/streaming-viewer/README.md) | Zero-dependency `SandboxViewer` WebRTC live player, `403` revocation, and `.webm` recording playback | `python3 examples/streaming-viewer/serve.py` |
+| [`examples/streaming-viewer/`](examples/streaming-viewer/README.md) | Zero-dependency `SandboxViewer` WebRTC live player (pointer/wheel/keyboard & UTF-8 takeover, `403` revocation, `.webm` playback) | `python3 examples/streaming-viewer/serve.py` |
 | [`examples/mcp-client/`](examples/mcp-client/README.md) | Native stdio MCP client exercising `cmd/mcp-server` dynamic `/composable/capabilities` discovery | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
 | [`examples/deerflow/`](examples/deerflow/) | Drop-in DeerFlow `SandboxProvider` starter configs ([Guide](docs/deerflow-integration.md)) | See [`docs/deerflow-integration.md`](docs/deerflow-integration.md) |
 

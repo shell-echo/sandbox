@@ -506,6 +506,10 @@ test("SandboxViewer desktop control connects, binds video, sends input, and clea
           answer: { type: "answer", sdp: "v=0\r\n" },
           connection_id: "conn-1",
           access_mode: "control",
+          media: { video_codec: "video/VP8", width: 1280, height: 720, max_fps: 30, max_video_bitrate_kbps: 2000 },
+          source_width: 1920,
+          source_height: 1080,
+          coordinate_space: "video",
           recording_mode: "required",
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
@@ -516,6 +520,11 @@ test("SandboxViewer desktop control connects, binds video, sends input, and clea
   const session = await viewer.connect();
   assert.equal(session.connectionId, "conn-1");
   assert.equal(session.recordingMode, "required");
+  assert.equal(session.videoWidth, 1280);
+  assert.equal(session.videoHeight, 720);
+  assert.equal(session.sourceWidth, 1920);
+  assert.equal(session.sourceHeight, 1080);
+  assert.equal(session.coordinateSpace, "video");
   assert.equal(capturedReq.redirect, "error");
   assert.equal(capturedReq.headers.Authorization, "Ticket ticket-xyz");
   assert.equal(capturedReq.body.media.video_codec, "video/VP8");
@@ -528,11 +537,17 @@ test("SandboxViewer desktop control connects, binds video, sends input, and clea
   assert.equal(viewer.currentState, "connected");
 
   const seq1 = viewer.sendControlAction({ kind: "pointer", event: "move", x: 100, y: 200 });
-  const seq2 = viewer.requestResync();
+  const seq2 = viewer.sendTextInput("你好世界");
+  const seq3 = viewer.requestResync();
   assert.equal(seq1, 1);
   assert.equal(seq2, 2);
+  assert.equal(seq3, 3);
   assert.equal(sent[0].type, "input");
-  assert.equal(sent[1].type, "stream.resync");
+  assert.equal(sent[1].type, "input");
+  assert.equal(sent[1].action.kind, "text");
+  assert.equal(sent[1].action.event, "insert_text");
+  assert.equal(sent[1].action.text, "你好世界");
+  assert.equal(sent[2].type, "stream.resync");
 
   // Single-use ticket cannot be reused.
   await assert.rejects(() => viewer.connect(), /already consumed/);

@@ -168,11 +168,53 @@ export interface SandboxViewerOptions {
 export type FromGrantViewerOptions = Omit<SandboxViewerOptions, "gatewayURI" | "connectionTicket" | "mode" | "accessMode"> & {
     accessMode?: ViewerAccessMode;
 };
+export type ViewerCoordinateSpace = "video" | "source";
+export interface ViewerPointerAction {
+    kind: "pointer";
+    event: "move" | "down" | "up" | "click" | "double_click";
+    x: number;
+    y: number;
+    /** 0 = left (default), 1 = middle, 2 = right. */
+    button?: number;
+    coordinate_space?: ViewerCoordinateSpace;
+}
+export interface ViewerWheelAction {
+    kind: "wheel";
+    event?: "wheel";
+    /** Optional pointer position before scrolling (same coordinate space as pointer). */
+    x?: number;
+    y?: number;
+    delta_x?: number;
+    delta_y?: number;
+    coordinate_space?: ViewerCoordinateSpace;
+}
+export interface ViewerKeyboardAction {
+    kind: "keyboard";
+    event?: "key_down" | "key_up" | "press" | "down" | "up";
+    /** Standard Web DOM KeyboardEvent.key (e.g. "Enter", "Backspace", "ArrowUp", "Control+c") or X11 keysym. */
+    key: string;
+    modifiers?: Array<"Control" | "Shift" | "Alt" | "Meta" | string>;
+}
+export interface ViewerTextAction {
+    kind: "text";
+    event?: "insert_text" | "type";
+    /** Valid UTF-8 text (1..1024 bytes, supports CJK / Unicode). */
+    text: string;
+}
+export type ViewerControlAction = ViewerPointerAction | ViewerWheelAction | ViewerKeyboardAction | ViewerTextAction;
 export interface SandboxViewerSession {
     mode: ViewerMode;
     connectionId: string;
     accessMode: string;
     recordingMode: string;
+    /** Negotiated WebRTC video dimensions (equals video.videoWidth x video.videoHeight). */
+    videoWidth?: number;
+    videoHeight?: number;
+    /** True container screen / browser CSS viewport dimensions (e.g. 1920x1080). */
+    sourceWidth?: number;
+    sourceHeight?: number;
+    /** Default coordinate space expected by the server ("video" = auto-scaled to source). */
+    coordinateSpace?: ViewerCoordinateSpace;
 }
 /**
  * Zero-dependency unified live viewer for sandbox.
@@ -240,8 +282,10 @@ export declare class SandboxViewer {
     sendTerminalInput(data: string | Uint8Array): void;
     /** Resize the active Coding/Terminal PTY window (requires `accessMode="control"`). */
     resizeTerminal(cols: number, rows: number): void;
-    /** Send a structured control action (mouse/keyboard/clipboard) when in `control` mode. */
-    sendControlAction(action: Record<string, unknown>): number;
+    /** Send a structured control action (pointer/wheel/keyboard/text) when in `control` mode. */
+    sendControlAction(action: ViewerControlAction | Record<string, unknown>): number;
+    /** Convenience helper to inject UTF-8 / CJK text directly via the active control DataChannel. */
+    sendTextInput(text: string): number;
     /** Request a fresh keyframe/display resynchronization on the control DataChannel. */
     requestResync(): number;
     /** Cleanly close the active WebRTC peer or Terminal WebSocket and detach elements. */

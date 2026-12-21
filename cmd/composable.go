@@ -26,6 +26,7 @@ import (
 	"github.com/shell-echo/sandbox/internal/composable/uds"
 	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/warmpool"
+	"github.com/shell-echo/sandbox/profiles"
 	"github.com/shell-echo/sandbox/server"
 	"github.com/shell-echo/sandbox/server/api/middleware"
 	"github.com/shell-echo/sandbox/server/api/router"
@@ -897,6 +898,14 @@ type dockerSlotDriverAdapter struct {
 }
 
 func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable.DirectSlotCreateRequest) error {
+	seccompJSON := ""
+	if slotNeedsChromiumSeccomp(req.CapabilityID, req.Env) {
+		var err error
+		seccompJSON, err = profiles.ChromiumSeccompProfileJSON()
+		if err != nil {
+			return fmt.Errorf("load chromium seccomp profile: %w", err)
+		}
+	}
 	return a.drv.CreateComposableSlot(ctx, dockerdriver.SlotCreatePlan{
 		SlotID:                req.SlotID,
 		WorkspaceKeyHash:      req.WorkspaceKeyHash,
@@ -921,7 +930,22 @@ func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable
 		RestrictedNetworkName: req.RestrictedNetworkName,
 		RestrictedNetworkDNS:  req.RestrictedNetworkDNS,
 		RestrictedNetworkIP:   req.RestrictedNetworkIP,
+		SeccompProfile:        seccompJSON,
 	})
+}
+
+func slotNeedsChromiumSeccomp(capabilityID string, env []string) bool {
+	if capabilityID == composable.PresetBrowser {
+		return true
+	}
+	if capabilityID == composable.PresetFull {
+		for _, kv := range env {
+			if kv == "FULL_ENABLE_CDP=1" || kv == "SANDBOX_FULL_ENABLE_CDP=1" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type dockerEgressGatewayAdapter struct {
@@ -1329,17 +1353,87 @@ func (a *dockerSlotExecutorAdapter) OpenSlotVideoStream(ctx context.Context, slo
 	})
 }
 
+func toDockerLiveInputAction(action composable.SlotLiveInputAction) dockerdriver.SlotLiveInputAction {
+	return dockerdriver.SlotLiveInputAction{
+		Kind:      action.Kind,
+		Event:     action.Event,
+		HasCoords: action.HasCoords,
+		X:         action.X,
+		Y:         action.Y,
+		Button:    action.Button,
+		DeltaX:    action.DeltaX,
+		DeltaY:    action.DeltaY,
+		Key:       action.Key,
+		Modifiers: action.Modifiers,
+		Text:      action.Text,
+	}
+}
+
 func (a *dockerSlotExecutorAdapter) DispatchSlotDesktopInput(ctx context.Context, slotID, resourceKind, display string, action composable.SlotLiveInputAction) error {
-	return a.driver.DispatchComposableSlotDesktopInput(ctx, slotID, resourceKind, display, dockerdriver.SlotLiveInputAction{
-		Kind:   action.Kind,
-		Event:  action.Event,
-		X:      action.X,
-		Y:      action.Y,
-		Button: action.Button,
-		DeltaX: action.DeltaX,
-		DeltaY: action.DeltaY,
-		Key:    action.Key,
+	return a.driver.DispatchComposableSlotDesktopInput(ctx, slotID, resourceKind, display, toDockerLiveInputAction(action))
+}
+
+type dockerDesktopInputSessionAdapter struct {
+	sess *dockerdriver.DesktopInputSession
+}
+
+func (d *dockerDesktopInputSessionAdapter) Dispatch(ctx context.Context, action composable.SlotLiveInputAction) error {
+	return d.sess.Dispatch(ctx, toDockerLiveInputAction(action))
+}
+
+func (d *dockerDesktopInputSessionAdapter) Close() error {
+	return d.sess.Close()
+}
+
+func (a *dockerSlotExecutorAdapter) OpenSlotDesktopInputSession(ctx context.Context, slotID, resourceKind, display string) (composable.SlotDesktopInputSession, error) {
+	sess, err := a.driver.OpenComposableSlotDesktopInputSession(ctx, slotID, resourceKind, display)
+	if err != nil {
+		return nil, err
+	}
+	return &dockerDesktopInputSessionAdapter{sess: sess}, nil
+}
+
+func (a *dockerSlotExecutorAdapter) QuerySlotDisplaySize(ctx context.Context, slotID, resourceKind, display string) (int, int, error) {
+	return a.driver.QueryComposableSlotDisplaySize(ctx, slotID, resourceKind, display)
+}
+
+type dockerBrowserLiveSessionAdapter struct {
+	sess *dockerdriver.BrowserLiveSession
+}
+
+func (b *dockerBrowserLiveSessionAdapter) VideoStream() composable.SlotVideoStream {
+	return b.sess.VideoStream()
+}
+
+func (b *dockerBrowserLiveSessionAdapter) SourceSize() (int, int) {
+	return b.sess.SourceSize()
+}
+
+func (b *dockerBrowserLiveSessionAdapter) DispatchInput(ctx context.Context, action composable.SlotLiveInputAction) error {
+	return b.sess.DispatchInput(ctx, toDockerLiveInputAction(action))
+}
+
+func (b *dockerBrowserLiveSessionAdapter) RequestResync(ctx context.Context) error {
+	return b.sess.RequestResync(ctx)
+}
+
+func (b *dockerBrowserLiveSessionAdapter) Close() error {
+	return b.sess.Close()
+}
+
+func (a *dockerSlotExecutorAdapter) OpenSlotBrowserLiveSession(ctx context.Context, slotID, resourceKind string, opts composable.SlotBrowserLiveOptions) (composable.SlotBrowserLiveSession, error) {
+	sess, err := a.driver.OpenComposableSlotBrowserLiveSession(ctx, slotID, resourceKind, dockerdriver.SlotBrowserLiveOptions{
+		CDPPort:        opts.CDPPort,
+		TargetID:       opts.TargetID,
+		Width:          opts.Width,
+		Height:         opts.Height,
+		MaxFPS:         opts.MaxFPS,
+		MaxBitrateKbps: opts.MaxBitrateKbps,
 	})
+	if err != nil {
+		return nil, err
+	}
+	return &dockerBrowserLiveSessionAdapter{sess: sess}, nil
 }
 
 type managerLiveVerifier struct {
@@ -1384,6 +1478,7 @@ func (v *managerLiveVerifier) VerifyLiveSlot(
 		WorkingDir:          spec.WorkingDirectory,
 		AdapterKind:         spec.Adapter,
 		Display:             strings.TrimSpace(spec.Env["DISPLAY"]),
+		CDPPort:             9222,
 		SupportsControl:     spec.SupportsAccessMode(composable.AccessModeControl) && slotMode != composable.AccessModeView,
 	}, nil
 }
@@ -1409,13 +1504,15 @@ func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.Composab
 }
 
 var (
-	_ composable.TypedDirectSlotDriver       = (*dockerSlotDriverAdapter)(nil)
-	_ composable.WorkspaceSessionReconciler  = (*workspaceSessionHookAdapter)(nil)
-	_ composable.WorkspaceSnapshotter        = (*workspaceSnapshotterAdapter)(nil)
-	_ composable.SlotExecutor                = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.SlotInteractiveExecutor     = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.SlotFrameCapturer           = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.FrameSurfaceReadinessProber = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.SlotPTYOpener               = (*dockerSlotExecutorAdapter)(nil)
-	_ composable.SlotLiveMediaDriver         = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.TypedDirectSlotDriver         = (*dockerSlotDriverAdapter)(nil)
+	_ composable.WorkspaceSessionReconciler    = (*workspaceSessionHookAdapter)(nil)
+	_ composable.WorkspaceSnapshotter          = (*workspaceSnapshotterAdapter)(nil)
+	_ composable.SlotExecutor                  = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotInteractiveExecutor       = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotFrameCapturer             = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.FrameSurfaceReadinessProber   = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotPTYOpener                 = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotLiveMediaDriver           = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotDesktopInputSessionOpener = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotBrowserLiveOpener         = (*dockerSlotExecutorAdapter)(nil)
 )

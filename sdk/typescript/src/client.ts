@@ -529,7 +529,7 @@ export class SandboxClient {
     }
     this.endpoint = raw;
     this.apiToken = options.apiToken?.trim() || undefined;
-    this.fetchFn = options.fetchImpl ?? fetch;
+    this.fetchFn = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   }
 

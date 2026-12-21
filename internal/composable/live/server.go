@@ -127,13 +127,15 @@ func (s *Server) SupportsTerminal() bool {
 }
 
 // SupportsWebRTC reports whether desktop/browser WebRTC live streaming is active.
-// Desktop WebRTC requires both composable.live.webrtc_enabled=true and a wired
-// SlotLiveMediaDriver (X11 IVF VP8 capture over Docker ExecAttach — zero raw ports).
+// Desktop WebRTC requires composable.live.webrtc_enabled=true and a wired
+// SlotLiveMediaDriver; Browser WebRTC additionally requires the media driver to
+// implement composable.SlotBrowserLiveOpener (native CDP screencast + CDP input).
 func (s *Server) SupportsWebRTC() (desktop bool, browser bool) {
 	if s == nil || !s.cfg.WebRTCEnabled || s.mediaDriver == nil {
 		return false, false
 	}
-	return true, false
+	_, browser = s.mediaDriver.(composable.SlotBrowserLiveOpener)
+	return true, browser
 }
 
 // IssueConnection delegates to the Server's Authority.

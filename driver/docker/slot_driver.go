@@ -53,6 +53,7 @@ type SlotCreatePlan struct {
 	RestrictedNetworkName string
 	RestrictedNetworkDNS  string
 	RestrictedNetworkIP   string
+	SeccompProfile        string
 }
 
 // SlotObservation captures the runtime status, PID, ownership labels, and
@@ -331,6 +332,7 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 		restrictedNetworkName: plan.RestrictedNetworkName,
 		restrictedNetworkDNS:  plan.RestrictedNetworkDNS,
 		restrictedNetworkIP:   plan.RestrictedNetworkIP,
+		seccompProfile:        plan.SeccompProfile,
 		labels:                labels,
 	})
 	if err != nil {
