@@ -779,12 +779,13 @@ func (m *Manager) Recover(ctx context.Context) error {
 				}
 				trackedSlotIDs[slot.SlotID] = struct{}{}
 				if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
-					WorkspaceID:  ws.ID,
-					SessionID:    ws.SessionID,
-					CapabilityID: slot.CapabilityID,
-					ResourceKind: slot.EffectiveResourceKind(),
-					SlotGen:      slot.SlotGeneration,
-					SocketRelDir: slot.SocketRelDir,
+					WorkspaceID:        ws.ID,
+					SessionID:          ws.SessionID,
+					CapabilityID:       slot.CapabilityID,
+					ResourceKind:       slot.EffectiveResourceKind(),
+					SlotGen:            slot.SlotGeneration,
+					SocketRelDir:       slot.SocketRelDir,
+					EgressSocketRelDir: slot.EgressSocketRelDir,
 				}); err != nil {
 					allCleaned = false
 					recErrs = append(recErrs, fmt.Errorf("recover workspace %s slot %s cleanup: %w", ws.ID, slot.SlotID, err))
@@ -824,12 +825,13 @@ func (m *Manager) Recover(ctx context.Context) error {
 					// P0-C: Include SlotFailed in recovery teardown so disabled or
 					// previously-failed slots never linger with containers/UDS dirs.
 					if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
-						WorkspaceID:  ws.ID,
-						SessionID:    ws.SessionID,
-						CapabilityID: slot.CapabilityID,
-						ResourceKind: slot.EffectiveResourceKind(),
-						SlotGen:      slot.SlotGeneration,
-						SocketRelDir: slot.SocketRelDir,
+						WorkspaceID:        ws.ID,
+						SessionID:          ws.SessionID,
+						CapabilityID:       slot.CapabilityID,
+						ResourceKind:       slot.EffectiveResourceKind(),
+						SlotGen:            slot.SlotGeneration,
+						SocketRelDir:       slot.SocketRelDir,
+						EgressSocketRelDir: slot.EgressSocketRelDir,
 					}); err != nil {
 						recErrs = append(recErrs, fmt.Errorf("recover slot %s cleanup: %w", slot.SlotID, err))
 						if mErr := m.markSlotOutcomeUnknown(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration, "recover_cleanup_failed"); mErr != nil {
@@ -846,12 +848,13 @@ func (m *Manager) Recover(ctx context.Context) error {
 					if enabledErr != nil {
 						// Capability disabled or removed across restart: tear down cleanly.
 						if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
-							WorkspaceID:  ws.ID,
-							SessionID:    ws.SessionID,
-							CapabilityID: slot.CapabilityID,
-							ResourceKind: slot.EffectiveResourceKind(),
-							SlotGen:      slot.SlotGeneration,
-							SocketRelDir: slot.SocketRelDir,
+							WorkspaceID:        ws.ID,
+							SessionID:          ws.SessionID,
+							CapabilityID:       slot.CapabilityID,
+							ResourceKind:       slot.EffectiveResourceKind(),
+							SlotGen:            slot.SlotGeneration,
+							SocketRelDir:       slot.SocketRelDir,
+							EgressSocketRelDir: slot.EgressSocketRelDir,
 						}); err != nil {
 							recErrs = append(recErrs, fmt.Errorf("recover disabled capability slot %s cleanup: %w", slot.SlotID, err))
 							if mErr := m.markSlotOutcomeUnknown(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration, "disabled_cleanup_failed"); mErr != nil {
@@ -870,12 +873,13 @@ func (m *Manager) Recover(ctx context.Context) error {
 					// tear down the stale container rather than serving with old permissions!
 					if slot.SpecDigest != compiledSpec.SpecDigest {
 						if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
-							WorkspaceID:  ws.ID,
-							SessionID:    ws.SessionID,
-							CapabilityID: slot.CapabilityID,
-							ResourceKind: slot.EffectiveResourceKind(),
-							SlotGen:      slot.SlotGeneration,
-							SocketRelDir: slot.SocketRelDir,
+							WorkspaceID:        ws.ID,
+							SessionID:          ws.SessionID,
+							CapabilityID:       slot.CapabilityID,
+							ResourceKind:       slot.EffectiveResourceKind(),
+							SlotGen:            slot.SlotGeneration,
+							SocketRelDir:       slot.SocketRelDir,
+							EgressSocketRelDir: slot.EgressSocketRelDir,
 						}); err != nil {
 							recErrs = append(recErrs, fmt.Errorf("recover spec-drift slot %s cleanup: %w", slot.SlotID, err))
 							if mErr := m.markSlotOutcomeUnknown(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration, "spec_drift_cleanup_failed"); mErr != nil {
@@ -962,12 +966,13 @@ func (m *Manager) Recover(ctx context.Context) error {
 							// or illegally writable view container, clean its UDS dir, and detach
 							// its session member instead of leaving it running until a second restart.
 							if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
-								WorkspaceID:  ws.ID,
-								SessionID:    ws.SessionID,
-								CapabilityID: slot.CapabilityID,
-								ResourceKind: slot.EffectiveResourceKind(),
-								SlotGen:      slot.SlotGeneration,
-								SocketRelDir: slot.SocketRelDir,
+								WorkspaceID:        ws.ID,
+								SessionID:          ws.SessionID,
+								CapabilityID:       slot.CapabilityID,
+								ResourceKind:       slot.EffectiveResourceKind(),
+								SlotGen:            slot.SlotGeneration,
+								SocketRelDir:       slot.SocketRelDir,
+								EgressSocketRelDir: slot.EgressSocketRelDir,
 							}); err != nil {
 								recErrs = append(recErrs, fmt.Errorf("recover invalid slot %s cleanup: %w", slot.SlotID, err))
 								if mErr := m.markSlotOutcomeUnknown(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration, "runtime_identity_cleanup_failed"); mErr != nil {
@@ -1699,7 +1704,7 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		if destroyErr != nil {
 			// P0-D / P1-03: Persist the actual allocated runtime identity (e.g. claimed
 			// warm-* slot ID and warm-idle kind) under the exact 5-tuple fence.
-			persistErr = m.markSlotOutcomeUnknownWithRuntime(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, persistedSlotID, slotGen, actualSlotID, actualKind, actualRelDir, "stale_commit_destroy_failed")
+			persistErr = m.markSlotOutcomeUnknownWithRuntime(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, persistedSlotID, slotGen, actualSlotID, actualKind, actualRelDir, res.EgressSocketRelDir, "stale_commit_destroy_failed")
 		} else {
 			persistErr = m.deleteSlotRecord(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, persistedSlotID, slotGen)
 		}
@@ -2028,13 +2033,13 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 
 // 5-tuple fenced slot mutations (P0-5): MUST match tenantID, workspaceID, wsGen, capID, slotID, slotGen.
 func (m *Manager) markSlotOutcomeUnknown(ctx context.Context, tenantID, workspaceID string, wsGen uint64, capID, slotID string, slotGen uint64, errCode string) error {
-	return m.markSlotOutcomeUnknownWithRuntime(ctx, tenantID, workspaceID, wsGen, capID, slotID, slotGen, "", "", "", errCode)
+	return m.markSlotOutcomeUnknownWithRuntime(ctx, tenantID, workspaceID, wsGen, capID, slotID, slotGen, "", "", "", "", errCode)
 }
 
 // markSlotOutcomeUnknownWithRuntime atomically marks a slot outcome_unknown
 // under the exact 5-tuple fence and optionally replaces placeholder runtime
-// identity with the actual allocated container ID/kind (e.g. warm-idle, P0-D).
-func (m *Manager) markSlotOutcomeUnknownWithRuntime(ctx context.Context, tenantID, workspaceID string, wsGen uint64, capID, origSlotID string, slotGen uint64, actualSlotID, actualKind, actualRelDir, errCode string) error {
+// identity with the actual allocated container ID/kind/UDS dirs (e.g. warm-idle, P0-D).
+func (m *Manager) markSlotOutcomeUnknownWithRuntime(ctx context.Context, tenantID, workspaceID string, wsGen uint64, capID, origSlotID string, slotGen uint64, actualSlotID, actualKind, actualRelDir, actualEgressRelDir, errCode string) error {
 	return m.store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
 		_, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
 		if !ok || ws.Generation != wsGen {
@@ -2049,6 +2054,9 @@ func (m *Manager) markSlotOutcomeUnknownWithRuntime(ctx context.Context, tenantI
 			}
 			if actualRelDir != "" {
 				cur.SocketRelDir = actualRelDir
+			}
+			if actualEgressRelDir != "" {
+				cur.EgressSocketRelDir = actualEgressRelDir
 			}
 			cur.State = SlotOutcomeUnknown
 			cur.LastErrorCode = errCode

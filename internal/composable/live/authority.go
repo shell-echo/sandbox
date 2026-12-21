@@ -1042,13 +1042,19 @@ func (a *Authority) RevokeSlot(workspaceID string, slotID string, slotGen uint64
 	}
 	a.mu.Unlock()
 
-	for _, g := range gates {
-		g.mu.Lock()
-		g.mu.Unlock()
-	}
+	// Invoke active stream revokers FIRST (sending bounded 1008 Close frames so
+	// clients observe policy-violation revocation rather than normal PTY EOF),
+	// then invoke slot revoke callbacks (closing underlying PTYs to immediately
+	// unblock any wedged Write holding gate.mu), and finally wait on input gates
+	// as a completion barrier (revokedSlots is already marked under a.mu so no
+	// new fenced input can enter).
 	invokeRevokeCallbacks(toRevoke, "slot revoked or generation changed")
 	for _, cb := range cbs {
 		cb(slotID, slotGen)
+	}
+	for _, g := range gates {
+		g.mu.Lock()
+		g.mu.Unlock()
 	}
 }
 

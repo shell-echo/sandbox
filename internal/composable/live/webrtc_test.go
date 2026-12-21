@@ -6,7 +6,9 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -390,5 +392,211 @@ func TestLiveWebRTCDesktop_ViewModeRejectsControlDataChannel(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("view mode requesting control_data_channel status = %d, want 403", resp.StatusCode)
+	}
+}
+
+type hookableLiveMediaDriver struct {
+	fakeLiveMediaDriver
+	onOpen func()
+}
+
+func (d *hookableLiveMediaDriver) OpenSlotVideoStream(ctx context.Context, slotID, kind string, opts composable.SlotVideoOptions) (composable.SlotVideoStream, error) {
+	if d.onOpen != nil {
+		d.onOpen()
+	}
+	return d.fakeLiveMediaDriver.OpenSlotVideoStream(ctx, slotID, kind, opts)
+}
+
+func TestLiveWebRTC_RevokeRaceLoopbackICEFetchMetadataAndStartupCancel(t *testing.T) {
+	verifier := &fakeVerifier{
+		binding: SlotBinding{
+			TenantID:            "tenant-a",
+			WorkspaceID:         "ws-desk",
+			WorkspaceGeneration: 3,
+			Capability:          composable.CapabilityDesktop,
+			SlotID:              "slot-desk-race",
+			ResourceKind:        composable.ResourceKindComposableSlot,
+			SlotGeneration:      1,
+			AdapterKind:         composable.AdapterDesktop,
+			Display:             ":99",
+			SupportsControl:     true,
+		},
+	}
+
+	var srv *Server
+	var currentConnID atomic.Value
+	mediaDrv := &hookableLiveMediaDriver{
+		onOpen: func() {
+			// Trigger immediate concurrent revocation right after RegisterActiveConn
+			// returns, exercising the teardown/unregister race path (A-01).
+			if id, ok := currentConnID.Load().(string); ok && id != "" {
+				_ = srv.RevokeConnection(id, "tenant-a", false)
+			}
+		},
+	}
+
+	var err error
+	srv, err = NewServer(ServerConfig{
+		Host:            "127.0.0.1",
+		Port:            0,
+		WebRTCEnabled:   true,
+		MaxConnsPerSlot: 2,
+		MaxTotalConns:   2,
+		Verifier:        verifier,
+		MediaDriver:     mediaDrv,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	// Verify Startup(ctx) honors context cancellation cleanly (A-06).
+	startupCtx, cancelStartup := context.WithCancel(context.Background())
+	startupDone := make(chan error, 1)
+	go func() {
+		startupDone <- srv.Startup(startupCtx)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !strings.HasSuffix(srv.Addr(), ":0") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if strings.HasSuffix(srv.Addr(), ":0") {
+		t.Fatal("Startup did not bind ephemeral port")
+	}
+
+	// Build reusable valid client SDP offer.
+	me := &webrtc.MediaEngine{}
+	_ = me.RegisterDefaultCodecs()
+	clientAPI := webrtc.NewAPI(webrtc.WithMediaEngine(me))
+	makeOffer := func() (*webrtc.PeerConnection, string) {
+		pc, pErr := clientAPI.NewPeerConnection(webrtc.Configuration{})
+		if pErr != nil {
+			t.Fatalf("NewPeerConnection: %v", pErr)
+		}
+		_, _ = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{
+			Direction: webrtc.RTPTransceiverDirectionRecvonly,
+		})
+		offer, oErr := pc.CreateOffer(nil)
+		if oErr != nil {
+			t.Fatalf("CreateOffer: %v", oErr)
+		}
+		gather := webrtc.GatheringCompletePromise(pc)
+		_ = pc.SetLocalDescription(offer)
+		<-gather
+		return pc, pc.LocalDescription().SDP
+	}
+
+	// 1. Empty Origin with Sec-Fetch-Site must be rejected with 403 (A-05).
+	conn0, err := srv.IssueConnection(IssueConnectionRequest{
+		TenantID: "tenant-a", Subject: "alice", WorkspaceID: "ws-desk", WorkspaceGeneration: 3,
+		Capability: composable.CapabilityDesktop, SlotID: "slot-desk-race", SlotGeneration: 1,
+		AdapterKind: composable.AdapterDesktop, ProtocolProfile: ProtocolDesktop, AccessMode: composable.AccessModeView,
+	})
+	if err != nil {
+		t.Fatalf("IssueConnection #0: %v", err)
+	}
+	fetchReq, _ := http.NewRequest(http.MethodPost, conn0.GatewayURI, bytes.NewReader([]byte(`{}`)))
+	fetchReq.Header.Set("Authorization", "Ticket "+conn0.ConnectionTicket)
+	fetchReq.Header.Set("Sec-Fetch-Site", "cross-site")
+	fetchResp, err := http.DefaultClient.Do(fetchReq)
+	if err != nil {
+		t.Fatalf("Sec-Fetch request: %v", err)
+	}
+	_ = fetchResp.Body.Close()
+	if fetchResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("empty Origin + Sec-Fetch-Site status = %d, want 403", fetchResp.StatusCode)
+	}
+
+	// 2. Repeated revoke-during-signaling must NEVER leak activeConns capacity (A-01).
+	for i := 0; i < 4; i++ {
+		conn, iErr := srv.IssueConnection(IssueConnectionRequest{
+			TenantID: "tenant-a", Subject: "alice", WorkspaceID: "ws-desk", WorkspaceGeneration: 3,
+			Capability: composable.CapabilityDesktop, SlotID: "slot-desk-race", SlotGeneration: 1,
+			AdapterKind: composable.AdapterDesktop, ProtocolProfile: ProtocolDesktop, AccessMode: composable.AccessModeView,
+		})
+		if iErr != nil {
+			t.Fatalf("IssueConnection #%d: %v", i, iErr)
+		}
+		currentConnID.Store(conn.ConnectionID)
+		pc, sdp := makeOffer()
+		sigBody, _ := json.Marshal(desktopSignalRequestDTO{
+			Offer:              webrtcDescriptionDTO{Type: "offer", SDP: sdp},
+			Media:              desktopMediaDTO{VideoCodec: "video/VP8", Width: 640, Height: 360, MaxFPS: 15, MaxVideoBitrateKbps: 800},
+			ControlDataChannel: false,
+		})
+		req, _ := http.NewRequest(http.MethodPost, conn.GatewayURI, bytes.NewReader(sigBody))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Ticket "+conn.ConnectionTicket)
+		resp, dErr := http.DefaultClient.Do(req)
+		if dErr != nil {
+			_ = pc.Close()
+			t.Fatalf("signal #%d: %v", i, dErr)
+		}
+		_ = resp.Body.Close()
+		_ = pc.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("revoked-during-open signal #%d status = %d, want 403", i, resp.StatusCode)
+		}
+		if srv.HasActiveSlot("slot-desk-race", 1) {
+			t.Fatalf("active connection leaked after concurrent revoke on iter %d", i)
+		}
+	}
+
+	// 3. Normal signaling SDP answer must only expose loopback host candidates (X-09).
+	currentConnID.Store("")
+	connOK, err := srv.IssueConnection(IssueConnectionRequest{
+		TenantID: "tenant-a", Subject: "alice", WorkspaceID: "ws-desk", WorkspaceGeneration: 3,
+		Capability: composable.CapabilityDesktop, SlotID: "slot-desk-race", SlotGeneration: 1,
+		AdapterKind: composable.AdapterDesktop, ProtocolProfile: ProtocolDesktop, AccessMode: composable.AccessModeView,
+	})
+	if err != nil {
+		t.Fatalf("IssueConnection OK: %v", err)
+	}
+	pcOK, sdpOK := makeOffer()
+	defer pcOK.Close()
+	sigBody, _ := json.Marshal(desktopSignalRequestDTO{
+		Offer:              webrtcDescriptionDTO{Type: "offer", SDP: sdpOK},
+		Media:              desktopMediaDTO{VideoCodec: "video/VP8", Width: 640, Height: 360, MaxFPS: 15, MaxVideoBitrateKbps: 800},
+		ControlDataChannel: false,
+	})
+	reqOK, _ := http.NewRequest(http.MethodPost, connOK.GatewayURI, bytes.NewReader(sigBody))
+	reqOK.Header.Set("Content-Type", "application/json")
+	reqOK.Header.Set("Authorization", "Ticket "+connOK.ConnectionTicket)
+	respOK, err := http.DefaultClient.Do(reqOK)
+	if err != nil {
+		t.Fatalf("signal OK: %v", err)
+	}
+	defer respOK.Body.Close()
+	if respOK.StatusCode != http.StatusOK {
+		t.Fatalf("signal OK status = %d", respOK.StatusCode)
+	}
+	var ans desktopSignalResponseDTO
+	if err := json.NewDecoder(respOK.Body).Decode(&ans); err != nil {
+		t.Fatalf("decode answer: %v", err)
+	}
+	for _, line := range strings.Split(ans.Answer.SDP, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "a=candidate:") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 5 {
+			if ip := net.ParseIP(fields[4]); ip != nil && !ip.IsLoopback() {
+				t.Fatalf("SDP answer leaked non-loopback host IP %s in candidate %q", ip, line)
+			}
+		}
+	}
+
+	// Cancel Startup context -> must exit promptly.
+	cancelStartup()
+	select {
+	case sErr := <-startupDone:
+		if sErr != nil {
+			t.Fatalf("Startup returned error on cancel: %v", sErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Startup did not return after context cancellation")
 	}
 }

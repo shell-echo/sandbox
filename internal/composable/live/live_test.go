@@ -559,3 +559,122 @@ func TestLiveControlLease_WorkspaceGenerationBindingAndOriginHardening(t *testin
 		t.Fatalf("expected WS 1008 when workspace generation changed, got %v (status=%v)", genErr, websocket.CloseStatus(genErr))
 	}
 }
+
+type blockingWritePTY struct {
+	outR         *io.PipeReader
+	outW         *io.PipeWriter
+	writeEntered chan struct{}
+	closedCh     chan struct{}
+	closeOnce    sync.Once
+}
+
+func newBlockingWritePTY() *blockingWritePTY {
+	r, w := io.Pipe()
+	return &blockingWritePTY{
+		outR:         r,
+		outW:         w,
+		writeEntered: make(chan struct{}, 1),
+		closedCh:     make(chan struct{}),
+	}
+}
+
+func (p *blockingWritePTY) Read(b []byte) (int, error) { return p.outR.Read(b) }
+func (p *blockingWritePTY) Write(b []byte) (int, error) {
+	select {
+	case p.writeEntered <- struct{}{}:
+	default:
+	}
+	<-p.closedCh
+	return 0, io.ErrClosedPipe
+}
+func (p *blockingWritePTY) Resize(_ context.Context, _, _ uint) error { return nil }
+func (p *blockingWritePTY) Close() error {
+	p.closeOnce.Do(func() {
+		close(p.closedCh)
+		_ = p.outW.Close()
+		_ = p.outR.Close()
+	})
+	return nil
+}
+
+type singlePTYOpener struct {
+	proc composable.SlotPTYProcess
+}
+
+func (o *singlePTYOpener) OpenSlotPTY(_ context.Context, _, _ string, _ composable.SlotPTYOptions) (composable.SlotPTYProcess, error) {
+	return o.proc, nil
+}
+
+func TestLiveTerminal_RevokeSlotUnblocksWedgedPTYWrite(t *testing.T) {
+	verifier := &fakeVerifier{
+		binding: SlotBinding{
+			TenantID:            "tenant-a",
+			WorkspaceID:         "ws-wedge",
+			WorkspaceGeneration: 1,
+			Capability:          composable.CapabilityCoding,
+			SlotID:              "slot-wedge-1",
+			ResourceKind:        composable.ResourceKindComposableSlot,
+			SlotGeneration:      1,
+			AdapterKind:         composable.AdapterExec,
+			SupportsControl:     true,
+		},
+	}
+	ptyProc := newBlockingWritePTY()
+	srv, err := NewServer(ServerConfig{
+		Host:      "127.0.0.1",
+		Port:      0,
+		Verifier:  verifier,
+		PTYOpener: &singlePTYOpener{proc: ptyProc},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	if _, err := srv.StartAsync(); err != nil {
+		t.Fatalf("StartAsync: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Stop(ctx)
+	})
+
+	conn, err := srv.IssueConnection(IssueConnectionRequest{
+		TenantID: "tenant-a", Subject: "alice", WorkspaceID: "ws-wedge", WorkspaceGeneration: 1,
+		Capability: composable.CapabilityCoding, SlotID: "slot-wedge-1", SlotGeneration: 1,
+		AdapterKind: composable.AdapterExec, ProtocolProfile: ProtocolTerminal, AccessMode: composable.AccessModeControl,
+	})
+	if err != nil {
+		t.Fatalf("IssueConnection: %v", err)
+	}
+
+	ws, _, err := dialTerminal(t, conn.GatewayURI, conn.ConnectionTicket, "")
+	if err != nil {
+		t.Fatalf("dialTerminal: %v", err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := ws.Write(ctx, websocket.MessageBinary, []byte("stuck-input")); err != nil {
+		t.Fatalf("ws.Write: %v", err)
+	}
+	// Wait until the server's ExecuteFencedControl is actively blocked inside Write holding gate.mu.
+	select {
+	case <-ptyProc.writeEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for PTY Write to enter")
+	}
+
+	// RevokeSlot must close the underlying PTY first so the wedged Write unblocks
+	// immediately and RevokeSlot never deadlocks on gate.mu (X-01).
+	revokeDone := make(chan struct{})
+	go func() {
+		srv.RevokeSlot("ws-wedge", "slot-wedge-1", 1)
+		close(revokeDone)
+	}()
+	select {
+	case <-revokeDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RevokeSlot deadlocked while PTY Write was blocked under gate.mu")
+	}
+}

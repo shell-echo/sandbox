@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/moby/moby/client"
 )
@@ -151,5 +153,58 @@ func TestMobyEngineOpenPTYStreamsAndResizes(t *testing.T) {
 	}
 	if !sweepHit.Load() {
 		t.Fatal("expected Close() to run SANDBOX_PTY_TAG orphan sweep")
+	}
+}
+
+func TestDockerPTYProcess_WriteTimeoutAndCloseUnblocksWedgedWrite(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+
+	// 1. Bounded write timeout prevents wedged container stdin from blocking forever.
+	proc := &dockerPTYProcess{
+		attached:     client.ExecAttachResult{HijackedResponse: client.HijackedResponse{Conn: c1}},
+		writeTimeout: 80 * time.Millisecond,
+	}
+	start := time.Now()
+	if _, err := proc.Write([]byte("blocked-stdin")); err == nil {
+		t.Fatal("expected timeout error when PTY peer never reads")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("blocked PTY Write took %v, expected <= 1s", elapsed)
+	}
+	_ = proc.Close()
+
+	// 2. Close() must immediately interrupt an in-flight blocked Write without deadlocking.
+	c3, c4 := net.Pipe()
+	defer c4.Close()
+	proc2 := &dockerPTYProcess{
+		attached:     client.ExecAttachResult{HijackedResponse: client.HijackedResponse{Conn: c3}},
+		writeTimeout: 5 * time.Second,
+	}
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := proc2.Write([]byte("stuck"))
+		writeDone <- err
+	}()
+	time.Sleep(30 * time.Millisecond)
+
+	closeDone := make(chan struct{})
+	go func() {
+		_ = proc2.Close()
+		close(closeDone)
+	}()
+
+	select {
+	case <-closeDone:
+	case <-time.After(time.Second):
+		t.Fatal("Close() deadlocked while Write() was blocked")
+	}
+	select {
+	case err := <-writeDone:
+		if err == nil {
+			t.Fatal("expected blocked Write() to fail after Close()")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("blocked Write() did not unblock after Close()")
 	}
 }

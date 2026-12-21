@@ -197,6 +197,20 @@ func (s *Server) Startup(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
+	serveDone := make(chan struct{})
+	defer close(serveDone)
+	if ctx != nil {
+		go func() {
+			select {
+			case <-ctx.Done():
+				shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = s.Shutdown(shutCtx)
+				cancel()
+			case <-serveDone:
+			}
+		}()
+	}
+
 	err = s.httpServer.Serve(ln)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil

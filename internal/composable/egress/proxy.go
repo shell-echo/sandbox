@@ -11,6 +11,7 @@
 package egress
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/netpolicy"
 )
 
@@ -38,6 +40,12 @@ const (
 
 	maxClientHelloPeekBytes = 64 << 10
 	proxyHeaderReadTimeout  = 10 * time.Second
+	maxUnixSocketPathBytes  = 103
+
+	defaultMaxTunnelsPerSlot = 16
+	defaultMaxTunnelsGlobal  = 64
+	defaultTunnelIdleTimeout = 60 * time.Second
+	defaultTunnelMaxDuration = 10 * time.Minute
 )
 
 var (
@@ -132,13 +140,59 @@ func (c *Catalog) Summaries() []PolicySummary {
 	return out
 }
 
+type activeTunnel struct {
+	client    net.Conn
+	upstream  net.Conn
+	closeOnce sync.Once
+}
+
+func (t *activeTunnel) close() {
+	t.closeOnce.Do(func() {
+		if t.client != nil {
+			_ = t.client.Close()
+		}
+		if t.upstream != nil {
+			_ = t.upstream.Close()
+		}
+	})
+}
+
+type idleDeadlineConn struct {
+	conn    net.Conn
+	timeout time.Duration
+}
+
+func (c idleDeadlineConn) Read(p []byte) (int, error) {
+	if c.timeout > 0 {
+		_ = c.conn.SetReadDeadline(time.Now().Add(c.timeout))
+	}
+	return c.conn.Read(p)
+}
+
+func (c idleDeadlineConn) Write(p []byte) (int, error) {
+	if c.timeout > 0 {
+		_ = c.conn.SetWriteDeadline(time.Now().Add(c.timeout))
+	}
+	return c.conn.Write(p)
+}
+
 // Proxy implements an HTTP + HTTPS CONNECT forward proxy strictly enforcing
-// CompiledPolicy, zero DNS rebinding, SNI matching on port 443, and HTTP
-// redirect bypass protection.
+// CompiledPolicy, zero DNS rebinding, mandatory TLS ClientHello SNI matching on
+// CONNECT tunnels, bounded tunnel concurrency/idle/lifetime limits, active
+// tunnel teardown on Close(), and HTTP redirect bypass protection.
 type Proxy struct {
-	compiled CompiledPolicy
-	resolver netpolicy.IPResolver
-	dialer   netpolicy.ContextDialer
+	compiled    CompiledPolicy
+	resolver    netpolicy.IPResolver
+	dialer      netpolicy.ContextDialer
+	maxTunnels  int
+	globalSem   chan struct{}
+	idleTimeout time.Duration
+	maxDuration time.Duration
+
+	mu      sync.Mutex
+	closed  bool
+	pending int
+	tunnels map[*activeTunnel]struct{}
 }
 
 // NewProxy constructs a Policy-enforced forward proxy handler.
@@ -150,9 +204,91 @@ func NewProxy(compiled CompiledPolicy, resolver netpolicy.IPResolver, dialer net
 		dialer = &net.Dialer{Timeout: compiled.Timeout, KeepAlive: 15 * time.Second}
 	}
 	return &Proxy{
-		compiled: compiled,
-		resolver: resolver,
-		dialer:   dialer,
+		compiled:    compiled,
+		resolver:    resolver,
+		dialer:      dialer,
+		maxTunnels:  defaultMaxTunnelsPerSlot,
+		idleTimeout: defaultTunnelIdleTimeout,
+		maxDuration: defaultTunnelMaxDuration,
+		tunnels:     make(map[*activeTunnel]struct{}),
+	}
+}
+
+// Close marks the proxy closed and immediately tears down every active hijacked
+// CONNECT tunnel so egress cannot outlive slot detach or workspace destruction.
+func (p *Proxy) Close() error {
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	p.closed = true
+	active := make([]*activeTunnel, 0, len(p.tunnels))
+	for t := range p.tunnels {
+		active = append(active, t)
+	}
+	p.mu.Unlock()
+	for _, t := range active {
+		t.close()
+	}
+	return nil
+}
+
+func (p *Proxy) reserveTunnelSlot() bool {
+	if p.globalSem != nil {
+		select {
+		case p.globalSem <- struct{}{}:
+		default:
+			return false
+		}
+	}
+	p.mu.Lock()
+	if p.closed || p.pending+len(p.tunnels) >= p.maxTunnels {
+		p.mu.Unlock()
+		if p.globalSem != nil {
+			<-p.globalSem
+		}
+		return false
+	}
+	p.pending++
+	p.mu.Unlock()
+	return true
+}
+
+func (p *Proxy) releasePendingSlot() {
+	p.mu.Lock()
+	if p.pending > 0 {
+		p.pending--
+	}
+	p.mu.Unlock()
+	if p.globalSem != nil {
+		<-p.globalSem
+	}
+}
+
+func (p *Proxy) promoteTunnel(t *activeTunnel) bool {
+	p.mu.Lock()
+	if p.pending > 0 {
+		p.pending--
+	}
+	if p.closed {
+		p.mu.Unlock()
+		if p.globalSem != nil {
+			<-p.globalSem
+		}
+		return false
+	}
+	p.tunnels[t] = struct{}{}
+	p.mu.Unlock()
+	return true
+}
+
+func (p *Proxy) unregisterTunnel(t *activeTunnel) {
+	p.mu.Lock()
+	_, existed := p.tunnels[t]
+	delete(p.tunnels, t)
+	p.mu.Unlock()
+	if existed && p.globalSem != nil {
+		<-p.globalSem
 	}
 }
 
@@ -246,6 +382,16 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "egress CONNECT denied by policy", http.StatusForbidden)
 		return
 	}
+	if !p.reserveTunnelSlot() {
+		http.Error(w, "egress CONNECT capacity exceeded or proxy closed", http.StatusTooManyRequests)
+		return
+	}
+	promoted := false
+	defer func() {
+		if !promoted {
+			p.releasePendingSlot()
+		}
+	}()
 
 	dialCtx, cancel := context.WithTimeout(r.Context(), p.compiled.Timeout)
 	upstream, err := p.compiled.Policy.DialContext(dialCtx, p.resolver, p.dialer, host, port)
@@ -270,11 +416,27 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		_ = upstream.Close()
 		return
 	}
+	tunnel := &activeTunnel{client: clientConn, upstream: upstream}
+	if !p.promoteTunnel(tunnel) {
+		promoted = true // promoteTunnel already released pending/globalSem on closed proxy
+		tunnel.close()
+		return
+	}
+	promoted = true
 	defer func() {
-		_ = clientConn.Close()
-		_ = upstream.Close()
+		tunnel.close()
+		p.unregisterTunnel(tunnel)
 	}()
 
+	var maxLifeTimer *time.Timer
+	if p.maxDuration > 0 {
+		maxLifeTimer = time.AfterFunc(p.maxDuration, tunnel.close)
+		defer maxLifeTimer.Stop()
+	}
+
+	if p.idleTimeout > 0 {
+		_ = clientConn.SetWriteDeadline(time.Now().Add(min(p.idleTimeout, proxyHeaderReadTimeout)))
+	}
 	if _, err := clientRW.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 		return
 	}
@@ -282,31 +444,48 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var prefixReader io.Reader = clientRW
-	if port == 443 {
-		// Require a present TLS ClientHello SNI matching the authorized CONNECT
-		// hostname (prevents both domain-fronting and SNI-omission smuggling).
-		_ = clientConn.SetReadDeadline(time.Now().Add(proxyHeaderReadTimeout))
-		peeked, sni, sniErr := peekClientHelloSNI(clientRW)
-		_ = clientConn.SetReadDeadline(time.Time{})
-		if sniErr != nil || sni == "" || !strings.EqualFold(sni, host) {
-			return
-		}
-		prefixReader = io.MultiReader(strings.NewReader(string(peeked)), clientRW)
+	// Require a present TLS ClientHello SNI matching the authorized CONNECT
+	// hostname on EVERY CONNECT port (preventing domain-fronting and
+	// SNI-omission smuggling on non-443 TLS ports such as 8443).
+	_ = clientConn.SetReadDeadline(time.Now().Add(proxyHeaderReadTimeout))
+	peeked, sni, sniErr := peekClientHelloSNI(clientRW)
+	if sniErr != nil || sni == "" || !strings.EqualFold(sni, host) {
+		return
 	}
+
+	// Apply sliding idle deadlines to both tunnel directions.
+	if p.idleTimeout > 0 {
+		deadline := time.Now().Add(p.idleTimeout)
+		_ = clientConn.SetDeadline(deadline)
+		_ = upstream.SetDeadline(deadline)
+	} else {
+		_ = clientConn.SetDeadline(time.Time{})
+		_ = upstream.SetDeadline(time.Time{})
+	}
+	clientIdle := idleDeadlineConn{conn: clientConn, timeout: p.idleTimeout}
+	upstreamIdle := idleDeadlineConn{conn: upstream, timeout: p.idleTimeout}
+	var bufferedTail []byte
+	if clientRW.Reader.Buffered() > 0 {
+		bufferedTail = make([]byte, clientRW.Reader.Buffered())
+		n, _ := io.ReadFull(clientRW.Reader, bufferedTail)
+		bufferedTail = bufferedTail[:n]
+	}
+	clientSrc := io.MultiReader(bytes.NewReader(peeked), bytes.NewReader(bufferedTail), clientIdle)
 
 	errCh := make(chan error, 2)
 	go func() {
-		_, cErr := io.Copy(upstream, prefixReader)
+		_, cErr := io.Copy(upstreamIdle, clientSrc)
 		if tc, ok := upstream.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
 		errCh <- cErr
 	}()
 	go func() {
-		_, cErr := io.Copy(clientConn, upstream)
+		_, cErr := io.Copy(clientIdle, upstreamIdle)
 		errCh <- cErr
 	}()
+	<-errCh
+	tunnel.close()
 	<-errCh
 }
 
@@ -412,7 +591,27 @@ func peekClientHelloSNI(r io.Reader) ([]byte, string, error) {
 	return pc.buf, "", err
 }
 
+func connectionNominatedHeaders(h http.Header) map[string]struct{} {
+	vals := h.Values("Connection")
+	if len(vals) == 0 {
+		return nil
+	}
+	skip := make(map[string]struct{})
+	for _, raw := range vals {
+		for _, tok := range strings.Split(raw, ",") {
+			name := strings.ToLower(strings.TrimSpace(tok))
+			if name != "" {
+				skip[name] = struct{}{}
+			}
+		}
+	}
+	return skip
+}
+
 func stripHopByHopHeaders(h http.Header) {
+	for name := range connectionNominatedHeaders(h) {
+		h.Del(name)
+	}
 	for _, k := range []string{
 		"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
 		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
@@ -422,9 +621,15 @@ func stripHopByHopHeaders(h http.Header) {
 }
 
 func copyHeaders(dst, src http.Header) {
+	skip := connectionNominatedHeaders(src)
 	for k, vals := range src {
-		if strings.EqualFold(k, "Connection") || strings.EqualFold(k, "Proxy-Connection") ||
-			strings.EqualFold(k, "Transfer-Encoding") || strings.EqualFold(k, "Keep-Alive") {
+		lk := strings.ToLower(k)
+		if _, nominated := skip[lk]; nominated {
+			continue
+		}
+		switch lk {
+		case "connection", "proxy-connection", "keep-alive", "proxy-authenticate",
+			"proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade":
 			continue
 		}
 		for _, v := range vals {
@@ -438,6 +643,7 @@ func copyHeaders(dst, src http.Header) {
 type activeSlotProxy struct {
 	relDir  string
 	hostDir string
+	proxy   *Proxy
 	server  *http.Server
 	ln      net.Listener
 }
@@ -446,14 +652,18 @@ type activeSlotProxy struct {
 // policy-scoped egress Proxy on each slot's egress.sock while keeping containers
 // strictly NetworkMode="none".
 type SocketManager struct {
-	root    string
-	catalog *Catalog
+	root      string
+	catalog   *Catalog
+	globalSem chan struct{}
 
 	mu     sync.Mutex
 	active map[string]*activeSlotProxy
 }
 
 // NewSocketManager initializes an egress UDS SocketManager under root.
+// Passing catalog == nil creates a cleanup-only manager (StartSlotEgress fails
+// closed with ErrUnknownPolicy while StopSlotEgress still removes historical
+// per-slot egress directories safely during recovery).
 func NewSocketManager(root string, catalog *Catalog) (*SocketManager, error) {
 	if strings.TrimSpace(root) == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" {
 		return nil, fmt.Errorf("%w: clean non-root absolute egress socket root is required", ErrInvalidPolicy)
@@ -462,9 +672,10 @@ func NewSocketManager(root string, catalog *Catalog) (*SocketManager, error) {
 		return nil, fmt.Errorf("create egress socket root: %w", err)
 	}
 	return &SocketManager{
-		root:    root,
-		catalog: catalog,
-		active:  make(map[string]*activeSlotProxy),
+		root:      root,
+		catalog:   catalog,
+		globalSem: make(chan struct{}, defaultMaxTunnelsGlobal),
+		active:    make(map[string]*activeSlotProxy),
 	}, nil
 }
 
@@ -479,16 +690,33 @@ func (m *SocketManager) Catalog() *Catalog {
 // StartSlotEgress starts an isolated UDS egress proxy bound strictly to
 // policyRef for (slotID, slotGen).
 func (m *SocketManager) StartSlotEgress(slotID string, slotGen uint64, policyRef string) (hostDir string, relDir string, err error) {
+	if err := instance.ValidateID(slotID); err != nil || slotGen == 0 {
+		return "", "", fmt.Errorf("%w: valid slot_id and positive slot_generation are required", ErrInvalidPolicy)
+	}
 	compiled, ok := m.catalog.Get(policyRef)
 	if !ok {
 		return "", "", fmt.Errorf("%w: %q", ErrUnknownPolicy, policyRef)
 	}
 	relDir = fmt.Sprintf("eg-%s-%d", slotID, slotGen)
 	hostDir = filepath.Join(m.root, relDir)
+	sockPath := filepath.Join(hostDir, SocketFileName)
+	if len(sockPath) > maxUnixSocketPathBytes {
+		return "", "", fmt.Errorf("%w: egress UDS path exceeds %d bytes", ErrInvalidPolicy, maxUnixSocketPathBytes)
+	}
+
+	m.mu.Lock()
+	prev := m.active[relDir]
+	delete(m.active, relDir)
+	m.mu.Unlock()
+	if prev != nil {
+		_ = prev.proxy.Close()
+		_ = prev.server.Close()
+		_ = prev.ln.Close()
+	}
+
 	if err := os.MkdirAll(hostDir, 0o755); err != nil {
 		return "", "", fmt.Errorf("create slot egress dir: %w", err)
 	}
-	sockPath := filepath.Join(hostDir, SocketFileName)
 	_ = os.Remove(sockPath)
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
@@ -502,6 +730,7 @@ func (m *SocketManager) StartSlotEgress(slotID string, slotGen uint64, policyRef
 	}
 
 	proxy := NewProxy(compiled, nil, nil)
+	proxy.globalSem = m.globalSem
 	srv := &http.Server{
 		Handler:           proxy,
 		ReadHeaderTimeout: proxyHeaderReadTimeout,
@@ -510,13 +739,20 @@ func (m *SocketManager) StartSlotEgress(slotID string, slotGen uint64, policyRef
 	entry := &activeSlotProxy{
 		relDir:  relDir,
 		hostDir: hostDir,
+		proxy:   proxy,
 		server:  srv,
 		ln:      ln,
 	}
 
 	m.mu.Lock()
+	replaced := m.active[relDir]
 	m.active[relDir] = entry
 	m.mu.Unlock()
+	if replaced != nil {
+		_ = replaced.proxy.Close()
+		_ = replaced.server.Close()
+		_ = replaced.ln.Close()
+	}
 
 	go func() {
 		_ = srv.Serve(ln)
@@ -524,7 +760,8 @@ func (m *SocketManager) StartSlotEgress(slotID string, slotGen uint64, policyRef
 	return hostDir, relDir, nil
 }
 
-// StopSlotEgress stops the per-slot egress proxy and removes its UDS directory.
+// StopSlotEgress stops the per-slot egress proxy, tears down all active
+// hijacked CONNECT tunnels, and removes its UDS directory.
 func (m *SocketManager) StopSlotEgress(relDir string) error {
 	if m == nil || strings.TrimSpace(relDir) == "" {
 		return nil
@@ -538,13 +775,15 @@ func (m *SocketManager) StopSlotEgress(relDir string) error {
 	m.mu.Unlock()
 
 	if entry != nil {
+		_ = entry.proxy.Close()
 		_ = entry.server.Close()
 		_ = entry.ln.Close()
 	}
 	return os.RemoveAll(filepath.Join(m.root, relDir))
 }
 
-// Close stops every active per-slot egress proxy and removes their UDS dirs.
+// Close stops every active per-slot egress proxy, closes all active CONNECT
+// tunnels, and removes their UDS dirs.
 func (m *SocketManager) Close() error {
 	if m == nil {
 		return nil
@@ -557,6 +796,7 @@ func (m *SocketManager) Close() error {
 	}
 	m.mu.Unlock()
 	for _, e := range entries {
+		_ = e.proxy.Close()
 		_ = e.server.Close()
 		_ = e.ln.Close()
 		_ = os.RemoveAll(e.hostDir)

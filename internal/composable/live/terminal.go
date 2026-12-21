@@ -370,7 +370,7 @@ func extractTerminalTicket(authorizations, protocols []string) (ticket string, p
 	return tok, true
 }
 
-func closeWSWithPolicyViolation(ws *websocket.Conn, rawConn net.Conn, reason string) {
+func closeWSBounded(ws *websocket.Conn, rawConn net.Conn, code websocket.StatusCode, reason string) {
 	if ws == nil {
 		return
 	}
@@ -384,13 +384,17 @@ func closeWSWithPolicyViolation(ws *websocket.Conn, rawConn net.Conn, reason str
 			_ = rawConn.Close()
 		})
 	}
-	_ = ws.Close(websocket.StatusPolicyViolation, reason)
+	_ = ws.Close(code, reason)
 	if cutoff != nil {
 		cutoff.Stop()
 	}
 	if rawConn != nil {
 		_ = rawConn.Close()
 	}
+}
+
+func closeWSWithPolicyViolation(ws *websocket.Conn, rawConn net.Conn, reason string) {
+	closeWSBounded(ws, rawConn, websocket.StatusPolicyViolation, reason)
 }
 
 func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
@@ -576,7 +580,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 				if !ok {
 					// PTY closed or slow consumer evicted.
 					closeOnce.Do(func() {
-						_ = wsConn.Close(websocket.StatusNormalClosure, "terminal stream closed")
+						closeWSBounded(wsConn, hjWriter.conn, websocket.StatusNormalClosure, "terminal stream closed")
 					})
 					connCancel()
 					return
@@ -658,7 +662,7 @@ done:
 		if reason, ok := revokedReason.Load().(string); ok && reason != "" {
 			closeWSWithPolicyViolation(wsConn, hjWriter.conn, reason)
 		} else {
-			_ = wsConn.Close(websocket.StatusNormalClosure, "closed")
+			closeWSBounded(wsConn, hjWriter.conn, websocket.StatusNormalClosure, "closed")
 		}
 	})
 }

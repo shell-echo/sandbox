@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/moby/moby/client"
@@ -16,12 +18,13 @@ import (
 )
 
 const (
-	defaultPTYCols = uint(80)
-	defaultPTYRows = uint(24)
-	minPTYCols     = uint(20)
-	maxPTYCols     = uint(500)
-	minPTYRows     = uint(5)
-	maxPTYRows     = uint(200)
+	defaultPTYCols         = uint(80)
+	defaultPTYRows         = uint(24)
+	minPTYCols             = uint(20)
+	maxPTYCols             = uint(500)
+	minPTYRows             = uint(5)
+	maxPTYRows             = uint(200)
+	defaultPTYWriteTimeout = 2 * time.Second
 )
 
 // ErrSlotPTYUnsupported indicates the active Docker engine implementation does
@@ -127,15 +130,18 @@ func (d *Driver) OpenComposableSlotPTY(ctx context.Context, slotID, resourceKind
 }
 
 type dockerPTYProcess struct {
-	execID      string
-	ptyTag      string
-	attached    client.ExecAttachResult
-	resizeFn    func(ctx context.Context, execID string, cols, rows uint) error
-	waitStopped func(execID string, maxWait time.Duration) error
-	forceKillFn func(ptyTag string)
-	stopWatch   func() bool
-	closeOnce   sync.Once
-	closeErr    error
+	execID       string
+	ptyTag       string
+	attached     client.ExecAttachResult
+	writeTimeout time.Duration
+	resizeFn     func(ctx context.Context, execID string, cols, rows uint) error
+	waitStopped  func(execID string, maxWait time.Duration) error
+	forceKillFn  func(ptyTag string)
+	stopWatch    func() bool
+	writeMu      sync.Mutex
+	closing      atomic.Bool
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 func (p *dockerPTYProcess) Read(b []byte) (int, error) {
@@ -143,7 +149,22 @@ func (p *dockerPTYProcess) Read(b []byte) (int, error) {
 }
 
 func (p *dockerPTYProcess) Write(b []byte) (int, error) {
-	return p.attached.Conn.Write(b)
+	if p.closing.Load() {
+		return 0, io.ErrClosedPipe
+	}
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	if p.closing.Load() || p.attached.Conn == nil {
+		return 0, io.ErrClosedPipe
+	}
+	timeout := p.writeTimeout
+	if timeout <= 0 {
+		timeout = defaultPTYWriteTimeout
+	}
+	_ = p.attached.Conn.SetWriteDeadline(time.Now().Add(timeout))
+	n, err := p.attached.Conn.Write(b)
+	_ = p.attached.Conn.SetWriteDeadline(time.Time{})
+	return n, err
 }
 
 func (p *dockerPTYProcess) Resize(ctx context.Context, cols, rows uint) error {
@@ -158,14 +179,18 @@ func (p *dockerPTYProcess) Resize(ctx context.Context, cols, rows uint) error {
 
 func (p *dockerPTYProcess) Close() error {
 	p.closeOnce.Do(func() {
+		p.closing.Store(true)
 		if p.stopWatch != nil {
 			p.stopWatch()
 		}
-		// Fast path: nudge an idle shell with Ctrl-C + Ctrl-D (EOT) before
-		// half-closing and closing the hijacked attach connection.
-		if p.attached.Conn != nil {
+		// Fast path: nudge an idle shell with Ctrl-C + Ctrl-D (EOT) only when
+		// no concurrent Write is blocked on the attach connection; otherwise
+		// fall straight through to closing the hijacked connection so Close()
+		// immediately interrupts any wedged Write without deadlocking.
+		if p.attached.Conn != nil && p.writeMu.TryLock() {
 			_ = p.attached.Conn.SetWriteDeadline(time.Now().Add(50 * time.Millisecond))
 			_, _ = p.attached.Conn.Write([]byte{0x03, 0x04})
+			p.writeMu.Unlock()
 		}
 		_ = p.attached.CloseWrite()
 		p.attached.Close()

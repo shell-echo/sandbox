@@ -375,6 +375,7 @@ func newComposableRuntime(
 
 	var egressMgr *egress.SocketManager
 	var networkPolicySummaries []composable.NetworkPolicySummary
+	egressEnabled := false
 	if len(compCfg.NetworkPolicies) > 0 {
 		cat, err := egress.CompileCatalog(compCfg.NetworkPolicies)
 		if err != nil {
@@ -397,7 +398,19 @@ func newComposableRuntime(
 				return nil, noOpComposableClose, fmt.Errorf("initialize composable egress UDS manager: %w", err)
 			}
 			egressMgr = em
+			egressEnabled = true
 		}
+	} else if compCfg.UDS.EgressSocketRoot != "" {
+		// Initialize a cleanup-only SocketManager when policies were disabled across
+		// restart so Recover can remove any historical EgressSocketRelDir cleanly.
+		if err := validateSocketRootNonOverlap(compCfg.UDS.EgressSocketRoot, repoCfg, runtimeCfg); err != nil {
+			return nil, noOpComposableClose, err
+		}
+		em, err := egress.NewSocketManager(compCfg.UDS.EgressSocketRoot, nil)
+		if err != nil {
+			return nil, noOpComposableClose, fmt.Errorf("initialize composable egress UDS cleaner: %w", err)
+		}
+		egressMgr = em
 	}
 
 	// P0-6: Avoid Go typed-nil interface bug! Only assign concrete *uds.DirManager
@@ -425,11 +438,13 @@ func newComposableRuntime(
 		WarmPoolFactory: warmFactory,
 	})
 	if err != nil {
+		_ = egressMgr.Close()
 		return nil, noOpComposableClose, err
 	}
 
 	store, err := composable.OpenStore(storePath)
 	if err != nil {
+		_ = egressMgr.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, fmt.Errorf("open composable state store: %w", err)
 	}
@@ -437,6 +452,7 @@ func newComposableRuntime(
 	// persisted historical workspaces or quarantined Docker container records.
 	if !isDocker && (len(store.ListWorkspaces()) > 0 || len(store.ListQuarantined()) > 0) {
 		_ = store.Close()
+		_ = egressMgr.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, errors.New("persisted composable state cannot be reconciled without Docker runtime driver")
 	}
@@ -460,7 +476,7 @@ func newComposableRuntime(
 		composable.WithSlotInteractiveExecutor(slotInteractiveExec),
 		composable.WithSlotFrameCapturer(slotFrameCapturer),
 		composable.WithSlotPTYOpener(slotPTYOpener),
-		composable.WithNetworkPolicies(networkPolicySummaries, egressMgr != nil),
+		composable.WithNetworkPolicies(networkPolicySummaries, egressEnabled),
 		composable.WithFrameCapturePolicy(composable.FrameCapturePolicyFromConfig(compCfg)),
 		composable.WithRequireRecovery(true),
 	)
@@ -489,6 +505,7 @@ func newComposableRuntime(
 		})
 		if err != nil {
 			_ = store.Close()
+			_ = egressMgr.Close()
 			_ = allocator.Close(context.Background())
 			return nil, noOpComposableClose, err
 		}
@@ -519,6 +536,7 @@ func newComposableRuntime(
 		})
 		if err != nil {
 			_ = store.Close()
+			_ = egressMgr.Close()
 			_ = allocator.Close(context.Background())
 			return nil, noOpComposableClose, err
 		}
@@ -538,6 +556,7 @@ func newComposableRuntime(
 	mgr, err := composable.NewManager(nil, mgrOpts...)
 	if err != nil {
 		_ = store.Close()
+		_ = egressMgr.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, err
 	}
@@ -550,12 +569,14 @@ func newComposableRuntime(
 	if isDocker {
 		if sweepErr := dockerDrv.SweepOrphanedVolumePrepContainers(ctx); sweepErr != nil {
 			_ = store.Close()
+			_ = egressMgr.Close()
 			_ = allocator.Close(context.Background())
 			return nil, noOpComposableClose, fmt.Errorf("sweep orphaned volume-prep containers: %w", sweepErr)
 		}
 	}
 	if err := mgr.Recover(ctx); err != nil {
 		_ = store.Close()
+		_ = egressMgr.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
 	}
@@ -649,11 +670,22 @@ func recoverDisabledComposableState(
 		socketDirs = dm
 	}
 
+	var egressCleaner composable.EgressProvisioner
+	if compCfg != nil && compCfg.UDS.EgressSocketRoot != "" {
+		em, emErr := egress.NewSocketManager(compCfg.UDS.EgressSocketRoot, nil)
+		if emErr != nil {
+			return fmt.Errorf("initialize egress UDS directory cleaner for disabled composable recovery: %w", emErr)
+		}
+		defer func() { _ = em.Close() }()
+		egressCleaner = em
+	}
+
 	allocator, err := composable.NewDualSlotAllocator(composable.DualSlotAllocatorConfig{
 		Registry:       reg,
 		DirectDriver:   directDriver,
 		SessionMembers: sessionMembers,
 		SocketDirs:     socketDirs,
+		Egress:         egressCleaner,
 	})
 	if err != nil {
 		return err

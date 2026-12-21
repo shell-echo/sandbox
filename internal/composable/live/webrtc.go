@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/webrtc/v4"
@@ -110,12 +112,12 @@ type webrtcControlAckDTO struct {
 func (s *Server) applySignalingCORS(w http.ResponseWriter, r *http.Request) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	w.Header().Add("Vary", "Origin")
-	if origin == "" {
-		return true
-	}
 	if !s.isOriginAllowed(r) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return false
+	}
+	if origin == "" {
+		return true
 	}
 	w.Header().Set("Access-Control-Allow-Origin", origin)
 	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
@@ -254,7 +256,12 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 		http.Error(w, "failed to configure VP8 codec", http.StatusInternalServerError)
 		return
 	}
-	api := webrtc.NewAPI(webrtc.WithMediaEngine(me))
+	var se webrtc.SettingEngine
+	se.SetIncludeLoopbackCandidate(true)
+	se.SetIPFilter(func(ip net.IP) bool {
+		return ip != nil && ip.IsLoopback()
+	})
+	api := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se))
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		http.Error(w, "failed to create WebRTC peer", http.StatusInternalServerError)
@@ -311,20 +318,34 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 		streamMu    sync.Mutex
 		videoStream composable.SlotVideoStream
 		unregister  func()
+		tornDown    bool
+		discMu      sync.Mutex
+		discTimer   *time.Timer
 	)
 	teardown := func(_ string) {
 		closeOnce.Do(func() {
 			peerCancel()
+			discMu.Lock()
+			if discTimer != nil {
+				discTimer.Stop()
+				discTimer = nil
+			}
+			discMu.Unlock()
+
 			streamMu.Lock()
+			tornDown = true
 			st := videoStream
 			videoStream = nil
+			unreg := unregister
+			unregister = nil
 			streamMu.Unlock()
+
 			if st != nil {
 				_ = st.Close()
 			}
 			_ = pc.Close()
-			if unregister != nil {
-				unregister()
+			if unreg != nil {
+				unreg()
 			}
 		})
 	}
@@ -340,7 +361,21 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 		http.Error(w, err.Error(), status)
 		return
 	}
-	unregister = unreg
+	// Atomically bind unreg under streamMu so a concurrent RevokeConnection
+	// racing with RegisterActiveConn can never skip unregistering or race on it.
+	var lateUnreg func()
+	streamMu.Lock()
+	if tornDown {
+		lateUnreg = unreg
+	} else {
+		unregister = unreg
+	}
+	streamMu.Unlock()
+	if lateUnreg != nil {
+		lateUnreg()
+		http.Error(w, "connection revoked", http.StatusForbidden)
+		return
+	}
 
 	// Open the container VP8 IVF stream on demand (zero-resident when no viewer
 	// is connected; immediately killed on teardown).
@@ -371,8 +406,11 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 	}
 
 	// Wire Control DataChannel with synchronous zero-TOCTOU ControlLease fencing.
+	// Accept at most one control DataChannel per PeerConnection so a client
+	// cannot open parallel channels with independent lastSeq counters.
+	var controlDCAccepted atomic.Bool
 	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
-		if consumed.AccessMode != composable.AccessModeControl || dc.Label() != controlLabel {
+		if consumed.AccessMode != composable.AccessModeControl || dc.Label() != controlLabel || !controlDCAccepted.CompareAndSwap(false, true) {
 			_ = dc.Close()
 			return
 		}
@@ -448,8 +486,6 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 
 	// Monitor PeerConnection lifecycle & enforce connect timeout / disconnect grace.
 	connectedCh := make(chan struct{}, 1)
-	var discMu sync.Mutex
-	var discTimer *time.Timer
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		switch state {
 		case webrtc.PeerConnectionStateConnected:

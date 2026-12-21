@@ -17,7 +17,12 @@ func TestPolicyRejectsMetadataPrivateAndRebindingAddresses(t *testing.T) {
 	if err := policy.Check("packages.example.test", 443, []net.IP{public}); err != nil {
 		t.Fatal(err)
 	}
-	for _, address := range []string{"169.254.169.254", "127.0.0.1", "10.0.0.4", "192.88.99.1", "240.0.0.1", "::1", "100::1", "2001:db8::1", "3fff::1", "5f00::1"} {
+	for _, address := range []string{
+		"169.254.169.254", "127.0.0.1", "10.0.0.4", "192.88.99.1", "240.0.0.1",
+		"::1", "100::1", "2001:db8::1", "3fff::1", "5f00::1",
+		"64:ff9b::169.254.169.254", "64:ff9b::127.0.0.1", "64:ff9b::10.0.0.1",
+		"::ffff:127.0.0.1", "::ffff:169.254.169.254",
+	} {
 		if err := policy.Check("packages.example.test", 443, []net.IP{public, net.ParseIP(address)}); !errors.Is(err, ErrDenied) {
 			t.Fatalf("address %s was accepted: %v", address, err)
 		}

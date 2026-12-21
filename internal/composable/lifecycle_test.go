@@ -25,6 +25,7 @@ type controllableAllocator struct {
 	verifyErr    error
 	onAllocate   func(ctx context.Context, req AllocationRequest) error
 	onDestroy    func(slotID string)
+	destroyReqs  []DestroySlotRequest
 	customAlloc  func(ctx context.Context, req AllocationRequest) (AllocationResult, error)
 }
 
@@ -80,13 +81,14 @@ func (a *controllableAllocator) Allocate(ctx context.Context, req AllocationRequ
 	return AllocationResult{SlotID: req.SlotID, ResourceKind: ResourceKindComposableSlot}, nil
 }
 
-func (a *controllableAllocator) DestroySlot(_ context.Context, slotID string, _ DestroySlotRequest) error {
+func (a *controllableAllocator) DestroySlot(_ context.Context, slotID string, req DestroySlotRequest) error {
 	a.destroyCalls.Add(1)
 	if a.onDestroy != nil {
 		a.onDestroy(slotID)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.destroyReqs = append(a.destroyReqs, req)
 	if err, fail := a.failDestroy[slotID]; fail {
 		return err
 	}
@@ -1465,5 +1467,96 @@ func TestLegacyDeletedWorkspacePreservesMonotonicGenerationFloor(t *testing.T) {
 	}
 	if ws.Generation != 4 {
 		t.Fatalf("recreated legacy deleted workspace generation = %d, want 4", ws.Generation)
+	}
+}
+
+func TestRecoverPropagatesEgressSocketRelDirToDestroySlot(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "egress-recover.json")
+	stateJSON := `{
+		"version": 1,
+		"workspaces": [
+			{
+				"id": "ws-eg-disabled",
+				"tenant_id": "t1",
+				"generation": 1,
+				"state": "ready",
+				"network_policy_ref": "dev-web",
+				"next_slot_gen": 2,
+				"slots": {
+					"browser": {
+						"slot_id": "slot-eg-1",
+						"capability_id": "browser",
+						"workspace_id": "ws-eg-disabled",
+						"workspace_generation": 1,
+						"slot_generation": 1,
+						"spec_digest": "sha256:old",
+						"state": "ready",
+						"egress_socket_rel_dir": "eg-slot-eg-1-1"
+					}
+				}
+			},
+			{
+				"id": "ws-eg-creating",
+				"tenant_id": "t1",
+				"generation": 1,
+				"state": "creating",
+				"network_policy_ref": "dev-web",
+				"next_slot_gen": 2,
+				"slots": {
+					"coding": {
+						"slot_id": "slot-eg-2",
+						"capability_id": "coding",
+						"workspace_id": "ws-eg-creating",
+						"workspace_generation": 1,
+						"slot_generation": 1,
+						"spec_digest": "sha256:old",
+						"state": "creating",
+						"egress_socket_rel_dir": "eg-slot-eg-2-1"
+					}
+				}
+			}
+		]
+	}`
+	if err := os.WriteFile(storePath, []byte(stateJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(storePath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.Close()
+
+	// Compile default registry where browser is disabled, forcing Recover to tear down both slots.
+	reg, err := Compile(CompileInput{})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	alloc := newControllableAllocator()
+	mgr, err := NewManager(nil,
+		WithRegistry(reg),
+		WithStore(store),
+		WithRichAllocator(alloc),
+		WithRuntimeReconciler(alloc),
+		WithRequireRecovery(true),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := mgr.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+
+	seen := map[string]bool{}
+	alloc.mu.Lock()
+	for _, req := range alloc.destroyReqs {
+		if req.EgressSocketRelDir != "" {
+			seen[req.EgressSocketRelDir] = true
+		}
+	}
+	alloc.mu.Unlock()
+	for _, want := range []string{"eg-slot-eg-1-1", "eg-slot-eg-2-1"} {
+		if !seen[want] {
+			t.Fatalf("Recover did not pass EgressSocketRelDir %q to DestroySlot; saw=%v", want, seen)
+		}
 	}
 }
