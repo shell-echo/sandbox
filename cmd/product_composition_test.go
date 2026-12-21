@@ -389,3 +389,88 @@ func TestBuildProductProductionWebBFFLoadsPrivateKeyAndRejectsUnsafeFiles(t *tes
 		t.Fatal("expected error for short session key file")
 	}
 }
+
+type compDummyCatalogStore struct{}
+
+func (compDummyCatalogStore) PublishArtifact(context.Context, product.PublishArtifactCommand) (product.Artifact, error) {
+	return product.Artifact{}, product.ErrCapabilityUnsupported
+}
+func (compDummyCatalogStore) ListArtifacts(context.Context, string, product.ActorRef, string, string, int) (product.ArtifactPage, error) {
+	return product.ArtifactPage{}, nil
+}
+func (compDummyCatalogStore) GetArtifact(context.Context, string, product.ActorRef, string) (product.Artifact, error) {
+	return product.Artifact{}, product.ErrNotFound
+}
+func (compDummyCatalogStore) StartRecording(context.Context, product.StartRecordingCommand) (product.RecordingRecord, error) {
+	return product.RecordingRecord{}, product.ErrCapabilityUnsupported
+}
+func (compDummyCatalogStore) GetRecording(context.Context, string, product.ActorRef, string) (product.RecordingRecord, error) {
+	return product.RecordingRecord{}, product.ErrNotFound
+}
+func (compDummyCatalogStore) ListRecordings(context.Context, string, product.ActorRef, string, string, int) (product.RecordingPage, error) {
+	return product.RecordingPage{}, nil
+}
+func (compDummyCatalogStore) AppendRecordingSegment(context.Context, string, string, int64, string, string, string, int64, time.Time, time.Time) (product.RecordingRecord, error) {
+	return product.RecordingRecord{}, product.ErrCapabilityUnsupported
+}
+func (compDummyCatalogStore) FinalizeRecording(context.Context, string, string, string, int64, time.Time) (product.RecordingRecord, error) {
+	return product.RecordingRecord{}, product.ErrCapabilityUnsupported
+}
+func (compDummyCatalogStore) FailRecording(context.Context, string, product.ActorRef, string, time.Time) error {
+	return product.ErrCapabilityUnsupported
+}
+func (compDummyCatalogStore) LeaseExpiredRecordings(context.Context, int) ([]product.RecordingCleanup, error) {
+	return nil, nil
+}
+func (compDummyCatalogStore) MarkRecordingDeleted(context.Context, string, string, time.Time) error {
+	return nil
+}
+
+type compUnfencedContentStore struct{}
+
+func (compUnfencedContentStore) CreateKeyReference(context.Context, string, string) (string, error) {
+	return "kref", nil
+}
+func (compUnfencedContentStore) PutSegment(context.Context, string, string, string, int64, []byte) (string, error) {
+	return "ref", nil
+}
+func (compUnfencedContentStore) ReadSegment(context.Context, string, string, string, int64, string) ([]byte, error) {
+	return nil, product.ErrNotFound
+}
+func (compUnfencedContentStore) DeleteSegments(context.Context, string, string, string, []string) error {
+	return nil
+}
+func (compUnfencedContentStore) DeleteRecording(context.Context, string, string, string) error {
+	return nil
+}
+
+type compFencedContentStore struct{ compUnfencedContentStore }
+
+func (compFencedContentStore) FenceRecording(context.Context, string, string) error { return nil }
+
+type compNoopRedactor struct{}
+
+func (compNoopRedactor) Redact(_ context.Context, b []byte) ([]byte, error) { return b, nil }
+
+func TestComposeProductWebBFF_RecordingRequiresErasureFencer(t *testing.T) {
+	base := func(content product.RecordingContentStore) productCompositionInputs {
+		return productCompositionInputs{
+			Capabilities:         config.ProductCapabilitiesConfig{Recording: true},
+			ProductAPI:           http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
+			Authenticator:        productCompositionTestAuth{tokens: map[string]string{"tok": "tenant-a"}},
+			SessionEncryptionKey: bytes.Repeat([]byte{0x11}, 32),
+			PublicOrigin:         "https://product.example.test",
+			CatalogStore:         compDummyCatalogStore{},
+			RecordingContent:     content,
+			Redactor:             compNoopRedactor{},
+		}
+	}
+
+	if _, err := composeProductWebBFF(base(compUnfencedContentStore{})); err == nil {
+		t.Fatal("expected composeProductWebBFF to fail closed when RecordingContent lacks RecordingErasureFencer")
+	}
+	composed, err := composeProductWebBFF(base(compFencedContentStore{}))
+	if err != nil || composed == nil || composed.Recordings == nil {
+		t.Fatalf("expected fenced RecordingContent to compose cleanly, got (%v, %v)", composed, err)
+	}
+}

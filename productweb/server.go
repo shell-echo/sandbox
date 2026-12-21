@@ -53,6 +53,8 @@ type Options struct {
 	SessionTTL               time.Duration
 	IdleTTL                  time.Duration
 	MaxSessions              int
+	MaxConcurrentReplays     int
+	MaxRecordingReplayBytes  int64
 	MaxConcurrentWebMExports int
 	MaxWebMExportBytes       int64
 	Clock                    func() time.Time
@@ -74,22 +76,24 @@ type ProductTransferService interface {
 type BrowserTransferService = ProductTransferService
 
 type Server struct {
-	productAPI         http.Handler
-	authenticator      productapi.Authenticator
-	files              *product.FileService
-	transfers          ProductTransferService
-	development        ProductDevelopmentService
-	recordings         ProductRecordingService
-	origin             string
-	clock              func() time.Time
-	sessionTTL         time.Duration
-	random             io.Reader
-	aead               cipher.AEAD
-	sessions           *sessionStore
-	static             http.Handler
-	webmExportSem      chan struct{}
-	maxWebMExportBytes int64
-	webmExportAborted  atomic.Int64
+	productAPI              http.Handler
+	authenticator           productapi.Authenticator
+	files                   *product.FileService
+	transfers               ProductTransferService
+	development             ProductDevelopmentService
+	recordings              ProductRecordingService
+	origin                  string
+	clock                   func() time.Time
+	sessionTTL              time.Duration
+	random                  io.Reader
+	aead                    cipher.AEAD
+	sessions                *sessionStore
+	static                  http.Handler
+	replaySem               chan struct{}
+	maxRecordingReplayBytes int64
+	webmExportSem           chan struct{}
+	maxWebMExportBytes      int64
+	webmExportAborted       atomic.Int64
 }
 
 type browserSession struct {
@@ -152,6 +156,20 @@ func New(options Options) (*Server, error) {
 	if err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
+	maxReplays := options.MaxConcurrentReplays
+	if maxReplays == 0 {
+		maxReplays = defaultMaxConcurrentReplays
+	}
+	if maxReplays < 1 || maxReplays > maxAllowedConcurrentReplays {
+		return nil, product.ErrInvalid
+	}
+	maxReplayBytes := options.MaxRecordingReplayBytes
+	if maxReplayBytes == 0 {
+		maxReplayBytes = defaultMaxRecordingReplayBytes
+	}
+	if maxReplayBytes < 1024 || maxReplayBytes > maxAllowedRecordingReplayBytes {
+		return nil, product.ErrInvalid
+	}
 	maxExports := options.MaxConcurrentWebMExports
 	if maxExports == 0 {
 		maxExports = defaultMaxConcurrentWebMExports
@@ -171,9 +189,11 @@ func New(options Options) (*Server, error) {
 		origin: strings.TrimSuffix(options.PublicOrigin, "/"), clock: clock, random: randomSource,
 		sessionTTL: sessionTTL,
 		aead:       aead, sessions: &sessionStore{records: make(map[[32]byte]browserSession), maximum: maximum, idleTTL: idleTTL, clock: clock},
-		static:             http.FileServer(http.FS(staticFS)),
-		webmExportSem:      make(chan struct{}, maxExports),
-		maxWebMExportBytes: maxExportBytes,
+		static:                  http.FileServer(http.FS(staticFS)),
+		replaySem:               make(chan struct{}, maxReplays),
+		maxRecordingReplayBytes: maxReplayBytes,
+		webmExportSem:           make(chan struct{}, maxExports),
+		maxWebMExportBytes:      maxExportBytes,
 	}, nil
 }
 

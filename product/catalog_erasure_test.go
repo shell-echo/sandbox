@@ -1,7 +1,9 @@
 package product
 
 import (
+	"bytes"
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"sync"
@@ -9,13 +11,25 @@ import (
 	"time"
 )
 
+type erasureIdemRecord struct {
+	digest      [32]byte
+	recordingID string
+}
+
 type erasureTestCatalogStore struct {
-	mu      sync.Mutex
-	records map[string]*RecordingRecord
+	mu                sync.Mutex
+	records           map[string]*RecordingRecord
+	idempotency       map[string]erasureIdemRecord
+	appendErrOverride error
+	completedAudits   []RecordingErasureCompletionCommand
+	leaseCalls        int
 }
 
 func newErasureTestCatalogStore() *erasureTestCatalogStore {
-	return &erasureTestCatalogStore{records: make(map[string]*RecordingRecord)}
+	return &erasureTestCatalogStore{
+		records:     make(map[string]*RecordingRecord),
+		idempotency: make(map[string]erasureIdemRecord),
+	}
 }
 
 func (s *erasureTestCatalogStore) key(tenantID, recordingID string) string {
@@ -84,12 +98,18 @@ func (s *erasureTestCatalogStore) ListRecordings(_ context.Context, tenantID str
 func (s *erasureTestCatalogStore) AppendRecordingSegment(_ context.Context, tenantID, recordingID string, sequence int64, reference, digest, previous string, size int64, startedAt, completedAt time.Time) (RecordingRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.appendErrOverride != nil {
+		return RecordingRecord{}, s.appendErrOverride
+	}
 	rec, ok := s.records[s.key(tenantID, recordingID)]
 	if !ok {
 		return RecordingRecord{}, ErrNotFound
 	}
-	if rec.State != "recording" || sequence != int64(len(rec.Segments)+1) {
+	if sequence != int64(len(rec.Segments)+1) {
 		return RecordingRecord{}, ErrVersionConflict
+	}
+	if rec.State != "recording" {
+		return RecordingRecord{}, ErrControlStale
 	}
 	rec.Segments = append(rec.Segments, RecordingSegment{
 		Sequence:        sequence,
@@ -133,6 +153,9 @@ func (s *erasureTestCatalogStore) FailRecording(_ context.Context, tenantID stri
 }
 
 func (s *erasureTestCatalogStore) LeaseExpiredRecordings(context.Context, int) ([]RecordingCleanup, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.leaseCalls++
 	return nil, nil
 }
 
@@ -153,12 +176,30 @@ func (s *erasureTestCatalogStore) MarkRecordingDeleted(_ context.Context, tenant
 func (s *erasureTestCatalogStore) BeginRecordingErasure(_ context.Context, cmd RecordingErasureCommand) (RecordingErasurePlan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	idemKey := ""
+	if cmd.IdempotencyKey != "" {
+		path := cmd.Path
+		if path == "" {
+			path = recordingDeleteIdempotencyPath
+		}
+		idemKey = cmd.TenantID + "\x00" + string(cmd.Actor.Type) + "\x00" + cmd.Actor.ID + "\x00DELETE\x00" + path + "\x00" + cmd.IdempotencyKey
+		if existing, ok := s.idempotency[idemKey]; ok {
+			if subtle.ConstantTimeCompare(existing.digest[:], cmd.RequestDigest[:]) != 1 || existing.recordingID != cmd.RecordingID {
+				return RecordingErasurePlan{}, ErrIdempotencyConflict
+			}
+		}
+	}
 	rec, ok := s.records[s.key(cmd.TenantID, cmd.RecordingID)]
 	if !ok {
 		return RecordingErasurePlan{}, ErrNotFound
 	}
 	if rec.Type == "audit" {
 		return RecordingErasurePlan{}, ErrForbidden
+	}
+	if idemKey != "" {
+		if _, exists := s.idempotency[idemKey]; !exists {
+			s.idempotency[idemKey] = erasureIdemRecord{digest: cmd.RequestDigest, recordingID: cmd.RecordingID}
+		}
 	}
 	if rec.State == "deleted" {
 		return RecordingErasurePlan{Recording: rec.Recording, KeyReference: rec.KeyReference, AlreadyDeleted: true}, nil
@@ -173,6 +214,23 @@ func (s *erasureTestCatalogStore) CompleteRecordingErasure(_ context.Context, te
 	rec, ok := s.records[s.key(tenantID, recordingID)]
 	if !ok {
 		return Recording{}, ErrNotFound
+	}
+	rec.State = "deleted"
+	rec.Segments = nil
+	rec.SizeBytes = 0
+	rec.Digest = ""
+	return rec.Recording, nil
+}
+
+func (s *erasureTestCatalogStore) CompleteRecordingErasureAudited(_ context.Context, cmd RecordingErasureCompletionCommand) (Recording, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.records[s.key(cmd.TenantID, cmd.RecordingID)]
+	if !ok {
+		return Recording{}, ErrNotFound
+	}
+	if rec.State == "expired" && cmd.AuditID != "" {
+		s.completedAudits = append(s.completedAudits, cmd)
 	}
 	rec.State = "deleted"
 	rec.Segments = nil
@@ -209,11 +267,12 @@ func (s *erasureTestCatalogStore) CountWorkspaceActiveRecordings(_ context.Conte
 }
 
 type erasureTestContentStore struct {
-	mu        sync.Mutex
-	fenced    map[string]bool
-	segments  map[string]map[string][]byte
-	fenceErr  error
-	deleteErr error
+	mu          sync.Mutex
+	fenced      map[string]bool
+	segments    map[string]map[string][]byte
+	fenceErr    error
+	deleteErr   error
+	deleteCalls int
 }
 
 func newErasureTestContentStore() *erasureTestContentStore {
@@ -241,19 +300,30 @@ func (c *erasureTestContentStore) FenceRecording(_ context.Context, tenantID, re
 	return nil
 }
 
-func (c *erasureTestContentStore) PutSegment(_ context.Context, tenantID, recordingID, _ string, sequence int64, payload []byte) (string, error) {
+func (c *erasureTestContentStore) PutSegment(ctx context.Context, tenantID, recordingID, keyRef string, sequence int64, payload []byte) (string, error) {
+	ref, _, err := c.PutSegmentCreate(ctx, tenantID, recordingID, keyRef, sequence, payload)
+	return ref, err
+}
+
+func (c *erasureTestContentStore) PutSegmentCreate(_ context.Context, tenantID, recordingID, _ string, sequence int64, payload []byte) (string, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k := c.key(tenantID, recordingID)
 	if c.fenced[k] {
-		return "", ErrControlStale
+		return "", false, ErrControlStale
 	}
 	if c.segments[k] == nil {
 		c.segments[k] = make(map[string][]byte)
 	}
 	ref := fmt.Sprintf("recording:%s:%d", recordingID, sequence)
+	if existing, exists := c.segments[k][ref]; exists {
+		if bytes.Equal(existing, payload) {
+			return ref, false, nil
+		}
+		return "", false, ErrVersionConflict
+	}
 	c.segments[k][ref] = append([]byte(nil), payload...)
-	return ref, nil
+	return ref, true, nil
 }
 
 func (c *erasureTestContentStore) ReadSegment(_ context.Context, tenantID, recordingID, _ string, _ int64, reference string) ([]byte, error) {
@@ -273,6 +343,7 @@ func (c *erasureTestContentStore) ReadSegment(_ context.Context, tenantID, recor
 func (c *erasureTestContentStore) DeleteSegments(_ context.Context, tenantID, recordingID, _ string, refs []string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.deleteCalls++
 	k := c.key(tenantID, recordingID)
 	for _, r := range refs {
 		delete(c.segments[k], r)
@@ -417,5 +488,154 @@ func TestRecordingService_EraseFencingIdempotencyAndWorkspaceReconciliation(t *t
 	}
 	if _, err := unfencedSvc.Erase(ctx, "tenant_a", actor, rec1.ID); !errors.Is(err, ErrCapabilityUnsupported) {
 		t.Fatalf("expected ErrCapabilityUnsupported for non-fencing content backend, got %v", err)
+	}
+}
+
+func TestRecordingService_AppendSafeOrphanCleanupAndFailClosedCleanupExpired(t *testing.T) {
+	ctx := context.Background()
+	store := newErasureTestCatalogStore()
+	content := newErasureTestContentStore()
+	svc, err := NewRecordingService(store, content, noopRedactor{}, &seqIDGen{}, func() time.Time {
+		return time.Date(2026, 12, 21, 10, 5, 0, 0, time.UTC)
+	})
+	if err != nil {
+		t.Fatalf("NewRecordingService: %v", err)
+	}
+	actor := ActorRef{Type: ActorHuman, ID: "user_1"}
+	rec, err := svc.Start(ctx, "tenant_a", actor, "ws_1", StartRecordingRequest{
+		SessionID: "sess_1", RecordingType: "media", ConsentReference: "consent_1", RetentionSeconds: 3600,
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	// 1. ErrVersionConflict MUST NOT delete segment (even if this call created it,
+	// because a concurrent identical-payload writer may have already committed it).
+	store.appendErrOverride = ErrVersionConflict
+	if _, err := svc.Append(ctx, "tenant_a", actor, rec.ID, []byte("payload-1")); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("expected ErrVersionConflict, got %v", err)
+	}
+	if content.deleteCalls != 0 {
+		t.Fatalf("DeleteSegments called %d times on ErrVersionConflict, want 0", content.deleteCalls)
+	}
+	if _, ok := content.segments[content.key("tenant_a", rec.ID)]["recording:"+rec.ID+":1"]; !ok {
+		t.Fatal("segment was unexpectedly deleted on ErrVersionConflict")
+	}
+
+	// 2. Duplicate identical-payload write (created=false) MUST NOT delete existing
+	// segment even on ErrControlStale.
+	store.appendErrOverride = ErrControlStale
+	if _, err := svc.Append(ctx, "tenant_a", actor, rec.ID, []byte("payload-1")); !errors.Is(err, ErrControlStale) {
+		t.Fatalf("expected ErrControlStale, got %v", err)
+	}
+	if content.deleteCalls != 0 {
+		t.Fatalf("DeleteSegments called %d times when created=false, want 0", content.deleteCalls)
+	}
+
+	// Commit segment 1 normally so we can test sequence 2 with fresh creation.
+	store.appendErrOverride = nil
+	if _, err := svc.Append(ctx, "tenant_a", actor, rec.ID, []byte("payload-1")); err != nil {
+		t.Fatalf("commit segment 1: %v", err)
+	}
+
+	// 3. ErrStoreOutcomeUnknown MUST NOT delete freshly created segment 2.
+	store.appendErrOverride = ErrStoreOutcomeUnknown
+	if _, err := svc.Append(ctx, "tenant_a", actor, rec.ID, []byte("payload-2")); !errors.Is(err, ErrStoreOutcomeUnknown) {
+		t.Fatalf("expected ErrStoreOutcomeUnknown, got %v", err)
+	}
+	if content.deleteCalls != 0 {
+		t.Fatalf("DeleteSegments called %d times on ErrStoreOutcomeUnknown, want 0", content.deleteCalls)
+	}
+	delete(content.segments[content.key("tenant_a", rec.ID)], "recording:"+rec.ID+":2")
+
+	// 4. Authoritative pre-commit rejection (ErrControlStale) on freshly created
+	// segment 2 DOES clean up the orphan segment.
+	store.appendErrOverride = ErrControlStale
+	if _, err := svc.Append(ctx, "tenant_a", actor, rec.ID, []byte("payload-2")); !errors.Is(err, ErrControlStale) {
+		t.Fatalf("expected ErrControlStale, got %v", err)
+	}
+	if content.deleteCalls != 1 {
+		t.Fatalf("DeleteSegments called %d times on created orphan ErrControlStale, want 1", content.deleteCalls)
+	}
+	if _, ok := content.segments[content.key("tenant_a", rec.ID)]["recording:"+rec.ID+":2"]; ok {
+		t.Fatal("orphan segment was not deleted after authoritative ErrControlStale")
+	}
+	store.appendErrOverride = nil
+
+	// 5. CleanupExpired MUST fail closed before leasing when RecordingContentStore
+	// does not implement RecordingErasureFencer.
+	type unfencedContent struct{ RecordingContentStore }
+	unfencedSvc, err := NewRecordingService(store, unfencedContent{content}, noopRedactor{}, &seqIDGen{}, func() time.Time {
+		return time.Date(2026, 12, 21, 10, 5, 0, 0, time.UTC)
+	})
+	if err != nil {
+		t.Fatalf("NewRecordingService(unfenced): %v", err)
+	}
+	if _, err := unfencedSvc.CleanupExpired(ctx, 10); !errors.Is(err, ErrCapabilityUnsupported) {
+		t.Fatalf("expected ErrCapabilityUnsupported from CleanupExpired without fencer, got %v", err)
+	}
+	if store.leaseCalls != 0 {
+		t.Fatalf("LeaseExpiredRecordings called %d times without fencer, want 0", store.leaseCalls)
+	}
+}
+
+func TestRecordingService_EraseWithIdempotencyAndCompletionAudit(t *testing.T) {
+	ctx := context.Background()
+	store := newErasureTestCatalogStore()
+	content := newErasureTestContentStore()
+	svc, err := NewRecordingService(store, content, noopRedactor{}, &seqIDGen{}, func() time.Time {
+		return time.Date(2026, 12, 21, 10, 5, 0, 0, time.UTC)
+	})
+	if err != nil {
+		t.Fatalf("NewRecordingService: %v", err)
+	}
+	actor := ActorRef{Type: ActorHuman, ID: "user_1"}
+
+	rec1, err := svc.Start(ctx, "tenant_a", actor, "ws_1", StartRecordingRequest{
+		SessionID: "sess_1", RecordingType: "media", ConsentReference: "consent_1", RetentionSeconds: 3600,
+	})
+	if err != nil {
+		t.Fatalf("Start rec1: %v", err)
+	}
+	rec2, err := svc.Start(ctx, "tenant_a", actor, "ws_1", StartRecordingRequest{
+		SessionID: "sess_2", RecordingType: "media", ConsentReference: "consent_1", RetentionSeconds: 3600,
+	})
+	if err != nil {
+		t.Fatalf("Start rec2: %v", err)
+	}
+
+	// Invalid Idempotency-Key fails fast.
+	if _, err := svc.EraseWithIdempotency(ctx, "tenant_a", actor, rec1.ID, ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty key got %v, want ErrInvalid", err)
+	}
+
+	// Transient content failure + retry with the SAME key and SAME recording succeeds.
+	content.deleteErr = errors.New("temporary outage")
+	if _, err := svc.EraseWithIdempotency(ctx, "tenant_a", actor, rec1.ID, "idem-key-1"); !errors.Is(err, ErrStoreUnavailable) {
+		t.Fatalf("expected ErrStoreUnavailable on transient delete error, got %v", err)
+	}
+	content.deleteErr = nil
+	erased1, err := svc.EraseWithIdempotency(ctx, "tenant_a", actor, rec1.ID, "idem-key-1")
+	if err != nil || erased1.State != "deleted" {
+		t.Fatalf("retry EraseWithIdempotency rec1 = (%+v, %v)", erased1, err)
+	}
+	if len(store.completedAudits) != 1 || store.completedAudits[0].RecordingID != rec1.ID || store.completedAudits[0].AuditID == "" {
+		t.Fatalf("expected 1 completion audit for rec1, got %+v", store.completedAudits)
+	}
+
+	// Reusing the SAME key on a DIFFERENT recording returns ErrIdempotencyConflict
+	// and leaves rec2 untouched.
+	if _, err := svc.EraseWithIdempotency(ctx, "tenant_a", actor, rec2.ID, "idem-key-1"); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("expected ErrIdempotencyConflict on cross-recording key reuse, got %v", err)
+	}
+	rec2After, err := store.GetRecording(ctx, "tenant_a", actor, rec2.ID)
+	if err != nil || rec2After.State != "recording" {
+		t.Fatalf("rec2 must remain untouched after conflict, got state=%q err=%v", rec2After.State, err)
+	}
+
+	// Fresh key erases rec2 cleanly.
+	erased2, err := svc.EraseWithIdempotency(ctx, "tenant_a", actor, rec2.ID, "idem-key-2")
+	if err != nil || erased2.State != "deleted" {
+		t.Fatalf("EraseWithIdempotency rec2 with fresh key = (%+v, %v)", erased2, err)
 	}
 }

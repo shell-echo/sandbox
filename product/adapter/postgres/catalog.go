@@ -2,6 +2,7 @@ package productpostgres
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"time"
 
@@ -296,7 +297,13 @@ func (s *Store) AppendRecordingSegment(ctx context.Context, tenantID, recordingI
 	if err := tx.QueryRow(opCtx, `SELECT COUNT(sequence),COALESCE((SELECT digest FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2 ORDER BY sequence DESC LIMIT 1),''),COALESCE(SUM(size_bytes),0) FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID).Scan(&count, &retainedPrevious, &retainedSize); err != nil {
 		return product.RecordingRecord{}, storeError(ctx, opCtx, err, false)
 	}
-	if state != "recording" || sequence != count+1 || previous != retainedPrevious || retainedSize+size > product.MaxRecordingBytes {
+	if sequence != count+1 {
+		return product.RecordingRecord{}, product.ErrVersionConflict
+	}
+	if state != "recording" {
+		return product.RecordingRecord{}, product.ErrControlStale
+	}
+	if previous != retainedPrevious || retainedSize+size > product.MaxRecordingBytes {
 		return product.RecordingRecord{}, product.ErrVersionConflict
 	}
 	var tenantBytes, tenantLimit int64
@@ -430,6 +437,41 @@ func (s *Store) BeginRecordingErasure(ctx context.Context, cmd product.Recording
 	}
 	defer rollbackBounded(tx, s.operationTimeout)
 
+	if cmd.IdempotencyKey != "" {
+		path := cmd.Path
+		if path == "" {
+			path = "/api/v1/recordings/{recording_id}"
+		}
+		var now time.Time
+		if err := tx.QueryRow(opCtx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return product.RecordingErasurePlan{}, storeError(ctx, opCtx, err, false)
+		}
+		tag, err := tx.Exec(
+			opCtx,
+			`INSERT INTO sandbox_product.mutation_idempotency
+(tenant_id,actor_type,actor_id,method,normalized_path,idempotency_key,request_digest,result_type,result_id,created_at,expires_at)
+VALUES($1,$2,$3,'DELETE',$4,$5,$6,'recording',$7,$8,$9) ON CONFLICT DO NOTHING`,
+			cmd.TenantID, string(cmd.Actor.Type), cmd.Actor.ID, path, cmd.IdempotencyKey, cmd.RequestDigest[:], cmd.RecordingID, now, now.Add(idempotencyRetention),
+		)
+		if err != nil {
+			return product.RecordingErasurePlan{}, storeError(ctx, opCtx, err, false)
+		}
+		if tag.RowsAffected() == 0 {
+			var stored []byte
+			var resultID string
+			if err := tx.QueryRow(
+				opCtx,
+				`SELECT request_digest,result_id FROM sandbox_product.mutation_idempotency WHERE tenant_id=$1 AND actor_type=$2 AND actor_id=$3 AND method='DELETE' AND normalized_path=$4 AND idempotency_key=$5`,
+				cmd.TenantID, string(cmd.Actor.Type), cmd.Actor.ID, path, cmd.IdempotencyKey,
+			).Scan(&stored, &resultID); err != nil {
+				return product.RecordingErasurePlan{}, storeError(ctx, opCtx, err, false)
+			}
+			if len(stored) != 32 || subtle.ConstantTimeCompare(stored, cmd.RequestDigest[:]) != 1 || resultID != cmd.RecordingID {
+				return product.RecordingErasurePlan{}, product.ErrIdempotencyConflict
+			}
+		}
+	}
+
 	var record product.RecordingRecord
 	if err := tx.QueryRow(
 		opCtx,
@@ -497,6 +539,18 @@ VALUES($1,$2,$3,$4,'recording.erase_requested','recording',$5,'allowed','recordi
 }
 
 func (s *Store) CompleteRecordingErasure(ctx context.Context, tenantID, recordingID string, deletedAt time.Time) (product.Recording, error) {
+	return s.completeRecordingErasure(ctx, product.RecordingErasureCompletionCommand{
+		TenantID:    tenantID,
+		RecordingID: recordingID,
+		DeletedAt:   deletedAt,
+	})
+}
+
+func (s *Store) CompleteRecordingErasureAudited(ctx context.Context, cmd product.RecordingErasureCompletionCommand) (product.Recording, error) {
+	return s.completeRecordingErasure(ctx, cmd)
+}
+
+func (s *Store) completeRecordingErasure(ctx context.Context, cmd product.RecordingErasureCompletionCommand) (product.Recording, error) {
 	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	tx, err := s.pool.BeginTx(opCtx, pgx.TxOptions{})
@@ -506,7 +560,7 @@ func (s *Store) CompleteRecordingErasure(ctx context.Context, tenantID, recordin
 	defer rollbackBounded(tx, s.operationTimeout)
 
 	var state string
-	if err := tx.QueryRow(opCtx, `SELECT state FROM sandbox_product.recordings WHERE tenant_id=$1 AND recording_id=$2 FOR UPDATE`, tenantID, recordingID).Scan(&state); err != nil {
+	if err := tx.QueryRow(opCtx, `SELECT state FROM sandbox_product.recordings WHERE tenant_id=$1 AND recording_id=$2 FOR UPDATE`, cmd.TenantID, cmd.RecordingID).Scan(&state); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return product.Recording{}, product.ErrNotFound
 		}
@@ -515,14 +569,19 @@ func (s *Store) CompleteRecordingErasure(ctx context.Context, tenantID, recordin
 	if state != "expired" && state != "deleted" {
 		return product.Recording{}, product.ErrControlStale
 	}
-	if _, err := tx.Exec(opCtx, `DELETE FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2`, tenantID, recordingID); err != nil {
+	if _, err := tx.Exec(opCtx, `DELETE FROM sandbox_product.recording_segments WHERE tenant_id=$1 AND recording_id=$2`, cmd.TenantID, cmd.RecordingID); err != nil {
 		return product.Recording{}, storeError(ctx, opCtx, err, false)
 	}
-	if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.recordings SET state='deleted',deleted_at=COALESCE(deleted_at,$3),size_bytes=0,digest=NULL,integrity_manifest_reference=NULL WHERE tenant_id=$1 AND recording_id=$2 AND state IN('expired','deleted')`, tenantID, recordingID, deletedAt); err != nil {
+	if _, err := tx.Exec(opCtx, `UPDATE sandbox_product.recordings SET state='deleted',deleted_at=COALESCE(deleted_at,$3),size_bytes=0,digest=NULL,integrity_manifest_reference=NULL WHERE tenant_id=$1 AND recording_id=$2 AND state IN('expired','deleted')`, cmd.TenantID, cmd.RecordingID, cmd.DeletedAt); err != nil {
 		return product.Recording{}, storeError(ctx, opCtx, err, false)
+	}
+	if state == "expired" && cmd.AuditID != "" && cmd.Actor.Validate() == nil {
+		if err := insertAudit(opCtx, tx, cmd.AuditID, cmd.TenantID, cmd.Actor, "recording.erased", "recording", cmd.RecordingID, "allowed", "recording_erasure_completed", cmd.DeletedAt); err != nil {
+			return product.Recording{}, storeError(ctx, opCtx, err, false)
+		}
 	}
 	var updated product.RecordingRecord
-	if err := tx.QueryRow(opCtx, recordingSelect+` WHERE r.tenant_id=$1 AND r.recording_id=$2`, tenantID, recordingID).Scan(
+	if err := tx.QueryRow(opCtx, recordingSelect+` WHERE r.tenant_id=$1 AND r.recording_id=$2`, cmd.TenantID, cmd.RecordingID).Scan(
 		&updated.ID, &updated.WorkspaceID, &updated.SessionID, &updated.AgentRunID,
 		&updated.Type, &updated.State, &updated.Digest, &updated.SizeBytes,
 		&updated.StartedAt, &updated.CompletedAt, &updated.RetentionExpiresAt,
@@ -582,7 +641,10 @@ func (s *Store) CountWorkspaceActiveRecordings(ctx context.Context, tenantID str
 	return count, nil
 }
 
-var _ product.RecordingErasureCatalogStore = (*Store)(nil)
+var (
+	_ product.RecordingErasureCatalogStore      = (*Store)(nil)
+	_ product.RecordingErasureAuditCatalogStore = (*Store)(nil)
+)
 
 const recordingSelect = `SELECT r.recording_id,r.workspace_id,COALESCE(r.session_id,''),COALESCE(r.agent_run_id,''),r.recording_type,r.state,COALESCE(r.digest,''),COALESCE(r.size_bytes,0),r.started_at,COALESCE(r.completed_at,'epoch'::timestamptz),r.retention_expires_at,r.tenant_id,r.encryption_key_reference,r.consent_reference FROM sandbox_product.recordings r JOIN sandbox_product.workspaces w ON w.tenant_id=r.tenant_id AND w.workspace_id=r.workspace_id`
 

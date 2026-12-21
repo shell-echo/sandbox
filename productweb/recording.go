@@ -19,9 +19,15 @@ import (
 const (
 	maxRecordingRequestBodyBytes    int64 = 16 << 10
 	maxRecordingReplaySegments      int   = 1024
+	defaultMaxRecordingReplayBytes  int64 = 16 << 20
+	maxAllowedRecordingReplayBytes  int64 = 64 << 20
+	defaultMaxConcurrentReplays     int   = 4
+	maxAllowedConcurrentReplays     int   = 32
 	defaultMaxConcurrentWebMExports int   = 4
 	maxAllowedConcurrentWebMExports int   = 32
 )
+
+var errReplayLimitExceeded = errors.New("recording replay exceeds limit")
 
 // ProductRecordingService is the narrow Product Recording port exposed by the
 // authenticated Web BFF under /web/recordings/... It deliberately omits KMS
@@ -213,6 +219,32 @@ func (s *Server) handleRecordingDelete(writer http.ResponseWriter, request *http
 }
 
 func (s *Server) handleRecordingReplay(writer http.ResponseWriter, request *http.Request, session browserSession, recordingID string) {
+	select {
+	case s.replaySem <- struct{}{}:
+		defer func() { <-s.replaySem }()
+	default:
+		writer.Header().Set("Retry-After", "5")
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_BUSY", "too many concurrent recording replays; retry shortly")
+		return
+	}
+
+	if opener, ok := s.recordings.(ProductRecordingStreamOpener); ok {
+		stream, err := opener.OpenRecordingStream(
+			request.Context(),
+			session.principal.TenantID,
+			session.principal.Actor,
+			recordingID,
+		)
+		if err != nil {
+			writeDevelopmentError(writer, err)
+			return
+		}
+		s.serveReplayFromStream(writer, recordingID, stream.Recording(), stream.SegmentCount(), func(fn func([]byte) error) error {
+			return stream.Stream(request.Context(), fn)
+		})
+		return
+	}
+
 	if streamer, ok := s.recordings.(ProductRecordingStreamService); ok {
 		rec, segCount, err := streamer.InspectRecording(
 			request.Context(),
@@ -224,15 +256,18 @@ func (s *Server) handleRecordingReplay(writer http.ResponseWriter, request *http
 			writeDevelopmentError(writer, err)
 			return
 		}
-		if rec.State != "available" || segCount == 0 {
-			writeDevelopmentError(writer, product.ErrControlStale)
-			return
-		}
-		if segCount > maxRecordingReplaySegments {
-			writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording replay exceeds limit")
-			return
-		}
+		s.serveReplayFromStream(writer, recordingID, rec, segCount, func(fn func([]byte) error) error {
+			return streamer.StreamSegments(
+				request.Context(),
+				session.principal.TenantID,
+				session.principal.Actor,
+				recordingID,
+				fn,
+			)
+		})
+		return
 	}
+
 	segments, err := s.recordings.Replay(
 		request.Context(),
 		session.principal.TenantID,
@@ -247,9 +282,57 @@ func (s *Server) handleRecordingReplay(writer http.ResponseWriter, request *http
 		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording replay exceeds limit")
 		return
 	}
+	var totalBytes int64
+	for _, seg := range segments {
+		if totalBytes+int64(len(seg)) > s.maxRecordingReplayBytes {
+			writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording replay exceeds limit")
+			return
+		}
+		totalBytes += int64(len(seg))
+	}
 	encoded := make([]string, len(segments))
 	for i, seg := range segments {
 		encoded[i] = base64.StdEncoding.EncodeToString(seg)
+	}
+	writeWebJSON(writer, http.StatusOK, recordingReplayDTO{
+		RecordingID:  recordingID,
+		SegmentCount: len(encoded),
+		Segments:     encoded,
+	})
+}
+
+func (s *Server) serveReplayFromStream(
+	writer http.ResponseWriter,
+	recordingID string,
+	rec product.Recording,
+	segCount int,
+	streamFn func(func([]byte) error) error,
+) {
+	if rec.State != "available" || segCount == 0 {
+		writeDevelopmentError(writer, product.ErrControlStale)
+		return
+	}
+	if segCount > maxRecordingReplaySegments || rec.SizeBytes > s.maxRecordingReplayBytes {
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording replay exceeds limit")
+		return
+	}
+	encoded := make([]string, 0, segCount)
+	var totalBytes int64
+	err := streamFn(func(seg []byte) error {
+		if len(encoded) >= maxRecordingReplaySegments || totalBytes+int64(len(seg)) > s.maxRecordingReplayBytes {
+			return errReplayLimitExceeded
+		}
+		totalBytes += int64(len(seg))
+		encoded = append(encoded, base64.StdEncoding.EncodeToString(seg))
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errReplayLimitExceeded) {
+			writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording replay exceeds limit")
+			return
+		}
+		writeDevelopmentError(writer, err)
+		return
 	}
 	writeWebJSON(writer, http.StatusOK, recordingReplayDTO{
 		RecordingID:  recordingID,

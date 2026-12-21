@@ -301,7 +301,7 @@ func (h *Handler) deleteRecordingRoute(writer http.ResponseWriter, request *http
 		writeApplicationError(writer, product.ErrCapabilityUnsupported, requestID)
 		return
 	}
-	erased, err := recordings.Erase(request.Context(), principal.TenantID, principal.Actor, identifier)
+	erased, err := recordings.EraseWithIdempotency(request.Context(), principal.TenantID, principal.Actor, identifier, idempotencyKey)
 	if err != nil {
 		writeApplicationError(writer, err, requestID)
 		return

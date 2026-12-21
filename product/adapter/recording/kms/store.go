@@ -173,43 +173,48 @@ func (s *Store) CreateKeyReference(ctx context.Context, tenantID, recordingID st
 }
 
 func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyReference string, sequence int64, payload []byte) (string, error) {
+	ref, _, err := s.PutSegmentCreate(ctx, tenantID, recordingID, keyReference, sequence, payload)
+	return ref, err
+}
+
+func (s *Store) PutSegmentCreate(ctx context.Context, tenantID, recordingID, keyReference string, sequence int64, payload []byte) (string, bool, error) {
 	if s == nil || ctx == nil || !validID(tenantID) || !validID(recordingID) || sequence < 1 || sequence > product.MaxRecordingSegments || len(payload) < 1 || len(payload) > product.MaxRecordingSegmentBytes {
-		return "", product.ErrInvalid
+		return "", false, product.ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", false, err
 	}
 	lock := s.recordingLock(tenantID, recordingID)
 	lock.Lock()
 	defer lock.Unlock()
 	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil {
-		return "", err
+		return "", false, err
 	} else if erased {
-		return "", product.ErrControlStale
+		return "", false, product.ErrControlStale
 	}
 	handle, binding, err := s.resolveHandleForOpen(tenantID, keyReference)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	dataKey, err := s.provider.OpenEnvelope(ctx, binding, handle.envelope(), wrapAAD(tenantID, recordingID, binding))
 	if err != nil {
-		return "", providerError(err)
+		return "", false, providerError(err)
 	}
 	defer clear(dataKey)
 	if len(dataKey) != 32 {
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	block, err := aes.NewCipher(dataKey)
 	if err != nil {
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := io.ReadFull(s.random, nonce); err != nil {
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	reference := fmt.Sprintf("recording:%s:%d", recordingID, sequence)
 	document := segmentDocument{
@@ -225,30 +230,30 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 	}
 	encoded, err := encodeSegmentDocument(document)
 	if err != nil {
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	defer clear(encoded)
 	filePath, ok := s.segmentPath(tenantID, recordingID, reference)
 	if !ok {
-		return "", product.ErrInvalid
+		return "", false, product.ErrInvalid
 	}
 	if err := ensurePrivateDirectory(filepath.Dir(filePath)); err != nil {
-		return "", err
+		return "", false, err
 	}
 	fd, err := unix.Open(filePath, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		if errors.Is(err, unix.EEXIST) {
 			existing, readErr := s.readSegmentLocked(ctx, tenantID, recordingID, keyReference, sequence, reference)
 			if readErr != nil {
-				return "", readErr
+				return "", false, readErr
 			}
 			defer clear(existing)
 			if bytes.Equal(existing, payload) {
-				return reference, nil
+				return reference, false, nil
 			}
-			return "", product.ErrVersionConflict
+			return "", false, product.ErrVersionConflict
 		}
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	file := os.NewFile(uintptr(fd), "kms-recording-segment")
 	writeErr := writeFull(ctx, file, encoded)
@@ -259,18 +264,20 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 	_ = file.Close()
 	if writeErr != nil || syncErr != nil {
 		_ = os.Remove(filePath)
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil || erased {
 		_ = os.Remove(filePath)
 		_ = os.Remove(filepath.Dir(filePath))
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
-		return "", product.ErrControlStale
+		return "", false, product.ErrControlStale
 	}
-	return reference, nil
+	return reference, true, nil
 }
+
+var _ product.RecordingSegmentCreator = (*Store)(nil)
 
 func (s *Store) ReadSegment(ctx context.Context, tenantID, recordingID, keyReference string, sequence int64, reference string) ([]byte, error) {
 	if s == nil || ctx == nil || !validID(tenantID) || !validID(recordingID) || sequence < 1 || sequence > product.MaxRecordingSegments || reference != fmt.Sprintf("recording:%s:%d", recordingID, sequence) {

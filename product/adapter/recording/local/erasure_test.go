@@ -27,9 +27,15 @@ func TestLocalStore_DurableErasureFencingAndConcurrentRace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateKeyReference: %v", err)
 	}
-	ref1, err := store.PutSegment(ctx, "tenant_a", "rec_fence_1", keyRef, 1, []byte("segment-1"))
-	if err != nil {
-		t.Fatalf("PutSegment(1): %v", err)
+	ref1, created1, err := store.PutSegmentCreate(ctx, "tenant_a", "rec_fence_1", keyRef, 1, []byte("segment-1"))
+	if err != nil || !created1 {
+		t.Fatalf("PutSegmentCreate(1): ref=%q created=%v err=%v", ref1, created1, err)
+	}
+	if refDup, createdDup, err := store.PutSegmentCreate(ctx, "tenant_a", "rec_fence_1", keyRef, 1, []byte("segment-1")); err != nil || createdDup || refDup != ref1 {
+		t.Fatalf("PutSegmentCreate(1, dup): ref=%q created=%v err=%v", refDup, createdDup, err)
+	}
+	if _, _, err := store.PutSegmentCreate(ctx, "tenant_a", "rec_fence_1", keyRef, 1, []byte("different-payload")); !errors.Is(err, product.ErrVersionConflict) {
+		t.Fatalf("PutSegmentCreate(1, conflict): got %v, want ErrVersionConflict", err)
 	}
 
 	// Race concurrent PutSegment writers against DeleteRecording.

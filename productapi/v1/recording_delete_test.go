@@ -3,6 +3,7 @@ package productapiv1
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,9 +16,15 @@ import (
 	"github.com/shell-echo/sandbox/productapi"
 )
 
+type deleteTestIdemEntry struct {
+	digest      [32]byte
+	recordingID string
+}
+
 type recordingDeleteTestStore struct {
-	mu      sync.Mutex
-	records map[string]*product.RecordingRecord
+	mu          sync.Mutex
+	records     map[string]*product.RecordingRecord
+	idempotency map[string]deleteTestIdemEntry
 }
 
 func (s *recordingDeleteTestStore) PublishArtifact(context.Context, product.PublishArtifactCommand) (product.Artifact, error) {
@@ -63,12 +70,29 @@ func (s *recordingDeleteTestStore) MarkRecordingDeleted(context.Context, string,
 func (s *recordingDeleteTestStore) BeginRecordingErasure(_ context.Context, cmd product.RecordingErasureCommand) (product.RecordingErasurePlan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	idemKey := ""
+	if cmd.IdempotencyKey != "" {
+		if s.idempotency == nil {
+			s.idempotency = make(map[string]deleteTestIdemEntry)
+		}
+		idemKey = cmd.TenantID + "\x00" + string(cmd.Actor.Type) + "\x00" + cmd.Actor.ID + "\x00DELETE\x00" + cmd.Path + "\x00" + cmd.IdempotencyKey
+		if existing, ok := s.idempotency[idemKey]; ok {
+			if subtle.ConstantTimeCompare(existing.digest[:], cmd.RequestDigest[:]) != 1 || existing.recordingID != cmd.RecordingID {
+				return product.RecordingErasurePlan{}, product.ErrIdempotencyConflict
+			}
+		}
+	}
 	r, ok := s.records[cmd.TenantID+"\x00"+cmd.RecordingID]
 	if !ok {
 		return product.RecordingErasurePlan{}, product.ErrNotFound
 	}
 	if r.Type == "audit" {
 		return product.RecordingErasurePlan{}, product.ErrForbidden
+	}
+	if idemKey != "" {
+		if _, exists := s.idempotency[idemKey]; !exists {
+			s.idempotency[idemKey] = deleteTestIdemEntry{digest: cmd.RequestDigest, recordingID: cmd.RecordingID}
+		}
 	}
 	if r.State == "deleted" {
 		return product.RecordingErasurePlan{Recording: r.Recording, KeyReference: r.KeyReference, AlreadyDeleted: true}, nil
@@ -171,6 +195,18 @@ func TestDeleteRecordingEndpoint_AuthzIdempotencyAndErrors(t *testing.T) {
 				},
 				TenantID:     "tenant_a",
 				KeyReference: "kref_1",
+			},
+			"tenant_a\x00rec_media_2": {
+				Recording: product.Recording{
+					ID: "rec_media_2", WorkspaceID: "ws_1", SessionID: "sess_2",
+					Type: "media", State: "available", SizeBytes: 1024,
+					Digest:             "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+					StartedAt:          now,
+					CompletedAt:        now.Add(time.Minute),
+					RetentionExpiresAt: now.Add(time.Hour),
+				},
+				TenantID:     "tenant_a",
+				KeyReference: "kref_2",
 			},
 			"tenant_a\x00rec_audit_1": {
 				Recording: product.Recording{
@@ -275,6 +311,25 @@ func TestDeleteRecordingEndpoint_AuthzIdempotencyAndErrors(t *testing.T) {
 	rec2 := do("tok-owner-a", "/api/v1/recordings/rec_media_1", nil)
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on idempotent repeat delete, got %d", rec2.Code)
+	}
+
+	// 8b. Reusing the same Idempotency-Key for a different recording -> 409 PRODUCT_IDEMPOTENCY_CONFLICT
+	// without erasing rec_media_2.
+	conflictRec := doWithKey("tok-owner-a", "/api/v1/recordings/rec_media_2", "idem-del-rec-1", nil)
+	if conflictRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict on cross-recording key reuse, got %d body=%s", conflictRec.Code, conflictRec.Body.String())
+	}
+	if !bytes.Contains(conflictRec.Body.Bytes(), []byte("PRODUCT_IDEMPOTENCY_CONFLICT")) {
+		t.Fatalf("expected PRODUCT_IDEMPOTENCY_CONFLICT body, got %s", conflictRec.Body.String())
+	}
+	if catStore.records["tenant_a\x00rec_media_2"].State != "available" {
+		t.Fatalf("rec_media_2 state = %q after conflict, want available", catStore.records["tenant_a\x00rec_media_2"].State)
+	}
+
+	// 8c. Fresh Idempotency-Key erases rec_media_2 cleanly -> 200 OK.
+	freshRec := doWithKey("tok-owner-a", "/api/v1/recordings/rec_media_2", "idem-del-rec-2", nil)
+	if freshRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK with fresh key, got %d body=%s", freshRec.Code, freshRec.Body.String())
 	}
 
 	// 9. Unwired RecordingService returns 422 (matching OpenAPI Unsupported response).

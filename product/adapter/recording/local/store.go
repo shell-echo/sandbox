@@ -146,47 +146,52 @@ func (s *Store) CreateKeyReference(ctx context.Context, tenantID, recordingID st
 }
 
 func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyReference string, sequence int64, payload []byte) (string, error) {
+	ref, _, err := s.PutSegmentCreate(ctx, tenantID, recordingID, keyReference, sequence, payload)
+	return ref, err
+}
+
+func (s *Store) PutSegmentCreate(ctx context.Context, tenantID, recordingID, keyReference string, sequence int64, payload []byte) (string, bool, error) {
 	if s == nil || ctx == nil || !validID(tenantID) || !validID(recordingID) || !s.validKeyReference(tenantID, recordingID, keyReference) || sequence < 1 || sequence > product.MaxRecordingSegments || len(payload) < 1 || len(payload) > product.MaxRecordingSegmentBytes {
-		return "", product.ErrInvalid
+		return "", false, product.ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", false, err
 	}
 	lock := s.recordingLock(tenantID, recordingID)
 	lock.Lock()
 	defer lock.Unlock()
 	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil {
-		return "", err
+		return "", false, err
 	} else if erased {
-		return "", product.ErrControlStale
+		return "", false, product.ErrControlStale
 	}
 	reference := fmt.Sprintf("recording:%s:%d", recordingID, sequence)
 	filePath, ok := s.segmentPath(tenantID, recordingID, reference)
 	if !ok {
-		return "", product.ErrInvalid
+		return "", false, product.ErrInvalid
 	}
 	aead, err := s.aead(keyReference)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := io.ReadFull(s.random, nonce); err != nil {
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	document := aead.Seal(nonce, nonce, payload, segmentAAD(tenantID, recordingID, keyReference, sequence))
 	if err := ensurePrivateDirectory(filepath.Dir(filePath)); err != nil {
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	fd, err := unix.Open(filePath, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		if errors.Is(err, unix.EEXIST) {
 			existing, readErr := s.readSegmentLocked(ctx, tenantID, recordingID, keyReference, sequence, reference)
 			if readErr == nil && bytes.Equal(existing, payload) {
-				return reference, nil
+				return reference, false, nil
 			}
-			return "", product.ErrVersionConflict
+			return "", false, product.ErrVersionConflict
 		}
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	file := os.NewFile(uintptr(fd), "encrypted-recording-segment")
 	writeErr := writeFull(ctx, file, document)
@@ -197,19 +202,21 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 	_ = file.Close()
 	if writeErr != nil || syncErr != nil {
 		_ = os.Remove(filePath)
-		return "", product.ErrStoreUnavailable
+		return "", false, product.ErrStoreUnavailable
 	}
 	// Re-check durable fence after write in case another process fenced concurrently.
 	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil || erased {
 		_ = os.Remove(filePath)
 		_ = os.Remove(filepath.Dir(filePath))
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
-		return "", product.ErrControlStale
+		return "", false, product.ErrControlStale
 	}
-	return reference, nil
+	return reference, true, nil
 }
+
+var _ product.RecordingSegmentCreator = (*Store)(nil)
 
 func (s *Store) ReadSegment(ctx context.Context, tenantID, recordingID, keyReference string, sequence int64, reference string) ([]byte, error) {
 	if s == nil || ctx == nil || !validID(tenantID) || reference != fmt.Sprintf("recording:%s:%d", recordingID, sequence) || !s.validKeyReference(tenantID, recordingID, keyReference) {

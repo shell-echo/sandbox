@@ -131,6 +131,9 @@ func composeProductWebBFF(in productCompositionInputs) (*productComposed, error)
 		webOpts.Development = svc
 	}
 	if in.Capabilities.Recording {
+		if _, ok := in.RecordingContent.(product.RecordingErasureFencer); !ok {
+			return nil, errors.New("compose Slice 8 recording capability: RecordingContent must implement RecordingErasureFencer")
+		}
 		svc, err := product.NewRecordingService(in.CatalogStore, in.RecordingContent, in.Redactor, ids, in.Clock)
 		if err != nil {
 			return nil, errors.New("compose Slice 8 recording capability: missing required Recording ports")
