@@ -146,7 +146,7 @@ func TestOpenComposableSlotPTY_RealDockerSameContainerAndCleanExit(t *testing.T)
 	if err != nil {
 		t.Fatalf("OpenComposableSlotPTY #2: %v", err)
 	}
-	if _, err := pty2.Write([]byte("sleep 60\n")); err != nil {
+	if _, err := pty2.Write([]byte("tail -f /dev/null &\ntail -f /dev/null\n")); err != nil {
 		_ = pty2.Close()
 		t.Fatalf("PTY #2 write: %v", err)
 	}
@@ -155,14 +155,18 @@ func TestOpenComposableSlotPTY_RealDockerSameContainerAndCleanExit(t *testing.T)
 		t.Fatalf("abrupt PTY #2 Close failed (lingering exec?): %v", err)
 	}
 
+	// Inspect /proc using pure POSIX shell builtins (zero pipeline forks) so
+	// transient child processes from the check command itself cannot race with
+	// /proc/[0-9]*/comm scanning. Only PID 1 (docker-init), the container's
+	// main entrypoint (sleep 3600, ppid=1), and our own check shell ($$) may
+	// remain alive after both PTYs have closed (zero lingering sh or tail).
 	psRes, err := drv.ExecComposableSlot(ctx, slotID, ResourceKindComposableSlot, instance.ExecRequest{
-		Command: "grep -hx 'sh' /proc/[0-9]*/comm 2>/dev/null | wc -l | tr -d ' '",
+		Command: `leaks=""; for f in /proc/[0-9]*/comm; do p=${f#/proc/}; p=${p%/comm}; [ "$p" = "1" ] || [ "$p" = "$$" ] && continue; read -r c < "$f" 2>/dev/null || continue; read -r statline < "/proc/$p/stat" 2>/dev/null || continue; rest=${statline##*) }; st=${rest%% *}; [ "$st" = "Z" ] && continue; ppid=${rest#* }; ppid=${ppid%% *}; [ "$c" = "sleep" ] && [ "$ppid" = "1" ] && continue; leaks="${leaks}${p}:${c}(${st},ppid=${ppid}) "; done; printf '%s' "$leaks"`,
 	})
 	if err != nil {
-		t.Fatalf("check lingering shells: %v", err)
+		t.Fatalf("check lingering processes: %v", err)
 	}
-	// Only the single ps/grep /bin/sh itself should exist (count == 1).
-	if strings.TrimSpace(psRes.Stdout) != "1" {
-		t.Fatalf("expected zero lingering PTY shells (only 1 transient exec sh), got count=%q", strings.TrimSpace(psRes.Stdout))
+	if leaks := strings.TrimSpace(psRes.Stdout); leaks != "" {
+		t.Fatalf("expected zero lingering PTY processes, got %q", leaks)
 	}
 }

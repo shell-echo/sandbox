@@ -170,15 +170,18 @@ func (p *dockerPTYProcess) Close() error {
 		_ = p.attached.CloseWrite()
 		p.attached.Close()
 		if p.waitStopped != nil && p.execID != "" {
-			if err := p.waitStopped(p.execID, 300*time.Millisecond); err != nil {
-				// Guaranteed fallback: if a foreground process (e.g. sleep/cat/vim)
-				// ignored EOT, terminate every process carrying this PTY's unique
-				// SANDBOX_PTY_TAG inside the same container and re-verify exit.
-				if p.forceKillFn != nil && p.ptyTag != "" {
-					p.forceKillFn(p.ptyTag)
-				}
-				p.closeErr = p.waitStopped(p.execID, 1500*time.Millisecond)
-			}
+			// Fast path: give the shell a brief window to exit cleanly on EOT/HUP.
+			_ = p.waitStopped(p.execID, 150*time.Millisecond)
+		}
+		// Always sweep any remaining processes carrying this PTY's unique
+		// SANDBOX_PTY_TAG (including orphaned foreground/background children
+		// such as `sleep 60` that can outlive `/bin/sh` after HUP/EOF). When no
+		// matching process exists the helper exits immediately without sleeping.
+		if p.forceKillFn != nil && p.ptyTag != "" {
+			p.forceKillFn(p.ptyTag)
+		}
+		if p.waitStopped != nil && p.execID != "" {
+			p.closeErr = p.waitStopped(p.execID, 1500*time.Millisecond)
 		}
 	})
 	return p.closeErr
@@ -211,7 +214,15 @@ done
 kill -HUP $pids 2>/dev/null || true
 kill -TERM $pids 2>/dev/null || true
 sleep 0.1 2>/dev/null || sleep 1
-kill -KILL $pids 2>/dev/null || true`
+kill -KILL $pids 2>/dev/null || true
+for _ in 1 2 3 4 5; do
+  alive=""
+  for p in $pids; do
+    kill -0 "$p" 2>/dev/null && alive=1
+  done
+  [ -z "$alive" ] && exit 0
+  sleep 0.05 2>/dev/null || break
+done`
 
 func (e *mobyEngine) openPTY(ctx context.Context, containerID, user string, opts SlotPTYOptions) (SlotPTYProcess, error) {
 	size := client.ConsoleSize{Height: opts.Rows, Width: opts.Cols}
@@ -254,7 +265,7 @@ func (e *mobyEngine) openPTY(ctx context.Context, containerID, user string, opts
 		},
 		waitStopped: e.waitExecStopped,
 		forceKillFn: func(tag string) {
-			kCtx, kCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			kCtx, kCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer kCancel()
 			_, _, _, _ = e.execBinary(kCtx, containerID, user, []string{"/bin/sh", "-c", ptyForceKillScript, "--", tag}, nil, 4096, 4096)
 		},

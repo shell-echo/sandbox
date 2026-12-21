@@ -23,15 +23,51 @@ func TestMobyEngineOpenPTYStreamsAndResizes(t *testing.T) {
 	}
 	var resizeHit atomic.Bool
 	var closed atomic.Bool
+	var sweepHit atomic.Bool
+	var execCreates atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1.55/containers/cid-pty/exec":
-			if err := json.NewDecoder(r.Body).Decode(&createReq); err != nil {
-				t.Errorf("decode create: %v", err)
+			n := execCreates.Add(1)
+			if n == 1 {
+				if err := json.NewDecoder(r.Body).Decode(&createReq); err != nil {
+					t.Errorf("decode create: %v", err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"Id":"exec-pty-1"}`))
+				return
+			}
+			var sweepReq struct {
+				Cmd []string `json:"Cmd"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&sweepReq); err != nil {
+				t.Errorf("decode sweep create: %v", err)
+			}
+			if len(sweepReq.Cmd) >= 5 && sweepReq.Cmd[0] == "/bin/sh" && sweepReq.Cmd[1] == "-c" && sweepReq.Cmd[3] == "--" && sweepReq.Cmd[4] != "" {
+				sweepHit.Store(true)
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"Id":"exec-pty-1"}`))
+			_, _ = w.Write([]byte(`{"Id":"exec-pty-sweep"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.55/exec/exec-pty-sweep/start":
+			_, _ = io.Copy(io.Discard, r.Body)
+			_ = r.Body.Close()
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Errorf("no hijack")
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				t.Errorf("hijack sweep: %v", err)
+				return
+			}
+			_, _ = rw.WriteString("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+			_ = rw.Flush()
+			_ = conn.Close()
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.55/exec/exec-pty-sweep/json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ID":"exec-pty-sweep","Running":false,"ExitCode":0}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1.55/exec/exec-pty-1/start":
 			_, _ = io.Copy(io.Discard, r.Body)
 			_ = r.Body.Close()
@@ -112,5 +148,8 @@ func TestMobyEngineOpenPTYStreamsAndResizes(t *testing.T) {
 	}
 	if !closed.Load() {
 		t.Fatal("expected server side hijack connection to observe close")
+	}
+	if !sweepHit.Load() {
+		t.Fatal("expected Close() to run SANDBOX_PTY_TAG orphan sweep")
 	}
 }
