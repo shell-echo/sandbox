@@ -21,17 +21,22 @@ func TestOpenComposableSlotPTY_RealDockerSameContainerAndCleanExit(t *testing.T)
 	defer cancel()
 
 	image := strings.TrimSpace(os.Getenv("SANDBOX_PTY_TEST_IMAGE"))
+	pullPolicy := PullIfNotPresent
 	if image == "" {
-		image = "sandbox/coding-dev:local"
+		image = strings.TrimSpace(os.Getenv("SANDBOX_DOCKER_TEST_IMAGE"))
+	}
+	if image == "" {
+		image = "alpine:3.23"
 	}
 
 	drv, err := New(ctx, Options{
+		Host:                    os.Getenv("DOCKER_HOST"),
 		ControllerID:            "pty-it-ctrl",
 		Namespace:               "pty-it-ns",
 		Image:                   image,
-		Command:                 []string{"sleep", "infinity"},
-		PullPolicy:              PullNever,
-		PullTimeoutSeconds:      60,
+		Command:                 []string{"sleep", "3600"},
+		PullPolicy:              pullPolicy,
+		PullTimeoutSeconds:      90,
 		User:                    "1000:1000",
 		MemoryBytes:             512 << 20,
 		NanoCPUs:                1_000_000_000,
@@ -53,7 +58,7 @@ func TestOpenComposableSlotPTY_RealDockerSameContainerAndCleanExit(t *testing.T)
 		CapabilityID:     "coding",
 		SpecDigest:       "sha256:pty-it",
 		Image:            image,
-		Command:          []string{"sleep", "infinity"},
+		Command:          []string{"sleep", "3600"},
 		WorkingDirectory: "/tmp",
 		User:             "1000:1000",
 		MemoryBytes:      256 << 20,
@@ -151,7 +156,7 @@ func TestOpenComposableSlotPTY_RealDockerSameContainerAndCleanExit(t *testing.T)
 	}
 
 	psRes, err := drv.ExecComposableSlot(ctx, slotID, ResourceKindComposableSlot, instance.ExecRequest{
-		Command: "ps -eo comm= | grep -c '^sh$' || true",
+		Command: "grep -hx 'sh' /proc/[0-9]*/comm 2>/dev/null | wc -l | tr -d ' '",
 	})
 	if err != nil {
 		t.Fatalf("check lingering shells: %v", err)
