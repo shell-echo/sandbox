@@ -44,6 +44,7 @@ type ScopedComposableGrantRevoker interface {
 type ComposableDeps struct {
 	Manager            *composable.Manager
 	Grants             ComposableGrantAuthority        // optional: nil when Web Gateway is disabled
+	Live               ComposableLiveAuthority         // optional: nil when Local Live Authority is disabled
 	ReloadCapabilities func(ctx context.Context) error // optional: reloads plugins_dir into Manager atomically
 }
 
@@ -51,23 +52,25 @@ type ComposableDeps struct {
 // socket paths, network IDs, or credentials) ---
 
 type capabilitySummaryDTO struct {
-	ID                   string   `json:"id"`
-	Version              string   `json:"version,omitempty"`
-	Category             string   `json:"category,omitempty"`
-	Tags                 []string `json:"tags,omitempty"`
-	Source               string   `json:"source,omitempty"`
-	Adapter              string   `json:"adapter"`
-	Description          string   `json:"description,omitempty"`
-	WorkspaceMountMode   string   `json:"workspace_mount_mode"`
-	SupportedAccessModes []string `json:"supported_access_modes,omitempty"`
-	DefaultAccessMode    string   `json:"default_access_mode,omitempty"`
-	WebAccessible        bool     `json:"web_accessible"`
-	CompositeProvides    []string `json:"composite_provides,omitempty"`
+	ID                   string                         `json:"id"`
+	Version              string                         `json:"version,omitempty"`
+	Category             string                         `json:"category,omitempty"`
+	Tags                 []string                       `json:"tags,omitempty"`
+	Source               string                         `json:"source,omitempty"`
+	Adapter              string                         `json:"adapter"`
+	Description          string                         `json:"description,omitempty"`
+	WorkspaceMountMode   string                         `json:"workspace_mount_mode"`
+	SupportedAccessModes []string                       `json:"supported_access_modes,omitempty"`
+	DefaultAccessMode    string                         `json:"default_access_mode,omitempty"`
+	WebAccessible        bool                           `json:"web_accessible"`
+	CompositeProvides    []string                       `json:"composite_provides,omitempty"`
+	ObservationFeatures  composable.ObservationFeatures `json:"observation_features"`
 }
 
 type createComposableWorkspaceRequest struct {
-	ID           string   `json:"id"`
-	Capabilities []string `json:"capabilities"`
+	ID               string   `json:"id"`
+	Capabilities     []string `json:"capabilities"`
+	NetworkPolicyRef string   `json:"network_policy_ref,omitempty"`
 }
 
 type attachComposableSlotRequest struct {
@@ -123,21 +126,23 @@ type workspaceExecResponseDTO struct {
 }
 
 type composableSlotDTO struct {
-	Capability    string    `json:"capability"`
-	SlotID        string    `json:"slot_id"`
-	AccessMode    string    `json:"access_mode,omitempty"`
-	State         string    `json:"state"`
-	WebAccessible bool      `json:"web_accessible"`
-	CreatedAt     time.Time `json:"created_at"`
+	Capability     string    `json:"capability"`
+	SlotID         string    `json:"slot_id"`
+	SlotGeneration uint64    `json:"slot_generation,omitempty"`
+	AccessMode     string    `json:"access_mode,omitempty"`
+	State          string    `json:"state"`
+	WebAccessible  bool      `json:"web_accessible"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 type composableWorkspaceDTO struct {
-	ID         string              `json:"id"`
-	Generation uint64              `json:"generation"`
-	State      string              `json:"state"`
-	Slots      []composableSlotDTO `json:"slots"`
-	CreatedAt  time.Time           `json:"created_at"`
-	UpdatedAt  time.Time           `json:"updated_at"`
+	ID               string              `json:"id"`
+	Generation       uint64              `json:"generation"`
+	State            string              `json:"state"`
+	NetworkPolicyRef string              `json:"network_policy_ref,omitempty"`
+	Slots            []composableSlotDTO `json:"slots"`
+	CreatedAt        time.Time           `json:"created_at"`
+	UpdatedAt        time.Time           `json:"updated_at"`
 }
 
 type issueGrantResponseDTO struct {
@@ -175,6 +180,7 @@ type composableSnapshotDTO struct {
 type composableHandler struct {
 	manager            *composable.Manager
 	grants             ComposableGrantAuthority
+	live               ComposableLiveAuthority
 	reloadCapabilities func(ctx context.Context) error
 }
 
@@ -199,6 +205,7 @@ func (h composableHandler) capabilitySummaries() []capabilitySummaryDTO {
 			DefaultAccessMode:    string(spec.DefaultAccessMode),
 			WebAccessible:        spec.Adapter.IsWeb() && h.grants != nil,
 			CompositeProvides:    append([]string(nil), spec.CompositeProvides...),
+			ObservationFeatures:  h.manager.ObservationFeaturesForSpec(spec),
 		})
 	}
 	return out
@@ -210,6 +217,14 @@ func (h composableHandler) listCapabilities(c *gonic.Context) {
 		return
 	}
 	c.Resp(h.capabilitySummaries())
+}
+
+func (h composableHandler) listNetworkPolicies(c *gonic.Context) {
+	if _, ok := middleware.PrincipalFromContext(c); !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	c.Resp(h.manager.ListNetworkPolicies())
 }
 
 func (h composableHandler) reloadCapabilitiesHandler(c *gonic.Context) {
@@ -264,13 +279,22 @@ func (h composableHandler) createWorkspace(c *gonic.Context) {
 		caps = append(caps, composable.Capability(capID))
 	}
 	// OwnerSubject and TenantID are derived strictly from the authenticated Principal.
+	// NetworkPolicyRef may only reference an operator-preconfigured policy in config.toml.
 	ws, err := h.manager.CreateWorkspace(c.Request.Context(), composable.WorkspaceSpec{
-		ID:           req.ID,
-		OwnerSubject: principal.Subject,
-		TenantID:     principal.TenantID,
-		Capabilities: caps,
+		ID:               req.ID,
+		OwnerSubject:     principal.Subject,
+		TenantID:         principal.TenantID,
+		Capabilities:     caps,
+		NetworkPolicyRef: strings.TrimSpace(req.NetworkPolicyRef),
 	})
 	if err != nil {
+		if errors.Is(err, composable.ErrNetworkPolicyUnsupported) {
+			c.AbortWithStatusJSON(http.StatusUnprocessableEntity, map[string]any{
+				"code":    "network_policy_unsupported",
+				"message": err.Error(),
+			})
+			return
+		}
 		c.Resp(mapComposableError(err))
 		return
 	}
@@ -367,6 +391,199 @@ func (h composableHandler) detachSlot(c *gonic.Context) {
 		return
 	}
 	c.Resp(map[string]string{"workspace_id": wsID, "capability": slotCap})
+}
+
+func (h composableHandler) captureSlotFrame(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	expectedGen, genErr := parseExpectedGeneration(c, nil)
+	if genErr != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(genErr))
+		return
+	}
+	opts, parseErr := parseFrameCaptureQuery(c, expectedGen)
+	if parseErr != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(parseErr))
+		return
+	}
+
+	frame, err := h.manager.CaptureSlotFrameForTenant(
+		c.Request.Context(),
+		principal.TenantID,
+		c.Param("id"),
+		composable.Capability(c.Param("slot")),
+		opts,
+	)
+	if err != nil {
+		var rlErr *composable.FrameRateLimitError
+		switch {
+		case errors.As(err, &rlErr):
+			retrySec := int((rlErr.RetryAfter + time.Second - 1) / time.Second)
+			if retrySec < 1 {
+				retrySec = 1
+			}
+			c.Header("Retry-After", strconv.Itoa(retrySec))
+			c.Header("Cache-Control", "no-store, private")
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, map[string]any{
+				"code":    "frame_rate_limited",
+				"message": "frame capture rate or concurrency limit exceeded",
+			})
+			return
+		case errors.Is(err, composable.ErrSlotNotObservable):
+			c.AbortWithStatusJSON(http.StatusUnprocessableEntity, map[string]any{
+				"code":    "slot_not_observable",
+				"message": "slot capability does not expose a graphical display surface",
+			})
+			return
+		case errors.Is(err, composable.ErrFrameTooLarge):
+			c.AbortWithStatusJSON(http.StatusUnprocessableEntity, map[string]any{
+				"code":    "frame_too_large",
+				"message": "captured frame exceeds maximum permitted byte size; reduce max_width or use format=webp",
+			})
+			return
+		case errors.Is(err, composable.ErrFrameTargetNotFound):
+			c.AbortWithStatusJSON(http.StatusNotFound, map[string]any{
+				"code":    "frame_target_not_found",
+				"message": "requested browser page target was not found",
+			})
+			return
+		case errors.Is(err, composable.ErrFrameSurfaceUnavailable):
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{
+				"code":    "frame_surface_unavailable",
+				"message": "slot graphical display or browser page is not active",
+			})
+			return
+		case errors.Is(err, composable.ErrFrameCaptureUnsupported):
+			c.Resp(internal.ErrInstanceUnsupported.Wrap(err))
+			return
+		default:
+			c.Resp(mapComposableError(err))
+			return
+		}
+	}
+
+	c.Header("Cache-Control", "no-store, private")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("ETag", frame.ETag)
+	c.Header("X-Sandbox-Generation", strconv.FormatUint(frame.WorkspaceGeneration, 10))
+	c.Header("X-Sandbox-Slot-Generation", strconv.FormatUint(frame.SlotGeneration, 10))
+	c.Header("X-Sandbox-Frame-Seq", strconv.FormatUint(frame.FrameSeq, 10))
+	c.Header("X-Sandbox-Captured-At", frame.CapturedAt.UTC().Format(time.RFC3339))
+	if frame.Surface != "" {
+		c.Header("X-Sandbox-Frame-Surface", frame.Surface)
+	}
+	if frame.Width > 0 {
+		c.Header("X-Sandbox-Frame-Width", strconv.Itoa(frame.Width))
+	}
+	if frame.Height > 0 {
+		c.Header("X-Sandbox-Frame-Height", strconv.Itoa(frame.Height))
+	}
+	if frame.TargetID != "" {
+		c.Header("X-Sandbox-Target-ID", frame.TargetID)
+	}
+	if frame.NotModified {
+		c.Status(http.StatusNotModified)
+		return
+	}
+	c.Data(http.StatusOK, frame.ContentType, frame.Data)
+}
+
+func parseFrameCaptureQuery(c *gonic.Context, expectedWSGen uint64) (composable.CaptureFrameOptions, error) {
+	opts := composable.CaptureFrameOptions{
+		ExpectedWorkspaceGeneration: expectedWSGen,
+		IfNoneMatch:                 c.Request.Header.Get("If-None-Match"),
+	}
+	if c.Request.URL.RawQuery != "" {
+		q, err := url.ParseQuery(c.Request.URL.RawQuery)
+		if err != nil {
+			return opts, errors.New("malformed query string")
+		}
+		for key, vals := range q {
+			switch key {
+			case "expected_generation":
+				// Already strictly parsed and checked by parseExpectedGeneration.
+			case "expected_slot_generation":
+				var expected uint64
+				for _, raw := range vals {
+					parsed, pErr := parseGenerationToken(strings.TrimSpace(raw), false)
+					if pErr != nil {
+						return opts, errors.New("expected_slot_generation must be a positive integer")
+					}
+					if expected != 0 && expected != parsed {
+						return opts, errors.New("conflicting expected_slot_generation values")
+					}
+					expected = parsed
+				}
+				opts.ExpectedSlotGeneration = expected
+			case "max_width":
+				var width int
+				for _, raw := range vals {
+					parsed, pErr := strconv.Atoi(strings.TrimSpace(raw))
+					if pErr != nil || parsed < composable.MinFrameMaxWidth || parsed > composable.HardFrameMaxWidth {
+						return opts, fmt.Errorf("max_width must be an integer between %d and %d", composable.MinFrameMaxWidth, composable.HardFrameMaxWidth)
+					}
+					if width != 0 && width != parsed {
+						return opts, errors.New("conflicting max_width values")
+					}
+					width = parsed
+				}
+				opts.MaxWidth = width
+			case "format":
+				var format string
+				for _, raw := range vals {
+					v := strings.ToLower(strings.TrimSpace(raw))
+					if v != composable.FrameFormatPNG && v != composable.FrameFormatWebP {
+						return opts, fmt.Errorf("unsupported format %q (must be png or webp)", raw)
+					}
+					if format != "" && format != v {
+						return opts, errors.New("conflicting format values")
+					}
+					format = v
+				}
+				opts.Format = format
+			case "surface":
+				var surface string
+				for _, raw := range vals {
+					v := strings.ToLower(strings.TrimSpace(raw))
+					if v != composable.FrameSurfaceAuto && v != composable.FrameSurfaceDesktopDisplay && v != composable.FrameSurfaceBrowserPage {
+						return opts, fmt.Errorf("unsupported surface %q (must be auto, desktop_display, or browser_page)", raw)
+					}
+					if surface != "" && surface != v {
+						return opts, errors.New("conflicting surface values")
+					}
+					surface = v
+				}
+				opts.Surface = surface
+			case "target_id":
+				var targetID string
+				for _, raw := range vals {
+					v := strings.TrimSpace(raw)
+					if v == "" {
+						return opts, errors.New("target_id must be non-empty when specified")
+					}
+					if targetID != "" && targetID != v {
+						return opts, errors.New("conflicting target_id values")
+					}
+					targetID = v
+				}
+				opts.TargetID = targetID
+			default:
+				return opts, fmt.Errorf("unknown query parameter %q", key)
+			}
+		}
+	}
+	if opts.Format == "" {
+		accept := strings.ToLower(c.Request.Header.Get("Accept"))
+		if strings.Contains(accept, "image/webp") && !strings.Contains(accept, "image/png") {
+			opts.Format = composable.FrameFormatWebP
+		} else {
+			opts.Format = composable.FrameFormatPNG
+		}
+	}
+	return opts, nil
 }
 
 func (h composableHandler) issueGrant(c *gonic.Context) {
@@ -866,12 +1083,13 @@ func (h composableHandler) toWorkspaceDTO(ws composable.WorkspaceState) composab
 	}
 	slices.SortFunc(slots, func(a, b composableSlotDTO) int { return strings.Compare(a.Capability, b.Capability) })
 	return composableWorkspaceDTO{
-		ID:         ws.ID,
-		Generation: ws.Generation,
-		State:      string(ws.State),
-		Slots:      slots,
-		CreatedAt:  ws.CreatedAt,
-		UpdatedAt:  ws.UpdatedAt,
+		ID:               ws.ID,
+		Generation:       ws.Generation,
+		State:            string(ws.State),
+		NetworkPolicyRef: ws.NetworkPolicyRef,
+		Slots:            slots,
+		CreatedAt:        ws.CreatedAt,
+		UpdatedAt:        ws.UpdatedAt,
 	}
 }
 
@@ -881,12 +1099,13 @@ func (h composableHandler) toSlotDTO(s composable.Slot) composableSlotDTO {
 		webAccessible = spec.Enabled && spec.Adapter.IsWeb() && h.grants != nil
 	}
 	return composableSlotDTO{
-		Capability:    string(s.Capability),
-		SlotID:        s.SlotID,
-		AccessMode:    string(s.AccessMode),
-		State:         string(s.State),
-		WebAccessible: webAccessible,
-		CreatedAt:     s.CreatedAt,
+		Capability:     string(s.Capability),
+		SlotID:         s.SlotID,
+		SlotGeneration: s.SlotGeneration,
+		AccessMode:     string(s.AccessMode),
+		State:          string(s.State),
+		WebAccessible:  webAccessible,
+		CreatedAt:      s.CreatedAt,
 	}
 }
 
@@ -1346,8 +1565,8 @@ func decodeStrictComposableJSON(c *gonic.Context, dst any, optional bool) error 
 		if err := dec.Decode(&val); err != nil {
 			return err
 		}
-		if key == "expected_generation" && bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
-			return errors.New("expected_generation must be a positive integer, not null")
+		if (key == "expected_generation" || key == "expected_slot_generation") && bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
+			return fmt.Errorf("%s must be a positive integer, not null", key)
 		}
 	}
 	endTok, err := dec.Token()

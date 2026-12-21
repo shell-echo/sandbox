@@ -81,6 +81,7 @@ type PersistedSlot struct {
 	WarmHit             bool               `json:"warm_hit"`
 	MemoryBytes         int64              `json:"memory_bytes"`
 	SocketRelDir        string             `json:"socket_rel_dir,omitempty"`
+	EgressSocketRelDir  string             `json:"egress_socket_rel_dir,omitempty"`
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
 	LastErrorCode       string             `json:"last_error_code,omitempty"`
@@ -108,18 +109,19 @@ func (s PersistedSlot) EffectiveResourceKind() string {
 
 // PersistedWorkspace records durable state for one Composable Workspace.
 type PersistedWorkspace struct {
-	ID           string                    `json:"id"`
-	OwnerSubject string                    `json:"owner_subject,omitempty"`
-	TenantID     string                    `json:"tenant_id"`
-	Generation   uint64                    `json:"generation"`
-	SessionID    string                    `json:"session_id,omitempty"`
-	SharedVolume string                    `json:"shared_volume,omitempty"`
-	NetworkID    string                    `json:"network_id,omitempty"`
-	State        WorkspaceLifecycleState   `json:"state"`
-	NextSlotGen  uint64                    `json:"next_slot_gen"`
-	Slots        map[string]*PersistedSlot `json:"slots"`
-	CreatedAt    time.Time                 `json:"created_at"`
-	UpdatedAt    time.Time                 `json:"updated_at"`
+	ID               string                    `json:"id"`
+	OwnerSubject     string                    `json:"owner_subject,omitempty"`
+	TenantID         string                    `json:"tenant_id"`
+	Generation       uint64                    `json:"generation"`
+	SessionID        string                    `json:"session_id,omitempty"`
+	SharedVolume     string                    `json:"shared_volume,omitempty"`
+	NetworkID        string                    `json:"network_id,omitempty"`
+	NetworkPolicyRef string                    `json:"network_policy_ref,omitempty"`
+	State            WorkspaceLifecycleState   `json:"state"`
+	NextSlotGen      uint64                    `json:"next_slot_gen"`
+	Slots            map[string]*PersistedSlot `json:"slots"`
+	CreatedAt        time.Time                 `json:"created_at"`
+	UpdatedAt        time.Time                 `json:"updated_at"`
 }
 
 // QuarantinedSlotRecord durably records untracked live runtime containers

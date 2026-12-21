@@ -6,7 +6,7 @@
   "digest_algorithm": "sha256",
   "tree_digest_profile": "sorted-path-tab-prefixed-sha256-newline-v1",
   "manifest_digest": "sha256:a70c588ba83443fadb3501542becfefbfb58d60eb9fb546ab2980d1db69755ba",
-  "tree_digest": "sha256:659f71f9e9df72632f9ab20cf7c3a72d672101d399b8ee29b6942510ebd18c77",
+  "tree_digest": "sha256:29fcb25e9201c47a0521d198b83070a23405d9345902aa266edb01c054fed4b9",
   "resources": [
     {
       "path": "conformance/product-v1alpha1-suite.json",
@@ -30,7 +30,7 @@
     },
     {
       "path": "openapi/sandbox-product-v1alpha1.yaml",
-      "sha256": "4de7a772cfa61a324ea879d83ba0c0f75c4b18325915d277e6a095c3604be9b8"
+      "sha256": "b7f22696ab2ce81a056bccf702b0c6b6c56eb39d4cfabfd4df13f9b2e20519e0"
     },
     {
       "path": "schemas/product-v1alpha1.schema.json",
@@ -38,11 +38,11 @@
     },
     {
       "path": "semantic-rules/product-v1alpha1.json",
-      "sha256": "d0cad96881487dcd6d6d15f5767c2debaaaa19180e16a5595f1ccf3a9c309765"
+      "sha256": "88c949a2e4a99330dff741c26e211960b495c85b805eef112aee00e3173a08e4"
     },
     {
       "path": "specification/product-contract-v1alpha1.md",
-      "sha256": "905e71f7d8dfeac36a2b70d7bf57cb0d28b2dbb944757de0734181b42fd58829"
+      "sha256": "90aaa476947d5549c54d931a9aa5b0f5f1a83cab24e89dc7d85546921f762b82"
     }
   ]
 }

@@ -220,6 +220,33 @@ class CodeContextDeleteResult:
 
 
 @dataclasses.dataclass(frozen=True)
+class ObservationFeatures:
+    """Honest observation and live control capability flags from GET /composable/capabilities."""
+
+    frame_capture: bool = False
+    frame_formats: tuple[str, ...] = ()
+    frame_surfaces: tuple[str, ...] = ()
+    terminal_stream: bool = False
+    webrtc: bool = False
+    human_control: bool = False
+    recording: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ObservationFeatures:
+        formats = data.get("frame_formats") or ()
+        surfaces = data.get("frame_surfaces") or ()
+        return cls(
+            frame_capture=bool(data.get("frame_capture", False)),
+            frame_formats=tuple(str(item) for item in formats),
+            frame_surfaces=tuple(str(item) for item in surfaces),
+            terminal_stream=bool(data.get("terminal_stream", False)),
+            webrtc=bool(data.get("webrtc", False)),
+            human_control=bool(data.get("human_control", False)),
+            recording=bool(data.get("recording", False)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
 class ComposableCapability:
     """Declarative capability exposed by GET /composable/capabilities."""
 
@@ -235,12 +262,15 @@ class ComposableCapability:
     composite_provides: tuple[str, ...] = ()
     supported_access_modes: tuple[str, ...] = ()
     default_access_mode: str = ""
+    observation_features: ObservationFeatures | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ComposableCapability:
         provides = data.get("composite_provides") or ()
         modes = data.get("supported_access_modes") or ()
         tags = data.get("tags") or ()
+        raw_obs = data.get("observation_features")
+        obs = ObservationFeatures.from_dict(raw_obs) if isinstance(raw_obs, dict) else None
         return cls(
             id=str(data.get("id", "")),
             adapter=str(data.get("adapter", "")),
@@ -254,6 +284,7 @@ class ComposableCapability:
             composite_provides=tuple(str(item) for item in provides),
             supported_access_modes=tuple(str(item) for item in modes),
             default_access_mode=str(data.get("default_access_mode", "")),
+            observation_features=obs,
         )
 
 
@@ -267,6 +298,7 @@ class ComposableSlot:
     web_accessible: bool
     created_at: str
     access_mode: str = ""
+    slot_generation: int = 0
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ComposableSlot:
@@ -277,7 +309,27 @@ class ComposableSlot:
             web_accessible=bool(data.get("web_accessible", False)),
             created_at=str(data.get("created_at", "")),
             access_mode=str(data.get("access_mode", "")),
+            slot_generation=int(data.get("slot_generation", 0)),
         )
+
+
+@dataclasses.dataclass(frozen=True)
+class SlotFrameResult:
+    """Single keyframe captured from GET /composable/workspaces/:id/slots/:slot/frame."""
+
+    data: bytes
+    content_type: str
+    format: str
+    generation: int
+    slot_generation: int
+    frame_seq: int
+    captured_at: str
+    etag: str | None = None
+    not_modified: bool = False
+    surface: str = ""
+    width: int = 0
+    height: int = 0
+    target_id: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -291,10 +343,12 @@ class ComposableWorkspace:
     created_at: str
     updated_at: str
     etag: str | None = None
+    network_policy_ref: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], *, etag: str | None = None) -> ComposableWorkspace:
         raw_slots = data.get("slots") or ()
+        pol = data.get("network_policy_ref")
         return cls(
             id=str(data.get("id", "")),
             generation=int(data.get("generation", 0)),
@@ -303,6 +357,7 @@ class ComposableWorkspace:
             created_at=str(data.get("created_at", "")),
             updated_at=str(data.get("updated_at", "")),
             etag=etag,
+            network_policy_ref=str(pol) if pol else None,
         )
 
 
@@ -350,6 +405,91 @@ class ComposableGrantRevokeResult:
 
     grant_id: str
     revoked: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableLiveConnection:
+    """Short-lived, single-use live stream connection grant compatible with SandboxViewer.fromGrant()."""
+
+    connection_id: str
+    workspace_id: str
+    workspace_generation: int
+    slot: str
+    slot_generation: int
+    protocol_profile: str
+    access_mode: str
+    gateway_uri: str
+    connection_ticket: str
+    expires_at: str
+    control_lease_id: str | None = None
+    control_fence: int | None = None
+    control_lease_expires_at: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComposableLiveConnection:
+        lease_id = data.get("control_lease_id")
+        fence = data.get("control_fence")
+        lease_exp = data.get("control_lease_expires_at")
+        return cls(
+            connection_id=str(data.get("connection_id", "")),
+            workspace_id=str(data.get("workspace_id", "")),
+            workspace_generation=int(data.get("workspace_generation", 0)),
+            slot=str(data.get("slot", "")),
+            slot_generation=int(data.get("slot_generation", 0)),
+            protocol_profile=str(data.get("protocol_profile", "")),
+            access_mode=str(data.get("access_mode", "")),
+            gateway_uri=str(data.get("gateway_uri", "")),
+            connection_ticket=str(data.get("connection_ticket", "")),
+            expires_at=str(data.get("expires_at", "")),
+            control_lease_id=str(lease_id) if lease_id else None,
+            control_fence=int(fence) if fence is not None and int(fence) > 0 else None,
+            control_lease_expires_at=str(lease_exp) if lease_exp else None,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableConnectionRevokeResult:
+    """Confirmation payload returned when revoking a live connection."""
+
+    connection_id: str
+    revoked: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableControlLease:
+    """Exclusive short-TTL ControlLease with monotonic fencing token for one live slot."""
+
+    control_lease_id: str
+    workspace_id: str
+    workspace_generation: int
+    slot: str
+    slot_generation: int
+    holder_subject: str
+    control_fence: int
+    acquired_at: str
+    expires_at: str
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComposableControlLease:
+        return cls(
+            control_lease_id=str(data.get("control_lease_id", "")),
+            workspace_id=str(data.get("workspace_id", "")),
+            workspace_generation=int(data.get("workspace_generation", 0)),
+            slot=str(data.get("slot", "")),
+            slot_generation=int(data.get("slot_generation", 0)),
+            holder_subject=str(data.get("holder_subject", "")),
+            control_fence=int(data.get("control_fence", 0)),
+            acquired_at=str(data.get("acquired_at", "")),
+            expires_at=str(data.get("expires_at", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableControlLeaseReleaseResult:
+    """Confirmation payload returned when releasing a ControlLease."""
+
+    control_lease_id: str
+    released: bool
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1008,14 +1148,19 @@ class SandboxClient:
         self,
         workspace_id: str,
         capabilities: Sequence[str],
+        *,
+        network_policy_ref: str | None = None,
     ) -> ComposableWorkspace:
-        """Create a composable workspace with initial capability slots."""
+        """Create a composable workspace with initial capability slots and optional predefined network_policy_ref."""
         ws_id = _validate_path_segment(workspace_id, "workspace_id")
         cap_list = [_validate_capability_id(cap, "capabilities item") for cap in capabilities]
+        body: dict[str, Any] = {"id": ws_id, "capabilities": cap_list}
+        if network_policy_ref is not None and network_policy_ref.strip():
+            body["network_policy_ref"] = _validate_capability_id(network_policy_ref.strip(), "network_policy_ref")
         payload, resp_headers = self._request_with_headers(
             "POST",
             "/composable/workspaces",
-            body={"id": ws_id, "capabilities": cap_list},
+            body=body,
             allow_redirects=False,
         )
         data = _unwrap_envelope(payload)
@@ -1502,6 +1647,276 @@ class SandboxClient:
             raise RuntimeError(f"sandbox snapshot delete confirmation invalid for {sid!r}: {payload!r}")
         return ComposableSnapshotDeleteResult(snapshot_id=sid, deleted=bool(data["deleted"]))
 
+    def capture_slot_frame(
+        self,
+        workspace_id: str,
+        slot: str,
+        *,
+        expected_generation: int | None = None,
+        expected_slot_generation: int | None = None,
+        if_match: str | int | None = None,
+        max_width: int | None = None,
+        format: str | None = None,
+        surface: str | None = None,
+        target_id: str | None = None,
+        if_none_match: str | None = None,
+        timeout: float | None = None,
+    ) -> SlotFrameResult:
+        """Capture a single bounded keyframe from a graphical composable slot.
+
+        Returns raw PNG or WebP bytes (max 2 MiB) or ``not_modified=True`` with
+        empty bytes when ``if_none_match`` matches the slot's current frame ETag.
+        """
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        slot_cap = _validate_capability_id(slot, "slot")
+        ws_gen = _validate_positive_generation(expected_generation, "expected_generation")
+        slot_gen = _validate_positive_generation(expected_slot_generation, "expected_slot_generation")
+        if_match_hdr = _format_if_match(if_match)
+
+        params: list[tuple[str, str]] = []
+        if ws_gen is not None:
+            params.append(("expected_generation", str(ws_gen)))
+        if slot_gen is not None:
+            params.append(("expected_slot_generation", str(slot_gen)))
+        if max_width is not None:
+            if isinstance(max_width, bool) or not isinstance(max_width, int) or max_width < 64 or max_width > 1920:
+                raise ValueError("max_width must be an integer between 64 and 1920")
+            params.append(("max_width", str(max_width)))
+        fmt_norm: str | None = None
+        if format is not None:
+            fmt_norm = format.strip().lower()
+            if fmt_norm not in ("png", "webp"):
+                raise ValueError(f"format must be 'png' or 'webp', got {format!r}")
+            params.append(("format", fmt_norm))
+        if surface is not None:
+            surf_norm = surface.strip().lower()
+            if surf_norm not in ("auto", "desktop_display", "browser_page"):
+                raise ValueError(f"surface must be 'auto', 'desktop_display', or 'browser_page', got {surface!r}")
+            params.append(("surface", surf_norm))
+        if target_id is not None:
+            tid = _validate_path_segment(target_id, "target_id")
+            if len(tid) > 128:
+                raise ValueError("target_id must be at most 128 characters")
+            params.append(("target_id", tid))
+
+        path = (
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/slots/{urllib.parse.quote(slot_cap, safe='')}/frame"
+        )
+        if params:
+            path = f"{path}?{urllib.parse.urlencode(params)}"
+
+        req_headers: dict[str, str] = {
+            "Accept": "image/webp" if fmt_norm == "webp" else "image/png",
+        }
+        if self.api_token:
+            req_headers["Authorization"] = f"Bearer {self.api_token}"
+        if if_match_hdr is not None:
+            req_headers["If-Match"] = if_match_hdr
+        if if_none_match is not None and if_none_match.strip():
+            req_headers["If-None-Match"] = if_none_match.strip()
+
+        req = urllib.request.Request(
+            url=f"{self.endpoint}{path}",
+            headers=req_headers,
+            method="GET",
+        )
+        effective_timeout = self.timeout if timeout is None else timeout
+        max_frame_bytes = 2 * 1024 * 1024
+
+        def _parse_frame(status: int, raw: bytes, hdrs: dict[str, str]) -> SlotFrameResult:
+            ct = hdrs.get("content-type", "").split(";", 1)[0].strip().lower()
+            resolved_fmt = "webp" if ct == "image/webp" else ("png" if ct == "image/png" else (fmt_norm or "png"))
+            return SlotFrameResult(
+                data=raw,
+                content_type=ct or (f"image/{resolved_fmt}"),
+                format=resolved_fmt,
+                generation=int(hdrs.get("x-sandbox-generation") or 0),
+                slot_generation=int(hdrs.get("x-sandbox-slot-generation") or 0),
+                frame_seq=int(hdrs.get("x-sandbox-frame-seq") or 0),
+                captured_at=hdrs.get("x-sandbox-captured-at", ""),
+                etag=hdrs.get("etag"),
+                not_modified=(status == 304),
+                surface=hdrs.get("x-sandbox-frame-surface", ""),
+                width=int(hdrs.get("x-sandbox-frame-width") or 0),
+                height=int(hdrs.get("x-sandbox-frame-height") or 0),
+                target_id=hdrs.get("x-sandbox-target-id") or None,
+            )
+
+        try:
+            with _NO_REDIRECT_OPENER.open(req, timeout=effective_timeout) as resp:
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                raw = resp.read(max_frame_bytes + 1)
+                if len(raw) > max_frame_bytes:
+                    raise SandboxError(resp.status, "captured frame exceeds 2 MiB client ceiling")
+                return _parse_frame(resp.status, raw, resp_headers)
+        except urllib.error.HTTPError as exc:
+            resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else ())}
+            if exc.code == 304:
+                exc.close()
+                return _parse_frame(304, b"", resp_headers)
+            try:
+                raw_err = exc.read(65536).decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            try:
+                parsed = json.loads(raw_err) if raw_err else None
+            except json.JSONDecodeError:
+                parsed = raw_err
+            raise SandboxError(exc.code, raw_err or exc.reason, payload=parsed) from exc
+
+    def issue_composable_connection(
+        self,
+        workspace_id: str,
+        slot: str,
+        *,
+        protocol_profile: str,
+        access_mode: str = "view",
+        expected_generation: int | None = None,
+        expected_slot_generation: int | None = None,
+        if_match: str | int | None = None,
+        expires_in_seconds: int | None = None,
+        control_lease_id: str | None = None,
+        control_lease_ttl_seconds: int | None = None,
+        takeover: bool = False,
+    ) -> ComposableLiveConnection:
+        """Mint one short-lived single-use live stream connection grant (compatible with SandboxViewer.fromGrant())."""
+        wid = _validate_path_segment(workspace_id, "workspace_id")
+        cap = _validate_capability_id(slot, "slot")
+        proto = protocol_profile.strip()
+        if proto not in ("product-terminal.v1", "product-browser-live.v1", "product-desktop.v1"):
+            raise ValueError(f"unsupported protocol_profile {protocol_profile!r}")
+        mode = access_mode.strip()
+        if mode not in ("view", "control"):
+            raise ValueError(f"access_mode must be 'view' or 'control', got {access_mode!r}")
+
+        payload: dict[str, Any] = {
+            "access_mode": mode,
+            "protocol_profile": proto,
+        }
+        exp_gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if exp_gen is not None:
+            payload["expected_generation"] = exp_gen
+        exp_slot_gen = _validate_positive_generation(expected_slot_generation, "expected_slot_generation")
+        if exp_slot_gen is not None:
+            payload["expected_slot_generation"] = exp_slot_gen
+        if expires_in_seconds is not None:
+            if isinstance(expires_in_seconds, bool) or not isinstance(expires_in_seconds, int) or expires_in_seconds < 10 or expires_in_seconds > 300:
+                raise ValueError("expires_in_seconds must be an integer between 10 and 300")
+            payload["expires_in_seconds"] = expires_in_seconds
+        if control_lease_id is not None and control_lease_id.strip():
+            payload["control_lease_id"] = _validate_path_segment(control_lease_id.strip(), "control_lease_id")
+        if control_lease_ttl_seconds is not None:
+            if isinstance(control_lease_ttl_seconds, bool) or not isinstance(control_lease_ttl_seconds, int) or control_lease_ttl_seconds < 5 or control_lease_ttl_seconds > 120:
+                raise ValueError("control_lease_ttl_seconds must be an integer between 5 and 120")
+            payload["control_lease_ttl_seconds"] = control_lease_ttl_seconds
+        if takeover:
+            payload["takeover"] = True
+
+        headers: dict[str, str] = {}
+        if_match_hdr = _format_if_match(if_match)
+        if if_match_hdr is not None:
+            headers["If-Match"] = if_match_hdr
+        raw = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(wid, safe='')}/slots/{urllib.parse.quote(cap, safe='')}/connections",
+            body=payload,
+            headers=headers or None,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid live connection payload: {raw!r}")
+        return ComposableLiveConnection.from_dict(data)
+
+    def revoke_composable_connection(self, connection_id: str) -> ComposableConnectionRevokeResult:
+        """Immediately revoke a live connection grant and sever its active WS/WebRTC stream."""
+        cid = _validate_path_segment(connection_id, "connection_id")
+        raw = self._request("DELETE", f"/composable/connections/{urllib.parse.quote(cid, safe='')}")
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid connection revoke payload: {raw!r}")
+        return ComposableConnectionRevokeResult(
+            connection_id=str(data.get("connection_id", cid)),
+            revoked=bool(data.get("revoked", True)),
+        )
+
+    def acquire_composable_control_lease(
+        self,
+        workspace_id: str,
+        slot: str,
+        *,
+        expected_generation: int | None = None,
+        expected_slot_generation: int | None = None,
+        if_match: str | int | None = None,
+        ttl_seconds: int | None = None,
+        force: bool = False,
+    ) -> ComposableControlLease:
+        """Acquire (or forcefully take over) the exclusive short-TTL ControlLease for a live slot."""
+        wid = _validate_path_segment(workspace_id, "workspace_id")
+        cap = _validate_capability_id(slot, "slot")
+        payload: dict[str, Any] = {}
+        exp_gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if exp_gen is not None:
+            payload["expected_generation"] = exp_gen
+        exp_slot_gen = _validate_positive_generation(expected_slot_generation, "expected_slot_generation")
+        if exp_slot_gen is not None:
+            payload["expected_slot_generation"] = exp_slot_gen
+        if ttl_seconds is not None:
+            if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or ttl_seconds < 5 or ttl_seconds > 120:
+                raise ValueError("ttl_seconds must be an integer between 5 and 120")
+            payload["ttl_seconds"] = ttl_seconds
+        if force:
+            payload["force"] = True
+        headers: dict[str, str] = {}
+        if_match_hdr = _format_if_match(if_match)
+        if if_match_hdr is not None:
+            headers["If-Match"] = if_match_hdr
+        raw = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(wid, safe='')}/slots/{urllib.parse.quote(cap, safe='')}/control-leases",
+            body=payload,
+            headers=headers or None,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid control lease payload: {raw!r}")
+        return ComposableControlLease.from_dict(data)
+
+    def renew_composable_control_lease(
+        self,
+        control_lease_id: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> ComposableControlLease:
+        """Renew an active ControlLease held by the calling principal."""
+        lid = _validate_path_segment(control_lease_id, "control_lease_id")
+        payload: dict[str, Any] = {}
+        if ttl_seconds is not None:
+            if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or ttl_seconds < 5 or ttl_seconds > 120:
+                raise ValueError("ttl_seconds must be an integer between 5 and 120")
+            payload["ttl_seconds"] = ttl_seconds
+        raw = self._request(
+            "POST",
+            f"/composable/control-leases/{urllib.parse.quote(lid, safe='')}/renew",
+            body=payload,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid control lease renew payload: {raw!r}")
+        return ComposableControlLease.from_dict(data)
+
+    def release_composable_control_lease(self, control_lease_id: str) -> ComposableControlLeaseReleaseResult:
+        """Release an active ControlLease and immediately sever control-mode streams bound to it."""
+        lid = _validate_path_segment(control_lease_id, "control_lease_id")
+        raw = self._request("DELETE", f"/composable/control-leases/{urllib.parse.quote(lid, safe='')}")
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid control lease release payload: {raw!r}")
+        return ComposableControlLeaseReleaseResult(
+            control_lease_id=str(data.get("control_lease_id", lid)),
+            released=bool(data.get("released", True)),
+        )
+
 
 class SandboxSession:
     """High-level command and workspace file operations bound to one sandbox instance."""
@@ -1909,6 +2324,31 @@ class ComposableWorkspaceSession(SandboxSession):
 
     def delete_code_context(self, context_id: str) -> CodeContextDeleteResult:
         return self._client.delete_workspace_code_context(self.workspace_id, context_id)
+
+    def capture_frame(
+        self,
+        slot: str,
+        *,
+        expected_generation: int | None = None,
+        expected_slot_generation: int | None = None,
+        max_width: int | None = None,
+        format: str | None = None,
+        surface: str | None = None,
+        target_id: str | None = None,
+        if_none_match: str | None = None,
+    ) -> SlotFrameResult:
+        gen = self._generation if expected_generation is None else expected_generation
+        return self._client.capture_slot_frame(
+            self.workspace_id,
+            slot,
+            expected_generation=gen,
+            expected_slot_generation=expected_slot_generation,
+            max_width=max_width,
+            format=format,
+            surface=surface,
+            target_id=target_id,
+            if_none_match=if_none_match,
+        )
 
 
 class SandboxManager:

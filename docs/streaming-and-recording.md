@@ -98,8 +98,32 @@ SandboxViewer.attachRecording(replayEl, `/web/recordings/${recordingId}/video.we
 | :--- | :--- |
 | `POST /web/recordings/workspaces/{id}/start` | Start a consent-backed recording for an active session. |
 | `POST /web/recordings/{id}/finalize` | Seal a recording and compute its digest. |
+| `DELETE /web/recordings/{id}` | Idempotently fence and permanently erase a recording (encrypted segments + segment metadata + catalog `deleted` state). |
 | `GET /web/recordings/{id}/video.webm` | Stream zero-transcode VP8 WebM video (`video/webm`, `ETag`, `304`, concurrency-capped). |
 | `GET /web/recordings/{id}/replay` | Retrieve raw base64 audit/event segments (protocol-level replay). |
+
+---
+
+## 3. Public Recording Erasure API (`DELETE /api/v1/recordings/{recording_id}`) & WebM Seek Boundaries
+
+### Idempotent Fenced Erasure (Product API)
+
+- **Endpoint**: `DELETE /api/v1/recordings/{recording_id}` (owner role required; viewers/controllers receive `403`, cross-tenant/non-owner receive `404`).
+- **Two-Layer Late-Write Fencing & Idempotency**:
+  1. Atomically fences the recording row in PostgreSQL (`BeginRecordingErasure`: transitions any non-deleted `recording` / `finalizing` / `available` / `failed` / `expired` state to `expired` with `retention_expires_at <= now` and records a `security_audit` entry). Any concurrent `Append`, `Finalize`, `Replay`, or `.webm` export is rejected immediately, and crash recovery is handled automatically by `CleanupExpired`.
+  2. Writes a durable 0-byte mode-`0600` tombstone in the content store (`local` / `kms`, `FenceRecording` + per-recording lock) **before** sweeping all encrypted segment files and any unrecorded orphan segments, ensuring concurrent/late `PutSegment` calls fail closed even across restarts.
+  3. Purges `recording_segments` rows and commits `state = "deleted"`, `size_bytes = 0`, `digest = NULL`, returning `200 OK` with the authoritative `Recording` (`state: "deleted"`). Repeated `DELETE` requests are 100% idempotent.
+  4. Audit-type recordings (`recording_type = "audit"`) remain protected against user-initiated deletion (`403`).
+- **Workspace Erasure Reconciliation (`ON DELETE RESTRICT`)**:
+  - Product database foreign keys (`workspaces ← recordings ← recording_segments`) intentionally retain `ON DELETE RESTRICT` rather than `ON DELETE CASCADE` because SQL cascades cannot purge external encrypted object storage or KMS keys.
+  - Upstream compliance pipelines should enumerate active workspace recordings via `GET /api/v1/workspaces/{workspace_id}/recordings` (or `RecordingService.EraseWorkspaceRecordings`), erase each via `DELETE /api/v1/recordings/{recording_id}`, and confirm zero remaining non-deleted recordings. Product Workspaces remain strictly separate from Local Composable Workspaces.
+
+### `.webm` Random Seek Boundary (`Cues` vs. HTTP `Range`)
+
+- `GET /web/recordings/{id}/video.webm` streams unknown-size EBML `Segment`/`Cluster` blocks (`V_VP8`) directly from encrypted RTP segments with **no pre-computed `Cues` seek table or `Duration`**, and does **not** serve `206 Partial Content` / HTTP `Range` byte ranges.
+- **What is guaranteed**: reliable sequential playback, download, and `ETag`/`If-None-Match` (`304 Not Modified`) caching.
+- **What is not guaranteed**: arbitrary timeline scrubbing (`currentTime` seeking) on dynamically remuxed streams. Note that HTTP `Range` support and Matroska/WebM `Cues` indexing are independent requirements—both a stable finalized byte representation (or indexed export) and range serving are needed for true random seek.
+- **Recommended pattern for instant timeline scrubbing**: have the upstream caller capture live keyframes at event boundaries via `GET /composable/workspaces/:id/slots/:slot/frame` (`format=webp` + `ETag/304`, zero disk persistence in `sandbox`) and persist them alongside the caller's event timeline for event-aligned preview scrubbing, while using `.webm` export for continuous playback or compliance archive export.
 
 ---
 

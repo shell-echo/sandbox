@@ -1,0 +1,394 @@
+package live
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pion/webrtc/v4"
+
+	"github.com/shell-echo/sandbox/internal/composable"
+)
+
+// makeSyntheticIVFStream returns an endless stream of minimal valid VP8 IVF
+// frames (32-byte IVF file header + repeated 12-byte frame headers + valid VP8
+// keyframe header bytes) until Close() is called.
+type syntheticIVFStream struct {
+	r      *io.PipeReader
+	w      *io.PipeWriter
+	closed atomic.Bool
+}
+
+func newSyntheticIVFStream() *syntheticIVFStream {
+	r, w := io.Pipe()
+	st := &syntheticIVFStream{r: r, w: w}
+	go func() {
+		defer func() { _ = w.Close() }()
+		var hdr [32]byte
+		copy(hdr[0:4], "DKIF")
+		binary.LittleEndian.PutUint16(hdr[4:6], 0)  // version
+		binary.LittleEndian.PutUint16(hdr[6:8], 32) // header length
+		copy(hdr[8:12], "VP80")                     // FourCC
+		binary.LittleEndian.PutUint16(hdr[12:14], 640)
+		binary.LittleEndian.PutUint16(hdr[14:16], 360)
+		binary.LittleEndian.PutUint32(hdr[16:20], 15) // timebase den
+		binary.LittleEndian.PutUint32(hdr[20:24], 1)  // timebase num
+		binary.LittleEndian.PutUint32(hdr[24:28], 0)
+		if _, err := w.Write(hdr[:]); err != nil {
+			return
+		}
+		// Minimal VP8 keyframe payload (10 bytes: frame tag + start code 9d 01 2a + dims).
+		vp8Payload := []byte{0x10, 0x00, 0x00, 0x9d, 0x01, 0x2a, 0x80, 0x02, 0x68, 0x01, 0x00, 0x00}
+		ticker := time.NewTicker(30 * time.Millisecond)
+		defer ticker.Stop()
+		var pts uint64
+		for !st.closed.Load() {
+			var fhdr [12]byte
+			binary.LittleEndian.PutUint32(fhdr[0:4], uint32(len(vp8Payload)))
+			binary.LittleEndian.PutUint64(fhdr[4:12], pts)
+			pts++
+			if _, err := w.Write(append(fhdr[:], vp8Payload...)); err != nil {
+				return
+			}
+			<-ticker.C
+		}
+	}()
+	return st
+}
+
+func (s *syntheticIVFStream) Read(p []byte) (int, error) { return s.r.Read(p) }
+func (s *syntheticIVFStream) Close() error {
+	if s.closed.CompareAndSwap(false, true) {
+		_ = s.w.Close()
+		_ = s.r.Close()
+	}
+	return nil
+}
+
+type fakeLiveMediaDriver struct {
+	mu      sync.Mutex
+	streams []*syntheticIVFStream
+	actions []composable.SlotLiveInputAction
+}
+
+func (d *fakeLiveMediaDriver) OpenSlotVideoStream(_ context.Context, _, _ string, _ composable.SlotVideoOptions) (composable.SlotVideoStream, error) {
+	st := newSyntheticIVFStream()
+	d.mu.Lock()
+	d.streams = append(d.streams, st)
+	d.mu.Unlock()
+	return st, nil
+}
+
+func (d *fakeLiveMediaDriver) DispatchSlotDesktopInput(_ context.Context, _, _, _ string, action composable.SlotLiveInputAction) error {
+	d.mu.Lock()
+	d.actions = append(d.actions, action)
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *fakeLiveMediaDriver) LastStream() *syntheticIVFStream {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.streams) == 0 {
+		return nil
+	}
+	return d.streams[len(d.streams)-1]
+}
+
+func (d *fakeLiveMediaDriver) ActionCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.actions)
+}
+
+func TestLiveWebRTCDesktop_SignalingControlChannelFencingAndRevocation(t *testing.T) {
+	verifier := &fakeVerifier{
+		binding: SlotBinding{
+			TenantID:            "tenant-a",
+			WorkspaceID:         "ws-desk",
+			WorkspaceGeneration: 3,
+			Capability:          composable.CapabilityDesktop,
+			SlotID:              "slot-desk-1",
+			ResourceKind:        composable.ResourceKindComposableSlot,
+			SlotGeneration:      1,
+			AdapterKind:         composable.AdapterDesktop,
+			Display:             ":99",
+			SupportsControl:     true,
+		},
+	}
+	mediaDrv := &fakeLiveMediaDriver{}
+	srv, err := NewServer(ServerConfig{
+		Host:            "127.0.0.1",
+		Port:            0,
+		WebRTCEnabled:   true,
+		AllowedOrigins:  []string{"http://localhost:3000"},
+		TicketTTL:       60 * time.Second,
+		ControlLeaseTTL: 30 * time.Second,
+		Verifier:        verifier,
+		MediaDriver:     mediaDrv,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	if _, err := srv.StartAsync(); err != nil {
+		t.Fatalf("StartAsync: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Stop(ctx)
+	})
+
+	deskOK, browOK := srv.SupportsWebRTC()
+	if !deskOK || browOK {
+		t.Fatalf("SupportsWebRTC = (%v, %v), want (true, false)", deskOK, browOK)
+	}
+
+	// 1. Issue a control connection for product-desktop.v1.
+	conn, err := srv.IssueConnection(IssueConnectionRequest{
+		TenantID:            "tenant-a",
+		Subject:             "alice",
+		WorkspaceID:         "ws-desk",
+		WorkspaceGeneration: 3,
+		Capability:          composable.CapabilityDesktop,
+		SlotID:              "slot-desk-1",
+		SlotGeneration:      1,
+		AdapterKind:         composable.AdapterDesktop,
+		ProtocolProfile:     ProtocolDesktop,
+		AccessMode:          composable.AccessModeControl,
+	})
+	if err != nil {
+		t.Fatalf("IssueConnection(desktop): %v", err)
+	}
+
+	// 2. Build a real pion/webrtc/v4 client PeerConnection matching SandboxViewer.
+	me := &webrtc.MediaEngine{}
+	if err := me.RegisterDefaultCodecs(); err != nil {
+		t.Fatalf("RegisterDefaultCodecs: %v", err)
+	}
+	clientAPI := webrtc.NewAPI(webrtc.WithMediaEngine(me))
+	clientPC, err := clientAPI.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatalf("client NewPeerConnection: %v", err)
+	}
+	defer func() { _ = clientPC.Close() }()
+
+	if _, err := clientPC.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{
+		Direction: webrtc.RTPTransceiverDirectionRecvonly,
+	}); err != nil {
+		t.Fatalf("AddTransceiver: %v", err)
+	}
+	dc, err := clientPC.CreateDataChannel(DesktopControlDataChannel, nil)
+	if err != nil {
+		t.Fatalf("CreateDataChannel: %v", err)
+	}
+
+	videoGotRTP := make(chan struct{}, 1)
+	clientPC.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		buf := make([]byte, 1500)
+		if _, _, rErr := track.Read(buf); rErr == nil {
+			select {
+			case videoGotRTP <- struct{}{}:
+			default:
+			}
+		}
+	})
+
+	dcOpen := make(chan struct{}, 1)
+	ackCh := make(chan webrtcControlAckDTO, 4)
+	dc.OnOpen(func() {
+		select {
+		case dcOpen <- struct{}{}:
+		default:
+		}
+	})
+	dc.OnMessage(func(msg webrtc.DataChannelMessage) {
+		var ack webrtcControlAckDTO
+		if json.Unmarshal(msg.Data, &ack) == nil {
+			ackCh <- ack
+		}
+	})
+
+	offer, err := clientPC.CreateOffer(nil)
+	if err != nil {
+		t.Fatalf("CreateOffer: %v", err)
+	}
+	gather := webrtc.GatheringCompletePromise(clientPC)
+	if err := clientPC.SetLocalDescription(offer); err != nil {
+		t.Fatalf("SetLocalDescription: %v", err)
+	}
+	<-gather
+
+	sigBody, _ := json.Marshal(desktopSignalRequestDTO{
+		Offer:              webrtcDescriptionDTO{Type: "offer", SDP: clientPC.LocalDescription().SDP},
+		Media:              desktopMediaDTO{VideoCodec: "video/VP8", Width: 640, Height: 360, MaxFPS: 15, MaxVideoBitrateKbps: 800},
+		ControlDataChannel: true,
+	})
+
+	// Unauthorized Origin MUST be rejected with 403 BEFORE consuming the ticket!
+	badReq, _ := http.NewRequest(http.MethodPost, conn.GatewayURI, bytes.NewReader(sigBody))
+	badReq.Header.Set("Content-Type", "application/json")
+	badReq.Header.Set("Authorization", "Ticket "+conn.ConnectionTicket)
+	badReq.Header.Set("Origin", "https://evil.example")
+	badResp, err := http.DefaultClient.Do(badReq)
+	if err != nil {
+		t.Fatalf("bad origin request: %v", err)
+	}
+	_ = badResp.Body.Close()
+	if badResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("bad origin status = %d, want 403", badResp.StatusCode)
+	}
+
+	// Authorized Origin succeeds and returns SDP Answer.
+	req, _ := http.NewRequest(http.MethodPost, conn.GatewayURI, bytes.NewReader(sigBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Ticket "+conn.ConnectionTicket)
+	req.Header.Set("Origin", "http://localhost:3000")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("signal request: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("signal status = %d body=%s", resp.StatusCode, string(body))
+	}
+	if resp.Header.Get("Access-Control-Allow-Origin") != "http://localhost:3000" {
+		t.Fatalf("missing exact CORS allow origin header: %q", resp.Header.Get("Access-Control-Allow-Origin"))
+	}
+	var ans desktopSignalResponseDTO
+	if err := json.NewDecoder(resp.Body).Decode(&ans); err != nil {
+		t.Fatalf("decode answer: %v", err)
+	}
+	if ans.ConnectionID != conn.ConnectionID || ans.AccessMode != "control" || ans.Answer.Type != "answer" || ans.Answer.SDP == "" {
+		t.Fatalf("unexpected signaling answer: %+v", ans)
+	}
+
+	if err := clientPC.SetRemoteDescription(webrtc.SessionDescription{
+		Type: webrtc.SDPTypeAnswer,
+		SDP:  ans.Answer.SDP,
+	}); err != nil {
+		t.Fatalf("SetRemoteDescription: %v", err)
+	}
+
+	// Wait for real VP8 RTP packets AND open control DataChannel.
+	select {
+	case <-videoGotRTP:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for VP8 RTP packets over WebRTC")
+	}
+	select {
+	case <-dcOpen:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for control DataChannel open")
+	}
+
+	// Send structured control action and verify server dispatches + acks.
+	if err := dc.SendText(`{"type":"input","sequence":1,"action":{"kind":"pointer","event":"click","x":120,"y":240,"button":0}}`); err != nil {
+		t.Fatalf("dc.SendText: %v", err)
+	}
+	select {
+	case ack := <-ackCh:
+		if ack.Sequence != 1 || !ack.OK {
+			t.Fatalf("unexpected control ack: %+v", ack)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for control ack")
+	}
+	if mediaDrv.ActionCount() != 1 {
+		t.Fatalf("expected 1 dispatched desktop action, got %d", mediaDrv.ActionCount())
+	}
+
+	// Revoke connection -> PeerConnection AND underlying container IVF stream MUST close promptly!
+	if err := srv.RevokeConnection(conn.ConnectionID, "tenant-a", false); err != nil {
+		t.Fatalf("RevokeConnection: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if mediaDrv.LastStream().closed.Load() && !srv.HasActiveSlot("slot-desk-1", 1) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !mediaDrv.LastStream().closed.Load() {
+		t.Fatal("expected underlying IVF video stream to close immediately on RevokeConnection")
+	}
+	if srv.HasActiveSlot("slot-desk-1", 1) {
+		t.Fatal("expected slot active count to drop to 0 on RevokeConnection")
+	}
+}
+
+func TestLiveWebRTCDesktop_ViewModeRejectsControlDataChannel(t *testing.T) {
+	verifier := &fakeVerifier{
+		binding: SlotBinding{
+			TenantID:            "tenant-a",
+			WorkspaceID:         "ws-desk",
+			WorkspaceGeneration: 3,
+			Capability:          composable.CapabilityDesktop,
+			SlotID:              "slot-desk-1",
+			ResourceKind:        composable.ResourceKindComposableSlot,
+			SlotGeneration:      1,
+			AdapterKind:         composable.AdapterDesktop,
+			Display:             ":99",
+			SupportsControl:     true,
+		},
+	}
+	srv, err := NewServer(ServerConfig{
+		Host:          "127.0.0.1",
+		Port:          0,
+		WebRTCEnabled: true,
+		Verifier:      verifier,
+		MediaDriver:   &fakeLiveMediaDriver{},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	if _, err := srv.StartAsync(); err != nil {
+		t.Fatalf("StartAsync: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Stop(ctx)
+	})
+
+	viewConn, err := srv.IssueConnection(IssueConnectionRequest{
+		TenantID:            "tenant-a",
+		Subject:             "viewer",
+		WorkspaceID:         "ws-desk",
+		WorkspaceGeneration: 3,
+		Capability:          composable.CapabilityDesktop,
+		SlotID:              "slot-desk-1",
+		SlotGeneration:      1,
+		AdapterKind:         composable.AdapterDesktop,
+		ProtocolProfile:     ProtocolDesktop,
+		AccessMode:          composable.AccessModeView,
+	})
+	if err != nil {
+		t.Fatalf("IssueConnection(view): %v", err)
+	}
+
+	sigBody, _ := json.Marshal(desktopSignalRequestDTO{
+		Offer:              webrtcDescriptionDTO{Type: "offer", SDP: "v=0\r\n"},
+		Media:              desktopMediaDTO{VideoCodec: "video/VP8", Width: 640, Height: 360, MaxFPS: 15, MaxVideoBitrateKbps: 800},
+		ControlDataChannel: true, // forbidden in view mode!
+	})
+	req, _ := http.NewRequest(http.MethodPost, viewConn.GatewayURI, bytes.NewReader(sigBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Ticket "+viewConn.ConnectionTicket)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("signal view request: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("view mode requesting control_data_channel status = %d, want 403", resp.StatusCode)
+	}
+}

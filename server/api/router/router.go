@@ -53,13 +53,16 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 		ch := composableHandler{
 			manager:            composableDeps.Manager,
 			grants:             composableDeps.Grants,
+			live:               composableDeps.Live,
 			reloadCapabilities: composableDeps.ReloadCapabilities,
 		}
 		rd := middleware.RequireScope(middleware.ScopeComposableRd)
 		rw := middleware.RequireScope(middleware.ScopeComposableRW)
 		grt := middleware.RequireAnyScope(middleware.ScopeComposableGrt, middleware.ScopeComposableGrtView)
+		grtCtrl := middleware.RequireScope(middleware.ScopeComposableGrt)
 
 		engine.GET("/composable/capabilities", rd, ch.listCapabilities)
+		engine.GET("/composable/network-policies", rd, ch.listNetworkPolicies)
 		engine.POST("/composable/capabilities/reload", instScope, ch.reloadCapabilitiesHandler)
 		engine.POST("/composable/workspaces", rw, ch.createWorkspace)
 		engine.GET("/composable/workspaces", rd, ch.listWorkspaces)
@@ -73,6 +76,12 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 		engine.POST("/composable/workspaces/:id/code/contexts/:context_id/reset", rw, ch.resetWorkspaceCodeContext)
 		engine.DELETE("/composable/workspaces/:id/code/contexts/:context_id", rw, ch.deleteWorkspaceCodeContext)
 		engine.DELETE("/composable/workspaces/:id/slots/:slot", rw, ch.detachSlot)
+		engine.GET("/composable/workspaces/:id/slots/:slot/frame", rd, ch.captureSlotFrame)
+		engine.POST("/composable/workspaces/:id/slots/:slot/connections", grt, ch.issueLiveConnection)
+		engine.DELETE("/composable/connections/:connection_id", grt, ch.revokeLiveConnection)
+		engine.POST("/composable/workspaces/:id/slots/:slot/control-leases", grtCtrl, ch.acquireControlLease)
+		engine.POST("/composable/control-leases/:lease_id/renew", grtCtrl, ch.renewControlLease)
+		engine.DELETE("/composable/control-leases/:lease_id", grtCtrl, ch.releaseControlLease)
 		engine.POST("/composable/workspaces/:id/slots/:slot/grants", grt, ch.issueGrant)
 		engine.DELETE("/composable/grants/:id", grt, ch.revokeGrant)
 		engine.POST("/composable/workspaces/:id/snapshots", rw, ch.createSnapshot)

@@ -140,6 +140,7 @@ enabled = false
 | `POST` | `/composable/workspaces/:id/code/contexts/:context_id/reset` | `composable:rw` | 重启工作区 Python 内核并清空内存变量 |
 | `DELETE` | `/composable/workspaces/:id/code/contexts/:context_id` | `composable:rw` | 终止并删除工作区有状态 Python 上下文 |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | 实时吊销并销毁单个槽位 |
+| `GET` | `/composable/workspaces/:id/slots/:slot/frame` | `composable:read` | 直接从图形槽位真实显示面/CDP 抓取单帧 PNG/WebP 关键帧（零落盘，支持 `ETag` / `If-None-Match` → `304` 静止帧去重） |
 | `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` 或 `composable:grant:view` | 为 Web 槽位签发一次性浏览器 Grant（同时持有 `composable:rw` 时支持 `auto_attach: true` 自动懒挂载；`composable:grant:view` 仅允许 `view`） |
 | `DELETE` | `/composable/grants/:id` | `composable:grant` 或 `composable:grant:view` | 立即吊销 Grant 并断开活跃 WebSocket / HTTP 流（`composable:grant:view` 仅可吊销 `view` Grant） |
 | `POST` | `/composable/workspaces/:id/snapshots` | `composable:rw` | 创建不可变 SHA-256 校验工作区快照（POSIX 工作区后端） |
@@ -161,6 +162,7 @@ enabled = false
 | `POST /composable/workspaces/:id/snapshots/:snapshot_id/restore` | 支持 | 支持 | 支持 |
 | `DELETE /composable/workspaces/:id/slots/:slot` | 支持 | 支持 | 不读取（会被忽略） |
 | `DELETE /composable/workspaces/:id` | 支持 | 支持 | 不读取（会被忽略） |
+| `GET /composable/workspaces/:id/slots/:slot/frame` | 支持 | 支持（`expected_generation`，可选 `expected_slot_generation`） | 不适用 |
 
 > **重要提示**：`DELETE` 接口**不解析** JSON 请求体；调用 `DELETE` 时务必通过 `If-Match` 请求头或 `?expected_generation=<n>` 查询参数传入代际前置条件。
 
@@ -208,6 +210,129 @@ inject_readonly_banner = true
 > - 对于所有挂载工作区的 Web 能力（`workspace_mount_mode != "none"`），只要在 `view_policy` 中开启 `allow_websocket = true`，能力编译器就会自动强制 `require_readonly_mount = true`，防止复用 WebSocket 协议绕过 HTTP 写拦截修改 `/mnt/user-data`。
 > - 注入的 `READ-ONLY VIEW` HTML 徽标属于尽力而为的 UI 提示（仅作用于未压缩的 `200 OK` 内联 `text/html` GET 响应）；真正的安全强制执行依赖 Gateway HTTP/WebSocket 过滤、按模式隔离的浏览器 Origin 以及内核级 `ro` 工作区挂载。
 > - `supported_access_modes`、`default_access_mode` 与 `view_policy` 已纳入能力的 `SpecDigest`；若从早期版本原地升级且存在旧的持久化运行中槽位，启动恢复阶段会自动销毁 digest 不匹配的旧容器并移除对应槽位记录（若销毁失败则标记为 `outcome_unknown`），升级后重新 Attach 对应槽位即可。
+
+---
+
+## 单帧关键帧观测（`GET /composable/workspaces/:id/slots/:slot/frame` 与 `observation_features`）
+
+`GET /composable/capabilities` 会为每个已启用能力返回 `observation_features`，按 **Profile/Adapter 能力 × 当前驱动支持 × 镜像配置 × 服务端策略** 的交集诚实声明：
+
+```json
+{
+  "frame_capture": true,
+  "frame_formats": ["png", "webp"],
+  "frame_surfaces": ["desktop_display"],
+  "terminal_stream": false,
+  "webrtc": false,
+  "human_control": false,
+  "recording": false
+}
+```
+
+- Fake/内存驱动、无显示面的能力（`coding`、`coding-dev`、`vscode`、`jupyter`）以及未启用 `FULL_ENABLE_X11=1` 的 `full` 均诚实返回 `frame_capture: false`。
+- `GET /composable/workspaces/:id` 同步暴露每个槽位的 `slot_generation`，调用方可通过 `?expected_slot_generation=<n>` 防止槽位换代误读。
+
+### 接口契约与安全硬约束
+
+- **路径**：`GET /composable/workspaces/:id/slots/:slot/frame`（作用域 `composable:read`）
+- **查询参数**（未知或畸形参数 fail-closed 返回 `400`）：
+  - `expected_generation`（可选正整数，同时支持 `If-Match`，不匹配返回 `409 Conflict`）
+  - `expected_slot_generation`（可选正整数，不匹配或捕获期间槽位卸载/换代返回 `409 Conflict`）
+  - `max_width`（`64..1920`，默认 `1280`）
+  - `format`（`png` 或 `webp`，默认 `png`；未指定时若 `Accept` 明确偏好 `image/webp` 则返回 `webp`）
+  - `surface`（`auto`、`desktop_display` 或 `browser_page`）
+  - `target_id`（可选，浏览器多标签页场景下确定性绑定 CDP target）
+- **响应格式与保护**：
+  - `200 OK` 直接返回原始 `image/png` 或 `image/webp` 二进制流（硬上限 `2 MiB`，容器内与宿主机均**零落盘持久化**），响应头包含 `Cache-Control: no-store, private`、`X-Content-Type-Options: nosniff`、`ETag`、`X-Sandbox-Generation`、`X-Sandbox-Slot-Generation`、`X-Sandbox-Frame-Seq`、`X-Sandbox-Captured-At`（RFC3339）、`X-Sandbox-Frame-Surface`、`X-Sandbox-Frame-Width`、`X-Sandbox-Frame-Height`（浏览器附带 `X-Sandbox-Target-ID`）。
+  - 携带 `If-None-Match` 且画面未变化时返回 `304 Not Modified`（0 字节 body），实现静止帧零传输去重。
+  - 非图形槽位返回 `422 Unprocessable Entity`（`slot_not_observable`）；每槽位/租户/全局限流与并发上限在启动 Docker 捕获**之前**直接拦截并返回 `429 Too Many Requests` + `Retry-After`。
+- **同显示面与零端口暴露**：
+  - `desktop` / 启用 X11 的 `full`：通过独立 Docker exec 二进制管道直接从槽位内 `DISPLAY=:99` 流式出帧（`ffmpeg -f x11grab -frames:v 1 ... pipe:1`），绝不另起容器或写临时文件。
+  - `browser` / `full` 内 Chromium：通过容器内 `/usr/bin/socat STDIO TCP:127.0.0.1:9222` 隧道直连同一个 Chromium 的 CDP `Page.captureScreenshot`（兼容原生 Linux Docker 与 macOS Docker Desktop，全程 `NetworkMode=none`，零裸端口暴露）。
+
+### 可选配置（`[composable.frame_capture]`）
+
+```toml
+[composable.frame_capture]
+enabled = true
+max_fps_per_slot = 2          # 1..5
+max_concurrent_per_tenant = 4 # 1..16
+max_concurrent_global = 8     # 1..32
+default_max_width = 1280      # 64..1920
+max_frame_bytes = 2097152     # 64 KiB..2 MiB
+timeout_seconds = 10          # 1..15
+```
+
+---
+
+## 同执行环境实时连接与独占 `ControlLease`（兼容 `SandboxViewer`）
+
+为了在不暴露任何容器裸端口（无裸 VNC/CDP/宿主机端口映射）的前提下支持本地 Composable 工作区的实时终端观察、图形流与人工接管，服务提供独立的回环 **Local Live Connection Authority**（`[composable.live]`）：与 UDS Web IDE Gateway（`[composable.gateway]`）完全解耦，在 `application.mode = "production"` 下 fail-closed 拒绝，签发的连接凭证可直接传入零改动的 `@shell-echo/sandbox-sdk` `SandboxViewer.fromGrant(conn)`。
+
+### 端点与作用域隔离
+
+| 路径 | 作用域 | 说明 |
+| --- | --- | --- |
+| `POST /composable/workspaces/:id/slots/:slot/connections` | `composable:grant` 或 `composable:grant:view`（申请 `control` 严格要求 `composable:grant`，`view` 作用域返回 `403`） | 签发一次性短效连接票据（`Cache-Control: no-store, private`），强绑定精确 `(tenant, workspace, workspace_generation, slot, slot_generation)`，支持 `expected_generation` / `expected_slot_generation` 乐观锁（不匹配返回 `409 Conflict`）。 |
+| `DELETE /composable/connections/:connection_id` | `composable:grant` 或 `composable:grant:view`（`view` 作用域禁止吊销 `control` 连接 -> `403`） | 服务端立即强制断开活跃 PTY WebSocket（关闭码 `1008`）或 WebRTC `PeerConnection`，并作废未消费票据。 |
+| `POST /composable/workspaces/:id/slots/:slot/control-leases` | `composable:grant` | 获取（或 `force: true` 抢占）单槽位独占短租约 `ControlLease`（默认 `30s`，范围 `5..120s`），颁发单调递增 `control_fence` 栅栏号；抢占时立即踢掉前任控制连接。 |
+| `POST /composable/control-leases/:lease_id/renew` | `composable:grant` | 续租当前持有者的活跃 `ControlLease`。 |
+| `DELETE /composable/control-leases/:lease_id` | `composable:grant` | 立即释放 `ControlLease` 并强制断开所有绑定该租约的控制连接。 |
+
+### 传输协议与诚实能力声明
+
+- **`product-terminal.v1`**（`ws://<live.host>:<live.port>/live/terminal`）：
+  - 一次性票据仅通过 `Sec-WebSocket-Protocol: product-terminal.v1, product-ticket.<ticket>` 传输（严禁进入 URL 查询串或 Cookie）。
+  - 直接在目标槽位容器内打开真实交互式 Linux PTY（共享同一容器、`/workspace` 与非 root UID:GID），多观察者共享同一 PTY 广播流与 64 KiB 回放环形缓冲。
+  - `view` 连接发送任何输入均立即以 `1008` 拒绝；`control` 连接在每次写入/resize 前同步校验 `ControlLease` 与 `control_fence`；最后一个连接关闭或槽位卸载/换代时立即清理容器内 PTY 进程（维持 0/0 零常驻）。
+- **`product-desktop.v1`**（`http://<live.host>:<live.port>/live/desktop`，需显式开启 `composable.live.webrtc_enabled = true`）：
+  - 通过 Docker `ExecAttach` 直接从运行中 `desktop` / 开启 X11 的 `full` 槽位 `DISPLAY=:99` 拉取实时 VP8 IVF 流并接入 `pion/webrtc/v4`（全程 `NetworkMode=none`，零容器端口暴露、零本地落盘）。
+  - `view` 模式严禁建立控制 DataChannel；`control` 模式在分发受限鼠标/键盘/滚轮动作前同步校验 `ControlLease` 栅栏。
+- **诚实能力矩阵**：
+  - `composable.live.enabled = false`：`terminal_stream: false, webrtc: false, human_control: false`。
+  - `composable.live.enabled = true, webrtc_enabled = false`（macOS 与本地开发默认）：`terminal_stream: true, webrtc: false, human_control: true`；请求 WebRTC 协议返回 `422 protocol_unsupported`。
+  - 工作区销毁、槽位卸载、generation 变更或租约过期/抢占时，所有已签发票据、租约与活跃连接均立即失效并断流。
+
+### 可选配置（`[composable.live]`）
+
+```toml
+[composable.live]
+enabled = true
+webrtc_enabled = false                # 按需开启；仅用 PTY + /frame 时保持 false
+host = "127.0.0.1"                    # 仅允许回环地址
+port = 8086                           # 不得与 api / provider / gateway 端口冲突
+allowed_origins = ["http://localhost:3000"] # 仅允许精确 Origin，拒绝通配符
+ticket_ttl_seconds = 60               # 10..300
+control_lease_ttl_seconds = 30        # 5..120
+max_connections_per_slot = 8          # 1..64
+max_total_connections = 64            # max_connections_per_slot..512
+idle_timeout_seconds = 120            # 10..3600
+```
+
+---
+
+## 可选预定义白名单出站网络策略引用（`network_policy_ref`）
+
+默认情况下，所有 Local Composable 槽位容器均严格保持 **`NetworkMode = "none"`**（零信任断网）。若开发环境需要可控访问白名单文档/依赖源，仅允许运维在服务端 `config.toml` 中预配置命名策略：
+
+```toml
+[composable.uds]
+egress_socket_root = "/run/sandbox-egress"
+
+[composable.network_policies.dev-approved-web]
+allowed_hosts = ["docs.python.org", "pypi.org", "files.pythonhosted.org"]
+allowed_ports = [443]
+allow_redirects = false
+max_response_bytes = 33554432
+timeout_seconds = 30
+```
+
+- 创建工作区时仅可传入策略引用名：`POST /composable/workspaces` 携带 `{"id": "ws-1", "capabilities": ["coding"], "network_policy_ref": "dev-approved-web"}`（可通过 `GET /composable/network-policies` 查询已配置策略）。
+- **Fail-Closed 安全边界**：
+  - 容器本身**仍保持 `NetworkMode = "none"`**；出站流量仅通过每槽位独立 UDS（`/run/sandbox-egress/egress.sock`）经宿主机策略代理（复用 `internal/netpolicy`）转发。
+  - 严禁请求体动态传入域名或 IP（未知字段直接 `400` 拒绝），未知策略引用 `400` 拒绝，且启用网络策略的工作区绝不混用无状态 WarmPool 容器。
+  - 宿主机单次解析 DNS 并拦截所有私网段、loopback、link-local、云元数据 IP（`169.254.169.254`）与 IPv6 ULA（防 DNS Rebinding），对 `443` 端口 `CONNECT` 隧道校验 TLS ClientHello SNI 一致性，并拦截跨策略 3xx 重定向绕过。
+  - `application.mode = "production"` 下强制 fail-closed 拒绝。
 
 ---
 

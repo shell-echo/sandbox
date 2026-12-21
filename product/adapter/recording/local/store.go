@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 
@@ -27,8 +28,10 @@ import (
 
 type Store struct {
 	directory string
+	erasedDir string
 	masterKey [32]byte
 	random    io.Reader
+	locks     [64]sync.Mutex
 }
 
 func New(root string, masterKey []byte) (*Store, error) {
@@ -49,9 +52,79 @@ func New(root string, masterKey []byte) (*Store, error) {
 	if err := ensurePrivateDirectory(directory); err != nil {
 		return nil, product.ErrStoreUnavailable
 	}
-	store := &Store{directory: directory, random: rand.Reader}
+	erasedDir := filepath.Join(root, "recordings-erased")
+	if err := ensurePrivateDirectory(erasedDir); err != nil {
+		return nil, product.ErrStoreUnavailable
+	}
+	store := &Store{directory: directory, erasedDir: erasedDir, random: rand.Reader}
 	copy(store.masterKey[:], masterKey)
 	return store, nil
+}
+
+func (s *Store) recordingLock(tenantID, recordingID string) *sync.Mutex {
+	sum := sha256.Sum256(scopeEncoding("sandbox/local-recording-lock/v1", tenantID, recordingID))
+	return &s.locks[int(sum[0])%len(s.locks)]
+}
+
+func (s *Store) erasedMarkerPath(tenantID, recordingID string) string {
+	sum := sha256.Sum256(scopeEncoding("sandbox/local-recording-erased/v1", tenantID, recordingID))
+	return filepath.Join(s.erasedDir, hex.EncodeToString(sum[:])+".erased")
+}
+
+func (s *Store) isErasedLocked(tenantID, recordingID string) (bool, error) {
+	if err := ensurePrivateDirectory(s.erasedDir); err != nil {
+		return false, product.ErrStoreUnavailable
+	}
+	info, err := os.Lstat(s.erasedMarkerPath(tenantID, recordingID))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o600 {
+		return false, product.ErrStoreUnavailable
+	}
+	return true, nil
+}
+
+func (s *Store) writeErasedMarkerLocked(tenantID, recordingID string) error {
+	if err := ensurePrivateDirectory(s.erasedDir); err != nil {
+		return product.ErrStoreUnavailable
+	}
+	markerPath := s.erasedMarkerPath(tenantID, recordingID)
+	fd, err := unix.Open(markerPath, unix.O_WRONLY|unix.O_CREAT|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return product.ErrStoreUnavailable
+	}
+	file := os.NewFile(uintptr(fd), "recording-erased-marker")
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	if syncErr != nil || closeErr != nil {
+		return product.ErrStoreUnavailable
+	}
+	dir, err := os.Open(s.erasedDir)
+	if err != nil {
+		return product.ErrStoreUnavailable
+	}
+	dirSyncErr := dir.Sync()
+	dirCloseErr := dir.Close()
+	if dirSyncErr != nil || dirCloseErr != nil {
+		return product.ErrStoreUnavailable
+	}
+	return nil
+}
+
+// FenceRecording durably marks (tenantID, recordingID) as erased so concurrent
+// or late PutSegment/ReadSegment calls are rejected even across restarts.
+func (s *Store) FenceRecording(ctx context.Context, tenantID, recordingID string) error {
+	if s == nil || ctx == nil || !validID(tenantID) || !validID(recordingID) {
+		return product.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
+	return s.writeErasedMarkerLocked(tenantID, recordingID)
 }
 
 func (s *Store) CreateKeyReference(ctx context.Context, tenantID, recordingID string) (string, error) {
@@ -79,6 +152,14 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
+	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil {
+		return "", err
+	} else if erased {
+		return "", product.ErrControlStale
+	}
 	reference := fmt.Sprintf("recording:%s:%d", recordingID, sequence)
 	filePath, ok := s.segmentPath(tenantID, recordingID, reference)
 	if !ok {
@@ -99,7 +180,7 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 	fd, err := unix.Open(filePath, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		if errors.Is(err, unix.EEXIST) {
-			existing, readErr := s.ReadSegment(ctx, tenantID, recordingID, keyReference, sequence, reference)
+			existing, readErr := s.readSegmentLocked(ctx, tenantID, recordingID, keyReference, sequence, reference)
 			if readErr == nil && bytes.Equal(existing, payload) {
 				return reference, nil
 			}
@@ -108,10 +189,24 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 		return "", product.ErrStoreUnavailable
 	}
 	file := os.NewFile(uintptr(fd), "encrypted-recording-segment")
-	defer file.Close()
-	if _, err := file.Write(document); err != nil || file.Sync() != nil {
+	writeErr := writeFull(ctx, file, document)
+	syncErr := error(nil)
+	if writeErr == nil {
+		syncErr = file.Sync()
+	}
+	_ = file.Close()
+	if writeErr != nil || syncErr != nil {
 		_ = os.Remove(filePath)
 		return "", product.ErrStoreUnavailable
+	}
+	// Re-check durable fence after write in case another process fenced concurrently.
+	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil || erased {
+		_ = os.Remove(filePath)
+		_ = os.Remove(filepath.Dir(filePath))
+		if err != nil {
+			return "", err
+		}
+		return "", product.ErrControlStale
 	}
 	return reference, nil
 }
@@ -123,6 +218,18 @@ func (s *Store) ReadSegment(ctx context.Context, tenantID, recordingID, keyRefer
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
+	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil {
+		return nil, err
+	} else if erased {
+		return nil, product.ErrControlStale
+	}
+	return s.readSegmentLocked(ctx, tenantID, recordingID, keyReference, sequence, reference)
+}
+
+func (s *Store) readSegmentLocked(_ context.Context, tenantID, recordingID, keyReference string, sequence int64, reference string) ([]byte, error) {
 	filePath, ok := s.segmentPath(tenantID, recordingID, reference)
 	if !ok {
 		return nil, product.ErrInvalid
@@ -152,6 +259,9 @@ func (s *Store) DeleteSegments(ctx context.Context, tenantID, recordingID, keyRe
 	if s == nil || ctx == nil || !validID(tenantID) || !validID(recordingID) || !s.validKeyReference(tenantID, recordingID, keyReference) || len(references) > product.MaxRecordingSegments {
 		return product.ErrInvalid
 	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
 	for _, reference := range references {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -174,6 +284,12 @@ func (s *Store) DeleteRecording(ctx context.Context, tenantID, recordingID, keyR
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
+	if err := s.writeErasedMarkerLocked(tenantID, recordingID); err != nil {
+		return err
+	}
 	directory := s.recordingDirectory(tenantID, recordingID)
 	info, err := os.Lstat(directory)
 	if errors.Is(err, os.ErrNotExist) {
@@ -186,8 +302,10 @@ func (s *Store) DeleteRecording(ctx context.Context, tenantID, recordingID, keyR
 	if err != nil {
 		return product.ErrStoreUnavailable
 	}
+	hasMore := false
 	if len(entries) > product.MaxRecordingSegments {
-		return product.ErrStoreUnavailable
+		entries = entries[:product.MaxRecordingSegments]
+		hasMore = true
 	}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -201,11 +319,30 @@ func (s *Store) DeleteRecording(ctx context.Context, tenantID, recordingID, keyR
 			return product.ErrStoreUnavailable
 		}
 	}
+	if hasMore {
+		return product.ErrStoreUnavailable
+	}
 	if err := os.Remove(directory); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return product.ErrStoreUnavailable
 	}
 	return nil
 }
+
+func writeFull(ctx context.Context, file *os.File, document []byte) error {
+	for written := 0; written < len(document); {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		count, err := file.Write(document[written:])
+		written += count
+		if err != nil || count == 0 {
+			return product.ErrStoreUnavailable
+		}
+	}
+	return nil
+}
+
+var _ product.RecordingErasureFencer = (*Store)(nil)
 
 func ensurePrivateDirectory(path string) error {
 	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {

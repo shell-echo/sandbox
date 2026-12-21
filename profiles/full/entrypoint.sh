@@ -7,8 +7,8 @@ set -euo pipefail
 
 mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs
 
-if [[ "${SANDBOX_FULL_ENABLE_X11:-0}" == "1" ]]; then
-  Xvfb :99 -screen 0 "${SANDBOX_FULL_SCREEN:-1280x720x24}" -nolisten tcp &
+if [[ "${FULL_ENABLE_X11:-${SANDBOX_FULL_ENABLE_X11:-0}}" == "1" ]]; then
+  Xvfb :99 -screen 0 "${FULL_SCREEN:-${SANDBOX_FULL_SCREEN:-1280x720x24}}" -nolisten tcp &
   XVFB_PID=$!
   openbox &
   OPENBOX_PID=$!

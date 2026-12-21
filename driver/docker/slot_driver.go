@@ -19,29 +19,33 @@ import (
 
 // SocketContainerTargetDir is the fixed container mount target for per-slot
 // host-controlled Unix Domain Socket directories.
-const SocketContainerTargetDir = "/run/sandbox-cap"
+const (
+	SocketContainerTargetDir       = "/run/sandbox-cap"
+	EgressSocketContainerTargetDir = "/run/sandbox-egress"
+)
 
 // SlotCreatePlan is a compiled, server-validated execution plan for one
 // Composable capability slot container. It never exposes arbitrary Docker
 // HostConfig fields to callers.
 type SlotCreatePlan struct {
-	SlotID           string
-	WorkspaceKeyHash string
-	SessionID        string
-	SlotGeneration   uint64
-	CapabilityID     string
-	SpecDigest       string
-	Image            string
-	Command          []string
-	Env              []string
-	WorkingDirectory string
-	User             string
-	MemoryBytes      int64
-	NanoCPUs         int64
-	PidsLimit        int64
-	Tmpfs            map[string]string
-	WorkspaceMount   *instance.WorkspaceMountPlan
-	SocketHostDir    string
+	SlotID              string
+	WorkspaceKeyHash    string
+	SessionID           string
+	SlotGeneration      uint64
+	CapabilityID        string
+	SpecDigest          string
+	Image               string
+	Command             []string
+	Env                 []string
+	WorkingDirectory    string
+	User                string
+	MemoryBytes         int64
+	NanoCPUs            int64
+	PidsLimit           int64
+	Tmpfs               map[string]string
+	WorkspaceMount      *instance.WorkspaceMountPlan
+	SocketHostDir       string
+	EgressSocketHostDir string
 }
 
 // SlotObservation captures the runtime status, PID, ownership labels, and
@@ -106,7 +110,12 @@ func (p SlotCreatePlan) validate() error {
 			return errors.New("socket_host_dir must be a clean non-root absolute path")
 		}
 	}
-	if len(p.Env) > capabilities.MaxEnvEntries+1 {
+	if p.EgressSocketHostDir != "" {
+		if !filepath.IsAbs(p.EgressSocketHostDir) || filepath.Clean(p.EgressSocketHostDir) != p.EgressSocketHostDir || p.EgressSocketHostDir == "/" {
+			return errors.New("egress_socket_host_dir must be a clean non-root absolute path")
+		}
+	}
+	if len(p.Env) > capabilities.MaxEnvEntries+2 {
 		return errors.New("env entry count exceeds limit")
 	}
 	for _, entry := range p.Env {
@@ -117,6 +126,12 @@ func (p SlotCreatePlan) validate() error {
 		if k == "SANDBOX_ACCESS_MODE" {
 			if v != "view" && v != "control" {
 				return fmt.Errorf("invalid SANDBOX_ACCESS_MODE value %q", v)
+			}
+			continue
+		}
+		if k == "SANDBOX_EGRESS_SOCKET" {
+			if v != EgressSocketContainerTargetDir+"/egress.sock" {
+				return fmt.Errorf("invalid SANDBOX_EGRESS_SOCKET value %q", v)
 			}
 			continue
 		}
@@ -187,6 +202,14 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 			Type:        mount.TypeBind,
 			Source:      plan.SocketHostDir,
 			Target:      SocketContainerTargetDir,
+			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
+		})
+	}
+	if plan.EgressSocketHostDir != "" {
+		extraMounts = append(extraMounts, mount.Mount{
+			Type:        mount.TypeBind,
+			Source:      plan.EgressSocketHostDir,
+			Target:      EgressSocketContainerTargetDir,
 			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
 		})
 	}

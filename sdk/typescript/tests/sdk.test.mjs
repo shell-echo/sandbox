@@ -1369,3 +1369,219 @@ test("SandboxClient workspace-level stateful Python code interpreter methods", a
   const del = await client.deleteWorkspaceCodeContext("ws-1", "ctx_ws_ts1");
   assert.deepEqual(del, { context_id: "ctx_ws_ts1", deleted: true });
 });
+
+test("captureSlotFrame handles PNG, WebP, 304 Not Modified, and validation", async () => {
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const etag = '"cafebabe"';
+  const calls = [];
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      calls.push({ path: u.pathname + u.search, headers: init.headers || {} });
+      if (init.headers && init.headers["If-None-Match"] === etag) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ETag: etag,
+            "Cache-Control": "no-store, private",
+            "X-Sandbox-Generation": "7",
+            "X-Sandbox-Slot-Generation": "3",
+            "X-Sandbox-Frame-Seq": "2",
+            "X-Sandbox-Captured-At": "2026-12-21T10:00:01Z",
+          },
+        });
+      }
+      if (u.searchParams.get("expected_generation") === "999") {
+        return new Response(JSON.stringify({ code: "stale_generation", message: "conflict" }), { status: 409 });
+      }
+      const isWebP = u.searchParams.get("format") === "webp";
+      return new Response(pngBytes, {
+        status: 200,
+        headers: {
+          "Content-Type": isWebP ? "image/webp" : "image/png",
+          "Cache-Control": "no-store, private",
+          ETag: etag,
+          "X-Sandbox-Generation": "7",
+          "X-Sandbox-Slot-Generation": "3",
+          "X-Sandbox-Frame-Seq": "1",
+          "X-Sandbox-Captured-At": "2026-12-21T10:00:00Z",
+          "X-Sandbox-Frame-Surface": "browser_page",
+          "X-Sandbox-Frame-Width": "1280",
+          "X-Sandbox-Frame-Height": "720",
+          "X-Sandbox-Target-ID": "page-1",
+        },
+      });
+    },
+  });
+
+  const frame = await client.captureSlotFrame("ws-1", "browser", {
+    expectedGeneration: 7,
+    expectedSlotGeneration: 3,
+    maxWidth: 1280,
+    format: "png",
+    surface: "browser_page",
+    targetId: "page-1",
+  });
+  assert.equal(frame.contentType, "image/png");
+  assert.equal(frame.generation, 7);
+  assert.equal(frame.slotGeneration, 3);
+  assert.equal(frame.frameSeq, 1);
+  assert.equal(frame.etag, etag);
+  assert.equal(frame.notModified, false);
+  assert.equal(frame.targetId, "page-1");
+  assert.deepEqual(frame.data, pngBytes);
+  assert.ok(calls[0].path.includes("expected_generation=7"));
+  assert.ok(calls[0].path.includes("expected_slot_generation=3"));
+  assert.ok(calls[0].path.includes("max_width=1280"));
+
+  const nm = await client.captureSlotFrame("ws-1", "browser", { ifNoneMatch: etag });
+  assert.equal(nm.notModified, true);
+  assert.equal(nm.data.byteLength, 0);
+  assert.equal(nm.frameSeq, 2);
+
+  await assert.rejects(
+    () => client.captureSlotFrame("ws-1", "browser", { expectedGeneration: 999 }),
+    (err) => err instanceof SandboxError && err.status === 409
+  );
+  await assert.rejects(() => client.captureSlotFrame("ws-1", "browser", { maxWidth: 4096 }));
+  const ok128 = await client.captureSlotFrame("ws-1", "browser", { targetId: "a".repeat(128) });
+  assert.equal(ok128.frameSeq, 1);
+  await assert.rejects(() => client.captureSlotFrame("ws-1", "browser", { targetId: "a".repeat(129) }));
+});
+
+test("Local Composable live connections & ControlLease interop seamlessly with SandboxViewer.fromGrant()", async () => {
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok-live",
+    fetchImpl: async (url, init) => {
+      const u = new URL(String(url));
+      const method = init?.method ?? "GET";
+      if (method === "POST" && u.pathname === "/composable/workspaces/ws-1/slots/coding/control-leases") {
+        return new Response(
+          JSON.stringify({
+            code: 0,
+            data: {
+              control_lease_id: "ctl_live_1",
+              workspace_id: "ws-1",
+              workspace_generation: 7,
+              slot: "coding",
+              slot_generation: 2,
+              holder_subject: "alice",
+              control_fence: 1,
+              acquired_at: "2026-12-21T12:00:00Z",
+              expires_at: "2026-12-21T12:00:30Z",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "POST" && u.pathname === "/composable/control-leases/ctl_live_1/renew") {
+        return new Response(
+          JSON.stringify({
+            code: 0,
+            data: {
+              control_lease_id: "ctl_live_1",
+              workspace_id: "ws-1",
+              workspace_generation: 7,
+              slot: "coding",
+              slot_generation: 2,
+              holder_subject: "alice",
+              control_fence: 1,
+              acquired_at: "2026-12-21T12:00:00Z",
+              expires_at: "2026-12-21T12:01:00Z",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "POST" && u.pathname === "/composable/workspaces/ws-1/slots/coding/connections") {
+        return new Response(
+          JSON.stringify({
+            code: 0,
+            data: {
+              connection_id: "conn_live_1",
+              workspace_id: "ws-1",
+              workspace_generation: 7,
+              slot: "coding",
+              slot_generation: 2,
+              protocol_profile: PROTOCOL_TERMINAL,
+              access_mode: "control",
+              gateway_uri: "ws://127.0.0.1:8086/live/terminal",
+              connection_ticket: "ticket-local-live-123456789012345678901234567890",
+              expires_at: "2026-12-21T12:01:00Z",
+              control_lease_id: "ctl_live_1",
+              control_fence: 1,
+              control_lease_expires_at: "2026-12-21T12:01:00Z",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "DELETE" && u.pathname === "/composable/connections/conn_live_1") {
+        return new Response(
+          JSON.stringify({ code: 0, data: { connection_id: "conn_live_1", revoked: true } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "DELETE" && u.pathname === "/composable/control-leases/ctl_live_1") {
+        return new Response(
+          JSON.stringify({ code: 0, data: { control_lease_id: "ctl_live_1", released: true } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`unexpected ${method} ${u.pathname}`);
+    },
+  });
+
+  const lease = await client.acquireComposableControlLease("ws-1", "coding", { expectedGeneration: 7, ttlSeconds: 30 });
+  assert.equal(lease.control_lease_id, "ctl_live_1");
+  assert.equal(lease.control_fence, 1);
+
+  const renewed = await client.renewComposableControlLease(lease.control_lease_id, 60);
+  assert.equal(renewed.expires_at, "2026-12-21T12:01:00Z");
+
+  const conn = await client.issueComposableConnection("ws-1", "coding", {
+    expectedGeneration: 7,
+    protocolProfile: PROTOCOL_TERMINAL,
+    accessMode: "control",
+    expiresInSeconds: 60,
+    controlLeaseId: lease.control_lease_id,
+  });
+
+  // Pass Local ComposableLiveConnection DIRECTLY into unmodified SandboxViewer.fromGrant()!
+  let dialedProtocols = [];
+  const viewer = SandboxViewer.fromGrant(conn, {
+    webSocketFactory: (_url, protocols) => {
+      dialedProtocols = protocols;
+      const ws = {
+        readyState: 1,
+        binaryType: "",
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        send() {},
+        close() {
+          ws.readyState = 3;
+        },
+      };
+      queueMicrotask(() => ws.onopen?.());
+      return ws;
+    },
+  });
+  const sess = await viewer.connect();
+  assert.equal(sess.mode, "terminal");
+  assert.equal(sess.connectionId, "conn_live_1");
+  assert.equal(sess.accessMode, "control");
+  assert.equal(dialedProtocols[0], PROTOCOL_TERMINAL);
+  assert.ok(dialedProtocols[1].startsWith("product-ticket."));
+  viewer.disconnect();
+
+  const rev = await client.revokeComposableConnection(conn.connection_id);
+  assert.equal(rev.revoked, true);
+
+  const rel = await client.releaseComposableControlLease(lease.control_lease_id);
+  assert.equal(rel.released, true);
+});

@@ -241,14 +241,17 @@
         "encrypted-content-segments",
         "ordered-segment-integrity-chain",
         "tenant-recording-count-and-byte-quotas",
-        "retention-content-delete-before-catalog-delete"
+        "retention-content-delete-before-catalog-delete",
+        "idempotent-recording-erasure",
+        "late-segment-write-fencing"
       ],
       "forbids": [
         "provider-staging-reference-disclosure",
         "direct-object-store-credential",
         "raw-content-in-control-plane-list",
         "recorded-content-in-ordinary-log",
-        "silent-required-recording-downgrade"
+        "silent-required-recording-downgrade",
+        "orphan-segment-after-erasure"
       ]
     },
     {

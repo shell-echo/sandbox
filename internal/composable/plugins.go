@@ -68,12 +68,23 @@ func WithSlotExecutor(exec SlotExecutor) ManagerOption {
 	}
 }
 
-// WithSlotActivityProbe registers an external probe (e.g. Web Gateway's
-// HasActiveSlot) that reports whether a slot currently holds live connections
-// so the idle slot reaper never tears down an active browser/IDE session.
+// WithSlotActivityProbe registers an external probe (e.g. Web Gateway's or Live
+// Authority's HasActiveSlot) that reports whether a slot currently holds live
+// connections so the idle slot reaper never tears down an active session.
+// Multiple WithSlotActivityProbe options are logically ORed together.
 func WithSlotActivityProbe(probe func(slotID string, slotGen uint64) bool) ManagerOption {
 	return func(m *Manager) {
-		m.slotActiveProbe = probe
+		if probe == nil {
+			return
+		}
+		if m.slotActiveProbe == nil {
+			m.slotActiveProbe = probe
+			return
+		}
+		prev := m.slotActiveProbe
+		m.slotActiveProbe = func(slotID string, slotGen uint64) bool {
+			return prev(slotID, slotGen) || probe(slotID, slotGen)
+		}
 	}
 }
 
@@ -406,15 +417,17 @@ func (m *Manager) detachSlotIfIdle(
 	if m.onSlotRevoke != nil {
 		m.onSlotRevoke(workspaceID, target.SlotID, target.SlotGeneration)
 	}
+	m.clearFrameStateForSlot(target.SlotID)
 	m.closeCodeContextsForSlot(target.SlotID)
 
 	if err := m.allocator.DestroySlot(ctx, target.SlotID, DestroySlotRequest{
-		WorkspaceID:  workspaceID,
-		SessionID:    sessID,
-		CapabilityID: capID,
-		ResourceKind: target.EffectiveResourceKind(),
-		SlotGen:      target.SlotGeneration,
-		SocketRelDir: target.SocketRelDir,
+		WorkspaceID:        workspaceID,
+		SessionID:          sessID,
+		CapabilityID:       capID,
+		ResourceKind:       target.EffectiveResourceKind(),
+		SlotGen:            target.SlotGeneration,
+		SocketRelDir:       target.SocketRelDir,
+		EgressSocketRelDir: target.EgressSocketRelDir,
 	}); err != nil {
 		_ = m.markSlotOutcomeUnknown(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration, "idle_reap_destroy_failed")
 		return false, fmt.Errorf("reap idle %s slot: %w", capID, err)

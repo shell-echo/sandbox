@@ -140,6 +140,7 @@ enabled = false
 | `POST` | `/composable/workspaces/:id/code/contexts/:context_id/reset` | `composable:rw` | Restart Workspace Python kernel and clear in-memory state |
 | `DELETE` | `/composable/workspaces/:id/code/contexts/:context_id` | `composable:rw` | Terminate and delete a Workspace Python context |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | Revoke access & destroy a single slot |
+| `GET` | `/composable/workspaces/:id/slots/:slot/frame` | `composable:read` | Capture a single bounded PNG/WebP keyframe directly from a graphical slot's live display/CDP surface (zero disk persistence, supports `ETag` / `If-None-Match` → `304`) |
 | `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` or `composable:grant:view` | Issue one-time browser Grant for a Web slot (supports opt-in `auto_attach: true` when caller also holds `composable:rw`; `composable:grant:view` restricted to `view`) |
 | `DELETE` | `/composable/grants/:id` | `composable:grant` or `composable:grant:view` | Immediately revoke Grant & close active WebSockets / HTTP streams (`composable:grant:view` restricted to `view` grants) |
 | `POST` | `/composable/workspaces/:id/snapshots` | `composable:rw` | Create an immutable SHA-256-verified checkpoint snapshot (POSIX workspace backend) |
@@ -161,6 +162,7 @@ Workspace creation and inspection return a monotonic `generation` field and matc
 | `POST /composable/workspaces/:id/snapshots/:snapshot_id/restore` | Supported | Supported | Supported |
 | `DELETE /composable/workspaces/:id/slots/:slot` | Supported | Supported | Not read (ignored) |
 | `DELETE /composable/workspaces/:id` | Supported | Supported | Not read (ignored) |
+| `GET /composable/workspaces/:id/slots/:slot/frame` | Supported | Supported (`expected_generation`, optional `expected_slot_generation`) | N/A |
 
 > **Important**: `DELETE` handlers do **not** read a JSON request body. Always pass `If-Match` and/or `?expected_generation=<n>` on `DELETE` requests so generation preconditions are enforced.
 
@@ -208,6 +210,129 @@ inject_readonly_banner = true
 > - For any mounted Web capability (`workspace_mount_mode != "none"`), enabling `allow_websocket = true` inside `view_policy` automatically forces `require_readonly_mount = true` so multiplexed WebSocket protocols cannot bypass HTTP write checks against `/mnt/user-data`.
 > - The injected `READ-ONLY VIEW` HTML badge is a best-effort UI cue (applied only to uncompressed `200 OK` inline `text/html` GET responses); actual security enforcement lives in Gateway HTTP/WebSocket filtering, per-mode Origin isolation, and kernel `ro` workspace mounts.
 > - Because `supported_access_modes`, `default_access_mode`, and `view_policy` are included in each capability's `SpecDigest`, upgrading from a pre-access-mode binary causes startup recovery to tear down previously persisted running slots whose digest no longer matches and remove their slot records (or mark `outcome_unknown` if container teardown fails)—re-attach those slots after upgrading.
+
+---
+
+## Keyframe Observation (`GET /composable/workspaces/:id/slots/:slot/frame` & `observation_features`)
+
+`GET /composable/capabilities` returns an `observation_features` object per enabled capability that honestly reflects the intersection of **profile/adapter support × active runtime driver × image configuration × server policy**:
+
+```json
+{
+  "frame_capture": true,
+  "frame_formats": ["png", "webp"],
+  "frame_surfaces": ["desktop_display"],
+  "terminal_stream": false,
+  "webrtc": false,
+  "human_control": false,
+  "recording": false
+}
+```
+
+- Fake/in-memory drivers, non-graphical capabilities (`coding`, `coding-dev`, `vscode`, `jupyter`), and `full` slots without `FULL_ENABLE_X11=1` all report `frame_capture: false`.
+- Every slot in `GET /composable/workspaces/:id` also exposes its monotonic `slot_generation` so callers can guard reads against slot replacement (`?expected_slot_generation=<n>`).
+
+### Endpoint Contract
+
+- **Route**: `GET /composable/workspaces/:id/slots/:slot/frame` (scope `composable:read`)
+- **Query parameters** (unknown or malformed parameters fail closed with `400`):
+  - `expected_generation` (optional positive integer; also accepts `If-Match`; mismatch returns `409 Conflict`)
+  - `expected_slot_generation` (optional positive integer; mismatch or mid-capture detach/replacement returns `409 Conflict`)
+  - `max_width` (`64..1920`, default `1280`)
+  - `format` (`png` or `webp`; defaults to `png`, or `webp` when `Accept: image/webp` without `image/png`)
+  - `surface` (`auto`, `desktop_display`, or `browser_page`)
+  - `target_id` (optional browser CDP page target ID for deterministic multi-tab selection)
+- **Response**:
+  - `200 OK` raw `image/png` or `image/webp` bytes (capped at `2 MiB` hard ceiling, zero files persisted in container or host), `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`, `ETag`, `X-Sandbox-Generation`, `X-Sandbox-Slot-Generation`, `X-Sandbox-Frame-Seq`, `X-Sandbox-Captured-At` (RFC3339), `X-Sandbox-Frame-Surface`, `X-Sandbox-Frame-Width`, `X-Sandbox-Frame-Height`, and `X-Sandbox-Target-ID` (browser).
+  - `304 Not Modified` with zero body bytes when `If-None-Match` matches the captured frame's SHA-256 `ETag`.
+  - Non-graphical slots fail closed with `422 Unprocessable Entity` (`slot_not_observable`); per-slot/tenant/global rate and concurrency limits reject **before** launching Docker capture with `429 Too Many Requests` + `Retry-After`.
+- **Same-Display-Surface & Zero Port Exposure**:
+  - `desktop` / X11-enabled `full`: streams a single frame directly over Docker exec binary pipe (`ffmpeg -f x11grab -i :99 -frames:v 1 ... pipe:1`) from the slot's active `DISPLAY=:99` (never spawning a second container or writing temp files).
+  - `browser` / Chromium in `full`: tunnels over container-local `/usr/bin/socat STDIO TCP:127.0.0.1:9222` to invoke CDP `Page.captureScreenshot` directly on the running Chromium instance (works on both native Linux Docker and macOS Docker Desktop without exposing any container or host port).
+
+### Optional `[composable.frame_capture]` Configuration
+
+```toml
+[composable.frame_capture]
+enabled = true
+max_fps_per_slot = 2          # 1..5
+max_concurrent_per_tenant = 4 # 1..16
+max_concurrent_global = 8     # 1..32
+default_max_width = 1280      # 64..1920
+max_frame_bytes = 2097152     # 64 KiB..2 MiB
+timeout_seconds = 10          # 1..15
+```
+
+---
+
+## Same-Slot Live Connections & Exclusive `ControlLease` (`SandboxViewer` Compatible)
+
+To enable real-time human observation and governed takeover on Local Composable workspaces without exposing raw container VNC/CDP/host ports, enable the dedicated loopback **Local Live Connection Authority** (`[composable.live]`). It is completely decoupled from the UDS Web IDE Gateway (`[composable.gateway]`), rejected fail-closed in `application.mode = "production"`, and issues connection grants that plug **directly** into unmodified `@shell-echo/sandbox-sdk` `SandboxViewer.fromGrant(conn)`.
+
+### Endpoints & Scope Isolation
+
+| Route | Scope | Purpose |
+| --- | --- | --- |
+| `POST /composable/workspaces/:id/slots/:slot/connections` | `composable:grant` or `composable:grant:view` (`control` strictly requires `composable:grant`) | Mint a short-lived, single-use connection ticket (`Cache-Control: no-store, private`) bound to exact `(tenant, workspace, workspace_generation, slot, slot_generation)`. Supports `expected_generation` / `expected_slot_generation` (`409 Conflict` on mismatch). |
+| `DELETE /composable/connections/:connection_id` | `composable:grant` or `composable:grant:view` (`composable:grant:view` cannot revoke `control` connections -> `403`) | Immediately sever the active PTY WebSocket (close code `1008`) or WebRTC `PeerConnection` and invalidate any unconsumed ticket. |
+| `POST /composable/workspaces/:id/slots/:slot/control-leases` | `composable:grant` | Acquire (or forcefully take over with `"force": true`) an exclusive short-TTL `ControlLease` (default `30s`, bounded `5..120s`) with a strictly monotonic `control_fence`. |
+| `POST /composable/control-leases/:lease_id/renew` | `composable:grant` | Extend an active `ControlLease` held by the calling principal. |
+| `DELETE /composable/control-leases/:lease_id` | `composable:grant` | Release the `ControlLease` and immediately disconnect all active control streams bound to it. |
+
+### Transport Protocols & Honest Capability Matrix
+
+- **`product-terminal.v1`** (`ws://<live.host>:<live.port>/live/terminal`):
+  - Single-use ticket passed via `Sec-WebSocket-Protocol: product-terminal.v1, product-ticket.<ticket>` (never in URL query strings or cookies).
+  - Attaches a real interactive Linux PTY directly inside the running slot container (same container, `/workspace`, and non-root UID:GID) shared across viewers with a bounded 64 KiB replay ring buffer.
+  - `view` connections reject any client input with WS `1008`; `control` connections verify `ControlLease` + `control_fence` synchronously before every write/resize; closing the last subscriber or revoking the slot immediately terminates the PTY process (0/0 zero-resident guarantee).
+- **`product-desktop.v1`** (`http://<live.host>:<live.port>/live/desktop`, opt-in via `composable.live.webrtc_enabled = true`):
+  - Streams live VP8 video (`pion/webrtc/v4`) directly from the running `desktop` / X11-enabled `full` slot's `DISPLAY=:99` over Docker `ExecAttach` IVF pipe (zero container ports published, zero files written).
+  - `view` mode strictly forbids opening `product-desktop-control.v1`; `control` mode verifies `ControlLease` + `control_fence` synchronously before dispatching bounded pointer/keyboard/wheel actions.
+- **Honest Capability Discovery**:
+  - `composable.live.enabled = false` -> `terminal_stream: false, webrtc: false, human_control: false`.
+  - `composable.live.enabled = true, webrtc_enabled = false` (default on macOS & local dev) -> `terminal_stream: true, webrtc: false, human_control: true` on exec/desktop/browser slots; requesting WebRTC returns `422 protocol_unsupported`.
+  - Workspace destruction, slot detach, generation change, or lease expiry/takeover immediately severs every bound live connection and reaps the container PTY / VP8 encoder.
+
+### Optional `[composable.live]` Configuration
+
+```toml
+[composable.live]
+enabled = true
+webrtc_enabled = false                # opt-in; keep false when only PTY + /frame are needed
+host = "127.0.0.1"                    # loopback only
+port = 8086                           # must differ from api / provider / gateway ports
+allowed_origins = ["http://localhost:3000"] # explicit origins only (wildcards rejected)
+ticket_ttl_seconds = 60               # 10..300
+control_lease_ttl_seconds = 30        # 5..120
+max_connections_per_slot = 8          # 1..64
+max_total_connections = 64            # max_connections_per_slot..512
+idle_timeout_seconds = 120            # 10..3600
+```
+
+---
+
+## Optional Predefined Outbound Network Policy Reference (`network_policy_ref`)
+
+By default, every Local Composable slot container runs with **`NetworkMode = "none"`** (zero-trust airgapped). When controlled outbound access is needed in development (for example, fetching approved documentation or package registries), operators can predefine named allowlist policies in `config.toml`:
+
+```toml
+[composable.uds]
+egress_socket_root = "/run/sandbox-egress"
+
+[composable.network_policies.dev-approved-web]
+allowed_hosts = ["docs.python.org", "pypi.org", "files.pythonhosted.org"]
+allowed_ports = [443]
+allow_redirects = false
+max_response_bytes = 33554432
+timeout_seconds = 30
+```
+
+- Workspaces reference a policy strictly by name: `POST /composable/workspaces` with `{"id": "ws-1", "capabilities": ["coding"], "network_policy_ref": "dev-approved-web"}` (discoverable via `GET /composable/network-policies`).
+- **Fail-closed guarantees**:
+  - Containers **remain `NetworkMode = "none"`**; egress flows exclusively through an isolated per-slot Unix Domain Socket (`/run/sandbox-egress/egress.sock`) backed by `internal/netpolicy`.
+  - Dynamic domains or IPs in the request body are strictly rejected (`400`), unknown policy references fail closed (`400`), and workspaces referencing a policy never claim stateless WarmPool containers.
+  - Every request resolves DNS once on the host, rejects all RFC1918 / loopback / link-local / cloud metadata (`169.254.169.254`) / IPv6 ULA CIDRs (preventing DNS rebinding), verifies TLS ClientHello SNI matches the `CONNECT` host on port 443, and blocks cross-policy HTTP 3xx redirects.
+  - Rejected fail-closed in `application.mode = "production"`.
 
 ---
 

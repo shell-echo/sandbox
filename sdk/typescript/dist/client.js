@@ -421,7 +421,11 @@ export class SandboxClient {
     async createWorkspace(options) {
         const id = assertSafePathSegment(options.id, "id");
         const capabilities = options.capabilities.map((cap) => assertValidCapabilityId(cap, "capabilities item"));
-        const { data: payload, headers, status } = await this.requestWithMeta("POST", "/composable/workspaces", { id, capabilities }, undefined, "manual");
+        const body = { id, capabilities };
+        if (options.networkPolicyRef !== undefined && options.networkPolicyRef.trim().length > 0) {
+            body.network_policy_ref = assertValidCapabilityId(options.networkPolicyRef.trim(), "networkPolicyRef");
+        }
+        const { data: payload, headers, status } = await this.requestWithMeta("POST", "/composable/workspaces", body, undefined, "manual");
         const ws = unwrapEnvelope(payload, status);
         if (!ws || typeof ws !== "object" || Array.isArray(ws)) {
             throw new Error("sandbox returned invalid workspace payload");
@@ -774,5 +778,231 @@ export class SandboxClient {
             throw new Error(`sandbox snapshot delete confirmation invalid for ${snapId}`);
         }
         return { snapshot_id: snapId, deleted: obj.deleted };
+    }
+    async captureSlotFrame(workspaceId, slot, options = {}) {
+        const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+        const slotCap = assertValidCapabilityId(slot, "slot");
+        const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
+        const expectedSlotGeneration = validatePositiveGeneration(options.expectedSlotGeneration, "expectedSlotGeneration");
+        const ifMatch = formatIfMatch(options.ifMatch);
+        const params = new URLSearchParams();
+        if (expectedGeneration !== undefined) {
+            params.set("expected_generation", String(expectedGeneration));
+        }
+        if (expectedSlotGeneration !== undefined) {
+            params.set("expected_slot_generation", String(expectedSlotGeneration));
+        }
+        if (options.maxWidth !== undefined) {
+            if (!Number.isInteger(options.maxWidth) || options.maxWidth < 64 || options.maxWidth > 1920) {
+                throw new Error("maxWidth must be an integer between 64 and 1920");
+            }
+            params.set("max_width", String(options.maxWidth));
+        }
+        if (options.format !== undefined) {
+            if (options.format !== "png" && options.format !== "webp") {
+                throw new Error(`format must be "png" or "webp", got ${String(options.format)}`);
+            }
+            params.set("format", options.format);
+        }
+        if (options.surface !== undefined) {
+            if (options.surface !== "auto" &&
+                options.surface !== "desktop_display" &&
+                options.surface !== "browser_page") {
+                throw new Error(`unsupported surface ${String(options.surface)}`);
+            }
+            params.set("surface", options.surface);
+        }
+        if (options.targetId !== undefined) {
+            const tid = assertSafePathSegment(options.targetId, "targetId");
+            if (tid.length > 128) {
+                throw new Error("targetId must be at most 128 characters");
+            }
+            params.set("target_id", tid);
+        }
+        const query = params.toString();
+        const path = `/composable/workspaces/${encodeURIComponent(wsId)}/slots/${encodeURIComponent(slotCap)}/frame${query ? `?${query}` : ""}`;
+        const headers = {
+            Accept: options.format === "webp" ? "image/webp" : "image/png",
+        };
+        if (this.apiToken) {
+            headers.Authorization = `Bearer ${this.apiToken}`;
+        }
+        if (ifMatch !== undefined) {
+            headers["If-Match"] = ifMatch;
+        }
+        if (options.ifNoneMatch && options.ifNoneMatch.trim().length > 0) {
+            headers["If-None-Match"] = options.ifNoneMatch.trim();
+        }
+        const effectiveTimeoutMs = options.timeoutMs ?? this.timeoutMs;
+        const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+            ? AbortSignal.timeout(effectiveTimeoutMs)
+            : undefined;
+        const resp = await this.fetchFn(`${this.endpoint}${path}`, {
+            method: "GET",
+            headers,
+            redirect: "manual",
+            signal,
+        });
+        if (resp.status !== 200 && resp.status !== 304) {
+            const text = await resp.text();
+            let parsed = text || null;
+            if (text) {
+                try {
+                    parsed = JSON.parse(text);
+                }
+                catch {
+                    parsed = text;
+                }
+            }
+            throw new SandboxError(resp.status, text || resp.statusText, parsed);
+        }
+        const maxFrameBytes = 2 * 1024 * 1024;
+        const data = resp.status === 304 ? new Uint8Array(0) : new Uint8Array(await resp.arrayBuffer());
+        if (data.byteLength > maxFrameBytes) {
+            throw new SandboxError(resp.status, "captured frame exceeds 2 MiB client ceiling");
+        }
+        const rawCT = (resp.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
+        const resolvedFormat = rawCT === "image/webp" ? "webp" : rawCT === "image/png" ? "png" : options.format ?? "png";
+        return {
+            data,
+            contentType: rawCT || `image/${resolvedFormat}`,
+            format: resolvedFormat,
+            generation: Number(resp.headers.get("x-sandbox-generation") ?? "0") || 0,
+            slotGeneration: Number(resp.headers.get("x-sandbox-slot-generation") ?? "0") || 0,
+            frameSeq: Number(resp.headers.get("x-sandbox-frame-seq") ?? "0") || 0,
+            capturedAt: resp.headers.get("x-sandbox-captured-at") ?? "",
+            etag: resp.headers.get("etag") ?? undefined,
+            notModified: resp.status === 304,
+            surface: resp.headers.get("x-sandbox-frame-surface") ?? undefined,
+            width: Number(resp.headers.get("x-sandbox-frame-width") ?? "0") || 0,
+            height: Number(resp.headers.get("x-sandbox-frame-height") ?? "0") || 0,
+            targetId: resp.headers.get("x-sandbox-target-id") ?? undefined,
+        };
+    }
+    async issueComposableConnection(workspaceId, slot, options) {
+        const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+        const slotCap = assertValidCapabilityId(slot, "slot");
+        const protocol = options.protocolProfile;
+        if (protocol !== "product-terminal.v1" &&
+            protocol !== "product-browser-live.v1" &&
+            protocol !== "product-desktop.v1") {
+            throw new Error(`unsupported protocolProfile ${String(protocol)}`);
+        }
+        const accessMode = options.accessMode ?? "view";
+        if (accessMode !== "view" && accessMode !== "control") {
+            throw new Error(`accessMode must be "view" or "control", got ${String(accessMode)}`);
+        }
+        const body = {
+            access_mode: accessMode,
+            protocol_profile: protocol,
+        };
+        const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
+        if (expectedGeneration !== undefined) {
+            body.expected_generation = expectedGeneration;
+        }
+        const expectedSlotGeneration = validatePositiveGeneration(options.expectedSlotGeneration, "expectedSlotGeneration");
+        if (expectedSlotGeneration !== undefined) {
+            body.expected_slot_generation = expectedSlotGeneration;
+        }
+        if (options.expiresInSeconds !== undefined) {
+            if (!Number.isInteger(options.expiresInSeconds) || options.expiresInSeconds < 10 || options.expiresInSeconds > 300) {
+                throw new Error("expiresInSeconds must be an integer between 10 and 300");
+            }
+            body.expires_in_seconds = options.expiresInSeconds;
+        }
+        if (options.controlLeaseId !== undefined && options.controlLeaseId.trim().length > 0) {
+            body.control_lease_id = assertSafePathSegment(options.controlLeaseId.trim(), "controlLeaseId");
+        }
+        if (options.controlLeaseTTLSeconds !== undefined) {
+            if (!Number.isInteger(options.controlLeaseTTLSeconds) ||
+                options.controlLeaseTTLSeconds < 5 ||
+                options.controlLeaseTTLSeconds > 120) {
+                throw new Error("controlLeaseTTLSeconds must be an integer between 5 and 120");
+            }
+            body.control_lease_ttl_seconds = options.controlLeaseTTLSeconds;
+        }
+        if (options.takeover) {
+            body.takeover = true;
+        }
+        const ifMatch = formatIfMatch(options.ifMatch);
+        const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(wsId)}/slots/${encodeURIComponent(slotCap)}/connections`, body, headers, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid live connection payload");
+        }
+        return data;
+    }
+    async revokeComposableConnection(connectionId) {
+        const cid = assertSafePathSegment(connectionId, "connectionId");
+        const { data: payload, status } = await this.requestWithMeta("DELETE", `/composable/connections/${encodeURIComponent(cid)}`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid live connection revoke payload");
+        }
+        const obj = data;
+        return {
+            connection_id: typeof obj.connection_id === "string" ? obj.connection_id : cid,
+            revoked: typeof obj.revoked === "boolean" ? obj.revoked : true,
+        };
+    }
+    async acquireComposableControlLease(workspaceId, slot, options = {}) {
+        const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+        const slotCap = assertValidCapabilityId(slot, "slot");
+        const body = {};
+        const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
+        if (expectedGeneration !== undefined) {
+            body.expected_generation = expectedGeneration;
+        }
+        const expectedSlotGeneration = validatePositiveGeneration(options.expectedSlotGeneration, "expectedSlotGeneration");
+        if (expectedSlotGeneration !== undefined) {
+            body.expected_slot_generation = expectedSlotGeneration;
+        }
+        if (options.ttlSeconds !== undefined) {
+            if (!Number.isInteger(options.ttlSeconds) || options.ttlSeconds < 5 || options.ttlSeconds > 120) {
+                throw new Error("ttlSeconds must be an integer between 5 and 120");
+            }
+            body.ttl_seconds = options.ttlSeconds;
+        }
+        if (options.force) {
+            body.force = true;
+        }
+        const ifMatch = formatIfMatch(options.ifMatch);
+        const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(wsId)}/slots/${encodeURIComponent(slotCap)}/control-leases`, body, headers, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid control lease payload");
+        }
+        return data;
+    }
+    async renewComposableControlLease(controlLeaseId, ttlSeconds) {
+        const lid = assertSafePathSegment(controlLeaseId, "controlLeaseId");
+        const body = {};
+        if (ttlSeconds !== undefined) {
+            if (!Number.isInteger(ttlSeconds) || ttlSeconds < 5 || ttlSeconds > 120) {
+                throw new Error("ttlSeconds must be an integer between 5 and 120");
+            }
+            body.ttl_seconds = ttlSeconds;
+        }
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/control-leases/${encodeURIComponent(lid)}/renew`, body, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid control lease renew payload");
+        }
+        return data;
+    }
+    async releaseComposableControlLease(controlLeaseId) {
+        const lid = assertSafePathSegment(controlLeaseId, "controlLeaseId");
+        const { data: payload, status } = await this.requestWithMeta("DELETE", `/composable/control-leases/${encodeURIComponent(lid)}`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid control lease release payload");
+        }
+        const obj = data;
+        return {
+            control_lease_id: typeof obj.control_lease_id === "string" ? obj.control_lease_id : lid,
+            released: typeof obj.released === "boolean" ? obj.released : true,
+        };
     }
 }

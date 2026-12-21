@@ -98,8 +98,32 @@ SandboxViewer.attachRecording(replayEl, `/web/recordings/${recordingId}/video.we
 | :--- | :--- |
 | `POST /web/recordings/workspaces/{id}/start` | 为活跃会话开启带授权凭据的录制。 |
 | `POST /web/recordings/{id}/finalize` | 结束并封存录制，计算内容摘要。 |
+| `DELETE /web/recordings/{id}` | 幂等封禁并永久擦除录制（加密分片 + 分片元数据 + 目录 `deleted` 状态）。 |
 | `GET /web/recordings/{id}/video.webm` | 流式零转码导出标准 VP8 WebM 视频（`video/webm`、支持 `ETag`/`304` 与并发限流）。 |
 | `GET /web/recordings/{id}/replay` | 获取原始 base64 审计/事件分段（协议级回放）。 |
+
+---
+
+## 3. 公开录制擦除 API（`DELETE /api/v1/recordings/{recording_id}`）与 WebM Seek 边界
+
+### 幂等、带迟到写入 Fencing 的合规擦除（Product API）
+
+- **端点**：`DELETE /api/v1/recordings/{recording_id}`（仅限 Owner 角色；Viewer/Controller 返回 `403`，跨租户或非属主返回 `404`）。
+- **两层迟到写入防护（Fencing）与幂等语义**：
+  1. 在 PostgreSQL 事务内原子登记擦除意图（`BeginRecordingErasure`）：将任意未删除态（`recording` / `finalizing` / `available` / `failed` / `expired`，覆盖未封存录制）切换至 `expired`、`retention_expires_at <= now` 并写入 `security_audit` 审计事件；并发的 `Append`、`Finalize`、`Replay` 与 `.webm` 导出立即被拒绝，若中途进程崩溃也会由 `CleanupExpired` 自动续做。
+  2. 在加密内容存储（`local` / `kms`）中**先**落盘持久化 0 字节 `0600` tombstone（`FenceRecording` + 按录制分片互斥锁），**再**彻底清扫该录制目录下的全部加密分片与未登记孤儿分片，确保重启后迟到 `PutSegment`/`ReadSegment` 仍被 fail-closed 拦截。
+  3. 仅当存储层彻底清扫成功后，才在数据库内清理 `recording_segments` 全部元数据行并提交 `state = "deleted"`、`size_bytes = 0`、`digest = NULL`，同步返回 `200 OK` 与权威 `Recording`（`state: "deleted"`）；重复调用 100% 幂等；若存储瞬时失败返回可重试 `503` 且保持 fencing 态。
+  4. `recording_type = "audit"` 的审计类录制受保护，拒绝普通用户主动删除（`403`）。
+- **Workspace 级联对账与 `ON DELETE RESTRICT` 语义**：
+  - 数据库外键（`workspaces ← recordings ← recording_segments`）刻意保持 `ON DELETE RESTRICT` 而非 `ON DELETE CASCADE`（数据库级联无法擦除外部对象存储与 KMS 密钥）。
+  - 上游合规全树擦除（如 BP03R2）可通过 `GET /api/v1/workspaces/{workspace_id}/recordings` 枚举残留录制（或调用 `RecordingService.EraseWorkspaceRecordings`），逐一经 `DELETE /api/v1/recordings/{recording_id}` 擦除并核验零残留。Product Workspace 与 Local Composable Workspace 继续保持严格隔离。
+
+### `.webm` 随机 Seek 边界（`Cues` 索引 vs HTTP `Range`）
+
+- `GET /web/recordings/{id}/video.webm` 直接基于加密 RTP 分片动态封装未知长度的 EBML `Segment`/`Cluster`（`V_VP8`），**不包含预计算的 `Cues` 索引与 `Duration`**，且当前**不提供 `206 Partial Content` / HTTP `Range` 随机字节定位**。
+- **当前承诺的能力**：可靠的连续播放、文件下载以及元数据前置的 `ETag` / `If-None-Match`（`304 Not Modified`）缓存。
+- **当前不承诺的能力**：流式导出上的任意进度条随机拖动（`currentTime` seek）。HTTP `Range` 与 WebM `Cues` 属于两个独立前提，真正的随机定位需要稳定的导出字节表示、索引表与字节范围服务。
+- **推荐的事件对齐回放方案**：由上游调用方在关键事件发生时通过 `GET /composable/workspaces/:id/slots/:slot/frame`（`format=webp` + `ETag/304`，Sandbox 侧零落盘）采集当前画面并随上游事件时间线持久化，用于事件对齐预览与跳转；`.webm` 则用于连续播放或合规归档导出。
 
 ---
 

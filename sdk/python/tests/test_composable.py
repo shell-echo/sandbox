@@ -769,6 +769,227 @@ class TestPythonComposableSDK(unittest.TestCase):
             self.client._request_with_headers = orig_req_hdrs  # type: ignore[method-assign]
             self.client._request = orig_req  # type: ignore[method-assign]
 
+    def test_observation_features_and_capture_slot_frame(self) -> None:
+        import http.server
+        import socketserver
+        import threading
+
+        from sandbox import ComposableCapability, ComposableSlot, SandboxClient, SandboxError
+
+        cap = ComposableCapability.from_dict(
+            {
+                "id": "desktop",
+                "adapter": "desktop",
+                "workspace_mount_mode": "rw",
+                "web_accessible": False,
+                "observation_features": {
+                    "frame_capture": True,
+                    "frame_formats": ["png", "webp"],
+                    "frame_surfaces": ["desktop_display"],
+                    "terminal_stream": False,
+                    "webrtc": False,
+                    "human_control": False,
+                    "recording": False,
+                },
+            }
+        )
+        self.assertIsNotNone(cap.observation_features)
+        assert cap.observation_features is not None
+        self.assertTrue(cap.observation_features.frame_capture)
+        self.assertEqual(cap.observation_features.frame_formats, ("png", "webp"))
+        self.assertFalse(cap.observation_features.webrtc)
+
+        slot = ComposableSlot.from_dict(
+            {
+                "capability": "desktop",
+                "slot_id": "slot-d1",
+                "slot_generation": 4,
+                "state": "ready",
+                "web_accessible": False,
+                "created_at": "2026-12-21T10:00:00Z",
+            }
+        )
+        self.assertEqual(slot.slot_generation, 4)
+
+        png_payload = b"\x89PNG\r\n\x1a\nfake-png"
+        etag = '"deadbeef"'
+
+        class _FrameHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002, ANN001
+                pass
+
+            def do_GET(self):  # noqa: N802
+                if self.headers.get("If-None-Match") == etag:
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", "no-store, private")
+                    self.send_header("X-Sandbox-Generation", "7")
+                    self.send_header("X-Sandbox-Slot-Generation", "4")
+                    self.send_header("X-Sandbox-Frame-Seq", "2")
+                    self.send_header("X-Sandbox-Captured-At", "2026-12-21T10:00:01Z")
+                    self.end_headers()
+                    return
+                if "expected_generation=999" in self.path:
+                    self.send_response(409)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(b'{"code":"stale_generation","message":"conflict"}')
+                    return
+                self.send_response(200)
+                ct = "image/webp" if "format=webp" in self.path else "image/png"
+                self.send_header("Content-Type", ct)
+                self.send_header("Cache-Control", "no-store, private")
+                self.send_header("ETag", etag)
+                self.send_header("X-Sandbox-Generation", "7")
+                self.send_header("X-Sandbox-Slot-Generation", "4")
+                self.send_header("X-Sandbox-Frame-Seq", "1")
+                self.send_header("X-Sandbox-Captured-At", "2026-12-21T10:00:00Z")
+                self.send_header("X-Sandbox-Frame-Surface", "desktop_display")
+                self.send_header("X-Sandbox-Frame-Width", "1280")
+                self.send_header("X-Sandbox-Frame-Height", "720")
+                self.end_headers()
+                self.wfile.write(png_payload)
+
+        with socketserver.TCPServer(("127.0.0.1", 0), _FrameHandler) as httpd:
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                client = SandboxClient(endpoint=f"http://127.0.0.1:{port}", api_token="tok")
+                frame = client.capture_slot_frame(
+                    "ws-1",
+                    "desktop",
+                    expected_generation=7,
+                    expected_slot_generation=4,
+                    max_width=1280,
+                    format="png",
+                )
+                self.assertEqual(frame.data, png_payload)
+                self.assertEqual(frame.content_type, "image/png")
+                self.assertEqual(frame.generation, 7)
+                self.assertEqual(frame.slot_generation, 4)
+                self.assertEqual(frame.frame_seq, 1)
+                self.assertEqual(frame.etag, etag)
+                self.assertFalse(frame.not_modified)
+                self.assertEqual(frame.width, 1280)
+                self.assertEqual(frame.height, 720)
+
+                nm = client.capture_slot_frame("ws-1", "desktop", if_none_match=etag)
+                self.assertTrue(nm.not_modified)
+                self.assertEqual(nm.data, b"")
+                self.assertEqual(nm.frame_seq, 2)
+
+                with self.assertRaises(SandboxError) as cm:
+                    client.capture_slot_frame("ws-1", "desktop", expected_generation=999)
+                self.assertEqual(cm.exception.status, 409)
+
+                with self.assertRaises(ValueError):
+                    client.capture_slot_frame("ws-1", "desktop", max_width=4096)
+                with self.assertRaises(ValueError):
+                    client.capture_slot_frame("ws-1", "desktop", format="gif")
+                ok_128 = client.capture_slot_frame("ws-1", "browser", target_id="a" * 128)
+                self.assertEqual(ok_128.frame_seq, 1)
+                with self.assertRaises(ValueError):
+                    client.capture_slot_frame("ws-1", "browser", target_id="a" * 129)
+            finally:
+                httpd.shutdown()
+
+    def test_composable_live_connections_and_control_leases(self) -> None:
+        calls: list[tuple[str, str, Any, Any]] = []
+        orig_req = self.client._request
+
+        def fake_req(method: str, path: str, body: Any = None, headers: Any = None, **kwargs: Any) -> Any:
+            calls.append((method, path, body, headers))
+            if path.endswith("/control-leases") and method == "POST":
+                return {
+                    "code": 0,
+                    "data": {
+                        "control_lease_id": "ctl_1",
+                        "workspace_id": "ws-1",
+                        "workspace_generation": 7,
+                        "slot": "coding",
+                        "slot_generation": 2,
+                        "holder_subject": "alice",
+                        "control_fence": 1,
+                        "acquired_at": "2026-12-21T12:00:00Z",
+                        "expires_at": "2026-12-21T12:00:30Z",
+                    },
+                }
+            if path.endswith("/control-leases/ctl_1/renew") and method == "POST":
+                return {
+                    "code": 0,
+                    "data": {
+                        "control_lease_id": "ctl_1",
+                        "workspace_id": "ws-1",
+                        "workspace_generation": 7,
+                        "slot": "coding",
+                        "slot_generation": 2,
+                        "holder_subject": "alice",
+                        "control_fence": 1,
+                        "acquired_at": "2026-12-21T12:00:00Z",
+                        "expires_at": "2026-12-21T12:01:00Z",
+                    },
+                }
+            if path.endswith("/control-leases/ctl_1") and method == "DELETE":
+                return {"code": 0, "data": {"control_lease_id": "ctl_1", "released": True}}
+            if path.endswith("/connections") and method == "POST":
+                return {
+                    "code": 0,
+                    "data": {
+                        "connection_id": "conn_1",
+                        "workspace_id": "ws-1",
+                        "workspace_generation": 7,
+                        "slot": "coding",
+                        "slot_generation": 2,
+                        "protocol_profile": "product-terminal.v1",
+                        "access_mode": "control",
+                        "gateway_uri": "ws://127.0.0.1:8086/live/terminal",
+                        "connection_ticket": "t" * 43,
+                        "expires_at": "2026-12-21T12:01:00Z",
+                        "control_lease_id": "ctl_1",
+                        "control_fence": 1,
+                        "control_lease_expires_at": "2026-12-21T12:00:30Z",
+                    },
+                }
+            if path.endswith("/connections/conn_1") and method == "DELETE":
+                return {"code": 0, "data": {"connection_id": "conn_1", "revoked": True}}
+            raise AssertionError(f"unexpected call: {method} {path}")
+
+        self.client._request = fake_req  # type: ignore[method-assign]
+        try:
+            lease = self.client.acquire_composable_control_lease("ws-1", "coding", expected_generation=7, ttl_seconds=30)
+            self.assertEqual(lease.control_lease_id, "ctl_1")
+            self.assertEqual(lease.control_fence, 1)
+
+            renewed = self.client.renew_composable_control_lease("ctl_1", ttl_seconds=60)
+            self.assertEqual(renewed.expires_at, "2026-12-21T12:01:00Z")
+
+            conn = self.client.issue_composable_connection(
+                "ws-1",
+                "coding",
+                protocol_profile="product-terminal.v1",
+                access_mode="control",
+                expected_generation=7,
+                expires_in_seconds=60,
+                control_lease_id="ctl_1",
+            )
+            self.assertEqual(conn.connection_id, "conn_1")
+            self.assertEqual(conn.gateway_uri, "ws://127.0.0.1:8086/live/terminal")
+            self.assertEqual(conn.control_fence, 1)
+
+            revoked = self.client.revoke_composable_connection("conn_1")
+            self.assertTrue(revoked.revoked)
+
+            released = self.client.release_composable_control_lease("ctl_1")
+            self.assertTrue(released.released)
+
+            with self.assertRaises(ValueError):
+                self.client.issue_composable_connection("ws-1", "coding", protocol_profile="raw-vnc")
+            with self.assertRaises(ValueError):
+                self.client.issue_composable_connection("ws-1", "coding", protocol_profile="product-terminal.v1", expires_in_seconds=999)
+        finally:
+            self.client._request = orig_req  # type: ignore[method-assign]
+
 
 if __name__ == "__main__":
     unittest.main()

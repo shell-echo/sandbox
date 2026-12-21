@@ -19,7 +19,9 @@ import (
 	dockerdriver "github.com/shell-echo/sandbox/driver/docker"
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/composable"
+	"github.com/shell-echo/sandbox/internal/composable/egress"
 	"github.com/shell-echo/sandbox/internal/composable/gateway"
+	"github.com/shell-echo/sandbox/internal/composable/live"
 	"github.com/shell-echo/sandbox/internal/composable/uds"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 	"github.com/shell-echo/sandbox/server"
@@ -32,6 +34,7 @@ type composableAssembly struct {
 	auth    *middleware.LocalAuthenticator
 	deps    *router.ComposableDeps
 	gateway server.Server
+	live    server.Server
 	reload  func(ctx context.Context) error
 }
 
@@ -49,8 +52,8 @@ func validateProductionComposablePrecheck(
 	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
 		return nil
 	}
-	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0) {
-		return errors.New("production mode rejects Local Composable / Web IDE / plugin runtime until production release gates pass")
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.Live.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
+		return errors.New("production mode rejects Local Composable / Web IDE / Live / Egress / plugin runtime until production release gates pass")
 	}
 	for id, capCfg := range capsCfg {
 		if capCfg.Enabled != nil && *capCfg.Enabled {
@@ -232,6 +235,15 @@ func newComposableRuntime(
 	dockerDrv, isDocker := runtimeDriver.(*dockerdriver.Driver)
 	var udsMgr *uds.DirManager
 
+	if compCfg.Live.Enabled && serverCfg != nil {
+		if compCfg.Live.Port == serverCfg.API.Port {
+			return nil, noOpComposableClose, errors.New("composable.live.port must differ from server.api.port")
+		}
+		if serverCfg.Provider.Transport.Enabled && compCfg.Live.Port == serverCfg.Provider.Transport.Address.Port {
+			return nil, noOpComposableClose, errors.New("composable.live.port must differ from server.provider port")
+		}
+	}
+
 	if needUDS {
 		if serverCfg != nil {
 			if compCfg.Gateway.Port == serverCfg.API.Port {
@@ -332,11 +344,17 @@ func newComposableRuntime(
 		snapshotStore       *composable.SnapshotStore
 		slotExecutor        composable.SlotExecutor
 		slotInteractiveExec composable.SlotInteractiveExecutor
+		slotFrameCapturer   composable.SlotFrameCapturer
+		slotPTYOpener       composable.SlotPTYOpener
+		slotLiveMedia       composable.SlotLiveMediaDriver
 	)
 	if isDocker {
 		adapter := &dockerSlotExecutorAdapter{driver: dockerDrv}
 		slotExecutor = adapter
 		slotInteractiveExec = adapter
+		slotFrameCapturer = adapter
+		slotPTYOpener = adapter
+		slotLiveMedia = adapter
 	}
 	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
 		sessionHook = &workspaceSessionHookAdapter{mgr: wsMgr}
@@ -355,6 +373,33 @@ func newComposableRuntime(
 		}
 	}
 
+	var egressMgr *egress.SocketManager
+	var networkPolicySummaries []composable.NetworkPolicySummary
+	if len(compCfg.NetworkPolicies) > 0 {
+		cat, err := egress.CompileCatalog(compCfg.NetworkPolicies)
+		if err != nil {
+			return nil, noOpComposableClose, fmt.Errorf("compile composable network_policies: %w", err)
+		}
+		for _, s := range cat.Summaries() {
+			networkPolicySummaries = append(networkPolicySummaries, composable.NetworkPolicySummary{
+				Ref:            s.Ref,
+				AllowedHosts:   s.AllowedHosts,
+				AllowedPorts:   s.AllowedPorts,
+				AllowRedirects: s.AllowRedirects,
+			})
+		}
+		if compCfg.UDS.EgressSocketRoot != "" {
+			if err := validateSocketRootNonOverlap(compCfg.UDS.EgressSocketRoot, repoCfg, runtimeCfg); err != nil {
+				return nil, noOpComposableClose, err
+			}
+			em, err := egress.NewSocketManager(compCfg.UDS.EgressSocketRoot, cat)
+			if err != nil {
+				return nil, noOpComposableClose, fmt.Errorf("initialize composable egress UDS manager: %w", err)
+			}
+			egressMgr = em
+		}
+	}
+
 	// P0-6: Avoid Go typed-nil interface bug! Only assign concrete *uds.DirManager
 	// to interface fields when udsMgr != nil.
 	var socketDirs composable.SocketDirProvisioner
@@ -365,12 +410,17 @@ func newComposableRuntime(
 			webProber = &udsWebProber{mgr: udsMgr}
 		}
 	}
+	var egressProvisioner composable.EgressProvisioner
+	if egressMgr != nil {
+		egressProvisioner = egressMgr
+	}
 
 	allocator, err := composable.NewDualSlotAllocator(composable.DualSlotAllocatorConfig{
 		Registry:        reg,
 		DirectDriver:    directDriver,
 		SessionMembers:  sessionMembers,
 		SocketDirs:      socketDirs,
+		Egress:          egressProvisioner,
 		WebProber:       webProber,
 		WarmPoolFactory: warmFactory,
 	})
@@ -391,10 +441,32 @@ func newComposableRuntime(
 		return nil, noOpComposableClose, errors.New("persisted composable state cannot be reconciled without Docker runtime driver")
 	}
 
-	var gwServer *gateway.Server
-	var revokeHook composable.SlotRevokeFunc
+	var (
+		gwServer   *gateway.Server
+		gwResolver *managerGatewayResolver
+		liveServer *live.Server
+		liveVerify *managerLiveVerifier
+		mgrOpts    []composable.ManagerOption
+	)
+	mgrOpts = append(mgrOpts,
+		composable.WithRegistry(reg),
+		composable.WithStartupGatewayFlags(needWeb && compCfg.Gateway.Enabled, needUDS),
+		composable.WithStore(store),
+		composable.WithRichAllocator(allocator),
+		composable.WithRuntimeReconciler(allocator),
+		composable.WithSessionHook(sessionHook),
+		composable.WithSnapshotSupport(snapshotter, snapshotStore),
+		composable.WithSlotExecutor(slotExecutor),
+		composable.WithSlotInteractiveExecutor(slotInteractiveExec),
+		composable.WithSlotFrameCapturer(slotFrameCapturer),
+		composable.WithSlotPTYOpener(slotPTYOpener),
+		composable.WithNetworkPolicies(networkPolicySummaries, egressMgr != nil),
+		composable.WithFrameCapturePolicy(composable.FrameCapturePolicyFromConfig(compCfg)),
+		composable.WithRequireRecovery(true),
+	)
+
 	if needWeb && compCfg.Gateway.Enabled {
-		resolver := &managerGatewayResolver{direct: directDriver}
+		gwResolver = &managerGatewayResolver{direct: directDriver}
 		gw, err := gateway.NewServer(gateway.ServerConfig{
 			Host:                  compCfg.Gateway.Host,
 			Port:                  compCfg.Gateway.Port,
@@ -404,7 +476,7 @@ func newComposableRuntime(
 			MaxRequestBodyBytes:   compCfg.Gateway.MaxRequestBodyBytes,
 			MaxConnectionsPerSlot: compCfg.Gateway.MaxConnectionsPerSlot,
 			IdleTimeout:           time.Duration(compCfg.Gateway.IdleTimeoutSeconds) * time.Second,
-			Resolver:              resolver,
+			Resolver:              gwResolver,
 			DialSlot: func(dCtx context.Context, ep gateway.SlotEndpoint) (net.Conn, error) {
 				return uds.SafeDial(dCtx, uds.DialTarget{
 					SocketRoot:           udsMgr.Root(),
@@ -421,80 +493,59 @@ func newComposableRuntime(
 			return nil, noOpComposableClose, err
 		}
 		gwServer = gw
-		revokeHook = func(_, slotID string, slotGen uint64) {
-			gw.RevokeSlot(slotID, slotGen)
-		}
-
-		mgr, err := composable.NewManager(nil,
-			composable.WithRegistry(reg),
-			composable.WithStartupGatewayFlags(true, needUDS),
-			composable.WithStore(store),
-			composable.WithRichAllocator(allocator),
-			composable.WithRuntimeReconciler(allocator),
-			composable.WithSessionHook(sessionHook),
-			composable.WithSnapshotSupport(snapshotter, snapshotStore),
-			composable.WithSlotExecutor(slotExecutor),
-			composable.WithSlotInteractiveExecutor(slotInteractiveExec),
+		mgrOpts = append(mgrOpts,
 			composable.WithSlotActivityProbe(gwServer.HasActiveSlot),
-			composable.WithOnSlotRevoke(revokeHook),
-			composable.WithRequireRecovery(true),
+			composable.WithOnSlotRevoke(func(_, slotID string, slotGen uint64) {
+				gwServer.RevokeSlot(slotID, slotGen)
+			}),
 		)
+	}
+
+	if compCfg.Live.Enabled {
+		liveVerify = &managerLiveVerifier{}
+		ls, err := live.NewServer(live.ServerConfig{
+			Host:            compCfg.Live.Host,
+			Port:            compCfg.Live.Port,
+			WebRTCEnabled:   compCfg.Live.WebRTCEnabled,
+			AllowedOrigins:  append([]string(nil), compCfg.Live.AllowedOrigins...),
+			TicketTTL:       time.Duration(compCfg.Live.TicketTTLSeconds) * time.Second,
+			ControlLeaseTTL: time.Duration(compCfg.Live.ControlLeaseTTLSeconds) * time.Second,
+			MaxConnsPerSlot: compCfg.Live.MaxConnectionsPerSlot,
+			MaxTotalConns:   compCfg.Live.MaxTotalConnections,
+			IdleTimeout:     time.Duration(compCfg.Live.IdleTimeoutSeconds) * time.Second,
+			Verifier:        liveVerify,
+			PTYOpener:       slotPTYOpener,
+			MediaDriver:     slotLiveMedia,
+		})
 		if err != nil {
 			_ = store.Close()
 			_ = allocator.Close(context.Background())
 			return nil, noOpComposableClose, err
 		}
-		resolver.manager = mgr
-
-		if isDocker {
-			if sweepErr := dockerDrv.SweepOrphanedVolumePrepContainers(ctx); sweepErr != nil {
-				_ = store.Close()
-				_ = allocator.Close(context.Background())
-				return nil, noOpComposableClose, fmt.Errorf("sweep orphaned volume-prep containers: %w", sweepErr)
-			}
-		}
-		if err := mgr.Recover(ctx); err != nil {
-			_ = store.Close()
-			_ = allocator.Close(context.Background())
-			return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
-		}
-		allocator.StartWarmPool()
-		stopReaper := startConfiguredIdleReaper(mgr, compCfg)
-		reloadFn := func(rCtx context.Context) error {
-			nextReg, rErr := compileRegistry(rCtx, true)
-			if rErr != nil {
-				return rErr
-			}
-			return mgr.ReloadRegistry(nextReg)
-		}
-		return &composableAssembly{
-				auth:    localAuth,
-				deps:    &router.ComposableDeps{Manager: mgr, Grants: gwServer, ReloadCapabilities: reloadFn},
-				gateway: gwServer,
-				reload:  reloadFn,
-			}, func() error {
-				stopReaper()
-				mgr.CloseCodeContexts()
-				return errors.Join(allocator.Close(context.Background()), store.Close())
-			}, nil
+		liveServer = ls
+		deskWebRTC, browWebRTC := liveServer.SupportsWebRTC()
+		mgrOpts = append(mgrOpts,
+			composable.WithLiveFeatureFlags(composable.LiveFeatureFlags{
+				TerminalStream: liveServer.SupportsTerminal(),
+				WebRTCDesktop:  deskWebRTC,
+				WebRTCBrowser:  browWebRTC,
+			}),
+			composable.WithSlotActivityProbe(liveServer.HasActiveSlot),
+			composable.WithOnSlotRevoke(liveServer.RevokeSlot),
+		)
 	}
 
-	mgr, err := composable.NewManager(nil,
-		composable.WithRegistry(reg),
-		composable.WithStartupGatewayFlags(false, needUDS),
-		composable.WithStore(store),
-		composable.WithRichAllocator(allocator),
-		composable.WithRuntimeReconciler(allocator),
-		composable.WithSessionHook(sessionHook),
-		composable.WithSnapshotSupport(snapshotter, snapshotStore),
-		composable.WithSlotExecutor(slotExecutor),
-		composable.WithSlotInteractiveExecutor(slotInteractiveExec),
-		composable.WithRequireRecovery(true),
-	)
+	mgr, err := composable.NewManager(nil, mgrOpts...)
 	if err != nil {
 		_ = store.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, err
+	}
+	if gwResolver != nil {
+		gwResolver.manager = mgr
+	}
+	if liveVerify != nil {
+		liveVerify.manager = mgr
 	}
 	if isDocker {
 		if sweepErr := dockerDrv.SweepOrphanedVolumePrepContainers(ctx); sweepErr != nil {
@@ -518,15 +569,25 @@ func newComposableRuntime(
 		return mgr.ReloadRegistry(nextReg)
 	}
 
-	return &composableAssembly{
-			auth:   localAuth,
-			deps:   &router.ComposableDeps{Manager: mgr, ReloadCapabilities: reloadFn},
-			reload: reloadFn,
-		}, func() error {
-			stopReaper()
-			mgr.CloseCodeContexts()
-			return errors.Join(allocator.Close(context.Background()), store.Close())
-		}, nil
+	deps := &router.ComposableDeps{Manager: mgr, ReloadCapabilities: reloadFn}
+	asm := &composableAssembly{
+		auth:   localAuth,
+		deps:   deps,
+		reload: reloadFn,
+	}
+	if gwServer != nil {
+		deps.Grants = gwServer
+		asm.gateway = gwServer
+	}
+	if liveServer != nil {
+		deps.Live = liveServer
+		asm.live = liveServer
+	}
+	return asm, func() error {
+		stopReaper()
+		mgr.CloseCodeContexts()
+		return errors.Join(egressMgr.Close(), allocator.Close(context.Background()), store.Close())
+	}, nil
 }
 
 // recoverDisabledComposableState cleans up historical containers, sessions, and
@@ -711,23 +772,24 @@ type dockerSlotDriverAdapter struct {
 
 func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable.DirectSlotCreateRequest) error {
 	return a.drv.CreateComposableSlot(ctx, dockerdriver.SlotCreatePlan{
-		SlotID:           req.SlotID,
-		WorkspaceKeyHash: req.WorkspaceKeyHash,
-		SessionID:        req.SessionID,
-		SlotGeneration:   req.SlotGeneration,
-		CapabilityID:     req.CapabilityID,
-		SpecDigest:       req.SpecDigest,
-		Image:            req.Image,
-		Command:          req.Command,
-		Env:              req.Env,
-		WorkingDirectory: req.WorkingDirectory,
-		User:             req.User,
-		MemoryBytes:      req.MemoryBytes,
-		NanoCPUs:         req.NanoCPUs,
-		PidsLimit:        req.PidsLimit,
-		Tmpfs:            req.Tmpfs,
-		WorkspaceMount:   req.WorkspaceMount,
-		SocketHostDir:    req.SocketHostDir,
+		SlotID:              req.SlotID,
+		WorkspaceKeyHash:    req.WorkspaceKeyHash,
+		SessionID:           req.SessionID,
+		SlotGeneration:      req.SlotGeneration,
+		CapabilityID:        req.CapabilityID,
+		SpecDigest:          req.SpecDigest,
+		Image:               req.Image,
+		Command:             req.Command,
+		Env:                 req.Env,
+		WorkingDirectory:    req.WorkingDirectory,
+		User:                req.User,
+		MemoryBytes:         req.MemoryBytes,
+		NanoCPUs:            req.NanoCPUs,
+		PidsLimit:           req.PidsLimit,
+		Tmpfs:               req.Tmpfs,
+		WorkspaceMount:      req.WorkspaceMount,
+		SocketHostDir:       req.SocketHostDir,
+		EgressSocketHostDir: req.EgressSocketHostDir,
 	})
 }
 
@@ -929,6 +991,128 @@ func (a *dockerSlotExecutorAdapter) StartInteractiveInSlot(ctx context.Context, 
 	return a.driver.StartInteractiveComposableSlot(ctx, slotID, resourceKind, req)
 }
 
+func (a *dockerSlotExecutorAdapter) CaptureSlotFrame(ctx context.Context, slotID, resourceKind string, req composable.DriverFrameCaptureRequest) (composable.DriverFrameCaptureResult, error) {
+	res, err := a.driver.CaptureComposableSlotFrame(ctx, slotID, resourceKind, dockerdriver.SlotFrameCaptureRequest{
+		Adapter:              string(req.Adapter),
+		Surface:              dockerdriver.FrameSurface(req.Surface),
+		AllowBrowserFallback: req.AllowBrowserFallback,
+		Format:               dockerdriver.FrameFormat(req.Format),
+		MaxWidth:             req.MaxWidth,
+		MaxBytes:             req.MaxBytes,
+		Timeout:              req.Timeout,
+		Display:              req.Display,
+		TargetID:             req.TargetID,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, dockerdriver.ErrFrameCaptureUnsupported):
+			return composable.DriverFrameCaptureResult{}, composable.ErrFrameCaptureUnsupported
+		case errors.Is(err, dockerdriver.ErrFrameTargetNotFound):
+			return composable.DriverFrameCaptureResult{}, composable.ErrFrameTargetNotFound
+		case errors.Is(err, dockerdriver.ErrFrameTooLarge):
+			return composable.DriverFrameCaptureResult{}, composable.ErrFrameTooLarge
+		case errors.Is(err, dockerdriver.ErrFrameSurfaceUnavailable), errors.Is(err, dockerdriver.ErrFrameInvalidImage):
+			return composable.DriverFrameCaptureResult{}, composable.ErrFrameSurfaceUnavailable
+		default:
+			return composable.DriverFrameCaptureResult{}, err
+		}
+	}
+	return composable.DriverFrameCaptureResult{
+		Data:        res.Data,
+		Format:      string(res.Format),
+		ContentType: res.ContentType,
+		Surface:     string(res.Surface),
+		Width:       res.Width,
+		Height:      res.Height,
+		TargetID:    res.TargetID,
+	}, nil
+}
+
+func (a *dockerSlotExecutorAdapter) OpenSlotPTY(ctx context.Context, slotID, resourceKind string, opts composable.SlotPTYOptions) (composable.SlotPTYProcess, error) {
+	return a.driver.OpenComposableSlotPTY(ctx, slotID, resourceKind, dockerdriver.SlotPTYOptions{
+		Command: opts.Command,
+		Cwd:     opts.Cwd,
+		Env:     opts.Env,
+		Cols:    opts.Cols,
+		Rows:    opts.Rows,
+	})
+}
+
+func (a *dockerSlotExecutorAdapter) OpenSlotVideoStream(ctx context.Context, slotID, resourceKind string, opts composable.SlotVideoOptions) (composable.SlotVideoStream, error) {
+	return a.driver.OpenComposableSlotVideoStream(ctx, slotID, resourceKind, dockerdriver.SlotVideoOptions{
+		Display:        opts.Display,
+		Width:          opts.Width,
+		Height:         opts.Height,
+		MaxFPS:         opts.MaxFPS,
+		MaxBitrateKbps: opts.MaxBitrateKbps,
+	})
+}
+
+func (a *dockerSlotExecutorAdapter) DispatchSlotDesktopInput(ctx context.Context, slotID, resourceKind, display string, action composable.SlotLiveInputAction) error {
+	return a.driver.DispatchComposableSlotDesktopInput(ctx, slotID, resourceKind, display, dockerdriver.SlotLiveInputAction{
+		Kind:   action.Kind,
+		Event:  action.Event,
+		X:      action.X,
+		Y:      action.Y,
+		Button: action.Button,
+		DeltaX: action.DeltaX,
+		DeltaY: action.DeltaY,
+		Key:    action.Key,
+	})
+}
+
+type managerLiveVerifier struct {
+	manager *composable.Manager
+}
+
+func (v *managerLiveVerifier) VerifyLiveSlot(
+	_ context.Context,
+	tenantID, workspaceID string,
+	workspaceGen uint64,
+	capID composable.Capability,
+	slotID string,
+	slotGen uint64,
+) (live.SlotBinding, error) {
+	if v == nil || v.manager == nil {
+		return live.SlotBinding{}, live.ErrSlotUnavailable
+	}
+	ws, err := v.manager.SnapshotForTenant(tenantID, workspaceID)
+	if err != nil || ws.State != composable.WorkspaceReady || ws.Generation != workspaceGen {
+		return live.SlotBinding{}, live.ErrSlotUnavailable
+	}
+	slot, ok := ws.Slots[capID]
+	if !ok || slot.State != composable.SlotReady || slot.SlotID != slotID || slot.SlotGeneration != slotGen {
+		return live.SlotBinding{}, live.ErrSlotUnavailable
+	}
+	spec, err := v.manager.Registry().GetEnabled(string(capID))
+	if err != nil {
+		return live.SlotBinding{}, live.ErrSlotUnavailable
+	}
+	slotMode := slot.AccessMode
+	if !slotMode.IsValid() {
+		slotMode = composable.AccessModeControl
+	}
+	return live.SlotBinding{
+		TenantID:            ws.TenantID,
+		WorkspaceID:         ws.ID,
+		WorkspaceGeneration: ws.Generation,
+		Capability:          capID,
+		SlotID:              slot.SlotID,
+		ResourceKind:        slot.ResourceKind,
+		SlotGeneration:      slot.SlotGeneration,
+		WorkingDir:          spec.WorkingDirectory,
+		AdapterKind:         spec.Adapter,
+		Display:             strings.TrimSpace(spec.Env["DISPLAY"]),
+		SupportsControl:     spec.SupportsAccessMode(composable.AccessModeControl) && slotMode != composable.AccessModeView,
+	}, nil
+}
+
+func (v *managerLiveVerifier) TouchSlotActivity(tenantID, workspaceID string, capID composable.Capability) {
+	if v != nil && v.manager != nil {
+		v.manager.TouchSlotActivity(tenantID, workspaceID, capID)
+	}
+}
+
 func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.ComposableConfig) func() {
 	if mgr == nil || compCfg == nil || compCfg.SlotIdleTTLSeconds <= 0 {
 		return func() {}
@@ -949,4 +1133,7 @@ var (
 	_ composable.WorkspaceSnapshotter       = (*workspaceSnapshotterAdapter)(nil)
 	_ composable.SlotExecutor               = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotInteractiveExecutor    = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotFrameCapturer          = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotPTYOpener              = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotLiveMediaDriver        = (*dockerSlotExecutorAdapter)(nil)
 )

@@ -49,25 +49,36 @@ func (c Capability) Validate() error {
 }
 
 var (
-	ErrInvalidWorkspace = errors.New("invalid composable workspace request")
-	ErrWorkspaceExists  = errors.New("workspace already exists")
-	ErrWorkspaceMissing = errors.New("workspace not found")
-	ErrWorkspaceBusy    = errors.New("workspace is not in ready state")
-	ErrSlotMissing      = errors.New("capability slot not attached")
-	ErrStaleGeneration  = errors.New("workspace or slot generation superseded")
-	ErrCapacityExceeded = errors.New("composable resource capacity exceeded")
-	ErrNotRecovered     = errors.New("composable manager startup recovery has not completed")
-	ErrUnauthorized     = errors.New("caller is not authorized for this workspace")
+	ErrInvalidWorkspace         = errors.New("invalid composable workspace request")
+	ErrWorkspaceExists          = errors.New("workspace already exists")
+	ErrWorkspaceMissing         = errors.New("workspace not found")
+	ErrWorkspaceBusy            = errors.New("workspace is not in ready state")
+	ErrSlotMissing              = errors.New("capability slot not attached")
+	ErrStaleGeneration          = errors.New("workspace or slot generation superseded")
+	ErrCapacityExceeded         = errors.New("composable resource capacity exceeded")
+	ErrNotRecovered             = errors.New("composable manager startup recovery has not completed")
+	ErrUnauthorized             = errors.New("caller is not authorized for this workspace")
+	ErrNetworkPolicyUnsupported = errors.New("predefined outbound network policy egress is not enabled on this host")
 )
+
+// NetworkPolicySummary is a safe public summary of one server-preconfigured
+// outbound network allowlist policy.
+type NetworkPolicySummary struct {
+	Ref            string   `json:"ref"`
+	AllowedHosts   []string `json:"allowed_hosts"`
+	AllowedPorts   []int    `json:"allowed_ports"`
+	AllowRedirects bool     `json:"allow_redirects"`
+}
 
 // WorkspaceSpec declares initial capability composition for one Workspace.
 type WorkspaceSpec struct {
-	ID           string
-	OwnerSubject string
-	TenantID     string
-	Capabilities []Capability
-	SharedVolume string
-	NetworkID    string
+	ID               string
+	OwnerSubject     string
+	TenantID         string
+	Capabilities     []Capability
+	SharedVolume     string
+	NetworkID        string
+	NetworkPolicyRef string
 }
 
 // Validate checks workspace identity, shared volume name, and capability syntax.
@@ -91,35 +102,40 @@ func (s WorkspaceSpec) Validate() error {
 			return fmt.Errorf("%w: %v", ErrInvalidWorkspace, err)
 		}
 	}
+	if s.NetworkPolicyRef != "" && !config.IsValidCapabilityID(s.NetworkPolicyRef) {
+		return fmt.Errorf("%w: invalid network_policy_ref %q", ErrInvalidWorkspace, s.NetworkPolicyRef)
+	}
 	return nil
 }
 
 // Slot records one attached execution container bound to a Workspace.
 type Slot struct {
-	Capability     Capability
-	SlotID         string
-	ResourceKind   string
-	SlotGeneration uint64
-	AccessMode     AccessMode
-	State          SlotLifecycleState
-	WarmHit        bool
-	SpecDigest     string
-	SocketRelDir   string
-	CreatedAt      time.Time
+	Capability         Capability
+	SlotID             string
+	ResourceKind       string
+	SlotGeneration     uint64
+	AccessMode         AccessMode
+	State              SlotLifecycleState
+	WarmHit            bool
+	SpecDigest         string
+	SocketRelDir       string
+	EgressSocketRelDir string
+	CreatedAt          time.Time
 }
 
 // WorkspaceState is a safe snapshot of a Workspace and its attached Slots.
 type WorkspaceState struct {
-	ID           string
-	OwnerSubject string
-	TenantID     string
-	Generation   uint64
-	SessionID    string
-	SharedVolume string
-	State        WorkspaceLifecycleState
-	Slots        map[Capability]Slot
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID               string
+	OwnerSubject     string
+	TenantID         string
+	Generation       uint64
+	SessionID        string
+	SharedVolume     string
+	NetworkPolicyRef string
+	State            WorkspaceLifecycleState
+	Slots            map[Capability]Slot
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // SlotAllocator abstracts legacy Warm Pool (or simple runtime) slot allocation.
@@ -141,6 +157,7 @@ type AllocationRequest struct {
 	SlotGeneration      uint64
 	SharedVolume        string
 	NetworkID           string
+	NetworkPolicyRef    string
 	SocketRelDir        string
 	AccessMode          AccessMode
 	Spec                CapabilitySpec
@@ -148,21 +165,23 @@ type AllocationRequest struct {
 
 // AllocationResult returns the concrete runtime handle and optional UDS sub-dir.
 type AllocationResult struct {
-	SlotID       string
-	ResourceKind string
-	WarmHit      bool
-	SocketRelDir string
+	SlotID             string
+	ResourceKind       string
+	WarmHit            bool
+	SocketRelDir       string
+	EgressSocketRelDir string
 }
 
 // DestroySlotRequest supplies context for tearing down a slot container,
 // releasing its WorkspaceSession membership, and cleaning its UDS directory.
 type DestroySlotRequest struct {
-	WorkspaceID  string
-	SessionID    string
-	CapabilityID string
-	ResourceKind string
-	SlotGen      uint64
-	SocketRelDir string
+	WorkspaceID        string
+	SessionID          string
+	CapabilityID       string
+	ResourceKind       string
+	SlotGen            uint64
+	SocketRelDir       string
+	EgressSocketRelDir string
 }
 
 // RichSlotAllocator is the full allocation interface consuming compiled specs
@@ -295,22 +314,31 @@ type RegistryReloadableAllocator interface {
 // Manager coordinates Workspace lifecycles, hot-attach/detach, Registry-driven
 // routing, persistent state transitions, generation fencing, and recovery.
 type Manager struct {
-	registry        atomic.Pointer[Registry]
-	store           *Store
-	allocator       RichSlotAllocator
-	reconciler      RuntimeReconciler
-	sessionHook     WorkspaceSessionHook
-	snapshotter     WorkspaceSnapshotter
-	snapshots       *SnapshotStore
-	slotExec        SlotExecutor
-	slotInteractive *slotInteractiveBridge
-	codePool        *instance.CodeKernelPool
-	slotActiveProbe func(slotID string, slotGen uint64) bool
-	onSlotRevoke    SlotRevokeFunc
-	requireRecovery bool
-	gatewayEnabled  bool
-	udsEnabled      bool
-	clock           func() time.Time
+	registry           atomic.Pointer[Registry]
+	store              *Store
+	allocator          RichSlotAllocator
+	reconciler         RuntimeReconciler
+	sessionHook        WorkspaceSessionHook
+	snapshotter        WorkspaceSnapshotter
+	snapshots          *SnapshotStore
+	slotExec           SlotExecutor
+	slotInteractive    *slotInteractiveBridge
+	codePool           *instance.CodeKernelPool
+	frameCapturer      SlotFrameCapturer
+	framePolicy        FrameCapturePolicy
+	framePolicySet     bool
+	frameCoord         *frameCaptureCoordinator
+	ptyOpener          SlotPTYOpener
+	liveFeatures       LiveFeatureFlags
+	networkPolicies    map[string]NetworkPolicySummary
+	networkPolicyOrder []string
+	egressEnabled      bool
+	slotActiveProbe    func(slotID string, slotGen uint64) bool
+	onSlotRevoke       SlotRevokeFunc
+	requireRecovery    bool
+	gatewayEnabled     bool
+	udsEnabled         bool
+	clock              func() time.Time
 
 	mu             sync.Mutex
 	recoverMu      sync.Mutex
@@ -391,10 +419,69 @@ func WithSnapshotSupport(snapshotter WorkspaceSnapshotter, store *SnapshotStore)
 	}
 }
 
+// WithNetworkPolicies configures the operator-preconfigured outbound network
+// policies available for workspace network_policy_ref references and records
+// whether the host UDS egress proxy runtime is active.
+func WithNetworkPolicies(policies []NetworkPolicySummary, egressEnabled bool) ManagerOption {
+	return func(m *Manager) {
+		m.egressEnabled = egressEnabled
+		if len(policies) == 0 {
+			return
+		}
+		m.networkPolicies = make(map[string]NetworkPolicySummary, len(policies))
+		m.networkPolicyOrder = make([]string, 0, len(policies))
+		for _, p := range policies {
+			if p.Ref == "" {
+				continue
+			}
+			cp := NetworkPolicySummary{
+				Ref:            p.Ref,
+				AllowedHosts:   append([]string(nil), p.AllowedHosts...),
+				AllowedPorts:   append([]int(nil), p.AllowedPorts...),
+				AllowRedirects: p.AllowRedirects,
+			}
+			m.networkPolicies[p.Ref] = cp
+			m.networkPolicyOrder = append(m.networkPolicyOrder, p.Ref)
+		}
+		slices.Sort(m.networkPolicyOrder)
+	}
+}
+
+// ListNetworkPolicies returns safe summaries of all operator-preconfigured
+// outbound network policies (empty when none are configured or egress is off).
+func (m *Manager) ListNetworkPolicies() []NetworkPolicySummary {
+	if m == nil || !m.egressEnabled || len(m.networkPolicyOrder) == 0 {
+		return []NetworkPolicySummary{}
+	}
+	out := make([]NetworkPolicySummary, 0, len(m.networkPolicyOrder))
+	for _, ref := range m.networkPolicyOrder {
+		p := m.networkPolicies[ref]
+		out = append(out, NetworkPolicySummary{
+			Ref:            p.Ref,
+			AllowedHosts:   append([]string(nil), p.AllowedHosts...),
+			AllowedPorts:   append([]int(nil), p.AllowedPorts...),
+			AllowRedirects: p.AllowRedirects,
+		})
+	}
+	return out
+}
+
 // WithOnSlotRevoke registers a callback invoked before detaching or destroying a slot.
+// Multiple WithOnSlotRevoke options are chained in registration order.
 func WithOnSlotRevoke(fn SlotRevokeFunc) ManagerOption {
 	return func(m *Manager) {
-		m.onSlotRevoke = fn
+		if fn == nil {
+			return
+		}
+		if m.onSlotRevoke == nil {
+			m.onSlotRevoke = fn
+			return
+		}
+		prev := m.onSlotRevoke
+		m.onSlotRevoke = func(workspaceID, slotID string, slotGen uint64) {
+			prev(workspaceID, slotID, slotGen)
+			fn(workspaceID, slotID, slotGen)
+		}
 	}
 }
 
@@ -419,6 +506,7 @@ func WithClock(clock func() time.Time) ManagerOption {
 func NewManager(allocator SlotAllocator, opts ...ManagerOption) (*Manager, error) {
 	m := &Manager{
 		clock:        func() time.Time { return time.Now().UTC() },
+		frameCoord:   newFrameCaptureCoordinator(),
 		inflight:     make(map[attachKey]*inflightAttach),
 		activeAlloc:  make(map[wsAllocKey]map[*inflightAllocHandle]struct{}),
 		slotActivity: make(map[string]time.Time),
@@ -504,23 +592,27 @@ func (m *Manager) ReloadRegistry(next *Registry) error {
 	// was disabled or whose compiled SpecDigest/Adapter/ViewPolicy changed on
 	// reload, so tightened view_policy or disabled Web plugins take effect
 	// immediately on open WebSocket tunnels and cached browser sessions.
-	if m.onSlotRevoke != nil {
-		for _, ws := range m.store.ListWorkspaces() {
-			for _, slot := range ws.Slots {
-				if slot.SlotID == "" {
-					continue
-				}
-				nextSpec, nextErr := next.GetEnabled(slot.CapabilityID)
-				if nextErr != nil {
+	for _, ws := range m.store.ListWorkspaces() {
+		for _, slot := range ws.Slots {
+			if slot.SlotID == "" {
+				continue
+			}
+			nextSpec, nextErr := next.GetEnabled(slot.CapabilityID)
+			if nextErr != nil {
+				if m.onSlotRevoke != nil {
 					m.onSlotRevoke(ws.ID, slot.SlotID, slot.SlotGeneration)
-					continue
 				}
-				if cur != nil {
-					if curSpec, ok := cur.Get(slot.CapabilityID); !ok ||
-						curSpec.SpecDigest != nextSpec.SpecDigest ||
-						curSpec.Adapter != nextSpec.Adapter {
+				m.clearFrameStateForSlot(slot.SlotID)
+				continue
+			}
+			if cur != nil {
+				if curSpec, ok := cur.Get(slot.CapabilityID); !ok ||
+					curSpec.SpecDigest != nextSpec.SpecDigest ||
+					curSpec.Adapter != nextSpec.Adapter {
+					if m.onSlotRevoke != nil {
 						m.onSlotRevoke(ws.ID, slot.SlotID, slot.SlotGeneration)
 					}
+					m.clearFrameStateForSlot(slot.SlotID)
 				}
 			}
 		}
@@ -983,6 +1075,14 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 	if err := spec.Validate(); err != nil {
 		return WorkspaceState{}, err
 	}
+	if spec.NetworkPolicyRef != "" {
+		if _, ok := m.networkPolicies[spec.NetworkPolicyRef]; !ok {
+			return WorkspaceState{}, fmt.Errorf("%w: unknown network_policy_ref %q", ErrInvalidWorkspace, spec.NetworkPolicyRef)
+		}
+		if !m.egressEnabled {
+			return WorkspaceState{}, ErrNetworkPolicyUnsupported
+		}
+	}
 
 	reg := m.Registry()
 	policy := reg.Policy()
@@ -1039,17 +1139,18 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 		wsGen = prevGen + 1
 		nextGen[wsKey] = wsGen
 		wss[wsKey] = &PersistedWorkspace{
-			ID:           spec.ID,
-			OwnerSubject: spec.OwnerSubject,
-			TenantID:     spec.TenantID,
-			Generation:   wsGen,
-			SharedVolume: vol,
-			NetworkID:    spec.NetworkID,
-			State:        WorkspaceCreating,
-			NextSlotGen:  0,
-			Slots:        make(map[string]*PersistedSlot, len(uniqueSpecs)),
-			CreatedAt:    now,
-			UpdatedAt:    now,
+			ID:               spec.ID,
+			OwnerSubject:     spec.OwnerSubject,
+			TenantID:         spec.TenantID,
+			Generation:       wsGen,
+			SharedVolume:     vol,
+			NetworkID:        spec.NetworkID,
+			NetworkPolicyRef: spec.NetworkPolicyRef,
+			State:            WorkspaceCreating,
+			NextSlotGen:      0,
+			Slots:            make(map[string]*PersistedSlot, len(uniqueSpecs)),
+			CreatedAt:        now,
+			UpdatedAt:        now,
 		}
 		return nil
 	})
@@ -1203,13 +1304,15 @@ func (m *Manager) rollbackCreatingWorkspace(ctx context.Context, tenantID, works
 		if m.onSlotRevoke != nil {
 			m.onSlotRevoke(workspaceID, s.SlotID, s.SlotGeneration)
 		}
+		m.clearFrameStateForSlot(s.SlotID)
 		if err := m.allocator.DestroySlot(compCtx, s.SlotID, DestroySlotRequest{
-			WorkspaceID:  workspaceID,
-			SessionID:    sessionID,
-			CapabilityID: s.CapabilityID,
-			ResourceKind: s.EffectiveResourceKind(),
-			SlotGen:      s.SlotGeneration,
-			SocketRelDir: s.SocketRelDir,
+			WorkspaceID:        workspaceID,
+			SessionID:          sessionID,
+			CapabilityID:       s.CapabilityID,
+			ResourceKind:       s.EffectiveResourceKind(),
+			SlotGen:            s.SlotGeneration,
+			SocketRelDir:       s.SocketRelDir,
+			EgressSocketRelDir: s.EgressSocketRelDir,
 		}); err != nil {
 			errs = append(errs, fmt.Errorf("rollback slot %s: %w", s.SlotID, err))
 			if mErr := m.markSlotOutcomeUnknown(compCtx, tenantID, workspaceID, wsGen, s.CapabilityID, s.SlotID, s.SlotGeneration, "rollback_destroy_failed"); mErr != nil {
@@ -1388,14 +1491,15 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 
 	policy := m.Registry().Policy()
 	var (
-		slotGen      uint64
-		ownerSubject string
-		wsTenantID   string
-		sessionID    string
-		sharedVolume string
-		networkID    string
-		socketRelDir string
-		existingSlot *PersistedSlot
+		slotGen          uint64
+		ownerSubject     string
+		wsTenantID       string
+		sessionID        string
+		sharedVolume     string
+		networkID        string
+		networkPolicyRef string
+		socketRelDir     string
+		existingSlot     *PersistedSlot
 	)
 
 	// Register in-flight allocation barrier BEFORE releasing transaction so Destroy
@@ -1456,6 +1560,7 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		sessionID = ws.SessionID
 		sharedVolume = ws.SharedVolume
 		networkID = ws.NetworkID
+		networkPolicyRef = ws.NetworkPolicyRef
 		now := m.clock()
 		ws.Slots[capSpec.ID] = &PersistedSlot{
 			SlotID:              slotID,
@@ -1496,6 +1601,7 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		SlotGeneration:      slotGen,
 		SharedVolume:        sharedVolume,
 		NetworkID:           networkID,
+		NetworkPolicyRef:    networkPolicyRef,
 		SocketRelDir:        socketRelDir,
 		AccessMode:          accessMode,
 		Spec:                capSpec.Clone(),
@@ -1557,6 +1663,7 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		cur.ResourceKind = actualKind
 		cur.WarmHit = res.WarmHit
 		cur.SocketRelDir = actualRelDir
+		cur.EgressSocketRelDir = res.EgressSocketRelDir
 		cur.State = SlotReady
 		cur.UpdatedAt = m.clock()
 		ws.UpdatedAt = cur.UpdatedAt
@@ -1570,12 +1677,13 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		// either the placeholder slotID OR the already-committed actualSlotID!
 		compCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compensationTimeout)
 		destroyErr := m.allocator.DestroySlot(compCtx, actualSlotID, DestroySlotRequest{
-			WorkspaceID:  workspaceID,
-			SessionID:    sessionID,
-			CapabilityID: capSpec.ID,
-			ResourceKind: actualKind,
-			SlotGen:      slotGen,
-			SocketRelDir: actualRelDir,
+			WorkspaceID:        workspaceID,
+			SessionID:          sessionID,
+			CapabilityID:       capSpec.ID,
+			ResourceKind:       actualKind,
+			SlotGen:            slotGen,
+			SocketRelDir:       actualRelDir,
+			EgressSocketRelDir: res.EgressSocketRelDir,
 		})
 		cancel()
 
@@ -1654,15 +1762,17 @@ func (m *Manager) DetachSlotForTenant(ctx context.Context, tenantID, workspaceID
 	if m.onSlotRevoke != nil {
 		m.onSlotRevoke(workspaceID, target.SlotID, target.SlotGeneration)
 	}
+	m.clearFrameStateForSlot(target.SlotID)
 	m.closeCodeContextsForSlot(target.SlotID)
 
 	if err := m.allocator.DestroySlot(ctx, target.SlotID, DestroySlotRequest{
-		WorkspaceID:  workspaceID,
-		SessionID:    sessID,
-		CapabilityID: capID,
-		ResourceKind: target.EffectiveResourceKind(),
-		SlotGen:      target.SlotGeneration,
-		SocketRelDir: target.SocketRelDir,
+		WorkspaceID:        workspaceID,
+		SessionID:          sessID,
+		CapabilityID:       capID,
+		ResourceKind:       target.EffectiveResourceKind(),
+		SlotGen:            target.SlotGeneration,
+		SocketRelDir:       target.SocketRelDir,
+		EgressSocketRelDir: target.EgressSocketRelDir,
 	}); err != nil {
 		_ = m.markSlotOutcomeUnknown(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration, "detach_destroy_failed")
 		return fmt.Errorf("detach %s slot: %w", capID, err)
@@ -1853,14 +1963,16 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 		if m.onSlotRevoke != nil {
 			m.onSlotRevoke(workspaceID, s.SlotID, s.SlotGeneration)
 		}
+		m.clearFrameStateForSlot(s.SlotID)
 		m.closeCodeContextsForSlot(s.SlotID)
 		if err := m.allocator.DestroySlot(destroyCtx, s.SlotID, DestroySlotRequest{
-			WorkspaceID:  workspaceID,
-			SessionID:    sessID,
-			CapabilityID: s.CapabilityID,
-			ResourceKind: s.EffectiveResourceKind(),
-			SlotGen:      s.SlotGeneration,
-			SocketRelDir: s.SocketRelDir,
+			WorkspaceID:        workspaceID,
+			SessionID:          sessID,
+			CapabilityID:       s.CapabilityID,
+			ResourceKind:       s.EffectiveResourceKind(),
+			SlotGen:            s.SlotGeneration,
+			SocketRelDir:       s.SocketRelDir,
+			EgressSocketRelDir: s.EgressSocketRelDir,
 		}); err != nil {
 			errs = append(errs, fmt.Errorf("destroy slot %s (%s): %w", s.SlotID, s.CapabilityID, err))
 			_ = m.markSlotOutcomeUnknown(storeCtx, wsTenantID, workspaceID, wsGen, s.CapabilityID, s.SlotID, s.SlotGeneration, "destroy_workspace_slot_failed")
@@ -2000,16 +2112,17 @@ func aggregateUsage(wss map[string]*PersistedWorkspace, quarantinedCount int) (s
 
 func slotFromPersisted(p *PersistedSlot) Slot {
 	return Slot{
-		Capability:     Capability(p.CapabilityID),
-		SlotID:         p.SlotID,
-		ResourceKind:   p.EffectiveResourceKind(),
-		SlotGeneration: p.SlotGeneration,
-		AccessMode:     p.EffectiveAccessMode(),
-		State:          p.State,
-		WarmHit:        p.WarmHit,
-		SpecDigest:     p.SpecDigest,
-		SocketRelDir:   p.SocketRelDir,
-		CreatedAt:      p.CreatedAt,
+		Capability:         Capability(p.CapabilityID),
+		SlotID:             p.SlotID,
+		ResourceKind:       p.EffectiveResourceKind(),
+		SlotGeneration:     p.SlotGeneration,
+		AccessMode:         p.EffectiveAccessMode(),
+		State:              p.State,
+		WarmHit:            p.WarmHit,
+		SpecDigest:         p.SpecDigest,
+		SocketRelDir:       p.SocketRelDir,
+		EgressSocketRelDir: p.EgressSocketRelDir,
+		CreatedAt:          p.CreatedAt,
 	}
 }
 
@@ -2019,16 +2132,17 @@ func workspaceStateFromPersisted(ws *PersistedWorkspace) WorkspaceState {
 		slots[Capability(k)] = slotFromPersisted(v)
 	}
 	return WorkspaceState{
-		ID:           ws.ID,
-		OwnerSubject: ws.OwnerSubject,
-		TenantID:     ws.TenantID,
-		Generation:   ws.Generation,
-		SessionID:    ws.SessionID,
-		SharedVolume: ws.SharedVolume,
-		State:        ws.State,
-		Slots:        slots,
-		CreatedAt:    ws.CreatedAt,
-		UpdatedAt:    ws.UpdatedAt,
+		ID:               ws.ID,
+		OwnerSubject:     ws.OwnerSubject,
+		TenantID:         ws.TenantID,
+		Generation:       ws.Generation,
+		SessionID:        ws.SessionID,
+		SharedVolume:     ws.SharedVolume,
+		NetworkPolicyRef: ws.NetworkPolicyRef,
+		State:            ws.State,
+		Slots:            slots,
+		CreatedAt:        ws.CreatedAt,
+		UpdatedAt:        ws.UpdatedAt,
 	}
 }
 

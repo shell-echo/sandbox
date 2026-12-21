@@ -137,6 +137,9 @@ func composeProductWebBFF(in productCompositionInputs) (*productComposed, error)
 		}
 		composed.Recordings = svc
 		webOpts.Recordings = svc
+		if apiHandler, ok := in.ProductAPI.(*productapiv1.Handler); ok {
+			apiHandler.BindRecordings(svc)
+		}
 	}
 
 	webServer, err := productweb.New(webOpts)

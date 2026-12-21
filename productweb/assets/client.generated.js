@@ -7,6 +7,7 @@ export const productOperations = Object.freeze({
   "createRuntimeSession": Object.freeze({ method: "POST", path: "/api/v1/workspaces/{workspace_id}/sessions" }),
   "createSessionConnectionGrant": Object.freeze({ method: "POST", path: "/api/v1/sessions/{session_id}/connections" }),
   "createWorkspace": Object.freeze({ method: "POST", path: "/api/v1/workspaces" }),
+  "deleteRecording": Object.freeze({ method: "DELETE", path: "/api/v1/recordings/{recording_id}" }),
   "getAgentRun": Object.freeze({ method: "GET", path: "/api/v1/agent-runs/{agent_run_id}" }),
   "getArtifact": Object.freeze({ method: "GET", path: "/api/v1/artifacts/{artifact_id}" }),
   "getProductCapabilities": Object.freeze({ method: "GET", path: "/api/v1/capabilities" }),

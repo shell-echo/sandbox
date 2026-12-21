@@ -262,6 +262,17 @@ Content upload, download, playback, and live media use separately authorized
 bounded data-plane grants. They are outside this control-plane Contract
 version.
 
+`DELETE /api/v1/recordings/{recording_id}` authorizes the tenant owner,
+atomically fences the recording in both catalog and encrypted content storage
+against concurrent or late segment writes, permanently deletes all encrypted
+segments (including unsealed recordings and orphan segments), purges segment
+metadata rows, and transitions the recording to `deleted`. Repeated calls on a
+`deleted` recording are idempotent and return the `deleted` metadata projection.
+Audit-type recordings remain protected against user-initiated deletion. Content
+erasure must complete before the catalog transitions to `deleted`; transient
+storage failures return a retryable error while preserving the fence for
+reconciliation.
+
 ## 12. Errors
 
 All errors use `ProductError` with code, safe message, retryability, request ID,

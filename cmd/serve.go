@@ -162,6 +162,9 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if composableRT.gateway != nil {
 		servers["composable-gateway"] = composableRT.gateway
 	}
+	if composableRT.live != nil {
+		servers["composable-live"] = composableRT.live
+	}
 	return server.RunE(servers)
 }
 

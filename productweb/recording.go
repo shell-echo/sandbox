@@ -13,6 +13,7 @@ import (
 
 	"github.com/shell-echo/sandbox/internal/recordingwebm"
 	"github.com/shell-echo/sandbox/product"
+	"github.com/shell-echo/sandbox/productapi"
 )
 
 const (
@@ -45,6 +46,12 @@ type ProductRecordingStreamService interface {
 // once for both conditional 304 checks and subsequent paginated streaming.
 type ProductRecordingStreamOpener interface {
 	OpenRecordingStream(context.Context, string, product.ActorRef, string) (*product.RecordingStream, error)
+}
+
+// ProductRecordingErasureService is an optional capability interface
+// implemented by *product.RecordingService for idempotent, fenced erasure.
+type ProductRecordingErasureService interface {
+	Erase(context.Context, string, product.ActorRef, string) (product.Recording, error)
 }
 
 type recordingStartRequestDTO struct {
@@ -127,6 +134,12 @@ func (s *Server) recordingRoute(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 		s.handleRecordingWebM(writer, request, session, parts[0])
+	case request.Method == http.MethodDelete && len(parts) == 1 && parts[0] != "":
+		_, session, ok := s.requireSession(writer, request)
+		if !ok || !s.authorizeMutation(writer, request, session) {
+			return
+		}
+		s.handleRecordingDelete(writer, request, session, parts[0])
 	default:
 		writeWebError(writer, http.StatusNotFound, "WEB_NOT_FOUND", "resource not found")
 	}
@@ -164,6 +177,29 @@ func (s *Server) handleRecordingStart(writer http.ResponseWriter, request *http.
 
 func (s *Server) handleRecordingFinalize(writer http.ResponseWriter, request *http.Request, session browserSession, recordingID string) {
 	rec, err := s.recordings.Finalize(
+		request.Context(),
+		session.principal.TenantID,
+		session.principal.Actor,
+		recordingID,
+	)
+	if err != nil {
+		writeDevelopmentError(writer, err)
+		return
+	}
+	writeWebJSON(writer, http.StatusOK, projectRecording(rec))
+}
+
+func (s *Server) handleRecordingDelete(writer http.ResponseWriter, request *http.Request, session browserSession, recordingID string) {
+	if session.principal.Role != productapi.RoleOwner {
+		writeWebError(writer, http.StatusForbidden, "WEB_FORBIDDEN", "action is forbidden")
+		return
+	}
+	eraser, ok := s.recordings.(ProductRecordingErasureService)
+	if !ok {
+		writeWebError(writer, http.StatusServiceUnavailable, "WEB_RECORDING_UNAVAILABLE", "recording erasure unavailable")
+		return
+	}
+	rec, err := eraser.Erase(
 		request.Context(),
 		session.principal.TenantID,
 		session.principal.Actor,

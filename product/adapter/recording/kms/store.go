@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 
@@ -29,15 +30,18 @@ import (
 const (
 	contentAlgorithm       = "aes-256-gcm"
 	storeDirectoryName     = "recordings-kms-v1"
+	erasedDirectoryName    = "recordings-kms-v1-erased"
 	maxWrappedDataKeyBytes = 64 << 10
 	maxSegmentDocumentSize = 128 << 10
 )
 
 type Store struct {
 	directory string
+	erasedDir string
 	provider  *secretref.BoundEnvelopeKeyProvider
 	bindings  *secretref.EnvelopeBindingSet
 	random    io.Reader
+	locks     [64]sync.Mutex
 }
 
 func New(root string, provider secretref.EnvelopeKeyProvider, bindings *secretref.EnvelopeBindingSet) (*Store, error) {
@@ -55,11 +59,87 @@ func New(root string, provider secretref.EnvelopeKeyProvider, bindings *secretre
 	if err := ensurePrivateDirectory(directory); err != nil {
 		return nil, err
 	}
+	erasedDir := filepath.Join(root, erasedDirectoryName)
+	if err := ensurePrivateDirectory(erasedDir); err != nil {
+		return nil, err
+	}
 	bound, err := secretref.NewBoundEnvelopeKeyProvider(provider)
 	if err != nil {
 		return nil, product.ErrInvalid
 	}
-	return &Store{directory: directory, provider: bound, bindings: bindings, random: rand.Reader}, nil
+	return &Store{directory: directory, erasedDir: erasedDir, provider: bound, bindings: bindings, random: rand.Reader}, nil
+}
+
+func (s *Store) recordingLock(tenantID, recordingID string) *sync.Mutex {
+	identity, _ := canonicalJSON(recordingDirectoryIdentity{Schema: directoryIdentitySchema, TenantID: tenantID, RecordingID: recordingID})
+	sum := sha256.Sum256(identity)
+	return &s.locks[int(sum[0])%len(s.locks)]
+}
+
+func (s *Store) erasedMarkerPath(tenantID, recordingID string) string {
+	identity, _ := canonicalJSON(recordingDirectoryIdentity{Schema: directoryIdentitySchema, TenantID: tenantID, RecordingID: recordingID})
+	sum := sha256.Sum256(identity)
+	return filepath.Join(s.erasedDir, hex.EncodeToString(sum[:])+".erased")
+}
+
+func (s *Store) isErasedLocked(tenantID, recordingID string) (bool, error) {
+	exists, err := privateDirectoryState(s.erasedDir)
+	if err != nil {
+		return false, product.ErrStoreUnavailable
+	}
+	if !exists {
+		return false, nil
+	}
+	info, err := os.Lstat(s.erasedMarkerPath(tenantID, recordingID))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o600 {
+		return false, product.ErrStoreUnavailable
+	}
+	return true, nil
+}
+
+func (s *Store) writeErasedMarkerLocked(tenantID, recordingID string) error {
+	if err := ensurePrivateDirectory(s.erasedDir); err != nil {
+		return product.ErrStoreUnavailable
+	}
+	markerPath := s.erasedMarkerPath(tenantID, recordingID)
+	fd, err := unix.Open(markerPath, unix.O_WRONLY|unix.O_CREAT|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return product.ErrStoreUnavailable
+	}
+	file := os.NewFile(uintptr(fd), "kms-recording-erased-marker")
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	if syncErr != nil || closeErr != nil {
+		return product.ErrStoreUnavailable
+	}
+	dir, err := os.Open(s.erasedDir)
+	if err != nil {
+		return product.ErrStoreUnavailable
+	}
+	dirSyncErr := dir.Sync()
+	dirCloseErr := dir.Close()
+	if dirSyncErr != nil || dirCloseErr != nil {
+		return product.ErrStoreUnavailable
+	}
+	return nil
+}
+
+// FenceRecording durably fences (tenantID, recordingID) so concurrent or late
+// segment writes and reads fail closed even across process restarts.
+func (s *Store) FenceRecording(ctx context.Context, tenantID, recordingID string) error {
+	if s == nil || ctx == nil || !validID(tenantID) || !validID(recordingID) {
+		return product.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
+	return s.writeErasedMarkerLocked(tenantID, recordingID)
 }
 
 func (s *Store) CreateKeyReference(ctx context.Context, tenantID, recordingID string) (string, error) {
@@ -98,6 +178,14 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
+	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil {
+		return "", err
+	} else if erased {
+		return "", product.ErrControlStale
 	}
 	handle, binding, err := s.resolveHandleForOpen(tenantID, keyReference)
 	if err != nil {
@@ -150,7 +238,7 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 	fd, err := unix.Open(filePath, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		if errors.Is(err, unix.EEXIST) {
-			existing, readErr := s.ReadSegment(ctx, tenantID, recordingID, keyReference, sequence, reference)
+			existing, readErr := s.readSegmentLocked(ctx, tenantID, recordingID, keyReference, sequence, reference)
 			if readErr != nil {
 				return "", readErr
 			}
@@ -163,10 +251,23 @@ func (s *Store) PutSegment(ctx context.Context, tenantID, recordingID, keyRefere
 		return "", product.ErrStoreUnavailable
 	}
 	file := os.NewFile(uintptr(fd), "kms-recording-segment")
-	defer file.Close()
-	if err := writeFull(ctx, file, encoded); err != nil || file.Sync() != nil {
+	writeErr := writeFull(ctx, file, encoded)
+	syncErr := error(nil)
+	if writeErr == nil {
+		syncErr = file.Sync()
+	}
+	_ = file.Close()
+	if writeErr != nil || syncErr != nil {
 		_ = os.Remove(filePath)
 		return "", product.ErrStoreUnavailable
+	}
+	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil || erased {
+		_ = os.Remove(filePath)
+		_ = os.Remove(filepath.Dir(filePath))
+		if err != nil {
+			return "", err
+		}
+		return "", product.ErrControlStale
 	}
 	return reference, nil
 }
@@ -178,6 +279,18 @@ func (s *Store) ReadSegment(ctx context.Context, tenantID, recordingID, keyRefer
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
+	if erased, err := s.isErasedLocked(tenantID, recordingID); err != nil {
+		return nil, err
+	} else if erased {
+		return nil, product.ErrControlStale
+	}
+	return s.readSegmentLocked(ctx, tenantID, recordingID, keyReference, sequence, reference)
+}
+
+func (s *Store) readSegmentLocked(ctx context.Context, tenantID, recordingID, keyReference string, sequence int64, reference string) ([]byte, error) {
 	handle, binding, err := s.resolveHandleForOpen(tenantID, keyReference)
 	if err != nil {
 		return nil, err
@@ -233,6 +346,9 @@ func (s *Store) DeleteSegments(ctx context.Context, tenantID, recordingID, keyRe
 	if err := s.validateHandleForCleanup(tenantID, keyReference); err != nil {
 		return err
 	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
 	paths := make([]string, 0, len(references))
 	for _, reference := range references {
 		filePath, ok := s.segmentPath(tenantID, recordingID, reference)
@@ -272,6 +388,12 @@ func (s *Store) DeleteRecording(ctx context.Context, tenantID, recordingID, keyR
 	if err := s.validateHandleForCleanup(tenantID, keyReference); err != nil {
 		return err
 	}
+	lock := s.recordingLock(tenantID, recordingID)
+	lock.Lock()
+	defer lock.Unlock()
+	if err := s.writeErasedMarkerLocked(tenantID, recordingID); err != nil {
+		return err
+	}
 	directory := s.recordingDirectory(tenantID, recordingID)
 	exists, err := privateDirectoryState(directory)
 	if err != nil {
@@ -281,8 +403,13 @@ func (s *Store) DeleteRecording(ctx context.Context, tenantID, recordingID, keyR
 		return nil
 	}
 	entries, err := os.ReadDir(directory)
-	if err != nil || len(entries) > product.MaxRecordingSegments {
+	if err != nil {
 		return product.ErrStoreUnavailable
+	}
+	hasMore := false
+	if len(entries) > product.MaxRecordingSegments {
+		entries = entries[:product.MaxRecordingSegments]
+		hasMore = true
 	}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -298,6 +425,9 @@ func (s *Store) DeleteRecording(ctx context.Context, tenantID, recordingID, keyR
 		if err := os.Remove(filepath.Join(directory, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return product.ErrStoreUnavailable
 		}
+	}
+	if hasMore {
+		return product.ErrStoreUnavailable
 	}
 	if err := os.Remove(directory); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return product.ErrStoreUnavailable
@@ -460,3 +590,4 @@ func validID(value string) bool {
 }
 
 var _ product.RecordingContentStore = (*Store)(nil)
+var _ product.RecordingErasureFencer = (*Store)(nil)

@@ -536,6 +536,25 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      operationId: deleteRecording
+      summary: Idempotently fence and permanently erase a Product recording and all encrypted segments
+      parameters:
+        - $ref: '#/components/parameters/RecordingID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Recording erased and confirmed in deleted state
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/product-v1alpha1.schema.json#/$defs/Recording
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unsupported'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/workspaces/{workspace_id}/agent-runs:
     post:
       operationId: createAgentRun

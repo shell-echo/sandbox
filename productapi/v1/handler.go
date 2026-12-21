@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/shell-echo/sandbox/product"
 	"github.com/shell-echo/sandbox/productapi"
@@ -25,6 +26,7 @@ type Handler struct {
 	sessions      *product.SessionService
 	grants        *product.GrantService
 	catalog       *product.CatalogService
+	recordings    atomic.Pointer[product.RecordingService]
 	slots         *product.SlotService
 	capabilities  CapabilitySource
 }
@@ -67,10 +69,26 @@ func NewHandlerWithCapabilities(application *product.Application, controls *prod
 }
 
 func NewHandlerWithSlots(application *product.Application, controls *product.ControlService, sessions *product.SessionService, grants *product.GrantService, catalog *product.CatalogService, slots *product.SlotService, capabilities CapabilitySource, authenticator productapi.Authenticator, requestIDs product.IDGenerator) (*Handler, error) {
+	return NewHandlerWithRecordings(application, controls, sessions, grants, catalog, nil, slots, capabilities, authenticator, requestIDs)
+}
+
+func NewHandlerWithRecordings(application *product.Application, controls *product.ControlService, sessions *product.SessionService, grants *product.GrantService, catalog *product.CatalogService, recordings *product.RecordingService, slots *product.SlotService, capabilities CapabilitySource, authenticator productapi.Authenticator, requestIDs product.IDGenerator) (*Handler, error) {
 	if application == nil || productapi.IsNilAuthenticator(authenticator) || requestIDs == nil {
 		return nil, product.ErrInvalid
 	}
-	return &Handler{application: application, controls: controls, sessions: sessions, grants: grants, catalog: catalog, slots: slots, capabilities: capabilities, authenticator: authenticator, requestIDs: requestIDs}, nil
+	h := &Handler{application: application, controls: controls, sessions: sessions, grants: grants, catalog: catalog, slots: slots, capabilities: capabilities, authenticator: authenticator, requestIDs: requestIDs}
+	h.recordings.Store(recordings)
+	return h, nil
+}
+
+// BindRecordings attaches a composed RecordingService to an existing Handler
+// so DELETE /api/v1/recordings/{recording_id} is enabled once recording ports
+// are verified and composed.
+func (h *Handler) BindRecordings(recordings *product.RecordingService) {
+	if h == nil {
+		return
+	}
+	h.recordings.Store(recordings)
 }
 
 func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -118,6 +136,8 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		h.sessionsRoute(writer, request, principal, requestID)
 	case request.Method == http.MethodGet && (strings.Contains(request.URL.Path, "/artifacts") || strings.Contains(request.URL.Path, "/recordings")):
 		h.catalogRoute(writer, request, principal, requestID)
+	case request.Method == http.MethodDelete && strings.HasPrefix(request.URL.Path, "/api/v1/recordings/"):
+		h.deleteRecordingRoute(writer, request, principal, requestID)
 	case (request.Method == http.MethodGet || request.Method == http.MethodPut) && strings.Contains(request.URL.Path, "/slots/"):
 		h.slotRoute(writer, request, principal, requestID)
 	case request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/api/v1/workspaces/"):
@@ -247,6 +267,46 @@ func (h *Handler) catalogRoute(writer http.ResponseWriter, request *http.Request
 		items = append(items, toRecording(item))
 	}
 	writeJSON(writer, http.StatusOK, RecordingPage{Items: items, NextCursor: page.NextCursor})
+}
+
+func (h *Handler) deleteRecordingRoute(writer http.ResponseWriter, request *http.Request, principal productapi.Principal, requestID string) {
+	identifier, exact := singleIdentifier(request.URL.Path, "/api/v1/recordings/")
+	if !exact {
+		writeError(writer, http.StatusNotFound, "PRODUCT_NOT_FOUND", "resource not found", false, requestID)
+		return
+	}
+	if principal.Role != productapi.RoleOwner {
+		writeError(writer, http.StatusForbidden, "PRODUCT_FORBIDDEN", "action is forbidden", false, requestID)
+		return
+	}
+	if request.URL.RawQuery != "" {
+		writeError(writer, http.StatusBadRequest, "PRODUCT_INVALID_REQUEST", "unexpected query parameters", false, requestID)
+		return
+	}
+	idempotencyKey, ok := singleHeader(request, "Idempotency-Key")
+	if !ok || !validIdempotencyKeyHeader(idempotencyKey) {
+		writeError(writer, http.StatusBadRequest, "PRODUCT_INVALID_REQUEST", "exactly one valid idempotency key is required", false, requestID)
+		return
+	}
+	if request.Body != nil {
+		var probe [1]byte
+		n, err := request.Body.Read(probe[:])
+		if n > 0 || (err != nil && !errors.Is(err, io.EOF)) {
+			writeError(writer, http.StatusBadRequest, "PRODUCT_INVALID_REQUEST", "delete recording must not include a request body", false, requestID)
+			return
+		}
+	}
+	recordings := h.recordings.Load()
+	if recordings == nil {
+		writeApplicationError(writer, product.ErrCapabilityUnsupported, requestID)
+		return
+	}
+	erased, err := recordings.Erase(request.Context(), principal.TenantID, principal.Actor, identifier)
+	if err != nil {
+		writeApplicationError(writer, err, requestID)
+		return
+	}
+	writeJSON(writer, http.StatusOK, toRecording(erased))
 }
 
 func parseCatalogListPath(value string) (string, string, bool) {
@@ -784,4 +844,16 @@ func rejectDuplicateMembers(document []byte) error {
 		return errors.New("request contains trailing JSON")
 	}
 	return nil
+}
+
+func validIdempotencyKeyHeader(value string) bool {
+	if len(value) < 1 || len(value) > 128 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < 0x21 || value[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }

@@ -110,6 +110,49 @@ type RecordingContentStore interface {
 	DeleteRecording(context.Context, string, string, string) error
 }
 
+// RecordingErasureFencer is optionally implemented by RecordingContentStore
+// backends to durably fence a recording against concurrent or late segment
+// writes before and after content erasure.
+type RecordingErasureFencer interface {
+	FenceRecording(ctx context.Context, tenantID, recordingID string) error
+}
+
+// RecordingErasureCommand records an authorized caller's intent to permanently
+// erase a recording and all associated segments.
+type RecordingErasureCommand struct {
+	TenantID    string
+	RecordingID string
+	Actor       ActorRef
+	RequestedAt time.Time
+	AuditID     string
+}
+
+// RecordingErasurePlan carries the fenced recording snapshot and key reference
+// needed to purge encrypted storage content before marking the catalog deleted.
+type RecordingErasurePlan struct {
+	Recording      Recording
+	KeyReference   string
+	AlreadyDeleted bool
+}
+
+// WorkspaceRecordingErasureResult summarizes workspace-scoped recording erasure
+// for upstream compliance reconciliation (preserving DB ON DELETE RESTRICT).
+type WorkspaceRecordingErasureResult struct {
+	WorkspaceID    string
+	ErasedIDs      []string
+	RemainingCount int
+}
+
+// RecordingErasureCatalogStore is a focused optional capability interface on
+// CatalogStore providing atomic erasure fencing, segment-row purge on
+// completion, and active workspace recording enumeration.
+type RecordingErasureCatalogStore interface {
+	BeginRecordingErasure(ctx context.Context, cmd RecordingErasureCommand) (RecordingErasurePlan, error)
+	CompleteRecordingErasure(ctx context.Context, tenantID, recordingID string, deletedAt time.Time) (Recording, error)
+	ListWorkspaceActiveRecordings(ctx context.Context, tenantID string, actor ActorRef, workspaceID string, limit int) ([]Recording, error)
+	CountWorkspaceActiveRecordings(ctx context.Context, tenantID string, actor ActorRef, workspaceID string) (int, error)
+}
+
 type Redactor interface {
 	Redact(context.Context, []byte) ([]byte, error)
 }
@@ -231,11 +274,19 @@ func (s *RecordingService) Append(ctx context.Context, tenantID string, actor Ac
 	digest := chainedRecordingDigest(previous, redacted)
 	reference, err := s.content.PutSegment(ctx, tenantID, recordingID, record.KeyReference, sequence, redacted)
 	if err != nil {
+		if errors.Is(err, ErrControlStale) {
+			return Recording{}, ErrControlStale
+		}
 		return Recording{}, ErrStoreUnavailable
 	}
 	now := s.clock().UTC()
 	updated, err := s.store.AppendRecordingSegment(ctx, tenantID, recordingID, sequence, reference, digest, previous, int64(len(redacted)), now, now)
-	return updated.Recording, err
+	if err != nil {
+		// Clean up orphan segment written before a concurrent erasure/conflict rejected DB commit.
+		_ = s.content.DeleteSegments(context.WithoutCancel(ctx), tenantID, recordingID, record.KeyReference, []string{reference})
+		return Recording{}, err
+	}
+	return updated.Recording, nil
 }
 
 func (s *RecordingService) Finalize(ctx context.Context, tenantID string, actor ActorRef, recordingID string) (Recording, error) {
@@ -464,7 +515,13 @@ func (s *RecordingService) CleanupExpired(ctx context.Context, limit int) (int, 
 		return 0, err
 	}
 	cleaned := 0
+	fencer, hasFencer := s.content.(RecordingErasureFencer)
 	for _, item := range items {
+		if hasFencer {
+			if err := fencer.FenceRecording(ctx, item.TenantID, item.RecordingID); err != nil {
+				return cleaned, ErrStoreUnavailable
+			}
+		}
 		if err := s.content.DeleteRecording(ctx, item.TenantID, item.RecordingID, item.KeyReference); err != nil {
 			return cleaned, ErrStoreUnavailable
 		}
@@ -474,6 +531,101 @@ func (s *RecordingService) CleanupExpired(ctx context.Context, limit int) (int, 
 		cleaned++
 	}
 	return cleaned, nil
+}
+
+// Erase authorizes the caller, atomically fences the recording in the catalog
+// and content store against late segment writes or replay, permanently deletes
+// all encrypted segments and orphans, purges segment metadata rows, and marks
+// the recording deleted. Repeated calls on an already-deleted recording are
+// idempotent and return the deleted Recording.
+func (s *RecordingService) Erase(ctx context.Context, tenantID string, actor ActorRef, recordingID string) (Recording, error) {
+	if s == nil || ctx == nil || !validIdentifier(tenantID) || actor.Validate() != nil || !validIdentifier(recordingID) {
+		return Recording{}, ErrInvalid
+	}
+	erasureStore, ok := s.store.(RecordingErasureCatalogStore)
+	if !ok {
+		return Recording{}, ErrCapabilityUnsupported
+	}
+	fencer, hasFencer := s.content.(RecordingErasureFencer)
+	if !hasFencer {
+		return Recording{}, ErrCapabilityUnsupported
+	}
+	auditID, err := s.ids.NewID("aud")
+	if err != nil {
+		return Recording{}, ErrStoreUnavailable
+	}
+	now := s.clock().UTC()
+	plan, err := erasureStore.BeginRecordingErasure(ctx, RecordingErasureCommand{
+		TenantID:    tenantID,
+		RecordingID: recordingID,
+		Actor:       actor,
+		RequestedAt: now,
+		AuditID:     auditID,
+	})
+	if err != nil {
+		return Recording{}, err
+	}
+	if plan.AlreadyDeleted {
+		if err := fencer.FenceRecording(ctx, tenantID, recordingID); err != nil {
+			return Recording{}, ErrStoreUnavailable
+		}
+		return plan.Recording, nil
+	}
+	if err := fencer.FenceRecording(ctx, tenantID, recordingID); err != nil {
+		return Recording{}, ErrStoreUnavailable
+	}
+	if plan.KeyReference != "" {
+		if err := s.content.DeleteRecording(ctx, tenantID, recordingID, plan.KeyReference); err != nil {
+			return Recording{}, ErrStoreUnavailable
+		}
+	}
+	return erasureStore.CompleteRecordingErasure(ctx, tenantID, recordingID, s.clock().UTC())
+}
+
+// ListWorkspaceActiveRecordings lists non-deleted recordings belonging to
+// workspaceID for compliance erasure reconciliation.
+func (s *RecordingService) ListWorkspaceActiveRecordings(ctx context.Context, tenantID string, actor ActorRef, workspaceID string, limit int) ([]Recording, error) {
+	if s == nil || ctx == nil || !validIdentifier(tenantID) || actor.Validate() != nil || !validIdentifier(workspaceID) || limit < 1 || limit > MaxCatalogPageSize {
+		return nil, ErrInvalid
+	}
+	erasureStore, ok := s.store.(RecordingErasureCatalogStore)
+	if !ok {
+		return nil, ErrCapabilityUnsupported
+	}
+	return erasureStore.ListWorkspaceActiveRecordings(ctx, tenantID, actor, workspaceID, limit)
+}
+
+// EraseWorkspaceRecordings erases up to limit active recordings on workspaceID
+// through the fenced Erase pipeline and reports any remaining count so callers
+// can reconcile full-tree erasure cleanly while preserving ON DELETE RESTRICT.
+func (s *RecordingService) EraseWorkspaceRecordings(ctx context.Context, tenantID string, actor ActorRef, workspaceID string, limit int) (WorkspaceRecordingErasureResult, error) {
+	if s == nil || ctx == nil || !validIdentifier(tenantID) || actor.Validate() != nil || !validIdentifier(workspaceID) || limit < 1 || limit > MaxCatalogPageSize {
+		return WorkspaceRecordingErasureResult{}, ErrInvalid
+	}
+	erasureStore, ok := s.store.(RecordingErasureCatalogStore)
+	if !ok {
+		return WorkspaceRecordingErasureResult{}, ErrCapabilityUnsupported
+	}
+	active, err := erasureStore.ListWorkspaceActiveRecordings(ctx, tenantID, actor, workspaceID, limit)
+	if err != nil {
+		return WorkspaceRecordingErasureResult{}, err
+	}
+	res := WorkspaceRecordingErasureResult{
+		WorkspaceID: workspaceID,
+		ErasedIDs:   make([]string, 0, len(active)),
+	}
+	for _, item := range active {
+		if _, err := s.Erase(ctx, tenantID, actor, item.ID); err != nil {
+			return res, err
+		}
+		res.ErasedIDs = append(res.ErasedIDs, item.ID)
+	}
+	remainingCount, err := erasureStore.CountWorkspaceActiveRecordings(ctx, tenantID, actor, workspaceID)
+	if err != nil {
+		return res, err
+	}
+	res.RemainingCount = remainingCount
+	return res, nil
 }
 
 type PatternRedactor struct{ patterns [][]byte }

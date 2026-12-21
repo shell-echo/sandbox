@@ -100,6 +100,17 @@ export interface CodeContextDeleteResult {
     deleted: boolean;
 }
 export type ComposableAccessMode = "view" | "control";
+export type SlotFrameFormat = "png" | "webp";
+export type SlotFrameSurface = "auto" | "desktop_display" | "browser_page";
+export interface ObservationFeatures {
+    frame_capture: boolean;
+    frame_formats?: SlotFrameFormat[];
+    frame_surfaces?: Array<Exclude<SlotFrameSurface, "auto">>;
+    terminal_stream: boolean;
+    webrtc: boolean;
+    human_control: boolean;
+    recording: boolean;
+}
 export interface ComposableCapability {
     id: string;
     version?: string;
@@ -113,19 +124,46 @@ export interface ComposableCapability {
     default_access_mode?: ComposableAccessMode;
     web_accessible: boolean;
     composite_provides?: string[];
+    observation_features?: ObservationFeatures;
 }
 export interface ComposableSlot {
     capability: string;
     slot_id: string;
+    slot_generation?: number;
     access_mode?: ComposableAccessMode;
     state: string;
     web_accessible: boolean;
     created_at: string;
 }
+export interface CaptureSlotFrameOptions extends ComposableGenerationPrecondition {
+    expectedSlotGeneration?: number;
+    maxWidth?: number;
+    format?: SlotFrameFormat;
+    surface?: SlotFrameSurface;
+    targetId?: string;
+    ifNoneMatch?: string;
+    timeoutMs?: number;
+}
+export interface SlotFrameResult {
+    data: Uint8Array;
+    contentType: string;
+    format: SlotFrameFormat;
+    generation: number;
+    slotGeneration: number;
+    frameSeq: number;
+    capturedAt: string;
+    etag?: string;
+    notModified: boolean;
+    surface?: string;
+    width: number;
+    height: number;
+    targetId?: string;
+}
 export interface ComposableWorkspace {
     id: string;
     generation: number;
     state: string;
+    network_policy_ref?: string;
     slots: ComposableSlot[];
     created_at: string;
     updated_at: string;
@@ -173,6 +211,7 @@ export interface ComposableSnapshotDeleteResult {
 export interface CreateComposableWorkspaceOptions {
     id: string;
     capabilities: string[];
+    networkPolicyRef?: string;
 }
 export interface ComposableGenerationPrecondition {
     expectedGeneration?: number;
@@ -181,6 +220,55 @@ export interface ComposableGenerationPrecondition {
 export interface AttachComposableSlotOptions extends ComposableGenerationPrecondition {
     capability: string;
     accessMode?: ComposableAccessMode;
+}
+export type LiveProtocolProfile = "product-terminal.v1" | "product-browser-live.v1" | "product-desktop.v1";
+export interface IssueComposableConnectionOptions extends ComposableGenerationPrecondition {
+    expectedSlotGeneration?: number;
+    protocolProfile: LiveProtocolProfile;
+    accessMode?: ComposableAccessMode;
+    expiresInSeconds?: number;
+    controlLeaseId?: string;
+    controlLeaseTTLSeconds?: number;
+    takeover?: boolean;
+}
+export interface ComposableLiveConnection {
+    connection_id: string;
+    workspace_id: string;
+    workspace_generation: number;
+    slot: string;
+    slot_generation: number;
+    protocol_profile: LiveProtocolProfile;
+    access_mode: ComposableAccessMode;
+    gateway_uri: string;
+    connection_ticket: string;
+    expires_at: string;
+    control_lease_id?: string;
+    control_fence?: number;
+    control_lease_expires_at?: string;
+}
+export interface ComposableConnectionRevokeResult {
+    connection_id: string;
+    revoked: boolean;
+}
+export interface AcquireComposableControlLeaseOptions extends ComposableGenerationPrecondition {
+    expectedSlotGeneration?: number;
+    ttlSeconds?: number;
+    force?: boolean;
+}
+export interface ComposableControlLease {
+    control_lease_id: string;
+    workspace_id: string;
+    workspace_generation: number;
+    slot: string;
+    slot_generation: number;
+    holder_subject: string;
+    control_fence: number;
+    acquired_at: string;
+    expires_at: string;
+}
+export interface ComposableControlLeaseReleaseResult {
+    control_lease_id: string;
+    released: boolean;
 }
 export interface IssueComposableGrantOptions {
     accessMode?: ComposableAccessMode;
@@ -304,4 +392,10 @@ export declare class SandboxClient {
     listSnapshots(workspaceId?: string): Promise<ComposableSnapshot[]>;
     restoreSnapshot(workspaceId: string, snapshotId: string, options?: ComposableGenerationPrecondition): Promise<ComposableSnapshot>;
     deleteSnapshot(snapshotId: string): Promise<ComposableSnapshotDeleteResult>;
+    captureSlotFrame(workspaceId: string, slot: string, options?: CaptureSlotFrameOptions): Promise<SlotFrameResult>;
+    issueComposableConnection(workspaceId: string, slot: string, options: IssueComposableConnectionOptions): Promise<ComposableLiveConnection>;
+    revokeComposableConnection(connectionId: string): Promise<ComposableConnectionRevokeResult>;
+    acquireComposableControlLease(workspaceId: string, slot: string, options?: AcquireComposableControlLeaseOptions): Promise<ComposableControlLease>;
+    renewComposableControlLease(controlLeaseId: string, ttlSeconds?: number): Promise<ComposableControlLease>;
+    releaseComposableControlLease(controlLeaseId: string): Promise<ComposableControlLeaseReleaseResult>;
 }
