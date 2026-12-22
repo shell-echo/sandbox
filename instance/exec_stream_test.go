@@ -178,4 +178,49 @@ func TestExecJobIncrementalStreamingCancelAndIdleTimeout(t *testing.T) {
 	if _, err := jobSvc.StartExecJob(ctx, inst.ID, instance.ExecJobRequest{Command: "echo hi", IdleTimeoutSeconds: -1}); !errors.Is(err, instance.ErrInvalidSpec) {
 		t.Fatalf("expected ErrInvalidSpec for negative idle_timeout_seconds, got %v", err)
 	}
+
+	// 7. Durable harness client_call_id idempotency & lookup.
+	first, err := jobSvc.StartExecJob(ctx, inst.ID, instance.ExecJobRequest{
+		Command:      "stream-two",
+		ClientCallID: "call:turn-1:tool-42",
+	})
+	if err != nil {
+		t.Fatalf("StartExecJob with client_call_id: %v", err)
+	}
+	if first.ClientCallID != "call:turn-1:tool-42" {
+		t.Fatalf("expected client_call_id echoed, got %q", first.ClientCallID)
+	}
+	replayed, err := jobSvc.StartExecJob(ctx, inst.ID, instance.ExecJobRequest{
+		Command:      "stream-two",
+		ClientCallID: "call:turn-1:tool-42",
+	})
+	if err != nil {
+		t.Fatalf("idempotent StartExecJob replay: %v", err)
+	}
+	if replayed.JobID != first.JobID {
+		t.Fatalf("expected idempotent replay to return same job_id %q, got %q", first.JobID, replayed.JobID)
+	}
+	if _, err := jobSvc.StartExecJob(ctx, inst.ID, instance.ExecJobRequest{
+		Command:      "different-command",
+		ClientCallID: "call:turn-1:tool-42",
+	}); !errors.Is(err, instance.ErrAlreadyExists) {
+		t.Fatalf("expected ErrAlreadyExists on conflicting client_call_id reuse, got %v", err)
+	}
+	lookupSvc, ok := svc.(instance.ExecJobLookupService)
+	if !ok {
+		t.Fatalf("expected service to implement ExecJobLookupService")
+	}
+	lookedUp, err := lookupSvc.LookupExecJobByCallID(ctx, inst.ID, "call:turn-1:tool-42", 0)
+	if err != nil {
+		t.Fatalf("LookupExecJobByCallID: %v", err)
+	}
+	if lookedUp.JobID != first.JobID {
+		t.Fatalf("expected lookup job_id %q, got %q", first.JobID, lookedUp.JobID)
+	}
+	if _, err := jobSvc.StartExecJob(ctx, inst.ID, instance.ExecJobRequest{
+		Command:      "stream-two",
+		ClientCallID: "bad call/id",
+	}); !errors.Is(err, instance.ErrInvalidSpec) {
+		t.Fatalf("expected ErrInvalidSpec for unsafe client_call_id, got %v", err)
+	}
 }

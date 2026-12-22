@@ -69,7 +69,7 @@ type Options struct {
 
 func isAllowedOCIRuntime(name string) bool {
 	switch name {
-	case "", "runc", "runsc", "kata", "kata-runtime", "kata-qemu", "kata-clh", "kata-fc", "sysbox-runc":
+	case "", "runc", "runsc", "kata", "kata-runtime", "kata-qemu", "kata-qemu-runtime-rs", "kata-clh", "kata-clh-runtime-rs", "kata-dragonball", "kata-fc", "sysbox-runc":
 		return true
 	default:
 		return false

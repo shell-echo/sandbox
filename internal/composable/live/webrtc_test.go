@@ -165,6 +165,7 @@ func TestLiveWebRTCDesktop_SignalingControlChannelFencingAndRevocation(t *testin
 		AdapterKind:         composable.AdapterDesktop,
 		ProtocolProfile:     ProtocolDesktop,
 		AccessMode:          composable.AccessModeControl,
+		AllowControl:        true,
 	})
 	if err != nil {
 		t.Fatalf("IssueConnection(desktop): %v", err)
@@ -751,6 +752,7 @@ func TestLiveWebRTCBrowserAndPersistentDesktop_CoordinateScalingInputAndRevocati
 		AdapterKind:         composable.AdapterDesktop,
 		ProtocolProfile:     ProtocolBrowserLive,
 		AccessMode:          composable.AccessModeControl,
+		AllowControl:        true,
 	})
 	if err != nil {
 		t.Fatalf("IssueConnection browser: %v", err)
@@ -897,6 +899,7 @@ func TestLiveWebRTCBrowserAndPersistentDesktop_CoordinateScalingInputAndRevocati
 		AdapterKind:         composable.AdapterDesktop,
 		ProtocolProfile:     ProtocolDesktop,
 		AccessMode:          composable.AccessModeControl,
+		AllowControl:        true,
 	})
 	if err != nil {
 		t.Fatalf("IssueConnection desktop: %v", err)

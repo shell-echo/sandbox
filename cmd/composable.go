@@ -350,6 +350,7 @@ func newComposableRuntime(
 		slotFrameCapturer   composable.SlotFrameCapturer
 		slotFrameProber     composable.FrameSurfaceReadinessProber
 		slotPTYOpener       composable.SlotPTYOpener
+		slotRFBOpener       composable.SlotRFBOpener
 		slotLiveMedia       composable.SlotLiveMediaDriver
 	)
 	if isDocker {
@@ -361,6 +362,7 @@ func newComposableRuntime(
 			slotFrameProber = adapter
 		}
 		slotPTYOpener = adapter
+		slotRFBOpener = adapter
 		slotLiveMedia = adapter
 	}
 	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
@@ -560,6 +562,7 @@ func newComposableRuntime(
 		composable.WithSlotInteractiveExecutor(slotInteractiveExec),
 		composable.WithSlotFrameCapturer(slotFrameCapturer),
 		composable.WithSlotPTYOpener(slotPTYOpener),
+		composable.WithSlotRFBOpener(slotRFBOpener),
 		composable.WithNetworkPolicies(networkPolicySummaries, egressEnabled),
 		composable.WithFrameCapturePolicy(composable.FrameCapturePolicyFromConfig(compCfg)),
 		composable.WithRequireRecovery(true),
@@ -607,6 +610,7 @@ func newComposableRuntime(
 		ls, err := live.NewServer(live.ServerConfig{
 			Host:            compCfg.Live.Host,
 			Port:            compCfg.Live.Port,
+			RFBEnabled:      compCfg.Live.EffectiveRFBEnabled(),
 			WebRTCEnabled:   compCfg.Live.WebRTCEnabled,
 			AllowedOrigins:  append([]string(nil), compCfg.Live.AllowedOrigins...),
 			TicketTTL:       time.Duration(compCfg.Live.TicketTTLSeconds) * time.Second,
@@ -616,6 +620,7 @@ func newComposableRuntime(
 			IdleTimeout:     time.Duration(compCfg.Live.IdleTimeoutSeconds) * time.Second,
 			Verifier:        liveVerify,
 			PTYOpener:       slotPTYOpener,
+			RFBOpener:       slotRFBOpener,
 			MediaDriver:     slotLiveMedia,
 		})
 		if err != nil {
@@ -629,6 +634,7 @@ func newComposableRuntime(
 		mgrOpts = append(mgrOpts,
 			composable.WithLiveFeatureFlags(composable.LiveFeatureFlags{
 				TerminalStream: liveServer.SupportsTerminal(),
+				RFB:            liveServer.SupportsRFB(),
 				WebRTCDesktop:  deskWebRTC,
 				WebRTCBrowser:  browWebRTC,
 			}),
@@ -936,6 +942,14 @@ func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable
 
 func slotNeedsChromiumSeccomp(capabilityID string, env []string) bool {
 	if capabilityID == composable.PresetBrowser {
+		return true
+	}
+	if capabilityID == composable.PresetDesktop {
+		for _, kv := range env {
+			if kv == "DESKTOP_ENABLE_BROWSER=0" {
+				return false
+			}
+		}
 		return true
 	}
 	if capabilityID == composable.PresetFull {
@@ -1343,6 +1357,14 @@ func (a *dockerSlotExecutorAdapter) OpenSlotPTY(ctx context.Context, slotID, res
 	})
 }
 
+func (a *dockerSlotExecutorAdapter) OpenSlotRFB(ctx context.Context, slotID, resourceKind string, opts composable.SlotRFBOptions) (composable.SlotRFBStream, error) {
+	return a.driver.OpenComposableSlotRFB(ctx, slotID, resourceKind, dockerdriver.SlotRFBOptions{
+		Display: opts.Display,
+		Port:    opts.Port,
+		Socket:  opts.Socket,
+	})
+}
+
 func (a *dockerSlotExecutorAdapter) OpenSlotVideoStream(ctx context.Context, slotID, resourceKind string, opts composable.SlotVideoOptions) (composable.SlotVideoStream, error) {
 	return a.driver.OpenComposableSlotVideoStream(ctx, slotID, resourceKind, dockerdriver.SlotVideoOptions{
 		Display:        opts.Display,
@@ -1479,6 +1501,7 @@ func (v *managerLiveVerifier) VerifyLiveSlot(
 		AdapterKind:         spec.Adapter,
 		Display:             strings.TrimSpace(spec.Env["DISPLAY"]),
 		CDPPort:             9222,
+		RFBPort:             5900,
 		SupportsControl:     spec.SupportsAccessMode(composable.AccessModeControl) && slotMode != composable.AccessModeView,
 	}, nil
 }
@@ -1512,6 +1535,7 @@ var (
 	_ composable.SlotFrameCapturer             = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.FrameSurfaceReadinessProber   = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotPTYOpener                 = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotRFBOpener                 = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotLiveMediaDriver           = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotDesktopInputSessionOpener = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotBrowserLiveOpener         = (*dockerSlotExecutorAdapter)(nil)

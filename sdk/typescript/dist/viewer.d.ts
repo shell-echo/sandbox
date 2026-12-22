@@ -2,10 +2,12 @@ export type ViewerMode = "desktop" | "browser" | "terminal";
 export type ViewerAccessMode = "view" | "control";
 export type ViewerState = "idle" | "connecting" | "connected" | "disconnected" | "revoked" | "failed";
 export type ViewerDisconnectReason = "normal" | "revoked" | "expired" | "network" | "unavailable";
+export declare const PROTOCOL_RFB = "product-rfb.v1";
 export declare const PROTOCOL_DESKTOP = "product-desktop.v1";
 export declare const PROTOCOL_BROWSER_LIVE = "product-browser-live.v1";
 export declare const PROTOCOL_TERMINAL = "product-terminal.v1";
 export declare const TERMINAL_TICKET_SUBPROTOCOL_PREFIX = "product-ticket.";
+export declare const RFB_TICKET_SUBPROTOCOL_PREFIX = "product-ticket.";
 export declare const DESKTOP_CONTROL_CHANNEL = "product-desktop-control.v1";
 export declare const BROWSER_CONTROL_CHANNEL = "product-browser-control.v1";
 /** Wire shape returned by Product API POST /api/v1/workspaces/{id}/sessions/{sid}/connections. */

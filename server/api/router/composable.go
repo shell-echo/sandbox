@@ -1177,6 +1177,30 @@ func (h composableHandler) createSnapshot(c *gonic.Context) {
 	c.Resp(toSnapshotDTO(snap))
 }
 
+func (h composableHandler) workspaceChanges(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	wsID := strings.TrimSpace(c.Param("id"))
+	baselineID := strings.TrimSpace(c.Query("baseline_snapshot_id"))
+	changes, err := h.manager.WorkspaceChangesForTenant(c.Request.Context(), principal.TenantID, wsID, baselineID)
+	if err != nil {
+		if errors.Is(err, composable.ErrSnapshotUnsupported) {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{
+				"code":    "snapshots_unavailable",
+				"message": "workspace changes inspection is not supported by the active storage backend",
+			})
+			return
+		}
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Header("ETag", fmt.Sprintf(`"%d"`, changes.WorkspaceGeneration))
+	c.Resp(changes)
+}
+
 func (h composableHandler) listWorkspaceSnapshots(c *gonic.Context) {
 	principal, ok := middleware.PrincipalFromContext(c)
 	if !ok {
@@ -1612,7 +1636,9 @@ func mapComposableError(err error) error {
 		errors.Is(err, instance.ErrWorkspaceBusy):
 		return internal.ErrInstanceWorkspaceBusy.Wrap(err)
 	case errors.Is(err, instance.ErrWorkspaceProtected),
-		errors.Is(err, composable.ErrSnapshotCorrupted):
+		errors.Is(err, composable.ErrSnapshotCorrupted),
+		errors.Is(err, composable.ErrSnapshotExpired),
+		errors.Is(err, composable.ErrRollbackUnauthorized):
 		return internal.ErrInstanceWorkspaceProtected.Wrap(err)
 	case errors.Is(err, composable.ErrCapacityExceeded),
 		errors.Is(err, gateway.ErrGrantLimitExceed):

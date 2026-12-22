@@ -55,6 +55,7 @@ type createRequest struct {
 	restrictedNetworkDNS  string
 	restrictedNetworkIP   string
 	seccompProfile        string
+	storageOpt            map[string]string
 }
 
 type containerMount struct {
@@ -231,6 +232,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			AutoRemove:     false,
 			ReadonlyRootfs: request.readonly,
 			Tmpfs:          request.tmpfs,
+			StorageOpt:     request.storageOpt,
 			Mounts:         mounts,
 			LogConfig: container.LogConfig{
 				Type:   "local",
@@ -344,12 +346,38 @@ type platformInfoEngine interface {
 }
 
 // PlatformInfo exposes the non-sensitive subset of Docker Engine Info needed
-// to enforce Phase 1 native Linux local Docker boundaries for UDS capabilities.
+// to enforce native Linux local Docker boundaries, OCI runtime verification,
+// and storage-driver quota capability checks.
 type PlatformInfo struct {
-	OSType          string
-	OperatingSystem string
-	SecurityOptions []string
-	Runtimes        []string
+	OSType                  string
+	OperatingSystem         string
+	SecurityOptions         []string
+	Runtimes                []string
+	StorageDriver           string
+	StorageOptSizeSupported bool
+}
+
+func detectStorageOptSizeSupport(driver string, status [][2]string) bool {
+	switch strings.ToLower(strings.TrimSpace(driver)) {
+	case "btrfs", "zfs":
+		return true
+	case "overlay2", "overlayfs":
+		backingFS := ""
+		hasPQuota := false
+		for _, kv := range status {
+			k := strings.ToLower(strings.TrimSpace(kv[0]))
+			v := strings.ToLower(strings.TrimSpace(kv[1]))
+			if k == "backing filesystem" {
+				backingFS = v
+			}
+			if strings.Contains(k, "quota") || strings.Contains(v, "pquota") || strings.Contains(v, "prjquota") {
+				hasPQuota = true
+			}
+		}
+		return backingFS == "xfs" && hasPQuota
+	default:
+		return false
+	}
 }
 
 func (e *mobyEngine) info(ctx context.Context) (PlatformInfo, error) {
@@ -363,10 +391,12 @@ func (e *mobyEngine) info(ctx context.Context) (PlatformInfo, error) {
 	}
 	slices.Sort(runtimes)
 	return PlatformInfo{
-		OSType:          res.Info.OSType,
-		OperatingSystem: res.Info.OperatingSystem,
-		SecurityOptions: append([]string(nil), res.Info.SecurityOptions...),
-		Runtimes:        runtimes,
+		OSType:                  res.Info.OSType,
+		OperatingSystem:         res.Info.OperatingSystem,
+		SecurityOptions:         append([]string(nil), res.Info.SecurityOptions...),
+		Runtimes:                runtimes,
+		StorageDriver:           res.Info.Driver,
+		StorageOptSizeSupported: detectStorageOptSizeSupport(res.Info.Driver, res.Info.DriverStatus),
 	}, nil
 }
 

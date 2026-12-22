@@ -326,6 +326,7 @@ type Manager struct {
 	sessionHook        WorkspaceSessionHook
 	snapshotter        WorkspaceSnapshotter
 	snapshots          *SnapshotStore
+	snapshotPolicy     SnapshotSecurityPolicy
 	slotExec           SlotExecutor
 	slotInteractive    *slotInteractiveBridge
 	codePool           *instance.CodeKernelPool
@@ -334,6 +335,7 @@ type Manager struct {
 	framePolicySet     bool
 	frameCoord         *frameCaptureCoordinator
 	ptyOpener          SlotPTYOpener
+	rfbOpener          SlotRFBOpener
 	liveFeatures       LiveFeatureFlags
 	networkPolicies    map[string]NetworkPolicySummary
 	networkPolicyOrder []string
@@ -2065,6 +2067,9 @@ func (m *Manager) DestroyWorkspaceForTenant(ctx context.Context, tenantID, works
 
 	m.closeCodeContextsForWorkspace(wsTenantID, workspaceID)
 	m.clearWorkspaceActivity(wsTenantID, workspaceID)
+	if m.snapshotPolicy.CascadeDeleteOnWorkspaceDestroy {
+		m.DeleteWorkspaceSnapshotsForTenant(wsTenantID, workspaceID)
+	}
 	return m.store.Transact(storeCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
 		if cur, ok := wss[wsKey]; ok && cur.Generation == wsGen {
 			delete(wss, wsKey)

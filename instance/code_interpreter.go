@@ -107,8 +107,9 @@ func (r CodeExecuteRequest) Validate() error {
 	if strings.ContainsRune(r.Code, 0) {
 		return fmt.Errorf("%w: code contains NUL byte", ErrInvalidSpec)
 	}
-	if r.TimeoutSeconds < 0 || time.Duration(r.TimeoutSeconds)*time.Second > MaxExecTimeout {
-		return fmt.Errorf("%w: timeout_seconds must be between 0 and %d", ErrInvalidSpec, int(MaxExecTimeout.Seconds()))
+	maxSecs := int(MaxExecTimeout / time.Second)
+	if r.TimeoutSeconds < 0 || r.TimeoutSeconds > maxSecs {
+		return fmt.Errorf("%w: timeout_seconds must be between 0 and %d", ErrInvalidSpec, maxSecs)
 	}
 	return nil
 }
@@ -188,11 +189,46 @@ def _main():
 
     proto_in_fd = os.dup(0)
     proto_out_fd = os.dup(1)
+    try:
+        os.set_inheritable(proto_in_fd, False)
+        os.set_inheritable(proto_out_fd, False)
+    except Exception:
+        pass
     devnull_fd = os.open(os.devnull, os.O_RDWR)
     try:
         os.dup2(devnull_fd, 0)
     finally:
         os.close(devnull_fd)
+
+    # Close any unexpected inherited file descriptors >= 3 so parent/control FDs
+    # can never leak into user Python code or bypass mount namespace isolation.
+    _keep_fds = {0, 1, 2, proto_in_fd, proto_out_fd}
+    _closed_via_proc = False
+    for _fd_dir in ("/proc/self/fd", "/dev/fd"):
+        if os.path.isdir(_fd_dir):
+            try:
+                _entries = os.listdir(_fd_dir)
+                for _name in _entries:
+                    try:
+                        _fd = int(_name)
+                    except ValueError:
+                        continue
+                    if _fd >= 3 and _fd not in _keep_fds:
+                        try:
+                            os.close(_fd)
+                        except OSError:
+                            pass
+                _closed_via_proc = True
+                break
+            except OSError:
+                pass
+    if not _closed_via_proc:
+        for _fd in range(3, 1024):
+            if _fd not in _keep_fds:
+                try:
+                    os.close(_fd)
+                except OSError:
+                    pass
 
     proto_in = os.fdopen(proto_in_fd, "r", encoding="utf-8", errors="replace")
     proto_out = os.fdopen(proto_out_fd, "w", encoding="utf-8", buffering=1)

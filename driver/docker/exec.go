@@ -3,10 +3,13 @@ package docker
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +19,57 @@ import (
 
 	"github.com/shell-echo/sandbox/instance"
 )
+
+const (
+	sandboxExecTagEnvKey = "SANDBOX_EXEC_TAG"
+	execForceKillTimeout = 2 * time.Second
+)
+
+// execOOMAdjustWrapperScript raises oom_score_adj best-effort so OOM kills
+// prioritize user commands over supervisory daemons (guestagent, Xvnc, code
+// interpreter kernels), then exec-replaces the wrapper with /bin/sh -c "$1"
+// so no extra shell lingers and exit codes (including 128+signal) pass through.
+const execOOMAdjustWrapperScript = `printf 100 > /proc/self/oom_score_adj 2>/dev/null || true
+exec /bin/sh -c "$1"`
+
+// execForceKillScript sweeps any processes (including forked grandchildren)
+// inside the target container carrying this exec's unique SANDBOX_EXEC_TAG,
+// sending SIGTERM followed by a short grace period and SIGKILL.
+const execForceKillScript = `tag="SANDBOX_EXEC_TAG=$1"
+self="$$"
+pids=""
+for f in /proc/[0-9]*/environ; do
+  p="${f#/proc/}"
+  p="${p%/environ}"
+  [ "$p" = "$self" ] && continue
+  if tr '\0' '\n' < "$f" 2>/dev/null | grep -Fxq "$tag"; then
+    pids="$pids $p"
+  fi
+done
+[ -z "$pids" ] && exit 0
+kill -TERM $pids 2>/dev/null || true
+sleep 0.15 2>/dev/null || sleep 1
+kill -KILL $pids 2>/dev/null || true`
+
+func randomExecTag() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return fmt.Sprintf("exec-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(raw[:])
+}
+
+func appendExecTagEnv(base []string, tag string) []string {
+	prefix := sandboxExecTagEnvKey + "="
+	out := make([]string, 0, len(base)+1)
+	for _, kv := range base {
+		if strings.HasPrefix(kv, prefix) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, prefix+tag)
+}
 
 // binaryExecWatchdogScript runs a fixed argv command (passed strictly as
 // positional parameters after "--", never interpolated) with two automatic
@@ -209,19 +263,23 @@ func (e *mobyEngine) exec(ctx context.Context, containerID, user string, req ins
 }
 
 func (e *mobyEngine) execStream(ctx context.Context, containerID, user string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
+	tag := randomExecTag()
 	created, err := e.client.ExecCreate(ctx, containerID, client.ExecCreateOptions{
 		AttachStdout: true,
 		AttachStderr: true,
 		User:         user,
 		WorkingDir:   req.Cwd,
-		Env:          req.SortedEnv(),
-		Cmd:          []string{"/bin/sh", "-c", req.Command},
+		Env:          appendExecTagEnv(req.SortedEnv(), tag),
+		Cmd:          []string{"/bin/sh", "-c", execOOMAdjustWrapperScript, "--", req.Command},
 	})
 	if err != nil {
 		return 0, fmt.Errorf("create docker exec: %w", err)
 	}
 	attached, err := e.client.ExecAttach(ctx, created.ID, client.ExecAttachOptions{})
 	if err != nil {
+		if ctx.Err() != nil {
+			e.forceKillExecTag(containerID, user, tag)
+		}
 		return 0, fmt.Errorf("attach docker exec: %w", err)
 	}
 	defer attached.Close()
@@ -235,7 +293,14 @@ func (e *mobyEngine) execStream(ctx context.Context, containerID, user string, r
 	select {
 	case <-ctx.Done():
 		attached.Close()
-		<-copyDone
+		// Bound drain wait so a wedged Docker daemon/attach stream never
+		// blocks forceKillExecTag from reaping the container process tree.
+		select {
+		case <-copyDone:
+		case <-time.After(500 * time.Millisecond):
+		}
+		e.forceKillExecTag(containerID, user, tag)
+		_ = e.waitExecStopped(created.ID, 500*time.Millisecond)
 		return 0, ctx.Err()
 	case copyErr := <-copyDone:
 		if copyErr != nil && !errors.Is(copyErr, io.EOF) {
@@ -250,12 +315,32 @@ func (e *mobyEngine) execStream(ctx context.Context, containerID, user string, r
 	return inspectRes.ExitCode, nil
 }
 
+func (e *mobyEngine) forceKillExecTag(containerID, user, tag string) {
+	if containerID == "" || tag == "" {
+		return
+	}
+	killCtx, cancel := context.WithTimeout(context.Background(), execForceKillTimeout)
+	defer cancel()
+	created, err := e.client.ExecCreate(killCtx, containerID, client.ExecCreateOptions{
+		User: user,
+		Cmd:  []string{"/bin/sh", "-c", execForceKillScript, "--", tag},
+	})
+	if err != nil {
+		return
+	}
+	if _, err := e.client.ExecStart(killCtx, created.ID, client.ExecStartOptions{Detach: false}); err != nil {
+		return
+	}
+	_ = e.waitExecStopped(created.ID, 500*time.Millisecond)
+}
+
 type dockerInteractiveExec struct {
 	execID      string
 	attached    client.ExecAttachResult
 	stdoutR     *io.PipeReader
 	stderrR     *io.PipeReader
 	copyDone    chan struct{}
+	forceKill   func()
 	waitStopped func(execID string, maxWait time.Duration) error
 	stopWatch   func() bool
 	closeOnce   sync.Once
@@ -283,6 +368,9 @@ func (p *dockerInteractiveExec) Close() error {
 			case <-time.After(500 * time.Millisecond):
 			}
 		}
+		if p.forceKill != nil {
+			p.forceKill()
+		}
 		if p.waitStopped != nil && p.execID != "" {
 			p.closeErr = p.waitStopped(p.execID, 1500*time.Millisecond)
 		}
@@ -291,13 +379,14 @@ func (p *dockerInteractiveExec) Close() error {
 }
 
 func (e *mobyEngine) startInteractiveExec(ctx context.Context, containerID, user string, req instance.ExecRequest) (instance.InteractiveExecProcess, error) {
+	tag := randomExecTag()
 	created, err := e.client.ExecCreate(ctx, containerID, client.ExecCreateOptions{
 		AttachStdin:  true,
 		AttachStdout: true,
 		AttachStderr: true,
 		User:         user,
 		WorkingDir:   req.Cwd,
-		Env:          req.SortedEnv(),
+		Env:          appendExecTagEnv(req.SortedEnv(), tag),
 		Cmd:          []string{"/bin/sh", "-c", req.Command},
 	})
 	if err != nil {
@@ -305,6 +394,9 @@ func (e *mobyEngine) startInteractiveExec(ctx context.Context, containerID, user
 	}
 	attached, err := e.client.ExecAttach(ctx, created.ID, client.ExecAttachOptions{})
 	if err != nil {
+		if ctx.Err() != nil {
+			e.forceKillExecTag(containerID, user, tag)
+		}
 		return nil, fmt.Errorf("attach interactive docker exec: %w", err)
 	}
 
@@ -317,6 +409,7 @@ func (e *mobyEngine) startInteractiveExec(ctx context.Context, containerID, user
 		stdoutR:     stdoutR,
 		stderrR:     stderrR,
 		copyDone:    copyDone,
+		forceKill:   func() { e.forceKillExecTag(containerID, user, tag) },
 		waitStopped: e.waitExecStopped,
 	}
 	proc.stopWatch = context.AfterFunc(ctx, func() {

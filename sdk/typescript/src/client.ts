@@ -126,6 +126,8 @@ export interface ObservationFeatures {
   frame_surfaces?: Array<Exclude<SlotFrameSurface, "auto">>;
   terminal_stream: boolean;
   webrtc: boolean;
+  rfb?: boolean;
+  live_protocols?: LiveProtocolProfile[];
   human_control: boolean;
   recording: boolean;
 }
@@ -265,9 +267,31 @@ export interface AttachComposableSlotOptions extends ComposableGenerationPrecond
 }
 
 export type LiveProtocolProfile =
+  | "product-rfb.v1"
   | "product-terminal.v1"
   | "product-browser-live.v1"
   | "product-desktop.v1";
+
+export interface UpdateComposableConnectionModeOptions {
+  accessMode: ComposableAccessMode;
+  controlLeaseId?: string;
+  controlLeaseTTLSeconds?: number;
+  takeover?: boolean;
+  releaseLease?: boolean;
+}
+
+export interface ComposableConnectionModeStatus {
+  connection_id: string;
+  workspace_id: string;
+  workspace_generation: number;
+  slot: string;
+  slot_generation: number;
+  protocol_profile: LiveProtocolProfile;
+  access_mode: ComposableAccessMode;
+  control_lease_id?: string;
+  control_fence?: number;
+  control_lease_expires_at?: string;
+}
 
 export interface IssueComposableConnectionOptions extends ComposableGenerationPrecondition {
   expectedSlotGeneration?: number;
@@ -1681,6 +1705,7 @@ export class SandboxClient {
     const slotCap = assertValidCapabilityId(slot, "slot");
     const protocol = options.protocolProfile;
     if (
+      protocol !== "product-rfb.v1" &&
       protocol !== "product-terminal.v1" &&
       protocol !== "product-browser-live.v1" &&
       protocol !== "product-desktop.v1"
@@ -1745,6 +1770,49 @@ export class SandboxClient {
       throw new Error("sandbox returned invalid live connection payload");
     }
     return data as ComposableLiveConnection;
+  }
+
+  async setComposableConnectionMode(
+    connectionId: string,
+    options: UpdateComposableConnectionModeOptions
+  ): Promise<ComposableConnectionModeStatus> {
+    const cid = assertSafePathSegment(connectionId, "connectionId");
+    const accessMode = options.accessMode;
+    if (accessMode !== "view" && accessMode !== "control") {
+      throw new Error(`accessMode must be "view" or "control", got ${String(accessMode)}`);
+    }
+    const body: Record<string, unknown> = { access_mode: accessMode };
+    if (options.controlLeaseId !== undefined && options.controlLeaseId.trim().length > 0) {
+      body.control_lease_id = assertSafePathSegment(options.controlLeaseId.trim(), "controlLeaseId");
+    }
+    if (options.controlLeaseTTLSeconds !== undefined) {
+      if (
+        !Number.isInteger(options.controlLeaseTTLSeconds) ||
+        options.controlLeaseTTLSeconds < 5 ||
+        options.controlLeaseTTLSeconds > 120
+      ) {
+        throw new Error("controlLeaseTTLSeconds must be an integer between 5 and 120");
+      }
+      body.control_lease_ttl_seconds = options.controlLeaseTTLSeconds;
+    }
+    if (options.takeover) {
+      body.takeover = true;
+    }
+    if (options.releaseLease) {
+      body.release_lease = true;
+    }
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/composable/connections/${encodeURIComponent(cid)}/mode`,
+      body,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid live connection mode payload");
+    }
+    return data as ComposableConnectionModeStatus;
   }
 
   async revokeComposableConnection(connectionId: string): Promise<ComposableConnectionRevokeResult> {

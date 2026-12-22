@@ -3,11 +3,14 @@ package router
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 
+	"github.com/shell-echo/sandbox/config"
 	"github.com/shell-echo/sandbox/internal/composable"
 	"github.com/shell-echo/sandbox/internal/composable/live"
 	"github.com/shell-echo/sandbox/internal/warmpool"
@@ -467,5 +471,241 @@ func TestComposableNetworkPolicyRef_PredefinedAllowlistAndRejectDynamicDomains(t
 	}
 	if env.Data.NetworkPolicyRef != "dev-approved-web" {
 		t.Fatalf("expected network_policy_ref=dev-approved-web, got %q", env.Data.NetworkPolicyRef)
+	}
+}
+
+type routerFakeRFBOpener struct{}
+
+func (routerFakeRFBOpener) OpenSlotRFB(_ context.Context, _, _ string, _ composable.SlotRFBOptions) (composable.SlotRFBStream, error) {
+	c, s := net.Pipe()
+	go func() {
+		defer func() { _ = s.Close() }()
+		_, _ = s.Write([]byte("RFB 003.008\n"))
+		var ver [12]byte
+		if _, err := io.ReadFull(s, ver[:]); err != nil {
+			return
+		}
+		_, _ = s.Write([]byte{1, 1})
+		var sec [1]byte
+		if _, err := io.ReadFull(s, sec[:]); err != nil {
+			return
+		}
+		_, _ = s.Write([]byte{0, 0, 0, 0})
+		var initFlag [1]byte
+		if _, err := io.ReadFull(s, initFlag[:]); err != nil {
+			return
+		}
+		srvInit := make([]byte, 24)
+		binary.BigEndian.PutUint16(srvInit[0:2], 1920)
+		binary.BigEndian.PutUint16(srvInit[2:4], 1080)
+		_, _ = s.Write(srvInit)
+		_, _ = io.Copy(io.Discard, s)
+	}()
+	return c, nil
+}
+
+func TestComposableRFBLiveModeSwitchingAndDiscovery(t *testing.T) {
+	enabledTrue := true
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"desktop": {Enabled: &enabledTrue},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	store, err := composable.OpenStore(t.TempDir() + "/composable.json")
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	verifier := &routerLiveVerifier{}
+	liveSrv, err := live.NewServer(live.ServerConfig{
+		Host:            "127.0.0.1",
+		Port:            0,
+		RFBEnabled:      true,
+		TicketTTL:       60 * time.Second,
+		ControlLeaseTTL: 30 * time.Second,
+		Verifier:        verifier,
+		PTYOpener:       routerFakePTYOpener{},
+		RFBOpener:       routerFakeRFBOpener{},
+	})
+	if err != nil {
+		t.Fatalf("live.NewServer: %v", err)
+	}
+	if _, err := liveSrv.StartAsync(); err != nil {
+		t.Fatalf("StartAsync: %v", err)
+	}
+	defer func() { _ = liveSrv.Shutdown(context.Background()) }()
+
+	mgr, err := composable.NewManager(&routerLiveAllocator{},
+		composable.WithRegistry(reg),
+		composable.WithStore(store),
+		composable.WithSlotPTYOpener(routerFakePTYOpener{}),
+		composable.WithSlotRFBOpener(routerFakeRFBOpener{}),
+		composable.WithLiveFeatureFlags(composable.LiveFeatureFlags{
+			TerminalStream: true,
+			RFB:            true,
+		}),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	verifier.mgr = mgr
+	ws, err := mgr.CreateWorkspace(context.Background(), composable.WorkspaceSpec{
+		ID:           "ws-rfb-router",
+		TenantID:     "tenant-a",
+		OwnerSubject: "alice",
+		Capabilities: []composable.Capability{composable.CapabilityDesktop},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+
+	creds := map[string]middleware.Principal{
+		"tok-alice": {
+			Subject:  "alice",
+			TenantID: "tenant-a",
+			Scopes: map[string]bool{
+				middleware.ScopeComposableRd:  true,
+				middleware.ScopeComposableRW:  true,
+				middleware.ScopeComposableGrt: true,
+			},
+		},
+		"tok-viewer": {
+			Subject:  "viewer",
+			TenantID: "tenant-a",
+			Scopes: map[string]bool{
+				middleware.ScopeComposableRd:      true,
+				middleware.ScopeComposableGrtView: true,
+			},
+		},
+		"tok-tenant-b": {
+			Subject:  "mallory",
+			TenantID: "tenant-b",
+			Scopes: map[string]bool{
+				middleware.ScopeComposableRd:  true,
+				middleware.ScopeComposableGrt: true,
+			},
+		},
+	}
+
+	gin.SetMode(gin.TestMode)
+	engine := gonic.New()
+	engine.Use(func(c *gin.Context) {
+		if p, ok := creds[c.GetHeader("X-Test-Token")]; ok {
+			c.Set("sandbox.local.principal", p)
+		}
+		c.Next()
+	})
+	engine.Use(middleware.Response(false))
+	InitWithComposable(engine, nil, &ComposableDeps{Manager: mgr, Live: liveSrv})
+
+	doJSON := func(method, path, token string, body any) *httptest.ResponseRecorder {
+		var rdr io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rdr = bytes.NewReader(b)
+		}
+		req := httptest.NewRequest(method, path, rdr)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Test-Token", token)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Capabilities endpoint advertises rfb=true and live_protocols=["product-rfb.v1", "product-terminal.v1"] for desktop.
+	capRec := doJSON(http.MethodGet, "/composable/capabilities", "tok-alice", nil)
+	if capRec.Code != http.StatusOK {
+		t.Fatalf("GET capabilities = %d body=%s", capRec.Code, capRec.Body.String())
+	}
+	var capEnv struct {
+		Data []capabilitySummaryDTO `json:"data"`
+	}
+	if err := json.Unmarshal(capRec.Body.Bytes(), &capEnv); err != nil {
+		t.Fatalf("decode capabilities: %v", err)
+	}
+	foundDesktop := false
+	for _, c := range capEnv.Data {
+		if c.ID == "desktop" {
+			foundDesktop = true
+			if !c.ObservationFeatures.RFB || !c.ObservationFeatures.HumanControl {
+				t.Fatalf("desktop observation_features missing RFB/HumanControl: %+v", c.ObservationFeatures)
+			}
+			wantProtos := []string{"product-rfb.v1", "product-terminal.v1"}
+			if !slices.Equal(c.ObservationFeatures.LiveProtocols, wantProtos) {
+				t.Fatalf("desktop live_protocols = %v, want %v", c.ObservationFeatures.LiveProtocols, wantProtos)
+			}
+		}
+	}
+	if !foundDesktop {
+		t.Fatal("desktop capability missing")
+	}
+
+	// 2. Issue RFB view connection and dial live WebSocket.
+	connRec := doJSON(http.MethodPost, "/composable/workspaces/ws-rfb-router/slots/desktop/connections", "tok-alice", map[string]any{
+		"expected_generation": ws.Generation,
+		"access_mode":         "view",
+		"protocol_profile":    live.ProtocolRFB,
+	})
+	if connRec.Code != http.StatusOK {
+		t.Fatalf("issue RFB connection = %d body=%s", connRec.Code, connRec.Body.String())
+	}
+	var connEnv struct {
+		Data live.IssuedConnection `json:"data"`
+	}
+	if err := json.Unmarshal(connRec.Body.Bytes(), &connEnv); err != nil {
+		t.Fatalf("decode connection: %v", err)
+	}
+	if !strings.HasSuffix(connEnv.Data.GatewayURI, "/live/rfb") {
+		t.Fatalf("unexpected gateway_uri %q", connEnv.Data.GatewayURI)
+	}
+
+	dialCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	wsConn, _, err := websocket.Dial(dialCtx, connEnv.Data.GatewayURI, &websocket.DialOptions{
+		Subprotocols: []string{live.ProtocolRFB, live.TicketSubprotocolPrefix + connEnv.Data.ConnectionTicket},
+	})
+	if err != nil {
+		t.Fatalf("dial RFB WS: %v", err)
+	}
+	defer func() { _ = wsConn.CloseNow() }()
+
+	// Wait briefly for server registration before hitting mode endpoint.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if liveSrv.Authority().IsConnectionActive(connEnv.Data.ConnectionID) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// 3. View-only principal CANNOT escalate via POST /composable/connections/:id/mode (403).
+	if rec := doJSON(http.MethodPost, "/composable/connections/"+connEnv.Data.ConnectionID+"/mode", "tok-viewer", map[string]any{
+		"access_mode": "control",
+	}); rec.Code != http.StatusForbidden {
+		t.Fatalf("view-only mode upgrade got %d, want 403", rec.Code)
+	}
+	// Cross-tenant CANNOT touch connection mode (404).
+	if rec := doJSON(http.MethodPost, "/composable/connections/"+connEnv.Data.ConnectionID+"/mode", "tok-tenant-b", map[string]any{
+		"access_mode": "control",
+	}); rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant mode upgrade got %d, want 404", rec.Code)
+	}
+
+	// 4. Owner Alice seamlessly upgrades view -> control and downgrades control -> view via HTTP!
+	upRec := doJSON(http.MethodPost, "/composable/connections/"+connEnv.Data.ConnectionID+"/mode", "tok-alice", map[string]any{
+		"access_mode": "control",
+	})
+	if upRec.Code != http.StatusOK {
+		t.Fatalf("owner mode upgrade got %d body=%s", upRec.Code, upRec.Body.String())
+	}
+	downRec := doJSON(http.MethodPost, "/composable/connections/"+connEnv.Data.ConnectionID+"/mode", "tok-alice", map[string]any{
+		"access_mode":   "view",
+		"release_lease": true,
+	})
+	if downRec.Code != http.StatusOK {
+		t.Fatalf("owner mode downgrade got %d body=%s", downRec.Code, downRec.Body.String())
 	}
 }

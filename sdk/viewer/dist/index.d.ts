@@ -1,0 +1,3 @@
+export { SandboxViewerElement, defineSandboxViewer } from "./element.js";
+export { isLoopbackHost, normalizeProtocol, sanitizeReason, validateGatewayURI } from "./security.js";
+export { BROWSER_CONTROL_CHANNEL, DESKTOP_CONTROL_CHANNEL, PROTOCOL_BROWSER_LIVE, PROTOCOL_DESKTOP, PROTOCOL_RFB, PROTOCOL_TERMINAL, TICKET_SUBPROTOCOL_PREFIX, type ActiveDriver, type ConnectionGrantLike, type DataChannelLike, type DriverCallbacks, type FitAddonLike, type PeerConnectionLike, type SandboxClipboardDetail, type SandboxMetricsDetail, type SandboxRevokedDetail, type SandboxStateDetail, type TerminalLike, type ViewerAccessMode, type ViewerDisconnectReason, type ViewerProtocol, type ViewerState, type ViewerTheme, type ViewerTransportFactories, type WebSocketLike, } from "./types.js";

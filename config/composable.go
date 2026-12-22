@@ -285,6 +285,7 @@ type ComposableGatewayConfig struct {
 // UDS Web IDE Gateway and always rejected in application.mode="production".
 type ComposableLiveConfig struct {
 	Enabled                bool     `toml:"enabled" mapstructure:"enabled"`
+	RFBEnabled             *bool    `toml:"rfb_enabled" mapstructure:"rfb_enabled"`
 	WebRTCEnabled          bool     `toml:"webrtc_enabled" mapstructure:"webrtc_enabled"`
 	Host                   string   `toml:"host" mapstructure:"host"`
 	Port                   int      `toml:"port" mapstructure:"port"`
@@ -294,6 +295,18 @@ type ComposableLiveConfig struct {
 	MaxConnectionsPerSlot  int      `toml:"max_connections_per_slot" mapstructure:"max_connections_per_slot"`
 	MaxTotalConnections    int      `toml:"max_total_connections" mapstructure:"max_total_connections"`
 	IdleTimeoutSeconds     int      `toml:"idle_timeout_seconds" mapstructure:"idle_timeout_seconds"`
+}
+
+// EffectiveRFBEnabled reports whether native RFB over WebSocket (product-rfb.v1)
+// is enabled on the Local Live Server (defaults to true whenever live.enabled=true).
+func (c ComposableLiveConfig) EffectiveRFBEnabled() bool {
+	if !c.Enabled {
+		return false
+	}
+	if c.RFBEnabled == nil {
+		return true
+	}
+	return *c.RFBEnabled
 }
 
 // ComposableConfig configures the Local Composable workspace control plane,
@@ -772,6 +785,7 @@ var (
 	}
 	allowedComposableLiveKeys = map[string]struct{}{
 		"enabled":                   {},
+		"rfb_enabled":               {},
 		"webrtc_enabled":            {},
 		"host":                      {},
 		"port":                      {},

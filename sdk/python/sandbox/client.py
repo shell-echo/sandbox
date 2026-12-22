@@ -228,6 +228,8 @@ class ObservationFeatures:
     frame_surfaces: tuple[str, ...] = ()
     terminal_stream: bool = False
     webrtc: bool = False
+    rfb: bool = False
+    live_protocols: tuple[str, ...] = ()
     human_control: bool = False
     recording: bool = False
 
@@ -235,12 +237,15 @@ class ObservationFeatures:
     def from_dict(cls, data: dict[str, Any]) -> ObservationFeatures:
         formats = data.get("frame_formats") or ()
         surfaces = data.get("frame_surfaces") or ()
+        protocols = data.get("live_protocols") or ()
         return cls(
             frame_capture=bool(data.get("frame_capture", False)),
             frame_formats=tuple(str(item) for item in formats),
             frame_surfaces=tuple(str(item) for item in surfaces),
             terminal_stream=bool(data.get("terminal_stream", False)),
             webrtc=bool(data.get("webrtc", False)),
+            rfb=bool(data.get("rfb", False)),
+            live_protocols=tuple(str(item) for item in protocols),
             human_control=bool(data.get("human_control", False)),
             recording=bool(data.get("recording", False)),
         )
@@ -1821,7 +1826,7 @@ class SandboxClient:
         wid = _validate_path_segment(workspace_id, "workspace_id")
         cap = _validate_capability_id(slot, "slot")
         proto = protocol_profile.strip()
-        if proto not in ("product-terminal.v1", "product-browser-live.v1", "product-desktop.v1"):
+        if proto not in ("product-rfb.v1", "product-terminal.v1", "product-browser-live.v1", "product-desktop.v1"):
             raise ValueError(f"unsupported protocol_profile {protocol_profile!r}")
         mode = access_mode.strip()
         if mode not in ("view", "control"):

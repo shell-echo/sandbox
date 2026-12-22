@@ -752,11 +752,13 @@ idle_timeout_seconds = 120
 
 [composable.live]
 # Dedicated Local Live Connection Authority for on-demand real-time observation
-# and human takeover (product-terminal.v1 PTY WebSocket, optional product-desktop.v1
-# WebRTC stream, exclusive ControlLease). Zero idle overhead when no viewer is attached;
+# and human takeover (product-rfb.v1 native 60fps RFB over WebSocket,
+# product-terminal.v1 PTY WebSocket, optional product-desktop.v1 WebRTC stream,
+# and exclusive ControlLease). Zero idle overhead when no viewer is attached;
 # replay media (frames/recordings) stays with the caller/platform rather than Sandbox.
 # Always rejected in application.mode = 'production'.
 enabled = false
+rfb_enabled = true                        # native RFB over WebSocket (product-rfb.v1) for desktop/full slots
 webrtc_enabled = false                    # opt-in on-demand VP8 live stream for desktop/browser/full slots
 host = '127.0.0.1'
 port = 8086

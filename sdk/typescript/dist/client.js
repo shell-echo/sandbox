@@ -907,7 +907,8 @@ export class SandboxClient {
         const wsId = assertSafePathSegment(workspaceId, "workspaceId");
         const slotCap = assertValidCapabilityId(slot, "slot");
         const protocol = options.protocolProfile;
-        if (protocol !== "product-terminal.v1" &&
+        if (protocol !== "product-rfb.v1" &&
+            protocol !== "product-terminal.v1" &&
             protocol !== "product-browser-live.v1" &&
             protocol !== "product-desktop.v1") {
             throw new Error(`unsupported protocolProfile ${String(protocol)}`);
@@ -954,6 +955,37 @@ export class SandboxClient {
         const data = unwrapEnvelope(payload, status);
         if (!data || typeof data !== "object" || Array.isArray(data)) {
             throw new Error("sandbox returned invalid live connection payload");
+        }
+        return data;
+    }
+    async setComposableConnectionMode(connectionId, options) {
+        const cid = assertSafePathSegment(connectionId, "connectionId");
+        const accessMode = options.accessMode;
+        if (accessMode !== "view" && accessMode !== "control") {
+            throw new Error(`accessMode must be "view" or "control", got ${String(accessMode)}`);
+        }
+        const body = { access_mode: accessMode };
+        if (options.controlLeaseId !== undefined && options.controlLeaseId.trim().length > 0) {
+            body.control_lease_id = assertSafePathSegment(options.controlLeaseId.trim(), "controlLeaseId");
+        }
+        if (options.controlLeaseTTLSeconds !== undefined) {
+            if (!Number.isInteger(options.controlLeaseTTLSeconds) ||
+                options.controlLeaseTTLSeconds < 5 ||
+                options.controlLeaseTTLSeconds > 120) {
+                throw new Error("controlLeaseTTLSeconds must be an integer between 5 and 120");
+            }
+            body.control_lease_ttl_seconds = options.controlLeaseTTLSeconds;
+        }
+        if (options.takeover) {
+            body.takeover = true;
+        }
+        if (options.releaseLease) {
+            body.release_lease = true;
+        }
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/connections/${encodeURIComponent(cid)}/mode`, body, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid live connection mode payload");
         }
         return data;
     }

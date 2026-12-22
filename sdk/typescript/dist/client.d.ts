@@ -108,6 +108,8 @@ export interface ObservationFeatures {
     frame_surfaces?: Array<Exclude<SlotFrameSurface, "auto">>;
     terminal_stream: boolean;
     webrtc: boolean;
+    rfb?: boolean;
+    live_protocols?: LiveProtocolProfile[];
     human_control: boolean;
     recording: boolean;
 }
@@ -229,7 +231,26 @@ export interface AttachComposableSlotOptions extends ComposableGenerationPrecond
     capability: string;
     accessMode?: ComposableAccessMode;
 }
-export type LiveProtocolProfile = "product-terminal.v1" | "product-browser-live.v1" | "product-desktop.v1";
+export type LiveProtocolProfile = "product-rfb.v1" | "product-terminal.v1" | "product-browser-live.v1" | "product-desktop.v1";
+export interface UpdateComposableConnectionModeOptions {
+    accessMode: ComposableAccessMode;
+    controlLeaseId?: string;
+    controlLeaseTTLSeconds?: number;
+    takeover?: boolean;
+    releaseLease?: boolean;
+}
+export interface ComposableConnectionModeStatus {
+    connection_id: string;
+    workspace_id: string;
+    workspace_generation: number;
+    slot: string;
+    slot_generation: number;
+    protocol_profile: LiveProtocolProfile;
+    access_mode: ComposableAccessMode;
+    control_lease_id?: string;
+    control_fence?: number;
+    control_lease_expires_at?: string;
+}
 export interface IssueComposableConnectionOptions extends ComposableGenerationPrecondition {
     expectedSlotGeneration?: number;
     protocolProfile: LiveProtocolProfile;
@@ -403,6 +424,7 @@ export declare class SandboxClient {
     deleteSnapshot(snapshotId: string): Promise<ComposableSnapshotDeleteResult>;
     captureSlotFrame(workspaceId: string, slot: string, options?: CaptureSlotFrameOptions): Promise<SlotFrameResult>;
     issueComposableConnection(workspaceId: string, slot: string, options: IssueComposableConnectionOptions): Promise<ComposableLiveConnection>;
+    setComposableConnectionMode(connectionId: string, options: UpdateComposableConnectionModeOptions): Promise<ComposableConnectionModeStatus>;
     revokeComposableConnection(connectionId: string): Promise<ComposableConnectionRevokeResult>;
     acquireComposableControlLease(workspaceId: string, slot: string, options?: AcquireComposableControlLeaseOptions): Promise<ComposableControlLease>;
     renewComposableControlLease(controlLeaseId: string, ttlSeconds?: number): Promise<ComposableControlLease>;

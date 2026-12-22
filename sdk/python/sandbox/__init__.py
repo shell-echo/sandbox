@@ -37,8 +37,11 @@ from .client import (
     WorkspaceCodeExecutionResult,
     normalize_workspace_path,
 )
+from .execution_env import ExecOutput, WorkspaceExecutionEnv
 
 __all__ = [
+    "ExecOutput",
+    "WorkspaceExecutionEnv",
     "CodeContextDeleteResult",
     "CodeContextInfo",
     "CodeDisplayItem",

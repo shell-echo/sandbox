@@ -14,6 +14,7 @@ export {
   type CodeExecutionResult,
   type ComposableAccessMode,
   type ComposableCapability,
+  type ComposableConnectionModeStatus,
   type ComposableConnectionRevokeResult,
   type ComposableControlLease,
   type ComposableControlLeaseReleaseResult,
@@ -49,6 +50,7 @@ export {
   type SlotFrameFormat,
   type SlotFrameResult,
   type SlotFrameSurface,
+  type UpdateComposableConnectionModeOptions,
   type WorkspaceCodeContextInfo,
   type WorkspaceCodeExecutionResult,
   type WorkspaceExecOptions,
@@ -59,7 +61,9 @@ export {
   DESKTOP_CONTROL_CHANNEL,
   PROTOCOL_BROWSER_LIVE,
   PROTOCOL_DESKTOP,
+  PROTOCOL_RFB,
   PROTOCOL_TERMINAL,
+  RFB_TICKET_SUBPROTOCOL_PREFIX,
   SandboxViewer,
   TERMINAL_TICKET_SUBPROTOCOL_PREFIX,
   type BrowserVideoOptions,
@@ -84,3 +88,10 @@ export {
   type ViewerWheelAction,
   type WebSocketLike,
 } from "./viewer.js";
+
+export {
+  WorkspaceExecutionEnv,
+  type ExecutionEnvExecOptions,
+  type ExecutionEnvExecResult,
+  type WorkspaceChangesResponse,
+} from "./execution_env.js";

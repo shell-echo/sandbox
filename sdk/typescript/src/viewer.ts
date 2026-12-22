@@ -16,10 +16,12 @@ export type ViewerDisconnectReason =
   | "network"
   | "unavailable";
 
+export const PROTOCOL_RFB = "product-rfb.v1";
 export const PROTOCOL_DESKTOP = "product-desktop.v1";
 export const PROTOCOL_BROWSER_LIVE = "product-browser-live.v1";
 export const PROTOCOL_TERMINAL = "product-terminal.v1";
 export const TERMINAL_TICKET_SUBPROTOCOL_PREFIX = "product-ticket.";
+export const RFB_TICKET_SUBPROTOCOL_PREFIX = "product-ticket.";
 export const DESKTOP_CONTROL_CHANNEL = "product-desktop-control.v1";
 export const BROWSER_CONTROL_CHANNEL = "product-browser-control.v1";
 
@@ -288,6 +290,10 @@ export class SandboxViewer {
   /** Map a Product ConnectionGrant `protocol_profile` to a viewer transport mode. */
   static modeFromProfile(protocolProfile: string): ViewerMode {
     switch (protocolProfile.trim()) {
+      case PROTOCOL_RFB:
+        throw new Error(
+          `protocol_profile ${PROTOCOL_RFB} requires the <sandbox-viewer> Web Component (@shell-echo/sandbox-viewer)`
+        );
       case PROTOCOL_DESKTOP:
         return "desktop";
       case PROTOCOL_BROWSER_LIVE:
@@ -531,7 +537,8 @@ export class SandboxViewer {
         }
         this.generation += 1;
         const code = event?.code ?? 1000;
-        const reasonText = event?.reason || `ws close ${code}`;
+        const rawReason = typeof event?.reason === "string" ? event.reason.replace(/[\r\n\t]+/g, " ").trim().slice(0, 120) : "";
+        const reasonText = rawReason || `ws close ${code}`;
         this.ws = null;
         this.pendingTerminalReject = null;
         const isRevoked = code === 1008 || code === 4401 || code === 4403;
@@ -701,7 +708,11 @@ export class SandboxViewer {
         } else {
           this.setState("failed", `HTTP ${resp.status}`, "unavailable");
         }
-        throw new SandboxError(resp.status, text || resp.statusText);
+        const safeMsg = (text || resp.statusText || `HTTP ${resp.status}`)
+          .replace(/[\r\n\t]+/g, " ")
+          .trim()
+          .slice(0, 160);
+        throw new SandboxError(resp.status, safeMsg);
       }
 
       const answerDoc = JSON.parse(text) as {

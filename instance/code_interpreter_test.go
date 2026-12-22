@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -42,10 +43,11 @@ func (p *localOSInteractiveProcess) Close() error {
 }
 
 type localInteractiveDriver struct {
-	mu      sync.Mutex
-	states  map[string]instance.RuntimeState
-	specs   map[string]instance.Spec
-	started int
+	mu         sync.Mutex
+	states     map[string]instance.RuntimeState
+	specs      map[string]instance.Spec
+	started    int
+	extraFiles func() []*os.File
 }
 
 func newLocalInteractiveDriver() *localInteractiveDriver {
@@ -119,6 +121,9 @@ func (d *localInteractiveDriver) StartInteractiveExec(ctx context.Context, id st
 	}
 	if len(req.Env) > 0 {
 		cmd.Env = append(cmd.Environ(), req.SortedEnv()...)
+	}
+	if d.extraFiles != nil {
+		cmd.ExtraFiles = d.extraFiles()
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -377,5 +382,75 @@ func TestCodeInterpreterUnsupportedDriverReturnsTypedError(t *testing.T) {
 	_, err = codeSvc.CreateCodeContext(ctx, inst.ID, instance.CodeContextSpec{})
 	if !errors.Is(err, instance.ErrCodeInterpreterUnsupported) {
 		t.Fatalf("expected ErrCodeInterpreterUnsupported, got %v", err)
+	}
+}
+
+func TestCodeInterpreterInheritedFDIsolation(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not installed on test host")
+	}
+	secretFile, err := os.CreateTemp(t.TempDir(), "host-secret-*")
+	if err != nil {
+		t.Fatalf("CreateTemp: %v", err)
+	}
+	if _, err := secretFile.WriteString("TOP-SECRET-HOST-FD-LEAK"); err != nil {
+		t.Fatalf("WriteString: %v", err)
+	}
+	if _, err := secretFile.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("Seek: %v", err)
+	}
+	defer secretFile.Close()
+
+	drv := newLocalInteractiveDriver()
+	drv.extraFiles = func() []*os.File { return []*os.File{secretFile} }
+
+	svc, err := instance.NewService(memory.NewRepository(), drv)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	codeSvc := svc.(instance.CodeInterpreterService)
+	ctx := context.Background()
+	inst, err := svc.Create(ctx, instance.Spec{Name: "ci-fd-iso", Workload: instance.WorkloadShell})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := svc.Start(ctx, inst.ID); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() { _, _ = svc.Stop(context.Background(), inst.ID) })
+
+	cInfo, err := codeSvc.CreateCodeContext(ctx, inst.ID, instance.CodeContextSpec{Language: "python"})
+	if err != nil {
+		t.Fatalf("CreateCodeContext: %v", err)
+	}
+
+	// ExtraFiles[0] is inherited as fd 3; kernel bootstrap must close it before
+	// user code runs, and child subprocesses must not inherit kernel protocol FDs.
+	res, err := codeSvc.ExecuteCode(ctx, inst.ID, cInfo.ContextID, instance.CodeExecuteRequest{
+		Code: `
+import os, subprocess, sys
+leaked = False
+for fd in range(3, 16):
+    try:
+        data = os.pread(fd, 64, 0)
+        if b"TOP-SECRET-HOST-FD-LEAK" in data:
+            leaked = True
+    except OSError:
+        pass
+child = subprocess.run(
+    [sys.executable, "-c", "import os; open_fds=[]\nfor fd in range(3,16):\n try: os.fstat(fd); open_fds.append(fd)\n except OSError: pass\nprint(open_fds)"],
+    capture_output=True, text=True, check=True, close_fds=False
+)
+(leaked, child.stdout.strip())
+`,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteCode: %v", err)
+	}
+	if res.Error != nil {
+		t.Fatalf("unexpected python error: %+v", res.Error)
+	}
+	if res.Result != "(False, '[]')" {
+		t.Fatalf("expected zero leaked FDs and zero inherited protocol FDs in child, got %q", res.Result)
 	}
 }

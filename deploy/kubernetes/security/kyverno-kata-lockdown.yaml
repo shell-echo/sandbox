@@ -1,0 +1,99 @@
+# Kyverno Admission Policy for Enterprise Sandbox Pods (ADR 0057/0058)
+# Enforces Kata Containers & Zero-Trust Agent Sandbox hard invariants across
+# ALL containers, initContainers, and ephemeralContainers:
+# 1. Blocks io.katacontainers.config.* annotation overrides (host escape vector).
+# 2. Enforces automountServiceAccountToken: false, non-root, RO rootfs, cap-drop ALL.
+# 3. Requires explicit CPU & memory limits and forbids subPath mounts on kata-* Pods.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: sandbox-kata-and-zero-trust-guard
+  annotations:
+    policies.kyverno.io/title: "Sandbox Zero-Trust & Kata Containers Hardening"
+    policies.kyverno.io/category: "AI Agent Sandbox Security"
+    policies.kyverno.io/severity: "high"
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: deny-kata-config-annotations
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: shell-echo-sandbox
+      validate:
+        message: "io.katacontainers.config.* annotations are strictly forbidden on sandbox Pods"
+        pattern:
+          metadata:
+            =(annotations):
+              X(io.katacontainers.config.*): "?*"
+    - name: require-no-serviceaccount-token-and-nonroot
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: shell-echo-sandbox
+      validate:
+        message: "Every container, initContainer, and ephemeralContainer in sandbox Pods must run non-root with RO rootfs and ALL capabilities dropped"
+        foreach:
+          - list: "request.object.spec.[containers, initContainers, ephemeralContainers][]"
+            pattern:
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+    - name: require-disable-serviceaccount-automount
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: shell-echo-sandbox
+      validate:
+        message: "Sandbox Pods must disable automountServiceAccountToken"
+        pattern:
+          spec:
+            automountServiceAccountToken: false
+            securityContext:
+              runAsNonRoot: true
+    - name: require-explicit-limits-and-no-subpath-for-kata
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: shell-echo-sandbox
+      preconditions:
+        all:
+          - key: "{{ request.object.spec.runtimeClassName || '' }}"
+            operator: AnyIn
+            value:
+              - "kata-clh"
+              - "kata-clh-runtime-rs"
+              - "kata-dragonball"
+              - "kata-qemu-runtime-rs"
+      validate:
+        message: "Every container/initContainer in Kata microVM sandbox Pods must declare explicit CPU/memory limits and must not use subPath mounts"
+        foreach:
+          - list: "request.object.spec.[containers, initContainers][]"
+            pattern:
+              resources:
+                limits:
+                  cpu: "?*"
+                  memory: "?*"
+              =(volumeMounts):
+                - X(subPath): "?*"

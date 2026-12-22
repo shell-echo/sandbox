@@ -1,0 +1,219 @@
+# 1. Default-deny ALL ingress and egress for sandbox workload pods to block
+# cross-tenant and cross-workspace east-west lateral movement.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-workloads-default-deny
+spec:
+  podSelector:
+    matchLabels:
+      sandbox.shell-echo.io/managed: "true"
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# 2. Allow ONLY authenticated Live Gateway replicas in the sandbox-enterprise
+# namespace to connect to workload pod RFB (:5900) and PTY (:7681) endpoints
+# over internal cluster networking (ticket + tenant/workspace/slot_generation
+# verified before dialing).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-workloads-allow-live-gateway-ingress
+spec:
+  podSelector:
+    matchLabels:
+      sandbox.shell-echo.io/managed: "true"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-enterprise
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sandbox
+              app.kubernetes.io/component: live-gateway
+      ports:
+        - protocol: TCP
+          port: 5900
+        - protocol: TCP
+          port: 7681
+---
+# 3. Route non-air-gapped outbound workload traffic exclusively through the
+# controlled egress gateway tier (never allowing direct internet, metadata
+# 169.254.169.254, or peer workload pod access). Air-gapped workloads carry
+# sandbox.shell-echo.io/network-policy-ref=air-gapped and receive ZERO egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-workloads-egress-via-gateway-only
+spec:
+  podSelector:
+    matchLabels:
+      sandbox.shell-echo.io/managed: "true"
+    matchExpressions:
+      - key: sandbox.shell-echo.io/network-policy-ref
+        operator: Exists
+      - key: sandbox.shell-echo.io/network-policy-ref
+        operator: NotIn
+        values: ["air-gapped"]
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-enterprise
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sandbox
+              app.kubernetes.io/component: egress-gateway
+      ports:
+        - protocol: UDP
+          port: 5353
+        - protocol: TCP
+          port: 5353
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8443
+---
+# 4. Least-privilege NetworkPolicy for control-plane pods (default-deny east-west
+# except HTTPS API ingress and explicit data-store / DNS egress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-control-plane-least-privilege
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sandbox
+      app.kubernetes.io/component: control-plane
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - ports:
+        - protocol: TCP
+          port: 5432  # PostgreSQL
+        - protocol: TCP
+          port: 6379  # Valkey / Redis
+        - protocol: TCP
+          port: 443   # S3 / KMS / K8s API
+---
+# 5. Least-privilege NetworkPolicy for live-gateway pods: accepts external WSS
+# on :8446, connects ONLY to verified workload RFB/PTY ports, Valkey/PG, and DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-live-gateway-least-privilege
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sandbox
+      app.kubernetes.io/component: live-gateway
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8446
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-enterprise
+          podSelector:
+            matchLabels:
+              sandbox.shell-echo.io/managed: "true"
+      ports:
+        - protocol: TCP
+          port: 5900
+        - protocol: TCP
+          port: 7681
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - ports:
+        - protocol: TCP
+          port: 5432  # PostgreSQL lease/revocation authority
+        - protocol: TCP
+          port: 6379  # Valkey ticket/revocation store
+---
+# 6. Least-privilege NetworkPolicy for egress-gateway pods: accepts proxy/DNS
+# ONLY from managed sandbox workloads and blocks cloud IMDS (169.254.169.254).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-egress-gateway-least-privilege
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sandbox
+      app.kubernetes.io/component: egress-gateway
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-enterprise
+          podSelector:
+            matchLabels:
+              sandbox.shell-echo.io/managed: "true"
+      ports:
+        - protocol: UDP
+          port: 5353
+        - protocol: TCP
+          port: 5353
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8443
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

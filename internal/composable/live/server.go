@@ -20,6 +20,7 @@ import (
 type ServerConfig struct {
 	Host            string
 	Port            int
+	RFBEnabled      bool
 	WebRTCEnabled   bool
 	AllowedOrigins  []string
 	TicketTTL       time.Duration
@@ -29,16 +30,19 @@ type ServerConfig struct {
 	IdleTimeout     time.Duration
 	Verifier        SlotVerifier
 	PTYOpener       composable.SlotPTYOpener
+	RFBOpener       composable.SlotRFBOpener
 	MediaDriver     composable.SlotLiveMediaDriver
 	Clock           func() time.Time
 }
 
-// Server serves Local Composable live terminal (product-terminal.v1) and
-// WebRTC signaling endpoints on a dedicated loopback listener.
+// Server serves Local Composable live RFB (product-rfb.v1), terminal
+// (product-terminal.v1), and WebRTC signaling endpoints on a dedicated
+// loopback listener.
 type Server struct {
 	cfg            ServerConfig
 	authority      *Authority
 	termHub        *terminalHub
+	rfbOpener      composable.SlotRFBOpener
 	mediaDriver    composable.SlotLiveMediaDriver
 	allowedOrigins map[string]struct{}
 	httpServer     *http.Server
@@ -105,6 +109,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		cfg:            cfg,
 		authority:      auth,
 		termHub:        termHub,
+		rfbOpener:      cfg.RFBOpener,
 		mediaDriver:    cfg.MediaDriver,
 		allowedOrigins: origins,
 		boundPort:      cfg.Port,
@@ -126,6 +131,12 @@ func (s *Server) SupportsTerminal() bool {
 	return s != nil && s.termHub != nil && s.termHub.opener != nil
 }
 
+// SupportsRFB reports whether native RFB over WebSocket (product-rfb.v1) is
+// enabled and backed by a wired SlotRFBOpener.
+func (s *Server) SupportsRFB() bool {
+	return s != nil && s.cfg.RFBEnabled && s.rfbOpener != nil
+}
+
 // SupportsWebRTC reports whether desktop/browser WebRTC live streaming is active.
 // Desktop WebRTC requires composable.live.webrtc_enabled=true and a wired
 // SlotLiveMediaDriver; Browser WebRTC additionally requires the media driver to
@@ -141,6 +152,11 @@ func (s *Server) SupportsWebRTC() (desktop bool, browser bool) {
 // IssueConnection delegates to the Server's Authority.
 func (s *Server) IssueConnection(req IssueConnectionRequest) (IssuedConnection, error) {
 	return s.authority.IssueConnection(req)
+}
+
+// UpdateConnectionMode delegates to the Server's Authority.
+func (s *Server) UpdateConnectionMode(ctx context.Context, req UpdateConnectionModeRequest) (ConnectionModeStatus, error) {
+	return s.authority.UpdateConnectionMode(ctx, req)
 }
 
 // RevokeConnection delegates to the Server's Authority.
@@ -259,6 +275,8 @@ func (s *Server) Stop(ctx context.Context) error {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.URL.Path {
+	case "/live/rfb":
+		s.handleRFBWS(w, r)
 	case "/live/terminal":
 		s.handleTerminalWS(w, r)
 	case "/live/browser":

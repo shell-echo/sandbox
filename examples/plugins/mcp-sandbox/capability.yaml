@@ -1,0 +1,44 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: mcp-sandbox
+  version: 1.0.0
+  description: "Isolated capability slot for running untrusted third-party MCP servers (npx/uvx/custom) without exposing host credentials or filesystem"
+  category: custom
+  tags:
+    - mcp
+    - security
+    - isolated
+    - plugins
+  maintainer: sandbox
+spec:
+  adapter: exec
+  default_enabled: false
+  runtime:
+    image: "sandbox/mcp-sandbox:local"
+    command:
+      - "/bin/sh"
+      - "-c"
+      - "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"
+    working_directory: "/mnt/user-data"
+    env:
+      NPM_CONFIG_CACHE: "/home/sandbox/.cache/npm"
+      UV_CACHE_DIR: "/home/sandbox/.cache/uv"
+      PYTHONDONTWRITEBYTECODE: "1"
+    tmpfs:
+      "/tmp": "rw,nosuid,nodev,size=128m,mode=1777"
+      "/home/sandbox/.cache": "rw,nosuid,nodev,size=256m,mode=0700"
+  resources:
+    memory_bytes: 536870912
+    nano_cpus: 1000000000
+    pids_limit: 256
+  workspace:
+    mount_mode: ro
+  access:
+    supported_modes:
+      - view
+    default_mode: view
+  lifecycle:
+    warm_min_ready: 0
+    warm_max_idle: 0
+    idle_detach_ttl_seconds: 300

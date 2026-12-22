@@ -174,9 +174,14 @@ func TestWorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection(t *tes
 	if err := os.WriteFile(filepath.Join(planA1.Source, "extra.txt"), []byte("should-vanish"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mgr.RestoreSnapshotForTenant(ctx, "tenant-a", "ws-origin", wsA1.Generation, snap.SnapshotID); err != nil {
+	restoredRollback, err := mgr.RestoreSnapshotForTenant(ctx, "tenant-a", "ws-origin", wsA1.Generation, snap.SnapshotID)
+	if err != nil {
 		t.Fatalf("RestoreSnapshotForTenant rollback: %v", err)
 	}
+	if restoredRollback.WorkspaceGeneration != wsA1.Generation+1 {
+		t.Fatalf("expected rollback to bump workspace generation to %d, got %d", wsA1.Generation+1, restoredRollback.WorkspaceGeneration)
+	}
+	wsA1.Generation = restoredRollback.WorkspaceGeneration
 	gotHello, err := os.ReadFile(filepath.Join(planA1.Source, "hello.txt"))
 	if err != nil || string(gotHello) != "version-1" {
 		t.Fatalf("rollback failed: got %q err=%v", string(gotHello), err)
@@ -186,9 +191,11 @@ func TestWorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection(t *tes
 	}
 
 	// 4. Cross-workspace clone within tenant-a (restore ws-origin snapshot onto ws-clone).
-	if _, err := mgr.RestoreSnapshotForTenant(ctx, "tenant-a", "ws-clone", wsA2.Generation, snap.SnapshotID); err != nil {
+	restoredClone, err := mgr.RestoreSnapshotForTenant(ctx, "tenant-a", "ws-clone", wsA2.Generation, snap.SnapshotID)
+	if err != nil {
 		t.Fatalf("RestoreSnapshotForTenant clone: %v", err)
 	}
+	wsA2.Generation = restoredClone.WorkspaceGeneration
 	clonedApp, err := os.ReadFile(filepath.Join(planA2.Source, "src", "app.py"))
 	if err != nil || string(clonedApp) != "print('v1')\n" {
 		t.Fatalf("clone failed: got %q err=%v", string(clonedApp), err)

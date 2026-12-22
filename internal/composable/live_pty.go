@@ -37,6 +37,7 @@ type SlotPTYOpener interface {
 // /composable/capabilities reports honest observation_features).
 type LiveFeatureFlags struct {
 	TerminalStream bool
+	RFB            bool
 	WebRTCDesktop  bool
 	WebRTCBrowser  bool
 }

@@ -1,0 +1,49 @@
+# Cilium Tetragon TracingPolicy for Sandbox Enterprise Nodes (ADR 0058)
+# Captures unforgeable guest/container kernel execution evidence (process
+# lineage, sensitive credential reads, privilege escalation syscalls, and cloud
+# metadata egress) to corroborate application-layer egress & exec audit logs.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: sandbox-agent-runtime-evidence
+  labels:
+    app.kubernetes.io/part-of: shell-echo-sandbox
+    security.sandbox.dev/owasp-agentic: "ASI01-ASI05-ASI09"
+spec:
+  kprobes:
+    - call: "security_file_open"
+      syscall: false
+      args:
+        - index: 0
+          type: "file"
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: "Prefix"
+              values:
+                - "/etc/shadow"
+                - "/var/run/secrets/kubernetes.io/serviceaccount"
+                - "/root/.ssh"
+                - "/home/sandbox/.aws"
+    - call: "sys_ptrace"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+      selectors:
+        - matchActions:
+            - action: Sigkill
+    - call: "tcp_connect"
+      syscall: false
+      args:
+        - index: 0
+          type: "sock"
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: "DAddr"
+              values:
+                - "169.254.169.254"
+                - "100.100.100.200"
+          matchActions:
+            - action: Sigkill

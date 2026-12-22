@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,16 +15,27 @@ import (
 )
 
 // ComposableLiveAuthority is the minimal interface the Local Composable router
-// uses to issue/revoke live PTY/WebRTC connections and manage exclusive
-// short-TTL ControlLeases without exposing container internals or raw ports.
+// uses to issue/revoke live RFB/PTY/WebRTC connections, dynamically switch RFB
+// view/control mode, and manage exclusive short-TTL ControlLeases without
+// exposing container internals or raw ports.
 type ComposableLiveAuthority interface {
 	SupportsTerminal() bool
+	SupportsRFB() bool
 	SupportsWebRTC() (desktop bool, browser bool)
 	IssueConnection(req live.IssueConnectionRequest) (live.IssuedConnection, error)
+	UpdateConnectionMode(ctx context.Context, req live.UpdateConnectionModeRequest) (live.ConnectionModeStatus, error)
 	RevokeConnection(connectionID, tenantID string, onlyView bool) error
 	AcquireControlLease(req live.AcquireControlLeaseRequest) (live.ControlLease, error)
 	RenewControlLease(leaseID, tenantID, subject string, ttlSeconds int) (live.ControlLease, error)
 	ReleaseControlLease(leaseID, tenantID, subject string) error
+}
+
+type updateLiveConnectionModeRequestDTO struct {
+	AccessMode             string `json:"access_mode"`
+	ControlLeaseID         string `json:"control_lease_id,omitempty"`
+	ControlLeaseTTLSeconds int    `json:"control_lease_ttl_seconds,omitempty"`
+	Takeover               bool   `json:"takeover,omitempty"`
+	ReleaseLease           bool   `json:"release_lease,omitempty"`
 }
 
 type issueLiveConnectionRequestDTO struct {
@@ -83,7 +95,7 @@ func (h composableHandler) issueLiveConnection(c *gonic.Context) {
 
 	protocol := strings.TrimSpace(req.ProtocolProfile)
 	switch protocol {
-	case live.ProtocolTerminal, live.ProtocolBrowserLive, live.ProtocolDesktop:
+	case live.ProtocolRFB, live.ProtocolTerminal, live.ProtocolBrowserLive, live.ProtocolDesktop:
 	default:
 		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(fmt.Errorf("unsupported protocol_profile %q", req.ProtocolProfile)))
 		return
@@ -177,6 +189,7 @@ func (h composableHandler) issueLiveConnection(c *gonic.Context) {
 		AdapterKind:            spec.Adapter,
 		ProtocolProfile:        protocol,
 		AccessMode:             requestedMode,
+		AllowControl:           canGrantControl,
 		ExpiresInSeconds:       req.ExpiresInSeconds,
 		ControlLeaseID:         strings.TrimSpace(req.ControlLeaseID),
 		ControlLeaseTTLSeconds: req.ControlLeaseTTLSeconds,
@@ -196,6 +209,8 @@ func (h composableHandler) isLiveProtocolSupportedForSpec(spec composable.Capabi
 		return false
 	}
 	switch protocol {
+	case live.ProtocolRFB:
+		return composable.SupportsLiveRFB(spec, composable.LiveFeatureFlags{RFB: h.live.SupportsRFB()})
 	case live.ProtocolTerminal:
 		return h.live.SupportsTerminal() && composable.SupportsLiveTerminal(spec)
 	case live.ProtocolDesktop:
@@ -209,6 +224,63 @@ func (h composableHandler) isLiveProtocolSupportedForSpec(spec composable.Capabi
 	default:
 		return false
 	}
+}
+
+func (h composableHandler) updateLiveConnectionMode(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	if h.live == nil {
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, map[string]any{
+			"code":    "live_unavailable",
+			"message": "local live connection authority is not enabled",
+		})
+		return
+	}
+	var req updateLiveConnectionModeRequestDTO
+	if err := decodeStrictComposableJSON(c, &req, false); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.Resp(internal.ErrPayloadTooLarge.New())
+			return
+		}
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
+		return
+	}
+	requestedMode := composable.AccessMode(strings.TrimSpace(req.AccessMode))
+	if !requestedMode.IsValid() {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(fmt.Errorf("invalid access_mode %q (must be view or control)", req.AccessMode)))
+		return
+	}
+	canGrantControl := principal.HasScope(middleware.ScopeComposableGrt)
+	if requestedMode == composable.AccessModeControl && !canGrantControl {
+		c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
+			"code":    "forbidden",
+			"message": "caller lacks composable:grant scope required for access_mode=control",
+		})
+		return
+	}
+	connID := strings.TrimSpace(c.Param("connection_id"))
+	status, err := h.live.UpdateConnectionMode(c.Request.Context(), live.UpdateConnectionModeRequest{
+		ConnectionID:           connID,
+		TenantID:               principal.TenantID,
+		Subject:                principal.Subject,
+		AccessMode:             requestedMode,
+		AllowControl:           canGrantControl,
+		ControlLeaseID:         strings.TrimSpace(req.ControlLeaseID),
+		ControlLeaseTTLSeconds: req.ControlLeaseTTLSeconds,
+		Takeover:               req.Takeover,
+		ReleaseLease:           req.ReleaseLease,
+	})
+	if err != nil {
+		writeLiveAuthorityError(c, err)
+		return
+	}
+	h.manager.TouchSlotActivity(principal.TenantID, status.WorkspaceID, status.Capability)
+	c.Header("Cache-Control", "no-store, private")
+	c.Resp(status)
 }
 
 func (h composableHandler) revokeLiveConnection(c *gonic.Context) {

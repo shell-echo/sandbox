@@ -30,30 +30,33 @@ const (
 // Composable capability slot container. It never exposes arbitrary Docker
 // HostConfig fields to callers.
 type SlotCreatePlan struct {
-	SlotID                string
-	WorkspaceKeyHash      string
-	SessionID             string
-	SlotGeneration        uint64
-	CapabilityID          string
-	SpecDigest            string
-	Image                 string
-	Command               []string
-	Env                   []string
-	WorkingDirectory      string
-	User                  string
-	MemoryBytes           int64
-	NanoCPUs              int64
-	PidsLimit             int64
-	Tmpfs                 map[string]string
-	WorkspaceMount        *instance.WorkspaceMountPlan
-	SocketHostDir         string
-	EgressSocketHostDir   string
-	EgressBridgeHostPath  string
-	EgressBridgePort      int
-	RestrictedNetworkName string
-	RestrictedNetworkDNS  string
-	RestrictedNetworkIP   string
-	SeccompProfile        string
+	SlotID                 string
+	WorkspaceKeyHash       string
+	SessionID              string
+	SlotGeneration         uint64
+	CapabilityID           string
+	SpecDigest             string
+	Image                  string
+	Command                []string
+	Env                    []string
+	WorkingDirectory       string
+	User                   string
+	MemoryBytes            int64
+	NanoCPUs               int64
+	PidsLimit              int64
+	Tmpfs                  map[string]string
+	WorkspaceMount         *instance.WorkspaceMountPlan
+	SocketHostDir          string
+	EgressSocketHostDir    string
+	EgressBridgeHostPath   string
+	EgressBridgePort       int
+	RestrictedNetworkName  string
+	RestrictedNetworkDNS   string
+	RestrictedNetworkIP    string
+	SeccompProfile         string
+	OCIRuntime             string // optional per-slot isolation override (e.g. runsc, kata-clh)
+	DiskQuotaBytes         int64  // optional container writable-layer quota via Docker StorageOpt size (requires verified engine quota support)
+	WorkspaceQuotaEnforced bool   // caller attestation that writable /mnt/user-data volume/bind has an independent filesystem/project/driver quota
 }
 
 // SlotObservation captures the runtime status, PID, ownership labels, and
@@ -99,6 +102,12 @@ func (p SlotCreatePlan) validate() error {
 	}
 	if p.MemoryBytes <= 0 || p.NanoCPUs <= 0 || p.PidsLimit <= 0 {
 		return errors.New("positive memory, CPU, and PID limits are required")
+	}
+	if p.OCIRuntime != "" && !isAllowedOCIRuntime(p.OCIRuntime) {
+		return fmt.Errorf("invalid slot oci_runtime %q", p.OCIRuntime)
+	}
+	if p.DiskQuotaBytes < 0 || p.DiskQuotaBytes > (512<<30) {
+		return fmt.Errorf("disk_quota_bytes %d out of bounds (0..512GiB)", p.DiskQuotaBytes)
 	}
 	if p.WorkspaceMount != nil {
 		if p.WorkspaceMount.Target != instance.WorkspaceTargetPath || p.WorkspaceMount.Source == "" {
@@ -311,9 +320,58 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 			}
 		}
 	}
+	effectiveRuntime := d.options.OCIRuntime
+	var cachedPlatformInfo *PlatformInfo
+	queryPlatformInfo := func() (PlatformInfo, error) {
+		if cachedPlatformInfo != nil {
+			return *cachedPlatformInfo, nil
+		}
+		querier, ok := d.engine.(platformInfoEngine)
+		if !ok {
+			return PlatformInfo{}, errors.New("docker engine does not support platform capability inspection")
+		}
+		pInfo, infoErr := querier.info(opCtx)
+		if infoErr != nil {
+			return PlatformInfo{}, infoErr
+		}
+		cachedPlatformInfo = &pInfo
+		return pInfo, nil
+	}
+	if plan.OCIRuntime != "" {
+		// Fail closed: never allow per-slot OCI runtime overrides when Docker
+		// Engine runtime registration cannot be verified.
+		pInfo, infoErr := queryPlatformInfo()
+		if infoErr != nil {
+			return fmt.Errorf("verify slot oci_runtime %q: %w", plan.OCIRuntime, infoErr)
+		}
+		if !slices.Contains(pInfo.Runtimes, plan.OCIRuntime) {
+			return fmt.Errorf("slot oci_runtime %q is not registered on Docker Engine (available: %v)", plan.OCIRuntime, pInfo.Runtimes)
+		}
+		effectiveRuntime = plan.OCIRuntime
+	}
+	var storageOpt map[string]string
+	if plan.DiskQuotaBytes > 0 {
+		// Docker HostConfig.StorageOpt["size"] ONLY bounds the container's
+		// writable layer; it does NOT bound separate /mnt/user-data volumes or
+		// bind mounts. Fail closed unless the caller attests independent
+		// volume/project quota enforcement for writable workspace mounts.
+		if mountCopy != nil && !mountCopy.ReadOnly && !plan.WorkspaceQuotaEnforced {
+			return errors.New("disk_quota_bytes requires independent workspace volume/project quota enforcement for writable /mnt/user-data mounts")
+		}
+		pInfo, infoErr := queryPlatformInfo()
+		if infoErr != nil {
+			return fmt.Errorf("verify storage-opt quota support: %w", infoErr)
+		}
+		if !pInfo.StorageOptSizeSupported {
+			return fmt.Errorf("docker storage driver %q does not advertise verified storage-opt size quota support (fail-closed)", pInfo.StorageDriver)
+		}
+		storageOpt = map[string]string{
+			"size": formatDockerStorageOptSize(plan.DiskQuotaBytes),
+		}
+	}
 	_, err = d.engine.create(opCtx, createRequest{
 		name:                  containerName(plan.SlotID),
-		runtime:               d.options.OCIRuntime,
+		runtime:               effectiveRuntime,
 		image:                 plan.Image,
 		entrypoint:            entrypoint,
 		command:               command,
@@ -327,6 +385,7 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 		user:                  plan.User,
 		readonly:              true,
 		tmpfs:                 tmpfsCopy,
+		storageOpt:            storageOpt,
 		workspaceMount:        mountCopy,
 		extraMounts:           extraMounts,
 		restrictedNetworkName: plan.RestrictedNetworkName,
@@ -527,6 +586,19 @@ func applyWorkloadTmpfsOwnership(in map[string]string, user string) map[string]s
 		out[mountPath] = opts
 	}
 	return out
+}
+
+func formatDockerStorageOptSize(bytes int64) string {
+	switch {
+	case bytes%(1<<30) == 0:
+		return strconv.FormatInt(bytes/(1<<30), 10) + "G"
+	case bytes%(1<<20) == 0:
+		return strconv.FormatInt(bytes/(1<<20), 10) + "M"
+	case bytes%(1<<10) == 0:
+		return strconv.FormatInt(bytes/(1<<10), 10) + "K"
+	default:
+		return strconv.FormatInt(bytes, 10) + "B"
+	}
 }
 
 func parseNumericUIDGID(user string) (uint64, uint64, bool) {

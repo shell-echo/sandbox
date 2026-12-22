@@ -7,15 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 )
 
 const (
 	MaxExecJobOutputBytes        = 512 << 10
+	maxExecJobChunks             = 4096
 	maxConcurrentJobsGlobal      = 64
 	maxConcurrentJobsPerInstance = 8
 	maxRetainedJobsGlobal        = 256
+	maxClientCallIDBytes         = 128
 )
 
 // ExecJobState is the lifecycle state of an asynchronous streaming exec job.
@@ -49,6 +52,27 @@ type ExecJobRequest struct {
 	Env                map[string]string `json:"env,omitempty"`
 	TimeoutSeconds     int               `json:"timeout_seconds,omitempty"`
 	IdleTimeoutSeconds int               `json:"idle_timeout_seconds,omitempty"`
+	ClientCallID       string            `json:"client_call_id,omitempty"`
+}
+
+// ValidateClientCallID checks that an optional caller idempotency key is safe
+// and bounded for durable harness crash-recovery lookup.
+func ValidateClientCallID(id string) error {
+	if id == "" {
+		return nil
+	}
+	if len(id) > maxClientCallIDBytes {
+		return fmt.Errorf("%w: client_call_id exceeds %d bytes", ErrInvalidSpec, maxClientCallIDBytes)
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == ':'
+		if !ok {
+			return fmt.Errorf("%w: client_call_id contains disallowed character", ErrInvalidSpec)
+		}
+	}
+	return nil
 }
 
 // ExecRequest projects the common command execution fields.
@@ -66,10 +90,28 @@ func (r ExecJobRequest) Validate() error {
 	if err := r.ExecRequest().Validate(); err != nil {
 		return err
 	}
-	if r.IdleTimeoutSeconds < 0 || time.Duration(r.IdleTimeoutSeconds)*time.Second > MaxExecTimeout {
-		return fmt.Errorf("%w: idle_timeout_seconds must be between 0 and %d", ErrInvalidSpec, int(MaxExecTimeout.Seconds()))
+	maxSecs := int(MaxExecTimeout / time.Second)
+	if r.IdleTimeoutSeconds < 0 || r.IdleTimeoutSeconds > maxSecs {
+		return fmt.Errorf("%w: idle_timeout_seconds must be between 0 and %d", ErrInvalidSpec, maxSecs)
+	}
+	if err := ValidateClientCallID(strings.TrimSpace(r.ClientCallID)); err != nil {
+		return err
 	}
 	return nil
+}
+
+func (r ExecJobRequest) idempotencyFingerprint() string {
+	var b strings.Builder
+	b.WriteString(r.Command)
+	b.WriteByte(0)
+	b.WriteString(r.Cwd)
+	b.WriteByte(0)
+	fmt.Fprintf(&b, "%d:%d", r.TimeoutSeconds, r.IdleTimeoutSeconds)
+	for _, kv := range r.ExecRequest().SortedEnv() {
+		b.WriteByte(0)
+		b.WriteString(kv)
+	}
+	return b.String()
 }
 
 // IdleTimeout returns the configured idle-output timeout (0 means disabled).
@@ -91,17 +133,24 @@ type ExecOutputChunk struct {
 // ExecJobSnapshot is a point-in-time view of an exec job and any chunks with
 // Seq > after_seq requested by the caller.
 type ExecJobSnapshot struct {
-	JobID       string            `json:"job_id"`
-	InstanceID  string            `json:"instance_id"`
-	State       ExecJobState      `json:"state"`
-	ExitCode    *int              `json:"exit_code,omitempty"`
-	Error       string            `json:"error,omitempty"`
-	Truncated   bool              `json:"truncated"`
-	OutputBytes int               `json:"output_bytes"`
-	NextSeq     uint64            `json:"next_seq"`
-	StartedAt   time.Time         `json:"started_at"`
-	FinishedAt  *time.Time        `json:"finished_at,omitempty"`
-	Chunks      []ExecOutputChunk `json:"chunks,omitempty"`
+	JobID        string            `json:"job_id"`
+	InstanceID   string            `json:"instance_id"`
+	ClientCallID string            `json:"client_call_id,omitempty"`
+	State        ExecJobState      `json:"state"`
+	ExitCode     *int              `json:"exit_code,omitempty"`
+	Error        string            `json:"error,omitempty"`
+	Truncated    bool              `json:"truncated"`
+	OutputBytes  int               `json:"output_bytes"`
+	NextSeq      uint64            `json:"next_seq"`
+	StartedAt    time.Time         `json:"started_at"`
+	FinishedAt   *time.Time        `json:"finished_at,omitempty"`
+	Chunks       []ExecOutputChunk `json:"chunks,omitempty"`
+}
+
+// ExecJobLookupService is an optional capability interface for looking up an
+// existing exec job by its durable harness client_call_id idempotency key.
+type ExecJobLookupService interface {
+	LookupExecJobByCallID(ctx context.Context, id, clientCallID string, afterSeq uint64) (ExecJobSnapshot, error)
 }
 
 // StreamExecDriver is a focused optional capability interface implemented by
@@ -121,9 +170,11 @@ type ExecJobService interface {
 }
 
 type execJob struct {
-	id         string
-	instanceID string
-	startedAt  time.Time
+	id           string
+	instanceID   string
+	clientCallID string
+	fingerprint  string
+	startedAt    time.Time
 
 	mu           sync.Mutex
 	state        ExecJobState
@@ -174,6 +225,21 @@ func (j *execJob) appendChunk(stream string, p []byte, now time.Time) {
 		slice = slice[:remaining]
 		j.truncated = true
 	}
+	if len(j.chunks) >= maxExecJobChunks {
+		// Coalesce into the tail chunk when it shares the same stream so 1-byte
+		// writes cannot explode slice/metadata memory across retained jobs.
+		last := &j.chunks[len(j.chunks)-1]
+		if last.Stream == stream {
+			last.Data += string(slice)
+			last.Time = now
+			j.outputBytes += len(slice)
+			j.broadcastLocked()
+			return
+		}
+		j.truncated = true
+		j.broadcastLocked()
+		return
+	}
 	j.nextSeq++
 	j.outputBytes += len(slice)
 	j.chunks = append(j.chunks, ExecOutputChunk{
@@ -210,14 +276,15 @@ func (j *execJob) snapshot(afterSeq uint64) (ExecJobSnapshot, chan struct{}) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	snap := ExecJobSnapshot{
-		JobID:       j.id,
-		InstanceID:  j.instanceID,
-		State:       j.state,
-		Error:       j.errMsg,
-		Truncated:   j.truncated,
-		OutputBytes: j.outputBytes,
-		NextSeq:     j.nextSeq,
-		StartedAt:   j.startedAt,
+		JobID:        j.id,
+		InstanceID:   j.instanceID,
+		ClientCallID: j.clientCallID,
+		State:        j.state,
+		Error:        j.errMsg,
+		Truncated:    j.truncated,
+		OutputBytes:  j.outputBytes,
+		NextSeq:      j.nextSeq,
+		StartedAt:    j.startedAt,
 	}
 	if j.exitCode != nil {
 		code := *j.exitCode
@@ -275,20 +342,38 @@ func (w *jobChunkWriter) Write(p []byte) (int, error) {
 }
 
 type execJobManager struct {
-	mu    sync.Mutex
-	jobs  map[string]*execJob
-	order []string
+	mu       sync.Mutex
+	jobs     map[string]*execJob
+	byCallID map[string]string
+	order    []string
 }
 
 func newExecJobManager() *execJobManager {
 	return &execJobManager{
-		jobs: make(map[string]*execJob),
+		jobs:     make(map[string]*execJob),
+		byCallID: make(map[string]string),
 	}
 }
 
-func (m *execJobManager) register(job *execJob) error {
+func callIDKey(instanceID, clientCallID string) string {
+	return instanceID + "\x00" + clientCallID
+}
+
+func (m *execJobManager) register(job *execJob) (*execJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if job.clientCallID != "" {
+		if existingID, ok := m.byCallID[callIDKey(job.instanceID, job.clientCallID)]; ok {
+			if existing, exists := m.jobs[existingID]; exists {
+				if existing.fingerprint != job.fingerprint {
+					return nil, fmt.Errorf("%w: client_call_id %q already bound to a different request", ErrAlreadyExists, job.clientCallID)
+				}
+				return existing, nil
+			}
+			delete(m.byCallID, callIDKey(job.instanceID, job.clientCallID))
+		}
+	}
 
 	runningGlobal := 0
 	runningInstance := 0
@@ -304,10 +389,10 @@ func (m *execJobManager) register(job *execJob) error {
 		}
 	}
 	if runningGlobal >= maxConcurrentJobsGlobal {
-		return fmt.Errorf("%w: maximum concurrent exec jobs (%d) reached", ErrLimitExceeded, maxConcurrentJobsGlobal)
+		return nil, fmt.Errorf("%w: maximum concurrent exec jobs (%d) reached", ErrLimitExceeded, maxConcurrentJobsGlobal)
 	}
 	if runningInstance >= maxConcurrentJobsPerInstance {
-		return fmt.Errorf("%w: maximum concurrent exec jobs (%d) for instance %q reached", ErrLimitExceeded, maxConcurrentJobsPerInstance, job.instanceID)
+		return nil, fmt.Errorf("%w: maximum concurrent exec jobs (%d) for instance %q reached", ErrLimitExceeded, maxConcurrentJobsPerInstance, job.instanceID)
 	}
 
 	// Evict oldest completed jobs when retained history reaches capacity.
@@ -325,19 +410,39 @@ func (m *execJobManager) register(job *execJob) error {
 			cand.mu.Unlock()
 			if done {
 				delete(m.jobs, oid)
+				if cand.clientCallID != "" {
+					delete(m.byCallID, callIDKey(cand.instanceID, cand.clientCallID))
+				}
 				m.order = append(m.order[:i], m.order[i+1:]...)
 				evicted = true
 				break
 			}
 		}
 		if !evicted {
-			return fmt.Errorf("%w: exec job table capacity (%d) exhausted", ErrLimitExceeded, maxRetainedJobsGlobal)
+			return nil, fmt.Errorf("%w: exec job table capacity (%d) exhausted", ErrLimitExceeded, maxRetainedJobsGlobal)
 		}
 	}
 
 	m.jobs[job.id] = job
+	if job.clientCallID != "" {
+		m.byCallID[callIDKey(job.instanceID, job.clientCallID)] = job.id
+	}
 	m.order = append(m.order, job.id)
-	return nil
+	return nil, nil
+}
+
+func (m *execJobManager) getByCallID(instanceID, clientCallID string) (*execJob, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	jobID, ok := m.byCallID[callIDKey(instanceID, clientCallID)]
+	if !ok {
+		return nil, false
+	}
+	job, ok := m.jobs[jobID]
+	if !ok || job.instanceID != instanceID {
+		return nil, false
+	}
+	return job, true
 }
 
 func (m *execJobManager) get(instanceID, jobID string) (*execJob, bool) {
@@ -395,6 +500,7 @@ func (s *service) StartExecJob(ctx context.Context, id string, req ExecJobReques
 		return ExecJobSnapshot{}, fmt.Errorf("%w: instance %q must be running to exec (current state %q)", ErrInvalidTransition, id, inst.State)
 	}
 
+	callID := strings.TrimSpace(req.ClientCallID)
 	jobID, err := randomJobID()
 	if err != nil {
 		return ExecJobSnapshot{}, fmt.Errorf("generate exec job id: %w", err)
@@ -405,15 +511,23 @@ func (s *service) StartExecJob(ctx context.Context, id string, req ExecJobReques
 	job := &execJob{
 		id:           jobID,
 		instanceID:   id,
+		clientCallID: callID,
+		fingerprint:  req.idempotencyFingerprint(),
 		startedAt:    now,
 		state:        ExecJobRunning,
 		notify:       make(chan struct{}),
 		cancel:       cancel,
 		idleDuration: req.IdleTimeout(),
 	}
-	if err := s.jobs.register(job); err != nil {
+	existing, err := s.jobs.register(job)
+	if err != nil {
 		cancel()
 		return ExecJobSnapshot{}, err
+	}
+	if existing != nil {
+		cancel()
+		snap, _ := existing.snapshot(0)
+		return snap, nil
 	}
 	if job.idleDuration > 0 {
 		job.mu.Lock()
@@ -519,6 +633,30 @@ func (s *service) WaitExecJobUpdate(ctx context.Context, id, jobID string, after
 		case <-ch:
 		}
 	}
+}
+
+// LookupExecJobByCallID returns the existing job snapshot matching an
+// instance-scoped durable harness client_call_id idempotency key.
+func (s *service) LookupExecJobByCallID(ctx context.Context, id, clientCallID string, afterSeq uint64) (ExecJobSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	if err := ValidateID(id); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	callID := strings.TrimSpace(clientCallID)
+	if callID == "" {
+		return ExecJobSnapshot{}, fmt.Errorf("%w: client_call_id is required", ErrInvalidSpec)
+	}
+	if err := ValidateClientCallID(callID); err != nil {
+		return ExecJobSnapshot{}, err
+	}
+	job, ok := s.jobs.getByCallID(id, callID)
+	if !ok {
+		return ExecJobSnapshot{}, fmt.Errorf("%w: exec job for client_call_id %q", ErrNotFound, callID)
+	}
+	snap, _ := job.snapshot(afterSeq)
+	return snap, nil
 }
 
 // CancelExecJob cancels a running exec job and returns its latest snapshot.

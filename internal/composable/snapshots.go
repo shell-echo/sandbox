@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/storage/workspace/snapshot"
 )
 
 const (
@@ -54,17 +55,22 @@ type WorkspaceSnapshotter interface {
 
 // WorkspaceSnapshot is an immutable point-in-time snapshot of a tenant workspace.
 type WorkspaceSnapshot struct {
-	SnapshotID          string    `json:"snapshot_id"`
-	TenantID            string    `json:"tenant_id"`
-	WorkspaceID         string    `json:"workspace_id"`
-	WorkspaceGeneration uint64    `json:"workspace_generation"`
-	Name                string    `json:"name,omitempty"`
-	Description         string    `json:"description,omitempty"`
-	SHA256              string    `json:"sha256"`
-	ArchiveBytes        int64     `json:"archive_bytes"`
-	ExpandedBytes       int64     `json:"expanded_bytes"`
-	EntryCount          int       `json:"entry_count"`
-	CreatedAt           time.Time `json:"created_at"`
+	SnapshotID          string     `json:"snapshot_id"`
+	TenantID            string     `json:"tenant_id"`
+	WorkspaceID         string     `json:"workspace_id"`
+	WorkspaceGeneration uint64     `json:"workspace_generation"`
+	ParentSnapshotID    string     `json:"parent_snapshot_id,omitempty"`
+	SourceWorkspaceID   string     `json:"source_workspace_id,omitempty"`
+	Name                string     `json:"name,omitempty"`
+	Description         string     `json:"description,omitempty"`
+	SHA256              string     `json:"sha256"`
+	ArchiveBytes        int64      `json:"archive_bytes"`
+	ExpandedBytes       int64      `json:"expanded_bytes"`
+	EntryCount          int        `json:"entry_count"`
+	Encrypted           bool       `json:"encrypted,omitempty"`
+	KeyDomain           string     `json:"key_domain,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
+	ExpiresAt           *time.Time `json:"expires_at,omitempty"`
 }
 
 type snapshotIndexFile struct {
@@ -128,7 +134,11 @@ func (s *SnapshotStore) indexPath() string {
 func (s *SnapshotStore) archivePath(rec WorkspaceSnapshot) string {
 	sum := sha256.Sum256([]byte(rec.TenantID))
 	tenantDir := hex.EncodeToString(sum[:8])
-	return filepath.Join(s.dir, tenantDir, rec.SnapshotID+".tar")
+	ext := ".tar"
+	if rec.Encrypted {
+		ext = ".tar.enc"
+	}
+	return filepath.Join(s.dir, tenantDir, rec.SnapshotID+ext)
 }
 
 func (s *SnapshotStore) load() error {
@@ -161,12 +171,27 @@ func (s *SnapshotStore) load() error {
 	if idx.Version != snapshotIndexVersion {
 		return fmt.Errorf("unsupported snapshot index version %d", idx.Version)
 	}
+	if len(idx.Snapshots) > maxSnapshotsGlobal {
+		return fmt.Errorf("snapshot index exceeds global limit (%d)", maxSnapshotsGlobal)
+	}
 	for _, rec := range idx.Snapshots {
-		if rec.SnapshotID == "" || rec.TenantID == "" || rec.WorkspaceID == "" || rec.SHA256 == "" {
+		if rec.SnapshotID == "" || rec.TenantID == "" || rec.WorkspaceID == "" || !strings.HasPrefix(rec.SHA256, "sha256:") || len(rec.SHA256) != len("sha256:")+64 {
 			return errors.New("invalid snapshot index record")
+		}
+		if rec.ArchiveBytes < 0 || rec.ExpandedBytes < 0 || rec.EntryCount < 0 {
+			return errors.New("negative snapshot size or entry count in index")
+		}
+		if rec.Encrypted && strings.TrimSpace(rec.KeyDomain) == "" {
+			return errors.New("encrypted snapshot missing key_domain in index")
 		}
 		if err := instance.ValidateID(rec.SnapshotID); err != nil {
 			return fmt.Errorf("invalid snapshot id in index: %w", err)
+		}
+		if err := instance.ValidateID(rec.WorkspaceID); err != nil {
+			return fmt.Errorf("invalid workspace id in index: %w", err)
+		}
+		if _, dup := s.records[rec.SnapshotID]; dup {
+			return fmt.Errorf("duplicate snapshot id %q in index", rec.SnapshotID)
 		}
 		s.records[rec.SnapshotID] = rec
 	}
@@ -238,6 +263,25 @@ func (s *SnapshotStore) remainingByteBudgetLocked(tenantID string) (tenantRem, g
 	return tenantRem, globalRem
 }
 
+func (s *SnapshotStore) purgeExpiredLocked(now time.Time) {
+	var expired []WorkspaceSnapshot
+	for id, rec := range s.records {
+		if rec.ExpiresAt != nil && !now.Before(*rec.ExpiresAt) {
+			expired = append(expired, rec)
+			delete(s.records, id)
+			if s.dir == "" {
+				delete(s.memData, id)
+			}
+		}
+	}
+	if len(expired) > 0 && s.dir != "" {
+		for _, rec := range expired {
+			_ = os.Remove(s.archivePath(rec))
+		}
+		_ = s.persistLocked()
+	}
+}
+
 func (s *SnapshotStore) checkCapacityLocked(tenantID string, additionalBytes int64) error {
 	if len(s.records) >= maxSnapshotsGlobal {
 		return fmt.Errorf("%w: global snapshot ceiling (%d) reached", ErrCapacityExceeded, maxSnapshotsGlobal)
@@ -299,6 +343,21 @@ func (m *Manager) CreateSnapshotForTenant(
 	expectedWSGen uint64,
 	name, description string,
 ) (WorkspaceSnapshot, error) {
+	return m.CreateSnapshotWithOptions(ctx, tenantID, workspaceID, expectedWSGen, CreateSnapshotOptions{
+		Name:        name,
+		Description: description,
+	})
+}
+
+// CreateSnapshotWithOptions archives a workspace with full ADR 0058 security
+// controls (slot quiescing, TTL, lineage, dedicated-key-domain encryption, and
+// audit trail).
+func (m *Manager) CreateSnapshotWithOptions(
+	ctx context.Context,
+	tenantID, workspaceID string,
+	expectedWSGen uint64,
+	opts CreateSnapshotOptions,
+) (WorkspaceSnapshot, error) {
 	if err := m.checkRecovered(); err != nil {
 		return WorkspaceSnapshot{}, err
 	}
@@ -311,16 +370,29 @@ func (m *Manager) CreateSnapshotForTenant(
 	if strings.TrimSpace(tenantID) == "" {
 		return WorkspaceSnapshot{}, fmt.Errorf("%w: tenant_id is required", ErrInvalidWorkspace)
 	}
-	name = strings.TrimSpace(name)
-	description = strings.TrimSpace(description)
+	name := strings.TrimSpace(opts.Name)
+	description := strings.TrimSpace(opts.Description)
 	if err := validateSnapshotName(name); err != nil {
 		return WorkspaceSnapshot{}, err
 	}
 	if len(description) > maxSnapshotDescBytes || strings.ContainsRune(description, 0) {
 		return WorkspaceSnapshot{}, fmt.Errorf("%w: description exceeds %d bytes or contains NUL", ErrInvalidWorkspace, maxSnapshotDescBytes)
 	}
+	parentID := strings.TrimSpace(opts.ParentSnapshotID)
+	if parentID != "" {
+		if err := instance.ValidateID(parentID); err != nil {
+			return WorkspaceSnapshot{}, fmt.Errorf("%w: invalid parent_snapshot_id: %v", ErrInvalidWorkspace, err)
+		}
+		m.snapshots.mu.Lock()
+		parentRec, exists := m.snapshots.records[parentID]
+		m.snapshots.mu.Unlock()
+		if !exists || parentRec.TenantID != tenantID {
+			return WorkspaceSnapshot{}, fmt.Errorf("%w: parent snapshot %q not found for tenant", ErrSnapshotMissing, parentID)
+		}
+	}
 
 	m.snapshots.mu.Lock()
+	m.snapshots.purgeExpiredLocked(m.clock().UTC())
 	capErr := m.snapshots.checkCapacityLocked(tenantID, 0)
 	tenantRem, globalRem := m.snapshots.remainingByteBudgetLocked(tenantID)
 	m.snapshots.mu.Unlock()
@@ -345,6 +417,9 @@ func (m *Manager) CreateSnapshotForTenant(
 	if ws.State != WorkspaceReady {
 		return WorkspaceSnapshot{}, fmt.Errorf("%w: workspace %q is in state %s", ErrWorkspaceBusy, workspaceID, ws.State)
 	}
+	if m.snapshotPolicy.RequireQuiescedSlots && hasActiveSlots(ws) {
+		return WorkspaceSnapshot{}, fmt.Errorf("%w: workspace %q must detach active slots before snapshotting", ErrWorkspaceBusy, workspaceID)
+	}
 	if ws.SessionID == "" {
 		return WorkspaceSnapshot{}, ErrSnapshotUnsupported
 	}
@@ -354,19 +429,39 @@ func (m *Manager) CreateSnapshotForTenant(
 		return WorkspaceSnapshot{}, fmt.Errorf("generate snapshot id: %w", err)
 	}
 
+	now := m.clock().UTC()
 	rec := WorkspaceSnapshot{
 		SnapshotID:          snapID,
 		TenantID:            tenantID,
 		WorkspaceID:         workspaceID,
 		WorkspaceGeneration: ws.Generation,
+		ParentSnapshotID:    parentID,
+		SourceWorkspaceID:   workspaceID,
 		Name:                name,
 		Description:         description,
-		CreatedAt:           m.clock().UTC(),
+		CreatedAt:           now,
+	}
+	ttl := opts.TTL
+	if ttl <= 0 {
+		ttl = m.snapshotPolicy.DefaultTTL
+	}
+	if ttl > 0 {
+		exp := now.Add(ttl)
+		rec.ExpiresAt = &exp
+	}
+	enc := m.snapshotPolicy.Encryptor
+	if enc != nil {
+		rec.Encrypted = true
+		rec.KeyDomain = enc.KeyDomain()
 	}
 
-	if m.snapshots.dir == "" {
+	if m.snapshots.dir == "" || enc != nil {
 		var buf bytes.Buffer
-		lw := &limitedMemWriter{buf: &buf, max: maxInMemorySnapshotSize}
+		limit := int(min(maxStreamBytes, int64(maxInMemorySnapshotSize)))
+		if enc != nil && m.snapshots.dir != "" && maxStreamBytes > int64(maxInMemorySnapshotSize) {
+			limit = int(min(maxStreamBytes, 64<<20))
+		}
+		lw := &limitedMemWriter{buf: &buf, max: limit}
 		stats, err := m.snapshotter.ArchiveSession(ctx, ws.SessionID, lw)
 		if err != nil {
 			return WorkspaceSnapshot{}, err
@@ -377,17 +472,104 @@ func (m *Manager) CreateSnapshotForTenant(
 			return WorkspaceSnapshot{}, fmt.Errorf("%w: archive digest mismatch", ErrSnapshotCorrupted)
 		}
 		rec.SHA256 = digest
-		rec.ArchiveBytes = int64(buf.Len())
 		rec.ExpandedBytes = stats.ExpandedBytes
 		rec.EntryCount = stats.EntryCount
 
-		m.snapshots.mu.Lock()
-		defer m.snapshots.mu.Unlock()
-		if err := m.snapshots.checkCapacityLocked(tenantID, rec.ArchiveBytes); err != nil {
+		payload := buf.Bytes()
+		if enc != nil {
+			sealed, err := enc.Seal(payload, snapshotAAD(rec))
+			if err != nil {
+				return WorkspaceSnapshot{}, fmt.Errorf("encrypt snapshot archive: %w", err)
+			}
+			payload = sealed
+		}
+		rec.ArchiveBytes = int64(len(payload))
+
+		if m.snapshots.dir == "" {
+			m.snapshots.mu.Lock()
+			if err := m.snapshots.checkCapacityLocked(tenantID, rec.ArchiveBytes); err != nil {
+				m.snapshots.mu.Unlock()
+				return WorkspaceSnapshot{}, err
+			}
+			m.snapshots.records[snapID] = rec
+			m.snapshots.memData[snapID] = payload
+			m.snapshots.mu.Unlock()
+			m.emitSnapshotAudit(SnapshotAuditEvent{
+				Action:            SnapshotAuditCreate,
+				TenantID:          tenantID,
+				WorkspaceID:       workspaceID,
+				SourceWorkspaceID: workspaceID,
+				SnapshotID:        snapID,
+				OldGeneration:     ws.Generation,
+				NewGeneration:     ws.Generation,
+				ActorID:           opts.ActorID,
+				ActorType:         opts.ActorType,
+				Timestamp:         now,
+			})
+			return rec, nil
+		}
+
+		targetPath := m.snapshots.archivePath(rec)
+		if err := os.MkdirAll(filepath.Dir(targetPath), 0o700); err != nil {
+			return WorkspaceSnapshot{}, fmt.Errorf("create tenant snapshot dir: %w", err)
+		}
+		tmp, err := os.CreateTemp(filepath.Dir(targetPath), ".snap-*.tmp")
+		if err != nil {
+			return WorkspaceSnapshot{}, fmt.Errorf("create temp snapshot archive: %w", err)
+		}
+		tmpPath := tmp.Name()
+		cleanupTmp := true
+		defer func() {
+			if cleanupTmp {
+				_ = os.Remove(tmpPath)
+			}
+		}()
+		if err := tmp.Chmod(0o600); err != nil {
+			_ = tmp.Close()
 			return WorkspaceSnapshot{}, err
 		}
+		if _, err := tmp.Write(payload); err != nil {
+			_ = tmp.Close()
+			return WorkspaceSnapshot{}, err
+		}
+		if err := tmp.Sync(); err != nil {
+			_ = tmp.Close()
+			return WorkspaceSnapshot{}, err
+		}
+		if err := tmp.Close(); err != nil {
+			return WorkspaceSnapshot{}, err
+		}
+
+		m.snapshots.mu.Lock()
+		if err := m.snapshots.checkCapacityLocked(tenantID, rec.ArchiveBytes); err != nil {
+			m.snapshots.mu.Unlock()
+			return WorkspaceSnapshot{}, err
+		}
+		if err := os.Rename(tmpPath, targetPath); err != nil {
+			m.snapshots.mu.Unlock()
+			return WorkspaceSnapshot{}, fmt.Errorf("commit snapshot archive: %w", err)
+		}
+		cleanupTmp = false
 		m.snapshots.records[snapID] = rec
-		m.snapshots.memData[snapID] = buf.Bytes()
+		if err := m.snapshots.persistLocked(); err != nil {
+			delete(m.snapshots.records, snapID)
+			_ = os.Remove(targetPath)
+			m.snapshots.mu.Unlock()
+			return WorkspaceSnapshot{}, err
+		}
+		m.snapshots.mu.Unlock()
+		m.emitSnapshotAudit(SnapshotAuditEvent{
+			Action:            SnapshotAuditCreate,
+			TenantID:          tenantID,
+			WorkspaceID:       workspaceID,
+			SourceWorkspaceID: workspaceID,
+			SnapshotID:        snapID,
+			OldGeneration:     ws.Generation,
+			NewGeneration:     ws.Generation,
+			ActorID:           opts.ActorID,
+			ActorType:         opts.ActorType,
+			Timestamp:         now,
+		})
 		return rec, nil
 	}
 
@@ -436,11 +618,12 @@ func (m *Manager) CreateSnapshotForTenant(
 	rec.EntryCount = stats.EntryCount
 
 	m.snapshots.mu.Lock()
-	defer m.snapshots.mu.Unlock()
 	if err := m.snapshots.checkCapacityLocked(tenantID, rec.ArchiveBytes); err != nil {
+		m.snapshots.mu.Unlock()
 		return WorkspaceSnapshot{}, err
 	}
 	if err := os.Rename(tmpPath, targetPath); err != nil {
+		m.snapshots.mu.Unlock()
 		return WorkspaceSnapshot{}, fmt.Errorf("commit snapshot archive: %w", err)
 	}
 	cleanupTmp = false
@@ -448,8 +631,22 @@ func (m *Manager) CreateSnapshotForTenant(
 	if err := m.snapshots.persistLocked(); err != nil {
 		delete(m.snapshots.records, snapID)
 		_ = os.Remove(targetPath)
+		m.snapshots.mu.Unlock()
 		return WorkspaceSnapshot{}, err
 	}
+	m.snapshots.mu.Unlock()
+	m.emitSnapshotAudit(SnapshotAuditEvent{
+		Action:            SnapshotAuditCreate,
+		TenantID:          tenantID,
+		WorkspaceID:       workspaceID,
+		SourceWorkspaceID: workspaceID,
+		SnapshotID:        snapID,
+		OldGeneration:     ws.Generation,
+		NewGeneration:     ws.Generation,
+		ActorID:           opts.ActorID,
+		ActorType:         opts.ActorType,
+		Timestamp:         now,
+	})
 	return rec, nil
 }
 
@@ -491,6 +688,67 @@ func (m *Manager) ListSnapshotsForTenant(tenantID, workspaceID string) ([]Worksp
 	return out, nil
 }
 
+func (m *Manager) readVerifiedSnapshotBytes(tenantID, snapshotID string) ([]byte, WorkspaceSnapshot, error) {
+	m.snapshots.mu.Lock()
+	rec, exists := m.snapshots.records[snapshotID]
+	var memCopy []byte
+	if exists && rec.TenantID == tenantID && m.snapshots.dir == "" {
+		raw := m.snapshots.memData[snapshotID]
+		memCopy = append([]byte(nil), raw...)
+	}
+	m.snapshots.mu.Unlock()
+	if !exists || rec.TenantID != tenantID {
+		return nil, WorkspaceSnapshot{}, ErrSnapshotMissing
+	}
+	if rec.ExpiresAt != nil && !m.clock().UTC().Before(*rec.ExpiresAt) {
+		return nil, WorkspaceSnapshot{}, ErrSnapshotExpired
+	}
+
+	var stored []byte
+	if m.snapshots.dir == "" {
+		stored = memCopy
+	} else {
+		archivePath := m.snapshots.archivePath(rec)
+		f, err := os.Open(archivePath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, WorkspaceSnapshot{}, ErrSnapshotCorrupted
+			}
+			return nil, WorkspaceSnapshot{}, fmt.Errorf("read snapshot archive: %w", err)
+		}
+		defer f.Close()
+		maxRead := int64(64 << 20)
+		if rec.ArchiveBytes > 0 && rec.ArchiveBytes+4096 < maxRead {
+			maxRead = rec.ArchiveBytes + 4096
+		}
+		raw, err := io.ReadAll(io.LimitReader(f, maxRead+1))
+		if err != nil {
+			return nil, WorkspaceSnapshot{}, fmt.Errorf("read snapshot archive: %w", err)
+		}
+		if int64(len(raw)) > maxRead {
+			return nil, WorkspaceSnapshot{}, fmt.Errorf("%w: snapshot archive on disk exceeds bounded size", ErrSnapshotCorrupted)
+		}
+		stored = raw
+	}
+
+	plain := stored
+	if rec.Encrypted {
+		if m.snapshotPolicy.Encryptor == nil || m.snapshotPolicy.Encryptor.KeyDomain() != rec.KeyDomain {
+			return nil, WorkspaceSnapshot{}, fmt.Errorf("%w: snapshot key domain %q unavailable", ErrSnapshotCorrupted, rec.KeyDomain)
+		}
+		opened, err := m.snapshotPolicy.Encryptor.Open(stored, snapshotAAD(rec))
+		if err != nil {
+			return nil, WorkspaceSnapshot{}, err
+		}
+		plain = opened
+	}
+	sum := sha256.Sum256(plain)
+	if "sha256:"+hex.EncodeToString(sum[:]) != rec.SHA256 {
+		return nil, WorkspaceSnapshot{}, ErrSnapshotCorrupted
+	}
+	return plain, rec, nil
+}
+
 // RestoreSnapshotForTenant verifies the SHA-256 integrity of snapshotID (which
 // must belong to tenantID) and atomically restores it into workspaceID. Because
 // any same-tenant snapshot can be restored into any same-tenant ready workspace,
@@ -500,6 +758,21 @@ func (m *Manager) RestoreSnapshotForTenant(
 	tenantID, workspaceID string,
 	expectedWSGen uint64,
 	snapshotID string,
+) (WorkspaceSnapshot, error) {
+	return m.RestoreSnapshotWithOptions(ctx, tenantID, workspaceID, expectedWSGen, snapshotID, RestoreSnapshotOptions{})
+}
+
+// RestoreSnapshotWithOptions restores a verified snapshot with full ADR 0058
+// protections: rollback authorization, slot quiescing, expiry checks, envelope
+// decryption, optional pre-clone credential scrubbing, monotonic workspace
+// generation increment, active Python code context invalidation, and immutable
+// audit trail emission.
+func (m *Manager) RestoreSnapshotWithOptions(
+	ctx context.Context,
+	tenantID, workspaceID string,
+	expectedWSGen uint64,
+	snapshotID string,
+	opts RestoreSnapshotOptions,
 ) (WorkspaceSnapshot, error) {
 	if err := m.checkRecovered(); err != nil {
 		return WorkspaceSnapshot{}, err
@@ -530,61 +803,128 @@ func (m *Manager) RestoreSnapshotForTenant(
 	if ws.State != WorkspaceReady {
 		return WorkspaceSnapshot{}, fmt.Errorf("%w: workspace %q is in state %s", ErrWorkspaceBusy, workspaceID, ws.State)
 	}
+	if m.snapshotPolicy.RequireQuiescedSlots && hasActiveSlots(ws) {
+		return WorkspaceSnapshot{}, fmt.Errorf("%w: workspace %q must detach active slots before restoring snapshot", ErrWorkspaceBusy, workspaceID)
+	}
 	if ws.SessionID == "" {
 		return WorkspaceSnapshot{}, ErrSnapshotUnsupported
 	}
 
+	plain, rec, err := m.readVerifiedSnapshotBytes(tenantID, snapshotID)
+	if err != nil {
+		return WorkspaceSnapshot{}, err
+	}
+
+	isClone := rec.WorkspaceID != workspaceID
+	if !isClone && m.snapshotPolicy.ForbidAgentRollback && opts.ActorType == ActorAgent {
+		return WorkspaceSnapshot{}, fmt.Errorf("%w: autonomous agents cannot self-authorize workspace rollback", ErrRollbackUnauthorized)
+	}
+
+	restoreBytes := plain
+	var scrubbedPaths []string
+	// Policy ScrubCredentialsOnClone acts as a non-relaxable floor on cross-workspace clones.
+	shouldScrub := isClone && m.snapshotPolicy.ScrubCredentialsOnClone
+	if opts.ScrubCredentials != nil && *opts.ScrubCredentials {
+		shouldScrub = true
+	}
+	if shouldScrub {
+		var scrubbed bytes.Buffer
+		report, scrubErr := snapshot.ScrubTarStream(ctx, bytes.NewReader(plain), &scrubbed, snapshot.DefaultLimits(), nil)
+		if scrubErr != nil {
+			return WorkspaceSnapshot{}, fmt.Errorf("scrub snapshot archive before clone: %w", scrubErr)
+		}
+		restoreBytes = scrubbed.Bytes()
+		scrubbedPaths = report.RemovedPaths
+	}
+
+	if err := m.snapshotter.RestoreSession(ctx, ws.SessionID, bytes.NewReader(restoreBytes)); err != nil {
+		return WorkspaceSnapshot{}, err
+	}
+
+	// Invalidate all active stateful Python kernels so in-memory variables and
+	// open FDs never drift from the restored filesystem state.
+	m.closeCodeContextsForWorkspace(tenantID, workspaceID)
+
+	oldGen := ws.Generation
+	newGen := oldGen + 1
+	wsKey := WorkspaceStoreKey(tenantID, workspaceID)
+	if err := m.store.Transact(context.WithoutCancel(ctx), func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		cur, exists := wss[wsKey]
+		if !exists || cur.Generation != oldGen {
+			return ErrStaleGeneration
+		}
+		cur.Generation = newGen
+		now := m.clock().UTC()
+		cur.UpdatedAt = now
+		for _, slot := range cur.Slots {
+			if slot != nil {
+				slot.WorkspaceGeneration = newGen
+				slot.UpdatedAt = now
+			}
+		}
+		return nil
+	}); err != nil {
+		return WorkspaceSnapshot{}, err
+	}
+
+	action := SnapshotAuditRestoreRollback
+	if isClone {
+		action = SnapshotAuditRestoreClone
+	}
+	m.emitSnapshotAudit(SnapshotAuditEvent{
+		Action:            action,
+		TenantID:          tenantID,
+		WorkspaceID:       workspaceID,
+		SourceWorkspaceID: rec.WorkspaceID,
+		SnapshotID:        rec.SnapshotID,
+		OldGeneration:     oldGen,
+		NewGeneration:     newGen,
+		ActorID:           opts.ActorID,
+		ActorType:         opts.ActorType,
+		ScrubbedPaths:     scrubbedPaths,
+		Timestamp:         m.clock().UTC(),
+	})
+
+	rec.WorkspaceGeneration = newGen
+	return rec, nil
+}
+
+// DeleteWorkspaceSnapshotsForTenant removes all snapshots created from
+// workspaceID belonging to tenantID (used by cascade-delete on destroy).
+func (m *Manager) DeleteWorkspaceSnapshotsForTenant(tenantID, workspaceID string) int {
+	if m.snapshots == nil || tenantID == "" || workspaceID == "" {
+		return 0
+	}
 	m.snapshots.mu.Lock()
-	rec, exists := m.snapshots.records[snapshotID]
-	var memCopy []byte
-	if exists && rec.TenantID == tenantID && m.snapshots.dir == "" {
-		raw := m.snapshots.memData[snapshotID]
-		memCopy = append([]byte(nil), raw...)
+	var removed []WorkspaceSnapshot
+	for id, rec := range m.snapshots.records {
+		if rec.TenantID == tenantID && rec.WorkspaceID == workspaceID {
+			removed = append(removed, rec)
+			delete(m.snapshots.records, id)
+			if m.snapshots.dir == "" {
+				delete(m.snapshots.memData, id)
+			}
+		}
+	}
+	if len(removed) > 0 && m.snapshots.dir != "" {
+		_ = m.snapshots.persistLocked()
+		for _, rec := range removed {
+			_ = os.Remove(m.snapshots.archivePath(rec))
+		}
 	}
 	m.snapshots.mu.Unlock()
-	if !exists || rec.TenantID != tenantID {
-		return WorkspaceSnapshot{}, ErrSnapshotMissing
+	for _, rec := range removed {
+		m.emitSnapshotAudit(SnapshotAuditEvent{
+			Action:            SnapshotAuditCascadeDelete,
+			TenantID:          tenantID,
+			WorkspaceID:       workspaceID,
+			SourceWorkspaceID: rec.WorkspaceID,
+			SnapshotID:        rec.SnapshotID,
+			ActorType:         ActorSystem,
+			Timestamp:         m.clock().UTC(),
+		})
 	}
-
-	if m.snapshots.dir == "" {
-		sum := sha256.Sum256(memCopy)
-		if "sha256:"+hex.EncodeToString(sum[:]) != rec.SHA256 {
-			return WorkspaceSnapshot{}, ErrSnapshotCorrupted
-		}
-		if err := m.snapshotter.RestoreSession(ctx, ws.SessionID, bytes.NewReader(memCopy)); err != nil {
-			return WorkspaceSnapshot{}, err
-		}
-		return rec, nil
-	}
-
-	archivePath := m.snapshots.archivePath(rec)
-	// First pass: verify full SHA-256 digest before touching workspace state.
-	fCheck, err := os.Open(archivePath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return WorkspaceSnapshot{}, ErrSnapshotCorrupted
-		}
-		return WorkspaceSnapshot{}, fmt.Errorf("open snapshot archive: %w", err)
-	}
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, fCheck); err != nil {
-		_ = fCheck.Close()
-		return WorkspaceSnapshot{}, fmt.Errorf("verify snapshot archive: %w", err)
-	}
-	if "sha256:"+hex.EncodeToString(hasher.Sum(nil)) != rec.SHA256 {
-		_ = fCheck.Close()
-		return WorkspaceSnapshot{}, ErrSnapshotCorrupted
-	}
-	if _, err := fCheck.Seek(0, io.SeekStart); err != nil {
-		_ = fCheck.Close()
-		return WorkspaceSnapshot{}, err
-	}
-	defer fCheck.Close()
-
-	if err := m.snapshotter.RestoreSession(ctx, ws.SessionID, fCheck); err != nil {
-		return WorkspaceSnapshot{}, err
-	}
-	return rec, nil
+	return len(removed)
 }
 
 // DeleteSnapshotForTenant permanently deletes a snapshot owned by tenantID.
@@ -602,23 +942,45 @@ func (m *Manager) DeleteSnapshotForTenant(ctx context.Context, tenantID, snapsho
 		return fmt.Errorf("%w: tenant_id is required", ErrInvalidWorkspace)
 	}
 	m.snapshots.mu.Lock()
-	defer m.snapshots.mu.Unlock()
 	rec, exists := m.snapshots.records[snapshotID]
 	if !exists || rec.TenantID != tenantID {
+		m.snapshots.mu.Unlock()
 		return ErrSnapshotMissing
 	}
-	delete(m.snapshots.records, snapshotID)
 	if m.snapshots.dir == "" {
+		delete(m.snapshots.records, snapshotID)
 		delete(m.snapshots.memData, snapshotID)
+		m.snapshots.mu.Unlock()
+		m.emitSnapshotAudit(SnapshotAuditEvent{
+			Action:            SnapshotAuditDelete,
+			TenantID:          tenantID,
+			WorkspaceID:       rec.WorkspaceID,
+			SourceWorkspaceID: rec.WorkspaceID,
+			SnapshotID:        rec.SnapshotID,
+			Timestamp:         m.clock().UTC(),
+		})
 		return nil
 	}
-	if err := m.snapshots.persistLocked(); err != nil {
-		m.snapshots.records[snapshotID] = rec
-		return err
-	}
+	// Remove archive file first so a failed removal never leaves an unindexed orphan file on disk.
 	if err := os.Remove(m.snapshots.archivePath(rec)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		m.snapshots.mu.Unlock()
 		return fmt.Errorf("remove snapshot archive: %w", err)
 	}
+	delete(m.snapshots.records, snapshotID)
+	if err := m.snapshots.persistLocked(); err != nil {
+		m.snapshots.records[snapshotID] = rec
+		m.snapshots.mu.Unlock()
+		return err
+	}
+	m.snapshots.mu.Unlock()
+	m.emitSnapshotAudit(SnapshotAuditEvent{
+		Action:            SnapshotAuditDelete,
+		TenantID:          tenantID,
+		WorkspaceID:       rec.WorkspaceID,
+		SourceWorkspaceID: rec.WorkspaceID,
+		SnapshotID:        rec.SnapshotID,
+		Timestamp:         m.clock().UTC(),
+	})
 	return nil
 }
 

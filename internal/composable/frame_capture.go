@@ -76,6 +76,8 @@ type ObservationFeatures struct {
 	FrameSurfaces  []string `json:"frame_surfaces,omitempty"`
 	TerminalStream bool     `json:"terminal_stream"`
 	WebRTC         bool     `json:"webrtc"`
+	RFB            bool     `json:"rfb"`
+	LiveProtocols  []string `json:"live_protocols,omitempty"`
 	HumanControl   bool     `json:"human_control"`
 	Recording      bool     `json:"recording"`
 }
@@ -443,20 +445,36 @@ func (m *Manager) ObservationFeaturesForSpec(spec CapabilitySpec) ObservationFea
 		FrameCapture:   false,
 		TerminalStream: false,
 		WebRTC:         false,
+		RFB:            false,
 		HumanControl:   false,
 		Recording:      false,
 	}
 	if !spec.Enabled {
 		return features
 	}
-	if m.liveFeatures.TerminalStream && m.ptyOpener != nil && SupportsLiveTerminal(spec) {
-		features.TerminalStream = true
+	var protocols []string
+	if m.rfbOpener != nil && SupportsLiveRFB(spec, m.liveFeatures) {
+		features.RFB = true
+		protocols = append(protocols, "product-rfb.v1")
 	}
 	webrtcDesktop, webrtcBrowser := SupportsLiveWebRTC(spec, m.liveFeatures)
 	if webrtcDesktop || webrtcBrowser {
 		features.WebRTC = true
+		if webrtcDesktop {
+			protocols = append(protocols, "product-desktop.v1")
+		}
+		if webrtcBrowser {
+			protocols = append(protocols, "product-browser-live.v1")
+		}
 	}
-	if (features.TerminalStream || features.WebRTC) && spec.SupportsAccessMode(AccessModeControl) {
+	if m.liveFeatures.TerminalStream && m.ptyOpener != nil && SupportsLiveTerminal(spec) {
+		features.TerminalStream = true
+		protocols = append(protocols, "product-terminal.v1")
+	}
+	if len(protocols) > 0 {
+		features.LiveProtocols = protocols
+	}
+	if (features.TerminalStream || features.WebRTC || features.RFB) && spec.SupportsAccessMode(AccessModeControl) {
 		features.HumanControl = true
 	}
 	if m.frameCapturer == nil || !policy.Enabled {

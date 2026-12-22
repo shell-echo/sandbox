@@ -1,0 +1,121 @@
+# Controlled multi-tenant egress gateway tier referenced by
+# sandbox-workloads-egress-via-gateway-only NetworkPolicy.
+# Requires external Secret `sandbox-egress-gateway-config` pre-provisioned by
+# External Secrets Operator / Vault Agent before applying this blueprint.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-egress-gateway
+  labels:
+    app.kubernetes.io/name: sandbox
+    app.kubernetes.io/component: egress-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sandbox
+      app.kubernetes.io/component: egress-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sandbox
+        app.kubernetes.io/component: egress-gateway
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: egress-gateway
+          image: ghcr.io/shell-echo/sandbox:v1
+          args: ["egress-relay", "serve", "--config", "/etc/sandbox/egress.toml"]
+          ports:
+            - name: dns-udp
+              containerPort: 5353
+              protocol: UDP
+            - name: dns-tcp
+              containerPort: 5353
+              protocol: TCP
+            - name: http-proxy
+              containerPort: 8080
+              protocol: TCP
+            - name: https-proxy
+              containerPort: 8443
+              protocol: TCP
+            - name: health
+              containerPort: 9091
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+              scheme: HTTP
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /etc/sandbox
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: config
+          secret:
+            secretName: sandbox-egress-gateway-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-egress-gateway
+  labels:
+    app.kubernetes.io/name: sandbox
+    app.kubernetes.io/component: egress-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: sandbox
+    app.kubernetes.io/component: egress-gateway
+  ports:
+    - name: dns-udp
+      port: 53
+      targetPort: dns-udp
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: dns-tcp
+      protocol: TCP
+    - name: http-proxy
+      port: 80
+      targetPort: http-proxy
+      protocol: TCP
+    - name: https-proxy
+      port: 443
+      targetPort: https-proxy
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sandbox-egress-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: egress-gateway

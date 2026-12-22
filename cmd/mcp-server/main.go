@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -68,15 +70,24 @@ type rpcError struct {
 }
 
 type toolDefinition struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	InputSchema map[string]any   `json:"inputSchema"`
+	Annotations *toolAnnotations `json:"annotations,omitempty"`
+}
+
+type inflightCancel struct {
+	cancel context.CancelFunc
 }
 
 type server struct {
-	baseURL string
-	token   string
-	client  *http.Client
+	baseURL        string
+	token          string
+	client         *http.Client
+	maxOutputBytes int
+
+	inflightMu sync.Mutex
+	inflight   map[string]*inflightCancel
 }
 
 func newServer(baseURL, token string, client *http.Client) (*server, error) {
@@ -97,7 +108,19 @@ func newServer(baseURL, token string, client *http.Client) (*server, error) {
 			return http.ErrUseLastResponse
 		}
 	}
-	return &server{baseURL: baseURL, token: strings.TrimSpace(token), client: client}, nil
+	maxOut := 0
+	if rawMax := strings.TrimSpace(os.Getenv("SANDBOX_MCP_MAX_OUTPUT_BYTES")); rawMax != "" {
+		if parsedMax, pErr := strconv.Atoi(rawMax); pErr == nil && parsedMax > 0 {
+			maxOut = min(parsedMax, hardMaxMCPOutputBytes)
+		}
+	}
+	return &server{
+		baseURL:        baseURL,
+		token:          strings.TrimSpace(token),
+		client:         client,
+		maxOutputBytes: maxOut,
+		inflight:       make(map[string]*inflightCancel),
+	}, nil
 }
 
 func validatePathSegment(raw, field string) (string, error) {
@@ -198,6 +221,21 @@ func (s *server) tools() []toolDefinition {
 					"cwd":                  map[string]any{"type": "string"},
 					"timeout_seconds":      map[string]any{"type": "integer", "minimum": 1, "maximum": 300},
 					"idle_timeout_seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
+					"client_call_id":       map[string]any{"type": "string", "maxLength": 128, "description": "Optional durable harness idempotency key for crash-recovery reconciliation"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:        "sandbox_exec_lookup",
+			Description: "Look up an existing async exec job by its durable harness client_call_id idempotency key.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "client_call_id"},
+				"properties": map[string]any{
+					"id":             map[string]any{"type": "string"},
+					"client_call_id": map[string]any{"type": "string", "maxLength": 128},
+					"after_seq":      map[string]any{"type": "integer", "minimum": 0},
 				},
 				"additionalProperties": false,
 			},
@@ -587,9 +625,11 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 func (s *server) listTools(ctx context.Context) []toolDefinition {
 	tools := s.tools()
 	if caps, ok := s.discoverComposableCapabilities(ctx); ok {
+		capItemSchema := map[string]any{"type": "string", "enum": caps}
 		tools = append(tools, s.composableTools(caps)...)
+		tools = append(tools, s.harnessComposableTools(capItemSchema)...)
 	}
-	return tools
+	return applyToolAnnotations(tools)
 }
 
 func (s *server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse {
@@ -755,6 +795,7 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			Cwd                string `json:"cwd,omitempty"`
 			TimeoutSeconds     int    `json:"timeout_seconds,omitempty"`
 			IdleTimeoutSeconds int    `json:"idle_timeout_seconds,omitempty"`
+			ClientCallID       string `json:"client_call_id,omitempty"`
 		}
 		if err := decodeStrictArgs(rawArgs, &a); err != nil {
 			return fmt.Sprintf("invalid arguments: %v", err), true
@@ -775,6 +816,9 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		if a.IdleTimeoutSeconds != 0 {
 			reqMap["idle_timeout_seconds"] = a.IdleTimeoutSeconds
+		}
+		if strings.TrimSpace(a.ClientCallID) != "" {
+			reqMap["client_call_id"] = strings.TrimSpace(a.ClientCallID)
 		}
 		payload, _ := json.Marshal(reqMap)
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/instances/"+url.PathEscape(safeID)+"/exec/jobs", payload)
@@ -1426,18 +1470,28 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts/"+url.PathEscape(safeCtxID), nil)
 	default:
-		return fmt.Sprintf("unknown tool %q", name), true
+		if handled, hStatus, hBody, hMsg, hIsErr, hErr := s.callHarnessTool(ctx, name, rawArgs); handled {
+			if hIsErr {
+				return hMsg, true
+			}
+			status, body, err = hStatus, hBody, hErr
+		} else {
+			return fmt.Sprintf("unknown tool %q", name), true
+		}
 	}
 	if err != nil {
 		if errors.Is(err, errBackendResponseTooLarge) {
 			return errBackendResponseTooLarge.Error(), true
+		}
+		if errors.Is(err, context.Canceled) {
+			return "request cancelled", true
 		}
 		return "backend request failed", true
 	}
 	if status >= 300 {
 		return sanitizeBackendError(status, body), true
 	}
-	return fmt.Sprintf("HTTP %d\n%s", status, body), false
+	return formatBoundedMCPText(fmt.Sprintf("HTTP %d\n%s", status, body), s.maxOutputBytes), false
 }
 
 // sanitizeBackendError maps backend HTTP error responses strictly through an
@@ -1515,27 +1569,90 @@ func allowedMCPIntCodeMessage(code int) (string, bool) {
 	}
 }
 
+func normalizeRPCID(raw json.RawMessage) string {
+	return string(bytes.TrimSpace(raw))
+}
+
+func (s *server) cancelInflight(rawID json.RawMessage) {
+	key := normalizeRPCID(rawID)
+	if key == "" {
+		return
+	}
+	s.inflightMu.Lock()
+	entry, ok := s.inflight[key]
+	s.inflightMu.Unlock()
+	if ok && entry != nil && entry.cancel != nil {
+		entry.cancel()
+	}
+}
+
 func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 64<<10), maxMCPRequestBytes)
-	enc := json.NewEncoder(out)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
+
+	type workItem struct {
+		req      rpcRequest
+		parseErr bool
+	}
+	workCh := make(chan workItem, 64)
+	scanErrCh := make(chan error, 1)
+
+	go func() {
+		defer close(workCh)
+		for scanner.Scan() {
+			line := bytes.TrimSpace(scanner.Bytes())
+			if len(line) == 0 {
+				continue
+			}
+			var req rpcRequest
+			if err := json.Unmarshal(line, &req); err != nil {
+				workCh <- workItem{parseErr: true}
+				continue
+			}
+			if req.Method == "notifications/cancelled" {
+				var params struct {
+					RequestID json.RawMessage `json:"requestId"`
+				}
+				if json.Unmarshal(req.Params, &params) == nil {
+					s.cancelInflight(params.RequestID)
+				}
+				continue
+			}
+			workCh <- workItem{req: req}
 		}
-		var req rpcRequest
-		if err := json.Unmarshal(line, &req); err != nil {
+		scanErrCh <- scanner.Err()
+	}()
+
+	enc := json.NewEncoder(out)
+	for item := range workCh {
+		if item.parseErr {
 			_ = enc.Encode(rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32700, Message: "parse error"}})
 			continue
 		}
-		if resp := s.handleRequest(ctx, req); resp != nil {
+		reqCtx, cancel := context.WithCancel(ctx)
+		key := normalizeRPCID(item.req.ID)
+		entry := &inflightCancel{cancel: cancel}
+		if key != "" {
+			s.inflightMu.Lock()
+			s.inflight[key] = entry
+			s.inflightMu.Unlock()
+		}
+		resp := s.handleRequest(reqCtx, item.req)
+		if key != "" {
+			s.inflightMu.Lock()
+			if s.inflight[key] == entry {
+				delete(s.inflight, key)
+			}
+			s.inflightMu.Unlock()
+		}
+		cancel()
+		if resp != nil {
 			if err := enc.Encode(resp); err != nil {
 				return err
 			}
 		}
 	}
-	return scanner.Err()
+	return <-scanErrCh
 }
 
 func main() {

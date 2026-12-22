@@ -1,0 +1,356 @@
+package egresscore
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	// ErrStalePolicyVersion indicates an out-of-order dynamic egress policy
+	// update with version <= current version.
+	ErrStalePolicyVersion = errors.New("stale egress policy version")
+	// ErrPolicyWideningForbidden indicates an attempted dynamic policy update
+	// widened access when narrowing-only phase confinement is enforced.
+	ErrPolicyWideningForbidden = errors.New("dynamic egress policy widening is forbidden in narrowing-only mode")
+	// ErrApprovalNotFound indicates no pending unknown-domain approval matches.
+	ErrApprovalNotFound = errors.New("egress approval request not found")
+)
+
+type activeDestinationTunnel struct {
+	id     uint64
+	host   string
+	port   uint16
+	cancel func()
+}
+
+// DynamicPolicyController manages version-monotonic phase transitions on an
+// egress gateway (e.g., Phase 1 package install -> Phase 2 narrowed API / airgap)
+// and synchronously terminates active tunnels that violate a tightened policy
+// (ADR 0058).
+type DynamicPolicyController struct {
+	mu            sync.RWMutex
+	version       uint64
+	policy        *CompiledPolicy
+	narrowingOnly bool
+	nextTunnelID  uint64
+	tunnels       map[uint64]*activeDestinationTunnel
+}
+
+// NewDynamicPolicyController initializes a dynamic policy controller at version 1.
+func NewDynamicPolicyController(initial *CompiledPolicy, narrowingOnly bool) (*DynamicPolicyController, error) {
+	if initial == nil {
+		return nil, fmt.Errorf("%w: initial compiled policy is required", ErrInvalidPolicy)
+	}
+	return &DynamicPolicyController{
+		version:       1,
+		policy:        initial,
+		narrowingOnly: narrowingOnly,
+		tunnels:       make(map[uint64]*activeDestinationTunnel),
+	}, nil
+}
+
+const (
+	maxPendingApprovals = 256
+	maxSessionAllows    = 1024
+)
+
+// Current returns a snapshot copy of the active compiled policy and its monotonic version.
+func (c *DynamicPolicyController) Current() (CompiledPolicy, uint64) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return *c.policy, c.version
+}
+
+// TrackTunnel registers an active outbound tunnel's destination so subsequent
+// policy tightenings can immediately tear down newly disallowed connections.
+func (c *DynamicPolicyController) TrackTunnel(host string, port uint16, cancel func()) (uint64, error) {
+	if cancel == nil {
+		return 0, ErrInvalidPolicy
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.policy.AllowsHostPort(host, port) {
+		return 0, ErrDenied
+	}
+	c.nextTunnelID++
+	id := c.nextTunnelID
+	c.tunnels[id] = &activeDestinationTunnel{
+		id:     id,
+		host:   strings.ToLower(strings.TrimSpace(host)),
+		port:   port,
+		cancel: cancel,
+	}
+	return id, nil
+}
+
+// UntrackTunnel removes a finished tunnel from active tracking.
+func (c *DynamicPolicyController) UntrackTunnel(id uint64) {
+	c.mu.Lock()
+	delete(c.tunnels, id)
+	c.mu.Unlock()
+}
+
+// UpdatePolicy atomically advances the controller to next at version,
+// rejecting stale versions (and widening transitions when narrowingOnly is set),
+// then terminates every active tunnel no longer permitted by next.
+func (c *DynamicPolicyController) UpdatePolicy(version uint64, next *CompiledPolicy) (drained int, err error) {
+	if next == nil {
+		return 0, fmt.Errorf("%w: next policy is required", ErrInvalidPolicy)
+	}
+
+	var toCancel []func()
+
+	c.mu.Lock()
+	if version <= c.version {
+		c.mu.Unlock()
+		return 0, fmt.Errorf("%w: version %d <= current %d", ErrStalePolicyVersion, version, c.version)
+	}
+	if c.narrowingOnly && !isPolicyNarrowing(c.policy, next) {
+		c.mu.Unlock()
+		return 0, ErrPolicyWideningForbidden
+	}
+	c.policy = next
+	c.version = version
+	for id, t := range c.tunnels {
+		if !next.AllowsHostPort(t.host, t.port) {
+			toCancel = append(toCancel, t.cancel)
+			delete(c.tunnels, id)
+		}
+	}
+	c.mu.Unlock()
+
+	for _, fn := range toCancel {
+		fn()
+	}
+	return len(toCancel), nil
+}
+
+func isPolicyNarrowing(prev, next *CompiledPolicy) bool {
+	if prev == nil || next == nil {
+		return false
+	}
+	if prev.Mode() == ModeAllowlist && next.Mode() == ModePublicWeb {
+		return false
+	}
+	for _, port := range next.allowedPorts {
+		if !slices.Contains(prev.allowedPorts, port) {
+			return false
+		}
+	}
+	if prev.Mode() == ModeAllowlist && next.Mode() == ModeAllowlist {
+		for _, host := range next.allowed.raw {
+			// Verify every host in next would have been allowed by prev on at least one common port.
+			sampleHost := host
+			if strings.HasPrefix(sampleHost, "*.") {
+				sampleHost = "sub." + strings.TrimPrefix(sampleHost, "*.")
+			}
+			ports := next.allowedPorts
+			if len(ports) == 0 || !prev.AllowsHostPort(sampleHost, ports[0]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ApprovalOutcome represents a human operator's live decision on a suspended
+// unknown-domain egress request (ADR 0058 HITL egress governance).
+type ApprovalOutcome string
+
+const (
+	ApprovalPending        ApprovalOutcome = "pending"
+	ApprovalAllowOnce      ApprovalOutcome = "allow_once"
+	ApprovalAllowSession   ApprovalOutcome = "allow_session"
+	ApprovalDeny           ApprovalOutcome = "deny"
+	ApprovalTimedOutDenied ApprovalOutcome = "timed_out"
+)
+
+// PendingDomainApproval describes one suspended unknown-domain request waiting
+// for live operator review in the Workbench or Product control plane.
+type PendingDomainApproval struct {
+	ApprovalID  string          `json:"approval_id"`
+	TenantID    string          `json:"tenant_id"`
+	WorkspaceID string          `json:"workspace_id"`
+	SlotID      string          `json:"slot_id,omitempty"`
+	Host        string          `json:"host"`
+	Port        uint16          `json:"port"`
+	Outcome     ApprovalOutcome `json:"outcome"`
+	DecidedBy   string          `json:"decided_by,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+	ExpiresAt   time.Time       `json:"expires_at"`
+}
+
+type pendingApprovalEntry struct {
+	rec     PendingDomainApproval
+	done    chan struct{}
+	waiters int
+}
+
+// UnknownDomainApprovalBroker suspends unknown-domain egress requests up to a
+// bounded fail-closed timeout so human operators can approve-once,
+// approve-session, or deny live without aborting long agent runs.
+type UnknownDomainApprovalBroker struct {
+	mu             sync.Mutex
+	defaultTimeout time.Duration
+	pendingByID    map[string]*pendingApprovalEntry
+	pendingByKey   map[string]*pendingApprovalEntry
+	sessionAllowed map[string]struct{}
+	now            func() time.Time
+}
+
+// NewUnknownDomainApprovalBroker creates a fail-closed HITL egress approval broker.
+func NewUnknownDomainApprovalBroker(defaultTimeout time.Duration, now func() time.Time) *UnknownDomainApprovalBroker {
+	if defaultTimeout <= 0 || defaultTimeout > 5*time.Minute {
+		defaultTimeout = 30 * time.Second
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &UnknownDomainApprovalBroker{
+		defaultTimeout: defaultTimeout,
+		pendingByID:    make(map[string]*pendingApprovalEntry),
+		pendingByKey:   make(map[string]*pendingApprovalEntry),
+		sessionAllowed: make(map[string]struct{}),
+		now:            now,
+	}
+}
+
+func approvalKey(tenantID, workspaceID, host string, port uint16) string {
+	return fmt.Sprintf("%s\x00%s\x00%s:%d", tenantID, workspaceID, strings.ToLower(strings.TrimSpace(host)), port)
+}
+
+func randomApprovalID() string {
+	var raw [12]byte
+	_, _ = rand.Read(raw[:])
+	return "eapr-" + hex.EncodeToString(raw[:])
+}
+
+// RequestApproval checks the session allow cache, otherwise creates (or joins)
+// a pending approval entry and blocks until decided, timed out, or ctx cancelled.
+func (b *UnknownDomainApprovalBroker) RequestApproval(ctx context.Context, tenantID, workspaceID, slotID, host string, port uint16) (ApprovalOutcome, error) {
+	key := approvalKey(tenantID, workspaceID, host, port)
+
+	b.mu.Lock()
+	if _, ok := b.sessionAllowed[key]; ok {
+		b.mu.Unlock()
+		return ApprovalAllowSession, nil
+	}
+	entry, exists := b.pendingByKey[key]
+	if !exists {
+		if len(b.pendingByID) >= maxPendingApprovals {
+			b.mu.Unlock()
+			return ApprovalDeny, ErrQuotaExceeded
+		}
+		now := b.now().UTC()
+		id := randomApprovalID()
+		entry = &pendingApprovalEntry{
+			rec: PendingDomainApproval{
+				ApprovalID:  id,
+				TenantID:    tenantID,
+				WorkspaceID: workspaceID,
+				SlotID:      slotID,
+				Host:        strings.ToLower(strings.TrimSpace(host)),
+				Port:        port,
+				Outcome:     ApprovalPending,
+				CreatedAt:   now,
+				ExpiresAt:   now.Add(b.defaultTimeout),
+			},
+			done: make(chan struct{}),
+		}
+		b.pendingByID[id] = entry
+		b.pendingByKey[key] = entry
+	}
+	entry.waiters++
+	b.mu.Unlock()
+
+	timer := time.NewTimer(b.defaultTimeout)
+	defer timer.Stop()
+
+	select {
+	case <-entry.done:
+		b.mu.Lock()
+		if entry.waiters > 0 {
+			entry.waiters--
+		}
+		outcome := entry.rec.Outcome
+		b.mu.Unlock()
+		if outcome == ApprovalAllowOnce || outcome == ApprovalAllowSession {
+			return outcome, nil
+		}
+		return outcome, ErrDenied
+	case <-timer.C:
+		b.mu.Lock()
+		if entry.waiters > 0 {
+			entry.waiters--
+		}
+		if entry.rec.Outcome == ApprovalPending {
+			entry.rec.Outcome = ApprovalTimedOutDenied
+			delete(b.pendingByID, entry.rec.ApprovalID)
+			delete(b.pendingByKey, key)
+			close(entry.done)
+		}
+		outcome := entry.rec.Outcome
+		b.mu.Unlock()
+		return outcome, ErrDenied
+	case <-ctx.Done():
+		b.mu.Lock()
+		if entry.waiters > 0 {
+			entry.waiters--
+		}
+		if entry.waiters == 0 && entry.rec.Outcome == ApprovalPending {
+			entry.rec.Outcome = ApprovalDeny
+			delete(b.pendingByID, entry.rec.ApprovalID)
+			delete(b.pendingByKey, key)
+			close(entry.done)
+		}
+		b.mu.Unlock()
+		return ApprovalDeny, ctx.Err()
+	}
+}
+
+// ListPending returns all currently suspended approvals owned by tenantID.
+func (b *UnknownDomainApprovalBroker) ListPending(tenantID string) []PendingDomainApproval {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []PendingDomainApproval
+	for _, entry := range b.pendingByID {
+		if entry.rec.TenantID == tenantID && entry.rec.Outcome == ApprovalPending {
+			out = append(out, entry.rec)
+		}
+	}
+	slices.SortFunc(out, func(a, c PendingDomainApproval) int {
+		return strings.Compare(a.ApprovalID, c.ApprovalID)
+	})
+	return out
+}
+
+// Decide resolves a pending approval owned by tenantID and wakes all suspended
+// callers waiting on that destination.
+func (b *UnknownDomainApprovalBroker) Decide(approvalID, tenantID string, outcome ApprovalOutcome, actorID string) (PendingDomainApproval, error) {
+	if outcome != ApprovalAllowOnce && outcome != ApprovalAllowSession && outcome != ApprovalDeny {
+		return PendingDomainApproval{}, fmt.Errorf("%w: invalid approval outcome %q", ErrInvalidPolicy, outcome)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	entry, ok := b.pendingByID[approvalID]
+	if !ok || entry.rec.TenantID != tenantID || entry.rec.Outcome != ApprovalPending {
+		return PendingDomainApproval{}, ErrApprovalNotFound
+	}
+	key := approvalKey(entry.rec.TenantID, entry.rec.WorkspaceID, entry.rec.Host, entry.rec.Port)
+	entry.rec.Outcome = outcome
+	entry.rec.DecidedBy = strings.TrimSpace(actorID)
+	if outcome == ApprovalAllowSession && len(b.sessionAllowed) < maxSessionAllows {
+		b.sessionAllowed[key] = struct{}{}
+	}
+	delete(b.pendingByID, approvalID)
+	delete(b.pendingByKey, key)
+	close(entry.done)
+	return entry.rec, nil
+}

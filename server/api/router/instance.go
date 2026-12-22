@@ -114,6 +114,11 @@ func (h instanceHandler) startExecJob(c *gonic.Context) {
 		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(err))
 		return
 	}
+	if strings.TrimSpace(request.ClientCallID) == "" {
+		if hdr := strings.TrimSpace(c.GetHeader("Idempotency-Key")); hdr != "" {
+			request.ClientCallID = hdr
+		}
+	}
 	snap, err := jobSvc.StartExecJob(c.Request.Context(), c.Param("id"), request)
 	if err != nil {
 		c.Resp(mapInstanceError(err))
@@ -135,6 +140,26 @@ func parseAfterSeq(c *gonic.Context) (uint64, error) {
 		return 0, fmt.Errorf("%w: invalid after_seq / Last-Event-ID", instance.ErrInvalidSpec)
 	}
 	return seq, nil
+}
+
+func (h instanceHandler) lookupExecJobByCallID(c *gonic.Context) {
+	lookupSvc, ok := h.service.(instance.ExecJobLookupService)
+	if !ok {
+		c.Resp(internal.ErrSystem.Wrap(instance.ErrExecUnsupported))
+		return
+	}
+	afterSeq, err := parseAfterSeq(c)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	callID := strings.TrimSpace(c.Query("client_call_id"))
+	snap, err := lookupSvc.LookupExecJobByCallID(c.Request.Context(), c.Param("id"), callID, afterSeq)
+	if err != nil {
+		c.Resp(mapInstanceError(err))
+		return
+	}
+	c.Resp(snap)
 }
 
 func (h instanceHandler) pollExecJob(c *gonic.Context) {

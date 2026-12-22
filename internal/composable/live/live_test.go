@@ -219,6 +219,7 @@ func TestLiveTerminal_SharedPTYViewIsolationResizeAndZeroResidentClose(t *testin
 		AdapterKind:         composable.AdapterExec,
 		ProtocolProfile:     ProtocolTerminal,
 		AccessMode:          composable.AccessModeControl,
+		AllowControl:        true,
 	})
 	if err != nil {
 		t.Fatalf("IssueConnection(control): %v", err)
@@ -366,6 +367,7 @@ func TestLiveControlLease_ExclusivityTakeoverExpiryAndSlotRevocation(t *testing.
 		AdapterKind:            composable.AdapterExec,
 		ProtocolProfile:        ProtocolTerminal,
 		AccessMode:             composable.AccessModeControl,
+		AllowControl:           true,
 		ControlLeaseTTLSeconds: 10,
 	})
 	if err != nil {
@@ -392,6 +394,7 @@ func TestLiveControlLease_ExclusivityTakeoverExpiryAndSlotRevocation(t *testing.
 		AdapterKind:         composable.AdapterExec,
 		ProtocolProfile:     ProtocolTerminal,
 		AccessMode:          composable.AccessModeControl,
+		AllowControl:        true,
 	}); !errors.Is(err, ErrControlConflict) {
 		t.Fatalf("expected ErrControlConflict for bob without takeover, got %v", err)
 	}
@@ -408,6 +411,7 @@ func TestLiveControlLease_ExclusivityTakeoverExpiryAndSlotRevocation(t *testing.
 		AdapterKind:            composable.AdapterExec,
 		ProtocolProfile:        ProtocolTerminal,
 		AccessMode:             composable.AccessModeControl,
+		AllowControl:           true,
 		ControlLeaseTTLSeconds: 10,
 		Takeover:               true,
 	})
@@ -497,6 +501,7 @@ func TestLiveControlLease_WorkspaceGenerationBindingAndOriginHardening(t *testin
 		AdapterKind:         composable.AdapterExec,
 		ProtocolProfile:     ProtocolTerminal,
 		AccessMode:          composable.AccessModeControl,
+		AllowControl:        true,
 		ControlLeaseID:      lease.LeaseID,
 	}); !errors.Is(err, ErrControlStale) {
 		t.Fatalf("expected ErrControlStale when reusing lease across workspace generation, got %v", err)
@@ -514,6 +519,7 @@ func TestLiveControlLease_WorkspaceGenerationBindingAndOriginHardening(t *testin
 		AdapterKind:         composable.AdapterExec,
 		ProtocolProfile:     ProtocolTerminal,
 		AccessMode:          composable.AccessModeControl,
+		AllowControl:        true,
 		ControlLeaseID:      lease.LeaseID,
 	})
 	if err != nil {
@@ -641,7 +647,7 @@ func TestLiveTerminal_RevokeSlotUnblocksWedgedPTYWrite(t *testing.T) {
 	conn, err := srv.IssueConnection(IssueConnectionRequest{
 		TenantID: "tenant-a", Subject: "alice", WorkspaceID: "ws-wedge", WorkspaceGeneration: 1,
 		Capability: composable.CapabilityCoding, SlotID: "slot-wedge-1", SlotGeneration: 1,
-		AdapterKind: composable.AdapterExec, ProtocolProfile: ProtocolTerminal, AccessMode: composable.AccessModeControl,
+		AdapterKind: composable.AdapterExec, ProtocolProfile: ProtocolTerminal, AccessMode: composable.AccessModeControl, AllowControl: true,
 	})
 	if err != nil {
 		t.Fatalf("IssueConnection: %v", err)
