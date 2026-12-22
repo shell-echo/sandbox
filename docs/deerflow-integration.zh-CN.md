@@ -122,6 +122,7 @@ sandbox:
 | `prefer_warm_for_ephemeral` | `true` | 仅 `backend: composable` 生效；当 `use_workspace_volume=false` 或匿名会话（无 `thread_id`）且配置了 `warm_capability` 时自动路由到预热池。 |
 | `auto_snapshot_on_release` | `false` | 仅 `backend: composable` 生效；在 `release()` 销毁持久工作区前尽力创建一条校验快照（失败仅记告警，不阻塞容器清理）。 |
 | `adopt_existing_workspace` | `false` | 仅 `backend: composable` 生效；默认 fail-closed（多进程共享租户时不抢占其他存活进程持有的工作区）；仅在单主进程部署需要崩溃重启后接管残留持久工作区时显式开启。 |
+| `network_policy_ref` | 空 | 仅 `backend: composable` 生效；可选引用服务端预定义的 `[composable.network_policies.<ref>]` 受控出口策略（需启用 `[composable.egress_gateway]`，ADR 0056）。配置后 `sandbox_network_mode()` 返回 `"restricted"`；默认未配置时保持 `"isolated"`（`NetworkMode=none`）。 |
 | `endpoint` | `$SANDBOX_URL` 或 `http://127.0.0.1:8080` | `sandbox serve` 的 HTTP 地址。 |
 | `api_token` | `$SANDBOX_TOKEN` 或空 | 可选 Bearer Token（通过 `Authorization: Bearer ...` 传递），适用于 `sandbox serve` 启用 `[server.api_auth] mode = "bearer_file"` 或前置鉴权反向代理的场景。 |
 | `request_timeout` | `60` | 基础 HTTP 请求超时（秒）；建议保持 `>= bash_command_timeout + 15`（SDK 也会在 `exec_command` 时自动拉高单次 HTTP 超时）。 |
@@ -139,7 +140,7 @@ sandbox:
 
 ## 边界说明与运维提示
 
-- **默认断网隔离（`NetworkMode=none`）**：本地 Docker 驱动强制启用 `NetworkMode=none`，`DeerFlowSandboxProvider.sandbox_network_mode()` 返回 `"isolated"`。容器内无法直接访问公网（例如在线 `pip install` 或外部 HTTP 请求）；若需受控联网，请部署完整 Product/Provider 控制面并启用 Egress Gateway。
+- **默认断网隔离（`NetworkMode=none`）与可选受控出口**：`/instances` 与 `/composable` 默认均强制启用 `NetworkMode=none`（`sandbox_network_mode() == "isolated"`）。在 `backend: composable` 模式下，如需为 Agent 提供受控公网/白名单访问，可在服务端启用跨平台 `[composable.egress_gateway]` 与 `[composable.network_policies.<ref>]`（ADR 0056，支持 `allowlist` 与 `public_web` 模式且强制屏蔽私网/元数据 CIDR），并在 DeerFlow `config.yaml` 中指定 `network_policy_ref`（此时 `sandbox_network_mode() == "restricted"`）。若挂载图形槽位（`desktop`/`full`），还可按需开启 `[composable.recording]` 获取独立于观看连接的 Seekable VP8 WebM 旁路录屏。
 - **单次执行边界与超时语义**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 在 SDK 层自动分片处理：读操作对照初始 `wc -c` 长度逐块校验精确字节数（前提为无外部并发修改同一路径）；非追加写先写入同目录临时文件、检查目标非已有目录（前提为无外部并发目录替换），非空写校验总字节数后执行 `mv -f` 原子替换（替换 inode，文件权限按容器默认 umask 生成）。命令超时时服务端会立即结束调用方等待并分离附加流；容器内残留子进程仍受容器 `PidsLimit`/CPU/内存配额约束，并在容器停止/释放时一并回收。
 - **本地 `/instances` 信任边界**：本地管理面（`sandbox serve`）默认绑定 `127.0.0.1:8080` 面向本机可信调用方，并支持通过 `[server.api_auth] mode = "bearer_file"` 开启内置分域 Bearer 鉴权（支持 `SIGHUP` 热重载）。如需跨机暴露，请结合 TLS/mTLS 反向代理或直接部署完整鉴权的 Product/Provider 控制面。
 - **工作区清理与多后端持久化存储**：`release()` 会停止并删除容器，但会按服务端配置的后端（`docker_volume`、`posix` 或 `s3`）保留 `/mnt/user-data` 数据。使用 `s3` 快照模式时请适当调高 `request_timeout` 以覆盖 hydrate/flush 耗时，并参阅[本地工作区持久化存储](workspace-storage.zh-CN.md)了解符号链接限制、CAS 冲突删除保护（`409 instance.workspace_protected`）与数据回收策略。

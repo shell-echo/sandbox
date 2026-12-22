@@ -14,6 +14,7 @@ sandbox:
   prefer_warm_for_ephemeral: true
   # initial_capabilities:       # Optional extra capabilities attached at workspace creation
   #   - coding-dev
+  # network_policy_ref: public-web  # Optional predefined [composable.network_policies.<ref>] (requires egress_gateway)
   auto_snapshot_on_release: false
   adopt_existing_workspace: false  # Opt-in true only for single-owner deployments needing post-crash adoption
   request_timeout: 150

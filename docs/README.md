@@ -8,7 +8,7 @@
 - [Interactive Workbench & Demos](../examples/demo/README.md) — 30fps live XFCE + full Chrome + PTY workbench, real 4-profile Docker demo, and Go composable slot demo.
 - [Infrastructure Benchmarks](benchmarks.md) · [Benchmark Suite](../benchmarks/README.md) — Reproducible 6-dimension performance, concurrency, zero-leak, and governance benchmarks.
 - [Architecture](architecture.md) — System boundaries, package layout, unified capability layer, and lifecycle model.
-- [Composable Capability Layer](composable-capabilities.md) ([中文](composable-capabilities.zh-CN.md)) — Declarative Capability Registry (`coding` base + peer `browser`/`desktop`/`vscode`/`jupyter`/custom capabilities), Workspace Sessions, hardened Linux UDS Web Gateway, real-time revocation, and Python/TS SDK examples.
+- [Composable Capability Layer](composable-capabilities.md) ([中文](composable-capabilities.zh-CN.md)) — Declarative Capability Registry (`coding` base + peer `browser`/`desktop`/`vscode`/`jupyter`/custom capabilities), Workspace Sessions, hardened Linux UDS Web Gateway, real-time revocation, slot-level Seekable WebM bypass recording, and Go/Python/TS SDK examples.
 - [Full Composite Profile](../profiles/full/README.md) — Optional single-container Coding + Browser + Desktop X11 runtime image.
 - [Security](security.md) — Isolation baseline, mTLS/PKI, egress policy, secret management, and explicit non-claims.
 - [Roles & Processes](roles-and-processes.md) — CLI roles, operational controllers, and process responsibilities.
@@ -18,7 +18,7 @@
 ## Integration & Contracts
 
 - [DeerFlow Sandbox Integration](deerflow-integration.md) ([中文](deerflow-integration.zh-CN.md)) — Drop-in `DeerFlowSandboxProvider` adapter (`sandbox.deerflow`) and starter configs.
-- [Live Video Streaming & Zero-Transcode Recording](streaming-and-recording.md) ([中文](streaming-and-recording.zh-CN.md)) — Zero-dependency `SandboxViewer` WebRTC player and backpressure-protected `.webm` recording export.
+- [Live Video Streaming & Seekable Recording](streaming-and-recording.md) ([中文](streaming-and-recording.zh-CN.md)) — Zero-dependency `SandboxViewer` WebRTC/RFB player, Product `.webm` export, and Composable slot-level bypass recording with Seekable VP8 WebM (`SeekHead`/`Cues`) and HTTP `206` Range streaming.
 - [Provider Integration Profile](platform-integration-profile.md) ([中文](platform-integration-profile.zh-CN.md)) — Non-normative guide for external services integrating with the Provider Contract.
 - [End-to-End Verification Module](../e2e/README.md) ([中文](../e2e/README.zh-CN.md)) — E2E harness suites for Provider, Gateway, and Browser profiles.
 - [External Caller Qualification](qualification/external-caller-coding-shell-v1.md) — External caller qualification protocol for Coding/Shell.
@@ -35,4 +35,4 @@
 
 ## Architecture Decision Records
 
-- [`docs/adr/`](adr/) — Architectural decision records (`0001`–`0055`).
+- [`docs/adr/`](adr/) — Architectural decision records (`0001`–`0058`).

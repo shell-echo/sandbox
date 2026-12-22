@@ -8,7 +8,7 @@
 - [交互式实时工作台与 Demo 示例](../examples/demo/README.zh-CN.md) — 30fps 云桌面 + 图形 Chrome + 真 PTY 交互工作台、真实 Docker 四形态演示与 Go 槽位编排示例。
 - [性能与治理基准报告](benchmarks.zh-CN.md) · [Benchmark 套件](../benchmarks/README.zh-CN.md) — 一键可复现的 6 维启动、并发密度、零拷贝与安全吊销基准测试。
 - [架构设计](architecture.zh-CN.md) — 系统边界、架构图、统一能力层与动态槽位编排、包结构与参考项目对比。
-- [可组合能力层指南](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 声明式 Capability Registry（`coding` 底座 + `browser`/`desktop`/`vscode`/`jupyter`/自定义能力平级插拔）、Workspace Session、原生 Linux UDS Web Gateway、实时吊销与 Python/TS SDK 示例。
+- [可组合能力层指南](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 声明式 Capability Registry（`coding` 底座 + `browser`/`desktop`/`vscode`/`jupyter`/自定义能力平级插拔）、Workspace Session、原生 Linux UDS Web Gateway、实时吊销、槽位级旁路录屏与 Go/Python/TS SDK 示例。
 - [Full 复合运行时镜像](../profiles/full/README.zh-CN.md) — 可选单容器 Coding + Browser + Desktop X11 镜像说明。
 - [安全模型](security.zh-CN.md) — 隔离基线、内部 mTLS/PKI、出口策略、分域密钥与显式非声明边界。
 - [角色与进程说明](roles-and-processes.zh-CN.md) — CLI 角色、基础设施控制器与校验工具职责。
@@ -18,7 +18,7 @@
 ## 集成与契约
 
 - [DeerFlow 沙箱接入指南](deerflow-integration.zh-CN.md)（[English](deerflow-integration.md)） — 开箱即用的 `DeerFlowSandboxProvider` 适配器（`sandbox.deerflow`）与配置模板。
-- [实时视频流与零转码录屏接入指南](streaming-and-recording.zh-CN.md)（[English](streaming-and-recording.md)） — 零依赖 `SandboxViewer` WebRTC 播放器与低负载 `.webm` 录屏流式导出。
+- [实时视频流与 Seekable 录屏接入指南](streaming-and-recording.zh-CN.md)（[English](streaming-and-recording.md)） — 零依赖 `SandboxViewer` WebRTC/RFB 播放器、Product `.webm` 导出，以及 Composable 槽位级旁路连续录屏与 Seekable VP8 WebM（HTTP `206` Range）流式读取。
 - [Provider 集成指南](platform-integration-profile.zh-CN.md)（[English](platform-integration-profile.md)） — 外部调用方对接 Provider 契约的非规范指南。
 - [端到端验证模块（`e2e/`）](../e2e/README.zh-CN.md)（[English](../e2e/README.md)） — Provider、Gateway 与 Browser 端到端验证套件说明。
 - [外部调用方认证规范](qualification/external-caller-coding-shell-v1.md) — Coding/Shell 外部调用方认证协议（英文规范）。
@@ -35,4 +35,4 @@
 
 ## 架构决策记录（ADR）
 
-- [`docs/adr/`](adr/) — 架构决策记录（`0001`–`0055`）。
+- [`docs/adr/`](adr/) — 架构决策记录（`0001`–`0058`）。

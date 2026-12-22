@@ -1658,6 +1658,172 @@ class TestDeerFlowProvider(unittest.TestCase):
         finally:
             provider.shutdown()
 
+    def test_composable_network_policy_ref_and_adopt_guard(self):
+        from sandbox.client import (
+            ComposableSlot,
+            ComposableWorkspace,
+            ComposableWorkspaceExecResult,
+            ExecResult,
+            SandboxError,
+        )
+
+        # Reject network_policy_ref on legacy /instances backend (fail closed).
+        with self.assertRaises(ValueError):
+            self.df_mod.DeerFlowSandboxProvider(
+                endpoint=f"http://127.0.0.1:{self.port}",
+                backend="instances",
+                network_policy_ref="public-web",
+            )
+
+        recorded_refs: list[str | None] = []
+
+        class _PolicyClient:
+            def create_workspace(self, wid: str, capabilities, *, network_policy_ref=None):
+                recorded_refs.append(network_policy_ref)
+                if wid.endswith("mismatch"):
+                    raise SandboxError(409, "already exists", {"code": "instance.already_exists"})
+                return ComposableWorkspace(
+                    id=wid,
+                    generation=1,
+                    state="ready",
+                    network_policy_ref=network_policy_ref,
+                    slots=(
+                        ComposableSlot(
+                            capability=capabilities[0],
+                            slot_id=f"slot-{wid}-1",
+                            state="ready",
+                            web_accessible=False,
+                            created_at="2026-12-22T00:00:00Z",
+                        ),
+                    ),
+                    created_at="2026-12-22T00:00:00Z",
+                    updated_at="2026-12-22T00:00:00Z",
+                    etag='"1"',
+                )
+
+            def inspect_workspace(self, wid: str):
+                return ComposableWorkspace(
+                    id=wid,
+                    generation=1,
+                    state="ready",
+                    network_policy_ref="other-policy",
+                    slots=(),
+                    created_at="2026-12-22T00:00:00Z",
+                    updated_at="2026-12-22T00:00:00Z",
+                    etag='"1"',
+                )
+
+            def exec_in_workspace(self, wid: str, command: str, **kwargs):
+                return ComposableWorkspaceExecResult(
+                    workspace_id=wid,
+                    workspace_generation=1,
+                    capability="coding-dev",
+                    provided_by="coding-dev",
+                    slot_id=f"slot-{wid}-1",
+                    auto_attached=False,
+                    result=ExecResult(stdout="ok", stderr="", exit_code=0),
+                )
+
+            def destroy_workspace(self, wid: str, **kwargs):
+                return None
+
+        provider = self.df_mod.DeerFlowSandboxProvider(
+            client=_PolicyClient(),
+            backend="composable",
+            base_capability="coding-dev",
+            network_policy_ref="public-web",
+            adopt_existing_workspace=True,
+            replicas=2,
+        )
+        try:
+            self.assertEqual(provider.sandbox_network_mode(), "restricted")
+            sid = provider.acquire("t-net-ok", user_id="u-1")
+            self.assertEqual(recorded_refs, ["public-web"])
+            provider.release(sid)
+
+            # Adopting an existing workspace with a different network_policy_ref must fail closed.
+            with self.assertRaises(SandboxError) as err_ctx:
+                provider._create_or_adopt_workspace("ws-mismatch", ["coding-dev"], allow_adopt=True)
+            self.assertEqual(err_ctx.exception.status, 409)
+        finally:
+            provider.shutdown()
+
+    def test_composable_release_uses_refreshed_generation_after_restore_snapshot(self):
+        from sandbox.client import (
+            ComposableSlot,
+            ComposableSnapshot,
+            ComposableWorkspace,
+            ComposableWorkspaceExecResult,
+            ExecResult,
+            SandboxError,
+        )
+
+        destroy_gens: list[int | None] = []
+        state = {"generation": 1}
+
+        class _SnapGenClient:
+            def create_workspace(self, wid: str, capabilities):
+                return ComposableWorkspace(
+                    id=wid,
+                    generation=1,
+                    state="ready",
+                    slots=(
+                        ComposableSlot(
+                            capability=capabilities[0],
+                            slot_id=f"slot-{wid}-1",
+                            state="ready",
+                            web_accessible=False,
+                            created_at="2026-12-22T00:00:00Z",
+                        ),
+                    ),
+                    created_at="2026-12-22T00:00:00Z",
+                    updated_at="2026-12-22T00:00:00Z",
+                    etag='"1"',
+                )
+
+            def exec_in_workspace(self, wid: str, command: str, **kwargs):
+                return ComposableWorkspaceExecResult(
+                    workspace_id=wid,
+                    workspace_generation=state["generation"],
+                    capability="coding-dev",
+                    provided_by="coding-dev",
+                    slot_id=f"slot-{wid}-1",
+                    auto_attached=False,
+                    result=ExecResult(stdout="ok", stderr="", exit_code=0),
+                )
+
+            def restore_snapshot(self, wid: str, snapshot_id: str, **kwargs):
+                state["generation"] += 1
+                return ComposableSnapshot(
+                    snapshot_id=snapshot_id,
+                    workspace_id=wid,
+                    workspace_generation=state["generation"],
+                    sha256="sha256:" + "a" * 64,
+                    archive_bytes=128,
+                    expanded_bytes=256,
+                    entry_count=1,
+                    created_at="2026-12-22T00:00:00Z",
+                )
+
+            def destroy_workspace(self, wid: str, *, expected_generation: int | None = None, **kwargs):
+                destroy_gens.append(expected_generation)
+                if expected_generation != state["generation"]:
+                    raise SandboxError(409, "stale generation", {"code": "instance.workspace_busy"})
+
+        provider = self.df_mod.DeerFlowSandboxProvider(
+            client=_SnapGenClient(),
+            backend="composable",
+            base_capability="coding-dev",
+            replicas=1,
+        )
+        try:
+            sid = provider.acquire("t-snap-gen", user_id="u-1")
+            provider.restore_snapshot(sid, "snap-1")
+            provider.release(sid)
+            self.assertEqual(destroy_gens, [2])
+        finally:
+            provider.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

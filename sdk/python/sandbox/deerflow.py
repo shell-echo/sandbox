@@ -561,6 +561,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         prefer_warm_for_ephemeral: bool | None = None,
         auto_snapshot_on_release: bool | None = None,
         adopt_existing_workspace: bool | None = None,
+        network_policy_ref: str | None = None,
     ) -> None:
         cfg = self._load_sandbox_config()
         resolved_backend = str(
@@ -697,6 +698,18 @@ class DeerFlowSandboxProvider(SandboxProvider):
             if adopt_existing_workspace is not None
             else bool(getattr(cfg, "adopt_existing_workspace", False))
         )
+        raw_net_policy = (
+            network_policy_ref
+            if network_policy_ref is not None
+            else getattr(cfg, "network_policy_ref", None)
+        )
+        resolved_net_policy: str | None = None
+        if raw_net_policy is not None and str(raw_net_policy).strip() != "":
+            if resolved_backend != "composable":
+                raise ValueError("network_policy_ref requires backend='composable'")
+            resolved_net_policy = _validate_capability_id(
+                str(raw_net_policy).strip(), "network_policy_ref"
+            )
 
         self._client = client or SandboxClient(
             endpoint=resolved_endpoint,
@@ -710,6 +723,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._prefer_warm_for_ephemeral = resolved_prefer_warm
         self._auto_snapshot_on_release = resolved_auto_snapshot
         self._adopt_existing_workspace = resolved_adopt_existing
+        self._network_policy_ref = resolved_net_policy
         self._command_timeout = resolved_cmd_timeout
         self._default_env = resolved_env
         self._use_workspace_volume = resolved_use_volume
@@ -747,7 +761,11 @@ class DeerFlowSandboxProvider(SandboxProvider):
             return None
 
     def sandbox_network_mode(self) -> str:
-        # Both local Docker /instances and /composable slots enforce NetworkMode="none".
+        # Both local Docker /instances and /composable slots default to NetworkMode="none".
+        # When an operator-predefined composable network_policy_ref is configured,
+        # traffic routes strictly through the restricted egress gateway.
+        if self._network_policy_ref:
+            return "restricted"
         return "isolated"
 
     def _derive_scope_digest(self, uid: str, tid: str) -> str:
@@ -878,7 +896,14 @@ class DeerFlowSandboxProvider(SandboxProvider):
         attempts = self._workspace_busy_retries + 1
         for attempt in range(attempts):
             try:
-                ws = self._client.create_workspace(workspace_id, capabilities)
+                if self._network_policy_ref is not None:
+                    ws = self._client.create_workspace(
+                        workspace_id,
+                        capabilities,
+                        network_policy_ref=self._network_policy_ref,
+                    )
+                else:
+                    ws = self._client.create_workspace(workspace_id, capabilities)
                 return ws, False
             except SandboxError as exc:
                 if allow_adopt and self._is_already_exists_error(exc):
@@ -899,6 +924,12 @@ class DeerFlowSandboxProvider(SandboxProvider):
                             409,
                             f"existing workspace {workspace_id!r} is in state {ws.state!r}",
                             {"code": "instance.workspace_busy"},
+                        ) from exc
+                    if (self._network_policy_ref or None) != (ws.network_policy_ref or None):
+                        raise SandboxError(
+                            409,
+                            f"existing workspace {workspace_id!r} network_policy_ref {ws.network_policy_ref!r} does not match configured {self._network_policy_ref!r}",
+                            {"code": "instance.network_policy_mismatch"},
                         ) from exc
                     ready_caps = {s.capability for s in ws.slots if s.state == "ready"}
                     expected_gen = ws.generation if ws.generation > 0 else None
@@ -1222,6 +1253,12 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._require_composable_provider("list_capabilities")
         return self._client.list_capabilities()
 
+    def _sync_generation_locked(self, sb: DeerFlowSandbox) -> None:
+        if self._backend == "composable":
+            gen = sb.workspace_generation
+            if gen and gen > 0:
+                self._instance_generations[sb.instance_id] = gen
+
     def ensure_capability(
         self,
         sandbox_id: str,
@@ -1231,7 +1268,10 @@ class DeerFlowSandboxProvider(SandboxProvider):
     ) -> ComposableEnsureResult:
         """Idempotently attach or reuse a capability slot on an active composable sandbox."""
         sb = self._require_active_composable_sandbox(sandbox_id, "ensure_capability")
-        return sb.ensure_capability(capability, access_mode=access_mode)
+        res = sb.ensure_capability(capability, access_mode=access_mode)
+        with self._lock:
+            self._sync_generation_locked(sb)
+        return res
 
     def detach_capability(
         self, sandbox_id: str, capability: str
@@ -1264,7 +1304,10 @@ class DeerFlowSandboxProvider(SandboxProvider):
     ) -> ComposableSnapshot:
         """Restore a same-tenant snapshot into an active composable sandbox."""
         sb = self._require_active_composable_sandbox(sandbox_id, "restore_snapshot")
-        return sb.restore_snapshot(snapshot_id)
+        res = sb.restore_snapshot(snapshot_id)
+        with self._lock:
+            self._sync_generation_locked(sb)
+        return res
 
     def delete_snapshot(self, snapshot_id: str) -> ComposableSnapshotDeleteResult:
         """Permanently delete a tenant-owned workspace snapshot."""
@@ -1280,6 +1323,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
             if scope is not None and self._scope_to_id.get(scope) == sandbox_id:
                 self._scope_to_id.pop(scope, None)
             if sb is not None:
+                self._sync_generation_locked(sb)
                 self._releasing_instances[sb.instance_id] = (sandbox_id, scope)
                 targets.append(sb.instance_id)
                 if (
@@ -1339,6 +1383,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 scope = self._id_to_scope.pop(sid, None)
                 if scope is not None and self._scope_to_id.get(scope) == sid:
                     self._scope_to_id.pop(scope, None)
+                self._sync_generation_locked(sb)
                 self._releasing_instances[sb.instance_id] = (sid, scope)
             releasing_iids = list(self._releasing_instances.keys())
             orphans = list(self._orphan_instances)

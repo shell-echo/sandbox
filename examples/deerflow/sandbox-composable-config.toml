@@ -76,10 +76,11 @@ slot_idle_ttl_seconds = 600
 slot_idle_protected_capabilities = ["coding-dev", "coding", "full"]
 
 [composable.live]
-# Ready-to-use on-demand live terminal (product-terminal.v1) and exclusive ControlLease
-# authority. Zero CPU/RAM/disk cost unless a viewer connects; flip webrtc_enabled = true
-# when using graphical slots (desktop/browser/full) with live WebRTC viewing.
+# Ready-to-use on-demand live terminal (product-terminal.v1), native RFB (product-rfb.v1,
+# default rfb_enabled = true), and exclusive ControlLease authority. Zero CPU/RAM/disk
+# cost unless a viewer connects; flip webrtc_enabled = true for WebRTC viewing.
 enabled = true
+rfb_enabled = true
 webrtc_enabled = false
 host = "127.0.0.1"
 port = 8086
@@ -100,6 +101,29 @@ max_concurrent_global = 8
 default_max_width = 1280
 max_frame_bytes = 2097152
 timeout_seconds = 10
+
+# Optional cross-platform transparent restricted-egress gateway (ADR 0056) and
+# operator-predefined outbound policies referenced via DeerFlow's `network_policy_ref`:
+# [composable.egress_gateway]
+# enabled = true
+# image = "sandbox/egress-gateway:local"
+# uplink_network = "sandbox-egress-uplink"
+# supernet = "10.220.0.0/16"
+# [composable.network_policies.public-web]
+# mode = "public_web"
+# allowed_ports = [80, 443]
+# denied_hosts = ["internal.example.com"]
+#
+# Optional viewer-independent slot-level bypass continuous recording for desktop/full
+# slots (disabled by default, 0/0 zero resident overhead):
+# [composable.recording]
+# enabled = true
+# storage_dir = "/var/lib/sandbox/deerflow-composable-recordings"
+# default_width = 1280
+# default_height = 720
+# default_fps = 15
+# encoder_threads = 1
+# retention_seconds = 3600
 
 # Lean persistent CLI base for thread-scoped DeerFlow workspaces (shared /mnt/user-data + snapshots)
 [capabilities.coding-dev]

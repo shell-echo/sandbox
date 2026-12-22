@@ -102,6 +102,32 @@ default_max_width = 1280
 max_frame_bytes = 2097152
 timeout_seconds = 10
 
+# Optional viewer-independent slot-level bypass continuous recording for desktop_display
+# slots (desktop and X11-enabled full). Disabled by default (0/0 zero resident overhead).
+# Produces verified Seekable VP8 WebM (SeekHead + Info.Duration + trailing Cues) served via
+# bounded-memory HTTP 206 Partial Content Range requests and short-TTL export buffering:
+# [composable.recording]
+# enabled = true
+# storage_dir = "/var/lib/sandbox/composable-recordings"
+# default_width = 1280
+# default_height = 720
+# max_width = 1920
+# max_height = 1080
+# default_fps = 15
+# max_fps = 30
+# default_bitrate_kbps = 1200
+# max_bitrate_kbps = 2500
+# keyframe_interval_seconds = 2
+# encoder_threads = 1
+# max_duration_seconds = 1800
+# max_bytes = 536870912
+# max_concurrent_per_slot = 1
+# max_concurrent_per_tenant = 2
+# max_concurrent_global = 4
+# retention_seconds = 3600
+# max_tenant_disk_bytes = 1073741824
+# max_global_disk_bytes = 4294967296
+
 # Optional cross-platform transparent restricted-egress gateway (ADR 0056; works on both
 # native Linux Docker and macOS Docker Desktop without host UDS mounts or HTTP_PROXY env vars;
 # cannot be combined with composable.uds.egress_socket_root):
