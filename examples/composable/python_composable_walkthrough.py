@@ -473,9 +473,10 @@ def run_walkthrough(endpoint: str, token: str, workspace_id: str, capability: st
                 expected_generation=ws.generation,
                 if_match=ws.etag,
             )
+            ws = client.get_workspace(ws.id)
             print(
                 f"[7/8] Workspace snapshot {snap.snapshot_id} (sha256={snap.sha256[:12]}..., "
-                f"entries={snap.entry_count}) restored cleanly -> {restored.snapshot_id}"
+                f"entries={snap.entry_count}) restored cleanly -> {restored.snapshot_id} (generation={ws.generation})"
             )
         except SandboxError as err:
             if err.status == 503 and err.code == "snapshots_unavailable":

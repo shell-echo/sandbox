@@ -281,12 +281,16 @@ try:
     snap = tenant.create_snapshot(ws.id, name="cp-1", if_match=ws.etag)
     try:
         tenant.exec_in_workspace(ws.id, "printf 'mutated' > /mnt/user-data/hello.txt", if_match=ws.etag)
-        tenant.restore_snapshot(ws.id, snap.snapshot_id, if_match=ws.etag)
+        prev_gen = ws.generation
+        restored = tenant.restore_snapshot(ws.id, snap.snapshot_id, if_match=ws.etag)
+        assert restored.workspace_generation == prev_gen + 1, (restored, prev_gen)
+        ws = tenant.get_workspace(ws.id)
+        assert ws.generation == restored.workspace_generation, (ws, restored)
         chk = tenant.exec_in_workspace(ws.id, "cat /mnt/user-data/hello.txt", if_match=ws.etag)
         assert chk.result.stdout == "hello-from-coding", chk
     finally:
         tenant.delete_snapshot(snap.snapshot_id)
-    print("  [ok] SHA-256 workspace snapshot rollback verified")
+    print("  [ok] SHA-256 workspace snapshot rollback & generation bump verified")
 
     # 5. Live atomic hot reload: tenant denied 403, admin reloads config with smoke-cli enabled!
     req_tenant_reload = urllib.request.Request(

@@ -2315,12 +2315,15 @@ class ComposableWorkspaceSession(SandboxSession):
         expected_generation: int | None = None,
         if_match: str | int | None = None,
     ) -> ComposableSnapshot:
-        return self._client.restore_snapshot(
+        restored = self._client.restore_snapshot(
             self.workspace_id,
             snapshot_id,
             expected_generation=expected_generation,
             if_match=if_match,
         )
+        new_etag = f'"{restored.workspace_generation}"' if restored.workspace_generation > 0 else None
+        self._update_meta(restored.workspace_generation, new_etag)
+        return restored
 
     def delete_snapshot(self, snapshot_id: str) -> ComposableSnapshotDeleteResult:
         return self._client.delete_snapshot(snapshot_id)

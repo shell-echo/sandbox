@@ -382,12 +382,18 @@ func (e *executor) request(ctx context.Context, client *http.Client, method, pat
 		return wireResponse{}, failure("transport_failed")
 	}
 	defer response.Body.Close()
+	if ctx.Err() != nil {
+		return wireResponse{}, contextFailure(ctx.Err())
+	}
 	document, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBodyBytes+1))
 	if err != nil {
 		if ctx.Err() != nil {
 			return wireResponse{}, contextFailure(ctx.Err())
 		}
 		return wireResponse{}, failure("response_read_failed")
+	}
+	if ctx.Err() != nil {
+		return wireResponse{}, contextFailure(ctx.Err())
 	}
 	if len(document) > maxResponseBodyBytes {
 		return wireResponse{}, failure("response_body_oversized")

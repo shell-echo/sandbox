@@ -1174,6 +1174,9 @@ func (h composableHandler) createSnapshot(c *gonic.Context) {
 		c.Resp(mapComposableError(err))
 		return
 	}
+	if snap.WorkspaceGeneration > 0 {
+		c.Header("ETag", fmt.Sprintf("\"%d\"", snap.WorkspaceGeneration))
+	}
 	c.Resp(toSnapshotDTO(snap))
 }
 
@@ -1289,6 +1292,9 @@ func (h composableHandler) restoreSnapshot(c *gonic.Context) {
 		}
 		c.Resp(mapComposableError(err))
 		return
+	}
+	if snap.WorkspaceGeneration > 0 {
+		c.Header("ETag", fmt.Sprintf("\"%d\"", snap.WorkspaceGeneration))
 	}
 	c.Resp(toSnapshotDTO(snap))
 }
