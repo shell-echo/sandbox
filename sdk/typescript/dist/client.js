@@ -1061,4 +1061,195 @@ export class SandboxClient {
             released: typeof obj.released === "boolean" ? obj.released : true,
         };
     }
+    async startSlotRecording(workspaceId, slot, options = {}) {
+        const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+        const slotCap = assertValidCapabilityId(slot, "slot");
+        const body = {};
+        if (options.profile !== undefined)
+            body.profile = options.profile;
+        if (options.surface !== undefined)
+            body.surface = options.surface;
+        if (options.width !== undefined)
+            body.width = options.width;
+        if (options.height !== undefined)
+            body.height = options.height;
+        if (options.fps !== undefined)
+            body.fps = options.fps;
+        if (options.bitrateKbps !== undefined)
+            body.bitrate_kbps = options.bitrateKbps;
+        if (options.keyframeIntervalSeconds !== undefined) {
+            body.keyframe_interval_seconds = options.keyframeIntervalSeconds;
+        }
+        if (options.maxDurationSeconds !== undefined) {
+            body.max_duration_seconds = options.maxDurationSeconds;
+        }
+        if (options.maxBytes !== undefined)
+            body.max_bytes = options.maxBytes;
+        if (options.retentionSeconds !== undefined)
+            body.retention_seconds = options.retentionSeconds;
+        const expWS = validatePositiveGeneration(options.expectedWorkspaceGeneration, "expectedWorkspaceGeneration");
+        if (expWS !== undefined)
+            body.expected_workspace_generation = expWS;
+        const expSlot = validatePositiveGeneration(options.expectedSlotGeneration, "expectedSlotGeneration");
+        if (expSlot !== undefined)
+            body.expected_slot_generation = expSlot;
+        const headers = {};
+        if (options.idempotencyKey && options.idempotencyKey.trim().length > 0) {
+            headers["Idempotency-Key"] = options.idempotencyKey.trim();
+        }
+        const ifMatch = formatIfMatch(options.ifMatch);
+        if (ifMatch !== undefined)
+            headers["If-Match"] = ifMatch;
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(wsId)}/slots/${encodeURIComponent(slotCap)}/recordings`, body, Object.keys(headers).length > 0 ? headers : undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid recording payload");
+        }
+        return data;
+    }
+    async getRecording(recordingId) {
+        const rid = assertSafePathSegment(recordingId, "recordingId");
+        const { data: payload, status } = await this.requestWithMeta("GET", `/composable/recordings/${encodeURIComponent(rid)}`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid recording payload");
+        }
+        return data;
+    }
+    async listWorkspaceRecordings(workspaceId, options = {}) {
+        const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+        const params = new URLSearchParams();
+        if (options.limit !== undefined) {
+            if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100) {
+                throw new Error("limit must be an integer between 1 and 100");
+            }
+            params.set("limit", String(options.limit));
+        }
+        if (options.cursor !== undefined && options.cursor.length > 0) {
+            params.set("cursor", options.cursor);
+        }
+        const qs = params.toString();
+        const { data: payload, status } = await this.requestWithMeta("GET", `/composable/workspaces/${encodeURIComponent(wsId)}/recordings${qs ? `?${qs}` : ""}`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid recording list payload");
+        }
+        return data;
+    }
+    async sampleRecordingClock(recordingId) {
+        const rid = assertSafePathSegment(recordingId, "recordingId");
+        const { data: payload, status } = await this.requestWithMeta("GET", `/composable/recordings/${encodeURIComponent(rid)}/clock`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid recording clock payload");
+        }
+        return data;
+    }
+    async finalizeRecording(recordingId) {
+        const rid = assertSafePathSegment(recordingId, "recordingId");
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/recordings/${encodeURIComponent(rid)}/finalize`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid recording finalize payload");
+        }
+        return data;
+    }
+    async fetchRecordingVideo(recordingId, options = {}) {
+        const rid = assertSafePathSegment(recordingId, "recordingId");
+        const method = options.method ?? "GET";
+        if (method !== "GET" && method !== "HEAD") {
+            throw new Error(`unsupported recording video method ${String(method)} (want GET or HEAD)`);
+        }
+        const headers = {};
+        if (this.apiToken) {
+            headers.Authorization = `Bearer ${this.apiToken}`;
+        }
+        if (options.range) {
+            headers.Range = options.range;
+        }
+        if (options.ifRange) {
+            headers["If-Range"] = options.ifRange;
+        }
+        const effectiveTimeoutMs = options.timeoutMs ?? this.timeoutMs;
+        const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+            ? AbortSignal.timeout(effectiveTimeoutMs)
+            : undefined;
+        const resp = await this.fetchFn(`${this.endpoint}/composable/recordings/${encodeURIComponent(rid)}/video`, {
+            method,
+            headers,
+            redirect: "manual",
+            signal,
+        });
+        if (resp.status !== 200 && resp.status !== 206) {
+            let text = "";
+            if (resp.body && typeof resp.body.getReader === "function") {
+                const reader = resp.body.getReader();
+                const chunks = [];
+                let total = 0;
+                try {
+                    while (total < 65536) {
+                        const { done, value } = await reader.read();
+                        if (done || !value)
+                            break;
+                        const slice = value.subarray(0, 65536 - total);
+                        chunks.push(slice);
+                        total += slice.byteLength;
+                        if (total >= 65536) {
+                            await reader.cancel();
+                            break;
+                        }
+                    }
+                }
+                finally {
+                    reader.releaseLock();
+                }
+                const merged = new Uint8Array(total);
+                let offset = 0;
+                for (const ch of chunks) {
+                    merged.set(ch, offset);
+                    offset += ch.byteLength;
+                }
+                text = new TextDecoder().decode(merged);
+            }
+            else {
+                text = (await resp.text()).slice(0, 65536);
+            }
+            let parsed = text || null;
+            if (text) {
+                try {
+                    parsed = JSON.parse(text);
+                }
+                catch {
+                    parsed = text;
+                }
+            }
+            throw new SandboxError(resp.status, text || resp.statusText, parsed);
+        }
+        return {
+            status: resp.status,
+            contentType: resp.headers.get("content-type") ?? "video/webm",
+            contentLength: Number(resp.headers.get("content-length") ?? "0") || 0,
+            etag: resp.headers.get("etag") ?? undefined,
+            contentRange: resp.headers.get("content-range") ?? undefined,
+            acceptRanges: resp.headers.get("accept-ranges") ?? undefined,
+            response: resp,
+        };
+    }
+    async deleteRecording(recordingId) {
+        const rid = assertSafePathSegment(recordingId, "recordingId");
+        const { data: payload, status } = await this.requestWithMeta("DELETE", `/composable/recordings/${encodeURIComponent(rid)}`, undefined, undefined, "manual");
+        const data = unwrapEnvelope(payload, status);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("sandbox returned invalid recording delete payload");
+        }
+        const obj = data;
+        if (obj.deleted !== true || obj.state !== "deleted" || obj.recording_id !== rid) {
+            throw new Error("sandbox returned invalid recording delete confirmation");
+        }
+        return {
+            recording_id: rid,
+            state: "deleted",
+            deleted: true,
+        };
+    }
 }

@@ -67,6 +67,49 @@ const (
 	hardMaxFrameCaptureBytes               = 2 << 20  // 2 MiB
 	hardMaxFrameCaptureTimeoutSeconds      = 15
 
+	defaultRecordingDefaultWidth           = 1280
+	defaultRecordingDefaultHeight          = 720
+	defaultRecordingMaxWidth               = 1920
+	defaultRecordingMaxHeight              = 1080
+	defaultRecordingDefaultFPS             = 15
+	defaultRecordingMaxFPS                 = 30
+	defaultRecordingDefaultBitrateKbps     = 1200
+	defaultRecordingMaxBitrateKbps         = 2500
+	defaultRecordingKeyframeIntervalSec    = 2
+	defaultRecordingEncoderThreads         = 1
+	defaultRecordingMaxDurationSeconds     = 1800             // 30 min
+	defaultRecordingMaxBytes               = int64(512 << 20) // 512 MiB
+	defaultRecordingMaxConcurrentPerSlot   = 1
+	defaultRecordingMaxConcurrentPerTenant = 2
+	defaultRecordingMaxConcurrentGlobal    = 4
+	defaultRecordingRetentionSeconds       = 3600           // 1h default staging buffer
+	defaultRecordingMaxTenantDiskBytes     = int64(1 << 30) // 1 GiB
+	defaultRecordingMaxGlobalDiskBytes     = int64(4 << 30) // 4 GiB
+
+	minRecordingWidth               = 320
+	hardMaxRecordingWidth           = 1920
+	minRecordingHeight              = 240
+	hardMaxRecordingHeight          = 1080
+	minRecordingFPS                 = 5
+	hardMaxRecordingFPS             = 30
+	minRecordingBitrateKbps         = 200
+	hardMaxRecordingBitrateKbps     = 4000
+	minRecordingKeyframeIntervalSec = 1
+	hardMaxRecordingKeyframeSec     = 10
+	minRecordingEncoderThreads      = 1
+	hardMaxRecordingEncoderThreads  = 4
+	minRecordingDurationSeconds     = 10
+	hardMaxRecordingDurationSeconds = 3600
+	minRecordingBytes               = int64(4 << 20) // 4 MiB
+	hardMaxRecordingBytes           = int64(1 << 30) // 1 GiB
+	hardMaxRecordingPerSlot         = 2
+	hardMaxRecordingPerTenant       = 8
+	hardMaxRecordingGlobal          = 32
+	minRecordingRetentionSeconds    = 60
+	hardMaxRecordingRetentionSec    = 86400           // 24h ceiling
+	hardMaxRecordingTenantDiskBytes = int64(16 << 30) // 16 GiB
+	hardMaxRecordingGlobalDiskBytes = int64(64 << 30) // 64 GiB
+
 	maxComposableNetworkPolicies            = 32
 	maxComposableNetworkPolicyDeniedHosts   = 256
 	defaultComposableEgressMaxResponseBytes = int64(32 << 20)
@@ -223,6 +266,33 @@ type ComposableFrameCaptureConfig struct {
 	TimeoutSeconds         int   `toml:"timeout_seconds" mapstructure:"timeout_seconds"`
 }
 
+// ComposableRecordingConfig bounds opt-in slot-level bypass continuous
+// recording and short-TTL seekable VP8 WebM export buffering on Local
+// Composable slots (disabled by default for zero resident overhead; always
+// rejected fail-closed in application.mode="production").
+type ComposableRecordingConfig struct {
+	Enabled                 bool   `toml:"enabled" mapstructure:"enabled"`
+	StorageDir              string `toml:"storage_dir" mapstructure:"storage_dir"`
+	DefaultWidth            int    `toml:"default_width" mapstructure:"default_width"`
+	DefaultHeight           int    `toml:"default_height" mapstructure:"default_height"`
+	MaxWidth                int    `toml:"max_width" mapstructure:"max_width"`
+	MaxHeight               int    `toml:"max_height" mapstructure:"max_height"`
+	DefaultFPS              int    `toml:"default_fps" mapstructure:"default_fps"`
+	MaxFPS                  int    `toml:"max_fps" mapstructure:"max_fps"`
+	DefaultBitrateKbps      int    `toml:"default_bitrate_kbps" mapstructure:"default_bitrate_kbps"`
+	MaxBitrateKbps          int    `toml:"max_bitrate_kbps" mapstructure:"max_bitrate_kbps"`
+	KeyframeIntervalSeconds int    `toml:"keyframe_interval_seconds" mapstructure:"keyframe_interval_seconds"`
+	EncoderThreads          int    `toml:"encoder_threads" mapstructure:"encoder_threads"`
+	MaxDurationSeconds      int    `toml:"max_duration_seconds" mapstructure:"max_duration_seconds"`
+	MaxBytes                int64  `toml:"max_bytes" mapstructure:"max_bytes"`
+	MaxConcurrentPerSlot    int    `toml:"max_concurrent_per_slot" mapstructure:"max_concurrent_per_slot"`
+	MaxConcurrentPerTenant  int    `toml:"max_concurrent_per_tenant" mapstructure:"max_concurrent_per_tenant"`
+	MaxConcurrentGlobal     int    `toml:"max_concurrent_global" mapstructure:"max_concurrent_global"`
+	RetentionSeconds        int    `toml:"retention_seconds" mapstructure:"retention_seconds"`
+	MaxTenantDiskBytes      int64  `toml:"max_tenant_disk_bytes" mapstructure:"max_tenant_disk_bytes"`
+	MaxGlobalDiskBytes      int64  `toml:"max_global_disk_bytes" mapstructure:"max_global_disk_bytes"`
+}
+
 // EffectiveEnabled reports whether frame capture is enabled by configuration
 // (defaults to true when composable.enabled=true and a real runtime driver is active).
 func (c ComposableFrameCaptureConfig) EffectiveEnabled() bool {
@@ -330,6 +400,7 @@ type ComposableConfig struct {
 	Gateway                       ComposableGatewayConfig                  `toml:"gateway" mapstructure:"gateway"`
 	Live                          ComposableLiveConfig                     `toml:"live" mapstructure:"live"`
 	FrameCapture                  ComposableFrameCaptureConfig             `toml:"frame_capture" mapstructure:"frame_capture"`
+	Recording                     ComposableRecordingConfig                `toml:"recording" mapstructure:"recording"`
 	NetworkPolicies               map[string]ComposableNetworkPolicyConfig `toml:"network_policies" mapstructure:"network_policies"`
 }
 
@@ -403,6 +474,27 @@ func defaultComposableConfig() *ComposableConfig {
 			MaxFrameBytes:          defaultFrameCaptureMaxBytes,
 			TimeoutSeconds:         defaultFrameCaptureTimeoutSeconds,
 		},
+		Recording: ComposableRecordingConfig{
+			Enabled:                 false,
+			DefaultWidth:            defaultRecordingDefaultWidth,
+			DefaultHeight:           defaultRecordingDefaultHeight,
+			MaxWidth:                defaultRecordingMaxWidth,
+			MaxHeight:               defaultRecordingMaxHeight,
+			DefaultFPS:              defaultRecordingDefaultFPS,
+			MaxFPS:                  defaultRecordingMaxFPS,
+			DefaultBitrateKbps:      defaultRecordingDefaultBitrateKbps,
+			MaxBitrateKbps:          defaultRecordingMaxBitrateKbps,
+			KeyframeIntervalSeconds: defaultRecordingKeyframeIntervalSec,
+			EncoderThreads:          defaultRecordingEncoderThreads,
+			MaxDurationSeconds:      defaultRecordingMaxDurationSeconds,
+			MaxBytes:                defaultRecordingMaxBytes,
+			MaxConcurrentPerSlot:    defaultRecordingMaxConcurrentPerSlot,
+			MaxConcurrentPerTenant:  defaultRecordingMaxConcurrentPerTenant,
+			MaxConcurrentGlobal:     defaultRecordingMaxConcurrentGlobal,
+			RetentionSeconds:        defaultRecordingRetentionSeconds,
+			MaxTenantDiskBytes:      defaultRecordingMaxTenantDiskBytes,
+			MaxGlobalDiskBytes:      defaultRecordingMaxGlobalDiskBytes,
+		},
 	}
 }
 
@@ -417,6 +509,9 @@ func (c ComposableConfig) Validate() error {
 		}
 		if c.Live.Enabled || c.Live.WebRTCEnabled {
 			return errors.New("composable.live.enabled requires composable.enabled=true")
+		}
+		if c.Recording.Enabled {
+			return errors.New("composable.recording.enabled requires composable.enabled=true")
 		}
 		if len(c.NetworkPolicies) > 0 {
 			return errors.New("composable.network_policies requires composable.enabled=true")
@@ -716,6 +811,76 @@ func (c ComposableConfig) Validate() error {
 	if c.FrameCapture.TimeoutSeconds < 1 || c.FrameCapture.TimeoutSeconds > hardMaxFrameCaptureTimeoutSeconds {
 		return fmt.Errorf("composable.frame_capture.timeout_seconds must be between 1 and %d", hardMaxFrameCaptureTimeoutSeconds)
 	}
+	if err := c.Recording.Validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Validate checks bounds and fail-closed invariants on ComposableRecordingConfig.
+func (r ComposableRecordingConfig) Validate() error {
+	if r.StorageDir != "" {
+		if !filepath.IsAbs(r.StorageDir) || filepath.Clean(r.StorageDir) != r.StorageDir || r.StorageDir == "/" {
+			return errors.New("composable.recording.storage_dir must be a clean non-root absolute path")
+		}
+	}
+	if !r.Enabled {
+		return nil
+	}
+	if r.DefaultWidth < minRecordingWidth || r.DefaultWidth > hardMaxRecordingWidth || r.DefaultWidth%2 != 0 {
+		return fmt.Errorf("composable.recording.default_width must be an even integer between %d and %d", minRecordingWidth, hardMaxRecordingWidth)
+	}
+	if r.DefaultHeight < minRecordingHeight || r.DefaultHeight > hardMaxRecordingHeight || r.DefaultHeight%2 != 0 {
+		return fmt.Errorf("composable.recording.default_height must be an even integer between %d and %d", minRecordingHeight, hardMaxRecordingHeight)
+	}
+	if r.MaxWidth < r.DefaultWidth || r.MaxWidth > hardMaxRecordingWidth || r.MaxWidth%2 != 0 {
+		return fmt.Errorf("composable.recording.max_width must be an even integer between default_width and %d", hardMaxRecordingWidth)
+	}
+	if r.MaxHeight < r.DefaultHeight || r.MaxHeight > hardMaxRecordingHeight || r.MaxHeight%2 != 0 {
+		return fmt.Errorf("composable.recording.max_height must be an even integer between default_height and %d", hardMaxRecordingHeight)
+	}
+	if r.DefaultFPS < minRecordingFPS || r.DefaultFPS > hardMaxRecordingFPS {
+		return fmt.Errorf("composable.recording.default_fps must be between %d and %d", minRecordingFPS, hardMaxRecordingFPS)
+	}
+	if r.MaxFPS < r.DefaultFPS || r.MaxFPS > hardMaxRecordingFPS {
+		return fmt.Errorf("composable.recording.max_fps must be between default_fps and %d", hardMaxRecordingFPS)
+	}
+	if r.DefaultBitrateKbps < minRecordingBitrateKbps || r.DefaultBitrateKbps > hardMaxRecordingBitrateKbps {
+		return fmt.Errorf("composable.recording.default_bitrate_kbps must be between %d and %d", minRecordingBitrateKbps, hardMaxRecordingBitrateKbps)
+	}
+	if r.MaxBitrateKbps < r.DefaultBitrateKbps || r.MaxBitrateKbps > hardMaxRecordingBitrateKbps {
+		return fmt.Errorf("composable.recording.max_bitrate_kbps must be between default_bitrate_kbps and %d", hardMaxRecordingBitrateKbps)
+	}
+	if r.KeyframeIntervalSeconds < minRecordingKeyframeIntervalSec || r.KeyframeIntervalSeconds > hardMaxRecordingKeyframeSec {
+		return fmt.Errorf("composable.recording.keyframe_interval_seconds must be between %d and %d", minRecordingKeyframeIntervalSec, hardMaxRecordingKeyframeSec)
+	}
+	if r.EncoderThreads < minRecordingEncoderThreads || r.EncoderThreads > hardMaxRecordingEncoderThreads {
+		return fmt.Errorf("composable.recording.encoder_threads must be between %d and %d", minRecordingEncoderThreads, hardMaxRecordingEncoderThreads)
+	}
+	if r.MaxDurationSeconds < minRecordingDurationSeconds || r.MaxDurationSeconds > hardMaxRecordingDurationSeconds {
+		return fmt.Errorf("composable.recording.max_duration_seconds must be between %d and %d", minRecordingDurationSeconds, hardMaxRecordingDurationSeconds)
+	}
+	if r.MaxBytes < minRecordingBytes || r.MaxBytes > hardMaxRecordingBytes {
+		return fmt.Errorf("composable.recording.max_bytes must be between %d and %d", minRecordingBytes, hardMaxRecordingBytes)
+	}
+	if r.MaxConcurrentPerSlot < 1 || r.MaxConcurrentPerSlot > hardMaxRecordingPerSlot {
+		return fmt.Errorf("composable.recording.max_concurrent_per_slot must be between 1 and %d", hardMaxRecordingPerSlot)
+	}
+	if r.MaxConcurrentPerTenant < 1 || r.MaxConcurrentPerTenant > hardMaxRecordingPerTenant {
+		return fmt.Errorf("composable.recording.max_concurrent_per_tenant must be between 1 and %d", hardMaxRecordingPerTenant)
+	}
+	if r.MaxConcurrentGlobal < r.MaxConcurrentPerTenant || r.MaxConcurrentGlobal > hardMaxRecordingGlobal {
+		return fmt.Errorf("composable.recording.max_concurrent_global must be between max_concurrent_per_tenant and %d", hardMaxRecordingGlobal)
+	}
+	if r.RetentionSeconds < minRecordingRetentionSeconds || r.RetentionSeconds > hardMaxRecordingRetentionSec {
+		return fmt.Errorf("composable.recording.retention_seconds must be between %d and %d", minRecordingRetentionSeconds, hardMaxRecordingRetentionSec)
+	}
+	if r.MaxTenantDiskBytes < r.MaxBytes || r.MaxTenantDiskBytes > hardMaxRecordingTenantDiskBytes {
+		return fmt.Errorf("composable.recording.max_tenant_disk_bytes must be between max_bytes and %d", hardMaxRecordingTenantDiskBytes)
+	}
+	if r.MaxGlobalDiskBytes < r.MaxTenantDiskBytes || r.MaxGlobalDiskBytes > hardMaxRecordingGlobalDiskBytes {
+		return fmt.Errorf("composable.recording.max_global_disk_bytes must be between max_tenant_disk_bytes and %d", hardMaxRecordingGlobalDiskBytes)
+	}
 	return nil
 }
 
@@ -738,6 +903,7 @@ var (
 		"gateway":                          {},
 		"live":                             {},
 		"frame_capture":                    {},
+		"recording":                        {},
 		"network_policies":                 {},
 	}
 	allowedComposableUDSKeys = map[string]struct{}{
@@ -804,6 +970,28 @@ var (
 		"default_max_width":         {},
 		"max_frame_bytes":           {},
 		"timeout_seconds":           {},
+	}
+	allowedComposableRecordingKeys = map[string]struct{}{
+		"enabled":                   {},
+		"storage_dir":               {},
+		"default_width":             {},
+		"default_height":            {},
+		"max_width":                 {},
+		"max_height":                {},
+		"default_fps":               {},
+		"max_fps":                   {},
+		"default_bitrate_kbps":      {},
+		"max_bitrate_kbps":          {},
+		"keyframe_interval_seconds": {},
+		"encoder_threads":           {},
+		"max_duration_seconds":      {},
+		"max_bytes":                 {},
+		"max_concurrent_per_slot":   {},
+		"max_concurrent_per_tenant": {},
+		"max_concurrent_global":     {},
+		"retention_seconds":         {},
+		"max_tenant_disk_bytes":     {},
+		"max_global_disk_bytes":     {},
 	}
 )
 
@@ -950,6 +1138,15 @@ func validateStrictComposableTOML(rawTOML []byte) error {
 			return errors.New(`parse config "composable.frame_capture": must be a TOML table`)
 		}
 		if err := validateExactTOMLKeys("composable.frame_capture", fcMap, allowedComposableFrameCaptureKeys); err != nil {
+			return err
+		}
+	}
+	if rawRec, ok := sectionMap["recording"]; ok {
+		recMap, ok := rawRec.(map[string]any)
+		if !ok {
+			return errors.New(`parse config "composable.recording": must be a TOML table`)
+		}
+		if err := validateExactTOMLKeys("composable.recording", recMap, allowedComposableRecordingKeys); err != nil {
 			return err
 		}
 	}

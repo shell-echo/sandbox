@@ -28,6 +28,10 @@ func (e *Engine) GET(path string, handlers ...HandlerFunc) gin.IRoutes {
 	return e.Engine.GET(path, wrap(handlers)...)
 }
 
+func (e *Engine) HEAD(path string, handlers ...HandlerFunc) gin.IRoutes {
+	return e.Engine.HEAD(path, wrap(handlers)...)
+}
+
 func (e *Engine) POST(path string, handlers ...HandlerFunc) gin.IRoutes {
 	return e.Engine.POST(path, wrap(handlers)...)
 }

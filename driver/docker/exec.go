@@ -342,9 +342,18 @@ type dockerInteractiveExec struct {
 	copyDone    chan struct{}
 	forceKill   func()
 	waitStopped func(execID string, maxWait time.Duration) error
+	watchMu     sync.Mutex
 	stopWatch   func() bool
 	closeOnce   sync.Once
 	closeErr    error
+}
+
+func (p *dockerInteractiveExec) bindContext(ctx context.Context) {
+	p.watchMu.Lock()
+	p.stopWatch = context.AfterFunc(ctx, func() {
+		_ = p.Close()
+	})
+	p.watchMu.Unlock()
 }
 
 func (p *dockerInteractiveExec) Stdin() io.WriteCloser { return p.attached.Conn }
@@ -353,8 +362,11 @@ func (p *dockerInteractiveExec) Stderr() io.Reader     { return p.stderrR }
 
 func (p *dockerInteractiveExec) Close() error {
 	p.closeOnce.Do(func() {
-		if p.stopWatch != nil {
-			p.stopWatch()
+		p.watchMu.Lock()
+		stop := p.stopWatch
+		p.watchMu.Unlock()
+		if stop != nil {
+			stop()
 		}
 		// Explicitly half-close stdin before closing the attach connection so
 		// container helpers such as socat observe immediate EOF and exit cleanly.
@@ -412,9 +424,7 @@ func (e *mobyEngine) startInteractiveExec(ctx context.Context, containerID, user
 		forceKill:   func() { e.forceKillExecTag(containerID, user, tag) },
 		waitStopped: e.waitExecStopped,
 	}
-	proc.stopWatch = context.AfterFunc(ctx, func() {
-		_ = proc.Close()
-	})
+	proc.bindContext(ctx)
 
 	go func() {
 		defer close(copyDone)
@@ -583,9 +593,7 @@ func (e *mobyEngine) startDirectInteractiveExec(
 		copyDone:    copyDone,
 		waitStopped: e.waitExecStopped,
 	}
-	proc.stopWatch = context.AfterFunc(ctx, func() {
-		_ = proc.Close()
-	})
+	proc.bindContext(ctx)
 
 	go func() {
 		defer close(copyDone)

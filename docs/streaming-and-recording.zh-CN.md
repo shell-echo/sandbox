@@ -143,6 +143,18 @@ SandboxViewer.attachRecording(replayEl, `/web/recordings/${recordingId}/video.we
 
 ---
 
+## 4. Composable 槽位级旁路连续录屏与 Seekable WebM 导出（`[composable.recording]`）
+
+与 Product 会话级录制严格解耦，Local Composable（`sandbox serve`）支持按需开启槽位级旁路连续录屏：无需任何观看连接即可直接从 `desktop_display`（`desktop` 与启用 X11 的 `full` 槽）持续采集，在 `finalize` 阶段通过纯 Go `internal/recordingwebm.SeekableWriter` 封装并校验包含完整 **`SeekHead`、`Info.Duration` 与尾部 `Cues` 索引**（首帧为可解码 RFC 6386 VP8 关键帧）的 Seekable WebM 成品，并提供有界内存流式 **`206 Partial Content`** 单段 Range 读取（`GET`/`HEAD /composable/recordings/{id}/video`，支持 `Range`、`If-Range`、强 `ETag`、`416`、`Cache-Control: private, no-store`、`X-Content-Type-Options: nosniff`，严禁动态 gzip 与整文件读入内存）。
+
+- **零依赖 SDK 对接**：
+  - **Go（`sdk/go`）**：`StartSlotRecording`、`GetRecording`、`ListWorkspaceRecordings`、`SampleRecordingClock`、`FinalizeRecording`、`OpenRecordingVideo`（流式 `io.ReadCloser` + Range）、`DeleteRecording`。
+  - **Python（`sdk/python`）**：`start_slot_recording`、`get_recording`、`list_workspace_recordings`、`sample_recording_clock`、`finalize_recording`、`head_recording_video`、`download_recording_video(..., dest=file_obj)`（O(1) 内存流式落盘）、`delete_recording`。
+  - **TypeScript（`sdk/typescript`）**：`startSlotRecording`、`getRecording`、`listWorkspaceRecordings`、`sampleRecordingClock`、`finalizeRecording`、`fetchRecordingVideo`（流式 `Response` + Range）、`deleteRecording`。
+- 完整端点、短 TTL 导出缓冲定位与 `[composable.recording]` 配置项参见 [Composable 能力层指南](composable-capabilities.zh-CN.md#槽位级旁路连续录屏与-seekable-webm-导出composablerecording)。
+
+---
+
 ## 本地验证命令
 
 ```bash

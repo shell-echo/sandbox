@@ -71,15 +71,16 @@ func (e *FrameRateLimitError) Unwrap() error { return ErrFrameRateLimited }
 // capabilities are genuinely available for a capability given the active
 // runtime driver, profile/adapter, image configuration, and server policy.
 type ObservationFeatures struct {
-	FrameCapture   bool     `json:"frame_capture"`
-	FrameFormats   []string `json:"frame_formats,omitempty"`
-	FrameSurfaces  []string `json:"frame_surfaces,omitempty"`
-	TerminalStream bool     `json:"terminal_stream"`
-	WebRTC         bool     `json:"webrtc"`
-	RFB            bool     `json:"rfb"`
-	LiveProtocols  []string `json:"live_protocols,omitempty"`
-	HumanControl   bool     `json:"human_control"`
-	Recording      bool     `json:"recording"`
+	FrameCapture      bool               `json:"frame_capture"`
+	FrameFormats      []string           `json:"frame_formats,omitempty"`
+	FrameSurfaces     []string           `json:"frame_surfaces,omitempty"`
+	TerminalStream    bool               `json:"terminal_stream"`
+	WebRTC            bool               `json:"webrtc"`
+	RFB               bool               `json:"rfb"`
+	LiveProtocols     []string           `json:"live_protocols,omitempty"`
+	HumanControl      bool               `json:"human_control"`
+	Recording         bool               `json:"recording"`
+	RecordingProfiles []RecordingProfile `json:"recording_profiles,omitempty"`
 }
 
 // FrameCapturePolicy bounds frame capture rate, concurrency, resolution, bytes,
@@ -476,6 +477,10 @@ func (m *Manager) ObservationFeaturesForSpec(spec CapabilitySpec) ObservationFea
 	}
 	if (features.TerminalStream || features.WebRTC || features.RFB) && spec.SupportsAccessMode(AccessModeControl) {
 		features.HumanControl = true
+	}
+	if SupportsSlotRecording(spec, m.recordingFeatures) {
+		features.Recording = true
+		features.RecordingProfiles = RecordingProfilesForSpec(spec, m.recordingFeatures)
 	}
 	if m.frameCapturer == nil || !policy.Enabled {
 		return features

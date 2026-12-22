@@ -23,6 +23,7 @@ import (
 	"github.com/shell-echo/sandbox/internal/composable/egress"
 	"github.com/shell-echo/sandbox/internal/composable/gateway"
 	"github.com/shell-echo/sandbox/internal/composable/live"
+	"github.com/shell-echo/sandbox/internal/composable/recording"
 	"github.com/shell-echo/sandbox/internal/composable/uds"
 	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/warmpool"
@@ -55,7 +56,7 @@ func validateProductionComposablePrecheck(
 	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
 		return nil
 	}
-	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.EgressGateway.Enabled || compCfg.Live.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.EgressGateway.Enabled || compCfg.Live.Enabled || compCfg.Recording.Enabled || compCfg.Recording.StorageDir != "" || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
 		return errors.New("production mode rejects Local Composable / Web IDE / Live / Egress / plugin runtime until production release gates pass")
 	}
 	for id, capCfg := range capsCfg {
@@ -352,6 +353,7 @@ func newComposableRuntime(
 		slotPTYOpener       composable.SlotPTYOpener
 		slotRFBOpener       composable.SlotRFBOpener
 		slotLiveMedia       composable.SlotLiveMediaDriver
+		slotRecordingSource composable.RecordingSource
 	)
 	if isDocker {
 		adapter := &dockerSlotExecutorAdapter{driver: dockerDrv}
@@ -364,6 +366,7 @@ func newComposableRuntime(
 		slotPTYOpener = adapter
 		slotRFBOpener = adapter
 		slotLiveMedia = adapter
+		slotRecordingSource = adapter
 	}
 	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
 		sessionHook = &workspaceSessionHookAdapter{mgr: wsMgr}
@@ -544,11 +547,14 @@ func newComposableRuntime(
 	}
 
 	var (
-		gwServer   *gateway.Server
-		gwResolver *managerGatewayResolver
-		liveServer *live.Server
-		liveVerify *managerLiveVerifier
-		mgrOpts    []composable.ManagerOption
+		gwServer      *gateway.Server
+		gwResolver    *managerGatewayResolver
+		liveServer    *live.Server
+		liveVerify    *managerLiveVerifier
+		recSvc        *recording.Service
+		recVerify     *managerRecordingVerifier
+		stopRecReaper = func() {}
+		mgrOpts       []composable.ManagerOption
 	)
 	mgrOpts = append(mgrOpts,
 		composable.WithRegistry(reg),
@@ -643,10 +649,72 @@ func newComposableRuntime(
 		)
 	}
 
+	if compCfg.Recording.Enabled {
+		recDir := strings.TrimSpace(compCfg.Recording.StorageDir)
+		if recDir == "" && repoCfg != nil && repoCfg.Driver == config.RepositoryFileDriver && repoCfg.File.Path != "" {
+			absPath, absErr := filepath.Abs(filepath.Clean(repoCfg.File.Path) + ".composable-recordings")
+			if absErr != nil {
+				_ = store.Close()
+				_ = egressMgr.Close()
+				_ = egressGWProv.Close()
+				_ = allocator.Close(context.Background())
+				return nil, noOpComposableClose, fmt.Errorf("resolve default composable recording storage_dir: %w", absErr)
+			}
+			recDir = absPath
+		}
+		if recDir == "" {
+			_ = store.Close()
+			_ = egressMgr.Close()
+			_ = egressGWProv.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, errors.New("composable.recording.enabled requires composable.recording.storage_dir or repository.file.path")
+		}
+		if err := validateRecordingDirNonOverlap(recDir, compCfg, runtimeCfg); err != nil {
+			_ = store.Close()
+			_ = egressMgr.Close()
+			_ = egressGWProv.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, err
+		}
+		recStore, err := recording.OpenLocalStore(recDir)
+		if err != nil {
+			_ = store.Close()
+			_ = egressMgr.Close()
+			_ = egressGWProv.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, fmt.Errorf("open composable recording store: %w", err)
+		}
+		recVerify = &managerRecordingVerifier{}
+		svc, err := recording.NewService(recording.ServiceConfig{
+			Policy:   recording.PolicyFromConfig(compCfg),
+			Source:   slotRecordingSource,
+			Store:    recStore,
+			Verifier: recVerify,
+		})
+		if err != nil {
+			_ = recStore.Close()
+			_ = store.Close()
+			_ = egressMgr.Close()
+			_ = egressGWProv.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, fmt.Errorf("initialize composable recording service: %w", err)
+		}
+		recSvc = svc
+		mgrOpts = append(mgrOpts,
+			composable.WithRecordingFeatures(recSvc.FeatureFlags()),
+			composable.WithSlotActivityProbe(recSvc.HasActiveSlot),
+			composable.WithOnSlotRevoke(recSvc.RevokeSlot),
+		)
+	}
+
 	mgr, err := composable.NewManager(nil, mgrOpts...)
 	if err != nil {
+		if recSvc != nil {
+			_ = recSvc.Close(context.Background())
+		}
 		_ = store.Close()
 		_ = egressMgr.Close()
+		_ = egressGWProv.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, err
 	}
@@ -656,24 +724,49 @@ func newComposableRuntime(
 	if liveVerify != nil {
 		liveVerify.manager = mgr
 	}
+	if recVerify != nil {
+		recVerify.manager = mgr
+	}
 	if isDocker {
 		if sweepErr := dockerDrv.SweepOrphanedVolumePrepContainers(ctx); sweepErr != nil {
+			if recSvc != nil {
+				_ = recSvc.Close(context.Background())
+			}
 			_ = store.Close()
 			_ = egressMgr.Close()
+			_ = egressGWProv.Close()
 			_ = allocator.Close(context.Background())
 			return nil, noOpComposableClose, fmt.Errorf("sweep orphaned volume-prep containers: %w", sweepErr)
 		}
 	}
 	if err := mgr.Recover(ctx); err != nil {
+		if recSvc != nil {
+			_ = recSvc.Close(context.Background())
+		}
 		_ = store.Close()
 		_ = egressMgr.Close()
 		_ = egressGWProv.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, fmt.Errorf("recover composable workspaces: %w", err)
 	}
+	if recSvc != nil {
+		if err := recSvc.Recover(ctx); err != nil {
+			_ = recSvc.Close(context.Background())
+			_ = store.Close()
+			_ = egressMgr.Close()
+			_ = egressGWProv.Close()
+			_ = allocator.Close(context.Background())
+			return nil, noOpComposableClose, fmt.Errorf("recover composable recordings: %w", err)
+		}
+		stopRecReaper = recSvc.StartRetentionReaper(context.Background())
+	}
 	if egressGWProv != nil {
 		activeLeases := mgr.ActiveEgressGatewayLeaseIDs()
 		if _, _, sweepErr := egressGWProv.SweepOrphanedGateways(ctx, activeLeases); sweepErr != nil {
+			stopRecReaper()
+			if recSvc != nil {
+				_ = recSvc.Close(context.Background())
+			}
 			_ = store.Close()
 			_ = egressMgr.Close()
 			_ = egressGWProv.Close()
@@ -705,10 +798,18 @@ func newComposableRuntime(
 		deps.Live = liveServer
 		asm.live = liveServer
 	}
+	if recSvc != nil {
+		deps.Recordings = recSvc
+	}
 	return asm, func() error {
 		stopReaper()
+		stopRecReaper()
+		var recCloseErr error
+		if recSvc != nil {
+			recCloseErr = recSvc.Close(context.Background())
+		}
 		mgr.CloseCodeContexts()
-		return errors.Join(egressMgr.Close(), egressGWProv.Close(), allocator.Close(context.Background()), store.Close())
+		return errors.Join(recCloseErr, egressMgr.Close(), egressGWProv.Close(), allocator.Close(context.Background()), store.Close())
 	}, nil
 }
 
@@ -829,6 +930,27 @@ func probeComposableStateFile(storePath string) (exists bool, err error) {
 		return true, errors.New("composable state path must not be a symlink")
 	}
 	return true, nil
+}
+
+func validateRecordingDirNonOverlap(recDir string, compCfg *config.ComposableConfig, runtimeCfg *config.RuntimeConfig) error {
+	if compCfg != nil {
+		if compCfg.UDS.SocketRoot != "" && dirOverlaps(recDir, compCfg.UDS.SocketRoot) {
+			return errors.New("composable.recording.storage_dir must not overlap with composable.uds.socket_root")
+		}
+		if compCfg.UDS.EgressSocketRoot != "" && dirOverlaps(recDir, compCfg.UDS.EgressSocketRoot) {
+			return errors.New("composable.recording.storage_dir must not overlap with composable.uds.egress_socket_root")
+		}
+	}
+	if runtimeCfg != nil && runtimeCfg.Driver == config.RuntimeDockerDriver {
+		ws := runtimeCfg.Docker.WorkspaceStorage
+		if ws.POSIX.Root != "" && dirOverlaps(recDir, ws.POSIX.Root) {
+			return errors.New("composable.recording.storage_dir must not overlap with workspace_storage.posix.root")
+		}
+		if ws.S3.ScratchRoot != "" && dirOverlaps(recDir, ws.S3.ScratchRoot) {
+			return errors.New("composable.recording.storage_dir must not overlap with workspace_storage.s3.scratch_root")
+		}
+	}
+	return nil
 }
 
 func validateSocketRootNonOverlap(socketRoot string, repoCfg *config.RepositoryConfig, runtimeCfg *config.RuntimeConfig) error {
@@ -1375,6 +1497,18 @@ func (a *dockerSlotExecutorAdapter) OpenSlotVideoStream(ctx context.Context, slo
 	})
 }
 
+func (a *dockerSlotExecutorAdapter) OpenRecordingVideoStream(ctx context.Context, slotID, resourceKind string, opts composable.SlotRecordingVideoOptions) (composable.SlotVideoStream, error) {
+	return a.driver.OpenComposableSlotVideoStream(ctx, slotID, resourceKind, dockerdriver.SlotVideoOptions{
+		Display:                 opts.Display,
+		Width:                   opts.Width,
+		Height:                  opts.Height,
+		MaxFPS:                  opts.MaxFPS,
+		MaxBitrateKbps:          opts.MaxBitrateKbps,
+		KeyframeIntervalSeconds: opts.KeyframeIntervalSeconds,
+		EncoderThreads:          opts.EncoderThreads,
+	})
+}
+
 func toDockerLiveInputAction(action composable.SlotLiveInputAction) dockerdriver.SlotLiveInputAction {
 	return dockerdriver.SlotLiveInputAction{
 		Kind:      action.Kind,
@@ -1512,6 +1646,82 @@ func (v *managerLiveVerifier) TouchSlotActivity(tenantID, workspaceID string, ca
 	}
 }
 
+type managerRecordingVerifier struct {
+	manager *composable.Manager
+}
+
+func (v *managerRecordingVerifier) VerifyRecordingSlot(
+	_ context.Context,
+	tenantID, workspaceID string,
+	expectedWSGen uint64,
+	capID composable.Capability,
+	expectedSlotGen uint64,
+) (recording.SlotBinding, error) {
+	if v == nil || v.manager == nil {
+		return recording.SlotBinding{}, recording.ErrSlotUnavailable
+	}
+	ws, err := v.manager.SnapshotForTenant(tenantID, workspaceID)
+	if err != nil || ws.State != composable.WorkspaceReady {
+		return recording.SlotBinding{}, recording.ErrSlotUnavailable
+	}
+	if expectedWSGen != 0 && ws.Generation != expectedWSGen {
+		return recording.SlotBinding{}, recording.ErrStaleGeneration
+	}
+	slot, ok := ws.Slots[capID]
+	if !ok || slot.State != composable.SlotReady {
+		return recording.SlotBinding{}, recording.ErrSlotUnavailable
+	}
+	if expectedSlotGen != 0 && slot.SlotGeneration != expectedSlotGen {
+		return recording.SlotBinding{}, recording.ErrStaleGeneration
+	}
+	spec, err := v.manager.Registry().GetEnabled(string(capID))
+	if err != nil {
+		return recording.SlotBinding{}, recording.ErrSlotUnavailable
+	}
+	// P1-05: Reject slots whose running SpecDigest no longer matches the active
+	// registry after a hot capability reload.
+	if slot.SpecDigest != "" && spec.SpecDigest != "" && slot.SpecDigest != spec.SpecDigest {
+		return recording.SlotBinding{}, recording.ErrStaleGeneration
+	}
+	surfaces := composable.DeclaredFrameSurfaces(spec)
+	supportsDesktop := false
+	for _, s := range surfaces {
+		if s == composable.FrameSurfaceDesktopDisplay {
+			supportsDesktop = true
+			break
+		}
+	}
+	display := strings.TrimSpace(spec.Env["DISPLAY"])
+	if display == "" {
+		display = ":99"
+	}
+	return recording.SlotBinding{
+		TenantID:            ws.TenantID,
+		WorkspaceID:         ws.ID,
+		WorkspaceGeneration: ws.Generation,
+		Capability:          capID,
+		SlotID:              slot.SlotID,
+		ResourceKind:        slot.ResourceKind,
+		SlotGeneration:      slot.SlotGeneration,
+		SpecDigest:          slot.SpecDigest,
+		Display:             display,
+		SupportsDesktop:     supportsDesktop,
+	}, nil
+}
+
+func (v *managerRecordingVerifier) PinSlot(slotID string) func() {
+	if v == nil || v.manager == nil {
+		return func() {}
+	}
+	return v.manager.PinSlot(slotID)
+}
+
+func (v *managerRecordingVerifier) TouchSlotActivity(tenantID, workspaceID string, capID composable.Capability) {
+	if v != nil && v.manager != nil {
+		v.manager.TouchSlotActivity(tenantID, workspaceID, capID)
+	}
+}
+
 func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.ComposableConfig) func() {
 	if mgr == nil || compCfg == nil || compCfg.SlotIdleTTLSeconds <= 0 {
 		return func() {}
@@ -1537,6 +1747,7 @@ var (
 	_ composable.SlotPTYOpener                 = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotRFBOpener                 = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotLiveMediaDriver           = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.RecordingSource               = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotDesktopInputSessionOpener = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotBrowserLiveOpener         = (*dockerSlotExecutorAdapter)(nil)
 )

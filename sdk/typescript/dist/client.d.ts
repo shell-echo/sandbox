@@ -102,6 +102,19 @@ export interface CodeContextDeleteResult {
 export type ComposableAccessMode = "view" | "control";
 export type SlotFrameFormat = "png" | "webp";
 export type SlotFrameSurface = "auto" | "desktop_display" | "browser_page";
+export interface RecordingProfile {
+    id: string;
+    surfaces: string[];
+    mime_type: string;
+    codec: string;
+    seekable: boolean;
+    range_requests: boolean;
+    max_width: number;
+    max_height: number;
+    max_fps: number;
+    max_duration_seconds: number;
+    max_bytes: number;
+}
 export interface ObservationFeatures {
     frame_capture: boolean;
     frame_formats?: SlotFrameFormat[];
@@ -112,6 +125,102 @@ export interface ObservationFeatures {
     live_protocols?: LiveProtocolProfile[];
     human_control: boolean;
     recording: boolean;
+    recording_profiles?: RecordingProfile[];
+}
+export interface RecordingMediaStart {
+    clock_id: string;
+    started_at?: string;
+    first_pts_ms: number;
+}
+export interface RecordingProgress {
+    media_time_ms: number;
+    bytes_written: number;
+    dropped_frames: number;
+    frames_written?: number;
+    segments_committed?: number;
+}
+export interface RecordingMediaInfo {
+    mime_type: string;
+    codec: string;
+    width: number;
+    height: number;
+    duration_ms: number;
+    size_bytes: number;
+    seekable: boolean;
+    keyframe_interval_ms: number;
+}
+export type ComposableRecordingState = "starting" | "recording" | "finalizing" | "ready" | "deleting" | "deleted" | "failed";
+export interface ComposableRecording {
+    recording_id: string;
+    workspace_id: string;
+    workspace_generation: number;
+    capability: string;
+    slot_id: string;
+    slot_generation: number;
+    profile: string;
+    surface: string;
+    state: ComposableRecordingState;
+    playable: boolean;
+    complete: boolean;
+    stop_reason?: string;
+    media_start: RecordingMediaStart;
+    progress: RecordingProgress;
+    media?: RecordingMediaInfo;
+    etag?: string;
+    created_at: string;
+    updated_at: string;
+    finalized_at?: string;
+    expires_at: string;
+}
+export interface ComposableRecordingList {
+    recordings: ComposableRecording[];
+    next_cursor?: string;
+}
+export interface ComposableRecordingClock {
+    clock_id: string;
+    media_time_ms: number;
+    state: ComposableRecordingState;
+    sampled_at: string;
+}
+export interface ComposableRecordingDeleteResult {
+    recording_id: string;
+    state: string;
+    deleted: boolean;
+}
+export interface StartSlotRecordingOptions {
+    idempotencyKey?: string;
+    profile?: string;
+    surface?: string;
+    width?: number;
+    height?: number;
+    fps?: number;
+    bitrateKbps?: number;
+    keyframeIntervalSeconds?: number;
+    maxDurationSeconds?: number;
+    maxBytes?: number;
+    retentionSeconds?: number;
+    expectedWorkspaceGeneration?: number;
+    expectedSlotGeneration?: number;
+    ifMatch?: string | number;
+}
+export interface ListWorkspaceRecordingsOptions {
+    limit?: number;
+    cursor?: string;
+}
+export interface FetchRecordingVideoOptions {
+    method?: "GET" | "HEAD";
+    range?: string;
+    ifRange?: string;
+    timeoutMs?: number;
+}
+export interface ComposableRecordingVideoResponse {
+    status: number;
+    contentType: string;
+    contentLength: number;
+    etag?: string;
+    contentRange?: string;
+    acceptRanges?: string;
+    response: Response;
 }
 export interface ComposableCapability {
     id: string;
@@ -429,4 +538,11 @@ export declare class SandboxClient {
     acquireComposableControlLease(workspaceId: string, slot: string, options?: AcquireComposableControlLeaseOptions): Promise<ComposableControlLease>;
     renewComposableControlLease(controlLeaseId: string, ttlSeconds?: number): Promise<ComposableControlLease>;
     releaseComposableControlLease(controlLeaseId: string): Promise<ComposableControlLeaseReleaseResult>;
+    startSlotRecording(workspaceId: string, slot: string, options?: StartSlotRecordingOptions): Promise<ComposableRecording>;
+    getRecording(recordingId: string): Promise<ComposableRecording>;
+    listWorkspaceRecordings(workspaceId: string, options?: ListWorkspaceRecordingsOptions): Promise<ComposableRecordingList>;
+    sampleRecordingClock(recordingId: string): Promise<ComposableRecordingClock>;
+    finalizeRecording(recordingId: string): Promise<ComposableRecording>;
+    fetchRecordingVideo(recordingId: string, options?: FetchRecordingVideoOptions): Promise<ComposableRecordingVideoResponse>;
+    deleteRecording(recordingId: string): Promise<ComposableRecordingDeleteResult>;
 }

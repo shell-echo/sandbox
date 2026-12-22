@@ -337,6 +337,7 @@ type Manager struct {
 	ptyOpener          SlotPTYOpener
 	rfbOpener          SlotRFBOpener
 	liveFeatures       LiveFeatureFlags
+	recordingFeatures  RecordingFeatureFlags
 	networkPolicies    map[string]NetworkPolicySummary
 	networkPolicyOrder []string
 	egressEnabled      bool

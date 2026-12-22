@@ -45,6 +45,7 @@ type ComposableDeps struct {
 	Manager            *composable.Manager
 	Grants             ComposableGrantAuthority        // optional: nil when Web Gateway is disabled
 	Live               ComposableLiveAuthority         // optional: nil when Local Live Authority is disabled
+	Recordings         ComposableRecordingService      // optional: nil when slot recording is disabled
 	ReloadCapabilities func(ctx context.Context) error // optional: reloads plugins_dir into Manager atomically
 }
 
@@ -181,6 +182,7 @@ type composableHandler struct {
 	manager            *composable.Manager
 	grants             ComposableGrantAuthority
 	live               ComposableLiveAuthority
+	recordings         ComposableRecordingService
 	reloadCapabilities func(ctx context.Context) error
 }
 
@@ -1587,15 +1589,16 @@ func decodeStrictComposableJSON(c *gonic.Context, dst any, optional bool) error 
 		if !ok {
 			return errors.New("expected JSON object key")
 		}
-		if _, dup := seen[key]; dup {
+		normKey := strings.ToLower(key)
+		if _, dup := seen[normKey]; dup {
 			return fmt.Errorf("duplicate JSON field %q", key)
 		}
-		seen[key] = struct{}{}
+		seen[normKey] = struct{}{}
 		var val json.RawMessage
 		if err := dec.Decode(&val); err != nil {
 			return err
 		}
-		if (key == "expected_generation" || key == "expected_slot_generation") && bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
+		if (normKey == "expected_generation" || normKey == "expected_workspace_generation" || normKey == "expected_slot_generation") && bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
 			return fmt.Errorf("%s must be a positive integer, not null", key)
 		}
 	}

@@ -55,6 +55,7 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 			manager:            composableDeps.Manager,
 			grants:             composableDeps.Grants,
 			live:               composableDeps.Live,
+			recordings:         composableDeps.Recordings,
 			reloadCapabilities: composableDeps.ReloadCapabilities,
 		}
 		rd := middleware.RequireScope(middleware.ScopeComposableRd)
@@ -79,6 +80,14 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 		engine.DELETE("/composable/workspaces/:id/code/contexts/:context_id", rw, ch.deleteWorkspaceCodeContext)
 		engine.DELETE("/composable/workspaces/:id/slots/:slot", rw, ch.detachSlot)
 		engine.GET("/composable/workspaces/:id/slots/:slot/frame", rd, ch.captureSlotFrame)
+		engine.POST("/composable/workspaces/:id/slots/:slot/recordings", rw, ch.createSlotRecording)
+		engine.GET("/composable/workspaces/:id/recordings", rd, ch.listWorkspaceRecordings)
+		engine.GET("/composable/recordings/:recording_id", rd, ch.getRecording)
+		engine.GET("/composable/recordings/:recording_id/clock", rd, ch.sampleRecordingClock)
+		engine.POST("/composable/recordings/:recording_id/finalize", rw, ch.finalizeRecording)
+		engine.GET("/composable/recordings/:recording_id/video", rd, ch.serveRecordingVideo)
+		engine.HEAD("/composable/recordings/:recording_id/video", rd, ch.serveRecordingVideo)
+		engine.DELETE("/composable/recordings/:recording_id", rw, ch.deleteRecording)
 		engine.POST("/composable/workspaces/:id/slots/:slot/connections", grt, ch.issueLiveConnection)
 		engine.POST("/composable/connections/:connection_id/mode", grt, ch.updateLiveConnectionMode)
 		engine.DELETE("/composable/connections/:connection_id", grt, ch.revokeLiveConnection)

@@ -1787,3 +1787,131 @@ test("SandboxClient normalizes exec timeouts and lists network policies", async 
   assert.deepEqual(policies[1].denied_hosts, ["blocked.example.com"]);
   assert.equal(policies[1].allow_redirects, true);
 });
+
+test("SandboxClient composable slot recording lifecycle & HTTP Range streaming", async () => {
+  const videoBytes = new TextEncoder().encode("0123456789_TS_WEBM_BYTES");
+  const seen = [];
+  const client = new SandboxClient({
+    endpoint: "http://127.0.0.1:8080",
+    apiToken: "tok-ts",
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(String(url));
+      seen.push({ method: init.method ?? "GET", path: u.pathname, headers: init.headers ?? {} });
+      if (init.method === "POST" && u.pathname === "/composable/workspaces/ws-1/slots/full/recordings") {
+        return new Response(
+          JSON.stringify({
+            code: "ok",
+            success: true,
+            data: {
+              recording_id: "rec_ts_0001",
+              workspace_id: "ws-1",
+              workspace_generation: 2,
+              capability: "full",
+              slot_id: "slot-1",
+              slot_generation: 1,
+              profile: "webm-vp8",
+              surface: "desktop_display",
+              state: "starting",
+              playable: false,
+              complete: false,
+              media_start: { clock_id: "clk_ts1", first_pts_ms: 0 },
+              progress: { media_time_ms: 0, bytes_written: 0, dropped_frames: 0 },
+              created_at: "2026-12-22T10:00:00Z",
+              updated_at: "2026-12-22T10:00:00Z",
+              expires_at: "2026-12-22T11:00:00Z",
+            },
+          }),
+          { status: 202, headers: { "Content-Type": "application/json", Location: "/composable/recordings/rec_ts_0001" } }
+        );
+      }
+      if (u.pathname === "/composable/recordings/rec_ts_0001/clock") {
+        return new Response(
+          JSON.stringify({
+            code: "ok",
+            success: true,
+            data: { clock_id: "clk_ts1", media_time_ms: 2100, state: "recording", sampled_at: "2026-12-22T10:00:02Z" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (init.method === "POST" && u.pathname === "/composable/recordings/rec_ts_0001/finalize") {
+        return new Response(
+          JSON.stringify({
+            code: "ok",
+            success: true,
+            data: {
+              recording_id: "rec_ts_0001",
+              workspace_id: "ws-1",
+              workspace_generation: 2,
+              capability: "full",
+              slot_id: "slot-1",
+              slot_generation: 1,
+              profile: "webm-vp8",
+              surface: "desktop_display",
+              state: "ready",
+              playable: true,
+              complete: true,
+              stop_reason: "explicit_finalize",
+              media_start: { clock_id: "clk_ts1", first_pts_ms: 0 },
+              progress: { media_time_ms: 4000, bytes_written: videoBytes.byteLength, dropped_frames: 0 },
+              media: {
+                mime_type: "video/webm",
+                codec: "vp8",
+                width: 1280,
+                height: 720,
+                duration_ms: 4000,
+                size_bytes: videoBytes.byteLength,
+                seekable: true,
+                keyframe_interval_ms: 2000,
+              },
+              etag: '"etag-ts"',
+              created_at: "2026-12-22T10:00:00Z",
+              updated_at: "2026-12-22T10:00:04Z",
+              expires_at: "2026-12-22T11:00:04Z",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (u.pathname === "/composable/recordings/rec_ts_0001/video") {
+        const hdrs = init.headers ?? {};
+        if (hdrs.Range === "bytes=0-9") {
+          return new Response(videoBytes.slice(0, 10), {
+            status: 206,
+            headers: {
+              "Content-Type": "video/webm",
+              "Accept-Ranges": "bytes",
+              "Content-Range": `bytes 0-9/${videoBytes.byteLength}`,
+              "Content-Length": "10",
+              ETag: '"etag-ts"',
+            },
+          });
+        }
+        return new Response(videoBytes, {
+          status: 200,
+          headers: { "Content-Type": "video/webm", "Accept-Ranges": "bytes", "Content-Length": String(videoBytes.byteLength) },
+        });
+      }
+      if (init.method === "DELETE" && u.pathname === "/composable/recordings/rec_ts_0001") {
+        return new Response(
+          JSON.stringify({ code: "ok", success: true, data: { recording_id: "rec_ts_0001", state: "deleted", deleted: true } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const rec = await client.startSlotRecording("ws-1", "full", { idempotencyKey: "idem-ts-1", fps: 15 });
+  assert.equal(rec.recording_id, "rec_ts_0001");
+  const clk = await client.sampleRecordingClock(rec.recording_id);
+  assert.equal(clk.media_time_ms, 2100);
+  const fin = await client.finalizeRecording(rec.recording_id);
+  assert.equal(fin.playable, true);
+  assert.equal(fin.media?.seekable, true);
+  const partial = await client.fetchRecordingVideo(rec.recording_id, { range: "bytes=0-9" });
+  assert.equal(partial.status, 206);
+  assert.equal(new TextDecoder().decode(await partial.response.arrayBuffer()), "0123456789");
+  const del = await client.deleteRecording(rec.recording_id);
+  assert.equal(del.deleted, true);
+});

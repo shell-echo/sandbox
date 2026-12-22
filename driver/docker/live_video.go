@@ -40,11 +40,13 @@ var ErrLiveMediaUnsupported = errors.New("live slot video streaming is not suppo
 
 // SlotVideoOptions configures an on-demand VP8 IVF stream from a graphical slot.
 type SlotVideoOptions struct {
-	Display        string
-	Width          int
-	Height         int
-	MaxFPS         int
-	MaxBitrateKbps int
+	Display                 string
+	Width                   int
+	Height                  int
+	MaxFPS                  int
+	MaxBitrateKbps          int
+	KeyframeIntervalSeconds int
+	EncoderThreads          int
 }
 
 // SlotLiveInputAction is a validated, closed desktop or browser input action.
@@ -95,6 +97,15 @@ func normalizeSlotVideoOptions(opts SlotVideoOptions) (SlotVideoOptions, error) 
 	out.Height &^= 1
 	out.MaxFPS = max(minLiveVideoFPS, min(out.MaxFPS, maxLiveVideoFPS))
 	out.MaxBitrateKbps = max(minLiveVideoBitrateKbps, min(out.MaxBitrateKbps, maxLiveVideoBitrateKbps))
+	if out.KeyframeIntervalSeconds <= 0 {
+		out.KeyframeIntervalSeconds = 2
+	}
+	out.KeyframeIntervalSeconds = max(1, min(out.KeyframeIntervalSeconds, 10))
+	if out.EncoderThreads < 0 {
+		out.EncoderThreads = 0
+	} else if out.EncoderThreads > 4 {
+		out.EncoderThreads = 4
+	}
 	return out, nil
 }
 
@@ -166,12 +177,16 @@ func (d *Driver) OpenComposableSlotVideoStream(
 		"-c:v", "libvpx",
 		"-deadline", "realtime",
 		"-cpu-used", "8",
+		"-auto-alt-ref", "0",
+		"-lag-in-frames", "0",
 		"-error-resilient", "1",
-		"-g", strconv.Itoa(norm.MaxFPS * 2),
+		"-g", strconv.Itoa(norm.MaxFPS * norm.KeyframeIntervalSeconds),
 		"-b:v", fmt.Sprintf("%dk", norm.MaxBitrateKbps),
-		"-f", "ivf",
-		"pipe:1",
 	}
+	if norm.EncoderThreads > 0 {
+		cmd = append(cmd, "-threads", strconv.Itoa(norm.EncoderThreads))
+	}
+	cmd = append(cmd, "-f", "ivf", "pipe:1")
 	env := []string{"DISPLAY=" + norm.Display}
 	proc, err := runner.startDirectInteractiveExec(ctx, info.id, "", cmd, env)
 	if err != nil {

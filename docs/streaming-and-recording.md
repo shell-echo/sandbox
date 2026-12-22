@@ -143,6 +143,18 @@ SandboxViewer.attachRecording(replayEl, `/web/recordings/${recordingId}/video.we
 
 ---
 
+## 4. Composable Slot-Level Bypass Continuous Recording & Seekable WebM (`[composable.recording]`)
+
+Independent of Product session recordings, Local Composable (`sandbox serve`) offers opt-in slot-level bypass continuous recording that captures `desktop_display` (`desktop` and X11-enabled `full` slots) **without requiring an active viewer or RFB/WebRTC connection**, assembles a verified **Seekable VP8 WebM** (`SeekHead` + `Info.Duration` + trailing `Cues`, decodable leading RFC 6386 keyframe) via `internal/recordingwebm.SeekableWriter`, and serves bounded-memory streaming **`206 Partial Content`** single-range reads (`GET`/`HEAD /composable/recordings/{id}/video`) with `If-Range`, strong `ETag`, `416`, `Cache-Control: private, no-store`, and `X-Content-Type-Options: nosniff`.
+
+- **Zero-dependency SDKs**:
+  - **Go (`sdk/go`)**: `StartSlotRecording`, `GetRecording`, `ListWorkspaceRecordings`, `SampleRecordingClock`, `FinalizeRecording`, `OpenRecordingVideo` (streaming `io.ReadCloser` + Range), `DeleteRecording`.
+  - **Python (`sdk/python`)**: `start_slot_recording`, `get_recording`, `list_workspace_recordings`, `sample_recording_clock`, `finalize_recording`, `head_recording_video`, `download_recording_video(..., dest=file_obj)` (O(1)-RAM streaming), `delete_recording`.
+  - **TypeScript (`sdk/typescript`)**: `startSlotRecording`, `getRecording`, `listWorkspaceRecordings`, `sampleRecordingClock`, `finalizeRecording`, `fetchRecordingVideo` (streaming `Response` + Range), `deleteRecording`.
+- See [Composable Capability Layer Guide](composable-capabilities.md#slot-level-bypass-continuous-recording--seekable-webm-export-composablerecording) for full endpoint and `[composable.recording]` configuration details.
+
+---
+
 ## Verification
 
 ```bash

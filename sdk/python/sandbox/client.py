@@ -220,6 +220,40 @@ class CodeContextDeleteResult:
 
 
 @dataclasses.dataclass(frozen=True)
+class RecordingProfile:
+    """Advertised slot recording profile from ObservationFeatures."""
+
+    id: str
+    surfaces: tuple[str, ...] = ()
+    mime_type: str = "video/webm"
+    codec: str = "vp8"
+    seekable: bool = True
+    range_requests: bool = True
+    max_width: int = 1920
+    max_height: int = 1080
+    max_fps: int = 30
+    max_duration_seconds: int = 1800
+    max_bytes: int = 536870912
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> RecordingProfile:
+        surfaces = data.get("surfaces") or ()
+        return cls(
+            id=str(data.get("id", "")),
+            surfaces=tuple(str(item) for item in surfaces),
+            mime_type=str(data.get("mime_type", "video/webm")),
+            codec=str(data.get("codec", "vp8")),
+            seekable=bool(data.get("seekable", False)),
+            range_requests=bool(data.get("range_requests", False)),
+            max_width=int(data.get("max_width", 0)),
+            max_height=int(data.get("max_height", 0)),
+            max_fps=int(data.get("max_fps", 0)),
+            max_duration_seconds=int(data.get("max_duration_seconds", 0)),
+            max_bytes=int(data.get("max_bytes", 0)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
 class ObservationFeatures:
     """Honest observation and live control capability flags from GET /composable/capabilities."""
 
@@ -232,12 +266,14 @@ class ObservationFeatures:
     live_protocols: tuple[str, ...] = ()
     human_control: bool = False
     recording: bool = False
+    recording_profiles: tuple[RecordingProfile, ...] = ()
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ObservationFeatures:
         formats = data.get("frame_formats") or ()
         surfaces = data.get("frame_surfaces") or ()
         protocols = data.get("live_protocols") or ()
+        raw_profiles = data.get("recording_profiles") or ()
         return cls(
             frame_capture=bool(data.get("frame_capture", False)),
             frame_formats=tuple(str(item) for item in formats),
@@ -248,7 +284,193 @@ class ObservationFeatures:
             live_protocols=tuple(str(item) for item in protocols),
             human_control=bool(data.get("human_control", False)),
             recording=bool(data.get("recording", False)),
+            recording_profiles=tuple(
+                RecordingProfile.from_dict(p) for p in raw_profiles if isinstance(p, dict)
+            ),
         )
+
+
+@dataclasses.dataclass(frozen=True)
+class RecordingMediaStart:
+    """Monotonic media timeline anchor for a slot recording."""
+
+    clock_id: str
+    started_at: str = ""
+    first_pts_ms: int = 0
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> RecordingMediaStart:
+        return cls(
+            clock_id=str(data.get("clock_id", "")),
+            started_at=str(data.get("started_at", "") or ""),
+            first_pts_ms=int(data.get("first_pts_ms", 0)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class RecordingProgress:
+    """Live or final progress counters for a slot recording."""
+
+    media_time_ms: int = 0
+    bytes_written: int = 0
+    dropped_frames: int = 0
+    frames_written: int = 0
+    segments_committed: int = 0
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> RecordingProgress:
+        return cls(
+            media_time_ms=int(data.get("media_time_ms", 0)),
+            bytes_written=int(data.get("bytes_written", 0)),
+            dropped_frames=int(data.get("dropped_frames", 0)),
+            frames_written=int(data.get("frames_written", 0)),
+            segments_committed=int(data.get("segments_committed", 0)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class RecordingMediaInfo:
+    """Finalized seekable media container metadata."""
+
+    mime_type: str
+    codec: str
+    width: int
+    height: int
+    duration_ms: int
+    size_bytes: int
+    seekable: bool
+    keyframe_interval_ms: int
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> RecordingMediaInfo:
+        return cls(
+            mime_type=str(data.get("mime_type", "video/webm")),
+            codec=str(data.get("codec", "vp8")),
+            width=int(data.get("width", 0)),
+            height=int(data.get("height", 0)),
+            duration_ms=int(data.get("duration_ms", 0)),
+            size_bytes=int(data.get("size_bytes", 0)),
+            seekable=bool(data.get("seekable", False)),
+            keyframe_interval_ms=int(data.get("keyframe_interval_ms", 0)),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableRecording:
+    """Slot-level bypass continuous recording metadata."""
+
+    recording_id: str
+    workspace_id: str
+    workspace_generation: int
+    capability: str
+    slot_id: str
+    slot_generation: int
+    profile: str
+    surface: str
+    state: str
+    playable: bool
+    complete: bool
+    stop_reason: str = ""
+    media_start: RecordingMediaStart = dataclasses.field(
+        default_factory=lambda: RecordingMediaStart(clock_id="")
+    )
+    progress: RecordingProgress = dataclasses.field(default_factory=RecordingProgress)
+    media: RecordingMediaInfo | None = None
+    etag: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+    finalized_at: str = ""
+    expires_at: str = ""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComposableRecording:
+        raw_start = data.get("media_start")
+        raw_prog = data.get("progress")
+        raw_media = data.get("media")
+        return cls(
+            recording_id=str(data.get("recording_id", "")),
+            workspace_id=str(data.get("workspace_id", "")),
+            workspace_generation=int(data.get("workspace_generation", 0)),
+            capability=str(data.get("capability", "")),
+            slot_id=str(data.get("slot_id", "")),
+            slot_generation=int(data.get("slot_generation", 0)),
+            profile=str(data.get("profile", "")),
+            surface=str(data.get("surface", "")),
+            state=str(data.get("state", "")),
+            playable=bool(data.get("playable", False)),
+            complete=bool(data.get("complete", False)),
+            stop_reason=str(data.get("stop_reason", "") or ""),
+            media_start=(
+                RecordingMediaStart.from_dict(raw_start)
+                if isinstance(raw_start, dict)
+                else RecordingMediaStart(clock_id="")
+            ),
+            progress=(
+                RecordingProgress.from_dict(raw_prog)
+                if isinstance(raw_prog, dict)
+                else RecordingProgress()
+            ),
+            media=(
+                RecordingMediaInfo.from_dict(raw_media)
+                if isinstance(raw_media, dict)
+                else None
+            ),
+            etag=str(data.get("etag", "") or ""),
+            created_at=str(data.get("created_at", "") or ""),
+            updated_at=str(data.get("updated_at", "") or ""),
+            finalized_at=str(data.get("finalized_at", "") or ""),
+            expires_at=str(data.get("expires_at", "") or ""),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableRecordingList:
+    """Paginated tenant-scoped list of workspace recordings."""
+
+    recordings: tuple[ComposableRecording, ...]
+    next_cursor: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableRecordingClock:
+    """Same-source media clock sample for event timeline alignment."""
+
+    clock_id: str
+    media_time_ms: int
+    state: str
+    sampled_at: str
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComposableRecordingClock:
+        return cls(
+            clock_id=str(data.get("clock_id", "")),
+            media_time_ms=int(data.get("media_time_ms", 0)),
+            state=str(data.get("state", "")),
+            sampled_at=str(data.get("sampled_at", "")),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableRecordingDeleteResult:
+    """Idempotent deletion confirmation for a slot recording."""
+
+    recording_id: str
+    state: str
+    deleted: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class ComposableRecordingVideoResponse:
+    """Response from GET/HEAD /composable/recordings/{recording_id}/video."""
+
+    status: int
+    content_type: str
+    content_length: int
+    etag: str = ""
+    content_range: str = ""
+    accept_ranges: str = ""
+    bytes_written: int = 0
+    data: bytes = b""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1957,6 +2179,339 @@ class SandboxClient:
         return ComposableControlLeaseReleaseResult(
             control_lease_id=str(data.get("control_lease_id", lid)),
             released=bool(data.get("released", True)),
+        )
+
+    def start_slot_recording(
+        self,
+        workspace_id: str,
+        slot: str,
+        *,
+        idempotency_key: str | None = None,
+        profile: str | None = None,
+        surface: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        fps: int | None = None,
+        bitrate_kbps: int | None = None,
+        keyframe_interval_seconds: int | None = None,
+        max_duration_seconds: int | None = None,
+        max_bytes: int | None = None,
+        retention_seconds: int | None = None,
+        expected_workspace_generation: int | None = None,
+        expected_slot_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ComposableRecording:
+        """Start an independent slot-level bypass continuous recording."""
+        wid = _validate_path_segment(workspace_id, "workspace_id")
+        cap = _validate_capability_id(slot, "slot")
+        payload: dict[str, Any] = {}
+        if profile is not None:
+            payload["profile"] = profile
+        if surface is not None:
+            payload["surface"] = surface
+        if width is not None:
+            payload["width"] = int(width)
+        if height is not None:
+            payload["height"] = int(height)
+        if fps is not None:
+            payload["fps"] = int(fps)
+        if bitrate_kbps is not None:
+            payload["bitrate_kbps"] = int(bitrate_kbps)
+        if keyframe_interval_seconds is not None:
+            payload["keyframe_interval_seconds"] = int(keyframe_interval_seconds)
+        if max_duration_seconds is not None:
+            payload["max_duration_seconds"] = int(max_duration_seconds)
+        if max_bytes is not None:
+            payload["max_bytes"] = int(max_bytes)
+        if retention_seconds is not None:
+            payload["retention_seconds"] = int(retention_seconds)
+        exp_ws = _validate_positive_generation(
+            expected_workspace_generation, "expected_workspace_generation"
+        )
+        if exp_ws is not None:
+            payload["expected_workspace_generation"] = exp_ws
+        exp_slot = _validate_positive_generation(
+            expected_slot_generation, "expected_slot_generation"
+        )
+        if exp_slot is not None:
+            payload["expected_slot_generation"] = exp_slot
+        headers: dict[str, str] = {}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key.strip()
+        if_match_hdr = _format_if_match(if_match)
+        if if_match_hdr is not None:
+            headers["If-Match"] = if_match_hdr
+        raw = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(wid, safe='')}/slots/{urllib.parse.quote(cap, safe='')}/recordings",
+            body=payload,
+            headers=headers or None,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid recording payload: {raw!r}")
+        return ComposableRecording.from_dict(data)
+
+    def get_recording(self, recording_id: str) -> ComposableRecording:
+        """Inspect status, media clock anchor, progress, and media metadata of a recording."""
+        rid = _validate_path_segment(recording_id, "recording_id")
+        raw = self._request(
+            "GET",
+            f"/composable/recordings/{urllib.parse.quote(rid, safe='')}",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid recording payload: {raw!r}")
+        return ComposableRecording.from_dict(data)
+
+    def list_workspace_recordings(
+        self,
+        workspace_id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> ComposableRecordingList:
+        """List tenant-scoped recordings for a workspace with cursor pagination."""
+        wid = _validate_path_segment(workspace_id, "workspace_id")
+        params: dict[str, str] = {}
+        if limit is not None:
+            params["limit"] = str(int(limit))
+        if cursor:
+            params["cursor"] = cursor
+        qs = f"?{urllib.parse.urlencode(params)}" if params else ""
+        raw = self._request(
+            "GET",
+            f"/composable/workspaces/{urllib.parse.quote(wid, safe='')}/recordings{qs}",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid recording list payload: {raw!r}")
+        items = data.get("recordings") or ()
+        return ComposableRecordingList(
+            recordings=tuple(
+                ComposableRecording.from_dict(item) for item in items if isinstance(item, dict)
+            ),
+            next_cursor=str(data.get("next_cursor", "") or ""),
+        )
+
+    def sample_recording_clock(self, recording_id: str) -> ComposableRecordingClock:
+        """Sample the recording's same-source monotonic media clock."""
+        rid = _validate_path_segment(recording_id, "recording_id")
+        raw = self._request(
+            "GET",
+            f"/composable/recordings/{urllib.parse.quote(rid, safe='')}/clock",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid recording clock payload: {raw!r}")
+        return ComposableRecordingClock.from_dict(data)
+
+    def finalize_recording(self, recording_id: str) -> ComposableRecording:
+        """Idempotently seal a recording and produce its Seekable VP8 WebM artifact."""
+        rid = _validate_path_segment(recording_id, "recording_id")
+        raw = self._request(
+            "POST",
+            f"/composable/recordings/{urllib.parse.quote(rid, safe='')}/finalize",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid recording finalize payload: {raw!r}")
+        return ComposableRecording.from_dict(data)
+
+    def head_recording_video(
+        self,
+        recording_id: str,
+        *,
+        byte_range: str | None = None,
+        if_range: str | None = None,
+        timeout: float | None = None,
+    ) -> ComposableRecordingVideoResponse:
+        """Issue a HEAD request against /composable/recordings/{recording_id}/video."""
+        return self._fetch_recording_video(
+            "HEAD",
+            recording_id,
+            byte_range=byte_range,
+            if_range=if_range,
+            dest=None,
+            timeout=timeout,
+        )
+
+    def download_recording_video(
+        self,
+        recording_id: str,
+        *,
+        byte_range: str | None = None,
+        if_range: str | None = None,
+        dest: Any | None = None,
+        chunk_size: int = 65536,
+        max_memory_bytes: int | None = 64 * 1024 * 1024,
+        timeout: float | None = None,
+    ) -> ComposableRecordingVideoResponse:
+        """Stream or range-read a finalized Seekable WebM video.
+
+        Pass a binary writable file-like object via ``dest`` to stream large videos
+        with O(1) memory; when ``dest`` is omitted, response bytes are returned in
+        ``result.data`` up to ``max_memory_bytes`` (default 64 MiB).
+        """
+        return self._fetch_recording_video(
+            "GET",
+            recording_id,
+            byte_range=byte_range,
+            if_range=if_range,
+            dest=dest,
+            chunk_size=chunk_size,
+            max_memory_bytes=max_memory_bytes,
+            timeout=timeout,
+        )
+
+    def _fetch_recording_video(
+        self,
+        method: str,
+        recording_id: str,
+        *,
+        byte_range: str | None,
+        if_range: str | None,
+        dest: Any | None,
+        chunk_size: int = 65536,
+        max_memory_bytes: int | None = 64 * 1024 * 1024,
+        timeout: float | None = None,
+    ) -> ComposableRecordingVideoResponse:
+        rid = _validate_path_segment(recording_id, "recording_id")
+        if max_memory_bytes is not None and (
+            isinstance(max_memory_bytes, bool)
+            or not isinstance(max_memory_bytes, int)
+            or max_memory_bytes <= 0
+        ):
+            raise ValueError("max_memory_bytes must be a positive integer or None")
+        url = f"{self.endpoint}/composable/recordings/{urllib.parse.quote(rid, safe='')}/video"
+        headers: dict[str, str] = {}
+        if self.api_token:
+            headers["Authorization"] = f"Bearer {self.api_token}"
+        if byte_range:
+            headers["Range"] = byte_range
+        if if_range:
+            headers["If-Range"] = if_range
+
+        req = urllib.request.Request(url, method=method, headers=headers)
+        opener = urllib.request.build_opener(_NoRedirectHandler())
+        try:
+            with opener.open(req, timeout=self.timeout if timeout is None else timeout) as resp:
+                status = int(resp.status)
+                ct = str(resp.headers.get("Content-Type", "video/webm"))
+                cl_raw = resp.headers.get("Content-Length")
+                expected_len: int | None = None
+                if cl_raw is not None:
+                    cl_clean = cl_raw.strip()
+                    if not cl_clean.isdigit():
+                        raise OSError(f"invalid Content-Length header: {cl_raw!r}")
+                    expected_len = int(cl_clean)
+                cl = expected_len or 0
+                etag = str(resp.headers.get("ETag", "") or "")
+                cr = str(resp.headers.get("Content-Range", "") or "")
+                ar = str(resp.headers.get("Accept-Ranges", "") or "")
+                if method == "HEAD":
+                    return ComposableRecordingVideoResponse(
+                        status=status,
+                        content_type=ct,
+                        content_length=cl,
+                        etag=etag,
+                        content_range=cr,
+                        accept_ranges=ar,
+                    )
+                if dest is not None:
+                    written = 0
+                    while True:
+                        chunk = resp.read(max(4096, chunk_size))
+                        if not chunk:
+                            break
+                        mv = memoryview(chunk)
+                        off = 0
+                        while off < len(mv):
+                            n = dest.write(mv[off:])
+                            if n is None or n <= 0:
+                                raise OSError(
+                                    f"short write to destination stream at offset {written + off}"
+                                )
+                            off += int(n)
+                        written += len(chunk)
+                    if expected_len is not None and written != expected_len:
+                        raise OSError(
+                            f"truncated recording video download: received {written} of {expected_len} bytes"
+                        )
+                    return ComposableRecordingVideoResponse(
+                        status=status,
+                        content_type=ct,
+                        content_length=expected_len if expected_len is not None else written,
+                        etag=etag,
+                        content_range=cr,
+                        accept_ranges=ar,
+                        bytes_written=written,
+                    )
+                if max_memory_bytes is not None and expected_len is not None and expected_len > max_memory_bytes:
+                    raise ValueError(
+                        f"recording video size ({expected_len} bytes) exceeds max_memory_bytes ({max_memory_bytes}); pass dest= to stream to disk"
+                    )
+                buf = bytearray()
+                step = max(4096, chunk_size)
+                while True:
+                    chunk = resp.read(step)
+                    if not chunk:
+                        break
+                    if max_memory_bytes is not None and len(buf) + len(chunk) > max_memory_bytes:
+                        raise ValueError(
+                            f"recording video response exceeds max_memory_bytes ({max_memory_bytes}); pass dest= to stream to disk"
+                        )
+                    buf.extend(chunk)
+                raw_bytes = bytes(buf)
+                if expected_len is not None and len(raw_bytes) != expected_len:
+                    raise OSError(
+                        f"truncated recording video download: received {len(raw_bytes)} of {expected_len} bytes"
+                    )
+                return ComposableRecordingVideoResponse(
+                    status=status,
+                    content_type=ct,
+                    content_length=expected_len if expected_len is not None else len(raw_bytes),
+                    etag=etag,
+                    content_range=cr,
+                    accept_ranges=ar,
+                    bytes_written=len(raw_bytes),
+                    data=raw_bytes,
+                )
+        except urllib.error.HTTPError as exc:
+            raw_err = exc.read(65536).decode("utf-8", errors="replace")
+            parsed: Any = raw_err or None
+            if raw_err:
+                try:
+                    parsed = json.loads(raw_err)
+                except ValueError:
+                    parsed = raw_err
+            raise SandboxError(exc.code, raw_err or exc.reason, parsed) from exc
+
+    def delete_recording(self, recording_id: str) -> ComposableRecordingDeleteResult:
+        """Immediately revoke access, stop active capture, and purge recording storage."""
+        rid = _validate_path_segment(recording_id, "recording_id")
+        raw = self._request(
+            "DELETE",
+            f"/composable/recordings/{urllib.parse.quote(rid, safe='')}",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if (
+            not isinstance(data, dict)
+            or data.get("deleted") is not True
+            or data.get("state") != "deleted"
+            or data.get("recording_id") != rid
+        ):
+            raise RuntimeError(f"sandbox returned invalid recording delete confirmation: {raw!r}")
+        return ComposableRecordingDeleteResult(
+            recording_id=rid,
+            state="deleted",
+            deleted=True,
         )
 
 

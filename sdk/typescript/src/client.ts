@@ -120,6 +120,20 @@ export type ComposableAccessMode = "view" | "control";
 export type SlotFrameFormat = "png" | "webp";
 export type SlotFrameSurface = "auto" | "desktop_display" | "browser_page";
 
+export interface RecordingProfile {
+  id: string;
+  surfaces: string[];
+  mime_type: string;
+  codec: string;
+  seekable: boolean;
+  range_requests: boolean;
+  max_width: number;
+  max_height: number;
+  max_fps: number;
+  max_duration_seconds: number;
+  max_bytes: number;
+}
+
 export interface ObservationFeatures {
   frame_capture: boolean;
   frame_formats?: SlotFrameFormat[];
@@ -130,6 +144,121 @@ export interface ObservationFeatures {
   live_protocols?: LiveProtocolProfile[];
   human_control: boolean;
   recording: boolean;
+  recording_profiles?: RecordingProfile[];
+}
+
+export interface RecordingMediaStart {
+  clock_id: string;
+  started_at?: string;
+  first_pts_ms: number;
+}
+
+export interface RecordingProgress {
+  media_time_ms: number;
+  bytes_written: number;
+  dropped_frames: number;
+  frames_written?: number;
+  segments_committed?: number;
+}
+
+export interface RecordingMediaInfo {
+  mime_type: string;
+  codec: string;
+  width: number;
+  height: number;
+  duration_ms: number;
+  size_bytes: number;
+  seekable: boolean;
+  keyframe_interval_ms: number;
+}
+
+export type ComposableRecordingState =
+  | "starting"
+  | "recording"
+  | "finalizing"
+  | "ready"
+  | "deleting"
+  | "deleted"
+  | "failed";
+
+export interface ComposableRecording {
+  recording_id: string;
+  workspace_id: string;
+  workspace_generation: number;
+  capability: string;
+  slot_id: string;
+  slot_generation: number;
+  profile: string;
+  surface: string;
+  state: ComposableRecordingState;
+  playable: boolean;
+  complete: boolean;
+  stop_reason?: string;
+  media_start: RecordingMediaStart;
+  progress: RecordingProgress;
+  media?: RecordingMediaInfo;
+  etag?: string;
+  created_at: string;
+  updated_at: string;
+  finalized_at?: string;
+  expires_at: string;
+}
+
+export interface ComposableRecordingList {
+  recordings: ComposableRecording[];
+  next_cursor?: string;
+}
+
+export interface ComposableRecordingClock {
+  clock_id: string;
+  media_time_ms: number;
+  state: ComposableRecordingState;
+  sampled_at: string;
+}
+
+export interface ComposableRecordingDeleteResult {
+  recording_id: string;
+  state: string;
+  deleted: boolean;
+}
+
+export interface StartSlotRecordingOptions {
+  idempotencyKey?: string;
+  profile?: string;
+  surface?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  keyframeIntervalSeconds?: number;
+  maxDurationSeconds?: number;
+  maxBytes?: number;
+  retentionSeconds?: number;
+  expectedWorkspaceGeneration?: number;
+  expectedSlotGeneration?: number;
+  ifMatch?: string | number;
+}
+
+export interface ListWorkspaceRecordingsOptions {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface FetchRecordingVideoOptions {
+  method?: "GET" | "HEAD";
+  range?: string;
+  ifRange?: string;
+  timeoutMs?: number;
+}
+
+export interface ComposableRecordingVideoResponse {
+  status: number;
+  contentType: string;
+  contentLength: number;
+  etag?: string;
+  contentRange?: string;
+  acceptRanges?: string;
+  response: Response;
 }
 
 export interface ComposableCapability {
@@ -1927,6 +2056,247 @@ export class SandboxClient {
     return {
       control_lease_id: typeof obj.control_lease_id === "string" ? obj.control_lease_id : lid,
       released: typeof obj.released === "boolean" ? obj.released : true,
+    };
+  }
+
+  async startSlotRecording(
+    workspaceId: string,
+    slot: string,
+    options: StartSlotRecordingOptions = {}
+  ): Promise<ComposableRecording> {
+    const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+    const slotCap = assertValidCapabilityId(slot, "slot");
+    const body: Record<string, unknown> = {};
+    if (options.profile !== undefined) body.profile = options.profile;
+    if (options.surface !== undefined) body.surface = options.surface;
+    if (options.width !== undefined) body.width = options.width;
+    if (options.height !== undefined) body.height = options.height;
+    if (options.fps !== undefined) body.fps = options.fps;
+    if (options.bitrateKbps !== undefined) body.bitrate_kbps = options.bitrateKbps;
+    if (options.keyframeIntervalSeconds !== undefined) {
+      body.keyframe_interval_seconds = options.keyframeIntervalSeconds;
+    }
+    if (options.maxDurationSeconds !== undefined) {
+      body.max_duration_seconds = options.maxDurationSeconds;
+    }
+    if (options.maxBytes !== undefined) body.max_bytes = options.maxBytes;
+    if (options.retentionSeconds !== undefined) body.retention_seconds = options.retentionSeconds;
+    const expWS = validatePositiveGeneration(
+      options.expectedWorkspaceGeneration,
+      "expectedWorkspaceGeneration"
+    );
+    if (expWS !== undefined) body.expected_workspace_generation = expWS;
+    const expSlot = validatePositiveGeneration(
+      options.expectedSlotGeneration,
+      "expectedSlotGeneration"
+    );
+    if (expSlot !== undefined) body.expected_slot_generation = expSlot;
+
+    const headers: Record<string, string> = {};
+    if (options.idempotencyKey && options.idempotencyKey.trim().length > 0) {
+      headers["Idempotency-Key"] = options.idempotencyKey.trim();
+    }
+    const ifMatch = formatIfMatch(options.ifMatch);
+    if (ifMatch !== undefined) headers["If-Match"] = ifMatch;
+
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/composable/workspaces/${encodeURIComponent(wsId)}/slots/${encodeURIComponent(slotCap)}/recordings`,
+      body,
+      Object.keys(headers).length > 0 ? headers : undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid recording payload");
+    }
+    return data as ComposableRecording;
+  }
+
+  async getRecording(recordingId: string): Promise<ComposableRecording> {
+    const rid = assertSafePathSegment(recordingId, "recordingId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "GET",
+      `/composable/recordings/${encodeURIComponent(rid)}`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid recording payload");
+    }
+    return data as ComposableRecording;
+  }
+
+  async listWorkspaceRecordings(
+    workspaceId: string,
+    options: ListWorkspaceRecordingsOptions = {}
+  ): Promise<ComposableRecordingList> {
+    const wsId = assertSafePathSegment(workspaceId, "workspaceId");
+    const params = new URLSearchParams();
+    if (options.limit !== undefined) {
+      if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100) {
+        throw new Error("limit must be an integer between 1 and 100");
+      }
+      params.set("limit", String(options.limit));
+    }
+    if (options.cursor !== undefined && options.cursor.length > 0) {
+      params.set("cursor", options.cursor);
+    }
+    const qs = params.toString();
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "GET",
+      `/composable/workspaces/${encodeURIComponent(wsId)}/recordings${qs ? `?${qs}` : ""}`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid recording list payload");
+    }
+    return data as ComposableRecordingList;
+  }
+
+  async sampleRecordingClock(recordingId: string): Promise<ComposableRecordingClock> {
+    const rid = assertSafePathSegment(recordingId, "recordingId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "GET",
+      `/composable/recordings/${encodeURIComponent(rid)}/clock`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid recording clock payload");
+    }
+    return data as ComposableRecordingClock;
+  }
+
+  async finalizeRecording(recordingId: string): Promise<ComposableRecording> {
+    const rid = assertSafePathSegment(recordingId, "recordingId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "POST",
+      `/composable/recordings/${encodeURIComponent(rid)}/finalize`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid recording finalize payload");
+    }
+    return data as ComposableRecording;
+  }
+
+  async fetchRecordingVideo(
+    recordingId: string,
+    options: FetchRecordingVideoOptions = {}
+  ): Promise<ComposableRecordingVideoResponse> {
+    const rid = assertSafePathSegment(recordingId, "recordingId");
+    const method = options.method ?? "GET";
+    if (method !== "GET" && method !== "HEAD") {
+      throw new Error(`unsupported recording video method ${String(method)} (want GET or HEAD)`);
+    }
+    const headers: Record<string, string> = {};
+    if (this.apiToken) {
+      headers.Authorization = `Bearer ${this.apiToken}`;
+    }
+    if (options.range) {
+      headers.Range = options.range;
+    }
+    if (options.ifRange) {
+      headers["If-Range"] = options.ifRange;
+    }
+    const effectiveTimeoutMs = options.timeoutMs ?? this.timeoutMs;
+    const signal =
+      typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? AbortSignal.timeout(effectiveTimeoutMs)
+        : undefined;
+    const resp = await this.fetchFn(
+      `${this.endpoint}/composable/recordings/${encodeURIComponent(rid)}/video`,
+      {
+        method,
+        headers,
+        redirect: "manual",
+        signal,
+      }
+    );
+    if (resp.status !== 200 && resp.status !== 206) {
+      let text = "";
+      if (resp.body && typeof resp.body.getReader === "function") {
+        const reader = resp.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        try {
+          while (total < 65536) {
+            const { done, value } = await reader.read();
+            if (done || !value) break;
+            const slice = value.subarray(0, 65536 - total);
+            chunks.push(slice);
+            total += slice.byteLength;
+            if (total >= 65536) {
+              await reader.cancel();
+              break;
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const ch of chunks) {
+          merged.set(ch, offset);
+          offset += ch.byteLength;
+        }
+        text = new TextDecoder().decode(merged);
+      } else {
+        text = (await resp.text()).slice(0, 65536);
+      }
+      let parsed: unknown = text || null;
+      if (text) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = text;
+        }
+      }
+      throw new SandboxError(resp.status, text || resp.statusText, parsed);
+    }
+    return {
+      status: resp.status,
+      contentType: resp.headers.get("content-type") ?? "video/webm",
+      contentLength: Number(resp.headers.get("content-length") ?? "0") || 0,
+      etag: resp.headers.get("etag") ?? undefined,
+      contentRange: resp.headers.get("content-range") ?? undefined,
+      acceptRanges: resp.headers.get("accept-ranges") ?? undefined,
+      response: resp,
+    };
+  }
+
+  async deleteRecording(recordingId: string): Promise<ComposableRecordingDeleteResult> {
+    const rid = assertSafePathSegment(recordingId, "recordingId");
+    const { data: payload, status } = await this.requestWithMeta<unknown>(
+      "DELETE",
+      `/composable/recordings/${encodeURIComponent(rid)}`,
+      undefined,
+      undefined,
+      "manual"
+    );
+    const data = unwrapEnvelope<unknown>(payload, status);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("sandbox returned invalid recording delete payload");
+    }
+    const obj = data as Record<string, unknown>;
+    if (obj.deleted !== true || obj.state !== "deleted" || obj.recording_id !== rid) {
+      throw new Error("sandbox returned invalid recording delete confirmation");
+    }
+    return {
+      recording_id: rid,
+      state: "deleted",
+      deleted: true,
     };
   }
 }

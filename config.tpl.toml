@@ -754,8 +754,8 @@ idle_timeout_seconds = 120
 # Dedicated Local Live Connection Authority for on-demand real-time observation
 # and human takeover (product-rfb.v1 native 60fps RFB over WebSocket,
 # product-terminal.v1 PTY WebSocket, optional product-desktop.v1 WebRTC stream,
-# and exclusive ControlLease). Zero idle overhead when no viewer is attached;
-# replay media (frames/recordings) stays with the caller/platform rather than Sandbox.
+# and exclusive ControlLease). Zero idle overhead when no viewer or recording
+# is active; long-term replay archival stays with the caller/platform.
 # Always rejected in application.mode = 'production'.
 enabled = false
 rfb_enabled = true                        # native RFB over WebSocket (product-rfb.v1) for desktop/full slots
@@ -780,6 +780,33 @@ max_concurrent_global = 8
 default_max_width = 1280
 max_frame_bytes = 2097152                 # 2 MiB
 timeout_seconds = 10
+
+[composable.recording]
+# Opt-in slot-level bypass continuous recording & short-TTL Seekable VP8 WebM
+# export staging buffer (disabled by default for zero resident overhead; always
+# fail-closed in application.mode = 'production'). First version covers
+# desktop_display surfaces (desktop and X11-enabled full slots). Callers should
+# fetch ready artifacts via HTTP Range (/video) and DELETE immediately after ingest.
+enabled = false
+# storage_dir = ''                        # optional clean abs path (defaults to <repository.file.path>.composable-recordings)
+default_width = 1280                      # even, 320..1920
+default_height = 720                      # even, 240..1080
+max_width = 1920                          # even, default_width..1920
+max_height = 1080                         # even, default_height..1080
+default_fps = 15                          # 5..30
+max_fps = 30                              # default_fps..30
+default_bitrate_kbps = 1200               # 200..4000
+max_bitrate_kbps = 2500                   # default_bitrate_kbps..4000
+keyframe_interval_seconds = 2             # 1..10
+encoder_threads = 1                       # 1..4 (keeps container CPU/RFB responsive)
+max_duration_seconds = 1800               # 30 min (10..3600)
+max_bytes = 536870912                     # 512 MiB (4 MiB..1 GiB)
+max_concurrent_per_slot = 1               # 1..2
+max_concurrent_per_tenant = 2             # 1..8
+max_concurrent_global = 4                 # max_concurrent_per_tenant..32
+retention_seconds = 3600                  # 1h short-TTL staging buffer (60..86400)
+max_tenant_disk_bytes = 1073741824        # 1 GiB (max_bytes..16 GiB)
+max_global_disk_bytes = 4294967296        # 4 GiB (max_tenant_disk_bytes..64 GiB)
 
 # Optional operator-predefined outbound egress policies (referenced by
 # network_policy_ref when creating a workspace; containers remain NetworkMode = 'none'

@@ -141,6 +141,13 @@ enabled = false
 | `DELETE` | `/composable/workspaces/:id/code/contexts/:context_id` | `composable:rw` | Terminate and delete a Workspace Python context |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | Revoke access & destroy a single slot |
 | `GET` | `/composable/workspaces/:id/slots/:slot/frame` | `composable:read` | Capture a single bounded PNG/WebP keyframe directly from a graphical slot's live display/CDP surface (zero disk persistence, supports `ETag` / `If-None-Match` → `304`) |
+| `POST` | `/composable/workspaces/:id/slots/:slot/recordings` | `composable:rw` | Start an independent slot-level bypass continuous recording (`202 Accepted` + `Location`, `Idempotency-Key`, generation & quota checks) |
+| `GET` | `/composable/recordings/:recording_id` | `composable:read` | Inspect recording state, media clock anchor, progress, and finalized Seekable WebM metadata (cross-tenant → `404`) |
+| `GET` | `/composable/workspaces/:id/recordings` | `composable:read` | Cursor-paginated tenant-scoped list of workspace recordings (`?limit=&cursor=`) |
+| `GET` | `/composable/recordings/:recording_id/clock` | `composable:read` | Sample the recording's same-source monotonic media clock (`clock_id`, `media_time_ms`, `state`, `sampled_at`) |
+| `POST` | `/composable/recordings/:recording_id/finalize` | `composable:rw` | Idempotently stop capture and assemble a verified Seekable VP8 WebM (`SeekHead` + `Info.Duration` + `Cues`); works even after slot teardown |
+| `GET` / `HEAD` | `/composable/recordings/:recording_id/video` | `composable:read` | Zero-copy streaming video & HTTP `206 Partial Content` single-range endpoint (`Range`, `If-Range`, `ETag`, `416`, `private, no-store`, never gzipped) |
+| `DELETE` | `/composable/recordings/:recording_id` | `composable:rw` | Immediately revoke read access, fence/abort active capture, and purge segments & video idempotently |
 | `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` or `composable:grant:view` | Issue one-time browser Grant for a Web slot (supports opt-in `auto_attach: true` when caller also holds `composable:rw`; `composable:grant:view` restricted to `view`) |
 | `DELETE` | `/composable/grants/:id` | `composable:grant` or `composable:grant:view` | Immediately revoke Grant & close active WebSockets / HTTP streams (`composable:grant:view` restricted to `view` grants) |
 | `POST` | `/composable/workspaces/:id/snapshots` | `composable:rw` | Create an immutable SHA-256-verified checkpoint snapshot (POSIX workspace backend) |
@@ -263,6 +270,45 @@ max_concurrent_global = 8     # 1..32
 default_max_width = 1280      # 64..1920
 max_frame_bytes = 2097152     # 64 KiB..2 MiB
 timeout_seconds = 10          # 1..15
+```
+
+---
+
+## Slot-Level Bypass Continuous Recording & Seekable WebM Export (`[composable.recording]`)
+
+To capture continuous visual execution from graphical slots **even when no viewer is attached** (and across RFB `view`/`control` handoffs, refreshes, or disconnects), opt in to `[composable.recording]` (disabled by default for `0/0` zero-resident overhead; rejected fail-closed in `application.mode = "production"`).
+
+### Architectural Boundary & Honesty Guarantees
+
+- **Short-TTL Staging Buffer (Infrastructure-Neutral)**: Sandbox owns on-demand capture, crash-safe keyframe-aligned segmented persistence, pure-Go Seekable VP8 WebM assembly (`SeekHead` + `Info.Duration` + trailing `Cues`), HTTP `206 Partial Content` streaming, and fenced erasure. Long-term archival, business timelines, and end-user playback ACLs remain with the calling platform — callers should fetch finalized video via `/video` and call `DELETE /composable/recordings/:recording_id` immediately after ingest (default `1h` TTL acts as a safety floor).
+- **Independent Capture Lifecycle**: Recordings bind strictly to `(tenant_id, workspace_id, workspace_generation, capability, slot_id, slot_generation, recording_id)` and never depend on `connection_id` or active RFB/WebRTC sessions. A bounded non-blocking frame queue drops non-keyframes first under disk backpressure so real-time RFB control is never stalled.
+- **Honest Capability Discovery**: `observation_features.recording: true` and `recording_profiles` (`id: "webm-vp8"`, `surfaces: ["desktop_display"]`, `seekable: true`, `range_requests: true`) are advertised **only** when `[composable.recording] enabled = true`, a real `RecordingSource` and `RecordingStore` are wired, and the capability exposes `desktop_display` (`desktop` and X11-enabled `full` slots). Pure `browser` (`browser_page`), `coding`, `vscode`, and `jupyter` slots honestly report `recording: false`.
+- **Crash Recovery & Fenced Erasure**: State machine transitions deterministically (`starting -> recording -> finalizing -> ready`; any non-deleted state `-> deleting -> deleted`; unrecoverable failure `-> failed`). Segments flush atomically on keyframe boundaries; on process crash, slot teardown, or duration/byte ceiling hit, committed segments assemble into a verified Seekable WebM (`playable: true, complete: false, stop_reason: "<reason>"`) — recordings with zero valid keyframes or failed `SeekHead`/`Cues` verification are never published as `ready`. Every `DELETE` writes a durable `.deleted` tombstone and bumps the fencing token before purging so concurrent `finalize` workers can never resurrect deleted files.
+
+### Optional `[composable.recording]` Configuration
+
+```toml
+[composable.recording]
+enabled = false                   # opt-in; 0/0 zero-resident when false
+# storage_dir = "/var/lib/sandbox/recordings"
+default_width = 1280              # conservative default; max_width up to 1920
+default_height = 720              # conservative default; max_height up to 1080
+max_width = 1920
+max_height = 1080
+default_fps = 15                  # conservative default; max_fps up to 30
+max_fps = 30
+default_bitrate_kbps = 1200       # ~1.2 Mbps default; max_bitrate_kbps up to 4000
+max_bitrate_kbps = 2500
+keyframe_interval_seconds = 2     # 1..10
+encoder_threads = 1               # 1..4 (preserves container CPU/RFB latency)
+max_duration_seconds = 1800       # 30 min
+max_bytes = 536870912             # 512 MiB
+max_concurrent_per_slot = 1
+max_concurrent_per_tenant = 2
+max_concurrent_global = 4
+retention_seconds = 3600          # 1h default staging TTL (up to 86400 = 24h)
+max_tenant_disk_bytes = 1073741824  # 1 GiB
+max_global_disk_bytes = 4294967296  # 4 GiB
 ```
 
 ---

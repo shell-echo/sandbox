@@ -111,6 +111,17 @@ func (m *Manager) TouchSlotActivity(tenantID, workspaceID string, capID Capabili
 	m.mu.Unlock()
 }
 
+// PinSlot increments the in-memory idle-reaper pin count for slotID and
+// returns an idempotent unpin function. Used by bounded long-running slot
+// consumers (such as active bypass recordings) to prevent idle reclamation
+// while capture is active.
+func (m *Manager) PinSlot(slotID string) func() {
+	if m == nil {
+		return func() {}
+	}
+	return m.pinSlot(slotID)
+}
+
 func (m *Manager) pinSlot(slotID string) func() {
 	if slotID == "" {
 		return func() {}

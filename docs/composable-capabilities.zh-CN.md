@@ -141,6 +141,13 @@ enabled = false
 | `DELETE` | `/composable/workspaces/:id/code/contexts/:context_id` | `composable:rw` | 终止并删除工作区有状态 Python 上下文 |
 | `DELETE` | `/composable/workspaces/:id/slots/:slot` | `composable:rw` | 实时吊销并销毁单个槽位 |
 | `GET` | `/composable/workspaces/:id/slots/:slot/frame` | `composable:read` | 直接从图形槽位真实显示面/CDP 抓取单帧 PNG/WebP 关键帧（零落盘，支持 `ETag` / `If-None-Match` → `304` 静止帧去重） |
+| `POST` | `/composable/workspaces/:id/slots/:slot/recordings` | `composable:rw` | 启动独立于观看连接的槽位级旁路连续录制（`202 Accepted` + `Location`，支持 `Idempotency-Key`、代际与配额校验） |
+| `GET` | `/composable/recordings/:recording_id` | `composable:read` | 查询录制状态、同源媒体时钟锚点、进度与已封存 Seekable WebM 元数据（跨租户一律返回 `404`） |
+| `GET` | `/composable/workspaces/:id/recordings` | `composable:read` | 租户作用域游标分页列举工作区录制（`?limit=&cursor=`），便于对账与清理 |
+| `GET` | `/composable/recordings/:recording_id/clock` | `composable:read` | 采样同源单调媒体时钟（`clock_id`、`media_time_ms`、`state`、`sampled_at`） |
+| `POST` | `/composable/recordings/:recording_id/finalize` | `composable:rw` | 幂等停止采集并封装已校验的 Seekable VP8 WebM（含 `SeekHead`/`Info.Duration`/`Cues`）；原槽销毁后仍可封存已落盘分段 |
+| `GET` / `HEAD` | `/composable/recordings/:recording_id/video` | `composable:read` | 有界内存流式视频与单段 HTTP `206 Partial Content` 读取端点（`Range`、`If-Range`、`ETag`、`416`、`private, no-store`，严禁 gzip） |
+| `DELETE` | `/composable/recordings/:recording_id` | `composable:rw` | 立即吊销读取权限、栅栏拦截并中止活跃采集、彻底清理分段与成品文件（重复删除幂等） |
 | `POST` | `/composable/workspaces/:id/slots/:slot/grants` | `composable:grant` 或 `composable:grant:view` | 为 Web 槽位签发一次性浏览器 Grant（同时持有 `composable:rw` 时支持 `auto_attach: true` 自动懒挂载；`composable:grant:view` 仅允许 `view`） |
 | `DELETE` | `/composable/grants/:id` | `composable:grant` 或 `composable:grant:view` | 立即吊销 Grant 并断开活跃 WebSocket / HTTP 流（`composable:grant:view` 仅可吊销 `view` Grant） |
 | `POST` | `/composable/workspaces/:id/snapshots` | `composable:rw` | 创建不可变 SHA-256 校验工作区快照（POSIX 工作区后端） |
@@ -263,6 +270,45 @@ max_concurrent_global = 8     # 1..32
 default_max_width = 1280      # 64..1920
 max_frame_bytes = 2097152     # 64 KiB..2 MiB
 timeout_seconds = 10          # 1..15
+```
+
+---
+
+## 槽位级旁路连续录屏与 Seekable WebM 导出（`[composable.recording]`）
+
+为了在**无人观看时**持续录制图形槽位画面（且在前端刷新、断连或 RFB `view`/`control` 热切换期间绝不中断），可显式启用 `[composable.recording]`（默认关闭以保持 `0/0` 零常驻开销；在 `application.mode = "production"` 下保持 fail-closed 拒绝）。
+
+### 基础设施边界与诚实能力保证
+
+- **短期导出缓冲定位（产品中立）**：Sandbox 专注按需采集、抗崩溃关键帧边界分段、纯 Go Seekable VP8 WebM 封装（`SeekHead` + `Info.Duration` + 尾部 `Cues`）、HTTP `206 Partial Content` 流式 Range 读取与带 fencing 的彻底擦除；长期归档、业务事件章节对齐与终端用户回放权限由上层调用平台负责——建议调用方在录制 `ready` 后通过 `/video` 拉取成品入库，随后立即调用 `DELETE /composable/recordings/:recording_id` 释放缓冲（默认 `1h` TTL 作为异常兜底）。
+- **独立于观看连接与 RFB**：录制生命周期严格绑定 `(tenant_id, workspace_id, workspace_generation, capability, slot_id, slot_generation, recording_id)`，绝不绑定 `connection_id`；采集背压使用有界队列并优先丢弃非关键帧，绝不反向阻塞容器内实时 RFB 控制与输入。
+- **诚实能力发现**：仅当 `[composable.recording] enabled = true`、真实 `RecordingSource` 与 `RecordingStore` 均就绪，且能力暴露 `desktop_display`（`desktop` 与启用 X11 的 `full` 槽）时，才在 `observation_features` 中声明 `recording: true` 与 `recording_profiles`（`id: "webm-vp8"`、`seekable: true`、`range_requests: true`）；纯 `browser`、`coding`、`vscode`、`jupyter` 均诚实返回 `recording: false`。
+- **抗崩溃恢复与删除优先 Fencing**：确定性状态机覆盖 `starting -> recording -> finalizing -> ready`（任意未删除态 `-> deleting -> deleted`，不可恢复故障 `-> failed`）。按关键帧边界原子落盘短分段并更新 manifest；进程崩溃、槽销毁或触发时长/字节上限时可从最后完整分段恢复封装为 `playable: true, complete: false, stop_reason: "<reason>"`（无有效关键帧或结构校验失败绝不发布为 `ready`）。`DELETE` 先持久化 `.deleted` tombstone 并递增 fencing token 再清理文件，保证并发 `finalize` 旧 worker 绝不会复活已删除文件。
+
+### 可选配置（`[composable.recording]`）
+
+```toml
+[composable.recording]
+enabled = false                     # 默认关闭；关闭时 0/0 零常驻开销
+# storage_dir = "/var/lib/sandbox/recordings"
+default_width = 1280                # 保守默认值；max_width 可配至 1920
+default_height = 720                # 保守默认值；max_height 可配至 1080
+max_width = 1920
+max_height = 1080
+default_fps = 15                    # 保守默认值；max_fps 可配至 30
+max_fps = 30
+default_bitrate_kbps = 1200         # 默认 ~1.2 Mbps；max_bitrate_kbps 最高 4000
+max_bitrate_kbps = 2500
+keyframe_interval_seconds = 2       # 1..10
+encoder_threads = 1                 # 1..4（保护容器内 Chromium 与 RFB 低延迟）
+max_duration_seconds = 1800         # 30 分钟
+max_bytes = 536870912               # 512 MiB
+max_concurrent_per_slot = 1
+max_concurrent_per_tenant = 2
+max_concurrent_global = 4
+retention_seconds = 3600            # 默认 1h 导出缓冲 TTL（最高 86400 = 24h）
+max_tenant_disk_bytes = 1073741824  # 1 GiB
+max_global_disk_bytes = 4294967296  # 4 GiB
 ```
 
 ---
